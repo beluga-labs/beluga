@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Access, FactoryAgent, FactoryId, FactoryTool, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, RunsWith, TaskReport, Upkeep } from '../shared/factory.js';
+import { Access, FactoryAgent, FactoryId, FactoryTool, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, SignInTarget, RunsWith, TaskReport, Upkeep } from '../shared/factory.js';
 
 /**
  * Factories (BLG-1521, src/shared/factory.ts): one always-on computer a team works on together.
@@ -55,10 +55,12 @@ export const FACTORY_API = {
   'factory.release': { args: z.tuple([fid, ItemRef]) },
 
   // ---- what work runs with there
-  // Your own sign-in on the factory: start it (→ a link to open), paste the code it gives, or remove it.
-  'factory.signIn.start': { args: z.tuple([fid, FactoryAgent]) },
-  'factory.signIn.paste': { args: z.tuple([fid, FactoryAgent, z.string().trim().min(1).max(2000)]) },
-  'factory.signIn.remove': { args: z.tuple([fid, FactoryAgent]) },
+  // A sign-in on the factory: start it (→ a link to open), paste the code it gives, or remove it.
+  // Its target says whose account: 'mine' (the default) or 'factory' (admins: start answers
+  // { confirm } first, and goes on only when called again with that confirm from the admin's app).
+  'factory.signIn.start': { args: z.tuple([fid, FactoryAgent, SignInTarget.optional(), z.string().regex(/^[0-9a-f]{32}$/).optional()]) },
+  'factory.signIn.paste': { args: z.tuple([fid, FactoryAgent, z.string().trim().min(1).max(2000), SignInTarget.optional()]) },
+  'factory.signIn.remove': { args: z.tuple([fid, FactoryAgent, SignInTarget.optional()]) },
   // Your own GitHub sign-in on the factory (gh's device sign-in: → { url, code }), its removal, and your git name and email there (BLG-1568).
   'factory.github.signIn': { args: z.tuple([fid]) },
   'factory.github.signOut': { args: z.tuple([fid]) },

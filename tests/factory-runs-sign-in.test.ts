@@ -10,6 +10,7 @@ import { attachFactoryExtension, attachFactoryHost, factoriesOf, factoryCall } f
 import { FactoryRuns } from '../src/factory/runs-here.js';
 import { type OwnSignInPort, maskEmail, readAccountEmail } from '../src/factory/own-sign-ins.js';
 import { codexDeviceCode } from '../src/factory/sign-in-flow.js';
+import { MEMBER, memberMay } from '../src/factory/member-coverage.js';
 import { shownAs } from '../src/factory/sign-ins.js';
 import type { Live } from '../src/machines/setup.js';
 import type { FactoryView } from '../src/shared/factory.js';
@@ -157,7 +158,7 @@ describe('signing in on a factory from a member’s app', () => {
     expect(JSON.stringify(forB)).not.toMatch(/Claude Ada|sub-/);
     expect(shownAs('Ada', 'claude')).toBe('Ada’s Claude');
     // An admin adds a local model as a runner; other methods still go to the factory's host.
-    const local = (await f.as(A, () => factoryCall(f.session, 'factory.runners.add', [FID, { kind: 'local', endpoint: 'http://127.0.0.1:11434/v1', model: 'qwen3' }]))) as { id: string };
+    const local = (await f.as(B, () => factoryCall(f.session, 'factory.runners.add', [FID, { kind: 'local', endpoint: 'http://127.0.0.1:11434/v1', model: 'qwen3' }]))) as { id: string };
     expect(f.runs.runnerList().map((r) => r.id)).toContain(local.id);
     expect(factoryCall(f.session, 'factory.invite', [FID])).toBe('the host');
   });
@@ -226,5 +227,109 @@ describe('signing in on a factory from a member’s app', () => {
     expect(readAccountEmail('{"loggedIn":false,"email":"kayra@example.com"}')).toBeUndefined();
     expect(readAccountEmail('nope')).toBeUndefined();
     expect(maskEmail('kayra@example.com')).toBe('k•••@example.com');
+  });
+});
+
+describe('two kinds of account on a factory, kept apart (BLG-1646)', () => {
+  /** Every method a member's app may call that signs an account in or out there, and what it signs. */
+  const SIGN_IN_METHODS = /sign[A-Z]?[a-z]*In\b|signIn|signOut|login|logout|^factory\.runners\./i;
+  // Exercised below as a member; the rest that match are refused through a factory, or aren't an agent's account.
+  const EXERCISED = ['factory.signIn.start', 'factory.signIn.paste', 'factory.signIn.remove', 'factory.runners.add', 'factory.runners.remove'];
+  // A member's own GitHub, kept under their peer id (git-owner.ts); the factory's own is FACTORY_GIT, which no member is (runs-here member()).
+  const OWN_GITHUB = ['factory.github.signIn', 'factory.github.signOut'];
+  // An MCP server's own sign-in (admins only), not Claude's or Codex's account.
+  const NOT_AN_AGENT_ACCOUNT = ['claudeCode.mcpSignIn', 'claudeCode.mcpSignedIn'];
+
+  it('every sign-in entry point called by a member never writes the factory’s own store', async () => {
+    const outs: string[] = [];
+    const f = factoryDaemon({ account: async () => 'kayra@example.com', signOut: async (agent) => (outs.push(agent), true) });
+    const open = Object.keys(MEMBER).filter((m) => SIGN_IN_METHODS.test(m) && memberMay(m) !== 'refuse');
+    expect(open.filter((m) => ![...EXERCISED, ...OWN_GITHUB, ...NOT_AN_AGENT_ACCOUNT].includes(m))).toEqual([]);
+    // The ones that sign Claude in where the run is: refused through a factory (they'd write its own).
+    expect(['workbench.signInClaude', 'workbench.agentSignIn', 'subscriptions.signIn', 'subscriptions.add', 'account.signIn'].map(memberMay)).toEqual(Array(5).fill('refuse'));
+
+    const settingsBut = () => JSON.stringify(Object.entries(f.store.getState().prefs.subscriptions).map(([k, v]) => [k, (({ extra: _x, ...rest }) => rest)(v ?? { extra: [] })]).filter(([, rest]) => Object.keys(rest as object).length));
+    const before = settingsBut();
+    const tryAs = (peer: string, method: Parameters<typeof factoryCall>[1], args: unknown[]) => Promise.resolve().then(() => f.as(peer, () => factoryCall(f.session, method, [FID, ...args])));
+    // A's own: works, in A's own folder.
+    await tryAs(A, 'factory.signIn.start', ['claude']);
+    await tryAs(A, 'factory.signIn.start', ['claude', 'mine']);
+    await tryAs(A, 'factory.signIn.paste', ['claude', 'x', 'mine']);
+    await tryAs(A, 'factory.signIn.start', ['codex']);
+    // The factory's own: refused for a member, with or without a confirm.
+    for (const [method, args] of [
+      ['factory.signIn.start', ['claude', 'factory']],
+      ['factory.signIn.start', ['claude', 'factory', '0'.repeat(32)]],
+      ['factory.signIn.start', ['codex', 'factory']],
+      ['factory.signIn.paste', ['claude', 'x', 'factory']],
+      ['factory.signIn.remove', ['claude', 'factory']],
+      ['factory.runners.add', [{ kind: 'github' }]],
+      ['factory.runners.add', [{ kind: 'subscription', agent: 'claude' }]],
+      ['factory.runners.remove', ['claude:main']],
+      ['factory.runners.remove', ['github']],
+    ] as const)
+      await expect(tryAs(A, method, [...args]), method).rejects.toThrow(/admin/);
+    // A peer id the book couldn't keep (it would read back as the factory's own): never a member's sign-in.
+    await expect(tryAs('factory', 'factory.signIn.start', ['claude'])).rejects.toThrow(/from your app/);
+    await tryAs(A, 'factory.signIn.remove', ['claude']);
+
+    // Nothing ran in the factory's own folder, nothing signed it out, and its main one is as it was.
+    const mainDir = f.subs.env('claude', 'main').CLAUDE_CONFIG_DIR;
+    expect(f.p.started.length).toBe(3);
+    for (const run of f.p.started) {
+      const dir = run.env.CLAUDE_CONFIG_DIR ?? run.env.CODEX_HOME;
+      expect(dir).toMatch(/sub-[0-9a-f]{8}/);
+      expect(dir).not.toBe(mainDir);
+    }
+    expect(outs).toEqual([]);
+    expect(Object.values(f.runs.signIns.book()).every((peer) => peer === A)).toBe(true);
+    // The factory's own settings (its main ones, its default) unchanged: only A's own were added.
+    expect(settingsBut()).toBe(before);
+    // A member's sign-in never becomes the factory's own, even by an admin.
+    const [aKey] = Object.keys(f.runs.signIns.book());
+    const [runtime, id] = aKey!.split(':') as ['codex', string];
+    expect(() => f.runs.signIns.setOwner(runtime, id, { kind: 'factory' })).toThrow(/never becomes the factory’s/);
+  });
+
+  it('an admin signs the factory’s own in only with a fresh confirm from their app', async () => {
+    const f = factoryDaemon();
+    const ask = (peer: string, confirm?: string) => f.as(peer, () => factoryCall(f.session, 'factory.signIn.start', [FID, 'claude', 'factory', ...(confirm ? [confirm] : [])])) as Promise<{ confirm?: string; words?: string; url?: string }>;
+    const first = await ask(B);
+    expect(first).toMatchObject({ target: 'factory', confirm: expect.stringMatching(/^[0-9a-f]{32}$/), words: expect.stringContaining('factory’s own Claude') });
+    expect(f.p.started).toEqual([]);
+    // Another's confirm, or a made-up one: asked again, nothing started.
+    expect((await ask(B, '1'.repeat(32))).confirm).toBeDefined();
+    await expect(Promise.resolve().then(() => ask(A, first.confirm))).rejects.toThrow(/admin/);
+    const second = await ask(B);
+    const started = await ask(B, second.confirm);
+    expect(started.url).toMatch(/^https:\/\/claude\.ai/);
+    expect(f.p.started).toHaveLength(1);
+    expect(f.p.started[0]!.env.CLAUDE_CONFIG_DIR).toBe(f.subs.env('claude', 'main').CLAUDE_CONFIG_DIR);
+    // Used once.
+    expect((await ask(B, second.confirm)).confirm).toBeDefined();
+    expect(f.p.started).toHaveLength(1);
+    await f.as(B, () => factoryCall(f.session, 'factory.signIn.paste', [FID, 'claude', 'x', 'factory']));
+    expect(f.p.started[0]!.typed).toEqual(['x\n']);
+  });
+
+  it('the view has both accounts for each agent, with their names and no token', async () => {
+    const f = factoryDaemon({ account: async (_agent, env) => (Object.keys(env).length && env.CLAUDE_CONFIG_DIR?.includes('sub-') ? 'ada@example.com' : 'kayra@example.com'), signOut: async () => true });
+    await f.as(A, () => factoryCall(f.session, 'factory.signIn.start', [FID, 'claude']));
+    await f.as(A, () => factoryCall(f.session, 'factory.signIn.paste', [FID, 'claude', 'x']));
+    // The factory's own Claude is signed in (its Linux user's login).
+    f.store.dispatch({ type: 'subscription_state', states: { ...f.store.getState().subscriptionState, 'claude:main': { signedIn: true } } } as never);
+    f.as(A, () => factoriesOf(f.session));
+    await new Promise((r) => setTimeout(r, 0));
+    const forA = f.as(A, () => factoriesOf(f.session))[0]!;
+    expect(forA.you.accounts).toEqual([
+      { agent: 'claude', mine: { label: 'Your Claude', signedIn: true, account: 'a•••@example.com' }, factory: { label: 'The factory’s Claude', signedIn: true, account: 'k•••@example.com' } },
+      // Codex isn't signed in on the factory: no account to name.
+      { agent: 'codex', factory: { label: 'The factory’s Codex', signedIn: false } },
+    ]);
+    // Another member sees the factory's own and none of A's.
+    const forB = f.as(B, () => factoriesOf(f.session))[0]!;
+    expect(forB.you.accounts?.every((a) => a.mine === undefined)).toBe(true);
+    const text = JSON.stringify([forA, forB]);
+    expect(text).not.toMatch(/ada@|kayra@|CLAUDE_CONFIG_DIR|CODEX_HOME|sub-[0-9a-f]|token/i);
   });
 });

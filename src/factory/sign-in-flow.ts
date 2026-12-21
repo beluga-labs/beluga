@@ -1,8 +1,8 @@
 import type { Live } from '../machines/setup.js';
 import { type SetupSignIn, claudeSignInLink, cleanCode, signInTrouble } from '../machines/setup-model.js';
-import type { FactoryAgent } from '../shared/factory.js';
-import { type SubscriptionRuntime, hasSubscriptions } from '../shared/subscriptions.js';
-import { type FactorySignIns, memberSubscriptions } from './sign-ins.js';
+import type { FactoryAgent, SignInTarget } from '../shared/factory.js';
+import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, hasSubscriptions } from '../shared/subscriptions.js';
+import { FactoryOwnConfirms, type FactorySignIns, MINE_FROM_YOUR_APP, type SignInAsker, assertFactoryOwnBy, assertMine, memberSubscriptions } from './sign-ins.js';
 
 /**
  * A member signs in to their own Claude or Codex on a factory from their app (BLG-1564). The
@@ -37,6 +37,7 @@ export interface SignInFlowDeps {
   /** How long the provider may take to print its link, and to finish after the code. */
   readonly linkMs?: number;
   readonly finishMs?: number;
+  readonly now?: () => number;
 }
 
 /** What factory.signIn.start answers: the link to open (and a code to type there, or paste back). */
@@ -51,18 +52,52 @@ const LINK_MS = 30_000;
 const FINISH_MS = 60_000;
 const LABEL: Readonly<Record<SubscriptionRuntime, string>> = { claude: 'Claude', codex: 'Codex' };
 
+/** What factory.signIn.start answers for the factory's own before it starts: the confirm to bring back, and what the admin's app asks. */
+export interface SignInConfirm {
+  readonly agent: FactoryAgent;
+  readonly target: 'factory';
+  readonly confirm: string;
+  readonly words: string;
+}
+
+const confirmWords = (agent: SubscriptionRuntime, factory: string): string =>
+  `Sign in the factory’s own ${LABEL[agent]} on ${factory}? Every member’s work that runs with the factory’s own runs as the account you sign in with. To use your own account, sign in to yours instead.`;
+
+/** One sign-in at a time per member and agent; the factory's own has its key apart (a peer id is never "factory"). */
+const keyOf = (peer: string, agent: string, target: SignInTarget): string => (target === 'factory' ? `factory ${agent}` : `${peer} ${agent}`);
+
 export class SignInFlow {
   private readonly going = new Map<string, Going>();
+  private readonly confirms: FactoryOwnConfirms;
 
-  constructor(private readonly deps: SignInFlowDeps) {}
+  constructor(private readonly deps: SignInFlowDeps) {
+    this.confirms = new FactoryOwnConfirms(deps.now);
+  }
 
-  /** Start the member's sign-in (their subscription made first if they have none for it): the link, once it's printed. */
-  async start(peer: string, agent: FactoryAgent): Promise<SignInStarted> {
+  /**
+   * Start a sign-in (BLG-1646: its target says whose account). `mine`: the member's own folder
+   * (made first if they have none for that agent). `factory`: the factory's own (its main folder),
+   * for an admin only, and only with a fresh confirm from their app: without one, it answers the
+   * confirm to ask for and starts nothing. A member's sign-in never runs in the factory's own folder.
+   */
+  async start(by: SignInAsker, agent: FactoryAgent, target: SignInTarget = 'mine', confirm?: string): Promise<SignInStarted | SignInConfirm> {
     if (!hasSubscriptions(agent)) throw new Error('OpenCode has no sign-ins of members here yet: it runs on the factory’s own setup.');
-    const key = `${peer} ${agent}`;
+    if (target === 'factory') {
+      assertFactoryOwnBy(by);
+      const admin = by.peer!;
+      if (!this.confirms.take(admin, agent, confirm)) return { agent, target, confirm: this.confirms.ask(admin, agent), words: confirmWords(agent, this.deps.name()) };
+      return this.run(`factory ${agent}`, agent, MAIN_SUBSCRIPTION);
+    }
+    if (!by.peer) throw new Error(MINE_FROM_YOUR_APP);
+    const id = await this.subscriptionOf(by.peer, agent);
+    // Never the factory's own: the folder is the member's, checked again right before it runs.
+    assertMine(this.deps.signIns.book(), agent, id, by.peer);
+    return this.run(keyOf(by.peer, agent, 'mine'), agent, id);
+  }
+
+  private async run(key: string, agent: SubscriptionRuntime, id: string): Promise<SignInStarted> {
     this.going.get(key)?.live.kill();
     this.going.delete(key);
-    const id = await this.subscriptionOf(peer, agent);
     const env = this.deps.env(agent, id);
     const command = this.deps.command(agent, env);
     if (!command?.length) throw new Error(`${LABEL[agent]} isn’t installed on ${this.deps.name()}.`);
@@ -96,8 +131,10 @@ export class SignInFlow {
   }
 
   /** Claude's code, pasted in the member's app, goes into its sign-in here; it answers once it's done. */
-  async paste(peer: string, agent: FactoryAgent, code: string): Promise<void> {
-    const key = `${peer} ${agent}`;
+  async paste(by: SignInAsker, agent: FactoryAgent, code: string, target: SignInTarget = 'mine'): Promise<void> {
+    if (target === 'factory') assertFactoryOwnBy(by);
+    else if (!by.peer) throw new Error(MINE_FROM_YOUR_APP);
+    const key = target === 'factory' ? `factory ${agent}` : keyOf(by.peer!, agent, 'mine');
     const going = this.going.get(key);
     if (!going) throw new Error('No sign-in is waiting for a code. Start it again.');
     going.live.write(`${cleanCode(code)}\n`);
@@ -114,8 +151,9 @@ export class SignInFlow {
   /** Signed out and removed: every one of the member's for that agent. */
   async remove(peer: string, agent: FactoryAgent): Promise<void> {
     if (!hasSubscriptions(agent)) return;
-    this.going.get(`${peer} ${agent}`)?.live.kill();
-    this.going.delete(`${peer} ${agent}`);
+    const key = keyOf(peer, agent, 'mine');
+    this.going.get(key)?.live.kill();
+    this.going.delete(key);
     const book = this.deps.signIns.book();
     for (const s of memberSubscriptions(book, this.deps.signIns.settings(), agent, peer)) await this.deps.signIns.remove({ peer, admin: false }, agent, s.id);
   }

@@ -219,7 +219,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'workbench.quickPr': 'owner',
   'workbench.mergeToBase': 'owner',
   'workbench.gitFix': 'owner',
-  'workbench.signInClaude': 'owner',
+  // BLG-1646: on a factory it would sign in the factory's own account; a member signs in to theirs with factory.signIn.*.
+  'workbench.signInClaude': 'refuse',
   'workbench.fixChecks': 'owner',
   'workbench.resolvePrConflicts': 'owner',
   'workbench.continueAfterMerge': 'owner',
@@ -241,7 +242,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'workbench.resetPrompt': 'owner',
   'workbench.measureDisk': 'owner',
   'workbench.checkAgents': 'owner',
-  'workbench.agentSignIn': 'owner',
+  // BLG-1646: on a factory it would sign in the factory's own account; a member signs in to theirs with factory.signIn.*.
+  'workbench.agentSignIn': 'refuse',
   'workbench.search': 'all',
   'workbench.openHit': 'owner',
   // ---- terminals
