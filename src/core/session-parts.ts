@@ -289,6 +289,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       toast: (text, level) => session.toast(text, level),
       system: (text, level) => session.system(text, level),
       approvalTimeoutMs: () => session.approvalTimeoutMs,
+      ...(opts.movedGraceMs !== undefined ? { movedGraceMs: opts.movedGraceMs } : {}),
       refreshUsage: () => session.refreshUsage(),
       canEditIn: (peerId, channel) => invites.canEditIn(peerId, channel),
       // Claude's gh works on origin's repository, as Beluga does: a fork's own, not the original (yours win when set).

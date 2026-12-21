@@ -1,5 +1,6 @@
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { MachineView } from '@beluga/machines/machines.js';
+import type { View } from '@beluga/core/store.js';
 import type { MovePlace } from '@beluga/machines/move-plan.js';
 import { sameRepo } from '@beluga/shared/repo-key.js';
 import { useBeluga } from '../lib/beluga.js';
@@ -7,6 +8,7 @@ import { thisComputer, upFirst } from '../lib/os-words.js';
 import { useMemo } from 'react';
 import { useFactories } from '../factory/join/factories.js';
 import { type HeldTarget, type MoveTarget, movePlaces } from './move-targets-model.js';
+import { onMachine } from './pane-model.js';
 import { clientOf, plasticReady, projectReadyOn, reachNow } from './start-there.js';
 import { useMachines } from './use-machines.js';
 
@@ -49,6 +51,15 @@ export async function projectHere(home: SocketClient, project: { readonly name: 
   const named = mine.find((p) => p.name === project.name);
   if (named) return named.id;
   throw new Error(`${upFirst(thisComputer())} doesn’t have ${project.name}: add it, then move it again`);
+}
+
+/**
+ * The window goes to where work landed. Through the app's own screen, never the page's: on a
+ * computer's page the page's actions are that computer's, and would open This Mac's work there.
+ */
+export function openMoved(home: SocketClient, machine: string | undefined, page: View): void {
+  if (!machine && page.kind === 'workspace') void home.call('workspaces.load', page.id).catch(() => undefined);
+  home.store.dispatch({ type: 'view', view: machine ? onMachine(machine, page) : page });
 }
 
 export function useMoveTargets(): MoveTargets {

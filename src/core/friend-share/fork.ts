@@ -6,10 +6,10 @@ import { z } from 'zod';
 import { claudeConfigDir, encodeProjectDir, pathVariants } from '../../agent/runtime/claude/claude-sessions.js';
 import { MAX_DOWNLOAD_BYTES } from '../../protocol.js';
 import { SCRATCH_DIR } from '../../shared/scratch-dir.js';
-import { parseDotenv, scanEnvFiles } from '../../workspaces/env.js';
 import { git } from '../../workspaces/git.js';
 import type { CmRunner } from '../../workspaces/plastic.js';
 import { shareableBranch } from '../../workspaces/plastic-tasks.js';
+import { withoutEnvValues } from '../move-cargo.js';
 import { isDenied } from '../shares.js';
 import { layPack, packPending } from './plastic-pack.js';
 import { CarryNote, type CarryPicks, FORK_NOTE, type ForkNote, NO_PICKS, plainLine } from '../../shared/fork-carry.js';
@@ -154,23 +154,7 @@ async function sessionText(dir: string, sessionId: string): Promise<string | und
     .map((d) => path.join(projects, encodeProjectDir(d), `${sessionId}.jsonl`))
     .find((f) => existsSync(f));
   if (!file) return undefined;
-  let text = await fs.readFile(file, 'utf8');
-  const values = new Set<string>();
-  for (const rel of await scanEnvFiles(dir)) {
-    try {
-      for (const v of parseDotenv(await fs.readFile(path.join(dir, rel), 'utf8')).values()) {
-        const bare = v.trim().replace(/^(['"])(.*)\1$/, '$2');
-        if (bare.length >= 6) values.add(bare);
-      }
-    } catch {
-      // Not readable: nothing of it to take out.
-    }
-  }
-  // Longest first, so a value inside another goes with it; as written and as JSON writes it.
-  for (const v of [...values].sort((a, b) => b.length - a.length)) {
-    for (const form of new Set([v, JSON.stringify(v).slice(1, -1)])) text = text.split(form).join('[secret]');
-  }
-  return text;
+  return (await withoutEnvValues([dir]))(await fs.readFile(file, 'utf8'));
 }
 
 export interface PackInput {
