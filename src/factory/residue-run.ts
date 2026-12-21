@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Store } from '../core/store.js';
 import type { WorkspaceController } from '../core/workspace-controller.js';
 import { liveFrom } from '../core/plans/progress.js';
+import { gitEnv } from '../workspaces/git.js';
 import type { GitReading } from './cleanup.js';
 import { type ResidueItem, runResidue } from './residue.js';
 import { ShortLived } from './run-there.js';
@@ -24,7 +25,7 @@ const sweeps = new WeakMap<object, () => void>();
 
 function git(cwd: string, args: readonly string[]): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
-    execFile('git', [...args], { cwd, timeout: 15_000 }, (err, stdout) => resolve({ code: err ? 1 : 0, out: String(stdout).trim() }));
+    execFile('git', [...args], { windowsHide: true, cwd, env: { ...process.env, ...gitEnv(cwd) }, timeout: 15_000 }, (err, stdout) => resolve({ code: err ? 1 : 0, out: String(stdout).trim() }));
   });
 }
 
