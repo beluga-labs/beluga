@@ -33,7 +33,7 @@ import { liveFrom } from '../core/plans/progress.js';
 import { type RunThereDeps, type RunThereResult, runThere, sweepShortLived } from './run-there.js';
 
 /** factory.runThere's last argument, as it reaches the factory. */
-type RunThereOpts = { readonly sent?: { readonly token: string; readonly project: { readonly name: string; readonly origin?: string }; readonly from: string }; readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] };
+type RunThereOpts = { readonly sent?: { readonly token: string; readonly project: { readonly name: string; readonly origin?: string; readonly chat?: true }; readonly from: string }; readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] };
 import type { TaskReport } from '../shared/factory.js';
 
 /**

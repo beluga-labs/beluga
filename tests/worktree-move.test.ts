@@ -11,7 +11,7 @@ import { WorkspaceStore } from '../src/workspaces/store.js';
 import { worktreeMover } from '../src/core/worktree-move.js';
 import { landAttachments, landFiles, landSession } from '../src/core/move-cargo.js';
 import { API } from '../src/ipc/api.js';
-import { MoveAsk, type MoveCaller } from '../src/machines/move-plan.js';
+import { MoveAsk, type MoveCaller, sendOver } from '../src/machines/move-plan.js';
 import { continueOn } from '../src/machines/move.js';
 import { commitAll } from '../src/workspaces/git.js';
 import type { ThreadRecord } from '../src/shared/threads.js';
@@ -171,6 +171,24 @@ describe('Continue On another computer (BLG-808)', () => {
     expect(b.workspaces.find((w) => w.id === made)).toMatchObject({ kind: 'chat', continuedFrom: 'This Mac', carryFrom: 'your agent on This Mac' });
     expect((b.histories.get(made) as LogItem[]).some((l) => l.type === 'chat')).toBe(true);
     expect(a.workspaces.find((w) => w.id === c.id)).toMatchObject({ archived: true });
+  });
+
+  it('copies a chat with no worktree to run a command on: its files, no secret, nothing of the conversation, and it stays', async () => {
+    const a = computer('mac');
+    const b = computer('box');
+    const c = a.chat('print a tree');
+    writeFileSync(path.join(c.path, 'tree.py'), 'print("*")\n');
+    writeFileSync(path.join(c.path, '.env'), 'KEY=1\n');
+    const check = (await a.caller.call('workspaces.moveCheck', c.id)) as { chat?: true };
+    expect(check.chat).toBe(true);
+    const packed = (await a.caller.call('workspaces.movePack', c.id, { to: 'box', snapshot: true })) as { token: string; chunks: number };
+    await sendOver(a.caller, b.caller, 'workspaces', packed, () => undefined, 'box');
+    const id = (await b.caller.call('workspaces.moveLand', packed.token, 'p1', 'mac')) as string;
+    const there = b.workspaces.find((w) => w.id === id)!;
+    expect(readFileSync(path.join(there.path, 'tree.py'), 'utf8')).toBe('print("*")\n');
+    expect(existsSync(path.join(there.path, '.env'))).toBe(false);
+    expect((b.histories.get(id) as LogItem[]).some((l) => l.type === 'chat')).toBe(false);
+    expect(a.workspaces.find((w) => w.id === c.id)?.archived).toBeFalsy();
   });
 
   it('carries changes not committed and its scratch folder there, without committing them, and back again (BLG-1413)', async () => {

@@ -54,7 +54,7 @@ import { pickUpHere } from '../factory/pick-up-here.js';
 import { ShortLived, sweepShortLived } from '../factory/run-there.js';
 import { localRunThereDeps } from '../machines/run-there-local.js';
 import { startResidue } from '../factory/residue-run.js';
-import { sendAndRunThere } from '../factory/run-there-here.js';
+import { runThereWaitMs, sendAndRunThere } from '../factory/run-there-here.js';
 import { localCaller } from '../machines/continue-on-agent.js';
 import { readyThere } from '../machines/continue-there.js';
 import { execHere } from '../machines/exec.js';
@@ -591,7 +591,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] }): Promise<unknown> => {
     const record = machines.factories().find((r) => r.cert.device === fid);
     if (!record) return Promise.reject(new Error('You aren’t in that factory any more.'));
-    const remote = { call: (method: string, ...args: unknown[]) => machines.callFactory(deviceId(record.cert), method, args) };
+    const remote = { call: (method: string, ...args: unknown[]) => machines.callFactory(deviceId(record.cert), method, args, method === 'factory.runThere' ? runThereWaitMs(o.timeoutSec) : undefined) };
     return sendAndRunThere({ local: localCaller(opts.session), remote, place: `${opts.store.getState().self?.name || 'A member'}’s ${macName()}`, factoryName }, fid, wsId, command, o);
   };
   // Do It on My Mac (BLG-1537): a factory's task done here, its state reported back as it moves.

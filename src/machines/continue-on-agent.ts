@@ -8,7 +8,7 @@ import { ownDevicesPort } from './own-devices.js';
 import { elsewhere } from '../shared/places.js';
 import { machinesOf } from './registry.js';
 import type { RunThereResult } from '../factory/run-there.js';
-import { runThereWords } from '../factory/run-there-here.js';
+import { olderThere, runThereWords } from '../factory/run-there-here.js';
 import { ranWords, runOnPlace } from './run-on-place.js';
 import { runOnPlaceDeps } from './run-on-place-deps.js';
 
@@ -51,7 +51,7 @@ export function placesBridge(session: Session, channel?: string): PlacesBridge {
       const wanted = computer.trim().toLowerCase();
       const factory = factories.find((f) => f.name.toLowerCase() === wanted) ?? factories.find((f) => f.name.toLowerCase().startsWith(wanted));
       if (!factory) throw new Error(`You aren’t in a factory called ${computer}.${factories.length ? ` Yours: ${factories.map((f) => f.name).join(', ')}.` : ''} run_there runs on a factory; run_on_place runs on your computers too.`);
-      const reply = (await localCaller(session).call('factory.runThere', factory.id, at.slice(WS.length), command, { ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) })) as RunThereResult;
+      const reply = (await localCaller(session).call('factory.runThere', factory.id, at.slice(WS.length), command, { ...(opts.keep ? { keep: true } : {}), ...(opts.timeoutSec ? { timeoutSec: opts.timeoutSec } : {}) }).catch((err: unknown) => Promise.reject(olderThere(err, factory.name, 'factory')))) as RunThereResult;
       return runThereWords(factory.name, command, reply);
     },
     runOnPlace: async (place, command, opts) => {
