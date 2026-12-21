@@ -95,7 +95,7 @@ export const BOARD_API = {
   // Start a worktree for a task (and open it); with claude, your agent starts on it there → the workspace id.
   // `place` (BLG-1666): a computer's or factory's name or id, or `here`; `runsWith`: on a factory, what it runs with (none: your default there).
   // `agent`: this start only, instead of the task's own agent (or your default). `note`: your own words for its agent, after the brief (the new-worktree box).
-  'board.start': { args: z.tuple([ref, z.object({ claude: z.boolean().optional(), base: z.string().min(1).max(200).optional(), agent: AgentRef.optional(), mode: z.enum(['plan', 'tasks']).optional(), note: z.string().max(100_000).optional(), starters: z.array(z.string().max(40)).max(40).optional(), place: z.string().min(1).max(200).optional(), runsWith: RunsWith.optional() }).optional()]) },
+  'board.start': { args: z.tuple([ref, z.object({ claude: z.boolean().optional(), base: z.string().min(1).max(200).optional(), agent: AgentRef.optional(), mode: z.enum(['plan', 'tasks']).optional(), land: z.boolean().optional(), pending: z.boolean().optional(), note: z.string().max(100_000).optional(), starters: z.array(z.string().max(40)).max(40).optional(), place: z.string().min(1).max(200).optional(), runsWith: RunsWith.optional() }).optional()]) },
   // Move To (BLG-1666): the task's worktree goes to a place (a computer's or factory's name or id, or `here`) and back → where it is now, in words.
   'board.moveTo': { args: z.tuple([ref, z.string().min(1).max(200)]) },
   // The Archive: one finished task (and its finished sub-tasks), or every Done one (in a project); back out; deleted for good.

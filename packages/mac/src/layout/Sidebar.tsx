@@ -7,7 +7,6 @@ import { usageFor } from '@beluga/agent/usage.js';
 import { windowsOf } from '@beluga/ui/usage-cards.js';
 import { appDropScale } from '../chat/drop-model.js';
 import { myRuntime } from '../chat/ModelPicker.js';
-import { Icon } from '../components/Icon.js';
 import { IconButton, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { inApp } from '../lib/boot.js';
@@ -20,12 +19,13 @@ import { Projects, ProjectsAddMenu } from './ProjectTree.js';
 import { SharedProjects } from './SharedProjects.js';
 import { useChatDrag } from './chat-drag.js';
 import { rowHolders } from '@beluga/core/threads/holder.js';
+import { hasOwnRow, nestingOf } from './nesting.js';
 import { WorkspaceRow } from './workspace-row.js';
 import { ChatSelectionCount, SidebarChatSelection } from './chat-selection-view.js';
 import { UnreadSection } from './UnreadSection.js';
 import { CategorySections } from './CategorySections.js';
 import { SnoozeCustomSheet } from './row-triage-actions.js';
-import { Row, Section } from './sidebar-parts.js';
+import { NewChatRow, Section } from './sidebar-parts.js';
 import { PlanRow } from './plan-row.js';
 import { projectPlans } from './attention-model.js';
 import { SidebarSearch } from './SidebarSearch.js';
@@ -172,12 +172,15 @@ function ChatsSidebar() {
   const later = useLater();
   // The chat filter (ChatFilter.tsx): the rows of Chats and the Projects tree that don't pass go too.
   const filter = useFilterView();
-  const chatsShown = liveChats.filter((w) => filter.shows(`ws:${w.id}`));
+  // One that another chat started sits under that chat's row.
+  const nesting = useApp(nestingOf);
+  const chatsShown = liveChats.filter((w) => filter.shows(`ws:${w.id}`) && hasOwnRow(nesting, w.id, filter.shows));
   const plansShown = chatPlans.filter((x) => filter.shows(`plan:${x.id}`));
   // Group By place or person (BLG-1587): the same rows under a section per place or person.
   const grouped = usePlaceFilter().group !== 'none';
   const { sources } = useSidebarWork();
   const remoteChatsShown = remoteChats(sources).length;
+  const newChat = (): void => actions.run({ type: 'new_chat', projectId: 'chats' });
   return (
       <SidebarSearch>
       <div className={s.scroll}>
@@ -207,7 +210,7 @@ function ChatsSidebar() {
               action={
                 <>
                   <ChatsMenu />
-                  <IconButton icon="plus" label="New chat (not tied to a project)" onClick={() => actions.run({ type: 'new_chat', projectId: 'chats' })} />
+                  <IconButton icon="plus" label="New chat (not tied to a project)" onClick={newChat} />
                 </>
               }
             >
@@ -221,7 +224,8 @@ function ChatsSidebar() {
               {/* Chats on your other computers, tagged with each (BLG-1426). */}
               <RemoteWorkRows project={CHATS_PROJECT} indent={0} chats />
               <StartingRows chats indent={0} />
-              {liveChats.length || chatPlans.length || filter.on ? null : <Row className={s.hintRow} icon={<Icon name="plus" size={13} />} label="Talk to your agent about anything" onClick={() => actions.run({ type: 'new_chat', projectId: 'chats' })} />}
+              {/* The header's "+" shows only on hover: this one is always there, also with no chats yet. */}
+              <NewChatRow onClick={newChat} />
             </Section>
             )}
           </>

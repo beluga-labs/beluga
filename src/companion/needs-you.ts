@@ -1,4 +1,6 @@
 import { isExternalRequester } from '../core/trust.js';
+import { isQuietPlan } from '../core/plans/owner.js';
+import { quietPlanChannels } from '../core/triage/facts.js';
 import type { Approval, DomainState, TransferAsk } from '../core/store.js';
 import { transmitLabel } from '../shared/transfer-policy.js';
 import { alwaysChoices } from '../core/approval-choices.js';
@@ -13,6 +15,7 @@ import { type PlanView as PlanProgress, planView } from '../core/plans/progress.
 import { type NeedsYou, Topic } from './protocol.js';
 import { factoryNeeds } from '../factory/needs.js';
 import { questionSteps } from './question-steps.js';
+import { laterUntil } from '../core/triage/facts.js';
 import { plainLine, stripCode } from './strip.js';
 import { agentLabel } from '../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
@@ -202,7 +205,7 @@ function gatewayItems(state: DomainState, t: GwTask): NeedsYou[] {
  * (Resume), or a milestone it couldn't move on after every rescue step (saying what it tried).
  */
 function stuckItems(plan: Plan, progress: PlanProgress, at: Pick<NeedsYou, 'topic' | 'from'>): NeedsYou[] {
-  if (plan.status !== 'active') return [];
+  if (plan.status !== 'active' || plan.paused) return [];
   const titles = new Map((progress.body?.milestones ?? []).flatMap((m) => [[m.id, m.title] as const, ...m.tasks.map((t) => [t.id, t.title] as const)]));
   const stalled = Object.entries(plan.watch ?? {})
     .filter(([, w]) => w.needsYou)
@@ -251,6 +254,8 @@ function stuckItems(plan: Plan, progress: PlanProgress, at: Pick<NeedsYou, 'topi
 
 /** What a plan waits for from you: approving its draft, passing a milestone at its gate, or what it couldn't move on itself. */
 function planItems(plan: Plan, progress: PlanProgress): NeedsYou[] {
+  // Paused or archived (BLG-75): it asks nothing, not even its gate or proposed changes.
+  if (isQuietPlan(plan)) return [];
   const title = clip(planTitle(plan), 200);
   const topic = planTopic(plan.id);
   const at = { ...(topic ? { topic } : {}), from: 'your plan' };
@@ -658,9 +663,12 @@ export function allNeeds(state: DomainState): NeedsYou[] {
 
 /** Everything waiting for you, dismissed or not. */
 export function waitingNeeds(state: DomainState): NeedsYou[] {
+  // A paused or archived plan asks nothing (BLG-75): its conversations' asks wait there, quietly.
+  const quiet = quietPlanChannels(state);
+  const loud = (channel: string | undefined): boolean => channel === undefined || !quiet.has(channel);
   return [
-    ...state.approvals.map((a) => approvalItem(state, a)),
-    ...state.questions.map((q) => questionItem(state, q)),
+    ...state.approvals.filter((a) => loud(a.channel)).map((a) => approvalItem(state, a)),
+    ...state.questions.filter((q) => loud(q.channel)).map((q) => questionItem(state, q)),
     ...state.gateway.tasks.flatMap((t) => gatewayItems(state, t)),
     ...state.plans.plans.filter((p) => p.status !== 'done' && !p.closedAt && !p.movedTo).flatMap((p) => planItems(p, progressOf(state, p))),
     ...knockItems(state),
@@ -681,12 +689,35 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
   ];
 }
 
+/** What waits for you now, in no order: allNeeds less what's in Later till its time (BLG-74). The phone's Needs You and the Mac's bell. */
+export function neededNow(state: DomainState): NeedsYou[] {
+  return allNeeds(state).filter((n) => !inLater(state, n));
+}
+
+/**
+ * What a phone hears of as new: what waits for you and wasn't `seen` before (none on the first call,
+ * when nothing is news). One in Later counts as seen, so its time ending replays nothing (BLG-74).
+ */
+export function freshNeeds(state: DomainState, seen: ReadonlySet<string> | undefined): { readonly fresh: NeedsYou[]; readonly seen: Set<string> } {
+  const items = needsYou(state);
+  return { fresh: seen ? items.filter((n) => !seen.has(n.id)) : [], seen: new Set(allNeeds(state).map((n) => n.id)) };
+}
+
+/** Whether a need is about a chat or plan in Later: its topic names the conversation. */
+function inLater(state: DomainState, n: NeedsYou): boolean {
+  const place = n.topic?.startsWith('conv:') ? n.topic.slice(5) : n.topic?.startsWith('plan:') ? n.topic : undefined;
+  return place !== undefined && laterUntil(state, place) !== undefined;
+}
+
 /** A notice's `need` names this item: its id, or the start of it (`gwq:<task>` for that task's question). */
 export const needMatches = (id: string, need: string): boolean => id === need || id.startsWith(`${need}:`);
 
-/** Everything waiting for you, oldest first: approvals, Claude's questions, friends' requests, plan decisions. */
-export function needsYou(state: DomainState): NeedsYou[] {
-  const items = allNeeds(state);
+/**
+ * Everything waiting for you, oldest first: approvals, Claude's questions, friends' requests, plan
+ * decisions. What's in Later waits for its time (BLG-74), except `withLater`: inside its own chat.
+ */
+export function needsYou(state: DomainState, opts: { readonly withLater?: boolean } = {}): NeedsYou[] {
+  const items = opts.withLater ? allNeeds(state) : neededNow(state);
   // Oldest first; what has no time (Claude's questions) counts as just asked.
   const at = (n: NeedsYou): number => n.askedAt ?? Number.MAX_SAFE_INTEGER;
   return items.sort((a, b) => at(a) - at(b)).slice(0, 50);
