@@ -63,6 +63,9 @@ export const FACTORY_GRACE_MS = 150_000;
 
 export type FactoryTake = 'started' | 'followed' | 'refused' | 'waiting' | 'not-member' | 'already' | 'ignored';
 
+/** The started reply's last words when the factory took a mention because the author's computers were off. */
+export const OFF_NOTE = 'Your computers were off, so it runs here. The summary comes here once; after that, follow it in Beluga.';
+
 export class FactoryMentions {
   constructor(private readonly p: FactoryMentionPorts) {}
 
@@ -122,7 +125,7 @@ export class FactoryMentions {
       await web.postEphemeral(m.channel, m.user, text, { ...(m.thread ? { thread: m.thread } : {}), blocks }).catch(() => undefined);
       return 'waiting';
     }
-    const took = await this.run(m, member);
+    const took = await this.run(m, member, OFF_NOTE);
     if (took === 'started' || took === 'followed' || took === 'already') await roster.took(w, this.p.here.name()).catch(() => undefined);
     return took;
   }
@@ -137,7 +140,8 @@ export class FactoryMentions {
   }
 
   /** Start (or follow up) the member's mention here. */
-  private async run(m: MentionRef, member: { readonly id: string; readonly name: string }): Promise<FactoryTake> {
+  /** `note`: why it runs here, said at the end of the started reply. */
+  private async run(m: MentionRef, member: { readonly id: string; readonly name: string }, note?: string): Promise<FactoryTake> {
     const web = this.p.web();
     const app = this.p.app();
     if (!web || !app) return 'ignored';
@@ -165,7 +169,7 @@ export class FactoryMentions {
         address: this.place,
         ...(claim.kind === 'moving' ? { claimed: claim.msg } : {}),
         strip: (ask) => whereMention({ ask, setting: 'mine', computers: [], factories }).ask,
-        buttons: () => [moveButton(m, 'mine', 'Move to my computer')],
+        ...(note ? { note } : {}),
         ...(this.p.here.queue ? { queue: this.p.here.queue } : {}),
       },
       m,

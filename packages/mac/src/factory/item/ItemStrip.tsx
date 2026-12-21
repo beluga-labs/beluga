@@ -6,6 +6,7 @@ import { Avatar, Button, IconButton, Segmented, Tip } from '../../components/ui.
 import { nameIn, useFactoryCall } from '../page/use-factory-call.js';
 import { NightLine, nightMenu } from './night.js';
 import { takeOverMenu } from './take-over.js';
+import { PickUpStrip, usePickUp } from './PickUpStrip.js';
 import { type FactoryItemHere, useFactoryItem } from './use-factory-item.js';
 import i from './item.module.css';
 
@@ -22,7 +23,13 @@ const ACCESS_HINT: Readonly<Record<Access, string>> = {
 
 export function FactoryItemStrip() {
   const here = useFactoryItem();
-  return here ? <Strip here={here} /> : null;
+  return here ? <Either here={here} /> : null;
+}
+
+/** Your work it ran while you were away shows Ready to pick up in its place (BLG-1617). */
+function Either({ here }: { readonly here: FactoryItemHere }) {
+  const pickUp = usePickUp(here.factory, here.item.item.id);
+  return pickUp && here.mine ? <PickUpStrip factory={here.factory} pickUp={pickUp} /> : <Strip here={here} />;
 }
 
 function Strip({ here }: { readonly here: FactoryItemHere }) {

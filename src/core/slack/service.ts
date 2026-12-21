@@ -63,7 +63,7 @@ export interface SlackDeps {
   /** The biggest image your agent takes, in bytes. */
   readonly maxImageBytes?: number;
   /** Send the mention `msg` into the chat its thread has. → false: that chat is gone. */
-  readonly follow: (chat: string, text: string, msg: SlackMsg) => boolean;
+  readonly follow: (chat: string, text: string, msg: SlackMsg, ask: string) => boolean;
   readonly chatLink: (chat: string) => string | undefined;
   readonly computer: () => string;
   readonly kind: () => ComputerKind;
@@ -473,6 +473,12 @@ export class SlackService {
     this.publish();
   }
 
+  /** Say something in a thread by where it is (a chat's end summary: the chat may be gone by now). */
+  async postIn(where: { readonly channel: string; readonly thread: string }, text: string): Promise<void> {
+    if (!this.web) return;
+    await this.web.post(where.channel, text, { thread: where.thread }).catch((e) => this.log(`report: ${String(e)}`));
+  }
+
   /** Say something in the thread a chat was started from (unless its replies are off). */
   async report(chat: string, text: string): Promise<void> {
     const where = this.threadOf(chat);
@@ -797,7 +803,7 @@ export class SlackService {
   private workPorts(msg: SlackMsg): Pick<WorkPorts, 'follow' | 'threadChat' | 'remember' | 'files' | 'chatLink' | 'names' | 'channelName'> {
     const web = this.web;
     return {
-      follow: (chat, text) => this.deps.follow(chat, text, msg),
+      follow: (chat, text, ask) => this.deps.follow(chat, text, msg, ask),
       threadChat: (key) => this.saved.threads[key],
       remember: (key, chat, last) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) }),
       ...(this.deps.saveImage && web ? { files: { download: (url: string, max: number) => web.download(url, max), saveImage: this.deps.saveImage, maxImageBytes: this.deps.maxImageBytes ?? 3_800_000 } } : {}),

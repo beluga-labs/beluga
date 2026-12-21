@@ -10,7 +10,7 @@ import { readJson, writeJson } from '../net/mesh/files.js';
 import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../shared/factory.js';
 import type { DomainState } from '../core/store.js';
 import { askedByOf } from '../shared/asked-by.js';
-import type { Access, FactoryItem, ItemRef, Waiting } from '../shared/factory.js';
+import type { Access, FactoryItem, ItemRef, PickUp, Waiting } from '../shared/factory.js';
 import { AccessBook, type BoardPort, FACTORY_OWNER, NOT_HERE, type TaskLike, memberRefuses } from './access.js';
 import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
@@ -28,6 +28,8 @@ import { FactoryTaskLinks } from './task-link.js';
 import { FollowBook, NewsBook, recipients } from './follow.js';
 import { maySee } from '../shared/factory.js';
 import type { TaskHere } from './task-here.js';
+import { PickUpBook, runTimes } from './pick-up.js';
+import { liveFrom } from '../core/plans/progress.js';
 import { type RunThereDeps, type RunThereResult, runThere, sweepShortLived } from './run-there.js';
 
 /** factory.runThere's last argument, as it reaches the factory. */
@@ -39,6 +41,9 @@ import type { TaskReport } from '../shared/factory.js';
  * member's account), its name, its member book and its invites, all in ~/.beluga/factory.
  * `beluga factory setup` makes factory.json; the daemon finds it and turns into a factory.
  */
+
+/** How often the factory looks at who's away and what ran meanwhile (Ready to pick up, BLG-1617). */
+const PICK_UP_EVERY_MS = 30_000;
 
 export const factoryDir = (home: string): string => path.join(home, 'factory');
 const FactoryFile = z.object({ v: z.literal(1), name: z.string().min(1).max(80), icon: z.string().min(1).max(40).default('server'), createdAt: z.number().int().nonnegative() });
@@ -111,6 +116,9 @@ export class FactoryHere {
   readonly lock: LockWatch;
   /** While locked (BLG-1582): the tailnet door and its three checks. */
   readonly door: LockDoor;
+  /** Ready to pick up (BLG-1617): members' work that ran while they were away. */
+  readonly pickUps: PickUpBook;
+  private pickUpTimer?: NodeJS.Timeout;
   private joins?: JoinHost;
 
   constructor(private readonly opts: FactoryHereOptions) {
@@ -120,6 +128,7 @@ export class FactoryHere {
     this.access = new AccessBook(path.join(dir, 'access.json'));
     this.taskLinks = new FactoryTaskLinks(path.join(dir, 'task-links.json'));
     this.follows = new FollowBook(path.join(dir, 'follows.json'));
+    this.pickUps = new PickUpBook(path.join(dir, 'pick-up.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
     this.drop = new FactoryDrop({ file: path.join(dir, 'drop.json'), folder: path.join(dir, 'drop'), members: this.members, held: () => (this.lock?.state.kind !== 'none' ? HELD_BY_LOCK : undefined), ...(opts.dropPort ? { port: opts.dropPort } : {}), ...(opts.log ? { log: opts.log } : {}) });
     this.mail = new FactoryMailbox({ dir: path.join(dir, 'mail'), isMember: (peer) => this.members.get(peer) !== undefined, drop: () => this.drop, ...(opts.log ? { log: opts.log } : {}) });
@@ -284,6 +293,45 @@ export class FactoryHere {
     return out;
   }
 
+  /** The members' chats and worktrees, by owner (the factory's own aren't anybody's to pick up). */
+  private memberWork(): { readonly id: string; readonly owner: string; readonly title: string; readonly project: string; readonly kind: 'chat' | 'worktree' }[] {
+    return this.opts.state().projects.flatMap((p) =>
+      p.workspaces
+        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && !w.archived)
+        .flatMap((w) => {
+          const owner = this.access.owned(w).owner;
+          return this.members.get(owner) ? [{ id: w.id, owner, title: (w.name || 'Chat').slice(0, 200), project: p.name.slice(0, 200), kind: w.kind === 'chat' ? ('chat' as const) : ('worktree' as const) }] : [];
+        }),
+    );
+  }
+
+  /** Ready to pick up (BLG-1617, factory/pick-up.ts): who went, who's back, what ran meanwhile. */
+  stepPickUps(now = Date.now()): void {
+    try {
+      const state = this.opts.state();
+      const runs = runTimes(state.log);
+      this.pickUps.step({ items: this.memberWork(), runs: (id) => runs.get(`ws:${id}`), present: (peer) => state.askers[peer] !== undefined, members: this.members.live().map((m) => m.peerId), now });
+    } catch (err) {
+      this.opts.log?.(`factory: couldn't look for work to pick up: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** A member's work ready to pick up, as their view shows it. */
+  private pickUpFor(peer: string): PickUp[] {
+    this.stepPickUps();
+    const marks = this.pickUps.marksOf(peer);
+    if (!marks.length) return [];
+    const state = this.opts.state();
+    const live = liveFrom(state);
+    const runs = runTimes(state.log);
+    const work = new Map(this.memberWork().map((w) => [w.id, w]));
+    return marks.flatMap(([id, at]): PickUp[] => {
+      const w = work.get(id);
+      const finished = runs.get(`ws:${id}`)?.heard;
+      return w ? [{ item: { kind: w.kind, id }, title: w.title, project: w.project, at, ...(finished ? { finished } : {}), running: live.busy(`ws:${id}`) || live.asking(`ws:${id}`) }] : [];
+    }).slice(0, 50);
+  }
+
   /** The factory's chats and worktrees the asker may see, each with its owner and access. */
   private items(peer: string | undefined): FactoryItem[] {
     const state = this.opts.state();
@@ -324,6 +372,10 @@ export class FactoryHere {
   }
 
   async start(): Promise<void> {
+    // Who's away, and what ran meanwhile, is looked at every half minute (and when a member asks for the view).
+    this.stepPickUps();
+    this.pickUpTimer = setInterval(() => this.stepPickUps(), PICK_UP_EVERY_MS);
+    this.pickUpTimer.unref?.();
     this.lock.start();
     this.door.start();
     await this.door.sync(this.opts.lockPort);
@@ -359,6 +411,7 @@ export class FactoryHere {
   }
 
   async stop(): Promise<void> {
+    clearInterval(this.pickUpTimer);
     this.lock.stop();
     await this.door.stop();
     await this.joins?.close();
@@ -451,6 +504,7 @@ export class FactoryHere {
     const by = askerPeer();
     const role: Role = by === undefined ? 'admin' : (this.members.get(by)?.role ?? 'member');
     const about = this.opts.about();
+    const pickUp = by ? this.pickUpFor(by) : [];
     return {
       id: about.id,
       name: this.file().name,
@@ -464,6 +518,7 @@ export class FactoryHere {
       requests: role === 'admin' ? this.members.requests().map((r) => ({ peerId: r.peerId, name: r.name, at: r.at })) : [],
       knocks: this.access.knocks(this.opts.state(), by, role === 'admin'),
       ...(role === 'admin' ? { waiting: this.waiting() } : {}),
+      ...(pickUp.length ? { pickUp } : {}),
       ...(this.news.for(by).length ? { news: this.news.for(by) } : {}),
       runners: [],
       queue: [],
@@ -520,6 +575,8 @@ export interface FactoryHostExtras {
   readonly runThere?: (factory: string, factoryName: string, wsId: string, command: string, opts: { readonly keep?: boolean; readonly timeoutSec?: number }) => Promise<unknown>;
   /** Take what waits in your mailboxes now (Mesh.checkMail), before your box at a factory's drop goes (BLG-1577). */
   readonly checkMail?: () => Promise<unknown>;
+  /** Ready to pick up (BLG-1617): Continue Here moves your work from the factory to this computer, in the background. */
+  readonly pickUp?: (factory: string, factoryName: string, workspaceId: string) => void;
   /** The team's Slack app this Beluga is connected to, for Connect Slack on a factory. */
   readonly teamSlack?: () => { readonly botToken: string; readonly appToken: string } | undefined;
 }
@@ -552,6 +609,12 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
         }
         // Do It on My Mac (BLG-1537): claimed there, then its worktree here, linked.
         if (method === 'factory.task.doHere' && args[2] === undefined && taskHere) return taskHere.doHere(String(fid), membership.name ?? 'the factory', String(a));
+        // Ready to pick up (BLG-1617): your computer pulls it from the factory with Continue On; the outcome comes as a notice.
+        if (method === 'factory.pickUp') {
+          if (!extras.pickUp) throw new Error('Continue Here needs the Beluga app on this computer.');
+          extras.pickUp(String(fid), membership.name ?? 'the factory', String(a));
+          return { started: true };
+        }
         // Your box at its drop going off (BLG-1577): what's in it comes here first, then the factory deletes it.
         if (method === 'factory.drop.mine' && a === false) await extras.checkMail?.().catch(() => undefined);
         const runOpts = args[3] as { sent?: unknown; keep?: boolean; timeoutSec?: number } | undefined;

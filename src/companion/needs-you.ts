@@ -72,8 +72,8 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     ...(a.askedAt !== undefined ? { askedAt: a.askedAt } : {}),
     ...(a.timeoutMs !== undefined ? { timeoutMs: a.timeoutMs } : {}),
     actions: a.transfer ? transferActions(a, a.transfer) : [
-      { label: a.kind === 'chain' ? 'Continue' : a.once ? 'Allow once' : 'Approve', tone: 'main', method: 'host.answerApproval', args: ['yes', a.id] },
-      { label: a.kind === 'chain' ? 'Stop' : 'Decline', tone: 'danger', method: 'host.answerApproval', args: ['no', a.id] },
+      { label: a.words ? clip(a.words.yes, 40) : a.kind === 'chain' ? 'Continue' : a.once ? 'Allow once' : 'Approve', tone: 'main', method: 'host.answerApproval', args: ['yes', a.id] },
+      { label: a.words ? clip(a.words.no, 40) : a.kind === 'chain' ? 'Stop' : 'Decline', tone: a.words ? 'plain' : 'danger', method: 'host.answerApproval', args: ['no', a.id] },
       // The Mac's Always (B2-137), in the phone's words; a .env card keeps its Always for the project on the Mac.
       ...alwaysChoices({ ...a, ...(a.project ? { project: clip(a.project, 60) } : {}) })
         .filter((c) => a.kind !== 'secret' || c.answer === 'always')

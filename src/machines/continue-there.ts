@@ -56,6 +56,35 @@ export function continueThere(input: ContinueThereInput): Promise<string> {
   });
 }
 
+/**
+ * The other way (BLG-1616): this daemon pulls a chat or worktree from the other computer (a
+ * factory you're in) to here, as Continue On ▸ This Mac does. Its project here is found by its
+ * origin (else got ready here). It waits for the agent's turn to end there. → the new id here.
+ */
+export interface ContinueHereInput extends Omit<ContinueThereInput, 'arrive' | 'fromName' | 'toName'> {
+  /** The other computer, where it is now. */
+  readonly thereName: string;
+  /** This computer, where it goes. */
+  readonly hereName: string;
+}
+
+export function continueHere(input: ContinueHereInput): Promise<string> {
+  const sleep = input.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  return continueOn({
+    from: input.remote,
+    to: input.local,
+    workspaceId: input.workspaceId,
+    fromPlace: { name: input.thereName },
+    toPlace: { name: input.hereName },
+    wait: true,
+    projectThere: (project) => readyThere(input.local, input.hereName, project, sleep, input.pollMs ?? READY_POLL_MS),
+    ...(input.onStep ? { onStep: input.onStep } : {}),
+    ...(input.pollMs ? { pollMs: input.pollMs } : {}),
+    ...(input.waitMs ? { waitMs: input.waitMs } : {}),
+    sleep,
+  });
+}
+
 /** Its project's id there: there already (by its origin), or got ready there now. */
 export async function readyThere(remote: MoveCaller, name: string, project: { readonly name: string; readonly origin?: string }, sleep: (ms: number) => Promise<void>, pollMs = READY_POLL_MS): Promise<string> {
   if (!project.origin) throw new Error(`${project.name} has no git origin here, so ${name} can’t get it`);

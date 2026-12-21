@@ -1765,7 +1765,7 @@ export class AgentHost {
   }
 
   /** Ask you to approve something; `peer` is who it's for (each person can have a few waiting at most). */
-  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; once?: boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void } = {}): Promise<'yes' | 'no' | 'always'> {
+  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; once?: boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; words?: Approval['words'] } = {}): Promise<'yes' | 'no' | 'always'> {
     // Only a secret offers "for this project": anywhere else it's a plain yes. `once` offers no Always: one that comes anyway is a yes.
     return this.pose(kind, title, detail, peer, channel, meta).then((answer) => (answer === 'project' || (meta.once && answer === 'always') ? 'yes' : answer));
   }
@@ -1779,7 +1779,7 @@ export class AgentHost {
     return this.pose('transfer', title, detail, peer, channel, { transfer: info, ...(big ? { once: true } : {}), ...(signal ? { signal } : {}) }).then((a) => (a === 'project' || (big && a === 'always') ? 'yes' : a));
   }
 
-  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; transfer?: TransferAsk } = {}): Promise<ApprovalAnswer> {
+  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; transfer?: TransferAsk; words?: Approval['words'] } = {}): Promise<ApprovalAnswer> {
     // Too many cards waiting: no card is shown, and the caller hears it is not a person's no.
     const full = this.approvals.size >= MAX_PENDING_APPROVALS || (peer && peer !== this.selfId && (this.approvalsBy.get(peer) ?? 0) >= MAX_APPROVALS_PER_PERSON);
     if (full) return (meta.onFull?.(), Promise.resolve('no'));
@@ -1803,7 +1803,7 @@ export class AgentHost {
         if (peer) this.approvalsBy.set(peer, Math.max(0, (this.approvalsBy.get(peer) ?? 1) - 1));
         resolve(answer);
       });
-      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(meta.transfer ? { transfer: meta.transfer } : {}), ...(channel !== 'room' ? { channel } : {}) } });
+      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(meta.transfer ? { transfer: meta.transfer } : {}), ...(meta.words ? { words: meta.words } : {}), ...(channel !== 'room' ? { channel } : {}) } });
     });
   }
 

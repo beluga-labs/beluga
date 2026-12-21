@@ -1,5 +1,5 @@
 import type { NeedsYou } from '../companion/protocol.js';
-import type { FactoryView } from '../shared/factory.js';
+import { type FactoryView, pickUpNeedId } from '../shared/factory.js';
 
 /**
  * What waits for you on the factories you're in, as NeedsYou items (BLG-1569), on the Mac and the
@@ -7,7 +7,8 @@ import type { FactoryView } from '../shared/factory.js';
  * question or approval in a member's item while they're away (admins). Each button calls the factory
  * method on your own Beluga, which passes it to the factory as you. Pure: the factories' views only.
  * BLG-1543: also a followed sentinel's result, a question your own unattended work parked, and for
- * admins a health notice (disk, a runner down): each with Got It.
+ * admins a health notice (disk, a runner down): each with Got It. BLG-1617: your work it ran while you
+ * were away, Ready to pick up (Continue Here / Not Now).
  */
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -55,11 +56,34 @@ export function factoryNeeds(factories: readonly FactoryView[] | undefined): Nee
         actions: [{ label: 'Not Now', tone: 'plain', method: 'needs.dismiss', args: [id] }],
       };
     });
-    return [...knocks, ...requests, ...waiting, ...parked(f), ...news(f), ...health(f)];
+    return [...knocks, ...requests, ...waiting, ...pickUp(f), ...parked(f), ...news(f), ...health(f)];
   });
 }
 
 const gotIt = (id: string): NeedsYou['actions'] => [{ label: 'Got It', tone: 'main', method: 'needs.dismiss', args: [id] }];
+
+/**
+ * Ready to pick up (BLG-1617): your work the factory ran while you were away. Continue Here brings it
+ * to this computer with Continue On (once its turn ends, while its agent is at work); Not Now hides
+ * this card here, and it stays on the factory.
+ */
+function pickUp(f: FactoryView): NeedsYou[] {
+  return (f.pickUp ?? []).map((p): NeedsYou => {
+    const id = pickUpNeedId(f.id, p);
+    return {
+      id,
+      kind: 'confirm',
+      title: 'Ready to pick up',
+      detail: clip(p.running ? `“${p.title}” is still running on ${f.name}. Continue Here brings it here once this turn ends.` : `“${p.title}” ran on ${f.name} while you were away. Bring it here to continue yourself.`, 2000),
+      from: clip(f.name, 100),
+      askedAt: p.at,
+      actions: [
+        { label: 'Continue Here', tone: 'main', method: 'factory.pickUp', args: [f.id, p.item.id] },
+        { label: 'Not Now', tone: 'danger', method: 'needs.dismiss', args: [id] },
+      ],
+    };
+  });
+}
 
 /** Your own unattended work that parked a question: Waiting for you. */
 function parked(f: FactoryView): NeedsYou[] {

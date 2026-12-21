@@ -123,14 +123,14 @@ export function ChatView() {
   const empty =
     view.kind === 'draft' ? (
       projectName ? (
-        <Empty icon="eye" title={`Ask about ${projectName}`} detail={`Questions only: your agent reads the main folder and changes nothing there. ${change}`} />
+        <Empty icon="eye" title={`Ask about ${projectName}`} detail={`Your agent reads the main folder and answers. ${change}`} />
       ) : (
         <Empty icon="chat" title="A new chat with your agent" detail="Nothing is created until you send your first message." />
       )
     ) : asked ? (
       <Empty icon="laptop" title={`Work for ${asked.by.name}`} detail="It runs on this computer. Watch it here, or take it over below." />
     ) : ws?.askOnly ? (
-      <Empty icon="eye" title={`Ask about ${projectName ?? 'this project'}`} detail={`Your agent reads the main folder and answers; it won’t change anything here. ${change}`} action={<Starters />} />
+      <Empty icon="eye" title={`Ask about ${projectName ?? 'this project'}`} detail={`Your agent reads the main folder and answers. ${change}`} action={<Starters />} />
     ) : view.kind === 'draft_worktree' ? (
       <Empty icon="branch" title="A new worktree" detail="Describe the task below. Beluga makes a branch and a folder for it from the branch you pick, and your agent starts right away." />
     ) : view.kind === 'assistant' && macInChats ? (

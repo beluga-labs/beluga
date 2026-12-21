@@ -68,8 +68,10 @@ there. You don't need to set anything:
   click in 10 minutes and it runs on your computer.
 - **When your computers are off**, the factory runs your mention by itself.
 
-The bot's reply says where it runs ("On it for Mia, on build-box (3rd in the queue)"), with a button
-that moves it to the other side. A later mention in that thread goes to the same chat, unless it
+The bot's reply says where it runs ("On it for Mia, on build-box (3rd in the queue)"). A reply that
+runs on your computer has a **Run on build-box instead** button. Work on the factory has no button in
+Slack: it comes back to your computer in Beluga, with **Continue Here** (Ready to pick up, or
+Continue On in the chat's ••• menu). A later mention in that thread goes to the same chat, unless it
 names another place. The pause in Settings › Slack stops your mentions on the factory too. A
 mention that says "on my Mac" while your Mac is off waits for it, and the bot offers the factory.
 
@@ -224,17 +226,35 @@ so the message shows only the bot's current state. Other people's reactions stay
 🙋 goes back to ⏳ when Claude goes on. When "Which project?" was asked and a later mention in the
 thread starts the work, the earlier ask loses its 🙋: the later one shows the work.
 
-**Replies** (`report.ts`, `launch.ts`):
+**Replies** (`report.ts`, `launch.ts`). The thread stays quiet. Beluga is where you follow the
+work; the thread hears only what matters:
 
-- When a run asked from Slack ends, the bot posts the agent's answer, as Slack formatting. A long
-  answer is cut short, with an **Open in Beluga** link for the rest. A failed run says so, with the
-  link. Only runs asked from Slack reply: the chat's first run, and each later mention in its
-  thread. A turn you ask in Beluga stays in Beluga.
-- When an ask from Slack waits for an approval or an answer in Beluga, the bot says so.
-- When the worktree's pull request opens, and when it merges, the bot says so, with its link.
-- Everyone in the channel reads the thread, and a thread can try to make an agent repeat something
-  secret. An answer that holds a key (`shared/key-detect.ts`) is never posted: the reply says only
-  "Done", with the link.
+1. **"On it"** when the work starts (the bot's first reply), with an **Open in Beluga** link.
+2. **One short summary** when the first ask's work is done: Claude's answer, cut to about 700
+   characters, with the link for the rest. When the chat started threads to do the work, the
+   summary waits until they are done (and the chat had a moment to take their result), and says
+   what they did. A failed first run says so, with the link.
+3. **Nothing else on its own.** Waiting for an approval or an answer shows only as 🙋. A pull
+   request opening says nothing.
+4. **A later mention in the thread** runs in the same chat. Its end moves the reaction and posts
+   nothing. A mention that asks for a reply in words ("let me know", "reply here", "report
+   back") gets its answer in the thread.
+5. **When the work ends, one question.** A merge in the chat, in one of its worktrees or in one of
+   its threads at any depth, or the chat archived or deleted, asks once: **Send a summary of this
+   chat to Slack #channel?** with **Send** and **No**. After a merge it shows in the conversation
+   you merged from; after an archive or a delete, wherever you are. It also waits in NeedsYou and
+   on your phone. A chat already asked at its merge isn't asked again when it is archived; moving
+   it to another computer isn't an end. On **Send**, Beluga copies the chat's work (each ask and
+   answer, across its threads) and a small model writes 2 to 4 plain sentences in the
+   background. The bot posts them in the thread, also when the chat was deleted meanwhile. When
+   the model can't, the thread gets the plain line ("Merged into `main` (#412).").
+6. **On a factory**, nobody there can decide for you, so the thread hears the first summary and
+   nothing after: no questions, no merge line. When the factory took the mention because your
+   computers were off, its "On it" reply says so.
+
+Everyone in the channel reads the thread, and a thread can try to make an agent repeat something
+secret. An answer that holds a key (`shared/key-detect.ts`) is never posted: the reply says only
+"Done", with the link.
 
 **Replies to Slack** (right-click the chat in the sidebar) turns a chat's replies off or on
 (`slack.setReplies`). Its reaction goes on either way.

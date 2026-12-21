@@ -203,13 +203,10 @@ describe('a mention on the factory, with Slack stood in', () => {
     expect(factoryChats[0]).toMatchObject({ owner: MIA, ask: 'fix the login in beluga' });
     expect(factoryChats[0]!.brief).toContain('Mia asked you in Slack (#bugs): fix the login in beluga');
     expect(miaChats).toEqual([]);
-    // The reply says where it runs, and its button moves it to the other side.
+    // The reply says where it runs, with no button: work on the factory comes back with Continue Here.
     const [reply] = startedReplies(slack);
     expect(String(reply?.['text'])).toContain('On it for Mia, on build-box (3rd in the queue)');
-    const [move] = buttonsOf(reply);
-    expect(move?.text.text).toBe('Move to my computer');
-    expect(move?.action_id.startsWith(MOVE_ACTION)).toBe(true);
-    expect(JSON.parse(move!.value)).toEqual({ ts: '10.0', to: 'mine' });
+    expect(buttonsOf(reply)).toEqual([]);
 
     // A later mention in that thread, heard by the factory while Mia's Beluga is away, reaches the same chat.
     slack.add('C1', { ts: '12.0', thread_ts: '10.0', user: 'UMIA', text: '<@UBOT> and the logout too' });
@@ -219,28 +216,6 @@ describe('a mention on the factory, with Slack stood in', () => {
     expect(factoryChats).toHaveLength(1);
     // Her mailbox copy is marked taken: her Beluga won't start it when it's back.
     expect((slack.messages.get('DUMIA') ?? []).some((m) => (m['metadata'] as { event_type?: string } | undefined)?.event_type === TOOK)).toBe(true);
-  });
-
-  it('moves it back to the author’s computer with the reply’s button', async () => {
-    const { slack, mia, factory, factoryChats, miaChats } = team({ miaReachable: true });
-    slack.add('C1', { ts: '10.0', user: 'UMIA', text: '<@UBOT> on build-box fix the login' });
-    mia.heardFriend('peer-listener-01', { k: 'mention', m: ref('10.0') });
-    await flush();
-    const reply = startedReplies(slack)[0]!;
-    const [move] = buttonsOf(reply);
-    factory.onAction({ type: 'block_actions', team: { id: 'T1' }, user: { id: 'UMIA' }, channel: { id: 'C1' }, container: { message_ts: reply['ts'] }, actions: [{ action_id: move!.action_id, value: move!.value }] });
-    await flush();
-    expect(factoryChats).toHaveLength(1);
-    expect(miaChats).toHaveLength(1);
-    // The same claim now says it runs on Mia's computer, and offers the factory back.
-    const after = startedReplies(slack);
-    expect(after).toHaveLength(1);
-    expect(String(after[0]!['text'])).toContain('On it for Mia, on Mia’s MacBook');
-    expect(buttonsOf(after[0]).map((b) => b.text.text)).toEqual(['Run on build-box instead']);
-    // Someone else's click moves nothing.
-    factory.onAction({ type: 'block_actions', team: { id: 'T1' }, user: { id: 'UBOB' }, channel: { id: 'C1' }, container: { message_ts: reply['ts'] }, actions: [{ action_id: `${MOVE_ACTION}:factory:${BUILD_BOX.id}`, value: JSON.stringify({ ts: '10.0', to: `factory:${BUILD_BOX.id}` }) }] });
-    await flush();
-    expect(factoryChats).toHaveLength(1);
   });
 
   it('runs a member’s mention on the factory when none of their computers is on', async () => {

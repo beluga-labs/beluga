@@ -1078,6 +1078,11 @@ export class Session {
     return routeSideCall(this.sideRoute({ channel }), (on) => on.titleChat?.(content), undefined);
   }
 
+  /** A short summary of a chat for its Slack thread (undefined without an agent to ask, or when the model couldn't). */
+  async slackSummary(content: string, channel?: string): Promise<string | undefined> {
+    return routeSideCall(this.sideRoute({ ...(channel ? { channel } : {}) }), (on) => on.slackSummary?.(content), undefined);
+  }
+
   /** What a project's setup should be after it failed in a worktree (undefined without an agent to ask). */
   async fixSetup(dir: string, failed: string, output: string, system?: string): Promise<SetupFix | undefined> {
     return routeSideCall(this.sideRoute({ dir }), (on) => on.fixSetup?.(dir, failed, output, system), undefined);
