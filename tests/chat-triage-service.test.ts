@@ -1256,7 +1256,6 @@ describe('Undo (restore)', () => {
   it('puts a settled chat back as it was: snoozed till then, its reminder still on time', () => {
     const store = makeStore();
     const service = start(store);
-    store.dispatch({ type: 'triage_set', channel: CH, record: { mergedHere: true } });
     service.snooze(CH, NOW + HOUR);
     const before = store.getState().triage[CH];
     service.settle(CH);
@@ -1267,6 +1266,16 @@ describe('Undo (restore)', () => {
     vi.advanceTimersByTime(HOUR + 1_000);
     expect(category(store)).toBe('active');
     expect(notices).toHaveLength(1);
+  });
+
+  it('puts back a merge that waited for the chat to settle', () => {
+    const store = makeStore();
+    const service = start(store);
+    store.dispatch({ type: 'triage_set', channel: CH, record: { mergedHere: true, backAt: NOW } });
+    const before = store.getState().triage[CH];
+    service.settle(CH);
+    service.restore(CH, before);
+    expect(store.getState().triage[CH]).toEqual(before);
   });
 
   it('a snooze taken back leaves no Back, no hold and no reminder', () => {
