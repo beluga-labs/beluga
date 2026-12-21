@@ -506,6 +506,7 @@ export class FactoryHere {
     const role: Role = by === undefined ? 'admin' : (this.members.get(by)?.role ?? 'member');
     const about = this.opts.about();
     const pickUp = by ? this.pickUpFor(by) : [];
+    const { askers } = this.opts.state();
     return {
       id: about.id,
       name: this.file().name,
@@ -513,8 +514,10 @@ export class FactoryHere {
       icon: this.file().icon,
       online: true,
       version: this.opts.version.slice(0, 40),
-      you: { role, signIns: [] },
-      members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: false, running: 0, queued: 0 })),
+      // Your own peer id here (BLG-1625): the app's Mine and whose each item is go by it, not by its own network id.
+      you: { ...(by ? { peerId: by } : {}), role, signIns: [] },
+      // Online: linked to this factory now (its askers), or the member asking through their link. Counts come from the queue (runs-here.ts).
+      members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: m.peerId === by || askers[m.peerId] === true, running: 0, queued: 0 })),
       items: this.items(by),
       requests: role === 'admin' ? this.members.requests().map((r) => ({ peerId: r.peerId, name: r.name, at: r.at })) : [],
       knocks: this.access.knocks(this.opts.state(), by, role === 'admin'),

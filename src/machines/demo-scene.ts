@@ -4,7 +4,7 @@ import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
 import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_PEOPLE, DEMO_PC, type OneYouScene, demoFactory } from './demo.js';
 import type { FactoryHost } from '../factory/host.js';
-import { type Access, type FactoryView, type SetupChecklist, type ItemRef, type Owned, type QueueItem, type Role, type RunsWith, mayChangeRole, normalizeJoin } from '../shared/factory.js';
+import { type Access, type FactoryView, type SetupChecklist, type ItemRef, type Owned, type QueueItem, type Role, type Runner, type RunsWith, mayChangeRole, normalizeJoin } from '../shared/factory.js';
 import type { UpdateAnswer } from './versions.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
 
@@ -188,6 +188,17 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       case 'factory.setup.status':
         need(id);
         return demoSetup(now());
+      case 'factory.runners.remove': {
+        const view = need(id);
+        // The factory's own sign-in: signed out, still listed; anything else goes.
+        joined = { ...view, runners: view.runners.flatMap((r): Runner[] => (r.id !== a ? [r] : r.kind === 'subscription' ? [{ id: r.id, kind: r.kind, agent: r.agent, label: r.label, signedIn: false }] : [])) };
+        return { ok: true };
+      }
+      case 'factory.signIn.remove': {
+        const view = need(id);
+        joined = { ...view, you: { ...view.you, signIns: view.you.signIns.filter((s) => s !== a) } };
+        return { ok: true };
+      }
       default:
         need(id);
         return { ok: true };
