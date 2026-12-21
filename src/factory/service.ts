@@ -513,7 +513,8 @@ export class FactoryHere {
       icon: this.file().icon,
       online: true,
       version: this.opts.version.slice(0, 40),
-      you: { role, signIns: [] },
+      // Your own peer id here (BLG-1625): the app's Mine and whose each item is go by it, not by its own network id.
+      you: { ...(by ? { peerId: by } : {}), role, signIns: [] },
       // Online: linked to this factory now (its askers), or the member asking through their link. Counts come from the queue (runs-here.ts).
       members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: m.peerId === by || askers[m.peerId] === true, running: 0, queued: 0 })),
       items: this.items(by),
