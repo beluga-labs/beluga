@@ -3,15 +3,17 @@ import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
+import { belugaChannel } from '../core/channel.js';
 import { belugaHome } from '../core/home.js';
 import { runningDaemon } from '../daemon/files.js';
 import { homebrewInstall } from './homebrew.js';
 import { type Exit, type Io, errorText } from './io.js';
 import { tilde } from './paths.js';
 
-/** launchd's name for it, after the Mac app's identifier. */
-export const LAUNCHD_LABEL = 'io.github.kayraucklnc.beluga.server';
-export const SYSTEMD_UNIT = 'beluga.service';
+const PRE = belugaChannel() === 'pre';
+/** launchd's name for it, after the Mac app's identifier; Beluga Pre's own (BLG-1649). */
+export const LAUNCHD_LABEL = PRE ? 'io.github.kayraucklnc.beluga.server.pre' : 'io.github.kayraucklnc.beluga.server';
+export const SYSTEMD_UNIT = PRE ? 'beluga-pre.service' : 'beluga.service';
 
 /** Run a program; resolves with what it printed and its exit code (127: it isn't there). */
 export type Exec = (cmd: string, args: readonly string[]) => Promise<{ readonly code: number; readonly out: string }>;
@@ -74,7 +76,7 @@ export function serviceEnv(): ServiceEnv {
     // From Homebrew: through opt/, so the service still starts after `brew upgrade` drops this keg.
     command: root ? [path.join(homebrewInstall(root)?.stableRoot ?? root, 'bin', 'beluga')] : [process.execPath, ...process.execArgv, realpathSync(process.argv[1]!)],
     // BELUGA_SERVICE: the daemon says in daemon.json that the service runs it, so the Mac app joins it and leaves it running (BLG-1329).
-    env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', ...(home ? { BELUGA_HOME: home } : {}), BELUGA_SERVICE: '1' },
+    env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', ...(home ? { BELUGA_HOME: home } : {}), ...(PRE ? { BELUGA_CHANNEL: 'pre' } : {}), BELUGA_SERVICE: '1' },
     exec: bus ? execWith(bus) : exec,
   };
 }

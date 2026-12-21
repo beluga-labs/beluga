@@ -108,7 +108,7 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
           const r = await import('./factory-setup.js');
           const s = await import('./service.js');
           const { belugaHome } = await import('../core/home.js');
-          const ports = r.realRootPorts(s.exec, (await import('node:path')).basename(belugaHome()), s.systemUnit, s.SYSTEM_UNIT_PATH, belugaEnv('SERVER_ROOT'));
+          const ports = r.realRootPorts(s.exec, (await import('node:path')).basename(belugaHome()), s.systemUnit, s.SYSTEM_UNIT_PATH, belugaEnv('SERVER_ROOT'), { unitName: s.SYSTEMD_UNIT, binName: (await import('../core/channel.js')).belugaChannel() === 'pre' ? 'beluga-pre' : 'beluga' });
           return r.rootSetup({ user: typeof cmd.flags.user === 'string' ? cmd.flags.user : 'beluga', ...(name ? { name } : {}) }, io, ports);
         }
         const { withDaemon } = await import('./attach.js');

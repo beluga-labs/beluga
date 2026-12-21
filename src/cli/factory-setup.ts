@@ -79,6 +79,9 @@ export interface RootPorts {
   /** The service files (service.ts), given so a test can check them without systemd. */
   readonly systemUnit: (e: ServiceEnv, user: { readonly name: string; readonly home: string }) => string;
   readonly systemUnitPath: string;
+  /** The unit's name and the command's: beluga.service and beluga, or Beluga Pre's (BLG-1649). */
+  readonly unitName?: string;
+  readonly binName?: string;
   readonly busWaitMs?: number;
   readonly sleep?: (ms: number) => Promise<void>;
 }
@@ -139,8 +142,8 @@ async function installFor(a: Account, io: Io, p: RootPorts): Promise<string | un
     io.out(stepLine('fail', `Beluga isn’t installed for ${a.name}`, `install it as root with install.sh (it installs for ${a.name}), then run \`sudo beluga factory setup\` again.`));
     return undefined;
   }
-  const link = await p.exec('ln', ['-sf', launcher, '/usr/local/bin/beluga']);
-  io.out(stepLine('ok', `Beluga ${versionOf(p, target) ?? ''} is installed for ${a.name} in ${target}${link.code === 0 ? ', and `beluga` works for everyone' : ''}`.replace('Beluga  is', 'Beluga is')));
+  const link = await p.exec('ln', ['-sf', launcher, `/usr/local/bin/${p.binName ?? 'beluga'}`]);
+  io.out(stepLine('ok', `Beluga ${versionOf(p, target) ?? ''} is installed for ${a.name} in ${target}${link.code === 0 ? `, and \`${p.binName ?? 'beluga'}\` works for everyone` : ''}`.replace('Beluga  is', 'Beluga is')));
   return launcher;
 }
 
@@ -202,20 +205,22 @@ export async function rootSetup(opts: RootOptions, io: Io, p: RootPorts): Promis
     io.out(stepLine('fail', `Couldn’t write ${p.systemUnitPath}: ${errorText(err)}`, 'run it as root: `sudo beluga factory setup`.'));
     return 1;
   }
-  for (const args of [['daemon-reload'], ['enable', 'beluga.service'], ['restart', 'beluga.service']]) {
+  const unit = p.unitName ?? 'beluga.service';
+  for (const args of [['daemon-reload'], ['enable', unit], ['restart', unit]]) {
     const r = await p.exec('systemctl', args);
     if (r.code !== 0) {
       io.out(stepLine('fail', `systemd didn’t take the service (systemctl ${args.join(' ')}: ${r.out.split('\n')[0] || `exit ${r.code}`})`, '`journalctl -u beluga` says why. Fix that, then run `sudo beluga factory setup` again.'));
       return 1;
     }
   }
-  io.out(stepLine('ok', `Beluga runs as the system service beluga.service, as ${a.name}`));
+  io.out(stepLine('ok', `Beluga runs as the system service ${unit}, as ${a.name}`));
   return exit(await as([]));
 }
 
 /** The real ports: this computer. */
-export function realRootPorts(exec: Exec, homeName: string, unit: RootPorts['systemUnit'], unitPath: string, serverRoot?: string): RootPorts {
+export function realRootPorts(exec: Exec, homeName: string, unit: RootPorts['systemUnit'], unitPath: string, serverRoot?: string, names?: { readonly unitName: string; readonly binName: string }): RootPorts {
   return {
+    ...(names ?? {}),
     exec,
     exists: existsSync,
     write: (file, text) => writeFileSync(file, text),

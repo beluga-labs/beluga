@@ -1,3 +1,4 @@
+import { inOtherChannel } from '../core/channel.js';
 import { shortBranch } from '../shared/branch-label.js';
 import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
@@ -944,6 +945,8 @@ export class WorkspaceManager {
       for (const tree of trees) {
         // Hidden worktrees (combining branches for a task's start) aren't the project's.
         if (real(tree.path).startsWith(bases) || tree.path.startsWith(this.basesDir + path.sep)) continue;
+        // The other channel's worktrees (Beluga beside Beluga Pre) are that app's, not made outside Beluga (BLG-1649).
+        if (inOtherChannel(tree.path) || inOtherChannel(real(tree.path))) continue;
         const isMain = real(tree.path) === real(root);
         const rec = isMain ? records.find((r) => r.kind === 'main') : records.find((r) => r.kind === 'worktree' && real(r.path) === real(tree.path));
         const record: WorkspaceRecord = rec ?? {

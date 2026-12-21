@@ -6,7 +6,8 @@
 #   scripts/linux-test.sh tests/some.test.ts tests/other    any vitest files or folders
 #   scripts/linux-test.sh --ubuntu                          Get Ready for real on a fresh Ubuntu, a user without sudo (BLG-842)
 #   scripts/linux-test.sh --models                          a paired computer's Ollama on this side, Claude Code answering from it (BLG-1532)
-#   scripts/linux-test.sh --factory [bundle]               install.sh then `beluga factory setup` on an Ubuntu with systemd (BLG-1650)
+#   scripts/linux-test.sh --factory [bundle]               install.sh then `beluga factory setup` on an Ubuntu with systemd (BLG-1650);
+#                                                          BELUGA_CHANNEL=pre with a Beluga Pre file: installed beside, as beluga-pre (BLG-1649)
 #   scripts/linux-test.sh --ssh                             ssh and scp to a paired computer through Beluga, sshd on 127.0.0.1 only (BLG-1531)
 #
 # BELUGA_LINUX_VOLUME picks another volume (default beluga-linux-test-nm).
@@ -76,6 +77,25 @@ DOCKERFILE
     echo "PASS ($1): the service runs and an invite was printed"
   }
   log=$(mktemp)
+
+  # BELUGA_CHANNEL=pre: a Beluga Pre file (npm run build:pre), installed as beluga-pre (BLG-1649).
+  if [ "${BELUGA_CHANNEL:-}" = "pre" ]; then
+    echo "── Beluga Pre: sudo BELUGA_CHANNEL=pre sh install.sh <file>, then sudo beluga-pre factory setup"
+    b="beluga-factory-pre-$$"
+    boxes="$boxes $b"
+    docker run -d --name "$b" --hostname lucebox --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
+      -v "$bundle":/tmp/beluga-pre.tar.gz:ro -v "$PWD/scripts/install.sh":/tmp/install.sh:ro beluga-factory-ubuntu >/dev/null
+    for _ in $(seq 60); do
+      case $(docker exec "$b" systemctl is-system-running 2>/dev/null) in running | degraded) break ;; esac
+      sleep 1
+    done
+    docker exec -e BELUGA_CHANNEL=pre "$b" sh /tmp/install.sh /tmp/beluga-pre.tar.gz
+    docker exec "$b" beluga-pre factory setup --name Lucebox </dev/null | tee "$log"
+    grep -q 'beluga-pre://factory#' "$log" || { echo "FAIL (pre): no beluga-pre:// invite" >&2; exit 1; }
+    docker exec "$b" sh -c 'u=$(id -u beluga); test -d /home/beluga/.beluga-pre/server && ! test -e /home/beluga/.beluga && runuser -u beluga -- env XDG_RUNTIME_DIR=/run/user/$u systemctl --user is-active beluga-pre.service' | grep -qx active || { echo "FAIL (pre): beluga-pre.service isn't running from ~/.beluga-pre" >&2; exit 1; }
+    echo "PASS (pre): Beluga Pre runs from ~/.beluga-pre as beluga-pre.service, and its invite is beluga-pre://"
+    exit 0
+  fi
 
   echo "── 1. As root: sudo beluga factory setup"
   boot root
