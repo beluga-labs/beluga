@@ -6,6 +6,7 @@
 #   scripts/linux-test.sh tests/some.test.ts tests/other    any vitest files or folders
 #   scripts/linux-test.sh --ubuntu                          Get Ready for real on a fresh Ubuntu, a user without sudo (BLG-842)
 #   scripts/linux-test.sh --models                          a paired computer's Ollama on this side, Claude Code answering from it (BLG-1532)
+#   scripts/linux-test.sh --factory [bundle]               install.sh then `beluga factory setup` on an Ubuntu with systemd (BLG-1650)
 #   scripts/linux-test.sh --ssh                             ssh and scp to a paired computer through Beluga, sshd on 127.0.0.1 only (BLG-1531)
 #
 # BELUGA_LINUX_VOLUME picks another volume (default beluga-linux-test-nm).
@@ -38,6 +39,65 @@ DOCKERFILE
     -e BELUGA_READY_REAL=1 \
     beluga-ready-ubuntu \
     sh -c 'echo "$(. /etc/os-release && echo "$PRETTY_NAME"), $(id -un) (sudo: $(command -v sudo || echo none)), node $(node -v)"; node node_modules/vitest/vitest.mjs run --configLoader=runner "$@"' sh "$@"
+fi
+
+# --factory [bundle]: install.sh then `beluga factory setup` for real (BLG-1650) on a fresh Ubuntu 24.04
+# that boots systemd, as root and as `sudo -iu beluga`; then in one without systemd (it says what to do)
+# (it says what to do; the root run after it picks up). The bundle: scripts/build-server.mjs --os linux.
+if [ "${1:-}" = "--factory" ]; then
+  shift
+  case $(uname -m) in x86_64 | amd64) arch=x64 ;; *) arch=arm64 ;; esac
+  bundle="${1:-server-out/beluga-server-linux-$arch.tar.gz}"
+  [ -f "$bundle" ] || { echo "No bundle at $bundle: node scripts/build-server.mjs --os linux --arch $arch --no-web" >&2; exit 1; }
+  bundle=$(cd "$(dirname "$bundle")" && pwd)/$(basename "$bundle")
+  docker build -q -t beluga-factory-ubuntu - >/dev/null <<'DOCKERFILE'
+FROM ubuntu:24.04
+RUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus dbus-user-session polkitd sudo ca-certificates git curl && rm -rf /var/lib/apt/lists/*
+CMD ["/sbin/init"]
+DOCKERFILE
+  boxes=""
+  trap 'for b in $boxes; do docker rm -f "$b" >/dev/null 2>&1 || true; done' EXIT
+  boot() {
+    b="beluga-factory-$1-$$"
+    boxes="$boxes $b"
+    docker run -d --name "$b" --hostname lucebox --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
+      -v "$bundle":/tmp/beluga.tar.gz:ro -v "$PWD/scripts/install.sh":/tmp/install.sh:ro beluga-factory-ubuntu ${2:+sleep infinity} >/dev/null
+    for _ in $(seq 60); do
+      [ -z "${2:-}" ] || break
+      case $(docker exec "$b" systemctl is-system-running 2>/dev/null) in running | degraded) break ;; esac
+      sleep 1
+    done
+    docker exec "$b" sh /tmp/install.sh /tmp/beluga.tar.gz
+  }
+  # The service runs, and an invite was printed.
+  check() {
+    grep -q 'It works once' "$2" || { echo "FAIL ($1): no invite" >&2; exit 1; }
+    docker exec "$b" sh -c 'u=$(id -u beluga); runuser -u beluga -- env XDG_RUNTIME_DIR=/run/user/$u systemctl --user is-active beluga.service' | grep -qx active || { echo "FAIL ($1): the service isn't running" >&2; exit 1; }
+    echo "PASS ($1): the service runs and an invite was printed"
+  }
+  log=$(mktemp)
+
+  echo "── 1. As root: sudo beluga factory setup"
+  boot root
+  docker exec "$b" beluga factory setup --name Lucebox </dev/null | tee "$log"
+  check root "$log"
+  echo "── 1b. Again: it picks up and prints a new invite"
+  docker exec "$b" beluga factory setup </dev/null | tee "$log"
+  check "root, again" "$log"
+
+  echo "── 2. As the service user: sudo -iu beluga beluga factory setup"
+  boot sudo-iu
+  docker exec "$b" sudo -iu beluga beluga factory setup --name Lucebox </dev/null | tee "$log"
+  check "sudo -iu" "$log"
+
+  echo "── 3. In a container without systemd, as the service user: it runs for now and says what to do"
+  boot no-systemd sleep
+  docker exec "$b" sudo -iu beluga beluga factory setup --name Lucebox </dev/null | tee "$log"
+  grep -q 'not as a service' "$log" && grep -q 'What to do: this computer doesn’t run systemd' "$log" && grep -q 'It works once' "$log" || { echo "FAIL (no systemd): it didn't say what to do, or no invite" >&2; exit 1; }
+  docker exec "$b" sudo -iu beluga beluga factory setup </dev/null | tee "$log"
+  grep -q 'This computer is the factory Lucebox$' "$log" && grep -q 'It works once' "$log" || { echo "FAIL (no systemd, again): it didn't pick up" >&2; exit 1; }
+  echo "PASS (no systemd): Beluga runs, it says what to do, and running it again picks up"
+  exit 0
 fi
 
 # --models: the test's container and an Ollama beside it in the same network namespace, so Ollama is

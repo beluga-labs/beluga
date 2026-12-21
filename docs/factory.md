@@ -39,17 +39,34 @@ You set up a factory once. Pick one of these two ways.
 
 ### On Ubuntu, in a Terminal
 
-1. Install Beluga on the Ubuntu server. The steps are in [Beluga on a server](headless.md).
+1. Install Beluga on the Ubuntu server as root:
+
+   ```bash
+   curl -fsSL https://github.com/beluga-labs/beluga/releases/latest/download/install.sh | sudo sh
+   ```
+
+   As root, the installer makes the user `beluga` (set `BELUGA_USER` for another name). It puts
+   Beluga in that user's folder, so updates need no sudo, and it turns lingering on for the user.
 2. Run this command on the server:
 
    ```bash
-   beluga factory setup
+   sudo beluga factory setup
    ```
 
+   `sudo -iu beluga beluga factory setup` also works. Beluga never runs as root.
 3. Type a name for the factory when Beluga asks. Press Enter to use the server's name.
-4. Beluga starts as the factory. It keeps running after you log out, when lingering is on.
-5. Beluga prints an **invite link** and a **12-character code**. Give one of them to your team.
-   The invite works once, for 24 hours.
+4. Beluga prints one line for each step: the service user, the install, lingering, the factory,
+   the service, and whether Beluga answers. Then it shows the Set Up checks (see
+   [What Set Up checks](#what-set-up-checks)).
+5. A failed step says what to do. Do that, then run the same command again. It checks each step
+   and continues from the step that failed.
+6. Beluga prints an **invite link**, a QR code and a **12-character code**. Give one of them to
+   your team. The invite works once, for 24 hours.
+
+Beluga starts at boot, before anyone logs in. When the service user cannot have systemd of its
+own, setup as root makes a system service (`/etc/systemd/system/beluga.service`) that runs as that
+user. On a computer without systemd, such as a container, Beluga runs until the computer restarts.
+Make `beluga up --foreground` the container's command to keep it running.
 
 To set a name in one step, use `beluga factory setup --name "Build Box"`.
 
