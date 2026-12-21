@@ -18,6 +18,8 @@ export interface SeenRequest {
 export interface FakeModelServer {
   readonly port: number;
   readonly seen: readonly SeenRequest[];
+  /** Held: answers wait until it's let go (a run stays running, so others queue). */
+  hold(on: boolean): void;
   close(): Promise<void>;
 }
 
@@ -26,6 +28,8 @@ const chunk = (model: string, delta: Record<string, unknown>, finish: string | n
 
 export async function fakeModelServer(opts: { readonly models: readonly string[]; readonly port?: number; readonly reply?: string }): Promise<FakeModelServer> {
   const seen: SeenRequest[] = [];
+  let held = false;
+  const waiting: Array<() => void> = [];
   const reply = opts.reply ?? 'pong from the factory model';
   const server = http.createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/v1/models') {
@@ -40,7 +44,8 @@ export async function fakeModelServer(opts: { readonly models: readonly string[]
     let raw = '';
     req.setEncoding('utf8');
     req.on('data', (d: string) => void (raw += d));
-    req.on('end', () => {
+    req.on('end', () => (held ? waiting.push(answer) : answer()));
+    const answer = (): void => {
       let body: Record<string, unknown> = {};
       try {
         body = JSON.parse(raw) as Record<string, unknown>;
@@ -64,7 +69,7 @@ export async function fakeModelServer(opts: { readonly models: readonly string[]
       res.write(chunk(model, {}, 'stop'));
       res.write(`data: ${JSON.stringify({ id: 'fake-1', object: 'chat.completion.chunk', model, choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`);
       res.end('data: [DONE]\n\n');
-    });
+    };
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -73,6 +78,10 @@ export async function fakeModelServer(opts: { readonly models: readonly string[]
   return {
     port: (server.address() as AddressInfo).port,
     seen,
+    hold: (on) => {
+      held = on;
+      if (!on) for (const go of waiting.splice(0)) go();
+    },
     close: () => new Promise((r) => server.close(() => r())),
   };
 }

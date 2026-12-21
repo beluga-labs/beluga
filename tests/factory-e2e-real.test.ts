@@ -227,3 +227,156 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
     expect(trees).toHaveLength(1);
   }, 120_000);
 });
+
+describe.skipIf(!real)('three members on one factory', { retry: 0 }, () => {
+  let model: FakeModelServer;
+  let factory: Factory;
+  let fid = '';
+  const people: Record<'alice' | 'bob' | 'carol', Member> = {} as never;
+  const doors: Record<'alice' | 'bob' | 'carol', SocketClient> = {} as never;
+  let projectId = '';
+  let runnerId = '';
+  let aliceChat = '';
+  const viewOf = async (m: Member): Promise<FactoryView> => ((await m.client.call('factory.list')) as FactoryView[]).find((f) => f.id === fid)!;
+  const heldBy = (m: Member): FactoryView | undefined => ((m.client.store.getDomain() as { factories?: readonly FactoryView[] }).factories ?? []).find((f) => f.id === fid);
+  const peerOf = async (m: Member): Promise<string> => (await viewOf(m)).you.peerId ?? '';
+
+  beforeAll(async () => {
+    await startNet();
+    model = await fakeModelServer({ models: [MODEL], port: 8000 });
+  }, 60_000);
+  afterAll(async () => {
+    model?.hold(false);
+    await stopNet();
+    await model?.close();
+  }, 60_000);
+
+  it('three join: Alice from the setup’s invite, Bob and Carol from hers; each is themselves there', async () => {
+    factory = await guidedFactory('Teambox');
+    const join = async (m: Member, link: string): Promise<void> => {
+      const t0 = Date.now();
+      const tries: string[] = [];
+      await poll(async () => {
+        const r = (await m.client.call('factory.join', link)) as { ok: boolean; error?: string };
+        if (!r.ok) tries.push(`${Math.round((Date.now() - t0) / 1000)}s ${r.error ?? ''}`);
+        return r.ok;
+      }, 120_000, 3000).catch((err: unknown) => {
+        throw new Error(`${m.name} didn't join: ${String(err)}\n${tries.join('\n')}\n── factory log:\n${factoryLog(factory)}`);
+      });
+      process.stdout.write(`${m.name} joined in ${Math.round((Date.now() - t0) / 1000)} s after ${tries.length} refusals: ${tries.join(' | ').slice(0, 400)}\n`);
+    };
+    people.alice = await memberDaemon('Alice');
+    await join(people.alice, factory.link);
+    fid = (await poll(async () => ((await people.alice.client.call('factory.list')) as FactoryView[])[0]))!.id;
+    people.bob = await memberDaemon('Bob');
+    people.carol = await memberDaemon('Carol');
+    await join(people.bob, ((await people.alice.client.call('factory.invite', fid)) as { link: string }).link);
+    await join(people.carol, ((await people.alice.client.call('factory.invite', fid)) as { link: string }).link);
+    for (const k of ['alice', 'bob', 'carol'] as const) doors[k] = await door(people[k], fid);
+    const ids = await Promise.all([peerOf(people.alice), peerOf(people.bob), peerOf(people.carol)]);
+    expect(new Set(ids).size).toBe(3);
+    const members = await poll(async () => {
+      const list = (await viewOf(people.alice)).members;
+      return list.length === 3 ? list : undefined;
+    }, 30_000);
+    expect(members.map((m) => m.peerId).sort()).toEqual([...ids].sort());
+    expect(members.find((m) => m.peerId === ids[0])?.role).toBe('admin');
+  }, 300_000);
+
+  it('presence: Alice’s app shows all three online', async () => {
+    await poll(async () => heldBy(people.alice)?.members.filter((m) => m.online).length === 3, 30_000, 100);
+  }, 60_000);
+
+  it('access and knock: Bob knocks on Alice’s claimed chat; she lets him in; both see it live', async () => {
+    const repo = originRepo();
+    await people.alice.client.call('factory.setup.addProject', fid, repo.origin);
+    projectId = (await poll(async () => (doors.alice.store.getDomain().projects as readonly Project[]).find((p) => p.name === 'team-app'), 120_000)).id;
+    runnerId = (
+      await poll(async () => (await viewOf(people.alice)).runners?.find((r) => r.kind === 'local' && r.model === MODEL), 60_000).catch(async (err: unknown) => {
+        const v = await viewOf(people.alice);
+        throw new Error(`${String(err)}: runners ${JSON.stringify(v.runners)}, model servers ${JSON.stringify(v.modelServers)}, the model saw ${model.seen.length}\n${factoryLog(factory)}`);
+      })
+    ).id;
+    const made = (await doors.alice.call('workspaces.newChat', projectId, 'Alice’s notes')) as unknown as string | { id: string };
+    aliceChat = typeof made === 'string' ? made : made.id;
+    const ref = { kind: 'chat' as const, id: aliceChat };
+    await poll(async () => (await viewOf(people.alice)).items?.some((i) => i.item.id === aliceChat), 15_000);
+    // Private: Bob doesn't see it at all. Claimed: he sees it, may not work on it, and knocks.
+    await people.alice.client.call('factory.access.set', fid, ref, 'private');
+    await poll(async () => !heldBy(people.bob)?.items?.some((i) => i.item.id === aliceChat), 10_000, 50);
+    await people.alice.client.call('factory.access.set', fid, ref, 'claimed');
+    await poll(async () => heldBy(people.bob)?.items?.find((i) => i.item.id === aliceChat)?.owned?.access === 'claimed', 10_000, 50);
+    await expect(doors.bob.call('session.submit', 'let me in', { channel: `ws:${aliceChat}` })).rejects.toThrow();
+    await people.bob.client.call('factory.knock', fid, ref).catch((err: unknown) => {
+      throw new Error(`knock: ${String(err)}`);
+    });
+    const bob = await peerOf(people.bob);
+    // Alice's app gets the knock by itself (the change event; she asks nothing).
+    await poll(async () => heldBy(people.alice)?.knocks.some((k) => k.item.id === aliceChat && k.from === bob), 10_000, 50);
+    await people.alice.client.call('factory.knock.answer', fid, ref, bob, true);
+    // Bob's app gets the chat by itself, with him let in.
+    await poll(async () => heldBy(people.alice)?.items?.find((i) => i.item.id === aliceChat)?.owned?.letIn.includes(bob), 10_000, 50);
+    expect(heldBy(people.alice)?.knocks.some((k) => k.item.id === aliceChat)).toBe(false);
+    // Bob may work on it now.
+    await poll(async () => (await doors.bob.call('session.submit', 'thanks, looking', { channel: `ws:${aliceChat}` })) !== undefined, 10_000, 200);
+    expect(heldBy(people.bob)?.items?.find((i) => i.item.id === aliceChat)?.owned?.owner).toBe(await peerOf(people.alice));
+  }, 240_000);
+
+  it('queue turns: with one run at a time, Bob’s first run goes before Alice’s second', async () => {
+    await people.alice.client.call('factory.queue.limits', fid, { running: 1, perMember: 64, mode: 'pinned' });
+    model.hold(true);
+    const start = async (m: 'alice' | 'bob', text: string): Promise<string> => ((await doors[m].call('workspaces.startChat', projectId, text, null, { runsWith: { kind: 'factory', id: runnerId } })) as { id: string }).id;
+    await start('alice', 'Alice one');
+    await poll(async () => ((await people.alice.client.call('factory.queue.list', fid)) as Array<{ state: string }>).some((q) => q.state === 'running'), 120_000, 500);
+    await start('alice', 'Alice two');
+    await start('bob', 'Bob one');
+    const [alice, bob] = [await peerOf(people.alice), await peerOf(people.bob)];
+    const queued = await poll(async () => {
+      const q = (await people.alice.client.call('factory.queue.list', fid)) as Array<{ owner: string; state: string; position: number; runsWith: { kind: string } }>;
+      const waiting = q.filter((x) => x.state === 'queued');
+      return waiting.length >= 2 ? waiting : undefined;
+    }, 60_000, 500);
+    const order = [...queued].sort((a, b) => a.position - b.position).map((x) => x.owner);
+    process.stdout.write(`queue: ${JSON.stringify(queued.map((x) => [x.owner === bob ? 'bob' : 'alice', x.state, x.position]))}\n`);
+    expect(order[0]).toBe(bob);
+    expect(order).toContain(alice);
+    // Each run is its own member's: the owner is who started it, with what they picked.
+    expect(queued.every((x) => x.runsWith.kind === 'factory')).toBe(true);
+    // Bob sees the queue too, as the same order.
+    const bobSees = (await people.bob.client.call('factory.queue.list', fid)) as Array<{ owner: string; state: string; position: number }>;
+    expect(bobSees.filter((x) => x.state === 'queued').sort((a, b) => a.position - b.position).map((x) => x.owner)).toEqual(order);
+    model.hold(false);
+  }, 300_000);
+
+  it('own subscriptions: each member’s sign-in is theirs alone, never the factory’s or another’s', async () => {
+    for (const k of ['alice', 'bob', 'carol'] as const) await people[k].client.call('factory.signIn.start', fid, 'claude', 'mine').catch(() => undefined);
+    // The factory keeps one per member; each member sees only their own account.
+    const views = await Promise.all((['alice', 'bob', 'carol'] as const).map((k) => viewOf(people[k])));
+    for (const v of views) expect((v.you.accounts ?? []).flatMap((a) => (a as { mine?: unknown[] }).mine ?? []).length).toBeLessThanOrEqual(1);
+    const extra = ((factory.client.store.getDomain().prefs.subscriptions as Record<string, { extra?: unknown[] }>).claude?.extra ?? []).length;
+    expect(extra).toBe(3);
+    for (const k of ['alice', 'bob', 'carol'] as const) await people[k].client.call('factory.signIn.remove', fid, 'claude', 'mine');
+    await poll(async () => (((factory.client.store.getDomain().prefs.subscriptions as Record<string, { extra?: unknown[] }>).claude?.extra ?? []).length === 0), 15_000);
+  }, 120_000);
+
+  it('mailbox: the admins’ switch and each member’s own', async () => {
+    await people.alice.client.call('factory.drop.set', fid, true);
+    await poll(async () => heldBy(people.bob)?.drop?.on === true, 10_000, 50);
+    await people.bob.client.call('factory.drop.mine', fid, true);
+    await poll(async () => (await viewOf(people.bob)).drop?.mine === true, 15_000);
+    expect((await viewOf(people.carol)).drop?.mine).toBe(false);
+    // Only an admin turns the factory's mailbox off.
+    await expect(people.bob.client.call('factory.drop.set', fid, false)).rejects.toThrow();
+  }, 60_000);
+
+  it('leave and remove: Carol leaves, Alice removes Bob; Alice’s app shows it live, Bob is cut off', async () => {
+    const [bob, carol] = [await peerOf(people.bob), await peerOf(people.carol)];
+    await people.carol.client.call('factory.leave', fid);
+    await poll(async () => !heldBy(people.alice)?.members.some((m) => m.peerId === carol), 15_000, 50);
+    expect(((await people.carol.client.call('factory.list')) as FactoryView[]).some((f) => f.id === fid)).toBe(false);
+    await people.alice.client.call('factory.members.remove', fid, bob);
+    await poll(async () => !heldBy(people.alice)?.members.some((m) => m.peerId === bob), 15_000, 50);
+    await expect(doors.bob.call('workspaces.newChat', projectId, 'after removal')).rejects.toThrow();
+    expect(heldBy(people.alice)?.members.filter((m) => m.online).length).toBe(1);
+  }, 120_000);
+});
