@@ -18,7 +18,8 @@ import { InviteSheet } from '../page/InviteSheet.js';
 import { FactoryAccounts } from '../page/accounts.js';
 import { runnerLine } from '../page/own-sign-out.js';
 import { howLong } from '../page/page-model.js';
-import { slackMenuItem } from '../page/slack.js';
+import { SlackRow } from '../page/slack.js';
+import { FactorySaidLine } from '../page/said.js';
 import { useFactoryCall, useYouIn } from '../page/use-factory-call.js';
 import { showFactoryWork } from '../sidebar/show-work.js';
 import { setFactoryPane } from './open-settings.js';
@@ -72,6 +73,9 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
   ];
   return (
     <div data-factory-settings={factory.id}>
+      <div style={{ position: 'sticky', top: 0, zIndex: 1 }}>
+        <FactorySaidLine factory={factory.id} />
+      </div>
       <Group>
         <div className={c.head}>
           <span className={c.mark}>
@@ -161,9 +165,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
           <Row label="Set Up" detail="Projects, tools and what each project needs there.">
             <Button onClick={() => setSheet('setup')}>Set Up…</Button>
           </Row>
-          <Row label="Slack" detail={factory.slack.connected ? `Runs members’ mentions${factory.slack.team ? ` in ${factory.slack.team}` : ''}.` : 'Run members’ Slack mentions there when they say so, or while their computers are off.'}>
-            <Switch on={factory.slack.connected} label="Slack" onChange={() => slackMenuItem(factory, call).onSelect?.()} />
-          </Row>
+          <SlackRow factory={factory} />
         </Group>
       ) : (
         <Group title="How It Runs">

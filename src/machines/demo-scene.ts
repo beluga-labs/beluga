@@ -49,6 +49,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
   let joined: FactoryView | undefined;
   let asked = 0;
   let updateLooks = 0;
+  let setup: SetupChecklist | undefined;
   const need = (id: unknown): FactoryView => {
     if (!joined || id !== joined.id) throw new Error('You aren’t in that factory.');
     return joined;
@@ -205,11 +206,41 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         return { ok: true };
       case 'factory.setup.status':
         need(id);
-        return demoSetup(now());
+        setup ??= demoSetup(now());
+        return setup;
+      // Set Up's steps (BLG-1672): each changes the checklist, so its sheet shows what happened.
+      case 'factory.setup.install':
+      case 'factory.setup.addProject':
+      case 'factory.setup.setVariable':
+      case 'factory.setup.importEnv': {
+        need(id);
+        const changed = setupStep(setup ?? demoSetup(now()), method, args, now());
+        setup = changed.setup;
+        return changed.answer;
+      }
+      case 'factory.runners.add': {
+        const view = need(id);
+        const add = a as { kind: string; endpoint?: string; model?: string; port?: number };
+        if (add.kind === 'local' && add.endpoint && add.model) {
+          joined = { ...view, runners: [...view.runners, { id: `local-${view.runners.length + 1}`, kind: 'local', endpoint: add.endpoint, model: add.model, label: add.model }] };
+        } else if (add.kind === 'server' && add.port) {
+          const servers = (view.modelServers ?? []).filter((x) => x.port !== add.port);
+          joined = { ...view, modelServers: [...servers, { port: add.port, kind: 'openai', models: [], named: true, needsKey: false, hasKey: false }] };
+        }
+        return { ok: true };
+      }
+      case 'factory.slack.connect':
+        joined = { ...need(id), slack: { connected: true, team: 'Acme' } };
+        return { ok: true };
+      case 'factory.slack.disconnect':
+        joined = { ...need(id), slack: { connected: false } };
+        return { ok: true };
       case 'factory.runners.remove': {
         const view = need(id);
         // The factory's own sign-in: signed out, still listed; anything else goes.
         joined = { ...view, runners: view.runners.flatMap((r): Runner[] => (r.id !== a ? [r] : r.kind === 'subscription' ? [{ id: r.id, kind: r.kind, agent: r.agent, label: r.label, signedIn: false }] : [])) };
+        // A named port (Forget port …): its server goes from the list.
+        if (typeof a === 'string' && a.startsWith('server-')) joined = { ...joined, modelServers: (joined.modelServers ?? []).filter((x) => `server-${x.port}` !== a) };
         return { ok: true };
       }
       case 'factory.signIn.remove': {
@@ -264,6 +295,33 @@ function demoSetup(at: number): SetupChecklist {
     adding: [],
     history: [{ at: at - 2 * 3_600_000, by: 'Theo', what: 'Added bob-api' }],
   };
+}
+
+/** One Set Up step on the demo's checklist (BLG-1672): what the factory answers, and the checklist after it. */
+function setupStep(list: SetupChecklist, method: string, args: readonly unknown[], at: number): { readonly setup: SetupChecklist; readonly answer: unknown } {
+  const [, a, b] = args as [string, string, string];
+  const said = (what: string): SetupChecklist['history'] => [...list.history, { at, by: 'You', what }];
+  const withVars = (project: string, names: readonly string[]): SetupChecklist['projects'] => list.projects.map((p) => (p.id !== project ? p : { ...p, variables: [...new Set([...p.variables, ...names])] }));
+  switch (method) {
+    case 'factory.setup.install': {
+      const tools = list.tools.map((t) => (t.id === a ? { ...t, there: true } : t));
+      const lines = list.lines.map((l) => (l.id === 'tools' && tools.every((t) => t.there) ? { ...l, state: 'ok' as const, words: 'Every tool is there.' } : l));
+      return { setup: { ...list, tools, lines, history: said(`Installed ${a}`) }, answer: { state: 'installed', why: `${a} is installed.` } };
+    }
+    case 'factory.setup.addProject': {
+      const name = a.replace(/\.git$/, '').split('/').pop() || a;
+      return { setup: { ...list, adding: [...list.adding, { id: `add-${list.adding.length + 1}`, origin: a, state: 'cloning', words: `Cloning ${name}…` }], history: said(`Added ${name}`) }, answer: { ok: true } };
+    }
+    case 'factory.setup.setVariable':
+      return { setup: { ...list, projects: withVars(a, [b]), history: said(`Set ${b} on ${a}`) }, answer: { ok: true } };
+    default: {
+      const names = String(b ?? '')
+        .split('\n')
+        .map((line) => line.split('=')[0]!.trim())
+        .filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n));
+      return { setup: { ...list, projects: withVars(a, names), history: said(`Set ${names.join(', ')} on ${a}`) }, answer: names };
+    }
+  }
 }
 
 /**

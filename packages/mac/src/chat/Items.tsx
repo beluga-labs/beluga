@@ -91,7 +91,7 @@ function useMenuContext() {
   const { ui, client } = useBeluga();
   // In a group room only a mention reaches Claude; elsewhere quoting already asks it.
   const group = useApp((st) => st.view.kind === 'room' && st.peers.length > 1);
-  return { ui, ...(group ? { askPrefix: '@claude ' } : {}), toast: (text: string) => client.store.dispatch({ type: 'toast', text, level: 'success' }) };
+  return { ui, ...(group ? { askPrefix: '@claude ' } : {}), toast: (text: string, level: 'success' | 'error' = 'success') => client.store.dispatch({ type: 'toast', text, level }) };
 }
 
 /**

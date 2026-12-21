@@ -58,8 +58,8 @@ function set(id: string, patch: Partial<MachinePaneState>): void {
 }
 
 /**
- * A computer's toasts (a call that failed there) show in this window's own: the window draws
- * toasts from this Mac's state only.
+ * A computer's toasts (a call that failed there) go to this window's own: its error line
+ * (lib/error-line.tsx) reads this Mac's state only.
  */
 function forwardToasts(client: SocketClient, home: SocketClient): () => void {
   let last = client.store.getState().toast;

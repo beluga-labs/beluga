@@ -4,6 +4,7 @@ import { toast, useBeluga } from '../../lib/beluga.js';
 import { currentFactories, refreshFactories, runFactoryAction } from '../join/factories.js';
 import { changeOf } from '../item/optimistic.js';
 import { meOn } from '@beluga/shared/factory.js';
+import { sayFactory } from './said.js';
 import type { FactoryView } from '@beluga/shared/factory.js';
 
 type FactoryMethod = Extract<Method, `factory.${string}`>;
@@ -26,7 +27,11 @@ export function useFactoryCall(): (method: FactoryMethod, args: readonly unknown
         // A call that answers nothing still worked.
         return v ?? true;
       });
-      if (answer !== undefined && said) toast(client, said, 'success');
+      // What worked is said where it was done (BLG-1672); a refusal is the window's error line (BLG-1687).
+      if (answer !== undefined && said) {
+        toast(client, said, 'success');
+        sayFactory(fid, said, 'success');
+      }
       return answer;
     },
     [client],
