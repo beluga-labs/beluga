@@ -263,7 +263,15 @@ export function demoFactory(now = Date.now(), workspaceOf: (name: string) => str
     icon: 'server',
     online: true,
     version: '0.6.2',
-    you: { peerId: you, role: 'admin', signIns: ['claude'] },
+    you: {
+      peerId: you,
+      role: 'admin',
+      signIns: ['claude'],
+      accounts: [
+        { agent: 'claude', mine: { label: 'Your Claude', signedIn: true, account: 'a•••@example.com' }, factory: { label: 'build-box’s Claude Max', signedIn: true, account: 'o•••@example.com' } },
+        { agent: 'codex' },
+      ],
+    },
     members: [
       { peerId: you, name: 'Ada', role: 'admin', online: true, running: 0, queued: 1 },
       { peerId: theo, name: 'Theo', role: 'admin', online: true, running: 2, queued: 1 },

@@ -231,6 +231,39 @@ export const ModelServer = z
   .strict();
 export type ModelServer = z.infer<typeof ModelServer>;
 
+/**
+ * Whose account a sign-in on a factory goes to (BLG-1646): `mine` is the member's own (their own
+ * folder there); `factory` is the factory's own, which everyone's work on it may run as: only an
+ * admin signs it in, and only after confirming it in their own app.
+ */
+export const SignInTarget = z.enum(['mine', 'factory']);
+export type SignInTarget = z.infer<typeof SignInTarget>;
+
+/** One account on a factory as a member's screens show it: its name, never a token. */
+export const AccountSide = z
+  .object({
+    /** "Your Claude", "The factory’s Claude". */
+    label: z.string().min(1).max(120),
+    /** As its provider's CLI last said; unset: not asked yet. */
+    signedIn: z.boolean().optional(),
+    /** The account, masked ("k•••@example.com"); unset: its CLI didn't say. */
+    account: z.string().max(80).optional(),
+  })
+  .strict();
+export type AccountSide = z.infer<typeof AccountSide>;
+
+/** For one agent, the two accounts a run on the factory may use: yours there, and the factory's own. */
+export const AgentAccounts = z
+  .object({
+    agent: FactoryAgent,
+    /** Unset: you have no sign-in of your own for it there. */
+    mine: AccountSide.optional(),
+    /** Unset: the factory has none of its own for it. */
+    factory: AccountSide.optional(),
+  })
+  .strict();
+export type AgentAccounts = z.infer<typeof AgentAccounts>;
+
 /** What an admin adds as a runner: a sign-in to start, a key (kept on the factory, never shown again), or a local model. */
 export const RunnerAdd = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('subscription'), agent: FactoryAgent }).strict(),
@@ -443,6 +476,8 @@ export const FactoryView = z
         role: Role,
         /** Your own sign-ins there (agents you signed in to on the factory). */
         signIns: z.array(FactoryAgent),
+        /** BLG-1646: per agent, your account there and the factory's own, with their names. An older daemon leaves it out. */
+        accounts: z.array(AgentAccounts).max(3).optional(),
       })
       .strict(),
     members: z.array(Member),

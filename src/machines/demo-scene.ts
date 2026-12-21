@@ -196,7 +196,9 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       }
       case 'factory.signIn.remove': {
         const view = need(id);
-        joined = { ...view, you: { ...view.you, signIns: view.you.signIns.filter((s) => s !== a) } };
+        // BLG-1646: the target says whose account: yours goes; the factory's own is signed out and stays listed.
+        const accounts = view.you.accounts?.map((x) => (x.agent !== a ? x : b === 'factory' ? { ...x, ...(x.factory ? { factory: { label: x.factory.label, signedIn: false } } : {}) } : (({ mine: _m, ...rest }) => rest)(x)));
+        joined = { ...view, you: { ...view.you, signIns: b === 'factory' ? view.you.signIns : view.you.signIns.filter((s) => s !== a), ...(accounts ? { accounts } : {}) } };
         return { ok: true };
       }
       default:

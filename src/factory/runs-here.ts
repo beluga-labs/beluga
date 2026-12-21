@@ -8,8 +8,8 @@ import type { Subscriptions } from '../core/subscriptions.js';
 import type { Live } from '../machines/setup.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { AgentRef } from '../protocol.js';
-import { type FactoryAgent, FactoryTool, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
-import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
+import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryTool, SignInTarget, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
+import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, hasSubscriptions, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
 import { type FactoryExtension, factoryChanged } from './host.js';
 import { FACTORY_GIT, GitIdentity, type GitOwnerBook, credentialEnv, ownerGitEnv } from './git-owner.js';
 import type { GitHubSignIn } from './github-sign-in.js';
@@ -23,7 +23,7 @@ import { type LocalRun, localRunOf } from './local-run.js';
 import type { ModelDiscovery } from './model-discovery.js';
 import { OwnAccounts, type OwnSignInPort } from './own-sign-ins.js';
 import { SignInFlow } from './sign-in-flow.js';
-import { FactorySignIns, SignInBookFile, factorySubscriptions, signInsOf } from './sign-ins.js';
+import { FACTORY_OWN_ADMINS_ONLY, FactorySignIns, MINE_FROM_YOUR_APP, type SignInAsker, SignInBookFile, assertFactoryOwnBy, factorySubscriptions, memberSubscriptions, signInsOf } from './sign-ins.js';
 import { type FinishPort, NOTES_FILE, type NightRun, UnattendedBook, agentOf, takeOverMode } from './unattended.js';
 
 /**
@@ -150,7 +150,7 @@ export class FactoryRuns implements FactoryExtension {
     const subs = deps.subscriptions;
     this.own = new OwnAccounts(deps.ownSignIn, deps.now);
     this.signIns = new FactorySignIns({ add: (r, n, max, open) => subs.add(r, n, max, open), remove: (r, id) => subs.remove(r, id), settings: () => deps.store.getState().prefs.subscriptions }, new SignInBookFile(deps.dir));
-    this.flow = new SignInFlow({ signIns: this.signIns, env: (r, id) => subs.env(r, id), command: deps.command, spawn: deps.spawn, signedIn: () => subs.check(), name: deps.name });
+    this.flow = new SignInFlow({ signIns: this.signIns, env: (r, id) => this.envOf(r, id), command: deps.command, spawn: deps.spawn, signedIn: (r, id) => this.signedIn(r, id), name: deps.name, ...(deps.now ? { now: deps.now } : {}) });
     this.runners = new JsonFile(path.join(deps.dir, 'runners.json'), RunnersFile, { local: [] });
     this.choices = new JsonFile(path.join(deps.dir, 'runs-with.json'), ChoicesFile, { items: {} });
     this.night = new UnattendedBook({ dir: deps.dir, ...(deps.now ? { now: deps.now } : {}) });
@@ -371,7 +371,7 @@ export class FactoryRuns implements FactoryExtension {
       factorySubscriptions(this.signIns.book(), prefs.subscriptions, agent).map((s): Runner => {
         const id = stateKey(agent, s.id);
         const signedIn = subscriptionState[id]?.signedIn;
-        const account = signedIn === false ? undefined : this.own.shown(id, agent, () => this.deps.subscriptions.env(agent, s.id));
+        const account = signedIn === false ? undefined : this.own.shown(id, agent, () => this.envOf(agent, s.id));
         return { id, kind: 'subscription', agent, label: s.id === 'main' ? `The factory’s ${LABEL[agent]}` : `The factory’s ${LABEL[agent]} (${s.name})`.slice(0, 120), ...(signedIn !== undefined ? { signedIn } : {}), ...(account ? { account } : {}) };
       }),
     );
@@ -398,15 +398,18 @@ export class FactoryRuns implements FactoryExtension {
     const peer = (this.deps.asker ?? memberAsking)();
     const [, a, b] = args;
     switch (method) {
+      // BLG-1646: every sign-in names whose account it is; the factory's own only by an admin.
       case 'factory.signIn.start':
-        return this.flow.start(this.member(peer), a as FactoryAgent);
+        return this.flow.start(this.asking(peer), a as FactoryAgent, SignInTarget.optional().parse(b), args[3] === undefined ? undefined : String(args[3]));
       case 'factory.signIn.paste':
-        return this.flow.paste(this.member(peer), a as FactoryAgent, String(b));
+        return this.flow.paste(this.asking(peer), a as FactoryAgent, String(b), SignInTarget.optional().parse(args[3]));
       case 'factory.signIn.remove':
-        return this.flow.remove(this.member(peer), a as FactoryAgent);
+        return SignInTarget.optional().parse(b) === 'factory' ? this.signOutFactoryOwn(peer, a as FactoryAgent) : this.flow.remove(this.member(peer), a as FactoryAgent);
       case 'factory.runners.add':
+        this.adminOnly(peer);
         return this.addRunner(RunnerAdd.parse(a));
       case 'factory.runners.remove':
+        this.adminOnly(peer);
         return this.removeRunner(String(a));
       case 'factory.github.signIn':
         return this.github().start(this.member(peer));
@@ -455,7 +458,7 @@ export class FactoryRuns implements FactoryExtension {
     const q = this.queue;
     return {
       ...v,
-      you: { ...v.you, signIns: peer ? signInsOf(this.signIns.book(), settings, peer) : [] },
+      you: { ...v.you, signIns: peer ? signInsOf(this.signIns.book(), settings, peer) : [], ...(peer ? { accounts: this.accountsFor(peer) } : {}) },
       ...(v.items ? { items: v.items.map((it) => this.withNight(it)) } : {}),
       ...(this.health?.report() ? { health: (({ level, line, at }) => ({ level, line: line.slice(0, 400), at }))(this.health.report()!) } : {}),
       ...(peer === undefined || this.deps.isAdmin?.(peer) ? { upkeep: this.upkeep() } : {}),
@@ -599,8 +602,53 @@ export class FactoryRuns implements FactoryExtension {
   }
 
   private member(peer: string | undefined): string {
-    if (!peer) throw new Error('Sign in to your own agent from your app: on the factory itself, its own sign-in is the main one.');
+    // FACTORY_GIT names the factory's own GitHub sign-in: a member's never goes there.
+    if (!peer || peer === FACTORY_GIT) throw new Error(MINE_FROM_YOUR_APP);
     return peer;
+  }
+
+  /** Who asks, and whether they're an admin here (undefined peer: the factory's own terminal). */
+  private asking(peer: string | undefined): SignInAsker {
+    return { peer, admin: peer !== undefined && (this.deps.isAdmin?.(peer) ?? false) };
+  }
+
+  /** The factory's own runners and accounts: its admins (and its own terminal) only, checked here too. */
+  private adminOnly(peer: string | undefined): void {
+    if (peer !== undefined && !this.deps.isAdmin?.(peer)) throw new Error(FACTORY_OWN_ADMINS_ONLY);
+  }
+
+  /** An admin signs the factory's own out (Sign Out in Accounts): its main one, which stays listed. */
+  private async signOutFactoryOwn(peer: string | undefined, agent: FactoryAgent): Promise<void> {
+    assertFactoryOwnBy(this.asking(peer));
+    if (!hasSubscriptions(agent)) throw new Error('OpenCode has no sign-in of its own here.');
+    return this.signOutOwn(agent, MAIN_SUBSCRIPTION);
+  }
+
+  /**
+   * Per agent, the two accounts a run here may use, with their names (BLG-1646): yours (your first
+   * sign-in for it) and the factory's own (its main one). Masked accounts only, never a token. The
+   * factory's own account (an admin's email, masked) is for its admins only (BLG-1681): members see
+   * whose it is ("The factory’s Claude") and whether it's signed in.
+   */
+  accountsFor(peer: string, admin = this.deps.isAdmin?.(peer) ?? false): AgentAccounts[] {
+    const settings = this.deps.store.getState().prefs.subscriptions;
+    const { kept } = this.context();
+    const book = this.signIns.book();
+    const side = (agent: SubscriptionRuntime, id: string, label: string, named: boolean): AccountSide => {
+      const key = stateKey(agent, id);
+      const signedIn = kept[key]?.signedIn;
+      const account = signedIn === false || !named ? undefined : this.own.shown(key, agent, () => this.envOf(agent, id));
+      return { label, ...(signedIn !== undefined ? { signedIn } : {}), ...(account ? { account } : {}) };
+    };
+    return SUBSCRIPTION_RUNTIMES.map((agent): AgentAccounts => {
+      const mine = memberSubscriptions(book, settings, agent, peer)[0];
+      const factory = factorySubscriptions(book, settings, agent).find((s) => s.id === MAIN_SUBSCRIPTION);
+      return {
+        agent,
+        ...(mine ? { mine: side(agent, mine.id, `Your ${LABEL[agent]}`, true) } : {}),
+        ...(factory ? { factory: side(agent, factory.id, `The factory’s ${LABEL[agent]}`, admin) } : {}),
+      };
+    });
   }
 
   private context(): RunsWithContext {
@@ -667,9 +715,41 @@ export class FactoryRuns implements FactoryExtension {
    */
   private async signOutOwn(agent: SubscriptionRuntime, sub: string): Promise<void> {
     const subs = this.deps.subscriptions;
-    if (sub !== 'main') return subs.remove(agent, sub);
-    await this.own.signOut(stateKey(agent, sub), agent, subs.env(agent, sub));
+    if (sub !== MAIN_SUBSCRIPTION) return subs.remove(agent, sub);
+    const key = stateKey(agent, sub);
+    try {
+      await this.own.signOut(key, agent, this.envOf(agent, sub));
+    } catch (err) {
+      // Still signed in (or not known): asked again, so what's shown is what's true.
+      await subs.check().catch(() => undefined);
+      throw err;
+    }
+    // Signed out: said at once, so the next run waits (Subscriptions may not ask the main one by itself).
+    this.markOwn(key, false);
     await subs.check().catch(() => undefined);
+  }
+
+  /**
+   * Where a subscription's CLI keeps its sign-in. The factory's main one is its Linux user's own
+   * login (~/.claude, ~/.codex, or the Keychain): no folder of Beluga's, so nothing is set. Never
+   * Subscriptions.env for it: that makes an empty folder of Beluga's, where a logout or an account
+   * check finds nothing and the real login stays.
+   */
+  private envOf(agent: SubscriptionRuntime, id: string): Readonly<Record<string, string>> {
+    return id === MAIN_SUBSCRIPTION ? {} : this.deps.subscriptions.env(agent, id);
+  }
+
+  /** A sign-in there ended well: what's known of it is asked again at once. */
+  private async signedIn(agent: SubscriptionRuntime, id: string): Promise<void> {
+    const key = stateKey(agent, id);
+    this.own.forget(key);
+    if (id === MAIN_SUBSCRIPTION) this.markOwn(key, true);
+    await this.deps.subscriptions.check();
+  }
+
+  private markOwn(key: string, signedIn: boolean): void {
+    const st = this.deps.store.getState().subscriptionState;
+    this.deps.store.dispatch({ type: 'subscription_state', states: { ...st, [key]: { ...st[key], signedIn } } });
   }
 }
 

@@ -10,10 +10,10 @@ import { useClock } from '../../lib/window-active.js';
 import { PresenceDot } from '../../network/Avatars.js';
 import { useFactories } from '../join/factories.js';
 import { factoryLine, roleWord } from '../join/factory-words.js';
-import { SignInRows } from '../join/JoinFactory.js';
 import { FactorySheets, type FactorySheet } from '../page/FactorySheets.js';
 import { InviteSheet } from '../page/InviteSheet.js';
-import { OwnSignOut, runnerLine } from '../page/own-sign-out.js';
+import { FactoryAccounts } from '../page/accounts.js';
+import { runnerLine } from '../page/own-sign-out.js';
 import { howLong } from '../page/page-model.js';
 import { slackMenuItem } from '../page/slack.js';
 import { useFactoryCall, useYouIn } from '../page/use-factory-call.js';
@@ -103,27 +103,29 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
         ))}
       </Group>
 
-      <Group title="My Sign-Ins There">
+      <Group title="Accounts">
         <div style={{ padding: '10px 14px' }}>
           <div className={s.rowDetail} style={{ marginBottom: 8 }}>
-            Work you start there can run with your own sign-in.
+            Work there runs with your own sign-in or the factory’s own. {admin ? 'You sign the factory’s own in and out here.' : 'Its admins sign the factory’s own in and out.'}
           </div>
-          <SignInRows factory={factory} />
+          <FactoryAccounts factory={factory} />
         </div>
       </Group>
 
       {admin ? (
-        <Group title={`${factory.name}’s Own Sign-Ins and Models`}>
-          {factory.runners.length ? (
-            factory.runners.map((r) => (
-              <Row key={r.id} label={r.label} detail={runnerLine(r)}>
-                <OwnSignOut factory={factory} runner={r} />
-              </Row>
-            ))
+        <Group title={`${factory.name}’s Own Models`}>
+          {factory.runners.filter((r) => r.kind !== 'subscription').length ? (
+            factory.runners
+              .filter((r) => r.kind !== 'subscription')
+              .map((r) => (
+                <Row key={r.id} label={r.label} detail={runnerLine(r)}>
+                  <IconButton icon="x" label={`Remove ${r.label}`} onClick={() => void call('factory.runners.remove', [factory.id, r.id], `Removed ${r.label}.`)} />
+                </Row>
+              ))
           ) : (
-            <Row label="None Yet" detail="Work there runs with each person’s own sign-in." />
+            <Row label="None Yet" detail="Work there runs with an account above." />
           )}
-          <Row label="Add a Sign-In or a Local Model" detail="What anyone’s work there can run with, besides their own sign-in.">
+          <Row label="Add a Local Model" detail="What anyone’s work there can run with besides an account.">
             <Button onClick={() => setSheet('runners')}>Add…</Button>
           </Row>
         </Group>

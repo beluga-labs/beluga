@@ -104,7 +104,7 @@ test('a sheet opened from a factory’s pane is above Settings and takes clicks,
   await expect(pane).toBeVisible();
 
   await pane.getByRole('button', { name: 'Add…' }).first().click();
-  const sheet = page.getByRole('dialog', { name: /Own Sign-Ins and Models$/ });
+  const sheet = page.getByRole('dialog', { name: /Own Models$/ });
   await expect(sheet).toBeVisible();
   // Nothing (its own backdrop, Settings) sits over the sheet: the topmost element at its centre is inside it.
   const onTop = await sheet.evaluate((el) => {
@@ -134,16 +134,20 @@ test('Sign Out… on your own sign-in there asks first, then the row says Sign I
   const pane = page.locator('[data-factory-settings]');
   await expect(pane).toBeVisible();
 
-  // My Sign-Ins There comes first; the factory's own sign-ins have theirs below.
-  await pane.getByRole('button', { name: 'Sign Out…' }).first().click();
-  const confirm = page.getByRole('alertdialog', { name: 'Sign out of Claude on build-box?' });
+  // Accounts: your own Claude there first, the factory's own below it.
+  const mine = pane.locator('[data-account-row="mine:claude"]');
+  await expect(mine).toContainText('Signed in as a•••@example.com');
+  await mine.getByRole('button', { name: 'Sign Out…' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Sign out of your Claude on build-box?' });
   await expect(confirm).toContainText('deleted from build-box');
   await expect(confirm).toContainText('waits');
   await page.screenshot({ path: shot('07-sign-out-confirm') });
   await confirm.getByRole('button', { name: 'Sign Out', exact: true }).click();
   await expect(confirm).toHaveCount(0);
-  await expect(pane.getByText('Signed in there')).toHaveCount(0);
-  await expect(pane.getByRole('button', { name: 'Sign In…' })).toHaveCount(3);
+  await expect(mine).toContainText('Not signed in');
+  await expect(mine.getByRole('button', { name: 'Sign In…' })).toBeVisible();
+  // The factory's own is still signed in: a different account, untouched.
+  await expect(pane.locator('[data-account-row="factory:claude"]')).toContainText('Signed in as o•••@example.com');
 });
 
 test('an admin sees whose account the factory’s own Claude is, and signs it out after a confirm', async ({ page }) => {
@@ -153,13 +157,14 @@ test('an admin sees whose account the factory’s own Claude is, and signs it ou
   await openComputers(page);
   await page.locator('[data-factory]').getByRole('button', { name: 'Settings…' }).click();
   const pane = page.locator('[data-factory-settings]');
-  await expect(pane.getByText('Claude · Signed in as o•••@example.com')).toBeVisible();
+  const own = pane.locator('[data-account-row="factory:claude"]');
+  await expect(own).toContainText('The factory’s own · Claude');
+  await expect(own).toContainText('Signed in as o•••@example.com');
   await page.screenshot({ path: shot('08-own-sign-in-account') });
 
-  // Its row's Sign Out… (the first one in the pane is My Sign-Ins There's).
-  await pane.getByRole('button', { name: 'Sign Out…' }).last().click();
-  const confirm = page.getByRole('alertdialog', { name: 'Sign out of build-box’s Claude Max?' });
+  await own.getByRole('button', { name: 'Sign Out…' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Sign out of the factory’s own Claude?' });
   await expect(confirm).toContainText('o•••@example.com is signed out on build-box');
   await confirm.getByRole('button', { name: 'Sign Out', exact: true }).click();
-  await expect(pane.getByText('Claude · Not signed in')).toBeVisible();
+  await expect(own).toContainText('Not signed in');
 });

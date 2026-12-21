@@ -45,7 +45,7 @@ test('the invite card joins build-box, and Leave takes it away again', async ({ 
   // Joined: Sign In There, with your Claude already signed in on build-box.
   await expect(sheet.getByText('You’re in build-box')).toBeVisible();
   await expect(sheet.getByText('Sign In There')).toBeVisible();
-  await expect(sheet.getByText('Signed in there')).toBeVisible();
+  await expect(sheet.locator('[data-account-row="mine:claude"]')).toContainText('Signed in as a•••@example.com');
   await page.screenshot({ path: shot('03-sign-in-there') });
   await sheet.getByRole('button', { name: 'Done' }).click();
   await expect(card).toContainText('You’re in build-box');
