@@ -650,8 +650,8 @@ function TurnCard({
             // Sending it now, editing or moving it: the queue above the box.
             <div className={s.idle}>Starts when the current task finishes.</div>
           ) : null}
-          {/* Sign In runs Claude Code's own login: only for a Claude run (Codex says how to sign in on its card). */}
-          {limited && failure?.kind === 'signed_out' && (failure.runtime ?? 'claude') === 'claude' ? (
+          {/* Sign In runs Claude Code's own login here: only for a Claude run of this computer (Codex says how to sign in on its card; a factory's run names the factory, signed in there). */}
+          {limited && failure?.kind === 'signed_out' && !failure.on && (failure.runtime ?? 'claude') === 'claude' ? (
             <div className={s.limitActions}>
               <ActionsDropdown items={signInChoices(signIn, (url) => void openExternal(url))} align="start">
                 <Button size="small" icon="person" title="Sign in to Claude Code again; then the run picks up where it stopped">
@@ -659,7 +659,7 @@ function TurnCard({
                 </Button>
               </ActionsDropdown>
             </div>
-          ) : limited && failure?.kind === 'signed_out' && (failure.runtime === 'opencode' || failure.runtime === 'copilot' || failure.runtime === 'antigravity') ? (
+          ) : limited && failure?.kind === 'signed_out' && !failure.on && (failure.runtime === 'opencode' || failure.runtime === 'copilot' || failure.runtime === 'antigravity') ? (
             // OpenCode's model provider said no (a key expired, none set up), Copilot's GitHub sign-in did, or Antigravity's Google one: sign in in Terminal (`opencode auth login`, `copilot login`, `agy`), then Continue.
             <div className={s.limitActions}>
               <Button size="small" icon="person" onClick={() => void client.api.workbench.agentSignIn(failure.runtime!).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'))} title={failure.runtime === 'copilot' ? 'Sign in to GitHub in Terminal (copilot login), then Continue' : failure.runtime === 'antigravity' ? 'Sign in to Google in Terminal (agy), then Continue' : 'Add or renew a model provider in Terminal (opencode auth login), then Continue'}>

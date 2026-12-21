@@ -125,6 +125,11 @@ export class FactoryQueue {
   /** Parts of the queue on hold (health.ts: a full disk, a model server down, a sign-in out), by holdKey: why. */
   private readonly holds = new Map<string, string>();
 
+  /** The factory's name, as its members read it. */
+  get name(): string {
+    return this.deps.name;
+  }
+
   constructor(private readonly deps: FactoryQueueDeps) {
     const kept = this.read();
     this.computer = kept?.computer ?? newGate(COMPUTER_START, this.now);

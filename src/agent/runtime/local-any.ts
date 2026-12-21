@@ -68,8 +68,8 @@ export function openCodeLocal(wire: AgentWire, model: string, label: string): { 
 /** A run of Codex or OpenCode as it goes on a local endpoint; any other run as it is. */
 export async function onLocalAgent(runtime: string, input: AgentRunInput, resolve: (value: string | undefined) => LocalTarget | undefined, wireOf: (t: LocalTarget) => Promise<AgentWire> = (t) => agentWire(t)): Promise<AgentRunInput> {
   const value = input.model ?? input.place?.model;
-  if (!LOCAL_AGENTS.includes(runtime) || !parseLocalAgentModel(value)) return input;
-  const target = resolve(value);
+  if (!LOCAL_AGENTS.includes(runtime) || (!input.localTarget && !parseLocalAgentModel(value))) return input;
+  const target = input.localTarget ?? resolve(value);
   if (!target) throw new Error(GONE);
   const wire = await wireOf(target);
   // The endpoint's model takes no effort setting.

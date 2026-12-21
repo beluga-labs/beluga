@@ -313,6 +313,11 @@ const AHEAD_DIFF_MS = 10_000;
 export interface OwnPick {
   readonly model?: string;
   readonly effort?: Effort | 'auto';
+  /**
+   * Told the new conversation's id once it's made, before its first message goes: what must be true
+   * for that first run (a factory item's Runs With, BLG-1572) is set here, never after it started.
+   */
+  readonly made?: (id: string) => void;
 }
 
 /** A merge that met a conflict: the files, and the button that is there for it (B2-99: it named one that isn't). */
@@ -1834,6 +1839,7 @@ export class WorkspaceController {
    * Settings' (which keepDefaults gave it). Picking there never changes Settings.
    */
   private keepPick(id: string, pick: OwnPick): void {
+    pick.made?.(id);
     if (pick.model) this.deps.manager.setModel(id, pick.model);
     if (pick.effort) this.deps.manager.setEffort(id, pick.effort === 'auto' ? null : pick.effort);
     if (pick.model || pick.effort) this.show();

@@ -106,11 +106,15 @@ const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * A member's default on the factory, for work that comes with no choice (from Slack, a handed-over
- * job): their own sign-in when they have one there, else the factory's own, else a local model.
+ * job): their own sign-in when they have one there, else the factory's own, else a local model. A
+ * sign-in of the factory's that is known to be signed out (a factory with no Claude login of its
+ * own) gives way to a local model, which needs none.
  */
-export function defaultRunsWith(peer: PeerId, ctx: Pick<RunsWithContext, 'book' | 'settings' | 'runners'>): RunsWith | undefined {
+export function defaultRunsWith(peer: PeerId, ctx: Pick<RunsWithContext, 'book' | 'settings' | 'runners'> & Partial<Pick<RunsWithContext, 'kept'>>): RunsWith | undefined {
   for (const agent of ['claude', 'codex'] as const) if (memberSubscriptions(ctx.book, ctx.settings, agent, peer).length) return { kind: 'mine', agent };
-  const own = ctx.runners.find((r) => r.kind !== 'local') ?? ctx.runners.find((r) => r.kind === 'local');
+  const agents = ctx.runners.filter((r) => r.kind === 'subscription' || r.kind === 'key');
+  const signedIn = agents.find((r) => r.kind === 'key' || ctx.kept?.[r.id]?.signedIn !== false);
+  const own = signedIn ?? ctx.runners.find((r) => r.kind === 'local') ?? agents[0];
   return own ? { kind: 'factory', id: own.id } : undefined;
 }
 

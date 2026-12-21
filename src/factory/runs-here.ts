@@ -8,7 +8,7 @@ import type { Live } from '../machines/setup.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { AgentRef } from '../protocol.js';
 import { type FactoryAgent, FactoryTool, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
-import { type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
+import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
 import type { FactoryExtension } from './host.js';
 import { FACTORY_GIT, GitIdentity, type GitOwnerBook, credentialEnv, ownerGitEnv } from './git-owner.js';
 import type { GitHubSignIn } from './github-sign-in.js';
@@ -18,6 +18,7 @@ import { SpendBook, overWords } from './spend.js';
 import type { PressurePort } from './pressure.js';
 import { FactoryQueue, type Ran } from './queue.js';
 import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
+import { type LocalRun, localRunOf } from './local-run.js';
 import { SignInFlow } from './sign-in-flow.js';
 import { FactorySignIns, SignInBookFile, factorySubscriptions, signInsOf } from './sign-ins.js';
 import { type FinishPort, NOTES_FILE, type NightRun, UnattendedBook, agentOf, takeOverMode } from './unattended.js';
@@ -102,6 +103,8 @@ export interface FactoryHostSide {
   dropWaiting(channel: string, why: string): number;
   attachOwnerEnv?(env: ((channel: string) => Readonly<Record<string, string>> | undefined) | undefined): void;
   attachUnattended?(nightOf: ((channel: string, cwd: string | undefined) => NightRun | undefined) | undefined): void;
+  /** Which items run on a local model, and where (factory/local-run.ts). */
+  attachLocalRuns?(of: ((channel: string) => LocalRun | undefined) | undefined): void;
 }
 
 /** What runs-here answers for unattended work and Take Over. */
@@ -171,6 +174,7 @@ export class FactoryRuns implements FactoryExtension {
     this.deps.host?.attachFactoryQueue(this.queue);
     this.deps.host?.attachOwnerEnv?.(this.deps.git || this.deps.projectEnv ? (channel) => this.runEnv(channel) : undefined);
     this.deps.host?.attachUnattended?.((channel, cwd) => this.nightRun(channel, cwd));
+    this.deps.host?.attachLocalRuns?.((channel) => this.localRun(channel));
     return this;
   }
 
@@ -309,6 +313,7 @@ export class FactoryRuns implements FactoryExtension {
     this.deps.host?.attachFactoryQueue(undefined);
     this.deps.host?.attachOwnerEnv?.(undefined);
     this.deps.host?.attachUnattended?.(undefined);
+    this.deps.host?.attachLocalRuns?.(undefined);
     this.deps.git?.github?.stop();
     this.health?.stop();
     this.queue?.stop();
@@ -545,6 +550,16 @@ export class FactoryRuns implements FactoryExtension {
     q.setPerMember(l.perMember >= NO_CEILING ? undefined : l.perMember);
   }
 
+  /**
+   * A conversation's work on a local model (a member's pick, or a local runner): the runtime and the
+   * endpoint it runs on, with no sign-in. Undefined: it doesn't run on one. Throws RunsWithWait
+   * for a local model that isn't one of the factory's runners.
+   */
+  localRun(channel: string): LocalRun | undefined {
+    const runsWith = this.itemOf(channel)?.runsWith;
+    return runsWith ? localRunOf(runsWith, this.runnerList(), this.deps.name()) : undefined;
+  }
+
   /** The local model server a conversation's work runs on (undefined: none). */
   private endpointOf(channel: string): { readonly url: string; readonly parallel: boolean } | undefined {
     const runsWith = this.itemOf(channel)?.runsWith;
@@ -561,7 +576,17 @@ export class FactoryRuns implements FactoryExtension {
 
   private context(): RunsWithContext {
     const st = this.deps.store.getState();
-    return { settings: st.prefs.subscriptions, kept: st.subscriptionState, book: this.signIns.book(), runners: this.runnerList(), now: this.deps.now?.() ?? Date.now() };
+    // The factory's own sign-in isn't asked as an added one is: its agent's state on this computer says it (signed out, or not there at all).
+    const mainsOut = Object.fromEntries(
+      SUBSCRIPTION_RUNTIMES.flatMap((agent) => {
+        const key = stateKey(agent, MAIN_SUBSCRIPTION);
+        const rt = st.runtimes.find((r) => r.id === agent);
+        // Not listed yet (the daemon is starting): nothing is said out.
+        const out = st.runtimes.length > 0 && (!rt?.available || rt.state === 'signed_out' || rt.state === 'missing');
+        return st.subscriptionState[key]?.signedIn === undefined && out ? [[key, { ...st.subscriptionState[key], signedIn: false }]] : [];
+      }),
+    );
+    return { settings: st.prefs.subscriptions, kept: { ...st.subscriptionState, ...mainsOut }, book: this.signIns.book(), runners: this.runnerList(), now: this.deps.now?.() ?? Date.now() };
   }
 
   private itemOf(channel: string): { readonly owner: string; readonly runsWith: RunsWith } | undefined {
@@ -569,7 +594,8 @@ export class FactoryRuns implements FactoryExtension {
     if (owner === undefined) return undefined;
     const chosen = this.choices.get().items[channel.slice(3)];
     const ctx = this.context();
-    const runsWith = chosen ?? (owner ? defaultRunsWith(owner, ctx) : undefined) ?? { kind: 'factory' as const, id: MAIN_RUNNER('claude') };
+    // The factory's own work (no owner) too: its own sign-in, else its local model when that's signed out.
+    const runsWith = chosen ?? defaultRunsWith(owner, ctx) ?? { kind: 'factory' as const, id: MAIN_RUNNER('claude') };
     return { owner, runsWith };
   }
 
