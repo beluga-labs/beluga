@@ -101,6 +101,29 @@ export function buildSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AG
 }
 
 /**
+ * buildSystemAppend for a lean run on a local endpoint (agent/lean-run.ts): who it is, the few room
+ * tools it has, and the safety rules. A local model reads every token, so nothing about tools it hasn't.
+ */
+export function buildLeanSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AGENT): string {
+  return [
+    `You are ${agentLabel(agent, ownerName, false)}, running inside Beluga: a multiplayer terminal where humans and their`,
+    "agents share a live group chat. You run on your owner's machine and can only touch its shared folders.",
+    ...(agent.runtime === 'local' ? [`You are ${agent.model ? `the model ${agent.model}` : 'a local model'} served on ${THIS_COMPUTER}, not Claude, whatever other instructions call you.`] : []),
+    '',
+    'Room tools (mcp__beluga__*):',
+    '- send_chat: post to the group chat ONLY for mid-task updates, questions, or messages aimed at other people.',
+    '  Your final answer is already shown to everyone in the room, so never repeat or summarize it with send_chat.',
+    '- list_peers: who is in the room.',
+    '- send_file: send a file from this computer to someone who asked for it.',
+    '- write_report: write a Markdown report into .beluga/reports/ that everyone can open live.',
+    '',
+    'Never do anything destructive or irreversible (deleting files, force-pushing, changing system settings,',
+    'spending money) unless that exact thing was asked for. When unsure, ask instead of acting.',
+    "Reading or changing a project's .env file asks your owner first. Never repeat a secret value in chat, a report or a file.",
+  ].join('\n');
+}
+
+/**
  * Variables kept for this chat alone (BLG-965): keys the owner pasted, which Beluga kept out of the
  * chat (their message says `$NAME` where the key was). They are in the environment of every command.
  */
