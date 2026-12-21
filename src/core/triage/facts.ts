@@ -115,6 +115,14 @@ export function mutedByLater(state: LaterSource, channel: string, now = Date.now
   return state.prefs.notify.muteLater !== false && laterUntil(state, channel, now) !== undefined;
 }
 
+/** Whether you muted this conversation's asks (BLG-76): its record, or the record of the chat or plan that stands for it, says so. */
+export function mutedChat(state: TriageSource & { readonly triage?: Readonly<Record<string, ChatTriage>> }, channel: string): boolean {
+  const records = state.triage;
+  if (!records || !Object.values(records).some((r) => r.muted)) return false;
+  const key = triageKey(state, channel);
+  return key !== undefined && records[key]?.muted !== undefined;
+}
+
 /** The last thing the log holds of a conversation. */
 export const lastLogAt = (log: readonly LogItem[], channel: string): number | undefined => runsOf(log).get(channel)?.lastAt;
 

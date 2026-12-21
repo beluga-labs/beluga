@@ -42,6 +42,7 @@ const AUTO_SETTLE_MS = 60_000;
 const SAVE_DELAY_MS = 1_000;
 const FINAL: ReadonlySet<string> = new Set(['done', 'error', 'denied']);
 const OFF_MESSAGE = 'Chat categories are off. Turn them on in Settings.';
+const MUTE_REFUSED = "This conversation can't be muted. Turn off the card above the box in Settings › Notifications.";
 
 const Record_ = z.object({
   settled: z.object({ at: z.number(), why: z.enum(['you', 'pr_merged', 'merged_here', 'idle']), pr: z.number().optional() }).optional(),
@@ -53,6 +54,7 @@ const Record_ = z.object({
   lastAt: z.number().optional(),
   mergedHere: z.literal(true).optional(),
   shared: z.literal(true).optional(),
+  muted: z.object({ at: z.number() }).optional(),
 });
 
 export class TriageService {
@@ -126,6 +128,15 @@ export class TriageService {
   /** Show Again Now: the snooze ends early, with no reminder. */
   wake(channel: string): void {
     this.apply(this.keyOf(channel, 'any'), { kind: 'wake', at: this.now() });
+  }
+
+  /** Mute (BLG-76): the chat's asks leave the card above the box and go quiet everywhere, until unmute. With the categories on or off. */
+  mute(channel: string): void {
+    this.apply(this.keyOf(channel, 'any', MUTE_REFUSED), { kind: 'mute', at: this.now() });
+  }
+
+  unmute(channel: string): void {
+    this.apply(this.keyOf(channel, 'any', MUTE_REFUSED), { kind: 'unmute' });
   }
 
   setAutoSettle(channel: string, on: boolean): void {
@@ -462,10 +473,10 @@ export class TriageService {
   }
 
   /** The record that speaks for this chat, or why it can't be sorted. `any`: Remind Me Later, which needs no categories. */
-  private keyOf(channel: string, needs: 'categories' | 'any' = 'categories'): string {
+  private keyOf(channel: string, needs: 'categories' | 'any' = 'categories', none = 'This chat has no category.'): string {
     if (!this.on && needs === 'categories') throw new Error(OFF_MESSAGE);
     const key = triageKey(this.state(), channel);
-    if (!key) throw new Error('This chat has no category.');
+    if (!key) throw new Error(none);
     return key;
   }
 

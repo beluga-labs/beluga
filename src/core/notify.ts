@@ -13,7 +13,7 @@ import { allNeeds, needMatches } from '../companion/needs-you.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import { isExternalRequester } from './trust.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
-import { laterUntil, mutedByLater } from './triage/facts.js';
+import { laterUntil, mutedByLater, mutedChat } from './triage/facts.js';
 import { isQuietPlan } from './plans/owner.js';
 import { askedByOfChannel, ringsElsewhere } from '../machines/attention.js';
 import { decodeFailure } from '../shared/run-failure.js';
@@ -93,6 +93,11 @@ export function presenceQuiet(state: Pick<DomainState, 'network'>): boolean {
 export function remindLaterNotice(state: DomainState, e: Pick<NoticeEvent, 'kind' | 'channel'>, now = Date.now()): boolean {
   if (!e.channel) return false;
   return e.kind === 'needsYou' ? mutedByLater(state, e.channel, now) : laterUntil(state, e.channel, now) !== undefined;
+}
+
+/** About a conversation you muted (BLG-76): anything, your agent asking too, goes into the inbox already read, with no sound, banner or pop-up. */
+export function mutedNotice(state: Pick<DomainState, 'triage' | 'projects' | 'shared' | 'plans' | 'board' | 'sentinel' | 'prefs'>, e: Pick<NoticeEvent, 'channel' | 'plan'>): boolean {
+  return (e.channel !== undefined && mutedChat(state, e.channel)) || (e.plan !== undefined && mutedChat(state, `plan:${e.plan}`));
 }
 
 /** Where what waits for you lives (companion/needs-you.ts reads these). */
@@ -603,7 +608,7 @@ export class Notifier {
       }
       const { kind, tag, ref, title, body, channel, plan, planTask, need, key } = e;
       // A plan's task speaking quietly: it's in the inbox under the plan, already read.
-      const hushed = remindLaterNotice(state, e, this.now());
+      const hushed = remindLaterNotice(state, e, this.now()) || mutedNotice(state, e);
       const read = Boolean(e.quiet && plan) || hushed;
       // Work another device asked for says who asked and where it runs (BLG-1341).
       const askedBy = askedByOfChannel(state, channel);

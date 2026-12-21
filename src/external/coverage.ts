@@ -29,6 +29,7 @@ const REASONS = {
     TAKE_OVER: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.',
     RUN_NOW: 'Run now on a waiting test or build is the person’s pick, at the screen: it lets that run skip the queue.',
     MERGE_CHAT: 'Which older chat is a friend’s is the person’s own call, in that friend’s conversation menu (BLG-1480).',
+    MUTE: 'Muting a chat’s asks is the person’s own call, on the card above the box (BLG-76): an agent never hides what it asks.',
     HOLD_UPDATES: 'Keeping a friend’s sealed updates uses this computer’s disk for them: the person’s own call, in that friend’s conversation menu (BLG-1482).',
   },
   grant: {
@@ -97,7 +98,7 @@ const REASONS = {
 /** Each refusal's kind, by its words: tests/external-parity.test.ts holds every refused row to one. */
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
-const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, HOLD_UPDATES } = REASONS.approval;
+const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, MUTE, HOLD_UPDATES } = REASONS.approval;
 const { GRANTS, CHROME, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_MAILBOX, FACTORY_START } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS, FACTORY_RUNNERS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
@@ -787,6 +788,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'triage.snooze': 'covered',
   'triage.wake': 'covered',
   'triage.setAutoSettle': 'covered',
+  'triage.mute': { refused: MUTE },
+  'triage.unmute': { refused: MUTE },
   'issues.openPull': 'ui_only',
   'files.version': 'gated',
   'files.localImage': 'ui_only',
