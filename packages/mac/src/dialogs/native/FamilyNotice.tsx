@@ -1,5 +1,5 @@
 import { type ReactElement, useEffect, useState } from 'react';
-import { lossWords, threadsGo } from '@beluga/shared/threads.js';
+import { familyWord, lossWords, threadsGo } from '@beluga/shared/threads.js';
 import type { DeleteLoss, DeletePlan } from '@beluga/workspaces/types.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { useApi, useApp } from '../../lib/beluga.js';
@@ -15,6 +15,8 @@ export interface FamilyNotice {
   readonly box: ReactElement | null;
   /** Deleting their threads loses work (uncommitted files, commits pushed nowhere), or Beluga could not tell. */
   readonly loses: boolean;
+  /** What to call them: "threads", "worktrees"… */
+  readonly word: string;
   /** Every thread is checked, or the check took too long and the box says which ones are not. */
   readonly checked: boolean;
   /** The threads that the box names: what a delete must say you were told of (WorkspaceController.remove). */
@@ -42,8 +44,9 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
     if (loss === undefined) return done ? [{ ...t, loss: undefined }] : [];
     return loss === 'unknown' ? [{ ...t, loss: undefined }] : loss.files || loss.unpushed ? [{ ...t, loss }] : [];
   });
+  const word = familyWord({ ...family, count: Math.max(2, family.count), worktrees: family.worktrees === family.count ? Math.max(2, family.count) : family.worktrees });
   const one = typeof picked === 'string' || picked.length === 1;
-  if (!family.count && !family.handmade.length && !asked.length) return { box: null, loses: false, checked: true, told: [] };
+  if (!family.count && !family.handmade.length && !asked.length) return { box: null, loses: false, word, checked: true, told: [] };
   const hand = family.handmade.length;
   const box = (
     <div data-family-notice="">
@@ -51,7 +54,7 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
       {losses.length ? (
         <>
           <p>
-            <strong>{family.own.length ? 'Work you would lose:' : 'Work you would lose in these threads:'}</strong>
+            <strong>{family.own.length ? 'Work you would lose:' : `Work you would lose in these ${word}:`}</strong>
           </p>
           <ul className={s.subjects}>
             {losses.map((t) => (
@@ -62,13 +65,13 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
           </ul>
         </>
       ) : null}
-      {done ? null : <p className={s.muted}>{family.own.length ? 'Checking the worktrees for work that would be lost…' : 'Checking the threads for work that would be lost…'}</p>}
+      {done ? null : <p className={s.muted}>{family.own.length ? 'Checking the worktrees for work that would be lost…' : `Checking the ${word} for work that would be lost…`}</p>}
       {hand ? (
         <p>{`${hand === 1 ? 'One worktree in the chat’s folder goes' : `${hand} worktrees in the chat’s folder go`} too. Branches stay, and one with work of yours in it is kept.`}</p>
       ) : null}
     </div>
   );
-  return { box, loses: losses.length > 0, checked: done, told: losses.map((t) => t.id) };
+  return { box, loses: losses.length > 0, word, checked: done, told: losses.map((t) => t.id) };
 }
 
 /**
