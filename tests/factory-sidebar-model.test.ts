@@ -177,11 +177,35 @@ describe('the sidebar’s Factories section (BLG-1629)', () => {
     expect(factoryGroupsOf([full], [], marks, factoryMachineId)).toEqual([{ factory: full, mine: [], others: [] }]);
   });
 
-  it('leaves factories out of your own lists unless you ask for them there', () => {
-    const mini = { ...src, machine: { ...box, id: MINI } };
+  describe('project work on a factory is in both places (project-work-both-places)', () => {
     const isFactory = (id: string): boolean => id === BOX;
-    expect(ownListSources([source, mini], isFactory, false).map((s) => s.machine.id)).toEqual([MINI]);
-    expect(ownListSources([source, mini], isFactory, true).map((s) => s.machine.id)).toEqual([BOX, MINI]);
+    const own = (withMine: boolean) => ownListSources([source], isFactory, withMine);
+    const bob = { name: 'bob-api-local', origin: 'https://github.com/team/bob-api' };
+
+    it('shows a project chat on a factory under its project, with the factory’s mark', () => {
+      const rows = remoteWorkIn(bob, own(false));
+      expect(rows.map((t) => t.item.id)).toEqual(['c-mine', 'w-mia']);
+      expect(marks.get(`${BOX}/c-mine`)).toMatchObject({ factory: FACTORY, factoryName: 'build-box', person: ME });
+    });
+
+    it('also shows it in the factory’s group', () => {
+      expect(group!.mine.map((r) => r.item.id)).toContain('c-mine');
+    });
+
+    it('keeps a chat with no project out of your own Chats while the switch is off, in the factory’s group only', () => {
+      expect(remoteChats(own(false))).toEqual([]);
+      expect(group!.mine.map((r) => r.item.id)).toContain('c-new');
+    });
+
+    it('shows a chat with no project in your own Chats too when Show Factory Work With My Own is on', () => {
+      expect(remoteChats(own(true)).map((t) => t.item.id)).toEqual(['c-new']);
+      expect(remoteWorkIn(bob, own(true)).map((t) => t.item.id)).toEqual(['c-mine', 'w-mia']);
+    });
+
+    it('leaves your own computers’ lists as they are', () => {
+      const mini = { ...src, machine: { ...box, id: MINI } };
+      expect(ownListSources([mini], isFactory, false)).toEqual([mini]);
+    });
   });
 
   it('folds Others’ until opened, and remembers each factory’s folds apart', () => {

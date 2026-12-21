@@ -7,6 +7,7 @@ import { useRemoteSources } from '../../machines/use-remote.js';
 import { useFactories } from '../join/factories.js';
 import { meOn } from '@beluga/shared/factory.js';
 import { usePlaceFilter } from './place-filter.js';
+import { usePlaces } from '../../machines/places.js';
 import { ownListSources } from './factory-groups.js';
 import { type FactoryMark, HERE, ME, type Named, type PlaceFilter, factoryListItems, factorySource, peopleOf, placeShows } from './sidebar-model.js';
 
@@ -38,6 +39,7 @@ export function useSidebarWork(): SidebarWork {
   const factories = useFactories();
   const filter = usePlaceFilter();
   const withMine = usePrefs().factoryWorkWithMine;
+  const placeList = usePlaces();
   return useMemo(() => {
     const marks = new Map<string, FactoryMark>();
     const isFactory = (machine: string): boolean => factoryOn(factories, machine) >= 0;
@@ -48,14 +50,14 @@ export function useSidebarWork(): SidebarWork {
       return { src, factory, turned };
     });
     const factorySources = turnedAll.flatMap((x) => (x.turned ? [x.turned.source] : []));
-    const own = new Set(ownListSources(raw, isFactory, withMine));
-    const sources = turnedAll.filter((x) => own.has(x.src)).map(({ src, factory, turned }) => {
-      const source = turned?.source ?? src;
-      const place = factory?.id ?? src.machine.id;
+    const own = ownListSources(turnedAll.map((x) => x.turned?.source ?? x.src), isFactory, withMine);
+    const sources = own.map((source) => {
+      const factory = factories[factoryOn(factories, source.machine.id)];
+      const place = factory?.id ?? source.machine.id;
       if (!source.snapshot) return source;
       const projects = source.snapshot.projects.flatMap((p) => {
         const work = p.workspaces.filter((w) => w.kind !== 'main');
-        const kept = p.workspaces.filter((w) => w.kind === 'main' || placeShows(filter, { place, person: turned?.marks.get(w.id)?.person ?? ME }));
+        const kept = p.workspaces.filter((w) => w.kind === 'main' || placeShows(filter, { place, person: marks.get(`${source.machine.id}/${w.id}`)?.person ?? ME }));
         // A project whose rows all went goes too; one with none to begin with stays as it was.
         if (work.length && kept.every((w) => w.kind === 'main')) return [];
         if (!work.length && !placeShows(filter, { place, person: ME })) return [];
@@ -63,15 +65,12 @@ export function useSidebarWork(): SidebarWork {
       });
       return { ...source, snapshot: { ...source.snapshot, projects } };
     });
-    const places: Named[] = [
-      { id: HERE, label: `This ${computerTitle()}` },
-      ...raw.filter((s) => factoryOn(factories, s.machine.id) < 0).map((s) => ({ id: s.machine.id, label: s.machine.name })),
-      ...(withMine ? factories.map((f) => ({ id: f.id, label: f.name })) : []),
-    ];
+    // The place model (BLG-1637): a factory is picked by its own id, as its rows' marks name it.
+    const places: Named[] = placeList.map((p) => (p.kind === 'here' ? { id: HERE, label: `This ${computerTitle()}` } : { id: p.factoryId ?? p.id, label: p.name }));
     // Off, no factory's rows are in your own lists: no one else to pick either.
-    const people = withMine ? peopleOf(factories, (f) => meOn(f)) : peopleOf([], () => undefined);
+    const people = peopleOf(factories, (f) => meOn(f));
     return { sources, factorySources, marks, places, people, factories, filter };
-  }, [raw, factories, filter, withMine]);
+  }, [raw, factories, filter, withMine, placeList]);
 }
 
 /** Your computers' sources without the factories (Work and Sentinel list a factory's own items instead). */
