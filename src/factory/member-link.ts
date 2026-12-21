@@ -61,6 +61,8 @@ const HEARTBEAT_MAX_MS = 60_000;
 const PONG_MS = 10_000;
 /** Closes that won't change by trying again: no longer a member (4010), another protocol (4004), unexpected hello (4001). The next call tries once. */
 const FINAL_CODES: ReadonlySet<number> = new Set([4001, 4004, 4010]);
+/** What a member hears once the factory let them go (4010), until a link opens again (BLG-1670). */
+export const NOT_A_MEMBER = 'You are no longer a member of this factory.';
 /** Caps (BLG-1677): calls in flight or waiting for a link, and the biggest frame taken from the factory. */
 export const MAX_CALLS = 100;
 export const MAX_FRAME_CHARS = 4 * 1024 * 1024;
@@ -100,6 +102,8 @@ export class FactoryLink {
   private beat?: NodeJS.Timeout;
   private beatMs = 0;
   private pongTimer?: NodeJS.Timeout;
+  /** The factory said no for good (4010): the next call tries once, and fails with this at once if it can't link. */
+  private finalWhy?: string;
 
   constructor(private readonly opts: FactoryLinkOptions) {}
 
@@ -197,8 +201,10 @@ export class FactoryLink {
     try {
       socket = await this.opts.open();
     } catch (err) {
-      this.dropped();
-      throw err;
+      // Let go by the factory: its firewall now refuses the dial; say why at once, no retries.
+      const why = this.finalWhy;
+      this.dropped(why !== undefined);
+      throw why ? new Error(why) : err;
     }
     this.stats.links++;
     return new Promise((resolve, reject) => {
@@ -229,6 +235,7 @@ export class FactoryLink {
           clearTimeout(timer);
           this.socket = socket;
           this.failures = 0;
+          this.finalWhy = undefined;
           this.v = -1;
           this.resyncing = false;
           this.startBeat(socket);
@@ -244,7 +251,8 @@ export class FactoryLink {
       });
       socket.once('close', (code) => {
         clearTimeout(timer);
-        if (!welcomed) reject(new Error('The factory closed the link'));
+        if (code === 4010) this.finalWhy = NOT_A_MEMBER;
+        if (!welcomed) reject(new Error(this.finalWhy ?? 'The factory closed the link'));
         if (this.socket === socket) {
           this.socket = undefined;
           this.stopBeat();
@@ -329,7 +337,7 @@ export class FactoryLink {
 
   /** The link went (or never came): calls in flight fail, the factory shows Reconnecting, and it links again later (not when the factory said no for good). */
   private dropped(final = false): void {
-    this.failAll('The factory closed the link');
+    this.failAll(this.finalWhy ?? 'The factory closed the link');
     this.v = -1;
     this.resyncing = false;
     if (this.closed) return;
@@ -337,7 +345,7 @@ export class FactoryLink {
     if (final) {
       for (const w of this.waiting.splice(0)) {
         clearTimeout(w.timer);
-        w.reject(new Error('The factory closed the link'));
+        w.reject(new Error(this.finalWhy ?? 'The factory closed the link'));
       }
       return;
     }

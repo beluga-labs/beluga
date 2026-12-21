@@ -592,6 +592,9 @@ export interface FactoryHostExtras {
   readonly teamSlack?: () => { readonly botToken: string; readonly appToken: string } | undefined;
 }
 
+/** How long Leave waits for the factory to hear it before forgetting it here. */
+const LEAVE_WAIT_MS = 5_000;
+
 export function factoryHost(here: FactoryHere | undefined, mine: Memberships | undefined, extras: FactoryHostExtras = {}): FactoryHost {
   const { taskHere, teamSlack } = extras;
   const own = (fid: unknown): FactoryHere => {
@@ -648,11 +651,17 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
         }
         case 'factory.leave': {
           const record = mine?.factories().find((x) => x.cert.device === fid);
-          if (record) return void mine!.forgetFactory(deviceId(record.cert));
+          if (record && mine) {
+            // The factory hears it first (BLG-1670): it hands your work to an admin and closes your links.
+            // It closes this link as it does, so the answer may never come; an offline factory is forgotten here anyway.
+            await Promise.race([mine.callFactory(deviceId(record.cert), 'factory.leave', args).catch(() => undefined), new Promise((r) => setTimeout(r, LEAVE_WAIT_MS).unref?.())]);
+            return void mine.forgetFactory(deviceId(record.cert));
+          }
           const f = own(fid);
           const by = currentAsker();
           if (by?.kind !== 'member') throw new Error('Leave a factory from your app.');
-          return void f.members.leave(by.id);
+          // As a removal: their items go to an admin, their sign-ins and queued work go (BLG-1542).
+          return void f.remove(by.id);
         }
         case 'factory.invite':
           return own(fid).invite();

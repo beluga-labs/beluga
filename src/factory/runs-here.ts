@@ -673,6 +673,9 @@ export class FactoryRuns implements FactoryExtension {
     const ctx = this.context();
     // The factory's own work (no owner) too: its own sign-in, else its local model when that's signed out.
     const runsWith = chosen ?? defaultRunsWith(owner, ctx) ?? { kind: 'factory' as const, id: MAIN_RUNNER('claude') };
+    // A member's own sign-in, once it's what their work runs with, stays its pick (BLG-1671): signed out
+    // later, it waits for theirs and never moves to the factory's own account by itself.
+    if (!chosen && owner && runsWith.kind === 'mine') this.setRunsWith(channel.slice(3), runsWith);
     return { owner, runsWith };
   }
 
