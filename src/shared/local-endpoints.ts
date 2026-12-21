@@ -7,6 +7,8 @@
  */
 import type { RuntimeModel } from './agent-runtimes.js';
 import { THIS_COMPUTER } from './assistant.js';
+import type { AgentRef } from '../protocol.js';
+import { isGenericLabel, localSpeaker } from './agent-label.js';
 
 /** The runtime id local endpoints run under (see agent-runtimes.ts KNOWN_RUNTIMES). */
 export const LOCAL_RUNTIME = 'local';
@@ -102,7 +104,7 @@ export function localModels(endpoints: readonly EndpointChoice[]): RuntimeModel[
     if (!models.length) return [{ value: localModelValue(e.id, '-'), label: e.label, description: why ?? '', why: why ?? 'No models' }];
     return models.map((m) => ({
       value: localModelValue(e.id, m),
-      label: `${e.label} · ${m}`,
+      label: localSpeaker(e.label, m),
       description: why ?? 'Runs on your endpoint; answers depend on the model',
       efforts: [],
       ...(why ? { why } : {}),
@@ -160,4 +162,17 @@ export function localAgentModels(endpoints: readonly EndpointChoice[]): RuntimeM
       const why = r.why ?? (e.openai ? undefined : CLAUDE_CODE_ONLY);
       return [{ value, label: r.label, description: LOCAL_AGENT_GROUP, efforts: [], ...(why ? { why } : {}) }];
     });
+}
+
+/**
+ * An agent on a local endpoint of this computer, named by where its model lives and the model
+ * ("Lucebox · Qwen3.8 Flash Next"), so a chat never says "Claude" or "Local model" for it. A name
+ * its owner chose stays; any other agent is returned as it is.
+ */
+export function namedLocal(ref: AgentRef, endpoints: readonly Pick<EndpointChoice, 'id' | 'label'>[]): AgentRef {
+  if (!isGenericLabel(ref)) return ref;
+  const parsed = ref.runtime === LOCAL_RUNTIME ? parseLocalModel(ref.model) : LOCAL_AGENTS.includes(ref.runtime) ? parseLocalAgentModel(ref.model) : undefined;
+  if (!parsed) return ref;
+  const endpoint = endpoints.find((e) => e.id === parsed.id);
+  return { ...ref, label: localSpeaker(endpoint?.label ?? parsed.id, parsed.model) };
 }

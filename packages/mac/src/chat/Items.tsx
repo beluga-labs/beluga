@@ -63,7 +63,7 @@ import { shortcutKeys } from '../lib/shortcuts.js';
 import { revealTerminal } from '../lib/panel.js';
 import { claimShell } from '../lib/ws-shells.js';
 import { globalShellId, globalShellNumber, isGlobalShell } from '@beluga/shared/terminal-keys.js';
-import { useOwnerWhy } from '../factory/item/use-factory-item.js';
+import { useFactoryModelMark, useOwnerWhy } from '../factory/item/use-factory-item.js';
 
 type AgentItem = Extract<LogItem, { type: 'agent' }>;
 type ChatItem = Extract<LogItem, { type: 'chat' }>;
@@ -421,6 +421,7 @@ function FromChatCard({ origin, text }: { origin: ChatOrigin; text: string }) {
 
 function TurnHead({ item, part, mine }: { item: AgentItem; part: TurnPart; mine: boolean }) {
   const prefs = usePrefs();
+  const factoryMark = useFactoryModelMark(item.agent);
   const steps = useDisclosure(`${item.channel}/${item.id}`);
   const running = isRunning(item.status) && item.status !== 'queued';
   const folded = item.status === 'done' && Boolean(item.text) && prefs.doneSteps === 'fold' && !steps.shown;
@@ -429,7 +430,7 @@ function TurnHead({ item, part, mine }: { item: AgentItem; part: TurnPart; mine:
   return (
     <div className={cx(s.message, s.agent, s.turnHead)} data-turn={item.status} data-turn-part="head">
       <div className={s.gutter}>
-        <Avatar name={agentName(item.agent)} id={item.owner} claude agent={item.agent} size={26} />
+        <Avatar name={agentName(item.agent)} id={item.owner} claude agent={item.agent} mark={factoryMark} size={26} />
       </div>
       <div className={s.body}>
         <div className={s.meta}>
@@ -524,6 +525,7 @@ function TurnCard({
   answering: TaskRunMark | undefined;
 }) {
   // A steered message's card waiting for Claude's next step (or for its step to stop) isn't a turn at work: a note.
+  const factoryMark = useFactoryModelMark(item.agent);
   const waitingNote = item.text === READS_AFTER_STEP || item.text === STOPPING_FOR;
   const running = isRunning(item.status) && item.status !== 'queued' && !waitingNote;
   const st = statusOf(item);
@@ -582,7 +584,7 @@ function TurnCard({
     <ActionsContext items={() => messageItems({ ...menu, text: item.text, lead })}>
       <div className={cx(s.message, s.agent)} data-turn={item.status} data-turn-part={part ? 'tail' : undefined}>
         <div className={s.gutter}>
-          <Avatar name={agentName(item.agent)} id={item.owner} claude agent={item.agent} size={26} />
+          <Avatar name={agentName(item.agent)} id={item.owner} claude agent={item.agent} mark={factoryMark} size={26} />
         </div>
         <div className={s.body}>
           <div className={s.meta}>

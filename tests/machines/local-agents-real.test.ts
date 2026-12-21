@@ -10,6 +10,7 @@ import type { AgentRunInput } from '../../src/agent/types.js';
 import { ModelsHere } from '../../src/machines/models-here.js';
 import { endpointIdFor, localAgentModels, localAgentValue } from '../../src/shared/local-endpoints.js';
 import { cleanup, paired, runCleanup, startTestnet, stopTestnet } from './real-pair.js';
+import { localSpeaker } from '../../src/shared/agent-label.js';
 
 /**
  * Codex and OpenCode on a computer's Ollama, for real (BLG-1533): a paired computer's models used
@@ -59,7 +60,7 @@ describe.skipIf(!real)('Codex and OpenCode on a computer’s Ollama, for real', 
     const view = await models.useHere(added.id);
     const value = localAgentValue(view.endpointId, MODEL);
     // Under Codex and OpenCode, Local models: its Ollama speaks OpenAI's format, so it can be picked.
-    expect(localAgentModels(local.choices()).find((r) => r.value === value)).toMatchObject({ label: `linux-box’s models · ${MODEL}`, description: 'Local models' });
+    expect(localAgentModels(local.choices()).find((r) => r.value === value)).toMatchObject({ label: localSpeaker('linux-box’s models', MODEL), description: 'Local models' });
     expect(localAgentModels(local.choices()).find((r) => r.value === value)?.why).toBeUndefined();
 
     const cwd = mkdtempSync(path.join(os.tmpdir(), 'local-agent-'));

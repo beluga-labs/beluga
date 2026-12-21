@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { type CcSession, outsideSessions, sessionsIn } from '@beluga/core/claude-code/model.js';
+import { type CcSession, outsideSessions, sessionAppLine, sessionsIn } from '@beluga/core/claude-code/model.js';
 import { useNow } from '../chat/Items.js';
 import { Icon } from '../components/Icon.js';
 import { Button, Dot, cx } from '../components/ui.js';
@@ -39,7 +39,7 @@ export function LiveStrip({ workspaceId }: { workspaceId: string }) {
     <div className={s.liveStrip} role="region" aria-label="Claude Code in this folder">
       <button type="button" className={s.liveLead} onClick={() => openActivity(client, session.id)} title={`${session.title} · ${st.label}`}>
         {st.tone === 'claude' ? <Dot tone="claude" live /> : <Dot tone={st.tone === 'ok' ? 'ok' : 'muted'} />}
-        <span className={s.liveName}>Claude Code</span>
+        <span className={s.liveName}>{sessionAppLine(session)}</span>
         <span className={s.liveTitle}>{session.title}</span>
         <span className={cx(s.liveState, s[`tone_${st.tone}`])}>{running ? `${running} running` : st.label}</span>
       </button>

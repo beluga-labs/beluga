@@ -10,6 +10,7 @@ import { endpointEnv } from '../../src/agent/runtime/local.js';
 import { ModelsHere } from '../../src/machines/models-here.js';
 import { endpointIdFor, localModelValue, localModels } from '../../src/shared/local-endpoints.js';
 import { cleanup, paired, runCleanup, startTestnet, stopTestnet } from './real-pair.js';
+import { localSpeaker } from '../../src/shared/agent-label.js';
 
 /**
  * A computer's Ollama on this Mac, for real (BLG-1532): a headless Beluga paired with the real CLI,
@@ -65,7 +66,7 @@ describe.skipIf(!real)('a computer’s models on this Mac, for real', () => {
     expect(choice?.found).toContain(MODEL);
     // The Local model rows of the picker, which thread_status lists too.
     const value = localModelValue(view.endpointId, MODEL);
-    expect(localModels(local.choices()).find((r) => r.value === value)).toMatchObject({ label: `linux-box’s models · ${MODEL}` });
+    expect(localModels(local.choices()).find((r) => r.value === value)).toMatchObject({ label: localSpeaker('linux-box’s models', MODEL) });
     expect(localModels(local.choices()).find((r) => r.value === value)?.why).toBeUndefined();
 
     // Without the key, the port says no.

@@ -102,8 +102,8 @@ describe('Codex and OpenCode on a local endpoint (BLG-1533)', () => {
     await local.look();
     const rows = localAgentModels(local.choices());
     expect(rows).toEqual([
-      { value: 'local:box/qwen3-coder', label: 'build-box’s models · qwen3-coder', description: 'Local models', efforts: [] },
-      { value: 'local:glm/glm-4.6', label: 'GLM · glm-4.6', description: 'Local models', efforts: [], why: CLAUDE_CODE_ONLY },
+      { value: 'local:box/qwen3-coder', label: 'Build-box · Qwen3 Coder', description: 'Local models', efforts: [] },
+      { value: 'local:glm/glm-4.6', label: 'GLM · GLM 4.6', description: 'Local models', efforts: [], why: CLAUDE_CODE_ONLY },
     ]);
     expect(local.resolve('local:box/qwen3-coder')).toMatchObject({ id: 'box', model: 'qwen3-coder', baseUrl: 'http://ollama.test' });
     // Their own section, after the tool's own models.
