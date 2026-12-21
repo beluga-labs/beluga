@@ -610,7 +610,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'plans.setPaused': 'covered',
   'plans.archive': 'covered',
   'plans.restore': 'covered',
-  'plans.clearRequests': { refused: APPROVALS },
+  'plans.clearRequests': 'gated',
   'plans.setParallel': 'covered',
   'plans.setTestsAt': 'covered',
   'plans.setWorkAgent': 'covered',
