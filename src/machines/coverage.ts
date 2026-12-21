@@ -551,6 +551,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'board.remove': 'drive',
   'board.setAgent': 'drive',
   'board.start': 'drive',
+  'board.moveTo': 'drive',
   'board.archive': 'drive',
   'board.archiveDone': 'drive',
   'board.unarchive': 'drive',

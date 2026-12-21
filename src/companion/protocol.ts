@@ -1129,6 +1129,8 @@ export const TaskPageView = TaskSummary.extend({
    */
   agent: AgentRefView.optional(),
   agents: AgentPickerView.optional(),
+  /** BLG-1666: its work runs on another computer or a factory (its name, the model, moving now); none: here. An older Mac leaves it out. */
+  runsOn: z.object({ name: z.string().max(200), model: z.string().max(200).optional(), moving: z.boolean().optional() }).optional(),
 });
 export type TaskPageView = z.infer<typeof TaskPageView>;
 

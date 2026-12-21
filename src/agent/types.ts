@@ -430,7 +430,7 @@ export interface BoardTools {
     readonly due?: string;
   }): string;
   /** Start a task (as the app's Start): a worktree of its own, in the repo it runs in, with your agent working it. Your own runs only. */
-  start(key: string): Promise<string>;
+  start(key: string, opts?: { /** A place's name or id (a computer of yours, a factory you're in), or `here` (BLG-1666). */ readonly place?: string; /** The model its agent runs (on a factory with a local model: that model). */ readonly model?: string }): Promise<string>;
   /** A board of its own covering a few repos (their names); its key prefix made from its name unless given. */
   createBoard(input: { readonly name: string; readonly repos: readonly string[]; readonly prefix?: string }): string;
   update(

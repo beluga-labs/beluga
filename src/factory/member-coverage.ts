@@ -547,6 +547,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'board.remove': 'owner',
   'board.setAgent': 'owner',
   'board.start': 'owner',
+  'board.moveTo': 'owner',
   'board.archive': 'owner',
   'board.archiveDone': 'owner',
   'board.unarchive': 'owner',
