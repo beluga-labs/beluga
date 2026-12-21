@@ -1,5 +1,6 @@
 import { namingFor } from '../../shared/naming.js';
 import { milestoneAway } from '../../machines/milestone-places.js';
+import { taskPlaces } from '../../machines/task-places.js';
 import { reportBackOf } from '../chat-work/launch.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -89,6 +90,8 @@ export function launchBoard(host: BoardHost): () => void {
     startedFrom: (worktree, from) => reportBackOf(session)?.started(worktree, from),
     // A task started in Advanced Planning: its worktree is a draft plan's home.
     planHere: (channel) => void needPlans(session).here(channel),
+    // A task started on, or moved to, one of your computers or a factory (BLG-1666).
+    ...(host.demo ? {} : { places: taskPlaces(session) }),
     // Tasks whose worktree went before their pull request merged still go Done (the demo has no GitHub).
     ...(host.demo
       ? {}

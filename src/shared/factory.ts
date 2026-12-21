@@ -309,6 +309,8 @@ export const FactoryItem = z
     draftPr: z.boolean().optional(),
     /** How its last unattended run ended, until someone takes it over (BLG-1541). */
     ended: z.object({ state: z.enum(['done', 'stuck', 'waiting', 'failed']), why: z.string().max(400).optional(), pr: z.string().url().max(400).optional() }).strict().optional(),
+    /** Kept on the factory (BLG-1669): its owner asked to, or removing it would lose work (why). Remove takes it away. */
+    kept: z.object({ why: z.string().max(200) }).strict().optional(),
   })
   .strict();
 export type FactoryItem = z.infer<typeof FactoryItem>;

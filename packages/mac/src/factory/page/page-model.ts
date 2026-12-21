@@ -71,7 +71,12 @@ export interface WorkRow {
   readonly watchOnly: boolean;
   /** Running now, in words: "Running with qwen3-coder:30b on lucebox", or "Running now" when the queue doesn't say with what. */
   readonly running?: string;
+  /** Kept on the factory (BLG-1669): "Kept on lucebox: it has commits not pushed". */
+  readonly kept?: string;
 }
+
+/** A kept item's words (BLG-1669): where, and why when Beluga kept it for you. */
+export const keptLine = (factoryName: string, why: string): string => (why === 'you kept it' ? `Kept on ${factoryName}` : `Kept on ${factoryName}: ${why}`);
 
 /**
  * The factory's chats and worktrees you may see (the factory's rule, seesOn), yours first, each with
@@ -97,6 +102,7 @@ export function factoryWork(f: Pick<FactoryView, 'you' | 'members' | 'items' | '
         access: it.owned.access,
         watchOnly: !mayWork(it.owned, me ?? ''),
         ...(running ? { running } : {}),
+        ...(it.kept ? { kept: keptLine(f.name, it.kept.why) } : {}),
       };
     });
   return [...rows.filter((r) => r.mine), ...rows.filter((r) => !r.mine)];

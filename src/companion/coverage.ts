@@ -68,6 +68,7 @@ export const PHONE: Record<Method, Side> = {
   'host.stopRun': 'phone',
   // Stop one child thread: like Stop, phone-sized.
   'threads.stop': 'phone',
+  'threads.turn': 'mac',
   'threads.stopAll': 'phone',
   'host.cancelQueued': 'phone',
   'host.reorderQueued': 'mac',
@@ -574,6 +575,7 @@ export const PHONE: Record<Method, Side> = {
   'board.remove': 'mac',
   // Start a task in a new worktree (with Claude on it), as the Mac's Start does.
   'board.start': 'phone',
+  'board.moveTo': 'mac',
   // Who works a task from its next start (BLG-498): a pick from a list, as the Mac's task page has it.
   'board.setAgent': 'phone',
   'board.settleGone': 'mac',
@@ -817,6 +819,7 @@ export const PHONE: Record<Method, Side> = {
   'machines.upload.put': 'mac',
   'machines.download.piece': 'mac',
   'machines.exec': 'mac',
+  'machines.runThere': 'mac',
   'machines.ask': 'mac',
   'machines.ask.wait': 'mac',
   'machines.ask.stop': 'mac',

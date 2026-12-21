@@ -376,7 +376,8 @@ export interface ThreadTools {
   status(input: { readonly id?: string; readonly waitSec?: number }): Promise<string>;
   /** A promise when the thread was archived: Beluga restores it first. */
   message(input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string | Promise<string>;
-  stop(input: { readonly id: string; readonly reason?: string }): string;
+  /** A promise for a thread on another place (BLG-1683): it's stopped there. */
+  stop(input: { readonly id: string; readonly reason?: string }): string | Promise<string>;
   /** Archive a thread under this chat, with the threads under it (lossless). */
   archive(input: { readonly id: string }): Promise<string>;
   /** Delete a thread under this chat for good, with the threads under it. `discard`: also when that loses work. */
@@ -392,6 +393,10 @@ export interface ThreadStartInput {
   readonly base?: string;
   readonly plan?: boolean;
   readonly key?: string;
+  /** Where it runs (BLG-1667): a place's name or id (one of your computers, a factory), or `here` (none: here). */
+  readonly place?: string;
+  /** The model it runs (a factory's local model too); same as agent.model. */
+  readonly model?: string;
 }
 
 /**
@@ -430,7 +435,7 @@ export interface BoardTools {
     readonly due?: string;
   }): string;
   /** Start a task (as the app's Start): a worktree of its own, in the repo it runs in, with your agent working it. Your own runs only. */
-  start(key: string): Promise<string>;
+  start(key: string, opts?: { /** A place's name or id (a computer of yours, a factory you're in), or `here` (BLG-1666). */ readonly place?: string; /** The model its agent runs (on a factory with a local model: that model). */ readonly model?: string }): Promise<string>;
   /** A board of its own covering a few repos (their names); its key prefix made from its name unless given. */
   createBoard(input: { readonly name: string; readonly repos: readonly string[]; readonly prefix?: string }): string;
   update(

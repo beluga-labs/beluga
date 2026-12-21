@@ -3,7 +3,8 @@ import { Icon } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
 import { Group, Row } from '../../dialogs/settings-controls.js';
 import { useActions } from '../../lib/actions.js';
-import { useBeluga } from '../../lib/beluga.js';
+import { toast, useBeluga } from '../../lib/beluga.js';
+import { ensureMachine, machineClientOf } from '../../machines/pane-clients.js';
 import { pickRunsOn } from '../../chat/RunsOn.js';
 import { onMachine } from '../../machines/pane-model.js';
 import { factoryMachineId } from '../../machines/runs-on-model.js';
@@ -47,20 +48,37 @@ export function NewChatOn({ factory }: { readonly factory: FactoryView }) {
 }
 
 const workLine = (r: WorkRow): string =>
-  [r.by === 'You' ? 'Yours' : `By ${r.by}`, r.project ?? 'Chats', ACCESS_WORD[r.access] + (r.watchOnly ? ' · you can watch' : ''), r.running].filter(Boolean).join(' · ');
+  [r.kept, r.by === 'You' ? 'Yours' : `By ${r.by}`, r.project ?? 'Chats', ACCESS_WORD[r.access] + (r.watchOnly ? ' · you can watch' : ''), r.running].filter(Boolean).join(' · ');
 
 export function WorkGroup({ factory }: { readonly factory: FactoryView }) {
   const actions = useActions();
+  const { home, ui } = useBeluga();
   const leave = useLeaveTo();
   const rows = factoryWork(factory);
   const open = (r: WorkRow): void => leave(() => actions.run({ type: 'view', view: onMachine(factoryMachineId(factory), { kind: 'workspace', id: r.id, tab: 'chat' }) }));
   const running = rows.filter((r) => r.running).length;
+  // A kept worktree (BLG-1669) removed for good on the factory: its folder, scratch and branch there.
+  const remove = async (r: WorkRow): Promise<void> => {
+    const id = factoryMachineId(factory);
+    ensureMachine(id, home, ui.windowStore);
+    const c = machineClientOf(id);
+    if (!c) return toast(home, `${factory.name} isn’t reachable now`, 'warn');
+    await c.call('workspaces.remove', r.id, { quiet: true }).then(
+      () => toast(home, `Removed ${r.title} from ${factory.name}`, 'success'),
+      (err: unknown) => toast(home, err instanceof Error ? err.message : String(err), 'error'),
+    );
+  };
   return (
     <Group title={running ? `Work · ${running} running` : 'Work'}>
       {rows.length ? (
         rows.map((r) => (
           <div key={r.id} data-factory-work={r.id} data-mine={r.mine || undefined}>
             <Row label={r.title} detail={workLine(r)} name>
+              {r.kept && r.mine ? (
+                <Button variant="quiet" icon="trash" onClick={() => void remove(r)} disabled={!factory.online} data-factory-remove-kept={r.id}>
+                  Remove
+                </Button>
+              ) : null}
               <Button variant="quiet" icon={r.kind === 'chat' ? 'chat' : 'branch'} onClick={() => open(r)} disabled={!factory.online}>
                 Open
               </Button>

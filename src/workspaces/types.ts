@@ -176,6 +176,8 @@ export interface WorkspaceRecord {
   readonly askedBy?: AskedBy;
   /** The chat whose agent started this task's worktree with task_start (its channel): told when a run here ends or asks. */
   readonly startedInChat?: string;
+  /** Kept on this factory (BLG-1669): its owner asked to keep it, or Beluga left it because removing it would lose work (why). */
+  readonly kept?: { readonly why: string; readonly at: number };
   /** Continued on another computer of yours (its name, BLG-808): archived here once it ran there. */
   readonly continuedOn?: string;
   /** Continued here from another computer of yours (its name). */

@@ -1,4 +1,8 @@
 import { setProjectNaming } from '../core/naming-rules.js';
+import { lastEnd } from '../core/threads/away.js';
+import { liveFrom } from '../core/plans/progress.js';
+import type { LogItem } from '../core/store.js';
+import { residueSoon } from '../factory/residue-run.js';
 import { heavyStatus, runHeavyNow } from '../workspaces/heavy-work.js';
 import { saveProjectPlanDone } from '../workspaces/scripts.js';
 import { git, tryGit } from '../workspaces/git.js';
@@ -60,7 +64,7 @@ import { DASHBOARD_HANDLERS } from './dashboard-handlers.js';
 import { SENTINEL_HANDLERS } from './sentinel-handlers.js';
 import { PLANS_HANDLERS } from './plans-handlers.js';
 import { plansOf } from '../core/plans/registry.js';
-import { stopChat, stopThreadsUnder } from '../core/threads/launch.js';
+import { stopChat, stopThreadsUnder, threadsOf } from '../core/threads/launch.js';
 import { DIALOGUES_HANDLERS } from './dialogues-handlers.js';
 import { ISSUES_HANDLERS } from './issues-handlers.js';
 import { CI_HANDLERS } from './ci-handlers.js';
@@ -174,10 +178,24 @@ export const HANDLERS = {
   'host.cancelSteer': (s, requestId) => s.host.cancelSteer(requestId),
   'host.stopRun': (s, channel) => stopChat(s, channel),
   'threads.stop': (s, id): ReturnType<Session['host']['stopRun']> => {
+    // A thread on another place (BLG-1683): a person's Stop goes there.
+    const away = threadsOf(s)?.away.find(id);
+    if (away) {
+      void threadsOf(s)!.away.stop(id, 'person').catch((err: unknown) => s.toast(err instanceof Error ? err.message : String(err), 'warn'));
+      return { stopped: true, returned: [] };
+    }
     if (!ctl(s)?.manager.find(id)?.thread) throw new Error('That chat is not a child thread.');
     return HANDLERS['host.stopRun'](s, `ws:${id}`);
   },
   'threads.stopAll': (s, id) => stopThreadsUnder(s, id),
+  'threads.turn': (s, id) => {
+    const ws = ctl(s)?.manager.find(id);
+    if (!ws || ws.archived) return { running: false, gone: true };
+    const channel = `ws:${id}`;
+    const live = liveFrom(s.store.getState());
+    const end = lastEnd(s.store.getState().log, channel) ?? lastEnd(ctl(s)!.manager.loadHistory<LogItem>(id), channel);
+    return { running: live.busy(channel) || live.asking(channel), ...(end ? { end } : {}) };
+  },
   'host.cancelQueued': (s, requestId) => s.host.cancelQueued(requestId),
   'host.reorderQueued': (s, requestId, index) => s.host.reorderQueued(requestId, index),
 
@@ -304,7 +322,11 @@ export const HANDLERS = {
     if (opts?.access === 'private') memberPolicyOf(s)?.arrived?.(id, 'private');
     return id;
   },
-  'workspaces.moveDone': (s, id, to) => moverIn(s).done(id, to),
+  // On a factory, what moved away goes soon after (BLG-1669).
+  'workspaces.moveDone': async (s, id, to) => {
+    await moverIn(s).done(id, to);
+    residueSoon(s);
+  },
   'workspaces.moveUndo': (s, id) => moverIn(s).undo(id),
   'workspaces.archive': (s, id, force, opts) => (refuseKeeping(opts?.children), ctl(s)?.archive(id, force, { quiet: opts?.quiet })),
   'workspaces.restore': (s, id) => ctl(s)?.restore(id),

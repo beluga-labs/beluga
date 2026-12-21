@@ -60,6 +60,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'host.stopRun': 'owner',
   // ---- threads
   'threads.stop': 'owner',
+  'threads.turn': 'owner',
   'threads.stopAll': 'owner',
   // ---- host
   'host.cancelQueued': 'owner',
@@ -548,6 +549,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'board.remove': 'owner',
   'board.setAgent': 'owner',
   'board.start': 'owner',
+  'board.moveTo': 'owner',
   'board.archive': 'owner',
   'board.archiveDone': 'owner',
   'board.unarchive': 'owner',
@@ -857,6 +859,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.download.piece': 'refuse',
   'machines.download.thumb': 'refuse',
   'machines.exec': 'refuse',
+  'machines.runThere': 'refuse',
   'machines.ask': 'refuse',
   'machines.ask.wait': 'refuse',
   'machines.ask.stop': 'refuse',

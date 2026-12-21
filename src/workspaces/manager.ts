@@ -2471,6 +2471,12 @@ export class WorkspaceManager {
     this.patchRecord(id, { continuedFrom: from, carryFrom });
   }
 
+  /** Kept on this factory, and why (BLG-1669); undefined: not kept any more. */
+  markKept(id: string, why: string | undefined): void {
+    this.require(id);
+    this.patchRecord(id, { kept: why ? { why, at: Date.now() } : undefined });
+  }
+
   /** Continued on another computer of yours (BLG-808): said on it, in the Archive. */
   markContinuedOn(id: string, to: string): void {
     this.patchRecord(id, { continuedOn: to });

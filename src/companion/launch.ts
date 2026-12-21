@@ -49,7 +49,9 @@ import { TaskHere } from '../factory/task-here.js';
 import { watchFactoryNews } from '../factory/follow.js';
 import { watchPickUps } from '../factory/pick-up.js';
 import { pickUpHere } from '../factory/pick-up-here.js';
-import { ShortLived } from '../factory/run-there.js';
+import { ShortLived, sweepShortLived } from '../factory/run-there.js';
+import { localRunThereDeps } from '../machines/run-there-local.js';
+import { startResidue } from '../factory/residue-run.js';
 import { sendAndRunThere } from '../factory/run-there-here.js';
 import { localCaller } from '../machines/continue-on-agent.js';
 import { readyThere } from '../machines/continue-there.js';
@@ -551,6 +553,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
           if (!(await session.workspaces?.remove(id, { quiet: true }))) throw new Error('not removed yet');
         },
         shortLived: new ShortLived(path.join(dir, 'factory', 'run-there.json')),
+        // Kept (keep: true): marked Kept on the factory, never left there unseen (BLG-1669).
+        markKept: (id, why) => session.workspaces?.manager.markKept(id, why),
       },
       about: () => machines.factoryAbout(),
       node: () => host!.dhtNode(),
@@ -579,7 +583,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     });
   }
   // run_there (BLG-1538): this worktree sent to a factory you're in, its command run there.
-  const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number }): Promise<unknown> => {
+  const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] }): Promise<unknown> => {
     const record = machines.factories().find((r) => r.cert.device === fid);
     if (!record) return Promise.reject(new Error('You aren’t in that factory any more.'));
     const remote = { call: (method: string, ...args: unknown[]) => machines.callFactory(deviceId(record.cert), method, args) };
@@ -600,6 +604,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       });
   const offTaskHere = taskHere?.watch();
   let offSentinelNews: (() => void) | undefined;
+  let offResidue: (() => void) | undefined;
   // The factories' sentinels you hear of (BLG-1539): each new result a notification here and on the phone.
   const offFactoryNews = opts.demo ? undefined : watchFactoryNews(opts.store, (n, f) => opts.session.notifier.notify({ kind: n.ok ? 'done' : 'problems', tag: 'sentinel', title: `${f}: ${n.title}`, body: n.body, key: `factory-news:${n.id}` }));
   // Ready to pick up (BLG-1617): your work a factory ran while you were away, a card here and on the phone.
@@ -635,6 +640,10 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       machines.start();
       void factory?.start().catch((err: unknown) => opts.log?.(`factory: its invites couldn't listen: ${String(err)}`));
       void factory?.sweepRunThere().catch((err: unknown) => opts.log?.(`factory: couldn't sweep run_there worktrees: ${String(err)}`));
+      // Nothing left on the factory unless kept (BLG-1669): at start, hourly, and soon after a worktree moves away.
+      if (factory && !opts.demo) offResidue = startResidue({ session: opts.session, dir: path.join(dir, 'factory'), log: (line) => opts.log?.(line) });
+      // run_on_place copies made here for your other computers that a crash left behind (BLG-1669).
+      if (!opts.demo) void sweepShortLived(localRunThereDeps(opts.session)).catch((err: unknown) => opts.log?.(`machines: couldn't sweep run_on_place worktrees: ${String(err)}`));
       // A sentinel's run here reaches its owner and followers (BLG-1539).
       const ran = factory;
       if (ran) offSentinelNews = sentinelOf(opts.session)?.onRunEnd((sen, run) => ran.sentinelRan({ id: sen.id, name: sen.name, ...(sen.askedBy?.kind === 'member' ? { askedBy: sen.askedBy.id } : {}) }, run, Date.now()));
@@ -646,6 +655,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   return async () => {
     offTaskHere?.();
     offSentinelNews?.();
+    offResidue?.();
     offFactoryNews?.();
     offPickUps?.();
     clearInterval(whereTimer);
