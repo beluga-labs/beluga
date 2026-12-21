@@ -19,6 +19,7 @@ import type { PressurePort } from './pressure.js';
 import { FactoryQueue, type Ran } from './queue.js';
 import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
 import { type LocalRun, localRunOf } from './local-run.js';
+import type { ModelDiscovery } from './model-discovery.js';
 import { OwnAccounts, type OwnSignInPort } from './own-sign-ins.js';
 import { SignInFlow } from './sign-in-flow.js';
 import { FactorySignIns, SignInBookFile, factorySubscriptions, signInsOf } from './sign-ins.js';
@@ -97,6 +98,8 @@ export interface FactoryRunsDeps {
   readonly finish?: (channel: string) => FinishPort;
   /** The factory's own sign-ins: which account each is, and Sign Out (own-sign-ins.ts). */
   readonly ownSignIn?: OwnSignInPort;
+  /** Its model servers, found by themselves on its loopback, and their keys (BLG-1642). */
+  readonly discovery?: ModelDiscovery;
 }
 
 /** What the queue needs of the agent host (core/agent-host.ts). */
@@ -371,8 +374,11 @@ export class FactoryRuns implements FactoryExtension {
       }),
     );
     const local = this.runners.get().local.map((r): Runner => ({ id: r.id, kind: 'local', endpoint: r.endpoint, model: r.model, label: `${r.model} on this factory`.slice(0, 120) }));
+    // Found by themselves (BLG-1642): one an admin added by hand already stays as it is.
+    const added = new Set(local.map((r) => (r.kind === 'local' ? `${r.endpoint.replace(/\/+$/, '')} ${r.model}` : '')));
+    const found = (this.deps.discovery?.runners(this.deps.name()) ?? []).filter((r) => r.kind === 'local' && !added.has(`${r.endpoint} ${r.model}`));
     const github: Runner[] = this.deps.git?.book.hasToken(FACTORY_GIT) ? [{ id: 'github', kind: 'github', label: 'The factory’s GitHub' }] : [];
-    return [...subs, ...local, ...github];
+    return [...subs, ...local, ...found, ...github];
   }
 
   // ---- FactoryExtension
@@ -446,6 +452,8 @@ export class FactoryRuns implements FactoryExtension {
       ...(v.items ? { items: v.items.map((it) => this.withNight(it)) } : {}),
       ...(this.health?.report() ? { health: (({ level, line, at }) => ({ level, line: line.slice(0, 400), at }))(this.health.report()!) } : {}),
       ...(peer === undefined || this.deps.isAdmin?.(peer) ? { upkeep: this.upkeep() } : {}),
+      // Its model servers, and which need a key (never the key): its admins only.
+      ...((peer === undefined || this.deps.isAdmin?.(peer)) && this.deps.discovery ? { modelServers: [...this.deps.discovery.servers()] } : {}),
       // Whose account the factory's own sign-ins are: its admins only.
       runners: peer === undefined || this.deps.isAdmin?.(peer) ? this.runnerList() : this.runnerList().map((r) => (r.kind === 'subscription' ? (({ account: _account, ...rest }) => rest)(r) : r)),
       ...(q ? { members: withCounts(v.members, q.countsBy()) } : {}),
@@ -570,7 +578,8 @@ export class FactoryRuns implements FactoryExtension {
    */
   localRun(channel: string): LocalRun | undefined {
     const runsWith = this.itemOf(channel)?.runsWith;
-    return runsWith ? localRunOf(runsWith, this.runnerList(), this.deps.name()) : undefined;
+    const d = this.deps.discovery;
+    return runsWith ? localRunOf(runsWith, this.runnerList(), this.deps.name(), d ? (endpoint) => d.keyFor(endpoint) : undefined) : undefined;
   }
 
   /** The local model server a conversation's work runs on (undefined: none). */
@@ -578,8 +587,8 @@ export class FactoryRuns implements FactoryExtension {
     const runsWith = this.itemOf(channel)?.runsWith;
     if (runsWith?.kind === 'local') return { url: runsWith.endpoint, parallel: true };
     if (runsWith?.kind !== 'factory') return undefined;
-    const runner = this.runners.get().local.find((r) => r.id === runsWith.id);
-    return runner ? { url: runner.endpoint, parallel: true } : undefined;
+    const runner = this.runnerList().find((r) => r.id === runsWith.id);
+    return runner?.kind === 'local' ? { url: runner.endpoint, parallel: true } : undefined;
   }
 
   private member(peer: string | undefined): string {
@@ -618,9 +627,14 @@ export class FactoryRuns implements FactoryExtension {
     return gh;
   }
 
-  private addRunner(add: RunnerAdd): Runner | Promise<{ readonly url: string; readonly code?: string }> {
+  private addRunner(add: RunnerAdd): Runner | Promise<unknown> {
     // The factory's own GitHub: the same device sign-in, kept as the factory's.
     if (add.kind === 'github') return this.github().start(FACTORY_GIT);
+    // A model server's port, and its key (BLG-1642): answers what the factory finds there, never the key.
+    if (add.kind === 'server') {
+      if (!this.deps.discovery) throw new Error('This factory doesn’t look for model servers.');
+      return this.deps.discovery.addServer(add.port, add.key).then((found) => found ?? null);
+    }
     if (add.kind !== 'local') throw new Error('The factory’s own sign-in is the one its Linux user has: sign it in at the factory with its own command. Keys come later.');
     const id = `local-${Math.random().toString(16).slice(2, 10).padEnd(8, '0')}`;
     this.runners.set({ local: [...this.runners.get().local, { id, endpoint: add.endpoint, model: add.model }] });
@@ -631,6 +645,9 @@ export class FactoryRuns implements FactoryExtension {
     if (id === 'github') return this.github().signOut(FACTORY_GIT);
     const own = this.runnerList().find((r) => r.id === id && r.kind === 'subscription');
     if (own?.kind === 'subscription' && own.agent !== 'opencode') return this.signOutOwn(own.agent, id.slice(own.agent.length + 1));
+    const server = /^server-(\d{1,5})$/.exec(id);
+    if (server && this.deps.discovery) return this.deps.discovery.removeServer(Number(server[1]));
+    if (id.startsWith('found-')) throw new Error('This model was found on the factory by itself: stop its server there to take it away.');
     const local = this.runners.get().local;
     if (!local.some((r) => r.id === id)) throw new Error('Only a local model is removed here; a sign-in is removed by its owner.');
     this.runners.set({ local: local.filter((r) => r.id !== id) });
@@ -710,7 +727,11 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   };
   const { ProjectEnv } = await import('./project-env.js');
   const projectEnv = new ProjectEnv(dir);
+  // Its model servers, found by themselves, their keys kept with projects' variables (BLG-1642).
+  const { ModelDiscovery } = await import('./model-discovery.js');
+  const discovery = new ModelDiscovery({ dir, keys: projectEnv }).start();
   const runs: FactoryRuns = new FactoryRuns({
+    discovery,
     projectEnv: (projectId) => projectEnv.envFor(projectId),
     store: session.store,
     subscriptions: session.subscriptions,
