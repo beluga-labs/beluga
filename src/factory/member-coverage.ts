@@ -779,8 +779,10 @@ export const MEMBER: Record<Method, MemberSide> = {
   'companion.phone.macros': 'refuse',
   'companion.phone.macroRun': 'refuse',
   'companion.phone.macroDelete': 'refuse',
-  'companion.older': 'refuse',
-  'companion.ask': 'refuse',
+  // A member's phone on the factory (BLG-1570, BLG-1685): reading more of a chat they may see, and sending in one
+  // as its Mac app does with session.submit (posting to an Open item: any member; else its owner and whom they let in).
+  'companion.older': 'all',
+  'companion.ask': 'owner',
   'companion.post': 'refuse',
   'companion.askPerson': 'refuse',
   'companion.signOut': 'refuse',
