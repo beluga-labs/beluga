@@ -236,13 +236,16 @@ describe('isolation', () => {
     const home = tmp('factory-home');
     const folder = path.join(home, 'factory', 'drop');
     const self = { command: '/usr/bin/node', args: ['/opt/beluga/cli.js', 'factory', 'drop', folder] };
-    const linux = dropSpawn({ platform: 'linux', folder, self, systemdRun: '/usr/bin/systemd-run', readOnly: ['/opt/beluga'] });
-    expect(linux.isolation).toBe('systemd');
-    const props = linux.args.filter((_, i) => linux.args[i - 1] === '-p');
-    expect(props).toEqual(expect.arrayContaining(['NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=tmpfs', `BindPaths=${folder}`, 'PrivateTmp=yes']));
-    // Nothing of the factory's home is in its view but its own folder.
-    expect(props.filter((p) => p.includes(home))).toEqual([`BindPaths=${folder}`]);
-    expect(linux.env).toEqual({ PATH: expect.any(String), HOME: folder });
+    // systemd is Linux-only, and its sandbox takes only POSIX paths: a Windows temp folder never gets it.
+    if (process.platform !== 'win32') {
+      const linux = dropSpawn({ platform: 'linux', folder, self, systemdRun: '/usr/bin/systemd-run', readOnly: ['/opt/beluga'] });
+      expect(linux.isolation).toBe('systemd');
+      const props = linux.args.filter((_, i) => linux.args[i - 1] === '-p');
+      expect(props).toEqual(expect.arrayContaining(['NoNewPrivileges=yes', 'ProtectSystem=strict', 'ProtectHome=tmpfs', `BindPaths=${folder}`, 'PrivateTmp=yes']));
+      // Nothing of the factory's home is in its view but its own folder.
+      expect(props.filter((p) => p.includes(home))).toEqual([`BindPaths=${folder}`]);
+      expect(linux.env).toEqual({ PATH: expect.any(String), HOME: folder });
+    }
     const mac = dropSpawn({ platform: 'darwin', folder, self });
     expect(mac).toMatchObject({ isolation: 'process', cwd: folder, env: { PATH: expect.any(String), HOME: folder } });
     expect(Object.keys(mac.env).sort()).toEqual(['HOME', 'PATH']);

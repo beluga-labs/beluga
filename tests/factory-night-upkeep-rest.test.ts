@@ -142,7 +142,8 @@ describe('the rest of upkeep', () => {
     expect(status.projects[0]!.variables).toEqual(['STRIPE_KEY', 'DATABASE_URL', 'REGION']);
     // Kept 0600 on the factory, and every run of the project gets it.
     const file = path.join(f.dir, 'project-env', 'p-api.env');
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX file modes: 0600 is checked where it applies.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(f.runs.runEnv('ws:wt-a00000000001')).toMatchObject({ STRIPE_KEY: SECRET, DATABASE_URL: `postgres://u:${SECRET}@db/api`, REGION: 'eu' });
   });
 });

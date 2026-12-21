@@ -109,8 +109,8 @@ describe('signing in on a factory from a member’s app', () => {
     const [run] = f.p.started;
     const [id] = Object.keys(f.runs.signIns.book()).map((k) => k.split(':')[1]!);
     expect(run!.env.CLAUDE_CONFIG_DIR).toBe(subscriptionHomeDir('claude', id!));
-    // No browser on the factory.
-    expect(run!.env.BROWSER).toBe('true');
+    // No browser on the factory (Windows has no `true` command: cmd's no-op there).
+    expect(run!.env.BROWSER).toBe(process.platform === 'win32' ? 'cmd /c rem' : 'true');
     await f.as(A, () => factoryCall(f.session, 'factory.signIn.paste', [FID, 'claude', ' CODE-123 ']));
     expect(run!.typed).toEqual(['CODE-123\n']);
     expect(f.store.getState().subscriptionState[`claude:${id}`]?.signedIn).toBe(true);

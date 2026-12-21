@@ -100,7 +100,8 @@ export function unattendedVeto(toolName: string, input: Record<string, unknown>,
   }
   for (const m of command.matchAll(SHELL_TARGET)) {
     const target = path.resolve(m[2]!);
-    if (!insideFolder(path.resolve(place.worktree), target) && !TEMP.some((t) => insideFolder(t, target))) return refuse(`a change outside this worktree (${target})`);
+    // Temp folders resolved as the target is: on Windows `/tmp` resolves to `<drive>:\tmp` (Git Bash's own temp folder).
+    if (!insideFolder(path.resolve(place.worktree), target) && !TEMP.some((t) => insideFolder(path.resolve(t), target))) return refuse(`a change outside this worktree (${target})`);
   }
   return undefined;
 }
