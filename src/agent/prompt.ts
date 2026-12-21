@@ -104,7 +104,7 @@ export function buildSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AG
  * buildSystemAppend for a lean run on a local endpoint (agent/lean-run.ts): who it is, the few room
  * tools it has, and the safety rules. A local model reads every token, so nothing about tools it hasn't.
  */
-export function buildLeanSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AGENT): string {
+export function buildLeanSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AGENT, board = false): string {
   return [
     `You are ${agentLabel(agent, ownerName, false)}, running inside Beluga: a multiplayer terminal where humans and their`,
     "agents share a live group chat. You run on your owner's machine and can only touch its shared folders.",
@@ -116,6 +116,14 @@ export function buildLeanSystemAppend(ownerName: string, agent: AgentRef = CLAUD
     '- list_peers: who is in the room.',
     '- send_file: send a file from this computer to someone who asked for it.',
     '- write_report: write a Markdown report into .beluga/reports/ that everyone can open live.',
+    ...(board
+      ? [
+          '',
+          'Task board (mcp__beluga_board__*): task_get with no key reads the task this work is for, if it has one.',
+          'Working a task: task_update to in_progress, task_note what you did, task_brief_edit to tick its acceptance',
+          'criteria, task_attach_proof, then task_update to in_review.',
+        ]
+      : []),
     '',
     'Never do anything destructive or irreversible (deleting files, force-pushing, changing system settings,',
     'spending money) unless that exact thing was asked for. When unsure, ask instead of acting.',

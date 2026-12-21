@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { LEAN_BOARD_TOOL_NAMES } from '../src/agent/board-tools.js';
 import { LEAN_LEFT_OUT_BUILTINS, leanRun } from '../src/agent/lean-run.js';
+import { runInstructions } from '../src/agent/run-instructions.js';
 import { endpointEnv, onEndpoint, usageMeter } from '../src/agent/runtime/local.js';
 import { toOpenAIRequest } from '../src/agent/runtime/openai-format.js';
 import { runToolSuites } from '../src/agent/run-tools.js';
@@ -76,6 +78,10 @@ describe('fewer tools on a local endpoint (BLG-1628)', () => {
     expect(lean.length).toBeLessThan(all.length / 10);
     expect(lean).toContain('mcp__beluga__send_chat');
     expect(lean).not.toContain('mcp__beluga_phone__phone_tap');
+    // The compact board stays (factory work is often a board task); its admin tools don't.
+    expect(lean).toEqual(expect.arrayContaining(['get', 'list', 'update', 'note', 'attach_proof', 'create', 'brief_edit'].map((n) => `mcp__beluga_board__task_${n}`)));
+    expect(lean.filter((n) => n.startsWith('mcp__beluga_board__')).sort()).toEqual([...LEAN_BOARD_TOOL_NAMES].sort());
+    expect(lean).not.toContain('mcp__beluga_board__board_create');
     expect(local.lean).toBe(true);
     expect(local.chrome).toBeUndefined();
     expect(local.taskBrief).toBeUndefined();
@@ -90,5 +96,16 @@ describe('fewer tools on a local endpoint (BLG-1628)', () => {
     expect(count(run).length).toBe(count(full).length);
     expect(run.leaveOutTools).toBeUndefined();
     expect(leanRun(full).lean).toBe(true);
+  });
+
+  it('a factory member\'s local run lists the compact board, with short descriptions, and a friend\'s board asks stay', () => {
+    const target = { label: 'Lucebox', baseUrl: 'http://127.0.0.1:8080/v1', model: 'q', format: 'openai' as const };
+    const factory = { ...full, ownerMcp: false, boardAsks: 'writes' } as unknown as AgentRunInput;
+    const run = onEndpoint(factory, target, () => undefined, usageMeter(), { dir: '/tmp/endpoint-claude', missed: [] });
+    expect(run.boardAsks).toBe('writes');
+    const board = runToolSuites(run, stub as RoomBridge, stub as ViewShelf, '/tmp').beluga_board;
+    expect(board?.tools.map((t) => t.name).sort()).toEqual(['task_attach_proof', 'task_brief_edit', 'task_create', 'task_get', 'task_list', 'task_note', 'task_update']);
+    for (const t of board?.tools ?? []) expect(t.description.length).toBeLessThan(260);
+    expect(runInstructions(run, 'Kayra')).toContain('task_get with no key');
   });
 });
