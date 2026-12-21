@@ -188,6 +188,11 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       case 'factory.setup.status':
         need(id);
         return demoSetup(now());
+      case 'factory.signIn.remove': {
+        const view = need(id);
+        joined = { ...view, you: { ...view.you, signIns: view.you.signIns.filter((s) => s !== a) } };
+        return { ok: true };
+      }
       default:
         need(id);
         return { ok: true };

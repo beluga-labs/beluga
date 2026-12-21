@@ -216,6 +216,14 @@ member's sign-in is never a choice.
 4. Copy the code the page gives, paste it into Beluga in **Paste the code the page gives**, and
    click the button beside it.
 
+**To sign out on the factory:**
+
+1. Open **Settings › Your Computers** › the factory's row › **My Sign-Ins There**, or click
+   **Sign In…** in the model selector.
+2. Click **Sign Out…** on the agent's row.
+3. Click **Sign Out** to confirm. Your sign-in is deleted from the factory. Work there that runs
+   with it waits until you sign in again or pick another account.
+
 **Admins add the factory's own runners:**
 
 1. Open **Settings › Your Computers** › the factory's row, and click **Add…** beside **Add a
