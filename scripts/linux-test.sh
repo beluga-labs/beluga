@@ -8,6 +8,7 @@
 #   scripts/linux-test.sh --models                          a paired computer's Ollama on this side, Claude Code answering from it (BLG-1532)
 #   scripts/linux-test.sh --factory [bundle]               install.sh then `beluga factory setup` on an Ubuntu with systemd (BLG-1650);
 #                                                          BELUGA_CHANNEL=pre with a Beluga Pre file: installed beside, as beluga-pre (BLG-1649)
+#   scripts/linux-test.sh --factory-e2e                     the whole factory flow for real: guided setup, members with no computers (BLG-1653)
 #   scripts/linux-test.sh --ssh                             ssh and scp to a paired computer through Beluga, sshd on 127.0.0.1 only (BLG-1531)
 #
 # BELUGA_LINUX_VOLUME picks another volume (default beluga-linux-test-nm).
@@ -169,6 +170,16 @@ if [ "${1:-}" = "--ssh" ]; then
   ssh_setup='apt-get update -qq >/dev/null && apt-get install -y -qq openssh-server openssh-client >/dev/null && ssh-keygen -A >/dev/null && mkdir -p /run/sshd && /usr/sbin/sshd -o ListenAddress=127.0.0.1 && export SSH_REAL_TEST=1'
 fi
 
+# --factory-e2e: the whole factory flow for real (BLG-1653): `beluga factory setup` makes this container
+# a headless factory (no systemd: Beluga runs in the background), a fake OpenAI-compatible model server
+# on its loopback, and members with no computers of their own driving it.
+e2e_env=''
+if [ "${1:-}" = "--factory-e2e" ]; then
+  shift
+  [ "$#" -gt 0 ] || set -- tests/factory-e2e-real.test.ts
+  e2e_env='FACTORY_E2E_REAL=1'
+fi
+
 [ "$#" -gt 0 ] || set -- tests/machines/ tests/machines- tests/machine-
 
 exec docker run --rm \
@@ -178,6 +189,7 @@ exec docker run --rm \
   -e CI=1 \
   -e KLAUD_TEST_SLOTS=1 \
   -e SSH_SETUP="$ssh_setup" \
+  -e FACTORY_E2E_REAL="${e2e_env#FACTORY_E2E_REAL=}" \
   node:24-bookworm \
   sh -c '
     set -e
