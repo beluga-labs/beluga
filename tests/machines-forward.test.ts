@@ -1,7 +1,8 @@
 import { EventEmitter } from 'node:events';
 import net from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TunnelMux, listenNear, portInUse, serveTunnels } from '../src/machines/forward.js';
+import { TunnelMux, listenNear, portInUse, serveMemberModels, serveTunnels } from '../src/machines/forward.js';
+import { runnerPorts } from '../src/shared/factory-models.js';
 import type { MessageSocket } from '../src/net/transport.js';
 
 /** Byte tunnels to a computer (BLG-802): the port here, and what each side lets be opened. */
@@ -198,5 +199,67 @@ describe('one stream to a port there, for this daemon’s own use (BLG-1521)', (
     await closedHere;
     expect(stream.destroyed).toBe(true);
     await vi.waitFor(() => expect(app.size).toBe(0));
+  });
+});
+
+describe('a factory’s models for a member (BLG-1626)', () => {
+  /** A server on the factory's loopback that echoes, and a member's link to the factory. */
+  async function echo(): Promise<number> {
+    const server = net.createServer((s) => s.on('error', () => undefined).on('data', (d) => s.write(`echo:${String(d)}`)));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    stops.push(() => server.close());
+    return (server.address() as net.AddressInfo).port;
+  }
+
+  const talk = (app: TunnelMux, port: number): Promise<string> =>
+    new Promise((resolve) => {
+      const stream = app.open(port);
+      let text = '';
+      stream.on('data', (d: Buffer) => {
+        text += String(d);
+        stream.end();
+      });
+      stream.on('error', () => undefined);
+      stream.once('close', () => resolve(text));
+      stream.write('hi');
+    });
+
+  it('opens only its own local runners’ loopback ports, as they are now', async () => {
+    const runner = await echo();
+    const other = await echo();
+    const [appEnd, factoryEnd] = pair();
+    let runners = [{ id: 'local-1', kind: 'local' as const, endpoint: `http://127.0.0.1:${runner}/v1`, model: 'qwen3.8-flash-next', label: 'qwen' }];
+    serveMemberModels(factoryEnd, () => new Set(runnerPorts(runners).map((p) => p.port)), { connect: (p) => net.connect(p, '127.0.0.1') });
+    const app = new TunnelMux(appEnd, { side: 'a', mayOpen: () => false });
+    expect(await talk(app, runner)).toBe('echo:hi');
+    // Any other port there (sshd, a database) stays shut.
+    expect(await talk(app, other)).toBe('');
+    // The runner removed: its port shuts too.
+    runners = [];
+    expect(await talk(app, runner)).toBe('');
+  });
+
+  it('never asks to listen for a member', async () => {
+    const [appEnd, factoryEnd] = pair();
+    serveMemberModels(factoryEnd, () => new Set([8080]));
+    const app = new TunnelMux(appEnd, { side: 'a', mayOpen: () => false });
+    await expect(app.listen(8080, true)).rejects.toThrow(/Not here/);
+  });
+
+  it('takes only http runners on the loopback, one per port with its path', () => {
+    const local = (endpoint: string, model: string) => ({ id: model, kind: 'local' as const, endpoint, model, label: model });
+    expect(
+      runnerPorts([
+        local('http://127.0.0.1:8080/v1', 'a'),
+        local('http://localhost:8080/v1/', 'b'),
+        local('http://[::1]:11434', 'c'),
+        local('http://10.0.0.5:8080/v1', 'lan'),
+        local('https://127.0.0.1:8443/v1', 'tls'),
+        { id: 'github', kind: 'github', label: 'GitHub' },
+      ]),
+    ).toEqual([
+      { port: 8080, prefix: '/v1', models: ['a', 'b'] },
+      { port: 11434, prefix: '', models: ['c'] },
+    ]);
   });
 });

@@ -399,6 +399,20 @@ export function serveTunnels(link: MessageSocket, opts: { readonly connect?: (po
   return mux;
 }
 
+/**
+ * On a factory (BLG-1626): a member's app opened a tunnels link for the factory's local models.
+ * Only the ports `allowed` says now may be opened (its own local runners' loopback ports, read at
+ * each open), and the member can't ask it to listen.
+ */
+export function serveMemberModels(link: MessageSocket, allowed: () => ReadonlySet<number>, opts: { readonly connect?: (port: number) => net.Socket; readonly log?: (line: string) => void } = {}): TunnelMux {
+  return new TunnelMux(link, {
+    side: 'c',
+    mayOpen: (port) => allowed().has(port),
+    ...(opts.connect ? { connect: opts.connect } : {}),
+    ...(opts.log ? { log: opts.log } : {}),
+  });
+}
+
 export interface MachinePort {
   readonly workspaceId: string;
   readonly port: number;

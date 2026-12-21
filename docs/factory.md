@@ -393,8 +393,20 @@ The full steps are in [Slack](slack.md).
 
 ## Use Its Models Here
 
-A factory can keep a local model server, such as Ollama. Members can use that model from their
-own Mac. For how to turn it on, see [Your computers](machines.md#use-its-models-here).
+A factory can keep a local model server, such as Ollama or a llama.cpp server. When an admin adds
+it as a local model (a runner, above), every member can use it from their own Mac for chats that
+run on that Mac. You set up nothing:
+
+- The model is in the picker under **Local model**, as *lucebox's models* with its model names. Codex
+  and OpenCode list it in their **Local models** group too.
+- It is on by default. To turn it off, open **Settings › Your Computers** › the factory's row, and
+  turn off **Use Its Models Here** under **Its Models on This Mac**.
+- While the factory is offline, its models stay in the picker, greyed.
+
+Beluga carries each request to the runner's port over Beluga's own end-to-end link. The factory
+opens a member's request only to the ports of its own local models, on its own `127.0.0.1`, and
+never to any other port. A runner on another computer of the network is not offered. The details
+are in [Local models](local-models.md#a-computers-models-use-its-models-here).
 
 ## Desktop
 

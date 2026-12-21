@@ -22,7 +22,7 @@ import { readJson } from '../net/mesh/files.js';
 import { FileCopies } from './copies.js';
 import { MachineDoor } from './door.js';
 import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
-import { isTunnelsHello } from './forward.js';
+import { isTunnelsHello, serveMemberModels } from './forward.js';
 import { factoryRoute, isMailHello, mailOverLink } from '../factory/mailbox.js';
 import type { DropHost } from '../net/mesh/drop-client.js';
 import type { TakeBack } from '../net/mesh/drop-pass.js';
@@ -668,6 +668,13 @@ export class Machines {
         if (!this.opts.factory!.mail) return socket.close(4001, 'No mail here');
         this.track(cert.device, socket);
         return this.opts.factory!.mail(socket, member.member.peerId, text);
+      }
+      // The factory's local models on the member's Mac (BLG-1626): only its own runners' ports open.
+      if (isTunnelsHello(text)) {
+        const ports = this.opts.factory!.modelPorts;
+        if (!ports) return socket.close(4001, 'No models here');
+        this.track(cert.device, socket);
+        return void serveMemberModels(socket, () => ports(), this.opts.log ? { log: this.opts.log } : {});
       }
       const frame = parseSync(text);
       if (frame) {

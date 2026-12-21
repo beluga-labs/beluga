@@ -307,7 +307,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.ssh.status` | ✓ Settings › Your Computers › a computer › •••: Open SSH in Terminal once ~/.ssh/config includes Beluga's hosts, else Let ssh Use Beluga's Hosts |
 | `machines.ssh.setUp` | ✓ Settings › Your Computers › a computer › ••• › Open SSH in Terminal / Copy SSH Command / Let ssh Use Beluga's Hosts: writes ~/.ssh/beluga/config and its known_hosts; Open in Editor on any computer of yours |
 | `machines.ssh.proxy` | ✓ `beluga ssh-proxy <name>.beluga`, which ssh runs for `ssh <name>.beluga` (~/.ssh/beluga/config) |
-| `machines.models.useHere` | ✓ Settings › Your Computers › a computer › Use Its Models Here (and Settings › Claude › Local models): its Ollama through a port on this Mac, as an endpoint named after it (BLG-1532) |
+| `machines.models.useHere` | ✓ Settings › Your Computers › a computer › Use Its Models Here (and Settings › Claude › Local models): its Ollama through a port on this Mac, as an endpoint named after it (BLG-1532); a factory's own local runners, on by default, with the switch in its pane under Its Models on This Mac (BLG-1626) |
 | `machines.models.stop` | ✓ the same switch, off: the endpoint goes and the port closes |
 | `machines.models.list` | ✓ the same: which computers' models are used here, with each one's address |
 | `machines.models.key` | ✓ the same › ••• › Copy Key, for your own scripts and tools |

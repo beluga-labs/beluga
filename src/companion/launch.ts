@@ -37,6 +37,7 @@ import { demoMachines } from '../machines/demo.js';
 import { attachFactoryHost, attachMemberPolicy, factoryExtensionOf } from '../factory/host.js';
 import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
+import { runnerPorts } from '../shared/factory-models.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
 import { lockedNow } from '../factory/lock.js';
 import type { RelayRoute } from './relay.js';
@@ -350,11 +351,20 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // Be Me While My Devices Sleep: a synced setting, so every device of yours agrees (BLG-1440).
     setStandby: (ids) => opts.session.setPrefs({ standbyComputers: [...ids] }),
     keyChanged: ({ joined }) => restartNetwork(joined),
-    ...(!opts.demo && isFactory(dir) ? { factory: lazyPort(() => factory) } : {}),
+    // A member's models link opens only the factory's own local runners' ports (BLG-1626).
+    ...(!opts.demo && isFactory(dir) ? { factory: { ...lazyPort(() => factory), modelPorts: () => new Set(runnerPorts(factoryExtensionOf(opts.session)?.runnerList?.() ?? []).map((p) => p.port)) } } : {}),
     youName: () => opts.store.getState().self?.name || macName(),
     // The factories you're in, as each last showed itself (their knocks and requests for NeedsYou, BLG-1569).
     onFactories: (factories) => {
       opts.store.dispatch({ type: 'factories', factories });
+      // Their own local models on this Mac, on by default (BLG-1626).
+      if (!opts.demo) {
+        try {
+          void modelsHere(opts.session).syncFactories();
+        } catch (err) {
+          opts.log?.(`models-here: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       // A factory you're in came back within reach: take what waits for you there, and leave what waits for others (BLG-1561).
       const up = factories.filter((f) => f.online && !factoriesUp.has(f.id));
       factoriesUp = new Set(factories.filter((f) => f.online).map((f) => f.id));
