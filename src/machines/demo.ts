@@ -222,6 +222,8 @@ export function demoMachines(state: Pick<DomainState, 'projects'> & Partial<Pick
 /** The demo factory's id (its public key) and the invite that joins it. */
 export const DEMO_FACTORY_ID = `${DEMO_BUILD_BOX}${'0'.repeat(48)}`;
 export const DEMO_FACTORY_CODE = 'BUILDBOX2468';
+/** The same factory's invite that asks an admin first (BLG-1665): the demo's admin lets you in on the third try. */
+export const DEMO_FACTORY_WAIT_CODE = 'BUILDBOXWAIT';
 export const DEMO_FACTORY_LINK = `beluga://factory#${DEMO_FACTORY_ID}.demo-build-box-invite`;
 /** The demo factory's members: you (an admin), Theo (who set it up) and Mia. */
 export const DEMO_FACTORY_PEOPLE = { you: 'de30a1c0ffee1000', theo: 'de30a1c0ffee1001', mia: 'de30a1c0ffee1002', zoe: 'de30a1c0ffee1003' } as const;
@@ -263,7 +265,15 @@ export function demoFactory(now = Date.now(), workspaceOf: (name: string) => str
     icon: 'server',
     online: true,
     version: '0.6.2',
-    you: { peerId: you, role: 'admin', signIns: ['claude'] },
+    you: {
+      peerId: you,
+      role: 'admin',
+      signIns: ['claude'],
+      accounts: [
+        { agent: 'claude', mine: { label: 'Your Claude', signedIn: true, account: 'a•••@example.com' }, factory: { label: 'build-box’s Claude Max', signedIn: true, account: 'o•••@example.com' } },
+        { agent: 'codex' },
+      ],
+    },
     members: [
       { peerId: you, name: 'Ada', role: 'admin', online: true, running: 0, queued: 1 },
       { peerId: theo, name: 'Theo', role: 'admin', online: true, running: 2, queued: 1 },

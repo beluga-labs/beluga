@@ -1,3 +1,4 @@
+import { connect as netConnect } from 'node:net';
 import { demoUpdate, oneYouNow } from '../machines/demo-scene.js';
 import { slackOf } from '../core/slack/launch.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
@@ -34,7 +35,7 @@ import { OwnWork, attachOwnWork } from '../machines/own-work.js';
 import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
 import { hex } from './device-crypto.js';
 import { demoMachines } from '../machines/demo.js';
-import { attachFactoryHost, attachMemberPolicy, factoryExtensionOf } from '../factory/host.js';
+import { attachFactoryHost, attachMemberPolicy, factoryChanged, factoryExtensionOf } from '../factory/host.js';
 import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
 import { runnerPorts } from '../shared/factory-models.js';
@@ -48,7 +49,9 @@ import { TaskHere } from '../factory/task-here.js';
 import { watchFactoryNews } from '../factory/follow.js';
 import { watchPickUps } from '../factory/pick-up.js';
 import { pickUpHere } from '../factory/pick-up-here.js';
-import { ShortLived } from '../factory/run-there.js';
+import { ShortLived, sweepShortLived } from '../factory/run-there.js';
+import { localRunThereDeps } from '../machines/run-there-local.js';
+import { startResidue } from '../factory/residue-run.js';
 import { sendAndRunThere } from '../factory/run-there-here.js';
 import { localCaller } from '../machines/continue-on-agent.js';
 import { readyThere } from '../machines/continue-there.js';
@@ -352,7 +355,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     setStandby: (ids) => opts.session.setPrefs({ standbyComputers: [...ids] }),
     keyChanged: ({ joined }) => restartNetwork(joined),
     // A member's models link opens only the factory's own local runners' ports (BLG-1626).
-    ...(!opts.demo && isFactory(dir) ? { factory: { ...lazyPort(() => factory), modelPorts: () => new Set(runnerPorts(factoryExtensionOf(opts.session)?.runnerList?.() ?? []).map((p) => p.port)) } } : {}),
+    ...(!opts.demo && isFactory(dir) ? { factory: { ...lazyPort(() => factory), modelPorts: () => new Set(runnerPorts(factoryExtensionOf(opts.session)?.runnerList?.() ?? []).map((p) => p.port)), modelConnect: (port: number) => factoryExtensionOf(opts.session)?.memberModelConnect?.(port) ?? netConnect(port, '127.0.0.1') } } : {}),
     youName: () => opts.store.getState().self?.name || macName(),
     // The factories you're in, as each last showed itself (their knocks and requests for NeedsYou, BLG-1569).
     onFactories: (factories) => {
@@ -376,10 +379,12 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });
+  // A place by its own name (a computer of yours or a factory you're in), never "your computer" (BLG-1654).
+  const placeName = (id: string): string => machines.book.get(id)?.name ?? machines.placeMachines().find((m) => m.id === id)?.name ?? 'That computer';
   envSend = new EnvSend({
     file: path.join(dir, 'env-send.json'),
     projects: () => opts.store.getState().projects,
-    machineName: (id) => machines.book.get(id)?.name ?? 'Your computer',
+    machineName: (id) => placeName(id),
     call: (machineId, method, args) => machines.door.call(machineId, method, args),
     publish: (asks) => opts.store.dispatch({ type: 'env_sends', asks }),
     auto: (id) => {
@@ -392,7 +397,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   // Your computers' dev servers at localhost on this Mac, while a screen of yours drives them (BLG-802).
   const forwarder = new Forwarder({
     live: () => machines.door.live(),
-    machineName: (id) => machines.book.get(id)?.name ?? 'Your computer',
+    machineName: (id) => placeName(id),
     call: (machineId, method, args) => machines.door.call(machineId, method, args),
     openLink: (id) => {
       const record = machines.book.get(id);
@@ -550,6 +555,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
           if (!(await session.workspaces?.remove(id, { quiet: true }))) throw new Error('not removed yet');
         },
         shortLived: new ShortLived(path.join(dir, 'factory', 'run-there.json')),
+        // Kept (keep: true): marked Kept on the factory, never left there unseen (BLG-1669).
+        markKept: (id, why) => session.workspaces?.manager.markKept(id, why),
       },
       about: () => machines.factoryAbout(),
       node: () => host!.dhtNode(),
@@ -578,7 +585,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     });
   }
   // run_there (BLG-1538): this worktree sent to a factory you're in, its command run there.
-  const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number }): Promise<unknown> => {
+  const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] }): Promise<unknown> => {
     const record = machines.factories().find((r) => r.cert.device === fid);
     if (!record) return Promise.reject(new Error('You aren’t in that factory any more.'));
     const remote = { call: (method: string, ...args: unknown[]) => machines.callFactory(deviceId(record.cert), method, args) };
@@ -599,6 +606,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       });
   const offTaskHere = taskHere?.watch();
   let offSentinelNews: (() => void) | undefined;
+  let offResidue: (() => void) | undefined;
   // The factories' sentinels you hear of (BLG-1539): each new result a notification here and on the phone.
   const offFactoryNews = opts.demo ? undefined : watchFactoryNews(opts.store, (n, f) => opts.session.notifier.notify({ kind: n.ok ? 'done' : 'problems', tag: 'sentinel', title: `${f}: ${n.title}`, body: n.body, key: `factory-news:${n.id}` }));
   // Ready to pick up (BLG-1617): your work a factory ran while you were away, a card here and on the phone.
@@ -626,12 +634,18 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   });
   if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, { ...(taskHere ? { taskHere } : {}), pickUp, runThere: runThereFromHere, checkMail: async () => mesh?.checkMail(), teamSlack: () => slackOf(opts.session)?.teamTokens() }));
   if (factory) attachMemberPolicy(opts.session, factory.policy);
+  // Who's in, their roles and join requests change without a call or an action: the feed to members' links looks again (BLG-1640).
+  factory?.members.onChange(() => factoryChanged(opts.session));
   void host
     .start()
     .then(() => {
       machines.start();
       void factory?.start().catch((err: unknown) => opts.log?.(`factory: its invites couldn't listen: ${String(err)}`));
       void factory?.sweepRunThere().catch((err: unknown) => opts.log?.(`factory: couldn't sweep run_there worktrees: ${String(err)}`));
+      // Nothing left on the factory unless kept (BLG-1669): at start, hourly, and soon after a worktree moves away.
+      if (factory && !opts.demo) offResidue = startResidue({ session: opts.session, dir: path.join(dir, 'factory'), log: (line) => opts.log?.(line) });
+      // run_on_place copies made here for your other computers that a crash left behind (BLG-1669).
+      if (!opts.demo) void sweepShortLived(localRunThereDeps(opts.session)).catch((err: unknown) => opts.log?.(`machines: couldn't sweep run_on_place worktrees: ${String(err)}`));
       // A sentinel's run here reaches its owner and followers (BLG-1539).
       const ran = factory;
       if (ran) offSentinelNews = sentinelOf(opts.session)?.onRunEnd((sen, run) => ran.sentinelRan({ id: sen.id, name: sen.name, ...(sen.askedBy?.kind === 'member' ? { askedBy: sen.askedBy.id } : {}) }, run, Date.now()));
@@ -643,6 +657,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   return async () => {
     offTaskHere?.();
     offSentinelNews?.();
+    offResidue?.();
     offFactoryNews?.();
     offPickUps?.();
     clearInterval(whereTimer);

@@ -285,6 +285,8 @@ export const API = {
   'threads.stop': args(id),
   // A person's Stop All Running on a chat's threads: its own turn goes on → { stopped: how many }.
   'threads.stopAll': args(id),
+  // A thread another computer of yours started here (BLG-1683): how its chat's latest turn stands → { running, end?: { at, status, text }, gone? }.
+  'threads.turn': args(id),
   'host.cancelQueued': args(id),
   'host.reorderQueued': args(id, z.number().int().min(0).max(100)),
 

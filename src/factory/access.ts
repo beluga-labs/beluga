@@ -6,6 +6,7 @@ import { Access, type ItemRef, type Knock, maySee } from '../shared/factory.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { MEMBER_REFUSED, type MemberSide } from './member-coverage.js';
 import { mayActOn, sideOf } from './owner-rule.js';
+import { fileRefuses } from './file-access.js';
 
 /**
  * Open, Claimed and Private on a factory (BLG-1523). Every chat and worktree made on a factory has an
@@ -65,7 +66,8 @@ export interface OwnedItem {
 
 export class AccessError extends Error {}
 
-const WS_ID = /wt-[0-9a-f-]{12}/g;
+/** A worktree's id or a chat's (`chat-1a2b3c4d`): each one a call names is checked (BLG-1653). */
+const WS_ID = /wt-[0-9a-f-]{12}|chat-[0-9a-f]{8}(?![0-9a-f])/g;
 
 /** Every workspace (chat or worktree) in the state. */
 const workspacesOf = (state: Pick<DomainState, 'projects'>): Workspace[] => state.projects.flatMap((p) => p.workspaces);
@@ -277,6 +279,9 @@ export function memberRefuses(state: DomainState, book: AccessBook, c: CallCheck
   const side: MemberSide = sideOf(c.method);
   if (side === 'refuse') return MEMBER_REFUSED;
   if (side === 'admin') return c.admin ? undefined : 'Only an admin of this factory can do that.';
+  // Files by path (BLG-1664): only items they may see, and the factory's projects.
+  const byPath = fileRefuses(state, { ...c, owned: (w) => book.owned(w) });
+  if (byPath) return byPath;
   const ids = new Set(namedIds(c.args));
   if (!ids.size) return undefined;
   const items = workspacesOf(state).filter((w) => ids.has(w.id));

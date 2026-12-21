@@ -5,7 +5,7 @@ import type { AgentRef } from '@beluga/protocol.js';
 import { type FactoryItem, type FactoryView, type RunsWith, mayWork } from '@beluga/shared/factory.js';
 import { useApp, useMachine } from '../../lib/beluga.js';
 import { useFactories } from '../join/factories.js';
-import { youIn } from '../page/page-model.js';
+import { meOn } from '@beluga/shared/factory.js';
 import { localModelIn, readPick, runsWithFor, subscribePick } from './runs-with-pick.js';
 import { type OwnerAction, ownerActionWhy } from './owner-actions.js';
 
@@ -26,14 +26,13 @@ export interface FactoryItemHere {
 export function useFactoryItem(): FactoryItemHere | undefined {
   const machine = useMachine();
   const channel = useApp((st) => channelOf(st.view));
-  const self = useApp((st) => st.network.self?.peerId);
   const factories = useFactories();
   if (!machine || !channel.startsWith('ws:')) return undefined;
   const id = channel.slice(3);
   const factory = factories.find((f) => f.id.startsWith(machine));
   const item = factory?.items.find((it) => it.item.id === id);
   if (!factory || !item) return undefined;
-  const you = youIn(factory, self);
+  const you = meOn(factory);
   return { factory, item, you, mine: item.owned.owner === you, mayWork: you ? mayWork(item.owned, you) : item.owned.access === 'open' };
 }
 

@@ -158,7 +158,7 @@ export class ModelsHere {
   }
 
   list(): ModelsHereView[] {
-    return this.entries.filter((e) => this.deps.endpoint(e.endpointId)).map((e) => ({ ...e, name: this.deps.computer(e.machineId)?.name ?? 'Your computer', address: `${address(e.port)}${e.prefix ?? ''}` }));
+    return this.entries.filter((e) => this.deps.endpoint(e.endpointId)).map((e) => ({ ...e, name: this.deps.computer(e.machineId)?.name ?? 'That computer', address: `${address(e.port)}${e.prefix ?? ''}` }));
   }
 
   /**

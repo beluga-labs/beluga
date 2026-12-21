@@ -748,7 +748,7 @@ export const PhoneFactoryView = z.object({
   queue: z.array(FactoryQueueView).max(100),
   /** New Task › Runs on it › Runs With: your own sign-ins there, its runners, its local models. */
   runsWith: z.array(FactoryRunsWithView).max(16),
-  /** Admins: its health in one line, when it isn't fine. */
+  /** Its health in one line (BLG-1639: every member, well or not; older Macs: admins, only when it isn't fine). */
   health: z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.string().max(400) }).optional(),
   /** The device lock in one line, read-only (BLG-1583); left out: not locked. */
   lock: z.string().max(400).optional(),
@@ -1129,6 +1129,8 @@ export const TaskPageView = TaskSummary.extend({
    */
   agent: AgentRefView.optional(),
   agents: AgentPickerView.optional(),
+  /** BLG-1666: its work runs on another computer or a factory (its name, the model, moving now); none: here. An older Mac leaves it out. */
+  runsOn: z.object({ name: z.string().max(200), model: z.string().max(200).optional(), moving: z.boolean().optional() }).optional(),
 });
 export type TaskPageView = z.infer<typeof TaskPageView>;
 

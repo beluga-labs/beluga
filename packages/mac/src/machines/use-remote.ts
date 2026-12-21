@@ -5,9 +5,7 @@ import type { MachineView } from '@beluga/machines/machines.js';
 import { type UiStore, useBeluga } from '../lib/beluga.js';
 import { ensureMachine, machineClientOf, onMachines } from './pane-clients.js';
 import { type RemoteSnapshot, type RemoteSource, onlyItsWork, snapshotOf, sourcesOf } from './remote-work.js';
-import { useMachines } from './use-machines.js';
-import { withFactories } from './runs-on-model.js';
-import { useFactories } from '../factory/join/factories.js';
+import { usePlaceMachines } from './places.js';
 import { onStarted, startedOn } from './started.js';
 
 /**
@@ -105,9 +103,7 @@ function watch(machine: MachineView, client: SocketClient): () => void {
  * screen is kept open like a computer's. A member's factory isn't one of their paired computers.
  */
 function useWorkMachines(home: SocketClient): readonly MachineView[] {
-  const machines = useMachines(home);
-  const factories = useFactories();
-  return useMemo(() => withFactories(machines, factories), [machines, factories]);
+  return usePlaceMachines(home);
 }
 
 /** Keep a screen open to each online computer and its work taken as it changes (mounted once, App). */

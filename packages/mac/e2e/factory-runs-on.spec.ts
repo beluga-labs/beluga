@@ -41,7 +41,7 @@ test('Runs on lists build-box under Factory, and a chat started there shows with
   await page.keyboard.press('Escape');
 
   // The sidebar (BLG-1629): your chat there in the factory's group under Factories, with its online count. Not a friend.
-  await expect(sidebar(page).locator('[data-factory-group]').getByRole('button', { name: 'How do deploys work?, yours, on build-box' })).toBeVisible();
+  await expect(sidebar(page).locator('[data-factory-group]').getByRole('button', { name: 'How do deploys work?, yours, on build-box', exact: true })).toBeVisible();
   await expect(sidebar(page).locator('[data-factory-head]')).toHaveAccessibleName(/^build-box, \d of 3 online$/);
   const side = sidebar(page).locator('[data-factory-row]');
 

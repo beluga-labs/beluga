@@ -1400,6 +1400,8 @@ export function taskPageView(state: DomainState, id: string, ctx?: ViewContext):
       ...(a.kind === 'comment' ? { comment: true } : {}),
     })),
     ...(worktree ? { worktree: clip(worktree, 200) } : {}),
+    // Where it runs (BLG-1666): another computer or a factory, by name (no ids or paths).
+    ...(i.runsOn ? { runsOn: { name: clip(i.runsOn.name, 200), ...(i.runsOn.model ? { model: clip(i.runsOn.model, 200) } : {}), ...(i.runsOn.state === 'moving' ? { moving: true } : {}) } } : {}),
     ...(i.pr ? { pr: { number: i.pr.number, state: i.pr.state, title: clip(plainLine(i.pr.title, 300), 300), checks: i.pr.checks } } : {}),
     // On a board's own pipeline: each status's first stage, by its name (the phone moves by status).
     moves: MOVES.filter((s) => s !== i.status).map((s) => ({ status: s, label: clip(stageOf({ status: s }, stagesOf(state.board, boardOf(i))).name, 40) })),

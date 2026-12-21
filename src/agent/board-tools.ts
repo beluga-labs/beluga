@@ -134,9 +134,13 @@ export function createBoardToolDefs(board: BoardTools) {
     ),
     tool(
       'task_start',
-      'Start a task, as the user’s Start does: a worktree of its own in the repo it runs in (this project or another), with an agent working it from its brief right away. task_create first when it isn’t on the board. Only when the user asks you to start, kick off or hand off work. Name both in your answer as the result says (`task:KEY`, `worktree:<id>`).',
-      { key: z.string().min(2).max(40).describe('The task’s key, like BOB-12') },
-      (a) => guarded(() => board.start(a.key)),
+      'Start a task, as the user’s Start does: a worktree of its own in the repo it runs in (this project or another), with an agent working it from its brief right away. On another of the user’s computers or a factory with place (and model), as Runs on does. task_create first when it isn’t on the board. Only when the user asks you to start, kick off or hand off work. Name both in your answer as the result says (`task:KEY`, `worktree:<id>`).',
+      {
+        key: z.string().min(2).max(40).describe('The task’s key, like BOB-12'),
+        place: z.string().min(1).max(200).optional().describe('Where it runs: "here", or one of the user’s computers or factories by name (left out: here). An unknown one is refused with the list'),
+        model: z.string().min(1).max(200).optional().describe('The model its agent runs (on a factory, one of its models, like a local Qwen). Left out: the task’s own, else the default there'),
+      },
+      (a) => guarded(() => board.start(a.key, { ...(a.place ? { place: a.place } : {}), ...(a.model ? { model: a.model } : {}) })),
     ),
     tool(
       'board_create',

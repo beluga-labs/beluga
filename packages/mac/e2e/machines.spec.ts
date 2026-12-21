@@ -40,6 +40,26 @@ test('Your Computers lists the demo’s Mac mini and build-box, with Run New Wor
   await pane.screenshot({ path: path.join(SHOTS, 'blg-780-add-a-computer.png') });
 });
 
+test('a factory’s invite pasted in Add a Computer opens Join a Factory with it filled', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
+  await page.keyboard.press('Meta+,');
+  const pane = settings(page);
+  await pane.getByRole('button', { name: 'Your Computers', exact: true }).click();
+  await pane.getByRole('button', { name: 'Add a Computer…' }).click();
+  const box = pane.getByRole('textbox', { name: 'The code your other device shows' });
+  // A link of Beluga Pre's (BLG-1649) is a factory's too: Join a Factory opens, filled in (BLG-1652).
+  const link = `beluga-pre://factory#${'a'.repeat(64)}.demo-build-box-invite`;
+  await box.fill(link);
+  await expect(pane.getByRole('textbox', { name: 'The factory’s link or code' })).toHaveValue(link);
+  await pane.screenshot({ path: path.join(SHOTS, 'blg-1652-join-from-add-a-computer.png') });
+  await pane.getByRole('button', { name: 'Back' }).click();
+  // A code either could have made: Add stays, and Join a Factory is one click away with it.
+  await pane.getByRole('textbox', { name: 'The code your other device shows' }).fill('K7QM-4XPA-R2TD');
+  await pane.getByRole('button', { name: 'Join a Factory With It' }).click();
+  await expect(pane.getByRole('textbox', { name: 'The factory’s link or code' })).toHaveValue('K7QM-4XPA-R2TD');
+});
+
 /**
  * Set Up from here (BLG-1408): the build-box has no gh, so its row has one Set Up instead of a
  * command to copy. Each step shows as it goes, and gh's code shows here with its page to open.

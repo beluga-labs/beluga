@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { DomainState } from '../src/core/store.js';
 import { AccessBook, NOT_HERE, NOT_YOURS, actionForMember, memberRefuses, stateForMember } from '../src/factory/access.js';
 import { MEMBER_REFUSED } from '../src/factory/member-coverage.js';
+import { NOT_A_SHARED_FOLDER } from '../src/factory/file-access.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { useFactoryNet } from './factory-net.js';
 import { waitFor } from './helpers.js';
@@ -56,6 +57,34 @@ describe('who may do what on a factory', () => {
     expect(check(state, b, BOB, 'machines.pair.start', [])).toBe(MEMBER_REFUSED);
     // Only the owner changes its access.
     expect(() => b.set(state, BOB, false, { kind: 'chat', id: WA }, 'open')).toThrow(/owner/);
+  });
+
+  it('a chat’s own id (chat-…) is checked as a worktree’s is (BLG-1653)', () => {
+    const CHAT = 'chat-1a2b3c4d';
+    const state = stateWith(ws(CHAT, ALICE, 'Alice’s notes'));
+    const b = book();
+    b.set(state, ALICE, false, { kind: 'chat', id: CHAT }, 'claimed');
+    expect(check(state, b, BOB, 'session.submit', [`let me in`, { channel: `ws:${CHAT}` }])).toBe(NOT_YOURS);
+    expect(check(state, b, BOB, 'workspaces.remove', [CHAT])).toBe(NOT_YOURS);
+    expect(check(state, b, ALICE, 'session.submit', ['mine', { channel: `ws:${CHAT}` }])).toBeUndefined();
+    b.set(state, ALICE, false, { kind: 'chat', id: CHAT }, 'private');
+    expect(check(state, b, BOB, 'workspaces.archive', [CHAT])).toBe(NOT_HERE);
+  });
+
+  it('a member’s phone reads and sends in a chat as their Mac app does (BLG-1685)', () => {
+    const state = stateWith(ws(WA, ALICE, 'Alice’s chat'), ws(WB, BOB, 'Bob’s chat'));
+    const b = book();
+    const send = (id: string) => [{ target: { topic: `conv:ws:${id}` }, text: 'run the tests' }];
+    // Open: any member sends and reads more; a new chat in a project names no item.
+    expect(check(state, b, BOB, 'companion.ask', send(WA))).toBeUndefined();
+    expect(check(state, b, BOB, 'companion.older', [`conv:ws:${WA}`, 40])).toBeUndefined();
+    expect(check(state, b, BOB, 'companion.ask', [{ target: { project: 'p1' }, text: 'hi' }])).toBeUndefined();
+    // Claimed: only its owner (and whom they let in) sends; private: not even seen.
+    b.set(state, ALICE, false, { kind: 'chat', id: WA }, 'claimed');
+    expect(check(state, b, BOB, 'companion.ask', send(WA))).toBe(NOT_YOURS);
+    expect(check(state, b, ALICE, 'companion.ask', send(WA))).toBeUndefined();
+    b.set(state, ALICE, false, { kind: 'chat', id: WA }, 'private');
+    expect(check(state, b, BOB, 'companion.older', [`conv:ws:${WA}`, 40])).toBe(NOT_HERE);
   });
 
   it('a private item is in no other member’s snapshot or actions, nor can they reach it', () => {
@@ -141,4 +170,29 @@ describe('a factory on a test network', () => {
     expect(((await screenB.call('factory.list')) as FactoryView[])[0]!.items).toEqual([]);
     await expect(screenB.call('factory.knock', fid, { kind: 'chat', id: WA })).rejects.toThrow(/isn’t on this factory/);
   }, 120_000);
+});
+
+describe('files a member may see on a factory (BLG-1664)', () => {
+  const at = (id: string, owner: string, name: string, folder: string) => ({ ...ws(id, owner, name), kind: 'worktree', path: folder });
+  const state = {
+    projects: [{ id: 'p1', name: 'app', root: '/srv/projects/app', workspaces: [at(WA, ALICE, 'alice-private', '/srv/wt/alice'), at(WB, BOB, 'bob-open', '/srv/wt/bob')] }],
+  } as unknown as DomainState;
+  const b = book();
+  b.set(state, ALICE, false, { kind: 'worktree', id: WA }, 'private');
+
+  it('can’t list or read a folder of someone else’s Private item; its owner and an admin can', () => {
+    expect(check(state, b, BOB, 'files.listLocal', ['/srv/wt/alice'])).toBe(NOT_HERE);
+    expect(check(state, b, BOB, 'files.listLocal', ['/srv/wt/alice/src'])).toBe(NOT_HERE);
+    expect(check(state, b, BOB, 'files.read', ['/srv/wt/alice/.env'])).toBe(NOT_HERE);
+    expect(check(state, b, ALICE, 'files.listLocal', ['/srv/wt/alice/src'])).toBeUndefined();
+    expect(check(state, b, CAROL, 'files.listLocal', ['/srv/wt/alice'], true)).toBeUndefined();
+  });
+
+  it('lists Open items and the factory’s projects, never the rest of its disk', () => {
+    expect(check(state, b, ALICE, 'files.listLocal', ['/srv/wt/bob'])).toBeUndefined();
+    expect(check(state, b, BOB, 'files.listLocal', ['/srv/projects/app'])).toBeUndefined();
+    expect(check(state, b, BOB, 'files.listLocal', ['/etc'])).toBe(NOT_A_SHARED_FOLDER);
+    expect(check(state, b, BOB, 'files.searchNames', [{ root: '/home/factory' }])).toBe(NOT_A_SHARED_FOLDER);
+    expect(check(state, b, BOB, 'files.listLocal', ['/srv/wt/../wt/alice'])).toBe(NOT_HERE);
+  });
 });

@@ -331,6 +331,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.upload.check` | ✓ (no surface of its own) files dropped on a chat on a computer, checked first: an env file asks (Send Once or Don't Send, its name only), a key or a credential folder's file is refused with why (BLG-854) |
 | `machines.download.piece` | – asked by your app over a computer's link (BLG-794): a piece of a file there for Download |
 | `machines.exec` | – asked by your agent on another device of yours over its link (BLG-1414): one command run there for its run_on |
+| `threads.turn` | – asked by the computer whose chat started a thread here (BLG-1683, over its link): how that thread's latest turn stands, so its answer reaches the parent chat there |
+| `machines.runThere` | – asked by your agent on another device of yours over its link (BLG-1668, run_on_place): a copy of its worktree run here in a short-lived worktree, its output and artifacts sent back, the worktree removed unless kept |
 | `machines.ask` | – asked by your agent on another device of yours over its link (BLG-1420): a chat of its own there takes its ask_person |
 | `machines.ask.wait` | – asked by your agent on another device of yours over its link (BLG-1420): that chat's answer, once it's in |
 | `machines.ask.stop` | – asked by your agent on another device of yours over its link (BLG-1420): that chat stops, because its asker cancelled |
@@ -663,8 +665,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `slack.channels` | Mac only: Settings › Slack › Where mentions go lists the channels Beluga is in |
 | `slack.setReplies` | Mac only: a chat started from Slack › right-click its row in the sidebar › Replies to Slack (on or off; the reactions on the ask go on either way) |
 | `slack.setRunMentionsOn` | Where a Slack mention of you runs: your computers, a factory, or ask each time. Not built yet (BLG-1521) |
-| `factory.list` | The factories you are in (none: the app shows nothing new). The demo answers after `factory.join` with its code. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
-| `factory.join` | Join a factory with its link (`beluga://factory#…`) or 12-character code. The demo joins build-box. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.list` | The factories you are in (none: the app shows nothing new). Live: your Beluga keeps one link per factory and the factory pushes each change on it (BLG-1640), so the Mac (sidebar, Factories, People) and the phone (Work › the factory) show it at once with no ask and no poll; the phone's own factory actions show at once and go back when refused (BLG-1678). The demo answers after `factory.join` with its code (BLG-1521) |
+| `factory.join` | Join a factory with its link (`beluga://factory#…` or `beluga-pre://factory#…`) or 12-character code. The demo joins build-box. Mac: Join a Factory (packages/mac/src/factory/join/JoinFactory.tsx), waiting for an admin by itself. Phone: Join a Factory (packages/companion/app/join.tsx), through its Mac (BLG-1665, BLG-1682) |
 | `factory.leave` | Leave a factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.invite` | A new invite (admins): link, code, expiry. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.requests.approve` | Let someone in who asked to join (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
@@ -696,7 +698,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.item.ending` | How an unattended factory item ended (Done, Stuck, Waiting for you), its notes and pull request: the Unattended line on the item and an agent's factory_item_ending tool (BLG-1541) |
 | `factory.upkeep.set` | How a factory looks after itself (admins): cleanup days, backup folder, free disk, automatic updates: Upkeep in the factory's pane, Settings › Your Computers › the factory (packages/mac/src/factory/page/upkeep.tsx) (BLG-1542) |
 | `factory.setup.status` | A factory's Set Up checklist (tools, sign-ins, models, projects with variable names, history): Set Up in the factory's pane, Settings › Your Computers › the factory (packages/mac/src/factory/page/setup.tsx), read-only for members; an admin's agent's factory_setup_status (BLG-1557) |
-| `factory.setup.install` | Install a tool of the fixed list on the factory (admins): Install on the Set Up page; factory_install (BLG-1557) |
+| `factory.setup.install` | Install a tool of the fixed list on the factory (admins): Install on the Set Up page; factory_install (BLG-1557); its desktop with Set Up Desktop on the factory's page, Mac only (BLG-1664) |
 | `factory.setup.addProject` | Add a project to the factory by its git URL (admins): Add Project on the Set Up page; factory_add_project (BLG-1557) |
 | `factory.setup.setVariable` | A project's variable on the factory (admins), its value typed into the Set Up page's secret field, never shown again (BLG-1557) |
 | `factory.setup.importEnv` | A whole .env pasted for a project on the factory (admins): Paste a .env in a project on the Set Up page; names shown, values never (BLG-1574) |
@@ -708,6 +710,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.unfollow` | Stop following a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.startChat` | A new chat on the factory with your first message, as you: the phone's Join a Factory ends with it (Start Something There, packages/companion/app/join.tsx). The Mac starts one with Runs on set to the factory instead (BLG-1682) |
 | `factory.slack.connect` | The team's Slack app runs on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.slack.disconnect` | The team's Slack app stops on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.slack.take` | A Slack mention handed to the factory (Slack ids only). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
@@ -785,7 +788,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `board.removeProof` | ✓ a proof item's ✕ |
 | `board.remove` | ✓ Delete Task… (an alert, with Cancel) |
 | `board.setAgent` | – kept for phones on 1.35–1.37 (their task page's ⋯ › Agent). Neither the Mac nor a newer phone changes a task's agent from the task any more (BLG-569): a task's Agent row shows the agent at work in its worktree (a click opens its conversation, where it's changed: `workbench.setAgent`), or before it starts the one that will; Start › Start with another agent picks another for one start |
-| `board.start` | ✓ Start on a task (its page, its ⋯ and right-click menu, or picked in a new worktree's Name field, the words in the box going after its brief as `note`: a new worktree, In Progress, your agent on it with its brief, and you there; the task's own agent, else its plan's, else your default); Start's ▾ and the menus' Start with ▸ (BLG-506): every agent and model, this start only, one not set up greyed with why; ⋯ › Start Worktree Only; a task a worktree already does or carries shows Open Worktree instead. The phone's task › Start, and ⋯ › Start with… (1.35); your agent's task_start, from any of your conversations |
+| `board.start` | ✓ Start on a task (its page, its ⋯ and right-click menu, or picked in a new worktree's Name field, the words in the box going after its brief as `note`: a new worktree, In Progress, your agent on it with its brief, and you there; the task's own agent, else its plan's, else your default); Start's ▾ and the menus' Start with ▸ (BLG-506): every agent and model, this start only, one not set up greyed with why; ⋯ › Start Worktree Only; a task a worktree already does or carries shows Open Worktree instead. The phone's task › Start, and ⋯ › Start with… (1.35); your agent's task_start, from any of your conversations. Runs on (BLG-1666): Start's ▾ lists This Mac, your computers and your factories (`place`; a factory's Runs With is your pick there, `runsWith`); the task's page says where it runs, and the phone's task page too |
+| `board.moveTo` | ✓ a task's ⋯ › Move To ▸ This Mac, a computer or a factory (BLG-1666): its worktree goes there with its branch, changes and conversation, or comes back |
 | `board.settleGone` | ✓ the banner on a task whose worktree was archived or deleted (Cancel Task / Back to Backlog / Keep) |
 | `board.archive` | ✓ a finished task's ⋯ › Archive |
 | `board.archiveDone` | ✓ the archive button on Done (list group, board column), Tasks ⋯ › Archive Done Tasks |
