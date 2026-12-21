@@ -52,8 +52,10 @@ import type { AskedBy } from '../shared/asked-by.js';
 import type { FactoryPort } from '../factory/port.js';
 import { type JoinResult, joinFactory, parseJoinTicket } from '../factory/invites.js';
 import { meshKeys } from '../net/mesh/keys.js';
-import type { FactoryView } from '../shared/factory.js';
-import { callOverLink } from '../factory/member-link.js';
+import { type FactoryView, meOn } from '../shared/factory.js';
+import { FactoryLink, type FactoryLinkState, type FactoryLinkStats } from '../factory/member-link.js';
+import { applyChange, changeOf } from '../shared/factory-changes.js';
+import { type Place, buildPlaces, placeMachines } from '../shared/places.js';
 
 /**
  * Your devices in the daemon (BLG-774): this install's device key, your device set, the computers
@@ -183,6 +185,8 @@ export interface MachinesOptions {
   readonly nearby?: NearbyOptions;
   /** How often the app asks its computers (30 s). */
   readonly pollMs?: number;
+  /** The factory links' timings (tests: short backoff and heartbeat). */
+  readonly factoryLink?: Pick<import('../factory/member-link.js').FactoryLinkOptions, 'backoffMs' | 'heartbeatMs' | 'heartbeatMaxMs' | 'pongMs' | 'callTimeoutMs'>;
   /** Wake a sleeping computer from the same network (wake.ts wakeOnLan; tests pass their own). */
   readonly wake?: (nics: readonly WakeNic[]) => Promise<boolean>;
   /** The waits between asks after a wake (WAKE_RETRY_MS). */
@@ -379,11 +383,12 @@ export class Machines {
     // The app asks its computers what they have free, now and every 30 s.
     this.poller = setInterval(() => {
       void this.poll();
-      // The factories you're in: what waits there for you (BLG-1569).
-      if (this.factories().length) void this.refreshFactories().catch(() => undefined);
+      // The factories you're in (BLG-1640): each keeps one link that pushes; this only links one that isn't.
+      this.linkFactories();
     }, this.opts.pollMs ?? POLL_MS);
     this.poller.unref();
     void this.poll();
+    this.linkFactories();
   }
 
   async stop(): Promise<void> {
@@ -394,6 +399,8 @@ export class Machines {
     this.opts.settings?.stop();
     clearTimeout(this.retry);
     clearInterval(this.poller);
+    for (const link of this.factoryLinks.values()) link.close();
+    this.factoryLinks.clear();
     this.door.closeAll('Beluga is shutting down');
     await Promise.all([this.states.flush(), this.files.flush()]);
     for (const set of this.links.values()) for (const s of set) s.close(1001, 'Beluga is shutting down');
@@ -1014,7 +1021,17 @@ export class Machines {
   /** This install as Run New Work On reads it (run-on.ts): your app or one of your computers, its id, the computers it knows. */
   runOnDevice(): RunOnDevice {
     const self = this.set.self();
-    return { role: self && roleOf(self) === 'computer' ? 'computer' : 'app', id: hex(this.keys.device.publicKey).slice(0, 16), computers: this.list().map((m) => m.id) };
+    return { role: self && roleOf(self) === 'computer' ? 'computer' : 'app', id: hex(this.keys.device.publicKey).slice(0, 16), computers: this.placeMachines().map((m) => m.id) };
+  }
+
+  /** Every place work can run (BLG-1637): here, your computers and the factories you're in. */
+  places(): Place[] {
+    return buildPlaces({ name: this.hereName(), platform: platformHere() }, this.list(), this.factoryViewList());
+  }
+
+  /** The places elsewhere as computers, for placement and routing: a factory you're in is one. */
+  placeMachines(): MachineView[] {
+    return placeMachines(this.places(), this.list());
   }
 
   /** What this install is called (its own name, as its computers know it). */
@@ -1091,11 +1108,91 @@ export class Machines {
 
   private readonly factoryViews = new Map<string, FactoryView>();
 
-  /** One call on a factory you're in, as you (a link of its own, closed after). */
+  /** One link per factory you're in (BLG-1640): every call and the factory's pushes go over it. */
+  private readonly factoryLinks = new Map<string, FactoryLink>();
+
+  /**
+   * One call on a factory you're in, as you, over its one link. What it changes shows at once in the
+   * factories every screen of yours reads (the phone too, BLG-1678), and goes back if it's refused;
+   * the factory's push then says how it really is.
+   */
   async callFactory(id: string, method: string, args: readonly unknown[]): Promise<unknown> {
+    const link = this.factoryLink(id);
+    const before = this.factoryViews.get(id);
+    const change = before ? changeOf(method, args, meOn(before)) : undefined;
+    const shown = before && change && change.kind !== 'none' ? applyChange(before, change) : undefined;
+    if (shown && shown !== before) {
+      this.factoryViews.set(id, shown);
+      this.opts.onFactories?.(this.factoryViewList());
+    }
+    try {
+      return await link.call(method, args);
+    } catch (err) {
+      // Refused or lost: back to the factory's own view.
+      if (shown && before && this.factoryViews.get(id) === shown) {
+        const truth = link.view();
+        if (truth) this.factoryHeard(id, truth, link.open ? 'online' : 'reconnecting');
+        else {
+          this.factoryViews.set(id, before);
+          this.opts.onFactories?.(this.factoryViewList());
+        }
+      }
+      throw err;
+    }
+  }
+
+  /** What a factory's link has done (tests count links and frames). */
+  factoryLinkStats(id: string): FactoryLinkStats | undefined {
+    return this.factoryLinks.get(id)?.stats;
+  }
+
+  private factoryLink(id: string): FactoryLink {
+    const known = this.factoryLinks.get(id);
+    if (known) return known;
     const r = this.book.get(id);
     if (!r || r.kind !== 'factory') throw new Error('You aren’t in that factory');
-    return callOverLink(await this.openLink(r), this.opts.version, method, args);
+    const link = new FactoryLink({
+      open: async () => {
+        const record = this.book.get(id);
+        if (!record || record.kind !== 'factory') throw new Error('You aren’t in that factory');
+        return this.openLink(record);
+      },
+      version: this.opts.version,
+      onView: (view, state) => this.factoryHeard(id, view, state),
+      ...(this.opts.factoryLink ?? {}),
+      ...(this.opts.log ? { log: this.opts.log } : {}),
+    });
+    this.factoryLinks.set(id, link);
+    return link;
+  }
+
+  /** Every factory you're in has its link (one that dropped links again by itself; this starts the ones not started). */
+  private linkFactories(): void {
+    for (const r of this.factories()) {
+      const link = this.factoryLink(deviceId(r.cert));
+      if (!link.open) void link.ready().catch(() => undefined);
+    }
+  }
+
+  /** A factory's link pushed its view (or went): kept, the book follows its name, and the screens hear at once. */
+  private factoryHeard(id: string, view: FactoryView | undefined, state: FactoryLinkState): void {
+    const r = this.book.get(id);
+    if (!r || r.kind !== 'factory') return;
+    const online = state === 'online';
+    const mine = view && view.id === r.cert.device ? view : undefined;
+    const base = mine ?? this.factoryViews.get(id);
+    // Linking again after a drop: the app says Reconnecting, and actions wait for the link (BLG-1677).
+    const { reconnecting: _was, ...rest } = base ?? ({} as FactoryView);
+    if (base) this.factoryViews.set(id, online ? (rest as FactoryView) : { ...(rest as FactoryView), online: false, ...(state === 'reconnecting' ? { reconnecting: true } : {}) });
+    if (online && mine) {
+      // Locked to its company's Tailscale (BLG-1582): from now on the app dials only its tailnet door.
+      const tailnet = mine.lock && mine.lock.state !== 'none' ? (mine.lock.address ?? r.tailnet) : undefined;
+      const name = mine.name.slice(0, 64);
+      // The book is written only when what it keeps changed (pushes come often; lastSeen once a minute is enough).
+      const stale = r.lastSeen === undefined || Date.now() - r.lastSeen > 60_000;
+      if (stale || r.name !== name || r.version !== mine.version || r.tailnet !== tailnet) this.book.update(id, { lastSeen: Date.now(), name, version: mine.version, tailnet });
+    }
+    this.opts.onFactories?.(this.factoryViewList());
   }
 
   /**
@@ -1140,28 +1237,28 @@ export class Machines {
     return this.factoryViewList().flatMap((v) => (v.relay ? [{ address: v.relay, name: v.name, members: v.members.map((m) => m.peerId), ...(v.lock && v.lock.state !== 'none' && v.lock.address ? { tailnet: v.lock.address } : {}) }] : []));
   }
 
-  /** Each factory you're in as it shows itself to you now (one that doesn't answer keeps its last view, offline). */
+  /**
+   * Each factory you're in as it shows itself to you now: its link's pushed view, linking first where
+   * there is none (one that doesn't answer keeps its last view, offline). No call goes out for it.
+   */
   async refreshFactories(): Promise<readonly FactoryView[]> {
     const records = this.factories();
     await Promise.all(
       records.map(async (r) => {
-        const id = deviceId(r.cert);
         try {
-          const list = (await this.callFactory(id, 'factory.list', [])) as readonly FactoryView[];
-          const view = list.find((v) => v.id === r.cert.device);
-          if (view) this.factoryViews.set(id, view);
-          // Locked to its company's Tailscale (BLG-1582): from now on the app dials only its tailnet door.
-          const tailnet = view?.lock && view.lock.state !== 'none' ? (view.lock.address ?? r.tailnet) : undefined;
-          this.book.update(id, { lastSeen: Date.now(), ...(view ? { name: view.name.slice(0, 64), version: view.version, tailnet } : {}) });
+          await this.factoryLink(deviceId(r.cert)).ready();
         } catch (err) {
-          const last = this.factoryViews.get(id);
-          if (last) this.factoryViews.set(id, { ...last, online: false });
           this.opts.log?.(`factory: couldn't reach ${r.name}: ${err instanceof Error ? err.message : String(err)}`);
         }
       }),
     );
     const live = new Set(records.map((r) => deviceId(r.cert)));
     for (const id of [...this.factoryViews.keys()]) if (!live.has(id)) this.factoryViews.delete(id);
+    for (const [id, link] of [...this.factoryLinks]) {
+      if (live.has(id)) continue;
+      link.close();
+      this.factoryLinks.delete(id);
+    }
     const views = this.factoryViewList();
     this.opts.onFactories?.(views);
     return views;
@@ -1182,6 +1279,8 @@ export class Machines {
     const r = this.book.get(id);
     if (!r || r.kind !== 'factory') throw new Error('You aren’t in that factory');
     this.book.drop(new Set([r.cert.device]));
+    this.factoryLinks.get(id)?.close();
+    this.factoryLinks.delete(id);
     this.factoryViews.delete(id);
     this.opts.onFactories?.(this.factoryViewList());
     this.opts.onChange?.();

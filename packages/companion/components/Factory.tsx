@@ -50,7 +50,10 @@ export function FactoryList() {
 
 function FactoryCard({ f }: { readonly f: PhoneFactoryView }) {
   const [menu, setMenu] = useState<FactoryItemView | undefined>();
+  const [othersOpen, setOthersOpen] = useState(false);
   const chats = f.items.filter((i) => i.kind === 'chat' || i.kind === 'worktree');
+  const mine = chats.filter((i) => i.mine);
+  const others = chats.filter((i) => !i.mine);
   return (
     <View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 10 }}>
@@ -92,11 +95,24 @@ function FactoryCard({ f }: { readonly f: PhoneFactoryView }) {
           <Pill label={f.health.line} tone={f.health.level === 'bad' ? 'rose' : 'butter'} Icon={CircleAlert} />
         </View>
       ) : null}
-      <Section title="Chats">
+      {/* As the Mac's Factories section (BLG-1638): yours first, others' folded until you open them. */}
+      <Section title="Mine">
         <Card>
-          {chats.length ? chats.map((i, n) => <ItemRow key={i.id} f={f} i={i} first={n === 0} onMore={() => setMenu(i)} />) : <Empty text="No chats there yet. New Task › Runs on starts one." />}
+          {mine.length ? mine.map((i, n) => <ItemRow key={i.id} f={f} i={i} first={n === 0} onMore={() => setMenu(i)} />) : <Empty text="Nothing of yours there yet. New Task › Runs on starts one." />}
         </Card>
       </Section>
+      {others.length ? (
+        <Section
+          title="Others’"
+          right={
+            <Press onPress={() => setOthersOpen(!othersOpen)} accessibilityRole="button" accessibilityState={{ expanded: othersOpen }} accessibilityLabel={`${othersOpen ? 'Hide' : 'Show'} others’ work, ${others.length}`}>
+              <T v="caption">{othersOpen ? 'Hide' : `Show ${others.length}`}</T>
+            </Press>
+          }
+        >
+          {othersOpen ? <Card>{others.map((i, n) => <ItemRow key={i.id} f={f} i={i} first={n === 0} onMore={() => setMenu(i)} />)}</Card> : null}
+        </Section>
+      ) : null}
       <Section title="Queue">
         <Card>{f.queue.length ? f.queue.map((q, n) => <QueueRow key={q.id} q={q} first={n === 0} />) : <Empty text="Nothing waits. New work starts at once." />}</Card>
       </Section>

@@ -1,5 +1,5 @@
 import type { NeedsYou } from '../companion/protocol.js';
-import { type FactoryView, pickUpNeedId } from '../shared/factory.js';
+import { type FactoryView, meOn, pickUpNeedId } from '../shared/factory.js';
 
 /**
  * What waits for you on the factories you're in, as NeedsYou items (BLG-1569), on the Mac and the
@@ -87,7 +87,7 @@ function pickUp(f: FactoryView): NeedsYou[] {
 
 /** Your own unattended work that parked a question: Waiting for you. */
 function parked(f: FactoryView): NeedsYou[] {
-  const me = f.you.peerId;
+  const me = meOn(f);
   if (!me) return [];
   return f.queue
     .filter((q) => q.state === 'waiting' && q.owner === me)

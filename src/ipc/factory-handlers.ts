@@ -1,5 +1,5 @@
 import type { Session } from '../core/session.js';
-import { factoriesOf, factoryCall, type FactoryMethod } from '../factory/host.js';
+import { factoriesOf, factoryCall, factoryChanged, type FactoryMethod } from '../factory/host.js';
 import type { Args } from './api.js';
 
 /** What each `factory.*` method does (see factory-api.ts): the host's answer, or that factories aren't ready yet. */
@@ -8,8 +8,19 @@ type FactoryHandlers = { readonly [M in FactoryMethod]: (s: Session, ...args: Ar
 
 const via =
   <M extends Exclude<FactoryMethod, 'factory.list'>>(method: M) =>
-  (s: Session, ...args: Args<M>): unknown =>
-    factoryCall(s, method, args);
+  (s: Session, ...args: Args<M>): unknown => {
+    // Whatever it changed (an access, a knock, a member) reaches members' links as the factory's next batch (BLG-1640).
+    const done = (): void => factoryChanged(s);
+    try {
+      const value = factoryCall(s, method, args);
+      if (value instanceof Promise) return value.finally(done);
+      done();
+      return value;
+    } catch (err) {
+      done();
+      throw err;
+    }
+  };
 
 export const FACTORY_HANDLERS = {
   'factory.list': (s) => factoriesOf(s),

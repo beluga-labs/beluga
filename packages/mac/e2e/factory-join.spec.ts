@@ -63,6 +63,7 @@ test('the invite card joins build-box, and Leave takes it away again', async ({ 
   await page.getByRole('menuitem', { name: 'Leave build-box…' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Leave' }).click();
   await expect(page.locator('[data-factory]')).toHaveCount(0);
-  await expect(page.getByText('Factories', { exact: true })).toHaveCount(0);
+  // Settings' Factories group goes; the sidebar keeps its Factories section with a quiet Join row (BLG-1638).
+  await expect(page.locator('[data-factory-join]')).toHaveCount(1);
   await page.screenshot({ path: shot('05-after-leave') });
 });

@@ -53,9 +53,18 @@ export function factoryGroupsOf(
   });
 }
 
-/** Your own lists' sources: a factory's go only while you asked for its work with your own. */
-export const ownListSources = (sources: readonly RemoteSource[], isFactory: (machine: string) => boolean, withMine: boolean): RemoteSource[] =>
-  withMine ? [...sources] : sources.filter((s) => !isFactory(s.machine.id));
+/** A factory's chats outside a project, as factorySource names them (remote-work.ts CHATS). */
+const FACTORY_CHATS = 'chats';
+
+/**
+ * Your own lists' sources (project-work-both-places): a factory's project work stays under its
+ * project (with the factory's mark) and in the factory's group. Its chats outside a project join
+ * your own Chats only while "Show factory work with my own" is on.
+ */
+export function ownListSources(sources: readonly RemoteSource[], isFactory: (machine: string) => boolean, withMine: boolean): RemoteSource[] {
+  if (withMine) return [...sources];
+  return sources.map((s) => (isFactory(s.machine.id) && s.snapshot ? { ...s, snapshot: { ...s.snapshot, projects: s.snapshot.projects.filter((p) => p.id !== FACTORY_CHATS) } } : s));
+}
 
 /**
  * Who is online there, for the group's line: you count while the factory is online (you are reaching
@@ -67,7 +76,9 @@ export function factoryPresence(factory: Pick<FactoryView, 'online' | 'members'>
 }
 
 /** The group's line under its name, and its tooltip. */
-export function presenceLine(factory: Pick<FactoryView, 'online' | 'members' | 'name'>, you: string | undefined): string {
+export function presenceLine(factory: Pick<FactoryView, 'online' | 'members' | 'name' | 'reconnecting'>, you: string | undefined): string {
+  // Its link dropped and your Beluga is linking again (BLG-1677): your actions wait for it.
+  if (!factory.online && factory.reconnecting) return `Reconnecting to ${factory.name}…`;
   if (!factory.online) return `${factory.name} is offline`;
   const { online, total } = factoryPresence(factory, you);
   return `${online} of ${total} online`;
