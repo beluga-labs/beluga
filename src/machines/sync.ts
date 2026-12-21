@@ -124,6 +124,7 @@ export const LOCAL_SETTINGS = [
   'subscriptions',
   'subscriptionPicks',
   'autoCompactChosen',
+  'agentThreadsChosen',
   'policy',
   // Whether friends' requests may ask to edit outside this computer's shared folders (BLG-1244): its files, its call.
   'outsideEdits',

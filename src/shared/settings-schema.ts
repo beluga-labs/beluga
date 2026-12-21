@@ -203,8 +203,10 @@ export const Settings = z.object({
   heavyWork: HeavyWork.catch(HEAVY_WORK_DEFAULT),
   /** How many chats Your Mac and Sentinel each keep open (shared/chat-limit.ts); 0: no limit. */
   chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX).catch(CHAT_LIMIT_DEFAULT),
-  /** Your agents may start child threads (core/threads). Off until you turn it on. */
-  agentThreads: z.boolean().default(false),
+  /** Your agents may start child threads (core/threads). On until you turn it off. */
+  agentThreads: z.boolean().default(true),
+  /** You chose agent threads yourself. Older files saved `agentThreads: false` as a default nobody picked, so without this it reads as on. */
+  agentThreadsChosen: z.boolean().optional(),
   /** A chat that needs to change files moves itself into a worktree: at once, or after asking you (core/move-question.ts). */
   moveToWorktree: z.enum(['auto', 'ask']).catch('auto'),
   /** Where new worktrees' work goes when no pick comes with one, for projects without their own (shared/when-done.ts). */
