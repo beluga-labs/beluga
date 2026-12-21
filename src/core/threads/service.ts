@@ -14,6 +14,9 @@ import type { DeleteLoss, Project, Workspace } from '../../workspaces/types.js';
 import { familyIds } from './family.js';
 import { type Action, type Store, isRunning } from '../store.js';
 import { ThreadDelivery, type ParentPlace } from './delivery.js';
+import type { TaskPlaces } from '../board/task-places.js';
+import { chosenAgent } from '../settings.js';
+import { type AwayThread, awayPlace, awayStartedWords, awayStatusLines, startAwayThread } from './away.js';
 import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, requestEnd, settleStale, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
 
 /**
@@ -67,6 +70,8 @@ export interface ThreadServiceDeps {
   /** Bring an archived chat back for a message; throws why when it stays archived. */
   readonly restore?: (id: string) => Promise<void>;
   readonly wakeMs?: number;
+  /** Your computers and the factories you're in, for a thread started there (BLG-1667). */
+  readonly places?: TaskPlaces;
 }
 
 interface Waiter {
@@ -198,11 +203,27 @@ export class ThreadService {
     return job;
   }
 
+  /** Threads this computer started elsewhere (BLG-1667), by their parent chat. */
+  private readonly away: AwayThread[] = [];
+
   private async startNow(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
     const from = this.parentOf(parent);
     const plan = this.planFor(parent, input.plan);
     const where = this.resolveWhere(parent, from, input);
-    const agent = input.agent ? this.resolveAgent({ channel: parent, project: where.projectId }, input.agent.runtime, input.agent.model, input.agent.effort) : undefined;
+    // On another computer or a factory (BLG-1667): started there, the way a chat starts there.
+    const there = awayPlace(this.deps.places, input);
+    if (there) {
+      const model = input.model ?? input.agent?.model;
+      const base = input.agent ? { runtime: input.agent.runtime, label: input.agent.runtime } : chosenAgent(this.deps.store.getState().prefs);
+      const agent = input.agent || model ? ({ ...base, ...(model ? { model } : {}) } as AgentRef) : undefined;
+      const title = input.title?.trim() || input.task.replace(/\s+/g, ' ').trim().slice(0, 60);
+      const t = await startAwayThread(this.deps.places!, there, { parent, projectId: where.projectId, title, prompt: threadTaskPrompt(from.title, input.task), ...(agent ? { agent } : {}), readOnly: where.kind === 'read' });
+      this.away.push(t);
+      return awayStartedWords(t);
+    }
+    // `model` alone: your default agent with that model.
+    const asked = input.agent ?? (input.model ? { runtime: chosenAgent(this.deps.store.getState().prefs).runtime } : undefined);
+    const agent = asked ? this.resolveAgent({ channel: parent, project: where.projectId }, asked.runtime, input.model ?? asked.model, asked.effort) : undefined;
     this.checkLimits(from.root, from.depth + 1);
     const requestId = randomUUID();
     // On its way from now: the record that owes it is saved before its first message goes.
@@ -335,6 +356,7 @@ export class ThreadService {
     const live = this.liveMap();
     return JSON.stringify({
       threads: subtree(this.nodes(), caller).map((n) => this.view(n, claimed.has(n.id), live.get(n.channel))),
+      ...(this.away.some((t) => t.parent === caller) ? { elsewhere: awayStatusLines(this.away.filter((t) => t.parent === caller)) } : {}),
       agents: this.deps.store.getState().runtimes.filter((r) => r.available).map((r) => ({ runtime: r.id, label: r.label, models: this.modelsOf(r.id, { channel: caller }).filter((m) => !m.why).map((m) => m.value), canSteer: this.deps.canSteer(r.id) })),
       ...(waited ? { waited } : {}),
     });

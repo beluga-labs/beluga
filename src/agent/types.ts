@@ -392,6 +392,10 @@ export interface ThreadStartInput {
   readonly base?: string;
   readonly plan?: boolean;
   readonly key?: string;
+  /** Where it runs (BLG-1667): a place's name or id (one of your computers, a factory), or `here` (none: here). */
+  readonly place?: string;
+  /** The model it runs (a factory's local model too); same as agent.model. */
+  readonly model?: string;
 }
 
 /**

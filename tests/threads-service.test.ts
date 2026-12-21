@@ -18,6 +18,7 @@ import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
+import { taskPlacesWith } from '../src/machines/task-places.js';
 import { STEERED_IN } from '../src/shared/claude-notices.js';
 
 const ME = 'me';
@@ -860,5 +861,55 @@ describe('a read-only chat, on the real manager', () => {
     const made = await mgr.createWorktree(project.id, 'child', undefined, { thread: { ...thread, readOnly: undefined } as never });
     expect(made.thread?.parent).toBe(`ws:${tree.id}`);
     expect(mgr.find(made.id)?.askOnly).toBeFalsy();
+  });
+});
+
+describe('thread_start on a place (BLG-1667)', () => {
+  const FACTORY = 'f'.repeat(16) + '-key';
+  const QWEN = { kind: 'local' as const, id: 'r1', endpoint: 'http://127.0.0.1:8080/v1', model: 'qwen3-coder', label: 'Qwen' };
+  const placesWith = (online = true) => {
+    const calls: Array<[string, unknown[]]> = [];
+    const remote = {
+      call: async (method: string, ...args: unknown[]) => {
+        calls.push([method, args]);
+        if (method === 'machines.ready.start') return { id: 'r', state: 'done', projectId: 'app-there' };
+        if (method === 'workspaces.startWorktree') return 'there-1';
+        throw new Error(method);
+      },
+    };
+    const places = taskPlacesWith({
+      places: () => [{ id: FACTORY.slice(0, 16), kind: 'factory', name: 'lucebox', platform: 'linux', online, factoryId: FACTORY }],
+      factories: () => [{ id: FACTORY, name: 'lucebox', online, you: { signIns: [] }, runners: [QWEN] } as never],
+      link: (_id, work) => work(remote),
+      local: { call: async () => undefined },
+      project: async () => ({ name: 'app', origin: 'git@github.com:me/app.git' }),
+      hereName: () => 'Kay’s Mac',
+      sleep: async () => undefined,
+    });
+    return { places, calls };
+  };
+
+  it('starts the thread on the fake factory with its local model, and thread_status lists it there', async () => {
+    const { places, calls } = placesWith();
+    const t = setup({ places });
+    const answer = await t.tools().start({ task: 'Run the slow tests', title: 'Slow tests', place: 'lucebox', model: 'qwen3-coder' });
+    expect(answer).toContain('Started the thread on lucebox with qwen3-coder, in its worktree there-1 there');
+    const [, [project, prompt, opts]] = calls.find(([m]) => m === 'workspaces.startWorktree')!;
+    expect(project).toBe('app-there');
+    expect(prompt).toContain('Run the slow tests');
+    expect(opts).toMatchObject({ name: 'Slow tests', agent: { model: 'qwen3-coder' }, runsWith: { kind: 'local', model: 'qwen3-coder', endpoint: QWEN.endpoint } });
+    // Nothing started here.
+    expect(t.made).toEqual([]);
+    expect(t.asks).toEqual([]);
+    expect(JSON.parse(await t.tools().status({})).elsewhere).toEqual(['- on lucebox: "Slow tests" (qwen3-coder), worktree there-1 there']);
+  });
+
+  it('an unknown place, an unknown model or an offline place is a clear error listing what there is', async () => {
+    const t = setup({ places: placesWith().places });
+    await expect(t.tools().start({ task: 'x', place: 'mars' })).rejects.toThrow('There is no place called mars. Places: here, lucebox.');
+    await expect(t.tools().start({ task: 'x', place: 'lucebox', model: 'gpt-9' })).rejects.toThrow(/lucebox has no model called gpt-9\. Models there: qwen3-coder/);
+    const off = setup({ places: placesWith(false).places });
+    await expect(off.tools().start({ task: 'x', place: 'lucebox' })).rejects.toThrow(/lucebox is offline now\. Places: here, lucebox/);
+    expect(t.made).toEqual([]);
   });
 });
