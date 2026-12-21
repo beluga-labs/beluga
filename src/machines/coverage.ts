@@ -731,6 +731,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'triage.unsettle': 'drive',
   'triage.snooze': 'drive',
   'triage.wake': 'drive',
+  'triage.restore': 'drive',
   'triage.setAutoSettle': 'drive',
   // ---- git
   'git.fetch': 'drive',

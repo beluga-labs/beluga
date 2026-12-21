@@ -4,6 +4,7 @@ import { followFactoryScreen } from '../factory/join/factories.js';
 import { capabilities, connectMachine } from '../lib/boot.js';
 import { UiStore } from '../lib/beluga.js';
 import { zoom } from '../lib/prefs.js';
+import { followArchive } from '../lib/undo-archive.js';
 import type { Capabilities } from '@beluga/ipc/socket-client.js';
 import { OnceEach, type RawNotice, machineNotice, noticeKey } from '@beluga/machines/attention.js';
 import { dndActive } from '@beluga/shared/quiet.js';
@@ -60,7 +61,7 @@ function set(id: string, patch: Partial<MachinePaneState>): void {
 
 /**
  * A computer's toasts (a call that failed there) go to this window's own: its error line
- * (lib/error-line.tsx) reads this Mac's state only.
+ * (lib/error-line.tsx) reads this Mac's state only. An archive's Undo restores it there.
  */
 function forwardToasts(client: SocketClient, home: SocketClient): () => void {
   let last = client.store.getState().toast;
@@ -69,6 +70,7 @@ function forwardToasts(client: SocketClient, home: SocketClient): () => void {
     if (toast === last) return;
     last = toast;
     if (toast) home.store.dispatch({ type: 'toast', text: toast.text, level: toast.level });
+    followArchive(client, toast);
   });
 }
 

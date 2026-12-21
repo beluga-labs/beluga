@@ -679,6 +679,8 @@ export const PHONE: Record<Method, Side> = {
   'triage.unsettle': 'phone',
   'triage.snooze': 'phone',
   'triage.wake': 'phone',
+  // Undo after a settle or snooze on the Mac; the phone has no Undo.
+  'triage.restore': 'mac',
   'triage.setAutoSettle': 'phone',
   // Team boards: answering an offer is the phone's (a NeedsYou card); leaving a team is the Mac's.
   'team.answer': 'phone',

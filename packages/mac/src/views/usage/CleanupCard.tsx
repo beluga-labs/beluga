@@ -8,6 +8,7 @@ import { Button } from '../../components/ui.js';
 import { useFamilyNotice } from '../../dialogs/native/FamilyNotice.js';
 import { toast, useApi, useBeluga } from '../../lib/beluga.js';
 import { batchCalls } from '../../lib/thread-family.js';
+import { offerRestore } from '../../lib/undo-archive.js';
 import { type Cleanup, REASON } from './usage-model.js';
 import s from './usage.module.css';
 
@@ -24,16 +25,21 @@ function useCleanUp(onDone: () => void): { busy: boolean; run: (items: readonly 
   const [busy, setBusy] = useState(false);
   const run = async (items: readonly Cleanup[]): Promise<void> => {
     setBusy(true);
+    const archived: string[] = [];
     try {
       const calls = batchCalls(client.store.getState(), items.flatMap((c) => c.ws?.id ?? []));
       for (const c of items) {
         if (c.ws && !calls.includes(c.ws.id)) continue;
-        if (c.ws) await api.workspaces.archive(c.ws.id);
+        if (c.ws) {
+          if ((await api.workspaces.archive(c.ws.id)) === true) archived.push(c.ws.id);
+        }
         else await api.workspaces.cleanAgentWorktrees(c.project.id);
       }
     } catch (err) {
       toast(client, `Couldn’t finish cleaning up: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
+      // Each one offered its own Undo: one for the whole batch takes their place.
+      if (archived.length > 1) offerRestore(client, archived, `Archived ${archived.length} worktrees`);
       setBusy(false);
       onDone();
     }

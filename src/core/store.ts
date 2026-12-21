@@ -402,7 +402,12 @@ export interface Toast {
   readonly id: number;
   readonly text: string;
   readonly level: 'info' | 'success' | 'warn' | 'error';
+  /** What Undo does for a few seconds (the Mac's Undo bar). */
+  readonly undo?: ToastUndo;
 }
+
+/** Undo of something you did: the workspace (a chat or a worktree) you archived comes back. */
+export type ToastUndo = { readonly kind: 'restore_ws'; readonly id: string };
 
 export type Overlay = 'help' | 'settings' | 'welcome' | 'clear' | 'model' | 'inbox' | 'handoff' | 'add_friend';
 

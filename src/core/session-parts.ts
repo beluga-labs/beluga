@@ -137,7 +137,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         // Your default agent's runtime: a place that picked none resumes only its sessions.
         defaultRuntime: () => opts.runtime?.agent ?? 'claude',
         defaultAgent: (project) => session.agentFor(project),
-        toast: (text, level) => session.toast(text, level),
+        toast: (text, level, undo) => session.toast(text, level, undo),
         // A kept scratch project moved: its notes on the board go with it.
         onProjectMoved: (from, to) => boardOf(session)?.projectMoved(from, to),
         intend: (intent) => session.intend(intent),

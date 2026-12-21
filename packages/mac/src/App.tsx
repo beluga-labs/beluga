@@ -28,7 +28,7 @@ import { useApp, useBeluga } from './lib/beluga.js';
 import { setPowerSaving } from './lib/power.js';
 import { joinRoom, runMenuItem, useMenuState, useNative, useNotificationTaps, useTrayStatus, useTraySpout, useWindowFocus } from './lib/native.js';
 import { AddProjectSheet } from './dialogs/AddProjectSheet.js';
-import { UndoKeys } from './lib/undo.js';
+import { UndoBar } from './lib/UndoBar.js';
 import { ErrorLine } from './lib/error-line.js';
 import { NativeSheets } from './dialogs/native/WorkSheets.js';
 import { JoinSheet } from './dialogs/JoinSheet.js';
@@ -258,7 +258,8 @@ export function App() {
       <CallLayer />
       <TransferStack />
       <MessageBanner />
-      <UndoKeys />
+      {/* Undo for a few seconds after a settle, a Remind Me Later or an archive (⌘Z for the rest). */}
+      <UndoBar />
       <ErrorLine />
       {welcome.open ? <Onboarding start={welcome.start} fade={welcome.fade} onClose={welcome.close} onArrive={welcome.arrive} onPick={welcome.picked} /> : null}
       {/*

@@ -1251,3 +1251,44 @@ describe('a settle the agent asks for (settle_chat)', () => {
     expect(settled(store)).toBeUndefined();
   });
 });
+
+describe('Undo (restore)', () => {
+  it('puts a settled chat back as it was: snoozed till then, its reminder still on time', () => {
+    const store = makeStore();
+    const service = start(store);
+    service.snooze(CH, NOW + HOUR);
+    const before = store.getState().triage[CH];
+    service.settle(CH);
+    service.restore(CH, before);
+    expect(store.getState().triage[CH]).toEqual(before);
+    expect(store.getState().triage[CH]?.snoozed).toEqual(before?.snoozed);
+    expect(store.getState().triage[CH]?.settled).toBeUndefined();
+    vi.advanceTimersByTime(HOUR + 1_000);
+    expect(category(store)).toBe('active');
+    expect(notices).toHaveLength(1);
+  });
+
+  it('puts back a merge that waited for the chat to settle', () => {
+    const store = makeStore();
+    const service = start(store);
+    store.dispatch({ type: 'triage_set', channel: CH, record: { mergedHere: true, backAt: NOW } });
+    const before = store.getState().triage[CH];
+    service.settle(CH);
+    service.restore(CH, before);
+    expect(store.getState().triage[CH]).toEqual(before);
+  });
+
+  it('a snooze taken back leaves no Back, no hold and no reminder', () => {
+    const store = makeStore();
+    const service = start(store);
+    service.snooze(CH, NOW + 1_000);
+    service.restore(CH, undefined);
+    const record = store.getState().triage[CH];
+    expect(record?.snoozed).toBeUndefined();
+    expect(record?.backAt).toBeUndefined();
+    expect(record?.holdIdle).toBeUndefined();
+    expect(category(store)).toBe('active');
+    vi.advanceTimersByTime(5_000);
+    expect(notices).toEqual([]);
+  });
+});

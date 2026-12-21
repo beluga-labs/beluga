@@ -716,6 +716,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'triage.unsettle': 'all',
   'triage.snooze': 'all',
   'triage.wake': 'all',
+  'triage.restore': 'all',
   'triage.setAutoSettle': 'all',
   // ---- git
   'git.fetch': 'owner',
