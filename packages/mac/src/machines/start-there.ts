@@ -14,7 +14,7 @@ import { carryImages } from './carry-images.js';
 import { ensureMachine, machineClientOf } from './pane-clients.js';
 import { onMachine, paneOf, sameView } from './pane-model.js';
 import { currentMachines, refreshMachines } from './use-machines.js';
-import { type ChatStart, chatStartArgs, holdReason, reachFirst, whyNot } from './runs-on-model.js';
+import { type ChatStart, chatStartArgs, holdReason, reachFirst, whyNot, withFactories } from './runs-on-model.js';
 import { noteStarted } from './started.js';
 import { type Starting, failStart, hideStart, newStartId, patchStart, putStart, removeStart, startOf, startsNow, subscribeStarts } from './starts.js';
 import type { FactoryView, RunsWith } from '@beluga/shared/factory.js';
@@ -69,11 +69,14 @@ export interface StartDeps {
  * Where work in `project` (this Mac's id) goes now: Runs on's last pick there, else Run New Work
  * On. On a computer's own page (`inMachine`) the work is that computer's already: here.
  */
+/** Your computers and the factories you're in, as Runs on lists them (a member's factory isn't one of their computers). */
+const runsOnMachines = (): readonly MachineView[] => withFactories(currentMachines(), currentFactories());
+
 export function routeFor(home: SocketClient, project: { readonly id?: string; readonly name: string; readonly origin?: string } | undefined, runtime: string): Route {
-  const machines = currentMachines();
+  const machines = runsOnMachines();
   if (!machines.length) return { where: 'here' };
   const runsOn = runsOnFor(project?.id, home.store.getState().prefs.runOn, machines);
-  return routeWork({ runsOn, machines, hereName: upFirst(thisComputer()), runtime, ...(project ? { project: { name: project.name, ...(project.origin ? { origin: project.origin } : {}) } } : {}) });
+  return routeWork({ runsOn, machines, hereName: upFirst(thisComputer()), runtime, factories: currentFactories(), ...(project ? { project: { name: project.name, ...(project.origin ? { origin: project.origin } : {}) } } : {}) });
 }
 
 const CONNECT_MS = 20_000;
@@ -315,12 +318,13 @@ export function sendToComputer(d: StartDeps, projectId: string | undefined, ownR
   if (d.machine) return 'here';
   const project = projectId && projectId !== 'chats' ? d.home.store.getState().projects.find((p) => p.id === projectId) : undefined;
   const runtime = ownRuntime ?? runtimeIn(d.home.store.getState().prefs, project?.name);
-  const machines = currentMachines();
+  const machines = runsOnMachines();
   const route = routeFor(d.home, project ? { id: project.id, name: project.name } : undefined, runtime);
   const picked = runsOnFor(project?.id, d.home.store.getState().prefs.runOn, machines);
   const where = project ? { id: project.id, name: project.name } : undefined;
   // It looked asleep or offline (BLG-1325): reach it first, on the starting page, instead of refusing.
-  const sleeping = reachFirst(route, picked, machines, folder);
+  // Never a factory: it isn't one of your computers to wake, and an offline one is held below instead.
+  const sleeping = factoryOf(picked) ? undefined : reachFirst(route, picked, machines, folder);
   if (sleeping) {
     void startThere(d, sleeping, where, what, { runtime, reach: true });
     return 'sent';
