@@ -94,7 +94,9 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
 
   it('run: a chat on the factory, in the team’s project there', async () => {
     repo = originRepo();
-    there = await door(mia, fid);
+    there = await door(mia, fid).catch((err: unknown) => {
+      throw new Error(`${String(err)}\n── factory log:\n${factoryLog(factory, 60)}\n── Mia's log:\n${mia.log().split('\n').slice(-60).join('\n')}`);
+    });
     // Mia is its first member, so its admin: she adds the team's repo there.
     await mia.client.call('factory.setup.addProject', fid, repo.origin);
     const project = await poll(async () => projectsThere().find((p) => p.name === 'team-app'), 120_000);

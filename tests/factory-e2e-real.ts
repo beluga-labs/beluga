@@ -31,6 +31,14 @@ export async function stopNet(): Promise<void> {
   await testnet?.destroy();
 }
 
+const readIf = (file: string): string => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+/** Each Belugas's log, kept in the scratch folder for a failure's why (git-ignored). */
+function keepLog(name: string, text: string): void {
+  const dir = path.join(ROOT, '.beluga', 'scratch', 'factory-e2e-logs');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, name), text);
+}
+
 /** In a container the test runs as root; `factory setup` as root makes a service user, so the factory runs as `node` (uid 1000). */
 const asUser = (): { uid: number; gid: number } | undefined => (process.platform === 'linux' && process.getuid?.() === 0 ? { uid: 1000, gid: 1000 } : undefined);
 
@@ -95,6 +103,7 @@ export async function guidedFactory(name: string): Promise<Factory> {
   }
   cleanup.push(() => {
     killDaemonOf(home);
+    keepLog(`factory-${name}.log`, readIf(path.join(home, 'logs', 'daemon.log')));
     rmSync(base, { recursive: true, force: true });
   });
   const proc = beluga(home, ['factory', 'setup', '--name', name], user);
@@ -125,6 +134,7 @@ export async function memberDaemon(name: string): Promise<Member> {
   cleanup.push(async () => {
     proc.kill('SIGTERM');
     await new Promise((r) => (proc.exitCode !== null ? r(undefined) : proc.once('exit', r)));
+    keepLog(`${name}.log`, log + readIf(path.join(home, 'logs', 'daemon.log')));
     rmSync(home, { recursive: true, force: true });
   });
   await waitFor(() => existsSync(path.join(home, 'daemon.json')) || proc.exitCode !== null, 60_000);
