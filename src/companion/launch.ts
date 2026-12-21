@@ -2,6 +2,8 @@ import { connect as netConnect } from 'node:net';
 import { demoUpdate, oneYouNow } from '../machines/demo-scene.js';
 import { slackOf } from '../core/slack/launch.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
+import { mentionedProjects } from '../machines/bring-mentioned.js';
+import { friendMention } from '../ui/suggest.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { EnvSync } from '../machines/env-sync.js';
 import { Forwarder, attachForwarder, serveTunnels } from '../machines/forward.js';
@@ -376,6 +378,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         void mesh.mailDms();
       }
     },
+    mentioned: (text) => mentionedProjects(text, { projects: () => opts.store.getState().projects, friends: () => opts.store.getState().network.friends.map((f) => friendMention(f.name).slice(1)) }),
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });

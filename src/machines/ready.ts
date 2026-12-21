@@ -135,6 +135,11 @@ export class Readying {
     return run;
   }
 
+  /** A project here with this git address, however it's written and whatever it's called here. */
+  here(origin: string): Promise<{ readonly id: string } | undefined> {
+    return this.findHere(origin);
+  }
+
   status(id: string): ReadyRun | undefined {
     return this.runs.get(id);
   }
@@ -205,7 +210,9 @@ export class Readying {
     const slug = githubSlug(run.origin);
     // A member's own token (or the factory's) answers through the helper: never in the URL, so never in .git/config.
     const owned = slug ? this.deps.cloneEnv?.(this.askers.get(id)) : undefined;
-    const command = slug && gh === 'signed_in' && !owned ? `gh repo clone ${q(slug)} ${q(target)}` : `GIT_TERMINAL_PROMPT=0 git clone ${q(run.origin)} ${q(target)}`;
+    // A token answers only https: an ssh address of the same GitHub repository is cloned that way.
+    const address = owned && !/^https:/i.test(run.origin) ? `https://github.com/${slug}.git` : run.origin;
+    const command = slug && gh === 'signed_in' && !owned ? `gh repo clone ${q(slug)} ${q(target)}` : `GIT_TERMINAL_PROMPT=0 git clone ${q(address)} ${q(target)}`;
     const cloned = await this.deps.sh(command, { cwd: folder, timeoutMs: CLONE_MS, ...(owned ? { env: owned } : {}) });
     if (cloned.code !== 0) {
       const trouble = owned ? ownedCloneTrouble(cloned.out, run.computer) : cloneTrouble(cloned.out, run.computer, gh);

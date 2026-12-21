@@ -118,6 +118,9 @@ describe('git and GitHub as the work’s owner', () => {
     const clone = ran.find((x) => x.command.includes(' clone '))!;
     expect(clone.command).toBe("GIT_TERMINAL_PROMPT=0 git clone 'https://github.com/acme/api.git' '/home/k/projects/api'");
     expect(clone.env?.GH_TOKEN).toBe(TOKEN_B);
+    // An ssh address: a token answers only https, so it's cloned that way.
+    r.start('git@github.com:acme/web.git', undefined, undefined, B);
+    await waitFor(() => ran.some((x) => x.command.includes("git clone 'https://github.com/acme/web.git'")));
   });
 
   it('a commit made in a run on the daemon shows the owner as author', async () => {
