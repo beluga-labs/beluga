@@ -58,7 +58,7 @@ function phoneFactory(f: FactoryView): PhoneFactoryView {
         position: q.position,
         at: q.at,
         ...(q.why ? { why: clip(q.why, 400) } : {}),
-        runsWith: clip(labelOf(q.runsWith, f), 120),
+        runsWith: clip(labelOf(q.runsWith, f, q.owner === me), 120),
         ...(q.unattended ? { unattended: true } : {}),
         ...(q.pr ? { pr: q.pr } : {}),
       }),
@@ -85,9 +85,17 @@ function runsWithOf(f: FactoryView): FactoryRunsWithView[] {
   return [...byAgent, ...local].slice(0, 16);
 }
 
-/** What a piece of work runs with, in words. */
-function labelOf(r: RunsWith, f: FactoryView): string {
-  if (r.kind === 'mine') return `Its owner’s ${AGENT_NAMES[r.agent]}`;
+/**
+ * What a piece of work runs with, in words, with the account by name when the factory said it
+ * (BLG-1647): "Your Claude · a•••@example.com", "The factory’s Claude · k•••@example.com". Another
+ * member's own account is never named: only whose it is.
+ */
+function labelOf(r: RunsWith, f: FactoryView, mine: boolean): string {
+  const as = (account: string | undefined): string => (account ? ` · ${account}` : '');
   if (r.kind === 'local') return `${r.model} on ${f.name}`;
-  return f.runners.find((x) => x.id === r.id)?.label ?? 'The factory’s own';
+  if (r.kind === 'mine') return mine ? `Your ${AGENT_NAMES[r.agent]}${as(f.you.accounts?.find((a) => a.agent === r.agent)?.mine?.account)}` : `Its owner’s ${AGENT_NAMES[r.agent]}`;
+  const [agent, id] = r.id.split(':');
+  const main = id === 'main' ? f.you.accounts?.find((a) => a.agent === agent)?.factory : undefined;
+  const runner = f.runners.find((x) => x.id === r.id);
+  return `${main?.label ?? runner?.label ?? 'The factory’s own'}${as(main?.account ?? (runner?.kind === 'subscription' ? runner.account : undefined))}`;
 }

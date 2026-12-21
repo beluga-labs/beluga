@@ -14,8 +14,8 @@ import s from '../../chat/picker.module.css';
 /**
  * The model selector on a factory (BLG-1589): the shown agent's models under each account they'd use
  * there (Mine, the factory's own), and the factory's local models as one more entry of the rail.
- * Picking a row picks its model and its account together; a greyed group says why, with Sign In…
- * where your sign-in is what's missing.
+ * Picking a row picks its model and its account together; a greyed group says why, with Accounts…
+ * (yours there and the factory's own, page/accounts.tsx) where your sign-in is what's missing.
  */
 
 /** The account picked for new work on `factory` (kept per factory on this Mac), as a RunsWith. */
@@ -53,7 +53,7 @@ function AccountSection({ factory, account, group, on, onPick, onSignIn }: { rea
         {account.why ? <span className={s.modelDesc}> · {account.why}</span> : null}
         {account.signIn ? (
           <button type="button" className={s.addLink} onClick={onSignIn}>
-            Sign In…
+            Accounts…
           </button>
         ) : null}
       </div>
@@ -93,13 +93,14 @@ function MyMark() {
   return self ? <PersonAvatar name={self.name || 'You'} id={self.peerId} size={12} /> : <Icon name="person" size={11} />;
 }
 
-/** The chip's small account mark: your avatar or the factory's mark, its words in the tooltip. */
-export function AccountMark({ factory, runsWith }: { readonly factory: FactoryView; readonly runsWith: RunsWith | undefined }) {
+/** The chip's account (BLG-1647): your avatar or the factory's mark, and which account it is by name; the whole in its tooltip. */
+export function AccountMark({ factory, runsWith, named = true }: { readonly factory: FactoryView; readonly runsWith: RunsWith | undefined; readonly named?: boolean }) {
   const words = accountWords(factory, runsWith);
   if (!words) return null;
   return (
-    <span title={words.words} aria-label={words.words} data-account-mark={words.mine ? 'mine' : 'factory'} style={{ display: 'inline-flex' }}>
+    <span title={words.words} aria-label={words.words} data-account-mark={words.mine ? 'mine' : 'factory'} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
       {words.mine ? <MyMark /> : <Icon name="factory" size={11} />}
+      {named ? <span className={s.chipText}>{words.name}</span> : null}
     </span>
   );
 }

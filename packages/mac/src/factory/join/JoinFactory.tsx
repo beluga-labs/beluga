@@ -1,13 +1,11 @@
 import { type KeyboardEvent, useState } from 'react';
-import { type FactoryAgent, type FactoryView, joinTailnet, joinTailnetLine, normalizeJoin } from '@beluga/shared/factory.js';
-import { Alert } from '../../components/Alert.js';
-import type { IconName } from '../../components/Icon.js';
+import { type FactoryView, joinTailnet, joinTailnetLine, normalizeJoin } from '@beluga/shared/factory.js';
 import { Icon } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
 import { Sheet } from '../../dialogs/native/parts.js';
 import { useBeluga } from '../../lib/beluga.js';
-import { openExternal } from '../../lib/system.js';
 import { AvatarStack } from '../../network/Avatars.js';
+import { FactoryAccounts } from '../page/accounts.js';
 import { refreshFactories, useFactories } from './factories.js';
 import { factoryLine, roleWord } from './factory-words.js';
 import { closeFactoryJoin, useFactoryJoin } from './join-sheet.js';
@@ -20,12 +18,6 @@ import f from './factory.module.css';
  * There: work you start on the factory runs with your own Claude, Codex or OpenCode sign-in there.
  * Drawn as a sheet (a link, an invite card) and inside Settings › Your Computers › Add a Computer.
  */
-
-const AGENT_ROWS: ReadonlyArray<{ readonly agent: FactoryAgent; readonly label: string; readonly icon: IconName }> = [
-  { agent: 'claude', label: 'Claude', icon: 'claudeCode' },
-  { agent: 'codex', label: 'Codex', icon: 'codex' },
-  { agent: 'opencode', label: 'OpenCode', icon: 'opencode' },
-];
 
 const words = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/^Error:\s*/, '');
 
@@ -146,100 +138,7 @@ function SignInThere({ factory, onDone }: { readonly factory: FactoryView; reado
   );
 }
 
-/** Your sign-ins on a factory: Claude, Codex and OpenCode, each signed in or with Sign In…. */
+/** Your own sign-ins on a factory (joining it): one row per agent, signed in or with Sign In…. */
 export function SignInRows({ factory }: { readonly factory: FactoryView }) {
-  return (
-    <div className={f.signIns}>
-      {AGENT_ROWS.map((row) => (
-        <SignInRow key={row.agent} factory={factory} {...row} />
-      ))}
-    </div>
-  );
-}
-
-/** One agent: signed in there (with Sign Out…), or Sign In… (a page opens; paste the code it gives). */
-function SignInRow({ factory, agent, label, icon }: { readonly factory: FactoryView; readonly agent: FactoryAgent; readonly label: string; readonly icon: IconName }) {
-  const { home: client } = useBeluga();
-  const [pasting, setPasting] = useState(false);
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<string>();
-  const [signingOut, setSigningOut] = useState(false);
-  const signedIn = factory.you.signIns.includes(agent);
-
-  const settle = (p: Promise<unknown>, after?: (v: unknown) => void): void => {
-    setBusy(true);
-    setSaid(undefined);
-    void p.then(
-      async (v) => {
-        after?.(v);
-        await refreshFactories(client);
-        setBusy(false);
-      },
-      (err: unknown) => {
-        setBusy(false);
-        setSaid(words(err));
-      },
-    );
-  };
-  const start = (): void =>
-    settle(client.call('factory.signIn.start', factory.id, agent), (v) => {
-      const link = (v as { link?: unknown; url?: unknown } | undefined)?.link ?? (v as { url?: unknown } | undefined)?.url;
-      if (typeof link === 'string') {
-        void openExternal(link);
-        setPasting(true);
-      }
-    });
-  const paste = (): void =>
-    settle(client.call('factory.signIn.paste', factory.id, agent, code.trim()), () => {
-      setPasting(false);
-      setCode('');
-    });
-  const signOut = (): void => {
-    setSigningOut(false);
-    settle(client.call('factory.signIn.remove', factory.id, agent));
-  };
-
-  return (
-    <div className={f.signIn}>
-      <div className={c.addRow}>
-        <Icon name={icon} size={16} />
-        <span className={c.grow}>{label}</span>
-        {signedIn ? (
-          <>
-            <span className={c.kind}>Signed in there</span>
-            <Button size="small" disabled={busy} onClick={() => setSigningOut(true)}>
-              {busy ? 'Signing Out…' : 'Sign Out…'}
-            </Button>
-          </>
-        ) : (
-          <Button size="small" disabled={busy} onClick={start}>
-            {busy && !pasting ? 'Opening…' : 'Sign In…'}
-          </Button>
-        )}
-      </div>
-      {pasting && !signedIn ? (
-        <div className={c.addRow}>
-          <input className={`${s.text} ${c.codeInput}`} aria-label={`The code ${label} gave`} placeholder="Paste the code the page gives" value={code} disabled={busy} onChange={(e) => setCode(e.target.value)} />
-          <Button size="small" variant="primary" disabled={busy || !code.trim()} onClick={paste}>
-            Sign In
-          </Button>
-        </div>
-      ) : null}
-      {said ? (
-        <div className={c.joinHint} role="alert">
-          {said}
-        </div>
-      ) : null}
-      {signingOut ? (
-        <Alert
-          title={`Sign out of ${label} on ${factory.name}?`}
-          message={`Your ${label} sign-in is deleted from ${factory.name}. Work there that runs with it waits until you sign in again or pick another account.`}
-          tone="danger"
-          confirm={{ label: 'Sign Out', destructive: true, onClick: signOut }}
-          onCancel={() => setSigningOut(false)}
-        />
-      ) : null}
-    </div>
-  );
+  return <FactoryAccounts factory={factory} only="mine" />;
 }

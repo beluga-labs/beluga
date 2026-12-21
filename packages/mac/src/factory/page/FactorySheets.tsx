@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { AGENTS, type FactoryAgent, type FactoryView } from '@beluga/shared/factory.js';
+import type { FactoryView } from '@beluga/shared/factory.js';
 import { Button, IconButton } from '../../components/ui.js';
 import { Sheet } from '../../dialogs/native/parts.js';
-import { Select } from '../../dialogs/settings-controls.js';
-import { SignInRows } from '../join/JoinFactory.js';
 import { LIMIT_PRESETS, presetOf } from './page-model.js';
 import { MailboxSheet } from './mailbox.js';
-import { OwnSignOut, runnerLine } from './own-sign-out.js';
+import { FactoryAccounts } from './accounts.js';
+import { runnerLine } from './own-sign-out.js';
 import { SetupSheet } from './setup.js';
 import { UpkeepSheet } from './upkeep.js';
 import { useFactoryCall } from './use-factory-call.js';
@@ -15,7 +14,7 @@ import p from './page.module.css';
 
 /**
  * The sheets behind the factory page's ••• (BLG-1528): for admins, Rename, Queue Limits and Its Own
- * Sign-Ins and Models; for everyone, My Sign-Ins There.
+ * Models; for everyone, Accounts (yours there and the factory's own).
  */
 
 export type FactorySheet = 'rename' | 'limits' | 'runners' | 'signIns' | 'upkeep' | 'setup' | 'mailbox';
@@ -36,8 +35,8 @@ export function FactorySheets({ factory, sheet, close }: { readonly factory: Fac
       return <MailboxSheet factory={factory} close={close} />;
     case 'signIns':
       return (
-        <Sheet title={`My Sign-Ins on ${factory.name}`} subtitle="Work you start there can run with your own sign-in." icon="key" close={close}>
-          <SignInRows factory={factory} />
+        <Sheet title={`Accounts on ${factory.name}`} subtitle="Work there runs with your own sign-in or the factory’s own. Each says which account it is." icon="key" close={close}>
+          <FactoryAccounts factory={factory} />
         </Sheet>
       );
   }
@@ -122,20 +121,17 @@ function LimitsSheet({ factory, close }: { readonly factory: FactoryView; readon
   );
 }
 
-const AGENT_LABELS: Readonly<Record<FactoryAgent, string>> = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode' };
-
 function RunnersSheet({ factory, close }: { readonly factory: FactoryView; readonly close: () => void }) {
   const call = useFactoryCall();
   const [endpoint, setEndpoint] = useState('http://127.0.0.1:11434');
   const [model, setModel] = useState('');
-  const [agent, setAgent] = useState<FactoryAgent>('claude');
   const addLocal = (): void => {
     if (!endpoint.trim() || !model.trim()) return;
     void call('factory.runners.add', [factory.id, { kind: 'local', endpoint: endpoint.trim(), model: model.trim() }], `${model.trim()} runs on ${factory.name} now.`);
     setModel('');
   };
   return (
-    <Sheet title={`${factory.name}’s Own Sign-Ins and Models`} subtitle="What anyone’s work there can run with, besides their own sign-in." icon="key" close={close} wide>
+    <Sheet title={`${factory.name}’s Own Models`} subtitle="What anyone’s work there can run with besides an account. Accounts are in Accounts." icon="key" close={close} wide>
       <div className={p.stack}>
         <div className={p.list} role="list" aria-label="Runners">
           {factory.runners.length ? (
@@ -145,17 +141,12 @@ function RunnersSheet({ factory, close }: { readonly factory: FactoryView; reado
                   <span className={p.rowTitle}>{r.label}</span>
                   <span className={p.dim}>{runnerLine(r)}</span>
                 </span>
-                {r.kind === 'subscription' ? <OwnSignOut factory={factory} runner={r} /> : <IconButton icon="x" label={`Remove ${r.label}`} onClick={() => void call('factory.runners.remove', [factory.id, r.id], `Removed ${r.label}.`)} />}
+                {r.kind === 'subscription' ? null : <IconButton icon="x" label={`Remove ${r.label}`} onClick={() => void call('factory.runners.remove', [factory.id, r.id], `Removed ${r.label}.`)} />}
               </div>
             ))
           ) : (
             <div className={p.empty}>None yet: work there runs with each person’s own sign-in.</div>
           )}
-        </div>
-        <div className={p.sectionTitle}>Sign in to a subscription there</div>
-        <div className={p.line}>
-          <Select label="Agent" value={agent} onChange={(v) => setAgent(v as FactoryAgent)} options={AGENTS.map((a) => ({ value: a, label: AGENT_LABELS[a] }))} />
-          <Button onClick={() => void call('factory.runners.add', [factory.id, { kind: 'subscription', agent }], `Sign in to ${AGENT_LABELS[agent]} on ${factory.name} to finish.`)}>Sign In There…</Button>
         </div>
         <div className={p.sectionTitle}>Add a local model on {factory.name}</div>
         <div className={p.line}>
