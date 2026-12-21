@@ -1,3 +1,4 @@
+import { UpdateStep } from '../shared/factory-update.js';
 import { z } from 'zod';
 import { Access, FactoryAgent, FactoryId, FactoryTool, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, SignInTarget, RunsWith, TaskReport, Upkeep } from '../shared/factory.js';
 
@@ -41,8 +42,9 @@ export const FACTORY_API = {
   'factory.members.remove': { args: z.tuple([fid, PeerId]) },
   'factory.rename': { args: z.tuple([fid, name]) },
   'factory.setIcon': { args: z.tuple([fid, z.string().trim().min(1).max(40)]) },
-  // Update Beluga on the factory (admins).
-  'factory.update': { args: z.tuple([fid]) },
+  // Update Beluga on the factory (admins, BLG-1651), one step at a time: the latest release, or a server
+  // file from this Mac sent in pieces; `status` says how it stands (shared/factory-update.ts). No step: the latest release.
+  'factory.update': { args: z.tuple([fid, UpdateStep.optional()]) },
 
   // ---- who may see and work on an item
   // Open, Claimed or Private, and whom its owner lets in.
@@ -138,6 +140,8 @@ export const FACTORY_API = {
   // ---- Slack on the factory
   // The team's Slack app runs on the factory (admins), or stops there.
   'factory.slack.connect': { args: z.tuple([fid]) },
+  // A new chat on the factory with your first message, as you (BLG-1682: the phone's Start Something There): → { topic: 'ws:<id>' }.
+  'factory.startChat': { args: z.tuple([fid, z.string().trim().min(1).max(20_000)]) },
   'factory.slack.disconnect': { args: z.tuple([fid]) },
   // A mention handed over to the factory to run (Slack ids only).
   'factory.slack.take': { args: z.tuple([fid, SlackMention]) },

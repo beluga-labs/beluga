@@ -59,6 +59,22 @@ describe('who may do what on a factory', () => {
     expect(() => b.set(state, BOB, false, { kind: 'chat', id: WA }, 'open')).toThrow(/owner/);
   });
 
+  it('a member’s phone reads and sends in a chat as their Mac app does (BLG-1685)', () => {
+    const state = stateWith(ws(WA, ALICE, 'Alice’s chat'), ws(WB, BOB, 'Bob’s chat'));
+    const b = book();
+    const send = (id: string) => [{ target: { topic: `conv:ws:${id}` }, text: 'run the tests' }];
+    // Open: any member sends and reads more; a new chat in a project names no item.
+    expect(check(state, b, BOB, 'companion.ask', send(WA))).toBeUndefined();
+    expect(check(state, b, BOB, 'companion.older', [`conv:ws:${WA}`, 40])).toBeUndefined();
+    expect(check(state, b, BOB, 'companion.ask', [{ target: { project: 'p1' }, text: 'hi' }])).toBeUndefined();
+    // Claimed: only its owner (and whom they let in) sends; private: not even seen.
+    b.set(state, ALICE, false, { kind: 'chat', id: WA }, 'claimed');
+    expect(check(state, b, BOB, 'companion.ask', send(WA))).toBe(NOT_YOURS);
+    expect(check(state, b, ALICE, 'companion.ask', send(WA))).toBeUndefined();
+    b.set(state, ALICE, false, { kind: 'chat', id: WA }, 'private');
+    expect(check(state, b, BOB, 'companion.older', [`conv:ws:${WA}`, 40])).toBe(NOT_HERE);
+  });
+
   it('a private item is in no other member’s snapshot or actions, nor can they reach it', () => {
     const state = stateWith(ws(WA, ALICE, 'Alice’s chat'), ws(WB, BOB, 'Bob’s chat'));
     const b = book();

@@ -1,3 +1,4 @@
+import { joinOnPaste } from '../factory/join/join-sheet.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { answersHere } from '../layout/split/pane-context.js';
 import { waitingNote } from '@beluga/core/friend-share-people.js';
@@ -1058,6 +1059,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             }}
             onKeyDown={onKey}
             onPaste={(e) => {
+              if (joinOnPaste(e)) return;
               keys.onPaste(e);
               att.onPaste(e);
             }}

@@ -14,6 +14,8 @@ export interface FactoryHost {
   readonly list: () => readonly FactoryView[];
   /** Any other factory method, with its checked arguments. */
   readonly call: (method: Exclude<FactoryMethod, 'factory.list'>, args: readonly unknown[]) => unknown;
+  /** Every `factory.update` step is its own (the demo's): no build files read or sent from this computer (BLG-1651). */
+  readonly ownsUpdate?: boolean;
 }
 
 const hosts = new WeakMap<object, FactoryHost>();
@@ -87,6 +89,9 @@ export function onFactoryChanged(session: object, listener: () => void): () => v
 export function factoryChanged(session: object): void {
   for (const l of [...(changeListeners.get(session) ?? [])]) l();
 }
+
+/** Whether the host answers every `factory.update` step itself (the demo's). */
+export const hostOwnsUpdate = (session: object): boolean => hosts.get(session)?.ownsUpdate === true;
 
 /**
  * The host's own views, before any extension adds to them. Extension code (its `view` and anything

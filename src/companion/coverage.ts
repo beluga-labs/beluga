@@ -404,7 +404,7 @@ export const PHONE: Record<Method, Side> = {
   'slack.setRunMentionsOn': 'mac',
   // Factories (BLG-1521): the phone reads them and answers what waits on you (a knock, a join request); the rest is the Mac's.
   'factory.list': 'phone',
-  'factory.join': 'mac',
+  'factory.join': 'phone',
   'factory.leave': 'mac',
   'factory.invite': 'mac',
   'factory.requests.approve': 'phone',
@@ -450,6 +450,7 @@ export const PHONE: Record<Method, Side> = {
   'factory.follow': 'mac',
   'factory.unfollow': 'mac',
   'factory.slack.connect': 'mac',
+  'factory.startChat': 'phone',
   'factory.slack.disconnect': 'mac',
   'factory.slack.take': 'mac',
   'revenuecat.connect': 'mac',

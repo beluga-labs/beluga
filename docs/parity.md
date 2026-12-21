@@ -663,7 +663,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `slack.setReplies` | Mac only: a chat started from Slack › right-click its row in the sidebar › Replies to Slack (on or off; the reactions on the ask go on either way) |
 | `slack.setRunMentionsOn` | Where a Slack mention of you runs: your computers, a factory, or ask each time. Not built yet (BLG-1521) |
 | `factory.list` | The factories you are in (none: the app shows nothing new). Live: your Beluga keeps one link per factory and the factory pushes each change on it (BLG-1640), so the Mac (sidebar, Factories, People) and the phone (Work › the factory) show it at once with no ask and no poll; the phone's own factory actions show at once and go back when refused (BLG-1678). The demo answers after `factory.join` with its code (BLG-1521) |
-| `factory.join` | Join a factory with its link (`beluga://factory#…`) or 12-character code. The demo joins build-box. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.join` | Join a factory with its link (`beluga://factory#…` or `beluga-pre://factory#…`) or 12-character code. The demo joins build-box. Mac: Join a Factory (packages/mac/src/factory/join/JoinFactory.tsx), waiting for an admin by itself. Phone: Join a Factory (packages/companion/app/join.tsx), through its Mac (BLG-1665, BLG-1682) |
 | `factory.leave` | Leave a factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.invite` | A new invite (admins): link, code, expiry. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.requests.approve` | Let someone in who asked to join (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
@@ -707,6 +707,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.unfollow` | Stop following a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.startChat` | A new chat on the factory with your first message, as you: the phone's Join a Factory ends with it (Start Something There, packages/companion/app/join.tsx). The Mac starts one with Runs on set to the factory instead (BLG-1682) |
 | `factory.slack.connect` | The team's Slack app runs on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.slack.disconnect` | The team's Slack app stops on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.slack.take` | A Slack mention handed to the factory (Slack ids only). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

@@ -15,6 +15,8 @@ import { FACTORY_GIT, GitIdentity, type GitOwnerBook, credentialEnv, ownerGitEnv
 import type { GitHubSignIn } from './github-sign-in.js';
 import type { FactoryHealth, SignInReading } from './health.js';
 import type { FactorySetupHere } from './setup-here.js';
+import type { FactoryUpdateHere } from './update-here.js';
+import { UpdateStep } from '../shared/factory-update.js';
 import { SpendBook, overWords } from './spend.js';
 import type { PressurePort } from './pressure.js';
 import { FactoryQueue, type Ran } from './queue.js';
@@ -141,6 +143,8 @@ export class FactoryRuns implements FactoryExtension {
   private health?: FactoryHealth;
   /** Set it up from afar (BLG-1557), once attached. */
   private setup?: FactorySetupHere;
+  private updater?: FactoryUpdateHere;
+  private starter?: (text: string) => Promise<{ readonly topic: string }>;
   /** What each member spent today on the factory's own keys (BLG-1574). */
   readonly spend: SpendBook;
   /** The factory's own accounts, as their CLIs last said. */
@@ -239,6 +243,16 @@ export class FactoryRuns implements FactoryExtension {
   /** How it looks after itself (admins). */
   upkeep(): Upkeep {
     return this.upkeepFile.get();
+  }
+
+  /** A new chat here with a member's first message, as them (BLG-1682), now attached (startFactoryRuns). */
+  attachStart(starter: ((text: string) => Promise<{ readonly topic: string }>) | undefined): void {
+    this.starter = starter;
+  }
+
+  /** An admin's update from the app (BLG-1651), now attached (startFactoryRuns). */
+  attachUpdate(updater: FactoryUpdateHere | undefined): void {
+    this.updater = updater;
   }
 
   /** Set Up from afar, now attached (startFactoryRuns). */
@@ -391,7 +405,7 @@ export class FactoryRuns implements FactoryExtension {
   }
 
   handles(method: string): boolean {
-    return method.startsWith('factory.signIn.') || (Boolean(this.deps.git) && (method.startsWith('factory.github.') || method === 'factory.git.identity')) || method.startsWith('factory.runners.') || (Boolean(this.queue) && method.startsWith('factory.queue.')) || NIGHT_METHODS.has(method) || (Boolean(this.setup) && method.startsWith('factory.setup.'));
+    return method.startsWith('factory.signIn.') || (Boolean(this.deps.git) && (method.startsWith('factory.github.') || method === 'factory.git.identity')) || method.startsWith('factory.runners.') || (Boolean(this.queue) && method.startsWith('factory.queue.')) || NIGHT_METHODS.has(method) || (Boolean(this.setup) && method.startsWith('factory.setup.')) || (Boolean(this.updater) && method === 'factory.update') || (Boolean(this.starter) && method === 'factory.startChat');
   }
 
   async call(method: string, args: readonly unknown[]): Promise<unknown> {
@@ -436,6 +450,10 @@ export class FactoryRuns implements FactoryExtension {
         return this.night.endOf(this.item(a)) ?? null;
       case 'factory.upkeep.set':
         return this.upkeepFile.set(Upkeep.parse(a));
+      case 'factory.startChat':
+        return this.starter!(z.string().trim().min(1).max(20_000).parse(a));
+      case 'factory.update':
+        return this.updater!.step(UpdateStep.parse(a ?? { kind: 'stable' }));
       case 'factory.setup.status':
         return this.setup!.status();
       case 'factory.setup.install':
@@ -853,6 +871,37 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
     ...(update ? { run: update } : {}),
     notify: (text) => notify(text, 'warn'),
   }).watch();
+  // Start Something There from a member's phone (BLG-1682): a new chat with their first message, as them
+  // (this runs in their call, so the chat is theirs, as when their app starts one here).
+  const { HANDLERS } = await import('../ipc/handlers.js');
+  runs.attachStart(async (text) => {
+    const ws = (await HANDLERS['workspaces.startChat'](session as never, 'chats', text, undefined, undefined)) as { readonly id: string } | undefined;
+    if (!ws) throw new Error('The factory couldn’t start the chat.');
+    return { topic: `ws:${ws.id}` };
+  });
+  // An admin's update from the app (BLG-1651): the latest release, or a server file from their Mac.
+  const [{ FactoryUpdateHere, detachedRun }, { belugaEnv }, { belugaChannel }, { installedVersion }, { accessSync, constants }] = await Promise.all([import('./update-here.js'), import('../core/beluga-env.js'), import('../core/channel.js'), import('../core/version.js'), import('node:fs')]);
+  const serverRoot = belugaEnv('SERVER_ROOT');
+  runs.attachUpdate(
+    new FactoryUpdateHere({
+      dir,
+      ...(serverRoot ? { serverRoot } : {}),
+      version: installedVersion(),
+      channel: belugaChannel(),
+      writable: (folder) => {
+        try {
+          accessSync(folder, constants.W_OK);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      running: () => runs.queue?.runs().running.length ?? 0,
+      hold: (why) => runs.queue?.hold({ kind: 'update' }, why),
+      detached: detachedRun,
+      ...(update ? { stable: update } : {}),
+    }),
+  );
   // Usage in money, as runs report it: counted against today's limit on the factory's keys (BLG-1574).
   const costs = new Map<string, number>();
   session.store.subscribe(() => {

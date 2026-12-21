@@ -8,6 +8,7 @@ import { MailboxSheet } from './mailbox.js';
 import { FactoryAccounts } from './accounts.js';
 import { runnerLine } from './own-sign-out.js';
 import { SetupSheet } from './setup.js';
+import { UpdateSheet } from './update-sheet.js';
 import { UpkeepSheet } from './upkeep.js';
 import { useFactoryCall } from './use-factory-call.js';
 import s from '../../dialogs/settings.module.css';
@@ -18,7 +19,7 @@ import p from './page.module.css';
  * Models; for everyone, Accounts (yours there and the factory's own).
  */
 
-export type FactorySheet = 'rename' | 'limits' | 'runners' | 'signIns' | 'upkeep' | 'setup' | 'mailbox';
+export type FactorySheet = 'rename' | 'limits' | 'runners' | 'signIns' | 'upkeep' | 'setup' | 'mailbox' | 'update';
 
 export function FactorySheets({ factory, sheet, close }: { readonly factory: FactoryView; readonly sheet: FactorySheet; readonly close: () => void }) {
   switch (sheet) {
@@ -30,6 +31,8 @@ export function FactorySheets({ factory, sheet, close }: { readonly factory: Fac
       return <RunnersSheet factory={factory} close={close} />;
     case 'upkeep':
       return <UpkeepSheet factory={factory} close={close} />;
+    case 'update':
+      return <UpdateSheet factory={factory} close={close} />;
     case 'setup':
       return <SetupSheet factory={factory} close={close} />;
     case 'mailbox':

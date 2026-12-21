@@ -102,9 +102,18 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
       }
       const f = await import('./factory.js');
       if (sub === 'setup') {
+        const name = typeof cmd.flags.name === 'string' ? cmd.flags.name : undefined;
+        // As root on Linux: make (or pick) the service user, then run the rest as it (BLG-1650).
+        if (process.platform === 'linux' && process.getuid?.() === 0 && cmd.flags.json !== true) {
+          const r = await import('./factory-setup.js');
+          const s = await import('./service.js');
+          const { belugaHome } = await import('../core/home.js');
+          const ports = r.realRootPorts(s.exec, (await import('node:path')).basename(belugaHome()), s.systemUnit, s.SYSTEM_UNIT_PATH, belugaEnv('SERVER_ROOT'), { unitName: s.SYSTEMD_UNIT, binName: (await import('../core/channel.js')).belugaChannel() === 'pre' ? 'beluga-pre' : 'beluga' });
+          return r.rootSetup({ user: typeof cmd.flags.user === 'string' ? cmd.flags.user : 'beluga', ...(name ? { name } : {}) }, io, ports);
+        }
         const { withDaemon } = await import('./attach.js');
         return withCtrlC((ctrlC) =>
-          f.setupFactory({ ...(typeof cmd.flags.name === 'string' ? { name: cmd.flags.name } : {}), ...(cmd.flags.json === true ? { json: true } : {}), ask: asker(ctrlC) }, io, { withLink: (use) => withDaemon((client) => use(f.factoryLinkOf(client))) }),
+          f.setupFactory({ ...(name ? { name } : {}), ...(cmd.flags.json === true ? { json: true } : {}), ...(typeof cmd.flags.until === 'string' ? { until: cmd.flags.until } : {}), ask: asker(ctrlC) }, io, { withLink: (use) => withDaemon((client) => use(f.factoryLinkOf(client))) }),
         );
       }
       if (sub === 'backup') return f.factoryBackup(rest.join(' ') || undefined, io);

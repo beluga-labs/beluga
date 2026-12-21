@@ -222,6 +222,8 @@ export function demoMachines(state: Pick<DomainState, 'projects'> & Partial<Pick
 /** The demo factory's id (its public key) and the invite that joins it. */
 export const DEMO_FACTORY_ID = `${DEMO_BUILD_BOX}${'0'.repeat(48)}`;
 export const DEMO_FACTORY_CODE = 'BUILDBOX2468';
+/** The same factory's invite that asks an admin first (BLG-1665): the demo's admin lets you in on the third try. */
+export const DEMO_FACTORY_WAIT_CODE = 'BUILDBOXWAIT';
 export const DEMO_FACTORY_LINK = `beluga://factory#${DEMO_FACTORY_ID}.demo-build-box-invite`;
 /** The demo factory's members: you (an admin), Theo (who set it up) and Mia. */
 export const DEMO_FACTORY_PEOPLE = { you: 'de30a1c0ffee1000', theo: 'de30a1c0ffee1001', mia: 'de30a1c0ffee1002', zoe: 'de30a1c0ffee1003' } as const;

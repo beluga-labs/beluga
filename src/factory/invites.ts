@@ -1,4 +1,5 @@
 /// <reference path="../net/mesh/modules.d.ts" />
+import { asBelugaLink, linkScheme } from '../core/channel.js';
 import { createHmac, hkdfSync, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import type DHT from 'hyperdht';
 import type { KeyPair, NoiseSocket, Server } from 'hyperdht';
@@ -60,7 +61,8 @@ export type JoinTicket = { readonly via: 'link'; readonly factory: string; reado
 
 /** A link or code as typed, or undefined. */
 export function parseJoinTicket(typed: string): JoinTicket | undefined {
-  const n = normalizeJoin(typed);
+  // A Beluga Pre invite (beluga-pre://factory#…) is the same invite (BLG-1649).
+  const n = normalizeJoin(asBelugaLink(typed));
   if (!n) return undefined;
   if ('code' in n) return { via: 'code', code: n.code };
   const m = INVITE_LINK_RE.exec(n.link);
@@ -79,7 +81,7 @@ const safeDecode = (s: string): string | undefined => {
 
 /** The link a person is given; with the factory's relay, a joiner whose network blocks the direct way reaches it there. */
 export const inviteLink = (factoryId: string, token: string, relay?: string, tailnet?: string): string =>
-  `beluga://factory#${factoryId}.${token}${relay ? `?r=${encodeURIComponent(relay)}` : ''}${tailnet ? `${relay ? '&' : '?'}t=${tailnet}` : ''}`;
+  `${linkScheme()}factory#${factoryId}.${token}${relay ? `?r=${encodeURIComponent(relay)}` : ''}${tailnet ? `${relay ? '&' : '?'}t=${tailnet}` : ''}`;
 
 export interface JoinSecrets {
   readonly seed: Buffer;

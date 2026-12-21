@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
-import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_PEOPLE, DEMO_PC, type OneYouScene, demoFactory } from './demo.js';
+import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_WAIT_CODE, DEMO_FACTORY_PEOPLE, DEMO_PC, type OneYouScene, demoFactory } from './demo.js';
 import type { FactoryHost } from '../factory/host.js';
 import { type Access, type FactoryView, type SetupChecklist, type ItemRef, type Owned, type QueueItem, type Role, type Runner, type RunsWith, mayChangeRole, normalizeJoin } from '../shared/factory.js';
 import type { UpdateAnswer } from './versions.js';
@@ -47,6 +47,8 @@ type FactoryCall = Parameters<FactoryHost['call']>;
 /** `started` (BLG-1544): work begun there with a Runs With joins its queue, running, as yours. */
 export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (name: string) => string | undefined, onChange?: (factories: readonly FactoryView[]) => void): FactoryHost & { readonly started: (key: string, runsWith: RunsWith, what: string) => void } {
   let joined: FactoryView | undefined;
+  let asked = 0;
+  let updateLooks = 0;
   const need = (id: unknown): FactoryView => {
     if (!joined || id !== joined.id) throw new Error('You aren’t in that factory.');
     return joined;
@@ -72,7 +74,9 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
     switch (method) {
       case 'factory.join': {
         const typed = normalizeJoin(String(args[0]));
-        const ok = typed && ('code' in typed ? typed.code === DEMO_FACTORY_CODE : typed.link === DEMO_FACTORY_LINK);
+        // An invite that asks an admin first: as the factory answers, until the demo's admin lets you in.
+        if (typed && 'code' in typed && typed.code === DEMO_FACTORY_WAIT_CODE && !joined && ++asked < 3) return { ok: false, error: 'You asked to join build-box. An admin there lets you in; then join again with the same link.' };
+        const ok = typed && ('code' in typed ? typed.code === DEMO_FACTORY_CODE || typed.code === DEMO_FACTORY_WAIT_CODE : typed.link === DEMO_FACTORY_LINK);
         if (!ok) return { ok: false, error: 'That code doesn’t open a factory. Check it with whoever sent it.' };
         joined ??= lockedIfAsked(demoFactory(now(), workspaceOf), now());
         return { ok: true, factory: joined };
@@ -159,6 +163,20 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       case 'factory.upkeep.set':
         joined = { ...need(id), upkeep: a as FactoryView['upkeep'] };
         return undefined;
+      case 'factory.update': {
+        // Update from the app (BLG-1651): one build on this Mac; sending takes a few looks, then it restarts on it.
+        const view = need(id);
+        const step = (a ?? { kind: 'stable' }) as { kind: string; path?: string };
+        if (step.kind === 'builds') return [{ path: '/Users/you/Projects/beluga/pre-out/beluga-server-pre-linux-x64.tar.gz', name: 'beluga-server-pre-linux-x64.tar.gz', size: 72_000_000, at: now() - 4 * 60_000, channel: 'pre', arch: 'x64' }];
+        if (step.kind === 'status') {
+          updateLooks++;
+          if (updateLooks < 3) return { state: 'sending', words: 'Sending beluga-server-pre-linux-x64.tar.gz…', progress: updateLooks / 3 };
+          if (updateLooks < 4) return { state: 'restarting', words: 'Installing it; Beluga there restarts by itself on the new version.', from: view.version };
+          return { state: 'done', words: `Updated: Beluga ${view.version}-pre runs there now (it was ${view.version}).`, version: `${view.version}-pre`, from: view.version };
+        }
+        updateLooks = 0;
+        return { state: step.kind === 'file' ? 'sending' : 'restarting', words: step.kind === 'file' ? 'Sending beluga-server-pre-linux-x64.tar.gz…' : 'Installing the latest release; Beluga there restarts by itself.', progress: 0 };
+      }
       case 'factory.task.doHere': {
         // Do It on My Mac: yours, done on this computer (the demo makes no worktree).
         joined = withTask(need(id), String(a), you);
@@ -209,6 +227,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
   const list = (): FactoryView[] => (joined ? [joined] : []);
   return {
     list,
+    ownsUpdate: true,
     started: (key, runsWith, what) => {
       if (!joined) return;
       const item: QueueItem = { id: `q-${key}`.slice(0, 64), what: what.slice(0, 400) || 'New chat', owner: you, runsWith, state: 'running', position: 0, at: now() };
