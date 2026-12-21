@@ -95,15 +95,18 @@ describe('a conversation put off till later', () => {
     expect(dockCount(s)).toBe(0);
   });
 
-  it('still shows your agent at work, and anything it asks you after', () => {
+  it('still shows your agent at work; what it asks you waits for the reminder (BLG-74)', () => {
     vi.useFakeTimers({ now: NOW });
     const s = apply(stateWith(later), overview, run('started'));
     expect(workspaceSignal(s, later, NOW)).toMatchObject({ level: 'working' });
-    // Asking you something new ends the wait (the daemon wakes it): it shows as usual.
+    // Later wins over Needs input: a new ask stays out of the Inbox till the reminder.
     const asks = apply(s, run('awaiting_approval'), { type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Bash', detail: '', channel: `ws:${later.id}` } });
-    expect(workspaceSignal(asks, later, NOW)).toMatchObject({ level: 'needs', need: 'approval' });
-    expect(workspaceSignal(asks, later, NOW).remindAt).toBeUndefined();
-    expect(unreadEntries(asks)).toHaveLength(1);
+    expect(workspaceSignal(asks, later, NOW)).toMatchObject({ remindAt: NOW + HOUR });
+    expect(workspaceSignal(asks, later, NOW).need).toBeUndefined();
+    expect(unreadEntries(asks)).toEqual([]);
+    expect(projectTally(asks, asks.projects[0]!)).toMatchObject({ needs: 0 });
+    // Once its time comes, it needs you again.
+    expect(workspaceSignal(asks, later, NOW + 2 * HOUR)).toMatchObject({ level: 'needs', need: 'approval' });
   });
 
   it('shows it all again once its time has come', () => {

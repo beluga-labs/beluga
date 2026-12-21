@@ -80,9 +80,9 @@ export function triageFacts(state: FactSource & Pick<DomainState, 'triage'>, key
 const laterKeys = new WeakMap<object, ReadonlySet<string>>();
 
 /**
- * When a chat put off till later (Remind Me Later) reminds you, while that's still ahead and nothing
- * new asks you there (that ends it: the daemon wakes it); with the categories on or off. `triage`
- * is absent in a snapshot from an older daemon.
+ * When a chat put off till later (Remind Me Later) reminds you, while that's still ahead; with the
+ * categories on or off. What asks you there meanwhile waits for it too (BLG-74). `triage` is absent
+ * in a snapshot from an older daemon.
  */
 export function laterUntil(state: FactSource & TriageSource & { readonly triage?: Readonly<Record<string, ChatTriage>> }, channel: string, now = Date.now()): number | undefined {
   const records = state.triage;
@@ -96,8 +96,7 @@ export function laterUntil(state: FactSource & TriageSource & { readonly triage?
   const key = triageKey(state, channel);
   const record = key === undefined ? undefined : records[key];
   const until = record?.snoozed?.until;
-  if (until === undefined || until <= now) return undefined;
-  return handRaisedOf(record, handSourceOf(state, key!)) ? undefined : until;
+  return until === undefined || until <= now ? undefined : until;
 }
 
 /** The last thing the log holds of a conversation. */
