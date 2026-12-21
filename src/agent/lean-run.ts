@@ -11,7 +11,9 @@ import type { AgentRunInput } from './types.js';
  *    (work_in_project in a main folder's chat, end_dialogue in a dialogue).
  *  - A compact task board (board-tools.ts LEAN_BOARD): read, claim, note, settle criteria, prove, open a
  *    task, with short descriptions. Members pick up and work board tasks on a factory; same on your Mac.
- *  - Not: your phone, your Mac, Claude in Chrome, your own MCP servers and connectors (Slack, Figma…),
+ *  - By place (BLG-1644): on this Mac, your Mac's and your phone's tools stay (they're here); on a
+ *    factory (a run given its endpoint whole, factory/local-run.ts) they go: it has no Mac, phone or screen.
+ *  - Not: Claude in Chrome, your own MCP servers and connectors (Slack, Figma…),
  *    sentinels and dashboards, the board's admin tools and long task brief, threads, other chats, call notes, shares, previews, views,
  *    and the briefs about them (graphs, views, orchestrating, the project's setup).
  * An endpoint set to Full tools (Settings › Local models) gets everything a run on Claude gets.
@@ -40,13 +42,20 @@ export const LEAN_LEFT_OUT_BUILTINS: readonly string[] = [
 /** Of Beluga's room tools (server `beluga`), the ones a lean run keeps. */
 export const LEAN_ROOM_TOOLS: ReadonlySet<string> = new Set(['send_chat', 'list_peers', 'write_report', 'send_file', 'work_in_project', 'end_dialogue']);
 
-/** The same run, lean: the tool groups and their briefs that don't belong on a local endpoint left out. */
-export function leanRun(input: AgentRunInput): AgentRunInput {
+/** Where a lean run runs: this Mac, or a factory (its local runner given whole: factory/local-run.ts). */
+export type LeanPlace = 'mac' | 'factory';
+
+export const leanPlaceOf = (input: Pick<AgentRunInput, 'localTarget'>): LeanPlace => (input.localTarget ? 'factory' : 'mac');
+
+/** The same run, lean: the tool groups and their briefs that don't belong on a local endpoint (or in its place) left out. */
+export function leanRun(input: AgentRunInput, place: LeanPlace = leanPlaceOf(input)): AgentRunInput {
+  const { phoneTools, phoneBrief, macTools, macBrief, ...rest } = leanAnywhere(input);
+  const here = place === 'mac' ? { ...(phoneTools ? { phoneTools } : {}), ...(phoneBrief ? { phoneBrief } : {}), ...(macTools ? { macTools } : {}), ...(macBrief ? { macBrief } : {}) } : {};
+  return { ...rest, ...here };
+}
+
+function leanAnywhere(input: AgentRunInput): AgentRunInput {
   const {
-    phoneTools: _phone,
-    phoneBrief: _phoneBrief,
-    macTools: _mac,
-    macBrief: _macBrief,
     sentinelTools: _sentinel,
     sentinelBrief: _sentinelBrief,
     sentinelRun: _sentinelRun,
