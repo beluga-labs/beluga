@@ -130,6 +130,8 @@ export interface SessionOptions {
   readonly startInvite?: () => void;
   /** How long an unanswered approval waits before it's declined (default 5 minutes). */
   readonly approvalTimeoutMs?: number;
+  /** How long a run may go on after its chat got a worktree before Beluga stops it (tests; default 20 s). */
+  readonly movedGraceMs?: number;
   /** Projects and workspaces on this computer (omit to run without them). */
   readonly workspaces?: WorkspaceManager;
   /** Change the terminal's text size (injected so tests don't resize real windows). */
