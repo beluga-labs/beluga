@@ -1,4 +1,5 @@
 import { setProjectNaming } from '../core/naming-rules.js';
+import { residueSoon } from '../factory/residue-run.js';
 import { heavyStatus, runHeavyNow } from '../workspaces/heavy-work.js';
 import { saveProjectPlanDone } from '../workspaces/scripts.js';
 import { git, tryGit } from '../workspaces/git.js';
@@ -304,7 +305,11 @@ export const HANDLERS = {
     if (opts?.access === 'private') memberPolicyOf(s)?.arrived?.(id, 'private');
     return id;
   },
-  'workspaces.moveDone': (s, id, to) => moverIn(s).done(id, to),
+  // On a factory, what moved away goes soon after (BLG-1669).
+  'workspaces.moveDone': async (s, id, to) => {
+    await moverIn(s).done(id, to);
+    residueSoon(s);
+  },
   'workspaces.moveUndo': (s, id) => moverIn(s).undo(id),
   'workspaces.archive': (s, id, force, opts) => (refuseKeeping(opts?.children), ctl(s)?.archive(id, force, { quiet: opts?.quiet })),
   'workspaces.restore': (s, id) => ctl(s)?.restore(id),

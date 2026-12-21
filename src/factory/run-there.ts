@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ShellReply } from '../core/gateway/serve.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { type Artifact, collectArtifacts } from './artifacts.js';
+import { KEPT_ASKED } from './residue.js';
 
 /**
  * Run my worktree's command on the factory (BLG-1538): `run_there` in a member's chat. Their Mac
@@ -65,6 +66,8 @@ export interface RunThereDeps {
   /** Deleted for good (its branch and folder). */
   readonly remove: (wsId: string) => Promise<void>;
   readonly shortLived: ShortLived;
+  /** A worktree kept (keep: true) is marked Kept, so nothing is left there unseen (BLG-1669). */
+  readonly markKept?: (wsId: string, why: string) => void;
 }
 
 export async function runThere(deps: RunThereDeps, ask: RunThereAsk): Promise<RunThereResult> {
@@ -82,7 +85,10 @@ export async function runThere(deps: RunThereDeps, ask: RunThereAsk): Promise<Ru
     return ask.keep ? { ...withFiles, kept: wsId } : withFiles;
   } finally {
     if (!ask.keep) await removeShortLived(deps, wsId);
-    else deps.shortLived.drop(wsId);
+    else {
+      deps.shortLived.drop(wsId);
+      deps.markKept?.(wsId, KEPT_ASKED);
+    }
   }
 }
 

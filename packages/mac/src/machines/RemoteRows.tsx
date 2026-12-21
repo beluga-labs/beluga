@@ -16,7 +16,7 @@ import { MachineMark } from './MachineMark.js';
 import { onMachine, paneOf } from './pane-model.js';
 import { type LocalProject, type RemoteWorkspace, type Tagged, remoteOnlyProjects, remoteChats, remoteWorkIn, shortName, whereLine } from './remote-work.js';
 import { useSidebarWork } from '../factory/sidebar/use-sidebar-work.js';
-import { AccessMark, FactoryChip, OwnerLead } from '../factory/sidebar/FactoryMarks.js';
+import { AccessMark, FactoryChip, KeptMark, OwnerLead } from '../factory/sidebar/FactoryMarks.js';
 import { type FactoryMark, ME, factoryRowName } from '../factory/sidebar/sidebar-model.js';
 import c from './machines.module.css';
 
@@ -100,6 +100,7 @@ export function RemoteWorkRow({ t, indent, mark, inProject }: { t: Tagged<Remote
           <>
             <SignalMark signal={signal} fallback={quiet} working={t.item.kind === 'worktree' ? 'worktree' : 'claude'} />
             {mark ? <AccessMark mark={mark} /> : null}
+            {mark ? <KeptMark mark={mark} /> : null}
             {mark ? <FactoryChip mark={mark} offline={t.offline} /> : <MachineChip machine={t.machine} offline={t.offline} />}
           </>
         }

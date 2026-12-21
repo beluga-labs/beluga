@@ -339,7 +339,7 @@ export class FactoryHere {
     const members = new Set(this.members.live().map((m) => m.peerId));
     return state.projects.flatMap((p) =>
       p.workspaces
-        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && !w.archived)
+        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && (!w.archived || Boolean(w.kept)))
         .flatMap((w): FactoryItem[] => {
           const o = this.access.owned(w);
           if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && !this.members.isAdmin(peer)) return [];
@@ -347,7 +347,7 @@ export class FactoryHere {
           const owner = members.has(o.owner) ? o.owner : (askedByOf(w.askedBy)?.id ?? this.members.admins()[0]?.peerId);
           if (!owner) return [];
           // A chat outside a project names none (BLG-1629): the app's Chats goes by the id, not the name "Chats".
-          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false }];
+          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false, ...(w.kept ? { kept: { why: w.kept.why.slice(0, 200) } } : {}) }];
         }),
     );
   }

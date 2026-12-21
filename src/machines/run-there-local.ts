@@ -38,5 +38,6 @@ export function localRunThereDeps(session: Session): RunThereDeps {
       if (!(await session.workspaces?.remove(id, { quiet: true }))) throw new Error('not removed yet');
     },
     shortLived: shortLivedHere(session),
+    markKept: (id, why) => session.workspaces?.manager.markKept(id, why),
   };
 }
