@@ -120,6 +120,11 @@ export function planRequestCount(state: Pick<FactSource, 'projects' | 'plans' | 
   return openAsks(state, `plan:${planId}`).length + stalled + given;
 }
 
+/** The conversations of every paused or archived plan (BLG-75): what they ask waits there, quietly. */
+export function quietPlanChannels(state: HolderSource): ReadonlySet<string> {
+  return new Set(state.plans.plans.filter(isQuietPlan).flatMap((p) => channelsOf(state, `plan:${p.id}`)));
+}
+
 function quietPlan(state: Pick<DomainState, 'plans'>, planId: string): boolean {
   const plan = planById(state.plans, planId);
   return plan !== undefined && isQuietPlan(plan);

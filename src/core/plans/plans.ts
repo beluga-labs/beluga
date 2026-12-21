@@ -271,6 +271,8 @@ export class Plans {
   /** The draft is on the board now (`body`: it, with each task's board task; `board`: the one they're on). */
   approved(id: string, body: PlanBody, by: Actor, summary: string, board?: string): Plan {
     const plan = this.open(id);
+    // Archived (BLG-75): hidden and quiet, so nothing of it goes on the board until it's restored.
+    if (plan.archivedAt) throw new PlanError(ARCHIVED);
     const first = !plan.body;
     const at = this.now();
     const open = body.milestones.some((m) => !plan.runs[m.id]?.passedAt);
@@ -466,7 +468,8 @@ export class Plans {
     const run = plan.runs[milestone];
     if (!run?.passedAt) return plan;
     const { passedAt: _p, passedBy: _b, check: _c, checkAsked: _a, ...rest } = run;
-    return this.change(plan, { runs: { ...plan.runs, [milestone]: rest }, status: 'active', doneAt: undefined }, [event(by, 'note', `reopened ${milestoneName(plan, milestone)}`, this.now())]);
+    // Archived (BLG-75): it runs again only once restored.
+    return this.change(plan, { runs: { ...plan.runs, [milestone]: rest }, status: 'active', doneAt: undefined, ...(plan.archivedAt && !plan.paused ? { paused: true, archivePaused: true } : {}) }, [event(by, 'note', `reopened ${milestoneName(plan, milestone)}`, this.now())]);
   }
 
   /** Passing a milestone couldn't merge it into the plan's branch (undefined: cleared, it's being passed again). */

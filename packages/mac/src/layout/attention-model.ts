@@ -5,7 +5,7 @@ import { type Sentinel, sentinelChannels, sentinelOfChannel } from '../../../../
 import { heldNews } from '../../../../src/core/threads/family.js';
 import { heldIn, rowHolders } from '../../../../src/core/threads/holder.js';
 import { chatsWithThreadsWorking } from '../../../../src/core/threads/model.js';
-import { channelsOf, laterUntil, triageFacts } from '../../../../src/core/triage/facts.js';
+import { channelsOf, laterUntil, quietPlanChannels, triageFacts } from '../../../../src/core/triage/facts.js';
 import { type ChatCategory, type ChatTriage, categoryOf, inboxAt, triageKey } from '../../../../src/core/triage/model.js';
 import { hhmm, span } from '../../../../src/shared/clock.js';
 import { dateLocale } from '../i18n/index.js';
@@ -645,7 +645,8 @@ export function workingCount(state: Pick<AppState, 'log' | 'selfId'>): number {
 export function dockCount(state: ListSource & QuietSource & Pick<AppState, 'inbox' | 'knocks'>): number {
   const { entries, quiet } = dockEntries(state);
   const channelsOf = (e: UnreadEntry): readonly string[] => (e.kind === 'plan' || e.kind === 'sentinel' ? e.channels : e.kind === 'workspace' ? [e.channel, ...heldIn(state, e.ws.id).map((id) => `ws:${id}`)] : [e.channel]);
-  const listed = new Set([...entries.flatMap(channelsOf), ...quiet.flatMap(channelsOf)]);
+  // A paused or archived plan's conversations (BLG-75) count for nothing, as a snoozed chat's.
+  const listed = new Set([...entries.flatMap(channelsOf), ...quiet.flatMap(channelsOf), ...quietPlanChannels(state)]);
   const inListed = (channel: string | undefined): boolean => channel !== undefined && listed.has(channel);
   const covered = new Set([...state.approvals.filter((a) => inListed(a.channel)).map((a) => a.id), ...state.questions.filter((q) => inListed(q.channel)).map((q) => q.qid)]);
   // A sentinel run's conversation counts only while it needs you (its entry, above): its notices never.

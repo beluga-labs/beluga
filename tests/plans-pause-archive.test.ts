@@ -65,6 +65,18 @@ describe('archiving a plan', () => {
     expect(t.plans.restore(t.id, me).paused).toBe(true);
   });
 
+  it('an archived plan never starts running: its draft can’t be approved, and a reopened milestone keeps it paused', () => {
+    const t = setup();
+    const draft = t.plans.create({ projectId: 'api', home: 'ws:other' }, me);
+    t.plans.archive(draft.id, me);
+    expect(() => t.plans.approved(draft.id, BODY, me, '1 task')).toThrow(/archived/);
+    t.plans.pass(t.id, 'm', me);
+    expect(t.plans.need(t.id).status).toBe('done');
+    t.plans.archive(t.id, me);
+    expect(t.plans.reopen(t.id, 'm', me)).toMatchObject({ status: 'active', paused: true });
+    expect(t.plans.restore(t.id, me).paused).toBe(false);
+  });
+
   it('a closed plan can be archived and restored too', () => {
     const t = setup();
     t.plans.close(t.id, me);
