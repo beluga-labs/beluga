@@ -23,6 +23,8 @@ export interface ContinueOnInput {
   readonly fromPlace: MovePlace;
   readonly toPlace: MovePlace;
   readonly projectThere: (project: WorktreeCheck['project']) => Promise<string>;
+  /** This computer's name as the others know it: a place with no id ("This PC") is told to the other computer by it, never as "This PC". */
+  readonly hereAs?: string;
   /** Its changes not committed are committed on its branch first (else they go along uncommitted). */
   readonly commit?: boolean;
   /** Wait for its agent's turn to end (else it's asked). */
@@ -45,6 +47,7 @@ const CHATS = 'chats';
 export async function continueOn(input: ContinueOnInput): Promise<string> {
   const { from, to, workspaceId: id, fromPlace, toPlace } = input;
   const say = (words: string): void => input.onStep?.(words);
+  const told = (p: MovePlace): string => (p.id || !input.hereAs ? p.name : input.hereAs);
   const sleep = input.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   say(`Checking it on ${fromPlace.name}…`);
   let check = (await from.call('workspaces.moveCheck', id)) as WorktreeCheck;
@@ -57,18 +60,20 @@ export async function continueOn(input: ContinueOnInput): Promise<string> {
     await sleep(input.pollMs ?? POLL_MS);
     check = (await from.call('workspaces.moveCheck', id)) as WorktreeCheck;
   }
+  // A Plastic task's changes go through its server, so they are checked in first, asked as for git's commit (docs/plastic.md › Sharing).
+  if (!check.chat && check.dirty.length && !input.commit && check.project.origin?.startsWith('plastic:')) throw new MoveAsk('checkin', check.dirty, `It has changes not checked in (${check.dirty.join(', ')}). Check them in on ${check.branch}, then continue on ${toPlace.name}?`);
   // A chat with no worktree (BLG-1616) needs no project there: it lands as a chat.
   if (!check.chat) say(`Finding ${check.project.name} on ${toPlace.name}…`);
   const projectId = check.chat ? CHATS : await input.projectThere(check.project);
   say(check.chat ? 'Sending its conversation…' : `Sending ${check.branch}${check.dirty.length && !input.commit ? ', its changes not committed' : ''} and its conversation…`);
-  const packed = (await from.call('workspaces.movePack', id, { ...(input.commit ? { commit: true } : {}), to: toPlace.name })) as { token: string; chunks: number };
+  const packed = (await from.call('workspaces.movePack', id, { ...(input.commit ? { commit: true } : {}), to: told(toPlace) })) as { token: string; chunks: number };
   await sendOver(from, to, 'workspaces', packed, say, toPlace.name);
   say(`Making the worktree on ${toPlace.name}…`);
   const arrive = input.arrive && (input.arrive.access === 'private' || input.arrive.runsWith) ? input.arrive : undefined;
-  const made = (await (arrive ? to.call('workspaces.moveLand', packed.token, projectId, fromPlace.name, arrive) : to.call('workspaces.moveLand', packed.token, projectId, fromPlace.name))) as string;
+  const made = (await (arrive ? to.call('workspaces.moveLand', packed.token, projectId, told(fromPlace), arrive) : to.call('workspaces.moveLand', packed.token, projectId, told(fromPlace)))) as string;
   say(`Archiving it on ${fromPlace.name}…`);
   try {
-    await from.call('workspaces.moveDone', id, toPlace.name);
+    await from.call('workspaces.moveDone', id, told(toPlace));
   } catch (err) {
     await to.call('workspaces.moveUndo', made).catch(() => undefined);
     throw err;

@@ -31,7 +31,6 @@ export const SYNCED_SETTINGS = [
   'autopilotWait',
   'standInNote',
   'planDefaults',
-  'starters',
   'experiments',
   'agentThreads',
   'moveToWorktree',
@@ -40,6 +39,8 @@ export const SYNCED_SETTINGS = [
   'model',
   'effort',
   'startMode',
+  // Your starter prompts (BLG-1510): a project is named, not a path, so they mean the same on each computer.
+  'starters',
   'defaultAgent',
   'projectAgents',
   'autoSetup',
