@@ -80,4 +80,19 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   await priv.click();
   await expect(own.getByRole('button', { name: /^Who may work on it: Private/ })).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: shot('03-own-private') });
+
+  // Its place chip in the box is Continue On ▸ (BLG-1694): from there, This Mac.
+  const chip = page.locator('main button[data-runs-on]');
+  await chip.click();
+  const menu = page.getByRole('menu');
+  await expect(menu.locator('[data-checked]')).toContainText('build-box');
+  await page.screenshot({ path: shot('04-place-chip') });
+  await menu.getByRole('menuitem').nth(1).click();
+  // It goes on there as a chat of This Mac's, all it said with it, and its chip offers the factory with Runs With.
+  await expect(page.locator('main button[data-runs-on="here"]')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('main').getByText(/Continued here from build-box/)).toBeVisible();
+  await page.locator('main button[data-runs-on="here"]').click();
+  await page.getByRole('menuitem', { name: /^build-box/ }).first().hover();
+  await expect(page.getByRole('menuitem', { name: /My Claude/ })).toBeVisible();
+  await page.screenshot({ path: shot('05-place-chip-here') });
 });

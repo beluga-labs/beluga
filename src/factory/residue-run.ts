@@ -50,7 +50,9 @@ async function itemsOf(d: ResidueRunDeps): Promise<ResidueItem[]> {
   const state = d.session.store.getState();
   const live = liveFrom(state);
   const shortLived = new Set(new ShortLived(path.join(d.dir, 'run-there.json')).list());
-  const all = state.projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree');
+  const all = state.projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' || (w.kind === 'chat' && w.archived && w.continuedOn));
+  // A chat's removal takes what is under it: its own worktrees and threads are looked at before it.
+  all.sort((a, b) => Number(a.kind === 'chat') - Number(b.kind === 'chat'));
   return Promise.all(
     all.map(async (w): Promise<ResidueItem> => {
       const ch = `ws:${w.id}`;

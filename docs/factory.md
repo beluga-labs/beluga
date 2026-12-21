@@ -407,10 +407,15 @@ You can move a chat to the factory, and move it back. Its conversation and its w
 
 1. Open the chat's **Continue On ▸** menu, and pick **This Mac**.
 
-A chat that has no worktree moves as a chat, with its conversation and scratch folder.
+The place in the chat's message box (the factory's name, or **This Mac**) opens the same menu.
+
+A chat that has no worktree moves as a chat, with its conversation and all the files in its folder.
 
 Beluga moves the branch, the changes you have not committed, the scratch folder, and the
-conversation. The project is made ready on the other side if it needs to be. The old copy is
+conversation, with its steps, pictures and pastes. The agent goes on in the same Claude Code or
+Codex session. If the session can't move, it gets the recent conversation instead. The chat's
+threads move with it. Secrets such as `.env` files stay behind, and so does what is too big: the
+chat says how many files stayed, and the old copy is then kept. The project is made ready on the other side if it needs to be. The old copy is
 archived once the new one is there. If the agent is at work, Beluga asks if you want to continue
 once its turn ends.
 
