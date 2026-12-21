@@ -63,7 +63,7 @@ export interface SlackDeps {
   /** The biggest image your agent takes, in bytes. */
   readonly maxImageBytes?: number;
   /** Send the mention `msg` into the chat its thread has. → false: that chat is gone. */
-  readonly follow: (chat: string, text: string, msg: SlackMsg) => boolean;
+  readonly follow: (chat: string, text: string, msg: SlackMsg, ask: string) => boolean;
   readonly chatLink: (chat: string) => string | undefined;
   readonly computer: () => string;
   readonly kind: () => ComputerKind;
@@ -797,7 +797,7 @@ export class SlackService {
   private workPorts(msg: SlackMsg): Pick<WorkPorts, 'follow' | 'threadChat' | 'remember' | 'files' | 'chatLink' | 'names' | 'channelName'> {
     const web = this.web;
     return {
-      follow: (chat, text) => this.deps.follow(chat, text, msg),
+      follow: (chat, text, ask) => this.deps.follow(chat, text, msg, ask),
       threadChat: (key) => this.saved.threads[key],
       remember: (key, chat, last) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) }),
       ...(this.deps.saveImage && web ? { files: { download: (url: string, max: number) => web.download(url, max), saveImage: this.deps.saveImage, maxImageBytes: this.deps.maxImageBytes ?? 3_800_000 } } : {}),

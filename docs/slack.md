@@ -224,17 +224,28 @@ so the message shows only the bot's current state. Other people's reactions stay
 🙋 goes back to ⏳ when Claude goes on. When "Which project?" was asked and a later mention in the
 thread starts the work, the earlier ask loses its 🙋: the later one shows the work.
 
-**Replies** (`report.ts`, `launch.ts`):
+**Replies** (`report.ts`, `launch.ts`). The thread stays quiet. Beluga is where you follow the
+work; the thread hears only what matters:
 
-- When a run asked from Slack ends, the bot posts the agent's answer, as Slack formatting. A long
-  answer is cut short, with an **Open in Beluga** link for the rest. A failed run says so, with the
-  link. Only runs asked from Slack reply: the chat's first run, and each later mention in its
-  thread. A turn you ask in Beluga stays in Beluga.
-- When an ask from Slack waits for an approval or an answer in Beluga, the bot says so.
-- When the worktree's pull request opens, and when it merges, the bot says so, with its link.
-- Everyone in the channel reads the thread, and a thread can try to make an agent repeat something
-  secret. An answer that holds a key (`shared/key-detect.ts`) is never posted: the reply says only
-  "Done", with the link.
+1. **"On it"** when the work starts (the bot's first reply), with an **Open in Beluga** link.
+2. **One short summary** when the first ask's work is done: Claude's answer, cut to about 700
+   characters, with the link for the rest. When the chat started threads to do the work, the
+   summary waits until they are done (and the chat had a moment to take their result), and says
+   what they did. A failed first run says so, with the link.
+3. **Nothing else on its own.** Waiting for an approval or an answer shows only as 🙋. A pull
+   request opening says nothing.
+4. **A later mention in the thread** runs in the same chat. When it ends, Beluga asks you, on the
+   chat (and in NeedsYou, and on your phone): **Reply in the Slack thread?** with the reply it
+   would post. **Allow** posts it, **Decline** keeps it in Beluga, **Allow Always** posts this
+   chat's later replies without asking (until Beluga restarts). A mention that asks for a reply in
+   words ("let me know", "reply here", "report back") gets it without the question.
+5. **A merge** in the chat, in one of its worktrees, or in one of its threads at any depth asks
+   you the same way: **Tell the Slack thread it merged?** with the merge line and a short summary.
+   Archive and delete say nothing.
+
+Everyone in the channel reads the thread, and a thread can try to make an agent repeat something
+secret. An answer that holds a key (`shared/key-detect.ts`) is never posted: the reply says only
+"Done", with the link.
 
 **Replies to Slack** (right-click the chat in the sidebar) turns a chat's replies off or on
 (`slack.setReplies`). Its reaction goes on either way.

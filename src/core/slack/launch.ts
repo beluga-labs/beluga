@@ -7,7 +7,11 @@ import { computerName } from '../computer-name.js';
 import { belugaHome } from '../home.js';
 import { watchNetwork } from '../network.js';
 import type { Session } from '../session.js';
-import { type Action, type Store, workEnded } from '../store.js';
+import { type Action, type LogItem, type Store, busyChannels, workEnded } from '../store.js';
+import type { Workspace } from '../../workspaces/types.js';
+import { familyIds } from '../threads/family.js';
+import { parentIdOf } from '../threads/holder.js';
+import type { SlackMsg } from './reactions.js';
 import type { AgentEventKind } from '../../protocol.js';
 import { chatLink } from '../../shared/chat-ref.js';
 import { kindHereNow } from '../../machines/kind.js';
@@ -16,7 +20,7 @@ import type { Mesh } from '../../net/mesh/mesh.js';
 import { slackFile } from './files.js';
 import { type ComputerHere, pickComputer } from './pick.js';
 import { findKeys } from '../../shared/key-detect.js';
-import { SlackTurns, answerOf, endReply, shipLine } from './report.js';
+import { SlackTurns, answerOf, asksForReply, endReply, mergeReply } from './report.js';
 import { type SlackNet, SlackService } from './service.js';
 import { existsSync } from 'node:fs';
 import { deviceId } from '../../companion/devices.js';
@@ -106,11 +110,11 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     },
     saveImage: (bytes, ext) => saveSlackImage(session.selfId, bytes, ext),
     maxImageBytes: MAX_ATTACHMENT_BYTES,
-    follow: (chat, text, msg) => {
+    follow: (chat, text, msg, ask) => {
       const ws = session.workspaces?.manager.find(chat.replace(/^ws:/, ''));
       if (!ws || ws.archived) return false;
       const id = session.askOwnClaude(text, chat);
-      if (id) turns.asked(chat, id, msg);
+      if (id) turns.asked(chat, id, msg, asksForReply(ask));
       return id !== undefined;
     },
     chatLink: (chat) => (mesh ? chatLink({ owner: mesh.peerId, channel: chat }) : undefined),
@@ -142,7 +146,11 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     service.networkUp();
   });
 
-  const offReports = reportBack(store, () => mesh?.peerId ?? '', service, turns, (chat) => (mesh ? chatLink({ owner: mesh.peerId, channel: chat }) : undefined));
+  const offReports = reportBack(store, service, turns, {
+    selfId: () => mesh?.peerId ?? '',
+    linkOf: (chat) => (mesh ? chatLink({ owner: mesh.peerId, channel: chat }) : undefined),
+    ask: (title, detail, chat) => session.ask('request', title, detail, undefined, chat),
+  });
   all.set(session, service);
   service.start();
   return () => {
@@ -188,53 +196,154 @@ function pickHere(session: Session, self: string, project?: string): string {
 const ENDS: Readonly<Partial<Record<AgentEventKind, 'done' | 'failed'>>> = { done: 'done', error: 'failed', denied: 'failed' };
 /** Run events that mean Claude is at work again (after an approval or an answer). */
 const AT_WORK: ReadonlySet<AgentEventKind> = new Set(['started', 'text', 'tool', 'progress']);
+/** How far up a thread tree the chat Slack started is looked for. */
+const MAX_DEPTH = 8;
+
+/** What reportBack needs from the daemon besides the store. */
+interface ReportDeps {
+  readonly selfId: () => string;
+  readonly linkOf: (chat: string) => string | undefined;
+  /** Ask the chat's owner in Beluga (an Allow card on the chat, NeedsYou and the phone). */
+  readonly ask: (title: string, detail: string, chat: string) => Promise<'yes' | 'no' | 'always'>;
+}
+
+/** Every workspace here. */
+const allWorkspaces = (store: Store): Workspace[] => store.getState().projects.flatMap((p) => p.workspaces);
+
+/** The chat above `channel` that has a Slack thread (itself, the chat a worktree is in, or a thread's parent at any depth). */
+export function slackRootOf(all: readonly Workspace[], channel: string, hasThread: (chat: string) => boolean): string | undefined {
+  const byId = new Map(all.map((w) => [w.id, w]));
+  let at = channel;
+  for (let i = 0; i <= MAX_DEPTH && at.startsWith('ws:'); i++) {
+    if (hasThread(at)) return at;
+    const w = byId.get(at.slice(3));
+    const up = w ? (parentIdOf(w) ?? w.chat ?? (w.external ? undefined : w.inChat)) : undefined;
+    if (!up) return undefined;
+    at = `ws:${up}`;
+  }
+  return undefined;
+}
+
+/** Whether a thread or worktree under `chat` still works (its summary waits for them). */
+function familyBusy(store: Store, chat: string): boolean {
+  if (!chat.startsWith('ws:')) return false;
+  const busy = busyChannels(store.getState().log);
+  return familyIds(allWorkspaces(store), chat.slice(3)).some((id) => busy.has(`ws:${id}`));
+}
+
+/** Claude's last answer in a conversation (its newest card with text). */
+function lastAnswer(log: readonly LogItem[], channel: string): string {
+  for (let i = log.length - 1; i >= 0; i--) {
+    const l = log[i]!;
+    if (l.type === 'agent' && l.channel === channel && l.text.trim()) return l.text;
+  }
+  return '';
+}
+
+/** Claude's newest answer in a chat or any thread under it (the work's result, wherever it was done). */
+function newestAnswer(store: Store, chat: string): string {
+  const here = new Set([chat, ...familyIds(allWorkspaces(store), chat.slice(3)).map((id) => `ws:${id}`)]);
+  const log = store.getState().log;
+  for (let i = log.length - 1; i >= 0; i--) {
+    const l = log[i]!;
+    if (l.type === 'agent' && here.has(l.channel) && l.text.trim()) return l.text;
+  }
+  return '';
+}
+
+/** A thread finished under a chat whose summary waits: how long the chat gets to start its own run with the result. */
+const SETTLE_MS = 20_000;
+
+/** A thread anyone in the channel reads never gets a key: an answer that holds one stays in Beluga. */
+const safeAnswer = (answer: string): string => (findKeys(answer).length === 0 && !/PRIVATE KEY-----/.test(answer) ? answer : '');
 
 /**
- * A chat started from Slack shows its progress there (docs/slack.md): one reaction on the ask that
- * moves from working to needs you to done or failed, Claude's answer in the thread when an ask from
- * Slack ends, a word when it waits for you, and when its pull request opens or merges. → stop.
+ * A chat started from Slack keeps its thread quiet (docs/slack.md). One reaction on the ask moves
+ * from working to needs you to done or failed. The first ask gets a short summary when its work is
+ * done (after the threads it started). After that the thread hears only what its owner agrees to in
+ * Beluga: a later mention's answer (unless it asked for a reply in words) and a merge. → stop.
  */
-function reportBack(store: Store, selfId: () => string, service: SlackService, turns: SlackTurns, linkOf: (chat: string) => string | undefined): () => void {
+function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps: ReportDeps): () => void {
   const sent = new Set<string>();
+  /** Chats whose owner said Allow Always: their replies go without asking (until Beluga restarts). */
+  const always = new Set<string>();
   const once = (key: string): boolean => {
     if (sent.has(key)) return false;
     sent.add(key);
     if (sent.size > KEEP_SENT) sent.delete(sent.values().next().value!);
     return true;
   };
-  const waitsForYou = (chat: string | undefined, key: string, words: string): void => {
-    // Only while an ask from Slack is open: a turn you asked in Beluga waits in Beluga.
+  /** Post `text` in `chat`'s thread when its owner agrees (or said Always before). */
+  const offer = (chat: string, title: string, text: string): void => {
+    if (!service.replies(chat)) return;
+    if (always.has(chat)) return void service.report(chat, text);
+    void deps.ask(title, text, chat).then((answer) => {
+      if (answer === 'no') return;
+      if (answer === 'always') always.add(chat);
+      void service.report(chat, text);
+    });
+  };
+  const waitsForYou = (chat: string | undefined): void => {
+    // Only while an ask from Slack is open: a turn you asked in Beluga waits in Beluga. The reaction says it; the thread hears nothing.
     const msg = chat ? turns.current(chat) : undefined;
-    if (!chat || !msg || !once(key)) return;
-    void service.reactions.set(msg, 'needsYou');
-    void service.report(chat, words);
+    if (msg) void service.reactions.set(msg, 'needsYou');
+  };
+  /** The first ask's summary: now, or once the threads it started are done. */
+  const firstSummary = (chat: string, msg: SlackMsg, end: 'done' | 'failed', answer: string): void => {
+    if (end === 'done' && familyBusy(store, chat)) {
+      turns.wait(chat, msg);
+      void service.reactions.set(msg, 'working');
+      return;
+    }
+    void service.reactions.set(msg, end);
+    void service.report(chat, endReply(end === 'done' ? 'done' : 'error', safeAnswer(answer), deps.linkOf(chat)));
+  };
+  /**
+   * A run ended somewhere under a chat whose first summary waits: send it once nothing there works.
+   * A thread's end usually wakes its chat with the result, so it waits a little for that run first.
+   */
+  const settleWaiting = (channel: string): void => {
+    if (!turns.isWaiting()) return;
+    const chat = slackRootOf(allWorkspaces(store), channel, (c) => turns.isWaiting(c));
+    if (!chat) return;
+    const settle = (): void => {
+      if (!turns.isWaiting(chat) || familyBusy(store, chat) || busyChannels(store.getState().log).has(chat)) return;
+      const msg = turns.takeWaiting(chat);
+      if (msg) firstSummary(chat, msg, 'done', newestAnswer(store, chat));
+    };
+    if (channel === chat) settle();
+    else setTimeout(settle, SETTLE_MS).unref?.();
   };
   return store.onAction((action: Action) => {
-    if (action.type === 'agent_event' && action.owner === selfId() && action.channel && service.threadOf(action.channel)) {
+    if (action.type === 'agent_event' && action.owner === deps.selfId() && action.channel) {
       const chat = action.channel;
       const end = ENDS[action.event];
       if (!end) {
-        const msg = AT_WORK.has(action.event) ? turns.current(chat) : undefined;
+        const msg = AT_WORK.has(action.event) && service.threadOf(chat) ? turns.current(chat) : undefined;
         if (msg) void service.reactions.resume(msg);
         return;
       }
       const log = store.getState().log;
-      // Only a turn asked from Slack answers there: one you asked in Beluga stays in Beluga.
       if (!workEnded(log, chat, action.requestId, action.text)) return;
-      const msg = turns.ended(chat, action.requestId);
-      if (!msg || !once(`run:${action.requestId}`)) return;
-      void service.reactions.set(msg, end);
+      const ask = service.threadOf(chat) ? turns.ended(chat, action.requestId) : undefined;
+      if (!ask || !once(`run:${action.requestId}`)) return void queueMicrotask(() => settleWaiting(chat));
       const answer = end === 'done' ? answerOf(log, chat, action.requestId, action.text) : '';
-      // A thread anyone in the channel reads never gets a key: one in the answer keeps it in Beluga.
-      const safe = findKeys(answer).length === 0 && !/PRIVATE KEY-----/.test(answer);
-      void service.report(chat, endReply(end === 'done' ? 'done' : 'error', safe ? answer : '', linkOf(chat)));
+      if (ask.first) return void queueMicrotask(() => firstSummary(chat, ask.msg, end, answer));
+      void service.reactions.set(ask.msg, end);
+      if (end !== 'done') return;
+      const text = endReply('done', safeAnswer(answer), deps.linkOf(chat));
+      if (ask.wantsReply) void service.report(chat, text);
+      else offer(chat, 'Reply in the Slack thread?', text);
     } else if (action.type === 'approval_add') {
-      waitsForYou(action.approval.channel, `ok:${action.approval.id}`, 'Waiting for an approval in Beluga.');
+      waitsForYou(action.approval.channel);
     } else if (action.type === 'question_add') {
-      waitsForYou(action.question.channel, `q:${action.question.qid}`, action.question.question.kind === 'plan' ? 'Its plan waits for approval in Beluga.' : 'Waiting for an answer in Beluga.');
-    } else if (action.type === 'system' && action.channel && (action.shipped || action.merged) && service.threadOf(action.channel)) {
-      const words = shipLine(action);
-      if (words && once(`ship:${action.channel}:${words}`)) void service.report(action.channel, words);
+      waitsForYou(action.question.channel);
+    } else if (action.type === 'system' && action.channel && action.merged) {
+      const chat = slackRootOf(allWorkspaces(store), action.channel, (c) => service.threadOf(c) !== undefined);
+      if (!chat || !once(`merged:${action.channel}:${action.merged.number ?? action.merged.into}`)) return;
+      const log = store.getState().log;
+      const answer = safeAnswer(lastAnswer(log, action.channel) || lastAnswer(log, chat));
+      offer(chat, 'Tell the Slack thread it merged?', mergeReply(action.merged, answer, deps.linkOf(chat)));
     }
   });
 }

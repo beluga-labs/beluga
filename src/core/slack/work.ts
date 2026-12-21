@@ -29,7 +29,8 @@ export interface WorkPorts {
   /** Start a Beluga chat (no project) with `brief` as its first message, asked in `where`. → its chat. Undefined: none here. */
   readonly chat?: (brief: string, ask: string, where: string) => Promise<string | undefined>;
   /** Send `text` into a chat that's still here. → false: it's gone. */
-  readonly follow: (chat: string, text: string) => boolean;
+  /** `ask`: the mention's own words (without the thread), so the reply rules read only what was asked. */
+  readonly follow: (chat: string, text: string, ask: string) => boolean;
   /** The thread's chat, if a mention there started one, and the last mention it was sent (its ts). */
   readonly threadChat: (key: string) => { readonly chat: string; readonly last?: string } | undefined;
   /** The thread's chat, and the mention just sent to it. */
@@ -184,7 +185,7 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
     const last = known.last;
     const since = v.thread.filter((x) => x.ts !== m.ts && (last === undefined ? false : Number(x.ts) > Number(last)));
     const text = followBrief({ ask, asker: p.me.name, since: asLines(since), files: await filesIn([...since, v.message]) });
-    if (p.follow(known.chat, text)) {
+    if (p.follow(known.chat, text, ask)) {
       p.remember(key, known.chat, m.ts);
       await say(`Sent to the same chat on ${on}${open(known.chat)}.`, known.chat);
       return { where, text: line, state: 'followed', chat: known.chat };
