@@ -18,6 +18,7 @@ import { FactoryHere, factoryHost, writeFactoryFile } from '../src/factory/servi
 import { SocketClient } from '../src/ipc/socket-client.js';
 import { Machines } from '../src/machines/machines.js';
 import { attachMachines } from '../src/machines/registry.js';
+import { AskerPresence } from '../src/machines/asker-presence.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { TerminalManager } from '../src/terminal/pty-host.js';
 
@@ -114,12 +115,16 @@ export function useFactoryNet() {
     }
     attachFactoryHost(session, factoryHost(factory, machines));
     const port = await server.listen();
+    // Members linked now are online in the factory's view (as daemon/main.ts wires it).
+    const askers = new AskerPresence({ store });
+    server.clients.onChange(() => askers.linkedNow(server.clients.list().flatMap((c) => (c.kind === 'machine' && c.device ? [c.device.id] : []))));
     let stopped = false;
     /** This computer goes off. */
     const stop = async (): Promise<void> => {
       if (stopped) return;
       stopped = true;
       await factory?.stop();
+      askers.stop();
       await machines.stop();
       await server.close();
       await host.stop();

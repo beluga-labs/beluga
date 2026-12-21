@@ -9,7 +9,7 @@ import { askedByOf } from '../shared/asked-by.js';
 import type { AgentRef } from '../protocol.js';
 import { type FactoryAgent, FactoryTool, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
 import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
-import type { FactoryExtension } from './host.js';
+import { type FactoryExtension, factoryChanged } from './host.js';
 import { FACTORY_GIT, GitIdentity, type GitOwnerBook, credentialEnv, ownerGitEnv } from './git-owner.js';
 import type { GitHubSignIn } from './github-sign-in.js';
 import type { FactoryHealth, SignInReading } from './health.js';
@@ -775,6 +775,8 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   );
   upkeepParts.startDailyUpkeep(runs, { home, dir, notify, ...(session.workspaces ? { workspaces: session.workspaces } : {}), store: session.store, inTree });
   attachFactoryExtension(session, runs);
+  // Who runs and waits changed: members' counts and places in line reach their links (BLG-1641).
+  runs.queue?.onChange(() => factoryChanged(session));
   return runs;
 }
 

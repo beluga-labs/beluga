@@ -124,6 +124,17 @@ export class FactoryQueue {
   private slots = 0;
   /** Parts of the queue on hold (health.ts: a full disk, a model server down, a sign-in out), by holdKey: why. */
   private readonly holds = new Map<string, string>();
+  private readonly changeListeners = new Set<() => void>();
+
+  /** Hear each change to who runs and waits (members' counts and places in line, BLG-1641). */
+  onChange(listener: () => void): () => void {
+    this.changeListeners.add(listener);
+    return () => void this.changeListeners.delete(listener);
+  }
+
+  private changed(): void {
+    for (const l of [...this.changeListeners]) l();
+  }
 
   /** The factory's name, as its members read it. */
   get name(): string {
@@ -195,6 +206,7 @@ export class FactoryQueue {
       if (!this.running.delete(slot)) return;
       const now = this.now;
       this.ended = [...this.ended.filter((r) => now - (r.ended ?? r.at) < DAY_MS), { ...ran, ended: now }].slice(-200);
+      this.changed();
     };
   }
 
@@ -380,6 +392,7 @@ export class FactoryQueue {
   }
 
   private save(): void {
+    this.changed();
     if (!this.file) return;
     const strip = ({ holding: _h, ...g }: Gate): Omit<Gate, 'holding'> => g;
     const body = { waiting: [...this.before.values(), ...this.waiting.values()], ...(this.perMember !== undefined ? { perMember: this.perMember } : {}), computer: strip(this.computer), endpoints: Object.fromEntries([...this.endpoints].map(([u, g]) => [u, strip(g)])) };
