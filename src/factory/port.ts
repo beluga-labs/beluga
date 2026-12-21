@@ -16,6 +16,8 @@ export interface FactoryPort {
   hidden?(peer: string): ReadonlySet<string>;
   /** A member's link opened for mail (BLG-1561): `first` is its one request. */
   mail?(socket: MessageSocket, peer: string, first: string): void;
+  /** The loopback ports of its own local runners, the only ones a member's models link may open (BLG-1626). */
+  modelPorts?(): ReadonlySet<number>;
 }
 
 /** A port to a factory made after Machines (launch.ts makes Machines first): each question goes to it once it's there. */

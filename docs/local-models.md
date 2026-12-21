@@ -55,6 +55,22 @@ goes and the port closes.
 On a factory, every member's requests go to the same model, beside the queue. A busy model answers
 slowly.
 
+### A factory's local models
+
+A factory you're in offers its own local models on your Mac by itself, on by default. Each local
+model an admin added (**factory.runners.add**, kind `local`) whose endpoint is on the factory's own
+loopback (`http://127.0.0.1:<port>/…`, `localhost` or `[::1]`) becomes one endpoint here per port,
+named after the factory (*lucebox's models*). Its path stays (`/v1`), its models are the runners'
+models, and its format is **OpenAI**: Claude Code goes through the translator, and Codex and
+OpenCode list it in their **Local models** group. It works for any OpenAI-compatible server, such
+as llama.cpp, vLLM or Ollama, on any port.
+
+The factory opens a member's stream only to the ports of its own local runners, checked at each
+request (`serveMemberModels` in `src/machines/forward.ts`). A member can't reach any other port on
+the factory, and a runner removed there closes at once. The port here asks for its own key, as
+above. To stop, open **Settings › Your Computers** › the factory › **Its Models on This Mac**, and
+turn off **Use Its Models Here**. It stays off until you turn it on again.
+
 ## Codex and OpenCode on a local model
 
 Codex and OpenCode can run on your endpoints too, not only Claude Code. In the agent picker, their

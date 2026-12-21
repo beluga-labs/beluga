@@ -62,3 +62,21 @@ export function modelsRows(d: ModelsRowsDeps): ActionItem[] {
       : []),
   ];
 }
+
+/**
+ * A factory's own local models on this Mac (BLG-1626): on by default, one switch to turn them off.
+ * Shown only when the factory has a local model on its own loopback.
+ */
+export function factoryModelsRow(d: { readonly client: SocketClient; readonly factory: { readonly id: string; readonly name: string }; readonly used: readonly ModelsHereView[] | undefined; readonly say: (text: string) => void; readonly changed: () => void }): { readonly on: boolean; readonly turn: () => void } {
+  const machineId = d.factory.id.slice(0, 16);
+  const on = Boolean(d.used?.some((v) => v.machineId === machineId));
+  const turn = (): void =>
+    void (on ? d.client.call('machines.models.stop', machineId) : d.client.call('machines.models.useHere', machineId, 'factory')).then(
+      () => {
+        d.say(on ? `${d.factory.name}’s models are no longer used here.` : `${d.factory.name}’s models are in ${thisComputer()}’s model picker now (Local model › ${d.factory.name}’s models).`);
+        d.changed();
+      },
+      (err: unknown) => d.say(`Couldn’t ${on ? 'stop using' : 'use'} ${d.factory.name}’s models: ${errorText(err)}`),
+    );
+  return { on, turn };
+}
