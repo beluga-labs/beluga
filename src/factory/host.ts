@@ -1,3 +1,4 @@
+import type { Socket } from 'node:net';
 import type { Method } from '../ipc/api.js';
 import { FACTORY_NOT_READY, type FactoryView, type Runner, RunsWith } from '../shared/factory.js';
 
@@ -35,6 +36,8 @@ export interface FactoryExtension {
   readonly runnerList?: () => readonly Runner[];
   /** What an item runs with from its next run. */
   readonly setRunsWith?: (workspaceId: string, runsWith: RunsWith | undefined) => void;
+  /** A member's tunnel to a runner port: through the key-adding proxy when it needs a key (BLG-1643). */
+  readonly memberModelConnect?: (port: number) => Socket;
 }
 
 const parts = new WeakMap<object, ReadonlyMap<string, FactoryExtension>>();
@@ -63,6 +66,7 @@ function extensionOf(session: object): FactoryExtension | undefined {
     ownerOf: (channel) => all.find((e) => e.ownerOf)?.ownerOf?.(channel),
     runnerList: () => all.find((e) => e.runnerList)?.runnerList?.() ?? [],
     setRunsWith: (workspaceId, runsWith) => all.find((e) => e.setRunsWith)?.setRunsWith?.(workspaceId, runsWith),
+    ...(all.some((e) => e.memberModelConnect) ? { memberModelConnect: (port: number) => all.find((e) => e.memberModelConnect)!.memberModelConnect!(port) } : {}),
     memberRemoved: async (peer) => void (await Promise.all(all.map((e) => e.memberRemoved?.(peer)))),
   };
 }

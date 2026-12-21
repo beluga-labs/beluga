@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import { z } from 'zod';
 import type { ModelServer, Runner } from '../shared/factory.js';
@@ -90,12 +92,58 @@ export interface ModelDiscoveryDeps {
   readonly onChange?: () => void;
 }
 
+/** Headers a member's request never takes to the server: its own key and the hop's. */
+const DROPPED = new Set(['authorization', 'x-api-key', 'host', 'connection', 'proxy-authorization']);
+
+/**
+ * A key-adding proxy on the factory's loopback for a server that needs a key (BLG-1643): each request
+ * goes on to the server with the saved key, read at each request. A member's tunnel to that port
+ * reaches this instead, so the key stays on the factory.
+ */
+function keyProxy(port: number, key: () => string | undefined): Promise<http.Server> {
+  const server = http.createServer((req, res) => {
+    const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !DROPPED.has(k.toLowerCase())));
+    const k = key();
+    const out = http.request({ host, port, method: req.method, path: req.url, headers: { ...headers, ...(k ? { authorization: `Bearer ${k}` } : {}) } }, (up) => {
+      res.writeHead(up.statusCode ?? 502, up.headers);
+      up.pipe(res);
+    });
+    out.once('error', () => (res.headersSent ? res.destroy() : res.writeHead(502).end()));
+    req.pipe(out);
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, host, () => resolve(server));
+  });
+}
+
 export class ModelDiscovery {
   private found: readonly ModelServer[] = [];
   private timer: NodeJS.Timeout | undefined;
   private looking: Promise<readonly ModelServer[]> | undefined;
+  private readonly proxies = new Map<number, Promise<http.Server>>();
 
   constructor(private readonly deps: ModelDiscoveryDeps) {}
+
+  /**
+   * A member's tunnel to one of the factory's runner ports (forward.ts serveMemberModels): straight
+   * to it, or through the key-adding proxy when a key is saved for it. The key never goes to the member.
+   */
+  memberConnect(port: number): net.Socket {
+    if (!this.key(port)) return net.connect(port, host);
+    let proxy = this.proxies.get(port);
+    if (!proxy) {
+      proxy = keyProxy(port, () => this.key(port));
+      proxy.catch(() => this.proxies.delete(port));
+      this.proxies.set(port, proxy);
+    }
+    const sock = new net.Socket();
+    proxy.then(
+      (server) => sock.connect((server.address() as net.AddressInfo).port, host),
+      (err: unknown) => sock.destroy(err instanceof Error ? err : new Error(String(err))),
+    );
+    return sock;
+  }
 
   /** Look now, and again every few minutes. */
   start(): this {
@@ -108,6 +156,8 @@ export class ModelDiscovery {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    for (const p of this.proxies.values()) void p.then((s) => s.close(), () => undefined);
+    this.proxies.clear();
   }
 
   /** What the last look found (never a key). */

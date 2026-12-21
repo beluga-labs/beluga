@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { type Socket, connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { z } from 'zod';
 import { currentAsker } from '../core/client-context.js';
@@ -324,6 +325,7 @@ export class FactoryRuns implements FactoryExtension {
     this.deps.host?.attachUnattended?.(undefined);
     this.deps.host?.attachLocalRuns?.(undefined);
     this.deps.git?.github?.stop();
+    this.deps.discovery?.stop();
     this.health?.stop();
     this.queue?.stop();
     this.flow.stop();
@@ -382,6 +384,11 @@ export class FactoryRuns implements FactoryExtension {
   }
 
   // ---- FactoryExtension
+
+  /** A member's tunnel to a runner port (BLG-1643): a keyed one through the proxy that adds its key here. */
+  memberModelConnect(port: number): Socket {
+    return this.deps.discovery ? this.deps.discovery.memberConnect(port) : netConnect(port, '127.0.0.1');
+  }
 
   handles(method: string): boolean {
     return method.startsWith('factory.signIn.') || (Boolean(this.deps.git) && (method.startsWith('factory.github.') || method === 'factory.git.identity')) || method.startsWith('factory.runners.') || (Boolean(this.queue) && method.startsWith('factory.queue.')) || NIGHT_METHODS.has(method) || (Boolean(this.setup) && method.startsWith('factory.setup.'));

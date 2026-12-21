@@ -11,7 +11,9 @@ import { ModelDiscovery, foundRunnerId } from '../src/factory/model-discovery.js
 import { ProjectEnv } from '../src/factory/project-env.js';
 import { FactoryRuns } from '../src/factory/runs-here.js';
 import type { Live } from '../src/machines/setup.js';
+import { ModelsHere } from '../src/machines/models-here.js';
 import type { FactoryView } from '../src/shared/factory.js';
+import { localModels } from '../src/shared/local-endpoints.js';
 
 const KEY = 'sk-lucebox-secret-0123456789';
 const ADMIN = 'a'.repeat(64);
@@ -132,5 +134,56 @@ describe('the factory with found servers', () => {
     asker = ADMIN;
     expect(runs.view(base).modelServers).toEqual([{ port: keyed, kind: 'openai', models: ['qwen3.8-flash-next'], needsKey: false, hasKey: true }]);
     runs.stop();
+  });
+});
+
+describe('a factory’s found models on a member’s Mac (BLG-1643)', () => {
+  it('lists them in the picker as "<factory> · <model>", and a request to a keyed one works through the forward with the key added on the factory', async () => {
+    const seen: Array<string | undefined> = [];
+    const keyed = await fake('openai', ['qwen3.8-flash-next'], KEY);
+    // What reached the server: the factory's key, never the member's.
+    servers.at(-1)!.prependListener('request', (req: http.IncomingMessage) => void seen.push(req.headers.authorization));
+    const ollama = await fake('ollama', ['gemma4:12b']);
+    const dir = path.join(root, 'factory');
+    const discovery = new ModelDiscovery({ dir, keys: new ProjectEnv(dir), ports: [ollama, keyed], ollamaPort: ollama });
+    await discovery.addServer(keyed, KEY);
+    const runners = discovery.runners('Lucebox');
+    expect(runners).toHaveLength(2);
+
+    // The member's Mac: the factory's view (its runners, no key), and a tunnel that is the factory's member link.
+    const endpoints = new Map<string, { id: string; label: string; baseUrl: string; key?: string; models: readonly string[]; format?: string }>();
+    let n = 0;
+    const models = new ModelsHere({
+      file: path.join(root, 'member', 'models-here.json'),
+      computer: () => undefined,
+      openPort: async (_id, port) => discovery.memberConnect(port),
+      saveEndpoint: (c) => {
+        const id = c.id ?? `ep-${++n}`;
+        const was = endpoints.get(id);
+        endpoints.set(id, { id, label: c.label, baseUrl: c.baseUrl, models: c.models ?? was?.models ?? [], ...((c.key ?? was?.key) ? { key: c.key ?? was?.key } : {}), ...(c.format ? { format: c.format } : {}) });
+        return id;
+      },
+      removeEndpoint: (id) => void endpoints.delete(id),
+      endpoint: (id) => endpoints.get(id),
+      look: async () => undefined,
+      factories: () => [{ id: 'fedcba9876543210', name: 'Lucebox', runners }],
+    });
+    mkdirSync(path.join(root, 'member'), { recursive: true });
+    try {
+      await models.syncFactories();
+      const rows = localModels([...endpoints.values()].map((e) => ({ id: e.id, label: e.label, models: e.models })));
+      expect(rows.map((r) => r.label).sort()).toEqual(['Lucebox · Gemma4:12b', 'Lucebox · Qwen3.8 Flash Next']);
+
+      const forward = [...endpoints.values()].find((e) => e.models.includes('qwen3.8-flash-next'))!;
+      const r = await fetch(`${forward.baseUrl}/models`, { headers: { authorization: `Bearer ${forward.key}` } });
+      expect(r.status).toBe(200);
+      expect(seen.at(-1)).toBe(`Bearer ${KEY}`);
+      // Nothing on the member's Mac holds the factory's key.
+      expect(JSON.stringify([...endpoints.values()])).not.toContain(KEY);
+      expect(JSON.stringify(models.list())).not.toContain(KEY);
+    } finally {
+      await models.closeAll();
+      discovery.stop();
+    }
   });
 });
