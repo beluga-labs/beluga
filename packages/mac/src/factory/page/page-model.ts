@@ -1,4 +1,5 @@
-import type { FactoryView, QueueItem, Runner, RunsWith } from '@beluga/shared/factory.js';
+import type { Access, FactoryView, QueueItem, Runner, RunsWith } from '@beluga/shared/factory.js';
+import { meOn, mayWork, seesOn } from '@beluga/shared/factory.js';
 
 /**
  * What the factory's page shows (BLG-1528), worked out from a FactoryView. Pure and browser-safe:
@@ -55,3 +56,48 @@ export const presetOf = (limits: FactoryView['limits']): string | undefined => L
 
 /** The invite a teammate gets in a DM: its link (the card) and its code. */
 export const inviteMessage = (factoryName: string, link: string, code: string): string => `Join ${factoryName}, our factory: ${link} (or the code ${code})`;
+
+/** One chat or worktree in the factory page's Work (BLG-1639): who made it, who may work on it, and what runs it now. */
+export interface WorkRow {
+  readonly id: string;
+  readonly kind: 'chat' | 'worktree';
+  readonly title: string;
+  readonly project?: string;
+  /** Who made it: "You", or the member's name. */
+  readonly by: string;
+  readonly mine: boolean;
+  readonly access: Access;
+  /** You may only watch it (Claimed or Private to someone else): Knock to work on it. */
+  readonly watchOnly: boolean;
+  /** Running now, in words: "Running with qwen3-coder:30b on lucebox", or "Running now" when the queue doesn't say with what. */
+  readonly running?: string;
+}
+
+/**
+ * The factory's chats and worktrees you may see (the factory's rule, seesOn), yours first, each with
+ * who made it and what runs it now. Running is the queue's word, else the item's own flag.
+ */
+export function factoryWork(f: Pick<FactoryView, 'you' | 'members' | 'items' | 'queue' | 'name' | 'runners'>): WorkRow[] {
+  const me = meOn(f);
+  const runs = new Map(f.queue.filter((q) => q.state === 'running').map((q) => [q.id.replace(/^ws:/, ''), q] as const));
+  const nameOf = (peer: string): string => (peer === me ? 'You' : (f.members.find((m) => m.peerId === peer)?.name ?? 'A member'));
+  const rows = f.items
+    .filter((it) => (it.item.kind === 'chat' || it.item.kind === 'worktree') && seesOn(f, it.owned))
+    .map((it): WorkRow => {
+      const run = runs.get(it.item.id);
+      const by = nameOf(it.owned.owner);
+      const running = run ? `Running with ${runsWithWords(run.runsWith, f.runners, by === 'You' ? 'Your' : `${by}’s`, f.name)}` : it.running ? 'Running now' : undefined;
+      return {
+        id: it.item.id,
+        kind: it.item.kind as 'chat' | 'worktree',
+        title: it.title,
+        ...(it.project ? { project: it.project } : {}),
+        by,
+        mine: it.owned.owner === me,
+        access: it.owned.access,
+        watchOnly: !mayWork(it.owned, me ?? ''),
+        ...(running ? { running } : {}),
+      };
+    });
+  return [...rows.filter((r) => r.mine), ...rows.filter((r) => !r.mine)];
+}

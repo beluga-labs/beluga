@@ -94,6 +94,39 @@ test('a factory’s people and settings in Settings, its card under friends, and
   await expect(page.locator('[data-factory-page]')).toHaveCount(0);
 });
 
+/** The factory's page (BLG-1639): Work with who made each and what runs, People, Health and Models; New Chat starts there. */
+test('the factory’s page: its work with who made what, people, health and models, and New Chat on it, light and dark', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto('/');
+  await join(page);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await openComputers(page);
+    await page.locator('[data-factory]').getByRole('button', { name: 'Settings…' }).click();
+    const pane = page.locator('[data-factory-settings]');
+    await expect(pane.locator('[data-factory-work]').first()).toBeVisible({ timeout: 30_000 });
+    await expect(pane.locator('[data-factory-work][data-mine]').first()).toContainText('Yours');
+    await expect(pane.locator('[data-factory-work]').filter({ hasText: /By \w+/ }).first()).toBeVisible();
+    await expect(pane.locator('[data-factory-work]').filter({ hasText: /Running (with|now)/ }).first()).toBeVisible();
+    await expect(pane.locator('[data-member]').first()).toBeVisible();
+    await expect(pane.locator('[data-factory-health]')).toBeVisible();
+    await expect(pane.getByText('Models', { exact: true })).toBeVisible();
+    await page.screenshot({ path: shot(`20-factory-page-${scheme}`), fullPage: true });
+    await pane.locator('[data-factory-health]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: shot(`21-factory-page-health-models-${scheme}`) });
+    await page.getByRole('button', { name: 'Your Computers', exact: true }).last().click();
+    await page.keyboard.press('Escape');
+  }
+  // New Chat: Settings closes, a new chat whose Runs on is build-box.
+  await openComputers(page);
+  await page.locator('[data-factory]').getByRole('button', { name: 'Settings…' }).click();
+  await page.locator('[data-factory-new-chat]').click();
+  await expect(page.locator('[data-factory-settings]')).toHaveCount(0);
+  await expect(page.locator('[data-runs-on]').first()).toHaveAttribute('data-runs-on', /^[0-9a-f]{16}$/);
+  await expect(page.getByRole('button', { name: /^Runs on build-box/ }).first()).toBeVisible();
+  await page.screenshot({ path: shot('22-new-chat-on-factory') });
+});
+
 test('a sheet opened from a factory’s pane is above Settings and takes clicks, typing and Escape', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/');

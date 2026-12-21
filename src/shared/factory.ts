@@ -506,6 +506,21 @@ export interface OwnedLike {
 /** May `peer` see an item (private: only its owner and whom they let in). */
 export const maySee = (item: OwnedLike, peer: string): boolean => item.access !== 'private' || item.owner === peer || item.letIn.includes(peer);
 
+/**
+ * Whether you see an item on this factory (BLG-1639): the factory's own rule (service.ts items): an
+ * admin sees everything, a member what isn't Private to someone else. An older factory without your id: only what's not Private.
+ */
+export const seesOn = (f: Pick<FactoryView, 'you'>, item: OwnedLike): boolean => f.you.role === 'admin' || maySee(item, meOn(f) ?? '');
+
+const RUNS_WITH_AGENT = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode' } as const;
+
+/** What a piece of work runs with, in words: its owner's sign-in, a local model there, or one of the factory's runners. */
+export function runsWithWords(r: RunsWith, f: Pick<FactoryView, 'name' | 'runners'>): string {
+  if (r.kind === 'mine') return `Its owner’s ${RUNS_WITH_AGENT[r.agent]}`;
+  if (r.kind === 'local') return `${r.model} on ${f.name}`;
+  return f.runners.find((x) => x.id === r.id)?.label ?? 'The factory’s own';
+}
+
 /** May `peer` work on an item (claimed or private: only its owner and whom they let in; the rest Knock). */
 export const mayWork = (item: OwnedLike, peer: string): boolean => item.access === 'open' || item.owner === peer || item.letIn.includes(peer);
 

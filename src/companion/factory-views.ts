@@ -1,5 +1,5 @@
 import type { FactoryView, RunsWith } from '../shared/factory.js';
-import { AGENTS, lockLine, maySee, mayWork, meOn } from '../shared/factory.js';
+import { AGENTS, lockLine, maySee, mayWork, meOn, runsWithWords } from '../shared/factory.js';
 import type { FactoryItemView, FactoryQueueView, FactoryRunsWithView, PhoneFactoryView } from './protocol.js';
 
 /**
@@ -64,7 +64,8 @@ function phoneFactory(f: FactoryView): PhoneFactoryView {
       }),
     ),
     runsWith,
-    ...(admin && f.health && f.health.level !== 'ok' ? { health: { level: f.health.level, line: clip(f.health.line, 400) } } : {}),
+    // Every member's page shows Health (BLG-1639), well or not.
+    ...(f.health ? { health: { level: f.health.level, line: clip(f.health.line, 400) } } : {}),
     ...(lockLine(f.lock) ? { lock: clip(lockLine(f.lock)!, 400) } : {}),
   };
 }
@@ -86,8 +87,4 @@ function runsWithOf(f: FactoryView): FactoryRunsWithView[] {
 }
 
 /** What a piece of work runs with, in words. */
-function labelOf(r: RunsWith, f: FactoryView): string {
-  if (r.kind === 'mine') return `Its owner’s ${AGENT_NAMES[r.agent]}`;
-  if (r.kind === 'local') return `${r.model} on ${f.name}`;
-  return f.runners.find((x) => x.id === r.id)?.label ?? 'The factory’s own';
-}
+const labelOf = (r: RunsWith, f: FactoryView): string => runsWithWords(r, f);
