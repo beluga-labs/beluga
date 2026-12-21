@@ -17,8 +17,8 @@ export const homeName = (channel: Channel = belugaChannel()): string => (channel
 /** The scheme of links this Beluga makes (beluga://, or beluga-pre:// so a click opens the Pre app). */
 export const linkScheme = (channel: Channel = belugaChannel()): string => (channel === 'pre' ? 'beluga-pre://' : 'beluga://');
 
-/** A link of either channel, read as beluga:// (every parser knows that one). */
-export const asBelugaLink = (text: string): string => text.replace(/^(\s*)beluga-pre:\/\//i, '$1beluga://');
+/** A link of either channel, read as beluga:// (shared/codes.ts). */
+export { asBelugaLink } from '../shared/codes.js';
 
 /**
  * The other channel's home folders: their worktrees are that app's work, never "made outside Beluga"

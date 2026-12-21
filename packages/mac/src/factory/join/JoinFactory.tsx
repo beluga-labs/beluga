@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useState } from 'react';
 import { type FactoryAgent, type FactoryView, joinTailnet, joinTailnetLine, normalizeJoin } from '@beluga/shared/factory.js';
+import { asBelugaLink } from '@beluga/shared/codes.js';
 import { Alert } from '../../components/Alert.js';
 import type { IconName } from '../../components/Icon.js';
 import { Icon } from '../../components/Icon.js';
@@ -52,7 +53,8 @@ export function JoinFactory({ accept, onDone, onBack }: { readonly accept?: stri
   const joined = useFactories().find((x) => x.id === joinedId);
 
   const join = (): void => {
-    const what = normalizeJoin(typed);
+    // A Beluga Pre invite (beluga-pre://) is the same invite (BLG-1649).
+    const what = normalizeJoin(asBelugaLink(typed));
     if (!what) return setSaid('That isn’t a factory link or code. A code is 12 letters and digits, like BUIL-DBOX-2468.');
     setBusy(true);
     setSaid(undefined);
