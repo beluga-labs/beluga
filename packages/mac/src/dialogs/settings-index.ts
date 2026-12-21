@@ -190,8 +190,8 @@ export const SETTINGS: readonly Entry[] = [
   ...rows('notifications', undefined, [
     ['Desktop notifications', 'The bell in the toolbar lists everything either way.', 'alerts banners notify'],
     ['Show on-screen popups when something needs me', 'A card in the corner of the screen, on top of other apps.', 'popup pop-up overlay corner card'],
-    ['Show the card above the message box', 'What your agent asks in a chat. Off: a small chip opens it.', 'ask card question plan approval mute hide chip attention'],
     ['See the pop-up', 'A pretend request in the corner of the screen.', 'preview popup test'],
+    ['Show the card above the message box', 'What your agent asks in a chat. Off: a small chip opens it.', 'ask card question plan approval mute hide chip attention'],
     ['Mute chats in Later', 'A chat put off with Remind Me Later stays quiet till its time, its agent’s asks too.', 'later snooze remind mute quiet defer'],
     ['Only when Beluga isn’t in front', 'Stay quiet while you’re using Beluga.', 'focus background away'],
   ]),
