@@ -24,6 +24,14 @@ export type EndpointFormat = 'anthropic' | 'openai';
 export const ENDPOINT_FORMATS: readonly EndpointFormat[] = ['anthropic', 'openai'];
 
 /**
+ * Which tools a run on an endpoint gets (agent/lean-run.ts). 'lean' (the default): Claude Code's core
+ * tools and Beluga's chat and reports, with short instructions, so a local model reads a fraction of
+ * the prompt. 'full': everything a run on Claude gets.
+ */
+export type EndpointTools = 'lean' | 'full';
+export const ENDPOINT_TOOLS: readonly EndpointTools[] = ['lean', 'full'];
+
+/**
  * An OpenAI-format address for `path` ("chat/completions", "models"): an address that already ends
  * in a version (…/v1, BigModel's …/api/paas/v4) takes it as it is, a bare one gets /v1.
  */
@@ -42,6 +50,8 @@ export interface EndpointView {
   readonly baseUrl: string;
   /** Unset: 'anthropic'. */
   readonly format?: EndpointFormat;
+  /** Unset: 'lean'. */
+  readonly tools?: EndpointTools;
   readonly hasKey: boolean;
   /** The models you listed (none: the ones it says it has). */
   readonly models: readonly string[];

@@ -91,6 +91,13 @@ export interface AgentRunInput {
    * rather than named by a model value of this computer's own endpoints. Unset: the model value says.
    */
   readonly localTarget?: LocalTarget;
+  /**
+   * A run on a local endpoint, lean (agent/lean-run.ts): Beluga's room tools cut to the chat and reports,
+   * no views, and the short instructions that go with them. Unset: everything.
+   */
+  readonly lean?: boolean;
+  /** Claude Code's built-in tools this run leaves out (the SDK's `disallowedTools`): a lean run's. */
+  readonly leaveOutTools?: readonly string[];
   /** Your own runs: your own MCP servers from Claude Code (agent/owner-mcp.ts); never a friend's or a guest's. */
   readonly ownerMcp?: boolean;
   /**

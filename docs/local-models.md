@@ -111,6 +111,47 @@ endpoint's key stays in the daemon; Claude Code only gets the translator's own t
 Beluga starts, and the translator answers nothing without it. Anthropic-only features (prompt
 caching marks, web search and other server tools) don't go along.
 
+## Tools: Lean or Full
+
+A local model reads the whole prompt on its own hardware before it writes a word. A run on Claude
+sends a lot: on a factory with a llama.cpp-style server, one message sent 116 tools and about 63,000
+prompt tokens, and the model spent about 33 seconds reading them on every message.
+
+So a run on an endpoint is **Lean** by default. Each endpoint has a **Tools** setting in
+**Settings › Claude › Local models**:
+
+| | Lean (default) | Full |
+| --- | --- | --- |
+| Claude Code's own tools | Bash, Read, Edit, Write, Agent, WebFetch, Skill and the other core tools | All of them |
+| Beluga's tools | `send_chat`, `list_peers`, `send_file`, `write_report` (and `work_in_project` or `end_dialogue` where a run needs them) | All of them |
+| Left out | Your phone, your Mac, Claude in Chrome, your own MCP servers and connectors, sentinels and dashboards, the task board, threads, other chats, call notes, shared folders, previews and views; Claude Code's agent-team, scheduling and worktree tools, and WebSearch (only Anthropic's server runs it) | Nothing |
+| Beluga's instructions | Short: who it is, its few tools, the safety rules, the worktree's rules | All of them, graphs and views too |
+
+With Lean, the same first message is about 11,000 tokens instead of about 63,000 (estimated from
+the factory's count and the sizes of the parts that are left out). Choose **Full** for a fast,
+large model behind a gateway, where the extra tools are worth their prompt. A factory's local
+runners and its models on your Mac (*lucebox's models*) are Lean.
+
+`src/agent/lean-run.ts` lists what Lean keeps.
+
+## The prompt cache
+
+An OpenAI-compatible server (llama.cpp, vLLM, LM Studio) reuses the part of a prompt it has
+already read, when the new prompt starts with the same bytes. Then a new message costs only its new
+tokens. Beluga keeps the start of the prompt the same from one message to the next:
+
+- Claude Code starts its system prompt with an attribution block. Its fingerprint comes from the
+  conversation's first message, so it changed the first bytes of every new conversation. Runs on an
+  endpoint set `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, and the translator drops the block if it still
+  comes. Only Anthropic's API reads it.
+- The translator writes the system prompt, the tools and the earlier messages the same way each time.
+  Only the new turn is new.
+
+To see what an endpoint got, start Beluga with `BELUGA_BRIDGE_DUMP=<folder>`. Then the translator
+saves each request it sends there (only you can read the files). Compare two requests of one
+conversation: they must be the same up to the new message. Turn it off again: the files hold
+your prompts.
+
 ## How it works
 
 An endpoint is config, not a new agent (`src/agent/runtime/local.ts`): a run on one is the Claude
