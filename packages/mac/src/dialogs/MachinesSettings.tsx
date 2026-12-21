@@ -21,6 +21,7 @@ import { keepFactoryPane, useFactoryPane } from '../factory/settings/open-settin
 import { MachineMark } from '../machines/MachineMark.js';
 import { onMachine, pageOfChannel } from '../machines/pane-model.js';
 import { useActions } from '../lib/actions.js';
+import { usePlaceMachines } from '../machines/places.js';
 import { ICON_CHOICES, healthOf, kindLine, loadLine, runOnOptions } from '../machines/model.js';
 import { SetUpSteps, useSetUp } from '../machines/SetUp.js';
 import { sshRows, useSshStatus } from '../machines/ssh-menu.js';
@@ -66,6 +67,8 @@ export function MachinesSettings() {
 function ComputersSettings() {
   const { client } = useBeluga();
   const runOn = useApp((st) => st.prefs.runOn);
+  // The place model (BLG-1637): your computers and the factories you're in; a factory can be the default.
+  const places = usePlaceMachines();
   const othersRunHere = useApp((st) => st.prefs.othersRunHere !== false);
   const sameEnv = useApp((st) => st.prefs.sameEnvOnDevices !== false);
   const [machines, setMachines] = useState<readonly MachineView[] | undefined>();
@@ -96,7 +99,7 @@ function ComputersSettings() {
     <>
       <Group title="Where new work runs">
         <Row label="Run New Work On" detail={placement?.why ?? 'Worktrees, runs, plans and sentinels you start from now on.'}>
-          <Select label="Run New Work On" value={runOn === 'best' || machines?.some((m) => m.id === runOn) ? runOn : 'here'} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, machines ?? [])} />
+          <Select label="Run New Work On" value={runOn === 'best' || places.some((m) => m.id === runOn) ? runOn : 'here'} onChange={(v) => void client.api.session.setPrefs({ runOn: v })} options={runOnOptions(here, places)} />
         </Row>
         {machines?.some((m) => m.peer) ? (
           <Row label="Let My Other Devices Run Work Here" detail={othersRunHere ? `Your other Macs and PCs can start worktrees, runs and chats on ${here}.` : `Your other devices can’t start work on ${here}; their Runs on says why.`}>

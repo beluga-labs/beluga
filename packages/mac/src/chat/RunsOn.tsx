@@ -1,7 +1,7 @@
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { type NativeRow, nativeDropdown } from '../lib/native-menu.js';
 import { FitContent } from '../components/SpecMenu.js';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { MachineView } from '@beluga/machines/machines.js';
 import { Icon } from '../components/Icon.js';
 import { Tip, cx } from '../components/ui.js';
@@ -10,8 +10,8 @@ import { useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
 import { MachineMark, placeMark } from '../machines/MachineMark.js';
 import { HereMark } from '../machines/HereMark.js';
-import { BEST, HERE, type RunsOn, rememberPick, runsOnName, runsOnRows, startingPick, withFactories } from '../machines/runs-on-model.js';
-import { useMachines } from '../machines/use-machines.js';
+import { BEST, HERE, type RunsOn, rememberPick, runsOnName, runsOnRows, startingPick } from '../machines/runs-on-model.js';
+import { usePlaceMachines } from '../machines/places.js';
 import { useFactories } from '../factory/join/factories.js';
 import s from './composer.module.css';
 import r from './runs-on.module.css';
@@ -64,10 +64,7 @@ export function runsOnFor(project: string | undefined, runOn: RunsOn, machines: 
 
 /** Your computers and the factories you're in (BLG-1530): a member's factory is never one of their computers. */
 function useRunsOnMachines(): readonly MachineView[] {
-  const { home } = useBeluga();
-  const own = useMachines(home);
-  const factories = useFactories();
-  return useMemo(() => withFactories(own, factories), [own, factories]);
+  return usePlaceMachines();
 }
 
 /** The pick for `project`, and how to change it. */

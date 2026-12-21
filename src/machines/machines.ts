@@ -53,6 +53,7 @@ import type { FactoryPort } from '../factory/port.js';
 import { type JoinResult, joinFactory, parseJoinTicket } from '../factory/invites.js';
 import { meshKeys } from '../net/mesh/keys.js';
 import type { FactoryView } from '../shared/factory.js';
+import { type Place, buildPlaces, placeMachines } from '../shared/places.js';
 import { callOverLink } from '../factory/member-link.js';
 
 /**
@@ -1013,7 +1014,17 @@ export class Machines {
   /** This install as Run New Work On reads it (run-on.ts): your app or one of your computers, its id, the computers it knows. */
   runOnDevice(): RunOnDevice {
     const self = this.set.self();
-    return { role: self && roleOf(self) === 'computer' ? 'computer' : 'app', id: hex(this.keys.device.publicKey).slice(0, 16), computers: this.list().map((m) => m.id) };
+    return { role: self && roleOf(self) === 'computer' ? 'computer' : 'app', id: hex(this.keys.device.publicKey).slice(0, 16), computers: this.placeMachines().map((m) => m.id) };
+  }
+
+  /** Every place work can run (BLG-1637): here, your computers and the factories you're in. */
+  places(): Place[] {
+    return buildPlaces({ name: this.hereName(), platform: platformHere() }, this.list(), this.factoryViewList());
+  }
+
+  /** The places elsewhere as computers, for placement and routing: a factory you're in is one. */
+  placeMachines(): MachineView[] {
+    return placeMachines(this.places(), this.list());
   }
 
   /** What this install is called (its own name, as its computers know it). */

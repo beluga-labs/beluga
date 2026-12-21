@@ -5,7 +5,10 @@ import { HERE, ME, MINE_ONLY, type PlaceFilter, factoryListItems, factorySource,
 import { FACTORIES_SECTION, factoryFoldKey, factoryGroupsOf, factoryPresence, othersOpen, othersOpenKey, ownListSources, presenceLine, toggled } from '../packages/mac/src/factory/sidebar/factory-groups.js';
 import { remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
 import { meOn } from '../src/shared/factory.js';
-import { factoryMachineId, withFactories } from '../packages/mac/src/machines/runs-on-model.js';
+import { factoryMachineId } from '../packages/mac/src/machines/runs-on-model.js';
+import { type PlaceFactory, buildPlaces, placeMachines } from '../src/shared/places.js';
+
+const withPlaces = (factories: readonly PlaceFactory[]): MachineView[] => placeMachines(buildPlaces({ name: 'This Mac', platform: 'macos' }, [], factories), []);
 
 /**
  * A factory's work in the sidebar with your own (BLG-1587): which rows a filter shows, how Group By
@@ -141,7 +144,7 @@ describe('a factory’s chats and worktrees as its computer’s rows', () => {
 
 describe('a member’s factory in the sidebar, with no computer of their own', () => {
   // machines.list leaves the factory out: it is never a member's paired computer.
-  const machines = withFactories([], [{ ...factory, online: true }]);
+  const machines = withPlaces([{ ...factory, online: true }]);
   const kept = new Map([[factoryMachineId(factory), { snapshot: src.snapshot, at: 1 }]]);
   const [only] = sourcesOf(machines, kept, () => true);
 
@@ -200,7 +203,7 @@ describe('the sidebar’s Factories section (BLG-1629)', () => {
 
 describe('a member’s factory chats stay in the sidebar once the factory lists them', () => {
   // At first the app knows the factory only as joined (no items): the chats come from its screen, as yours.
-  const machines = withFactories([], [{ ...factory, online: true }]);
+  const machines = withPlaces([{ ...factory, online: true }]);
   const kept = new Map([[factoryMachineId(factory), { snapshot: { ...src.snapshot, projects: [{ id: 'chats', name: 'Chats', workspaces: [{ id: 'c-mine', name: 'How do deploys work?', kind: 'chat' as const }] }] }, at: 1 }]]);
   const [only] = sourcesOf(machines, kept, () => true);
   const listed = { ...factory, items: factory.items.filter((it) => it.item.id === 'c-mine').map((it) => ({ ...it, project: undefined })) };
@@ -218,7 +221,7 @@ describe('a member’s factory chats stay in the sidebar once the factory lists 
 
 describe('a member’s factory chat as the factory really sends it (project "Chats", you.peerId set)', () => {
   // The factory's list names a chat's project by its name there: "Chats", not the id `chats`.
-  const machines = withFactories([], [{ ...factory, online: true }]);
+  const machines = withPlaces([{ ...factory, online: true }]);
   const kept = new Map([[factoryMachineId(factory), { snapshot: { ...src.snapshot, projects: [{ id: 'chats', name: 'Chats', workspaces: [{ id: 'c-gpu', name: 'tell me your gpu model', kind: 'chat' as const }] }] }, at: 1 }]]);
   const [only] = sourcesOf(machines, kept, () => true);
   const sent = {
