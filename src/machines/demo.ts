@@ -273,7 +273,7 @@ export function demoFactory(now = Date.now(), workspaceOf: (name: string) => str
     requests: [{ peerId: zoe, name: 'Zoe', at: now - 20 * 60_000 }],
     knocks: [{ item: { kind: 'worktree', id: claimed }, from: mia, at: now - 5 * 60_000 }],
     runners: [
-      { id: 'runner-claude', kind: 'subscription', agent: 'claude', label: 'build-box’s Claude Max' },
+      { id: 'runner-claude', kind: 'subscription', agent: 'claude', label: 'build-box’s Claude Max', signedIn: true, account: 'o•••@example.com' },
       { id: 'runner-qwen', kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'qwen3-coder:30b', label: 'Qwen3 Coder on build-box' },
     ],
     queue: [
