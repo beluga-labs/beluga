@@ -940,6 +940,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'projects.keep': 'covered',
   'projects.publishPrivate': { refused: PUBLISH },
   'projects.setPendingChanges': 'gated',
+  'projects.setWhenDone': 'gated',
   'projects.openDevDrive': 'ui_only',
   'projects.devDriveChat': 'gated',
   'projects.devDrivePlan': 'covered',
