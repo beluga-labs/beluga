@@ -926,7 +926,7 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   plan_discard: 'destructive',
   plan_set_autonomy: 'state_write',
   plan_set_paused: 'state_write',
-  plan_archive: 'state_write',
+  plan_archive: 'destructive',
   plan_restore: 'state_write',
   plan_set_parallel: 'state_write',
   plan_set_tests_at: 'state_write',
