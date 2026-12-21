@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { keepPlaces } from './mentioned-places.js';
 
 /**
  * Projects a message needs here before its agent starts on it (an @mentioned project the sender's
@@ -40,8 +41,8 @@ export function takeProjects(prompt: string): Bringing | undefined {
   return c;
 }
 
-/** `later`, called from anywhere, still carries what this message needs (it waits for its worktree first). */
+/** `later`, called from anywhere, still carries what this message needs and the places it mentions (it waits for its worktree first). */
 export function keepProjects<A extends readonly unknown[]>(later: (...args: A) => void): (...args: A) => void {
   const c = carried.getStore();
-  return c ? (...args) => carried.run(c, () => later(...args)) : later;
+  return keepPlaces(c ? (...args) => carried.run(c, () => later(...args)) : later);
 }

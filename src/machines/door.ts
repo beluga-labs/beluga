@@ -2,6 +2,7 @@ import type { WebSocket } from 'ws';
 import { COMPUTER_CAPS, type ClientFrame, type DaemonFrame, IPC_VERSION, encodeFrame, parseClientFrame, parseDaemonFrame, webUrl } from '../ipc/protocol.js';
 import type { MessageSocket } from '../net/transport.js';
 import type { BringProject } from '../shared/bring.js';
+import type { PlaceMention } from '../shared/place-mentions.js';
 import type { TextRange } from '../shared/text-range.js';
 import type { StateCache } from './cache.js';
 import { FRESH_MS, type FileCache, type RangeAsk, rangeAsk } from './files.js';
@@ -57,16 +58,18 @@ export interface DoorOptions {
   readonly now?: () => number;
   /** The projects here that a message to a factory @mentions (bring-mentioned.ts); undefined: none. */
   readonly mentioned?: (text: string) => Promise<BringProject[]> | undefined;
+  /** The places a message to computer `machineId` @mentions, as they are known here (mentioned-places.ts). */
+  readonly places?: (text: string, machineId: string) => PlaceMention[];
 }
 
 /** The calls that send words to an agent → where the words and the options are in their arguments. */
 const SAYS: Readonly<Record<string, readonly [words: number, options: number]>> = { 'session.submit': [0, 1], 'workspaces.startChat': [1, 3], 'workspaces.startWorktree': [1, 2] };
 
-/** The same call, with the projects its words need there. */
-function withBring(frame: CallFrame, bring: readonly BringProject[]): CallFrame {
+/** The same call, with the projects its words need there and the places they mention. */
+function withExtras(frame: CallFrame, extras: { readonly bring?: readonly BringProject[]; readonly places?: readonly PlaceMention[] }): CallFrame {
   const at = SAYS[frame.method]![1];
   const args = Array.from({ length: Math.max(frame.args.length, at + 1) }, (_, i) => frame.args[i] ?? null);
-  args[at] = { ...(args[at] as object | null), bring };
+  args[at] = { ...(args[at] as object | null), ...extras };
   return { ...frame, args };
 }
 
@@ -287,16 +290,17 @@ class MachineScreen {
     this.pass(frame, text);
   }
 
-  /** Words for a factory's agent that tag a project here: sent with its address, so the factory can get it. False: as usual. */
+  /** Words for an agent there that tag a project here (to a factory: sent with its address, so it can get it) or a place. False: as usual. */
   private say(frame: CallFrame, text: string): boolean {
     const at = SAYS[frame.method];
     const words = at && frame.args[at[0]];
     const factory = this.machines.book.get(this.machineId)?.kind === 'factory';
     const found = factory && typeof words === 'string' ? this.opts.mentioned?.(words) : undefined;
-    if (!found && !this.saying) return false;
+    const places = typeof words === 'string' ? (this.opts.places?.(words, this.machineId) ?? []) : [];
+    if (!found && !places.length && !this.saying) return false;
     const turn: Promise<void> = Promise.all([found?.catch(() => []), this.saying]).then(([bring]) => {
       if (this.saying === turn) this.saying = undefined;
-      const next = bring?.length ? withBring(frame, bring) : frame;
+      const next = bring?.length || places.length ? withExtras(frame, { ...(bring?.length ? { bring } : {}), ...(places.length ? { places } : {}) }) : frame;
       this.pass(next, next === frame ? text : encodeFrame(next));
     });
     this.saying = turn;

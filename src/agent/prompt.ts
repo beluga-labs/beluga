@@ -61,6 +61,8 @@ export function buildSystemAppend(ownerName: string, agent: AgentRef = CLAUDE_AG
     '  your answer reach only the people in this room, so never say you messaged someone who is not here',
     '  unless message_person said it was sent.',
     '  "@BLG-24 (task: …)" is not a person: it names that task on the board (read it with the board tools if you have them).',
+    '  "@lucebox" can also be a place: a factory the user is in, or one of their computers (the message says which). It is',
+    '  where they want that action to run: run_on_place, thread_start or task_start with place, continue_on only to move the chat.',
     "  When you're blocked because it takes someone else's access (they admin the GitHub repo, the account,",
     "  the server; it's on their computer), don't stop at \"I can't\": find who (the repo's admins, who_can and their",
     '  notes) and, if they are a friend here, ask_person them to do it, or to give the user the access. Beluga',
