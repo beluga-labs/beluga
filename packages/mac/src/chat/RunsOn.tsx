@@ -155,14 +155,16 @@ export function RunsOnPicker({ project, runtime, folder, bare = false }: { proje
  * by its mark and name alone (BLG-1441). Only when you have a computer paired. `inBox`: a chat's
  * box, where only another computer is worth saying.
  */
-export function RunsOnLabel({ tip = 'New work can run elsewhere.', inBox = false }: { tip?: string; inBox?: boolean }) {
+export function RunsOnLabel({ tip, inBox = false }: { tip?: string; inBox?: boolean }) {
   const machine = useMachine();
   const machines = useRunsOnMachines();
   if (!machines.length || (inBox && !machine)) return null;
   const here = upFirst(thisComputer());
   const name = machine ? runsOnName(machine, machines, here) : here;
+  // On another computer or a factory: where this runs, and how to bring it back (Continue On ▸).
+  const label = tip ?? (machine ? `This runs on ${name}. To move it, open Continue On in the toolbar’s •••.` : 'New work can run elsewhere.');
   return (
-    <Tip label={tip}>
+    <Tip label={label}>
       <span className={cx(s.chip, r.chip, r.label)} aria-label={`Runs on ${name}`} data-runs-on={machine ?? HERE}>
         <Mark value={machine ?? HERE} machines={machines} />
         <span className={s.chipLabel}>{name}</span>
