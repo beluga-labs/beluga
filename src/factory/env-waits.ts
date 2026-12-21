@@ -72,7 +72,7 @@ export class EnvWaits {
   /** Why a conversation's next run waits (the queue asks before each: queue.ts gateOf); undefined: it doesn't. */
   why(channel: string): string | undefined {
     const waits = this.of(channel).filter((w) => this.look(w));
-    return waits.length ? 'Waiting: Beluga on your computer asks if it may send this project’s .env files' : undefined;
+    return waits.length ? 'Waiting: its owner’s Beluga is asking to send this project’s .env files' : undefined;
   }
 
   /** What a conversation's run is told about its .env files, once. */
