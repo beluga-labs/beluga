@@ -16,7 +16,7 @@ export type SettleWhy = 'you' | 'pr_merged' | 'merged_here' | 'idle';
 /** One chat's record, by channel: `ws:<id>` for own and shared chats (its threads' too), `plan:<id>` for a plan's row. */
 export interface ChatTriage {
   readonly settled?: { readonly at: number; readonly why: SettleWhy; readonly pr?: number };
-  /** `seen`: the approval and question ids open when you snoozed; those don't end the snooze. */
+  /** `seen`: the approval and question ids open when you snoozed; those raise no hand. Nothing raised ends a snooze before `until` (BLG-74). */
   readonly snoozed?: { readonly at: number; readonly until: number; readonly seen: readonly string[] };
   /** A snooze ended on its own at this time; the chat shows Back until you open it. */
   readonly backAt?: number;
