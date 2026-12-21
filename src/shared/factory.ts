@@ -159,7 +159,7 @@ export const Health = z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.s
 export type Health = z.infer<typeof Health>;
 
 /** Tools Beluga installs on a factory, by id only (BLG-1557, factory/install.ts). */
-export const FACTORY_TOOLS = ['git', 'gh', 'node', 'python', 'docker', 'sshd', 'claude', 'codex', 'opencode'] as const;
+export const FACTORY_TOOLS = ['git', 'gh', 'node', 'python', 'docker', 'sshd', 'claude', 'codex', 'opencode', 'desktop'] as const;
 export const FactoryTool = z.enum(FACTORY_TOOLS);
 export type FactoryTool = z.infer<typeof FactoryTool>;
 

@@ -114,6 +114,11 @@ test('the factory’s page: its work with who made what, people, health and mode
     await page.screenshot({ path: shot(`20-factory-page-${scheme}`), fullPage: true });
     await pane.locator('[data-factory-health]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: shot(`21-factory-page-health-models-${scheme}`) });
+    // Files and Desktop (BLG-1664): where to start browsing it, and its desktop.
+    await expect(pane.locator('[data-factory-files]')).toBeVisible();
+    await expect(pane.locator('[data-factory-desktop]')).not.toHaveAttribute('data-factory-desktop', 'checking');
+    await pane.locator('[data-factory-desktop]').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: shot(`23-factory-page-files-desktop-${scheme}`) });
     await page.getByRole('button', { name: 'Your Computers', exact: true }).last().click();
     await page.keyboard.press('Escape');
   }

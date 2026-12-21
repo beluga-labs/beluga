@@ -13,6 +13,8 @@ import { factoryLine, roleWord } from '../join/factory-words.js';
 import { SignInRows } from '../join/JoinFactory.js';
 import { FactorySheets, type FactorySheet } from '../page/FactorySheets.js';
 import { HealthGroup, ModelsGroup, NewChatOn, WorkGroup } from '../page/FactoryWork.js';
+import { FilesGroup } from '../page/files.js';
+import { DesktopGroup } from '../page/desktop.js';
 import { InviteSheet } from '../page/InviteSheet.js';
 import { OwnSignOut, runnerLine } from '../page/own-sign-out.js';
 import { howLong } from '../page/page-model.js';
@@ -116,7 +118,11 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
 
       {admin ? null : <ModelsGroup factory={factory} />}
 
-      {/* Slots: Files and Desktop (BLG-1664) and Accounts (the accounts milestone) go here. */}
+      <FilesGroup factory={factory} />
+
+      <DesktopGroup factory={factory} />
+
+      {/* Slot: Accounts (the accounts milestone) goes here. */}
 
       <Group title="My Sign-Ins There">
         <div style={{ padding: '10px 14px' }}>
