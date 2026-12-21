@@ -95,8 +95,12 @@ export function remindLaterNotice(state: DomainState, e: Pick<NoticeEvent, 'kind
   return e.kind === 'needsYou' ? mutedByLater(state, e.channel, now) : laterUntil(state, e.channel, now) !== undefined;
 }
 
-/** About a conversation you muted (BLG-76): anything, your agent asking too, goes into the inbox already read, with no sound, banner or pop-up. */
-export function mutedNotice(state: Pick<DomainState, 'triage' | 'projects' | 'shared' | 'plans' | 'board' | 'sentinel' | 'prefs'>, e: Pick<NoticeEvent, 'channel' | 'plan'>): boolean {
+/**
+ * About a conversation you muted (BLG-76): anything, your agent asking too, goes into the inbox already
+ * read, with no sound, banner or pop-up. Except a reminder you set yourself (Remind Me Later): it rings.
+ */
+export function mutedNotice(state: Pick<DomainState, 'triage' | 'projects' | 'shared' | 'plans' | 'board' | 'sentinel' | 'prefs'>, e: Pick<NoticeEvent, 'channel' | 'plan' | 'tag'>): boolean {
+  if (e.tag === 'woke') return false;
   return (e.channel !== undefined && mutedChat(state, e.channel)) || (e.plan !== undefined && mutedChat(state, `plan:${e.plan}`));
 }
 
@@ -599,16 +603,17 @@ export class Notifier {
         if (this.told.has(e.key) || state.inbox.some((n) => n.key === e.key)) continue;
         this.told.add(e.key);
       }
+      const muted = mutedNotice(state, e);
       // A screen in front shows it: a direct notice (it isn't in the chat) still shows as a toast.
       // A long run of yours ending there still reaches the desktop (you may have looked away), not the bell.
       if (e.channel !== undefined && state.attention.visible.includes(e.channel)) {
         if (direct) this.deps.toast?.(`${e.title}${e.body ? `: ${e.body}` : ''}`, e.kind === 'problems' ? 'warn' : 'info');
-        else if (e.watched && prefs.doneHere !== false && desktop && !e.quiet) this.queue.push(e);
+        else if (e.watched && prefs.doneHere !== false && desktop && !e.quiet && !muted) this.queue.push(e);
         continue;
       }
       const { kind, tag, ref, title, body, channel, plan, planTask, need, key } = e;
       // A plan's task speaking quietly: it's in the inbox under the plan, already read.
-      const hushed = remindLaterNotice(state, e, this.now()) || mutedNotice(state, e);
+      const hushed = remindLaterNotice(state, e, this.now()) || muted;
       const read = Boolean(e.quiet && plan) || hushed;
       // Work another device asked for says who asked and where it runs (BLG-1341).
       const askedBy = askedByOfChannel(state, channel);

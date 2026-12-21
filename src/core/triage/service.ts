@@ -8,7 +8,7 @@ import { rowHolders } from '../threads/holder.js';
 import type { WorktreeEvent } from '../workspace-controller.js';
 import { autoArchive } from './auto-archive.js';
 import { autoSettle } from './auto-settle.js';
-import { channelsOf, handSourceOf, lastLogAt, triageFacts } from './facts.js';
+import { channelsOf, handSourceOf, lastLogAt, muteKeys, triageFacts } from './facts.js';
 import { type ChatTriage, type TriageEvent, applyTriage, handRaisedOf, settleRefusal, triageKey } from './model.js';
 import { type AskingRun, askRefusal, askedAfter, canSettleNow } from './settle-asked.js';
 
@@ -42,7 +42,6 @@ const AUTO_SETTLE_MS = 60_000;
 const SAVE_DELAY_MS = 1_000;
 const FINAL: ReadonlySet<string> = new Set(['done', 'error', 'denied']);
 const OFF_MESSAGE = 'Chat categories are off. Turn them on in Settings.';
-const MUTE_REFUSED = "This conversation can't be muted. Turn off the card above the box in Settings › Notifications.";
 
 const Record_ = z.object({
   settled: z.object({ at: z.number(), why: z.enum(['you', 'pr_merged', 'merged_here', 'idle']), pr: z.number().optional() }).optional(),
@@ -132,11 +131,17 @@ export class TriageService {
 
   /** Mute (BLG-76): the chat's asks leave the card above the box and go quiet everywhere, until unmute. With the categories on or off. */
   mute(channel: string): void {
-    this.apply(this.keyOf(channel, 'any', MUTE_REFUSED), { kind: 'mute', at: this.now() });
+    for (const key of this.keysToMute(channel)) this.apply(key, { kind: 'mute', at: this.now() });
   }
 
   unmute(channel: string): void {
-    this.apply(this.keyOf(channel, 'any', MUTE_REFUSED), { kind: 'unmute' });
+    for (const key of this.keysToMute(channel)) this.apply(key, { kind: 'unmute' });
+  }
+
+  private keysToMute(channel: string): readonly string[] {
+    const keys = muteKeys(this.state(), channel);
+    if (!keys.length) throw new Error("This conversation can't be muted. Turn off the card above the message box in Settings › Notifications.");
+    return keys;
   }
 
   setAutoSettle(channel: string, on: boolean): void {
@@ -473,10 +478,10 @@ export class TriageService {
   }
 
   /** The record that speaks for this chat, or why it can't be sorted. `any`: Remind Me Later, which needs no categories. */
-  private keyOf(channel: string, needs: 'categories' | 'any' = 'categories', none = 'This chat has no category.'): string {
+  private keyOf(channel: string, needs: 'categories' | 'any' = 'categories'): string {
     if (!this.on && needs === 'categories') throw new Error(OFF_MESSAGE);
     const key = triageKey(this.state(), channel);
-    if (!key) throw new Error(none);
+    if (!key) throw new Error('This chat has no category.');
     return key;
   }
 

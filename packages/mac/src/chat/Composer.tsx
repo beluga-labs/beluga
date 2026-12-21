@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { answersHere } from '../layout/split/pane-context.js';
 import { waitingNote } from '@beluga/core/friend-share-people.js';
 import { type AppState, type View, channelOf, peerName } from '@beluga/core/store.js';
+import { mutedChat } from '@beluga/core/triage/facts.js';
 import { localDirKey } from '@beluga/core/local-key.js';
 import { workspaceMentions } from '@beluga/core/mentions.js';
 import { composeState, queueIn } from '@beluga/ui/compose.js';
@@ -141,6 +142,8 @@ function localRowName(state: Pick<AppState, 'runtimes'>, ref: AgentRef): string 
 function placeholderOf(state: AppState, ui: { pending?: { kind: string; projectId: string; peerId?: string } }, runs?: string): string {
   const agent = runs ?? agentName(defaultAgentOf(state.self));
   const q = state.questions[0];
+  // Its card may be only a chip (AskGate.tsx): nothing "above" to pick from.
+  if (q && q.channel === channelOf(state.view) && (state.prefs.notify.askCard === false || mutedChat(state, q.channel))) return q.question.kind === 'plan' ? 'Say what to change in the plan waiting for you' : 'Type your own answer to the question waiting for you';
   if (q && q.channel === channelOf(state.view)) return q.question.kind === 'plan' ? 'Say what to change in the plan, or approve it above' : 'Type your own answer, or pick an option above';
   const p = ui.pending;
   if (p?.kind === 'peer_run') return `A command to run on ${peerName(state, p.peerId ?? '')}'s computer`;

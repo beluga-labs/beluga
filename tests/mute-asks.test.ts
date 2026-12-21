@@ -10,7 +10,9 @@ import { type ChatTriage, applyTriage } from '../src/core/triage/model.js';
 import { mutedChat } from '../src/core/triage/facts.js';
 import { NotifySettings } from '../src/shared/settings-schema.js';
 import { unseenNeeds } from '../packages/mac/src/gateway/popup-model.js';
-import { freshNeeds, needsYou } from '../src/companion/needs-you.js';
+import { freshNeeds, needsYou, pushNeeds } from '../src/companion/needs-you.js';
+import { normalizeBody } from '../src/core/plans/edit.js';
+import type { Plan } from '../src/core/plans/model.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
 /** Mute (BLG-76): a chat's asks stay off the card above the box and quiet everywhere, until you unmute it. */
@@ -144,6 +146,68 @@ describe('quiet everywhere', () => {
     const after = store.getState();
     expect(unseenNeeds(after, { quiet: false }, seen).map((n) => n.channel)).toEqual(['ws:w2']);
     expect(freshNeeds(after, phone.seen).fresh).toEqual([]);
+  });
+});
+
+describe('a muted chat and its plan', () => {
+  const plan = { id: 'p9', defaultProject: 'p1', home: CH, status: 'active', body: normalizeBody({ title: 'P', goal: 'g', milestones: [] }), draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 } as Plan;
+  const begin = (store: Store): void => store.dispatch({ type: 'plan_put', plan });
+  const end = (store: Store): void => store.dispatch({ type: 'plan_remove', id: plan.id });
+
+  it('a muted chat stays muted when it becomes the home of a plan, and Unmute there ends it for good', () => {
+    const store = makeStore();
+    const service = start(store);
+    service.mute(CH);
+    begin(store);
+    expect(mutedChat(store.getState(), CH)).toBe(true);
+    expect(mutedChat(store.getState(), 'plan:p9')).toBe(true);
+    service.unmute(CH);
+    expect(mutedChat(store.getState(), CH)).toBe(false);
+    end(store);
+    expect(mutedChat(store.getState(), CH)).toBe(false);
+  });
+
+  it('a muted plan leaves its chat muted once the plan is over', () => {
+    const store = makeStore();
+    begin(store);
+    const service = start(store);
+    service.mute(CH);
+    expect(mutedChat(store.getState(), 'plan:p9')).toBe(true);
+    end(store);
+    expect(mutedChat(store.getState(), CH)).toBe(true);
+  });
+});
+
+describe('what still gets through, and what was already on its way', () => {
+  it('a push held while you were at the computer is dropped once you mute the chat', () => {
+    const store = makeStore();
+    store.dispatch({ type: 'question_add', question: question('q1') });
+    expect(pushNeeds(store.getState())).toHaveLength(1);
+    start(store).mute(CH);
+    expect(pushNeeds(store.getState())).toEqual([]);
+  });
+
+  it('a long run of yours that ends in the muted chat you look at makes no notice', () => {
+    for (const muted of [false, true]) {
+      const store = makeStore();
+      const desktop: string[] = [];
+      const notifier = new Notifier({ store, desktop: (n) => desktop.push(n.title) });
+      if (muted) start(store).mute(CH);
+      store.dispatch({ type: 'attention', attention: { ...store.getState().attention, front: true, visible: [CH] } });
+      const run = (event: 'started' | 'done') => store.dispatch({ type: 'agent_event', owner: 'me', requestId: 'r1', requester: 'me', event, text: 'hi', ts: Date.now(), channel: CH });
+      run('started');
+      vi.advanceTimersByTime(60_000);
+      run('done');
+      vi.advanceTimersByTime(5_000);
+      expect(desktop).toHaveLength(muted ? 0 : 1);
+      notifier.stop();
+    }
+  });
+
+  it('a reminder you set yourself still rings in a muted chat', () => {
+    const store = makeStore();
+    start(store).mute(CH);
+    expect(mutedNotice(store.getState(), { channel: CH, tag: 'woke' })).toBe(false);
   });
 });
 

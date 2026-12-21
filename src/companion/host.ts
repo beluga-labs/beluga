@@ -62,7 +62,7 @@ import type { SentinelData } from '../core/sentinel/sentinels.js';
 import { type MirrorStatus, PhoneControl, type PhoneLinkHandle, type PhoneTouch, type TunnelEnd, type TunnelSide, type VideoPiece, phoneErrorText } from './phone-control.js';
 import { type Macro, PhoneMacros } from './phone-macros.js';
 import { type SystemPort, realSystem } from '../core/gateway/device.js';
-import { chatTopic, freshNeeds } from './needs-you.js';
+import { chatTopic, freshNeeds, pushNeeds } from './needs-you.js';
 import { type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMessages } from './push.js';
 import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf } from './views.js';
 import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
@@ -1141,6 +1141,7 @@ export class CompanionHost {
       this.needOf.set(nudge, n.id);
       return nudge;
     });
+    // What you asked from a phone is told there when it ends, in a muted chat or one in Later too.
     for (const [channel, wasRunning] of [...this.phoneRuns]) {
       const last = [...state.log].reverse().find((l) => l.channel === channel && l.type === 'agent');
       const running = last?.type === 'agent' && !['done', 'error', 'denied', 'interrupted', 'answered'].includes(last.status);
@@ -1246,7 +1247,7 @@ export class CompanionHost {
     const state = this.state();
     const idle = await this.opts.idleMs?.().catch(() => undefined);
     if (atMac({ macFront: state.attention.front, ...(idle !== undefined ? { macIdleMs: idle } : {}) })) return;
-    const live = new Set(needsYou(state).map((n) => n.id));
+    const live = new Set(pushNeeds(state).map((n) => n.id));
     const still = [...this.held].filter(([need]) => live.has(need)).map(([, n]) => n);
     this.held.clear();
     done();

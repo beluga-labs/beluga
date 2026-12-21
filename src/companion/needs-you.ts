@@ -699,8 +699,7 @@ export function neededNow(state: DomainState): NeedsYou[] {
  * when nothing is news). One in Later or in a muted chat (BLG-76) counts as seen, so its time ending, or Unmute, replays nothing (BLG-74).
  */
 export function freshNeeds(state: DomainState, seen: ReadonlySet<string> | undefined): { readonly fresh: NeedsYou[]; readonly seen: Set<string> } {
-  const items = needsYou(state);
-  return { fresh: seen ? unmutedNeeds(state, items.filter((n) => !seen.has(n.id))) : [], seen: new Set(allNeeds(state).map((n) => n.id)) };
+  return { fresh: seen ? pushNeeds(state).filter((n) => !seen.has(n.id)) : [], seen: new Set(allNeeds(state).map((n) => n.id)) };
 }
 
 /** Whether a need is about a chat or plan in Later: its topic names the conversation. */
@@ -709,9 +708,9 @@ function inLater(state: DomainState, n: NeedsYou): boolean {
   return place !== undefined && laterUntil(state, place) !== undefined;
 }
 
-/** What may reach a phone as a push: what isn't about a chat or plan you muted (BLG-76). Its topic names the conversation. */
-export function unmutedNeeds(state: DomainState, items: readonly NeedsYou[]): NeedsYou[] {
-  return items.filter((n) => {
+/** What may reach a phone as a push: what waits for you, less what's about a chat or plan you muted (BLG-76). Its topic names the conversation. */
+export function pushNeeds(state: DomainState): NeedsYou[] {
+  return needsYou(state).filter((n) => {
     const place = n.topic?.startsWith('conv:') ? n.topic.slice(5) : n.topic?.startsWith('plan:') ? n.topic : undefined;
     return place === undefined || !mutedChat(state, place);
   });

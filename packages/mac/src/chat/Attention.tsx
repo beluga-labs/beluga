@@ -61,8 +61,8 @@ function Asks({ channel, planInChat }: { channel?: string; planInChat: boolean }
       <AskGate channel={here} waiting={gated.length + asked}>
         {(button, opened) => (
           <>
-            {/* Mute only on a card this chat asked for. */}
-            <ApprovalCard approvals={gated} button={opened || gated[0]?.channel === here ? button : null} />
+            {/* Mute only on a card with something this chat asked for. */}
+            <ApprovalCard approvals={gated} button={opened || own.length ? button : null} />
             <Question {...(channel ? { channel } : {})} planInChat={planInChat} button={button} />
           </>
         )}
