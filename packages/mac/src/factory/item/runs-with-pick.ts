@@ -36,3 +36,11 @@ export function keepPick(factory: string, key: string): void {
 export function runsWithFor(factory: Pick<FactoryView, 'id' | 'name' | 'you' | 'runners'>): RunsWith | undefined {
   return chosenChoice(runsWithChoices(factory), readPick(factory.id))?.runsWith;
 }
+
+/** The local model a Runs With names ("qwen3.8-flash-next"): a member's pick of one, or one of the factory's local runners. Else undefined. */
+export function localModelIn(runsWith: RunsWith | undefined, runners: FactoryView['runners']): string | undefined {
+  if (runsWith?.kind === 'local') return runsWith.model;
+  if (runsWith?.kind !== 'factory') return undefined;
+  const runner = runners.find((r) => r.id === runsWith.id);
+  return runner?.kind === 'local' ? runner.model : undefined;
+}

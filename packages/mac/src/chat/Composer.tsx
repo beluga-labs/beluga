@@ -15,7 +15,7 @@ import { shareNameOf } from '@beluga/shared/share-names.js';
 import { secretIn } from '@beluga/shared/secret-text.js';
 import { steeredMessages } from '@beluga/shared/claude-notices.js';
 import { fallbackFor, runtimeHas, runtimeHere } from '@beluga/shared/runtime-fallbacks.js';
-import { defaultAgentOf } from '@beluga/protocol.js';
+import { type AgentRef, defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
 import { HereMark } from '../machines/HereMark.js';
 import { AskedStrip, useAskedPage } from '../machines/AskedBy.js';
@@ -31,7 +31,8 @@ import { sendsToTerminal } from '../lib/convo-mode.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { cmdReturn, returnName, thisComputer, upFirst, yourComputer } from '../lib/os-words.js';
 import { type DraftPick, ModelPicker } from './ModelPicker.js';
-import { effortIn } from '@beluga/shared/agent-picker.js';
+import { effortIn, placeAgent } from '@beluga/shared/agent-picker.js';
+import { localModelOf } from '@beluga/shared/agent-label.js';
 import { AutopilotChip, useAutopilot } from './AutopilotChip.js';
 import { BuildWithChip, useBuildWith } from './BuildWith.js';
 import { ContextMeter } from './ContextMeter.js';
@@ -40,7 +41,7 @@ import { boxChats, plainWords } from './chat-box.js';
 import { taskByKey, taskKeysAsMentions } from '@beluga/shared/task-refs.js';
 import { RunsOnLabel, RunsOnPicker, useRunsOn } from './RunsOn.js';
 import { FactoryWatchStrip, useFactoryWatchOnly } from '../factory/item/WatchStrip.js';
-import { useFactoryHere, useFactoryPicked, useRunsWithHere } from '../factory/item/use-factory-item.js';
+import { useFactoryHere, useFactoryLocalModel, useFactoryPicked, useRunsWithHere } from '../factory/item/use-factory-item.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
 import { EDIT_ANSWER_EVENT } from './QuestionGroup.js';
 import { QueueTray } from './QueueTray.js';
@@ -125,9 +126,18 @@ function withoutPick(choice: WorktreeChoice): WorktreeChoice {
 /** Whose words are in the box now (the window keeps one box's words, `buffer`, for the chat on screen). */
 let boxOf: string | undefined;
 
-/** The words in the box, before you start typing: what it does here. */
-function placeholderOf(state: AppState, ui: { pending?: { kind: string; projectId: string; peerId?: string } }): string {
-  const agent = agentName(defaultAgentOf(state.self));
+/** An agent as the chat names it: a local model by its picker row ("Lucebox · Qwen3.8 Flash Next"), else its name. */
+function localRowName(state: Pick<AppState, 'runtimes'>, ref: AgentRef): string {
+  const row = localModelOf(ref) ? state.runtimes.flatMap((r) => r.models ?? []).find((m) => m.value === ref.model) : undefined;
+  return row?.label ?? agentName(ref);
+}
+
+/**
+ * The words in the box, before you start typing: what it does here. `runs`: the agent that runs here
+ * when the place says another (a factory's Runs With on a local model names that model).
+ */
+function placeholderOf(state: AppState, ui: { pending?: { kind: string; projectId: string; peerId?: string } }, runs?: string): string {
+  const agent = runs ?? agentName(defaultAgentOf(state.self));
   const q = state.questions[0];
   if (q && q.channel === channelOf(state.view)) return q.question.kind === 'plan' ? 'Say what to change in the plan, or approve it above' : 'Type your own answer, or pick an option above';
   const p = ui.pending;
@@ -150,8 +160,8 @@ function placeholderOf(state: AppState, ui: { pending?: { kind: string; projectI
     if (ws?.turn && ws.turnAt !== 'holding') return 'Write to it: its agent reads this when it gets the main folder…';
     if (ws?.turn) return 'Ask for a change…';
     if (ws?.askOnly) return `Ask about ${state.projects.find((x) => x.root && x.workspaces.includes(ws))?.name ?? 'this project'}…`;
-    // The worktree's own agent (a Codex worktree says Codex), else yours.
-    return `Tell ${ws?.agent ? agentName(ws.agent) : agent} what to do in ${ws?.name ?? 'this workspace'}`;
+    // The worktree's own agent with its model (a Codex worktree says Codex, a local model its name), else yours.
+    return `Tell ${runs ?? (ws ? localRowName(state, placeAgent(ws, defaultAgentOf(state.self))) : agent)} what to do in ${ws?.name ?? 'this workspace'}`;
   }
   if (v.kind === 'shared') {
     const w = state.shared.find((x) => x.id === v.id);
@@ -213,6 +223,8 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   const prefs = usePrefs();
   const buffer = useUi((u) => u.buffer);
   const pending = useUi((u) => u.pending);
+  // On a factory whose Runs With is a local model: the box names that model, not Claude.
+  const factoryModel = useFactoryLocalModel();
   const agent = useMyAgentName();
   // Only what the box reads (and what it works out from the rest), so it isn't drawn again for
   // events that change none of it. Worked out on each render too, so the words you type count.
@@ -234,7 +246,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       compose: composeState(full, ui.get(), full.selfId, channelOf(full.view), full.view.kind === 'shared'),
       waiting: full.view.kind === 'shared' ? waitingNote(full, full.view.id) : undefined,
       project: projectOfView(full),
-      placeholder: placeholderOf(full, pending ? { pending } : {}),
+      placeholder: placeholderOf(full, pending ? { pending } : {}, factoryModel),
       answering: answeringIn(full.questions, channelOf(full.view)),
     }),
     sameComposer,
