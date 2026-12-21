@@ -150,6 +150,7 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     selfId: () => mesh?.peerId ?? '',
     linkOf: (chat) => (mesh ? chatLink({ owner: mesh.peerId, channel: chat }) : undefined),
     ask: (title, detail, chat) => session.ask('request', title, detail, undefined, chat),
+    factory: factory !== undefined,
   });
   all.set(session, service);
   service.start();
@@ -203,6 +204,8 @@ const MAX_DEPTH = 8;
 interface ReportDeps {
   readonly selfId: () => string;
   readonly linkOf: (chat: string) => string | undefined;
+  /** This Beluga is a factory: its members' threads hear the first summary only, and nothing after. */
+  readonly factory: boolean;
   /** Ask the chat's owner in Beluga (an Allow card on the chat, NeedsYou and the phone). */
   readonly ask: (title: string, detail: string, chat: string) => Promise<'yes' | 'no' | 'always'>;
 }
@@ -261,7 +264,8 @@ const safeAnswer = (answer: string): string => (findKeys(answer).length === 0 &&
  * A chat started from Slack keeps its thread quiet (docs/slack.md). One reaction on the ask moves
  * from working to needs you to done or failed. The first ask gets a short summary when its work is
  * done (after the threads it started). After that the thread hears only what its owner agrees to in
- * Beluga: a later mention's answer (unless it asked for a reply in words) and a merge. → stop.
+ * Beluga: a later mention's answer (unless it asked for a reply in words) and a merge. On a
+ * factory nobody here can decide for the member, so the first summary is all the thread hears. → stop.
  */
 function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps: ReportDeps): () => void {
   const sent = new Set<string>();
@@ -275,7 +279,8 @@ function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps
   };
   /** Post `text` in `chat`'s thread when its owner agrees (or said Always before). */
   const offer = (chat: string, title: string, text: string): void => {
-    if (!service.replies(chat)) return;
+    // The factory can't tell who should decide: work there reports once (the first summary) and that's it.
+    if (deps.factory || !service.replies(chat)) return;
     if (always.has(chat)) return void service.report(chat, text);
     void deps.ask(title, text, chat).then((answer) => {
       if (answer === 'no') return;
@@ -332,7 +337,7 @@ function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps
       void service.reactions.set(ask.msg, end);
       if (end !== 'done') return;
       const text = endReply('done', safeAnswer(answer), deps.linkOf(chat));
-      if (ask.wantsReply) void service.report(chat, text);
+      if (ask.wantsReply && !deps.factory) void service.report(chat, text);
       else offer(chat, 'Reply in the Slack thread?', text);
     } else if (action.type === 'approval_add') {
       waitsForYou(action.approval.channel);

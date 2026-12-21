@@ -51,6 +51,8 @@ export interface WorkPorts {
   readonly strip?: (ask: string) => string;
   /** The buttons the started reply carries (move it to the other side). */
   readonly buttons?: (chat: string) => readonly Record<string, unknown>[];
+  /** A sentence the started reply ends with: why it runs here ("Your computers were off, so it runs here."). */
+  readonly note?: string;
   /** Its place in the queue here, when it waits in one (a factory). */
   readonly queue?: (chat: string) => number | undefined;
 }
@@ -218,7 +220,8 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   }
   p.remember(key, chat, m.ts);
   const guess = likely[0] ? `, likely \`${esc(likely[0].name)}\`` : '';
-  await say(place === 'chat' ? `On it for ${who}, on ${on}${queued(chat)}${guess}${open(chat)}.` : `On it for ${who}, in \`${esc(place.project)}\` on ${on}${queued(chat)}${open(chat)}.`, chat);
+  const note = p.note ? ` ${p.note}` : '';
+  await say(place === 'chat' ? `On it for ${who}, on ${on}${queued(chat)}${guess}${open(chat)}.${note}` : `On it for ${who}, in \`${esc(place.project)}\` on ${on}${queued(chat)}${open(chat)}.${note}`, chat);
   return { where, text: line, state: 'started', chat };
 }
 

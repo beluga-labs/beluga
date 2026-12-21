@@ -242,6 +242,9 @@ work; the thread hears only what matters:
 5. **A merge** in the chat, in one of its worktrees, or in one of its threads at any depth asks
    you the same way: **Tell the Slack thread it merged?** with the merge line and a short summary.
    Archive and delete say nothing.
+6. **On a factory**, nobody there can decide for you, so the thread hears the first summary and
+   nothing after: no questions, no merge line. When the factory took the mention because your
+   computers were off, its "On it" reply says so, next to its **Move to my computer** button.
 
 Everyone in the channel reads the thread, and a thread can try to make an agent repeat something
 secret. An answer that holds a key (`shared/key-detect.ts`) is never posted: the reply says only
