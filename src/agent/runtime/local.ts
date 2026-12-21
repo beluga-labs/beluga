@@ -94,13 +94,13 @@ export function localRuntime(resolve: (value: string | undefined) => LocalTarget
       return Object.assign(Object.create(claude) as AgentBackend, {
         run: async (input: AgentRunInput) => {
           const value = input.model ?? input.place?.agent?.model;
-          const target = resolve(value);
+          const target = input.localTarget ?? resolve(value);
           if (!target) throw new Error(GONE);
           return claude.run(onEndpoint(input, target, (v) => resolve(v), usageMeter(), prepareEndpointHome(), await wireFor(target)));
         },
         // Its terminal (BLG-534): Claude Code on the endpoint, as its runs are.
         terminal: async (input: AgentRunInput, sink: TerminalSink) => {
-          const target = resolve(input.model ?? input.place?.agent?.model);
+          const target = input.localTarget ?? resolve(input.model ?? input.place?.agent?.model);
           if (!target) throw new Error(GONE);
           return claude.terminal!(onEndpoint(input, target, (v) => resolve(v), usageMeter(), prepareEndpointHome(), await wireFor(target)), sink);
         },

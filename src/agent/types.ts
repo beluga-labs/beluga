@@ -10,6 +10,7 @@ import type { PlanUsage, UsageUpdate } from './usage.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { StepRecord } from '../shared/steps.js';
 import type { ArgsRuntime } from '../shared/agent-args.js';
+import type { LocalTarget } from './runtime/local.js';
 
 /** How far a request may reach on the owner's computer. */
 export type AccessScope = 'folder' | 'full';
@@ -85,6 +86,11 @@ export interface AgentRunInput {
    * not a project's: Claude Code signs in with them, and they are never held back for its shell (sign-in-env.ts).
    */
   readonly signsInFromEnv?: boolean;
+  /**
+   * The endpoint a local-model run goes to, given whole (a factory's local runner: factory/local-run.ts)
+   * rather than named by a model value of this computer's own endpoints. Unset: the model value says.
+   */
+  readonly localTarget?: LocalTarget;
   /** Your own runs: your own MCP servers from Claude Code (agent/owner-mcp.ts); never a friend's or a guest's. */
   readonly ownerMcp?: boolean;
   /**

@@ -44,7 +44,7 @@ import type { CommandTimes } from './command-times.js';
 import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, TAKEN_BACK } from '../shared/claude-notices.js';
 import { span } from '../shared/clock.js';
 import { TERM_BUSY } from '../shared/terminal-keys.js';
-import { RunFailedError, decodeFailure, midStepNote, midStepStop } from '../shared/run-failure.js';
+import { RunFailedError, decodeFailure, midStepNote, midStepStop, ranOn } from '../shared/run-failure.js';
 import { answeredBy } from '../shared/fable-limit.js';
 import { e2eLockedIn, keepsRunning, mayLeaveProcesses } from '../workspaces/test-procs.js';
 import { belugaEnvBoth } from './beluga-env.js';
@@ -58,6 +58,7 @@ import { ASSISTANT_TITLE, isAssistant, YOUR_COMPUTER } from '../shared/assistant
 import { type SlotWait, clampParallelRuns } from '../shared/run-slots.js';
 import type { FactoryQueue } from '../factory/queue.js';
 import type { NightRun } from '../factory/unattended.js';
+import type { LocalRun } from '../factory/local-run.js';
 import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { agentForAsk } from './gateway/serve.js';
 import { fromMachine } from './client-context.js';
@@ -375,6 +376,12 @@ function withoutAskOnly<T extends { readonly askOnly?: unknown }>(place: T): T {
   return rest as T;
 }
 
+/** A place whose run goes to a factory's local model (see runAgent): its agent is that runtime, on that model. */
+function onLocal<T extends { readonly agent?: AgentRef }>(place: T | undefined, local: LocalRun | undefined): T | undefined {
+  if (!place || !local) return place;
+  return { ...place, agent: { runtime: local.runtime, model: local.target.model, label: local.target.model } };
+}
+
 /** The board without archiving or deleting tasks (a sentinel run's: see runAgent). */
 function withoutRemoving(tools: BoardTools): BoardTools {
   const { archive: _archive, remove: _remove, ...rest } = tools;
@@ -437,6 +444,8 @@ export class AgentHost {
   private ownerEnv?: (channel: string) => Readonly<Record<string, string>> | undefined;
   /** On a factory: a conversation's run when its item runs unattended (factory/unattended.ts, BLG-1541). */
   private nightOf?: (channel: string, cwd: string | undefined) => NightRun | undefined;
+  /** On a factory: a conversation's run when its item runs on a local model (factory/local-run.ts). */
+  private localRunOf?: (channel: string) => LocalRun | undefined;
   /** klaud is quitting (see abort): nothing waiting starts. */
   private quitting = false;
   /** Approvals waiting per person, so one person can't crowd out everyone else's. */
@@ -1704,6 +1713,14 @@ export class AgentHost {
     this.nightOf = nightOf;
   }
 
+  /**
+   * On a factory: an item whose Runs With is a local model runs there, on the local runtime with that
+   * endpoint (no sign-in of anyone's), whatever agent the conversation's place names.
+   */
+  attachLocalRuns(of: ((channel: string) => LocalRun | undefined) | undefined): void {
+    this.localRunOf = of;
+  }
+
   /** This computer is a factory: its queue decides when each run starts (undefined: as before). */
   attachFactoryQueue(queue: FactoryQueue | undefined): void {
     this.factoryQueue = queue;
@@ -1812,7 +1829,14 @@ export class AgentHost {
     // The agent's own terminal has this conversation (BLG-534): two at once would split it in two.
     if (this.deps.terminalDriving?.(body.channel)) return this.emitAgent(body.requestId, from, 'error', TERMINAL_DRIVING, body.channel);
     // A room ask that named another of your agents (BLG-520) runs on that one's backend, with its model.
-    const named = this.named.get(body.requestId)?.agent;
+    // On a factory, an item that runs on a local model goes there, whatever else was named.
+    let localRun: LocalRun | undefined;
+    try {
+      localRun = this.localRunOf?.(body.channel);
+    } catch (err) {
+      return this.emitAgent(body.requestId, from, 'error', errorText(err), body.channel);
+    }
+    const named = localRun ? undefined : this.named.get(body.requestId)?.agent;
     const other = named && named.runtime !== (this.deps.agentRef?.(body.channel) ?? CLAUDE_AGENT).runtime ? this.deps.backendFor?.(named.runtime) : undefined;
     const agent = other ?? (this.agent as AgentBackend);
     const controller = new AbortController();
@@ -1996,7 +2020,7 @@ export class AgentHost {
       // The plan's head Claude orchestrates: it may change things where it runs (your approvals and
       // Beluga's secrets rules still apply), not only read like other main-folder chats: a change request
       // there gives the chat a worktree of its own (work_in_project).
-      const runPlace = planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place;
+      const runPlace = onLocal(planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place, localRun);
       // An Ask chat (BLG-63) only reads chats: readChatsOnly keeps that of the run, and nothing else.
       const scoped = mac?.ask ? readChatsOnly : (run: AgentRunInput): AgentRunInput => run;
       // An unattended item on a factory (BLG-1541): nobody is asked; stuck ends it with why.
@@ -2102,6 +2126,8 @@ export class AgentHost {
           if (send) lane.waiting = lane.waiting.filter((w) => !this.sendFollowUp(lane, w.from, w.body));
         },
         ...this.modelFor(place?.model, place?.agent ?? named, place?.effort),
+        // A factory item on a local model: that model, on its endpoint (agent/runtime/local.ts).
+        ...(localRun ? { model: localRun.target.model, localTarget: localRun.target } : {}),
         // Your MCP servers (your logins: Figma, Linear…) are for runs you asked for, never a friend's.
         ...(yours ? { ownerMcp: true } : {}),
         // Its MCP Apps are drawn for you to see (a server may tell the model so and say less): not for a
@@ -2130,7 +2156,8 @@ export class AgentHost {
       // Stopped while a tool call ran: the agent hears why next time, and the card says it stopped in the middle.
       const midTool = openTools.size > 0 && (stopped !== undefined || lane.interruptedBy !== undefined || controller.signal.aborted);
       if (midTool) lane.cutStep = said;
-      const reason = midTool ? midStepStop(said) : said;
+      // On a factory, the member reads it on their own computer: it names the factory, never "this Mac".
+      const reason = ((r: string) => (this.factoryQueue ? ranOn(r, this.factoryQueue.name) : r))(midTool ? midStepStop(said) : said);
       lane.interruptedBy = undefined;
       lane.interruptNote = undefined;
       lane.stopping = undefined;
