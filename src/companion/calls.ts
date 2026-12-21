@@ -143,6 +143,8 @@ export const PhoneCalls = {
   'gateway.cancel': entry('gateway.cancel', done),
   'gateway.forget': entry('gateway.forget', done),
   'needs.dismiss': entry('needs.dismiss', done),
+  // B22-69: the bell's row for a Plastic main folder that didn't update hands it to the agent (why it couldn't start comes back).
+  'git.askClaude': entry('git.askClaude', z.string().optional()),
   'gateway.ask': entry('gateway.ask', done),
   'gateway.decide': entry('gateway.decide', done),
   // Factories (BLG-1521): the phone reads them and answers what waits on you.
@@ -176,6 +178,8 @@ export const PhoneCalls = {
   'plans.resumeTask': entry('plans.resumeTask', z.string()),
   // Ask Claude again about a plan's merge conflict, from its Needs You card.
   'plans.retryConflicts': entry('plans.retryConflicts', done),
+  // 1.77 (B22-90): keep a side of a Plastic plan's final merge's binary files, from its Needs You card.
+  'plans.mergeLocal': entry('plans.mergeLocal', done),
   'companion.older': entry('companion.older', OlderResult),
   'companion.ask': entry('companion.ask', AskResult),
   'companion.post': entry('companion.post', done),
