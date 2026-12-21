@@ -96,3 +96,31 @@ test('a member with no computers goes from the code to a first chat on the facto
   await expect(page.getByRole('button', { name: /^Runs on build-box/ }).first()).toBeVisible();
   await page.screenshot({ path: shot('08-start-on-build-box') });
 });
+
+test('an admin updates the factory from its page with a build from this Mac', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await computersSettings(page);
+  await page.getByRole('button', { name: 'Add a Computer…' }).click();
+  await page.getByRole('textbox', { name: 'The code your other device shows' }).fill('BUIL-DBOX-2468');
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(page.getByText('You’re in build-box')).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  // The page's ••• (admins): Update Beluga on build-box…, with the build:pre file this Mac made.
+  const row = page.locator('[data-factory]');
+  await expect(row).toContainText('build-box', { timeout: 15_000 });
+  await row.getByRole('button', { name: 'Settings…' }).click();
+  await page.getByRole('button', { name: 'More for build-box' }).last().click();
+  await page.getByRole('menuitem', { name: 'Update Beluga on build-box…' }).click();
+  const sheet = page.getByRole('dialog', { name: /Update Beluga on build-box/ });
+  await expect(sheet.getByText('Beluga Pre built on this Mac, 4 min ago')).toBeVisible();
+  await expect(sheet.getByRole('radio').nth(1)).toBeChecked();
+  await page.screenshot({ path: shot('09-update-pick') });
+  await sheet.getByRole('button', { name: 'Update', exact: true }).click();
+  await expect(sheet.locator('[data-update-state="sending"]')).toBeVisible();
+  await page.screenshot({ path: shot('10-update-sending') });
+  await expect(sheet.locator('[data-update-state="done"]')).toContainText('Updated: Beluga', { timeout: 20_000 });
+  await page.screenshot({ path: shot('11-update-done') });
+});

@@ -48,6 +48,7 @@ type FactoryCall = Parameters<FactoryHost['call']>;
 export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (name: string) => string | undefined, onChange?: (factories: readonly FactoryView[]) => void): FactoryHost & { readonly started: (key: string, runsWith: RunsWith, what: string) => void } {
   let joined: FactoryView | undefined;
   let asked = 0;
+  let updateLooks = 0;
   const need = (id: unknown): FactoryView => {
     if (!joined || id !== joined.id) throw new Error('You aren’t in that factory.');
     return joined;
@@ -162,6 +163,20 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       case 'factory.upkeep.set':
         joined = { ...need(id), upkeep: a as FactoryView['upkeep'] };
         return undefined;
+      case 'factory.update': {
+        // Update from the app (BLG-1651): one build on this Mac; sending takes a few looks, then it restarts on it.
+        const view = need(id);
+        const step = (a ?? { kind: 'stable' }) as { kind: string; path?: string };
+        if (step.kind === 'builds') return [{ path: '/Users/you/Projects/beluga/pre-out/beluga-server-pre-linux-x64.tar.gz', name: 'beluga-server-pre-linux-x64.tar.gz', size: 72_000_000, at: now() - 4 * 60_000, channel: 'pre', arch: 'x64' }];
+        if (step.kind === 'status') {
+          updateLooks++;
+          if (updateLooks < 3) return { state: 'sending', words: 'Sending beluga-server-pre-linux-x64.tar.gz…', progress: updateLooks / 3 };
+          if (updateLooks < 4) return { state: 'restarting', words: 'Installing it; Beluga there restarts by itself on the new version.', from: view.version };
+          return { state: 'done', words: `Updated: Beluga ${view.version}-pre runs there now (it was ${view.version}).`, version: `${view.version}-pre`, from: view.version };
+        }
+        updateLooks = 0;
+        return { state: step.kind === 'file' ? 'sending' : 'restarting', words: step.kind === 'file' ? 'Sending beluga-server-pre-linux-x64.tar.gz…' : 'Installing the latest release; Beluga there restarts by itself.', progress: 0 };
+      }
       case 'factory.task.doHere': {
         // Do It on My Mac: yours, done on this computer (the demo makes no worktree).
         joined = withTask(need(id), String(a), you);
@@ -210,6 +225,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
   const list = (): FactoryView[] => (joined ? [joined] : []);
   return {
     list,
+    ownsUpdate: true,
     started: (key, runsWith, what) => {
       if (!joined) return;
       const item: QueueItem = { id: `q-${key}`.slice(0, 64), what: what.slice(0, 400) || 'New chat', owner: you, runsWith, state: 'running', position: 0, at: now() };

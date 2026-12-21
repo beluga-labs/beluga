@@ -107,6 +107,8 @@ export function systemdUnit(e: ServiceEnv): string {
     // `beluga stop` ends it cleanly and it stays stopped; a crash starts it again.
     'Restart=on-failure',
     'RestartSec=5',
+    // Stopping it ends Beluga only: an update it started (install.sh) goes on and starts it again (BLG-1651).
+    'KillMode=process',
     '',
     '[Install]',
     'WantedBy=default.target',

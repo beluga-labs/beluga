@@ -94,6 +94,24 @@ DOCKERFILE
     grep -q 'beluga-pre://factory#' "$log" || { echo "FAIL (pre): no beluga-pre:// invite" >&2; exit 1; }
     docker exec "$b" sh -c 'u=$(id -u beluga); test -d /home/beluga/.beluga-pre/server && ! test -e /home/beluga/.beluga && runuser -u beluga -- env XDG_RUNTIME_DIR=/run/user/$u systemctl --user is-active beluga-pre.service' | grep -qx active || { echo "FAIL (pre): beluga-pre.service isn't running from ~/.beluga-pre" >&2; exit 1; }
     echo "PASS (pre): Beluga Pre runs from ~/.beluga-pre as beluga-pre.service, and its invite is beluga-pre://"
+
+    # BLG-1651: an admin sends a newer build; the factory installs it for its own user and restarts on it.
+    echo "── Update from the app: a newer Pre build sent over the factory's API"
+    newer=$(mktemp -d)
+    tar -xzf "$bundle" -C "$newer"
+    want="$(cat "$newer/beluga/VERSION" | tr -d '\n')-update-test"
+    node -e 'const f=process.argv[1]; const p=JSON.parse(require("fs").readFileSync(f)); p.version=process.argv[2]; require("fs").writeFileSync(f, JSON.stringify(p))' "$newer/beluga/daemon/package.json" "$want"
+    printf '%s\n' "$want" > "$newer/beluga/VERSION"
+    mkdir -p "$newer/drop/pre-out"
+    (cd "$newer" && COPYFILE_DISABLE=1 tar $( [ "$(uname)" = Darwin ] && echo --no-mac-metadata --no-xattrs ) -czf drop/pre-out/beluga-server-pre-linux-$arch.tar.gz beluga)
+    cp scripts/install.sh "$newer/drop/pre-out/install.sh"
+    docker cp "$newer/drop" "$b":/tmp/drop >/dev/null
+    docker cp scripts/factory-update-real.mjs "$b":/tmp/factory-update-real.mjs >/dev/null
+    rm -rf "$newer"
+    docker exec "$b" chown -R beluga: /tmp/drop
+    docker exec "$b" runuser -u beluga -- env HOME=/home/beluga BELUGA_CHANNEL=pre /home/beluga/.beluga-pre/server/node/node /tmp/factory-update-real.mjs /home/beluga/.beluga-pre/server /tmp/drop "$want" || { echo "FAIL (update): it didn't come back on $want" >&2; docker exec "$b" cat /home/beluga/.beluga-pre/factory/update.log >&2 || true; exit 1; }
+    docker exec "$b" sh -c 'u=$(id -u beluga); runuser -u beluga -- env XDG_RUNTIME_DIR=/run/user/$u systemctl --user is-active beluga-pre.service' | grep -qx active || { echo "FAIL (update): the service isn't running after it" >&2; exit 1; }
+    echo "PASS (update): the factory took the newer build from the API, restarted, and runs $want"
     exit 0
   fi
 

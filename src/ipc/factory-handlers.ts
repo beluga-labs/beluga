@@ -1,5 +1,5 @@
 import type { Session } from '../core/session.js';
-import { factoriesOf, factoryCall, type FactoryMethod } from '../factory/host.js';
+import { factoriesOf, factoryCall, type FactoryMethod, hostOwnsUpdate } from '../factory/host.js';
 import type { Args } from './api.js';
 
 /** What each `factory.*` method does (see factory-api.ts): the host's answer, or that factories aren't ready yet. */
@@ -22,7 +22,16 @@ export const FACTORY_HANDLERS = {
   'factory.members.remove': via('factory.members.remove'),
   'factory.rename': via('factory.rename'),
   'factory.setIcon': via('factory.setIcon'),
-  'factory.update': via('factory.update'),
+  // On this Mac: the server files build:pre made, and sending one; the rest is the factory's (BLG-1651).
+  'factory.update': async (s, fid, step) => {
+    if (hostOwnsUpdate(s)) return factoryCall(s, 'factory.update', [fid, step]);
+    const { sendBuild, sendingTo, serverBuilds } = await import('../factory/update-send.js');
+    const roots = (): string[] => s.store.getState().projects.flatMap((p) => [p.root, ...p.workspaces.map((w) => w.path)]).filter((x): x is string => Boolean(x));
+    if (step?.kind === 'builds') return serverBuilds(roots());
+    if (step?.kind === 'file') return sendBuild(fid, step.path, serverBuilds(roots()), (next) => Promise.resolve(factoryCall(s, 'factory.update', [fid, next])));
+    if (step?.kind === 'status') return sendingTo(fid) ?? factoryCall(s, 'factory.update', [fid, step]);
+    return factoryCall(s, 'factory.update', [fid, step ?? { kind: 'stable' }]);
+  },
   'factory.access.set': via('factory.access.set'),
   'factory.knock': via('factory.knock'),
   'factory.knock.answer': via('factory.knock.answer'),
