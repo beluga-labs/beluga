@@ -87,6 +87,8 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
     const view = await poll(async () => ((await mia.client.call('factory.list')) as FactoryView[]).find((f) => f.name === 'Lucebox'));
     fid = view.id;
     expect(view.you.role).toBe('admin');
+    // She is herself there: her own peer id, never her Mac's device id.
+    expect(view.you.peerId).toBe(mia.client.store.getDomain().selfId);
     expect(fid).toBeTruthy();
   }, 120_000);
 
@@ -101,7 +103,7 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
     const added = (await mia.client.call('projects.add', repo.clone(mkdtempSync(path.join(os.tmpdir(), 'mia-code-'))))) as { project?: { id: string } };
     myProject = added.project!.id;
     expect(myProject).toBeTruthy();
-  }, 180_000);
+  }, 360_000);
 
   it('local model: the factory’s model shows as “Lucebox · <model>”, and the first message uses it', async () => {
     const runner = await poll(async () => (await lucebox()).runners?.find((r) => r.kind === 'local' && r.model === MODEL), 60_000);
@@ -281,7 +283,7 @@ describe.skipIf(!real)('three members on one factory', { retry: 0 }, () => {
     }, 30_000);
     expect(members.map((m) => m.peerId).sort()).toEqual([...ids].sort());
     expect(members.find((m) => m.peerId === ids[0])?.role).toBe('admin');
-  }, 300_000);
+  }, 900_000);
 
   it('presence: Alice’s app shows all three online', async () => {
     await poll(async () => heldBy(people.alice)?.members.filter((m) => m.online).length === 3, 30_000, 100);

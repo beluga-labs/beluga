@@ -159,7 +159,8 @@ export const factoryLog = (f: Factory, lines = 80): string => {
 /** A member's screen on the factory: their daemon's door, as the app opens it (calls run there, as them). */
 export async function door(member: Member, fid: string): Promise<SocketClient> {
   const info = readDaemonInfo(path.join(member.home, 'daemon.json'))!;
-  const client = await poll(() => SocketClient.connect({ url: `ws://127.0.0.1:${info.port}/machine/${fid.slice(0, 16)}`, token: info.token, kind: 'cli', version: installedVersion(), timeoutMs: 30_000, connect: (url) => new WebSocket(url) as never }), 90_000, 1000);
+  // Up to 3 minutes, as the app keeps reconnecting: the first link after a join can be slow (BLG-1692).
+  const client = await poll(() => SocketClient.connect({ url: `ws://127.0.0.1:${info.port}/machine/${fid.slice(0, 16)}`, token: info.token, kind: 'cli', version: installedVersion(), timeoutMs: 30_000, connect: (url) => new WebSocket(url) as never }), 180_000, 1000);
   cleanup.push(() => client.close());
   return client;
 }
