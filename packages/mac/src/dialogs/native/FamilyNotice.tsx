@@ -5,6 +5,7 @@ import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import { sameDeep } from '../../lib/stable.js';
 import { threadFamily } from '../../lib/thread-family.js';
+import { count } from './pick.js';
 import s from './menus.module.css';
 
 /** How long Delete waits on the unpushed-commits check before letting you choose anyway: a busy Beluga can answer very late. */
@@ -21,6 +22,8 @@ export interface FamilyNotice {
   readonly checked: boolean;
   /** The threads that the box names: what a delete must say you were told of (WorkspaceController.remove). */
   readonly told: readonly string[];
+  /** The git worktrees that go with an archive and have uncommitted files: what Commit & Archive commits. */
+  readonly commits: readonly string[];
 }
 
 /**
@@ -32,7 +35,7 @@ export interface FamilyNotice {
 export function useFamilyNotice(picked: string | readonly string[], action: 'archive' | 'delete', own = false): FamilyNotice {
   const family = useApp((st) => {
     const f = threadFamily(st, picked, action);
-    const named = (ids: readonly string[]) => ids.flatMap((id) => findWorkspace(st.projects, id) ?? []).map((w) => ({ id: w.id, name: w.name, worktree: w.kind === 'worktree' }));
+    const named = (ids: readonly string[]) => ids.flatMap((id) => findWorkspace(st.projects, id) ?? []).map((w) => ({ id: w.id, name: w.name, worktree: w.kind === 'worktree', changed: w.kind === 'worktree' && !w.plasticTask?.pendingMode ? (w.status?.changed ?? 0) : 0, plastic: Boolean(w.plasticTask) }));
     return { ...f, threads: named(f.ids), own: own ? named(typeof picked === 'string' ? [picked] : picked).filter((w) => w.worktree) : [] };
   }, sameDeep);
   const deleting = action === 'delete';
@@ -44,13 +47,28 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
     if (loss === undefined) return done ? [{ ...t, loss: undefined }] : [];
     return loss === 'unknown' ? [{ ...t, loss: undefined }] : loss.files || loss.unpushed ? [{ ...t, loss }] : [];
   });
+  // Archive keeps uncommitted work in these as in one archived on its own, and the dialog says so as that one's does.
+  const kept = deleting ? [] : family.threads.filter((t) => t.changed);
+  const commits = kept.filter((t) => !t.plastic).map((t) => t.id);
   const word = familyWord({ ...family, count: Math.max(2, family.count), worktrees: family.worktrees === family.count ? Math.max(2, family.count) : family.worktrees });
   const one = typeof picked === 'string' || picked.length === 1;
-  if (!family.count && !family.handmade.length && !asked.length) return { box: null, loses: false, word, checked: true, told: [] };
+  if (!family.count && !family.handmade.length && !asked.length) return { box: null, loses: false, word, checked: true, told: [], commits };
   const hand = family.handmade.length;
   const box = (
     <div data-family-notice="">
       {family.count ? <p>{threadsGo(action, family, one).join(' ')}</p> : null}
+      {kept.length ? (
+        <>
+          <p>Everything of yours in them is kept, with the uncommitted work:</p>
+          <ul className={s.subjects} data-family-kept="">
+            {kept.map((t) => (
+              <li key={t.id}>
+                <strong>{t.name}</strong>: {t.plastic ? `${count(t.changed, 'pending file')}, checked in on its branch first` : count(t.changed, 'uncommitted file')}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
       {losses.length ? (
         <>
           <p>
@@ -71,7 +89,7 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
       ) : null}
     </div>
   );
-  return { box, loses: losses.length > 0, word, checked: done, told: losses.map((t) => t.id) };
+  return { box, loses: losses.length > 0, word, checked: done, told: losses.map((t) => t.id), commits };
 }
 
 /**

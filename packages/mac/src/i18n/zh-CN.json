@@ -8134,6 +8134,7 @@
  "One worktree in the chat’s folder goes too. Branches stay, and one with work of yours in it is kept.": "聊天文件夹中的一个工作树也会被移除。分支会保留，里面有你的工作的会留下。",
  "{0} worktrees in the chat’s folder go too. Branches stay, and one with work of yours in it is kept.": "聊天文件夹中的 {0} 个工作树也会被移除。分支会保留，里面有你的工作的会留下。",
  "Work you would lose in these worktrees:": "这些工作树中你会失去的工作：",
+ "Everything of yours in them is kept, with the uncommitted work:": "其中你的所有内容都会保留，包括未提交的工作：",
  "Checking the worktrees for work that would be lost…": "正在检查工作树中会丢失的工作…",
  "Delete “{0}” and its worktrees’ unpushed work?": "删除“{0}”及其工作树中未推送的工作？",
  "Its worktree goes with it, and comes back with it.": "它的工作树会随它一起归档和恢复。",

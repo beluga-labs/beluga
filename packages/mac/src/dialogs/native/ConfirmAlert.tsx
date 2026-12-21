@@ -330,9 +330,15 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   );
   // With env changes, "copy them first" goes before whichever way you archive.
   const archive = (): void => go(archiveOption);
-  const commitAndArchive = (): void => {
-    if (withEnv) void api.workspaces.applyEnvBack(menu.id, Boolean(all)).then(() => go('confirm-commit-archive'));
-    else go('confirm-commit-archive');
+  const commitOwn = Boolean(changed) && !ws.plasticTask;
+  const commitAndArchive = async (): Promise<void> => {
+    close();
+    // The worktrees that go with it first. One that can't commit is archived with its changes kept, as on its own.
+    for (const id of family.commits) await api.workspaces.commit(id).catch(() => undefined);
+    // Its own only when it has some: a chat's folder can be the project's main folder.
+    if (!commitOwn) return go(archiveOption);
+    if (withEnv) await api.workspaces.applyEnvBack(menu.id, Boolean(all));
+    go('confirm-commit-archive');
   };
   return (
     <Alert
@@ -342,7 +348,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       message={message}
       table={table}
       confirm={{ label: 'Archive', onClick: archive }}
-      {...(changed && !ws.plasticTask ? { alternative: { label: 'Commit & Archive', onClick: commitAndArchive } } : {})}
+      {...(commitOwn || family.commits.length ? { alternative: { label: 'Commit & Archive', onClick: () => void commitAndArchive() } } : {})}
       onCancel={close}
       wide={wide}
     >
