@@ -85,6 +85,8 @@ import { finishWorktree } from '../core/worktree-finish.js';
 import { readLocalImage } from '../core/local-image.js';
 import { waitingNeeds } from '../companion/needs-you.js';
 import { saveDismissedNeeds, withDismissed } from '../core/dismissed-needs.js';
+import { TeamEnv } from '../core/team/env-share.js';
+import { teamOf } from '../core/team/launch.js';
 
 /**
  * What each API method does (see api.ts for the list and its arguments). Runs in the core:
@@ -191,6 +193,8 @@ export const HANDLERS = {
     const ids = withDismissed(s.store.getState().dismissedNeeds, needId, live);
     s.store.dispatch({ type: 'needs_dismissed', ids });
     saveDismissedNeeds(ids);
+    // A team env offer dismissed is Not Now: its keys aren't offered again (BLG-1363).
+    if (needId.startsWith('team-env-offer:')) return teamOf(s)?.part(TeamEnv).dismissed(needId).then(() => undefined);
   },
   'people.forget': (s, peerId) => s.people.forget(peerId),
 
