@@ -522,7 +522,7 @@ describe('notifications', () => {
   const unread = (store: Store) => store.getState().inbox.filter((n) => !n.read).map((n) => n.title);
 
   for (const on of [true, false]) {
-    it(`a turn finishing in a chat put off till later is quiet (already read, no desktop); a question in it is not (categories ${on ? 'on' : 'off'})`, () => {
+    it(`a turn finishing in a chat put off till later is quiet (already read, no desktop); a question in it too (BLG-74), unless Mute Chats in Later is off (categories ${on ? 'on' : 'off'})`, () => {
       const store = makeStore(on);
       const desktop: string[] = [];
       const notifier = new Notifier({ store, desktop: (n) => desktop.push(n.title) });
@@ -534,6 +534,11 @@ describe('notifications', () => {
       expect(unread(store)).toEqual([]);
       expect(desktop).toEqual([]);
       store.dispatch({ type: 'question_add', question: question('q1') });
+      vi.advanceTimersByTime(5_000);
+      expect(unread(store)).toEqual([]);
+      expect(desktop).toEqual([]);
+      store.dispatch({ type: 'prefs', prefs: { notify: { ...store.getState().prefs.notify, muteLater: false } } });
+      store.dispatch({ type: 'question_add', question: question('q2') });
       expect(unread(store)).toHaveLength(1);
       notifier.stop();
     });
