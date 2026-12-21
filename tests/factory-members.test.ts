@@ -54,7 +54,8 @@ describe('invites', () => {
     expect(parseJoinTicket(`${shown.code.slice(0, 4)}-${shown.code.slice(4, 8)}-${shown.code.slice(8)}`.toLowerCase())).toEqual({ via: 'code', code: shown.code });
     // Its token carries 128 bits.
     expect(Buffer.from(inv.token, 'base64url')).toHaveLength(16);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX file modes: 0600 is checked where it applies.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
 
     expect('refused' in book.use(inv.id, 'alice-peer-id-0001')).toBe(false);
     expect(book.use(inv.id, 'bob-peer-id-00001')).toEqual({ refused: expect.stringMatching(/already used/) });
@@ -102,7 +103,8 @@ describe('the member book', () => {
     const book = new MemberBook({ file });
     book.join(alice.card, 'Alice', 'admin', alice.set.roster());
     book.join(bob.card, 'Bob', 'admin', bob.set.roster());
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX file modes: 0600 is checked where it applies.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
 
     expect(book.admit(alice.app.link)?.member.peerId).toBe(alice.card.peerId);
     expect(book.admit(bob.app.link)?.cert.device).toBe(bob.app.device);

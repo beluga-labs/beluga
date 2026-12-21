@@ -41,7 +41,8 @@ describe('ssh config writer (BLG-1531)', () => {
     expect(config).toContain('  ProxyCommand /Applications/Beluga.app/Contents/Resources/node /Applications/Beluga.app/Contents/Resources/engine/cli.js ssh-proxy build-box.beluga');
     expect(config).toContain(`  UserKnownHostsFile "${paths.knownHosts}"`);
     expect(readFileSync(paths.knownHosts, 'utf8')).toBe(`build-box.beluga ${KEY}\n`);
-    expect(statSync(paths.config).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX file modes: 0600 is checked where it applies.
+    if (process.platform !== 'win32') expect(statSync(paths.config).mode & 0o777).toBe(0o600);
 
     const mtimes = [paths.userConfig, paths.config, paths.knownHosts, paths.hostsFile].map((f) => statSync(f).mtimeMs);
     expect(writeSshFiles([box], { paths, proxy, include: true })).toEqual([]);
