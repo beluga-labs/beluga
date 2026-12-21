@@ -9,10 +9,10 @@ import { CLAIM, ClaimMsg, FriendFrame, KEYS, KeysMsg, type Me, type MentionRef, 
 import { STARTED as STARTED_EVENT, SlackRoster } from './roster.js';
 import { SlackSocket, type SocketLike, type SocketState } from './socket.js';
 import { SlackError, SlackWeb } from './web.js';
-import { type Outcome, type WorkPorts, esc, projectFor, startHere, threadHome, threadKey, verify } from './work.js';
-import { plainText, withoutMention } from './brief.js';
+import { type Outcome, type Verified, type WorkPorts, esc, projectFor, startHere, threadHome, threadKey, verify } from './work.js';
+import { askLine, plainText, withoutMention } from './brief.js';
 import { FactoryMentions, type FactorySlackHere } from './factory-mentions.js';
-import { type PlaceToken, claimOf, factoryOfToken, factoryToken, moveAskOf, moveButton, withButtons } from './move.js';
+import { type MovingChat, type PlaceToken, claimOf, factoryOfToken, factoryToken, moveAskOf, moveButton, withButtons } from './move.js';
 import { type RunOn, type ThreadPlace, type Where, type WhereComputer, type WhereFactory, lastFactory, whereMention } from './where.js';
 
 /**
@@ -81,6 +81,12 @@ export interface SlackDeps {
   readonly handOff?: (factory: string, m: MentionRef) => Promise<void>;
   /** This Beluga is a factory: its members' mentions run here (factory-mentions.ts). */
   readonly factoryHere?: FactorySlackHere;
+  /**
+   * Move a chat of yours on a factory (`ws:<id>` there) here (BLG-1616: Move to my computer), as
+   * Continue On does. → its chat here; undefined: it hadn't started there (queued), so it was taken
+   * off the factory and starts here as new.
+   */
+  readonly pull?: (factory: string, chat: string) => Promise<string | undefined>;
   /** Run `fn` after `ms` (tests: at once). */
   readonly later?: (fn: () => void, ms: number) => void;
 }
@@ -497,19 +503,27 @@ export class SlackService {
     void this.route(m).catch((e) => this.log(`route: ${String(e)}`));
   }
 
-  /** A listener's part: to whose Beluga the mention goes. */
-  private async route(m: MentionRef, moved?: true): Promise<void> {
+  /** A listener's part: to whose Beluga the mention goes. → false: it waits in their mailbox (or they aren't linked). */
+  private async route(m: MentionRef, moved?: true): Promise<boolean> {
     const roster = this.roster;
     const net = this.deps.net();
-    if (!roster) return;
+    if (!roster) return false;
     const peer = await roster.peerOf(m.user);
-    if (!peer) return this.greet(m);
-    if (net && peer === net.peerId) return this.take(m, undefined, moved);
-    if (net?.isFriend(peer) && net.send(peer, { k: 'mention', m, ...(moved ? { moved } : {}) })) return;
+    if (!peer) {
+      await this.greet(m);
+      return false;
+    }
+    if (net && peer === net.peerId) {
+      await this.take(m, undefined, moved);
+      return true;
+    }
+    if (net?.isFriend(peer) && net.send(peer, { k: 'mention', m, ...(moved ? { moved } : {}) })) return true;
     // Not reachable from here now: it waits in their mailbox in Slack. On a factory, a member's waits only a while (factory-mentions.ts).
     const link = await this.web?.permalink(m.channel, m.ts);
     await roster.wait(m, link);
-    await this.factory?.heardOffline(m, peer);
+    // A click moved it to their computers: it waits for one of them, never for the factory.
+    if (!moved) await this.factory?.heardOffline(m, peer);
+    return false;
   }
 
   /**
@@ -531,15 +545,21 @@ export class SlackService {
     if (thread.find((x) => x.ts === m.ts)?.user !== m.user) return;
     const fid = factoryOfToken(to);
     const where = fid ? (this.deps.factoryHere?.id === fid ? this.deps.factoryHere.name() : (this.deps.factories?.().find((f) => f.id === fid)?.name ?? 'the factory')) : 'your computer';
-    const metadata = { event_type: STARTED_EVENT, event_payload: { ts: m.ts, moving: to } };
+    // A factory's chat, moved to your computer (BLG-1616): the claim keeps which, so that chat itself goes, not a new one.
+    const before = claimOf(thread, m, app.botUser);
+    const pull: MovingChat | undefined = to === 'mine' && before.kind === 'started' && factoryOfToken(before.on) && before.chat ? { from: before.on as PlaceToken, chat: before.chat } : undefined;
+    const metadata = { event_type: STARTED_EVENT, event_payload: { ts: m.ts, moving: to, ...(pull ?? {}) } };
     const text = `Moving to ${esc(where)}…`;
+    let claim = clicked;
     if (clicked) await web.update(clicked.channel, clicked.ts, text, { metadata });
-    else await web.post(m.channel, text, { thread: m.thread ?? m.ts, metadata });
+    else claim = await web.post(m.channel, text, { thread: m.thread ?? m.ts, metadata });
     if (fid && this.factory && this.deps.factoryHere?.id === fid) {
       await this.factory.moved(m);
       return;
     }
-    await this.route(m, true);
+    const reached = await this.route(m, true);
+    // Every computer of theirs is off: it waits in their mailbox, and the thread says so.
+    if (!reached && pull && claim) await web.update(claim.channel, claim.ts, 'Your computers are off, so it moves to one of them when it’s on.', { metadata }).catch((e) => this.log(`move: ${String(e)}`));
   }
 
   /** Someone not linked yet: a Connect link only they see. */
@@ -629,7 +649,7 @@ export class SlackService {
     const { app, me } = this.saved;
     const net = this.deps.net();
     if (!app || !me || !this.web || m.team !== app.team) return;
-    if (!moved && this.seen.has(`m:${mentionId(m)}`)) return;
+    const seen = !moved && this.seen.has(`m:${mentionId(m)}`);
     let v: Awaited<ReturnType<typeof verify>>;
     try {
       v = await verify(this.web, m, me, app.botUser, this.now);
@@ -643,6 +663,8 @@ export class SlackService {
     }
     if (!v) return this.log(`a mention that isn’t ${me.name}’s was passed here (ignored)`);
     const claim = claimOf(v.thread, m, app.botUser);
+    // Seen here before (handed to a factory, say), unless a click moved it since: from your mailbox, that comes without the frame's word.
+    if (seen && claim.kind !== 'moving') return;
     // A click moved it: it goes there, whatever the words or the setting say.
     const moving = claim.kind === 'moving' ? factoryOfToken(claim.to) : undefined;
     if (moving) return this.handOff(moving, m, claim.kind === 'moving' ? claim.msg.ts : undefined);
@@ -765,6 +787,9 @@ export class SlackService {
     if (claim.kind === 'started' || (claim.kind === 'moving' && claim.to !== 'mine')) return;
     // A move here starts once per click (its claim message).
     if (claim.kind === 'moving' && this.seenBefore(`mv:${id}:${claim.msg.ts}`)) return;
+    // A factory's chat moved here by your click: that chat comes over (not paused: you asked for it now).
+    const pulled = claim.kind === 'moving' && claim.pull ? await this.pullHere(m, v, claim.msg, claim.pull) : undefined;
+    if (pulled === 'moved') return;
     if (this.paused()) return this.refusePaused(m);
     const msg: SlackMsg = { channel: m.channel, ts: m.ts };
     void this.reactions.set(msg, 'heard');
@@ -791,6 +816,46 @@ export class SlackService {
       v,
     );
     await this.after(m, outcome);
+  }
+
+  /**
+   * Move to my computer on a factory's started reply (BLG-1616): that chat moves here with Continue
+   * On (its conversation, branch, changes not committed and scratch folder; it waits for its agent's
+   * turn to end there), the factory's copy is archived, and the thread's chat is the new one here.
+   * The factory lets only the chat's owner (whom its link says) move it. → 'new': it hadn't started
+   * there, so it starts here as a new chat.
+   */
+  private async pullHere(m: MentionRef, v: Verified, msg: SlackMsg, pull: MovingChat): Promise<'moved' | 'new'> {
+    const { app, me } = this.saved;
+    const web = this.web;
+    if (!app || !me || !web || !this.deps.pull) return 'new';
+    const fid = factoryOfToken(pull.from)!;
+    const from = esc(this.deps.factories?.().find((f) => f.id === fid)?.name ?? 'the factory');
+    const here = esc(this.deps.computer());
+    const moving = { event_type: STARTED_EVENT, event_payload: { ts: m.ts, moving: 'mine', ...pull } };
+    await web.update(msg.channel, msg.ts, `Moving to ${here}. If its agent is at work on ${from}, it moves when that turn ends.`, { metadata: moving }).catch(() => undefined);
+    let chat: string | undefined;
+    try {
+      chat = await this.deps.pull(fid, pull.chat);
+    } catch (e) {
+      // It goes on there, and its button can try again.
+      this.seen.delete(`mv:${mentionId(m)}:${msg.ts}`);
+      const text = `Couldn’t move it from ${from}: ${esc(e instanceof Error ? e.message : String(e))}. It goes on there.`;
+      const started = { event_type: STARTED_EVENT, event_payload: { ts: m.ts, on: pull.from, chat: pull.chat } };
+      await web.update(msg.channel, msg.ts, text, { metadata: started, blocks: withButtons(text, [moveButton(m, 'mine', 'Move to my computer')]) }).catch(() => undefined);
+      throw e;
+    }
+    if (!chat) return 'new';
+    // Later mentions in the thread come to this chat, here (threadHome reads `on`).
+    this.save({ ...this.saved, threads: withThread(this.saved.threads, threadKey(m), chat, this.now, m.ts) });
+    this.publish();
+    const link = this.deps.chatLink(chat);
+    const address = this.deps.net()?.address;
+    const text = `Moved to ${here} for ${esc(me.name)}, from ${from}${link ? ` (<${link}|open in Beluga>)` : ''}.`;
+    await web.update(msg.channel, msg.ts, text, { metadata: { event_type: STARTED_EVENT, event_payload: { ts: m.ts, ...(address ? { on: address } : {}) } } }).catch((e) => this.log(`move: ${String(e)}`));
+    const where = await this.channelName(m.channel).catch(() => m.channel);
+    this.mention(m, { where, text: askLine(plainText(withoutMention(v.message.text, app.botUser))), state: 'started', chat });
+    return 'moved';
   }
 
   /** What every start shares, here or on a factory: follow-ups, the thread's chat, files, names. */

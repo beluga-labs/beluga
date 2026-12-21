@@ -37,19 +37,34 @@ export function moveButton(m: Pick<MentionRef, 'ts' | 'thread'>, to: PlaceToken,
 export const withButtons = (text: string, buttons: readonly Record<string, unknown>[]): unknown[] => [{ type: 'section', text: { type: 'mrkdwn', text } }, ...(buttons.length ? [{ type: 'actions', elements: buttons }] : [])];
 
 /** What the thread says of mention `ts`: nothing yet, started somewhere, or moving to one place. */
+/** A factory's chat a click moves to your computer (BLG-1616): the factory it is on, and the chat there. */
+export interface MovingChat {
+  readonly from: PlaceToken;
+  readonly chat: string;
+}
+
 export type Claim =
   | { readonly kind: 'none' }
-  | { readonly kind: 'started'; readonly on?: string }
-  | { readonly kind: 'moving'; readonly to: PlaceToken; readonly msg: { readonly channel: string; readonly ts: string } };
+  | { readonly kind: 'started'; readonly on?: string; readonly chat?: string }
+  | { readonly kind: 'moving'; readonly to: PlaceToken; readonly msg: { readonly channel: string; readonly ts: string }; readonly pull?: MovingChat };
+
+/** A chat's id as a claim keeps it (`ws:<id>`). */
+const ChatRef = z.string().regex(/^ws:[\w-]{1,128}$/);
 
 /** The bot's claim of mention `m` in its thread (the newest one wins). */
 export function claimOf(thread: readonly SlackMessage[], m: Pick<MentionRef, 'ts' | 'channel'>, botUser: string): Claim {
   for (const x of [...thread].reverse()) {
     if (!(x.user === botUser || x.bot_id) || x.metadata?.event_type !== STARTED || x.metadata.event_payload['ts'] !== m.ts) continue;
-    const moving = Token.safeParse(x.metadata.event_payload['moving']);
-    if (moving.success) return { kind: 'moving', to: moving.data as PlaceToken, msg: { channel: m.channel, ts: x.ts } };
-    const on = x.metadata.event_payload['on'];
-    return { kind: 'started', ...(typeof on === 'string' ? { on } : {}) };
+    const p = x.metadata.event_payload;
+    const chat = ChatRef.safeParse(p['chat']);
+    const moving = Token.safeParse(p['moving']);
+    if (moving.success) {
+      const from = Token.safeParse(p['from']);
+      const pull = moving.data === 'mine' && from.success && from.data !== 'mine' && chat.success ? { pull: { from: from.data as PlaceToken, chat: chat.data } } : {};
+      return { kind: 'moving', to: moving.data as PlaceToken, msg: { channel: m.channel, ts: x.ts }, ...pull };
+    }
+    const on = p['on'];
+    return { kind: 'started', ...(typeof on === 'string' ? { on } : {}), ...(chat.success ? { chat: chat.data } : {}) };
   }
   return { kind: 'none' };
 }

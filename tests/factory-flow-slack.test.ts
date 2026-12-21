@@ -243,6 +243,59 @@ describe('a mention on the factory, with Slack stood in', () => {
     expect(factoryChats).toHaveLength(1);
   });
 
+  it('moves the factory’s chat itself to the author’s computer, and the thread follows it there (BLG-1616)', async () => {
+    const pulls: Array<{ factory: string; chat: string }> = [];
+    const { slack, mia, factory, factoryChats, miaChats } = team({ miaReachable: true, mia: { pull: async (f, chat) => (pulls.push({ factory: f, chat }), 'ws:m-moved') } });
+    slack.add('C1', { ts: '10.0', user: 'UMIA', text: '<@UBOT> on build-box fix the login' });
+    mia.heardFriend('peer-listener-01', { k: 'mention', m: ref('10.0') });
+    await flush();
+    const reply = startedReplies(slack)[0]!;
+    factory.onAction({ type: 'block_actions', team: { id: 'T1' }, user: { id: 'UMIA' }, channel: { id: 'C1' }, container: { message_ts: reply['ts'] }, actions: [{ action_id: buttonsOf(reply)[0]!.action_id, value: buttonsOf(reply)[0]!.value }] });
+    await flush();
+    // That chat moves, once; no second one starts anywhere.
+    expect(pulls).toEqual([{ factory: BUILD_BOX.id, chat: 'ws:f1' }]);
+    expect(miaChats).toEqual([]);
+    expect(factoryChats).toHaveLength(1);
+    // The thread's chat is the moved one, here, and the claim says this computer has it.
+    expect(mia.threadOf('ws:m-moved')).toEqual({ channel: 'C1', thread: '10.0' });
+    const after = startedReplies(slack);
+    expect(after).toHaveLength(1);
+    expect((after[0]!['metadata'] as { event_payload: Record<string, unknown> }).event_payload).toEqual({ ts: '10.0', on: `${MIA}-addr` });
+  });
+
+  it('starts it new on the author’s computer when it was still queued on the factory', async () => {
+    const { slack, mia, factory, miaChats } = team({ miaReachable: true, mia: { pull: async () => undefined } });
+    slack.add('C1', { ts: '10.0', user: 'UMIA', text: '<@UBOT> on build-box fix the login' });
+    mia.heardFriend('peer-listener-01', { k: 'mention', m: ref('10.0') });
+    await flush();
+    const reply = startedReplies(slack)[0]!;
+    factory.onAction({ type: 'block_actions', team: { id: 'T1' }, user: { id: 'UMIA' }, channel: { id: 'C1' }, container: { message_ts: reply['ts'] }, actions: [{ action_id: buttonsOf(reply)[0]!.action_id, value: buttonsOf(reply)[0]!.value }] });
+    await flush();
+    expect(miaChats).toHaveLength(1);
+    expect(mia.threadOf('ws:m1')).toBeDefined();
+  });
+
+  it('waits for one of the author’s computers when all are off, then moves the chat from the mailbox', async () => {
+    const pulls: string[] = [];
+    const { slack, mia, factory } = team({ mia: { pull: async (_f, chat) => (pulls.push(chat), 'ws:m-moved') } });
+    slack.add('C1', { ts: '10.0', user: 'UMIA', text: '<@UBOT> on build-box fix the login' });
+    mia.heardFriend('peer-listener-01', { k: 'mention', m: ref('10.0') });
+    await flush();
+    const reply = startedReplies(slack)[0]!;
+    factory.onAction({ type: 'block_actions', team: { id: 'T1' }, user: { id: 'UMIA' }, channel: { id: 'C1' }, container: { message_ts: reply['ts'] }, actions: [{ action_id: buttonsOf(reply)[0]!.action_id, value: buttonsOf(reply)[0]!.value }] });
+    await flush();
+    expect(pulls).toEqual([]);
+    expect(String(startedReplies(slack)[0]!['text'])).toContain('Your computers are off');
+    // It waits in her mailbox; the factory doesn't take it back.
+    const dm = slack.messages.get('DUMIA') ?? [];
+    expect(dm.some((m) => (m['metadata'] as { event_type?: string } | undefined)?.event_type === TOOK)).toBe(false);
+    // Her Mac comes on and looks at its mailbox: the chat moves.
+    mia.networkUp();
+    await flush();
+    expect(pulls).toEqual(['ws:f1']);
+    expect(mia.threadOf('ws:m-moved')).toBeDefined();
+  });
+
   it('runs a member’s mention on the factory when none of their computers is on', async () => {
     const { slack, factory, factoryChats } = team();
     slack.add('C1', { ts: '10.0', user: 'UMIA', text: '<@UBOT> fix the login' });

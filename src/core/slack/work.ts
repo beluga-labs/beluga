@@ -55,6 +55,8 @@ export interface WorkPorts {
   readonly note?: string;
   /** Its place in the queue here, when it waits in one (a factory). */
   readonly queue?: (chat: string) => number | undefined;
+  /** The started reply keeps the chat's id too (a factory's: Move to my computer moves that chat, BLG-1616). */
+  readonly keepChat?: boolean;
 }
 
 /** What a mention came to, for the page's list. */
@@ -161,7 +163,7 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   const claim = p.claimed ? await p.web.update(p.claimed.channel, p.claimed.ts, `Starting for ${who} on ${on}…`, { metadata: starting }).then(() => p.claimed).catch(() => undefined) : await p.web.post(m.channel, `Starting for ${who} on ${on}…`, { thread, metadata: starting }).catch(() => undefined);
   // `home`: this computer now has the thread's chat (`chat`), and the reply says so for the next mention (threadHome), with its buttons.
   const say = (text: string, home?: string): Promise<unknown> => {
-    const metadata = { event_type: STARTED, event_payload: { ts: m.ts, ...(home && p.address ? { on: p.address } : {}) } };
+    const metadata = { event_type: STARTED, event_payload: { ts: m.ts, ...(home && p.address ? { on: p.address } : {}), ...(home && p.keepChat ? { chat: home } : {}) } };
     const buttons = home && p.buttons ? p.buttons(home) : [];
     const blocks = buttons.length ? { blocks: withButtons(text, buttons) } : {};
     return claim ? p.web.update(claim.channel, claim.ts, text, { metadata, ...blocks }).catch(() => reply(text)) : reply(text);
