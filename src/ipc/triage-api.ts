@@ -22,7 +22,7 @@ export const TRIAGE_API = {
   // Until when (ms); a time in the past is refused.
   'triage.snooze': { args: z.tuple([channel, z.number().int().positive()]) },
   'triage.wake': { args: z.tuple([channel]) },
-  // Undo of a settle or snooze: the chat sits where it was (null: it had no record).
-  'triage.restore': { args: z.tuple([channel, place.nullable()]) },
+  // Undo of a settle or snooze: the chat sits where it was (null or left out: it had no record).
+  'triage.restore': { args: z.tuple([channel, place.nullish()]) },
   'triage.setAutoSettle': { args: z.tuple([channel, z.boolean()]) },
 } as const;
