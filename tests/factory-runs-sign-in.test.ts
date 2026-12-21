@@ -8,6 +8,7 @@ import { Store, initialState } from '../src/core/store.js';
 import { Subscriptions } from '../src/core/subscriptions.js';
 import { attachFactoryExtension, attachFactoryHost, factoriesOf, factoryCall } from '../src/factory/host.js';
 import { FactoryRuns } from '../src/factory/runs-here.js';
+import { type OwnSignInPort, maskEmail, readAccountEmail } from '../src/factory/own-sign-ins.js';
 import { codexDeviceCode } from '../src/factory/sign-in-flow.js';
 import { shownAs } from '../src/factory/sign-ins.js';
 import type { Live } from '../src/machines/setup.js';
@@ -66,7 +67,7 @@ function provider() {
 }
 
 /** A factory daemon's own store and Subscriptions (the real folders), with two members' chats, a factory host and Runs With. */
-function factoryDaemon() {
+function factoryDaemon(ownSignIn?: OwnSignInPort) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'identity', selfId: 'factory', isHost: true });
   const ws = (id: string, by?: string) => ({ id, name: id, path: `/p/${id}`, kind: 'worktree', createdAt: 0, ...(by ? { askedBy: { kind: 'member', id: by, name: by.slice(0, 3) } } : {}) });
@@ -90,7 +91,7 @@ function factoryDaemon() {
   attachFactoryHost(session, { list: () => [view], call: () => 'the host' });
   const dropped: string[] = [];
   const host = { attachFactoryQueue: () => undefined, yieldRun: () => false, dropWaiting: (c: string) => (dropped.push(c), 1) };
-  const runs = new FactoryRuns({ store, subscriptions: subs, host, isAdmin: (peer) => peer === B, dir: path.join(root, '.beluga', 'factory'), name: () => 'build-box', command: (runtime, env) => [runtime, ...(runtime === 'codex' ? ['login'] : ['auth', 'login']), `#${Object.keys(env)[0]}`], spawn: p.spawn }).attach();
+  const runs = new FactoryRuns({ store, subscriptions: subs, host, isAdmin: (peer) => peer === B, dir: path.join(root, '.beluga', 'factory'), name: () => 'build-box', command: (runtime, env) => [runtime, ...(runtime === 'codex' ? ['login'] : ['auth', 'login']), `#${Object.keys(env)[0]}`], spawn: p.spawn, ...(ownSignIn ? { ownSignIn } : {}) }).attach();
   attachFactoryExtension(session, runs);
   const as = <T>(peer: string, fn: () => T): T => runAsAsker({ kind: 'member', id: peer, name: peer.slice(0, 3) }, fn);
   /** The environment a chat's run starts with, as subscribedRuntime sets it. */
@@ -151,7 +152,7 @@ describe('signing in on a factory from a member’s app', () => {
     expect(f.as(A, () => factoriesOf(f.session))[0]!.you.signIns).toEqual(['claude']);
     const forB = f.as(B, () => factoriesOf(f.session))[0]!;
     expect(forB.you.signIns).toEqual([]);
-    expect(forB.runners).toEqual([{ id: 'claude:main', kind: 'subscription', agent: 'claude', label: 'The factory’s Claude' }, { id: 'codex:main', kind: 'subscription', agent: 'codex', label: 'The factory’s Codex' }]);
+    expect(forB.runners).toEqual([{ id: 'claude:main', kind: 'subscription', agent: 'claude', label: 'The factory’s Claude', signedIn: false }, { id: 'codex:main', kind: 'subscription', agent: 'codex', label: 'The factory’s Codex' }]);
     // A member's sign-in names never reach another's view.
     expect(JSON.stringify(forB)).not.toMatch(/Claude Ada|sub-/);
     expect(shownAs('Ada', 'claude')).toBe('Ada’s Claude');
@@ -204,5 +205,26 @@ describe('signing in on a factory from a member’s app', () => {
     expect(q.admit('ws:wt-l').go).toBe(true);
     // What finished in the last day stays listed.
     expect(f.runs.queueItems(B).find((i) => i.id === 'ws:wt-a')?.state).toBe('done');
+  });
+
+  it('the factory’s own sign-in says whose account it is (admins only), and Sign Out runs its logout there', async () => {
+    const outs: Array<[string, Readonly<Record<string, string>>]> = [];
+    const f = factoryDaemon({ account: async (agent) => (agent === 'claude' ? 'kayra@example.com' : undefined), signOut: async (agent, env) => (outs.push([agent, env]), true) });
+    f.runs.runnerList(); // asks the CLI, in the background
+    await new Promise((r) => setTimeout(r, 0));
+    const forAdmin = f.as(B, () => factoriesOf(f.session))[0]!;
+    expect(forAdmin.runners.find((r) => r.id === 'claude:main')).toMatchObject({ account: 'k•••@example.com' });
+    expect(f.as(A, () => factoriesOf(f.session))[0]!.runners.find((r) => r.id === 'claude:main')).not.toHaveProperty('account');
+    // An admin signs it out: its own logout, in its own folder, and it stays listed.
+    await f.as(B, () => factoryCall(f.session, 'factory.runners.remove', [FID, 'claude:main']));
+    expect(outs).toEqual([['claude', f.subs.env('claude', 'main')]]);
+    expect(f.runs.runnerList().map((r) => r.id)).toContain('claude:main');
+  });
+
+  it('reads the account from claude auth status, and masks it', () => {
+    expect(readAccountEmail('{"loggedIn":true,"email":"kayra@example.com"}')).toBe('kayra@example.com');
+    expect(readAccountEmail('{"loggedIn":false,"email":"kayra@example.com"}')).toBeUndefined();
+    expect(readAccountEmail('nope')).toBeUndefined();
+    expect(maskEmail('kayra@example.com')).toBe('k•••@example.com');
   });
 });

@@ -685,7 +685,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.github.signOut` | Your own GitHub sign-in on the factory: remove it. No screen yet (BLG-1568) |
 | `factory.git.identity` | Your git name and email on the factory, on every commit of your work there. No screen yet (BLG-1568) |
 | `factory.runners.add` | A factory runner (admins): its subscription, a key or a local model. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
-| `factory.runners.remove` | Remove a factory runner (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.runners.remove` | Remove a factory runner (admins): the x on a local model or GitHub; Sign Out… (with a confirm) on the factory's own Claude or Codex, which runs its provider's logout there, in Settings › Your Computers › the factory and its Own Sign-Ins and Models sheet (packages/mac/src/factory/page/own-sign-out.tsx). Mac only |
 | `factory.queue.list` | The factory's queue. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.queue.move` | Move a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.queue.cancel` | Cancel a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

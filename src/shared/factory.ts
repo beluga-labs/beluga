@@ -194,7 +194,18 @@ export type QueueLimits = z.infer<typeof QueueLimits>;
 
 /** A factory's own way to run work: a sign-in or key of its own, or a local model on it. Never a token. */
 export const Runner = z.discriminatedUnion('kind', [
-  z.object({ id: z.string().min(1).max(64), kind: z.literal('subscription'), agent: FactoryAgent, label: z.string().min(1).max(120) }).strict(),
+  z
+    .object({
+      id: z.string().min(1).max(64),
+      kind: z.literal('subscription'),
+      agent: FactoryAgent,
+      label: z.string().min(1).max(120),
+      /** As its provider's CLI last said; unset: not asked yet. */
+      signedIn: z.boolean().optional(),
+      /** Its account, masked ("k•••@example.com"): admins only. */
+      account: z.string().max(80).optional(),
+    })
+    .strict(),
   z.object({ id: z.string().min(1).max(64), kind: z.literal('key'), agent: FactoryAgent, label: z.string().min(1).max(120) }).strict(),
   z.object({ id: z.string().min(1).max(64), kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200), label: z.string().min(1).max(120) }).strict(),
   // The factory's own GitHub sign-in (BLG-1568): for clones and for work whose owner has none there.
