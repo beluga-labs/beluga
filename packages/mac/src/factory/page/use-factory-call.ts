@@ -20,23 +20,15 @@ export function useFactoryCall(): (method: FactoryMethod, args: readonly unknown
     async (method, args, said) => {
       const fid = String(args[0]);
       const factory = currentFactories().find((f) => f.id === fid);
-      let refused: string | undefined;
       const answer = await runFactoryAction(client, fid, changeOf(method, args, factory ? meOn(factory) : undefined), async () => {
-        try {
-          const v = await client.call(method, ...(args as []));
-          // A Beluga that is the factory itself has no link to push on: read its list here.
-          await refreshFactories(client);
-          // A call that answers nothing still worked.
-          return v ?? true;
-        } catch (err) {
-          refused = err instanceof Error ? err.message : String(err);
-          throw err;
-        }
+        const v = await client.call(method, ...(args as []));
+        // A Beluga that is the factory itself has no link to push on: read its list here.
+        await refreshFactories(client);
+        // A call that answers nothing still worked.
+        return v ?? true;
       });
-      // Said where it was done too (BLG-1672): the window draws no toasts since BLG-1411.
-      const name = factory?.name ?? 'The factory';
-      if (answer === undefined) sayFactory(fid, refused || `${name} didn’t answer in time, so nothing changed. Check that it’s online, then try again.`, 'error');
-      else if (said) {
+      // What worked is said where it was done (BLG-1672); a refusal is the window's error line (BLG-1687).
+      if (answer !== undefined && said) {
         toast(client, said, 'success');
         sayFactory(fid, said, 'success');
       }

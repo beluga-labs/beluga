@@ -341,8 +341,12 @@ test('Set Up…: Install, Add Project, Set and Paste a .env each show their resu
   // A refusal says why, in the sheet (before: nothing showed, the window draws no toasts).
   await setup.getByRole('textbox', { name: 'A git URL' }).fill('-oops');
   await setup.getByRole('button', { name: 'Add Project' }).click();
-  await expect(setup.locator('[data-factory-said="error"]')).toBeVisible();
-  await setup.locator('[data-factory-said="error"]').getByRole('button', { name: 'Close' }).click();
+  // Said by the window's error line, above the sheet; closing it leaves the sheet open (BLG-1687).
+  const refused = page.locator('[data-error-line="error"]');
+  await expect(refused).toBeVisible();
+  await refused.getByRole('button', { name: 'Close' }).click();
+  await expect(refused).toHaveCount(0);
+  await expect(setup).toBeVisible();
   await setup.getByRole('textbox', { name: 'A git URL' }).fill('https://github.com/acme/web.git');
   await setup.getByRole('button', { name: 'Add Project' }).click();
   await expect(setup.getByText('Cloning web…')).toBeVisible();
