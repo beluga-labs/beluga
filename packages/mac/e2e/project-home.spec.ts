@@ -42,14 +42,15 @@ test('the home box has a microphone beside Start Chat', async ({ page }) => {
   if (process.env.BELUGA_SHOTS) await section.screenshot({ path: `${process.env.BELUGA_SHOTS}/home-composer-mic.png` });
 });
 
-test('New Chat starts a chat in main that only reads, with the banner', async ({ page }) => {
+test('New Chat starts a chat in main that looks like any chat: no banner, no header button', async ({ page }) => {
   await openHome(page);
   await page.getByRole('tab', { name: 'New Chat' }).click();
   await page.getByLabel('Question about bob-api').fill('Where are the routes defined?');
   await page.getByLabel('Question about bob-api').press('Enter');
-  const banner = page.getByRole('note', { name: 'Questions only' });
-  await expect(banner).toBeVisible({ timeout: 15_000 });
-  await expect(banner).toContainText('your agent won’t change anything in main');
+  const header = page.getByRole('main').locator('header');
+  await expect(header.getByText('Main folder', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('note', { name: 'Questions only' })).toHaveCount(0);
+  await expect(header.getByRole('button', { name: 'Work in a Project…' })).toHaveCount(0);
   await expect(page.locator('textarea[placeholder="Ask about bob-api…"]')).toBeVisible();
   await expect(home(page).getByText('Where are the routes defined?').first()).toBeVisible();
 });
@@ -59,17 +60,18 @@ test('Work in a Project gives the chat a new worktree, with its conversation', a
   await page.getByRole('tab', { name: 'New Chat' }).click();
   await page.getByLabel('Question about bob-api').fill('Explain the billing flow');
   await page.getByLabel('Question about bob-api').press('Enter');
-  await expect(page.getByRole('note', { name: 'Questions only' })).toBeVisible({ timeout: 15_000 });
+  const header = page.getByRole('main').locator('header');
+  await expect(header.getByText('Main folder', { exact: true })).toBeVisible({ timeout: 15_000 });
   await expect(page.locator('[data-turn="done"]').last()).toBeVisible({ timeout: 20_000 });
-  await page.getByRole('note', { name: 'Questions only' }).getByRole('button', { name: 'Work in a Project…' }).click();
+  await header.getByRole('button', { name: 'More for this workspace' }).click();
+  await page.getByRole('menuitem', { name: /Work in a Project…/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Work in a Project' });
   await expect(sheet.getByLabel('Task')).toHaveValue('Explain the billing flow');
   await sheet.getByLabel('Task').fill('Add idempotency keys to billing');
   await sheet.getByRole('button', { name: 'Start' }).click();
   // Now in the worktree: the conversation came along, Claude works on the task.
-  await expect(page.getByRole('note', { name: 'Questions only' })).toHaveCount(0, { timeout: 15_000 });
+  await expect(home(page).getByText(/Working in bob-api · branch /)).toBeVisible({ timeout: 15_000 });
   await expect(home(page).getByText('Explain the billing flow').first()).toBeVisible();
-  await expect(home(page).getByText(/Working in bob-api · branch /)).toBeVisible();
   await expect(home(page).getByText('Add idempotency keys to billing').first()).toBeVisible();
 });
 
@@ -77,8 +79,7 @@ test('asking for a change in a chat gives it a new worktree, with no card', asyn
   await openHome(page);
   await page.getByLabel('Question about bob-api').fill('Fix the typo in the README');
   await page.getByLabel('Question about bob-api').press('Enter');
-  await expect(page.getByRole('note', { name: 'Questions only' })).toHaveCount(0, { timeout: 20_000 });
-  await expect(home(page).getByText(/Working in bob-api · branch /)).toBeVisible();
+  await expect(home(page).getByText(/Working in bob-api · branch /)).toBeVisible({ timeout: 20_000 });
   await expect(sidebar(page).getByRole('button', { name: /fix-typo-readme/ }).first()).toBeVisible();
 });
 
