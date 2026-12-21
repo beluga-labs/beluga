@@ -12,7 +12,7 @@ import { MachineMark } from './MachineMark.js';
 import { loadShownConversation, paneOf, paneViewFor, windowViewFor } from './pane-model.js';
 import { background, retryMachine, useMachinePane } from './pane-clients.js';
 import { useMachineView } from './use-machines.js';
-import { usePlaceMachines } from './places.js';
+import { placeNameOf, usePlaceMachines } from './places.js';
 import { setDesktopTab } from '../lib/panel.js';
 import c from './machines.module.css';
 
@@ -63,7 +63,7 @@ function MachinePane({ machine }: { machine: string }) {
   const { client: home, ui: windowUi } = useBeluga();
   const pane = useMachinePane(machine, home, windowUi);
   const view = useMachineView(home, machine);
-  const name = view?.name ?? 'your computer';
+  const name = view?.name ?? placeNameOf(machine) ?? 'that computer';
   if (!pane.client) {
     return (
       <main className={s.main} data-tauri-drag-region>

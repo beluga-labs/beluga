@@ -379,10 +379,12 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });
+  // A place by its own name (a computer of yours or a factory you're in), never "your computer" (BLG-1654).
+  const placeName = (id: string): string => machines.book.get(id)?.name ?? machines.placeMachines().find((m) => m.id === id)?.name ?? 'That computer';
   envSend = new EnvSend({
     file: path.join(dir, 'env-send.json'),
     projects: () => opts.store.getState().projects,
-    machineName: (id) => machines.book.get(id)?.name ?? 'Your computer',
+    machineName: (id) => placeName(id),
     call: (machineId, method, args) => machines.door.call(machineId, method, args),
     publish: (asks) => opts.store.dispatch({ type: 'env_sends', asks }),
     auto: (id) => {
@@ -395,7 +397,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   // Your computers' dev servers at localhost on this Mac, while a screen of yours drives them (BLG-802).
   const forwarder = new Forwarder({
     live: () => machines.door.live(),
-    machineName: (id) => machines.book.get(id)?.name ?? 'Your computer',
+    machineName: (id) => placeName(id),
     call: (machineId, method, args) => machines.door.call(machineId, method, args),
     openLink: (id) => {
       const record = machines.book.get(id);

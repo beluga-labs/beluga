@@ -6,6 +6,7 @@ import { ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
 import { Button, IconButton } from '../../components/ui.js';
 import { Group, Row, Switch } from '../../dialogs/settings-controls.js';
 import { useBeluga } from '../../lib/beluga.js';
+import { thisComputer, upFirst } from '../../lib/os-words.js';
 import { useClock } from '../../lib/window-active.js';
 import { PresenceDot } from '../../network/Avatars.js';
 import { useFactories } from '../join/factories.js';
@@ -208,7 +209,7 @@ function ModelsHereGroup({ factory }: { readonly factory: FactoryView }) {
   const row = factoryModelsRow({ client, factory, used, say: setSaid, changed });
   const models = ports.flatMap((p) => p.models).join(', ');
   return (
-    <Group title="Its Models on This Mac">
+    <Group title={`Its Models on ${upFirst(thisComputer())}`}>
       <Row label="Use Its Models Here" detail={said ?? `${models}, in Local model as ${factory.name}’s models. Greyed while it’s offline.`}>
         <Switch on={row.on} label="Use Its Models Here" onChange={row.turn} />
       </Row>

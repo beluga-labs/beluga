@@ -109,5 +109,5 @@ function news(f: FactoryView): NeedsYou[] {
 function health(f: FactoryView): NeedsYou[] {
   if (f.you.role !== 'admin' || !f.health || f.health.level === 'ok') return [];
   const id = `factory-health:${f.id.slice(0, 16)}:${f.health.at}`;
-  return [{ id, kind: 'confirm', title: clip(`${f.name}: ${f.health.line}`, 500), detail: 'Fix it in Beluga on your Mac, under the factory.', from: clip(f.name, 100), askedAt: f.health.at, actions: gotIt(id) }];
+  return [{ id, kind: 'confirm', title: clip(`${f.name}: ${f.health.line}`, 500), detail: `Fix it on ${clip(f.name, 80)}’s page, in the Factories section of Beluga.`, from: clip(f.name, 100), askedAt: f.health.at, actions: gotIt(id) }];
 }

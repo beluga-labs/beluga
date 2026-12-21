@@ -24,6 +24,12 @@ export const currentPlaces = (): Place[] => buildPlaces(hereOf(), currentMachine
 /** Every place elsewhere as a computer (Runs on, routing), outside React. */
 export const currentPlaceMachines = (): MachineView[] => placeMachines(currentPlaces(), currentMachines());
 
+/**
+ * A place's name by its id, outside React: one of your computers or a factory you're in (BLG-1654).
+ * Undefined when it isn't known yet: say "that computer", never "your computer".
+ */
+export const placeNameOf = (id: string): string | undefined => currentPlaceMachines().find((m) => m.id === id)?.name;
+
 /** Every place, kept up to date. */
 export function usePlaces(home?: SocketClient): readonly Place[] {
   const { home: own } = useBeluga();
