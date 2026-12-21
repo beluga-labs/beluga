@@ -1,4 +1,6 @@
 import { type ReactElement, useEffect, useState } from 'react';
+import { formatBytes } from '@beluga/shared/format.js';
+import type { ArchivePreview } from '@beluga/workspaces/archive.js';
 import { familyWord, lossWords, threadsGo } from '@beluga/shared/threads.js';
 import type { DeleteLoss, DeletePlan } from '@beluga/workspaces/types.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
@@ -24,6 +26,8 @@ export interface FamilyNotice {
   readonly told: readonly string[];
   /** The git worktrees that go with an archive and have uncommitted files: what Commit & Archive commits. */
   readonly commits: readonly string[];
+  /** The worktrees that go and still have their folder: their .env changes and what runs in them are the dialog's to show. */
+  readonly worktrees: ReadonlyArray<{ readonly id: string; readonly name: string }>;
 }
 
 /**
@@ -35,7 +39,7 @@ export interface FamilyNotice {
 export function useFamilyNotice(picked: string | readonly string[], action: 'archive' | 'delete', own = false): FamilyNotice {
   const family = useApp((st) => {
     const f = threadFamily(st, picked, action);
-    const named = (ids: readonly string[]) => ids.flatMap((id) => findWorkspace(st.projects, id) ?? []).map((w) => ({ id: w.id, name: w.name, worktree: w.kind === 'worktree', changed: w.kind === 'worktree' && !w.plasticTask?.pendingMode ? (w.status?.changed ?? 0) : 0, plastic: Boolean(w.plasticTask) }));
+    const named = (ids: readonly string[]) => ids.flatMap((id) => findWorkspace(st.projects, id) ?? []).map((w) => ({ id: w.id, name: w.name, worktree: w.kind === 'worktree', live: w.kind === 'worktree' && !w.archived, changed: w.kind === 'worktree' && !w.plasticTask?.pendingMode ? (w.status?.changed ?? 0) : 0, plastic: Boolean(w.plasticTask) }));
     return { ...f, threads: named(f.ids), own: own ? named(typeof picked === 'string' ? [picked] : picked).filter((w) => w.worktree) : [] };
   }, sameDeep);
   const deleting = action === 'delete';
@@ -50,16 +54,24 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
   // Archive keeps uncommitted work in these as in one archived on its own, and the dialog says so as that one's does.
   const kept = deleting ? [] : family.threads.filter((t) => t.changed);
   const commits = kept.filter((t) => !t.plastic).map((t) => t.id);
+  const worktrees = family.threads.filter((t) => t.live).map(({ id, name }) => ({ id, name }));
+  const { answers: plans } = useChecks<ArchivePreview>(deleting ? [] : worktrees.map((t) => t.id), (api, id) => api.workspaces.archivePlan(id));
+  const planOf = (id: string): ArchivePreview | undefined => { const p = plans.get(id); return p === 'unknown' ? undefined : p; };
+  const freed = worktrees.reduce((n, t) => n + (planOf(t.id)?.dropBytes ?? 0), 0);
   const word = familyWord({ ...family, count: Math.max(2, family.count), worktrees: family.worktrees === family.count ? Math.max(2, family.count) : family.worktrees });
   const one = typeof picked === 'string' || picked.length === 1;
-  if (!family.count && !family.handmade.length && !asked.length) return { box: null, loses: false, word, checked: true, told: [], commits };
+  if (!family.count && !family.handmade.length && !asked.length) return { box: null, loses: false, word, checked: true, told: [], commits, worktrees };
   const hand = family.handmade.length;
   const box = (
     <div data-family-notice="">
       {family.count ? <p>{threadsGo(action, family, one).join(' ')}</p> : null}
+      {!deleting && worktrees.length ? (
+        <p>
+          Everything of yours in {worktrees.length === 1 ? 'it' : 'them'} is kept: uncommitted changes, new files, and ignored files like <code>.env</code>. Dependencies, builds and caches are cleared to save space{freed ? ` (${formatBytes(freed)} here)` : ''}, and the {worktrees.length === 1 ? 'folder goes' : 'folders go'}. Restoring brings {worktrees.length === 1 ? 'it' : 'them'} back.
+        </p>
+      ) : null}
       {kept.length ? (
         <>
-          <p>Everything of yours in them is kept, with the uncommitted work:</p>
           <ul className={s.subjects} data-family-kept="">
             {kept.map((t) => (
               <li key={t.id}>
@@ -69,6 +81,12 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
           </ul>
         </>
       ) : null}
+      {worktrees.flatMap((t) => {
+        const unlanded = planOf(t.id)?.unlanded;
+        return [
+          ...(unlanded ? [<p key={`${t.id}:unlanded`}><strong>{t.name}</strong>: {count(unlanded.count, 'changeset')} not merged into <code>{unlanded.into}</code> yet. {unlanded.count === 1 ? 'It stays' : 'They stay'} on the branch.</p>] : []),
+        ];
+      })}
       {losses.length ? (
         <>
           <p>
@@ -89,7 +107,7 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
       ) : null}
     </div>
   );
-  return { box, loses: losses.length > 0, word, checked: done, told: losses.map((t) => t.id), commits };
+  return { box, loses: losses.length > 0, word, checked: done, told: losses.map((t) => t.id), commits, worktrees };
 }
 
 /**
@@ -104,7 +122,7 @@ export function useDeletePlans(ids: readonly string[]): { readonly plans: Readon
 type Api = ReturnType<typeof useApi>;
 
 /** One question for each worktree, asked once the dialog opens: the map fills as answers come, and a late one still lands. */
-function useChecks<T extends DeleteLoss | DeletePlan | null>(ids: readonly string[], ask: (api: Api, id: string) => Promise<T | undefined>): { readonly answers: ReadonlyMap<string, T | 'unknown'>; readonly done: boolean } {
+function useChecks<T extends DeleteLoss | DeletePlan | ArchivePreview | null>(ids: readonly string[], ask: (api: Api, id: string) => Promise<T | undefined>): { readonly answers: ReadonlyMap<string, T | 'unknown'>; readonly done: boolean } {
   const api = useApi();
   const key = ids.join('\n');
   const [answers, setAnswers] = useState<ReadonlyMap<string, T | 'unknown'>>(new Map());

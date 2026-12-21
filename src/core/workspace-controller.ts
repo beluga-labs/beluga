@@ -2410,19 +2410,24 @@ export class WorkspaceController {
 
   /** Look for env changes before archiving/deleting, so the confirm dialog can offer to keep them. */
   async prepareRemoval(id: string): Promise<void> {
-    let changes: readonly EnvChange[] = [];
-    try {
-      changes = await this.deps.manager.envChanges(id, true);
-    } catch {
-      changes = [];
-    }
-    this.deps.store.dispatch({ type: 'env_changes', id, changes });
+    // The worktrees that go with a chat too: its dialog asks for them all.
+    await Promise.all(
+      [id, ...this.familyOf(id)].map(async (x) => {
+        const changes: readonly EnvChange[] = await this.deps.manager.envChanges(x, true).catch(() => []);
+        this.deps.store.dispatch({ type: 'env_changes', id: x, changes });
+      }),
+    );
   }
 
-  /** `removed`: keys taken out in the worktree go from the main folder's file too (you ticked it). */
-  async applyEnvBack(id: string, removed = false): Promise<void> {
+  /**
+   * `removed`: keys taken out in the worktree go from the main folder's file too (you ticked it).
+   * `listed`: only what prepareRemoval found. Of several worktrees going together, looking again
+   * would read the keys the first one brought as changes of the second, and put the old ones back.
+   */
+  async applyEnvBack(id: string, removed = false, listed = false): Promise<void> {
     try {
-      const n = await this.deps.manager.applyEnvBack(id, { removed });
+      const changes = listed ? this.deps.store.getState().envChanges[id] : undefined;
+      const n = await this.deps.manager.applyEnvBack(id, { removed, ...(changes ? { changes } : {}) });
       this.deps.toast(n ? `Copied env changes from ${n} file(s) into the main folder` : 'No env changes to copy', 'success');
     } catch (err) {
       this.deps.toast(`Couldn't copy env changes: ${errorText(err)}`, 'error');
