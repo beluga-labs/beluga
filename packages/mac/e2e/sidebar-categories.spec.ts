@@ -126,19 +126,40 @@ test.describe('with the setting on', () => {
     await unfold(page, 'Later');
     await expect(later).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('01-later-before-ask.png') });
-    // It asks while put off: Later wins, so it stays there with no Input (open it to see the ask).
+    // It asks while put off, in another chat's view: the bell keeps its notice already read, and
+    // nothing waits there for you (no pop-up, no count) till its time (BLG-74).
+    await page.getByRole('button', { name: /^Notifications/ }).first().click();
+    const centre = page.getByRole('dialog', { name: 'Notifications' });
+    const notice = centre.getByRole('region', { name: /^(Today|Earlier)$/ }).getByRole('listitem').filter({ hasText: /session store/ });
+    await expect(notice.first()).toBeVisible({ timeout: 60_000 });
+    await expect(centre.getByRole('region', { name: 'Waiting for you' }).filter({ hasText: /session store/ })).toHaveCount(0);
+    // Nor in the side panel's Needs you.
+    await expect(page.getByRole('button', { name: /A question in new-hero/ })).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath('02-bell-quiet-during-later.png') });
+    await page.keyboard.press('Escape');
+    // Later wins: it stays there with no Input (open it to see the ask).
     await later.click();
     await expect(page.getByRole('button', { name: /Signed cookies/ })).toBeVisible({ timeout: 60_000 });
     await expect(later).toBeVisible();
     await expect(later.locator('[data-status="need"]')).toHaveCount(0);
     await expect(inList(page, 'Inbox', 'new-hero')).toHaveCount(0);
-    await page.screenshot({ path: test.info().outputPath('02-asked-stays-in-later.png') });
+    await page.screenshot({ path: test.info().outputPath('03-asked-stays-in-later.png') });
     // Its time ends (Show Again Now): it comes back to the Inbox, still asking.
     await later.click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Show Again Now/ }).click();
     await expect(asked.locator('[data-status="need"]')).toHaveText('Input', { timeout: 15_000 });
-    await page.screenshot({ path: test.info().outputPath('03-back-in-inbox-with-input.png') });
+    await page.screenshot({ path: test.info().outputPath('04-back-in-inbox-with-input.png') });
     await answer();
+  });
+
+  test('Settings › Notifications › Mute chats in Later is on by default (BLG-74)', async ({ page }) => {
+    await page.keyboard.press('ControlOrMeta+,');
+    await page.getByRole('button', { name: 'Notifications', exact: true }).click();
+    const mute = page.getByRole('switch', { name: 'Mute chats in Later' });
+    await mute.scrollIntoViewIfNeeded();
+    await expect(mute).toHaveAttribute('aria-checked', 'true');
+    await page.screenshot({ path: test.info().outputPath('05-setting-mute-later.png') });
+    await page.keyboard.press('Escape');
   });
 
   test('settles a chat from its row, sends a message there and sees it in Working', async ({ page }) => {
