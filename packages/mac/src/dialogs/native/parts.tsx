@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog';
-import { type ReactNode, createContext, useContext, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AppState } from '@beluga/core/store.js';
 import { type MenuKind, menuSpec } from '@beluga/ui/menus.js';
 import { Icon, type IconName } from '../../components/Icon.js';
@@ -30,17 +30,13 @@ export interface SheetProps {
   readonly onReturn?: () => void;
 }
 
-/** A sheet opened from inside Settings (a factory's pane, BLG-1588): above the Settings window, not under it. */
-export const OverSettings = createContext(false);
-
 export function Sheet({ title, subtitle, icon, badge, close, footer, children, wide, className, onReturn }: SheetProps) {
-  const over = useContext(OverSettings);
   return (
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : close())}>
       <Dialog.Portal>
-        <Dialog.Overlay className={cx(s.overlay, over && s.overSettingsBack)} />
+        <Dialog.Overlay className={s.overlay} />
         <Dialog.Content
-          className={cx(s.sheet, wide && s.wide, over && s.overSettings, className)}
+          className={cx(s.sheet, wide && s.wide, className)}
           aria-describedby={undefined}
           onKeyDown={(e) => {
             const t = e.target as HTMLElement;

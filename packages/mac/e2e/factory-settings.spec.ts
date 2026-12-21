@@ -91,3 +91,34 @@ test('a factory’s people and settings in Settings, its card under friends, and
   await expect(page.locator('[data-factory-settings]')).toBeVisible();
   await expect(page.locator('[data-factory-page]')).toHaveCount(0);
 });
+
+test('a sheet opened from a factory’s pane is above Settings and takes clicks, typing and Escape', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await join(page);
+  await openComputers(page);
+  await page.locator('[data-factory]').getByRole('button', { name: 'Settings…' }).click();
+  const pane = page.locator('[data-factory-settings]');
+  await expect(pane).toBeVisible();
+
+  await pane.getByRole('button', { name: 'Add…' }).first().click();
+  const sheet = page.getByRole('dialog', { name: /Own Sign-Ins and Models$/ });
+  await expect(sheet).toBeVisible();
+  // Nothing (its own backdrop, Settings) sits over the sheet: the topmost element at its centre is inside it.
+  const onTop = await sheet.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!hit && el.contains(hit);
+  });
+  expect(onTop).toBe(true);
+  // Real clicks and typing (no force): they fail if anything covers the sheet.
+  const model = sheet.getByRole('textbox', { name: 'Model' });
+  await model.click();
+  await model.fill('qwen3-coder:30b');
+  await expect(model).toBeFocused();
+  await expect(model).toHaveValue('qwen3-coder:30b');
+  // Escape closes only the sheet; Settings stays on the factory's pane.
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(pane).toBeVisible();
+});

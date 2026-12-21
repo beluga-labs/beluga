@@ -418,10 +418,19 @@
   background: color-mix(in srgb, var(--error) 88%, black);
 }
 
-/* A sheet opened from inside Settings (BLG-1588): Settings is 44/45, pop-ups 90. */
-.overSettingsBack {
-  z-index: 46;
+/*
+ * .overlay composes sheet.module.css's, which rises to 48 while Settings is open, 85 over the welcome
+ * and 88 over Settings opened from the welcome. A sheet (and an alert) must stay above its own
+ * overlay there too, or the overlay covers it: grey, and no clicks or typing reach it.
+ */
+:global(body:has([data-settings-window])) .sheet {
+  z-index: 49;
 }
-.overSettings {
-  z-index: 47;
+:global(body:has([data-welcome])) .sheet,
+:global(body:has([data-welcome])) .alert {
+  z-index: 86;
+}
+:global(body:has([data-settings-window][data-over-welcome])) .sheet,
+:global(body:has([data-settings-window][data-over-welcome])) .alert {
+  z-index: 89;
 }
