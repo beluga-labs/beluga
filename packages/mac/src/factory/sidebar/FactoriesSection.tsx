@@ -12,6 +12,7 @@ import { RemoteWorkRow } from '../../machines/RemoteRows.js';
 import { PresenceDot } from '../../network/Avatars.js';
 import { factoryLine, roleWord } from '../join/factory-words.js';
 import { InviteSheet } from '../page/InviteSheet.js';
+import { openFactoryJoin } from '../join/join-sheet.js';
 import { meOn } from '@beluga/shared/factory.js';
 import { openFactorySettings } from '../settings/open-settings.js';
 import { FACTORIES_SECTION, type FactoryGroup, type FactoryRow, factoryFoldKey, factoryGroupsOf, othersOpen, othersOpenKey, presenceLine, toggled } from './factory-groups.js';
@@ -20,18 +21,19 @@ import { useSidebarWork } from './use-sidebar-work.js';
 /**
  * The sidebar's Factories section (BLG-1629): one group per factory you're in, between Projects and
  * your friends. A group is the factory's work: yours (Mine), then other members' (Others', folded
- * until you open it). Invite and Settings are behind its •••. Nothing while you're in no factory.
+ * until you open it). Invite and Settings are behind its •••. The section's + joins one; in no factory, a quiet Join row (BLG-1638).
  */
 export function FactoriesSection() {
   const { factories, factorySources, marks } = useSidebarWork();
   const groups = useMemo(() => factoryGroupsOf(factories, factorySources, marks, factoryMachineId), [factories, factorySources, marks]);
-  if (!groups.length) return null;
+  const join = <IconButton size="small" icon="plus" label="Join a Factory" onClick={() => openFactoryJoin()} />;
   return (
-    <Section id={FACTORIES_SECTION} title="Factories">
+    <Section id={FACTORIES_SECTION} title="Factories" action={join}>
       <div role="group" aria-label="Factories">
         {groups.map((g) => (
           <FactoryGroupView key={g.factory.id} group={g} />
         ))}
+        {groups.length ? null : <Row className={side.hintRow} icon={<Icon name="factory" size={13} />} label="Join a Factory…" detail="A computer your team works on together. Open an invite link, or join with one here." onClick={() => openFactoryJoin()} data-factory-join />}
       </div>
     </Section>
   );
@@ -76,7 +78,8 @@ function FactoryGroupView({ group }: { readonly group: FactoryGroup }) {
                   <IconButton size="small" icon="more" label={`More for ${factory.name}`} onClick={(e) => e.stopPropagation()} />
                 </ActionsDropdown>
               </span>
-              <span data-factory-presence title={presence}>
+              {/* side.status: a grid cell centred on the row's line, as other rows' trailing dots (an inline span sat on the text's baseline). */}
+              <span className={side.status} data-factory-presence title={presence}>
                 <PresenceDot state={factory.online ? 'online' : 'offline'} size={7} label={presence} />
               </span>
             </>

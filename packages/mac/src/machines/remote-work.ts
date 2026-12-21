@@ -70,7 +70,7 @@ export interface RemoteSource {
 
 /**
  * Each computer's source: its snapshot as last kept, live while its screen is open. `machines` holds
- * your computers and the factories you're in (runs-on-model.ts withFactories): a member's factory is
+ * your computers and the factories you're in (the place model, src/shared/places.ts): a member's factory is
  * never one of their computers, and without it here the work they start there shows nowhere.
  */
 export function sourcesOf(machines: readonly MachineView[], kept: ReadonlyMap<string, { readonly snapshot: RemoteSnapshot; readonly at: number }>, live: (id: string) => boolean): RemoteSource[] {
