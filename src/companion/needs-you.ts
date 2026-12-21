@@ -682,6 +682,11 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
   ];
 }
 
+/** What waits for you now, in no order: allNeeds less what's in Later till its time (BLG-74). The phone's Needs You and the Mac's bell. */
+export function neededNow(state: DomainState): NeedsYou[] {
+  return allNeeds(state).filter((n) => !inLater(state, n));
+}
+
 /**
  * What a phone hears of as new: what waits for you and wasn't `seen` before (none on the first call,
  * when nothing is news). One in Later counts as seen, so its time ending replays nothing (BLG-74).
@@ -705,7 +710,7 @@ export const needMatches = (id: string, need: string): boolean => id === need ||
  * decisions. What's in Later waits for its time (BLG-74), except `withLater`: inside its own chat.
  */
 export function needsYou(state: DomainState, opts: { readonly withLater?: boolean } = {}): NeedsYou[] {
-  const items = opts.withLater ? allNeeds(state) : allNeeds(state).filter((n) => !inLater(state, n));
+  const items = opts.withLater ? allNeeds(state) : neededNow(state);
   // Oldest first; what has no time (Claude's questions) counts as just asked.
   const at = (n: NeedsYou): number => n.askedAt ?? Number.MAX_SAFE_INTEGER;
   return items.sort((a, b) => at(a) - at(b)).slice(0, 50);
