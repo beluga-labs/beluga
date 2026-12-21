@@ -4,6 +4,7 @@ import { toast, useBeluga } from '../../lib/beluga.js';
 import { currentFactories, refreshFactories, runFactoryAction } from '../join/factories.js';
 import { changeOf } from '../item/optimistic.js';
 import { meOn } from '@beluga/shared/factory.js';
+import { sayFactory } from './said.js';
 import type { FactoryView } from '@beluga/shared/factory.js';
 
 type FactoryMethod = Extract<Method, `factory.${string}`>;
@@ -19,14 +20,26 @@ export function useFactoryCall(): (method: FactoryMethod, args: readonly unknown
     async (method, args, said) => {
       const fid = String(args[0]);
       const factory = currentFactories().find((f) => f.id === fid);
+      let refused: string | undefined;
       const answer = await runFactoryAction(client, fid, changeOf(method, args, factory ? meOn(factory) : undefined), async () => {
-        const v = await client.call(method, ...(args as []));
-        // A Beluga that is the factory itself has no link to push on: read its list here.
-        await refreshFactories(client);
-        // A call that answers nothing still worked.
-        return v ?? true;
+        try {
+          const v = await client.call(method, ...(args as []));
+          // A Beluga that is the factory itself has no link to push on: read its list here.
+          await refreshFactories(client);
+          // A call that answers nothing still worked.
+          return v ?? true;
+        } catch (err) {
+          refused = err instanceof Error ? err.message : String(err);
+          throw err;
+        }
       });
-      if (answer !== undefined && said) toast(client, said, 'success');
+      // Said where it was done too (BLG-1672): the window draws no toasts since BLG-1411.
+      const name = factory?.name ?? 'The factory';
+      if (answer === undefined) sayFactory(fid, refused || `${name} didn’t answer in time, so nothing changed. Check that it’s online, then try again.`, 'error');
+      else if (said) {
+        toast(client, said, 'success');
+        sayFactory(fid, said, 'success');
+      }
       return answer;
     },
     [client],

@@ -11,6 +11,7 @@ import { SetupSheet } from './setup.js';
 import { UpdateSheet } from './update-sheet.js';
 import { UpkeepSheet } from './upkeep.js';
 import { useFactoryCall } from './use-factory-call.js';
+import { FactorySaidLine } from './said.js';
 import s from '../../dialogs/settings.module.css';
 import p from './page.module.css';
 
@@ -137,6 +138,7 @@ function RunnersSheet({ factory, close }: { readonly factory: FactoryView; reado
   return (
     <Sheet title={`${factory.name}’s Own Models`} subtitle="What anyone’s work there can run with besides an account. Accounts are in Accounts." icon="key" close={close} wide>
       <div className={p.stack}>
+        <FactorySaidLine factory={factory.id} />
         <div className={p.list} role="list" aria-label="Runners">
           {factory.runners.length ? (
             factory.runners.map((r) => (
