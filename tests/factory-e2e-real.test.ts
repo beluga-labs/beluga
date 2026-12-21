@@ -73,17 +73,11 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
 
   it('join: the member joins with the invite and sees the factory', async () => {
     mia = await memberDaemon('Mia');
-    // A Beluga that just started may not see the factory on the network yet: try again, as a person would.
-    const tries: string[] = [];
-    const joined = await poll(async () => {
-      const r = (await mia.client.call('factory.join', factory.link)) as { ok: boolean; error?: string };
-      if (r.error) tries.push(r.error);
-      return r.ok ? r : undefined;
-    }, 90_000, 3000).catch((err: unknown) => {
-      throw new Error(`${String(err)}\n${tries.join('\n')}\n── factory log:\n${factoryLog(factory)}\n── Mia's log:\n${mia.log()}`);
-    });
-    expect(joined.ok).toBe(true);
-    process.stdout.write(`joined after ${tries.length} refusals\n`);
+    // One Join, as a person clicks it once: it gets through the first time (BLG-1692).
+    const t0 = Date.now();
+    const joined = (await mia.client.call('factory.join', factory.link)) as { ok: boolean; error?: string };
+    if (!joined.ok) throw new Error(`${joined.error}\n── factory log:\n${factoryLog(factory)}\n── Mia's log:\n${mia.log()}`);
+    process.stdout.write(`Mia joined in ${Math.round((Date.now() - t0) / 1000)} s\n`);
     const view = await poll(async () => ((await mia.client.call('factory.list')) as FactoryView[]).find((f) => f.name === 'Lucebox'));
     fid = view.id;
     expect(view.you.role).toBe('admin');
@@ -257,17 +251,12 @@ describe.skipIf(!real)('three members on one factory', { retry: 0 }, () => {
 
   it('three join: Alice from the setup’s invite, Bob and Carol from hers; each is themselves there', async () => {
     factory = await guidedFactory('Teambox');
+    // One Join each, as a person clicks it once (BLG-1692).
     const join = async (m: Member, link: string): Promise<void> => {
       const t0 = Date.now();
-      const tries: string[] = [];
-      await poll(async () => {
-        const r = (await m.client.call('factory.join', link)) as { ok: boolean; error?: string };
-        if (!r.ok) tries.push(`${Math.round((Date.now() - t0) / 1000)}s ${r.error ?? ''}`);
-        return r.ok;
-      }, 120_000, 3000).catch((err: unknown) => {
-        throw new Error(`${m.name} didn't join: ${String(err)}\n${tries.join('\n')}\n── factory log:\n${factoryLog(factory)}`);
-      });
-      process.stdout.write(`${m.name} joined in ${Math.round((Date.now() - t0) / 1000)} s after ${tries.length} refusals: ${tries.join(' | ').slice(0, 400)}\n`);
+      const r = (await m.client.call('factory.join', link)) as { ok: boolean; error?: string };
+      if (!r.ok) throw new Error(`${m.name} didn't join: ${r.error}\n── factory log:\n${factoryLog(factory)}\n── ${m.name}'s log:\n${m.log()}`);
+      process.stdout.write(`${m.name} joined in ${Math.round((Date.now() - t0) / 1000)} s\n`);
     };
     people.alice = await memberDaemon('Alice');
     await join(people.alice, factory.link);
@@ -277,7 +266,8 @@ describe.skipIf(!real)('three members on one factory', { retry: 0 }, () => {
     await join(people.bob, ((await people.alice.client.call('factory.invite', fid)) as { link: string }).link);
     await join(people.carol, ((await people.alice.client.call('factory.invite', fid)) as { link: string }).link);
     for (const k of ['alice', 'bob', 'carol'] as const) doors[k] = await door(people[k], fid);
-    const ids = await Promise.all([peerOf(people.alice), peerOf(people.bob), peerOf(people.carol)]);
+    // Each one's view names them once their link is up.
+    const ids = await Promise.all([people.alice, people.bob, people.carol].map((m) => poll(async () => (await viewOf(m))?.you.peerId, 30_000)));
     expect(new Set(ids).size).toBe(3);
     const members = await poll(async () => {
       const list = (await viewOf(people.alice)).members;
