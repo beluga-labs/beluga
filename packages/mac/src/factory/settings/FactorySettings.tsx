@@ -61,7 +61,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
     void call('factory.leave', [factory.id], `You left ${factory.name}.`);
   };
   const more: ActionItem[] = [
-    { label: 'Show Its Work', icon: 'rows', onSelect: () => (setFactoryPane(undefined), showFactoryWork(ui, factory.id)) },
+    { label: 'Show in Sidebar', icon: 'rows', onSelect: () => (setFactoryPane(undefined), showFactoryWork(ui, factory.id)) },
     ...(admin ? [{ label: 'Rename…', icon: 'pencil' as const, onSelect: () => setSheet('rename') }, { label: `Update Beluga on ${factory.name}`, icon: 'download' as const, onSelect: () => void call('factory.update', [factory.id], `${factory.name} is updating.`) }] : []),
     { label: `Leave ${factory.name}…`, icon: 'x', danger: true, separate: true, onSelect: () => setLeaving(true) },
   ];

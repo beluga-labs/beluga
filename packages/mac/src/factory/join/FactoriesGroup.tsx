@@ -4,7 +4,8 @@ import { Alert } from '../../components/Alert.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
 import { Button, IconButton } from '../../components/ui.js';
-import { Group } from '../../dialogs/settings-controls.js';
+import { Group, Row, Switch } from '../../dialogs/settings-controls.js';
+import { setPrefs, usePrefs } from '../../lib/prefs.js';
 import { toast, useBeluga } from '../../lib/beluga.js';
 import { setFactoryPane } from '../settings/open-settings.js';
 import { AvatarStack } from '../../network/Avatars.js';
@@ -24,6 +25,7 @@ import f from './factory.module.css';
 export function FactoriesGroup() {
   const factories = useFactories();
   const [setUp, setSetUp] = useState(false);
+  const withMine = usePrefs().factoryWorkWithMine;
   if (!factories.length) return null;
   const more: ActionItem[] = [
     { label: 'Join a Factory…', icon: 'plus', onSelect: () => openFactoryJoin() },
@@ -41,6 +43,10 @@ export function FactoriesGroup() {
       {factories.map((x) => (
         <FactoryRow key={x.id} factory={x} />
       ))}
+      {/* Off, a factory's work is only under Factories in the sidebar, so your own lists stay yours (BLG-1629). */}
+      <Row label="Show factory work with my own" detail="Your chats and worktrees on a factory also in Chats and Projects. They are always under Factories in the sidebar.">
+        <Switch label="Show factory work with my own" on={withMine} onChange={(on) => setPrefs({ factoryWorkWithMine: on })} />
+      </Row>
     </Group>
   );
 }

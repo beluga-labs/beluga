@@ -11,7 +11,6 @@ import { makeActions, useActions } from '../lib/actions.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { machineClientOf, machineUiOf } from './pane-clients.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
-import { showFactoryWork } from '../factory/sidebar/show-work.js';
 import { openFactorySettings } from '../factory/settings/open-settings.js';
 import { MachineMark } from './MachineMark.js';
 import { onMachine, paneOf } from './pane-model.js';
@@ -82,13 +81,8 @@ export function RemoteWorkRow({ t, indent, mark }: { t: Tagged<RemoteWorkspace>;
   const said = signal.tip || git?.label;
   const open = (): void => actions.run({ type: 'view', view: onMachine(t.machine.id, { kind: 'workspace', id: t.item.id, tab: 'chat' }) });
   const { ui } = useBeluga();
-  // The factory's mark's menu (BLG-1588): its work in the sidebar, and its settings.
-  const factory: ActionItem[] | undefined = mark
-    ? [
-        { label: 'Show Its Work', icon: 'rows', separate: true, onSelect: () => showFactoryWork(ui, mark.factory) },
-        { label: `${mark.factoryName} Settings…`, icon: 'gear', onSelect: () => openFactorySettings(ui, mark.factory) },
-      ]
-    : undefined;
+  // The factory's settings (BLG-1588); its work is its group under Factories (BLG-1629).
+  const factory: ActionItem[] | undefined = mark ? [{ label: `${mark.factoryName} Settings…`, icon: 'gear', separate: true, onSelect: () => openFactorySettings(ui, mark.factory) }] : undefined;
   return (
     <ActionsContext items={() => remoteItems(t, open, factory)}>
       <Row

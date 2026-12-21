@@ -1,8 +1,9 @@
 import { expect, test, type Page } from './fixtures.js';
 
 /**
- * A factory's work in the sidebar with your own (BLG-1587), against the demo's factory scene: after
- * joining build-box, your chats and worktrees there sit in Chats and under their projects with the
+ * A factory's work in the sidebar (BLG-1587, BLG-1629), against the demo's factory scene: after
+ * joining build-box, it has a group under Factories with yours and others' folded. With Show Factory
+ * Work With My Own on, your chats and worktrees there also sit in Chats and under their projects with the
  * factory's mark; Everyone's adds the others' with their avatar and a hand or a lock; the filter
  * narrows to one place or person, and Group By regroups the same rows. No factory page with tabs.
  */
@@ -30,8 +31,37 @@ async function pick(page: Page, group: string, option: string): Promise<void> {
   await page.keyboard.press('Escape');
 }
 
-test('a factory’s chats and worktrees in the sidebar, filtered and grouped, light and dark', async ({ page }) => {
+test('a factory in its own Factories section: yours, then others’ folded, never under friends, light and dark', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await join(page);
+  const side = sidebar(page);
+  const group = side.locator('[data-factory-group]');
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    // Mine by default: yours there, no one else's, and none of it in your own Chats or Projects.
+    await expect(group.locator('[data-factory-row]').first()).toBeVisible({ timeout: 30_000 });
+    await expect(group.locator('[data-factory-row] [data-owner]')).toHaveCount(0);
+    await expect(side.locator('[data-factory-row]')).toHaveCount(await group.locator('[data-factory-row]').count());
+    await page.screenshot({ path: shot(`10-section-mine-${scheme}`) });
+    // Others': folded with a count, then the others' with their avatars.
+    const others = side.locator('[data-factory-others]');
+    await expect(others).toHaveAttribute('aria-expanded', 'false');
+    await others.click();
+    await expect(group.locator('[data-factory-row] [data-owner]').first()).toBeVisible();
+    await page.screenshot({ path: shot(`11-section-others-${scheme}`) });
+    await others.click();
+  }
+});
+
+/** Show factory work with my own (BLG-1629): on, a factory's rows are in your own lists too, as before. */
+test('with the setting on, a factory’s chats and worktrees in your own lists, filtered and grouped, light and dark', async ({ page }) => {
   test.setTimeout(240_000);
+  await page.addInitScript(() => {
+    const key = 'beluga.prefs.v1';
+    const saved = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>;
+    localStorage.setItem(key, JSON.stringify({ ...saved, factoryWorkWithMine: true }));
+  });
   await page.goto('/');
   await join(page);
   for (const scheme of ['light', 'dark'] as const) {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { HERE, ME, MINE_ONLY, type PlaceFilter, factoryListItems, factorySource, groupRows, hereShows, peopleOf, placeFilterOn, placeShows } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
+import { FACTORIES_SECTION, factoryFoldKey, factoryGroupsOf, factoryPresence, othersOpen, othersOpenKey, ownListSources, presenceLine, toggled } from '../packages/mac/src/factory/sidebar/factory-groups.js';
 import { remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
 import { factoryMachineId, withFactories } from '../packages/mac/src/machines/runs-on-model.js';
 
@@ -153,5 +154,45 @@ describe('a member’s factory in the sidebar, with no computer of their own', (
     expect(marks.get('c-new')).toMatchObject({ person: ME, place: FACTORY, factoryName: 'build-box' });
     expect(remoteWorkIn({ name: 'bob-api' }, [source]).map((t) => t.item.id)).toEqual(['c-mine', 'w-mia']);
     for (const filter of [MINE_ONLY, { ...MINE_ONLY, place: FACTORY }]) expect(placeShows(filter, marks.get('c-new')!)).toBe(true);
+  });
+});
+
+describe('the sidebar’s Factories section (BLG-1629)', () => {
+  const full = { ...factory, online: true } as unknown as FactoryView;
+  const { source, marks: byId } = factorySource(src, factory, YOU);
+  const marks = new Map([...byId].map(([id, m]) => [`${BOX}/${id}`, m]));
+  const [group] = factoryGroupsOf([full], [source], marks, factoryMachineId);
+
+  it('splits a factory’s chats and worktrees into yours and other members’', () => {
+    expect(group!.mine.map((r) => r.item.id).sort()).toEqual(['c-mine', 'c-new']);
+    expect(group!.others.map((r) => r.item.id)).toEqual(['w-mia', 'w-private']);
+    expect(group!.others.every((r) => r.mark?.person === MIA)).toBe(true);
+  });
+
+  it('keeps a factory with no screen open yet, empty', () => {
+    expect(factoryGroupsOf([full], [], marks, factoryMachineId)).toEqual([{ factory: full, mine: [], others: [] }]);
+  });
+
+  it('leaves factories out of your own lists unless you ask for them there', () => {
+    const mini = { ...src, machine: { ...box, id: MINI } };
+    const isFactory = (id: string): boolean => id === BOX;
+    expect(ownListSources([source, mini], isFactory, false).map((s) => s.machine.id)).toEqual([MINI]);
+    expect(ownListSources([source, mini], isFactory, true).map((s) => s.machine.id)).toEqual([BOX, MINI]);
+  });
+
+  it('folds Others’ until opened, and remembers each factory’s folds apart', () => {
+    expect(othersOpen([], FACTORY)).toBe(false);
+    const opened = toggled([], othersOpenKey(FACTORY));
+    expect(othersOpen(opened, FACTORY)).toBe(true);
+    expect(othersOpen(opened, 'other-factory')).toBe(false);
+    expect(toggled(opened, othersOpenKey(FACTORY))).toEqual([]);
+    expect(new Set([FACTORIES_SECTION, factoryFoldKey(FACTORY), othersOpenKey(FACTORY)]).size).toBe(3);
+  });
+
+  it('counts you online while the factory is, even when its member list says otherwise', () => {
+    const stale = { name: 'lucebox', online: true, members: [{ ...factory.members[0]!, online: false }] };
+    expect(factoryPresence(stale, YOU)).toEqual({ online: 1, total: 1 });
+    expect(presenceLine(stale, YOU)).toBe('1 of 1 online');
+    expect(presenceLine({ ...stale, online: false }, YOU)).toBe('lucebox is offline');
   });
 });
