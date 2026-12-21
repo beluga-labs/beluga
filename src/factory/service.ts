@@ -501,6 +501,11 @@ export class FactoryHere {
     return { ...v, ...(this.door.address ? { address: this.door.address } : {}), tailscale: down ? 'down' : 'up', ...(down && !v.problem ? { problem: TAILSCALE_DOWN } : {}) };
   }
 
+  /** Who the asker is here: the member asking, or for the factory's own terminal its first admin. */
+  private youHere(by: string | undefined): string | undefined {
+    return by ?? this.members.admins()[0]?.peerId;
+  }
+
   /** The factory as the asking member sees it. */
   view(): FactoryView {
     const by = askerPeer();
@@ -515,8 +520,9 @@ export class FactoryHere {
       icon: this.file().icon,
       online: true,
       version: this.opts.version.slice(0, 40),
-      // Your own peer id here (BLG-1625): the app's Mine and whose each item is go by it, not by its own network id.
-      you: { ...(by ? { peerId: by } : {}), role, signIns: [] },
+      // Your own peer id here (BLG-1625, BLG-1636): every Mine and owner check reads it (meOn), never the app's own network id.
+      // The factory's own terminal acts as its first admin (admin()), so it is that admin here too.
+      you: { ...(this.youHere(by) ? { peerId: this.youHere(by)! } : {}), role, signIns: [] },
       // Online: linked to this factory now (its askers), or the member asking through their link. Counts come from the queue (runs-here.ts).
       members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: m.peerId === by || askers[m.peerId] === true, running: 0, queued: 0 })),
       items: this.items(by),

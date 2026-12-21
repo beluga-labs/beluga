@@ -5,14 +5,14 @@ import { IconButton, cx } from '../../components/ui.js';
 import { Row, Section } from '../../layout/sidebar-parts.js';
 import side from '../../layout/Sidebar.module.css';
 import pg from '../../layout/project-groups.module.css';
-import { useApp, useBeluga } from '../../lib/beluga.js';
+import { useBeluga } from '../../lib/beluga.js';
 import { setPrefs, usePrefs } from '../../lib/prefs.js';
 import { factoryMachineId } from '../../machines/runs-on-model.js';
 import { RemoteWorkRow } from '../../machines/RemoteRows.js';
 import { PresenceDot } from '../../network/Avatars.js';
 import { factoryLine, roleWord } from '../join/factory-words.js';
 import { InviteSheet } from '../page/InviteSheet.js';
-import { youIn } from '../page/page-model.js';
+import { meOn } from '@beluga/shared/factory.js';
 import { openFactorySettings } from '../settings/open-settings.js';
 import { FACTORIES_SECTION, type FactoryGroup, type FactoryRow, factoryFoldKey, factoryGroupsOf, othersOpen, othersOpenKey, presenceLine, toggled } from './factory-groups.js';
 import { useSidebarWork } from './use-sidebar-work.js';
@@ -41,11 +41,10 @@ function FactoryGroupView({ group }: { readonly group: FactoryGroup }) {
   const { factory, mine, others } = group;
   const { ui } = useBeluga();
   const { folded } = usePrefs();
-  const self = useApp((st) => st.network.self?.peerId);
   const [inviting, setInviting] = useState(false);
   const shut = folded.includes(factoryFoldKey(factory.id));
   const othersShown = othersOpen(folded, factory.id);
-  const presence = presenceLine(factory, youIn(factory, self));
+  const presence = presenceLine(factory, meOn(factory));
   const toggle = (key: string): void => setPrefs({ folded: toggled(folded, key) });
   const menu: ActionItem[] = [
     ...(factory.you.role === 'admin' ? [{ label: 'Invite People…', icon: 'plus' as const, onSelect: () => setInviting(true) }] : []),

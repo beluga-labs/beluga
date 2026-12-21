@@ -1,5 +1,5 @@
 import type { FactoryView, RunsWith } from '../shared/factory.js';
-import { AGENTS, lockLine, maySee, mayWork } from '../shared/factory.js';
+import { AGENTS, lockLine, maySee, mayWork, meOn } from '../shared/factory.js';
 import type { FactoryItemView, FactoryQueueView, FactoryRunsWithView, PhoneFactoryView } from './protocol.js';
 
 /**
@@ -18,7 +18,7 @@ export function phoneFactories(factories: readonly FactoryView[] | undefined): P
 
 function phoneFactory(f: FactoryView): PhoneFactoryView {
   // An older daemon leaves your peer id out: then nothing there is yours (never the factory's own, whose owner is '').
-  const me = f.you.peerId ?? '-';
+  const me = meOn(f) ?? '-';
   const admin = f.you.role === 'admin';
   const nameOf = (peer: string): string => (peer === me ? 'You' : (f.members.find((m) => m.peerId === peer)?.name ?? 'The factory'));
   const runsWith = runsWithOf(f);

@@ -478,6 +478,16 @@ export interface FactoryState {
 /** Whether this Beluga is in at least one factory: the one check every factory screen and feature asks. */
 export const inFactory = (state: FactoryState | undefined): boolean => (state?.factories?.length ?? 0) > 0;
 
+/**
+ * Who you are on this factory (BLG-1636): its own id for you, as its view says. Every Mine and owner
+ * check on factory data reads this, never this app's own network id (a member's Mac and their
+ * identity there can differ). An older factory that leaves it out: nobody is you there.
+ */
+export const meOn = (f: Pick<FactoryView, 'you'>): string | undefined => f.you.peerId;
+
+/** Whether an item's owner is you on this factory. */
+export const isMineOn = (f: Pick<FactoryView, 'you'>, owner: string | undefined): boolean => owner !== undefined && owner === meOn(f);
+
 /** The factory's members' roles you may change: only an admin, and never the last admin's own. */
 export function mayChangeRole(view: Pick<FactoryView, 'you' | 'members'>, target: string, to: Role): boolean {
   if (view.you.role !== 'admin') return false;

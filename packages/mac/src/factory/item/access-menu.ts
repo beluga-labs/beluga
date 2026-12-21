@@ -20,7 +20,7 @@ export const ACCESS_HINT: Readonly<Record<Access, string>> = {
 export interface AccessSide {
   readonly factory: Pick<FactoryView, 'you' | 'members'>;
   readonly item: Pick<FactoryItem, 'owned'>;
-  /** Your peer id on the factory (`youIn`: the factory's own `you.peerId`, never this app's network id). */
+  /** Your peer id on the factory (`meOn`: the factory's own `you.peerId`, never this app's network id). */
   readonly you: string | undefined;
 }
 

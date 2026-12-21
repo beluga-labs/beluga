@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FactoryItem, FactoryView } from '../src/shared/factory.js';
 import { CHOICE_HOLD_MS, accessControl, accessMenu, answeredAccess, shownAccess } from '../packages/mac/src/factory/item/access-menu.js';
-import { youIn } from '../packages/mac/src/factory/page/page-model.js';
+import { meOn } from '../src/shared/factory.js';
 
 /** The Open / Claimed / Private control above a factory item: who may change it, and on which peer id. */
 
@@ -18,7 +18,7 @@ const view = (you: FactoryView['you']): Pick<FactoryView, 'you' | 'members'> => 
 describe('the access control above a factory item', () => {
   it('lets its owner change it, found by the factory’s own peer id rather than this app’s network id', () => {
     const factory = view({ peerId: OWNER, role: 'member', signIns: [] });
-    const you = youIn(factory, NETWORK_ID);
+    const you = meOn(factory);
     expect(you).toBe(OWNER);
     expect(accessControl({ factory, item: { owned }, you }).mayChange).toBe(true);
   });

@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
 import type { Method } from '@beluga/ipc/api.js';
-import { toast, useApp, useBeluga } from '../../lib/beluga.js';
+import { toast, useBeluga } from '../../lib/beluga.js';
 import { refreshFactories } from '../join/factories.js';
-import { youIn } from './page-model.js';
+import { meOn } from '@beluga/shared/factory.js';
 import type { FactoryView } from '@beluga/shared/factory.js';
 
 type FactoryMethod = Extract<Method, `factory.${string}`>;
@@ -32,8 +32,7 @@ export function useFactoryCall(): (method: FactoryMethod, args: readonly unknown
 
 /** Your peer id in a factory. */
 export function useYouIn(view: FactoryView): string | undefined {
-  const self = useApp((st) => st.network.self?.peerId);
-  return youIn(view, self);
+  return meOn(view);
 }
 
 /** A member's name by peer id ("Someone" once they left). */

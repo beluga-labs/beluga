@@ -4,7 +4,7 @@ import type { FactoryView } from '../src/shared/factory.js';
 import { HERE, ME, MINE_ONLY, type PlaceFilter, factoryListItems, factorySource, groupRows, hereShows, peopleOf, placeFilterOn, placeShows } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
 import { FACTORIES_SECTION, factoryFoldKey, factoryGroupsOf, factoryPresence, othersOpen, othersOpenKey, ownListSources, presenceLine, toggled } from '../packages/mac/src/factory/sidebar/factory-groups.js';
 import { remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
-import { youIn } from '../packages/mac/src/factory/page/page-model.js';
+import { meOn } from '../src/shared/factory.js';
 import { factoryMachineId, withFactories } from '../packages/mac/src/machines/runs-on-model.js';
 
 /**
@@ -205,7 +205,7 @@ describe('a member’s factory chats stay in the sidebar once the factory lists 
   const [only] = sourcesOf(machines, kept, () => true);
   const listed = { ...factory, items: factory.items.filter((it) => it.item.id === 'c-mine').map((it) => ({ ...it, project: undefined })) };
   const mine = (f: typeof factory, self: string | undefined): boolean => {
-    const { marks } = factorySource(only!, f, youIn({ you: { role: 'member', signIns: [], ...(f === listed ? { peerId: YOU } : {}) }, members: f.members }, self));
+    const { marks } = factorySource(only!, f, meOn({ you: { role: 'member', signIns: [], ...(f === listed ? { peerId: YOU } : {}) } }));
     return placeShows(MINE_ONLY, marks.get('c-mine')!);
   };
 
@@ -228,7 +228,7 @@ describe('a member’s factory chat as the factory really sends it (project "Cha
   };
 
   it('is in Chats, yours, under Mine', () => {
-    const { source, marks } = factorySource(only!, sent, youIn(sent, 'this-macs-network-id'));
+    const { source, marks } = factorySource(only!, sent, meOn(sent));
     expect(remoteChats([source]).map((t) => t.item.id)).toEqual(['c-gpu']);
     expect(placeShows(MINE_ONLY, marks.get('c-gpu')!)).toBe(true);
   });

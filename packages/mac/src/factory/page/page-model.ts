@@ -6,8 +6,6 @@ import type { FactoryView, QueueItem, Runner, RunsWith } from '@beluga/shared/fa
  */
 
 
-/** Your peer id there: what the factory says, else the member whose id is this Beluga's on the network. */
-export const youIn = (view: Pick<FactoryView, 'you' | 'members'>, self: string | undefined): string | undefined => view.you.peerId ?? view.members.find((m) => m.peerId === self)?.peerId;
 
 /** The queue as the page groups it: running now, waiting (in their places), finished since yesterday. */
 export function queueGroups(queue: readonly QueueItem[], now: number): { running: QueueItem[]; waiting: QueueItem[]; finished: QueueItem[] } {
