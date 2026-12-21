@@ -39,7 +39,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
   // A lean run on a local endpoint (lean-run.ts): no graphs or views, no threads, the short room brief.
   const lean = Boolean(input.lean);
   return (
-    (lean ? buildLeanSystemAppend(ownerName, agent) : buildSystemAppend(ownerName, agent)) +
+    (lean ? buildLeanSystemAppend(ownerName, agent, Boolean(input.board)) : buildSystemAppend(ownerName, agent)) +
     (lean ? '' : buildGraphAppend(Boolean(input.terminal))) +
     (lean ? '' : buildViewAppend(Boolean(input.terminal))) +
     (input.writingBrief ?? '') +

@@ -123,8 +123,8 @@ So a run on an endpoint is **Lean** by default. Each endpoint has a **Tools** se
 | | Lean (default) | Full |
 | --- | --- | --- |
 | Claude Code's own tools | Bash, Read, Edit, Write, Agent, WebFetch, Skill and the other core tools | All of them |
-| Beluga's tools | `send_chat`, `list_peers`, `send_file`, `write_report` (and `work_in_project` or `end_dialogue` where a run needs them) | All of them |
-| Left out | Your phone, your Mac, Claude in Chrome, your own MCP servers and connectors, sentinels and dashboards, the task board, threads, other chats, call notes, shared folders, previews and views; Claude Code's agent-team, scheduling and worktree tools, and WebSearch (only Anthropic's server runs it) | Nothing |
+| Beluga's tools | `send_chat`, `list_peers`, `send_file`, `write_report` (and `work_in_project` or `end_dialogue` where a run needs them); a compact task board: `task_get`, `task_list`, `task_update`, `task_note`, `task_brief_edit`, `task_attach_proof`, `task_create` | All of them |
+| Left out | Your phone, your Mac, Claude in Chrome, your own MCP servers and connectors, sentinels and dashboards, the board's admin tools (`task_define`, `task_start`, `board_create`, `task_relate`, `task_archive`, `task_delete`) and its long task brief, threads, other chats, call notes, shared folders, previews and views; Claude Code's agent-team, scheduling and worktree tools, and WebSearch (only Anthropic's server runs it) | Nothing |
 | Beluga's instructions | Short: who it is, its few tools, the safety rules, the worktree's rules | All of them, graphs and views too |
 
 With Lean, the same first message is about 11,000 tokens instead of about 63,000 (estimated from
@@ -132,7 +132,21 @@ the factory's count and the sizes of the parts that are left out). Choose **Full
 large model behind a gateway, where the extra tools are worth their prompt. A factory's local
 runners and its models on your Mac (*lucebox's models*) are Lean.
 
-`src/agent/lean-run.ts` lists what Lean keeps.
+### The board in Lean
+
+Members pick up and work board tasks on a factory: Start Here, claim it, in progress, notes,
+acceptance criteria, proof, in review. So Lean keeps a compact board, on a factory and on your Mac
+alike (the same work, the same reasons). Each of its tools has a short description and only its
+everyday fields (`task_update`: title, status, priority, assign; `task_create`: title, goal,
+acceptance, parent, priority). `task_brief_edit` stays because `in_review` is refused until the
+acceptance criteria are settled. Four lines in the instructions say how to work a task; the long
+task brief stays out, and `task_get` with no key reads the task instead.
+
+The compact board adds about 5,500 characters (about 1,400 tokens) to the first message: the seven
+tools are about 5,200 and the instructions about 300. The whole board at full length is about
+15,500 characters (about 3,900 tokens).
+
+`src/agent/lean-run.ts` lists what Lean keeps, and `src/agent/board-tools.ts` (`LEAN_BOARD`) the board's part.
 
 ## The prompt cache
 

@@ -9,8 +9,10 @@ import type { AgentRunInput } from './types.js';
  *    its agent-team, scheduling and worktree tools, nor WebSearch (Anthropic's server runs it).
  *  - Of Beluga's: the chat (send_chat, list_peers), reports, files, and the few a run needs to finish
  *    (work_in_project in a main folder's chat, end_dialogue in a dialogue).
+ *  - A compact task board (board-tools.ts LEAN_BOARD): read, claim, note, settle criteria, prove, open a
+ *    task, with short descriptions. Members pick up and work board tasks on a factory; same on your Mac.
  *  - Not: your phone, your Mac, Claude in Chrome, your own MCP servers and connectors (Slack, Figma…),
- *    sentinels and dashboards, the board, threads, other chats, call notes, shares, previews, views,
+ *    sentinels and dashboards, the board's admin tools and long task brief, threads, other chats, call notes, shares, previews, views,
  *    and the briefs about them (graphs, views, orchestrating, the project's setup).
  * An endpoint set to Full tools (Settings › Local models) gets everything a run on Claude gets.
  */
@@ -57,9 +59,6 @@ export function leanRun(input: AgentRunInput): AgentRunInput {
     threadTools: _threads,
     chatTools: _chats,
     askChats: _askChats,
-    board: _board,
-    boardCheckOnly: _boardCheck,
-    boardAsks: _boardAsks,
     taskBrief: _taskBrief,
     planTask: _planTask,
     setup: _setup,
