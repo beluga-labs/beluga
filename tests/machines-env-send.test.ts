@@ -168,6 +168,33 @@ describe('the ask in your app', () => {
     expect(await send.offer('m1', 'ws-3')).toBe('asked');
   });
 
+  it('an ask whose files grew is a new one: a click on what was shown before sends nothing', async () => {
+    const theirs = ['.env.local'];
+    const { send, published, calls } = setup(theirs);
+    await send.offer('m1', 'ws-1');
+    const shown = published.at(-1)![0]!;
+    theirs.length = 0;
+    await send.offer('m1', 'ws-1');
+    await expect(send.decide(shown.id, 'once')).rejects.toThrow(/already answered/);
+    expect(calls.some((c) => c.method === 'machines.env.receive')).toBe(false);
+  });
+
+  it('a factory asks how it went; an Always for your own computers never sends to a factory, whose ask says others can read them', async () => {
+    const { deps, published, root } = setup();
+    const send = new EnvSend({ ...deps, shared: (id) => id.startsWith('factory') });
+    await send.offer('m1', 'ws-1');
+    await send.decide(published.at(-1)![0]!.id, 'always');
+    expect(await send.offerNow('factory', 'wt-1')).toEqual({ state: 'asked', sent: [], missing: ['.env', '.env.local'] });
+    expect(published.at(-1)![0]).toMatchObject({ shared: true });
+    const answered = send.answered('factory', 'wt-1');
+    await send.decide(published.at(-1)![0]!.id, 'always');
+    expect(await answered).toEqual({ state: 'done', sent: ['.env', '.env.local'], missing: [] });
+    expect(await send.offer('factory', 'wt-2')).toBe('sent');
+    expect(await send.offer('factory-b', 'wt-3')).toBe('asked');
+    // Taken back for the factory: your own computers keep theirs.
+    expect(send.forget(root, 'factory').map((a) => a.factory)).toEqual([undefined]);
+  });
+
   it('Don’t Send sends nothing; a project already complete there, or not one here, asks nothing', async () => {
     const { send, published, calls } = setup();
     await send.offer('m1', 'ws-1');

@@ -450,11 +450,42 @@ Messages you write while it waits go after it, in order. **Stop** puts them back
 - **It can't be cloned.** The chat says why and what to do. The agent does not start. A project
   with no git remote can't go to the factory this way: push it to one first.
 - **What is sent.** Only for a project you mention: its name, its git address without a password, and
-  those two counts. `.env` files and other secrets are not sent.
+  those two counts. `.env` files go only after you say yes (below). Other secrets are not sent.
+- **Its `.env` files.** See [The project's .env files](#the-projects-env-files).
 - **Who sees it.** The project is then one of the factory's projects, as with any project made ready
   there. You need to be able to write in the chat.
 
 Both your computer and the factory need a Beluga version that has this.
+
+### The project's .env files
+
+Most projects need their `.env` files to run, and git does not have them. When work of yours starts
+in a new worktree on the factory, the factory asks Beluga on your computer for the files that the
+worktree does not have. It is the same if you started the worktree, a board task did, or your agent
+made it from a chat.
+
+1. The chat asks you on your computer. It shows the file names only, never a value. It also says
+   that everyone on the factory can read the files, because all work there runs under one login.
+2. You choose **Send Once**, **Don't Send**, or **••• › Always for This Project**.
+3. The agent waits for your answer. Then it starts, with the files in its worktree.
+
+- **Always for This Project** counts for that one factory. A yes for your own computers does not
+  count for a factory. **Settings › Your Computers › Env files sent without asking** takes it back.
+- **The work is not blocked.** The agent starts without the files if you choose **Don't Send**, or if
+  you do not answer in two minutes. It is told which files are missing, by name. You can still
+  answer later, and the files then go to the worktree.
+- **Your computer is off, or does not have the factory open.** The agent starts at once and is told
+  that Beluga could not ask. Beluga asks again on your next message there.
+- **Where the files go.** Only into your own worktrees, readable only by the factory's login. They
+  never go into the project's folder, because every member's worktrees are made from it. Your next
+  worktree gets them from your computer again. A file that is there is not replaced.
+- **Not in a commit.** Beluga keeps the files out of git there. It does not send a file that the
+  project tracks in git.
+- **An admin's variables win.** If an admin set a variable for the project on the factory, it wins
+  over the same name in your file. Your file gives the rest.
+- **Never sent:** keys, certificates, and anything in folders such as `.ssh` or `.aws`.
+
+Beluga does not send `.env` files to a Plastic project's task on a factory.
 
 ### Ready to pick up
 

@@ -2,6 +2,7 @@ import type { WebSocket } from 'ws';
 import { COMPUTER_CAPS, type ClientFrame, type DaemonFrame, IPC_VERSION, encodeFrame, parseClientFrame, parseDaemonFrame, webUrl } from '../ipc/protocol.js';
 import type { MessageSocket } from '../net/transport.js';
 import type { BringProject } from '../shared/bring.js';
+import type { EnvOffer } from '../shared/env-send.js';
 import type { TextRange } from '../shared/text-range.js';
 import type { StateCache } from './cache.js';
 import { FRESH_MS, type FileCache, type RangeAsk, rangeAsk } from './files.js';
@@ -48,6 +49,11 @@ export interface DoorOptions {
   readonly log?: (line: string) => void;
   /** A screen made a worktree on computer `machineId` (BLG-800). */
   readonly onWorktree?: (machineId: string, workspaceId: string) => void;
+  /**
+   * A factory asks for a worktree's .env files before it starts the agent there: what's missing, and
+   * with `wait` how the ask went. Names only; the daemon here decides, never the screen.
+   */
+  readonly offerEnv?: (machineId: string, workspaceId: string, wait: boolean) => Promise<EnvOffer>;
   /** The computers' files your screens read, kept on this Mac (files.ts, BLG-791). */
   readonly files?: FileCache;
   /** Each computer's last state, so a screen draws at once and catches up (cache.ts, BLG-792). */
@@ -201,6 +207,10 @@ class MachineScreen {
     this.toScreen(encodeFrame({ t: 'welcome', clientId: `kept:${this.machineId}`, version: kept.version, ipc: IPC_VERSION, snapshot: kept.snapshot, seq: kept.seq, clients: 1 }));
   }
 
+  private get factory(): boolean {
+    return this.machines.book.get(this.machineId)?.kind === 'factory';
+  }
+
   private get name(): string {
     return this.machines.book.get(this.machineId)?.name ?? 'That computer';
   }
@@ -215,7 +225,7 @@ class MachineScreen {
         this.link = socket;
         socket.on('message', (text) => this.fromComputer(text));
         socket.once('close', (code) => this.dropped(socket, code));
-        const hello: ClientFrame = { ...this.hello, token: LINK_TOKEN, caps: this.hello.caps.filter((c) => COMPUTER_CAPS.includes(c)) };
+        const hello: ClientFrame = { ...this.hello, token: LINK_TOKEN, caps: [...this.hello.caps.filter((c) => COMPUTER_CAPS.includes(c)), ...(this.factory && this.opts.offerEnv ? (['offerEnv'] as const) : [])] };
         socket.send(encodeFrame(hello));
       },
       (err: unknown) => {
@@ -266,14 +276,30 @@ class MachineScreen {
       const range = this.ranges.get(frame.id);
       this.ranges.delete(frame.id);
       if (range && frame.ok && frame.value) this.opts.files?.put(this.machineId, range, frame.value as TextRange);
-      if (frame.ok && method && MAKES_WORKTREE.has(method) && typeof frame.value === 'string') this.opts.onWorktree?.(this.machineId, frame.value);
+      if (frame.ok && method && MAKES_WORKTREE.has(method) && typeof frame.value === 'string' && !this.factory) this.opts.onWorktree?.(this.machineId, frame.value);
     }
+    if (frame.t === 'cap_call' && frame.cap === 'offerEnv' && this.factory && this.opts.offerEnv) return void this.answerEnv(frame.id, frame.args, this.opts.offerEnv);
     if (frame.t === 'cap_call' && !(COMPUTER_CAPS.includes(frame.cap) && (frame.cap !== 'openExternal' || webUrl(frame.args[0])))) {
       const error = frame.cap === 'openExternal' ? 'Your app opens only web pages (http or https) for a computer' : `Your app doesn’t ${frame.cap} for a computer`;
       this.link?.send(encodeFrame({ t: 'cap_result', id: frame.id, ok: false, error }));
       return;
     }
     this.toScreen(text);
+  }
+
+  private async answerEnv(id: string, args: readonly unknown[], offer: NonNullable<DoorOptions['offerEnv']>): Promise<void> {
+    const link = this.link;
+    const [workspaceId, wait] = args;
+    const answer = async (): Promise<ClientFrame> => {
+      try {
+        if (typeof workspaceId !== 'string' || !workspaceId || workspaceId.length > 200) throw new Error('Not a worktree');
+        return { t: 'cap_result', id, ok: true, value: await offer(this.machineId, workspaceId, wait === true) };
+      } catch (err) {
+        return { t: 'cap_result', id, ok: false, error: (err instanceof Error ? err.message : String(err)).slice(0, 500) };
+      }
+    };
+    const frame = await answer();
+    if (link?.isOpen) link.send(encodeFrame(frame));
   }
 
   private fromScreen(text: string): void {
@@ -291,8 +317,7 @@ class MachineScreen {
   private say(frame: CallFrame, text: string): boolean {
     const at = SAYS[frame.method];
     const words = at && frame.args[at[0]];
-    const factory = this.machines.book.get(this.machineId)?.kind === 'factory';
-    const found = factory && typeof words === 'string' ? this.opts.mentioned?.(words) : undefined;
+    const found = this.factory && typeof words === 'string' ? this.opts.mentioned?.(words) : undefined;
     if (!found && !this.saying) return false;
     const turn: Promise<void> = Promise.all([found?.catch(() => []), this.saying]).then(([bring]) => {
       if (this.saying === turn) this.saying = undefined;

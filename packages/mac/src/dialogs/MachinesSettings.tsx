@@ -198,8 +198,8 @@ function EnvSentAlways() {
   return (
     <Group title="Env files sent without asking">
       {always.map((a) => (
-        <Row key={a.root} label={a.name} detail="Its .env files go to your computers when a worktree there lacks them.">
-          <Button size="small" variant="quiet" onClick={() => void client.call('machines.env.forget', a.root).then((list) => setAlways(list as readonly EnvSendAlways[]), () => undefined)}>
+        <Row key={`${a.root} ${a.factory?.id ?? ''}`} label={a.name} detail={a.factory ? `Its .env files go to your worktrees on ${a.factory.name}, where every member can read them.` : 'Its .env files go to your computers when a worktree there lacks them.'}>
+          <Button size="small" variant="quiet" onClick={() => void client.call('machines.env.forget', a.root, ...(a.factory ? [a.factory.id] : [])).then((list) => setAlways(list as readonly EnvSendAlways[]), () => undefined)}>
             Ask Again
           </Button>
         </Row>

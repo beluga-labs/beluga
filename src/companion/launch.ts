@@ -379,6 +379,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       }
     },
     mentioned: (text) => mentionedProjects(text, { projects: () => opts.store.getState().projects, friends: () => opts.store.getState().network.friends.map((f) => friendMention(f.name).slice(1)) }),
+    offerEnv: (machineId, workspaceId, wait) => (envSend ? (wait ? envSend.answered(machineId, workspaceId) : envSend.offerNow(machineId, workspaceId)) : Promise.reject(new Error('Beluga is starting'))),
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });
@@ -390,6 +391,10 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     machineName: (id) => placeName(id),
     call: (machineId, method, args) => machines.door.call(machineId, method, args),
     publish: (asks) => opts.store.dispatch({ type: 'env_sends', asks }),
+    shared: (id) => {
+      const record = machines.book.get(id);
+      return record && record.kind === 'factory';
+    },
     auto: (id) => {
       const record = machines.book.get(id);
       return Boolean(record && machines.sameEnvWith(record.cert));
