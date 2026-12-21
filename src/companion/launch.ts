@@ -34,7 +34,7 @@ import { OwnWork, attachOwnWork } from '../machines/own-work.js';
 import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
 import { hex } from './device-crypto.js';
 import { demoMachines } from '../machines/demo.js';
-import { attachFactoryHost, attachMemberPolicy, factoryExtensionOf } from '../factory/host.js';
+import { attachFactoryHost, attachMemberPolicy, factoryChanged, factoryExtensionOf } from '../factory/host.js';
 import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
 import { runnerPorts } from '../shared/factory-models.js';
@@ -626,6 +626,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   });
   if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, { ...(taskHere ? { taskHere } : {}), pickUp, runThere: runThereFromHere, checkMail: async () => mesh?.checkMail(), teamSlack: () => slackOf(opts.session)?.teamTokens() }));
   if (factory) attachMemberPolicy(opts.session, factory.policy);
+  // Who's in, their roles and join requests change without a call or an action: the feed to members' links looks again (BLG-1640).
+  factory?.members.onChange(() => factoryChanged(opts.session));
   void host
     .start()
     .then(() => {

@@ -13,7 +13,7 @@ import type { BoardPort } from '../src/factory/access.js';
 import type { OpenRelay } from '../src/companion/dial.js';
 import type { RelayTunnel } from '../src/companion/reach.js';
 import { lazyPort } from '../src/factory/port.js';
-import { attachFactoryHost, attachMemberPolicy } from '../src/factory/host.js';
+import { attachFactoryHost, attachMemberPolicy, factoryChanged } from '../src/factory/host.js';
 import { FactoryHere, factoryHost, writeFactoryFile } from '../src/factory/service.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
 import { Machines } from '../src/machines/machines.js';
@@ -110,6 +110,7 @@ export function useFactoryNet() {
         relay: { add: (r) => host.reach.server.add(r), remove: (k) => host.reach.server.remove(k) },
       });
       attachMemberPolicy(session, factory.policy);
+      factory.members.onChange(() => factoryChanged(session));
     }
     attachFactoryHost(session, factoryHost(factory, machines));
     const port = await server.listen();

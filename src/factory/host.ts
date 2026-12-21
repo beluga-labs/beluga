@@ -69,6 +69,21 @@ function extensionOf(session: object): FactoryExtension | undefined {
 
 export const attachFactoryHost = (session: object, host: FactoryHost): void => void hosts.set(session, host);
 
+const changeListeners = new WeakMap<object, Set<() => void>>();
+
+/** Hear each factory method that ran here (the feed to members' links looks again, BLG-1640). */
+export function onFactoryChanged(session: object, listener: () => void): () => void {
+  const set = changeListeners.get(session) ?? new Set<() => void>();
+  changeListeners.set(session, set);
+  set.add(listener);
+  return () => void set.delete(listener);
+}
+
+/** A factory method ran here: what members see may have changed. */
+export function factoryChanged(session: object): void {
+  for (const l of [...(changeListeners.get(session) ?? [])]) l();
+}
+
 /**
  * The host's own views, before any extension adds to them. Extension code (its `view` and anything
  * it calls) must read this, never `factoriesOf`: that runs the extensions' `view` again, which
