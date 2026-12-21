@@ -75,8 +75,9 @@ export function planStatus(view: Pick<PlanView, 'plan' | 'next'>): { readonly la
     if (prs.length) return { label: prs.length > 1 ? 'PRs open' : 'PR open', tone: 'info' };
     return { label: 'Ready to ship', tone: 'accent' };
   }
+  // Paused (BLG-75): it never says it needs you, proposed changes included.
+  if (plan.paused) return { label: plan.draft ? 'Paused · changes proposed' : 'Paused', tone: 'muted' };
   if (plan.draft) return { label: 'Changes proposed', tone: 'accent' };
-  if (plan.paused) return { label: 'Paused', tone: 'muted' };
   switch (next.kind) {
     case 'pass':
     case 'start':
