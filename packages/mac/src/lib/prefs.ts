@@ -73,6 +73,8 @@ export interface UiPrefs {
   readonly openSentinels: readonly string[];
   /** The sidebar's Unread section: conversations that finished or need you, at the top (only while there are some). */
   readonly unreadSection: boolean;
+  /** Your factory chats and worktrees also in Chats and Projects (BLG-1629): off, they're only under Factories. */
+  readonly factoryWorkWithMine: boolean;
   /** Rows in Inbox, Working, Later and Settled: one line (the second in the tooltip), or two lines with what happened last (BLG-1361). */
   readonly categoryRows: 'one' | 'two';
   /** The sidebar's chat filter (layout/chat-filter.ts): on this Mac only. */
@@ -148,6 +150,8 @@ export interface UiPrefs {
   readonly phoneScreen: boolean;
   /** How Scratch lists its files: newest first, or pictures, videos, PDFs and web pages first (BLG-111). */
   readonly scratchSort: 'newest' | 'viewable';
+  /** A chat with threads opens Scratch on All: its own files and its threads', in one list (BLG-1688). */
+  readonly scratchAll: boolean;
   /** The icon you picked for each sidebar group (by name; unset: a folder). */
   readonly groupIcons: Readonly<Record<string, string>>;
   /** Colours you gave projects, chats and worktrees in the sidebar (lib/row-colors.ts; none: everything plain). */
@@ -229,6 +233,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   openProjects: [],
   openSentinels: [],
   unreadSection: true,
+  factoryWorkWithMine: false,
   categoryRows: 'one',
   chatFilter: NO_FILTER,
   sendWith: 'enter',
@@ -268,6 +273,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   scratchTab: true,
   phoneScreen: false,
   scratchSort: 'newest',
+  scratchAll: false,
   groupIcons: {},
   rowColors: {},
   planTaskChats: [],

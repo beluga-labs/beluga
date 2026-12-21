@@ -13,6 +13,8 @@ const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' }
 const shot = (name: string): string => `../../.beluga/scratch/factory-settings/${name}.png`;
 
 async function join(page: Page): Promise<void> {
+  // One demo daemon per file: a later test in it is already in build-box.
+  if (await sidebar(page).locator('[data-factory-head]').first().waitFor({ timeout: 5_000 }).then(() => true, () => false)) return;
   await sidebar(page).getByRole('button', { name: /^bob, / }).click({ timeout: 30_000 });
   const card = page.locator('[data-factory-invite]').first();
   await expect(card).toBeVisible({ timeout: 30_000 });
@@ -62,13 +64,12 @@ test('a factory’s people and settings in Settings, its card under friends, and
     await page.getByRole('button', { name: 'Your Computers', exact: true }).last().click();
     await page.keyboard.press('Escape');
 
-    // The card under friends, and a friend's card beside it.
-    await sidebar(page).locator('[data-factory-people]').click();
-    const card = page.locator('[data-factory-card]');
-    await expect(card).toBeVisible();
-    await expect(card.getByRole('button', { name: 'Open Settings' })).toBeVisible();
+    // The factory's group's ••• under Factories (BLG-1629), and a friend's card.
+    await sidebar(page).locator('[data-factory-head]').hover();
+    await sidebar(page).getByRole('button', { name: 'More for build-box' }).click();
+    await expect(page.getByRole('menuitem', { name: 'build-box Settings…' })).toBeVisible();
     await page.waitForTimeout(400);
-    await page.screenshot({ path: shot(`03-factory-card-${scheme}`) });
+    await page.screenshot({ path: shot(`03-factory-menu-${scheme}`) });
     await page.keyboard.press('Escape');
     await sidebar(page).getByRole('button', { name: 'mia’s profile' }).first().click();
     await page.waitForTimeout(400);
@@ -85,9 +86,10 @@ test('a factory’s people and settings in Settings, its card under friends, and
     await sidebar(page).getByRole('button', { name: /^Chats(,|$)/ }).last().click();
   }
 
-  // Open Settings from the card goes to the pane.
-  await sidebar(page).locator('[data-factory-people]').click();
-  await page.locator('[data-factory-card]').getByRole('button', { name: 'Open Settings' }).click();
+  // Settings… from the group's ••• goes to the pane.
+  await sidebar(page).locator('[data-factory-head]').hover();
+  await sidebar(page).getByRole('button', { name: 'More for build-box' }).click();
+  await page.getByRole('menuitem', { name: 'build-box Settings…' }).click();
   await expect(page.locator('[data-factory-settings]')).toBeVisible();
   await expect(page.locator('[data-factory-page]')).toHaveCount(0);
 });
@@ -121,4 +123,43 @@ test('a sheet opened from a factory’s pane is above Settings and takes clicks,
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await expect(pane).toBeVisible();
+});
+
+test('Sign Out… on your own sign-in there asks first, then the row says Sign In… again', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await join(page);
+  await openComputers(page);
+  await page.locator('[data-factory]').getByRole('button', { name: 'Settings…' }).click();
+  const pane = page.locator('[data-factory-settings]');
+  await expect(pane).toBeVisible();
+
+  // My Sign-Ins There comes first; the factory's own sign-ins have theirs below.
+  await pane.getByRole('button', { name: 'Sign Out…' }).first().click();
+  const confirm = page.getByRole('alertdialog', { name: 'Sign out of Claude on build-box?' });
+  await expect(confirm).toContainText('deleted from build-box');
+  await expect(confirm).toContainText('waits');
+  await page.screenshot({ path: shot('07-sign-out-confirm') });
+  await confirm.getByRole('button', { name: 'Sign Out', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(pane.getByText('Signed in there')).toHaveCount(0);
+  await expect(pane.getByRole('button', { name: 'Sign In…' })).toHaveCount(3);
+});
+
+test('an admin sees whose account the factory’s own Claude is, and signs it out after a confirm', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await join(page);
+  await openComputers(page);
+  await page.locator('[data-factory]').getByRole('button', { name: 'Settings…' }).click();
+  const pane = page.locator('[data-factory-settings]');
+  await expect(pane.getByText('Claude · Signed in as o•••@example.com')).toBeVisible();
+  await page.screenshot({ path: shot('08-own-sign-in-account') });
+
+  // Its row's Sign Out… (the first one in the pane is My Sign-Ins There's).
+  await pane.getByRole('button', { name: 'Sign Out…' }).last().click();
+  const confirm = page.getByRole('alertdialog', { name: 'Sign out of build-box’s Claude Max?' });
+  await expect(confirm).toContainText('o•••@example.com is signed out on build-box');
+  await confirm.getByRole('button', { name: 'Sign Out', exact: true }).click();
+  await expect(pane.getByText('Claude · Not signed in')).toBeVisible();
 });

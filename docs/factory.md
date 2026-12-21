@@ -134,24 +134,32 @@ clicks **Remove…** and confirms. **Invite People…** is at the top of the pan
 
 ## Where a factory shows
 
-A factory's work is in the places your own work already is. There is no page of its own.
+A factory has its own section in the sidebar. It is not a friend, and there is no page of its own.
 
-- **The sidebar.** Your chats and worktrees on the factory are in **Chats** and under their
-  projects, with the factory's mark beside each. A project that you don't have on your Mac gets its
-  own row, as a computer's does.
-- **The filter.** The filter button beside search has **Whose** (Mine, Everyone's, or one person),
-  **Place** (This Mac, a computer or a factory) and **Group By** (nothing, place or person). The
-  default is Mine: other members' items show only when you pick Everyone's or a person. Each
-  window keeps its own choice.
+- **Factories.** The section is under **Projects**. Each factory you're in is one group: its mark,
+  its name and a dot for whether it is online. Hover its name for your role, who is online
+  ("2 of 3 online", you included while you reach it) and its line. Click the name to fold the group.
+- **Mine and Others'.** In each group, your own chats and worktrees there come first. **Others'**
+  holds what other members work on (Open or Claimed, and Private items you were let in to). It is
+  folded until you open it, and shows how many it holds. Each window remembers, per factory, what
+  you folded.
+- **•••.** Beside the name: **Invite People…** (admins) and **Settings…**.
+- **Your own lists.** Your Chats and Projects show only your own computers' work by default. To
+  see your factory chats and worktrees there too, turn on **Settings › Your Computers ›
+  Factories › Show factory work with my own**. Then they show with the factory's mark beside each,
+  and the filter beside search has **Whose** (Mine, Everyone's, or one person), **Place** (This
+  Mac, a computer or a factory) and **Group By** (nothing, place or person).
 - **Marks.** Someone else's item shows their avatar at the start of its row. A hand means
   **Claimed**, and a lock means **Private**. The word is in the tooltip.
+- **Runs on.** Starting work on the factory is the same: pick it under **Runs on**.
 - **Work and Sentinel.** The factory's plans are in **Work › Plans**, and its sentinels in
   **Sentinel**, with the same marks. **Work › Queue** shows what runs and waits on the factory.
-- **People.** The factory is one row under your friends. Click it to see its card: who is in it,
-  who is online, **Invite**, **Show Its Work** and **Open Settings**.
 - **Settings.** **Settings › Your Computers** › the factory's row opens its pane: its people,
   **My Sign-Ins There**, and for admins its own sign-ins and models, how much runs at once,
-  **Upkeep**, **Set Up**, Slack and the mailbox.
+  **Upkeep**, **Set Up**, Slack and the mailbox. Its ••• has **Show in Sidebar**.
+- **Phone.** The phone shows a factory in **Work**, on a tab of its own: its people, its chats and
+  worktrees with their owners, and its queue. Its Chats list has only your own computers' chats, as
+  the Mac does by default.
 
 ## Open, Claimed, Private and Knock
 
@@ -216,13 +224,31 @@ member's sign-in is never a choice.
 4. Copy the code the page gives, paste it into Beluga in **Paste the code the page gives**, and
    click the button beside it.
 
+**To sign out on the factory:**
+
+1. Open **Settings › Your Computers** › the factory's row › **My Sign-Ins There**, or click
+   **Sign In…** in the model selector.
+2. Click **Sign Out…** on the agent's row.
+3. Click **Sign Out** to confirm. Your sign-in is deleted from the factory. Work there that runs
+   with it waits until you sign in again or pick another account.
+
 **Admins add the factory's own runners:**
 
 1. Open **Settings › Your Computers** › the factory's row, and click **Add…** beside **Add a
    Sign-In or a Local Model**.
 2. To add a subscription, pick the agent and click **Sign In There…**.
 3. To add a local model, type its **Endpoint** and **Model**, and click the add button.
-4. To remove a runner, click the **x** beside it.
+4. To remove a local model, click the **x** beside it.
+
+Each of the factory's own sign-ins says whether it is signed in, and as which account
+(for example, "Signed in as k•••@example.com"). Only admins see the account.
+
+**Admins sign out the factory's own Claude or Codex:**
+
+1. Open **Settings › Your Computers** › the factory's row.
+2. In **\<factory\>'s Own Sign-Ins and Models**, click **Sign Out…** on its row.
+3. Click **Sign Out** to confirm. The factory runs the provider's own logout there. Work that runs
+   with it waits until someone signs it in again or picks another account.
 
 A factory can also keep its own GitHub sign-in. The factory uses it to clone projects and to push
 work it makes for a project.
@@ -393,8 +419,20 @@ The full steps are in [Slack](slack.md).
 
 ## Use Its Models Here
 
-A factory can keep a local model server, such as Ollama. Members can use that model from their
-own Mac. For how to turn it on, see [Your computers](machines.md#use-its-models-here).
+A factory can keep a local model server, such as Ollama or a llama.cpp server. When an admin adds
+it as a local model (a runner, above), every member can use it from their own Mac for chats that
+run on that Mac. You set up nothing:
+
+- The model is in the picker under **Local model**, as *lucebox's models* with its model names. Codex
+  and OpenCode list it in their **Local models** group too.
+- It is on by default. To turn it off, open **Settings › Your Computers** › the factory's row, and
+  turn off **Use Its Models Here** under **Its Models on This Mac**.
+- While the factory is offline, its models stay in the picker, greyed.
+
+Beluga carries each request to the runner's port over Beluga's own end-to-end link. The factory
+opens a member's request only to the ports of its own local models, on its own `127.0.0.1`, and
+never to any other port. A runner on another computer of the network is not offered. The details
+are in [Local models](local-models.md#a-computers-models-use-its-models-here).
 
 ## Desktop
 

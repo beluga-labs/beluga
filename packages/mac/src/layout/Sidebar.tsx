@@ -7,7 +7,6 @@ import { usageFor } from '@beluga/agent/usage.js';
 import { windowsOf } from '@beluga/ui/usage-cards.js';
 import { appDropScale } from '../chat/drop-model.js';
 import { myRuntime } from '../chat/ModelPicker.js';
-import { Icon } from '../components/Icon.js';
 import { IconButton, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { inApp } from '../lib/boot.js';
@@ -25,7 +24,7 @@ import { ChatSelectionCount, SidebarChatSelection } from './chat-selection-view.
 import { UnreadSection } from './UnreadSection.js';
 import { CategorySections } from './CategorySections.js';
 import { SnoozeCustomSheet } from './row-triage-actions.js';
-import { Row, Section } from './sidebar-parts.js';
+import { NewChatRow, Section } from './sidebar-parts.js';
 import { PlanRow } from './plan-row.js';
 import { projectPlans } from './attention-model.js';
 import { SidebarSearch } from './SidebarSearch.js';
@@ -34,7 +33,7 @@ import { GroupedWork } from '../factory/sidebar/GroupedWork.js';
 import { usePlaceFilter } from '../factory/sidebar/place-filter.js';
 import { useSidebarWork } from '../factory/sidebar/use-sidebar-work.js';
 import { remoteChats } from '../machines/remote-work.js';
-import { FactoriesPeople } from '../factory/side/FactoriesPeople.js';
+import { FactoriesSection } from '../factory/sidebar/FactoriesSection.js';
 import { RequestsNav } from '../gateway/RequestsNav.js';
 import { PlanSideRows } from '../plans/PlansNav.js';
 import { SplitRows } from './split/SplitRows.js';
@@ -178,6 +177,7 @@ function ChatsSidebar() {
   const grouped = usePlaceFilter().group !== 'none';
   const { sources } = useSidebarWork();
   const remoteChatsShown = remoteChats(sources).length;
+  const newChat = (): void => actions.run({ type: 'new_chat', projectId: 'chats' });
   return (
       <SidebarSearch>
       <div className={s.scroll}>
@@ -207,7 +207,7 @@ function ChatsSidebar() {
               action={
                 <>
                   <ChatsMenu />
-                  <IconButton icon="plus" label="New chat (not tied to a project)" onClick={() => actions.run({ type: 'new_chat', projectId: 'chats' })} />
+                  <IconButton icon="plus" label="New chat (not tied to a project)" onClick={newChat} />
                 </>
               }
             >
@@ -221,13 +221,14 @@ function ChatsSidebar() {
               {/* Chats on your other computers, tagged with each (BLG-1426). */}
               <RemoteWorkRows project={CHATS_PROJECT} indent={0} chats />
               <StartingRows chats indent={0} />
-              {liveChats.length || chatPlans.length || filter.on ? null : <Row className={s.hintRow} icon={<Icon name="plus" size={13} />} label="Talk to your agent about anything" onClick={() => actions.run({ type: 'new_chat', projectId: 'chats' })} />}
+              {/* The header's "+" shows only on hover: this one is always there, also with no chats yet. */}
+              <NewChatRow onClick={newChat} />
             </Section>
             )}
           </>
         )}
 
-        {/* A factory's work is in these lists with your own, marked (BLG-1587); grouped, the projects are in the groups. */}
+        {/* A factory's work is under Factories; with "Show factory work with my own" also here, marked (BLG-1587, BLG-1629). Grouped, the projects are in the groups. */}
         {grouped ? null : (
           <Section id="projects" title="Projects" action={<ProjectsAddMenu />}>
             <Projects />
@@ -236,11 +237,13 @@ function ChatsSidebar() {
           </Section>
         )}
 
+        {/* Each factory you're in, with its work: yours, then others' folded (BLG-1629). Not a friend. */}
+        <FactoriesSection />
+
         {/* What friends shared with you: a section each, "Ata's conversations", apart from your own. */}
         <SharedProjects />
 
         <FriendsSection />
-        <FactoriesPeople />
         <GroupsSection />
 
         {/* The Overview, out of the places bar: under Channels. */}

@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useState } from 'react';
 import { type FactoryAgent, type FactoryView, joinTailnet, joinTailnetLine, normalizeJoin } from '@beluga/shared/factory.js';
+import { Alert } from '../../components/Alert.js';
 import type { IconName } from '../../components/Icon.js';
 import { Icon } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
@@ -156,13 +157,14 @@ export function SignInRows({ factory }: { readonly factory: FactoryView }) {
   );
 }
 
-/** One agent: signed in there, or Sign In… (a page opens; paste the code it gives). */
+/** One agent: signed in there (with Sign Out…), or Sign In… (a page opens; paste the code it gives). */
 function SignInRow({ factory, agent, label, icon }: { readonly factory: FactoryView; readonly agent: FactoryAgent; readonly label: string; readonly icon: IconName }) {
   const { home: client } = useBeluga();
   const [pasting, setPasting] = useState(false);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string>();
+  const [signingOut, setSigningOut] = useState(false);
   const signedIn = factory.you.signIns.includes(agent);
 
   const settle = (p: Promise<unknown>, after?: (v: unknown) => void): void => {
@@ -193,6 +195,10 @@ function SignInRow({ factory, agent, label, icon }: { readonly factory: FactoryV
       setPasting(false);
       setCode('');
     });
+  const signOut = (): void => {
+    setSigningOut(false);
+    settle(client.call('factory.signIn.remove', factory.id, agent));
+  };
 
   return (
     <div className={f.signIn}>
@@ -200,7 +206,12 @@ function SignInRow({ factory, agent, label, icon }: { readonly factory: FactoryV
         <Icon name={icon} size={16} />
         <span className={c.grow}>{label}</span>
         {signedIn ? (
-          <span className={c.kind}>Signed in there</span>
+          <>
+            <span className={c.kind}>Signed in there</span>
+            <Button size="small" disabled={busy} onClick={() => setSigningOut(true)}>
+              {busy ? 'Signing Out…' : 'Sign Out…'}
+            </Button>
+          </>
         ) : (
           <Button size="small" disabled={busy} onClick={start}>
             {busy && !pasting ? 'Opening…' : 'Sign In…'}
@@ -219,6 +230,15 @@ function SignInRow({ factory, agent, label, icon }: { readonly factory: FactoryV
         <div className={c.joinHint} role="alert">
           {said}
         </div>
+      ) : null}
+      {signingOut ? (
+        <Alert
+          title={`Sign out of ${label} on ${factory.name}?`}
+          message={`Your ${label} sign-in is deleted from ${factory.name}. Work there that runs with it waits until you sign in again or pick another account.`}
+          tone="danger"
+          confirm={{ label: 'Sign Out', destructive: true, onClick: signOut }}
+          onCancel={() => setSigningOut(false)}
+        />
       ) : null}
     </div>
   );

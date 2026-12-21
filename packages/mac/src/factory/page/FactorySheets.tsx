@@ -6,6 +6,7 @@ import { Select } from '../../dialogs/settings-controls.js';
 import { SignInRows } from '../join/JoinFactory.js';
 import { LIMIT_PRESETS, presetOf } from './page-model.js';
 import { MailboxSheet } from './mailbox.js';
+import { OwnSignOut, runnerLine } from './own-sign-out.js';
 import { SetupSheet } from './setup.js';
 import { UpkeepSheet } from './upkeep.js';
 import { useFactoryCall } from './use-factory-call.js';
@@ -142,9 +143,9 @@ function RunnersSheet({ factory, close }: { readonly factory: FactoryView; reado
               <div key={r.id} className={p.row} role="listitem">
                 <span className={p.rowText}>
                   <span className={p.rowTitle}>{r.label}</span>
-                  <span className={p.dim}>{r.kind === 'local' ? `${r.model} · ${r.endpoint}` : r.kind === 'key' ? `${AGENT_LABELS[r.agent]} with a key` : r.kind === 'github' ? 'Clones and pushes' : `${AGENT_LABELS[r.agent]} subscription`}</span>
+                  <span className={p.dim}>{runnerLine(r)}</span>
                 </span>
-                <IconButton icon="x" label={`Remove ${r.label}`} onClick={() => void call('factory.runners.remove', [factory.id, r.id], `Removed ${r.label}.`)} />
+                {r.kind === 'subscription' ? <OwnSignOut factory={factory} runner={r} /> : <IconButton icon="x" label={`Remove ${r.label}`} onClick={() => void call('factory.runners.remove', [factory.id, r.id], `Removed ${r.label}.`)} />}
               </div>
             ))
           ) : (

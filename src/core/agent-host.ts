@@ -59,6 +59,8 @@ import { type SlotWait, clampParallelRuns } from '../shared/run-slots.js';
 import type { FactoryQueue } from '../factory/queue.js';
 import type { NightRun } from '../factory/unattended.js';
 import type { LocalRun } from '../factory/local-run.js';
+import { LOCAL_AGENT_PREFIX, LOCAL_RUNTIME } from '../shared/local-endpoints.js';
+import { localSpeaker } from '../shared/agent-label.js';
 import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { agentForAsk } from './gateway/serve.js';
 import { fromMachine } from './client-context.js';
@@ -374,6 +376,12 @@ export function planSteer(status: LiveStatus | undefined, now: number): { kind: 
 function withoutAskOnly<T extends { readonly askOnly?: unknown }>(place: T): T {
   const { askOnly: _askOnly, ...rest } = place;
   return rest as T;
+}
+
+/** How a factory item's local run is said in its chat: the factory and its model ("Lucebox · Qwen3.8 Flash Next"), run by Claude Code (the 'local' runtime), Codex or OpenCode. */
+export function localRunAgent(local: LocalRun, factory: string | undefined): AgentRef {
+  const value = local.runtime === LOCAL_RUNTIME ? local.target.model : `${LOCAL_AGENT_PREFIX}${local.target.model}`;
+  return { runtime: local.runtime, model: value.slice(0, 64), label: localSpeaker(factory, local.target.model) };
 }
 
 /** A place whose run goes to a factory's local model (see runAgent): its agent is that runtime, on that model. */
@@ -1116,6 +1124,17 @@ export class AgentHost {
     return false;
   }
 
+  /** On a factory: the agent an item on a local model is said as (none elsewhere, or when its pick is refused: the run says why). */
+  private localAgentIn(channel: string): AgentRef | undefined {
+    if (!this.localRunOf || channel === 'room') return undefined;
+    try {
+      const local = this.localRunOf(channel);
+      return local ? localRunAgent(local, this.factoryQueue?.name) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** `model` answers in `channel` for the one picked (shared/fable-limit.ts); unset: the one picked does. */
   standIn(channel: string, model?: string): void {
     if (model) this.standIns.set(channel, model);
@@ -1148,7 +1167,8 @@ export class AgentHost {
     if (event === 'done' && folder) text = fixImagePaths(text, [folder, path.join(folder, SCRATCH_DIR)]).text;
     // Pictures it shows by their path here: the others reading it get a copy they can fetch.
     if (event === 'done' && this.deps.shareImages) text = this.deps.shareImages(text, channel, requester);
-    const agent = named?.agent ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT;
+    // On a factory, an item on a local model is said as that model ("qwen3.8-flash-next"), not as the place's agent.
+    const agent = this.localAgentIn(channel) ?? named?.agent ?? this.deps.agentRef?.(channel) ?? CLAUDE_AGENT;
     const body: BodyInput = { kind: 'agent_event', requestId, requester, event, text: text.slice(0, 60_000), channel, ...(slotWait ? { slotWait } : {}), agent: answeredBy(this.deps.runsAs?.(channel, agent) ?? agent, this.standIns.get(channel)), ...(fallback ? { fallback } : {}), ...(via ? { via } : {}), ...(fromChat ? { fromChat } : {}) };
     // Workspace conversations are private: events go to you and the people you invited, never to the room.
     const targets = channel === 'room' ? [{ keep: final }] : [this.selfId, ...this.agentRecipients(channel)].map((to) => ({ to }));

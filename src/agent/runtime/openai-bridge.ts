@@ -10,7 +10,9 @@
  * has a route of its own (an unguessable path), so a run's requests go to its endpoint only.
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { openaiUrl } from '../../shared/local-endpoints.js';
 import { StreamTranslator, anthropicError, fromOpenAIResponse, roughTokens, sseLines, toOpenAIRequest, upstreamMessage } from './openai-format.js';
@@ -139,12 +141,14 @@ export class OpenAIBridge {
     }
     const abort = new AbortController();
     res.on('close', () => abort.abort());
+    const sent = JSON.stringify(toOpenAIRequest(body));
+    dump(sent);
     let up: Response;
     try {
       up = await (this.deps.fetch ?? fetch)(openaiUrl(target.baseUrl, 'chat/completions'), {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: body.stream ? 'text/event-stream' : 'application/json', ...(target.key ? { authorization: `Bearer ${target.key}` } : {}) },
-        body: JSON.stringify(toOpenAIRequest(body)),
+        body: sent,
         signal: abort.signal,
       });
     } catch (err) {
@@ -184,6 +188,23 @@ export class OpenAIBridge {
       if (abort.signal.aborted) return void res.end();
       res.end(`event: error\ndata: ${JSON.stringify(anthropicError(502, `The OpenAI-format endpoint stopped mid-answer: ${err instanceof Error ? err.message : String(err)}`))}\n\n`);
     }
+  }
+}
+
+let dumped = 0;
+
+/**
+ * BELUGA_BRIDGE_DUMP=<folder>: each translated request is saved there as it went (only you can read it),
+ * to see what an endpoint got: diff two of one conversation to find what broke its prefix cache. Off by default.
+ */
+function dump(sent: string): void {
+  const dir = process.env.BELUGA_BRIDGE_DUMP;
+  if (!dir) return;
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(dir, `${Date.now()}-${String(++dumped).padStart(4, '0')}.json`), sent, { mode: 0o600 });
+  } catch {
+    // A debugging aid: a folder it can't write to never stops a run.
   }
 }
 

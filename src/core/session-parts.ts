@@ -31,7 +31,7 @@ import { GuestShell } from './guest-shell.js';
 import { SharedDiff } from './shared-diff.js';
 import { EnvVars } from './env-vars.js';
 import { LocalEndpoints } from './local-endpoints.js';
-import { LOCAL_AGENTS, LOCAL_RUNTIME, localAgentModels, localModels, localWhy } from '../shared/local-endpoints.js';
+import { LOCAL_AGENTS, LOCAL_RUNTIME, localAgentModels, localModels, localWhy, namedLocal } from '../shared/local-endpoints.js';
 import { useViewEnv } from './views/sources.js';
 import { boardOf } from './board/registry.js';
 import { sentinelOf } from './sentinel/registry.js';
@@ -275,7 +275,8 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       ...(opts.openPage ? { openPage: opts.openPage } : opts.open ? { openPage: async (url: string) => opts.open?.(url) } : {}),
       ...(opts.drawPreview ? { drawPreview: opts.drawPreview } : {}),
       runsAs: (channel, agent) => subscriptions.runsAs(channel, agent),
-      agentRef: (channel) => (channel ? workspaces?.agentOf(channel, session.agentRef) : undefined) ?? session.agentRef,
+      // A local model is said by where it lives and its name ("Lucebox · Qwen3.8 Flash Next"), never as Claude.
+      agentRef: (channel) => namedLocal((channel ? workspaces?.agentOf(channel, session.agentRef) : undefined) ?? session.agentRef, local.choices()),
       // A room ask that names one of your agents (BLG-520): the ones your card lists, and whether each runs here.
       agents: () => opts.client.currentProfile.agents ?? [],
       runsAgent: (agent) => session.runsAgent(agent),

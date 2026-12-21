@@ -101,7 +101,7 @@ describe('a milestone’s own builder (BLG-1558)', () => {
 
   it('you set it on one milestone, and back to the plan’s; the planner’s tools set it, and a rewrite keeps it', async () => {
     const t = await running({ plan: CODEX, autonomy: 'step' });
-    expect(t.work.setRoleAgent(t.plan.id, 'builder', LOCAL, 'safe')).toMatch(/^Local model.* builds “Safe payments”$/);
+    expect(t.work.setRoleAgent(t.plan.id, 'builder', LOCAL, 'safe')).toBe('Qwen3 builds “Safe payments”');
     expect(t.plans.need(t.plan.id).draft!.milestones[0]!.agent).toEqual(LOCAL);
     // The plan's own builder didn't move.
     expect(t.plans.need(t.plan.id).agent).toEqual(CODEX);

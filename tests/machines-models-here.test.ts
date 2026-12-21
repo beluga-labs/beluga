@@ -103,3 +103,117 @@ describe('a computer’s models on this Mac (BLG-1532)', () => {
     expect(r.body).toMatch(/build-box can’t be reached/);
   });
 });
+
+describe('a factory’s local models on this Mac (BLG-1626)', () => {
+  const FACTORY = 'fedcba9876543210';
+  const cleanup: Array<() => Promise<void> | void> = [];
+  afterEach(async () => {
+    for (const fn of cleanup.splice(0).reverse()) await fn();
+  });
+
+  async function setup() {
+    // A llama.cpp-style server on the factory: OpenAI's list under /v1.
+    const paths: string[] = [];
+    const llama = http.createServer((req, res) => {
+      paths.push(req.url ?? '');
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ object: 'list', data: [{ id: 'qwen3.8-flash-next' }] }));
+    });
+    await new Promise<void>((r) => llama.listen(0, '127.0.0.1', () => r()));
+    cleanup.push(() => new Promise<void>((r) => llama.close(() => r())));
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'models-here-f-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const endpoints = new Map<string, { id: string; label: string; baseUrl: string; key?: string; models?: readonly string[]; format?: string }>();
+    const opened: number[] = [];
+    let n = 0;
+    let runners = [{ id: 'local-1', kind: 'local' as const, endpoint: 'http://127.0.0.1:8080/v1', model: 'qwen3.8-flash-next', label: 'qwen3.8-flash-next on this factory' }];
+    const deps: ModelsHereDeps = {
+      file: path.join(dir, 'models-here.json'),
+      computer: (id) => (id === FACTORY ? { name: 'lucebox' } : undefined),
+      openPort: async (_id, port) => {
+        opened.push(port);
+        return net.connect((llama.address() as net.AddressInfo).port, '127.0.0.1');
+      },
+      saveEndpoint: (c) => {
+        const id = c.id ?? `ep-${++n}`;
+        const before = endpoints.get(id);
+        endpoints.set(id, { id, label: c.label, baseUrl: c.baseUrl, ...((c.key ?? before?.key) ? { key: c.key ?? before?.key } : {}), models: c.models ?? before?.models ?? [], ...(c.format ? { format: c.format } : {}) });
+        return id;
+      },
+      removeEndpoint: (id) => void endpoints.delete(id),
+      endpoint: (id) => endpoints.get(id),
+      look: async () => undefined,
+      factories: () => [{ id: FACTORY, name: 'lucebox', runners }],
+    };
+    return { deps, endpoints, opened, paths, setRunners: (r: typeof runners) => (runners = r) };
+  }
+
+  it('adds an OpenAI endpoint named for the factory with its model, and carries requests to the runner’s port with its path', async () => {
+    const { deps, endpoints, opened, paths } = await setup();
+    const models = new ModelsHere(deps);
+    cleanup.push(() => models.closeAll());
+    await models.syncFactories();
+    const [view] = models.list();
+    expect(view).toMatchObject({ machineId: FACTORY, remote: 'port:8080', name: 'lucebox' });
+    const endpoint = endpoints.get(view!.endpointId)!;
+    expect(endpoint).toMatchObject({ label: 'lucebox’s models', models: ['qwen3.8-flash-next'], format: 'openai' });
+    expect(endpoint.baseUrl).toBe(`http://127.0.0.1:${view!.port}/v1`);
+    expect(view!.address).toBe(endpoint.baseUrl);
+    const r = await fetch(`${endpoint.baseUrl}/models`, { headers: { authorization: `Bearer ${endpoint.key}` } });
+    expect(r.status).toBe(200);
+    expect(opened).toEqual([8080]);
+    expect(paths).toEqual(['/v1/models']);
+    // Again (every refresh): nothing new.
+    await models.syncFactories();
+    expect(endpoints.size).toBe(1);
+  });
+
+  it('stays off once turned off, comes back on, and goes when the runner does', async () => {
+    const { deps, endpoints, setRunners } = await setup();
+    const models = new ModelsHere(deps);
+    cleanup.push(() => models.closeAll());
+    await models.syncFactories();
+    expect(endpoints.size).toBe(1);
+    await models.stop(FACTORY);
+    expect(endpoints.size).toBe(0);
+    const again = new ModelsHere(deps);
+    cleanup.push(() => again.closeAll());
+    await again.start();
+    expect(again.list()).toEqual([]);
+    const view = await again.useHere(FACTORY, 'factory');
+    expect(view.remote).toBe('port:8080');
+    expect(endpoints.size).toBe(1);
+    setRunners([]);
+    await again.syncFactories();
+    expect(endpoints.size).toBe(0);
+    expect(again.list()).toEqual([]);
+  });
+});
+
+describe('models here at daemon start (crash loop on factory members)', () => {
+  it('never throws when it runs before your computers are attached, and says why in the log', async () => {
+    const { startModelsHere } = await import('../src/machines/models-here.js');
+    const { writeFileSync } = await import('node:fs');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'models-here-start-'));
+    try {
+      writeFileSync(path.join(dir, 'models-here.json'), JSON.stringify({ entries: [] }));
+      const lines: string[] = [];
+      const session = {} as Parameters<typeof startModelsHere>[0];
+      expect(() => startModelsHere(session, dir, (l) => lines.push(l))).not.toThrow();
+      expect(lines.join('\n')).toMatch(/models-here: Your computers aren't running here yet/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does nothing without a models-here file', async () => {
+    const { startModelsHere } = await import('../src/machines/models-here.js');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'models-here-start-'));
+    try {
+      const lines: string[] = [];
+      startModelsHere({} as Parameters<typeof startModelsHere>[0], dir, (l) => lines.push(l));
+      expect(lines).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

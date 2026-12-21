@@ -13,11 +13,14 @@ import { factoryLine, roleWord } from '../join/factory-words.js';
 import { SignInRows } from '../join/JoinFactory.js';
 import { FactorySheets, type FactorySheet } from '../page/FactorySheets.js';
 import { InviteSheet } from '../page/InviteSheet.js';
+import { OwnSignOut, runnerLine } from '../page/own-sign-out.js';
 import { howLong } from '../page/page-model.js';
 import { slackMenuItem } from '../page/slack.js';
 import { useFactoryCall, useYouIn } from '../page/use-factory-call.js';
 import { showFactoryWork } from '../sidebar/show-work.js';
 import { setFactoryPane } from './open-settings.js';
+import { runnerPorts } from '@beluga/shared/factory-models.js';
+import { factoryModelsRow, useModelsHere } from '../../machines/models-here.js';
 import s from '../../dialogs/settings.module.css';
 import c from '../../machines/machines.module.css';
 
@@ -59,7 +62,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
     void call('factory.leave', [factory.id], `You left ${factory.name}.`);
   };
   const more: ActionItem[] = [
-    { label: 'Show Its Work', icon: 'rows', onSelect: () => (setFactoryPane(undefined), showFactoryWork(ui, factory.id)) },
+    { label: 'Show in Sidebar', icon: 'rows', onSelect: () => (setFactoryPane(undefined), showFactoryWork(ui, factory.id)) },
     ...(admin ? [{ label: 'Rename…', icon: 'pencil' as const, onSelect: () => setSheet('rename') }, { label: `Update Beluga on ${factory.name}`, icon: 'download' as const, onSelect: () => void call('factory.update', [factory.id], `${factory.name} is updating.`) }] : []),
     { label: `Leave ${factory.name}…`, icon: 'x', danger: true, separate: true, onSelect: () => setLeaving(true) },
   ];
@@ -111,7 +114,15 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
 
       {admin ? (
         <Group title={`${factory.name}’s Own Sign-Ins and Models`}>
-          {factory.runners.length ? factory.runners.map((r) => <Row key={r.id} label={r.label} detail={r.kind === 'local' ? `${r.model} · ${r.endpoint}` : r.kind === 'github' ? 'Clones and pushes' : r.kind === 'key' ? 'With a key' : 'A subscription'} />) : <Row label="None Yet" detail="Work there runs with each person’s own sign-in." />}
+          {factory.runners.length ? (
+            factory.runners.map((r) => (
+              <Row key={r.id} label={r.label} detail={runnerLine(r)}>
+                <OwnSignOut factory={factory} runner={r} />
+              </Row>
+            ))
+          ) : (
+            <Row label="None Yet" detail="Work there runs with each person’s own sign-in." />
+          )}
           <Row label="Add a Sign-In or a Local Model" detail="What anyone’s work there can run with, besides their own sign-in.">
             <Button onClick={() => setSheet('runners')}>Add…</Button>
           </Row>
@@ -141,6 +152,8 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
         </Group>
       )}
 
+      <ModelsHereGroup factory={factory} />
+
       <Group title="Mailbox">
         <Row label="Mailbox for Outside Friends" detail={factory.drop?.on ? (factory.drop.mine ? 'Your messages wait there while you’re offline.' : 'Off for you.') : `${factory.name}’s admins haven’t turned this on.`}>
           <Button onClick={() => setSheet('mailbox')}>Change…</Button>
@@ -159,6 +172,24 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
         />
       ) : null}
     </div>
+  );
+}
+
+/** Its own local models in this Mac's picker (BLG-1626), when it has one on its loopback. */
+function ModelsHereGroup({ factory }: { readonly factory: FactoryView }) {
+  const { client } = useBeluga();
+  const [used, changed] = useModelsHere(client);
+  const [said, setSaid] = useState<string>();
+  const ports = runnerPorts(factory.runners);
+  if (!ports.length) return null;
+  const row = factoryModelsRow({ client, factory, used, say: setSaid, changed });
+  const models = ports.flatMap((p) => p.models).join(', ');
+  return (
+    <Group title="Its Models on This Mac">
+      <Row label="Use Its Models Here" detail={said ?? `${models}, in Local model as ${factory.name}’s models. Greyed while it’s offline.`}>
+        <Switch on={row.on} label="Use Its Models Here" onChange={row.turn} />
+      </Row>
+    </Group>
   );
 }
 

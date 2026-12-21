@@ -14,10 +14,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `/room` | `session.submit` → `runCommand` | typed in the composer · Sidebar › Channels › Group chat and ⌘K › In this room › Group chat, while someone else is in the room (alone it goes Home: the room's chat is no place of its own, BLG-871) |
 | `/new` | `session.submit` → `runCommand` | typed in the composer · Sidebar project ••• › New worktree (no chat)… · File › New Worktree (No Chat)… (⌘⇧N) · ⌘K › New worktree (no chat) in … (a chat's agent makes its own worktrees: work_in_project) |
 | `/chat` | `session.submit` → `runCommand` | typed in the composer · Sidebar project + · File › New Chat (⌘N: in a project, a new chat on its main folder; elsewhere a chat of its own) · ⌘K › New chat in … |
-| `/review` | `session.submit` → `runCommand` | typed in the composer · the right panel's Changes tab (⌥⌘1; a diff opens in full with ⌘↩) |
+| `/review` | `session.submit` → `runCommand` | typed in the composer · the right panel's Changes tab (⌥⌘2; a diff opens in full with ⌘↩) |
 | `/pr` | `session.submit` → `runCommand` | typed in the composer · Toolbar PR · ⌘K |
 | `/run` | `session.submit` → `runCommand` | typed in the composer · Toolbar Run (shows the terminal, keeps the keyboard in the message box) · the panel's Terminal tab ▶ · person sheet “Run a command…” |
-| `/terminal` | `session.submit` → `runCommand` | typed in the composer · the right panel's Terminal tab (⌥⌘3) or the drawer under the chat (⌘J, Settings › Terminal picks which) · Go › Terminal (⌘6) |
+| `/terminal` | `session.submit` → `runCommand` | typed in the composer · the right panel's Terminal tab (⌥⌘5) or the drawer under the chat (⌘J, Settings › Terminal picks which) · Go › Terminal (⌘6) |
 | `/setup` | `session.submit` → `runCommand` | typed in the composer · the panel terminal's Commands… |
 | `/handoff` | `session.submit` → `runCommand` | typed in the composer · Toolbar ⋯ › Share… › Send a Copy… · ⌘K “Send Someone a Copy…” (Hand off lives in Share, BLG-967) |
 | `/model` | `session.submit` → `runCommand` | typed in the composer (`/model codex:gpt-5` picks another agent: a live conversation is handed off) · Composer agent picker (runtimes as groups, BLG-446) |
@@ -307,7 +307,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.ssh.status` | ✓ Settings › Your Computers › a computer › •••: Open SSH in Terminal once ~/.ssh/config includes Beluga's hosts, else Let ssh Use Beluga's Hosts |
 | `machines.ssh.setUp` | ✓ Settings › Your Computers › a computer › ••• › Open SSH in Terminal / Copy SSH Command / Let ssh Use Beluga's Hosts: writes ~/.ssh/beluga/config and its known_hosts; Open in Editor on any computer of yours |
 | `machines.ssh.proxy` | ✓ `beluga ssh-proxy <name>.beluga`, which ssh runs for `ssh <name>.beluga` (~/.ssh/beluga/config) |
-| `machines.models.useHere` | ✓ Settings › Your Computers › a computer › Use Its Models Here (and Settings › Claude › Local models): its Ollama through a port on this Mac, as an endpoint named after it (BLG-1532) |
+| `machines.models.useHere` | ✓ Settings › Your Computers › a computer › Use Its Models Here (and Settings › Claude › Local models): its Ollama through a port on this Mac, as an endpoint named after it (BLG-1532); a factory's own local runners, on by default, with the switch in its pane under Its Models on This Mac (BLG-1626) |
 | `machines.models.stop` | ✓ the same switch, off: the endpoint goes and the port closes |
 | `machines.models.list` | ✓ the same: which computers' models are used here, with each one's address |
 | `machines.models.key` | ✓ the same › ••• › Copy Key, for your own scripts and tools |
@@ -680,12 +680,12 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.release` | Release a claimed item: open again. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.signIn.start` | Your own sign-in on the factory: start it. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.signIn.paste` | Your own sign-in on the factory: paste its code. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
-| `factory.signIn.remove` | Your own sign-in on the factory: remove it. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.signIn.remove` | Your own sign-in on the factory: remove it. ✓ Sign Out… on a signed-in row (with a confirm) in Settings › Your Computers › the factory › My Sign-Ins There, and in the model selector's My Sign-Ins sheet (packages/mac/src/factory/join/JoinFactory.tsx SignInRows). Mac only, as signing in there is (src/companion/coverage.ts) |
 | `factory.github.signIn` | Your own GitHub sign-in on the factory: gh's device sign-in, its link and code to your app. No screen yet (BLG-1568) |
 | `factory.github.signOut` | Your own GitHub sign-in on the factory: remove it. No screen yet (BLG-1568) |
 | `factory.git.identity` | Your git name and email on the factory, on every commit of your work there. No screen yet (BLG-1568) |
 | `factory.runners.add` | A factory runner (admins): its subscription, a key or a local model. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
-| `factory.runners.remove` | Remove a factory runner (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.runners.remove` | Remove a factory runner (admins): the x on a local model or GitHub; Sign Out… (with a confirm) on the factory's own Claude or Codex, which runs its provider's logout there, in Settings › Your Computers › the factory and its Own Sign-Ins and Models sheet (packages/mac/src/factory/page/own-sign-out.tsx). Mac only |
 | `factory.queue.list` | The factory's queue. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.queue.move` | Move a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.queue.cancel` | Cancel a queued item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
@@ -905,7 +905,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `plans.fixReview` | ✓ Fix on the findings line and the plan page's main button, when verifying found something (BLG-772); the phone's card too |
 | `plans.edit` | ✓ editing a plan's outline (rename, criteria, move, remove, what waits on what; a task's project, by name or id: Runs In ▸ and Pick a Project, BLG-1183) |
 | `plans.setAutonomy` | ✓ Step by Step · Check-ins · Autopilot on a plan's page (a milestone's own from its menu), and a plan's ⋯ › Plan Settings… › How it runs (what changes is said before Save); the phone plan page's autonomy chip (1.5) |
-| `plans.setPaused` | ✓ Pause / Resume on a plan's page |
+| `plans.setPaused` | ✓ Pause / Resume in a plan's ••• and its sidebar row's menu; a paused plan never shows as needing you |
+| `plans.clearRequests` | ✓ Clear Requests in a plan's ••• and its sidebar row's menu, while it asks something of you · external agents: `plans_clear_requests`, a person is asked each time (BLG-75) |
+| `plans.archive` | ✓ Archive Plan in a plan's ••• and its sidebar row's menu: off the sidebar, the Inbox and search, paused; external agents: `plan_archive` (BLG-75) |
+| `plans.restore` | ✓ Restore Plan in an archived plan's ••• (Plans lists it last, as Archived) · external agents: `plan_restore` (BLG-75) |
 | `plans.close` | ✓ Close Plan… in the ••• of a chat's Plan tab, after a confirm (the `chatPlans` pref; refused with it off); the chat's agent closes it with `plan_close` when you ask; the phone can call it (1.65) · external agents: `plans_close` |
 | `plans.ofHome` | ✓ Earlier Plans in the ••• of a chat's Plan tab, and under New Plan (each opens read-only); a chat's plans, newest first, closed and done ones too; the phone's plan band counts the earlier ones (`ConvView.plan.earlier`, 1.65) |
 | `plans.setParallel` | ✓ a plan's ⋯ › Run at Once ▸ (up to 32; above 8 it warns that it may slow or freeze the computer, BLG-1366), and ⋯ › Plan Settings… › At once |
@@ -974,7 +977,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `git.syncForkWithClaude` | ✓ “Your fork and the original conflict” › Let Your Agent Handle It: a worktree where your agent merges the original in and opens a PR into the fork |
 | `git.github` | ✓ the GitHub row on a project's home: GitHub ↗, Private/Public, people, open PRs, stars (through gh, cached an hour; Connect GitHub when gh isn't set up) |
 | `git.githubRepo` | ✓ Open on GitHub in a project's right-click and ⋯ menus |
-| `git.log` | ✓ History: a project home's latest commits, the History page (Show All) and the panel's History tab (⌥⌘5), as a graph. A Plastic-mode project or task: its changesets (`cm find changeset`), newest first; a path keeps those that touched it (`cm history`) |
+| `git.log` | ✓ History: a project home's latest commits, the History page (Show All) and the panel's History tab (⌥⌘6), as a graph. A Plastic-mode project or task: its changesets (`cm find changeset`), newest first; a path keeps those that touched it (`cm history`) |
 | `git.commit` | ✓ a commit in History: message, author, date, parents, files with +/− and their diffs. A Plastic changeset: `cm diff cs:N` and `cm patch cs:N`, binaries not shown |
 | `git.mergePreview` | ✓ the toolbar's Merge into main: where it goes, the commits and files, and checks (conflicts, uncommitted work, the main folder's branch) before you confirm. A Plastic-mode task: `cm merge` without `--merge`, and both branches named when the main folder moved |
 | `git.agentReview` | ✓ a Plastic-mode task's Merge sheet: the agent's ship-or-hold line on its branch when you ask for it (Beluga writes the change to a patch file; the agent reads it with no shell), kept until the branch gets a new changeset. Git's Merge sheet has none. The phone: not yet |
