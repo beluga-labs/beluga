@@ -1,3 +1,4 @@
+import { rowKey } from '../packages/mac/src/machines/remote-nesting.js';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -45,7 +46,7 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
     const { source, marks } = factorySource({ machine, live: true, snapshot } as unknown as RemoteSource, view, meOn(view));
     const keyed = new Map([...marks].map(([id, m]) => [`lucebox/${id}`, m] as const));
     const [group] = factoryGroupsOf([view], [{ ...source, machine }], keyed, () => 'lucebox');
-    return { group: group!, source, own: ownListSources([{ ...source, machine }], () => true, false) };
+    return { group: group!, source, marks: keyed, own: ownListSources([{ ...source, machine }], () => true, false) };
   };
   /** The factories Mia's app holds now, as they arrived (no asking). */
   const held = (): FactoryView | undefined => ((mia.client.store.getDomain() as { factories?: readonly FactoryView[] }).factories ?? []).find((f) => f.id === fid);
@@ -152,10 +153,10 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
 
   it('sidebar: the Factories section has my work there, under its project, marked mine', async () => {
     const view = await lucebox();
-    const { group, source, own } = sidebar(view);
-    const mineIds = group.mine.map((r) => r.item.id);
+    const { group, source, marks, own } = sidebar(view);
+    const mineIds = group.mine.map((n) => n.row.item.id);
     expect(mineIds).toEqual(expect.arrayContaining([chat, taskWorktree]));
-    expect(group.mine.every((r) => r.mark?.person === ME)).toBe(true);
+    expect(group.mine.every((n) => (marks as ReadonlyMap<string, { readonly person: string }>).get(rowKey(n.row))?.person === ME)).toBe(true);
     expect(group.others).toEqual([]);
     // Project work in both places: the factory's team-app work stays under team-app, beside mine here.
     const teamThere = source.snapshot!.projects.find((p) => p.name === 'team-app');
@@ -187,7 +188,7 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
     await poll(async () => !ids.some((id) => held()?.items?.some((i) => i.item.id === id)), 2_000, 25);
     expect((await itemIds()).filter((id) => ids.includes(id))).toEqual([]);
     const { group } = sidebar(await lucebox());
-    expect([...group.mine, ...group.others].map((r) => r.item.id).filter((id) => ids.includes(id))).toEqual([]);
+    expect([...group.mine, ...group.others].map((n) => n.row.item.id).filter((id) => ids.includes(id))).toEqual([]);
   }, 60_000);
 
   it('sign-in: mine starts and is removed; the factory’s own account is untouched', async () => {

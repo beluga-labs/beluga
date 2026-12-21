@@ -8,14 +8,16 @@ import pg from '../../layout/project-groups.module.css';
 import { useBeluga } from '../../lib/beluga.js';
 import { setPrefs, usePrefs } from '../../lib/prefs.js';
 import { factoryMachineId } from '../../machines/runs-on-model.js';
-import { RemoteWorkRow } from '../../machines/RemoteRows.js';
+import { RemoteTree } from '../../machines/RemoteTree.js';
+import { rowKey } from '../../machines/remote-nesting.js';
 import { PresenceDot } from '../../network/Avatars.js';
 import { factoryLine, roleWord } from '../join/factory-words.js';
 import { InviteSheet } from '../page/InviteSheet.js';
 import { openFactoryJoin } from '../join/join-sheet.js';
 import { meOn } from '@beluga/shared/factory.js';
 import { openFactorySettings } from '../settings/open-settings.js';
-import { FACTORIES_SECTION, type FactoryGroup, type FactoryRow, factoryFoldKey, factoryGroupsOf, othersOpen, othersOpenKey, presenceLine, toggled } from './factory-groups.js';
+import { FACTORIES_SECTION, type FactoryGroup, factoryFoldKey, factoryGroupsOf, othersOpen, othersOpenKey, presenceLine, toggled } from './factory-groups.js';
+import type { FactoryMark } from './sidebar-model.js';
 import { useSidebarWork } from './use-sidebar-work.js';
 
 /**
@@ -31,7 +33,7 @@ export function FactoriesSection() {
     <Section id={FACTORIES_SECTION} title="Factories" action={join}>
       <div role="group" aria-label="Factories">
         {groups.map((g) => (
-          <FactoryGroupView key={g.factory.id} group={g} />
+          <FactoryGroupView key={g.factory.id} group={g} marks={marks} />
         ))}
         {groups.length ? null : <Row className={side.hintRow} icon={<Icon name="factory" size={13} />} label="Join a Factory…" detail="A computer your team works on together. Open an invite link, or join with one here." onClick={() => openFactoryJoin()} data-factory-join />}
       </div>
@@ -39,7 +41,7 @@ export function FactoriesSection() {
   );
 }
 
-function FactoryGroupView({ group }: { readonly group: FactoryGroup }) {
+function FactoryGroupView({ group, marks }: { readonly group: FactoryGroup; readonly marks: ReadonlyMap<string, FactoryMark> }) {
   const { factory, mine, others } = group;
   const { ui } = useBeluga();
   const { folded } = usePrefs();
@@ -88,8 +90,8 @@ function FactoryGroupView({ group }: { readonly group: FactoryGroup }) {
       </ActionsContext>
       {shut ? null : (
         <>
-          {mine.map((r) => (
-            <Line key={r.item.id} row={r} indent={1} />
+          {mine.map((n) => (
+            <RemoteTree key={rowKey(n.row)} node={n} indent={1} marks={marks} />
           ))}
           {mine.length ? null : <Row className={side.hintRow} indent={1} icon={<Icon name="chat" size={13} />} label="Nothing of yours here yet" detail={`Pick ${factory.name} under Runs on to start work there.`} data-factory-mine-empty />}
           {others.length ? (
@@ -104,15 +106,10 @@ function FactoryGroupView({ group }: { readonly group: FactoryGroup }) {
               onClick={() => toggle(othersOpenKey(factory.id))}
             />
           ) : null}
-          {others.length && othersShown ? others.map((r) => <Line key={r.item.id} row={r} indent={2} />) : null}
+          {others.length && othersShown ? others.map((n) => <RemoteTree key={rowKey(n.row)} node={n} indent={2} marks={marks} />) : null}
         </>
       )}
       {inviting ? <InviteSheet factory={factory} close={() => setInviting(false)} /> : null}
     </div>
   );
-}
-
-function Line({ row, indent }: { readonly row: FactoryRow; readonly indent: number }) {
-  const { mark, ...t } = row;
-  return <RemoteWorkRow t={t} indent={indent} mark={mark} />;
 }

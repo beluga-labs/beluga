@@ -19,6 +19,8 @@ import { type FactoryMark, HERE, ME, type Named, type PlaceFilter, factoryListIt
 export interface SidebarWork {
   /** The sources with only the rows that show: a factory's only with "Show factory work with my own" (BLG-1629). */
   readonly sources: readonly RemoteSource[];
+  /** The same with a factory's chats outside a project always there: one shows under the project it works in. */
+  readonly projectSources: readonly RemoteSource[];
   /** Every factory's source, turned into its rows and unfiltered: the Factories section reads these. */
   readonly factorySources: readonly RemoteSource[];
   /** A factory row's marks, by "computer id/workspace id". */
@@ -50,8 +52,7 @@ export function useSidebarWork(): SidebarWork {
       return { src, factory, turned };
     });
     const factorySources = turnedAll.flatMap((x) => (x.turned ? [x.turned.source] : []));
-    const own = ownListSources(turnedAll.map((x) => x.turned?.source ?? x.src), isFactory, withMine);
-    const sources = own.map((source) => {
+    const projectSources = turnedAll.map((x) => x.turned?.source ?? x.src).map((source) => {
       const factory = factories[factoryOn(factories, source.machine.id)];
       const place = factory?.id ?? source.machine.id;
       if (!source.snapshot) return source;
@@ -65,11 +66,12 @@ export function useSidebarWork(): SidebarWork {
       });
       return { ...source, snapshot: { ...source.snapshot, projects } };
     });
+    const sources = ownListSources(projectSources, isFactory, withMine);
     // The place model (BLG-1637): a factory is picked by its own id, as its rows' marks name it.
     const places: Named[] = placeList.map((p) => (p.kind === 'here' ? { id: HERE, label: `This ${computerTitle()}` } : { id: p.factoryId ?? p.id, label: p.name }));
     // Off, no factory's rows are in your own lists: no one else to pick either.
     const people = peopleOf(factories, (f) => meOn(f));
-    return { sources, factorySources, marks, places, people, factories, filter };
+    return { sources, projectSources, factorySources, marks, places, people, factories, filter };
   }, [raw, factories, filter, withMine, placeList]);
 }
 

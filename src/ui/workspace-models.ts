@@ -199,6 +199,15 @@ export function ownerChatOf(projects: readonly Project[], ws: Pick<Workspace, 'c
   return chat && !chat.archived && chat.kind === 'chat' ? chat : undefined;
 }
 
+/**
+ * The conversation a chat or worktree opens: for a worktree a chat works in, that chat (it has no
+ * conversation of its own). Every way in asks this: rows, menus, search, ⌘K, notifications and links.
+ */
+export function conversationIdOf(projects: readonly Project[], id: string): string {
+  const ws = findWorkspace(projects, id);
+  return (ws?.kind === 'worktree' ? ownerChatOf(projects, ws)?.id : undefined) ?? id;
+}
+
 /** A chat's worktrees that are still there, its working folder (primary) first. */
 export function chatWorktreesOf(projects: readonly Project[], chat: Pick<Workspace, 'id' | 'worktrees'>): Workspace[] {
   return (chat.worktrees ?? []).map((id) => findWorkspace(projects, id)).filter((w): w is Workspace => Boolean(w && !w.archived && w.chat === chat.id));

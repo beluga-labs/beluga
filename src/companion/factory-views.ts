@@ -1,4 +1,4 @@
-import type { FactoryView, RunsWith } from '../shared/factory.js';
+import type { FactoryItem, FactoryView, RunsWith } from '../shared/factory.js';
 import { AGENTS, lockLine, maySee, mayWork, meOn } from '../shared/factory.js';
 import type { FactoryItemView, FactoryQueueView, FactoryRunsWithView, PhoneFactoryView } from './protocol.js';
 
@@ -22,6 +22,11 @@ function phoneFactory(f: FactoryView): PhoneFactoryView {
   const admin = f.you.role === 'admin';
   const nameOf = (peer: string): string => (peer === me ? 'You' : (f.members.find((m) => m.peerId === peer)?.name ?? 'The factory'));
   const runsWith = runsWithOf(f);
+  // A chat's worktree opens that chat; one whose chat isn't in your list says nothing of it.
+  const chatOf = (i: FactoryItem): Pick<FactoryItemView, 'chat' | 'worktreeOf'> => {
+    const chat = i.chat ? f.items.find((x) => x.item.kind === 'chat' && x.item.id === i.chat && maySee(x.owned, me)) : undefined;
+    return chat ? { chat: clip(chat.item.id, 200), worktreeOf: clip(chat.title, 200) } : {};
+  };
   return {
     id: f.id,
     name: clip(f.name, 80),
@@ -44,6 +49,7 @@ function phoneFactory(f: FactoryView): PhoneFactoryView {
           access: i.owned.access,
           readOnly: !mayWork(i.owned, me),
           running: i.running,
+          ...chatOf(i),
           ...(i.unattended ? { unattended: true } : {}),
           ...(i.ended ? { ended: i.ended } : {}),
         }),

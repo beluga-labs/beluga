@@ -137,6 +137,46 @@ describe('who may do what on a factory', () => {
 
 const net = useFactoryNet();
 
+describe('a chat’s worktree has its chat’s owner and access', () => {
+  const JOB = 'chat-aaaaaaaa';
+  const TREE = 'wt-cccccccc-ccc';
+  const job = { ...ws(JOB, ALICE, 'Secret job') };
+  const tree = { id: TREE, name: 'secret-tree', kind: 'worktree', chat: JOB, path: '/tmp/secret-tree' };
+  const setUp = (chat: object | undefined = job) => {
+    const state = stateWith(...([chat, tree].filter(Boolean) as ReturnType<typeof ws>[]));
+    const b = book();
+    b.find = (id) => state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
+    return { state, b, wt: state.projects[0]!.workspaces.find((w) => w.id === TREE)! };
+  };
+
+  it('is the member’s who started the chat, not the factory’s', () => {
+    const { state, b, wt } = setUp();
+    expect(b.owned(wt)).toMatchObject({ owner: ALICE, access: 'open' });
+    expect(check(state, b, ALICE, 'workspaces.archive', [TREE])).toBeUndefined();
+    expect(check(state, b, BOB, 'workspaces.archive', [TREE])).toBe(NOT_YOURS);
+  });
+
+  it('a private chat hides its worktree too: from the state, from calls and from files', () => {
+    const { state, b } = setUp();
+    b.set(state, ALICE, false, { kind: 'chat', id: JOB }, 'private');
+    const hidden = b.hiddenFrom(state, BOB);
+    expect([...hidden].sort()).toEqual([JOB, TREE].sort());
+    expect(JSON.stringify(stateForMember(state, hidden))).not.toMatch(/secret|chat-aaaaaaaa/i);
+    expect(check(state, b, BOB, 'workspaces.open', [TREE])).toBe(NOT_HERE);
+    expect(b.hiddenFrom(state, ALICE).size).toBe(0);
+  });
+
+  it('stays private when the chat is archived or deleted, and a change on the worktree is the chat’s', () => {
+    const { state, b, wt } = setUp();
+    b.set(state, ALICE, false, { kind: 'worktree', id: TREE }, 'private');
+    expect(b.owned(job as never).access).toBe('private');
+    b.find = () => ({ ...job, archived: true }) as never;
+    expect(b.owned(wt).access).toBe('private');
+    b.find = () => undefined;
+    expect(b.owned({ ...wt, askedBy: { kind: 'member', id: ALICE, name: 'Alice' } })).toMatchObject({ owner: ALICE, access: 'private' });
+  });
+});
+
 describe('a factory on a test network', () => {
   it('one account’s open chat shows live in the other’s app, with the first as owner; a private one doesn’t', async () => {
     const { box, alice, bob, screenA, screenB, fid } = await net.factoryWithTwo();
