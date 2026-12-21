@@ -183,6 +183,9 @@ describe('signing in on a factory from a member’s app', () => {
     ]);
     expect(forB.queue[0]!.runsWith).toEqual({ kind: 'factory', id: 'claude:main' });
     expect(forB.limits).toEqual({ running: 1, perMember: 64, mode: 'pinned' });
+    // Each member's row counts their work that runs and waits.
+    const rows = f.runs.view({ ...forB, members: [A, B].map((peerId) => ({ peerId, name: peerId.slice(0, 3), role: 'member' as const, online: true, running: 0, queued: 0 })) }).members;
+    expect(rows.map((m) => [m.peerId, m.running, m.queued])).toEqual([[A, 1, 1], [B, 0, 1]]);
     // A's private item: an admin sees it; another member sees Private work, with its owner.
     const forOther = await runAsAsker({ kind: 'member', id: 'Cy_peer_id_00000000000', name: 'Cy' }, () => factoryCall(f.session, 'factory.queue.list', [FID])) as Array<{ what: string; owner: string }>;
     expect(forOther[2]).toMatchObject({ what: 'Private work', owner: A });

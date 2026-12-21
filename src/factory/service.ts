@@ -505,6 +505,7 @@ export class FactoryHere {
     const role: Role = by === undefined ? 'admin' : (this.members.get(by)?.role ?? 'member');
     const about = this.opts.about();
     const pickUp = by ? this.pickUpFor(by) : [];
+    const { askers } = this.opts.state();
     return {
       id: about.id,
       name: this.file().name,
@@ -513,7 +514,8 @@ export class FactoryHere {
       online: true,
       version: this.opts.version.slice(0, 40),
       you: { role, signIns: [] },
-      members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: false, running: 0, queued: 0 })),
+      // Online: linked to this factory now (its askers), or the member asking through their link. Counts come from the queue (runs-here.ts).
+      members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: m.peerId === by || askers[m.peerId] === true, running: 0, queued: 0 })),
       items: this.items(by),
       requests: role === 'admin' ? this.members.requests().map((r) => ({ peerId: r.peerId, name: r.name, at: r.at })) : [],
       knocks: this.access.knocks(this.opts.state(), by, role === 'admin'),

@@ -297,6 +297,15 @@ export class FactoryQueue {
     return { running: this.computer.limit, ...(this.perMember !== undefined ? { perMember: this.perMember } : {}) };
   }
 
+  /** How much of each owner's work runs and waits now (members' rows): no ordering, so cheap. */
+  countsBy(): Record<string, { running: number; queued: number }> {
+    const by: Record<string, { running: number; queued: number }> = {};
+    const of = (owner: string) => (by[owner] ??= { running: 0, queued: 0 });
+    for (const r of this.running.values()) of(r.owner).running++;
+    for (const w of this.waiting.values()) of(w.owner).queued++;
+    return by;
+  }
+
   /** Who waits, in the order they'll go. */
   line(): Waiter[] {
     const runningBy = this.runningBy();

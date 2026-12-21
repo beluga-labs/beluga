@@ -122,3 +122,23 @@ test('a sheet opened from a factory’s pane is above Settings and takes clicks,
   await expect(sheet).toHaveCount(0);
   await expect(pane).toBeVisible();
 });
+
+test('Sign Out… on your own sign-in there asks first, then the row says Sign In… again', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await join(page);
+  await openComputers(page);
+  await page.locator('[data-factory]').getByRole('button', { name: 'Settings…' }).click();
+  const pane = page.locator('[data-factory-settings]');
+  await expect(pane).toBeVisible();
+
+  await pane.getByRole('button', { name: 'Sign Out…' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Sign out of Claude on build-box?' });
+  await expect(confirm).toContainText('deleted from build-box');
+  await expect(confirm).toContainText('waits');
+  await page.screenshot({ path: shot('07-sign-out-confirm') });
+  await confirm.getByRole('button', { name: 'Sign Out', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(pane.getByText('Signed in there')).toHaveCount(0);
+  await expect(pane.getByRole('button', { name: 'Sign In…' })).toHaveCount(3);
+});

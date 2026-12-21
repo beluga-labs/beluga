@@ -436,6 +436,7 @@ export class FactoryRuns implements FactoryExtension {
       ...(this.health?.report() ? { health: (({ level, line, at }) => ({ level, line: line.slice(0, 400), at }))(this.health.report()!) } : {}),
       ...(peer === undefined || this.deps.isAdmin?.(peer) ? { upkeep: this.upkeep() } : {}),
       runners: this.runnerList(),
+      ...(q ? { members: withCounts(v.members, q.countsBy()) } : {}),
       ...(q ? { queue: this.queueItems(peer), limits: { running: q.limits().running, perMember: q.limits().perMember ?? NO_CEILING, mode: q.gates().computer.pinned !== undefined ? 'pinned' : q.gates().computer.ceiling !== undefined ? 'ceiling' : 'auto' } } : {}),
     };
   }
@@ -749,3 +750,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   attachFactoryExtension(session, runs);
   return runs;
 }
+
+/** Each member's row with how much of their work runs and waits in the queue now. */
+const withCounts = (members: FactoryView['members'], by: Readonly<Record<string, { readonly running: number; readonly queued: number }>>): FactoryView['members'] =>
+  members.map((m) => ({ ...m, running: by[m.peerId]?.running ?? 0, queued: by[m.peerId]?.queued ?? 0 }));
