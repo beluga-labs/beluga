@@ -295,6 +295,26 @@ export const FactoryNews = z
   .strict();
 export type FactoryNews = z.infer<typeof FactoryNews>;
 
+/**
+ * Your work the factory ran while you were away (BLG-1617, factory/pick-up.ts): Ready to pick up on
+ * your computer and phone. `at`: when it was marked; `running`: its agent is at work there now.
+ */
+export const PickUp = z
+  .object({
+    item: ItemRef,
+    title: z.string().min(1).max(200),
+    project: z.string().min(1).max(200).optional(),
+    at: z.number().int().nonnegative(),
+    /** When its agent last wrote in it there. */
+    finished: z.number().int().nonnegative().optional(),
+    running: z.boolean(),
+  })
+  .strict();
+export type PickUp = z.infer<typeof PickUp>;
+
+/** A pick-up's card id on your computer (Not Now dismisses it there). */
+export const pickUpNeedId = (factory: string, p: Pick<PickUp, 'item' | 'at'>): string => `factory-pickup:${factory.slice(0, 16)}:${p.item.id}:${p.at}`;
+
 /** The 12-character code an invite also gives (letters and digits a person can read out). */
 export const INVITE_CODE_RE = /^[A-Z2-9]{12}$/;
 /**
@@ -399,6 +419,8 @@ export const FactoryView = z
     knocks: z.array(Knock),
     /** Admins (BLG-1569): questions and approvals in a member's item while that member has been away 15 minutes. */
     waiting: z.array(Waiting).optional(),
+    /** Your work it ran while you were away (BLG-1617): Ready to pick up. */
+    pickUp: z.array(PickUp).max(50).optional(),
     /** Results of the factory's sentinels you hear of (BLG-1539), newest first. */
     news: z.array(FactoryNews).max(50).optional(),
     runners: z.array(Runner),

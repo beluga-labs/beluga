@@ -452,6 +452,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'factory.drop.newAddress': { refused: FACTORY_MAILBOX },
   'factory.runThere': 'gated',
   'factory.task.doHere': 'gated',
+  'factory.pickUp': 'gated',
   'factory.follow': 'gated',
   'factory.unfollow': 'gated',
   'factory.slack.connect': { refused: FACTORY_SLACK },

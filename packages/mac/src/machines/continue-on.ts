@@ -34,7 +34,9 @@ export function useContinueOn(ws: Workspace | undefined): ActionItem | undefined
   const where = useMoveTargets();
   // On a factory: only its owner, whom they let in, or an admin moves it away (BLG-1572), shown disabled with why.
   const moveRule = useOwnerWhy('move');
-  if (!ws || where.none || ws.kind !== 'worktree' || !ws.branch || ws.archived) return undefined;
+  // A worktree anywhere; on a factory a chat too (BLG-1616 moves a chat, BLG-1617 brings it here).
+  const movable = ws?.kind === 'worktree' ? Boolean(ws.branch) : ws?.kind === 'chat' && moveRule.onFactory;
+  if (!ws || where.none || !movable || ws.archived) return undefined;
   const name = ws.name;
 
   const go = async (target: MoveTarget, opts: { readonly wait?: boolean; readonly arrive?: ContinueOnInput['arrive'] }): Promise<void> => {

@@ -333,6 +333,35 @@ its tests, or a build. Ask your agent to run it there. The worktree goes to the 
 command runs there in the queue, and the output comes back to the chat. Beluga then deletes the
 temporary worktree, unless you asked to keep it. Your changes are not committed for you.
 
+### Ready to pick up
+
+When your computers are off, the factory can still run work for you: a Slack mention it took, a
+queued run, an unattended run. When you come back, that work waits for you as a **Ready to pick up**
+card in **Needs You**, on your computer and on your phone. Beluga also sends a notification. When
+you open that chat on the factory, a strip under its header says the same thing, with the same two
+buttons. While it moves, the strip shows what comes along.
+
+- **Continue Here** moves it to the computer you pressed it on, with **Continue On**. The branch,
+  the changes you have not committed, the scratch folder and the conversation come along. The
+  factory's copy is archived. The chat then opens, ready for your next message. If its agent is
+  still at work on the factory, the move waits until that turn ends.
+- **Not Now** hides the card on that computer. The chat stays on the factory, and you can still
+  move it later with **Continue On**.
+
+Which chats get a card (the rule the factory keeps):
+
+1. You are away while none of your devices is linked to the factory. Beluga counts you as away 15
+   minutes after your last link went.
+2. When you are back, each chat or worktree you own there that ran while you were away gets a
+   card. It ran if its agent wrote anything in it after you went.
+3. The card goes when the chat leaves the factory (it moved or was archived), or when a new turn
+   starts in it there (you, or someone you let in, wrote in it).
+
+Work the factory owns itself, or that someone else owns, never gets a card for you. Continue Here
+moves what Continue On moves: a worktree, or a chat (with its worktree's branch and changes, or
+alone as a chat). If the move can't be made, a notification says why, and the chat stays
+on the factory as it was.
+
 ## Your agent using the factory
 
 Your agent can work with the factory for you. These are the things it can do:
@@ -398,7 +427,8 @@ plans, its queue, and what each one runs with.
 
 Your phone also shows the things that wait for you as **Needs You** items: a knock on your item,
 a join request (for an admin), a question a run parked, a result from a sentinel, and a health
-problem. You can answer a knock and a join request there. You can also use **Continue Here With…**
+problem, and your work that is **Ready to pick up**. You can answer a knock and a join request
+there, and press **Continue Here** to move your work to your computer. You can also use **Continue Here With…**
 and turn an item's **Run Unattended** switch on or off.
 
 The phone has no admin settings. Desktop and SSH for a factory are set up on your Mac, not on

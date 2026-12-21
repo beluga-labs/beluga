@@ -45,6 +45,8 @@ import type { NoiseSocket } from 'hyperdht';
 import { nodeOpenLan } from '../machines/tailnet-dial.js';
 import { TaskHere } from '../factory/task-here.js';
 import { watchFactoryNews } from '../factory/follow.js';
+import { watchPickUps } from '../factory/pick-up.js';
+import { pickUpHere } from '../factory/pick-up-here.js';
 import { ShortLived } from '../factory/run-there.js';
 import { sendAndRunThere } from '../factory/run-there-here.js';
 import { localCaller } from '../machines/continue-on-agent.js';
@@ -588,7 +590,30 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   let offSentinelNews: (() => void) | undefined;
   // The factories' sentinels you hear of (BLG-1539): each new result a notification here and on the phone.
   const offFactoryNews = opts.demo ? undefined : watchFactoryNews(opts.store, (n, f) => opts.session.notifier.notify({ kind: n.ok ? 'done' : 'problems', tag: 'sentinel', title: `${f}: ${n.title}`, body: n.body, key: `factory-news:${n.id}` }));
-  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, { ...(taskHere ? { taskHere } : {}), runThere: runThereFromHere, checkMail: async () => mesh?.checkMail(), teamSlack: () => slackOf(opts.session)?.teamTokens() }));
+  // Ready to pick up (BLG-1617): your work a factory ran while you were away, a card here and on the phone.
+  const offPickUps = opts.demo
+    ? undefined
+    : watchPickUps(opts.store, (p, f, need) => {
+        if (opts.store.getState().dismissedNeeds?.includes(need)) return;
+        opts.session.notifier.notify({ kind: 'needsYou', tag: 'ran', title: 'Ready to pick up', body: `“${p.title}” ran on ${f.name} while you were away. Bring it here to continue yourself.`, need, key: need });
+      });
+  const pickUp = pickUpHere({
+    local: localCaller(opts.session),
+    factory: (fid) => ({
+      call: (method, ...args) => {
+        const record = machines.factories().find((r) => r.cert.device === fid);
+        return record ? machines.callFactory(deviceId(record.cert), method, args) : Promise.reject(new Error('You aren’t in that factory any more.'));
+      },
+    }),
+    here: macName,
+    open: (id) => {
+      opts.session.workspaces?.ensureLoaded(id);
+      void opts.session.showOnScreens({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
+    },
+    notify: (e) => opts.session.notifier.notify(e),
+    refresh: () => void machines.refreshFactories().catch(() => undefined),
+  });
+  if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, { ...(taskHere ? { taskHere } : {}), pickUp, runThere: runThereFromHere, checkMail: async () => mesh?.checkMail(), teamSlack: () => slackOf(opts.session)?.teamTokens() }));
   if (factory) attachMemberPolicy(opts.session, factory.policy);
   void host
     .start()
@@ -608,6 +633,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     offTaskHere?.();
     offSentinelNews?.();
     offFactoryNews?.();
+    offPickUps?.();
     clearInterval(whereTimer);
     offNetwork();
     offOwn();
