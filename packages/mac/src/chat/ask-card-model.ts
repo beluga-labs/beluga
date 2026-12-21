@@ -18,8 +18,8 @@ export interface AskCardFacts {
 
 export function askCardMode(f: AskCardFacts): AskCardMode {
   if (!f.waiting) return 'none';
-  return f.cardOn && !f.muted ? 'cards' : f.opened ? 'cards' : 'chip';
+  return (f.cardOn && !f.muted) || f.opened ? 'cards' : 'chip';
 }
 
-/** The chip's words: "1 waiting", and "· muted" for a muted chat. */
-export const chipWords = (waiting: number, muted: boolean): string => `${waiting} waiting${muted ? ' · muted' : ''}`;
+/** The chip's words: "1 waiting", who asks when it isn't the chat itself ("1 waiting in threads"), and "· muted" for a muted chat. */
+export const chipWords = (waiting: number, muted: boolean, from?: string): string => `${waiting} waiting${from ? ` ${from}` : ''}${muted ? ' · muted' : ''}`;

@@ -14,5 +14,6 @@ describe('the card above the message box (BLG-76)', () => {
   it('says how many wait, and that the chat is muted', () => {
     expect(chipWords(2, false)).toBe('2 waiting');
     expect(chipWords(1, true)).toBe('1 waiting · muted');
+    expect(chipWords(1, true, 'in threads')).toBe('1 waiting in threads · muted');
   });
 });

@@ -59,6 +59,12 @@ test('Mute hides the card behind a chip, Show opens it, the mute stays after a r
   await chip(page).getByRole('button', { name: 'Show' }).click();
   await expect(page.getByText('1 of 3')).toBeVisible();
   await shot(page, '03-shown-from-chip');
+  // Opened from the chip, then left for another chat: back here it's the chip again.
+  await sidebar(page).getByRole('button', { name: /^bob · / }).first().click();
+  await expect(page.getByText('1 of 3')).toHaveCount(0);
+  await openChat(page, 'new-hero');
+  await expect(chip(page)).toBeVisible();
+  await chip(page).getByRole('button', { name: 'Show' }).click();
   await page.getByRole('button', { name: 'Hide', exact: true }).click();
   await expect(chip(page)).toBeVisible();
 
