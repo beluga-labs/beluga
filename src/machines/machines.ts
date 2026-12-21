@@ -52,8 +52,9 @@ import type { AskedBy } from '../shared/asked-by.js';
 import type { FactoryPort } from '../factory/port.js';
 import { type JoinResult, joinFactory, parseJoinTicket } from '../factory/invites.js';
 import { meshKeys } from '../net/mesh/keys.js';
-import type { FactoryView } from '../shared/factory.js';
+import { type FactoryView, meOn } from '../shared/factory.js';
 import { FactoryLink, type FactoryLinkState, type FactoryLinkStats } from '../factory/member-link.js';
+import { applyChange, changeOf } from '../shared/factory-changes.js';
 import { type Place, buildPlaces, placeMachines } from '../shared/places.js';
 
 /**
@@ -1109,9 +1110,34 @@ export class Machines {
   /** One link per factory you're in (BLG-1640): every call and the factory's pushes go over it. */
   private readonly factoryLinks = new Map<string, FactoryLink>();
 
-  /** One call on a factory you're in, as you, over its one link. */
+  /**
+   * One call on a factory you're in, as you, over its one link. What it changes shows at once in the
+   * factories every screen of yours reads (the phone too, BLG-1678), and goes back if it's refused;
+   * the factory's push then says how it really is.
+   */
   async callFactory(id: string, method: string, args: readonly unknown[]): Promise<unknown> {
-    return this.factoryLink(id).call(method, args);
+    const link = this.factoryLink(id);
+    const before = this.factoryViews.get(id);
+    const change = before ? changeOf(method, args, meOn(before)) : undefined;
+    const shown = before && change && change.kind !== 'none' ? applyChange(before, change) : undefined;
+    if (shown && shown !== before) {
+      this.factoryViews.set(id, shown);
+      this.opts.onFactories?.(this.factoryViewList());
+    }
+    try {
+      return await link.call(method, args);
+    } catch (err) {
+      // Refused or lost: back to the factory's own view.
+      if (shown && before && this.factoryViews.get(id) === shown) {
+        const truth = link.view();
+        if (truth) this.factoryHeard(id, truth, link.open ? 'online' : 'reconnecting');
+        else {
+          this.factoryViews.set(id, before);
+          this.opts.onFactories?.(this.factoryViewList());
+        }
+      }
+      throw err;
+    }
   }
 
   /** What a factory's link has done (tests count links and frames). */
