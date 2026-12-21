@@ -837,7 +837,9 @@ export class Session {
     const via = actingVia();
     // → false when it couldn't go: one written after it leans on it, so that one doesn't go alone.
     const turn: Promise<boolean> = (async () => {
-      const got = bring?.get((doing) => step.say(doing), channel);
+      const stop = new AbortController();
+      void step.stopped.then(() => stop.abort());
+      const got = bring?.get((doing) => step.say(doing), channel, stop.signal);
       // Said below, once what was written before it went.
       got?.catch(() => undefined);
       const went = await Promise.race([ahead ?? true, step.stopped.then(() => true)]);

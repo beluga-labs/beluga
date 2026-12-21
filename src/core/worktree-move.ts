@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import type { AgentRef } from '../protocol.js';
+import type { SentId } from '../shared/bring.js';
 import { commitAll, tryGit } from '../workspaces/git.js';
 import { carriable } from '../workspaces/carried.js';
 import { readPoint } from '../workspaces/plastic-pending.js';
@@ -13,6 +14,7 @@ import { ScratchFiles, type ScratchFile, applyWip, landScratch, packScratch, pac
 import { type PlanBranches } from './plans/move.js';
 import { dropBranches, sendBranches, takeBranches } from './plans/move-git.js';
 import { liveFrom } from './plans/progress.js';
+import { receivedAt } from './sent-projects.js';
 import type { LogItem, Store } from './store.js';
 import { familyHolds } from './threads/family.js';
 import type { WorkspaceController } from './workspace-controller.js';
@@ -37,7 +39,8 @@ export interface WorktreeCheck {
   readonly dirty: readonly string[];
   /** Its agent is at work now: it moves once that turn ends. */
   readonly busy: boolean;
-  readonly project: { readonly name: string; readonly origin?: string };
+  /** `sent`: it came here from a member's own computer (core/sent-projects.ts): how that computer knows it again. */
+  readonly project: { readonly name: string; readonly origin?: string; readonly sent?: SentId };
   /** A chat with no worktree (BLG-1616): only its conversation and scratch folder go, as a chat (no project needed there). */
   readonly chat?: true;
 }
@@ -226,7 +229,8 @@ export class WorktreeMover {
     const project = this.deps.store.getState().projects.find((p) => p.id === projectId && p.root);
     if (!project) throw new Error('That project isn’t here');
     // A Plastic project's branch is on its server: only checked, and the folder made here takes it over. A pending changes task has none.
-    const made = pkg.pending ? [] : await takeBranches(project.root, pkg.git, { force: true, ...(project.plastic?.native ? { cm: m.cm } : {}) });
+    const kept: string[] = [];
+    const made = pkg.pending ? [] : await takeBranches(project.root, pkg.git, { force: true, kept, ...(project.plastic?.native ? { cm: m.cm } : {}) });
     try {
       // On a factory (BLG-1536): the member who moved it owns it there (their link says who, never the caller).
       const asker = currentAsker();
@@ -249,7 +253,7 @@ export class WorktreeMover {
       const at = (this.deps.now ?? Date.now)();
       m.saveHistory(ws.id, [
         ...pkg.history.map((l) => ({ ...l, channel }) as LogItem),
-        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} ${pkg.pending ? `with its pending changes, on ${pkg.ws.branch}` : `on ${pkg.ws.branch}`}${carried ? `, with ${carried}` : ''}. Its agent here starts fresh: your next message takes this conversation along.${left}`, ts: at, level: 'info' } as LogItem,
+        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} ${pkg.pending ? `with its pending changes, on ${pkg.ws.branch}` : `on ${pkg.ws.branch}`}${carried ? `, with ${carried}` : ''}. Its agent here starts fresh: your next message takes this conversation along.${left}${kept.length ? ` Your own ${pkg.ws.branch} had other work here: it is kept as ${kept.join(', ')}.` : ''}`, ts: at, level: 'info' } as LogItem,
       ]);
       await this.deps.controller.refresh();
       return ws.id;
@@ -317,12 +321,16 @@ export class WorktreeMover {
     return [...saved, ...this.deps.store.getState().log.filter((l) => l.channel === channel && !known.has(l.id))];
   }
 
-  private async project(ws: Workspace): Promise<{ readonly name: string; readonly origin?: string }> {
+  private async project(ws: Workspace): Promise<WorktreeCheck['project']> {
     const p = this.deps.store.getState().projects.find((x) => x.workspaces.some((w) => w.id === ws.id));
     const root = p?.root ?? ws.projectRoot;
     // A Plastic project's identity stands where the origin does.
     const origin = ws.plasticTask ? await this.deps.controller.manager.remoteOf(ws.projectId) : (await tryGit(root, ['remote', 'get-url', 'origin']))?.trim();
-    return { name: p?.name ?? 'project', ...(origin ? { origin } : {}) };
+    const came = origin ? undefined : receivedAt(root);
+    // The address is what its sender said and nobody checked: only they get it back, so it never steers another member's work.
+    const by = currentAsker();
+    const address = origin || (by?.kind === 'member' && by.id === came?.by ? came.origin : undefined);
+    return { name: p?.name ?? 'project', ...(address ? { origin: address } : {}), ...(came ? { sent: came.project } : {}) };
   }
 }
 
