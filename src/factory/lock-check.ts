@@ -92,6 +92,7 @@ export function checkDevice(r: DeviceReading): Finding[] {
   if (ts && !ts.tagged) out.push({ id: 'tagged', level: 'warn', what: 'This machine is on the tailnet as a person’s login: when that person leaves, it leaves with them.', line: 'In the Tailscale admin console: Machines › this machine › Edit ACL tags (for example tag:factory).' });
   const f = r.firewall;
   if (f.tool === 'unknown') out.push({ id: 'firewall', level: 'warn', what: `The firewall couldn’t be read (${f.why}).`, line: 'sudo beluga factory lock check' });
+  // computer-wording: mac (the darwin line is a Mac's own firewall)
   else if (f.tool === 'none') out.push({ id: 'firewall', level: 'warn', what: 'No firewall Beluga knows is set up here.', line: r.platform === 'linux' ? `sudo apt install ufw, then: ${HARDEN}` : r.platform === 'darwin' ? 'System Settings › Network › Firewall: turn it on and block incoming connections.' : 'Windows Defender Firewall: block inbound connections on every profile except the Tailscale adapter.' });
   else if (!ufwOn) out.push({ id: 'firewall', level: 'bad', what: f.active ? 'The firewall lets in what isn’t allowed by a rule.' : 'The firewall is off.', line: HARDEN });
   else if (!f.tailscaleIn) out.push({ id: 'firewall-tailnet', level: 'warn', what: 'The firewall has no rule for the tailnet: members may be turned away too.', line: 'sudo ufw allow in on tailscale0' });

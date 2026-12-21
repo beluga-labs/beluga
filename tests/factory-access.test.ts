@@ -59,6 +59,18 @@ describe('who may do what on a factory', () => {
     expect(() => b.set(state, BOB, false, { kind: 'chat', id: WA }, 'open')).toThrow(/owner/);
   });
 
+  it('a chat’s own id (chat-…) is checked as a worktree’s is (BLG-1653)', () => {
+    const CHAT = 'chat-1a2b3c4d';
+    const state = stateWith(ws(CHAT, ALICE, 'Alice’s notes'));
+    const b = book();
+    b.set(state, ALICE, false, { kind: 'chat', id: CHAT }, 'claimed');
+    expect(check(state, b, BOB, 'session.submit', [`let me in`, { channel: `ws:${CHAT}` }])).toBe(NOT_YOURS);
+    expect(check(state, b, BOB, 'workspaces.remove', [CHAT])).toBe(NOT_YOURS);
+    expect(check(state, b, ALICE, 'session.submit', ['mine', { channel: `ws:${CHAT}` }])).toBeUndefined();
+    b.set(state, ALICE, false, { kind: 'chat', id: CHAT }, 'private');
+    expect(check(state, b, BOB, 'workspaces.archive', [CHAT])).toBe(NOT_HERE);
+  });
+
   it('a member’s phone reads and sends in a chat as their Mac app does (BLG-1685)', () => {
     const state = stateWith(ws(WA, ALICE, 'Alice’s chat'), ws(WB, BOB, 'Bob’s chat'));
     const b = book();

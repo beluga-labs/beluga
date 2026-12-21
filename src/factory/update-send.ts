@@ -55,7 +55,7 @@ export const sendingTo = (factoryId: string): UpdateStatus | undefined => sendin
  */
 export function sendBuild(factoryId: string, file: string, builds: readonly ServerBuild[], call: FactoryCaller): UpdateStatus {
   const build = builds.find((b) => b.path === file);
-  if (!build) throw new Error('That file isn’t a server build this Mac made. Run `npm run build:pre` first.');
+  if (!build) throw new Error('That file isn’t a server build made on this computer. Run `npm run build:pre` first.');
   if (sending.get(factoryId)?.state === 'sending') throw new Error('A file is on its way there already.');
   const started: UpdateStatus = { state: 'sending', words: `Sending ${build.name}…`, progress: 0 };
   sending.set(factoryId, started);

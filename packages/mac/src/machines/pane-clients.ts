@@ -8,6 +8,7 @@ import type { Capabilities } from '@beluga/ipc/socket-client.js';
 import { OnceEach, type RawNotice, machineNotice, noticeKey } from '@beluga/machines/attention.js';
 import { dndActive } from '@beluga/shared/quiet.js';
 import { currentMachines } from './use-machines.js';
+import { placeNameOf } from './places.js';
 import { watchLink } from './link-health.js';
 import { everyWhileShown } from '../lib/window-active.js';
 
@@ -87,7 +88,7 @@ function machineCaps(id: string, home: SocketClient): Capabilities {
     notify: async (raw: RawNotice) => {
       if (dndActive(home.store.getState().prefs.notify)) return;
       if (!once.first(noticeKey(id, raw))) return;
-      const name = currentMachines().find((m) => m.id === id)?.name ?? 'Your computer';
+      const name = placeNameOf(id) ?? 'That computer';
       await notify(machineNotice({ id, name }, raw));
     },
   };

@@ -100,7 +100,7 @@ export default function Join() {
               </T>
               {!joined.ready ? (
                 <T v="caption" c={color.text3}>
-                  Sign in there from Beluga on your Mac: the factory’s page › My Sign-Ins There.
+                  Sign in there from Beluga on your computer: the factory’s page › Accounts.
                 </T>
               ) : null}
             </Card>
@@ -121,7 +121,7 @@ export default function Join() {
         ) : (
           <>
             <T v="body" c={color.text2}>
-              Paste the link a teammate sent, or type its code. Your Mac joins for you.
+              Paste the link a teammate sent, or type its code. Your computer joins for you.
             </T>
             <TextInput value={typed} onChangeText={setTyped} autoCapitalize="characters" autoCorrect={false} placeholder="beluga://factory#… or BUIL-DBOX-2468" placeholderTextColor={color.text3} style={field} onSubmitEditing={() => ask(false)} />
             <Button label={busy ? 'Joining…' : 'Join'} disabled={busy || !typed.trim()} onPress={() => ask(false)} />

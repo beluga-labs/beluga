@@ -115,17 +115,26 @@ Beluga shows only the names afterwards, never the values.
 
 ## Join a factory
 
-You can join with an invite link or with its code.
+You can join with an invite link or with its code. Beluga guides you through it.
 
 1. Click **Join a Factory…** in Beluga. You can also find it in **Settings › Your Computers › Add a
    Computer**.
 2. Paste the link (it starts with `beluga://factory#`), or type the code. The code looks like
    `BUIL-DBOX-2468`: 12 letters and digits. Spaces and dashes don't matter.
 3. Click **Join**.
-4. On the **Sign In There** screen, click **Sign In…** beside Claude, Codex or OpenCode to add your
-   own sign-in there. You can skip this and do it later from **My Sign-Ins There…**.
+4. If the factory lets people in only after an admin says yes, the sheet says **Waiting for an
+   admin of \<factory\>**. It asks again every few seconds and goes on by itself when they let you
+   in. You can close it and come back.
+5. **What you can use there** says which account your work there runs with: your own sign-in, or
+   the factory's own until you sign in yourself.
+6. Under **Sign In There**, click **Sign In…** beside Claude, Codex or OpenCode to add your own
+   sign-in there. You can skip this and do it later in the factory's **Accounts**.
+7. Click **Start Something on \<factory\>**. A new chat opens with **Runs on** set to the factory.
 
 An invite works once, for 24 hours, for one person. Ask an admin for a new one if it expires.
+
+You need no computer of your own besides the one you join from. The factory is one more place
+your work can run, beside **This Mac**.
 
 ## Admins and members
 
@@ -151,32 +160,57 @@ clicks **Remove…** and confirms. **Invite People…** is at the top of the pan
 
 ## Where a factory shows
 
-A factory has its own section in the sidebar. It is not a friend, and there is no page of its own.
+A factory is not a friend. It shows in the places you already use, marked with its name.
 
-- **Factories.** The section is under **Projects**. Each factory you're in is one group: its mark,
-  its name and a dot for whether it is online. Hover its name for your role, who is online
-  ("2 of 3 online", you included while you reach it) and its line. Click the name to fold the group.
+- **Factories.** The section is under **Projects** in the sidebar. Each factory you're in is one
+  group: its mark, its name and a dot for whether it is online. Hover its name for your role, who
+  is online ("2 of 3 online", you included while you reach it) and its line. Click the name to fold
+  the group.
 - **Mine and Others'.** In each group, your own chats and worktrees there come first. **Others'**
   holds what other members work on (Open or Claimed, and Private items you were let in to). It is
   folded until you open it, and shows how many it holds. Each window remembers, per factory, what
   you folded.
 - **•••.** Beside the name: **Invite People…** (admins) and **Settings…**.
-- **Your own lists.** Your Chats and Projects show only your own computers' work by default. To
-  see your factory chats and worktrees there too, turn on **Settings › Your Computers ›
-  Factories › Show factory work with my own**. Then they show with the factory's mark beside each,
-  and the filter beside search has **Whose** (Mine, Everyone's, or one person), **Place** (This
+- **Your projects.** Work on a factory in one of your projects is always under that project too,
+  beside your own work in it, with the factory's mark. Your work on This Mac and on the factory
+  shows in one list.
+- **Your chats.** A factory chat that is not in a project is under **Factories** only. To see those
+  in **Chats** too, turn on **Settings › Your Computers › Factories › Show factory work with my
+  own**. The filter beside search has **Whose** (Mine, Everyone's, or one person), **Place** (This
   Mac, a computer or a factory) and **Group By** (nothing, place or person).
 - **Marks.** Someone else's item shows their avatar at the start of its row. A hand means
-  **Claimed**, and a lock means **Private**. The word is in the tooltip.
-- **Runs on.** Starting work on the factory is the same: pick it under **Runs on**.
+  **Claimed**, and a lock means **Private**. A pin means **Kept on \<factory\>**: the factory keeps
+  it and its cleanup leaves it alone. The words are in the tooltip.
+- **Runs on.** Starting work on the factory is the same as on This Mac: pick it under **Runs on**.
 - **Work and Sentinel.** The factory's plans are in **Work › Plans**, and its sentinels in
   **Sentinel**, with the same marks. **Work › Queue** shows what runs and waits on the factory.
-- **Settings.** **Settings › Your Computers** › the factory's row opens its pane: its people,
-  **My Sign-Ins There**, and for admins its own sign-ins and models, how much runs at once,
-  **Upkeep**, **Set Up**, Slack and the mailbox. Its ••• has **Show in Sidebar**.
 - **Phone.** The phone shows a factory in **Work**, on a tab of its own: its people, its chats and
   worktrees with their owners, and its queue. Its Chats list has only your own computers' chats, as
   the Mac does by default.
+
+### The factory's page
+
+Open **Settings › Your Computers**, and click the factory's row. Its page has these sections, from
+the top:
+
+1. **The header.** Its name, your role and its line, with **New Chat on \<factory\>**, the one main
+   action. Its **•••** has **Show in Sidebar**, and for admins **Rename…** and **Update Beluga on
+   \<factory\>…**, then **Leave \<factory\>…**.
+2. **Asking to Join** (admins, when someone asked).
+3. **Work.** Who made what there, and what runs now.
+4. **People.** Who is in it and who is online. Admins have **Invite People…** here, and **•••**
+   beside a name for **Make Admin**, **Make Member** and **Remove…**.
+5. **Health.** Its disk, sign-ins and models, checked every few minutes.
+6. **Models** (members). What it can run your work with.
+7. **Files.** Its shared folders.
+8. **Desktop.** See and use its screen (see [Desktop](#desktop)).
+9. **Accounts.** For each agent, your sign-in there and the factory's own (see
+   [Which account it runs with](#which-account-it-runs-with-and-signing-in-there)).
+10. **\<factory\>'s Own Models** (admins). The local models it found and the ones an admin added.
+11. **How It Runs.** **How Much Runs at Once**, **Upkeep** and Slack (admins), and **Set Up** (everyone
+    reads it).
+12. **Its Models on This Mac.** Whether its local models are in your picker.
+13. **Mailbox.** **Mailbox for Outside Friends**.
 
 ## Open, Claimed, Private and Knock
 
@@ -227,35 +261,46 @@ Each agent's models are listed under the account they use there:
 2. **The factory's own.** A Claude, Codex or OpenCode subscription or key the admin added for the
    factory. Work from anyone can run with it. If the factory has none, the group is greyed out
    and says so.
-3. **On \<factory\>.** The factory's local models, such as Ollama, in an entry of their own.
+3. **On \<factory\>.** The factory's local models, such as *Lucebox · Qwen3 Coder*, on a tab of
+   their own.
 
 The model chip shows a small mark for the account: your avatar, or the factory's mark. Another
 member's sign-in is never a choice.
 
 **To sign in on the factory:**
 
-1. Click **Sign In…** in the model selector, or open **Settings › Your Computers** › the factory's
-   row › **My Sign-Ins There**.
-2. Pick the agent, and click **Sign In There…** (or **Sign In…** on its row).
+1. Click **Sign In…** in the model selector, or open the factory's page (**Settings › Your
+   Computers** › the factory's row) › **Accounts**.
+2. On the agent's **My sign-in there** row, click **Sign In…**.
 3. Open the page that appears, and sign in there.
 4. Copy the code the page gives, paste it into Beluga in **Paste the code the page gives**, and
    click the button beside it.
 
 **To sign out on the factory:**
 
-1. Open **Settings › Your Computers** › the factory's row › **My Sign-Ins There**, or click
-   **Sign In…** in the model selector.
-2. Click **Sign Out…** on the agent's row.
+1. Open the factory's page › **Accounts**, or click **Sign In…** in the model selector.
+2. Click **Sign Out…** on the agent's **My sign-in there** row.
 3. Click **Sign Out** to confirm. Your sign-in is deleted from the factory. Work there that runs
    with it waits until you sign in again or pick another account.
 
-**Admins add the factory's own runners:**
+There are two accounts for each agent, side by side in **Accounts**:
 
-1. Open **Settings › Your Computers** › the factory's row, and click **Add…** beside **Add a
-   Sign-In or a Local Model**.
-2. To add a subscription, pick the agent and click **Sign In There…**.
-3. To add a local model, type its **Endpoint** and **Model**, and click the add button.
-4. To remove a local model, click the **x** beside it.
+- **My sign-in there.** Your own account. Only your work runs with it. Nobody else sees which
+  account it is.
+- **The factory's own.** The factory's account. Anyone's work can run with it. Everyone sees whether
+  it is signed in; only admins see which account, and only admins sign it in or out. Beluga asks an
+  admin to confirm first.
+
+Signing in or out of your own account never changes the factory's own.
+
+**Admins add the factory's own sign-in:** on the agent's **The factory's own** row in **Accounts**,
+click **Sign In…**, confirm, and sign in on the page that opens.
+
+**Admins add a local model:** the factory finds the model servers on its own computer by itself (see
+[Use Its Models Here](#use-its-models-here)). To add another one, click **Add…** beside **Add a
+Local Model** in **\<factory\>'s Own Models** on its page. Under **Add a local model on
+\<factory\>**, type its **Endpoint** and **Model**, and click **Add Endpoint**. To remove one, click
+the **x** beside it.
 
 Each of the factory's own sign-ins says whether it is signed in, and as which account
 (for example, "Signed in as k•••@example.com"). Only admins see the account.
@@ -263,7 +308,7 @@ Each of the factory's own sign-ins says whether it is signed in, and as which ac
 **Admins sign out the factory's own Claude or Codex:**
 
 1. Open **Settings › Your Computers** › the factory's row.
-2. In **\<factory\>'s Own Sign-Ins and Models**, click **Sign Out…** on its row.
+2. In **Accounts**, click **Sign Out…** on the agent's **The factory's own** row.
 3. Click **Sign Out** to confirm. The factory runs the provider's own logout there. Work that runs
    with it waits until someone signs it in again or picks another account.
 
@@ -369,10 +414,22 @@ conversation. The project is made ready on the other side if it needs to be. The
 archived once the new one is there. If the agent is at work, Beluga asks if you want to continue
 once its turn ends.
 
+**Board tasks.** A task starts where **Settings › Your Computers › Run New Work On** says. Set it to
+the factory, and **Start** on a task starts its worktree there, with your pick of what it runs with.
+To move a started task, open its **•••** › **Move To ▸**, and pick the factory, another computer, or
+**This Mac**. Its worktree moves as Continue On moves it, and the task stays yours.
+
+**Threads.** Your agent can start a thread on the factory: say so in your words ("start a thread on
+lucebox, with Qwen"). The project is made ready there. The thread shows in the chat's **Threads**
+panel with its place and how it stands, and its answer comes back to the chat when its turn ends.
+**Stop** in the panel stops it there.
+
 **Run tests on the factory.** A chat on your Mac can run a command of its worktree on the factory:
-its tests, or a build. Ask your agent to run it there. The worktree goes to the factory, the
-command runs there in the queue, and the output comes back to the chat. Beluga then deletes the
-temporary worktree, unless you asked to keep it. Your changes are not committed for you.
+its tests, or a build. Ask your agent to run it there. The worktree goes to the factory as it is now,
+the command runs there in the queue, and the output comes back to the chat. Your agent can ask for
+files to bring back too, such as a test report or a build. Beluga then deletes the temporary
+worktree, unless you asked to keep it. A kept one shows **Kept on \<factory\>** in the sidebar, and
+you remove it from the factory's page. Your changes are not committed for you.
 
 ### Ready to pick up
 
@@ -436,17 +493,24 @@ The full steps are in [Slack](slack.md).
 
 ## Use Its Models Here
 
-A factory can keep a local model server, such as Ollama or a llama.cpp server. When an admin adds
-it as a local model (a runner, above), every member can use it from their own Mac for chats that
-run on that Mac. You set up nothing:
+A factory can keep a local model server on its own computer, such as Ollama, a llama.cpp server,
+vLLM or LM Studio. The factory finds it by itself: when it starts, and every few minutes, it looks
+on its own `127.0.0.1` (Ollama's port and the usual ports of OpenAI-compatible servers). An admin
+can name another port, and save a key for a server that needs one: on the factory's page, click
+**Add…** beside **Add a Local Model**, then use **Model servers found on \<factory\>**. The key
+stays on the factory. It never reaches a member.
 
-- The model is in the picker under **Local model**, as *lucebox's models* with its model names. Codex
-  and OpenCode list it in their **Local models** group too.
-- It is on by default. To turn it off, open **Settings › Your Computers** › the factory's row, and
-  turn off **Use Its Models Here** under **Its Models on This Mac**.
+Each model it finds is named after the factory, such as **Lucebox · Qwen3 Coder**:
+
+- **Work on the factory.** In the model selector of a chat on the factory, its models are on the
+  **On \<factory\>** tab. The first message already runs on the model you pick.
+- **Work on your Mac.** The models are in the picker under **Local model** too, for chats that run
+  on your Mac. Codex and OpenCode list them in their **Local models** group too. You set up nothing.
+- It is on by default. To turn it off, open the factory's page, and turn off **Use Its Models
+  Here** under **Its Models on This Mac**.
 - While the factory is offline, its models stay in the picker, greyed.
 
-Beluga carries each request to the runner's port over Beluga's own end-to-end link. The factory
+Beluga carries each request to the model's port over Beluga's own end-to-end link. The factory
 opens a member's request only to the ports of its own local models, on its own `127.0.0.1`, and
 never to any other port. A runner on another computer of the network is not offered. The details
 are in [Local models](local-models.md#a-computers-models-use-its-models-here).
@@ -456,11 +520,13 @@ are in [Local models](local-models.md#a-computers-models-use-its-models-here).
 A factory on Linux can show a full desktop, and you can use it from your Mac. The steps are in
 [Your computers](machines.md#desktop). In short:
 
-1. Open the factory's computer page, and click **Start Desktop**.
-2. Pick **View Only** or **Control**.
+1. Open the factory's page, and find **Desktop**.
+2. If it says **Not Set Up Yet**, an admin clicks **Set Up Desktop**. Beluga installs TigerVNC and
+   Xfce there. This takes a few minutes.
+3. Click **Open Desktop**, then pick **View Only** or **Control**.
 
 Control passes to you after a short notice. The desktop stops after two hours with nobody using
-it. Start Desktop works on Linux only.
+it. The desktop works on Linux only.
 
 ## SSH
 
@@ -489,7 +555,22 @@ the phone.
 
 ## Updates
 
-An admin updates the factory from its pane in **Settings › Your Computers**. Click **•••**, then **Update Beluga on \<name\>**.
+An admin updates the factory from its page. Click **•••**, then **Update Beluga on \<name\>…**. Pick
+what to install:
+
+- **The latest release.** Beluga's newest stable version, from GitHub.
+- **Beluga Pre built on This Mac** (or **Beluga built on This Mac**). A server build you made on your
+  own Mac. Beluga sends it to the factory over its link and installs it there. To make one, run
+  `npm run build:pre` in `packages/mac` first.
+
+Then click **Update**. Nothing new starts while it updates, and waiting work keeps its place. The
+factory restarts on the new version.
+
+**Two channels side by side.** Beluga Pre is a separate install with its own folder, service and
+invites (`beluga-pre://`). It can run on the same server as Beluga without touching it. To set one
+up, run `sudo BELUGA_CHANNEL=pre sh install.sh <file>`, then `sudo beluga-pre factory setup`. Beluga
+Pre opens `beluga-pre://` invites, and Beluga opens `beluga://` ones. See
+[Beluga Pre](updates.md#beluga-pre).
 
 An admin can also let the factory update by itself. Open **Upkeep…**, and turn on
 **Update Beluga by itself, when nothing runs**. Beluga then updates only when nothing is running.

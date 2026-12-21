@@ -5,6 +5,7 @@ import { CommandLine } from '../../components/FormSheet.js';
 import { Button } from '../../components/ui.js';
 import { Sheet } from '../../dialogs/native/parts.js';
 import { useBeluga } from '../../lib/beluga.js';
+import { thisComputer } from '../../lib/os-words.js';
 import p from './page.module.css';
 
 /**
@@ -105,7 +106,7 @@ export function UpdateSheet({ factory, close }: { readonly factory: FactoryView;
                 <input type="radio" name="source" checked={source === b.path} onChange={() => setSource(b.path)} />
                 <span className={p.rowText}>
                   <span>
-                    {b.channel === 'pre' ? 'Beluga Pre' : 'Beluga'} built on this Mac, {ago(b.at)}
+                    {b.channel === 'pre' ? 'Beluga Pre' : 'Beluga'} built on {thisComputer()}, {ago(b.at)}
                   </span>
                   <span className={p.dim}>
                     {b.name} · {b.arch} · {mb(b.size)}
@@ -113,7 +114,7 @@ export function UpdateSheet({ factory, close }: { readonly factory: FactoryView;
                 </span>
               </label>
             ))}
-            {builds && !builds.length ? <span className={p.dim}>To send a build from this Mac, run `npm run build:pre` in packages/mac first.</span> : null}
+            {builds && !builds.length ? <span className={p.dim}>To send a build from {thisComputer()}, run `npm run build:pre` in packages/mac first.</span> : null}
           </div>
         ) : null}
         {status && started ? (

@@ -66,7 +66,8 @@ export interface OwnedItem {
 
 export class AccessError extends Error {}
 
-const WS_ID = /wt-[0-9a-f-]{12}/g;
+/** A worktree's id or a chat's (`chat-1a2b3c4d`): each one a call names is checked (BLG-1653). */
+const WS_ID = /wt-[0-9a-f-]{12}|chat-[0-9a-f]{8}(?![0-9a-f])/g;
 
 /** Every workspace (chat or worktree) in the state. */
 const workspacesOf = (state: Pick<DomainState, 'projects'>): Workspace[] => state.projects.flatMap((p) => p.workspaces);

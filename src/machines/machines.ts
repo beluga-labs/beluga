@@ -284,6 +284,8 @@ export class Machines {
   /** Links open per device key, both ways (an app driving this computer, this app driving one): cut at once when it's forgotten. */
   private readonly links = new Map<string, Set<MessageSocket>>();
   private joining?: Joining;
+  /** Factory joins under way: each keeps the DHT node up until it ends. */
+  private factoryJoins = 0;
   private readonly invite: InviteHost;
   /** The device that typed this app's invite code (BLG-1404), and how adding it goes. */
   private arrival?: { readonly name: string; readonly platform: MachinePlatform; offer?: ComputerOffer; problem?: string };
@@ -518,7 +520,7 @@ export class Machines {
    * dials it there first: BLG-1349).
    */
   wanted(): boolean {
-    return this.relayWanted() || this.appHere();
+    return this.relayWanted() || this.appHere() || this.factoryJoins > 0;
   }
 
   /**
@@ -1064,29 +1066,39 @@ export class Machines {
     if (!signer) throw new Error('Join a factory from a Mac or PC of yours with the app.');
     this.set.appCert(this.opts.name(), this.platform);
     const keys = await meshKeys(signer);
-    const node = this.opts.refuseDirect ? undefined : await this.opts.node();
-    const roster = this.set.roster();
-    const result = await joinFactory({
-      ...(node ? { node } : {}),
-      keys,
-      name: this.youName(),
-      ...(roster ? { roster } : {}),
-      typed,
-      openRelay: this.opts.openRelay ?? nodeOpenRelay,
-      ...(this.opts.openLan ? { openLan: this.opts.openLan } : {}),
-      ...(this.opts.onTailnet ? { onTailnet: this.opts.onTailnet } : {}),
-      ...(this.opts.refuseDirect ? { refuseDirect: true } : {}),
-      ...(this.opts.staggerMs !== undefined ? { staggerMs: this.opts.staggerMs } : {}),
-    });
-    if (result.kind === 'joined') {
-      const f = result.factory;
-      // An invite from a locked factory names its tailnet door: the app dials only there (BLG-1582).
-      const ticket = parseJoinTicket(typed);
-      const tailnet = ticket?.via === 'link' ? ticket.tailnet : undefined;
-      this.book.add({ cert: f.cert, address: f.address, relays: f.relays, name: f.name, pairedAt: Date.now(), kind: 'factory', role: result.role, ...(tailnet ? { tailnet } : {}) });
+    // Joining keeps the DHT node up (BLG-1692): with nothing else of yours, it stopped mid-join. Held
+    // until the factory is in the book, which keeps it from then on.
+    this.factoryJoins++;
+    this.opts.onChange?.();
+    let result: JoinResult;
+    try {
+      const node = this.opts.refuseDirect ? undefined : await this.opts.node();
+      const roster = this.set.roster();
+      result = await joinFactory({
+        ...(node ? { node } : {}),
+        keys,
+        name: this.youName(),
+        ...(roster ? { roster } : {}),
+        typed,
+        openRelay: this.opts.openRelay ?? nodeOpenRelay,
+        ...(this.opts.openLan ? { openLan: this.opts.openLan } : {}),
+        ...(this.opts.onTailnet ? { onTailnet: this.opts.onTailnet } : {}),
+        ...(this.opts.refuseDirect ? { refuseDirect: true } : {}),
+        ...(this.opts.staggerMs !== undefined ? { staggerMs: this.opts.staggerMs } : {}),
+        ...(this.opts.log ? { log: this.opts.log } : {}),
+      });
+      if (result.kind === 'joined') {
+        const f = result.factory;
+        // An invite from a locked factory names its tailnet door: the app dials only there (BLG-1582).
+        const ticket = parseJoinTicket(typed);
+        const tailnet = ticket?.via === 'link' ? ticket.tailnet : undefined;
+        this.book.add({ cert: f.cert, address: f.address, relays: f.relays, name: f.name, pairedAt: Date.now(), kind: 'factory', role: result.role, ...(tailnet ? { tailnet } : {}) });
+      }
+    } finally {
+      this.factoryJoins--;
       this.opts.onChange?.();
-      await this.refreshFactories().catch(() => undefined);
     }
+    if (result.kind === 'joined') await this.refreshFactories().catch(() => undefined);
     return result;
   }
 
