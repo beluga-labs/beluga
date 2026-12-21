@@ -459,6 +459,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'factory.drop.newAddress': 'drive',
   'factory.runThere': 'drive',
   'factory.task.doHere': 'drive',
+  'factory.pickUp': 'drive',
   'factory.follow': 'drive',
   'factory.unfollow': 'drive',
   'factory.slack.connect': 'drive',

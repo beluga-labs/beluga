@@ -81,6 +81,9 @@ export const FACTORY_API = {
   'factory.takeOver': { args: z.tuple([fid, wsId, RunsWith]) },
   // How an unattended item ended: → ItemEnding, or null when it hasn't.
   'factory.item.ending': { args: z.tuple([fid, wsId]) },
+  // Ready to pick up (BLG-1617), on your own computer: Continue Here brings your work from the factory
+  // with Continue On (once its turn ends when its agent is at work): → { started: true } at once.
+  'factory.pickUp': { args: z.tuple([fid, z.string().regex(/^(?:wt|chat)-[0-9a-f-]{8,36}$/)]) },
 
   // How the factory looks after itself: cleanup, backups, disk, updates (admins, BLG-1542).
   'factory.upkeep.set': { args: z.tuple([fid, Upkeep]) },

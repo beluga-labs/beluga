@@ -445,6 +445,8 @@ export const PHONE: Record<Method, Side> = {
   'factory.drop.newAddress': 'mac',
   'factory.runThere': 'mac',
   'factory.task.doHere': 'mac',
+  // Ready to pick up (BLG-1617): Continue Here on the phone's card.
+  'factory.pickUp': 'phone',
   'factory.follow': 'mac',
   'factory.unfollow': 'mac',
   'factory.slack.connect': 'mac',

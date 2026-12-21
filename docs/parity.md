@@ -703,6 +703,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.drop.mine` | A member's own switch, Keep My Messages on the factory While I'm Offline: Settings › Your Computers › the factory › Mailbox (packages/mac/src/factory/page/mailbox.tsx); off takes what's there first (BLG-1577) |
 | `factory.drop.newAddress` | New Address for the mailbox for outside friends (admins): the Upkeep sheet's Mailbox section (BLG-1577) |
 | `factory.runThere` | Run my worktree's command on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.pickUp` | Continue Here on a Ready to pick up card (bell, phone): your work the factory ran while you were away moves to this computer with Continue On (BLG-1617) |
 | `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.unfollow` | Stop following a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

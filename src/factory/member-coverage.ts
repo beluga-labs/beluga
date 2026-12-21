@@ -432,6 +432,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'factory.drop.newAddress': 'admin',
   'factory.runThere': 'all',
   'factory.task.doHere': 'all',
+  // Your own computer pulls it (BLG-1617); the factory itself never answers it for a member.
+  'factory.pickUp': 'refuse',
   'factory.follow': 'all',
   'factory.unfollow': 'all',
   'factory.slack.connect': 'admin',

@@ -154,6 +154,8 @@ export const PhoneCalls = {
   // 1.74 (BLG-1543): Unattended on your own item there, and Take Over › Continue Here With… (moving it to a computer stays on the computer).
   'factory.unattended.set': entry('factory.unattended.set', done),
   'factory.takeOver': entry('factory.takeOver', done),
+  // BLG-1617: Continue Here on a Ready to pick up card (the move runs on your computer, in the background).
+  'factory.pickUp': entry('factory.pickUp', done),
   'gateway.answer': entry('gateway.answer', done),
   'gateway.image': entry('gateway.image', z.string()),
   'board.comment': entry('board.comment', done),
