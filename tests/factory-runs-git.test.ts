@@ -183,7 +183,8 @@ describe('git and GitHub as the work’s owner', () => {
     attachFactoryHost(session, { list: () => [view], call: () => undefined });
     const store = new Store(initialState('room'));
     const subs = { attachFactory: () => undefined, add: async () => 'sub-00000000', remove: async () => undefined, env: () => ({}), check: async () => undefined } as unknown as Subscriptions;
-    const runs = new FactoryRuns({ store, subscriptions: subs, dir: path.join(tmp(), 'factory'), name: () => 'build-box', command: () => undefined, spawn, git: { book: b, helper, github } }).attach();
+    // B is an admin there: only an admin adds the factory's own GitHub (BLG-1646).
+    const runs = new FactoryRuns({ store, subscriptions: subs, isAdmin: (peer) => peer === B, dir: path.join(tmp(), 'factory'), name: () => 'build-box', command: () => undefined, spawn, git: { book: b, helper, github } }).attach();
     attachFactoryExtension(session, runs);
     const as = <T>(peer: string, fn: () => T): T => runAsAsker({ kind: 'member', id: peer, name: 'x' }, fn);
 

@@ -98,7 +98,8 @@ function factoryRunner(runnerId: string, ctx: RunsWithContext): Resolved {
 
 function usable(runtime: SubscriptionRuntime, id: string, ctx: RunsWithContext, what: string, whose: SignInTarget): Resolved {
   const state = ctx.kept[stateKey(runtime, id)];
-  if (id !== MAIN_SUBSCRIPTION && state?.signedIn === false) return { kind: 'wait', why: `${cap(what)} is signed out. Sign in again on the factory.` };
+  // The factory's main one too: signed out there, its work waits (it never runs on whatever is left).
+  if (state?.signedIn === false) return { kind: 'wait', why: `${cap(what)} is not signed in. ${whose === 'factory' ? 'An admin signs it in again in Accounts' : 'Sign in again in Accounts'}, or pick another account.` };
   if (state?.limitedUntil !== undefined && state.limitedUntil > ctx.now) return { kind: 'wait', why: `${cap(what)} is at its limit: it resets at ${(ctx.clock ?? hhmm)(state.limitedUntil)}.` };
   return { kind: 'subscription', runtime, id, whose };
 }

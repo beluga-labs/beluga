@@ -29,8 +29,8 @@ export interface SignInFlowDeps {
   /** The provider's own sign-in command for a folder (agent/runtime/registry.ts signInCommand). */
   readonly command: (runtime: SubscriptionRuntime, env: Readonly<Record<string, string>>) => readonly string[] | undefined;
   readonly spawn: (file: string, args: readonly string[], env: Readonly<Record<string, string>>) => Live;
-  /** It signed in: Subscriptions asks the CLIs again. */
-  readonly signedIn: () => Promise<void>;
+  /** It signed in (that subscription): what's known of it is asked again at once. */
+  readonly signedIn: (runtime: SubscriptionRuntime, id: string) => Promise<void>;
   /** This factory's name, for what's said. */
   readonly name: () => string;
   readonly platform?: NodeJS.Platform;
@@ -45,6 +45,8 @@ export type SignInStarted = SetupSignIn & { readonly agent: FactoryAgent };
 
 interface Going {
   readonly live: Live;
+  readonly agent: SubscriptionRuntime;
+  readonly id: string;
   readonly ended: Promise<{ readonly code: number | null; readonly out: string }>;
 }
 
@@ -114,12 +116,12 @@ export class SignInFlow {
       const said = agent === 'codex' ? codexDeviceCode(out) : claudeSignInLink(out);
       if (said) link?.(said);
     });
-    this.going.set(key, { live, ended });
+    this.going.set(key, { live, ended, agent, id });
     void ended.then(async ({ code }) => {
       if (this.going.get(key)?.live !== live) return;
       // Codex's ends by itself once the code is typed on its page.
       if (agent === 'codex') this.going.delete(key);
-      if (code === 0) await this.deps.signedIn().catch(() => undefined);
+      if (code === 0) await this.deps.signedIn(agent, id).catch(() => undefined);
     });
     const said = await race(linked, ended.then(({ out: o }) => new Error(signInTrouble('claude', o, this.deps.name()).replace('Claude Code', LABEL[agent]))), this.deps.linkMs ?? LINK_MS);
     if (said instanceof Error || said === undefined) {
@@ -145,7 +147,7 @@ export class SignInFlow {
       throw new Error('The sign-in didn’t finish. Start it again.');
     }
     if (ended.code !== 0) throw new Error(signInTrouble('claude', ended.out, this.deps.name()));
-    await this.deps.signedIn().catch(() => undefined);
+    await this.deps.signedIn(going.agent, going.id).catch(() => undefined);
   }
 
   /** Signed out and removed: every one of the member's for that agent. */

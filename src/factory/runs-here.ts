@@ -146,7 +146,7 @@ export class FactoryRuns implements FactoryExtension {
     const subs = deps.subscriptions;
     this.own = new OwnAccounts(deps.ownSignIn, deps.now);
     this.signIns = new FactorySignIns({ add: (r, n, max, open) => subs.add(r, n, max, open), remove: (r, id) => subs.remove(r, id), settings: () => deps.store.getState().prefs.subscriptions }, new SignInBookFile(deps.dir));
-    this.flow = new SignInFlow({ signIns: this.signIns, env: (r, id) => subs.env(r, id), command: deps.command, spawn: deps.spawn, signedIn: () => subs.check(), name: deps.name, ...(deps.now ? { now: deps.now } : {}) });
+    this.flow = new SignInFlow({ signIns: this.signIns, env: (r, id) => this.envOf(r, id), command: deps.command, spawn: deps.spawn, signedIn: (r, id) => this.signedIn(r, id), name: deps.name, ...(deps.now ? { now: deps.now } : {}) });
     this.runners = new JsonFile(path.join(deps.dir, 'runners.json'), RunnersFile, { local: [] });
     this.choices = new JsonFile(path.join(deps.dir, 'runs-with.json'), ChoicesFile, { items: {} });
     this.night = new UnattendedBook({ dir: deps.dir, ...(deps.now ? { now: deps.now } : {}) });
@@ -366,7 +366,7 @@ export class FactoryRuns implements FactoryExtension {
       factorySubscriptions(this.signIns.book(), prefs.subscriptions, agent).map((s): Runner => {
         const id = stateKey(agent, s.id);
         const signedIn = subscriptionState[id]?.signedIn;
-        const account = signedIn === false ? undefined : this.own.shown(id, agent, () => this.deps.subscriptions.env(agent, s.id));
+        const account = signedIn === false ? undefined : this.own.shown(id, agent, () => this.envOf(agent, s.id));
         return { id, kind: 'subscription', agent, label: s.id === 'main' ? `The factory’s ${LABEL[agent]}` : `The factory’s ${LABEL[agent]} (${s.name})`.slice(0, 120), ...(signedIn !== undefined ? { signedIn } : {}), ...(account ? { account } : {}) };
       }),
     );
@@ -620,7 +620,7 @@ export class FactoryRuns implements FactoryExtension {
     const side = (agent: SubscriptionRuntime, id: string, label: string): AccountSide => {
       const key = stateKey(agent, id);
       const signedIn = kept[key]?.signedIn;
-      const account = signedIn === false ? undefined : this.own.shown(key, agent, () => this.deps.subscriptions.env(agent, id));
+      const account = signedIn === false ? undefined : this.own.shown(key, agent, () => this.envOf(agent, id));
       return { label, ...(signedIn !== undefined ? { signedIn } : {}), ...(account ? { account } : {}) };
     };
     return SUBSCRIPTION_RUNTIMES.map((agent): AgentAccounts => {
@@ -690,9 +690,41 @@ export class FactoryRuns implements FactoryExtension {
    */
   private async signOutOwn(agent: SubscriptionRuntime, sub: string): Promise<void> {
     const subs = this.deps.subscriptions;
-    if (sub !== 'main') return subs.remove(agent, sub);
-    await this.own.signOut(stateKey(agent, sub), agent, subs.env(agent, sub));
+    if (sub !== MAIN_SUBSCRIPTION) return subs.remove(agent, sub);
+    const key = stateKey(agent, sub);
+    try {
+      await this.own.signOut(key, agent, this.envOf(agent, sub));
+    } catch (err) {
+      // Still signed in (or not known): asked again, so what's shown is what's true.
+      await subs.check().catch(() => undefined);
+      throw err;
+    }
+    // Signed out: said at once, so the next run waits (Subscriptions may not ask the main one by itself).
+    this.markOwn(key, false);
     await subs.check().catch(() => undefined);
+  }
+
+  /**
+   * Where a subscription's CLI keeps its sign-in. The factory's main one is its Linux user's own
+   * login (~/.claude, ~/.codex, or the Keychain): no folder of Beluga's, so nothing is set. Never
+   * Subscriptions.env for it: that makes an empty folder of Beluga's, where a logout or an account
+   * check finds nothing and the real login stays.
+   */
+  private envOf(agent: SubscriptionRuntime, id: string): Readonly<Record<string, string>> {
+    return id === MAIN_SUBSCRIPTION ? {} : this.deps.subscriptions.env(agent, id);
+  }
+
+  /** A sign-in there ended well: what's known of it is asked again at once. */
+  private async signedIn(agent: SubscriptionRuntime, id: string): Promise<void> {
+    const key = stateKey(agent, id);
+    this.own.forget(key);
+    if (id === MAIN_SUBSCRIPTION) this.markOwn(key, true);
+    await this.deps.subscriptions.check();
+  }
+
+  private markOwn(key: string, signedIn: boolean): void {
+    const st = this.deps.store.getState().subscriptionState;
+    this.deps.store.dispatch({ type: 'subscription_state', states: { ...st, [key]: { ...st[key], signedIn } } });
   }
 }
 

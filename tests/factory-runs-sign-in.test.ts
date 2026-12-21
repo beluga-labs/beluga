@@ -68,7 +68,7 @@ function provider() {
 }
 
 /** A factory daemon's own store and Subscriptions (the real folders), with two members' chats, a factory host and Runs With. */
-function factoryDaemon(ownSignIn?: OwnSignInPort) {
+function factoryDaemon(ownSignIn?: OwnSignInPort, main: { in: boolean } = { in: false }) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'identity', selfId: 'factory', isHost: true });
   const ws = (id: string, by?: string) => ({ id, name: id, path: `/p/${id}`, kind: 'worktree', createdAt: 0, ...(by ? { askedBy: { kind: 'member', id: by, name: by.slice(0, 3) } } : {}) });
@@ -80,7 +80,8 @@ function factoryDaemon(ownSignIn?: OwnSignInPort) {
     record: (id) => ({ projectId: 'p', ...(id ? {} : {}) }),
     setRecord: () => undefined,
     card: () => undefined,
-    status: async (_runtime, env) => ({ state: env && p.signedIn(Object.values(env())[0] ?? '') ? 'ready' : 'signed_out', models: [] }),
+    // The factory's main sign-in is its Linux user's own login (no env): `main.in` says whether it's signed in.
+    status: async (_runtime, env) => ({ state: (env ? p.signedIn(Object.values(env())[0] ?? '') : main.in) ? 'ready' : 'signed_out', models: [] }),
     signIn: async () => {
       throw new Error('a factory never opens a terminal to sign in');
     },
@@ -130,7 +131,8 @@ describe('signing in on a factory from a member’s app', () => {
   });
 
   it('each member’s run starts with their own CLAUDE_CONFIG_DIR, a local model with none, the factory’s own work on its own', async () => {
-    const f = factoryDaemon();
+    // The factory's own login is signed in (signed out, its work would wait).
+    const f = factoryDaemon(undefined, { in: true });
     for (const peer of [A, B]) {
       await f.as(peer, () => factoryCall(f.session, 'factory.signIn.start', [FID, 'claude']));
       await f.as(peer, () => factoryCall(f.session, 'factory.signIn.paste', [FID, 'claude', 'x']));
@@ -210,7 +212,8 @@ describe('signing in on a factory from a member’s app', () => {
 
   it('the factory’s own sign-in says whose account it is (admins only), and Sign Out runs its logout there', async () => {
     const outs: Array<[string, Readonly<Record<string, string>>]> = [];
-    const f = factoryDaemon({ account: async (agent) => (agent === 'claude' ? 'kayra@example.com' : undefined), signOut: async (agent, env) => (outs.push([agent, env]), true) });
+    let out = false;
+    const f = factoryDaemon({ account: async (agent) => (agent === 'claude' && !out ? 'kayra@example.com' : undefined), signOut: async (agent, env) => (outs.push([agent, env]), (out = true)) });
     f.runs.runnerList(); // asks the CLI, in the background
     await new Promise((r) => setTimeout(r, 0));
     const forAdmin = f.as(B, () => factoriesOf(f.session))[0]!;
@@ -218,8 +221,49 @@ describe('signing in on a factory from a member’s app', () => {
     expect(f.as(A, () => factoriesOf(f.session))[0]!.runners.find((r) => r.id === 'claude:main')).not.toHaveProperty('account');
     // An admin signs it out: its own logout, in its own folder, and it stays listed.
     await f.as(B, () => factoryCall(f.session, 'factory.runners.remove', [FID, 'claude:main']));
-    expect(outs).toEqual([['claude', f.subs.env('claude', 'main')]]);
+    // In its Linux user's own login (no folder of Beluga's), never in an empty one of Beluga's.
+    expect(outs).toEqual([['claude', {}]]);
     expect(f.runs.runnerList().map((r) => r.id)).toContain('claude:main');
+  });
+
+  it('Sign Out of the factory’s own really signs it out: an error when it didn’t, and the next run waits (live bug)', async () => {
+    const main = { in: true };
+    const envs: Array<Readonly<Record<string, string>>> = [];
+    let logoutWorks = false;
+    const port: OwnSignInPort = {
+      account: async (_agent, env) => (envs.push(env), main.in ? 'kayra@example.com' : undefined),
+      signOut: async (_agent, env) => (envs.push(env), logoutWorks && (main.in = false), true),
+    };
+    const f = factoryDaemon(port, main);
+    await f.subs.check();
+    f.runs.setRunsWith('wt-a', { kind: 'factory', id: 'claude:main' });
+    expect(f.subs.chosen('claude', { channel: 'ws:wt-a' })).toBe('main');
+    // The admin sees whose account it is.
+    f.as(B, () => factoriesOf(f.session));
+    await new Promise((r) => setTimeout(r, 0));
+    const shown = f.as(B, () => factoriesOf(f.session))[0]!;
+    expect(shown.runners.find((r) => r.id === 'claude:main')).toMatchObject({ account: 'k•••@example.com' });
+    expect(shown.you.accounts?.[0]?.factory).toMatchObject({ account: 'k•••@example.com' });
+
+    // A logout that leaves it signed in: an error, never OK; still signed in, still named.
+    await expect(f.as(B, () => factoryCall(f.session, 'factory.signIn.remove', [FID, 'claude', 'factory']))).rejects.toThrow(/still signed in/);
+    expect(f.subs.chosen('claude', { channel: 'ws:wt-a' })).toBe('main');
+
+    // One that works: signed out at once, and the next run on it waits, not signed in.
+    logoutWorks = true;
+    await f.as(B, () => factoryCall(f.session, 'factory.runners.remove', [FID, 'claude:main']));
+    expect(() => f.subs.chosen('claude', { channel: 'ws:wt-a' })).toThrow(/not signed in/);
+    expect(f.as(B, () => factoriesOf(f.session))[0]!.you.accounts?.[0]?.factory).toEqual({ label: 'The factory’s Claude', signedIn: false });
+    // Every logout and account check ran in its Linux user's own login: no folder of Beluga's.
+    expect(envs.every((e) => Object.keys(e).length === 0)).toBe(true);
+
+    // An admin signs it in again: known at once, and work runs on it again.
+    const ask = (await f.as(B, () => factoryCall(f.session, 'factory.signIn.start', [FID, 'claude', 'factory']))) as { confirm: string };
+    await f.as(B, () => factoryCall(f.session, 'factory.signIn.start', [FID, 'claude', 'factory', ask.confirm]));
+    expect(f.p.started.at(-1)!.env).toEqual({ BROWSER: process.platform === 'win32' ? 'cmd /c rem' : 'true' });
+    main.in = true;
+    await f.as(B, () => factoryCall(f.session, 'factory.signIn.paste', [FID, 'claude', 'x', 'factory']));
+    expect(f.subs.chosen('claude', { channel: 'ws:wt-a' })).toBe('main');
   });
 
   it('reads the account from claude auth status, and masks it', () => {
@@ -274,7 +318,7 @@ describe('two kinds of account on a factory, kept apart (BLG-1646)', () => {
     await tryAs(A, 'factory.signIn.remove', ['claude']);
 
     // Nothing ran in the factory's own folder, nothing signed it out, and its main one is as it was.
-    const mainDir = f.subs.env('claude', 'main').CLAUDE_CONFIG_DIR;
+    const mainDir = undefined;
     expect(f.p.started.length).toBe(3);
     for (const run of f.p.started) {
       const dir = run.env.CLAUDE_CONFIG_DIR ?? run.env.CODEX_HOME;
@@ -304,7 +348,8 @@ describe('two kinds of account on a factory, kept apart (BLG-1646)', () => {
     const started = await ask(B, second.confirm);
     expect(started.url).toMatch(/^https:\/\/claude\.ai/);
     expect(f.p.started).toHaveLength(1);
-    expect(f.p.started[0]!.env.CLAUDE_CONFIG_DIR).toBe(f.subs.env('claude', 'main').CLAUDE_CONFIG_DIR);
+    // In its Linux user's own login: no config folder of Beluga's set.
+    expect(f.p.started[0]!.env.CLAUDE_CONFIG_DIR).toBeUndefined();
     // Used once.
     expect((await ask(B, second.confirm)).confirm).toBeDefined();
     expect(f.p.started).toHaveLength(1);
