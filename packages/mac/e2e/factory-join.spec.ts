@@ -66,3 +66,33 @@ test('the invite card joins build-box, and Leave takes it away again', async ({ 
   await expect(page.getByText('Factories', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: shot('05-after-leave') });
 });
+
+test('a member with no computers goes from the code to a first chat on the factory, the admin’s approval coming in by itself', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  await expect(sidebar(page)).toBeVisible();
+  await computersSettings(page);
+  await page.getByRole('button', { name: 'Add a Computer…' }).click();
+  // A code only a factory makes: Join a Factory opens with it (BLG-1652).
+  await page.getByRole('textbox', { name: 'The code your other device shows' }).fill('BUIL-DBOX-WAIT');
+  const box = page.getByRole('textbox', { name: 'The factory’s link or code' });
+  await expect(box).toHaveValue('BUIL-DBOX-WAIT');
+  await page.getByRole('button', { name: 'Join', exact: true }).click();
+
+  // The factory asks an admin first: the sheet waits, and goes on by itself when they let you in.
+  await expect(page.locator('[data-join-waiting]')).toContainText('Waiting for an admin of build-box');
+  await page.screenshot({ path: shot('06-waiting-for-admin') });
+  await expect(page.getByText('You’re in build-box')).toBeVisible({ timeout: 30_000 });
+
+  // What you can use there, which account runs your work, your sign-ins, then a first run.
+  await expect(page.getByText('What you can use there')).toBeVisible();
+  await expect(page.locator('[data-join-account]')).toContainText('Work you start there runs with');
+  await expect(page.getByText('Sign In There')).toBeVisible();
+  await page.screenshot({ path: shot('07-what-you-can-use') });
+  await page.getByRole('button', { name: 'Start Something on build-box' }).click();
+
+  // The composer, with Runs on set to the factory.
+  await expect(page.locator('main textarea:not(.xterm-helper-textarea)')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: /^Runs on build-box/ }).first()).toBeVisible();
+  await page.screenshot({ path: shot('08-start-on-build-box') });
+});

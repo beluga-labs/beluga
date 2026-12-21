@@ -39,6 +39,9 @@ function read(): Record<string, RunsOn> {
   }
 }
 
+/** Set Runs on for new work in `project` from outside the picker (Join a Factory's Start Something There, BLG-1665). */
+export const pickRunsOn = (project: string | undefined, value: RunsOn): void => pick(projectKey(project), value);
+
 function pick(project: string, value: RunsOn): void {
   picks = rememberPick(picks, project, value);
   try {

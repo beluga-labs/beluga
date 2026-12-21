@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
-import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_PEOPLE, DEMO_PC, type OneYouScene, demoFactory } from './demo.js';
+import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_WAIT_CODE, DEMO_FACTORY_PEOPLE, DEMO_PC, type OneYouScene, demoFactory } from './demo.js';
 import type { FactoryHost } from '../factory/host.js';
 import { type Access, type FactoryView, type SetupChecklist, type ItemRef, type Owned, type QueueItem, type Role, type Runner, type RunsWith, mayChangeRole, normalizeJoin } from '../shared/factory.js';
 import type { UpdateAnswer } from './versions.js';
@@ -47,6 +47,7 @@ type FactoryCall = Parameters<FactoryHost['call']>;
 /** `started` (BLG-1544): work begun there with a Runs With joins its queue, running, as yours. */
 export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (name: string) => string | undefined, onChange?: (factories: readonly FactoryView[]) => void): FactoryHost & { readonly started: (key: string, runsWith: RunsWith, what: string) => void } {
   let joined: FactoryView | undefined;
+  let asked = 0;
   const need = (id: unknown): FactoryView => {
     if (!joined || id !== joined.id) throw new Error('You aren’t in that factory.');
     return joined;
@@ -72,7 +73,9 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
     switch (method) {
       case 'factory.join': {
         const typed = normalizeJoin(String(args[0]));
-        const ok = typed && ('code' in typed ? typed.code === DEMO_FACTORY_CODE : typed.link === DEMO_FACTORY_LINK);
+        // An invite that asks an admin first: as the factory answers, until the demo's admin lets you in.
+        if (typed && 'code' in typed && typed.code === DEMO_FACTORY_WAIT_CODE && !joined && ++asked < 3) return { ok: false, error: 'You asked to join build-box. An admin there lets you in; then join again with the same link.' };
+        const ok = typed && ('code' in typed ? typed.code === DEMO_FACTORY_CODE || typed.code === DEMO_FACTORY_WAIT_CODE : typed.link === DEMO_FACTORY_LINK);
         if (!ok) return { ok: false, error: 'That code doesn’t open a factory. Check it with whoever sent it.' };
         joined ??= lockedIfAsked(demoFactory(now(), workspaceOf), now());
         return { ok: true, factory: joined };
