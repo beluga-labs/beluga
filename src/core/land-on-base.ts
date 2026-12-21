@@ -1,7 +1,7 @@
 import { shortBranch } from '../shared/branch-label.js';
 import type { LandState } from './board/model.js';
 import type { LandResult } from '../workspaces/land.js';
-import type { Workspace } from '../workspaces/types.js';
+import { type Workspace, inMainFolder } from '../workspaces/types.js';
 import { titleOfBranch } from '../workspaces/pr.js';
 import { PUT_IN_MAIN } from './branch-state.js';
 import { type LogItem, type Store, isRunning, mergedText } from './store.js';
@@ -20,9 +20,9 @@ type AgentCard = Extract<LogItem, { type: 'agent' }>;
 
 /**
  * Worktree conversations where a run of yours just finished well and nothing else runs or waits
- * there: its turn is over. A run that failed or was stopped lands nothing.
+ * there: its turn is over. A run that failed or was stopped lands nothing (`anyEnd`: it counts too).
  */
-export function turnsEnded(prev: readonly LogItem[], next: readonly LogItem[], selfId: string): string[] {
+export function turnsEnded(prev: readonly LogItem[], next: readonly LogItem[], selfId: string, anyEnd = false): string[] {
   if (prev === next || !selfId) return [];
   const before = new Map<string, AgentCard>();
   for (const l of prev.slice(-RECENT)) if (l.type === 'agent') before.set(l.id, l);
@@ -32,7 +32,7 @@ export function turnsEnded(prev: readonly LogItem[], next: readonly LogItem[], s
     if (l.type !== 'agent' || !l.channel?.startsWith(WS)) continue;
     if (isRunning(l.status)) busy.add(l.channel);
     const old = before.get(l.id);
-    if (l.owner === selfId && l.status === 'done' && old && isRunning(old.status)) ended.add(l.channel);
+    if (l.owner === selfId && (anyEnd ? !isRunning(l.status) : l.status === 'done') && old && isRunning(old.status)) ended.add(l.channel);
   }
   return [...ended].filter((c) => !busy.has(c));
 }
@@ -43,6 +43,13 @@ export function landingWords(result: LandResult, into: string, pendingMode = fal
   // A Plastic task in pending changes mode (workspaces/plastic-pending.ts): nothing is committed or checked in.
   if (pendingMode || (result.ok && result.pending)) {
     const again = `then ${PUT_IN_MAIN} again.`;
+    if (result.ok && !result.landed && (result.yours?.length || result.byShell?.length)) {
+      // A main-folder task's turn end (B22-74): Plastic can't tell who changed a file, so Beluga says what it decided.
+      const named = (files: readonly string[]): string => `${some(files)}${files.length > 3 ? ` (${files.length} files)` : ''}`;
+      const yours = result.yours?.length ? `Stayed yours: ${named(result.yours)}, changed during this turn but not by this task’s agent.` : '';
+      const shell = result.byShell?.length ? `Counted as this task’s: ${named(result.byShell)}, changed while its agent’s shell command ran.` : '';
+      return { text: [yours, shell].filter(Boolean).join(' '), level: 'success' };
+    }
     if (result.ok) return result.landed ? { text: `${result.landed} pending change${result.landed === 1 ? '' : 's'} in the main folder on ${shortBranch(into)} · not checked in`, level: 'success' } : undefined;
     if (result.reason === 'wrong_branch') return { text: `Not put in the main folder: it is on ${result.current}, and this task works on ${into}. Switch the main folder to ${into} in Plastic, ${again}`, level: 'warn' };
     if (result.reason === 'moved' && result.newer === 'task') return { text: `Not put in the main folder: it is behind ${into} in ${some(result.files)}. Update the main folder from Plastic, ${again}`, level: 'warn' };
@@ -57,6 +64,8 @@ export function landingWords(result: LandResult, into: string, pendingMode = fal
   if (result.reason === 'turn') return { text: `Didn’t land on ${into}: ${result.holder} has the main folder now (turns). Land on ${into} again once it’s given back.`, level: 'warn' };
   if (result.reason === 'wrong_branch') return { text: `Didn’t land on ${into}: the main folder is on ${result.current}. Switch it to ${into}, then Land on ${into} again.`, level: 'warn' };
   if (result.reason === 'dirty') return { text: `Didn’t land on ${into}: you have your own changes in the main folder in ${some(result.files)}. Commit or stash them, then Land on ${into} again.`, level: 'warn' };
+  // No files named: it only got changesets since (another task landed first), none in the same lines (B22-12).
+  if (!result.files.length) return { text: `Not on ${into} yet: it got new changesets while this one landed. It lands at the end of the next turn, or with Land on ${shortBranch(into)} Now.`, level: 'warn' };
   return { text: `Didn’t land on ${into}: it changed since, in the same lines (${some(result.files)}).`, level: 'warn' };
 }
 
@@ -127,15 +136,23 @@ export class Lander {
     const state = this.deps.store.getState();
     const prev = this.lastLog;
     this.lastLog = state.log;
+    const done = turnsEnded(prev, state.log, state.selfId);
+    // A stopped or failed turn of a task in the main folder itself (B22-48) changed files there too: its end says which are its.
+    for (const channel of turnsEnded(prev, state.log, state.selfId, true)) {
+      if (done.includes(channel)) continue;
+      const ws = this.deps.find(channel.slice(WS.length));
+      if (ws && inMainFolder(ws) && !ws.archived) void this.land(ws.id);
+    }
     // A chat's turn is a turn in each worktree it works in.
-    const ended = turnsEnded(prev, state.log, state.selfId).flatMap((channel) => {
+    const ended = done.flatMap((channel) => {
       const ws = this.deps.find(channel.slice(WS.length));
       return ws?.kind === 'chat' && ws.worktrees?.length ? ws.worktrees.map((id) => this.deps.find(id)).filter((w): w is Workspace => w?.chat === ws.id) : ws ? [ws] : [];
     });
     for (const ws of ended) {
       this.deps.turnEnded?.(ws.id);
       if (!(ws?.landOnBase || ws?.plasticTask?.pendingMode) || ws.kind !== 'worktree' || ws.archived || this.deps.hasPr(ws.id)) continue;
-      const why = this.deps.held?.(ws.id);
+      // A task in the main folder itself (B22-41) lands nothing: its turn's end only says which files are its.
+      const why = inMainFolder(ws) ? undefined : this.deps.held?.(ws.id);
       if (why) this.sayHeld(ws, why);
       else void this.land(ws.id);
     }
@@ -173,6 +190,9 @@ export class Lander {
     } catch (err) {
       const why = `Couldn’t land on ${into}: ${err instanceof Error ? err.message : String(err)}`;
       this.deps.toast(why, 'error');
+      // In its chat too, with where its work is (B22-12): a toast is gone in seconds.
+      this.deps.ensureLoaded(id);
+      this.deps.store.dispatch({ type: 'system', channel: `${WS}${id}`, text: `${why.replace(/\.?$/, '.')} Its work stays in its folder. It lands at the end of the next turn, or with Land on ${shortBranch(into)} Now.`, level: 'warn' });
       this.deps.went?.(id, { state: 'stopped', reason: 'error', why });
       return undefined;
     } finally {
@@ -188,6 +208,8 @@ export class Lander {
     const ask = (): number => (this.tries.set(ws.id, tries() + 1), tries());
     const went = (land: LandState): void => this.deps.went?.(ws.id, { ...land, ...((land.state === 'solving' || land.state === 'stopped') && tries() ? { tries: tries() } : {}) });
     const files = result.ok ? [] : result.files;
+    // A main-folder task's turn end that decided whose files are whose (B22-74): one line in its chat, nothing landed.
+    if (result.ok && result.pending && !result.landed && words) return (this.deps.store.dispatch({ type: 'system', channel, text: words.text }), false);
     // Pending changes mode: in the main folder, not checked in, so nothing merged and the task isn't done.
     if (result.ok && result.pending) return (this.askedToRebase.delete(ws.id), this.tries.delete(ws.id), words && (this.deps.toast(words.text, words.level), went({ state: 'landed', why: words.text })), false);
     // Pending changes mode, its folder behind the branch in a file it changed: Beluga updates the folder and merges the file (its agent solves what both changed), then puts the work in the main folder. Once per landing, so a second refusal is said.
@@ -198,7 +220,17 @@ export class Lander {
       this.solving.add(ws.id);
       ask();
       went({ state: 'solving', reason: result.reason, files });
-      void this.deps.solvePlastic(ws.id).finally(() => this.solving.delete(ws.id));
+      void this.deps
+        .solvePlastic(ws.id)
+        .then((why) => {
+          // It couldn't be brought in (a file that isn't text, or added, moved or deleted on one side): the chat says which and what to do, as a refusal does.
+          if (typeof why !== 'string') return;
+          const text = `Not put in the main folder: ${why}`;
+          this.deps.ensureLoaded(ws.id);
+          this.deps.store.dispatch({ type: 'system', channel, text, level: 'warn' });
+          went({ state: 'stopped', reason: result.reason, why: text, files });
+        })
+        .finally(() => this.solving.delete(ws.id));
       return true;
     }
     // A git main folder with the owner's own changes in its files: its agent merges it in there and keeps them, as merge_worktree with force does. Once in a row.
@@ -223,15 +255,26 @@ export class Lander {
       this.deps.ensureLoaded(ws.id);
       const mark = { into };
       this.deps.store.dispatch({ type: 'system', channel, text: mergedText(mark), merged: mark });
+      // The main folder didn't follow (an older changeset, your edits in the way, cm failed): its chat says so and why (B22-12).
+      const folder = result.mainFolder;
+      // It followed and merged the landing into your own pending files (still pending): named, as their content changed.
+      if (folder?.kind === 'updated' && folder.merged?.length) this.deps.store.dispatch({ type: 'system', channel, text: `${folder.message.replace(/\.?$/, '.')} They stay pending, yours.` });
+      // It followed past pending files it didn't touch (yours, or a main-folder task's): they stay as they were.
+      else if (folder?.kind === 'updated' && folder.kept) this.deps.store.dispatch({ type: 'system', channel, text: `${folder.message.replace(/\.?$/, '.')} Its ${folder.kept === 1 ? 'pending change stays' : `${folder.kept} pending changes stay`} pending, as they were.` });
+      if (folder && (folder.kind === 'skipped' || folder.kind === 'failed')) this.deps.store.dispatch({ type: 'system', channel, text: `Your main folder didn’t follow: ${folder.message.replace(/\.?$/, '.')}`, ...(folder.kind === 'failed' ? { level: 'warn' as const } : {}) });
       this.deps.landed(ws.id);
       went({ state: 'landed', ...(words ? { why: words.text } : {}), ...(result.mainFolder ? { mainFolder: result.mainFolder } : {}) });
     }
     if (words) this.deps.toast(words.text, words.level);
     if (result.ok) return false;
     // Its agent is still solving the conflict (it asked you something): said, and nothing more to do until that turn ends.
+    // In its chat too (B22-12): its agent may have said the markers go in; they never do.
+    if (result.reason === 'unsolved' && words) this.deps.store.dispatch({ type: 'system', channel, text: words.text, level: 'warn' });
     if (result.reason === 'unsolved') return (went({ state: 'solving', reason: 'unsolved', ...(words ? { why: words.text } : {}), files }), false);
     // A conflict is the agent's to solve, in its own worktree: it lands again when that turn ends.
-    if (result.reason === 'conflict' && !this.askedToRebase.has(ws.id)) {
+    // Only behind (no file in the same lines): another task landed in between, as two ending at once do. Brought in again, a few times (B22-12).
+    const behindOnly = result.reason === 'conflict' && !result.files.length && Boolean(ws.plasticTask) && tries() < 3;
+    if (result.reason === 'conflict' && (!this.askedToRebase.has(ws.id) || behindOnly)) {
       this.askedToRebase.add(ws.id);
       ask();
       went({ state: 'solving', reason: 'conflict', files });

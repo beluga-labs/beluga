@@ -16,6 +16,7 @@ import { WorkspaceController, shareNameOf } from '../src/core/workspace-controll
 import { isMainCheckout } from '../src/workspaces/discovery.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
+import type { Workspace } from '../src/workspaces/types.js';
 import { API } from '../src/ipc/api.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
 import { apiProxy, type BelugaClient } from '../src/ipc/client.js';
@@ -833,12 +834,96 @@ describe('Check In… in pending changes mode', () => {
     const m = ctl.manager as unknown as Record<string, unknown>;
     const real = { find: m.find, land: m.land, checkInPending: m.checkInPending };
     let checkedIn = false;
-    m.find = () => ({ id: 'w1', name: 'task', base: '/main', plasticTask: { pendingMode: { laid: {} } } });
+    // An older task with a folder of its own (legacy): its work is put in the main folder first.
+    m.find = () => ({ id: 'w1', name: 'task', base: '/main', path: '/tasks/w1', projectRoot: '/code/game', plasticTask: { pendingMode: { laid: {} } } });
     m.land = async () => ({ ok: false, reason: 'dirty', files: ['ignore.conf'] });
     m.checkInPending = async () => ((checkedIn = true), { checkedIn: [] });
     expect(await ctl.checkInPending('w1', 'Ignore exports')).toBe(false);
     expect(checkedIn).toBe(false);
     expect(toasts.at(-1)).toContain('ignore.conf');
     Object.assign(m, real);
+  });
+
+  it('nothing of the task pending: the answer says so where you pressed, not in a toast (B22-105)', async () => {
+    const mgr = ctl.manager;
+    vi.spyOn(mgr, 'find').mockReturnValue({ id: 'w1', name: 'task', base: '/main', path: repo, projectRoot: repo, plasticTask: { pendingMode: { laid: {} } } } as unknown as Workspace);
+    vi.spyOn(mgr, 'checkInPending').mockResolvedValue({ checkedIn: [] } as never);
+    const before = toasts.length;
+    expect(await ctl.checkInPending('w1', 'Ignore exports')).toMatchObject({ ok: false, reason: 'nothing' });
+    expect(toasts.length).toBe(before);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('a new Plastic task whose instant copy couldn’t be made (T13, B22-100)', () => {
+  it('says in its chat that its folder was downloaded, and why', async () => {
+    const mgr = ctl.manager;
+    vi.spyOn(mgr, 'createWorktree').mockResolvedValue({ id: 't13', name: 'jump', kind: 'worktree', projectId: 'p', path: repo, projectRoot: repo, branch: '/main/beluga-jump', plasticTask: { rep: 'r', baseCs: 1, workspace: 'w' } } as unknown as Workspace);
+    vi.spyOn(mgr, 'takeCopyNote').mockReturnValueOnce('This folder was downloaded: the instant copy couldn’t be made (a file is locked).');
+    await ctl.newWorktree('p', 'jump', { quiet: true });
+    expect(store.getState().log.some((l) => l.channel === 'ws:t13' && l.type === 'system' && l.text.includes('a file is locked'))).toBe(true);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('a Plastic conflict’s binary sides (B22-105)', () => {
+  it('a read that fails throws with its reason, instead of an empty list that hides the picker', async () => {
+    vi.spyOn(ctl.manager, 'binarySides').mockRejectedValue(new Error('cm diff failed'));
+    await expect(ctl.binarySides('w1')).rejects.toThrow(/cm diff failed/);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('pending changes tasks in a Plastic main folder (B22-41)', () => {
+  it('take turns there: a second task’s message waits, its chat says for which task, and goes once that turn ends', async () => {
+    const mgr = ctl.manager;
+    const task = (id: string, name: string) => ({ id, name, projectId: 'p', kind: 'worktree', path: repo, projectRoot: repo, base: '/main', plasticTask: { rep: 'r', baseCs: 1, workspace: '', pendingMode: { laid: {} } } }) as unknown as Workspace;
+    const tasks = new Map([task('t1', 'jump'), task('t2', 'enemy')].map((w) => [w.id, w]));
+    vi.spyOn(mgr, 'find').mockImplementation((id) => tasks.get(id));
+    vi.spyOn(mgr, 'list', 'get').mockReturnValue([{ id: 'p', root: repo, workspaces: [...tasks.values()] }] as never);
+    vi.spyOn(mgr, 'land').mockResolvedValue({ ok: true, landed: 0, pending: true });
+    const begun: string[] = [];
+    vi.spyOn(mgr, 'beginMainTurn').mockImplementation(async (id) => (begun.push(id), {}));
+    store.dispatch({ type: 'identity', selfId: 'me', isHost: true });
+    const ev = { type: 'agent_event' as const, owner: 'me', requestId: 'q1', requester: 'me', text: '', ts: 1, channel: 'ws:t1' };
+    store.dispatch({ ...ev, event: 'started' });
+    // t2 is a new task: its first message's card (making the worktree) shows already, yet it waits too.
+    store.dispatch({ ...ev, requestId: 'q2', channel: 'ws:t2', event: 'started' });
+    expect(ctl.holdForMainFolder('ws:t2', 'q2')?.id).toBe('t2');
+    expect(ctl.waitingForTurn('ws:t2')?.id).toBe('t2');
+    let went = 0;
+    expect(ctl.holdAsk('ws:t2', { go: () => void went++, drop: () => undefined })).toBe(true);
+    await waitFor(() => store.getState().log.some((l) => l.type === 'system' && l.channel === 'ws:t2' && l.text.includes('jump')));
+    expect([went, begun.length]).toEqual([0, 0]);
+    store.dispatch({ ...ev, event: 'done' });
+    await waitFor(() => went === 1);
+    expect(begun).toEqual(['t2']);
+    // Let go, its message goes now (it doesn't join the line again behind its own card).
+    expect(ctl.holdForMainFolder('ws:t2', 'q2')).toBeUndefined();
+    vi.restoreAllMocks();
+  });
+
+  it('an archived task no longer holds the main folder: the next one’s message goes, and no chat names it (B22-67)', async () => {
+    const mgr = ctl.manager;
+    const task = (id: string, name: string, archived = false) => ({ id, name, projectId: 'p', kind: 'worktree', path: repo, projectRoot: repo, base: '/main', archived, plasticTask: { rep: 'r', baseCs: 1, workspace: '', pendingMode: { laid: {} } } }) as unknown as Workspace;
+    const tasks = new Map([task('t3', 'gone-task'), task('t4', 'next')].map((w) => [w.id, w]));
+    vi.spyOn(mgr, 'find').mockImplementation((id) => tasks.get(id));
+    vi.spyOn(mgr, 'list', 'get').mockImplementation(() => [{ id: 'p', root: repo, workspaces: [...tasks.values()] }] as never);
+    const begun: string[] = [];
+    vi.spyOn(mgr, 'beginMainTurn').mockImplementation(async (id) => (begun.push(id), {}));
+    store.dispatch({ type: 'identity', selfId: 'me', isHost: true });
+    // t3's turn begins (its message let go, its run not started yet), then it is archived.
+    expect(ctl.holdForMainFolder('ws:t3', 'q3')?.id).toBe('t3');
+    let t3went = 0;
+    ctl.holdAsk('ws:t3', { go: () => void t3went++, drop: () => undefined });
+    await waitFor(() => t3went === 1);
+    tasks.set('t3', task('t3', 'gone-task', true));
+    expect(ctl.holdForMainFolder('ws:t4', 'q4')?.id).toBe('t4');
+    let went = 0;
+    expect(ctl.holdAsk('ws:t4', { go: () => void went++, drop: () => undefined })).toBe(true);
+    await waitFor(() => went === 1);
+    expect(begun).toEqual(['t3', 't4']);
+    expect(store.getState().log.some((l) => l.type === 'system' && l.channel === 'ws:t4' && l.text.includes('gone-task'))).toBe(false);
+    vi.restoreAllMocks();
   });
 });
