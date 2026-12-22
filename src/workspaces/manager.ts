@@ -1352,6 +1352,7 @@ export class WorkspaceManager {
     const from = base ?? project.base;
     const s = slug(name);
     const dir = this.freeDir(project, s);
+    if (opts.id) this.tried.set(opts.id, dir);
     // Straight to its base (B2-164): no branch of its own, a detached HEAD at the base; each land puts it on the base itself.
     const branch = opts.landOnBase ? undefined : await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
     const copiedAt = Date.now();
@@ -1373,8 +1374,38 @@ export class WorkspaceManager {
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
     const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', ...(branch ? { branch } : {}), base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}) };
     this.saveRecord(record);
+    if (opts.id) this.tried.delete(opts.id);
     const status = await g.status(dir, from).catch(() => undefined);
     return this.adopt(project, { ...record, projectId: project.id, external: false, ...(status ? { status } : {}) });
+  }
+
+  /** The folder each worktree being made (or that couldn't be) was to get, by its id. */
+  private readonly tried = new Map<string, string>();
+
+  /**
+   * The worktree an earlier try made when it failed, or Beluga stopped, before keeping its record
+   * (BLG-1715): git lists it, no record has it. It gets the record it missed, under `id`. Only one in Beluga's own
+   * folder with this name, its checkout whole and nothing of its own in it; undefined: none.
+   */
+  async takeHalfMade(projectIdOrRoot: string, name: string, id: string, base?: string): Promise<Workspace | undefined> {
+    const project = this.projects.find((p) => p.id === projectIdOrRoot || p.root === projectIdOrRoot);
+    if (!project || project.plastic?.native) return undefined;
+    const from = base ?? project.base;
+    const s = slug(name);
+    const named = new RegExp(`^${s}(-\\d+)?$`);
+    for (const tree of await g.listWorktrees(project.root)) {
+      const dir = real(tree.path);
+      if (!tree.branch || !named.test(path.basename(dir)) || !this.inOwnFolder(dir) || !existsSync(dir) || (this.claimed.has(dir) && this.tried.get(id) !== dir) || this.records.some((r) => real(r.path) === dir)) continue;
+      const status = await g.status(dir, from).catch(() => undefined);
+      if (!status || status.changed || status.ahead) continue;
+      await g.excludeProjectDir(dir);
+      await copyEnvFiles(project.root, dir);
+      const record: WorkspaceRecord = { id, projectRoot: project.root, name: s, path: dir, kind: 'worktree', branch: tree.branch, base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir) };
+      this.saveRecord(record);
+      this.tried.delete(id);
+      return this.adopt(project, { ...record, projectId: project.id, external: false, status });
+    }
+    return undefined;
   }
 
   /**

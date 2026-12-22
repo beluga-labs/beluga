@@ -752,7 +752,7 @@ export class BoardWork {
    * all are your Claude's). Nobody is asked anything: the caller sends the brief. → the workspace.
    * `agent`: the agent it runs (a plan's own, BLG-497); none: your default.
    */
-  async startShared(refs: readonly string[], name: string, opts: { readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef } = {}): Promise<Workspace> {
+  async startShared(refs: readonly string[], name: string, opts: { readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** The id it gets (newWorktreeId). */ readonly id?: string; /** false: linked only, its tasks stay where they are on the board. */ readonly begin?: boolean; /** Tried before under this name: one left half recorded is taken. */ readonly resume?: boolean } = {}): Promise<Workspace> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     if (!refs.length) throw new Error('No tasks to start');
@@ -766,7 +766,7 @@ export class BoardWork {
     let ws: Workspace | undefined;
     let why: string | undefined;
     try {
-      ws = await controller.newWorktree(first.projectId, slug, { ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), failed: (w) => (why = w) });
+      ws = await controller.newWorktree(first.projectId, slug, { ...(opts.id ? { id: opts.id } : {}), ...(opts.resume ? { resume: true } : {}), ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), failed: (w) => (why = w) });
     } finally {
       const at = this.expecting.indexOf(ticket);
       if (at >= 0) this.expecting.splice(at, 1);
@@ -774,9 +774,16 @@ export class BoardWork {
     if (!ws) throw new Error(cantCreate(why));
     this.noteAgentStarted(ws.id);
     for (const issue of issues) this.linkShared(issue.id, ws);
+    if (opts.begin === false) return ws;
     const now = this.board.need(first.id);
     if (now.status === 'backlog' || now.status === 'todo') this.board.update(first.id, { status: 'in_progress' }, this.me());
     return ws;
+  }
+
+  /** An id for a worktree about to be made (startShared's `id`). */
+  newWorktreeId(): string {
+    if (!this.deps.controller) throw new Error('Worktrees need a project folder');
+    return this.deps.controller.manager.newWorktreeId();
   }
 
   /** One more task for a worktree that does several (a milestone's Claude): linked, the others kept. */
