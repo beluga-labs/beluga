@@ -9,7 +9,7 @@ import { FrameContext } from '../layout/frame.js';
 import { MachineProvider, useApp, useBeluga } from '../lib/beluga.js';
 import s from '../layout/Shell.module.css';
 import { MachineMark } from './MachineMark.js';
-import { loadShownConversation, paneOf, paneViewFor, windowViewFor } from './pane-model.js';
+import { conversationPage, loadShownConversation, onMachine, paneOf, paneViewFor, windowViewFor } from './pane-model.js';
 import { background, retryMachine, useMachinePane } from './pane-clients.js';
 import { useMachineView } from './use-machines.js';
 import { placeNameOf, usePlaceMachines } from './places.js';
@@ -109,12 +109,20 @@ function Synced({ machine, home, client, children }: { machine: string; home: So
   const windowView = useSyncExternalStore(home.store.subscribe, () => home.store.getState().view);
   const [shown, setShown] = useState(false);
   useLayoutEffect(() => {
-    const want = paneViewFor(machine, windowView, client.store.getState().view);
+    const st = client.store.getState();
+    // A link, a notification or Back to a worktree a chat works in: the conversation is the chat's.
+    const asked = paneOf(windowView).view;
+    const page = conversationPage(st.projects, asked);
+    if (page !== asked) {
+      home.store.dispatch({ type: 'view', view: onMachine(machine, page) });
+      return;
+    }
+    const want = paneViewFor(machine, windowView, st.view);
     if (want) client.store.dispatch({ type: 'view', view: want });
     // A worktree's whole conversation, not only what the computer said since its Beluga started.
     loadShownConversation(client, machine, windowView);
     setShown(true);
-  }, [machine, windowView, client]);
+  }, [machine, windowView, home, client]);
   // Shown: here while this window is (in front or not); left: in the background again.
   useLayoutEffect(() => {
     const follow = (): void => client.store.dispatch({ type: 'away', away: home.store.getScreen().away });
@@ -132,7 +140,9 @@ function Synced({ machine, home, client, children }: { machine: string; home: So
         const now = home.store.getState().view;
         // Only while the window is on this computer: a late change there never pulls you back.
         if (paneOf(now).machine !== machine) return;
-        const next = windowViewFor(machine, now, client.store.getState().view);
+        const st = client.store.getState();
+        // It named a worktree a chat works in only now (its projects came): its chat opens.
+        const next = windowViewFor(machine, now, conversationPage(st.projects, st.view));
         if (next) home.store.dispatch({ type: 'view', view: next });
       }),
     [machine, home, client],
