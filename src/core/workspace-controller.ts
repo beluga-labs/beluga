@@ -2898,10 +2898,14 @@ export class WorkspaceController {
     if (on && !this.working(id)) void this.lander.land(id);
   }
 
-  /** Put a project in a group (or none). */
-  async cleanAgentWorktrees(projectId: string): Promise<void> {
+  /** Remove the finished worktrees sub-agents left in a project → what went, what stayed and the bytes it freed (undefined: it failed, and a toast says why). */
+  async cleanAgentWorktrees(projectId: string): Promise<{ readonly removed: number; readonly kept: number; readonly bytes: number } | undefined> {
     const res = await this.act("Couldn't clean up", () => this.deps.manager.cleanAgentWorktrees(projectId));
-    if (res) this.deps.toast(`Removed ${res.removed} finished agent worktree${res.removed === 1 ? '' : 's'}${res.kept ? ` · kept ${res.kept} with uncommitted work` : ''}`, 'success');
+    if (!res) return undefined;
+    const removed = res.removed.length;
+    this.deps.toast(`Removed ${removed} finished agent worktree${removed === 1 ? '' : 's'}${res.kept ? ` · kept ${res.kept} with uncommitted work` : ''}`, 'success');
+    const { disk } = this.deps.store.getState();
+    return { removed, kept: res.kept, bytes: res.removed.reduce((n, id) => n + (disk[id] ?? 0), 0) };
   }
 
   /** Start a fresh Claude conversation in this workspace (the old one is no longer resumed). */
