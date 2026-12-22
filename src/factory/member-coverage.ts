@@ -317,10 +317,10 @@ export const MEMBER: Record<Method, MemberSide> = {
   'projects.myRepos': 'admin',
   'projects.iconAt': 'admin',
   // ---- local
-  'local.listDirs': 'refuse',
+  'local.listDirs': 'all',
   'local.browse': 'refuse',
   'local.openFolder': 'refuse',
-  'local.statFiles': 'refuse',
+  'local.statFiles': 'all',
   // ---- network
   'network.status': 'refuse',
   'network.setEnabled': 'refuse',
@@ -873,8 +873,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.upload.walk': 'refuse',
   'machines.upload.folder': 'refuse',
   'machines.upload.place': 'refuse',
-  'machines.download.piece': 'refuse',
-  'machines.download.thumb': 'refuse',
+  'machines.download.piece': 'all',
+  'machines.download.thumb': 'all',
   'machines.exec': 'refuse',
   'machines.runThere': 'refuse',
   'machines.ask': 'refuse',

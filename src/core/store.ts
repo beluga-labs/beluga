@@ -339,6 +339,8 @@ export interface Approval {
   readonly words?: { readonly yes: string; readonly no: string };
   /** An agent on a factory asks for something of this computer (machines/factory-asks.ts): the factory, and its chat there, whose page shows the card too. */
   readonly factory?: { readonly id: string; readonly chat: string };
+  /** That agent's command: Allow for this message (answer `message`) covers its other commands in the project for that message. */
+  readonly message?: boolean;
 }
 
 export interface Location {

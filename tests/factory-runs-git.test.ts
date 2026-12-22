@@ -82,6 +82,18 @@ describe('git and GitHub as the work’s owner', () => {
     expect(() => b.setIdentity('../x', { name: 'x', email: 'x@example.com' })).toThrow();
   });
 
+  it('Beluga’s own git there: the member who asks as themselves, else the owner; nobody’s sign-in outside a chat’s folder', () => {
+    const { book: b, helper } = book();
+    let asker: string | undefined;
+    const store = { getState: () => ({ projects: [{ workspaces: [{ id: 'main', kind: 'main', path: '/srv/app' }, { id: 'w', kind: 'worktree', path: '/srv/wt/a' }] }] }) };
+    const runs = Object.assign(Object.create(FactoryRuns.prototype) as object, { deps: { git: { book: b, helper }, store, asker: () => asker }, ownerOf: () => A }) as unknown as FactoryRuns;
+    expect(runs.gitAs('/srv/wt/a/src')?.GH_TOKEN).toBe(TOKEN_A);
+    asker = B;
+    expect(runs.gitAs('/srv/wt/a')?.GH_TOKEN).toBe(TOKEN_B);
+    expect(runs.gitAs('/srv/wt/ab')).toBeUndefined();
+    expect(runs.gitAs('/srv/app')).toBeUndefined();
+  });
+
   it('leaves no token in .git/config after a clone', async () => {
     const { book: b, helper } = book();
     const env = cloneGitEnv(A, b, helper)!;

@@ -1207,7 +1207,7 @@ export class Machines {
       },
       version: this.opts.version,
       onView: (view, state) => this.factoryHeard(id, view, state),
-      ...(this.opts.factoryAsks ? { asks: this.opts.factoryAsks(id) } : {}),
+      ...(this.opts.factoryAsks ? { asks: this.opts.factoryAsks(id), computer: this.opts.name } : {}),
       ...(this.opts.factoryLink ?? {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });

@@ -243,6 +243,20 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         if (typeof a === 'string' && a.startsWith('server-')) joined = { ...joined, modelServers: (joined.modelServers ?? []).filter((x) => `server-${x.port}` !== a) };
         return { ok: true };
       }
+      case 'factory.github.signIn':
+        // The demo's GitHub takes the code by itself a moment later.
+        setTimeout(() => {
+          if (!joined) return;
+          joined = { ...joined, you: { ...joined.you, git: { ...joined.you.git, github: true, needed: false } } };
+          onChange?.(list());
+        }, 6_000).unref?.();
+        return { url: 'https://github.com/login/device', code: 'WDJB-MJHT' };
+      case 'factory.github.signOut':
+        joined = { ...need(id), you: { ...need(id).you, git: { ...need(id).you.git, github: false } } };
+        return { ok: true };
+      case 'factory.git.identity':
+        joined = { ...need(id), you: { ...need(id).you, git: { github: false, ...need(id).you.git, ...(a as { name: string; email: string }) } } };
+        return { ok: true };
       case 'factory.signIn.remove': {
         const view = need(id);
         // BLG-1646: the target says whose account: yours goes; the factory's own is signed out and stays listed.

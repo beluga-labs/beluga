@@ -251,5 +251,13 @@ describe('files a member may see on a factory (BLG-1664)', () => {
     expect(check(state, b, BOB, 'files.listLocal', ['/etc'])).toBe(NOT_A_SHARED_FOLDER);
     expect(check(state, b, BOB, 'files.searchNames', [{ root: '/home/factory' }])).toBe(NOT_A_SHARED_FOLDER);
     expect(check(state, b, BOB, 'files.listLocal', ['/srv/wt/../wt/alice'])).toBe(NOT_HERE);
+    // Opening a file an agent named: what is there, then its bytes.
+    expect(check(state, b, BOB, 'local.statFiles', [['/srv/wt/bob/.beluga/scratch/a.md']])).toBeUndefined();
+    expect(check(state, b, BOB, 'machines.download.piece', ['/srv/wt/bob/.beluga/scratch/a.md', 0])).toBeUndefined();
+    expect(check(state, b, BOB, 'machines.download.piece', ['/srv/wt/bob/.env', 0])).toMatch(/secret/);
+    expect(check(state, b, BOB, 'local.statFiles', [['/srv/wt/alice/a.md']])).toBe(NOT_HERE);
+    expect(check(state, b, BOB, 'local.statFiles', [['/etc/passwd']])).toBe(NOT_A_SHARED_FOLDER);
+    expect(check(state, b, BOB, 'machines.download.piece', ['/srv/wt/bob/link/../notes', 0])).toBe(NOT_A_SHARED_FOLDER);
+    expect(check(state, b, BOB, 'local.listDirs', ['~/.ssh'])).toBe(NOT_A_SHARED_FOLDER);
   });
 });

@@ -601,6 +601,9 @@ you mentioned: it checks its own record of what you sent from there.
 | The names of your tools, and how to call them | Sent |
 | A call of one of your tools | You are asked. The card shows the tool and its exact input |
 | Your Chrome, with pictures of its pages | You are asked once for each message of yours |
+| Push its branch with your git sign-in | You are asked, each time. The card shows the commits and the files |
+| Save a file on your computer | You are asked, each time. The card shows where it goes |
+| Continue its chat on your computer | You are asked. The card names the chat |
 | SSH keys, sign-ins, `.env` files, git's own files, Beluga's folder | Never sent, and you are not asked |
 
 - **Which chats.** Only a chat you wrote in from that computer, up to 12 hours after your last message
@@ -618,6 +621,18 @@ you mentioned: it checks its own record of what you sent from there.
   for one factory. The command still runs what your project says it runs: `npm test` runs the test
   script in your folder. Take an Always back in **Settings › Your Computers › What factories take
   without asking**.
+- **Allow for this message.** On a command's card. The agent then runs any command in that project,
+  as you, without asking. It ends after an hour, when you write in that chat again, or when you press
+  **Stop**. Commands that name a secret stay refused. Use it only when you trust what the agent does.
+- **Push its branch.** Ask the agent to "push this with my GitHub". Your computer reads the commits
+  that came, shows them on one card, and pushes exactly those. It never forces a push, and never
+  pushes to the project's default branch. Your own files in the project stay as they are. The card
+  says when the branch changes the server's workflows, which run by themselves after a push. The new
+  commits can be 2 MB at most.
+- **Save a file.** It goes to your Downloads, or to a folder of a project. It never replaces a file,
+  and never goes to a hidden folder. One file, 2 MB at most.
+- **Continue its chat here.** Ask the agent to "continue this on my Mac". The chat comes when its turn
+  ends, as with **Continue On**.
 - **Your own tools.** See [Use your own tools there](#use-your-own-tools-there).
 - **A file outside your projects** has no Always. You are asked each time.
 - **Where the card shows.** In the chat's page on the factory, in your own chats, and in **Needs You**
@@ -740,8 +755,9 @@ computer. When it isn't, it uses the next free one, and the tab says which.
 
 - You get the servers of your own chats and worktrees, and of those whose owner let you in. When
   the owner takes that back, the open pages stop too.
-- A teammate's Open worktree doesn't open its servers on your computer: they would take ports that
-  your own servers need. Ask its owner to let you in.
+- A teammate's Open chat opens its servers on your computer only while its agent works for you: from
+  your message there until somebody else writes in it. Otherwise they would take ports that your own
+  servers need. To have them all the time, ask its owner to let you in.
 - When chats of several members share one folder (a project's main folder), its servers open for
   nobody, because the factory can't tell whose they are. Run the server in a worktree.
 - The factory checks each connection again. It never opens another port of its own.
