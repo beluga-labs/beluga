@@ -5,6 +5,7 @@ import { type PlacedRow, type RemoteNode, nestRows, placedRows, shownFolded, sig
 import type { FactoryView } from '../src/shared/factory.js';
 import { HERE, ME, MINE_ONLY, type PlaceFilter, factoryListItems, factorySource, groupRows, hereShows, peopleOf, placeFilterOn, placeShows } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
 import { FACTORIES_SECTION, factoryFoldKey, factoryGroupsOf, factoryPresence, othersOpen, othersOpenKey, ownListSources, presenceLine, toggled } from '../packages/mac/src/factory/sidebar/factory-groups.js';
+import { factoryInboxRows, withFactoryRows } from '../packages/mac/src/factory/sidebar/factory-inbox.js';
 import { remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
 import { meOn } from '../src/shared/factory.js';
 import { factoryMachineId } from '../packages/mac/src/machines/runs-on-model.js';
@@ -173,6 +174,20 @@ describe('the sidebar’s Factories section (BLG-1629)', () => {
     expect(group!.mine.map((n) => n.row.item.id).sort()).toEqual(['c-mine', 'c-new']);
     expect(group!.others.map((n) => n.row.item.id)).toEqual(['w-mia', 'w-private']);
     expect(group!.others.every((n) => marks.get(`${BOX}/${n.row.item.id}`)?.person === MIA)).toBe(true);
+  });
+
+  it('gives the Inbox yours only, each in its category there; one at work is Working whatever was said before', () => {
+    const at = (id: string, category: 'active' | 'settled', signal = IDLE_SIGNAL) => ({ id, name: id, kind: 'chat' as const, signal, place: { category, handRaised: false, sortAt: 5 } });
+    const items = ['c-idle', 'c-busy', 'c-done'].map((id) => ({ ...factory.items[0]!, item: { kind: 'chat' as const, id } }));
+    const there = { ...src, snapshot: { ...src.snapshot, projects: [{ id: 'chats', name: 'Chats', workspaces: [at('c-idle', 'active'), at('c-busy', 'active', { ...IDLE_SIGNAL, level: 'working', working: true }), at('c-done', 'settled')] }] } };
+    const made = factorySource(there, { ...factory, items: [...items, factory.items[1]!] }, YOU);
+    const keyed = new Map([...made.marks].map(([id, m]) => [`${BOX}/${id}`, m]));
+    const rows = factoryInboxRows(factoryGroupsOf([full], [made.source], keyed, factoryMachineId), (r) => r.item.signal ?? IDLE_SIGNAL);
+    expect(rows.map((r) => [r.node.row.item.id, r.category])).toEqual([['c-idle', 'active'], ['c-busy', 'working'], ['c-done', 'settled']]);
+  });
+
+  it('puts factory rows among yours by the list’s order, without moving yours', () => {
+    expect(withFactoryRows([9, 2, 5], [1, 7, 3], (a, b) => b - a)).toEqual([9, 7, 3, 2, 5, 1]);
   });
 
   it('keeps a factory with no screen open yet, empty', () => {

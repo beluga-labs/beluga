@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react';
 import { Icon } from '../../components/Icon.js';
 import { ActionsContext, ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
 import { IconButton, cx } from '../../components/ui.js';
-import { Row, Section } from '../../layout/sidebar-parts.js';
+import { NewChatRow, Row, Section } from '../../layout/sidebar-parts.js';
 import side from '../../layout/Sidebar.module.css';
 import pg from '../../layout/project-groups.module.css';
+import { pickRunsOn } from '../../chat/RunsOn.js';
+import { useActions } from '../../lib/actions.js';
 import { useBeluga } from '../../lib/beluga.js';
 import { setPrefs, usePrefs } from '../../lib/prefs.js';
 import { factoryMachineId } from '../../machines/runs-on-model.js';
@@ -44,12 +46,18 @@ export function FactoriesSection() {
 function FactoryGroupView({ group, marks }: { readonly group: FactoryGroup; readonly marks: ReadonlyMap<string, FactoryMark> }) {
   const { factory, mine, others } = group;
   const { ui } = useBeluga();
+  const actions = useActions();
   const { folded } = usePrefs();
   const [inviting, setInviting] = useState(false);
   const shut = folded.includes(factoryFoldKey(factory.id));
   const othersShown = othersOpen(folded, factory.id);
   const presence = presenceLine(factory, meOn(factory));
   const toggle = (key: string): void => setPrefs({ folded: toggled(folded, key) });
+  // A new chat with Runs on set to the factory, as its page's New Chat does.
+  const newChat = (): void => {
+    pickRunsOn(undefined, factoryMachineId(factory));
+    actions.run({ type: 'new_chat', projectId: 'chats' });
+  };
   const menu: ActionItem[] = [
     ...(factory.you.role === 'admin' ? [{ label: 'Invite People…', icon: 'plus' as const, onSelect: () => setInviting(true) }] : []),
     { label: `${factory.name} Settings…`, icon: 'gear', onSelect: () => openFactorySettings(ui, factory.id) },
@@ -93,7 +101,8 @@ function FactoryGroupView({ group, marks }: { readonly group: FactoryGroup; read
           {mine.map((n) => (
             <RemoteTree key={rowKey(n.row)} node={n} indent={1} marks={marks} />
           ))}
-          {mine.length ? null : <Row className={side.hintRow} indent={1} icon={<Icon name="chat" size={13} />} label="Nothing of yours here yet" detail={`Pick ${factory.name} under Runs on to start work there.`} data-factory-mine-empty />}
+          {/* Always there, also with nothing of yours yet: the way in. */}
+          <NewChatRow indent={1} label="Start a chat here" title={factory.online ? `Start a chat on ${factory.name}` : `${factory.name} is offline`} disabled={!factory.online} onClick={newChat} />
           {others.length ? (
             <Row
               indent={1}

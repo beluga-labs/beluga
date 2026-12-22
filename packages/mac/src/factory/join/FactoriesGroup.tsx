@@ -44,7 +44,7 @@ export function FactoriesGroup() {
         <FactoryRow key={x.id} factory={x} />
       ))}
       {/* Off, a factory's chats outside a project are only under Factories; its project work is under its project too (BLG-1638). */}
-      <Row label="Show factory work with my own" detail="Your chats on a factory that aren’t in a project also in Chats. Project work on a factory is always under its project and under Factories.">
+      <Row label="Show factory work with my own" detail="Your chats on a factory that aren’t in a project also in Chats. The Inbox always has them. Project work on a factory is always under its project and under Factories.">
         <Switch label="Show factory work with my own" on={withMine} onChange={(on) => setPrefs({ factoryWorkWithMine: on })} />
       </Row>
     </Group>

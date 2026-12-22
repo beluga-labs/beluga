@@ -87,6 +87,9 @@ interface RemoteWorkRowProps {
   /** The projects a chat works in, as chips after its name. */
   readonly worksIn?: readonly string[];
   readonly fold?: RemoteFold;
+  /** The list's own buttons and menu items (the Inbox: Settle). */
+  readonly tools?: ReactNode;
+  readonly items?: readonly ActionItem[];
 }
 
 /**
@@ -94,7 +97,7 @@ interface RemoteWorkRowProps {
  * when it needs you, a count and a bold name for news, Claude's pulse while it works, else its git
  * dot; then the computer's mark.
  */
-export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = [], fold }: RemoteWorkRowProps) {
+export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = [], fold, tools, items = [] }: RemoteWorkRowProps) {
   const actions = useActions();
   const here = useOnPage(t.machine.id, t.item.id);
   const git = t.item.git;
@@ -106,7 +109,7 @@ export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = []
   const factory: ActionItem[] | undefined = mark ? [{ label: `${mark.factoryName} Settings…`, icon: 'gear', separate: true, onSelect: () => openFactorySettings(ui, mark.factory) }] : undefined;
   const icon = mark && mark.person !== ME ? <OwnerLead mark={mark} /> : <Icon name={t.item.kind === 'chat' ? 'chat' : 'branch'} size={13} />;
   return (
-    <ActionsContext items={() => remoteItems(t, open, factory)}>
+    <ActionsContext items={() => remoteItems(t, open, [...items, ...(factory ?? [])])}>
       <Row
         indent={indent}
         selected={here}
@@ -143,6 +146,7 @@ export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = []
         detail={`${t.item.name}${said ? `: ${said}` : ''} · ${mark ? `${mark.owner === 'You' ? 'Yours' : `${mark.owner}’s`} on ${mark.factoryName}` : whereLine(t)}`}
         trailing={
           <>
+            {tools}
             {fold && !fold.open ? (
               <span className={side.agentCount} title={worktrees(fold.count)}>
                 <Icon name="branch" size={11} />

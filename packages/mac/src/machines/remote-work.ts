@@ -8,7 +8,7 @@ import type { MachineView } from '../../../../src/machines/machines.js';
 import { sameRepo } from '../../../../src/shared/repo-key.js';
 import { ownerChatOf, stateOf } from '../../../../src/ui/workspace-models.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
-import { type Signal, workspaceSignal } from '../layout/attention-model.js';
+import { type CategoryPlace, type Signal, categoryPlaceOf, workspaceSignal } from '../layout/attention-model.js';
 import { type Nesting, nestingElsewhere } from '../layout/nesting.js';
 import { type PlaceWorktrees, placeWorktrees } from '../views/worktrees/worktree-facts.js';
 import { seenAgo } from './model.js';
@@ -38,6 +38,8 @@ export interface RemoteWorkspace {
   readonly chat?: string;
   /** The chat its row sits under (layout/nesting.ts): the one above, or the one that started its task. */
   readonly under?: string;
+  /** Its category there and its place in it, for the Inbox. None: a main folder, or a snapshot from an older app. */
+  readonly place?: CategoryPlace;
 }
 
 export interface RemoteProject {
@@ -106,6 +108,7 @@ function rowOf(state: AppState, w: Workspace, nesting: Nesting, now: number): Re
     ...(GIT_TONES.has(st.tone) ? { git: { tone: st.tone as RemoteGit['tone'], label: st.label } } : {}),
     ...(chat ? { chat } : {}),
     ...(under ? { under } : {}),
+    ...(w.kind === 'main' ? {} : { place: categoryPlaceOf(state, w, signal) }),
   };
 }
 
