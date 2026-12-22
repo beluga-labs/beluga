@@ -1,13 +1,17 @@
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { decideTool } from '../src/agent/policy.js';
 import type { TaskPlace } from '../src/core/board/task-places.js';
 import { collectArtifacts, globToRegExp } from '../src/factory/artifacts.js';
 import { type RunThereAsk, type RunThereDeps, ShortLived, runThere } from '../src/factory/run-there.js';
 import type { ShellReply } from '../src/core/gateway/serve.js';
 import type { MoveCaller } from '../src/machines/move-plan.js';
+import { runSettingsBridge } from '../src/core/run-settings.js';
+import { sendAndRunThere } from '../src/factory/run-there-here.js';
+import { attachMachines } from '../src/machines/registry.js';
+import { buildPlaces } from '../src/shared/places.js';
 import { type RunOnPlaceDeps, ranWords, runOnPlace } from '../src/machines/run-on-place.js';
 
 /** run_on_place (BLG-1668): a command on a factory or a computer of yours, its output and artifacts back here, nothing left there. */
@@ -100,6 +104,46 @@ describe('run_on_place brings back output and artifacts', () => {
     const h = here({});
     await expect(runOnPlace(h.deps, 'here', 'w1', 'ls')).rejects.toThrow(/this computer/);
     await expect(runOnPlace(h.deps, 'mars', 'w1', 'ls')).rejects.toThrow('There is no place called mars. Places: here, lucebox, Studio.');
+  });
+});
+
+describe('run_options', () => {
+  it('lists the factories you’re in and your computers, online and offline', () => {
+    const factories = [{ id: 'a'.repeat(64), name: 'lucebox', online: true, version: '0.6.2' }, { id: 'b'.repeat(64), name: 'attic', online: false, version: '' }];
+    const machines = [{ id: 'mac-studio', name: 'Studio', platform: 'macos' as const, pairedAt: 1, status: 'online' as const, skew: 'same' as const }];
+    const session = { store: { getState: () => ({ models: [], factories }) }, host: { currentChannel: 'ws:w1' } };
+    attachMachines(session, { list: () => machines, places: () => buildPlaces({ name: 'This Mac', platform: 'macos' }, machines, factories) } as never);
+    expect(runSettingsBridge(session as never).options()).toMatchObject({
+      places: [
+        { name: 'Studio', kind: 'computer', state: 'online' },
+        { name: 'lucebox', kind: 'factory', state: 'online', beluga: '0.6.2' },
+        { name: 'attic', kind: 'factory', state: 'offline' },
+      ],
+    });
+  });
+});
+
+describe('run_on_place on an older Beluga', () => {
+  /** lucebox as an older one: it refuses what it doesn't know. */
+  const onOlder = (answer: (ask: { artifacts?: unknown }) => unknown) => {
+    const remote: MoveCaller = { call: async (method, ...args) => (method === 'factory.runThere' ? answer(args[3] as { artifacts?: unknown }) : undefined) };
+    const h = here({ factoryRun: (f, ws, command, o) => sendAndRunThere({ local: h.deps.local, remote, place: 'Kay’s Mac', factoryName: 'lucebox' }, f, ws, command, o) });
+    return h.deps;
+  };
+
+  it('says to update it when it can’t run commands, and passes any other error on', async () => {
+    for (const refusal of ['Unknown method factory.runThere', 'That is done on the factory itself, not by a member.', 'Bad arguments for factory.runThere: Invalid string: must match pattern /^wt-[0-9a-f-]{12}$/']) {
+      const deps = onOlder(() => Promise.reject(new Error(refusal)));
+      await expect(runOnPlace(deps, 'lucebox', 'w1', 'npm test')).rejects.toThrow(/lucebox runs an older Beluga.*Update Beluga on lucebox/);
+    }
+    await expect(runOnPlace(onOlder(() => Promise.reject(new Error('disk full'))), 'lucebox', 'w1', 'npm test')).rejects.toThrow(/^disk full$/);
+  });
+
+  it('from before artifacts: runs the command all the same, and says the files didn’t come', async () => {
+    const run = vi.fn((ask: { artifacts?: unknown }) => (ask.artifacts ? Promise.reject(new Error('Bad arguments for factory.runThere: Unrecognized key: "artifacts"')) : { ok: true, exitCode: 3, output: 'ran' }));
+    const ran = await runOnPlace(onOlder(run), 'lucebox', 'w1', 'npm test', { artifacts: ['reports/**'] });
+    expect(ran.result).toMatchObject({ exitCode: 3, output: 'ran', skipped: [{ path: 'reports/**' }] });
+    expect(run).toHaveBeenCalledTimes(2);
   });
 });
 
