@@ -2,6 +2,7 @@ import { connect as netConnect } from 'node:net';
 import { demoUpdate, oneYouNow } from '../machines/demo-scene.js';
 import { slackOf } from '../core/slack/launch.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
+import { BringCourier } from '../machines/bring-courier.js';
 import { mentionedProjects } from '../machines/bring-mentioned.js';
 import { friendMention } from '../ui/suggest.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
@@ -315,6 +316,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   // Routes for the factory's tailnet door that came before the factory was made (BLG-1582).
   const doorRoutes: RelayRoute[] = [];
   let factoriesUp = new Set<string>();
+  // Projects a message to a factory tags that it can't clone: sent from here (BLG-1697).
+  const courier = new BringCourier({ call: (id, method, args) => machines.door.callAnyway(id, method, args, installedVersion()), ...(opts.log ? { log: opts.log } : {}) });
   const machines: Machines = new Machines({
     dir,
     identity: you.identity,
@@ -378,7 +381,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         void mesh.mailDms();
       }
     },
-    mentioned: (text) => mentionedProjects(text, { projects: () => opts.store.getState().projects, friends: () => opts.store.getState().network.friends.map((f) => friendMention(f.name).slice(1)) }),
+    mentioned: (text) => mentionedProjects(text, { projects: () => opts.store.getState().projects, friends: () => opts.store.getState().network.friends.map((f) => friendMention(f.name).slice(1)), offer: (root, plastic) => courier.offer(root, plastic) }),
+    offered: (machineId, offers) => courier.follow(machineId, offers),
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });
