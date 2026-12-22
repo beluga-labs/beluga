@@ -97,10 +97,18 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   await chip.click();
   await menu.getByRole('menuitem').nth(1).click();
   await page.locator('textarea:not(.xterm-helper-textarea)').fill('and rollbacks?');
+  // Straight from its page there to its page here (BLG-1726): the factory's Overview never shows in between.
+  await page.evaluate(() => {
+    const w = window as unknown as { boxGone?: boolean };
+    new MutationObserver(() => {
+      if (!document.querySelector('main textarea:not(.xterm-helper-textarea)')) w.boxGone = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await page.keyboard.press('Enter');
   // It goes on there as a chat of This Mac's, all it said with it, and its chip offers the factory with Runs With.
   await expect(page.getByRole('main').getByText(/Continued here from build-box/)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('main').getByText('and rollbacks?')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { boxGone?: boolean }).boxGone ?? false)).toBe(false);
   await page.locator('main').getByRole('button', { name: /^Runs on This/ }).click();
   await page.getByRole('menuitem', { name: /^build-box/ }).first().hover();
   await expect(page.getByRole('menuitem', { name: /My Claude/ })).toBeVisible();

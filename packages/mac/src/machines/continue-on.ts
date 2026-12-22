@@ -4,7 +4,7 @@ import type { Workspace } from '@beluga/workspaces/types.js';
 import type { ActionItem } from '../components/SpecMenu.js';
 import { toast, useBeluga } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
-import { type MoveTarget, openMoved, useMoveTargets } from './move-targets.js';
+import { type MoveTarget, landing, useMoveTargets } from './move-targets.js';
 import { continueOnInput, continueRows, factoryOf } from './move-targets-model.js';
 import { noteStarted } from './started.js';
 import { canMove } from './switch-on-send.js';
@@ -35,18 +35,19 @@ export function useContinueOn(ws: Workspace | undefined, { onPick }: { readonly 
 
   const go = async (target: MoveTarget, opts: { readonly wait?: boolean; readonly arrive?: ContinueOnInput['arrive'] }): Promise<void> => {
     toast(home, opts.wait ? `${name} continues on ${target.place.name} once its agent’s turn ends` : `Continuing ${name} on ${target.place.name}…`, 'info');
+    let land: ReturnType<typeof landing> | undefined;
     try {
       const to = await where.clientFor(target);
-      const made = await continueOn(continueOnInput(where, target, to, ws.id, (project) => where.projectOn(target, to, project, () => undefined), opts));
+      land = landing(home, { client: to, ...(target.machine ? { machine: target.machine.id } : {}) }, { id: ws.id, ...(where.from.id ? { machine: where.from.id } : {}) });
+      const made = await continueOn({ ...continueOnInput(where, target, to, ws.id, (project) => where.projectOn(target, to, project, () => undefined), opts), onLanded: land.onLanded });
       if (target.machine) noteStarted(target.machine.id, `ws:${made}`);
       toast(home, `${name} continues on ${target.place.name}, with ${goes}`, 'success');
-      const page = { kind: 'workspace' as const, id: made, tab: 'chat' as const };
-      openMoved(home, target.machine?.id, page);
     } catch (err) {
       if (err instanceof MoveAsk) {
         openSheet({ kind: 'confirm', title: `Continue on ${target.place.name} once its turn ends?`, message: `Its agent is at work. It continues there as soon as this turn ends.`, confirm: 'Continue Then', run: () => void go(target, { ...opts, wait: true }) });
         return;
       }
+      land?.back();
       toast(home, `Couldn’t continue ${name} on ${target.place.name}: ${err instanceof Error ? err.message : String(err)}. It stays here as it was.`, 'error');
     }
   };

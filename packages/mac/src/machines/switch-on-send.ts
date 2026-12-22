@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { type ContinueOnInput, continueOn } from '@beluga/machines/move.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { useBeluga, useMachine } from '../lib/beluga.js';
-import { type HeldTarget, type MoveTarget, openMoved, useMoveTargets } from './move-targets.js';
+import { type HeldTarget, type MoveTarget, landing, useMoveTargets } from './move-targets.js';
 import { carryImages } from './carry-images.js';
 import { noteStarted } from './started.js';
 
@@ -84,10 +84,12 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
     let t = picked;
     let to: Awaited<ReturnType<typeof where.clientFor>>;
     let made: string;
+    let land: ReturnType<typeof landing> | undefined;
     try {
       t = await where.reach(picked, ws.agent?.runtime ?? 'claude');
       if (picked.asleep) at('moving');
       to = await where.clientFor(t);
+      land = landing(home, { client: to, ...(t.machine ? { machine: t.machine.id } : {}) }, { id: ws.id, ...(machine ? { machine } : {}) });
       made = await continueOn({
         from: where.fromClient,
         to,
@@ -98,10 +100,12 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
         wait: true,
         ...(arrive ? { arrive } : {}),
         onStep: (words) => at('moving', words),
+        onLanded: land.onLanded,
         // Said after its step: the chip says it waits for the turn.
         onWaiting: () => at('waiting'),
       });
     } catch (err) {
+      land?.back();
       putBack(text);
       // The chip already says "Stays on …": its words are only why.
       at('failed', err instanceof Error ? err.message : String(err));
@@ -109,8 +113,6 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
     }
     if (t.machine) noteStarted(t.machine.id, `ws:${made}`);
     put(key, undefined);
-    const page = { kind: 'workspace' as const, id: made, tab: 'chat' as const };
-    openMoved(home, t.machine?.id, page);
     // Its agent there gets the conversation with this message (carryFrom). It moved either way:
     // a message that didn't go waits in the box there.
     // Pictures pasted where it was go with it (carry-images.ts).

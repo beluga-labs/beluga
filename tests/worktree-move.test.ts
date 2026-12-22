@@ -374,7 +374,10 @@ describe('Continue On another computer (BLG-808)', () => {
     expect(git(b.root, 'branch', '--list', 'beluga/safe')).toBe('');
 
     a.caller.fail = 'workspaces.moveDone';
-    await expect(go(a, b, ws.id)).rejects.toThrow(/moveDone failed/);
+    const old: unknown[] = [];
+    await expect(go(a, b, ws.id, { onLanded: (made) => void old.push(b.workspaces.some((w) => w.id === made), a.workspaces.find((w) => w.id === ws.id)?.archived) })).rejects.toThrow(/moveDone failed/);
+    // Told it landed while the old one was still there, so the screen can go straight to it.
+    expect(old).toEqual([true, undefined]);
     expect(a.workspaces.find((w) => w.id === ws.id)?.archived).toBeUndefined();
     expect(b.workspaces.every((w) => w.archived)).toBe(true);
   });
