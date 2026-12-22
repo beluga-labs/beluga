@@ -1703,6 +1703,8 @@ export class WorkspaceManager {
       ...(made.plasticTask ? { plasticTask: made.plasticTask } : {}),
       // A fork of work another device asked for is that device's too (BLG-1340).
       ...(source.askedBy ? { askedBy: source.askedBy } : {}),
+      // A member's own env files came along: still not the project's.
+      ...(source.envSent ? { envSent: source.envSent } : {}),
       ...(made.copy ? { copy: made.copy, ...(made.copiedAt ? { copiedAt: made.copiedAt } : {}), ...(made.leftOut ? { leftOut: made.leftOut } : {}) } : {}),
       ...forkSessionOf(source, opts.session),
       // A Plastic task has no env files copied in (and git can't list them there).
@@ -4109,7 +4111,13 @@ export class WorkspaceManager {
   async envChanges(id: string, withKept = false, files?: readonly string[]): Promise<EnvChange[]> {
     const ws = this.require(id);
     if (ws.kind !== 'worktree' || ws.archived || !existsSync(ws.path)) return [];
-    return envChangesAsync(ws.path, ws.projectRoot, ws.envSnapshot, withKept ? {} : ws.envKept, files);
+    const changes = await envChangesAsync(ws.path, ws.projectRoot, ws.envSnapshot, withKept ? {} : ws.envKept, files);
+    return ws.envSent ? changes.filter((c) => !ws.envSent!.includes(c.file)) : changes;
+  }
+
+  /** These env files are this worktree's owner's alone (a factory's member sent them): Beluga never carries them to the main folder. */
+  noteEnvSent(id: string, files: readonly string[]): void {
+    this.patchRecord(id, { envSent: [...new Set([...(this.require(id).envSent ?? []), ...files])].sort() });
   }
 
   /** The checks that run on their own: kept files left out, with the worktree's env files as just listed. */

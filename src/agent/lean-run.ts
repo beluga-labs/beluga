@@ -8,7 +8,7 @@ import type { AgentRunInput } from './types.js';
  *  - Claude Code's core tools (Bash, Read, Edit, Write, Agent, WebFetch, Skill, the to-do list…), not
  *    its agent-team, scheduling and worktree tools, nor WebSearch (Anthropic's server runs it).
  *  - Of Beluga's: the chat (send_chat, list_peers), reports, files, and the few a run needs to finish
- *    (work_in_project in a main folder's chat, end_dialogue in a dialogue).
+ *    (work_in_project in a main folder's chat, end_dialogue in a dialogue, user_computer in a member's run on a factory).
  *  - A compact task board (board-tools.ts LEAN_BOARD): read, claim, note, settle criteria, prove, open a
  *    task, with short descriptions. Members pick up and work board tasks on a factory; same on your Mac.
  *  - By place (BLG-1644): on this Mac, your Mac's and your phone's tools stay (they're here); on a
@@ -40,7 +40,7 @@ export const LEAN_LEFT_OUT_BUILTINS: readonly string[] = [
 ];
 
 /** Of Beluga's room tools (server `beluga`), the ones a lean run keeps. */
-export const LEAN_ROOM_TOOLS: ReadonlySet<string> = new Set(['send_chat', 'list_peers', 'write_report', 'send_file', 'work_in_project', 'end_dialogue']);
+export const LEAN_ROOM_TOOLS: ReadonlySet<string> = new Set(['send_chat', 'list_peers', 'write_report', 'send_file', 'work_in_project', 'end_dialogue', 'user_computer']);
 
 /** Where a lean run runs: this Mac, or a factory (its local runner given whole: factory/local-run.ts). */
 export type LeanPlace = 'mac' | 'factory';

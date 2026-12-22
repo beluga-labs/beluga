@@ -123,6 +123,13 @@ function belugaTool(name: string, input: Readonly<Record<string, unknown>>): Hum
       const named = clip(str(input.name), 60) || 'the project';
       return both(`Got ${named} ready here`, `Getting ${named} ready here`);
     }
+    // On a factory: the computer of the member it works for (agent/user-computer-tool.ts).
+    case 'user_computer':
+      return str(input.command)
+        ? both(`Ran ${clip(str(input.command), 60)} on the user’s computer`, `Asking to run ${clip(str(input.command), 60)} on the user’s computer`)
+        : str(input.path)
+          ? both(`Read ${clip(str(input.path), 60)} on the user’s computer`, `Reading ${clip(str(input.path), 60)} on the user’s computer`)
+          : both('Looked at the projects on the user’s computer', 'Looking at the projects on the user’s computer');
     case 'screenshot':
       return both(str(input.app) ? `Looked at ${str(input.app)}` : 'Took a screenshot', 'Taking a screenshot');
     case 'device_info':
@@ -259,7 +266,7 @@ const LINE_ARG: Readonly<Record<string, string>> = {
 const KNOWN = new Set([
   ...Object.keys(LINE_ARG),
   'BashOutput', 'KillShell', 'KillBash', 'Task', 'Agent', 'SendMessage', 'TodoWrite', 'ToolSearch', 'Skill', 'AskUserQuestion', 'ExitPlanMode',
-  'who_can', 'answer_question', 'list_peers', 'list_peer_files', 'send_chat', 'continue_in_worktree', 'work_in_project', 'screenshot', 'device_info',
+  'who_can', 'answer_question', 'list_peers', 'list_peer_files', 'send_chat', 'continue_in_worktree', 'work_in_project', 'user_computer', 'screenshot', 'device_info',
 ]);
 
 /** A one-line step ("Bash npm test", "ask_person bob", "wait_for t_123") in words. */

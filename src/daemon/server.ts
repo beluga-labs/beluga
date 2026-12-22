@@ -19,6 +19,7 @@ import { runAsAsker } from '../core/client-context.js';
 import type { AskedBy } from '../shared/asked-by.js';
 import { factoriesOf, memberPolicyOf, onFactoryChanged } from '../factory/host.js';
 import { FactoryFeed } from '../factory/feed.js';
+import { MemberAsks, attachMemberAsks } from '../factory/ask-member.js';
 import { actionForMember, stateForMember } from '../factory/access.js';
 import { MEMBER_REFUSED } from '../factory/member-coverage.js';
 import { LOCK_REFUSED, isLockMethod } from '../shared/factory.js';
@@ -83,7 +84,7 @@ export class DaemonServer {
   private wss?: WebSocketServer;
   private seq = 0;
   private readonly offs: Array<() => void> = [];
-  private readonly capCalls = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+  private readonly capCalls = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; client: string }>();
   /** Per terminal: who may answer the program's queries (the screen that typed or resized last). */
   private readonly termOwner = new Map<string, string>();
   // Which screens show each terminal (an owner who leaves hands over to one of them).
@@ -92,8 +93,11 @@ export class DaemonServer {
   /** A factory's member links that asked for its view as a feed (BLG-1640): no domain state or actions go to them. */
   readonly feed: FactoryFeed;
   private readonly fed = new Set<string>();
+  /** What agents here ask of the computers of the members they work for, over those same links (BLG-1701). */
+  private readonly memberAsks = new MemberAsks();
 
   constructor(private readonly opts: DaemonServerOptions) {
+    attachMemberAsks(opts.session, this.memberAsks);
     this.feed = new FactoryFeed({ viewFor: (asker) => runAsAsker(asker, () => factoriesOf(this.session)[0]), ...(opts.log ? { log: opts.log } : {}) });
   }
 
@@ -229,6 +233,19 @@ export class DaemonServer {
     return client !== undefined;
   }
 
+  envApps(peer: string): readonly string[] {
+    return this.clients
+      .list()
+      .filter((c) => memberOf(c) === peer && c.caps.includes('offerEnv'))
+      .sort((a, b) => b.lastActive - a.lastActive)
+      .map((c) => c.id);
+  }
+
+  askEnvApp(id: string, workspaceId: string, wait: boolean, timeoutMs: number): Promise<unknown> {
+    const client = this.clients.get(id);
+    return client ? this.capOn(client, 'offerEnv', [workspaceId, wait], timeoutMs) : Promise.reject(new Error('That app is gone'));
+  }
+
   private capOn(client: ConnectedClient, cap: Cap, args: readonly unknown[], timeoutMs?: number): Promise<unknown> {
     const id = randomUUID();
     return new Promise((resolve, reject) => {
@@ -237,7 +254,7 @@ export class DaemonServer {
         reject(new Error(`The screen didn't ${cap} in time`));
       }, timeoutMs ?? this.opts.capTimeoutMs ?? 10_000);
       timer.unref?.();
-      this.capCalls.set(id, { resolve, reject, timer });
+      this.capCalls.set(id, { resolve, reject, timer, client: client.id });
       client.send({ t: 'cap_call', id, cap, args });
     });
   }
@@ -351,6 +368,7 @@ export class DaemonServer {
           this.fed.add(client.id);
           send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: NO_STATE, seq: this.seq, clients: this.clients.size });
           this.feed.add(client.id, device, send);
+          this.memberAsks.add(client.id, device, frame.asks === 1, send);
           return;
         }
         send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: this.stateFor(client), seq: this.seq, clients: this.clients.size });
@@ -367,6 +385,9 @@ export class DaemonServer {
           return send({ t: 'snapshot', snapshot: this.stateFor(me), seq: this.seq });
         case 'factory_resync':
           return this.feed.resync(me.id);
+        case 'member_ack':
+        case 'member_answer':
+          return this.memberAsks.heard(me.id, frame);
         case 'attention':
           // The `beluga` command in a terminal shows no conversations: it doesn't count as looking.
           if (me.kind === 'cli') return;
@@ -377,7 +398,7 @@ export class DaemonServer {
           return void this.call(me, frame.id, frame.method, frame.args).then(send);
         case 'cap_result': {
           const pending = this.capCalls.get(frame.id);
-          if (!pending) return;
+          if (!pending || pending.client !== me.id) return;
           this.capCalls.delete(frame.id);
           clearTimeout(pending.timer);
           if (frame.ok) pending.resolve(frame.value);
@@ -451,7 +472,15 @@ export class DaemonServer {
       detachAll();
       if (!client) return;
       this.fed.delete(client.id);
+      // What it was asked won't be answered now.
+      for (const [id, c] of this.capCalls) {
+        if (c.client !== client.id) continue;
+        this.capCalls.delete(id);
+        clearTimeout(c.timer);
+        c.reject(new Error('The screen closed'));
+      }
       this.feed.remove(client.id);
+      this.memberAsks.remove(client.id);
       this.session.detach(client.id);
       this.clients.remove(client.id);
       for (const term of [...this.termViewers.keys()]) this.leaveTerm(term, client.id);

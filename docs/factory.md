@@ -461,6 +461,8 @@ Messages you write while it waits go after it, in order. **Stop** puts them back
 - **It can't come.** The chat says why and what to do. The agent does not start.
 - **What is sent.** Only for a project you mention: its name, its git address without a password,
   those two counts, an id for the project, its first commit and its last commit.
+  `.env` files go only after you say yes (below). Other secrets are not sent.
+- **Its `.env` files.** See [The project's .env files](#the-projects-env-files).
 - **Who sees it.** The project is then one of the factory's projects, as with any project made ready
   there. You need to be able to write in the chat.
 
@@ -471,10 +473,10 @@ Both your computer and the factory need a Beluga version that has this.
 - **What goes.** Its branches and tags with their history. Your changes that are not committed go
   too, new files included. They arrive as one commit on a branch of their own (`not-committed/…`),
   and the agent is told how to use them. Nothing changes in the project on your computer.
-- **What stays.** Files that git ignores, and changed files that hold secrets (`.env`,
-  `.envrc`, keys, credential files). The chat says how many changed files stayed. A secret that is already
-  committed is in the history, so it goes, as it does with a clone. Files in Git LFS stay too: only
-  their pointers go.
+- **What stays.** Files that git ignores, and changed files that hold secrets (`.env`, `.envrc`,
+  keys, credential files). Its `.env` files go on their own, after you say yes (below). The chat
+  says how many changed files stayed. A secret that is already committed is in the history, so it
+  goes, as it does with a clone. Files in Git LFS stay too: only their pointers go.
 - **Size.** Up to 200 MB, compressed. If only your changes that are not committed make it too big,
   they stay and the rest goes.
 - **Mention it again.** Beluga sends only what is new, to the same copy. A branch only moves
@@ -493,6 +495,36 @@ Both your computer and the factory need a Beluga version that has this.
 
 A project with no commits, a shallow clone and a Plastic project can't be sent this way.
 
+### The project's .env files
+
+Most projects need their `.env` files to run, and git does not have them. When work of yours starts
+in a new worktree on the factory, the factory asks Beluga on your computer for the files that the
+worktree does not have. It is the same if you started the worktree, a board task did, or your agent
+made it from a chat.
+
+1. The chat asks you on your computer. It shows the file names only, never a value. It also says
+   that everyone on the factory can read the files, because all work there runs under one login.
+2. You choose **Send Once**, **Don't Send**, or **••• › Always for This Project**.
+3. The agent waits for your answer. Then it starts, with the files in its worktree.
+
+- **Always for This Project** counts for that one factory. A yes for your own computers does not
+  count for a factory. **Settings › Your Computers › Env files sent without asking** takes it back.
+- **The work is not blocked.** The agent starts without the files if you choose **Don't Send**, or if
+  you do not answer in two minutes. It is told which files are missing, by name. You can still
+  answer later, and the files then go to the worktree.
+- **Your computer is off, or does not have the factory open.** The agent starts at once and is told
+  that Beluga could not ask. Beluga asks again on your next message there.
+- **Where the files go.** Only into your own worktrees, readable only by the factory's login. They
+  never go into the project's folder, because every member's worktrees are made from it. Your next
+  worktree gets them from your computer again. A file that is there is not replaced.
+- **Not in a commit.** Beluga keeps the files out of git there. It does not send a file that the
+  project tracks in git.
+- **An admin's variables win.** If an admin set a variable for the project on the factory, it wins
+  over the same name in your file. Your file gives the rest.
+- **Never sent:** keys, certificates, and anything in folders such as `.ssh` or `.aws`.
+
+Beluga does not send `.env` files to a Plastic project's task on a factory.
+
 ### Mention a place
 
 Type `@` in a message to pick a factory you are in, or one of your computers. For example:
@@ -505,6 +537,56 @@ mention does not move the chat. To move it, ask the agent, or use **Continue On*
   can't, the agent says so.
 - **What is sent.** Only for a place you mention: its name, its id, if it is online, its local models
   and what it runs work with.
+
+### What its agent can ask of your computer
+
+An agent on the factory works there, but it can ask your computer for what it needs. It has one tool
+for this, `user_computer`. It can list your projects, read a file or list a folder, and run a command
+in a project's folder. The request comes back over the link your app keeps to the factory. **Your
+computer decides each request.** It does not trust what the factory says about the chat or about what
+you mentioned: it checks its own record of what you sent from there.
+
+| What | What happens |
+| --- | --- |
+| Your projects' names, branches and git status | Sent |
+| A file in a project you typed with @ in that chat | Sent |
+| A file there that looks like it holds a secret (`secrets.yml`, `terraform.tfvars`, a password written in it) | You are asked, each time |
+| Any other file or folder | You are asked. The card shows the exact path, and where a link leads |
+| Any command | You are asked. The card shows the exact command |
+| SSH keys, sign-ins, `.env` files, git's own files, Beluga's folder | Never sent, and you are not asked |
+
+- **Which chats.** Only a chat you wrote in from that computer, up to 12 hours after your last message
+  there. After **Stop**, nothing more goes until you write there again. A message you write on another
+  computer counts for that other computer.
+- **What counts as a mention.** Only a project you typed yourself in a message box of the app. Text that a
+  button or an agent sends does not count, nor does a message that waited while the factory was offline,
+  or one from your phone. Files of the project are then asked for.
+- **Whose run.** Only a turn that your own message started. When another member writes into the same
+  turn, the agent loses access to your computer until your next turn. Another member's run never
+  reaches your computer.
+- **Always for a project.** On a file, it covers the files of that project that hold no secrets. On a
+  command, it covers exactly that command, word for word, in that project. It is not a permission for
+  other commands. A command with shell signs such as `;`, `|` or `>` has no Always. One with `*` or `$` is refused, because you would not see what really runs. Each Always is
+  for one factory. The command still runs what your project says it runs: `npm test` runs the test
+  script in your folder. Take an Always back in **Settings › Your Computers › What factories take
+  without asking**.
+- **A file outside your projects** has no Always. You are asked each time.
+- **Where the card shows.** In the chat's page on the factory, in your own chats, and in **Needs You**
+  on your phone. If you do not answer in 5 minutes, the agent goes on without it. If you decline, the
+  same thing is not asked again until your next message.
+- **Limits.** Text files only, 128 KB of each. A command runs up to 2 minutes. At most 3 cards wait for
+  each factory. One message allows 200 requests and 20 MB.
+- **Offline or asleep.** The agent hears it within seconds, and goes on with what it can do.
+- **What the chat shows.** A line for what was asked for, and one for what was sent. What is sent stays
+  in that chat, so everyone who can open the chat can read it.
+
+Private keys and known kinds of tokens inside a file are left out. A secret with an ordinary name in an
+ordinary file can not be recognized, so do not mention a project that holds one in a committed file.
+**A command you allow runs as you, and can read what you can read.** Beluga refuses a command that
+names a key, a sign-in or a `.env` file, but it can not know what a program does once it runs:
+`grep -r password .` also reads `.env` files. Read the card first.
+
+Both your computer and the factory need a Beluga version that has this.
 
 ### Ready to pick up
 
@@ -652,7 +734,11 @@ An admin can also let the factory update by itself. Open **Upkeep…**, and turn
 
 **Upkeep** is also set in **Upkeep…**, by an admin:
 
-- **Clean up finished work.** Finished work is archived after a week, two weeks or a month.
+- **Clean up finished work.** Finished work is archived after a week, two weeks or a month with no
+  activity. Beluga archives a worktree only when nothing would be lost: its changes are committed, and
+  its commits are pushed or merged. It never archives one whose chat or thread is at work or waits for
+  you, one with an open pull request, one you kept, or one that another tool made. An archived worktree
+  stays in the archive, and you can restore it.
 - **Keep free on disk.** New work waits when the disk has less free than this.
 - **Daily backup.** Choose a folder on the factory. Once a day, Beluga saves the factory's own
   settings there: its name, its members, who owns what, the queue and its limits, what each item

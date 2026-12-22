@@ -1,9 +1,15 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { Store } from '../core/store.js';
+import { liveFrom } from '../core/plans/progress.js';
+import type { DomainState, Store } from '../core/store.js';
+import { familyHolds } from '../core/threads/family.js';
+import { mapLimited } from '../workspaces/disk.js';
+import { type GitReading, type PutAwayFacts, isDue } from '../workspaces/put-away.js';
+import type { DeleteLoss, Workspace } from '../workspaces/types.js';
 import { dailyBackup } from './backup.js';
-import { runCleanup, type CleanupItem } from './cleanup.js';
+import { type CleanupItem, type CleanupPlan, runCleanup } from './cleanup.js';
 import type { HealthLevel, HealthPorts } from './health.js';
+import { KEPT_ASKED } from './residue.js';
 import type { FactoryRuns } from './runs-here.js';
 import { lockedNow } from './lock.js';
 import { checkDevice, lockHealth, readDevice } from './lock-check.js';
@@ -43,23 +49,92 @@ export function healthPorts(runs: FactoryRuns, home: string, notify: (text: stri
   };
 }
 
-type Run = (cwd: string, file: string, args: readonly string[], env: Readonly<Record<string, string>>) => Promise<{ code: number; out: string }>;
-
-export interface DailyUpkeepDeps {
-  readonly home: string;
-  readonly dir: string;
-  readonly store: Store;
-  readonly workspaces?: { archive(id: string): Promise<boolean> };
-  readonly notify: (text: string, level: HealthLevel) => void;
-  readonly inTree: Run;
+/** What the cleanup needs of the workspace controller. */
+export interface CleanupWorkspaces {
+  /** `auto`: refused while something under it works or needs you. */
+  archive(id: string, force?: boolean, opts?: { readonly quiet?: boolean; readonly auto?: boolean }): Promise<boolean>;
+  deleteLoss(id: string): Promise<DeleteLoss>;
 }
 
-/** What git says of a worktree: changes not committed, commits on no remote (undefined: couldn't tell). */
-async function gitOf(run: Run, cwd: string): Promise<CleanupItem['git']> {
-  const status = await run(cwd, 'git', ['status', '--porcelain'], {});
-  const ahead = await run(cwd, 'git', ['log', 'HEAD', '--not', '--remotes', '--oneline', '-1'], {});
-  if (status.code !== 0 || ahead.code !== 0) return undefined;
-  return { uncommitted: status.out.length > 0, unpushed: ahead.out.length > 0 };
+export interface CleanupDeps {
+  readonly store: Store;
+  readonly workspaces?: CleanupWorkspaces;
+  readonly notify: (text: string, level: HealthLevel) => void;
+}
+
+export interface DailyUpkeepDeps extends CleanupDeps {
+  readonly home: string;
+  readonly dir: string;
+}
+
+/** Each is a few git processes, and maybe a fetch: a factory with many worktrees never runs them all at once. */
+const GIT_AT_ONCE = 4;
+
+/** What git and GitHub say would be lost: work that merged (squashed too) counts as safe. Undefined: couldn't tell. */
+const readingOf = (ctl: CleanupWorkspaces, id: string): Promise<GitReading | undefined> =>
+  ctl.deleteLoss(id).then(
+    (loss) => ({ uncommitted: loss.files > 0, unpushed: loss.unpushed > 0 }),
+    () => undefined,
+  );
+
+/** When its folder was made. A restore makes it again, so what you just restored isn't old. */
+const madeAt = (dir: string): Promise<number> =>
+  fs.stat(dir).then(
+    (s) => s.birthtimeMs,
+    () => 0,
+  );
+
+/** A worktree's activity, with that of the chat it works for: such a worktree has no conversation of its own. `queued`: the queue's channels. */
+function factsOf(state: DomainState, w: Workspace, queued: ReadonlySet<string>, folderAt: number): PutAwayFacts {
+  const live = liveFrom(state);
+  const chat = w.chat ? state.projects.flatMap((p) => p.workspaces).find((x) => x.id === w.chat) : undefined;
+  const both = chat ? [w, chat] : [w];
+  const works = (x: Workspace): boolean => {
+    const channel = `ws:${x.id}`;
+    return queued.has(channel) || live.busy(channel) || live.asking(channel) || familyHolds(state, x.id) || state.claudeCode.sessions.some((s) => s.workspaceId === x.id && s.status === 'working');
+  };
+  return {
+    lastAt: Math.max(folderAt, ...both.map((x) => Math.max(x.usage?.lastAt ?? 0, x.createdAt))),
+    busy: Boolean(w.pending) || both.some(works),
+    prOpen: state.prs[w.id]?.state === 'OPEN',
+    keepAsked: w.kept?.why === KEPT_ASKED,
+    outside: Boolean(w.external),
+  };
+}
+
+/** One cleanup of this factory's worktrees (cleanup.ts has the rules). */
+export async function cleanWorktrees(runs: Pick<FactoryRuns, 'queue' | 'ownerOf'>, deps: CleanupDeps, afterDays: number, now = Date.now()): Promise<CleanupPlan & { readonly archived: readonly string[] } | undefined> {
+  const ctl = deps.workspaces;
+  if (!ctl) return undefined;
+  const live = (): Workspace[] => deps.store.getState().projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived);
+  const facts = async (w: Workspace): Promise<PutAwayFacts> => {
+    const folderAt = await madeAt(w.path);
+    const queued = new Set([...(runs.queue?.runs().running ?? []), ...(runs.queue?.line() ?? [])].map((r) => r.key));
+    return factsOf(deps.store.getState(), w, queued, folderAt);
+  };
+  return runCleanup(
+    {
+      items: () =>
+        mapLimited(
+          live(),
+          async (w): Promise<CleanupItem> => {
+            const f = await facts(w);
+            const git = isDue(f, now, afterDays) ? await readingOf(ctl, w.id) : undefined;
+            return { id: w.id, owner: runs.ownerOf(`ws:${w.id}`) ?? '', name: w.name, ...f, ...(git ? { git } : {}) };
+          },
+          GIT_AT_ONCE,
+        ),
+      archive: async (id) => {
+        // Reading them all takes a while: work may have started in it since.
+        const w = live().find((x) => x.id === id);
+        return w !== undefined && isDue(await facts(w), now, afterDays) && ctl.archive(id, false, { quiet: true, auto: true });
+      },
+      removeScratch: async () => undefined,
+      tellOwner: (_owner, lines) => deps.notify(`kept for their owner (nothing lost): ${lines.join('; ')}`, 'ok'),
+      now: () => now,
+    },
+    { afterDays, scratchDays: 7 },
+  );
 }
 
 /** Cleanup and the backup once a day (checked every hour). */
@@ -77,26 +152,7 @@ export function startDailyUpkeep(runs: FactoryRuns, deps: DailyUpkeepDeps): Node
         deps.notify(`the daily backup to ${upkeep.backupFolder} failed: ${err instanceof Error ? err.message : String(err)}`, 'warn');
       }
     }
-    const busy = new Set([...(runs.queue?.runs().running ?? []), ...(runs.queue?.line() ?? [])].map((r) => r.key));
-    const archive = deps.workspaces?.archive.bind(deps.workspaces);
-    if (!archive) return;
-    await runCleanup(
-      {
-        items: async () => {
-          const all = deps.store.getState().projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived);
-          return Promise.all(
-            all.map(async (w): Promise<CleanupItem> => {
-              const git = await gitOf(deps.inTree, w.path);
-              return { id: w.id, owner: runs.ownerOf(`ws:${w.id}`) ?? '', name: w.name, lastAt: w.usage?.lastAt ?? w.createdAt, busy: busy.has(`ws:${w.id}`), ...(git ? { git } : {}) };
-            }),
-          );
-        },
-        archive,
-        removeScratch: async () => undefined,
-        tellOwner: (_owner, lines) => deps.notify(`kept for their owner (nothing lost): ${lines.join('; ')}`, 'ok'),
-      },
-      { afterDays: upkeep.cleanupDays, scratchDays: 7 },
-    );
+    await cleanWorktrees(runs, deps, upkeep.cleanupDays);
   };
   const timer = setInterval(() => void once().catch(() => undefined), HOUR_MS);
   timer.unref();

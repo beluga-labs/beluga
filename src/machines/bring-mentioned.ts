@@ -60,11 +60,14 @@ async function describe(p: Mentionable, offer: MentionedDeps['offer']): Promise<
   return { name: p.name, ...(origin ? { origin } : {}), ...(changed ? { changed } : {}), ...(unpushed ? { unpushed } : {}), ...own };
 }
 
+/** The projects here that `text` tags. */
+export function taggedHere(text: string, deps: MentionedDeps): Mentionable[] {
+  const here = deps.projects().filter((p) => p.root);
+  return projectsTagged(text, here.map((p) => p.name), deps.friends()).slice(0, MAX_BRING).map((name) => here.find((p) => p.name === name)!);
+}
+
 /** The projects here that `text` tags, ready to go with it; undefined: it tags none. */
 export function mentionedProjects(text: string, deps: MentionedDeps): Promise<BringProject[]> | undefined {
-  if (!text.includes('@')) return undefined;
-  const here = deps.projects().filter((p) => p.root);
-  const tagged = projectsTagged(text, here.map((p) => p.name), deps.friends()).slice(0, MAX_BRING);
-  if (!tagged.length) return undefined;
-  return Promise.all(tagged.map((name) => describe(here.find((p) => p.name === name)!, deps.offer)));
+  const tagged = taggedHere(text, deps);
+  return tagged.length ? Promise.all(tagged.map((p) => describe(p, deps.offer))) : undefined;
 }

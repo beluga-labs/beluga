@@ -345,11 +345,14 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.download.thumb` | – asked by your app over a computer's link (BLG-1424): a small preview of a picture there, or "same" with no bytes |
 | `machines.editor` | ✓ (no surface of its own) which editor Open in Editor uses for a computer's folder over Remote-SSH: VS Code or Cursor (BLG-794) |
 | `machines.here` | ✓ (no surface of its own) this computer's own kind, so Runs on, its menu and the sidebar draw This Mac as a laptop or a desktop (BLG-1441) |
-| `machines.env.here` | – asked by your app over a computer's link when a worktree is made there (BLG-800): the project and the env file names its folder has |
-| `machines.env.receive` | – your app sends the env files you said to send over the computer's link; written 0600 there |
-| `machines.env.decide` | ✓ a worktree made on a computer, in its conversation and on the project's page: the env file names, Send Once, Don't Send, ••• › Always for This Project |
+| `machines.env.here` | – asked by your app over a computer's link when a worktree is made there (BLG-800): the project and the env file names its folder has; from a factory's member: the names their own worktree has |
+| `machines.env.receive` | – your app sends the env files you said to send over the computer's link; written 0600 there; from a factory's member: into their own worktrees only |
+| `machines.env.decide` | ✓ a worktree made on a computer, in its conversation (a factory chat's too) and on the project's page: the env file names, Send Once, Don't Send, ••• › Always for This Project |
 | `machines.env.always` | ✓ Settings › Your Computers › Env files sent without asking |
 | `machines.env.forget` | ✓ Settings › Your Computers › Env files sent without asking › Ask Again |
+| `machines.typed` | – the message box: tells this computer which words you typed, before they go to a factory |
+| `machines.factoryAsks.always` | ✓ Settings › Your Computers › What factories take without asking |
+| `machines.factoryAsks.forget` | ✓ Settings › Your Computers › What factories take without asking › Ask Again |
 | `companion.phone.use` | ✓ Settings › Phone › Let your agent use this phone: Off · Ask each time · Use · Full (BLG-150) |
 | `companion.phone.pairAdb` | ✓ Settings › Phone › Connect, once the phone shows a Wireless-debugging pairing code (runs `adb pair`) |
 | `companion.phone.wifi` | ✓ Settings › Phone › Over Wi‑Fi: Use over Wi‑Fi while the phone is on a cable (turns on its Wireless debugging, reached through the link), or Turn Off (BLG-187) |

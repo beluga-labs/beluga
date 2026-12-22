@@ -323,6 +323,11 @@ kept as tightly as who may open a terminal on it.
   are written readable only by you. Values never reach an ask or the phone. Keys, certificates,
   `.ssh`, `.aws`, `~/.beluga` and links pointing at them never go, whatever you choose; a file
   dropped on a chat there is checked the same way.
+- **A factory gets .env files only with a yes for that factory.** A factory may ask a member's app
+  about a worktree (`offerEnv`, `src/factory/env-waits.ts`). The member's daemon decides, never the
+  factory or the screen: it asks with names only, and says every member there can read the files. An
+  Always for your own computers does not count. The factory takes the files only for a worktree that
+  is the member's own work, never the project's folder, and keeps them out of git first.
 - **Teammates' env is asked for by name, key by key** (BLG-1071, `src/core/team/env-share.ts`).
   On a teamed project, each Mac tells its teammates which env files it has and their keys, never
   a value. A Mac that lacks keys the team has offers to ask one teammate for those, and asks only
@@ -472,6 +477,15 @@ Only the owner's work runs on that sign-in. The factory's book of who owns what 
 nothing else. A key the admin adds for the factory is kept on the factory and is never shown again.
 Every run on a factory runs as one Linux user. So a run could read a sign-in kept in another
 folder there. This is why a factory is for people who work together.
+
+**What a factory's agent can ask of your computer.** The request comes over the link your app keeps to
+the factory, and your computer decides it (`src/machines/factory-asks.ts`), as if the factory were
+hostile. It answers only for a chat you wrote in from that computer (`src/machines/factory-chats.ts`,
+its own record). It follows links before it decides, and checks the file again once it is open. Keys,
+sign-ins, `.env` files, `.git` and Beluga's folder are refused without an ask. Every command asks. The check
+of a command judges its words only: a program you allow is not in a sandbox, and it can read what you
+can. A hostile factory can still do two things in a chat you wrote in: read what your computer sends without
+asking, and show you a card.
 
 **Slack tokens.** When an admin connects the team's Slack app, the app's tokens go to the factory,
 which keeps them in its own `slack.json`, readable only by its user. A Slack mention is handed to
