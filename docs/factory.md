@@ -718,6 +718,22 @@ A factory can run your Slack mentions. If your team has a factory, a mention can
 "on build-box" in the mention, for example. It keeps running even when your Macs are off.
 The full steps are in [Slack](slack.md).
 
+## Your dev servers
+
+A dev server that runs in your worktree on a factory opens at `localhost` on your computer, with
+hot reload. While you have the factory open in Beluga, the worktree's **Background** tab lists each
+server, with **Open** at `localhost:<port>`. It uses the same port when that port is free on your
+computer. When it isn't, it uses the next free one, and the tab says which.
+
+- You get the servers of your own chats and worktrees, and of those whose owner let you in. When
+  the owner takes that back, the open pages stop too.
+- A teammate's Open worktree doesn't open its servers on your computer: they would take ports that
+  your own servers need. Ask its owner to let you in.
+- When chats of several members share one folder (a project's main folder), its servers open for
+  nobody, because the factory can't tell whose they are. Run the server in a worktree.
+- The factory checks each connection again. It never opens another port of its own.
+- You can't share a port of your computer with a factory.
+
 ## Use Its Models Here
 
 A factory can keep a local model server on its own computer, such as Ollama, a llama.cpp server,
@@ -738,8 +754,7 @@ Each model it finds is named after the factory, such as **Lucebox · Qwen3 Coder
 - While the factory is offline, its models stay in the picker, greyed.
 
 Beluga carries each request to the model's port over Beluga's own end-to-end link. The factory
-opens a member's request only to the ports of its own local models, on its own `127.0.0.1`, and
-never to any other port. A runner on another computer of the network is not offered. The details
+opens a request for a model only to the ports of its own local models, on its own `127.0.0.1`. A runner on another computer of the network is not offered. The details
 are in [Local models](local-models.md#a-computers-models-use-its-models-here).
 
 ## Desktop

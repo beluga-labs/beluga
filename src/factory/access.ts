@@ -293,6 +293,15 @@ export function workOwner(state: Pick<DomainState, 'projects'>, book: AccessBook
   return undefined;
 }
 
+/** Whether a worktree or chat is `peer`'s own work, or its owner let them in (an Open one of someone else's isn't). */
+export function worksIn(state: Pick<DomainState, 'projects'>, book: AccessBook, peer: string, id: string): boolean {
+  const w = workspacesOf(state).find((x) => x.id === id);
+  if (!w) return false;
+  const o = book.owned(w);
+  if (o.letIn.includes(peer)) return true;
+  return o.owner === FACTORY_OWNER ? workOwner(state, book, id) === peer : o.owner === peer;
+}
+
 // ---- the per-call check
 
 export const NOT_YOURS = 'That is another member’s: only its owner, people they let in, or an admin can do that. Knock to ask.';

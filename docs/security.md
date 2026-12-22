@@ -364,7 +364,9 @@ kept as tightly as who may open a terminal on it.
   two Macs can send a value back and forth. Only Use Theirs takes an older value, because you chose it.
 - **Ports go only where you said.** Your app may open a stream to any port on a computer it drives
   (it could run anything there anyway); a computer reaches only the ports of this Mac you shared
-  with it, until you Unshare.
+  with it, until you Unshare. A factory opens to a member only its local models' ports and the
+  servers of that member's own work (or work they were let in to). It looks at who holds the port
+  each time, connects only to that server's own address, and ends the stream when access ends.
 - **What stays on your Mac.** A computer's last state and the pieces of files you read are cached
   under `~/.beluga/cache` (capped, never beside your keys), so an offline computer stays readable.
   `.env` files and keys are never cached.

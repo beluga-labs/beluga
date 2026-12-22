@@ -126,7 +126,7 @@ export class ModelDiscovery {
   constructor(private readonly deps: ModelDiscoveryDeps) {}
 
   /**
-   * A member's tunnel to one of the factory's runner ports (forward.ts serveMemberModels): straight
+   * A member's tunnel to one of the factory's runner ports (forward.ts serveMember): straight
    * to it, or through the key-adding proxy when a key is saved for it. The key never goes to the member.
    */
   memberConnect(port: number): net.Socket {
