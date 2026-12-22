@@ -8,6 +8,7 @@ import { asActingAgent } from '../src/core/acting-agent.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
+import { runAsAsker } from '../src/core/client-context.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { PeerClient } from '../src/net/peer-client.js';
@@ -81,4 +82,17 @@ it('an external agent sending through the same action is never taken for you', a
   expect(marked).not.toHaveBeenCalled();
   HANDLERS['session.submit'](session, 'and my issues', { channel });
   expect(marked).toHaveBeenCalledTimes(1);
+});
+
+it('on a factory, a member’s message keeps who wrote it, and what Beluga sends for them names nobody', async () => {
+  const { session, channel, next } = await setup();
+  await next(() =>
+    runAsAsker({ kind: 'member', id: 'mia', name: 'Mia' }, () => {
+      HANDLERS['session.submit'](session, 'look at my pull requests', { channel });
+      session.askOwnClaude('Fix the failed deploy', channel);
+    }),
+  );
+  const said = session.store.getState().log.flatMap((l) => (l.type === 'chat' && l.channel === channel ? [{ text: l.text, name: l.name, by: l.by }] : []));
+  expect(said[0]).toEqual({ text: 'look at my pull requests', name: 'Mia', by: { id: 'mia', name: 'Mia' } });
+  expect(said[1]!.by).toBeUndefined();
 });

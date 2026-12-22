@@ -322,6 +322,13 @@ describe('one job on a factory is one row', () => {
     expect(tree(jobs([item('chat', 'job'), item('worktree', 'w', 'api')], snapshot).group.mine)).toEqual([['job', 'w']]);
   });
 
+  it('another member’s job isn’t nested: each row on its own, and one of yours under it is with yours', () => {
+    const theirs = (it: FactoryView['items'][number]) => ({ ...it, owned: { ...own, owner: MIA } });
+    const { group } = jobs([theirs(item('chat', 'job')), theirs(item('worktree', 'w-api', 'api', 'job')), item('worktree', 'w-mine', 'api', 'job')]);
+    expect(tree(group.others)).toEqual(['job', 'w-api']);
+    expect(tree(group.mine)).toEqual(['w-mine']);
+  });
+
   it('rows that name each other in a circle each keep their own', () => {
     expect(tree(jobs([item('worktree', 'a', 'api', 'b'), item('worktree', 'b', 'api', 'a')]).group.mine)).toEqual(['a', 'b']);
   });

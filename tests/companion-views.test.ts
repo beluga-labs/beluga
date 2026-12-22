@@ -617,6 +617,13 @@ describe('the views of a known Mac', () => {
     expect(ConvView.parse(viewOf(state, ctx, 'conv:ws:w1')).turns.filter((t) => t.who === 'claude').every((t) => t.agent?.runtime === 'claude')).toBe(true);
   });
 
+  it('on a factory, a member’s phone shows their own messages as theirs and another member’s by name', () => {
+    const store = new Store(state);
+    for (const by of [{ id: 'mia', name: 'Mia' }, { id: 'theo', name: 'Theo' }]) store.dispatch({ type: 'chat', id: `by-${by.id}`, from: ME, text: 'hi', ts: T0 + 60, byAgent: false, channel: 'ws:w1', by });
+    const turns = ConvView.parse(viewOf(store.getState(), { ...ctx, member: 'mia' }, 'conv:ws:w1')).turns;
+    expect(turns.filter((t) => t.id.startsWith('by-')).map((t) => [t.who, t.name])).toEqual([['you', 'Mia'], ['friend', 'Theo']]);
+  });
+
   it('pages back through older turns', () => {
     const { turns } = convTurns(state, ctx, 'ws:w1');
     const older = convTurns(state, ctx, 'ws:w1', { before: turns.at(-1)!.id, limit: 1 });
