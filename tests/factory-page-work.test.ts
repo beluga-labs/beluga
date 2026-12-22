@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { FactoryView } from '../src/shared/factory.js';
-import { factoryWork } from '../packages/mac/src/factory/page/page-model.js';
+import { workCounts, workLine } from '../packages/mac/src/factory/page/page-model.js';
 
-/** The factory page's Work (BLG-1639): only what you may see, who made each, and what runs it now. */
+/** The factory page's Work (BLG-1639): counts only what you may see, and what runs now. */
 
 const YOU = 'you0000000000000';
 const MIA = 'mia0000000000000';
@@ -30,21 +30,17 @@ const view = (role: 'admin' | 'member'): FactoryView =>
   }) as unknown as FactoryView;
 
 describe('the factory page’s Work', () => {
-  it('shows a member only what they may see: not someone else’s Private, unless let in', () => {
-    const ids = factoryWork(view('member')).map((r) => r.id);
-    expect(ids).toEqual(['c-mine-private', 'w-mia-open', 'w-theo-claimed', 'c-mia-let-in']);
-    expect(ids).not.toContain('c-theo-private');
+  it('counts for a member only what they may see: not someone else’s Private, unless let in', () => {
+    expect(workCounts(view('member'))).toEqual({ chats: 2, worktrees: 2, running: 1 });
   });
 
-  it('shows an admin everything, as the factory does', () => {
-    expect(factoryWork(view('admin')).map((r) => r.id)).toContain('c-theo-private');
+  it('counts everything for an admin, as the factory does', () => {
+    expect(workCounts(view('admin'))).toEqual({ chats: 3, worktrees: 2, running: 1 });
   });
 
-  it('says who made each, whether you can only watch it, and what runs it now', () => {
-    const rows = new Map(factoryWork(view('member')).map((r) => [r.id, r]));
-    expect(rows.get('c-mine-private')).toMatchObject({ by: 'You', mine: true, watchOnly: false });
-    expect(rows.get('w-mia-open')).toMatchObject({ by: 'Mia', watchOnly: false, running: 'Running with qwen3-coder:30b on lucebox', project: 'bob-api' });
-    expect(rows.get('w-theo-claimed')).toMatchObject({ by: 'Theo', access: 'claimed', watchOnly: true });
-    expect(rows.get('w-theo-claimed')?.running).toBeUndefined();
+  it('says the counts in words, and nothing when there is no work', () => {
+    expect(workLine({ chats: 3, worktrees: 1, running: 2 })).toBe('3 chats, 1 worktree · 2 running');
+    expect(workLine({ chats: 0, worktrees: 2, running: 0 })).toBe('2 worktrees');
+    expect(workLine({ chats: 0, worktrees: 0, running: 0 })).toBeUndefined();
   });
 });

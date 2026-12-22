@@ -31,7 +31,7 @@ import c from '../../machines/machines.module.css';
 
 /**
  * Settings › Your Computers › a factory (BLG-1588): its own page, built with Settings' rows and
- * groups. New Chat on it is the one main action (BLG-1639); then Work (who made what, what runs now),
+ * groups. New Chat on it is the one main action (BLG-1639); then Work (how much is there, what runs now),
  * People (presence, role as a value, Invite People… for admins, join requests,
  * Make Admin or Member and Remove… behind •••), My Sign-Ins There, and for admins its own sign-ins
  * and models, how much runs at once, Upkeep, Set Up, Slack, the mailbox and the lock's line.
@@ -67,8 +67,12 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
     setFactoryPane(undefined);
     void call('factory.leave', [factory.id], `You left ${factory.name}.`);
   };
+  const showInSidebar = (): void => {
+    setFactoryPane(undefined);
+    showFactoryWork(ui, factory.id);
+  };
   const more: ActionItem[] = [
-    { label: 'Show in Sidebar', icon: 'rows', onSelect: () => (setFactoryPane(undefined), showFactoryWork(ui, factory.id)) },
+    { label: 'Show in Sidebar', icon: 'rows', onSelect: showInSidebar },
     ...(admin ? [{ label: 'Rename…', icon: 'pencil' as const, onSelect: () => setSheet('rename') }, { label: `Update Beluga on ${factory.name}…`, icon: 'download' as const, onSelect: () => setSheet('update') }] : []),
     { label: `Leave ${factory.name}…`, icon: 'x', danger: true, separate: true, onSelect: () => setLeaving(true) },
   ];
@@ -104,7 +108,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
         </Group>
       ) : null}
 
-      <WorkGroup factory={factory} />
+      <WorkGroup factory={factory} showInSidebar={showInSidebar} />
 
       <Group title="People">
         {admin ? (

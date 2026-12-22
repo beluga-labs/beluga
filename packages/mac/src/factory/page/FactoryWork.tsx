@@ -3,21 +3,18 @@ import { Icon } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
 import { Group, Row } from '../../dialogs/settings-controls.js';
 import { useActions } from '../../lib/actions.js';
-import { toast, useBeluga } from '../../lib/beluga.js';
-import { ensureMachine, machineClientOf } from '../../machines/pane-clients.js';
+import { useBeluga } from '../../lib/beluga.js';
 import { pickRunsOn } from '../../chat/RunsOn.js';
 import { onMachine } from '../../machines/pane-model.js';
 import { factoryMachineId } from '../../machines/runs-on-model.js';
 import { runnerLine } from './own-sign-out.js';
-import { type WorkRow, factoryWork } from './page-model.js';
+import { workCounts, workLine } from './page-model.js';
 
 /**
- * The factory's page (BLG-1639), its read parts: Work (its chats and worktrees you may see, who made
- * each, Open/Claimed/Private and what runs now), Health and Models. Slots for Files and Desktop
+ * The factory's page (BLG-1639), its read parts: Work (how many chats and
+ * worktrees you may see, and how many run now), Health and Models. Slots for Files and Desktop
  * (BLG-1664) and Accounts (the accounts milestone) sit between them in FactorySettings.
  */
-
-const ACCESS_WORD = { open: 'Open', claimed: 'Claimed', private: 'Private' } as const;
 
 /** Close Settings and go to a view (the page lives in Settings › Your Computers). */
 function useLeaveTo(): (run: () => void) => void {
@@ -47,52 +44,30 @@ export function NewChatOn({ factory }: { readonly factory: FactoryView }) {
   );
 }
 
-const workLine = (r: WorkRow): string =>
-  [r.kept, r.by === 'You' ? 'Yours' : `By ${r.by}`, r.project ?? 'Chats', ACCESS_WORD[r.access] + (r.watchOnly ? ' · you can watch' : ''), r.running].filter(Boolean).join(' · ');
-
-export function WorkGroup({ factory }: { readonly factory: FactoryView }) {
+/**
+ * Its chats and worktrees as one count, never a list: the sidebar and Worktrees list them, and a
+ * factory can have hundreds (BLG-1732).
+ */
+export function WorkGroup({ factory, showInSidebar }: { readonly factory: FactoryView; readonly showInSidebar: () => void }) {
   const actions = useActions();
-  const { home, ui } = useBeluga();
   const leave = useLeaveTo();
-  const rows = factoryWork(factory);
-  const open = (r: WorkRow): void => leave(() => actions.run({ type: 'view', view: onMachine(factoryMachineId(factory), { kind: 'workspace', id: r.id, tab: 'chat' }) }));
-  const running = rows.filter((r) => r.running).length;
-  // A kept worktree (BLG-1669) removed for good on the factory: its folder, scratch and branch there.
-  const remove = async (r: WorkRow): Promise<void> => {
-    const id = factoryMachineId(factory);
-    ensureMachine(id, home, ui.windowStore);
-    const c = machineClientOf(id);
-    if (!c) return toast(home, `${factory.name} isn’t reachable now`, 'warn');
-    await c.call('workspaces.remove', r.id, { quiet: true }).then(
-      () => toast(home, `Removed ${r.title} from ${factory.name}`, 'success'),
-      (err: unknown) => toast(home, err instanceof Error ? err.message : String(err), 'error'),
-    );
-  };
+  const line = workLine(workCounts(factory));
   return (
-    <Group title={running ? `Work · ${running} running` : 'Work'}>
-      <Row label="Worktrees" detail={`Every worktree on ${factory.name} you may see: what is ready to clean up, and what is archived.`}>
+    <Group title="Work">
+      <div data-factory-work>
+        <Row label="Chats and Worktrees" detail={line ?? `Nothing there yet. Start a chat with New Chat, or pick ${factory.name} under Runs on.`}>
+          {line ? (
+            <Button variant="quiet" icon="rows" onClick={showInSidebar}>
+              Show in Sidebar
+            </Button>
+          ) : null}
+        </Row>
+      </div>
+      <Row label="Clean Up" detail={`Every worktree on ${factory.name} you may see: what is ready to clean up, and what is archived.`}>
         <Button variant="quiet" icon="branch" onClick={() => leave(() => actions.run({ type: 'view', view: onMachine(factoryMachineId(factory), { kind: 'worktrees' }) }))} disabled={!factory.online} data-factory-worktrees>
           Manage Worktrees…
         </Button>
       </Row>
-      {rows.length ? (
-        rows.map((r) => (
-          <div key={r.id} data-factory-work={r.id} data-mine={r.mine || undefined}>
-            <Row label={r.title} detail={workLine(r)} name>
-              {r.kept && r.mine ? (
-                <Button variant="quiet" icon="trash" onClick={() => void remove(r)} disabled={!factory.online} data-factory-remove-kept={r.id}>
-                  Remove
-                </Button>
-              ) : null}
-              <Button variant="quiet" icon={r.kind === 'chat' ? 'chat' : 'branch'} onClick={() => open(r)} disabled={!factory.online}>
-                Open
-              </Button>
-            </Row>
-          </div>
-        ))
-      ) : (
-        <Row label="Nothing There Yet" detail={`Start a chat with New Chat, or pick ${factory.name} under Runs on.`} />
-      )}
     </Group>
   );
 }

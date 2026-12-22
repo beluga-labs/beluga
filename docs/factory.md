@@ -217,12 +217,14 @@ the top:
    action. Its **•••** has **Show in Sidebar**, and for admins **Rename…** and **Update Beluga on
    \<factory\>…**, then **Leave \<factory\>…**.
 2. **Asking to Join** (admins, when someone asked).
-3. **Work.** Who made what there, and what runs now.
+3. **Work.** How many chats and worktrees are there, and how many run now. **Show in Sidebar** lists
+   them, and **Manage Worktrees…** opens **Worktrees**.
 4. **People.** Who is in it and who is online. Admins have **Invite People…** here, and **•••**
    beside a name for **Make Admin**, **Make Member** and **Remove…**.
 5. **Health.** Its disk, sign-ins and models, checked every few minutes.
 6. **Models** (members). What it can run your work with.
-7. **Files.** Its shared folders.
+7. **Files.** **Browse Files** opens its project folders. A chat's or worktree's own files are in its
+   **Files** tab.
 8. **Desktop.** See and use its screen (see [Desktop](#desktop)).
 9. **Accounts.** For each agent, your sign-in there and the factory's own (see
    [Which account it runs with](#which-account-it-runs-with-and-signing-in-there)).
