@@ -64,7 +64,9 @@ import { LOCAL_AGENT_PREFIX, LOCAL_RUNTIME } from '../shared/local-endpoints.js'
 import { localSpeaker } from '../shared/agent-label.js';
 import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { agentForAsk } from './gateway/serve.js';
-import { fromMachine } from './client-context.js';
+import { currentAsker, fromMachine } from './client-context.js';
+import type { AskCard } from '../machines/factory-asks.js';
+import { goesOnFor, takeGoesOn } from '../factory/member-turn.js';
 import { buildPreviewAppend } from '../agent/preview-prompt.js';
 import type { PreviewTools } from '../agent/types.js';
 import type { DrawRequest } from '../preview/check.js';
@@ -284,6 +286,8 @@ interface Lane {
   cutStep?: string;
   /** Who started the current run. */
   runFrom?: string;
+  /** On a factory: the member whose own message the current run answers, and nobody else's (see memberRun). */
+  runMember?: string;
   /** The folder the current run works in (its commands' times are kept for that project, BLG-1378). */
   runCwd?: string;
   /** The external agent that asked for the current run, which is yours (see agentOf). */
@@ -468,6 +472,8 @@ export class AgentHost {
   private readonly seenRequests: string[] = [];
   /** Requests your app made from another computer, driving this one (BLG-803): their runs are told so. */
   private readonly remoteRequests = new Set<string>();
+  /** On a factory: the member whose own message a request is (see markYours), or whose turn it goes on with. */
+  private readonly requestMembers = new Map<string, string>();
   /** Each run's working folder, by request: a picture its answer names by a wrong path is looked for there (BLG-1299). */
   private readonly runFolders = new Map<string, string>();
   /** Requests already given to Claude under their own id (a retry gets a fresh one: ids are unique in its transcript). */
@@ -793,7 +799,7 @@ export class AgentHost {
       into = made.name;
       this.store.dispatch({ type: 'system', channel, text: `Made a new project ${made.name} for this.` });
     }
-    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => ctl.continueInWorktree(id, (p, rule, project) => this.deps.nameTask?.(p, rule, project) ?? Promise.resolve('worktree'), { task, after: finished, ...(into ? { project: into } : {}) });
+    const carryOn = (): ReturnType<typeof ctl.continueInWorktree> => goesOnFor(this.lanes.get(channel)?.runMember, channel, () => ctl.continueInWorktree(id, (p, rule, project) => this.deps.nameTask?.(p, rule, project) ?? Promise.resolve('worktree'), { task, after: finished, ...(into ? { project: into } : {}) }));
     // An external agent's run goes on there under its own grant and label: you on another screen.
     const ws = await (via ? asActingAgent(via, carryOn) : carryOn());
     if (!ws) return "Couldn't create the worktree (Beluga showed the user why). Don't change anything; tell the user briefly.";
@@ -1055,6 +1061,7 @@ export class AgentHost {
       // Its running tool call is cut for this message: the agent reads why first.
       const plain = this.followUp(lane, item);
       const followUp = { ...plain, prompt: midStepNote(note) + plain.prompt };
+      this.joinsRun(lane, body.requestId);
       this.raiseHop(lane, body);
       // Sent, not read yet: Claude's step is being stopped for it (its turn starts once it is).
       emit('text', STOPPING_FOR);
@@ -1371,6 +1378,7 @@ export class AgentHost {
     if (this.seenRequests.includes(key)) return;
     // Asked from your app on another computer: noted now, while the request is its (a queued run starts later).
     if (from === this.selfId && fromMachine()) this.remoteRequests.add(body.requestId);
+    this.noteMember(body.requestId, from === this.selfId ? takeGoesOn(body.channel) : undefined);
     this.seenRequests.push(key);
     if (this.seenRequests.length > SEEN_REQUESTS) this.seenRequests.shift();
     this.pickNamed(from, body);
@@ -1512,6 +1520,7 @@ export class AgentHost {
       onError: (reason) => emit('error', reason),
     });
     if (sent) {
+      this.joinsRun(lane, body.requestId);
       // A turn of its own, in the run that is already open: its tools read the same chain object.
       // A person's message starts a new chain; a chat's message never lowers the hop of the run.
       if (lane.chain) {
@@ -1590,6 +1599,7 @@ export class AgentHost {
   private steerIn(lane: Lane, item: Waiting, steer: Steer): boolean {
     const followUp = this.followUp(lane, item);
     if (!steer(followUp)) return false;
+    this.joinsRun(lane, item.body.requestId);
     this.raiseHop(lane, item.body);
     (lane.steered ??= new Map()).set(item.body.requestId, { followUp, item });
     this.emitAgent(item.body.requestId, item.from, 'text', READS_AFTER_STEP, item.body.channel);
@@ -1864,7 +1874,7 @@ export class AgentHost {
     return this.pose('transfer', title, detail, peer, channel, { transfer: info, ...(big ? { once: true } : {}), ...(signal ? { signal } : {}) }).then((a) => (a === 'project' || (big && a === 'always') ? 'yes' : a));
   }
 
-  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; transfer?: TransferAsk; words?: Approval['words'] } = {}): Promise<ApprovalAnswer> {
+  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; transfer?: TransferAsk; words?: Approval['words']; factory?: Approval['factory'] } = {}): Promise<ApprovalAnswer> {
     // Too many cards waiting: no card is shown, and the caller hears it is not a person's no.
     const full = this.approvals.size >= MAX_PENDING_APPROVALS || (peer && peer !== this.selfId && (this.approvalsBy.get(peer) ?? 0) >= MAX_APPROVALS_PER_PERSON);
     if (full) return (meta.onFull?.(), Promise.resolve('no'));
@@ -1888,7 +1898,7 @@ export class AgentHost {
         if (peer) this.approvalsBy.set(peer, Math.max(0, (this.approvalsBy.get(peer) ?? 1) - 1));
         resolve(answer);
       });
-      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(meta.transfer ? { transfer: meta.transfer } : {}), ...(meta.words ? { words: meta.words } : {}), ...(channel !== 'room' ? { channel } : {}) } });
+      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(meta.transfer ? { transfer: meta.transfer } : {}), ...(meta.words ? { words: meta.words } : {}), ...(meta.factory ? { factory: meta.factory } : {}), ...(channel !== 'room' ? { channel } : {}) } });
     });
   }
 
@@ -1911,6 +1921,7 @@ export class AgentHost {
     lane.current = controller;
     lane.currentRequest = { id: body.requestId, controller };
     lane.runFrom = from;
+    lane.runMember = this.requestMembers.get(body.requestId);
     const chain = this.links.chainOf(body);
     lane.chain = chain;
     const turn = { id: body.requestId };
@@ -2273,6 +2284,7 @@ export class AgentHost {
         lane.followUps = undefined;
         lane.steer = undefined;
         lane.runFrom = undefined;
+        lane.runMember = undefined;
         lane.runPlanTools = undefined;
       }
       lane.interruptedBy = undefined; // never carry an interrupt label into the next run
@@ -2408,6 +2420,42 @@ export class AgentHost {
   markYours(requestId: string): void {
     this.yourRequests.add(requestId);
     if (this.yourRequests.size > 500) this.yourRequests.delete(this.yourRequests.values().next().value!);
+    // Set by the door from the link's certificate, and read only here, with the words they sent themselves.
+    const by = currentAsker();
+    this.noteMember(requestId, by?.kind === 'member' ? by.id : undefined);
+  }
+
+  private noteMember(requestId: string, member: string | undefined): void {
+    if (!member) return;
+    this.requestMembers.set(requestId, member);
+    if (this.requestMembers.size > 500) this.requestMembers.delete(this.requestMembers.keys().next().value!);
+  }
+
+  /** A message joins the running turn: from then on the turn is a member's only while every message in it is theirs. */
+  private joinsRun(lane: Lane, requestId: string): void {
+    if (this.requestMembers.get(requestId) !== lane.runMember) lane.runMember = undefined;
+  }
+
+  /** Words that answer a run's question join it as a message does: another member's end its being only one member's. */
+  answeredBy(qid: string): void {
+    const channel = this.store.getState().questions.find((q) => q.qid === qid)?.channel;
+    const lane = channel === undefined ? undefined : this.lanes.get(channel);
+    const by = currentAsker();
+    if (lane?.runMember && !(by?.kind === 'member' && by.id === lane.runMember)) lane.runMember = undefined;
+  }
+
+  /**
+   * On a factory: the member the run in `channel` works for, and nobody else (BLG-1701): their own
+   * message started it (or it goes on with their turn), and no one else's joined it. `signal`: it stopped.
+   */
+  memberRun(channel: string): { readonly member: string; readonly signal: AbortSignal } | undefined {
+    const lane = this.lanes.get(channel);
+    return lane?.current && lane.runMember && !lane.current.signal.aborted ? { member: lane.runMember, signal: lane.current.signal } : undefined;
+  }
+
+  /** An agent on a factory asks for something of this computer (machines/factory-asks.ts): its card, with Always for its project when it has one. */
+  askForFactory(card: AskCard, signal: AbortSignal): Promise<ApprovalAnswer> {
+    return this.pose('tool', card.title, card.detail, `factory:${card.factory.id}`, 'room', { once: true, why: card.why, asker: card.factory.name, factory: { id: card.factory.id, chat: card.factory.chat }, signal, ...(card.project ? { project: card.project } : {}) });
   }
 
   /**

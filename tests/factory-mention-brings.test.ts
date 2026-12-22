@@ -136,7 +136,9 @@ describe('a factory chat that @mentions a project of the sender’s computer', (
   it('a new chat with no project: the project gets there, and the same chat works in it', { timeout: 60_000 }, async () => {
     const mine = repo('transkribe', path.join(base, 'mac', 'transkribe'));
     writeFileSync(path.join(mine, 'notes.md'), 'not pushed');
-    const f = await factory([repo('ratel', path.join(base, 'there', 'ratel'))], async (input) => (input.place?.autoEdit && input.place.cwd.includes('transkribe') ? 'Changed it.' : ((await input.continueInWorktree?.('change the readme', { project: 'transkribe' })) ?? 'no tool')));
+    // Whose run each is (BLG-1701): Ada's, also the one that goes on in the worktree.
+    const whose: unknown[] = [];
+    const f: Awaited<ReturnType<typeof factory>> = await factory([repo('ratel', path.join(base, 'there', 'ratel'))], async (input) => (whose.push(f.session.host.memberRun(input.channel!)?.member), input.place?.autoEdit && input.place.cwd.includes('transkribe') ? 'Changed it.' : ((await input.continueInWorktree?.('change the readme', { project: 'transkribe' })) ?? 'no tool')));
     const chat = await f.newChat(ASK, await said(ASK, mine));
     // Shown at once, with the project as its card's first step; nobody asked yet.
     expect(f.runs).toHaveLength(0);
@@ -145,6 +147,8 @@ describe('a factory chat that @mentions a project of the sender’s computer', (
     expect(f.runs[0]!.prompt).toContain('is the project "transkribe" here');
     await waitFor(() => f.state().projects.find((p) => p.name === 'transkribe')?.workspaces.some((w) => w.chat === chat.id), 20_000);
     expect(f.lines().filter((l) => l === ASK)).toHaveLength(1);
+    await waitFor(() => whose.length === 2, 20_000);
+    expect(whose).toEqual([ADA, ADA]);
     // Work that isn't pushed is said, not dropped quietly.
     expect(f.lines().some((l) => l.includes('1 changed file'))).toBe(true);
   });
@@ -280,9 +284,10 @@ describe('the project’s .env files, from the member’s computer', () => {
     writeFileSync(path.join(project.root, '.env'), 'SHARED=1\n');
     await f.session.workspaces!.checkEnv(project.id);
     expect(readFileSync(path.join(project.root, '.env'), 'utf8')).toBe('SHARED=1\n');
-    // Another member's claim on that worktree doesn't make it theirs: its agent works in her chat.
+    // Another member can't claim that worktree: it is part of her chat.
     const claims = new AccessBook(path.join(base, 'claims.json'));
-    claims.claim(f.state(), 'bo-peer-id-0123456789', false, { kind: 'worktree', id: worktree.id });
+    claims.find = (id) => f.state().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
+    expect(() => claims.claim(f.state(), 'bo-peer-id-0123456789', false, { kind: 'worktree', id: worktree.id })).toThrow(/owns that/);
     expect(workOwner(f.state(), claims, worktree.id)).toBe(ADA);
     // And never in a commit, with no .gitignore to say so.
     expect(git(worktree.path, 'status', '--porcelain')).toBe('');

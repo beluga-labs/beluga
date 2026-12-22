@@ -877,6 +877,8 @@ export interface RoomBridge {
   readonly settings?: import('./run-settings-tools.js').RunSettingsBridge;
   /** On a factory: this chat's owner, and the member whose message started this turn. */
   readonly factoryTurn?: () => { readonly owner: string; readonly turnBy: string | undefined } | undefined;
+  /** On a factory: the computer of the member this run works for (BLG-1701); undefined: no member's run. */
+  userComputer?(): import('./user-computer-tool.js').AskUserComputer | undefined;
   /** The same tools bound to one conversation (a run's: chat, asks and their answers go there). */
   inChannel?(channel: string): RoomBridge;
 }

@@ -41,6 +41,8 @@ const ALWAYS_OK = new Set([
   ...['send_chat', 'list_peers', 'list_peer_files', 'read_peer_file', 'write_report', 'work_in_project'].map((n) => `mcp__beluga__${n}`),
   // set_project_setup: only your own worktree runs have it, and what it sets asks you before it first runs by itself.
   'mcp__beluga__set_project_setup',
+  // user_computer: only a member's own run on a factory has it, and that member's computer decides each request (machines/factory-asks.ts).
+  'mcp__beluga__user_computer',
   // end_dialogue: only a chaired dialogue's turn has it (core/dialogues); it only ends that dialogue.
   'mcp__beluga__end_dialogue',
   // The gateway's look-and-wait tools (core/gateway); ask_person and run_on ask, and the gateway checks trust itself.

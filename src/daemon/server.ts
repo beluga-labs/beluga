@@ -19,6 +19,7 @@ import { runAsAsker } from '../core/client-context.js';
 import type { AskedBy } from '../shared/asked-by.js';
 import { factoriesOf, memberPolicyOf, onFactoryChanged } from '../factory/host.js';
 import { FactoryFeed } from '../factory/feed.js';
+import { MemberAsks, attachMemberAsks } from '../factory/ask-member.js';
 import { actionForMember, stateForMember } from '../factory/access.js';
 import { MEMBER_REFUSED } from '../factory/member-coverage.js';
 import { LOCK_REFUSED, isLockMethod } from '../shared/factory.js';
@@ -92,8 +93,11 @@ export class DaemonServer {
   /** A factory's member links that asked for its view as a feed (BLG-1640): no domain state or actions go to them. */
   readonly feed: FactoryFeed;
   private readonly fed = new Set<string>();
+  /** What agents here ask of the computers of the members they work for, over those same links (BLG-1701). */
+  private readonly memberAsks = new MemberAsks();
 
   constructor(private readonly opts: DaemonServerOptions) {
+    attachMemberAsks(opts.session, this.memberAsks);
     this.feed = new FactoryFeed({ viewFor: (asker) => runAsAsker(asker, () => factoriesOf(this.session)[0]), ...(opts.log ? { log: opts.log } : {}) });
   }
 
@@ -364,6 +368,7 @@ export class DaemonServer {
           this.fed.add(client.id);
           send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: NO_STATE, seq: this.seq, clients: this.clients.size });
           this.feed.add(client.id, device, send);
+          this.memberAsks.add(client.id, device, frame.asks === 1, send);
           return;
         }
         send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: this.stateFor(client), seq: this.seq, clients: this.clients.size });
@@ -380,6 +385,9 @@ export class DaemonServer {
           return send({ t: 'snapshot', snapshot: this.stateFor(me), seq: this.seq });
         case 'factory_resync':
           return this.feed.resync(me.id);
+        case 'member_ack':
+        case 'member_answer':
+          return this.memberAsks.heard(me.id, frame);
         case 'attention':
           // The `beluga` command in a terminal shows no conversations: it doesn't count as looking.
           if (me.kind === 'cli') return;
@@ -472,6 +480,7 @@ export class DaemonServer {
         c.reject(new Error('The screen closed'));
       }
       this.feed.remove(client.id);
+      this.memberAsks.remove(client.id);
       this.session.detach(client.id);
       this.clients.remove(client.id);
       for (const term of [...this.termViewers.keys()]) this.leaveTerm(term, client.id);

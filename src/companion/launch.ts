@@ -3,7 +3,9 @@ import { demoUpdate, oneYouNow } from '../machines/demo-scene.js';
 import { slackOf } from '../core/slack/launch.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
 import { BringCourier } from '../machines/bring-courier.js';
-import { mentionedProjects } from '../machines/bring-mentioned.js';
+import { mentionedProjects, taggedHere } from '../machines/bring-mentioned.js';
+import { FactoryAsks, attachFactoryAsks } from '../machines/factory-asks.js';
+import { FactoryChats, TypedWords, attachTypedWords } from '../machines/factory-chats.js';
 import { mentionedPlaces } from '../machines/mentioned-places.js';
 import { friendMention } from '../ui/suggest.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
@@ -319,6 +321,24 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   let factoriesUp = new Set<string>();
   // Projects a message to a factory tags that it can't clone: sent from here (BLG-1697).
   const courier = new BringCourier({ call: (id, method, args) => machines.door.callAnyway(id, method, args, installedVersion()), ...(opts.log ? { log: opts.log } : {}) });
+  const mentions = { projects: () => opts.store.getState().projects, friends: () => opts.store.getState().network.friends.map((f) => friendMention(f.name).slice(1)) };
+  // What agents on your factories may ask of this computer (BLG-1701): decided here, from what you said there from here.
+  const factoryChats = new FactoryChats(path.join(dir, 'factory-chats.json'));
+  const typedWords = new TypedWords();
+  attachTypedWords(opts.session, (typed, sent) => typedWords.note(taggedHere(typed, mentions).map((p) => p.root), sent));
+  const factoryAsks = new FactoryAsks({
+    chats: factoryChats,
+    projects: mentions.projects,
+    // Its name is its own word: nothing in it may hide or reorder what the card says.
+    factoryName: (id) => `“${(machines.book.get(id)?.name ?? 'a factory').replace(/[\p{Cc}\p{Cf}“”]/gu, '').slice(0, 40)}”`,
+    ask: async (card, signal) => {
+      const answer = await opts.session.host.askForFactory(card, signal);
+      return answer === 'always' ? 'yes' : answer;
+    },
+    file: path.join(dir, 'factory-asks.json'),
+    ...(opts.log ? { log: opts.log } : {}),
+  });
+  attachFactoryAsks(opts.session, factoryAsks);
   const machines: Machines = new Machines({
     dir,
     identity: you.identity,
@@ -382,7 +402,11 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         void mesh.mailDms();
       }
     },
-    mentioned: (text) => mentionedProjects(text, { projects: () => opts.store.getState().projects, friends: () => opts.store.getState().network.friends.map((f) => friendMention(f.name).slice(1)), offer: (root, plastic) => courier.offer(root, plastic) }),
+    mentioned: (text) => mentionedProjects(text, { ...mentions, offer: (root, plastic) => courier.offer(root, plastic) }),
+    ...(opts.demo ? {} : { factoryAsks: (id: string) => factoryAsks.port(id) }),
+    onSaid: (id, chat, words, made) => factoryChats[made ? 'made' : 'said'](id, chat, typedWords.take(words)),
+    onStopped: (id, chat) => factoryAsks.stopped(id, chat),
+    onLeft: (id) => factoryAsks.left(id),
     offered: (machineId, offers) => courier.follow(machineId, offers),
     offerEnv: (machineId, workspaceId, wait) => (envSend ? (wait ? envSend.answered(machineId, workspaceId) : envSend.offerNow(machineId, workspaceId)) : Promise.reject(new Error('Beluga is starting'))),
     mentionedPlaces: (text, machineId) => {

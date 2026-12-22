@@ -205,7 +205,10 @@ export const HANDLERS = {
   'inbox.unread': (s, id) => s.store.dispatch({ type: 'notice_unread', id }),
   'inbox.clear': (s, which) => s.store.dispatch({ type: 'notice_clear', ...(which?.id !== undefined ? { id: which.id } : {}) }),
 
-  'questions.answer': (s, qid, answer) => s.questions.answer(qid, answer),
+  'questions.answer': (s, qid, answer) => {
+    s.host.answeredBy(qid);
+    s.questions.answer(qid, answer);
+  },
   'questions.pick': (s, qid, question, answer) => s.store.dispatch({ type: 'question_pick', qid, question, answer }),
 
   'people.setTrust': (s, peerId, level) => s.people.setTrust(peerId, level),

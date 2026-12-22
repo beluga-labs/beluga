@@ -162,6 +162,12 @@ export const MACHINE_API = {
   'machines.env.always': { args: z.tuple([]) },
   // Take Always back for a project (by its folder; for a factory: its id too): asked again next time → the list now.
   'machines.env.forget': { args: z.tuple([z.string().min(1).max(4096), z.string().min(1).max(200).optional()]) },
+  // The message box: these words were typed, and go in this message (BLG-1701: only a project you typed yourself counts as mentioned to a factory).
+  'machines.typed': { args: z.tuple([z.string().max(100_000), z.string().max(200_000)]) },
+  // What factories' agents may take of this computer without asking (BLG-1701: a project's files, one command) → each, with its id.
+  'machines.factoryAsks.always': { args: z.tuple([]) },
+  // Take one back: asked again next time → the list now.
+  'machines.factoryAsks.forget': { args: z.tuple([z.string().min(1).max(64)]) },
   // Keep My Secrets in Sync With a computer (BLG-805: your own variables follow, after this one ask per computer), or stop → the computer.
   'machines.secrets': { args: z.tuple([deviceId, z.boolean()]) },
   // How your settings sync across your devices: how many, and conflicts to say (the same setting changed on two while apart).

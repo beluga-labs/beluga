@@ -19,6 +19,8 @@ import { readyingOf } from '../machines/ready.js';
 import { currentAsker } from '../core/client-context.js';
 import { setupWatchOf } from '../machines/setup-registry.js';
 import { runOnHere } from '../machines/run-on.js';
+import { noteTyped } from '../machines/factory-chats.js';
+import { factoryAsksOf } from '../machines/factory-asks.js';
 import { type MemberEnv, envHere, envHereFor, needEnvSend, receiveEnv, receiveEnvFor } from '../machines/env-send.js';
 import { checkDrop, downloadThere, readPieceHere, receivePiece, sendPiece } from '../machines/uploads.js';
 import { placeFolder, walkFolder } from '../machines/upload-folders.js';
@@ -221,6 +223,9 @@ export const MACHINE_HANDLERS = {
   'machines.env.decide': (s, askId, choice) => needEnvSend(s).decide(askId, choice),
   'machines.env.always': (s) => needEnvSend(s).always(),
   'machines.env.forget': (s, root, factory) => needEnvSend(s).forget(root, factory),
+  'machines.typed': (s, typed, sent) => noteTyped(s, typed, sent),
+  'machines.factoryAsks.always': (s) => factoryAsksOf(s)?.always() ?? [],
+  'machines.factoryAsks.forget': (s, id) => factoryAsksOf(s)?.forget(id) ?? [],
   'machines.secrets': (s, id, on) => needMachines(s).keepSecrets(id, on),
   'machines.settingsSync': (s) => needMachines(s).settingsSync(),
   'machines.settingsSync.clear': (s) => needMachines(s).clearSettingsConflicts(),

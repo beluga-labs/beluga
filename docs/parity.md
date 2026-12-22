@@ -350,6 +350,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.env.decide` | ✓ a worktree made on a computer, in its conversation (a factory chat's too) and on the project's page: the env file names, Send Once, Don't Send, ••• › Always for This Project |
 | `machines.env.always` | ✓ Settings › Your Computers › Env files sent without asking |
 | `machines.env.forget` | ✓ Settings › Your Computers › Env files sent without asking › Ask Again |
+| `machines.typed` | – the message box: tells this computer which words you typed, before they go to a factory |
+| `machines.factoryAsks.always` | ✓ Settings › Your Computers › What factories take without asking |
+| `machines.factoryAsks.forget` | ✓ Settings › Your Computers › What factories take without asking › Ask Again |
 | `companion.phone.use` | ✓ Settings › Phone › Let your agent use this phone: Off · Ask each time · Use · Full (BLG-150) |
 | `companion.phone.pairAdb` | ✓ Settings › Phone › Connect, once the phone shows a Wireless-debugging pairing code (runs `adb pair`) |
 | `companion.phone.wifi` | ✓ Settings › Phone › Over Wi‑Fi: Use over Wi‑Fi while the phone is on a cable (turns on its Wireless debugging, reached through the link), or Turn Off (BLG-187) |

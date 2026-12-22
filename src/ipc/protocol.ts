@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Intent } from '../core/intents.js';
 import type { Action, DomainState } from '../core/store.js';
 import { decode, encode } from '../shared/codec.js';
+import { AskAck, ComputerAnswer, type ComputerAsk } from '../shared/computer-ask.js';
 import type { FactoryEvent } from '../shared/factory-events.js';
 import type { FactoryView } from '../shared/factory.js';
 
@@ -59,6 +60,8 @@ export const ClientFrame = z.discriminatedUnion('t', [
     // A member daemon's one link to a factory (BLG-1640): no domain state or actions, only the
     // factory's view of them as a snapshot and versioned change events (factory_snapshot, factory_events).
     feed: z.literal('factory').optional(),
+    // On that link: this computer answers what the member's agents there ask of it (BLG-1701).
+    asks: z.literal(1).optional(),
   }),
   z.object({ t: z.literal('call'), id, method: z.string().max(100), args: z.array(z.unknown()).max(20) }),
   z.object({
@@ -79,6 +82,9 @@ export const ClientFrame = z.discriminatedUnion('t', [
   z.object({ t: z.literal('resync') }),
   // A factory feed's member missed a version: one fresh factory_snapshot, then events from there.
   z.object({ t: z.literal('factory_resync') }),
+  // A member's computer on its factory link (BLG-1701): it has the request, and its answer.
+  z.object({ t: z.literal('member_ack'), id, state: AskAck }),
+  z.object({ t: z.literal('member_answer'), id, answer: ComputerAnswer }),
   // `id` (BLG-1467): its pong says it back, so a ping lost to a dropped link can't shift the ones after it.
   z.object({ t: z.literal('ping'), id: id.optional() }),
 ]);
@@ -107,6 +113,9 @@ export type DaemonFrame =
   // A factory feed (BLG-1640): the member's view whole at version `v`, then batches of what changed, each `v` one more.
   | { readonly t: 'factory_snapshot'; readonly v: number; readonly view: FactoryView }
   | { readonly t: 'factory_events'; readonly v: number; readonly events: readonly FactoryEvent[] }
+  // On a member's factory link (BLG-1701): an agent working for them there asks their computer, or no longer does.
+  | { readonly t: 'member_ask'; readonly id: string; readonly ask: ComputerAsk }
+  | { readonly t: 'member_ask_stop'; readonly id: string }
   // `update` (BLG-775): which side to update when a computer and your app speak different versions.
   | { readonly t: 'bye'; readonly reason: string; readonly update?: 'computer' | 'app' };
 
