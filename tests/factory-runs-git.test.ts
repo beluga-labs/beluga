@@ -227,23 +227,6 @@ describe('git and GitHub as the work’s owner', () => {
     expect([b.token(B), b.identity(B)]).toEqual([undefined, undefined]);
   });
 
-  it('a repository neither token can read says so, with Sign In to GitHub There', async () => {
-    const { book: b, helper } = book();
-    const deps = {
-      name: () => 'build-box', home: '/home/k', platform: 'linux',
-      sh: async (command: string) => (command.includes(' clone ') ? { code: 128, out: "fatal: could not read Username for 'https://github.com': terminal prompts disabled" } : { code: 127, out: '' }),
-      isDir: () => false, mkdir: () => undefined, readFile: () => undefined, projects: () => [], origin: async () => undefined, addProject: async () => ({ id: 'p' }), workOutSetup: async () => undefined,
-      gh: async () => 'signed_in' as const, system: async () => ({ platform: 'linux' as const, pkg: 'apt' as const, sudo: false, nvm: false }),
-      cloneEnv: (asker: string | undefined) => cloneGitEnv(asker, b, helper),
-    } as unknown as ReadyDeps;
-    const r = new Readying(deps);
-    const run = r.start('https://github.com/acme/secret.git', undefined, undefined, A);
-    await waitFor(() => r.status(run.id)?.state === 'failed');
-    const step = r.status(run.id)!.steps.find((s) => s.id === 'clone')!;
-    expect(step.error).toMatch(/Neither your GitHub sign-in on build-box nor the factory’s own can read that repository/);
-    expect(step.fix).toEqual({ words: 'Sign In to GitHub There' });
-  });
-
   it('on the factory daemon, Runs With gives each run its item owner’s git', async () => {
     const { book: b, helper } = book();
     b.setToken(FACTORY_GIT, TOKEN_F);

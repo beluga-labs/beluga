@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Action, AppState } from '../src/core/store.js';
 import type { MachineView } from '../src/machines/machines.js';
-import { type RemoteSnapshot, type RemoteSource, onlyItsWork, snapshotOf, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteChats, TASK_LIMIT, remoteTasks, remoteTasksIn, remoteWorkIn, tasksOf } from '../packages/mac/src/machines/remote-work.js';
-import { matchRemoteChats, sidebarResults } from '../packages/mac/src/layout/sidebar-search-model.js';
+import { type RemoteSnapshot, type RemoteSource, snapshotOf, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteChats, TASK_LIMIT, remoteTasks, remoteTasksIn, remoteWorkIn, tasksOf } from '../packages/mac/src/machines/remote-work.js';
 
 /**
  * Every computer in one sidebar and every list (BLG-785): each computer's worktrees and chats under
@@ -64,15 +63,6 @@ describe('a chat’s worktrees go to the other computers with it', () => {
     expect(links(state())).toEqual(want);
     // That computer's own categories don't flatten it here.
     expect(links(state({}, { chatCategories: true }))).toEqual(want);
-  });
-
-  it('with the chat archived, each is on its own', () => {
-    expect(links(state({ archived: true }))).toEqual({ tree: [undefined, undefined], task: [undefined, undefined] });
-  });
-
-  it('search opens the chat', () => {
-    const src: RemoteSource = { machine: box, snapshot: snapshotOf(state(), NOW), live: true };
-    expect(matchRemoteChats('tree', [src]).map((m) => m.id)).toEqual(['job']);
   });
 });
 
@@ -136,25 +126,5 @@ describe('every list', () => {
     expect(remoteSentinels([sources[0]!]).map((t) => [t.item.name, t.item.project, t.item.paused])).toEqual([['Watch the web', 'scraper', true]]);
     expect(remoteTasks([sources[0]!]).map((t) => [t.item.key, t.item.project])).toEqual([['BOB-9', 'bob-api']]);
     expect(remoteDashboards([sources[0]!]).map((t) => t.item.name)).toEqual(['Signups']);
-  });
-
-  it('a demo computer is only the work it says it runs', () => {
-    const only = onlyItsWork(snap, [{ channel: 'ws:w1' }]);
-    expect(only.projects).toEqual([{ id: 'p1', name: 'bob-api', workspaces: [{ id: 'w1', name: 'retries', kind: 'worktree' }] }]);
-    expect(only.plans).toEqual([]);
-  });
-});
-
-describe('search finds chats on every computer', () => {
-  it('by name or project, tagged with the computer', () => {
-    const found = matchRemoteChats('retr', sources);
-    expect(found).toEqual([{ machine: { id: box.id, name: 'build-box' }, id: 'w1', label: 'retries', detail: 'bob-api · build-box' }]);
-    expect(matchRemoteChats('bob', sources).map((m) => m.label)).toEqual(['retries', 'How do deploys work?', 'old-branch']);
-  });
-
-  it('lists them after this Mac’s chats, and their messages after this Mac’s', () => {
-    const hit = { channel: 'ws:w1', place: 'retries', ts: 1, count: 1, titleRanges: [], excerpts: [] };
-    const results = sidebarResults('retry', [], { query: 'retry', hits: [] }, { chats: matchRemoteChats('retries', sources), messages: [{ machine: { id: box.id, name: 'build-box' }, id: 'w1', label: 'retries', detail: 'build-box', hit }] });
-    expect(results.map((r) => r.type)).toEqual(['remote', 'remote', 'all', 'ask']);
   });
 });

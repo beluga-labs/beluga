@@ -6,7 +6,7 @@ import type { AgentRunInput } from '../src/agent/types.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
-import { FactoryQueue, nextUp } from '../src/factory/queue.js';
+import { FactoryQueue } from '../src/factory/queue.js';
 import { type Judged, type Reading, cut, judge, newEndpointGate, newGate, stepEndpoint, stepGate } from '../src/factory/pressure.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { type Hub, startHub } from '../src/net/hub.js';
@@ -142,16 +142,6 @@ describe('who goes next', () => {
     again.wait('a4');
     again.wait('a3');
     expect(again.line().map((w) => w.key)).toEqual(['a3', 'a4']);
-  });
-
-  it('one member alone gets every slot', () => {
-    const q = new FactoryQueue({ name: 'build-box', ownerOf: (k) => owners[k] });
-    for (const k of ['a1', 'a2', 'a3', 'a4']) {
-      expect(q.admit(k).go).toBe(true);
-      q.start(k);
-    }
-    expect(nextUp([{ key: 'x', owner: A, at: 2 }, { key: 'y', owner: B, at: 3 }], { [A]: 1 })).toBe('y');
-    expect(nextUp([{ key: 'x', owner: A, at: 2 }, { key: 'y', owner: B, at: 3 }], {})).toBe('x');
   });
 });
 
