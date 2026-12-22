@@ -497,7 +497,9 @@ has a card with its exact input. An Always is kept only for a tool that its serv
 that is the server's word; it ends when the server's settings change. An input that gives the path of a key, a sign-in or a `.env` file is refused
 without an ask. Beluga's own MCP server is never offered. In Chrome, one Allow gives the message's agent
 your signed-in browser for an hour at most, on http and https pages, without the tools that read a
-page's cookies, network log or files. A web page or a message that a tool returns may hold instructions:
+page's cookies, network log or files. That Allow covers pictures of the pages too, and the card says so.
+Your computer checks each picture's kind by its bytes, limits its size, and counts it in what one message
+may take. Nothing in a picture is left out: it shows what the page shows. A web page or a message that a tool returns may hold instructions:
 the agent is told that it is data.
 
 **Slack tokens.** When an admin connects the team's Slack app, the app's tokens go to the factory,

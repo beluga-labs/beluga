@@ -17,7 +17,7 @@ import { type AskAck, type ComputerAnswer, ComputerAsk, type ComputerWant, type 
 import { redactSecrets, redactTokens } from '../shared/steps.js';
 import { isEnvFileName } from '../workspaces/env.js';
 import { git } from '../workspaces/git.js';
-import { answerText, callShown, chromePageRefused, foundText, inputShown, namesSecret, offered, pathsIn, serverLabel, toolLabel } from './asked-tools.js';
+import { callShown, chromePageRefused, foundText, inputShown, namesSecret, offered, pathsIn, serverLabel, toolAnswer, toolLabel } from './asked-tools.js';
 import { refusedOnThisMac } from './env-send.js';
 import type { FactoryChat, FactoryChats } from './factory-chats.js';
 
@@ -149,6 +149,8 @@ const Kept = z.object({ v: z.literal(1), always: z.array(Always).max(1000) });
 
 const refused = (text: string): ComputerAnswer => ({ state: 'refused', text });
 const sent = (text: string): ComputerAnswer => ({ state: 'sent', text });
+/** What an answer takes of a message's limit: its pictures as they cross the link. */
+const sizeOf = (a: ComputerAnswer): number => Buffer.byteLength(a.text) + (a.pictures ?? []).reduce((sum, p) => sum + p.data.length, 0);
 const SECRET = `Refused: keys, sign-ins, .env files, git’s own files and Beluga’s folder never leave ${THIS_COMPUTER} this way. Nobody was asked. Go on without it.`;
 const BUSY = 'Other requests wait for the user’s answer. Go on, and ask again later.';
 const NOT_THERE = 'There is no file or folder there that can be sent.';
@@ -245,7 +247,10 @@ export class FactoryAsks {
     try {
       const over = this.count(factory, chat, turn, 1, 0);
       answer = over ?? (await this.decide(want, { factory, chat, turn, signal: stop.signal, asking: () => reply.ack('asking') }));
-      if (answer.state === 'sent') answer = this.count(factory, chat, turn, 0, Buffer.byteLength(answer.text)) ?? answer;
+      if (answer.state === 'sent') {
+        answer = this.withRoom(answer, factory, chat, turn);
+        answer = this.count(factory, chat, turn, 0, sizeOf(answer)) ?? answer;
+      }
     } catch (err) {
       this.deps.log?.(`factory asks: ${err instanceof Error ? err.message : String(err)}`);
       answer = refused('That could not be read there.');
@@ -262,6 +267,12 @@ export class FactoryAsks {
     if (want.kind === 'projects') return this.projects(job);
     if (want.kind === 'find' || want.kind === 'tool') return this.tool(want, job);
     return want.kind === 'read' ? this.read(want, job) : this.command(want, job);
+  }
+
+  /** Without its pictures when they are more than this message has left: its text still goes. */
+  private withRoom(answer: ComputerAnswer, factory: string, chat: string, turn: FactoryChat): ComputerAnswer {
+    if (!answer.pictures || this.spentOf(factory, chat, turn).bytes + sizeOf(answer) <= PER_MESSAGE.bytes) return answer;
+    return sent(`${answer.text}\n[images left out: this message’s agent has taken almost as much from that computer as one message allows. The user’s next message allows more.]`);
   }
 
   /** Count what a message's agent took; past its limit, why it gets no more. */
@@ -430,7 +441,7 @@ export class FactoryAsks {
     if (no) return no;
     const late = AbortSignal.timeout(TOOL_SECONDS * 1000);
     try {
-      return sent(answerText(await own.call(mentioned, chrome, tool, want.input, AbortSignal.any([job.signal, late]))));
+      return { state: 'sent', ...toolAnswer(await own.call(mentioned, chrome, tool, want.input, AbortSignal.any([job.signal, late])), want.pictures === true) };
     } catch (err) {
       if (late.aborted) return refused(`The tool did not answer in ${TOOL_SECONDS} s. It may still have done it: check before you call it again.`);
       // Its own words may hold an address or a key: to this computer's log, not to the factory.
@@ -449,7 +460,7 @@ export class FactoryAsks {
     return this.confirm(`tool ${tool.name} ${shown}`, job, {
       title: `The agent on ${name} wants to use ${label} of your ${server}`,
       detail: callShown(tool, input),
-      why: `It runs on ${THIS_COMPUTER}, signed in as you. Its answer goes to your chat there, for everyone on ${name} who can open it.${secret ? ' It names a key, a sign-in or a .env file.' : ''}${covers ? ` ${server} says it only reads. Always covers this tool, whatever it is asked for.` : ''}`,
+      why: `It runs on ${THIS_COMPUTER}, signed in as you. Its answer, with any pictures in it, goes to your chat there, for everyone on ${name} who can open it.${secret ? ' It names a key, a sign-in or a .env file.' : ''}${covers ? ` ${server} says it only reads. Always covers this tool, whatever it is asked for.` : ''}`,
       ...(covers ? { project: label } : {}),
       factory: { id: job.factory, name, chat: job.chat },
     }, covers ? { root: '', project: server, tool: tool.name, setup: tool.setup } : undefined);
@@ -467,7 +478,7 @@ export class FactoryAsks {
     const no = await this.confirm('chrome', job, {
       title: `The agent on ${name} wants to use your Chrome`,
       detail: callShown(tool, input),
-      why: `Allow lets it open, read, click and type on web pages, signed in as you, for the rest of your message’s work and at most an hour. What it reads goes to your chat there, for everyone on ${name} who can open it. Stop ends it.`,
+      why: `Allow lets it open, read, click and type on web pages, signed in as you, for the rest of your message’s work and at most an hour. What it reads, and pictures of the pages, go to your chat there, for everyone on ${name} who can open it. Stop ends it.`,
       factory: { id: job.factory, name, chat: job.chat },
     }, undefined);
     if (!no) this.keepSpent(job.factory, job.chat, job.turn, { ...this.spentOf(job.factory, job.chat, job.turn), chromeAt: now() });

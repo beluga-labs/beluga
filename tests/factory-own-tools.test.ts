@@ -6,13 +6,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { OwnTool, OwnTools } from '../src/agent/own-tools.js';
 import { closeAllKeptSessions } from '../src/agent/runtime/claude/kept-sessions.js';
 import { ClaudeOwnTools, type ToolsSession } from '../src/agent/runtime/claude/own-tools.js';
+import { userComputerToolDef } from '../src/agent/user-computer-tool.js';
+import { PictureReaders } from '../src/agent/runtime/reads-pictures.js';
 import type { Session } from '../src/core/session.js';
 import { userComputerOf } from '../src/core/user-computer.js';
+import { encodeImage } from '../src/image/shrink.js';
 import { MemberAsks, attachMemberAsks } from '../src/factory/ask-member.js';
 import { chromePageRefused, inputShown } from '../src/machines/asked-tools.js';
 import { type AskCard, FactoryAsks } from '../src/machines/factory-asks.js';
 import { FactoryChats } from '../src/machines/factory-chats.js';
-import type { ComputerWant } from '../src/shared/computer-ask.js';
+import { ComputerAnswer, type ComputerWant, MAX_PICTURE_BYTES } from '../src/shared/computer-ask.js';
 
 /** A member's own tools for an agent on a factory (BLG-1703): their accounts only, and only with their yes. */
 
@@ -33,11 +36,12 @@ function computer(account: string, answer: 'yes' | 'no' | 'project' = 'yes') {
   const calls: { tool: string; input: unknown }[] = [];
   const say = { answer };
   const at = { setup: 'work account' };
+  const shot = { data: 'x' };
   const own: OwnTools = {
     list: async () => ({ tools: [{ ...slack(READ, true), ...at }, slack(POST, false), ...['navigate', 'read_page', 'javascript_tool', 'browser_batch'].map(chrome)], without: [{ server: 'figma', status: 'needs-auth' }] }),
     call: async (_projects, _chrome, tool, input) => {
       calls.push({ tool: tool.name, input });
-      return { content: [{ type: 'text', text: `as ${account}` }, { type: 'image', data: 'x' }] };
+      return { content: [{ type: 'text', text: `as ${account}` }, { type: 'image', data: shot.data, mimeType: 'image/svg+xml' }] };
     },
   };
   const asks = new FactoryAsks({
@@ -54,10 +58,10 @@ function computer(account: string, answer: 'yes' | 'no' | 'project' = 'yes') {
     now: () => clock.now,
   });
   let n = 0;
-  const ask = (want: ComputerWant, factory = BOX): Promise<{ state: string; text: string }> =>
+  const ask = (want: ComputerWant, factory = BOX): Promise<ComputerAnswer> =>
     new Promise((answered) => asks.port(factory).heard(`r${++n}`, { chat: CHAT, want }, { ack: () => undefined, answer: answered }));
   const use = (tool: string, input: Record<string, unknown> = {}, factory = BOX) => ask({ kind: 'tool', tool, input }, factory);
-  return { asks, chats, cards, calls, say, clock, at, ask, use };
+  return { asks, chats, cards, calls, say, clock, at, shot, ask, use };
 }
 
 describe('a chat two members write in', () => {
@@ -74,7 +78,8 @@ describe('a chat two members write in', () => {
       });
     }
     let run: { member: string; signal: AbortSignal } | undefined;
-    const session = { host: { memberRun: () => run }, store: { dispatch: () => undefined } } as unknown as Session;
+    let runtime = 'opencode';
+    const session = { host: { memberRun: () => run, runModel: () => ({ runtime }) }, store: { dispatch: () => undefined } } as unknown as Session;
     attachMemberAsks(session, links);
     const as = (member: string) => {
       run = { member, signal: new AbortController().signal };
@@ -83,17 +88,23 @@ describe('a chat two members write in', () => {
     const post: ComputerWant = { kind: 'tool', tool: POST, input: { text: 'hi' } };
     const made = () => [ada.calls.length, bo.calls.length];
 
-    expect(await as('ada')(post)).toContain('as ada@slack');
+    expect((await as('ada')(post)).text).toContain('as ada@slack');
     expect(made()).toEqual([1, 0]);
     const bos = as('bo');
-    expect(await bos(post)).toContain('as bo@slack');
+    expect((await bos(post)).text).toContain('as bo@slack');
     expect(made()).toEqual([1, 1]);
+    // A picture is in what the tool gives the model, once the run's model reads them.
+    bo.shot.data = encodeImage({ width: 1, height: 1, data: new Uint8Array(4) }, 'png').toString('base64');
+    const seen = async () => (await userComputerToolDef(bos).handler({ tool: POST, input: { text: 'hi' } }, {})).content.map((x) => x.type);
+    expect(await seen()).toEqual(['text']);
+    runtime = 'claude';
+    expect(await seen()).toEqual(['text', 'image']);
     // Somebody else wrote in that turn: it is no longer only Bo's.
     run = undefined;
     await bos(post);
     // A schedule's or a sentinel's turn has no member, so it has no such tool.
     expect(userComputerOf(session, CHAT)).toBeUndefined();
-    expect(made()).toEqual([1, 1]);
+    expect(made()).toEqual([1, 3]);
   });
 });
 
@@ -162,6 +173,36 @@ describe('a tool of yours', () => {
     expect(c.cards).toHaveLength(3);
   });
 
+  it('sends a picture only when asked for one, made small enough, until the message has no room left', async () => {
+    const c = computer('ada');
+    c.chats.said(BOX, CHAT, []);
+    const page = 'mcp__claude-in-chrome__read_page';
+    const look = () => c.ask({ kind: 'tool', tool: page, input: {}, pictures: true });
+    // Noise, as a PNG can't make it smaller.
+    let seed = 1;
+    const noise = (side: number) => encodeImage({ width: side, height: side, data: Uint8Array.from({ length: side * side * 4 }, (_, i) => (i % 4 === 3 ? 255 : (seed = (seed * 48271) % 2147483647) & 255)) }, 'png');
+    c.shot.data = noise(64).toString('base64');
+    expect((await c.use(page)).pictures).toBeUndefined();
+    // Its kind is what its bytes say, whatever its server called it.
+    expect((await look()).pictures).toEqual([{ mime: 'image/png', data: c.shot.data }]);
+    c.shot.data = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64');
+    expect((await look()).pictures).toBeUndefined();
+    const big = noise(700);
+    expect(big.length).toBeGreaterThan(MAX_PICTURE_BYTES);
+    c.shot.data = big.toString('base64');
+    const small = await look();
+    expect(small.pictures?.[0]?.mime).toBe('image/jpeg');
+    // The factory takes what is sent.
+    expect(ComputerAnswer.safeParse(small).success).toBe(true);
+    // Nearly 1 MB each: past the message's 20 MB the text still comes, without its picture.
+    c.shot.data = Buffer.concat([noise(64), Buffer.alloc(MAX_PICTURE_BYTES - 64 * 1024)]).toString('base64');
+    let last = await look();
+    for (let n = 0; n < 30 && last.pictures; n++) last = await look();
+    expect([last.state, last.pictures]).toEqual(['sent', undefined]);
+    expect(last.text).toContain('as ada');
+    expect((await c.use(page)).state).toBe('sent');
+  });
+
   it('Chrome opens web pages only', () => {
     const refused = (url: string): boolean => chromePageRefused('mcp__claude-in-chrome__navigate', { url });
     expect(['https://a.b/c?d=1', 'github.com/x', 'localhost:3000', 'back'].filter(refused)).toEqual([]);
@@ -173,6 +214,30 @@ describe('a tool of yours', () => {
     const shown = inputShown({ text: `a\u202eb${' '.repeat(200)}c` });
     expect(shown).toContain('\\u{202e}');
     expect(shown).toContain('[200 spaces]');
+  });
+});
+
+describe('whether a run’s model reads pictures', () => {
+  it('is its server’s word, else whether it takes one, and no when nothing is known', async () => {
+    const answers: Record<string, [number, unknown]> = {
+      'http://ollama/api/show': [200, { capabilities: ['completion', 'vision'] }],
+      'http://text/api/show': [200, { capabilities: ['completion'] }],
+      'http://llama/props?model=m': [200, { modalities: { vision: false } }],
+      'http://vllm/v1/chat/completions': [200, {}],
+      'http://plain/v1/chat/completions': [400, { error: 'not a multimodal model' }],
+      'http://busy/v1/chat/completions': [503, {}],
+    };
+    const fetched = (async (url: string) => {
+      const [status, body] = answers[url] ?? [404, {}];
+      return new Response(JSON.stringify(body), { status });
+    }) as unknown as typeof fetch;
+    const readers = new PictureReaders({ fetch: fetched });
+    const local = (baseUrl: string, runtime = 'local') => readers.reads({ runtime, target: { label: 'x', baseUrl, model: 'm', ...(baseUrl.endsWith('/v1') ? { format: 'openai' as const } : {}) } });
+    expect(await Promise.all(['http://ollama', 'http://text', 'http://llama/v1', 'http://vllm/v1', 'http://plain/v1', 'http://busy/v1', 'http://away'].map((u) => local(u)))).toEqual([true, false, false, true, false, false, false]);
+    // Busy is not an answer: it is asked again.
+    answers['http://busy/v1/chat/completions'] = [200, {}];
+    expect(await local('http://busy/v1')).toBe(true);
+    expect(await Promise.all([readers.reads({ runtime: 'claude', model: 'opus' }), readers.reads({ runtime: 'opencode' }), readers.reads({ runtime: 'codex', model: 'local:x/m' }), local('http://ollama', 'codex')])).toEqual([true, false, false, false]);
   });
 });
 

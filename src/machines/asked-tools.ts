@@ -4,8 +4,9 @@ import type { OwnTool, OwnToolList } from '../agent/own-tools.js';
 import { mentionsSecret } from '../agent/policy.js';
 import { expandPath } from '../core/remote-work.js';
 import type { AppToolResult } from '../shared/mcp-apps.js';
-import { MAX_TOOL_ANSWER_CHARS } from '../shared/computer-ask.js';
+import { type AnswerPicture, MAX_TOOL_ANSWER_CHARS } from '../shared/computer-ask.js';
 import { redactSecrets, redactTokens } from '../shared/steps.js';
+import { pictureToSend } from './asked-pictures.js';
 
 /**
  * Your own tools as a factory's agent finds and calls them (BLG-1703): the words it reads, the words
@@ -131,15 +132,34 @@ function decoded(text: string): string {
 /** Its words name a key, a sign-in or a .env file (a message may): asked for each time. */
 export const namesSecret = (input: Readonly<Record<string, unknown>>): boolean => strings(input).some((s) => mentionsSecret(s));
 
-/** A tool's answer as text: known keys and tokens left out, and what isn't text said. */
-export function answerText(result: AppToolResult): string {
-  const parts = result.content.map((c) => {
-    if (typeof c.text === 'string') return c.text;
-    const inside = (c.resource as { text?: unknown } | undefined)?.text;
-    if (typeof inside === 'string') return inside;
-    return c.type === 'resource_link' && typeof c.uri === 'string' ? c.uri : `[${c.type} left out: only text is sent]`;
-  });
+/** A picture in a tool's answer, on its own or in a resource: its base64. */
+function pictureIn(c: AppToolResult['content'][number]): string | undefined {
+  if (c.type === 'image') return typeof c.data === 'string' ? c.data : '';
+  const inside = c.resource as { mimeType?: unknown; blob?: unknown } | undefined;
+  return typeof inside?.blob === 'string' && typeof inside.mimeType === 'string' && inside.mimeType.startsWith('image/') ? inside.blob : undefined;
+}
+
+/**
+ * A tool's answer to send: its text with known keys and tokens left out, what isn't text said, and
+ * its pictures when the run's model reads them (`withPictures`). What a picture shows can't be left out.
+ */
+export function toolAnswer(result: AppToolResult, withPictures: boolean): { readonly text: string; readonly pictures?: readonly AnswerPicture[] } {
+  const { parts, pictures } = result.content.reduce<{ readonly parts: readonly string[]; readonly pictures: readonly AnswerPicture[] }>(
+    (said, c) => {
+      const add = (text: string) => ({ ...said, parts: [...said.parts, text] });
+      if (typeof c.text === 'string') return add(c.text);
+      const inside = (c.resource as { text?: unknown } | undefined)?.text;
+      if (typeof inside === 'string') return add(inside);
+      const data = withPictures ? pictureIn(c) : undefined;
+      if (data !== undefined) {
+        const picture = pictureToSend(data, said.pictures);
+        return typeof picture === 'string' ? add(`[image left out: ${picture}]`) : { parts: [...said.parts, `[image ${said.pictures.length + 1}]`], pictures: [...said.pictures, picture] };
+      }
+      return add(c.type === 'resource_link' && typeof c.uri === 'string' ? c.uri : `[${c.type} left out: only text is sent]`);
+    },
+    { parts: [], pictures: [] },
+  );
   const text = redactSecrets(parts.join('\n') || (result.structuredContent !== undefined ? JSON.stringify(result.structuredContent) : '') || '(no answer)');
   const kept = text.length > MAX_TOOL_ANSWER_CHARS ? `${text.slice(0, MAX_TOOL_ANSWER_CHARS)}\n[cut: ${text.length} characters in all]` : text;
-  return result.isError ? `The tool failed:\n${kept}` : kept;
+  return { text: result.isError ? `The tool failed:\n${kept}` : kept, ...(pictures.length ? { pictures } : {}) };
 }
