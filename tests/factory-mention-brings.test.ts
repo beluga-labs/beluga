@@ -17,6 +17,8 @@ import { BringCourier } from '../src/machines/bring-courier.js';
 import { mentionedProjects } from '../src/machines/bring-mentioned.js';
 import { MachineDoor } from '../src/machines/door.js';
 import type { Machines } from '../src/machines/machines.js';
+import { attachMachines } from '../src/machines/registry.js';
+import type { PlaceMention } from '../src/shared/place-mentions.js';
 import { attachCloneEnv, hostReadyDeps, readyingOf } from '../src/machines/ready.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
@@ -215,6 +217,33 @@ describe('a factory chat that @mentions a project of the sender’s computer', (
   });
 });
 
+describe('a message that @mentions a place', () => {
+  it('its agent reads what the place is: from here, or as the sender’s computer sent it', { timeout: 30_000 }, async () => {
+    const f = await factory([repo('ratel', path.join(base, 'there', 'ratel'))]);
+    const box = { id: 'f'.repeat(16), kind: 'factory', name: 'lucebox', platform: 'linux', online: true, factoryId: 'f'.repeat(64) };
+    attachMachines(f.session, { places: () => [{ id: 'here', kind: 'here', name: 'studio', platform: 'macos', online: true }, box], list: () => [] } as unknown as Machines);
+    f.session.store.dispatch({ type: 'factories', factories: [{ id: box.factoryId, name: 'lucebox', you: { signIns: ['claude'] }, runners: [{ id: 'q', kind: 'local', endpoint: 'http://127.0.0.1:1', model: 'qwen3', label: 'Qwen' }] }] as never });
+    const chat = await f.newChat('@lucebox run the tests', [], 'ratel');
+    await waitFor(() => f.runs.length === 1, 10_000);
+    const got = f.runs[0]!.prompt;
+    expect(got).toContain('@lucebox run the tests');
+    expect(got).toContain(`<place mention="@lucebox" name="lucebox" kind="factory" id="${box.id}" online="yes" local_models="qwen3" runs_with="the user’s own Claude"/>`);
+    // The chat stays where it is, and its line is only what was written.
+    expect(f.lines()).toContain('@lucebox run the tests');
+
+    const laptop: PlaceMention = { tag: 'ThisMac', id: 'a'.repeat(16), name: 'kay"s <Mac>', kind: 'computer', online: true };
+    HANDLERS['session.submit'](f.session, 'copy it to @ThisMac', { channel: `ws:${chat.id}`, places: [laptop] });
+    await waitFor(() => f.runs.length === 2, 10_000);
+    expect(f.runs[1]!.prompt).toContain('<place mention="@ThisMac" name="kay s Mac" kind="computer"');
+    // Words an app posted don't say where you want something run.
+    f.session.askFromApp('run it on @lucebox', `ws:${chat.id}`, 'app');
+    await waitFor(() => f.runs.length === 3, 10_000);
+    f.session.submit('thanks', { channel: `ws:${chat.id}` });
+    await waitFor(() => f.runs.length === 4, 10_000);
+    for (const r of f.runs.slice(2)) expect(r.prompt).not.toContain('<place ');
+  });
+});
+
 describe('what the sender’s computer says', () => {
   it('only projects the words tag', () => {
     const names = ['transkribe', 'app', 'mia'];
@@ -231,22 +260,25 @@ describe('what the sender’s computer says', () => {
       const link = Object.assign(new EventEmitter(), { isOpen: true, out: [] as string[], send(t: string) { this.out.push(t); }, close() { this.isOpen = false; } });
       const screen = Object.assign(new EventEmitter(), { OPEN: 1, readyState: 1, send() {}, close() {} });
       const machines = { book: { get: () => ({ name: 'lucebox', ...(kind ? { kind } : {}) }) }, drives: () => true, openLink: async () => link } as unknown as Machines;
-      const door = new MachineDoor(machines, { mentioned: (t) => mentionedProjects(t, { projects: () => [{ name: 'transkribe', root: mine }], friends: () => [], offer: async () => ({ offer }) }), offered: (id, ids) => followed.push(id, ...ids) });
+      const door = new MachineDoor(machines, { mentioned: (t) => mentionedProjects(t, { projects: () => [{ name: 'transkribe', root: mine }], friends: () => [], offer: async () => ({ offer }) }), offered: (id, ids) => followed.push(id, ...ids), places: (t, on) => (t.includes('@ThisMac') ? [{ tag: 'ThisMac', id: 'here', name: on, kind: 'computer', online: true }] : []) });
       door.open('0123456789abcdef', screen as never, { t: 'hello', token: 't', caps: [] } as never);
       await waitFor(() => link.out.length === 1);
       link.emit('message', encodeFrame({ t: 'welcome', clientId: 'x', version: '1', ipc: 1, snapshot: {} as never, seq: 0, clients: 1 }));
       const say = (id: string, method: string, args: unknown[]): void => void screen.emit('message', Buffer.from(encodeFrame({ t: 'call', id, method, args } as never)), false);
       say('1', 'workspaces.startChat', ['chats', ASK]);
       say('2', 'session.submit', ['then this', { channel: 'ws:a' }]);
+      say('3', 'session.submit', ['on @ThisMac', { channel: 'ws:a' }]);
       const calls = (): unknown[][] => link.out.map((t) => parseClientFrame(t)).flatMap((x) => (x?.t === 'call' ? [[...x.args]] : []));
-      await waitFor(() => calls().length === 2);
+      await waitFor(() => calls().length === 3);
       door.closeAll('done');
       return calls();
     };
-    expect(await sent('factory')).toEqual([['chats', ASK, null, { bring: [{ name: 'transkribe', origin: 'https://github.com/acme/transkribe.git', offer }] }], ['then this', { channel: 'ws:a' }]]);
+    // A place goes with the words to any computer, as it's known here.
+    const place = ['on @ThisMac', { channel: 'ws:a', places: [{ tag: 'ThisMac', id: 'here', name: '0123456789abcdef', kind: 'computer', online: true }] }];
+    expect(await sent('factory')).toEqual([['chats', ASK, null, { bring: [{ name: 'transkribe', origin: 'https://github.com/acme/transkribe.git', offer }] }], ['then this', { channel: 'ws:a' }], place]);
     // Only now, and only that factory, is asked whether it needs it.
     expect(followed).toEqual(['0123456789abcdef', offer.id]);
-    expect(await sent()).toEqual([['chats', ASK], ['then this', { channel: 'ws:a' }]]);
+    expect(await sent()).toEqual([['chats', ASK], ['then this', { channel: 'ws:a' }], place]);
     expect(followed).toHaveLength(2);
   });
 });

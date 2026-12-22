@@ -62,6 +62,7 @@ import { MentionHighlighter } from './MentionHighlighter.js';
 import { useSuggestions } from './Suggestions.js';
 import { useChatMentions, useMentionWorld, worktreeOf } from './Mention.js';
 import { taggableProjects } from './mentions.js';
+import { offeredPlaces } from '../machines/use-place-tags.js';
 import { useSkills } from './use-skills.js';
 import { BELUGA_COMMAND_NAMES } from './command-chip.js';
 import { caretAfterDraw, useDraftChips } from './draft-chips.js';
@@ -507,6 +508,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             projects: taggableProjects(state.projects, factoryHere ? home.store.getState().projects : []),
             ...(wsId ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${shareNameOf(wsId)}/${dir}`] } : {}),
             ...(mentionWorld.tasks ? { tasks: mentionWorld.tasks } : {}),
+            ...(mentionWorld.places ? { places: offeredPlaces(mentionWorld.places, machine) } : {}),
             chats,
             skills,
             skillsOn,
@@ -515,7 +517,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             // This chat's keys first (BLG-965): "@" puts `$NAME` in the words, a chip.
             ...(keys.chatKeys.length ? { keys: keys.chatKeys } : {}),
           })),
-    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint, factoryHere, home],
+    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, mentionWorld.places, machine, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint, factoryHere, home],
   );
   const sug = useSuggestions(suggestions, buffer, (picked) => accept(picked));
 
