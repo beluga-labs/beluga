@@ -638,7 +638,7 @@ export function buildThreadsAppend(opts: { readonly worktree?: boolean; readonly
 
 /**
  * How a run with the chat tools uses them. It only reaches runs that have them. Named here because some agents list a tool only after a search.
- * `selfControl`: the run also merges worktrees and sets Full Autopilot (your own runs: core/chat-links/self-control.ts).
+ * `selfControl`: the run also merges worktrees, sets Full Autopilot and puts chats away (your own runs: core/chat-links/self-control.ts).
  */
 export function buildChatSendAppend(opts: { readonly selfControl?: boolean } = {}): string {
   return [
@@ -649,7 +649,10 @@ export function buildChatSendAppend(opts: { readonly selfControl?: boolean } = {
     'Sends between your user\'s own chats have no rate limit. When a send is refused with hop_limit, chain_limit or target_rate, stop sending and end your turn.',
     'When the user asks you to settle this chat, call settle_chat before your final answer. The chat settles when your turn ends. Never settle it on your own decision.',
     ...(opts.selfControl
-      ? ['You act for the user in Beluga, as they do in the app: merge_worktree merges a worktree into its main folder (push: true also pushes main), and set_autopilot turns Full Autopilot on or off in a chat. Use them when the user asks, or when the work you were given says to ship.']
+      ? [
+        'You act for the user in Beluga, as they do in the app: merge_worktree merges a worktree into its main folder (push: true also pushes main), and set_autopilot turns Full Autopilot on or off in a chat. Use them when the user asks, or when the work you were given says to ship.',
+        'archive_chat, restore_chat and delete_chat work on any chat or worktree of the user on this computer, whatever started it (the board, a plan, a thread, the user). To clean up, archive. Delete only when the user asks for a delete. Never remove a worktree folder by hand, and never tell the user to.',
+      ]
       : []),
   ].join('\n');
 }

@@ -1307,6 +1307,10 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   // only a person's to turn on for an external agent (external/coverage.ts). merge_worktree is an external tool
   // of its own, under its grant, so it is not named here.
   set_autopilot: 'chat_only',
+  // Any chat of yours put away from your own agent's chat (core/chat-links/put-away.ts): an external agent has archive_worktree, under its grant.
+  archive_chat: 'chat_only',
+  restore_chat: 'chat_only',
+  delete_chat: 'chat_only',
   // Your own runs archive and delete tasks without a card. An external agent has task_archive and task_remove, under its grant.
   task_delete: 'chat_only',
   // Your own MCP servers, and a sign-in to one opened in your browser (BLG-353): for your own agent's runs only.

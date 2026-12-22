@@ -931,6 +931,12 @@ export interface ChatTools {
   merge?(ref: string | undefined, opts: { readonly push?: boolean }): Promise<string>;
   /** Full Autopilot on or off in a chat of yours (none: this run's own). Your own runs only. */
   autopilot?(on: boolean, ref?: string): string;
+  /** Archive any chat or worktree of yours, whatever started it (core/chat-links/put-away.ts). `stop`: also when it works. Your own runs only. */
+  archive?(ref: string, opts: { readonly stop?: boolean }): Promise<string>;
+  /** Bring an archived chat or worktree of yours back. Your own runs only. */
+  restore?(ref: string): Promise<string>;
+  /** Delete one for good. Work it would lose refuses it, unless `discard`. Your own runs only. */
+  remove?(ref: string, opts: { readonly stop?: boolean; readonly discard?: boolean }): Promise<string>;
 }
 
 /** A preview checked before it's shown (preview/check.ts): whether it draws, in words, and where its picture is. */
