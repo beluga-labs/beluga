@@ -153,7 +153,7 @@
 }
 .slider {
   display: grid;
-  grid-template-columns: 150px 1fr 28px;
+  grid-template-columns: 150px 1fr 48px;
   align-items: center;
   gap: 10px;
 }

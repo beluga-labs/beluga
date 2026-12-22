@@ -242,6 +242,10 @@ test('Rename…, How Much Runs at Once, and the factory’s own models: each sav
   await limits.getByRole('radio', { name: /^Busy/ }).check();
   await limits.getByRole('button', { name: 'Save' }).click();
   await expect(limits).toHaveCount(0);
+  // Kept as picked, not found by the factory again.
+  await row(pane, 'How Much Runs at Once').getByRole('button', { name: 'Change…' }).click();
+  await expect(limits.getByRole('radio', { name: /^Busy/ })).toBeChecked();
+  await limits.getByRole('button', { name: 'Close' }).click();
   await expect(row(pane, 'How Much Runs at Once')).toContainText('8 at once, 3 for each person');
 
   // Own Models › Add…: a local model and a port to look at, both listed at once; the model removed from the pane.

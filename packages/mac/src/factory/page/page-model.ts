@@ -51,8 +51,11 @@ export const LIMIT_PRESETS = [
   { id: 'busy', label: 'Busy', detail: 'A big server: many runs at once.', running: 8, perMember: 3 },
 ] as const;
 
-/** The preset these limits are, or none (a slider moved them). */
-export const presetOf = (limits: FactoryView['limits']): string | undefined => LIMIT_PRESETS.find((p) => p.running === limits.running && p.perMember === limits.perMember)?.id;
+/** The factory finds the number by itself (its default), and says what it is now in `running`. */
+export const autoLimits = (limits: FactoryView['limits']): boolean => (limits.mode ?? 'auto') === 'auto';
+
+/** The preset these limits are, or none (a slider moved them, or the factory finds the number). */
+export const presetOf = (limits: FactoryView['limits']): string | undefined => (autoLimits(limits) ? undefined : LIMIT_PRESETS.find((p) => p.running === limits.running && p.perMember === limits.perMember)?.id);
 
 /** The invite a teammate gets in a DM: its link (the card) and its code. */
 export const inviteMessage = (factoryName: string, link: string, code: string): string => `Join ${factoryName}, our factory: ${link} (or the code ${code})`;
