@@ -88,7 +88,8 @@ describe('a factory item on a local model', () => {
     hub = await startHub({ keys });
     const store = new Store(initialState('test', 'ask'));
     const inputs: AgentRunInput[] = [];
-    const session = new Session({
+    const on: unknown[] = [];
+    const session: Session = new Session({
       zoom: async () => ({ ok: true, message: '' }),
       copy: async () => undefined,
       client: new PeerClient({ url: `ws://127.0.0.1:${hub.port}`, keys, profile: { name: 'lucebox', shares: [], agent: true }, reconnect: false }),
@@ -98,7 +99,7 @@ describe('a factory item on a local model', () => {
       requestTimeoutMs: 2000,
       agentTimeoutMs: 20_000,
       downloadDir: path.join(root, 'downloads'),
-      createAgent: () => ({ run: async (input) => (inputs.push(input), 'I am qwen.') }),
+      createAgent: () => ({ run: async (input) => (inputs.push(input), on.push(session.host.runModel('ws:chat-picked')), 'I am qwen.') }),
     });
     session.start();
     sessions.push(session);
@@ -112,6 +113,7 @@ describe('a factory item on a local model', () => {
     expect(inputs[0]!.place?.agent).toMatchObject({ runtime: 'local', model: MODEL });
     expect(inputs[0]!.model).toBe(MODEL);
     expect(inputs[0]!.localTarget).toEqual(target);
+    expect(on).toEqual([{ runtime: 'local', target, model: MODEL }]);
     // One that names a local model the factory doesn't have: refused, with why, never run on Claude.
     session.host.attachLocalRuns(() => {
       throw new RunsWithWait('qwen isn’t one of lucebox’s local models any more. Pick another one.');

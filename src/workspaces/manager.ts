@@ -2315,12 +2315,12 @@ export class WorkspaceManager {
   /**
    * Remove the worktrees Claude Code sub-agents left behind that have no uncommitted
    * changes. Their branches stay, so nothing committed is lost; anything with
-   * uncommitted work is kept.
+   * uncommitted work is kept. → the ids of the removed ones, and how many stayed.
    */
-  async cleanAgentWorktrees(projectId: string): Promise<{ removed: number; kept: number }> {
+  async cleanAgentWorktrees(projectId: string): Promise<{ removed: readonly string[]; kept: number }> {
     const project = this.list.find((p) => p.id === projectId);
     if (!project) throw new WorkspaceError('That project is gone');
-    let removed = 0;
+    const removed: string[] = [];
     let kept = 0;
     for (const ws of project.workspaces.filter((w) => !w.archived && worktreeOrigin(w) === 'agent')) {
       if (ws.status?.changed !== 0) {
@@ -2329,7 +2329,7 @@ export class WorkspaceManager {
       }
       try {
         await removeWorktreeKeepingBranch(project.root, ws.path, false);
-        removed++;
+        removed.push(ws.id);
       } catch {
         kept++;
       }

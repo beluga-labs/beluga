@@ -104,6 +104,7 @@ import { buildWritingStyleAppend } from '../shared/writing-style.js';
 import { experimentOn } from '../shared/experiments.js';
 import { BELUGA_ASKER, oldTaskRunNotice } from '../shared/task-run-notice.js';
 import { worktreeAddTargets } from '../agent/worktree-add.js';
+import type { RunModel } from '../agent/runtime/reads-pictures.js';
 import { SHELL_LIMIT_MS } from '../agent/runtime/types.js';
 
 /** How an external agent's message goes in, and what happened to it. */
@@ -288,6 +289,8 @@ interface Lane {
   runFrom?: string;
   /** On a factory: the member whose own message the current run answers, and nobody else's (see memberRun). */
   runMember?: string;
+  /** What the current run works with: its runtime, and the endpoint of a factory item on a local model (see runModel). */
+  runOn?: Pick<RunModel, 'runtime' | 'target'>;
   /** The folder the current run works in (its commands' times are kept for that project, BLG-1378). */
   runCwd?: string;
   /** The external agent that asked for the current run, which is yours (see agentOf). */
@@ -1923,6 +1926,7 @@ export class AgentHost {
     lane.currentRequest = { id: body.requestId, controller };
     lane.runFrom = from;
     lane.runMember = this.requestMembers.get(body.requestId);
+    lane.runOn = { runtime: localRun?.runtime ?? (other && named ? named : (this.deps.agentRef?.(body.channel) ?? CLAUDE_AGENT)).runtime, ...(localRun ? { target: localRun.target } : {}) };
     const chain = this.links.chainOf(body);
     lane.chain = chain;
     const turn = { id: body.requestId };
@@ -2452,6 +2456,14 @@ export class AgentHost {
   memberRun(channel: string): { readonly member: string; readonly signal: AbortSignal } | undefined {
     const lane = this.lanes.get(channel);
     return lane?.current && lane.runMember && !lane.current.signal.aborted ? { member: lane.runMember, signal: lane.current.signal } : undefined;
+  }
+
+  /** The model the run in `channel` is on now: it may have been switched since the run started. */
+  runModel(channel: string): RunModel | undefined {
+    const lane = this.lanes.get(channel);
+    if (!lane?.current || !lane.runOn) return undefined;
+    const model = lane.runOn.target?.model ?? this.modelNow(channel);
+    return { ...lane.runOn, ...(model ? { model } : {}) };
   }
 
   /** An agent on a factory asks for something of this computer (machines/factory-asks.ts): its card, with Always for its project when it has one. */
