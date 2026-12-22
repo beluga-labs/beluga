@@ -428,7 +428,12 @@ You can move a chat to the factory, and move it back. Its conversation and its w
 
 1. Open the chat's **Continue On ▸** menu, and pick **This Mac**.
 
-The place in the chat's message box (the factory's name, or **This Mac**) opens the same menu.
+The place in the chat's message box (the factory's name, or **This Mac**) has the same choices. A pick
+there moves nothing yet: the chat moves when you send your next message. Click the **×** beside it to
+stay. **Continue On ▸** moves the chat at once.
+
+If one of the factory's local models answered last, your agent on the other computer can't open that
+model's session. It gets the recent conversation with your next message.
 
 A chat that has no worktree moves as a chat, with its conversation and all the files in its folder.
 
@@ -593,7 +598,7 @@ you mentioned: it checks its own record of what you sent from there.
 | Any command | You are asked. The card shows the exact command |
 | The names of your tools, and how to call them | Sent |
 | A call of one of your tools | You are asked. The card shows the tool and its exact input |
-| Your Chrome | You are asked once for each message of yours |
+| Your Chrome, with pictures of its pages | You are asked once for each message of yours |
 | SSH keys, sign-ins, `.env` files, git's own files, Beluga's folder | Never sent, and you are not asked |
 
 - **Which chats.** Only a chat you wrote in from that computer, up to 12 hours after your last message
@@ -616,8 +621,14 @@ you mentioned: it checks its own record of what you sent from there.
 - **Where the card shows.** In the chat's page on the factory, in your own chats, and in **Needs You**
   on your phone. If you do not answer in 5 minutes, the agent goes on without it. If you decline, the
   same thing is not asked again until your next message.
+- **Pictures.** A picture that one of your tools returns (a Chrome screenshot, a Figma image) goes with
+  the tool's answer, under the same Allow. It goes only when the run's model reads pictures: Claude's
+  and Codex's own models, and a local model on Claude Code whose server says that it does, or takes a
+  small test picture. Any other run gets a line of text in its place. Beluga leaves known keys out of
+  text, but it can not leave them out of a picture. One answer has at most 4 pictures of 1 MB. Beluga
+  makes a bigger one smaller, or leaves it out.
 - **Limits.** Text files only, 128 KB of each. A command runs up to 2 minutes. At most 3 cards wait for
-  each factory. One message allows 200 requests and 20 MB.
+  each factory. One message allows 200 requests and 20 MB, pictures included.
 - **Offline or asleep.** The agent hears it within seconds, and goes on with what it can do.
 - **What the chat shows.** A line for what was asked for, and one for what was sent. What is sent stays
   in that chat, so everyone who can open the chat can read it.

@@ -251,6 +251,9 @@ export class DialError extends Error {
   }
 }
 
+/** The ways a failed dial tried and why each failed, for the log. */
+export const dialWhy = (err: unknown): string => (err instanceof DialError && err.report.tried.length ? ` (${err.report.tried.map((t) => `${t.way} ${t.code ?? t.outcome}`).join(', ')})` : '');
+
 /** hyperdht's error codes, as attempt outcomes. */
 function p2pOutcome(code: string | undefined): DialAttempt['outcome'] {
   if (!code) return 'failed';

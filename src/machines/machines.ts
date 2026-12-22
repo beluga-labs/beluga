@@ -10,7 +10,8 @@ import { type DeviceBook, deviceId } from '../companion/devices.js';
 import type { DeviceCert, DeviceReach, PhoneComputer } from '../companion/protocol.js';
 import type { RelayRoute } from '../companion/relay.js';
 import type { Identity } from '../net/crypto.js';
-import { type MessageSocket, fromStream } from '../net/transport.js';
+import { ABNORMAL_CLOSE, type MessageSocket, fromStream } from '../net/transport.js';
+import { carries } from './carries.js';
 import { MachineBook, type MachineRecord } from './book.js';
 import { DeviceSet, type SetDeviceView } from './controllers.js';
 import { loadDeviceKeys } from './device-key.js';
@@ -730,7 +731,10 @@ export class Machines {
     const set = this.links.get(device) ?? new Set<MessageSocket>();
     set.add(socket);
     this.links.set(device, set);
-    socket.once('close', () => {
+    const since = Date.now();
+    socket.once('close', (code) => {
+      // One that broke, never one either side closed: how long it stood, its way and the transport's error (BLG-1724).
+      if (code === ABNORMAL_CLOSE) this.opts.log?.(`machines: a link broke after ${Math.round((Date.now() - since) / 1000)} s (${[socket.route?.(), socket.failure?.()].filter(Boolean).join(', ') || 'no error'})`);
       set.delete(socket);
       if (!set.size && this.links.get(device) === set) this.links.delete(device);
     });
@@ -760,16 +764,25 @@ export class Machines {
   async openLink(r: MachineRecord, keyPair: KeyPair = this.keys.link as KeyPair): Promise<MessageSocket> {
     if (r.kind === 'factory' && r.tailnet) return this.openTailnetLink(r, r.tailnet, keyPair);
     const node = this.opts.refuseDirect ? undefined : await this.opts.node();
-    const dialed = await dialMac({
-      ...(node ? { node } : {}),
-      target: Buffer.from(r.address, 'hex'),
-      keyPair,
-      relays: r.relays,
-      openRelay: this.opts.openRelay ?? nodeOpenRelay,
-      timeoutMs: SYNC_TIMEOUT_MS,
-      ...(this.opts.staggerMs !== undefined ? { staggerMs: this.opts.staggerMs } : {}),
-      ...(this.opts.refuseDirect ? { noP2p: true } : {}),
-    });
+    let dialed: Awaited<ReturnType<typeof dialMac>>;
+    const until = Date.now() + SYNC_TIMEOUT_MS;
+    for (;;) {
+      dialed = await dialMac({
+        ...(node ? { node } : {}),
+        target: Buffer.from(r.address, 'hex'),
+        keyPair,
+        relays: r.relays,
+        openRelay: this.opts.openRelay ?? nodeOpenRelay,
+        timeoutMs: SYNC_TIMEOUT_MS,
+        ...(this.opts.staggerMs !== undefined ? { staggerMs: this.opts.staggerMs } : {}),
+        ...(this.opts.refuseDirect ? { noP2p: true } : {}),
+      });
+      // Open on this side only (BLG-1724): nothing sent on it arrives, so a fresh dial takes its place.
+      if (await carries(dialed.stream)) break;
+      dialed.stream.destroy();
+      this.opts.log?.(`machines: a link to ${r.name} opened but nothing came over it`);
+      if (Date.now() >= until) throw new Error(`Couldn’t reach ${r.name}`);
+    }
     if (dialed.relay && !r.relays.includes(dialed.relay)) this.book.update(deviceId(r.cert), { relays: [dialed.relay, ...r.relays].slice(0, 4) });
     const socket = fromStream(dialed.stream as unknown as Duplex, { maxBytes: MAX_LINK_BYTES, open: true, compress: true });
     socket.on('error', () => undefined);

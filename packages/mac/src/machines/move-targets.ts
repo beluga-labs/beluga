@@ -73,6 +73,25 @@ export function openMoved(home: SocketClient, machine: string | undefined, page:
   home.store.dispatch({ type: 'view', view: machine ? onMachine(machine, page) : page });
 }
 
+/**
+ * Shows work that just landed, its conversation loaded first, so its page never opens empty
+ * (continueOn's onLanded). `back`: the old page again, when the move didn't finish after all.
+ */
+export function landing(home: SocketClient, to: { readonly client: SocketClient; readonly machine?: string }, from: { readonly id: string; readonly machine?: string }): { readonly onLanded: (made: string) => Promise<void>; readonly back: () => void } {
+  const page = (id: string): View => ({ kind: 'workspace', id, tab: 'chat' });
+  let shown = false;
+  return {
+    onLanded: async (made) => {
+      await to.client.call('workspaces.load', made).catch(() => undefined);
+      shown = true;
+      openMoved(home, to.machine, page(made));
+    },
+    back: () => {
+      if (shown) openMoved(home, from.machine, page(from.id));
+    },
+  };
+}
+
 export function useMoveTargets(): MoveTargets {
   const { home, client, machine, ui } = useBeluga();
   const machines = useMachines(home);
