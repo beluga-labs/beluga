@@ -1,3 +1,4 @@
+import type { VarsChange } from '../core/run-vars.js';
 import type { MergeHowMethod } from '../shared/merge-how.js';
 import type { ChatRef } from '../shared/chat-ref.js';
 import type { LeanPlace, TurnPlace } from './lean-prompt.js';
@@ -81,6 +82,9 @@ export interface AgentRunInput {
   readonly maxTurns?: number;
   /** Your environment variables for this run, over Beluga's own (only for runs you asked for). */
   readonly env?: Readonly<Record<string, string>>;
+  /** What changed in your variables since this run started (core/run-vars.ts); a runtime that gives it to the run's commands says so with `onLiveVars`. */
+  readonly varsChange?: () => VarsChange;
+  readonly onLiveVars?: () => void;
   /**
    * The sign-in variables in `env` are Claude Code's own (a local model's endpoint key, agent/runtime/local.ts),
    * not a project's: Claude Code signs in with them, and they are never held back for its shell (sign-in-env.ts).

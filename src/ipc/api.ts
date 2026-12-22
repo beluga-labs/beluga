@@ -395,7 +395,7 @@ export const API = {
   // `titleFrom`: the first message its title was cut from, so a small model's title may take its place (prefs.generateChatTitles; left out: the title stays).
   'workspaces.newChat': args(id, z.string().max(200), opt(path.nullable()), opt(z.object({ titleFrom: opt(str) }))),
   // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553).
-  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), tasks: opt(bool), agent: opt(AgentRef), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), places: opt(PlaceMentions), ...OwnPick }))),
+  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), tasks: opt(bool), agent: opt(AgentRef), vars: opt(EnvRows), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), places: opt(PlaceMentions), ...OwnPick }))),
   // → the new worktree's id. `plan`: its Claude plans first. `tasks`: Plan with Tasks, its conversation is a
   // draft plan's home, written from the first message. `quiet`: started from the phone, the Mac's window stays put.
   // `id`: the id it gets, chosen by the screen that shows it as being made already (BLG-942; taken only when free).

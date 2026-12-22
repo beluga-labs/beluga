@@ -9,6 +9,7 @@ import { git, tryGit } from '../workspaces/git.js';
 import { byYourHand } from '../core/by-hand.js';
 import { type WorktreeMover, worktreeMover } from '../core/worktree-move.js';
 import type { Session } from '../core/session.js';
+import type { EnvVar } from '../shared/env-vars.js';
 import { needFriendShares } from '../core/friend-share/launch.js';
 import { remoteScratch } from '../core/friend-share/scratch.js';
 import type { AddResult, OwnPick, WorkspaceController } from '../core/workspace-controller.js';
@@ -128,6 +129,22 @@ const fetchShared = (s: Session): FetchShared => (at, max) => fetchBytes(at, s.f
 
 /** A terminal program started (or already running), by key; undefined when it couldn't start. */
 const started = (pty: { id: string } | undefined): string | undefined => pty?.id;
+
+/**
+ * Before a new chat's first message goes: what it runs with on a factory, and the keys kept in its
+ * box (BLG-1737), its own variables, so its first run has them.
+ */
+function chatMade(s: Session, opts: { readonly runsWith?: unknown; readonly vars?: readonly EnvVar[] | undefined } | undefined): Pick<OwnPick, 'made'> {
+  const kept = keptFirst(s, opts?.runsWith).made;
+  const vars = opts?.vars?.filter((v) => v.key) ?? [];
+  if (!vars.length) return kept ? { made: kept } : {};
+  return {
+    made: (id) => {
+      kept?.(id);
+      if (!s.env.presetWorktree(id, vars)) s.env.keepPasted({ workspaceId: id }, vars);
+    },
+  };
+}
 
 export const HANDLERS = {
   // Your prompts count for your stats here, where you typed them (core/stats/counter.ts).
@@ -297,7 +314,7 @@ export const HANDLERS = {
   'workspaces.refresh': (s) => ctl(s)?.refresh(),
   'workspaces.newWorktree': async (s, projectId, name, opts) => (await ctl(s)?.newWorktree(projectId, name, { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.copy ? { copy: opts.copy } : {}) }))?.id,
   'workspaces.newChat': async (s, projectId, title, dir, opts) => (await ctl(s)?.newChat(projectId, title, dir ?? undefined, opts?.titleFrom ? { titleFrom: opts.titleFrom } : {}))?.id,
-  'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => withPlaces(text, opts?.places, () => bringFirst(s, text, opts?.bring, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), ...keptFirst(s, opts?.runsWith) }))))),
+  'workspaces.startChat': (s, projectId, text, dir, opts) => (maybeStatsOf(s)?.prompt(`new-chat:${projectId}`, text), byYourHand(text, () => withPlaces(text, opts?.places, () => bringFirst(s, text, opts?.bring, () => ctl(s)?.startChat(projectId, text, dir ?? undefined, { ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), ...chatMade(s, opts) }))))),
   // Keys pasted into its first message (BLG-965) are its own variables before it starts, so its first run has them.
   'workspaces.startWorktree': async (s, projectId, text, opts) => {
     const vars = opts?.vars?.filter((v) => v.key) ?? [];

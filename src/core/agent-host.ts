@@ -50,6 +50,7 @@ import { TERM_BUSY } from '../shared/terminal-keys.js';
 import { RunFailedError, decodeFailure, midStepNote, midStepStop, ranOn } from '../shared/run-failure.js';
 import { answeredBy } from '../shared/fable-limit.js';
 import { e2eLockedIn, keepsRunning, mayLeaveProcesses } from '../workspaces/test-procs.js';
+import { keysChangedNote, sameVars, varsChange } from './run-vars.js';
 import { belugaEnvBoth } from './beluga-env.js';
 import { planForHome } from './plans/model.js';
 import { findIssue } from './board/model.js';
@@ -299,6 +300,9 @@ interface Lane {
   runAgent?: string;
   /** The current run has the plan's tools (BLG-773): one started before the conversation had a plan never takes your messages in. */
   runPlanTools?: boolean;
+  /** This chat's own keys as the current run got them, and whether it takes changes to them (BLG-1737). */
+  runKeys?: Readonly<Record<string, string>>;
+  liveVars?: boolean;
   /** Set while the run has answered but waits on background agents: messages go straight in. */
   followUps?: (followUp: FollowUp) => boolean;
   /** Set while a run of Claude's works here: your urgent messages steer it (see steer). */
@@ -464,6 +468,8 @@ export class AgentHost {
   private factoryQueue?: FactoryQueue;
   /** On a factory: the run's owner's git and GitHub environment. */
   private ownerEnv?: (channel: string) => Readonly<Record<string, string>> | undefined;
+  /** Each chat's keys as its agent last heard of them (see keysNote). */
+  private readonly toldKeys = new Map<string, Readonly<Record<string, string>>>();
   /** On a factory: what a conversation's next run is told once (its .env files: factory/env-waits.ts). */
   private runNote?: (channel: string) => string | undefined;
   /** On a factory: a conversation's run when its item runs unattended (factory/unattended.ts, BLG-1541). */
@@ -1499,9 +1505,32 @@ export class AgentHost {
     return Boolean(plans?.tools && !plans.opener);
   }
 
+  /** You changed this chat's keys, and the open run can't take the change: your message starts a run that has them. */
+  private missesKeys(lane: Lane, from: string, channel: string): boolean {
+    if (!lane.current || lane.liveVars || !lane.runKeys || from !== this.selfId) return false;
+    return !sameVars(lane.runKeys, this.chatKeys(channel));
+  }
+
+  /** This chat's own keys, names and values: for telling what changed, never sent anywhere. */
+  private chatKeys(channel: string): Readonly<Record<string, string>> {
+    const names = chatVarsOf(this.store.getState().envKeys.worktrees, channel).chatVars;
+    if (!names) return {};
+    const vars = this.deps.envFor?.(channel) ?? {};
+    return Object.fromEntries(names.flatMap((name) => (vars[name] === undefined ? [] : [[name, vars[name]]])));
+  }
+
+  /** What to tell your agent about this chat's keys since its last message (names only), once. */
+  private keysNote(channel: string): string | undefined {
+    if (!channel.startsWith('ws:')) return undefined;
+    const now = this.chatKeys(channel);
+    const was = this.toldKeys.get(channel);
+    this.toldKeys.set(channel, now);
+    return was && keysChangedNote(was, now);
+  }
+
   private sendFollowUp(lane: Lane, from: string, body: BodyOf<'agent_request'>): boolean {
     // A request for one of your projects runs in that project's folder, so it never joins a run elsewhere.
-    if (!lane.followUps || lane.runFrom !== from || lane.runAgent !== this.agentOf(from, body) || body.plan || body.project || this.missesPlanTools(lane, from, body.channel)) return false;
+    if (!lane.followUps || lane.runFrom !== from || lane.runAgent !== this.agentOf(from, body) || body.plan || body.project || this.missesPlanTools(lane, from, body.channel) || this.missesKeys(lane, from, body.channel)) return false;
     // Claude went on working (a background job reported back): it isn't between turns, so the
     // message goes into the turn it's on, read at its next step, like a steer (urgent: see rush).
     const steer = lane.steer;
@@ -2138,6 +2167,12 @@ export class AgentHost {
       };
       nightIdle = night ? setInterval(() => stopStuck(night?.idle()), 60_000) : undefined;
       nightIdle?.unref();
+      // Your variables as this run gets them; changed while it's open, its commands get the change (BLG-1737).
+      const runVars = yours ? (this.deps.envFor?.(body.channel, place?.cwd) ?? {}) : undefined;
+      const ownVars = yours ? { ...this.ownerEnv?.(body.channel), ...(phone?.env ?? {}), ...tag } : {};
+      const fixedVars = new Set(['PATH', ...Object.keys(ownVars)]);
+      lane.runKeys = yours ? this.chatKeys(body.channel) : undefined;
+      lane.liveVars = undefined;
       const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run(scoped({
         ...(scratch ? { scratchDir: scratch } : {}),
         ...this.links.linkOf(body.channel),
@@ -2250,7 +2285,11 @@ export class AgentHost {
         // Your own runs also get adb on PATH (and ANDROID_SERIAL) when a phone is set up, so Bash can drive it (BLG-174).
         // Keys pasted into this chat and kept out of it (BLG-965): Claude is told their names (the values are in env).
         ...(yours ? chatVarsOf(this.store.getState().envKeys.worktrees, body.channel) : {}),
-        ...(yours && (this.deps.envFor || phone?.env || this.ownerEnv) ? { env: { ...this.deps.envFor?.(body.channel, place?.cwd), ...this.ownerEnv?.(body.channel), ...(phone?.env ?? {}), ...tag } } : worktree || remote ? { env: tag } : {}),
+        ...(yours && (this.deps.envFor || phone?.env || this.ownerEnv) ? { env: { ...runVars, ...ownVars } } : worktree || remote ? { env: tag } : {}),
+        ...(runVars && this.deps.envFor ? { varsChange: () => varsChange(runVars, this.deps.envFor?.(body.channel, place?.cwd) ?? {}, fixedVars) } : {}),
+        onLiveVars: () => {
+          if (lane.current === controller) lane.liveVars = true;
+        },
         ...this.compactor.threshold(),
       })))]);
       if (controller.signal.aborted) throw new Error('aborted');
@@ -2301,6 +2340,8 @@ export class AgentHost {
         lane.runFrom = undefined;
         lane.runMember = undefined;
         lane.runPlanTools = undefined;
+        lane.runKeys = undefined;
+        lane.liveVars = undefined;
       }
       lane.interruptedBy = undefined; // never carry an interrupt label into the next run
       lane.interruptNote = undefined;
@@ -2758,7 +2799,7 @@ export class AgentHost {
     const stopped = this.shellsStoppedNote.get(body.channel);
     this.shellsStoppedNote.delete(body.channel);
     const whole = stopped ? `[Beluga: an automatic notice. ${stopped}]\n\n${carried}` : carried;
-    const note = from === this.selfId ? [this.notes.get(body.requestId), this.runNote?.(body.channel)].filter(Boolean).join('\n\n') : undefined;
+    const note = from === this.selfId ? [this.notes.get(body.requestId), this.runNote?.(body.channel), this.keysNote(body.channel)].filter(Boolean).join('\n\n') : undefined;
     return this.links.finished(body, note ? `${whole}\n\n${note}` : whole);
   }
 

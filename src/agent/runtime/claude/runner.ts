@@ -29,6 +29,7 @@ import { claudeTerminal } from './terminal.js';
 import { claudeLaunch } from './launch-args.js';
 import { chromeGate, chromeOffByFlags, isChromeTool } from '../../chrome.js';
 import { chromeLaunch, chromeNote, withChrome } from './chrome-status.js';
+import { LIVE_VARS, LiveVars } from './live-vars.js';
 import { heldForCommands, holdSignIn, onSubscription, signInChanges, signedInWith } from './sign-in-env.js';
 import { claudeSettingsRouting } from '../subscription-home.js';
 import { settingsFor, settingsOver } from './settings-over.js';
@@ -395,7 +396,11 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // (never the daemon's tokens); your own run inherits unless it already passes variables.
       // zsh-compat.sh makes Claude Code's zsh take the bash it writes (zsh-compat.ts); the prompt says what's left.
       const baseLaunchEnv = claudeLaunchEnv(input);
-      const compat = zshCompatEnv(baseLaunchEnv ?? process.env);
+      const shellCompat = zshCompatEnv(baseLaunchEnv ?? process.env);
+      // Variables you change while this run is open reach its next command through zsh-compat.sh (live-vars.ts).
+      const vars = input.varsChange && shellCompat.CLAUDE_ENV_FILE ? new LiveVars(input.varsChange) : undefined;
+      const compat: Record<string, string> = { ...shellCompat, ...(vars ? { [LIVE_VARS]: vars.file } : {}) };
+      if (vars) input.onLiveVars?.();
       // A project's or chat's Anthropic key is for its code: Claude Code keeps its own sign-in, and with it
       // Claude in Chrome and the claude.ai connectors; its commands still get the key (sign-in-env.ts, BLG-1027).
       // A local model's endpoint key is Claude Code's own sign-in there, never held back.
@@ -433,6 +438,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   if (hookInput.hook_event_name !== 'PreToolUse') return {};
                   // It runs now: until here it waited behind the calls before it (usage statistics: BLG-1029).
                   input.onToolRun?.(hookInput.tool_use_id, Date.now());
+                  if (hookInput.tool_name === 'Bash') vars?.refresh();
                   if (INTERACTIVE.has(hookInput.tool_name)) return {}; // answered in canUseTool
                   const toolInput = (hookInput.tool_input ?? {}) as Record<string, unknown>;
                   const veto = input.vetTool?.(hookInput.tool_name, toolInput);
@@ -917,6 +923,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       } finally {
         // Stopped, it may still be ending.
         if (over?.file) void (proc?.exited ?? Promise.resolve()).then(over.file.remove);
+        if (vars) void (proc?.exited ?? Promise.resolve()).then(() => vars.remove());
         live.delete(q);
         recorder.finish(failed || abortController.signal.aborted);
         finish();

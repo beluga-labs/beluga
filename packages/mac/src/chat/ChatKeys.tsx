@@ -162,7 +162,7 @@ function Panel({ target, store, onInsert, onRenamed, agent, close }: { target: K
             ) : null}
           </>
         ) : (
-          <span className={s.hint}>They go with the new worktree when you start it.</span>
+          <span className={s.hint}>{target.kind === 'draft' && target.chat ? 'They go with the chat when you start it.' : 'They go with the new worktree when you start it.'}</span>
         )}
       </footer>
     </div>

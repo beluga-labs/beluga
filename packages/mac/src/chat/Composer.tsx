@@ -488,10 +488,9 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       : { hint: `ask your agent: it reads ${ownerName}’s worktree from here`, owner: { name: ownerName, hint: `ask ${ownerName}’s agent, in their worktree` } };
   // Suggestions as you type: commands, people and Claudes, workspaces, folders, tasks.
   // An API key pasted here (BLG-965): a card offers to keep it in Beluga, the message saying $NAME instead.
-  const newChatIn = state.view.kind === 'draft' ? state.projects.find((p) => p.id === (state.view as { projectId: string }).projectId) : undefined;
   const keyTarget = targetOf(channel, {
     ...(draftProject ? { draftProject } : {}),
-    ...(state.view.kind === 'draft' ? { newChatProject: { id: state.view.projectId, name: newChatIn?.name ?? 'the project', root: newChatIn?.root ?? '' } } : {}),
+    ...(state.view.kind === 'draft' ? { newChatProject: { id: state.view.projectId } } : {}),
     worktree: state.projects.some((p) => p.workspaces.some((w) => `ws:${w.id}` === channel && w.kind === 'worktree')),
   });
   // `resend`: Send pressed while a paste was still being looked at, and it held no key.
@@ -701,11 +700,15 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     // BLG-841): started there; held, never here instead, when the computer named can't take it.
     const v = client.store.getState().view;
     let pick: NewPick | undefined;
+    // Keys kept in a new chat's box (BLG-1737) are the chat's own: its first run has them.
+    const vars = v.kind === 'draft' ? heldFor(boxKey, text) : [];
+    if (vars.length) pick = { vars };
+    if (vars.length && text.startsWith('/')) forgetHeld(boxKey);
     if (v.kind === 'draft' && !text.startsWith('/')) {
       // Its agent, model and effort were this chat's alone (#686): the next new chat starts as Settings says.
       // On another computer (Runs on), they and the Plan mode go along: it starts there as it would here.
       const own = chatPicks.get(boxKey) ?? {};
-      const picked: NewPick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}), ...runsWithHere() };
+      const picked: NewPick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}), ...runsWithHere(), ...(vars.length ? { vars } : {}) };
       const plan = client.store.getState().planMode.draft === true;
       // Advanced Planning: the chat starts as the plan's home (a computer on an older Beluga plans first instead).
       const tasks = armed && canPlanTasks;
@@ -714,6 +717,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       chatPicks.delete(boxKey);
       if (tasks) disarm();
       forgetSent(boxKey, ui.get().buffer);
+      forgetHeld(boxKey);
       if (sent === 'sent') return;
       // Here: with the starter prompts left on in the box (another computer sends its own).
       pick = { ...picked, ...takeStarters(), ...(tasks ? { tasks } : {}) };
