@@ -45,13 +45,16 @@ export type SentAbout = z.infer<typeof SentAbout>;
 /** A piece of the bundle (`about` with the first), or that it can't be sent: a code, as an error's own words may hold paths and file names. */
 export const BringPiece = z.union([
   z.object({ off: z.number().int().min(0), size: z.number().int().min(0).max(MAX_DOWNLOAD_BYTES), b64: z.string().max(Math.ceil(UPLOAD_PIECE / 3) * 4 + 4), about: SentAbout.optional() }).strict(),
-  z.object({ cannot: z.enum(['too-big', 'failed']), size: z.number().int().min(0).optional() }).strict(),
+  z.object({ cannot: z.enum(['too-big', 'failed', 'secrets']), size: z.number().int().min(0).optional() }).strict(),
 ]);
 export type BringPiece = z.infer<typeof BringPiece>;
 
-/** What the factory answers a sender's computer about one offer: `off`, how many bytes it has; `have`, commits it has. */
-export const BringNext = z.object({ state: z.enum(['unknown', 'waiting', 'wanted', 'over']), off: z.number().int().min(0).optional(), have: z.array(Sha).max(MAX_HEADS).optional() });
+/** What the factory answers a sender's computer about one offer: `off`, how many bytes it has; `have`, commits it has; `only`: just the branch its main folder is on and its changes not committed (it has the rest from origin). */
+export const BringNext = z.object({ state: z.enum(['unknown', 'waiting', 'wanted', 'over']), off: z.number().int().min(0).optional(), have: z.array(Sha).max(MAX_HEADS).optional(), only: z.literal('branch').optional() });
 export type BringNext = z.infer<typeof BringNext>;
+
+/** The most commits of origin's one branch's own work is said to stand on (one, but for merges). */
+export const MAX_ON = 50;
 
 /**
  * A project a message to a factory @mentions, as the sender's computer has it: the name it was
@@ -70,8 +73,10 @@ export const BringProject = z.object({
     .optional(),
   /** Files changed and not committed. */
   changed: z.number().int().min(0).max(1_000_000).optional(),
-  /** Commits on its branch that no remote has. */
+  /** Commits on its branch that origin lacks. */
   unpushed: z.number().int().min(0).max(1_000_000).optional(),
+  /** origin's commits that its work not pushed or not committed stands on: that computer can send just that work. */
+  on: z.array(Sha).max(MAX_ON).optional(),
   offer: BringOffer.optional(),
   cannot: z.enum(CANNOT).optional(),
 });

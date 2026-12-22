@@ -63,6 +63,7 @@ import { canClone, cloneEntries } from './clone-tree.js';
 import { makeDevDrive, moveOnto, readVolumes } from './dev-drive.js';
 import { type DevDriveMade, type DevDriveMoved, type DevDrivePlan, planDevDrive } from '../shared/dev-drive.js';
 import { NEEDS_GIT_WORKTREES, SPACE_MARGIN, devDriveHelps, hasDevDrives, pickCopy, plasticCopy } from '../shared/copy-choice.js';
+import { type ChatStart, dropStart, layWork, startOf } from './chat-start.js';
 import { addInstantWorktree } from './instant-worktree.js';
 import { addLeanWorktree, fillIn } from './lean-worktree.js';
 import { Turns } from './turns.js';
@@ -1342,7 +1343,8 @@ export class WorkspaceManager {
   /** `opts.landOnBase`: Straight to main (see WorkspaceRecord.landOnBase). */
   /** `opts.copy`: make this one a full or an instant copy (unset: as the project's setting says, see copyChoice). */
   /** `opts.askedBy`: another of your devices asked for it (BLG-1340). */
-  async createWorktree(projectIdOrRoot: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly askedBy?: AskedBy } = {}): Promise<Workspace> {
+  /** `opts.start`: where it starts instead, with changes not committed (chat-start.ts); it's still compared with `base`. */
+  async createWorktree(projectIdOrRoot: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly askedBy?: AskedBy; readonly start?: ChatStart } = {}): Promise<Workspace> {
     const project = this.projects.find((p) => p.id === projectIdOrRoot || p.root === projectIdOrRoot);
     if (!project) throw new WorkspaceError('Project not found');
     if (project.plastic?.native) return this.createPlasticTask(project, name, { ...opts, ...(base !== undefined ? { base } : {}) });
@@ -1353,7 +1355,19 @@ export class WorkspaceManager {
     // Straight to its base (B2-164): no branch of its own, a detached HEAD at the base; each land puts it on the base itself.
     const branch = opts.landOnBase ? undefined : await this.freeBranch(project.root, `${this.prefixFor(project.root)}${s}`);
     const copiedAt = Date.now();
-    const made = await this.makeWorktree(project, { dir, add: branch ? ['-b', branch, dir, from] : ['--detach', dir, from], ...(branch ? { newBranch: branch } : {}), from, source: project.root, ...(opts.copy ? { want: opts.copy } : {}) });
+    const at = opts.start?.tip ?? from;
+    if (opts.start) await g.fetchForBase(project.root, from);
+    const made = await this.makeWorktree(project, { dir, add: branch ? ['-b', branch, dir, at] : ['--detach', dir, at], ...(branch ? { newBranch: branch } : {}), from: at, source: project.root, ...(opts.copy ? { want: opts.copy } : {}) });
+    if (opts.start?.work) {
+      try {
+        await layWork(dir, opts.start.work);
+      } catch (err) {
+        // Never half made: nothing in it is anyone's only copy yet.
+        await g.removeWorktree(project.root, dir, true).catch(() => undefined);
+        if (branch) await g.tryGit(project.root, ['branch', '-D', branch]);
+        throw err;
+      }
+    }
     const copy = made.kind;
     await g.excludeProjectDir(dir);
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
@@ -1751,19 +1765,22 @@ export class WorkspaceManager {
    * the chat's Scratch. A thread's chat gets none: it has its own way (core/threads).
    */
   /** `opts.landOnBase`: Straight to main (see WorkspaceRecord.landOnBase), the project's When done default when it says so. */
-  async attachWorktree(chatId: string, name: string, opts: { base?: string; project?: string; landOnBase?: boolean } = {}): Promise<{ wt: Workspace; primary: boolean }> {
+  async attachWorktree(chatId: string, name: string, opts: { base?: string; project?: string; landOnBase?: boolean } = {}): Promise<{ wt: Workspace; primary: boolean; start?: ChatStart }> {
     const chat = this.require(chatId);
     if (chat.kind !== 'chat' || chat.thread) throw new WorkspaceError('Only a chat can work in a worktree');
     const project = opts.project ? this.projects.find((p) => (p.id === opts.project || p.name === opts.project) && p.root) : chat.projectRoot ? this.projectOf(chat) : undefined;
     if (!project) throw new WorkspaceError(opts.project ? 'Project not found' : 'Say which project this chat works in');
     const primary = !this.primaryOf(chat);
-    const made = await this.createWorktree(project.id, name, opts.base === project.base ? undefined : opts.base, { ...(opts.landOnBase ? { landOnBase: true } : {}), ...(chat.askedBy ? { askedBy: chat.askedBy } : {}) });
+    // A member's own version of it, brought for this chat: on a branch of its own, so nothing of theirs lands on main by itself.
+    const start = project.plastic?.native || (opts.base && opts.base !== project.base) ? undefined : await startOf(project.root, chatId);
+    const made = await this.createWorktree(project.id, name, opts.base === project.base ? undefined : opts.base, { ...(start ? { start } : opts.landOnBase ? { landOnBase: true } : {}), ...(chat.askedBy ? { askedBy: chat.askedBy } : {}) });
+    if (start) await dropStart(project.root, chatId);
     // Its Scratch comes along to its first working folder (links in its old messages open there too); the old one stays.
     if (primary) await copyScratch(chat.path, made.path).catch(() => false);
     this.patchRecord(made.id, { chat: chatId });
     this.patchRecord(chatId, { worktrees: [...(chat.worktrees ?? []), made.id] });
     await this.refresh();
-    return { wt: this.require(made.id), primary };
+    return { wt: this.require(made.id), primary, ...(start ? { start } : {}) };
   }
 
   /** A chat in a main folder that works in worktrees of its own: then it is no questions-only chat (its agent works there). */

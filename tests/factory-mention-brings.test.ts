@@ -124,6 +124,7 @@ async function factory(projects: string[], agent?: (input: AgentRunInput) => Pro
     lines: () => store.getState().log.flatMap((l) => ('text' in l ? [l.text] : [])),
     /** A new chat (with no project, unless one is named), as the app starts one there. */
     newChat: (text: string, bring: BringProject[], project?: string) => as(() => HANDLERS['workspaces.startChat'](session, store.getState().projects.find((p) => p.name === project)?.id ?? 'chats', text, null, { bring })) as Promise<{ id: string }>,
+    newWorktree: (text: string, bring: BringProject[], project: string) => as(() => HANDLERS['workspaces.startWorktree'](session, store.getState().projects.find((p) => p.name === project)!.id, text, { bring })),
     /** Ada's computer: it sends what it offered with a message. */
     courier: () => new BringCourier({ call: async (_m, method, args) => as(() => (HANDLERS as unknown as Record<string, (s: Session, ...a: unknown[]) => unknown>)[method]!(session, ...args)), backoffMs: [5] }),
     submit: (id: string, text: string, bring: BringProject[]) => as(() => HANDLERS['session.submit'](session, text, { channel: `ws:${id}`, bring })),
@@ -199,6 +200,47 @@ describe('a factory chat that @mentions a project of the sender’s computer', (
     expect(f.runs[0]!.prompt).toContain('no git remote here: don’t push');
     expect(f.runs[0]!.prompt).toContain('git cherry-pick --no-commit ');
     expect(f.lines().filter((l) => l.includes('from your computer ('))).toHaveLength(2);
+  });
+
+  it('one it can clone starts from the sender’s version: a new worktree has the commits not pushed and the changes not committed', { timeout: 60_000 }, async () => {
+    const mine = repo('transkribe', path.join(base, 'mac', 'transkribe'));
+    const there = path.join(base, 'there', 'transkribe');
+    execFileSync('git', ['clone', '-q', path.join(base, 'github', 'transkribe.git'), there]);
+    git(there, 'remote', 'set-url', 'origin', 'https://github.com/acme/transkribe.git');
+    writeFileSync(path.join(mine, 'pushed-not.md'), 'mine');
+    git(mine, 'add', '.');
+    git(mine, 'commit', '-q', '-m', 'not pushed');
+    writeFileSync(path.join(mine, 'README.md'), '# changed\n');
+    writeFileSync(path.join(mine, '.env'), 'KEY=secret-value');
+    const main = git(there, 'rev-parse', 'HEAD');
+    const f: Awaited<ReturnType<typeof factory>> = await factory([there], async (input) => (input.place?.autoEdit ? 'Looked.' : ((await input.continueInWorktree?.('change the readme', { project: 'transkribe' })) ?? 'no tool')));
+    const courier = f.courier();
+    const project = () => f.state().projects.find((p) => p.name === 'transkribe')!;
+    const starts = (cwd: string): void => {
+      expect(git(cwd, 'log', '-1', '--format=%s').trim()).toBe('not pushed');
+      expect(git(cwd, 'status', '--porcelain').trim()).toBe('M README.md');
+      expect(readFileSync(path.join(cwd, 'README.md'), 'utf8')).toBe('# changed\n');
+      expect(existsSync(path.join(cwd, '.env'))).toBe(false);
+    };
+    // Through a chat, whose agent asks for the worktree.
+    const bring = await saidWith(courier, ASK, mine);
+    const chat = await f.newChat(ASK, bring);
+    courier.follow('lucebox', [bring[0]!.offer!.id]);
+    await waitFor(() => f.runs.length === 2, 30_000);
+    const made = project().workspaces.find((w) => w.chat === chat.id)!;
+    starts(made.path);
+    expect(made.base).toBe(project().base);
+    // A new worktree, which is there before its message's project is.
+    const again = await saidWith(courier, ASK, mine);
+    await f.newWorktree(ASK, again, 'transkribe');
+    courier.follow('lucebox', [again[0]!.offer!.id]);
+    await waitFor(() => f.runs.length === 3, 30_000);
+    starts(f.runs[2]!.place!.cwd);
+    // What every member's work starts from didn't change, and neither says otherwise.
+    expect(git(there, 'rev-parse', 'HEAD')).toBe(main);
+    expect(git(there, 'status', '--porcelain')).toBe('');
+    expect(git(there, 'for-each-ref', 'refs/beluga')).toBe('');
+    expect(f.lines().filter((l) => l.includes('1 commit not pushed and 1 changed file not committed'))).toHaveLength(2);
   });
 
   it('Stop while it’s on its way takes the message back, and the next one doesn’t wait for it', { timeout: 60_000 }, async () => {

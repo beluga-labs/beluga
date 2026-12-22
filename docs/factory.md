@@ -474,17 +474,37 @@ not have to be on the factory.
 
 Messages you write while it waits go after it, in order. **Stop** puts them back in the box.
 
-- **Work you did not push.** The factory gets what is on origin. If your main folder has changed
-  files, or commits you did not push, the chat says how many and which version the factory has.
+- **Work you did not push.** See [Your version of a project](#your-version-of-a-project).
 - **It can't come.** The chat says why and what to do. The agent does not start.
 - **What is sent.** Only for a project you mention: its name, its git address without a password,
-  those two counts, an id for the project, its first commit and its last commit.
+  how many files you changed and commits you did not push, an id for the project, its first commit,
+  its last commit and the commits of origin that your work stands on. Then your work itself (below).
   `.env` files go only after you say yes (below). Other secrets are not sent.
 - **Its `.env` files.** See [The project's .env files](#the-projects-env-files).
 - **Who sees it.** The project is then one of the factory's projects, as with any project made ready
   there. You need to be able to write in the chat.
 
 Both your computer and the factory need a Beluga version that has this.
+
+#### Your version of a project
+
+The factory gets the project from origin. If your main folder has changed files, or commits you did
+not push, your computer sends that work too. The agent's worktree then starts from your version.
+
+- **What goes.** The commits of the branch you are on that origin does not have, and your changes that
+  are not committed, new files included. In the worktree your changes are there, not committed. Your
+  other branches and your tags stay. Nothing changes in the project on your computer.
+- **What stays.** Files that git ignores, and changed files that hold secrets. If a commit that you
+  did not push has a file that holds secrets, nothing is sent and the chat says so.
+- **What the chat says.** The branch, the commit, and how many commits and changed files came. If your
+  work can't come, the chat says why, and the work starts from origin's version.
+- **Others on the factory.** The project's main folder and its branches there do not change. The
+  worktree gets a branch of its own, also in a project that works straight to main.
+- **A worktree that has work in it** stays as it is. Its agent is told where your version is.
+- **Size.** Up to 200 MB, compressed. If only your changes that are not committed make it too big,
+  they stay and the commits go.
+
+A thread or a board task that the agent starts does not start from your version by itself.
 
 #### A project your computer sends
 

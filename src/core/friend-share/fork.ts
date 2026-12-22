@@ -127,6 +127,9 @@ async function copyTree(from: string, to: string, budget = { bytes: SCRATCH_MAX,
 /** Files of variables under other names than .env (which isDenied knows): they stay behind too. */
 const OTHER_ENV = /(?:^|\/)(?:\.envrc|\.dev\.vars|[^/]+\.env)$/i;
 
+/** A file that holds secrets, by its path. */
+export const holdsSecrets = (rel: string): boolean => isSecretPath(rel) || OTHER_ENV.test(rel);
+
 /**
  * A commit of the worktree's uncommitted work (changed, deleted and new files git doesn't ignore,
  * never a secret nor Beluga's own folder) on top of `tip`, made with an index of its own. `more`:
@@ -137,7 +140,7 @@ export async function snapshotWork(dir: string, tip: string, more: Readonly<Reco
   const listed = [...(await list(['--no-optional-locks', 'diff', '--name-only', '-z', 'HEAD'])), ...(await list(['ls-files', '--others', '--exclude-standard', '-z']))];
   const all = [...new Set(listed)];
   const files = all.filter((rel) => !isDenied(rel) && !OTHER_ENV.test(rel) && !/^\.(beluga|klaud)\//.test(rel));
-  const secrets = all.filter((rel) => isSecretPath(rel) || OTHER_ENV.test(rel)).length;
+  const secrets = all.filter(holdsSecrets).length;
   if (!files.length) return { changed: 0, secrets };
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'beluga-fork-index-'));
   const env = { ...WORK_ENV, ...more, GIT_INDEX_FILE: path.join(tmp, 'index') };

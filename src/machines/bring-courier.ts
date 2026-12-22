@@ -6,10 +6,10 @@ import { rootCommit, sentIdOf } from '../core/sent-projects.js';
 import { BringNext, type BringOffer } from '../shared/bring.js';
 import { UPLOAD_PIECE } from '../shared/uploads.js';
 import { git } from '../workspaces/git.js';
-import { type PackedLocal, TooBig, packLocal } from './bring-pack.js';
+import { type PackedLocal, SecretsInCommits, TooBig, packLocal } from './bring-pack.js';
 
 /**
- * The sender's side of a project a factory can't clone. A message that tags a project carries an
+ * The sender's side of a project a factory can't clone, or of what origin lacks of one it can. A message that tags a project carries an
  * offer (a random id, good once); this computer then asks the factory whether it needs that project,
  * and sends it only if so. The factory can answer about an id it was given and nothing else: it
  * never names a path or a project, and an id this computer didn't make for that message sends nothing.
@@ -86,11 +86,11 @@ export class BringCourier {
     try {
       let packed: PackedLocal;
       try {
-        packed = await (this.deps.pack ?? packLocal)(root, out, first.have ?? []);
+        packed = await (this.deps.pack ?? packLocal)(root, out, first.have ?? [], undefined, first.only);
       } catch (err) {
         // Its words stay here: they may hold paths and file names.
         this.deps.log?.(`bring: couldn't pack a project: ${words(err)}`);
-        await this.ask(machine, 'machines.bring.put', [id, err instanceof TooBig ? { cannot: 'too-big', size: err.size } : { cannot: 'failed' }]);
+        await this.ask(machine, 'machines.bring.put', [id, err instanceof TooBig ? { cannot: 'too-big', size: err.size } : { cannot: err instanceof SecretsInCommits ? 'secrets' : 'failed' }]);
         return;
       } finally {
         clearInterval(beat);

@@ -27,7 +27,7 @@ const INCOMING = 'refs/beluga/incoming';
 const QUIET_ENV = { GIT_LFS_SKIP_SMUDGE: '1' };
 
 /** git with no hook of any kind, and nothing but a file on this computer to fetch from. */
-const plain = (cwd: string, args: readonly string[]): Promise<string> => git(cwd, ['-c', `core.hooksPath=${path.join(cwd, '.git', 'beluga-no-hooks')}`, '-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false', '-c', 'protocol.allow=never', '-c', 'protocol.file.allow=always', '-c', 'gc.auto=0', ...args], UNPACK_MS, QUIET_ENV);
+export const plain = (cwd: string, args: readonly string[]): Promise<string> => git(cwd, ['-c', `core.hooksPath=${path.join(cwd, '.git', 'beluga-no-hooks')}`, '-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false', '-c', 'protocol.allow=never', '-c', 'protocol.file.allow=always', '-c', 'gc.auto=0', ...args], UNPACK_MS, QUIET_ENV);
 
 export interface SentHere {
   readonly projectId: string;
@@ -59,12 +59,12 @@ export interface LandDeps {
 
 export type Sendable = BringProject & { readonly offer: BringOffer };
 
-const has = async (root: string, sha: string): Promise<boolean> => (await tryGit(root, ['cat-file', '-e', `${sha}^{commit}`])) !== undefined;
+export const has = async (root: string, sha: string): Promise<boolean> => (await tryGit(root, ['cat-file', '-e', `${sha}^{commit}`])) !== undefined;
 const refAt = async (root: string, ref: string): Promise<string | undefined> => (await tryGit(root, ['rev-parse', '--verify', '--quiet', ref]))?.trim() || undefined;
 const isIn = async (root: string, older: string, newer: string): Promise<boolean> => (await tryGit(root, ['merge-base', '--is-ancestor', older, newer])) !== undefined;
 
 /** Everything it says is there is there, whole. */
-async function whole(root: string, about: SentAbout, offer: BringOffer): Promise<void> {
+export async function whole(root: string, about: SentAbout, offer: BringOffer): Promise<void> {
   const tips = [...about.heads.map((h) => h.sha), ...(about.work ? [about.work] : [])];
   for (const sha of tips) if (!(await has(root, sha))) throw new Error('not all of its commits came over');
   if (about.work && (await refAt(root, `${about.work}^1`)) !== about.tip) throw new Error('its changes not committed don’t fit its last commit');
@@ -96,7 +96,7 @@ export async function makeRepo(repo: string, arrived: Arrived, offer: BringOffer
   await plain(repo, ['reset', '--quiet', '--hard', about.tip]);
 }
 
-async function dropRefs(root: string, prefix: string): Promise<void> {
+export async function dropRefs(root: string, prefix: string): Promise<void> {
   const refs = (await git(root, ['for-each-ref', '--format=%(refname)', prefix])).split('\n').filter(Boolean);
   if (refs.length) await gitInput(root, ['update-ref', '--stdin'], refs.map((r) => `delete ${r}\n`).join(''));
 }
