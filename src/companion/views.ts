@@ -1,4 +1,4 @@
-import { chatProjectsOf, ownerChatOf } from '../ui/workspace-models.js';
+import { chatProjectsOf, chatWorktreesOf, ownerChatOf } from '../ui/workspace-models.js';
 import { phoneFactories } from './factory-views.js';
 import path from 'node:path';
 import { splitStarters } from '../shared/starters.js';
@@ -726,19 +726,21 @@ function worksInOf(state: DomainState, channel: string): Pick<ConvSummary, 'work
 }
 
 /**
- * 1.76: each worktree a chat works in, in its own project as the Mac lists it: the chat's summary (its
- * topic, so it opens the chat) under the worktree's name and project.
+ * 1.76: a chat in each other project it works in, once: the chat's own summary (its topic and title)
+ * under that project. The phone lists it while you look at that project alone.
  */
 function worktreeRows(state: DomainState, summaries: ReadonlyMap<string, ConvSummary>, ctx?: ViewContext): Array<{ readonly projectId: string; readonly project: string; readonly row: ConvSummary }> {
-  return state.projects.flatMap((p) =>
-    p.workspaces.flatMap((w) => {
+  return state.projects.flatMap((p) => {
+    const listed = new Set([...p.workspaces.filter((w) => w.kind === 'chat').map((w) => w.id)]);
+    return p.workspaces.flatMap((w) => {
       const chat = w.kind === 'worktree' && !w.archived ? ownerChatOf(state.projects, w) : undefined;
       const of = chat ? summaries.get(`conv:ws:${chat.id}`) : undefined;
-      if (!chat || !of) return [];
+      if (!chat || !of || listed.has(chat.id)) return [];
+      listed.add(chat.id);
       const { worksIn: _w, ...rest } = of;
-      return [{ projectId: p.id, project: p.name, row: { ...rest, title: clip(w.name, 300), project: clip(p.name, 200), projectId: clip(p.id, 200), ...iconOf(ctx, p.id), worktreeOf: clip(of.title, 300), ...notOnPrOf(state, `ws:${w.id}`) } }];
-    }),
-  );
+      return [{ projectId: p.id, project: p.name, row: { ...rest, project: clip(p.name, 200), projectId: clip(p.id, 200), ...iconOf(ctx, p.id), worktreeOf: clip(of.title, 300) } }];
+    });
+  });
 }
 
 /** 1.69: who asked for this work, when another device of yours did (BLG-1340): it's watch-only here until Take Over Here. */
@@ -755,11 +757,12 @@ function sharedOf(state: DomainState, channel: string): Pick<ConvSummary, 'share
   return count ? { shared: Math.min(count, 1000) } : {};
 }
 
-/** A worktree's commits its open PR doesn't have (BLG-840), as the Mac's row chip counts them. */
+/** The commits an open PR doesn't have (BLG-840), a worktree's or those of a chat's worktrees, as the Mac's row chip counts them. */
 function notOnPrOf(state: DomainState, channel: string): Pick<ConvSummary, 'notOnPr'> {
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
   const ws = id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : undefined;
-  const gap = ws?.kind === 'worktree' && !ws.archived ? notOnPr(state.prs[ws.id], ws) : undefined;
+  const own = !ws || ws.archived ? [] : ws.kind === 'chat' ? chatWorktreesOf(state.projects, ws) : ws.kind === 'worktree' ? [ws] : [];
+  const gap = own.map((w) => notOnPr(state.prs[w.id], w)).find((g) => g !== undefined);
   return gap ? { notOnPr: { count: Math.min(gap.count, 100_000), pr: gap.number } } : {};
 }
 

@@ -148,9 +148,9 @@ describe('one job on a factory is one row', () => {
   const tree = (nodes: readonly RemoteNode[]): unknown[] => nodes.map((n) => (n.children.length ? [n.row.item.id, ...tree(n.children)] : n.row.item.id));
   const two = [item('chat', 'job'), item('worktree', 'w-api', 'api', 'job'), item('worktree', 'w-web', 'web', 'job'), item('worktree', 'loose', 'api')];
 
-  it('has its worktrees in two projects under it, a chip for each; a worktree with no chat keeps its row', () => {
+  it('stands for its worktrees in two projects, a chip for each; a worktree with no chat keeps its row', () => {
     const { group } = jobs(two);
-    expect(tree(group.mine)).toEqual([['job', 'w-api', 'w-web'], 'loose']);
+    expect(tree(group.mine)).toEqual(['job', 'loose']);
     expect(group.mine[0]!.worksIn).toEqual(['api', 'web']);
   });
 
@@ -161,14 +161,14 @@ describe('one job on a factory is one row', () => {
 
   it('an older factory’s own screen says whose a worktree is', () => {
     const snapshot = { ...src.snapshot, projects: [{ id: 'p', name: 'api', workspaces: [{ id: 'w', name: 'w', kind: 'worktree' as const, chat: 'job', under: 'job' }] }] } as unknown as typeof src.snapshot;
-    expect(tree(jobs([item('chat', 'job'), item('worktree', 'w', 'api')], snapshot).group.mine)).toEqual([['job', 'w']]);
+    expect(tree(jobs([item('chat', 'job'), item('worktree', 'w', 'api')], snapshot).group.mine)).toEqual(['job']);
   });
 
-  it('another member’s job isn’t nested: each row on its own, and one of yours under it is with yours', () => {
+  it('another member’s job is one row too', () => {
     const theirs = (it: FactoryView['items'][number]) => ({ ...it, owned: { ...own, owner: MIA } });
-    const { group } = jobs([theirs(item('chat', 'job')), theirs(item('worktree', 'w-api', 'api', 'job')), item('worktree', 'w-mine', 'api', 'job')]);
-    expect(tree(group.others)).toEqual(['job', 'w-api']);
-    expect(tree(group.mine)).toEqual(['w-mine']);
+    const { group } = jobs([theirs(item('chat', 'job')), theirs(item('worktree', 'w-api', 'api', 'job')), item('worktree', 'loose', 'api')]);
+    expect(tree(group.others)).toEqual(['job']);
+    expect(tree(group.mine)).toEqual(['loose']);
   });
 
   it('rows that name each other in a circle each keep their own', () => {
