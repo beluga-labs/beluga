@@ -173,8 +173,8 @@ A factory is not a friend. It shows in the places you already use, marked with i
   folded until you open it, and shows how many it holds. Each window remembers, per factory, what
   you folded.
 - **•••.** Beside the name: **Invite People…** (admins) and **Settings…**.
-- **One job, one row.** A worktree that a chat works in sits under that chat, and a click on it opens
-  the chat. The chat's row names the projects it works in. The worktree has the chat's owner and
+- **One job, one row.** A worktree that a chat works in has no row: the chat's row stands for it, and
+  names the projects it works in. The worktree has the chat's owner and
   access: when you make the chat Private, its worktrees are Private too.
 - **Your projects.** Work on a factory in one of your projects is always under that project too,
   beside your own work in it, with the factory's mark. Your work on This Mac and on the factory

@@ -64,6 +64,13 @@ describe('a chat’s worktrees go to the other computers with it', () => {
     // That computer's own categories don't flatten it here.
     expect(links(state({}, { chatCategories: true }))).toEqual(want);
   });
+
+  it('one a thread works in stays off the list, as the thread does', () => {
+    const thread = { parent: 'ws:lead', parentTitle: 'lead', root: 'ws:lead', depth: 1, task: 't', startedAt: 1, owed: [] };
+    const st = state({ thread }, { agentThreads: true });
+    const withLead = { ...st, projects: st.projects.map((p) => (p.id === 'chats' ? { ...p, workspaces: [...p.workspaces, w('lead', { kind: 'chat', projectId: 'chats' })] } : p)) } as unknown as AppState;
+    expect(Object.keys(links(withLead)).sort()).toEqual(['lead', 'task']);
+  });
 });
 
 describe('matched by repository (BLG-1434)', () => {
