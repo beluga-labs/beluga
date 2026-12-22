@@ -466,7 +466,7 @@ export const API = {
   // A Plastic task in pending changes mode: check in, from the main folder, the files it put there, with this comment → { checkedIn, changeset? }.
   'workspaces.checkInPending': args(id, z.string().min(1).max(2000)),
   'workspaces.prepareRemoval': args(id),
-  'workspaces.applyEnvBack': args(id, opt(bool)),
+  'workspaces.applyEnvBack': args(id, opt(bool), opt(bool)),
   // A worktree's env changes stay there: not asked about again until they change (BLG-369).
   'workspaces.keepEnvHere': args(id),
   // Save a worktree's env changes as the project's own variables in Beluga (every worktree gets them; the main .env is left alone).
