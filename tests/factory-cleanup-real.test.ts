@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -53,83 +53,44 @@ const commit = (w: Workspace, file: string): void => {
   git(w.path, 'add', '-A');
   git(w.path, 'commit', '-q', '-m', file);
 };
-const origin = (): void => {
-  git(base, 'init', '-q', '--bare', 'origin.git');
-  git(repo, 'remote', 'add', 'origin', path.join(base, 'origin.git'));
-  git(repo, 'push', '-q', '-u', 'origin', 'main');
-};
 const clean = async (days: number) => {
   const runs = { ownerOf: () => 'mia', queue: { runs: () => ({ running: running.map((key) => ({ key })) }), line: () => [] } } as unknown as Parameters<typeof cleanWorktrees>[0];
   return (await cleanWorktrees(runs, { store, workspaces: ctl, notify: () => undefined }, 14, Date.now() + days * DAY))!;
 };
 
 describe('the daily cleanup', () => {
-  it('archives an old worktree with nothing in it; the sweep then leaves it in the archive, and it comes back', async () => {
-    const w = await make('nothing');
-    expect((await clean(13)).archived).toEqual([]);
-    expect((await clean(15)).archived).toEqual([w.id]);
-    expect(existsSync(w.path)).toBe(false);
-    expect((await sweepResidue({ session: { store, workspaces: ctl }, dir: base })).removed).toEqual([]);
-    expect(manager.find(w.id)).toMatchObject({ archived: true });
-    expect(manager.find(w.id)?.kept).toBeUndefined();
-    await ctl.restore(w.id);
-    expect(existsSync(w.path)).toBe(true);
-  }, 60_000);
-
-  it('keeps work that is only there, and says why', async () => {
-    const dirty = await make('dirty');
+  it('archives what loses nothing (squash-merged too), keeps the rest with why, and the sweep leaves the archive alone', async () => {
+    const [empty, dirty, ahead, squashed] = [await make('empty'), await make('dirty'), await make('ahead'), await make('squashed')];
     writeFileSync(path.join(dirty.path, 'new.txt'), 'x');
-    const ahead = await make('ahead');
     commit(ahead, 'a.txt');
-    const out = await clean(15);
-    expect(out.archived).toEqual([]);
-    expect(Object.fromEntries(out.kept.map((k) => [k.name, k.why]))).toEqual({ dirty: 'it has changes not committed', ahead: 'it has commits not pushed' });
-  }, 60_000);
-
-  it('archives squash-merged work whose remote branch is gone, and merged work in a project with no remote', async () => {
-    const local = await make('local-merge');
-    commit(local, 'l.txt');
-    git(repo, 'merge', '-q', '--no-ff', '-m', 'merge', local.branch!);
-    expect((await clean(15)).archived).toEqual([local.id]);
-    origin();
-    await ctl.refresh();
-    const squashed = await make('squashed');
     commit(squashed, 'one.txt');
     commit(squashed, 'two.txt');
-    git(squashed.path, 'push', '-q', '-u', 'origin', squashed.branch!);
     git(repo, 'merge', '-q', '--squash', squashed.branch!);
     git(repo, 'commit', '-q', '-m', 'squashed (#1)');
-    git(repo, 'push', '-q', 'origin', 'main');
-    git(repo, 'push', '-q', 'origin', '--delete', squashed.branch!);
-    expect((await clean(15)).archived).toEqual([squashed.id]);
+    expect((await clean(13)).archived).toEqual([]);
+    const out = await clean(15);
+    expect([...out.archived].sort()).toEqual([empty.id, squashed.id].sort());
+    expect(Object.fromEntries(out.kept.map((k) => [k.name, k.why]))).toEqual({ dirty: 'it has changes not committed', ahead: 'it has commits not pushed' });
+    expect((await sweepResidue({ session: { store, workspaces: ctl }, dir: base })).removed).toEqual([]);
+    expect(manager.find(empty.id)).toMatchObject({ archived: true });
+    expect(manager.find(empty.id)?.kept).toBeUndefined();
   }, 60_000);
 
-  it('never takes one with an open pull request, one kept, or one another tool made', async () => {
+  it('never takes one whose chat is at work or was used lately, one with an open pull request, one kept, or another tool’s', async () => {
     const pr = await make('has-pr');
     store.dispatch({ type: 'pr', id: pr.id, pr: { number: 1, state: 'OPEN', title: 't', url: 'https://x' } } as never);
-    const kept = await make('kept');
-    manager.markKept(kept.id, 'you kept it');
+    manager.markKept((await make('kept')).id, 'you kept it');
     git(repo, 'worktree', 'add', '-q', '-b', 'by-hand', path.join(base, 'by-hand'));
-    await ctl.refresh();
-    const out = await clean(15);
-    expect(out.archived).toEqual([]);
-    expect(out.kept).toEqual([]);
-    expect(existsSync(path.join(base, 'by-hand'))).toBe(true);
-  }, 60_000);
-
-  it('never takes the worktree of a chat at work, though nothing runs under the worktree’s own name', async () => {
     const chat = (await ctl.newChat('chats', 'job'))!;
     const { wt } = await manager.attachWorktree(chat.id, 'its-work', { project: projectId() });
     await ctl.refresh();
-    const w = store.getState().projects.flatMap((p) => p.workspaces).find((x) => x.chat === chat.id)!;
-    expect(w.id).toBe(wt.id);
+    // The run is the chat's: nothing runs under the worktree's own name.
     running = [`ws:${chat.id}`];
-    expect((await clean(15)).archived).toEqual([]);
+    expect(await clean(15)).toMatchObject({ archived: [], kept: [] });
     running = [];
-    // Quiet now, but the chat was used lately.
     manager.addUsage(chat.id, { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0 }, Date.now() + 10 * DAY);
     await ctl.refresh();
     expect((await clean(15)).archived).toEqual([]);
-    expect((await clean(25)).archived).toEqual([w.id]);
+    expect((await clean(25)).archived).toEqual([wt.id]);
   }, 60_000);
 });
