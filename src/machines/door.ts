@@ -57,10 +57,21 @@ export interface DoorOptions {
   readonly now?: () => number;
   /** The projects here that a message to a factory @mentions (bring-mentioned.ts); undefined: none. */
   readonly mentioned?: (text: string) => Promise<BringProject[]> | undefined;
+  /** You wrote in a chat on a factory from this computer, or stopped its agent (factory-asks.ts: what its agent may ask here). */
+  /** `made`: the chat's id is the factory's answer to words that start one. */
+  readonly onSaid?: (factory: string, chat: string, words: string, made?: boolean) => void;
+  /** No chat: every agent there. */
+  readonly onStopped?: (factory: string, chat?: string) => void;
 }
 
 /** The calls that send words to an agent → where the words and the options are in their arguments. */
 const SAYS: Readonly<Record<string, readonly [words: number, options: number]>> = { 'session.submit': [0, 1], 'workspaces.startChat': [1, 3], 'workspaces.startWorktree': [1, 2] };
+
+/** The chat a call that started one made there: its answer is the id, or the chat. */
+const madeChat = (value: unknown): string | undefined => {
+  const id = typeof value === 'object' && value !== null ? (value as { id?: unknown }).id : value;
+  return typeof id === 'string' && id ? `ws:${id}` : undefined;
+};
 
 /** The same call, with the projects its words need there. */
 function withBring(frame: CallFrame, bring: readonly BringProject[]): CallFrame {
@@ -173,6 +184,8 @@ class MachineScreen {
   private ownSeq = 0;
   /** A message waiting to be sent with its projects: every call after it (a Stop too) goes after it, in order. */
   private saying?: Promise<void>;
+  /** Words sent to a factory that start a chat there, by call id: whose chat they are is known from the answer. */
+  private readonly starting = new Map<string, string>();
 
   constructor(
     private readonly machines: Machines,
@@ -253,6 +266,7 @@ class MachineScreen {
       return;
     }
     if (frame.t === 'result') {
+      this.noteMade(frame.id, frame.ok ? frame.value : undefined);
       const own = this.own.get(frame.id);
       if (own) {
         this.own.delete(frame.id);
@@ -283,6 +297,7 @@ class MachineScreen {
       void this.readRange(frame, text, this.opts.files);
       return;
     }
+    if (frame.t === 'call') this.noteStop(frame.method, frame.args);
     if (frame.t === 'call' && this.say(frame, text)) return;
     this.pass(frame, text);
   }
@@ -343,8 +358,34 @@ class MachineScreen {
       // A screen's id can't pass for one of this app's own.
       if (frame.id.startsWith(OWN_CALL)) return this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: 'That call id is taken' }));
       this.inflight.set(frame.id, frame.method);
+      this.noteSaid(frame.id, frame.method, frame.args);
     }
     link.send(text);
+  }
+
+  /** Your Stop on a factory, as you press it: it counts here also while the link is down (BLG-1701). */
+  private noteStop(method: string, args: readonly unknown[]): void {
+    if (this.machines.book.get(this.machineId)?.kind !== 'factory') return;
+    if (method === 'host.stopRun' && typeof args[0] === 'string') this.opts.onStopped?.(this.machineId, args[0]);
+    if (method === 'session.stopAgent') this.opts.onStopped?.(this.machineId);
+  }
+
+  /** What you say to a factory's agents from here, as it leaves (BLG-1701). */
+  private noteSaid(id: string, method: string, args: readonly unknown[]): void {
+    if (this.machines.book.get(this.machineId)?.kind !== 'factory') return;
+    const at = SAYS[method];
+    const words = at && args[at[0]];
+    if (typeof words !== 'string') return;
+    if (method !== 'session.submit') return void this.starting.set(id, words);
+    const chat = (args[at![1]] as { channel?: unknown } | null | undefined)?.channel;
+    if (typeof chat === 'string') this.opts.onSaid?.(this.machineId, chat, words);
+  }
+
+  private noteMade(id: string, value: unknown): void {
+    const words = this.starting.get(id);
+    this.starting.delete(id);
+    const chat = words === undefined ? undefined : madeChat(value);
+    if (chat) this.opts.onSaid?.(this.machineId, chat, words!, true);
   }
 
   /** A message while the computer is offline (BLG-1333): it waits, and the screen hears it does. */
@@ -391,6 +432,7 @@ class MachineScreen {
       }, OWN_CALL_MS);
       timer.unref();
       this.own.set(id, { resolve, reject, timer });
+      this.noteSaid(id, method, args);
       link.send(encodeFrame({ t: 'call', id, method, args: [...args] }));
     });
   }
@@ -409,6 +451,7 @@ class MachineScreen {
     this.ranges.clear();
     // Pings on the dropped link get no pong: the screen sees them wait, and they can't answer later ones.
     this.pings.length = 0;
+    this.starting.clear();
     for (const id of this.inflight.keys()) this.toScreen(encodeFrame({ t: 'result', id, ok: false, error: `The link to ${this.name} dropped before it answered; try again` }));
     this.inflight.clear();
     this.failOwn(`The link to ${this.name} dropped before it answered`);

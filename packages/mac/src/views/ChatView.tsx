@@ -2,7 +2,7 @@ import { channelOf } from '@beluga/core/store.js';
 import { useAskedPage } from '../machines/AskedBy.js';
 import { FactoryItemStrip } from '../factory/item/ItemStrip.js';
 import { planForHome } from '@beluga/core/plans/model.js';
-import { Attention } from '../chat/Attention.js';
+import { Attention, FactoryAsksHere } from '../chat/Attention.js';
 import { ChatLog } from '../chat/ChatLog.js';
 import { Composer } from '../chat/Composer.js';
 import { Button, Empty, EmptyActions } from '../components/ui.js';
@@ -174,6 +174,7 @@ export function ChatView() {
       {ws?.turn && !ws.archived ? <TurnBanner wsId={ws.id} /> : ws?.askOnly && !ws.archived && !planHome ? <AskBanner wsId={ws.id} /> : null}
       {view.kind === 'workspace' ? <ThreadAsks wsId={view.id} /> : null}
       {channel === 'draft' ? null : <ThreadWait channel={channel} />}
+      <FactoryAsksHere channel={channel} />
       <Attention planInChat />
       {channel === 'draft' ? null : <WaitingToSend channel={channel} />}
       {channel === 'draft' ? null : <TriageLine channel={channel} />}

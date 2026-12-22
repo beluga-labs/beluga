@@ -841,6 +841,8 @@ export const PHONE: Record<Method, Side> = {
   'machines.env.decide': 'mac',
   'machines.env.always': 'mac',
   'machines.env.forget': 'mac',
+  'machines.factoryAsks.always': 'mac',
+  'machines.factoryAsks.forget': 'mac',
   'machines.secrets': 'mac',
   'machines.settingsSync': 'mac',
   'machines.settingsSync.clear': 'mac',

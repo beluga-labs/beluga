@@ -2,7 +2,9 @@ import { connect as netConnect } from 'node:net';
 import { demoUpdate, oneYouNow } from '../machines/demo-scene.js';
 import { slackOf } from '../core/slack/launch.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
-import { mentionedProjects } from '../machines/bring-mentioned.js';
+import { mentionedProjects, taggedHere } from '../machines/bring-mentioned.js';
+import { FactoryAsks, attachFactoryAsks } from '../machines/factory-asks.js';
+import { FactoryChats } from '../machines/factory-chats.js';
 import { friendMention } from '../ui/suggest.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { EnvSync } from '../machines/env-sync.js';
@@ -315,6 +317,22 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   // Routes for the factory's tailnet door that came before the factory was made (BLG-1582).
   const doorRoutes: RelayRoute[] = [];
   let factoriesUp = new Set<string>();
+  const mentions = { projects: () => opts.store.getState().projects, friends: () => opts.store.getState().network.friends.map((f) => friendMention(f.name).slice(1)) };
+  // What agents on your factories may ask of this computer (BLG-1701): decided here, from what you said there from here.
+  const factoryChats = new FactoryChats(path.join(dir, 'factory-chats.json'));
+  const factoryAsks = new FactoryAsks({
+    chats: factoryChats,
+    projects: mentions.projects,
+    // Its name is its own word: nothing in it may hide or reorder what the card says.
+    factoryName: (id) => `“${(machines.book.get(id)?.name ?? 'a factory').replace(/[\p{Cc}\p{Cf}“”]/gu, '').slice(0, 40)}”`,
+    ask: async (card, signal) => {
+      const answer = await opts.session.host.askForFactory(card, signal);
+      return answer === 'always' ? 'yes' : answer;
+    },
+    file: path.join(dir, 'factory-asks.json'),
+    ...(opts.log ? { log: opts.log } : {}),
+  });
+  attachFactoryAsks(opts.session, factoryAsks);
   const machines: Machines = new Machines({
     dir,
     identity: you.identity,
@@ -378,7 +396,11 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         void mesh.mailDms();
       }
     },
-    mentioned: (text) => mentionedProjects(text, { projects: () => opts.store.getState().projects, friends: () => opts.store.getState().network.friends.map((f) => friendMention(f.name).slice(1)) }),
+    mentioned: (text) => mentionedProjects(text, mentions),
+    ...(opts.demo ? {} : { factoryAsks: (id: string) => factoryAsks.port(id) }),
+    onSaid: (id, chat, words, made) => factoryChats[made ? 'made' : 'said'](id, chat, taggedHere(words, mentions).map((p) => p.root)),
+    onStopped: (id, chat) => factoryAsks.stopped(id, chat),
+    onLeft: (id) => factoryAsks.left(id),
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });

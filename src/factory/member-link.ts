@@ -3,6 +3,7 @@ import { LINK_TOKEN } from '../machines/door.js';
 import type { MessageSocket } from '../net/transport.js';
 import { applyEvents } from '../shared/factory-events.js';
 import type { FactoryView } from '../shared/factory.js';
+import type { AskPort } from '../machines/factory-asks.js';
 
 /**
  * A member daemon's one link to a factory (BLG-1640, decision live-link-lean). Not one per window,
@@ -25,6 +26,8 @@ export interface FactoryLinkOptions {
   readonly version: string;
   /** The factory's view as this member sees it, each time it or the link's state changes. */
   readonly onView: (view: FactoryView | undefined, state: FactoryLinkState) => void;
+  /** What the member's agents there ask of this computer (BLG-1701); it decides. Unset: it takes no requests. */
+  readonly asks?: AskPort;
   readonly callTimeoutMs?: number;
   /** Waits before linking again after a drop, in turn (the last repeats). */
   readonly backoffMs?: readonly number[];
@@ -165,6 +168,7 @@ export class FactoryLink {
     this.closed = true;
     clearTimeout(this.retry);
     this.stopBeat();
+    this.opts.asks?.gone();
     this.socket?.close(1000);
     this.failAll('The link to the factory closed');
     for (const w of this.waiting.splice(0)) {
@@ -254,12 +258,13 @@ export class FactoryLink {
         if (code === 4010) this.finalWhy = NOT_A_MEMBER;
         if (!welcomed) reject(new Error(this.finalWhy ?? 'The factory closed the link'));
         if (this.socket === socket) {
+          this.opts.asks?.gone();
           this.socket = undefined;
           this.stopBeat();
         }
         this.dropped(FINAL_CODES.has(code));
       });
-      this.out(socket, { t: 'hello', token: LINK_TOKEN, ipc: IPC_VERSION, kind: 'cli', version: this.opts.version, caps: [], feed: 'factory' });
+      this.out(socket, { t: 'hello', token: LINK_TOKEN, ipc: IPC_VERSION, kind: 'cli', version: this.opts.version, caps: [], feed: 'factory', ...(this.opts.asks ? { asks: 1 as const } : {}) });
     });
   }
 
@@ -278,6 +283,15 @@ export class FactoryLink {
       else p.reject(new Error(frame.error ?? 'It failed'));
       return;
     }
+    if (frame.t === 'member_ask') {
+      const id = String(frame.id).slice(0, 200);
+      const say = (reply: Parameters<typeof encodeFrame>[0]): void => {
+        if (this.socket === socket && socket.isOpen) this.out(socket, reply);
+      };
+      this.opts.asks?.heard(id, frame.ask, { ack: (state) => say({ t: 'member_ack', id, state }), answer: (answer) => say({ t: 'member_answer', id, answer }) });
+      return;
+    }
+    if (frame.t === 'member_ask_stop') return this.opts.asks?.stop(String(frame.id));
     if (frame.t === 'factory_snapshot') {
       this.stats.snapshots++;
       this.v = frame.v;

@@ -473,6 +473,15 @@ nothing else. A key the admin adds for the factory is kept on the factory and is
 Every run on a factory runs as one Linux user. So a run could read a sign-in kept in another
 folder there. This is why a factory is for people who work together.
 
+**What a factory's agent can ask of your computer.** The request comes over the link your app keeps to
+the factory, and your computer decides it (`src/machines/factory-asks.ts`), as if the factory were
+hostile. It answers only for a chat you wrote in from that computer (`src/machines/factory-chats.ts`,
+its own record). It follows links before it decides, and checks the file again once it is open. Keys,
+sign-ins, `.env` files, `.git` and Beluga's folder are refused without an ask. Every command asks. The check
+of a command judges its words only: a program you allow is not in a sandbox, and it can read what you
+can. A hostile factory can still do two things in a chat you wrote in: read what your computer sends without
+asking, and show you a card.
+
 **Slack tokens.** When an admin connects the team's Slack app, the app's tokens go to the factory,
 which keeps them in its own `slack.json`, readable only by its user. A Slack mention is handed to
 the factory as Slack ids only, never its text. The factory reads the text from Slack itself.

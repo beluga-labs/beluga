@@ -125,7 +125,9 @@ describe('a factory chat that @mentions a project of the sender’s computer', (
   it('a new chat with no project: the project gets there, and the same chat works in it', { timeout: 60_000 }, async () => {
     const mine = repo('transkribe', path.join(base, 'mac', 'transkribe'));
     writeFileSync(path.join(mine, 'notes.md'), 'not pushed');
-    const f = await factory([repo('ratel', path.join(base, 'there', 'ratel'))], async (input) => (input.place?.autoEdit && input.place.cwd.includes('transkribe') ? 'Changed it.' : ((await input.continueInWorktree?.('change the readme', { project: 'transkribe' })) ?? 'no tool')));
+    // Whose run each is (BLG-1701): Ada's, also the one that goes on in the worktree.
+    const whose: unknown[] = [];
+    const f: Awaited<ReturnType<typeof factory>> = await factory([repo('ratel', path.join(base, 'there', 'ratel'))], async (input) => (whose.push(f.session.host.memberRun(input.channel!)?.member), input.place?.autoEdit && input.place.cwd.includes('transkribe') ? 'Changed it.' : ((await input.continueInWorktree?.('change the readme', { project: 'transkribe' })) ?? 'no tool')));
     const chat = await f.newChat(ASK, await said(ASK, mine));
     // Shown at once, with the project as its card's first step; nobody asked yet.
     expect(f.runs).toHaveLength(0);
@@ -134,6 +136,8 @@ describe('a factory chat that @mentions a project of the sender’s computer', (
     expect(f.runs[0]!.prompt).toContain('is the project "transkribe" here');
     await waitFor(() => f.state().projects.find((p) => p.name === 'transkribe')?.workspaces.some((w) => w.chat === chat.id), 20_000);
     expect(f.lines().filter((l) => l === ASK)).toHaveLength(1);
+    await waitFor(() => whose.length === 2, 20_000);
+    expect(whose).toEqual([ADA, ADA]);
     // Work that isn't pushed is said, not dropped quietly.
     expect(f.lines().some((l) => l.includes('1 changed file'))).toBe(true);
   });

@@ -223,6 +223,12 @@ export interface MachinesOptions {
   readonly onWorktree?: (machineId: string, workspaceId: string) => void;
   /** In the app: the projects here that a message to a factory @mentions (bring-mentioned.ts). */
   readonly mentioned?: import('./door.js').DoorOptions['mentioned'];
+  /** In the app: what agents on a factory may ask of this computer (factory-asks.ts), and what you said there. */
+  readonly factoryAsks?: (factory: string) => import('./factory-asks.js').AskPort;
+  readonly onSaid?: import('./door.js').DoorOptions['onSaid'];
+  readonly onStopped?: import('./door.js').DoorOptions['onStopped'];
+  /** You left a factory: what this computer kept of its chats goes. */
+  readonly onLeft?: (factory: string) => void;
   /** Your settings, the same on every device of yours (sync.ts, BLG-805): they ride every sync. */
   readonly settings?: SettingsSync;
   /** Your projects' .env files, the same on your devices with the app (env-sync.ts, BLG-1418): they ride every sync. */
@@ -317,7 +323,7 @@ export class Machines {
     this.copies = new FileCopies({ dir: path.join(opts.dir, 'cache', 'computer-copies'), ...(opts.log ? { log: opts.log } : {}) });
     this.states = new StateCache({ dir: path.join(opts.dir, 'cache', 'computer-state'), ...(opts.log ? { log: opts.log } : {}) });
     this.outbox = new MachineOutbox(path.join(opts.dir, OUTBOX_FILE), { ...(opts.log ? { log: opts.log } : {}) });
-    this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}), ...(opts.mentioned ? { mentioned: opts.mentioned } : {}) });
+    this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}), ...(opts.mentioned ? { mentioned: opts.mentioned } : {}), ...(opts.onSaid ? { onSaid: opts.onSaid } : {}), ...(opts.onStopped ? { onStopped: opts.onStopped } : {}) });
     this.nearby = new Nearby({ ...(opts.log ? { log: opts.log } : {}), ...opts.nearby });
     this.invite = new InviteHost({
       node: opts.node,
@@ -1140,7 +1146,11 @@ export class Machines {
       this.opts.onFactories?.(this.factoryViewList());
     }
     try {
-      return await link.call(method, args);
+      const value = await link.call(method, args);
+      // Start Something There (from your phone, or your agent once you allowed it): your words, from this computer.
+      const topic = method === 'factory.startChat' ? (value as { topic?: unknown } | undefined)?.topic : undefined;
+      if (typeof topic === 'string') this.opts.onSaid?.(id, topic, String(args[1] ?? ''), true);
+      return value;
     } catch (err) {
       // Refused or lost: back to the factory's own view.
       if (shown && before && this.factoryViews.get(id) === shown) {
@@ -1173,6 +1183,7 @@ export class Machines {
       },
       version: this.opts.version,
       onView: (view, state) => this.factoryHeard(id, view, state),
+      ...(this.opts.factoryAsks ? { asks: this.opts.factoryAsks(id) } : {}),
       ...(this.opts.factoryLink ?? {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });
@@ -1296,6 +1307,7 @@ export class Machines {
     this.factoryLinks.get(id)?.close();
     this.factoryLinks.delete(id);
     this.factoryViews.delete(id);
+    this.opts.onLeft?.(id);
     this.opts.onFactories?.(this.factoryViewList());
     this.opts.onChange?.();
   }

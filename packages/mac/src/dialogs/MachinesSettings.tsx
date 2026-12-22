@@ -7,6 +7,7 @@ import { appUpdateWords } from '@beluga/machines/app-update.js';
 import type { KeepRunningView } from '@beluga/machines/keep-running.js';
 import { type CopyView, copyWords } from '@beluga/machines/copy-words.js';
 import type { MachineIcon } from '@beluga/shared/settings-schema.js';
+import type { FactoryAlways } from '@beluga/shared/computer-ask.js';
 import type { EnvSendAlways } from '@beluga/shared/env-send.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../components/SpecMenu.js';
@@ -121,6 +122,7 @@ function ComputersSettings() {
       </Group>
       <FactoriesGroup />
       <EnvSentAlways />
+      <FactoryAlwaysRows />
       {machines?.length ? <YourSettings sync={sync} onClear={() => void client.call('machines.settingsSync.clear').then(refresh, () => undefined)} /> : null}
     </>
   );
@@ -200,6 +202,27 @@ function EnvSentAlways() {
       {always.map((a) => (
         <Row key={a.root} label={a.name} detail="Its .env files go to your computers when a worktree there lacks them.">
           <Button size="small" variant="quiet" onClick={() => void client.call('machines.env.forget', a.root).then((list) => setAlways(list as readonly EnvSendAlways[]), () => undefined)}>
+            Ask Again
+          </Button>
+        </Row>
+      ))}
+    </Group>
+  );
+}
+
+/** What agents on your factories take of this computer without asking (BLG-1701): Ask Again takes it back. */
+function FactoryAlwaysRows() {
+  const { client } = useBeluga();
+  const [always, setAlways] = useState<readonly FactoryAlways[]>([]);
+  useEffect(() => {
+    void client.call('machines.factoryAsks.always').then((list) => setAlways(list as readonly FactoryAlways[]), () => undefined);
+  }, [client]);
+  if (!always.length) return null;
+  return (
+    <Group title="What factories take without asking">
+      {always.map((a) => (
+        <Row key={a.id} label={a.project} detail={a.command ? `${a.factoryName} runs exactly: ${a.command}` : `${a.factoryName} reads its files that hold no secrets.`}>
+          <Button size="small" variant="quiet" onClick={() => void client.call('machines.factoryAsks.forget', a.id).then((list) => setAlways(list as readonly FactoryAlways[]), () => undefined)}>
             Ask Again
           </Button>
         </Row>

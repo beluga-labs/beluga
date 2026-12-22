@@ -878,6 +878,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.env.decide': 'refuse',
   'machines.env.always': 'refuse',
   'machines.env.forget': 'refuse',
+  'machines.factoryAsks.always': 'refuse',
+  'machines.factoryAsks.forget': 'refuse',
   'machines.secrets': 'refuse',
   'machines.settingsSync': 'refuse',
   'machines.settingsSync.clear': 'refuse',

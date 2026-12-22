@@ -456,6 +456,53 @@ Messages you write while it waits go after it, in order. **Stop** puts them back
 
 Both your computer and the factory need a Beluga version that has this.
 
+### What its agent can ask of your computer
+
+An agent on the factory works there, but it can ask your computer for what it needs. It has one tool
+for this, `user_computer`. It can list your projects, read a file or list a folder, and run a command
+in a project's folder. The request comes back over the link your app keeps to the factory. **Your
+computer decides each request.** It does not trust what the factory says about the chat or about what
+you mentioned: it checks its own record of what you sent from there.
+
+| What | What happens |
+| --- | --- |
+| Your projects' names, branches and git status | Sent |
+| A file in a project you mentioned in that chat with @ | Sent |
+| A file there that looks like it holds a secret (`secrets.yml`, `terraform.tfvars`, a password written in it) | You are asked, each time |
+| Any other file or folder | You are asked. The card shows the exact path, and where a link leads |
+| Any command | You are asked. The card shows the exact command |
+| SSH keys, sign-ins, `.env` files, git's own files, Beluga's folder | Never sent, and you are not asked |
+
+- **Which chats.** Only a chat you wrote in from that computer, up to 12 hours after your last message
+  there. After **Stop**, nothing more goes until you write there again. A message you write on another
+  computer counts for that other computer.
+- **Whose run.** Only a turn that your own message started. When another member writes into the same
+  turn, the agent loses access to your computer until your next turn. Another member's run never
+  reaches your computer.
+- **Always for a project.** On a file, it covers the files of that project that hold no secrets. On a
+  command, it covers exactly that command, word for word, in that project. It is not a permission for
+  other commands. A command with shell signs such as `;`, `|` or `>` has no Always. One with `*` or `$` is refused, because you would not see what really runs. Each Always is
+  for one factory. The command still runs what your project says it runs: `npm test` runs the test
+  script in your folder. Take an Always back in **Settings › Your Computers › What factories take
+  without asking**.
+- **A file outside your projects** has no Always. You are asked each time.
+- **Where the card shows.** In the chat's page on the factory, in your own chats, and in **Needs You**
+  on your phone. If you do not answer in 5 minutes, the agent goes on without it. If you decline, the
+  same thing is not asked again until your next message.
+- **Limits.** Text files only, 128 KB of each. A command runs up to 2 minutes. At most 3 cards wait for
+  each factory. One message allows 200 requests and 20 MB.
+- **Offline or asleep.** The agent hears it within seconds, and goes on with what it can do.
+- **What the chat shows.** A line for what was asked for, and one for what was sent. What is sent stays
+  in that chat, so everyone who can open the chat can read it.
+
+Private keys and known kinds of tokens inside a file are left out. A secret with an ordinary name in an
+ordinary file can not be recognized, so do not mention a project that holds one in a committed file.
+**A command you allow runs as you, and can read what you can read.** Beluga refuses a command that
+names a key, a sign-in or a `.env` file, but it can not know what a program does once it runs:
+`grep -r password .` also reads `.env` files. Read the card first.
+
+Both your computer and the factory need a Beluga version that has this.
+
 ### Ready to pick up
 
 When your computers are off, the factory can still run work for you: a Slack mention it took, a

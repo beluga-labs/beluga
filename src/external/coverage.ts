@@ -878,6 +878,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.env.always': { refused: COMPUTER_SECRETS },
   'machines.env.decide': { refused: COMPUTER_SECRETS },
   'machines.env.forget': { refused: COMPUTER_SECRETS },
+  'machines.factoryAsks.always': { refused: COMPUTER_SECRETS },
+  'machines.factoryAsks.forget': { refused: COMPUTER_SECRETS },
   'machines.env.here': { refused: COMPUTER_SECRETS },
   'machines.env.receive': { refused: COMPUTER_SECRETS },
   'machines.forget': 'gated',
