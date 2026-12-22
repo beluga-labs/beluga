@@ -720,6 +720,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'triage.snooze': 'all',
   'triage.wake': 'all',
   'triage.setAutoSettle': 'all',
+  'triage.mute': 'all',
+  'triage.unmute': 'all',
   // ---- git
   'git.fetch': 'owner',
   'git.fetchIfStale': 'owner',

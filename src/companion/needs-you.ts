@@ -15,7 +15,7 @@ import { type PlanView as PlanProgress, planView } from '../core/plans/progress.
 import { type NeedsYou, Topic } from './protocol.js';
 import { factoryNeeds } from '../factory/needs.js';
 import { questionSteps } from './question-steps.js';
-import { laterUntil } from '../core/triage/facts.js';
+import { laterUntil, mutedChat } from '../core/triage/facts.js';
 import { plainLine, stripCode } from './strip.js';
 import { agentLabel } from '../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
@@ -698,17 +698,24 @@ export function neededNow(state: DomainState): NeedsYou[] {
 
 /**
  * What a phone hears of as new: what waits for you and wasn't `seen` before (none on the first call,
- * when nothing is news). One in Later counts as seen, so its time ending replays nothing (BLG-74).
+ * when nothing is news). One in Later or in a muted chat (BLG-76) counts as seen, so its time ending, or Unmute, replays nothing (BLG-74).
  */
 export function freshNeeds(state: DomainState, seen: ReadonlySet<string> | undefined): { readonly fresh: NeedsYou[]; readonly seen: Set<string> } {
-  const items = needsYou(state);
-  return { fresh: seen ? items.filter((n) => !seen.has(n.id)) : [], seen: new Set(allNeeds(state).map((n) => n.id)) };
+  return { fresh: seen ? pushNeeds(state).filter((n) => !seen.has(n.id)) : [], seen: new Set(allNeeds(state).map((n) => n.id)) };
 }
 
 /** Whether a need is about a chat or plan in Later: its topic names the conversation. */
 function inLater(state: DomainState, n: NeedsYou): boolean {
   const place = n.topic?.startsWith('conv:') ? n.topic.slice(5) : n.topic?.startsWith('plan:') ? n.topic : undefined;
   return place !== undefined && laterUntil(state, place) !== undefined;
+}
+
+/** What may reach a phone as a push: what waits for you, less what's about a chat or plan you muted (BLG-76). Its topic names the conversation. */
+export function pushNeeds(state: DomainState): NeedsYou[] {
+  return needsYou(state).filter((n) => {
+    const place = n.topic?.startsWith('conv:') ? n.topic.slice(5) : n.topic?.startsWith('plan:') ? n.topic : undefined;
+    return place === undefined || !mutedChat(state, place);
+  });
 }
 
 /** A notice's `need` names this item: its id, or the start of it (`gwq:<task>` for that task's question). */

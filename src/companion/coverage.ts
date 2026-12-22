@@ -683,6 +683,9 @@ export const PHONE: Record<Method, Side> = {
   'triage.snooze': 'phone',
   'triage.wake': 'phone',
   'triage.setAutoSettle': 'phone',
+  // The card above the box is the Mac's (BLG-76): the phone shows its asks in Needs You.
+  'triage.mute': 'mac',
+  'triage.unmute': 'mac',
   // Team boards: answering an offer is the phone's (a NeedsYou card); leaving a team is the Mac's.
   'team.answer': 'phone',
   'team.leave': 'mac',
