@@ -4,6 +4,7 @@ import { slackOf } from '../core/slack/launch.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
 import { BringCourier } from '../machines/bring-courier.js';
 import { mentionedProjects } from '../machines/bring-mentioned.js';
+import { mentionedPlaces } from '../machines/mentioned-places.js';
 import { friendMention } from '../ui/suggest.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { EnvSync } from '../machines/env-sync.js';
@@ -69,7 +70,7 @@ import { AppUpdateBridge } from '../machines/app-update.js';
 import { IPC_VERSION } from '../ipc/protocol.js';
 import { Machines, PHONES_DUTY } from '../machines/machines.js';
 import { SettingsSync } from '../machines/sync.js';
-import { attachMachines, detachMachines, screenDoorOf } from '../machines/registry.js';
+import { attachMachines, detachMachines, machinesOf, screenDoorOf } from '../machines/registry.js';
 import { type SwappableIdentity, swappableIdentity } from '../core/identity.js';
 import { networkEnabled, networkSwitchOf, watchNetwork } from '../core/network.js';
 import { maybeStatsOf } from '../core/stats/counter.js';
@@ -383,6 +384,10 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     },
     mentioned: (text) => mentionedProjects(text, { projects: () => opts.store.getState().projects, friends: () => opts.store.getState().network.friends.map((f) => friendMention(f.name).slice(1)), offer: (root, plastic) => courier.offer(root, plastic) }),
     offered: (machineId, offers) => courier.follow(machineId, offers),
+    mentionedPlaces: (text, machineId) => {
+      const known = machinesOf(opts.session);
+      return known ? mentionedPlaces(text, { places: known.places(), machines: known.list(), hereId: known.runOnDevice().id, state: opts.store.getState() }, machineId) : [];
+    },
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });
@@ -448,6 +453,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     statsDays: () => maybeStatsOf(opts.session)?.snapshot().days,
     // One you on every device on Home (BLG-1352): never the account file, its passphrase or a path.
     oneYou: () => oneYouHere(opts.session, machines),
+    places: () => machines.places(),
     // MCP Apps: a step whose tool has an app says so on the phone (the step book is read only for turns with MCP steps: views.ts).
     appSteps: (channel, itemId) => new Set(opts.session.host.stepsFor(channel, itemId).steps.filter((x) => x.hasApp).map((x) => x.title)),
     // A kept table's documents and storage objects, streamed to the phone from memory (BLG-386).
