@@ -13,9 +13,11 @@ import type { BoardPort } from '../src/factory/access.js';
 import type { OpenRelay } from '../src/companion/dial.js';
 import type { RelayTunnel } from '../src/companion/reach.js';
 import { lazyPort } from '../src/factory/port.js';
+import { memberPortsOf } from '../src/factory/member-ports.js';
 import { attachFactoryHost, attachMemberPolicy, factoryChanged } from '../src/factory/host.js';
 import { FactoryHere, factoryHost, writeFactoryFile } from '../src/factory/service.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
+import type { AskPort } from '../src/machines/factory-asks.js';
 import { Machines } from '../src/machines/machines.js';
 import { attachMachines } from '../src/machines/registry.js';
 import { AskerPresence } from '../src/machines/asker-presence.js';
@@ -44,7 +46,7 @@ export function useFactoryNet() {
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
   });
 
-  async function install(name: string, opts: { factory?: boolean; board?: BoardPort; relay?: RelayTunnel; refuseDirect?: boolean; openRelay?: OpenRelay } = {}) {
+  async function install(name: string, opts: { factory?: boolean; board?: BoardPort; relay?: RelayTunnel; refuseDirect?: boolean; openRelay?: OpenRelay; asks?: AskPort } = {}) {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-factory-net-'));
     dirs.push(dir);
     const identity = generateIdentity();
@@ -77,7 +79,8 @@ export function useFactoryNet() {
       staggerMs: 0,
       ...(opts.refuseDirect ? { refuseDirect: true } : {}),
       ...(opts.openRelay ? { openRelay: opts.openRelay } : {}),
-      ...(opts.factory ? { factory: lazyPort(() => factory) } : {}),
+      ...(opts.asks ? { factoryAsks: () => opts.asks! } : {}),
+      ...(opts.factory ? { factory: { ...lazyPort(() => factory), memberPort: (peer: string, port: number) => memberPortsOf(session as never).reach(peer, port) } } : {}),
     });
     attachMachines(session, machines);
     server.routeMachines((id, ws, hello) => machines.door.open(id, ws, hello));

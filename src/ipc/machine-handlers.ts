@@ -13,11 +13,15 @@ import { platformHere } from '../machines/machines.js';
 import { kindHere } from '../machines/kind.js';
 import { computerName } from '../core/computer-name.js';
 import { belugaHome } from '../core/home.js';
+import { projectSentAs } from '../core/sent-projects.js';
+import { bringReceiverOf } from './bring-first.js';
 import { readyingOf } from '../machines/ready.js';
 import { currentAsker } from '../core/client-context.js';
 import { setupWatchOf } from '../machines/setup-registry.js';
 import { runOnHere } from '../machines/run-on.js';
-import { envHere, needEnvSend, receiveEnv } from '../machines/env-send.js';
+import { noteTyped } from '../machines/factory-chats.js';
+import { factoryAsksOf } from '../machines/factory-asks.js';
+import { type MemberEnv, envHere, envHereFor, needEnvSend, receiveEnv, receiveEnvFor } from '../machines/env-send.js';
 import { checkDrop, downloadThere, readPieceHere, receivePiece, sendPiece } from '../machines/uploads.js';
 import { placeFolder, walkFolder } from '../machines/upload-folders.js';
 import { editorHere } from '../machines/open.js';
@@ -30,6 +34,8 @@ import { DEFAULT_DOWNLOAD_DIR } from '../core/downloads.js';
 import { existsSync } from 'node:fs';
 import { portsByFolder } from '../workspaces/ports.js';
 import { type MachinePort, type MachinePorts, needForwarder } from '../machines/forward.js';
+import { memberPolicyOf } from '../factory/host.js';
+import { memberPortsOf } from '../factory/member-ports.js';
 import { FACTORY_NOT_READY } from '../shared/factory.js';
 import { desktopHandlers } from '../machines/desktop/handlers.js';
 import { desktopHere } from '../machines/desktop/host.js';
@@ -39,6 +45,13 @@ import { isDemoMachine } from '../machines/demo.js';
 import { installedVersion } from '../core/version.js';
 import { modelsHere } from '../machines/models-here.js';
 import { authorizeHere, openProxy, setUpSsh, sshDepsOf, sshHere, sshStatus } from '../machines/ssh-access.js';
+
+/** A factory's member asking, for their .env files (none: your own app on your own computer). */
+function memberEnv(s: Session): MemberEnv | undefined {
+  const by = currentAsker();
+  if (by?.kind !== 'member') return undefined;
+  return { peer: by.id, ownerOf: (id) => memberPolicyOf(s)?.workOwner?.(id), note: (id, files) => s.workspaces?.manager.noteEnvSent(id, files) };
+}
 
 let demoKept: DemoDesktops | undefined;
 const demoDesktops = (): DemoDesktops => (demoKept ??= new DemoDesktops());
@@ -163,11 +176,19 @@ export const MACHINE_HANDLERS = {
   'machines.ready.start': (s, origin, name, plastic) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name, plastic, memberAsking()),
   'machines.ready.status': (s, id) => readyingOf(s).status(id) ?? null,
   'machines.ready.install': (s, id) => readyingOf(s).install(id),
+  // Whose it is comes from the link's certificate, as above.
+  'machines.bring.next': (s, id) => bringReceiverOf(s).next(memberAsking(), id),
+  'machines.bring.put': (s, id, piece) => bringReceiverOf(s).put(memberAsking(), id, piece),
+  'machines.bring.mine': async (s, sent, name) => (await projectSentAs(s.store.getState().projects, sent, name))?.id ?? null,
   'machines.setup.start': (s, id, what) => setupWatchOf(s).start(id, what),
   'machines.setup.status': (s, id) => setupWatchOf(s).status(id),
   'machines.setup.paste': (s, id, code) => setupWatchOf(s).paste(id, code),
   'machines.setup.stop': (s, id) => setupWatchOf(s).stop(id),
-  'machines.ports': async (s) => machinePorts(s.store.getState(), await previewServing(s)),
+  // On a factory: only the asking member's own (who asks comes from the link's certificate).
+  'machines.ports': async (s) => {
+    const by = currentAsker();
+    return by?.kind === 'member' ? memberPortsOf(s).list(by.id) : machinePorts(s.store.getState(), await previewServing(s));
+  },
   'machines.forwards': (s) => s.store.getState().forwards,
   'machines.share': (s, wsId, port) => needForwarder(s).share(wsId, port),
   'machines.unshare': (s, wsId, port) => needForwarder(s).unshare(wsId, port),
@@ -196,11 +217,20 @@ export const MACHINE_HANDLERS = {
     return machines.copies.fetch(id, name, file, (method, args) => machines.door.call(id, method, args), opts?.maxBytes ? { maxBytes: opts.maxBytes } : {});
   },
   'machines.editor': () => editorHere(process.env, (app) => existsSync(app === 'cursor' ? '/Applications/Cursor.app' : '/Applications/Visual Studio Code.app')),
-  'machines.env.here': (s, wsId) => envHere(s.store.getState(), wsId),
-  'machines.env.receive': (s, wsIds, files) => receiveEnv(s.store.getState(), wsIds, files),
+  'machines.env.here': (s, wsId) => {
+    const member = memberEnv(s);
+    return member ? envHereFor(s.store.getState(), wsId, member) : envHere(s.store.getState(), wsId);
+  },
+  'machines.env.receive': (s, wsIds, files) => {
+    const member = memberEnv(s);
+    return member ? receiveEnvFor(s.store.getState(), wsIds, files, member) : receiveEnv(s.store.getState(), wsIds, files);
+  },
   'machines.env.decide': (s, askId, choice) => needEnvSend(s).decide(askId, choice),
   'machines.env.always': (s) => needEnvSend(s).always(),
-  'machines.env.forget': (s, root) => needEnvSend(s).forget(root),
+  'machines.env.forget': (s, root, factory) => needEnvSend(s).forget(root, factory),
+  'machines.typed': (s, typed, sent) => noteTyped(s, typed, sent),
+  'machines.factoryAsks.always': (s) => factoryAsksOf(s)?.always() ?? [],
+  'machines.factoryAsks.forget': (s, id) => factoryAsksOf(s)?.forget(id) ?? [],
   'machines.secrets': (s, id, on) => needMachines(s).keepSecrets(id, on),
   'machines.settingsSync': (s) => needMachines(s).settingsSync(),
   'machines.settingsSync.clear': (s) => needMachines(s).clearSettingsConflicts(),

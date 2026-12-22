@@ -76,9 +76,11 @@ describe('fewer tools on a local endpoint (BLG-1628)', () => {
     const local = onEndpoint({ ...full, localTarget: target }, target, () => undefined, usageMeter(), { dir: '/tmp/endpoint-claude', missed: [] });
     const lean = count(local);
     const all = count(full);
-    expect(lean.length).toBeLessThan(all.length / 10);
+    expect(lean.length).toBeLessThan(all.length / 9);
     expect(count(onEndpoint(full, target, () => undefined, usageMeter(), { dir: '/tmp/endpoint-claude', missed: [] })).length).toBeLessThan(all.length / 2);
     expect(lean).toContain('mcp__beluga__send_chat');
+    // The computer of the member it works for (BLG-1701).
+    expect(lean).toContain('mcp__beluga__user_computer');
     expect(lean).not.toContain('mcp__beluga_phone__phone_tap');
     // The compact board stays (factory work is often a board task); its admin tools don't.
     expect(lean).toEqual(expect.arrayContaining(['get', 'list', 'update', 'note', 'attach_proof', 'create', 'brief_edit'].map((n) => `mcp__beluga_board__task_${n}`)));

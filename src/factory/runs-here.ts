@@ -16,6 +16,7 @@ import type { GitHubSignIn } from './github-sign-in.js';
 import type { FactoryHealth, SignInReading } from './health.js';
 import type { FactorySetupHere } from './setup-here.js';
 import type { FactoryUpdateHere } from './update-here.js';
+import type { CleanupWorkspaces } from './upkeep-run.js';
 import { UpdateStep } from '../shared/factory-update.js';
 import { SpendBook, overWords } from './spend.js';
 import type { PressurePort } from './pressure.js';
@@ -23,6 +24,8 @@ import { FactoryQueue, type Ran } from './queue.js';
 import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
 import { type LocalRun, localRunOf } from './local-run.js';
 import type { ModelDiscovery } from './model-discovery.js';
+import type { EnvWaits } from './env-waits.js';
+import type { Workspace } from '../workspaces/types.js';
 import { OwnAccounts, type OwnSignInPort } from './own-sign-ins.js';
 import { SignInFlow } from './sign-in-flow.js';
 import { FACTORY_OWN_ADMINS_ONLY, FactorySignIns, MINE_FROM_YOUR_APP, type SignInAsker, SignInBookFile, assertFactoryOwnBy, factorySubscriptions, memberSubscriptions, signInsOf } from './sign-ins.js';
@@ -97,6 +100,8 @@ export interface FactoryRunsDeps {
   readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean };
   /** A project's variables on the factory (project-env.ts, BLG-1574): every run of that project gets them. */
   readonly projectEnv?: (projectId: string) => Readonly<Record<string, string>>;
+  /** Members' .env files, asked for before their work starts (env-waits.ts). */
+  readonly envWaits?: EnvWaits;
   /** How an unattended run ends: its commit, draft pull request and notes (BLG-1541). */
   readonly finish?: (channel: string) => FinishPort;
   /** The factory's own sign-ins: which account each is, and Sign Out (own-sign-ins.ts). */
@@ -112,6 +117,7 @@ export interface FactoryHostSide {
   dropWaiting(channel: string, why: string): number;
   attachOwnerEnv?(env: ((channel: string) => Readonly<Record<string, string>> | undefined) | undefined): void;
   attachUnattended?(nightOf: ((channel: string, cwd: string | undefined) => NightRun | undefined) | undefined): void;
+  attachRunNotes?(of: ((channel: string) => string | undefined) | undefined): void;
   /** Which items run on a local model, and where (factory/local-run.ts). */
   attachLocalRuns?(of: ((channel: string) => LocalRun | undefined) | undefined): void;
 }
@@ -170,7 +176,7 @@ export class FactoryRuns implements FactoryExtension {
         endpointOf: (channel) => this.endpointOf(channel),
         yieldRun: (channel, why) => host.yieldRun(channel, why),
         signInOf: (channel) => this.signInOf(channel),
-        gateOf: (channel) => this.spendWhy(channel),
+        gateOf: (channel) => this.deps.envWaits?.why(channel) ?? this.spendWhy(channel),
       });
     }
   }
@@ -187,6 +193,7 @@ export class FactoryRuns implements FactoryExtension {
     );
     this.deps.host?.attachFactoryQueue(this.queue);
     this.deps.host?.attachOwnerEnv?.(this.deps.git || this.deps.projectEnv ? (channel) => this.runEnv(channel) : undefined);
+    this.deps.host?.attachRunNotes?.((channel) => this.deps.envWaits?.note(channel));
     this.deps.host?.attachUnattended?.((channel, cwd) => this.nightRun(channel, cwd));
     this.deps.host?.attachLocalRuns?.((channel) => this.localRun(channel));
     return this;
@@ -336,6 +343,7 @@ export class FactoryRuns implements FactoryExtension {
     this.deps.subscriptions.attachFactory(undefined);
     this.deps.host?.attachFactoryQueue(undefined);
     this.deps.host?.attachOwnerEnv?.(undefined);
+    this.deps.host?.attachRunNotes?.(undefined);
     this.deps.host?.attachUnattended?.(undefined);
     this.deps.host?.attachLocalRuns?.(undefined);
     this.deps.git?.github?.stop();
@@ -776,10 +784,11 @@ export class FactoryRuns implements FactoryExtension {
 
 /** What the daemon gives it: its own session's store and subscriptions. */
 interface SessionLike {
+  readonly workbench?: { beforeSetup?: (ws: Workspace) => Promise<void> | undefined };
   readonly store: Store;
   readonly subscriptions: Subscriptions;
   readonly host: FactoryHostSide;
-  readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean; archive(id: string): Promise<boolean> };
+  readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean; } & CleanupWorkspaces;
   /** Its variables (core/env-vars.ts): names read, one set at a time. */
   readonly env?: { get(projectId: string): { readonly vars: ReadonlyArray<{ readonly key: string }>; readonly dotenvKeys: readonly string[] }; setOne(projectId: string, key: string, value: string | undefined): void };
 }
@@ -838,7 +847,18 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   // Its model servers, found by themselves, their keys kept with projects' variables (BLG-1642).
   const { ModelDiscovery } = await import('./model-discovery.js');
   const discovery = new ModelDiscovery({ dir, keys: projectEnv }).start();
+  const [{ EnvWaits }, { screenDoorOf }] = await Promise.all([import('./env-waits.js'), import('../machines/registry.js')]);
+  const envWaits = new EnvWaits({
+    name,
+    worktrees: () => session.store.getState().projects.flatMap((p) => p.workspaces),
+    ownerOf: (id) => memberPolicyOf(session)?.workOwner?.(id),
+    apps: (peer) => screenDoorOf(session)?.envApps(peer) ?? [],
+    ask: (app, id, wait, timeoutMs) => screenDoorOf(session)?.askEnvApp(app, id, wait, timeoutMs) ?? Promise.reject(new Error('Beluga is starting')),
+  });
+  // Its setup may read them too (a database client made from the schema).
+  if (session.workbench) session.workbench.beforeSetup = (ws) => envWaits.look(ws);
   const runs: FactoryRuns = new FactoryRuns({
+    envWaits,
     discovery,
     projectEnv: (projectId) => projectEnv.envFor(projectId),
     store: session.store,
@@ -933,7 +953,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
       },
     }),
   );
-  upkeepParts.startDailyUpkeep(runs, { home, dir, notify, ...(session.workspaces ? { workspaces: session.workspaces } : {}), store: session.store, inTree });
+  upkeepParts.startDailyUpkeep(runs, { home, dir, notify, ...(session.workspaces ? { workspaces: session.workspaces } : {}), store: session.store });
   attachFactoryExtension(session, runs);
   // Who runs and waits changed: members' counts and places in line reach their links (BLG-1641).
   runs.queue?.onChange(() => factoryChanged(session));

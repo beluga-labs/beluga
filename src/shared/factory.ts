@@ -299,6 +299,8 @@ export const FactoryItem = z
     title: z.string().min(1).max(200),
     project: z.string().min(1).max(200).optional(),
     owned: Owned,
+    /** A worktree a chat works in: that chat's id. It has no conversation of its own. An older factory leaves it out. */
+    chat: z.string().min(1).max(200).optional(),
     /** Running now (a chat's or worktree's agent, a sentinel's run). */
     running: z.boolean(),
     /** A plan's tasks a member may claim. */

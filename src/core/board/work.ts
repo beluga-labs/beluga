@@ -21,7 +21,7 @@ import { type AgentRef, defaultAgentOf } from '../../protocol.js';
 import { chosenAgent } from '../settings.js';
 import { criteria } from './criteria.js';
 import type { RunsWith } from '../../shared/factory.js';
-import { type TaskPlace, type TaskPlaceDeps, type TaskPlaces, moveTask, needPlace, startAway } from './task-places.js';
+import { type TaskPlace, type TaskPlaceDeps, type TaskPlaces, moveTask, needPlace, needRunsWith, startAway } from './task-places.js';
 import { inSet, labelsFor } from './labels.js';
 import { aboutPrompt, alongPrompt, briefPrompt, boardNote, definePrompt, describeIssue, describeList, friendNote, gitHubLine, ownTaskPrompt, reposPrompt } from './prompt.js';
 import { type Actor, type Assignee, BRIEF_SECTIONS, type ExternalActor, type BriefSection, type Issue, STATUS_INFO, blocking, boardName, boardOf, childrenOf, filterIssues, isArchived, isFinished, isOpen, isOwnBoard, isStartable, issueForWorkspace, openBlockers, reposOf, titleFromName, worktreeDoing, worktreeOf } from './model.js';
@@ -79,6 +79,10 @@ export interface BoardWorkDeps {
   readonly planHere?: (channel: string) => void;
   /** Your computers and the factories you're in, for a task started or moved there (BLG-1666). */
   readonly places?: TaskPlaces;
+  /** On a factory: why the member whose message started this conversation's turn may not move the task (its owner or an admin may), or undefined. */
+  readonly refusesMove?: (channel: string, issue: Issue) => string | undefined;
+  /** How long task_move_to waits for a move before it answers that Beluga tells the chat when it's done (tests). */
+  readonly moveGraceMs?: number;
 }
 
 /** How a started task's agent takes its brief: Plan First (plan mode), or Advanced Planning (a draft plan of milestones and tasks). */
@@ -89,6 +93,8 @@ const SWEEP_FIRST_MS = 30_000;
 const SWEEP_MS = 10 * 60_000;
 
 const WS = 'ws:';
+/** A tool call answers with a move that ends this soon; a longer one is told in the chat. */
+const MOVE_GRACE_MS = 15_000;
 
 export class BoardWork {
   readonly board: Board;
@@ -617,8 +623,10 @@ export class BoardWork {
    * Move To (BLG-1666): the task's worktree goes to `place` (a place's name or id, or `here`) and
    * the task keeps where it runs now. → where it is now, in words.
    */
-  async moveTo(ref: string, place: string, by?: Actor): Promise<string> {
+  async moveTo(ref: string, place: string, opts: { readonly by?: Actor; readonly runsWith?: RunsWith } = {}): Promise<string> {
+    const { by } = opts;
     const issue = this.board.need(ref);
+    if (issue.runsOn?.state === 'moving') throw new Error(`${issue.key} is moving already: wait until it is there`);
     const to = needPlace(this.needPlaces(), place);
     const doing = worktreeDoing(issue, (id) => this.workspaces().some((w) => w.id === id && !w.archived));
     const here = doing && this.workspaces().some((w) => w.id === doing) ? doing : undefined;
@@ -626,7 +634,35 @@ export class BoardWork {
       const ws = this.workspaces().find((w) => w.id === id);
       this.board.linkWorktree(issue.id, id, { ...(ws?.branch ? { branch: ws.branch } : {}), ...(ws?.name ? { name: ws.name } : {}) }, by ?? this.me());
     };
-    return moveTask(this.placeDeps(by), issue, to, here, link);
+    return moveTask(this.placeDeps(by), issue, to, here, link, opts.runsWith);
+  }
+
+  /**
+   * task_move_to: Move To for your own agent. The move waits for the turn at work in that worktree, so
+   * one that takes long (always, for the worktree this conversation is in) goes on after the answer,
+   * and Beluga says in this conversation how it ended.
+   */
+  private async moveToFor(channel: string, issue: Issue, place: string, runsWith: string | undefined, by: Actor): Promise<string> {
+    const refused = this.deps.refusesMove?.(channel, issue);
+    if (refused) throw new Error(refused);
+    const to = needPlace(this.needPlaces(), place);
+    if (runsWith && to === 'here') throw new Error('runs_with is only for a factory. Leave it out to bring the task here.');
+    const picked = runsWith && to !== 'here' ? needRunsWith(this.needPlaces(), to, runsWith) : undefined;
+    const move = this.moveTo(issue.id, to === 'here' ? 'here' : to.id, { by, ...(picked ? { runsWith: picked } : {}) });
+    const own = channel === `${WS}${worktreeOf(issue)}` && !issue.runsOn;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), own ? 0 : (this.deps.moveGraceMs ?? MOVE_GRACE_MS))));
+    const done = await Promise.race([move, late]).finally(() => clearTimeout(timer));
+    if (done !== undefined) return `${done}. Name the task in your answer: \`task:${issue.key}\`.`;
+    const say = (text: string, level: 'info' | 'warn'): void => void this.deps.store.dispatch({ type: 'system', text, channel, level });
+    void move.then(
+      (where) => say(`${where}.`, 'info'),
+      (err: unknown) => say(`Couldn’t move ${issue.key}: ${err instanceof Error ? err.message : String(err)}. Its work stays where it was.`, 'warn'),
+    );
+    const where = to === 'here' ? 'here' : `to ${to.name}`;
+    return own
+      ? `${issue.key} moves ${where} when this turn ends, with this worktree’s branch, changes not committed and conversation. Finish your reply now; the conversation goes on there.`
+      : `${issue.key} is on its way ${where}: a turn at work there ends first. Beluga says in this chat when it is done; don’t wait for it or call this again.`;
   }
 
   /**
@@ -716,7 +752,7 @@ export class BoardWork {
    * all are your Claude's). Nobody is asked anything: the caller sends the brief. → the workspace.
    * `agent`: the agent it runs (a plan's own, BLG-497); none: your default.
    */
-  async startShared(refs: readonly string[], name: string, opts: { readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef } = {}): Promise<Workspace> {
+  async startShared(refs: readonly string[], name: string, opts: { readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** The id it gets (newWorktreeId). */ readonly id?: string; /** false: linked only, its tasks stay where they are on the board. */ readonly begin?: boolean; /** Tried before under this name: one left half recorded is taken. */ readonly resume?: boolean } = {}): Promise<Workspace> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     if (!refs.length) throw new Error('No tasks to start');
@@ -730,7 +766,7 @@ export class BoardWork {
     let ws: Workspace | undefined;
     let why: string | undefined;
     try {
-      ws = await controller.newWorktree(first.projectId, slug, { ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), failed: (w) => (why = w) });
+      ws = await controller.newWorktree(first.projectId, slug, { ...(opts.id ? { id: opts.id } : {}), ...(opts.resume ? { resume: true } : {}), ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), failed: (w) => (why = w) });
     } finally {
       const at = this.expecting.indexOf(ticket);
       if (at >= 0) this.expecting.splice(at, 1);
@@ -738,9 +774,16 @@ export class BoardWork {
     if (!ws) throw new Error(cantCreate(why));
     this.noteAgentStarted(ws.id);
     for (const issue of issues) this.linkShared(issue.id, ws);
+    if (opts.begin === false) return ws;
     const now = this.board.need(first.id);
     if (now.status === 'backlog' || now.status === 'todo') this.board.update(first.id, { status: 'in_progress' }, this.me());
     return ws;
+  }
+
+  /** An id for a worktree about to be made (startShared's `id`). */
+  newWorktreeId(): string {
+    if (!this.deps.controller) throw new Error('Worktrees need a project folder');
+    return this.deps.controller.manager.newWorktreeId();
   }
 
   /** One more task for a worktree that does several (a milestone's Claude): linked, the others kept. */
@@ -1444,10 +1487,11 @@ export class BoardWork {
         const next = board.addProof(pick(key).id, proof, by());
         return `Attached “${proof.title}” to ${next.key}`;
       },
-      // Archiving and deleting tasks: your own runs, as the board's menu does. Never a friend's or an external agent's.
+      // Archiving, deleting and moving tasks to another place: your own runs, as the board's menu does. Never a friend's or an external agent's.
       ...(home || external
         ? {}
         : {
+            moveTo: (key: string, place: string, runsWith?: string) => this.moveToFor(channel, pick(key), place, runsWith, by()),
             archive: (key: string) => `${board.archive(pick(key).id, by()).key} is in the Archive`,
             remove: (key: string) => {
               const issue = pick(key);

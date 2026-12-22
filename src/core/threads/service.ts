@@ -550,7 +550,7 @@ export class ThreadService {
     const bare = id.startsWith(WS) ? id.slice(WS.length) : id;
     const nodes = this.nodes();
     const n = nodes.find((x) => x.id === bare);
-    if (!n || !isDescendant(nodes, caller, bare)) throw new Error(`Thread "${id}" is not under this chat. A chat can reach only its own threads. Call thread_status with no id to list them.`);
+    if (!n || !isDescendant(nodes, caller, bare)) throw new Error(`Thread "${id}" is not under this chat. A chat can reach only its own threads. Call thread_status with no id to list them. To archive, restore or delete another chat or worktree of the user, use archive_chat, restore_chat or delete_chat.`);
     return n;
   }
 

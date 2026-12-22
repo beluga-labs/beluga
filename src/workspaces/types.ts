@@ -139,6 +139,12 @@ export interface WorkspaceRecord {
   readonly agent?: AgentRef;
   /** Switched quietly from this agent (its name, BLG-592): the recent conversation goes with your next message, then this clears. */
   readonly carryFrom?: string;
+  /**
+   * Its agent's session came along from another computer (BLG-1694): `session` is its id, `dir` the
+   * folder it worked in there. The next message resumes it, instead of the replay `carryFrom` asks
+   * for, when the agent here can read it. Then both clear.
+   */
+  readonly movedSession?: { readonly session: string; readonly dir: string };
   /** Which of your subscriptions of its agent's provider it runs on (a stateKey, shared/subscriptions.ts; unset: the default). */
   readonly subscription?: string;
   /** Set on forks until their first run, so Claude branches the parent's conversation. */
@@ -154,6 +160,8 @@ export interface WorkspaceRecord {
   readonly envSnapshot?: Readonly<Record<string, string>>;
   /** Env files changed here that you said stay in this worktree (by their hash then): not asked again until they change. */
   readonly envKept?: Readonly<Record<string, string>>;
+  /** Env files a factory's member sent for this worktree alone: never offered to, or copied into, the project's folder. */
+  readonly envSent?: readonly string[];
   /** Model picked for this conversation (unset: your default). */
   readonly model?: string;
   /**
@@ -178,6 +186,10 @@ export interface WorkspaceRecord {
   readonly startedInChat?: string;
   /** Kept on this factory (BLG-1669): its owner asked to keep it, or Beluga left it because removing it would lose work (why). */
   readonly kept?: { readonly why: string; readonly at: number };
+  /** Someone chose Keep on it (BLG-1712): Beluga never puts it away by itself. Apart from `kept`, whose Remove deletes at once. */
+  readonly stay?: { readonly at: number };
+  /** Beluga archived it by itself, and why. */
+  readonly putAway?: { readonly why: string; readonly at: number };
   /** Continued on another computer of yours (its name, BLG-808): archived here once it ran there. */
   readonly continuedOn?: string;
   /** Continued here from another computer of yours (its name). */

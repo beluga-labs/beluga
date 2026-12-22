@@ -68,7 +68,7 @@ import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, 
 import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 import { kindHereNow } from '../machines/kind.js';
 import type { PhoneMember } from '../machines/machines.js';
-import { stateForMember } from '../factory/access.js';
+import { answerForMember, stateForMember } from '../factory/access.js';
 import { runAsAsker } from '../core/client-context.js';
 
 /**
@@ -126,6 +126,7 @@ export interface CompanionHostOptions {
   readonly statsDays?: ViewContext['statsDays'];
   /** One you on every device on Home (BLG-1352): copy state, account and waiting messages. */
   readonly oneYou?: ViewContext['oneYou'];
+  readonly places?: ViewContext['places'];
   /** A phone looks at these conversations: keep their outputs fresh. */
   readonly watching?: (channels: readonly string[], linked: boolean) => void;
   readonly pusher?: Pusher;
@@ -576,7 +577,7 @@ export class CompanionHost {
     this.voice = opts.voice ?? sharedVoice();
     this.files = new FileServer({ refs: this.refs, thumbsDir: opts.thumbsDir, ...(opts.thumbnail ? { thumbnail: opts.thumbnail } : {}), ...(opts.documents ? { documents: opts.documents } : {}) });
     this.icons = opts.icons ?? new ProjectIcons({ dir: path.join(path.dirname(opts.thumbsDir), 'icons'), root: (id) => this.state().projects.find((p) => p.id === id)?.root, changed: () => this.refreshViews() });
-    this.ctx = { refs: this.refs, mac: { name: opts.macName(), version: opts.version }, ...(opts.outputs ? { outputs: opts.outputs } : {}), ...(opts.appSteps ? { appSteps: opts.appSteps } : {}), ...(opts.statsDays ? { statsDays: opts.statsDays } : {}), ...(opts.oneYou ? { oneYou: opts.oneYou } : {}), icons: (id) => this.icons.sumFor(id), merges: (id) => this.mergeState.get(id) };
+    this.ctx = { refs: this.refs, mac: { name: opts.macName(), version: opts.version }, ...(opts.outputs ? { outputs: opts.outputs } : {}), ...(opts.appSteps ? { appSteps: opts.appSteps } : {}), ...(opts.statsDays ? { statsDays: opts.statsDays } : {}), ...(opts.oneYou ? { oneYou: opts.oneYou } : {}), ...(opts.places ? { places: opts.places } : {}), icons: (id) => this.icons.sumFor(id), merges: (id) => this.mergeState.get(id) };
     this.control = new PhoneControl({
       sys: opts.system ?? realSystem,
       devices: opts.devices,
@@ -961,7 +962,8 @@ export class CompanionHost {
     if (link.member) {
       const refused = link.member.refuses(method, args);
       if (refused) return { ok: false, error: refused };
-      return runAsAsker(link.member.asker, () => this.opts.call(link.clientId, method, args));
+      const out = await runAsAsker(link.member.asker, () => this.opts.call(link.clientId, method, args));
+      return out.ok ? { ok: true, value: answerForMember(this.state(), out.value, link.member.hidden()) } : out;
     }
     // A conversation asked from the phone: tell it when its answer is done.
     if (method === 'session.submit') {

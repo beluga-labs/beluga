@@ -316,7 +316,8 @@ the project's page) asks with **their names only**:
 - **Send Once**: sent over your end-to-end link and written there for this project's worktrees,
   readable only by you.
 - **Don't Send**: nothing goes.
-- **••• › Always for This Project**: sent without asking from then on.
+- **••• › Always for This Project**: sent without asking from then on, to your own computers. A
+  factory has its own Always (`docs/factory.md`).
 
 **Settings › Your Computers › Env files sent without asking** lists the projects you said always
 for, and **Ask Again** takes it back. Values are never logged, never in an ask, and never on the
@@ -344,6 +345,9 @@ already uses that port, the next free one, and the tab says which.
 The other way round, **Share a Port from This Mac** lets the computer reach a service running here
 (a local database, an emulator): type the port and **Share**. Only the ports you shared are
 reachable from the computer, and **Unshare** closes one at once.
+
+A dev server in your own worktree on a factory opens the same way: see
+[Your dev servers](factory.md#your-dev-servers).
 
 ## Files
 

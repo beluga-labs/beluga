@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { channelOf } from '@beluga/core/store.js';
 import { currentQuestion } from '@beluga/ui/collab-actions.js';
 import { chosenOf } from '@beluga/shared/question-group.js';
@@ -7,7 +7,7 @@ import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
 import { Button, Dot, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { useApp, useBeluga, useUi } from '../lib/beluga.js';
+import { AtHome, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { agentName } from '../lib/agent-words.js';
 import { brandText } from '../lib/brand.js';
 import { macNoticeTarget } from '../lib/notices.js';
@@ -71,7 +71,7 @@ export function Approvals({ channel, only, lead }: { channel?: string; only?: st
         {left !== undefined ? <span className={s.countdown}>{Math.ceil(left / 60_000)} min left</span> : null}
       </div>
       {first.why ? <p className={s.why}>{first.why}</p> : null}
-      {first.detail && first.kind !== 'transfer' ? <Detail key={first.id} text={first.detail} /> : null}
+      {first.detail && first.kind !== 'transfer' ? <Detail key={first.id} text={first.detail} whole={Boolean(first.factory)} /> : null}
       {first.kind === 'secret' && !first.once ? <div className={s.hint}>Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.</div> : null}
       {first.kind === 'transfer' ? (
         // A big file (BLG-1294): its own card, keyed so a typed confirm never carries over to the next one.
@@ -87,7 +87,7 @@ export function Approvals({ channel, only, lead }: { channel?: string; only?: st
             <li key={a.id} className={s.other}>
               <span className={s.otherText}>
                 <span className={s.otherTitle}>{brandText(a.title)}</span>
-                {a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
+                {a.detail && a.factory ? <Detail text={a.detail} whole /> : a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
               </span>
               <ApprovalActions approval={a} primary={false} />
             </li>
@@ -98,14 +98,33 @@ export function Approvals({ channel, only, lead }: { channel?: string; only?: st
   );
 }
 
+/**
+ * On a factory's page: what its agent asks of this computer for that chat (BLG-1701). The card is
+ * this computer's own, so it is drawn and answered here, never with the factory's state.
+ */
+export function FactoryAsksHere({ channel }: { channel: string }) {
+  const { home, machine } = useBeluga();
+  const find = (): string | undefined => home.store.getState().approvals.find((a) => a.factory && a.factory.id === machine && a.factory.chat === channel)?.id;
+  const id = useSyncExternalStore(home.store.subscribe, find);
+  if (!machine || !id) return null;
+  return (
+    <AtHome>
+      <div className={s.stack}>
+        <Approvals only={id} />
+      </div>
+    </AtHome>
+  );
+}
+
 /** Longer than this, an approval's command shows its first line, and "Show all" opens the rest. */
 const SHORT_DETAIL = 160;
 
 /** Exactly what the approval would touch (a path, a command): short, so the words above it are what you read first. */
-function Detail({ text }: { text: string }) {
+function Detail({ text, whole = false }: { text: string; whole?: boolean }) {
   const [open, setOpen] = useState(false);
   const firstLine = text.split('\n')[0] ?? '';
-  const long = text.length > SHORT_DETAIL || text.includes('\n');
+  // `whole`: what a factory's agent asks for is never cut, so nothing you allow is out of sight (BLG-1701).
+  const long = !whole && (text.length > SHORT_DETAIL || text.includes('\n'));
   const shown = open || !long ? text : `${firstLine.slice(0, SHORT_DETAIL)}…`;
   return (
     <div className={s.detailWrap}>

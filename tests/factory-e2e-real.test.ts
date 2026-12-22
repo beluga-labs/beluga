@@ -1,3 +1,4 @@
+import { rowKey } from '../packages/mac/src/machines/remote-nesting.js';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -5,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SocketClient } from '../src/ipc/socket-client.js';
 import type { Project } from '../src/workspaces/types.js';
 import { localSpeaker } from '../src/shared/agent-label.js';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { MachineView } from '../src/machines/machines.js';
 import { meOn } from '../src/shared/factory.js';
 import { ME, factorySource } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
@@ -45,7 +46,7 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
     const { source, marks } = factorySource({ machine, live: true, snapshot } as unknown as RemoteSource, view, meOn(view));
     const keyed = new Map([...marks].map(([id, m]) => [`lucebox/${id}`, m] as const));
     const [group] = factoryGroupsOf([view], [{ ...source, machine }], keyed, () => 'lucebox');
-    return { group: group!, source, own: ownListSources([{ ...source, machine }], () => true, false) };
+    return { group: group!, source, marks: keyed, own: ownListSources([{ ...source, machine }], () => true, false) };
   };
   /** The factories Mia's app holds now, as they arrived (no asking). */
   const held = (): FactoryView | undefined => ((mia.client.store.getDomain() as { factories?: readonly FactoryView[] }).factories ?? []).find((f) => f.id === fid);
@@ -139,6 +140,15 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
     expect(Buffer.from(report!.data, 'base64').toString()).toMatch(/^ran on .+ as /);
   }, 180_000);
 
+  it('run_on_place: a chat with no worktree runs its file there, for longer than a usual call takes', async () => {
+    const chat = (await mia.client.call('workspaces.newChat', 'chats', 'print a tree')) as string;
+    const dir = await poll(async () => mine().flatMap((p) => p.workspaces).find((w) => w.id === chat)?.path, 30_000);
+    writeFileSync(path.join(dir, 'tree.sh'), 'sleep 22; echo "a tree"; exit 3\n');
+    const r = (await mia.client.call('factory.runThere', fid, chat, 'sh tree.sh')) as { ok: boolean; exitCode: number; output: string };
+    expect(r).toMatchObject({ exitCode: 3 });
+    expect(r.output).toContain('a tree');
+  }, 180_000);
+
   it('move: the task’s worktree comes here, then goes back to the factory', async () => {
     await mia.client.call('board.moveTo', taskKey, 'here');
     const here = await poll(async () => mine().find((p) => p.id === myProject)?.workspaces.find((w) => !w.archived && w.kind === 'worktree' && w.name !== 'try-report'), 120_000);
@@ -152,10 +162,10 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
 
   it('sidebar: the Factories section has my work there, under its project, marked mine', async () => {
     const view = await lucebox();
-    const { group, source, own } = sidebar(view);
-    const mineIds = group.mine.map((r) => r.item.id);
+    const { group, source, marks, own } = sidebar(view);
+    const mineIds = group.mine.map((n) => n.row.item.id);
     expect(mineIds).toEqual(expect.arrayContaining([chat, taskWorktree]));
-    expect(group.mine.every((r) => r.mark?.person === ME)).toBe(true);
+    expect(group.mine.every((n) => (marks as ReadonlyMap<string, { readonly person: string }>).get(rowKey(n.row))?.person === ME)).toBe(true);
     expect(group.others).toEqual([]);
     // Project work in both places: the factory's team-app work stays under team-app, beside mine here.
     const teamThere = source.snapshot!.projects.find((p) => p.name === 'team-app');
@@ -187,7 +197,7 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
     await poll(async () => !ids.some((id) => held()?.items?.some((i) => i.item.id === id)), 2_000, 25);
     expect((await itemIds()).filter((id) => ids.includes(id))).toEqual([]);
     const { group } = sidebar(await lucebox());
-    expect([...group.mine, ...group.others].map((r) => r.item.id).filter((id) => ids.includes(id))).toEqual([]);
+    expect([...group.mine, ...group.others].map((n) => n.row.item.id).filter((id) => ids.includes(id))).toEqual([]);
   }, 60_000);
 
   it('sign-in: mine starts and is removed; the factory’s own account is untouched', async () => {

@@ -1,13 +1,12 @@
-import type { GitReading } from './cleanup.js';
+import { KEPT_ASKED, NOT_COMMITTED, NOT_PUSHED, UNREADABLE } from '../workspaces/put-away.js';
 
 /**
- * Nothing left on a factory unless you keep it (BLG-1669). Work that ran there for you ends or
- * moves back: its worktree (and the scratch folder in it) is removed then, not after cleanup's days.
- * A worktree that moved away is removed at once (its branch, changes and scratch went with it); one
- * that ended there (archived) only when git says nothing would be lost. Never one with changes not
- * committed or commits not pushed: it is marked Kept, with why, for its owner to look at or Remove.
- * What you asked to keep (run_on_place keep) is marked Kept too. Short-lived run_on_place worktrees
- * are run-there's own (removed when the command ends; swept at start: sweepShortLived).
+ * Nothing left on a factory unless you keep it (BLG-1669). Work that moved back is removed there at
+ * once, not after cleanup's days: all of it went along, or it is Kept with why. What you asked to keep
+ * (run_on_place keep) is marked Kept too. One that ended there is in the archive: its folder is gone,
+ * its work is saved, and Restore brings it back, so it stays there and is not Kept (BLG-1708).
+ * Short-lived run_on_place worktrees are run-there's own (removed when the command ends; swept at
+ * start: sweepShortLived).
  */
 
 export interface ResidueItem {
@@ -25,46 +24,38 @@ export interface ResidueItem {
   readonly shortLived?: boolean;
   /** Its Kept mark now, if any (its why). */
   readonly keptWhy?: string;
-  /** Read only when needed (an archived one that didn't move). */
-  readonly git?: GitReading;
 }
 
 export interface ResiduePlan {
   readonly remove: readonly string[];
   /** Kept, with why: marked "Kept on <factory>" for its owner. */
   readonly keep: ReadonlyArray<{ readonly id: string; readonly owner: string; readonly name: string; readonly why: string }>;
+  /** Marked Kept by an earlier version that looked for git in an archived folder: the mark goes. */
+  readonly unmark: readonly string[];
 }
 
-export const KEPT_ASKED = 'you kept it';
+export { KEPT_ASKED };
 
-/** Why it stays, from git; undefined: nothing would be lost. */
-export function gitKeeps(git: GitReading | undefined): string | undefined {
-  if (!git) return 'Beluga couldn’t read its git state';
-  if (git.uncommitted) return 'it has changes not committed';
-  if (git.unpushed) return 'it has commits not pushed';
-  return undefined;
-}
+/** The marks that version made. */
+const OLD_MARKS: ReadonlySet<string> = new Set([UNREADABLE, NOT_COMMITTED, NOT_PUSHED]);
 
 export function planResidue(items: readonly ResidueItem[]): ResiduePlan {
   const remove: string[] = [];
   const keep: Array<ResiduePlan['keep'][number]> = [];
+  const unmark: string[] = [];
   for (const it of items) {
     if (it.busy || it.shortLived) continue;
     if (it.keepAsked) {
       keep.push({ id: it.id, owner: it.owner, name: it.name, why: KEPT_ASKED });
       continue;
     }
-    // Still at work there (not archived): it isn't left over.
-    if (!it.archived) continue;
-    if (it.movedAway) {
-      remove.push(it.id);
-      continue;
-    }
-    const why = gitKeeps(it.git);
-    if (why) keep.push({ id: it.id, owner: it.owner, name: it.name, why });
-    else remove.push(it.id);
+    if (it.archived && it.movedAway) {
+      // Files of it that could not move are only here now (BLG-1694).
+      if (it.keptWhy) keep.push({ id: it.id, owner: it.owner, name: it.name, why: it.keptWhy });
+      else remove.push(it.id);
+    } else if (it.keptWhy && OLD_MARKS.has(it.keptWhy)) unmark.push(it.id);
   }
-  return { remove, keep };
+  return { remove, keep, unmark };
 }
 
 export interface ResiduePorts {
@@ -83,6 +74,7 @@ export async function runResidue(ports: ResiduePorts): Promise<{ readonly remove
   const plan = planResidue(items);
   const removed: string[] = [];
   for (const id of plan.remove) if (await ports.remove(id).catch(() => false)) removed.push(id);
+  for (const id of plan.unmark) ports.markKept(id, undefined);
   const told = new Map<string, string[]>();
   for (const k of plan.keep) {
     const was = items.find((i) => i.id === k.id)?.keptWhy;

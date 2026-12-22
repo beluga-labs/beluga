@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
+import { IDLE_SIGNAL } from '../packages/mac/src/layout/attention-model.js';
+import { type PlacedRow, type RemoteNode, nestRows, placedRows, shownFolded, signalWith } from '../packages/mac/src/machines/remote-nesting.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { HERE, ME, MINE_ONLY, type PlaceFilter, factoryListItems, factorySource, groupRows, hereShows, peopleOf, placeFilterOn, placeShows } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
 import { FACTORIES_SECTION, factoryFoldKey, factoryGroupsOf, factoryPresence, othersOpen, othersOpenKey, ownListSources, presenceLine, toggled } from '../packages/mac/src/factory/sidebar/factory-groups.js';
@@ -168,9 +170,9 @@ describe('the sidebar’s Factories section (BLG-1629)', () => {
   const [group] = factoryGroupsOf([full], [source], marks, factoryMachineId);
 
   it('splits a factory’s chats and worktrees into yours and other members’', () => {
-    expect(group!.mine.map((r) => r.item.id).sort()).toEqual(['c-mine', 'c-new']);
-    expect(group!.others.map((r) => r.item.id)).toEqual(['w-mia', 'w-private']);
-    expect(group!.others.every((r) => r.mark?.person === MIA)).toBe(true);
+    expect(group!.mine.map((n) => n.row.item.id).sort()).toEqual(['c-mine', 'c-new']);
+    expect(group!.others.map((n) => n.row.item.id)).toEqual(['w-mia', 'w-private']);
+    expect(group!.others.every((n) => marks.get(`${BOX}/${n.row.item.id}`)?.person === MIA)).toBe(true);
   });
 
   it('keeps a factory with no screen open yet, empty', () => {
@@ -189,12 +191,12 @@ describe('the sidebar’s Factories section (BLG-1629)', () => {
     });
 
     it('also shows it in the factory’s group', () => {
-      expect(group!.mine.map((r) => r.item.id)).toContain('c-mine');
+      expect(group!.mine.map((n) => n.row.item.id)).toContain('c-mine');
     });
 
     it('keeps a chat with no project out of your own Chats while the switch is off, in the factory’s group only', () => {
       expect(remoteChats(own(false))).toEqual([]);
-      expect(group!.mine.map((r) => r.item.id)).toContain('c-new');
+      expect(group!.mine.map((n) => n.row.item.id)).toContain('c-new');
     });
 
     it('shows a chat with no project in your own Chats too when Show Factory Work With My Own is on', () => {
@@ -264,8 +266,58 @@ describe('a member’s factory chat as the factory really sends it (project "Cha
     const { source, marks } = factorySource({ ...only!, snapshot: undefined }, sent, YOU);
     const keyed = new Map([...marks].map(([id, m]) => [`${BOX}/${id}`, m]));
     const [group] = factoryGroupsOf([{ ...sent, online: true } as unknown as FactoryView], [source], keyed, factoryMachineId);
-    expect(group!.mine.map((r) => r.item.id)).toEqual(['c-gpu']);
+    expect(group!.mine.map((n) => n.row.item.id)).toEqual(['c-gpu']);
     expect(remoteChats([source]).map((t) => t.item.id)).toEqual(['c-gpu']);
+  });
+});
+
+describe('one job on a factory is one row', () => {
+  const own = { owner: YOU, access: 'open' as const, letIn: [] };
+  const item = (kind: 'chat' | 'worktree', id: string, project?: string, chat?: string): FactoryView['items'][number] => ({ item: { kind, id }, title: id, ...(project ? { project } : {}), ...(chat ? { chat } : {}), owned: own, running: false });
+  const jobs = (items: FactoryView['items'], snapshot?: typeof src.snapshot) => {
+    const f = { ...factory, items };
+    const { source, marks } = factorySource({ machine: box, live: true, ...(snapshot ? { snapshot } : {}) }, f, YOU);
+    const keyed = new Map([...marks].map(([id, m]) => [`${BOX}/${id}`, m]));
+    return { source, group: factoryGroupsOf([{ ...f, online: true } as unknown as FactoryView], [source], keyed, factoryMachineId)[0]! };
+  };
+  const tree = (nodes: readonly RemoteNode[]): unknown[] => nodes.map((n) => (n.children.length ? [n.row.item.id, ...tree(n.children)] : n.row.item.id));
+  const two = [item('chat', 'job'), item('worktree', 'w-api', 'api', 'job'), item('worktree', 'w-web', 'web', 'job'), item('worktree', 'loose', 'api')];
+
+  it('has its worktrees in two projects under it, a chip for each; a worktree with no chat keeps its row', () => {
+    const { group } = jobs(two);
+    expect(tree(group.mine)).toEqual([['job', 'w-api', 'w-web'], 'loose']);
+    expect(group.mine[0]!.worksIn).toEqual(['api', 'web']);
+  });
+
+  it('shows under a project as the same chat, with only the worktree in it', () => {
+    const rows = placedRows([jobs(two).source]);
+    const inApi = (r: PlacedRow): boolean => r.item.project === 'api';
+    const nodes = nestRows(rows, inApi, inApi);
+    expect(tree(nodes)).toEqual([['job', 'w-api'], 'loose']);
+    expect(nodes[0]!.worksIn).toEqual(['web']);
+  });
+
+  it('a chat that isn’t in the list, or an older factory that names none, leaves the worktree its row', () => {
+    expect(tree(jobs([item('worktree', 'w', 'api', 'gone')]).group.mine)).toEqual(['w']);
+    expect(tree(jobs([item('chat', 'job'), item('worktree', 'w', 'api')]).group.mine)).toEqual(['job', 'w']);
+  });
+
+  it('an older factory’s own screen says whose a worktree is', () => {
+    const snapshot = { ...src.snapshot, projects: [{ id: 'p', name: 'api', workspaces: [{ id: 'w', name: 'w', kind: 'worktree' as const, chat: 'job', under: 'job' }] }] } as unknown as typeof src.snapshot;
+    expect(tree(jobs([item('chat', 'job'), item('worktree', 'w', 'api')], snapshot).group.mine)).toEqual([['job', 'w']]);
+  });
+
+  it('rows that name each other in a circle each keep their own', () => {
+    expect(tree(jobs([item('worktree', 'a', 'api', 'b'), item('worktree', 'b', 'api', 'a')]).group.mine)).toEqual(['a', 'b']);
+  });
+
+  it('folded: the chat works while its worktree does, and a task that has news stays in sight', () => {
+    const [n] = jobs(two.map((it) => (it.item.id === 'w-api' ? { ...it, running: true } : it))).group.mine;
+    const signalOf = (r: PlacedRow) => r.item.signal ?? IDLE_SIGNAL;
+    expect(signalWith(n!, true, signalOf)).toMatchObject({ level: 'working', working: true });
+    expect(shownFolded(n!, undefined, signalOf)).toEqual([]);
+    const news: RemoteNode = { ...n!, children: [{ children: [], worksIn: [], row: { ...n!.row, item: { ...n!.row.item, id: 'task', under: 'job', signal: { ...IDLE_SIGNAL, level: 'unread', unread: 1 } } } }] };
+    expect(shownFolded(news, undefined, signalOf).map((k) => k.row.item.id)).toEqual(['task']);
   });
 });
 

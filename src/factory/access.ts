@@ -7,6 +7,7 @@ import type { Project, Workspace } from '../workspaces/types.js';
 import { MEMBER_REFUSED, type MemberSide } from './member-coverage.js';
 import { mayActOn, sideOf } from './owner-rule.js';
 import { fileRefuses } from './file-access.js';
+import { veilOf } from './private-items.js';
 
 /**
  * Open, Claimed and Private on a factory (BLG-1523). Every chat and worktree made on a factory has an
@@ -72,6 +73,9 @@ const WS_ID = /wt-[0-9a-f-]{12}|chat-[0-9a-f]{8}(?![0-9a-f])/g;
 /** Every workspace (chat or worktree) in the state. */
 const workspacesOf = (state: Pick<DomainState, 'projects'>): Workspace[] => state.projects.flatMap((p) => p.workspaces);
 
+/** What access reads of a workspace. */
+type ItemLike = Pick<Workspace, 'id' | 'askedBy' | 'chat'>;
+
 /** The member who asked for a workspace, if one did. */
 const askerOf = (w: Pick<Workspace, 'askedBy'>): string | undefined => {
   const by = askedByOf(w.askedBy);
@@ -95,8 +99,27 @@ export class AccessBook {
   /** The board's tasks (the factory's own board); none: no task claims. */
   issues: () => readonly TaskLike[] = () => [];
 
-  /** A workspace's owner, access and who's let in. */
-  owned(w: Pick<Workspace, 'id' | 'askedBy'>): OwnedItem {
+  /** A chat or worktree on this factory by its id, archived ones too (the service sets it). */
+  find: (id: string) => Workspace | undefined = () => undefined;
+
+  /**
+   * A workspace's owner, access and who's let in. A worktree a chat works in is part of that chat: it
+   * has the chat's, also once the chat is archived or deleted, so private work never opens by itself.
+   */
+  owned(w: ItemLike): OwnedItem {
+    return this.own(this.holderOf(w));
+  }
+
+  /** What stands for a workspace here: for a worktree a chat works in, that chat; else itself. */
+  private holderOf(w: ItemLike): Pick<Workspace, 'id' | 'askedBy'> {
+    if (!w.chat) return w;
+    const chat = this.find(w.chat);
+    if (chat) return chat;
+    // Its chat is deleted: what was said of the chat still counts.
+    return this.state.items[w.chat] ? { id: w.chat, ...(w.askedBy ? { askedBy: w.askedBy } : {}) } : w;
+  }
+
+  private own(w: Pick<Workspace, 'id' | 'askedBy'>): OwnedItem {
     const e = this.state.items[w.id];
     if (!e) {
       // Work started from a claimed task starts Claimed, its claimer's.
@@ -119,11 +142,12 @@ export class AccessBook {
     return undefined;
   }
 
-  private workspace(state: DomainState, item: ItemRef): Workspace {
+  /** What an item's access is kept on: the workspace it is, or the chat a worktree works for. */
+  private workspace(state: DomainState, item: ItemRef): Pick<Workspace, 'id' | 'askedBy'> {
     const id = this.wsOf(state, item);
     const w = id ? workspacesOf(state).find((x) => x.id === id) : undefined;
     if (!w) throw new AccessError('That isn’t on this factory');
-    return w;
+    return this.holderOf(w);
   }
 
   /** The owner or an admin sets an item's access, and whom they let in. */
@@ -222,11 +246,12 @@ export class AccessBook {
     const items = { ...this.state.items };
     for (const w of workspacesOf(state)) {
       const o = this.owned(w);
+      const key = this.holderOf(w).id;
       const letIn = o.letIn.filter((p) => p !== from);
       if (o.owner === from) {
-        items[w.id] = { access: o.access === 'private' ? 'claimed' : o.access, letIn, owner: to };
+        items[key] = { access: o.access === 'private' ? 'claimed' : o.access, letIn, owner: to };
         moved.push(w.id);
-      } else if (letIn.length !== o.letIn.length) items[w.id] = { ...this.entry(w.id, o), letIn };
+      } else if (letIn.length !== o.letIn.length) items[key] = { ...this.entry(key, o), letIn };
     }
     const tasks = Object.fromEntries(Object.entries(this.state.tasks).map(([id, holder]) => [id, holder === from ? to : holder]));
     this.state = { ...this.state, items, tasks, knocks: this.state.knocks.filter((k) => k.from !== from) };
@@ -246,6 +271,35 @@ export class AccessBook {
   private save(): void {
     writeJson(this.file, this.state);
   }
+}
+
+/**
+ * Whose work a worktree is. One a chat works in is its chat's owner's, whoever claimed it since (its
+ * agent runs in that chat, on that member's word); else its own owner's, its thread's parent's, or
+ * that of the one it was forked from.
+ */
+export function workOwner(state: Pick<DomainState, 'projects'>, book: AccessBook, id: string): string | undefined {
+  const all = new Map(workspacesOf(state).map((w) => [w.id, w]));
+  const seen = new Set<string>();
+  let at = all.get(id);
+  while (at && !seen.has(at.id)) {
+    seen.add(at.id);
+    const chat = at.chat ? all.get(at.chat) : undefined;
+    const { owner } = book.owned(at);
+    if (!chat && owner !== FACTORY_OWNER) return owner;
+    const from: string | undefined = at.thread?.parent.replace(/^ws:/, '') ?? at.forkedFrom;
+    at = chat ?? (from ? all.get(from) : undefined);
+  }
+  return undefined;
+}
+
+/** Whether a worktree or chat is `peer`'s own work, or its owner let them in (an Open one of someone else's isn't). */
+export function worksIn(state: Pick<DomainState, 'projects'>, book: AccessBook, peer: string, id: string): boolean {
+  const w = workspacesOf(state).find((x) => x.id === id);
+  if (!w) return false;
+  const o = book.owned(w);
+  if (o.letIn.includes(peer)) return true;
+  return o.owner === FACTORY_OWNER ? workOwner(state, book, id) === peer : o.owner === peer;
 }
 
 // ---- the per-call check
@@ -294,30 +348,27 @@ export function memberRefuses(state: DomainState, book: AccessBook, c: CallCheck
   return undefined;
 }
 
-// ---- what each member is sent
+// ---- what each member is sent (private-items.ts)
 
-const withoutHidden = (projects: readonly Project[], hidden: ReadonlySet<string>): Project[] =>
-  projects.map((p) => (p.workspaces.some((w) => hidden.has(w.id)) ? { ...p, workspaces: p.workspaces.filter((w) => !hidden.has(w.id)) } : p));
-
-/** The state as a member's app gets it: without others' private items (and plans in them). */
+/** The state as a member's app gets it: without others' private items, and nothing about them. */
 export function stateForMember(state: DomainState, hidden: ReadonlySet<string>): DomainState {
-  if (!hidden.size) return state;
-  const plans = (state as { plans?: { plans?: ReadonlyArray<{ id: string }> } }).plans;
-  return {
-    ...state,
-    projects: withoutHidden(state.projects, hidden),
-    ...(plans?.plans ? { plans: { ...plans, plans: plans.plans.filter((p) => !hidden.has(p.id)) } } : {}),
-  } as DomainState;
+  return hidden.size ? (veilOf(state, hidden).clean(state) ?? state) : state;
 }
 
 /**
  * An action as a member's app gets it: the projects without others' private items; any other
  * action that names one is not theirs to see (undefined: send them a fresh snapshot in its place).
  */
-export function actionForMember(action: Action, hidden: ReadonlySet<string>): Action | undefined {
+export function actionForMember(state: DomainState, action: Action, hidden: ReadonlySet<string>): Action | undefined {
   if (!hidden.size) return action;
-  if (action.type === 'projects') return { ...action, projects: withoutHidden(action.projects, hidden) };
-  const text = JSON.stringify(action);
-  for (const id of hidden) if (text.includes(id)) return undefined;
-  return action;
+  const theirs = veilOf(state, hidden).clean(action);
+  return theirs === action || action.type === 'projects' ? theirs : undefined;
 }
+
+/** What a member's call answers, without others' private items. */
+export function answerForMember(state: DomainState, value: unknown, hidden: ReadonlySet<string>): unknown {
+  return hidden.size ? veilOf(state, hidden).cleanOnce(value) : value;
+}
+
+/** Whether a message to every screen names an item this member may not see. */
+export const messageHidden = (state: DomainState, text: string, hidden: ReadonlySet<string>): boolean => hidden.size > 0 && veilOf(state, hidden).names(text);

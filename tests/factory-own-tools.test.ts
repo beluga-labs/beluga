@@ -1,0 +1,216 @@
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { McpServerStatus } from '@anthropic-ai/claude-agent-sdk';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { OwnTool, OwnTools } from '../src/agent/own-tools.js';
+import { closeAllKeptSessions } from '../src/agent/runtime/claude/kept-sessions.js';
+import { ClaudeOwnTools, type ToolsSession } from '../src/agent/runtime/claude/own-tools.js';
+import type { Session } from '../src/core/session.js';
+import { userComputerOf } from '../src/core/user-computer.js';
+import { MemberAsks, attachMemberAsks } from '../src/factory/ask-member.js';
+import { chromePageRefused, inputShown } from '../src/machines/asked-tools.js';
+import { type AskCard, FactoryAsks } from '../src/machines/factory-asks.js';
+import { FactoryChats } from '../src/machines/factory-chats.js';
+import type { ComputerWant } from '../src/shared/computer-ask.js';
+
+/** A member's own tools for an agent on a factory (BLG-1703): their accounts only, and only with their yes. */
+
+const BOX = '0123456789abcdef';
+const OTHER_BOX = 'ffffffffffffffff';
+const CHAT = 'ws:both-write-here';
+const READ = 'mcp__slack__read_channel';
+const POST = 'mcp__slack__send_message';
+const slack = (name: string, readOnly: boolean): OwnTool => ({ name, server: 'slack', setup: 'work account', description: `${name.split('__')[2]} in Slack`, input: { type: 'object' }, readOnly });
+const chrome = (name: string): OwnTool => ({ name: `mcp__claude-in-chrome__${name}`, server: 'claude-in-chrome', setup: '', description: name, input: {}, readOnly: false });
+
+/** One member's computer, with a Slack account of its own. */
+function computer(account: string, answer: 'yes' | 'no' | 'project' = 'yes') {
+  const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-own-tools-')));
+  const clock = { now: 1_000_000 };
+  const chats = new FactoryChats(path.join(base, 'chats.json'), () => clock.now);
+  const cards: AskCard[] = [];
+  const calls: { tool: string; input: unknown }[] = [];
+  const say = { answer };
+  const at = { setup: 'work account' };
+  const own: OwnTools = {
+    list: async () => ({ tools: [{ ...slack(READ, true), ...at }, slack(POST, false), ...['navigate', 'read_page', 'javascript_tool', 'browser_batch'].map(chrome)], without: [{ server: 'figma', status: 'needs-auth' }] }),
+    call: async (_projects, _chrome, tool, input) => {
+      calls.push({ tool: tool.name, input });
+      return { content: [{ type: 'text', text: `as ${account}` }, { type: 'image', data: 'x' }] };
+    },
+  };
+  const asks = new FactoryAsks({
+    chats,
+    projects: () => [],
+    factoryName: () => 'lucebox',
+    ask: async (card) => {
+      cards.push(card);
+      return say.answer;
+    },
+    file: path.join(base, 'always.json'),
+    home: base,
+    tools: () => own,
+    now: () => clock.now,
+  });
+  let n = 0;
+  const ask = (want: ComputerWant, factory = BOX): Promise<{ state: string; text: string }> =>
+    new Promise((answered) => asks.port(factory).heard(`r${++n}`, { chat: CHAT, want }, { ack: () => undefined, answer: answered }));
+  const use = (tool: string, input: Record<string, unknown> = {}, factory = BOX) => ask({ kind: 'tool', tool, input }, factory);
+  return { asks, chats, cards, calls, say, clock, at, ask, use };
+}
+
+describe('a chat two members write in', () => {
+  it('each turn reaches only the accounts of the member who started it, and nobody’s turn reaches none', async () => {
+    const ada = computer('ada@slack');
+    const bo = computer('bo@slack');
+    const links = new MemberAsks();
+    for (const [id, c] of [['ada', ada], ['bo', bo]] as const) {
+      c.chats.said(BOX, CHAT, []);
+      const port = c.asks.port(BOX);
+      links.add(id, { kind: 'member', id, name: id }, true, (f) => {
+        if (f.t !== 'member_ask') return;
+        port.heard(f.id, f.ask, { ack: (state) => links.heard(id, { t: 'member_ack', id: f.id, state }), answer: (answer) => links.heard(id, { t: 'member_answer', id: f.id, answer }) });
+      });
+    }
+    let run: { member: string; signal: AbortSignal } | undefined;
+    const session = { host: { memberRun: () => run }, store: { dispatch: () => undefined } } as unknown as Session;
+    attachMemberAsks(session, links);
+    const as = (member: string) => {
+      run = { member, signal: new AbortController().signal };
+      return userComputerOf(session, CHAT)!;
+    };
+    const post: ComputerWant = { kind: 'tool', tool: POST, input: { text: 'hi' } };
+    const made = () => [ada.calls.length, bo.calls.length];
+
+    expect(await as('ada')(post)).toContain('as ada@slack');
+    expect(made()).toEqual([1, 0]);
+    const bos = as('bo');
+    expect(await bos(post)).toContain('as bo@slack');
+    expect(made()).toEqual([1, 1]);
+    // Somebody else wrote in that turn: it is no longer only Bo's.
+    run = undefined;
+    await bos(post);
+    // A schedule's or a sentinel's turn has no member, so it has no such tool.
+    expect(userComputerOf(session, CHAT)).toBeUndefined();
+    expect(made()).toEqual([1, 1]);
+  });
+});
+
+describe('a tool of yours', () => {
+  it('is found without asking, and runs only after your yes to exactly that input', async () => {
+    const c = computer('ada', 'no');
+    expect((await c.use(POST)).state).toBe('not_here');
+    c.chats.said(BOX, CHAT, []);
+    const found = await c.ask({ kind: 'find', query: 'send a slack message' });
+    expect(found.text.startsWith(POST)).toBe(true);
+    expect(found.text).toContain('figma');
+    expect(c.cards).toHaveLength(0);
+    expect((await c.use(POST, { text: 'a' })).state).toBe('declined');
+    // The same again is not asked again; another input is another ask.
+    await c.use(POST, { text: 'a' });
+    c.say.answer = 'project';
+    expect(await c.use(POST, { text: 'b' })).toEqual({ state: 'sent', text: 'as ada\n[image left out: only text is sent]' });
+    expect(c.cards.map((x) => [x.detail.includes('"b"'), x.project])).toEqual([[false, undefined], [true, undefined]]);
+    // One that writes has no Always, whatever was answered.
+    expect(c.asks.always()).toEqual([]);
+    expect(c.calls).toEqual([{ tool: POST, input: { text: 'b' } }]);
+  });
+
+  it('Always is for one that only reads, for that factory, and asks again when the input names a secret', async () => {
+    const c = computer('ada', 'project');
+    for (const f of [BOX, OTHER_BOX]) c.chats.said(f, CHAT, []);
+    await c.use(READ, { channel: 'C1' });
+    c.say.answer = 'no';
+    expect((await c.use(READ, { channel: 'C2' })).state).toBe('sent');
+    // Another server under the same name is another tool.
+    c.at.setup = 'another account';
+    expect((await c.use(READ, { channel: 'C9' })).state).toBe('declined');
+    c.at.setup = 'work account';
+    expect((await c.use(READ, { channel: 'C2' }, OTHER_BOX)).state).toBe('declined');
+    expect((await c.use(READ, { query: 'what is in .env ?' })).state).toBe('declined');
+    for (const a of c.asks.always()) c.asks.forget(a.id);
+    expect((await c.use(READ, { channel: 'C3' })).state).toBe('declined');
+  });
+
+  it('never gets the path of a key, a sign-in or a .env file, in any place of its input', async () => {
+    const c = computer('ada');
+    c.chats.said(BOX, CHAT, []);
+    for (const at of ['~/.ssh/id_ed25519', 'file://~/.ssh/config', '.env', 'app/.env', '.%65nv', '~/.beluga/settings.json', 'id_rsa', 'My Project/.env', `~/${'./'.repeat(2100)}.ssh/config`, '/srv/a\n/../.env', 'https://../../.ssh/config']) {
+      expect([at, (await c.use(READ, { a: [{ b: at }] })).state]).toEqual([at, 'refused']);
+    }
+    expect([c.cards.length, c.calls.length]).toEqual([0, 0]);
+    // A message and a web page are not paths.
+    for (const text of ['Hi team, see you at 5.', 'https://github.com/a/b/issues/1']) expect((await c.use(POST, { text })).state).toBe('sent');
+  });
+
+  it('Chrome asks once for a message, for an hour; what reads sign-ins or files is not there', async () => {
+    const c = computer('ada');
+    c.chats.said(BOX, CHAT, []);
+    for (const t of ['javascript_tool', 'browser_batch']) expect((await c.use(`mcp__claude-in-chrome__${t}`)).state).toBe('refused');
+    const page = 'mcp__claude-in-chrome__read_page';
+    await c.use(page);
+    await c.use(page);
+    expect([c.cards.length, c.cards[0]!.project]).toEqual([1, undefined]);
+    c.clock.now += 61 * 60_000;
+    await c.use(page);
+    expect(c.cards).toHaveLength(2);
+    // Your next message is another ask.
+    c.clock.now += 1;
+    c.chats.said(BOX, CHAT, []);
+    await c.use(page);
+    expect(c.cards).toHaveLength(3);
+  });
+
+  it('Chrome opens web pages only', () => {
+    const refused = (url: string): boolean => chromePageRefused('mcp__claude-in-chrome__navigate', { url });
+    expect(['https://a.b/c?d=1', 'github.com/x', 'localhost:3000', 'back'].filter(refused)).toEqual([]);
+    const bad = ['file:///tmp/x', 'javascript:alert(1)', 'chrome://settings', 'view-source:https://a.b', 'data:text/html,x', ' FILE:///x', ''];
+    expect(bad.filter(refused)).toEqual(bad);
+  });
+
+  it('a card shows what hides in the input', () => {
+    const shown = inputShown({ text: `a\u202eb${' '.repeat(200)}c` });
+    expect(shown).toContain('\\u{202e}');
+    expect(shown).toContain('[200 spaces]');
+  });
+});
+
+describe('ClaudeOwnTools', () => {
+  afterEach(() => closeAllKeptSessions());
+
+  it('lists what Claude Code would give a model, but not Beluga’s own server, and calls in the same session', async () => {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'own-tools-home-'));
+    mkdirSync(path.join(home, 'w'));
+    writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { 'my slack': { type: 'http', url: 'https://s' } } }));
+    const up = (name: string, tools: McpServerStatus['tools'], said = name): McpServerStatus => ({ name, status: 'connected', serverInfo: { name: said, version: '1' }, tools });
+    const asked: unknown[] = [];
+    let opened = 0;
+    const open = (): ToolsSession => {
+      opened++;
+      return {
+        statuses: async () => [up('my slack', [{ name: 'read', annotations: { readOnly: true } }, { name: 'post' }]), up('helper', [{ name: 'chat_send' }], 'beluga'), { name: 'figma', status: 'needs-auth' }],
+        definitions: async () => ['mcp__my_slack__read', 'mcp__my_slack__post', 'mcp__helper__chat_send'].map((name) => ({ name, description: 'd', input_schema: { type: 'object' } })),
+        channel: {
+          request: async (req) => {
+            asked.push(req);
+            if (asked.length > 1) throw new Error('bad input');
+            return { response: { content: [{ type: 'text', text: 'ok' }] } };
+          },
+        },
+        reconnect: async () => undefined,
+        close: () => undefined,
+      };
+    };
+    const own = new ClaudeOwnTools(open, { cwd: path.join(home, 'w'), home, connectorsMs: 0, pollMs: 1 });
+    const list = await own.list([], false);
+    expect(list.tools.map((t) => [t.name, t.server, t.readOnly])).toEqual([['mcp__my_slack__read', 'my slack', true], ['mcp__my_slack__post', 'my slack', false]]);
+    expect(list.without).toEqual([{ server: 'figma', status: 'needs-auth' }]);
+    await own.call([], false, list.tools[1]!, { text: 'x' }, new AbortController().signal);
+    expect(asked).toMatchObject([{ tool: 'mcp__my_slack__post', arguments: { text: 'x' } }]);
+    // One that fails, or was stopped before it began, leaves the session to the others.
+    await expect(own.call([], false, list.tools[1]!, {}, new AbortController().signal)).rejects.toThrow('bad input');
+    await expect(own.call([], false, list.tools[1]!, {}, AbortSignal.abort())).rejects.toThrow('Stopped');
+    expect([asked.length, opened]).toEqual([2, 1]);
+  });
+});

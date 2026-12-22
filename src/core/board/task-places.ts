@@ -39,6 +39,8 @@ export interface TaskPlaces {
   defaultRunsWith(place: TaskPlace, model?: string): RunsWith | undefined;
   /** The local models a place offers (a factory's model servers); none: it has none. */
   models?(place: TaskPlace): readonly string[];
+  /** What work on a factory can run with, by the key an agent names it by; none: not a factory. */
+  runsWithChoices?(place: TaskPlace): ReadonlyArray<{ readonly key: string; readonly label: string; readonly runsWith: RunsWith }>;
   /** A worktree made there with the brief as its first message → its id there. */
   start(place: TaskPlace, req: AwayStart): Promise<string>;
   /** Its worktree here moved there (Continue On) → its id there. */
@@ -64,6 +66,16 @@ export function needPlace(places: TaskPlaces, want: string): TaskPlace | 'here' 
   const at = places.resolve(want);
   if (at) return at;
   throw new Error(`There is no place called ${want}. Places: ${places.names().join(', ')}.`);
+}
+
+/** The Runs With an agent named for a factory (its key, label or local model), or a plain error listing the choices. */
+export function needRunsWith(places: TaskPlaces, place: TaskPlace, want: string): RunsWith {
+  if (place.kind !== 'factory') throw new Error(`${place.name} is one of your computers: runs_with is only for a factory. Leave it out.`);
+  const w = want.trim().toLowerCase();
+  const choices = places.runsWithChoices?.(place) ?? [];
+  const found = choices.find((c) => c.key.toLowerCase() === w) ?? choices.find((c) => c.label.toLowerCase() === w || (c.runsWith.kind === 'local' && c.runsWith.model.toLowerCase() === w));
+  if (found) return found.runsWith;
+  throw new Error(`${place.name} can’t run it with ${want}. Choices there: ${choices.map((c) => `${c.key} (${c.label})`).join(', ') || 'none yet: sign in to an agent there, or ask its admin to add one'}.`);
 }
 
 /**
@@ -103,9 +115,10 @@ export async function startAway(d: TaskPlaceDeps, issue: Issue, place: TaskPlace
 /**
  * Move To (BLG-1666): the task's worktree goes to `to` (a place, or `here`), with its branch,
  * changes not committed and conversation. Here → there, there → here; there → another place goes
- * through here. `here` is this computer's worktree id when it is here. → where it is now, in words.
+ * through here. `here` is this computer's worktree id when it is here; `runsWith` is what it runs
+ * with on a factory (none: your default there). → where it is now, in words.
  */
-export async function moveTask(d: TaskPlaceDeps, issue: Issue, to: TaskPlace | 'here', here: string | undefined, link: (worktree: string) => void): Promise<string> {
+export async function moveTask(d: TaskPlaceDeps, issue: Issue, to: TaskPlace | 'here', here: string | undefined, link: (worktree: string) => void, asked?: RunsWith): Promise<string> {
   const from = issue.runsOn;
   if (to === 'here') {
     if (!from?.worktree) return `${issue.key} is here already`;
@@ -134,8 +147,12 @@ export async function moveTask(d: TaskPlaceDeps, issue: Issue, to: TaskPlace | '
     });
   }
   if (!worktree) throw new Error(`${issue.key} has no worktree to move: Start it on ${to.name} instead`);
-  const runsWith = to.kind === 'factory' ? from?.runsWith ?? d.places.defaultRunsWith(to) : undefined;
-  const moving: IssueRunsOn = { place: to.id, name: to.name, kind: to.kind, ...(from?.model ? { model: from.model } : {}), ...(runsWith ? { runsWith } : {}), state: 'moving', at: d.now() };
+  // Your own sign-in goes along from another factory; that factory's runners don't.
+  const kept = from?.runsWith?.kind === 'mine' ? from.runsWith : undefined;
+  const runsWith = to.kind === 'factory' ? asked ?? kept ?? d.places.defaultRunsWith(to) : undefined;
+  // A local model is what it runs; one it ran on another factory stays there.
+  const model = runsWith?.kind === 'local' ? runsWith.model : from?.runsWith?.kind === 'local' ? undefined : from?.model;
+  const moving: IssueRunsOn = { place: to.id, name: to.name, kind: to.kind, ...(model ? { model } : {}), ...(runsWith ? { runsWith } : {}), state: 'moving', at: d.now() };
   d.board.setRunsOn(issue.id, moving, d.by);
   try {
     const there = await d.places.moveThere(to, worktree, runsWith);

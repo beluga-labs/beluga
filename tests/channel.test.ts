@@ -40,13 +40,18 @@ describe('Beluga Pre beside Beluga', () => {
 describe('worktrees of the other channel', () => {
   it('are that app’s, so neither app lists the other’s', async () => {
     const { inOtherChannel, otherChannelHomes } = await import('../src/core/channel.js');
-    const pre = otherChannelHomes('pre', '/Users/k');
-    expect(inOtherChannel('/Users/k/.beluga/workspaces/beluga-1/task', pre)).toBe(true);
-    expect(inOtherChannel('/Users/k/.beluga-pre/workspaces/beluga-1/task', pre)).toBe(false);
-    expect(inOtherChannel('/Users/k/Projects/beluga-wt', pre)).toBe(false);
-    const stable = otherChannelHomes('stable', '/Users/k');
-    expect(inOtherChannel('/Users/k/.beluga-pre/workspaces/x', stable)).toBe(true);
-    expect(inOtherChannel('/Users/k/.beluga/workspaces/x', stable)).toBe(false);
+    const user = path.resolve('/Users/k');
+    const pre = otherChannelHomes('pre', user);
+    expect(inOtherChannel(path.join(user, '.beluga/workspaces/beluga-1/task'), pre)).toBe(true);
+    expect(inOtherChannel(path.join(user, '.beluga-pre/workspaces/beluga-1/task'), pre)).toBe(false);
+    expect(inOtherChannel(path.join(user, 'Projects/beluga-wt'), pre)).toBe(false);
+    const stable = otherChannelHomes('stable', user);
+    expect(inOtherChannel(path.join(user, '.beluga-pre/workspaces/x'), stable)).toBe(true);
+    expect(inOtherChannel(path.join(user, '.beluga/workspaces/x'), stable)).toBe(false);
+    // As git on Windows writes a worktree's path.
+    const windows = ['C:\\Users\\k\\.beluga'];
+    expect(inOtherChannel('C:/Users/k/.beluga/workspaces/beluga-1/task', windows)).toBe(true);
+    expect(inOtherChannel('C:/Users/k/.beluga-pre/workspaces/beluga-1/task', windows)).toBe(false);
   });
 });
 
@@ -67,8 +72,9 @@ describe('Beluga Pre scanning a project Beluga also works in', () => {
     sh(repo, 'commit', '-m', 'init');
     sh(repo, 'worktree', 'add', '-b', 'mains-task', path.join(user, '.beluga', 'workspaces', 'app-1', 'task'));
     sh(repo, 'worktree', 'add', '-b', 'by-hand', path.join(user, 'elsewhere', 'by-hand'));
-    const before = process.env.HOME;
-    process.env.HOME = user;
+    // os.homedir() reads HOME, and USERPROFILE on Windows.
+    const before = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    Object.assign(process.env, { HOME: user, USERPROFILE: user });
     process.env.BELUGA_CHANNEL = 'pre';
     try {
       const store = new WorkspaceStore(path.join(user, '.beluga-pre'));
@@ -78,7 +84,10 @@ describe('Beluga Pre scanning a project Beluga also works in', () => {
       const trees = mgr.list.find((p) => p.root)?.workspaces.filter((w) => w.kind === 'worktree').map((w) => w.branch);
       expect(trees).toEqual(['by-hand']);
     } finally {
-      process.env.HOME = before;
+      for (const [k, v] of Object.entries(before)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
     }
   }, 60_000);
 });
