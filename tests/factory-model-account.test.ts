@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FactoryView } from '../src/shared/factory.js';
 import { accountGroups, accountLine, accountWords, accountsOf, localRows, rowOfRunsWith, runsWithOfRow } from '../packages/mac/src/factory/item/account-model.js';
+import { chosenChoice, pickThere, runsWithChoices } from '../packages/mac/src/factory/item/runs-with-model.js';
 
 /**
  * The model selector on a factory (BLG-1589): each agent's models under Mine and the factory's own
@@ -85,5 +86,32 @@ describe('which account a run on a factory uses, by name (BLG-1647)', () => {
     ]);
     expect(accountsOf(named)).toBe(named.you.accounts);
     expect([accountLine(undefined), accountLine({ label: 'x', signedIn: false }), accountLine({ label: 'x' }), accountLine({ label: 'x', account: 'k•••@example.com' })]).toEqual(['Not signed in', 'Not signed in', 'Signed in', 'Signed in as k•••@example.com']);
+  });
+});
+
+describe('a local model picked from this computer’s own list, for work on a factory', () => {
+  const qwen = { kind: 'local', endpoint: 'http://127.0.0.1:8081', model: 'qwen3.8-flash-next' } as const;
+  const box: Pick<FactoryView, 'name' | 'you' | 'runners'> = {
+    name: 'lucebox',
+    you: { role: 'admin', signIns: [] },
+    runners: [
+      { id: 'claude:main', kind: 'subscription', agent: 'claude', label: 'The factory’s Claude', signedIn: false },
+      { id: 'q', label: 'Qwen on lucebox', ...qwen },
+    ],
+  };
+  const mac = (model: string) => ({ agent: { runtime: 'local', label: 'Local model', model: `lucebox-s-models/${model}` }, effort: 'high' as const });
+  const claude = { kind: 'factory', id: 'claude:main' } as const;
+
+  it('runs with the factory’s own model of that name, never its Claude', () => {
+    expect(pickThere(box, mac('qwen3.8-flash-next'), claude)).toEqual({ pick: { effort: 'high' }, runsWith: qwen });
+    expect(() => pickThere(box, mac('gone'), claude)).toThrow(/lucebox doesn’t have gone/);
+    // One picked under On lucebox wins, and other agents’ picks go as they are.
+    expect(pickThere(box, mac('gone'), qwen)).toEqual({ pick: { effort: 'high' }, runsWith: qwen });
+    expect(pickThere(box, { model: 'opus' }, claude)).toEqual({ pick: { model: 'opus' }, runsWith: claude });
+  });
+
+  it('a signed-out Claude of the factory is greyed, and never the default', () => {
+    expect(chosenChoice(runsWithChoices(box), null)?.runsWith).toEqual(qwen);
+    expect(accountGroups(box, 'claude')[1]!.why).toBe('Not signed in on lucebox');
   });
 });

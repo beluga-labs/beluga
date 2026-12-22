@@ -15,6 +15,7 @@ import type { SelectEntry } from '../components/Select.js';
 import { cx } from '../components/ui.js';
 import { ModelList } from './ModelList.js';
 import type { FactoryView } from '@beluga/shared/factory.js';
+import { LOCAL_RUNTIME } from '@beluga/shared/local-endpoints.js';
 import { AccountMark, FactoryAccountModels, FactoryLocalModels, LOCAL_RAIL, useFactoryAccount } from '../factory/item/FactoryModels.js';
 import { FactorySheets } from '../factory/page/FactorySheets.js';
 import { myModel, myRuntime, runtimeIn } from './my-agent.js';
@@ -166,7 +167,9 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project, 
   const search = useRef<HTMLInputElement>(null);
   const conversation = picker.conversation;
   // One must be picked: nothing looks picked yet.
-  const groups = ask ? picker.groups.map((g) => ({ ...g, current: false, models: g.models.map((m) => ({ ...m, on: false })) })) : picker.groups;
+  // On a factory, local models are its own (On build-box): this computer's list of them can't run there.
+  const offered = factory ? picker.groups.filter((g) => g.runtime !== LOCAL_RUNTIME) : picker.groups;
+  const groups = ask ? offered.map((g) => ({ ...g, current: false, models: g.models.map((m) => ({ ...m, on: false })) })) : offered;
   const home = groups.find((g) => g.isDefault);
   const model = groups.find((g) => g.current)?.models.find((m) => m.on);
   // Some models take only some effort levels.
