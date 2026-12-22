@@ -17,6 +17,7 @@ import type { GitHubSignIn } from './github-sign-in.js';
 import type { FactoryHealth, SignInReading } from './health.js';
 import type { FactorySetupHere } from './setup-here.js';
 import type { FactoryUpdateHere } from './update-here.js';
+import type { AtWorkSession } from './at-work.js';
 import type { CleanupWorkspaces } from './upkeep-run.js';
 import { UpdateStep } from '../shared/factory-update.js';
 import { SpendBook, overWords } from './spend.js';
@@ -855,7 +856,7 @@ export class FactoryRuns implements FactoryExtension {
 
 /** What the daemon gives it: its own session's store and subscriptions. */
 interface SessionLike {
-  readonly workbench?: { beforeSetup?: (ws: Workspace) => Promise<void> | undefined };
+  readonly workbench?: { beforeSetup?: (ws: Workspace) => Promise<void> | undefined } & AtWorkSession['workbench'];
   readonly store: Store;
   readonly subscriptions: Subscriptions;
   readonly host: FactoryHostSide;
@@ -952,17 +953,6 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   const notify = (text: string, level: 'ok' | 'warn' | 'bad'): void => session.store.dispatch({ type: 'system', channel: 'room', text: `${name()}: ${text}`, level: level === 'ok' ? 'info' : 'warn' });
   const health = new FactoryHealth(upkeepParts.healthPorts(runs, home, notify), () => ({ minFreeBytes: runs.upkeep().minFreeGb * 1024 ** 3 }));
   runs.attachHealth(health.watch());
-  // Automatic updates, when an admin turned them on: only when nothing runs (BLG-1574).
-  const { FactoryAutoUpdate } = await import('./auto-update.js');
-  const { updateRunner } = await import('../machines/versions.js');
-  const update = updateRunner();
-  new FactoryAutoUpdate({
-    enabled: () => runs.upkeep().autoUpdate,
-    running: () => runs.queue?.runs().running.length ?? 0,
-    hold: (why) => runs.queue?.hold({ kind: 'update' }, why),
-    ...(update ? { run: update } : {}),
-    notify: (text) => notify(text, 'warn'),
-  }).watch();
   // Start Something There from a member's phone (BLG-1682): a new chat with their first message, as them
   // (this runs in their call, so the chat is theirs, as when their app starts one here).
   const { HANDLERS } = await import('../ipc/handlers.js');
@@ -972,28 +962,42 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
     return { topic: `ws:${ws.id}` };
   });
   // An admin's update from the app (BLG-1651): the latest release, or a server file from their Mac.
-  const [{ FactoryUpdateHere, detachedRun }, { belugaEnv }, { belugaChannel }, { installedVersion }, { accessSync, constants }] = await Promise.all([import('./update-here.js'), import('../core/beluga-env.js'), import('../core/channel.js'), import('../core/version.js'), import('node:fs')]);
+  const [{ FactoryUpdateHere, detachedRun }, { FactoryAutoUpdate }, { latestRelease }, { factoryAtWork }, { belugaEnv }, { belugaChannel }, { installedVersion }, { accessSync, constants }] = await Promise.all([import('./update-here.js'), import('./auto-update.js'), import('./release-check.js'), import('./at-work.js'), import('../core/beluga-env.js'), import('../core/channel.js'), import('../core/version.js'), import('node:fs')]);
   const serverRoot = belugaEnv('SERVER_ROOT');
-  runs.attachUpdate(
-    new FactoryUpdateHere({
-      dir,
-      ...(serverRoot ? { serverRoot } : {}),
-      version: installedVersion(),
-      channel: belugaChannel(),
-      writable: (folder) => {
-        try {
-          accessSync(folder, constants.W_OK);
-          return true;
-        } catch {
-          return false;
-        }
-      },
-      running: () => runs.queue?.runs().running.length ?? 0,
-      hold: (why) => runs.queue?.hold({ kind: 'update' }, why),
-      detached: detachedRun,
-      ...(update ? { stable: update } : {}),
-    }),
-  );
+  const atWork = (): Promise<string[]> => factoryAtWork(session, dir, runs.queue?.runs().running.length ?? 0);
+  const updater = new FactoryUpdateHere({
+    dir,
+    ...(serverRoot ? { serverRoot } : {}),
+    version: installedVersion(),
+    channel: belugaChannel(),
+    writable: (folder) => {
+      try {
+        accessSync(folder, constants.W_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    running: atWork,
+    latest: () => latestRelease(),
+    hold: (why) => runs.queue?.hold({ kind: 'update' }, why),
+    detached: detachedRun,
+    notify: (text) => notify(text, 'warn'),
+  });
+  updater.resume();
+  runs.attachUpdate(updater);
+  // Automatic updates, when an admin turned them on: to a newer release, only when nothing runs (BLG-1574).
+  new FactoryAutoUpdate({
+    enabled: () => runs.upkeep().autoUpdate,
+    running: atWork,
+    newer: () => updater.newer(),
+    ...(serverRoot && belugaChannel() === 'stable' ? { update: () => updater.stable() } : {}),
+    notify: (text) => notify(text, 'warn'),
+    file: path.join(dir, 'auto-update.json'),
+  }).watch();
+  // Set up before BLG-1651: its service would end an update with Beluga.
+  const { keepUpdatesAlive, serviceEnv } = await import('../cli/service.js');
+  await keepUpdatesAlive(serviceEnv()).catch(() => undefined);
   // Usage in money, as runs report it: counted against today's limit on the factory's keys (BLG-1574).
   const costs = new Map<string, number>();
   session.store.subscribe(() => {
