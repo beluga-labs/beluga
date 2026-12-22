@@ -11,7 +11,7 @@ import { JoinHost, inviteLink, parseJoinTicket } from '../src/factory/invites.js
 import type { LockState } from '../src/factory/lock.js';
 import { GONE_NOTICE, HELD_BY_LOCK, LockDoor, MemberLogins, type TailnetPeer, type TailnetPort, inDomains, peerRefusal, readStatus, readWhois } from '../src/factory/lock-door.js';
 import type { Admitted, MemberBook } from '../src/factory/members.js';
-import { nodeOpenLan } from '../src/machines/tailnet-dial.js';
+import { nodeOpenLan, tailnetProblem } from '../src/machines/tailnet-dial.js';
 import { fromStream } from '../src/net/transport.js';
 import type { Duplex } from 'node:stream';
 import { INVITE_LINK_RE } from '../src/shared/factory.js';
@@ -268,5 +268,12 @@ describe('nothing open beside the door while locked', () => {
     expect(INVITE_LINK_RE.test(link)).toBe(true);
     expect(parseJoinTicket(link)).toMatchObject({ via: 'link', tailnet: 'build-box.tail1.ts.net:7643' });
     expect(parseJoinTicket(inviteLink('ab'.repeat(32), 'T'.repeat(22), 'wss://x.trycloudflare.com/companion'))).not.toHaveProperty('tailnet');
+  });
+
+  it('on the tailnet, a refused connection says Beluga is stopped there, not to check Tailscale', async () => {
+    const refused = Object.assign(new Error('The factory’s tailnet door didn’t answer'), { code: 'ECONNREFUSED' });
+    const said = await tailnetProblem('build-box', refused, async () => true);
+    expect(said).toMatch(/^Beluga isn’t running on build-box/);
+    expect(said).not.toMatch(/Tailscale/);
   });
 });
