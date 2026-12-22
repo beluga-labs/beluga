@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Store } from '../core/store.js';
 import type { WorkspaceController } from '../core/workspace-controller.js';
 import { liveFrom } from '../core/plans/progress.js';
+import { gitEnv } from '../workspaces/git.js';
 import type { GitReading } from './cleanup.js';
 import { type ResidueItem, runResidue } from './residue.js';
 import { ShortLived } from './run-there.js';
@@ -24,7 +25,7 @@ const sweeps = new WeakMap<object, () => void>();
 
 function git(cwd: string, args: readonly string[]): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
-    execFile('git', [...args], { cwd, timeout: 15_000 }, (err, stdout) => resolve({ code: err ? 1 : 0, out: String(stdout).trim() }));
+    execFile('git', [...args], { windowsHide: true, cwd, env: { ...process.env, ...gitEnv(cwd) }, timeout: 15_000 }, (err, stdout) => resolve({ code: err ? 1 : 0, out: String(stdout).trim() }));
   });
 }
 
@@ -50,7 +51,9 @@ async function itemsOf(d: ResidueRunDeps): Promise<ResidueItem[]> {
   const state = d.session.store.getState();
   const live = liveFrom(state);
   const shortLived = new Set(new ShortLived(path.join(d.dir, 'run-there.json')).list());
-  const all = state.projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree');
+  const all = state.projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' || (w.kind === 'chat' && w.archived && w.continuedOn));
+  // A chat's removal takes what is under it: its own worktrees and threads are looked at before it.
+  all.sort((a, b) => Number(a.kind === 'chat') - Number(b.kind === 'chat'));
   return Promise.all(
     all.map(async (w): Promise<ResidueItem> => {
       const ch = `ws:${w.id}`;

@@ -1,3 +1,4 @@
+import { noteTyped } from '../lib/note-typed.js';
 import { joinOnPaste } from '../factory/join/join-sheet.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { answersHere } from '../layout/split/pane-context.js';
@@ -40,7 +41,7 @@ import { ContextMeter } from './ContextMeter.js';
 import { McpChip } from './McpChip.js';
 import { boxChats, plainWords } from './chat-box.js';
 import { taskByKey, taskKeysAsMentions } from '@beluga/shared/task-refs.js';
-import { RunsOnLabel, RunsOnPicker, useRunsOn } from './RunsOn.js';
+import { RunsOnPicker, useRunsOn } from './RunsOn.js';
 import { FactoryWatchStrip, useFactoryWatchOnly } from '../factory/item/WatchStrip.js';
 import { useFactoryHere, useFactoryLocalModel, useFactoryPicked, useRunsWithHere } from '../factory/item/use-factory-item.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
@@ -91,7 +92,7 @@ import { useSteerBlock } from './use-steer.js';
 
 import { scopedKey } from '../machines/pane-model.js';
 import { useWorktreeSwitch } from '../machines/switch-on-send.js';
-import { RunsOnSwitch } from './RunsOnSwitch.js';
+import { PlaceChip } from './PlaceChip.js';
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -103,6 +104,16 @@ const draftKeyOf = (view: View): string => (view.kind === 'draft' ? `new-chat:${
 
 /** What you left unsent in each chat and on each new chat or new worktree page (kept while the app runs, like the network's chats). */
 const drafts = new Map<string, string>();
+/**
+ * What was in box `key` was sent, and the page changes in this same moment (the new work's own page, or
+ * its start on another computer): no render comes in between to forget its words, so they go now.
+ * `buffer`: what the window's box holds, kept if you typed on since. Another box on screen: already kept.
+ */
+function forgetSent(key: string, buffer: string): void {
+  if (boxOf !== key) return;
+  if (buffer.trim()) drafts.set(key, buffer);
+  else drafts.delete(key);
+}
 /**
  * Where you were typing when a box went while you wrote in it, by its key. The same chat's box can
  * be drawn again under you (a worktree's "Making…" page gives way to its conversation): the new box
@@ -622,10 +633,9 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     worktreeChoices.delete(scopedKey(machine, projectId));
     setWorktreeState({ name: '' });
     disarm();
+    forgetSent(boxKey, ui.get().buffer);
     if (sent === 'sent') return;
     // Its row and "Making…" page show at once (BLG-942), whatever the daemon is busy with; a failure takes them away again.
-    // The draft's words went with it: forgotten now, as the page changes in this same moment (no render in between to do it).
-    drafts.delete(boxKey);
     const ahead = makeAhead(client, projectId, name || text || 'worktree', { ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), asked: text });
     // Started in Advanced Planning: its page shows that from the start, before the daemon has made its plan.
     const comingKey = ahead && mode.tasks ? scopedKey(machine, `ws:${ahead.id}`) : undefined;
@@ -652,7 +662,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     worktreeChoices.delete(scopedKey(machine, projectId));
     setWorktreeState({ name: '' });
     disarm();
-    drafts.delete(boxKey);
+    forgetSent(boxKey, ui.get().buffer);
     void api.board.start(task, { claude: true, ...takeStarters(), ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...planning, ...land, ...(text.trim() ? { note: text } : {}) }).catch((err: unknown) => {
       keepWords(text);
       setWorktree({ ...worktree, task });
@@ -693,6 +703,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       if (sent === 'held') return keepWords(text);
       chatPicks.delete(boxKey);
       if (tasks) disarm();
+      forgetSent(boxKey, ui.get().buffer);
       if (sent === 'sent') return;
       // Here: with the starter prompts left on in the box (another computer sends its own).
       pick = { ...picked, ...takeStarters(), ...(tasks ? { tasks } : {}) };
@@ -813,7 +824,10 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
         .saved(images)
         .then((real) => api.attachments.expand(text, channel, [...real], [...shown]))
         .then(
-        (expanded) => deliver(expanded, urgent),
+        (expanded) => {
+          noteTyped(home, typed, expanded);
+          deliver(expanded, urgent);
+        },
         (err: unknown) => {
           // Put the message and its images back so nothing is lost.
           if (!ui.get().buffer) ui.patch({ buffer: typed, cursor: typed.length });
@@ -823,6 +837,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       );
       return;
     }
+    noteTyped(home, typed, text);
     deliver(text, urgent);
   };
   // The latest Send, for one held while a paste was looked at (see useKeyPaste).
@@ -1118,7 +1133,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           {canRunHere && sharedWs ? <RunOnChip wsId={sharedWs.id} ownerName={state.sharedProjects.find((p) => p.owner === sharedWs.owner)?.ownerName ?? 'Their'} value={runOn} onChange={setRunOn} /> : null}
           {!shared ? <ModelPicker channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} factory={factoryHere} /> : null}
           {/* Where new work runs (BLG-786); a chat that runs somewhere already says where. Only with a computer paired. */}
-          {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : switching ? <RunsOnSwitch control={switching} busy={compose.busy} /> : <RunsOnLabel inBox />}
+          {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : <PlaceChip ws={startedWs} switching={switching} busy={compose.busy} />}
           {burning && effortHere === 'max' ? (
             <Tip label={`Max effort: ${agentHere} thinks as hard as it can`}>
               <span className={m.tag}>

@@ -315,6 +315,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.ready.start` | ✓ a new worktree, plan or sentinel sent to a computer that doesn't have the project: Getting … ready, on the new worktree (BLG-787, BLG-788); a Plastic project (`plastic:<rep>`, with its branch and code-only flag) is made there with cm |
 | `machines.ready.status` | ✓ the same, each step as it goes (folder, clone, tools, setup) and any error in plain words |
 | `machines.ready.install` | ✓ the same: Install Them, after what's missing there is named |
+| `machines.bring.next` | – asked of a factory by a member's computer: whether it needs the project their message tagged, when it can't clone it |
+| `machines.bring.put` | – sent to a factory by a member's computer: that project, a piece at a time; the size sent shows on the message's card |
+| `machines.bring.mine` | ✓ (no surface of its own) Continue On, back from a factory: finds the project here that was sent there |
 | `machines.setup.start` | ✓ Settings › Your Computers › a computer with gh or Claude not ready › Set Up (BLG-1408); the phone's computer section › Set Up |; a Linux computer's Desktop tab › Set Up Desktop (BLG-1534)
 | `machines.setup.status` | ✓ the same, each step under the computer's row as it goes (install, then each sign-in), with a sign-in's link and code |
 | `machines.setup.paste` | ✓ the same: Claude's sign-in › Paste the code › Send; the phone's Needs You › Send Code |
@@ -347,6 +350,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.env.decide` | ✓ a worktree made on a computer, in its conversation and on the project's page: the env file names, Send Once, Don't Send, ••• › Always for This Project |
 | `machines.env.always` | ✓ Settings › Your Computers › Env files sent without asking |
 | `machines.env.forget` | ✓ Settings › Your Computers › Env files sent without asking › Ask Again |
+| `machines.typed` | – the message box: tells this computer which words you typed, before they go to a factory |
 | `machines.factoryAsks.always` | ✓ Settings › Your Computers › What factories take without asking |
 | `machines.factoryAsks.forget` | ✓ Settings › Your Computers › What factories take without asking › Ask Again |
 | `companion.phone.use` | ✓ Settings › Phone › Let your agent use this phone: Off · Ask each time · Use · Full (BLG-150) |
@@ -427,12 +431,12 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.editPrompt` | Edit on your own message (hover, or right-click › Edit Message) › the message opens in place: Rewind Here or New Fork, then ↩. A Plastic task goes back to the message's changeset (what came after moves to an `-undone` branch) |
 | `workspaces.continueInWorktree` | Work in a Project… › sheet: Task, Based on, Agent (BLG-506: one that can't resume the conversation starts fresh, handed it, and the sheet says so), Name: the chat gets a new worktree of that project and keeps its conversation. Mac: ⋯ › Work in a Project… › sheet: Project (the chat's own first), Task, Based on, Agent, Name (`project`) |
 | `workspaces.archive` | ✓ a worktree that did nothing (no commit or changeset of its own, nothing uncommitted or pending, no pull request or review) loses its branch too, in git and on the Plastic server; the archived row and its sheet say so, and that Restore makes it again (B2-58). The phone's Archive step and the MCP tool `archive_worktree` follow the same rule |
-| `workspaces.moveCheck` | ✓ a worktree's ⋯ › Continue On ▸ (a computer), and its Runs on chip with your next message: it waits for its agent's turn to end |
-| `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸ or Runs on chip, on the computer it's on (its branch pushed, or bundled over the link; changes not committed as a patch, its scratch folder) |
+| `workspaces.moveCheck` | ✓ a worktree's ⋯ › Continue On ▸ (a computer), and its Runs on chip with your next message, or a chat's place chip in its box: it waits for its agent's turn to end, and lists its threads, which go first |
+| `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸ or Runs on chip, on the computer it's on (its branch pushed, or bundled over the link; changes not committed as a patch, its scratch folder, its agent's session, a chat's own files, its pictures and pastes, its steps) |
 | `workspaces.moveChunk` | ✓ a worktree's ⋯ › Continue On ▸ (your app fetches it in pieces) |
 | `workspaces.moveReceive` | ✓ a worktree's ⋯ › Continue On ▸, on the computer it goes to |
-| `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one). A Plastic task: its branch from the server |
-| `workspaces.moveDone` | ✓ a worktree's ⋯ › Continue On ▸: the old one archived once the new one is there (Continued on … in its details) |
+| `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one); its agent resumes its session, or gets the conversation replayed, and its threads are linked to it again. A Plastic task: its branch from the server |
+| `workspaces.moveDone` | ✓ a worktree's ⋯ › Continue On ▸: the old one archived with its threads once the new one is there, and Kept when files of it could not go (Continued on … in its details) |
 | `workspaces.moveUndo` | ✓ a worktree's ⋯ › Continue On ▸: a new one whose move didn't finish is archived again |
 | `workspaces.restore` | ✓ a branch the archive removed is made again where it started (`-2` when the name was taken; the branch button shows the new name); a Plastic changeset that is gone: the error says so, and Restore again starts from the newest (B2-58) |
 | `workspaces.archivePlan` | ✓ the Archive dialog says how much space it frees. A Plastic task: it lists the files checked in on its branch first and the changesets not merged yet (B2-85) |

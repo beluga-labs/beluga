@@ -31,7 +31,7 @@ import type { Effort } from '../shared/settings-schema.js';
 import { resetDraftMode } from './draft-mode.js';
 import { placeAgent } from '../shared/agent-picker.js';
 import { agentName } from '../shared/agent-label.js';
-import { carriedPrompt, transcriptOf } from './agent-switch.js';
+import { MOVED_TRANSCRIPT, carriedPrompt, movedPrompt, transcriptOf } from './agent-switch.js';
 import { type ArrangeTarget, CHATS_PROJECT, type WorkspaceManager, projectId, real } from '../workspaces/manager.js';
 import { defaultProjectsHome, scratchHome } from '../workspaces/new-project.js';
 import { runGh } from '../workspaces/pr.js';
@@ -171,7 +171,6 @@ const TITLE_CONTENT_MAX = 12_000;
 const TITLE_FROM_WORDS = 3;
 /** What Claude starts with in a worktree you continued into without saying what to do. */
 export const CONTINUE_PROMPT = 'This chat has a worktree now, so you can change files. Go ahead with what we discussed.';
-const CONTINUE_WAIT_MS = 60_000;
 /** How long deleting or archiving waits for the Claude working there to stop before it goes on anyway. */
 const END_RUNS_WAIT_MS = 10_000;
 /** How often unused scratch projects are looked at (sweepScratch). */
@@ -1377,9 +1376,12 @@ export class WorkspaceController {
   withCarry(channel: string, message: string, requestId?: string): string {
     const ws = this.inChannel(channel);
     if (!ws?.carryFrom) return message;
+    const moved = ws.movedSession;
     this.deps.manager.setCarry(ws.id, undefined);
+    // Its session came along from the other computer and the agent here resumes it: only where it is now is news.
+    if (moved && moved.session === ws.sessionId && resumeFor(ws, this.runtimeIn(ws.id)).resume) return movedPrompt(ws.continuedFrom ?? 'another computer', moved.dir, ws.sessionDir ?? ws.path, message);
     const log = this.deps.store.getState().log.filter((l) => !(requestId && l.type === 'chat' && l.request === requestId));
-    const transcript = transcriptOf(log, channel);
+    const transcript = ws.continuedFrom ? transcriptOf(log, channel, MOVED_TRANSCRIPT.items, MOVED_TRANSCRIPT.chars) : transcriptOf(log, channel);
     return transcript ? carriedPrompt(ws.carryFrom, transcript, message) : message;
   }
 
@@ -1990,7 +1992,8 @@ export class WorkspaceController {
     this.deps.toast(wt.landOnBase ? `Working in ${wt.name} in ${project.name}, straight to ${into}` : `Working in ${wt.name} in ${project.name}`, 'success');
     this.created(wt, { from: source.id, about: opts.about });
     void (async () => {
-      if (opts.after) await Promise.race([opts.after, new Promise<void>((r) => setTimeout(r, CONTINUE_WAIT_MS).unref())]);
+      // Beluga ends that run itself (agent-host.ts endMoved), so this never waits for good. Going earlier would put the task into that run, in the main folder.
+      if (opts.after) await opts.after;
       const prompt = opts.task || CONTINUE_PROMPT;
       // A conversation that goes on keeps the instructions it began with (a main folder's: questions only, never
       // commit), so the worktree's own rules go with this message, unseen: a Plastic task's check-in above all (B2-102).
@@ -2008,10 +2011,10 @@ export class WorkspaceController {
     return wt;
   }
 
-  /** Ask Claude in `channel` once `after` resolves (or a minute passed: never stuck behind a run that hangs). */
+  /** Ask Claude in `channel` once `after` resolves (the run that asked for the move ended: Beluga ends it itself). */
   /** `prompt` may be made once `after` resolves (a handoff reads the conversation as it is then). */
   private async startWhen(after: Promise<void> | undefined, prompt: string | (() => string), channel: string, echo: boolean | string = true): Promise<void> {
-    if (after) await Promise.race([after, new Promise<void>((r) => setTimeout(r, CONTINUE_WAIT_MS).unref())]);
+    if (after) await after;
     if (this.inChannel(channel)) this.deps.askClaude(typeof prompt === 'function' ? prompt() : prompt, channel, echo === true ? undefined : { echo });
   }
 

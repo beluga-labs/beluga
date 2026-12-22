@@ -80,6 +80,42 @@ export class FactoryChats {
   }
 }
 
+const plain = (text: string): string => text.replace(/\s+/g, ' ').trim();
+/** From Send to the message leaving for the factory (a chat or a worktree is made first). */
+const TYPED_MS = 10 * 60_000;
+const KEPT_TYPED = 50;
+
+/**
+ * The messages you typed in a message box of this computer's own window, as they are sent: only a
+ * project you typed yourself counts as mentioned. What a button or an agent sends was never noted here,
+ * so what it names is asked for like anything else. Each is good for one message.
+ */
+export class TypedWords {
+  private kept: readonly { readonly roots: readonly string[]; readonly sent: string; readonly at: number }[] = [];
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  /** `roots`: the projects the typed words tag. `sent`: the whole message they go in (its images, its comments). */
+  note(roots: readonly string[], sent: string): void {
+    const words = plain(sent);
+    if (roots.length && words) this.kept = [...this.kept, { roots, sent: words, at: this.now() }].slice(-KEPT_TYPED);
+  }
+
+  /** The projects you typed in this message; none: you didn't type it. */
+  take(message: string): readonly string[] {
+    const words = plain(message);
+    this.kept = this.kept.filter((k) => this.now() - k.at <= TYPED_MS);
+    const hit = this.kept.find((k) => words.includes(k.sent));
+    this.kept = this.kept.filter((k) => k !== hit);
+    return hit?.roots ?? [];
+  }
+}
+
+type NoteTyped = (typed: string, sent: string) => void;
+const typedOf = new WeakMap<object, NoteTyped>();
+export const attachTypedWords = (session: object, note: NoteTyped): void => void typedOf.set(session, note);
+export const noteTyped = (session: object, typed: string, sent: string): void => typedOf.get(session)?.(typed, sent);
+
 function read(file: string): Record<string, Entry> {
   try {
     const parsed = Kept.safeParse(JSON.parse(readFileSync(file, 'utf8')));

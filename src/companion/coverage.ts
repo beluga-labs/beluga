@@ -809,6 +809,9 @@ export const PHONE: Record<Method, Side> = {
   'machines.ready.start': 'mac',
   'machines.ready.status': 'mac',
   'machines.ready.install': 'mac',
+  'machines.bring.next': 'mac',
+  'machines.bring.put': 'mac',
+  'machines.bring.mine': 'mac',
   // Set Up a computer from the phone (BLG-1408): start it, the code Claude's page shows, stop; how it goes comes in Needs You.
   'machines.setup.start': 'phone',
   'machines.setup.status': 'phone',
@@ -841,6 +844,7 @@ export const PHONE: Record<Method, Side> = {
   'machines.env.decide': 'mac',
   'machines.env.always': 'mac',
   'machines.env.forget': 'mac',
+  'machines.typed': 'mac',
   'machines.factoryAsks.always': 'mac',
   'machines.factoryAsks.forget': 'mac',
   'machines.secrets': 'mac',

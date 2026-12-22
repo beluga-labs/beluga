@@ -1,7 +1,11 @@
 import type { RunSettingsBridge } from '../agent/run-settings-tools.js';
 import { factoryExtensionOf } from '../factory/host.js';
 import { turnByOf } from '../factory/turns.js';
-import { AGENTS, type Runner, type RunsWith } from '../shared/factory.js';
+import type { MachineView } from '../machines/machines.js';
+import { deviceOf } from '../machines/own-devices.js';
+import { machinesOf } from '../machines/registry.js';
+import { elsewhere, type Place } from '../shared/places.js';
+import { AGENTS, type FactoryView, type Runner, type RunsWith } from '../shared/factory.js';
 import type { Session } from './session.js';
 
 /**
@@ -39,6 +43,32 @@ export function pickRunsWith(key: string, runners: readonly Runner[]): RunsWithO
   return found;
 }
 
+/** A place as the agent reads it: what it is, its state, and why it can't take work, if it can't. */
+export interface PlaceOption {
+  readonly name: string;
+  readonly kind: 'computer' | 'factory';
+  readonly state: 'online' | 'reconnecting' | 'offline';
+  readonly beluga?: string;
+  readonly cannot?: string;
+}
+
+/** The place model (BLG-1637) as run_options lists it: your computers and the factories you're in, offline ones too. */
+export function placeOptions(places: readonly Place[], machines: readonly MachineView[], factories: readonly Pick<FactoryView, 'id' | 'version' | 'reconnecting'>[]): PlaceOption[] {
+  return elsewhere(places).map((p): PlaceOption => {
+    const factory = p.factoryId ? factories.find((f) => f.id === p.factoryId) : undefined;
+    const machine = machines.find((m) => m.id === p.id);
+    const device = machine && !p.factoryId ? deviceOf(machine) : undefined;
+    const beluga = factory?.version || device?.beluga;
+    return {
+      name: p.name,
+      kind: p.kind === 'factory' ? 'factory' : 'computer',
+      state: p.online ? 'online' : factory?.reconnecting ? 'reconnecting' : 'offline',
+      ...(beluga ? { beluga } : {}),
+      ...(device?.cannot ? { cannot: device.cannot } : {}),
+    };
+  });
+}
+
 export function runSettingsBridge(session: Session, channel?: string): RunSettingsBridge {
   const at = (): string => channel ?? session.host.currentChannel;
   const say = (text: string): void => session.store.dispatch({ type: 'system', channel: at(), text, level: 'info' });
@@ -52,11 +82,11 @@ export function runSettingsBridge(session: Session, channel?: string): RunSettin
     options: () => {
       const state = session.store.getState();
       const f = factory();
-      const machines = (state as { machines?: ReadonlyArray<{ name: string }> }).machines ?? [];
+      const machines = machinesOf(session);
       return {
         models: state.models.map((m) => ({ value: m.value, label: m.label })),
         ...(f ? { runsWith: runsWithOptions(f.runners).map((o) => ({ key: o.key, label: o.label })) } : {}),
-        places: machines.map((m) => m.name),
+        places: machines ? placeOptions(machines.places(), machines.list(), state.factories ?? []) : [],
       };
     },
     setModel: (model) => {

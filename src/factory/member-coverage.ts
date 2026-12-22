@@ -848,6 +848,10 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.ready.start': 'all',
   'machines.ready.status': 'all',
   'machines.ready.install': 'admin',
+  // Only for an offer that member's own message made (bring-receive.ts).
+  'machines.bring.next': 'all',
+  'machines.bring.put': 'all',
+  'machines.bring.mine': 'refuse',
   'machines.setup.start': 'refuse',
   'machines.setup.status': 'refuse',
   'machines.setup.paste': 'refuse',
@@ -878,6 +882,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.env.decide': 'refuse',
   'machines.env.always': 'refuse',
   'machines.env.forget': 'refuse',
+  'machines.typed': 'refuse',
   'machines.factoryAsks.always': 'refuse',
   'machines.factoryAsks.forget': 'refuse',
   'machines.secrets': 'refuse',

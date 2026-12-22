@@ -131,6 +131,8 @@ export interface SessionOptions {
   readonly startInvite?: () => void;
   /** How long an unanswered approval waits before it's declined (default 5 minutes). */
   readonly approvalTimeoutMs?: number;
+  /** How long a run may go on after its chat got a worktree before Beluga stops it (tests; default 20 s). */
+  readonly movedGraceMs?: number;
   /** Projects and workspaces on this computer (omit to run without them). */
   readonly workspaces?: WorkspaceManager;
   /** Change the terminal's text size (injected so tests don't resize real windows). */
@@ -837,7 +839,9 @@ export class Session {
     const via = actingVia();
     // → false when it couldn't go: one written after it leans on it, so that one doesn't go alone.
     const turn: Promise<boolean> = (async () => {
-      const got = bring?.get((doing) => step.say(doing), channel);
+      const stop = new AbortController();
+      void step.stopped.then(() => stop.abort());
+      const got = bring?.get((doing) => step.say(doing), channel, stop.signal);
       // Said below, once what was written before it went.
       got?.catch(() => undefined);
       const went = await Promise.race([ahead ?? true, step.stopped.then(() => true)]);

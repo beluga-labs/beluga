@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { expect, test, type Page } from './fixtures.js';
-import { newWorktreeNoChat } from './helpers.js';
+import { machineTag, newWorktreeNoChat } from './helpers.js';
 
 /**
  * Settings › Your Computers (BLG-780), on the demo's two computers (BLG-779): where new work runs,
@@ -94,7 +94,7 @@ test('Set Up installs and signs a computer in from this Mac, each step shown', a
 test('a computer’s worktree opens in the pane, tagged, and keeps its own state beside this Mac’s', async ({ page }) => {
   const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
   const composer = page.locator('textarea:not(.xterm-helper-textarea)');
-  const tag = page.getByTitle('Runs on build-box');
+  const tag = machineTag(page, 'build-box');
   await page.goto('/');
   await expect(sidebar).toBeVisible();
   // This Mac's webhook-retries first, with words left in its box.
@@ -208,7 +208,7 @@ test('a computer’s worktree lists under its project, tagged, and search finds 
   await expect(results.getByRole('option').filter({ hasText: 'bob-api · build-box' })).toBeVisible();
   await page.screenshot({ path: path.join(SHOTS, 'blg-785-search.png') });
   await results.getByRole('option').filter({ hasText: 'bob-api · build-box' }).click();
-  await expect(page.getByTitle('Runs on build-box')).toBeVisible();
+  await expect(machineTag(page, 'build-box')).toBeVisible();
 });
 
 /**
@@ -228,7 +228,7 @@ test('a worktree started with Runs on a computer is made there and opens tagged'
   await page.locator('textarea:not(.xterm-helper-textarea)').first().fill('Add a health check endpoint');
   await page.getByRole('button', { name: /Create Worktree/ }).first().click();
   // Opened at once in the pane, with the computer's tag.
-  await expect(page.getByTitle('Runs on build-box')).toBeVisible({ timeout: 20_000 });
+  await expect(machineTag(page, 'build-box')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('main').getByText('health-check').first()).toBeVisible();
   await expect(sidebar.getByRole('button', { name: 'health-check on build-box' })).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: path.join(SHOTS, 'blg-788-started-there.png') });
@@ -253,7 +253,7 @@ test('a chat outside a project starts on the picked computer, and on Run New Wor
   await expect(page.getByRole('button', { name: 'Runs on build-box' })).toBeVisible();
   await composer.fill('What is using the disk on this server?');
   await composer.press('Enter');
-  await expect(page.getByTitle('Runs on build-box')).toBeVisible({ timeout: 20_000 });
+  await expect(machineTag(page, 'build-box')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('main').getByText('What is using the disk on this server?').first()).toBeVisible();
   await page.screenshot({ path: path.join(SHOTS, 'blg-841-chat-on-aws.png') });
 
@@ -275,7 +275,7 @@ test('a chat outside a project starts on the picked computer, and on Run New Wor
   await expect(page.getByRole('button', { name: 'Runs on Mac mini at home' })).toBeVisible();
   await composer.fill('Which disks are mounted?');
   await composer.press('Enter');
-  await expect(page.getByTitle('Runs on Mac mini at home')).toBeVisible({ timeout: 20_000 });
+  await expect(machineTag(page, 'Mac mini at home')).toBeVisible({ timeout: 20_000 });
 
   // Back to This Mac for what comes after.
   await page.keyboard.press('Meta+,');

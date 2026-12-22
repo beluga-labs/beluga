@@ -407,10 +407,15 @@ You can move a chat to the factory, and move it back. Its conversation and its w
 
 1. Open the chat's **Continue On ▸** menu, and pick **This Mac**.
 
-A chat that has no worktree moves as a chat, with its conversation and scratch folder.
+The place in the chat's message box (the factory's name, or **This Mac**) opens the same menu.
+
+A chat that has no worktree moves as a chat, with its conversation and all the files in its folder.
 
 Beluga moves the branch, the changes you have not committed, the scratch folder, and the
-conversation. The project is made ready on the other side if it needs to be. The old copy is
+conversation, with its steps, pictures and pastes. The agent goes on in the same Claude Code or
+Codex session. If the session can't move, it gets the recent conversation instead. The chat's
+threads move with it. Secrets such as `.env` files stay behind, and so does what is too big: the
+chat says how many files stayed, and the old copy is then kept. The project is made ready on the other side if it needs to be. The old copy is
 archived once the new one is there. If the agent is at work, Beluga asks if you want to continue
 once its turn ends.
 
@@ -441,20 +446,49 @@ not have to be on the factory.
    name, Beluga uses that one.
 2. If it is not there, Beluga clones it with your GitHub sign-in there, or with the factory's own. It
    then makes it ready. The chat shows the step while it runs.
-3. The agent starts when the project is there. It works on it from the same chat.
+3. If the factory can't clone it, your computer sends the project itself. This is the case for a
+   project with no git remote, a private repository that the factory can't read, and a host that it
+   can't reach. You do nothing. The chat shows how much is sent, then the factory makes it ready.
+4. The agent starts when the project is there. It works on it from the same chat.
 
 Messages you write while it waits go after it, in order. **Stop** puts them back in the box.
 
 - **Work you did not push.** The factory gets what is on origin. If your main folder has changed
   files, or commits you did not push, the chat says how many and which version the factory has.
-- **It can't be cloned.** The chat says why and what to do. The agent does not start. A project
-  with no git remote can't go to the factory this way: push it to one first.
-- **What is sent.** Only for a project you mention: its name, its git address without a password, and
-  those two counts. `.env` files and other secrets are not sent.
+- **It can't come.** The chat says why and what to do. The agent does not start.
+- **What is sent.** Only for a project you mention: its name, its git address without a password,
+  those two counts, an id for the project, its first commit and its last commit.
 - **Who sees it.** The project is then one of the factory's projects, as with any project made ready
   there. You need to be able to write in the chat.
 
 Both your computer and the factory need a Beluga version that has this.
+
+#### A project your computer sends
+
+- **What goes.** Its branches and tags with their history. Your changes that are not committed go
+  too, new files included. They arrive as one commit on a branch of their own (`not-committed/…`),
+  and the agent is told how to use them. Nothing changes in the project on your computer.
+- **What stays.** Files that git ignores, and changed files that hold secrets (`.env`,
+  `.envrc`, keys, credential files). The chat says how many changed files stayed. A secret that is already
+  committed is in the history, so it goes, as it does with a clone. Files in Git LFS stay too: only
+  their pointers go.
+- **Size.** Up to 200 MB, compressed. If only your changes that are not committed make it too big,
+  they stay and the rest goes.
+- **Mention it again.** Beluga sends only what is new, to the same copy. A branch only moves
+  forward. If a branch has other work on the factory, it stays as it is and the chat says so. A
+  different project with the same name gets a copy of its own. The same project sent from another
+  of your computers gets a copy of its own too.
+- **Stop, or a lost link.** A short break in the link does not matter. After about 90 seconds
+  without your computer, the chat says that it went offline. Nothing half-made stays on the factory.
+- **Take the work back.** The copy has no git remote, so the agent can't push or open a pull
+  request, and it is told so. In the chat's **•••** menu, use **Continue On** and pick your
+  computer. The branch, the changes and the conversation come back to the project they came from.
+  If that branch has other work on your computer, Beluga keeps it under a second name and says so.
+  Up to 64 MB of new commits can come back at a time.
+- **Who can ask for it.** Your computer sends only a project that you mention in that message. The
+  factory can't name a folder or another project.
+
+A project with no commits, a shallow clone and a Plastic project can't be sent this way.
 
 ### What its agent can ask of your computer
 
@@ -467,7 +501,7 @@ you mentioned: it checks its own record of what you sent from there.
 | What | What happens |
 | --- | --- |
 | Your projects' names, branches and git status | Sent |
-| A file in a project you mentioned in that chat with @ | Sent |
+| A file in a project you typed with @ in that chat | Sent |
 | A file there that looks like it holds a secret (`secrets.yml`, `terraform.tfvars`, a password written in it) | You are asked, each time |
 | Any other file or folder | You are asked. The card shows the exact path, and where a link leads |
 | Any command | You are asked. The card shows the exact command |
@@ -476,6 +510,9 @@ you mentioned: it checks its own record of what you sent from there.
 - **Which chats.** Only a chat you wrote in from that computer, up to 12 hours after your last message
   there. After **Stop**, nothing more goes until you write there again. A message you write on another
   computer counts for that other computer.
+- **What counts as a mention.** Only a project you typed yourself in a message box of the app. Text that a
+  button or an agent sends does not count, nor does a message that waited while the factory was offline,
+  or one from your phone. Files of the project are then asked for.
 - **Whose run.** Only a turn that your own message started. When another member writes into the same
   turn, the agent loses access to your computer until your next turn. Another member's run never
   reaches your computer.

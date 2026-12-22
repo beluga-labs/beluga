@@ -421,7 +421,8 @@ export const API = {
   // There: one piece coming in, then landed as a worktree on its branch in that project → its id (the .env ask follows).
   'workspaces.moveReceive': args(z.string().uuid(), z.number().int().min(0).max(200), z.number().int().min(1).max(201), z.string().max(2 * 1024 * 1024)),
   // On a factory (BLG-1536): Private if the mover picked it, and what it runs with there.
-  'workspaces.moveLand': args(z.string().uuid(), id, z.string().min(1).max(80), opt(z.object({ access: opt(z.enum(['open', 'private'])), runsWith: opt(RunsWith) }).strict())),
+  // threads (BLG-1694): the threads that landed before it, by their ids there → here: linked to it again.
+  'workspaces.moveLand': args(z.string().uuid(), id, z.string().min(1).max(80), opt(z.object({ access: opt(z.enum(['open', 'private'])), runsWith: opt(RunsWith), threads: opt(z.record(z.string().min(1).max(100), id)) }).strict())),
   // Here: the new one runs there, this one is archived (saying where it went). There: a landed one whose move didn't finish, archived again.
   'workspaces.moveDone': args(id, z.string().min(1).max(80)),
   'workspaces.moveUndo': args(id),

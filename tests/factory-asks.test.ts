@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { encodeFrame } from '../src/ipc/protocol.js';
 import { MachineDoor } from '../src/machines/door.js';
 import { type AskCard, FactoryAsks } from '../src/machines/factory-asks.js';
-import { FactoryChats, TURN_MS } from '../src/machines/factory-chats.js';
+import { FactoryChats, TURN_MS, TypedWords } from '../src/machines/factory-chats.js';
 import type { Machines } from '../src/machines/machines.js';
 import type { ComputerAnswer, ComputerWant } from '../src/shared/computer-ask.js';
 import { waitFor } from './helpers.js';
@@ -204,6 +204,17 @@ describe('only for a chat you wrote in from here', () => {
     c.chats.said(BOX, CHAT, []);
     c.asks.stopped(BOX);
     expect((await c.read('src/a.ts')).state).toBe('not_here');
+  });
+
+  it('a mention is only what you typed, in the one message it went in', () => {
+    const typed = new TypedWords(() => now);
+    typed.note([shop], 'in @shop  fix it');
+    expect(typed.take('About “@shop”: explain this')).toEqual([]);
+    expect(typed.take('@claude in @shop fix it')).toEqual([shop]);
+    expect(typed.take('@claude in @shop fix it')).toEqual([]);
+    typed.note([shop], 'in @shop fix it');
+    now += 11 * 60_000;
+    expect(typed.take('in @shop fix it')).toEqual([]);
   });
 
   it('few cards wait at once, one message takes only so much, and a lost link takes its cards back', async () => {

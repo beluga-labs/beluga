@@ -141,9 +141,9 @@ export class FactoryLink {
 
   /**
    * One call on the factory, as this member, over the one link. Without a link it waits for the next
-   * one (linking now), and fails when none comes within its timeout.
+   * one (linking now), and fails when none comes within its timeout (`timeoutMs`: a call that works for longer).
    */
-  call(method: string, args: readonly unknown[]): Promise<unknown> {
+  call(method: string, args: readonly unknown[], timeoutMs = this.opts.callTimeoutMs ?? 20_000): Promise<unknown> {
     if (this.closed) return Promise.reject(new Error('The link to the factory closed'));
     if (this.pending.size + this.waiting.length >= MAX_CALLS) return Promise.reject(new Error('Too many actions are waiting for the factory: try again in a moment.'));
     const id = `f${++this.nextId}`;
@@ -153,7 +153,7 @@ export class FactoryLink {
           this.pending.delete(id);
           this.waiting = this.waiting.filter((w) => w.id !== id);
           reject(new Error('The factory didn’t answer in time'));
-        }, this.opts.callTimeoutMs ?? 20_000),
+        }, timeoutMs),
       );
       const socket = this.socket?.isOpen ? this.socket : undefined;
       if (socket) return this.send(socket, { id, method, args, resolve, reject, timer });

@@ -13,10 +13,13 @@ import { platformHere } from '../machines/machines.js';
 import { kindHere } from '../machines/kind.js';
 import { computerName } from '../core/computer-name.js';
 import { belugaHome } from '../core/home.js';
+import { projectSentAs } from '../core/sent-projects.js';
+import { bringReceiverOf } from './bring-first.js';
 import { readyingOf } from '../machines/ready.js';
 import { currentAsker } from '../core/client-context.js';
 import { setupWatchOf } from '../machines/setup-registry.js';
 import { runOnHere } from '../machines/run-on.js';
+import { noteTyped } from '../machines/factory-chats.js';
 import { factoryAsksOf } from '../machines/factory-asks.js';
 import { envHere, needEnvSend, receiveEnv } from '../machines/env-send.js';
 import { checkDrop, downloadThere, readPieceHere, receivePiece, sendPiece } from '../machines/uploads.js';
@@ -164,6 +167,10 @@ export const MACHINE_HANDLERS = {
   'machines.ready.start': (s, origin, name, plastic) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name, plastic, memberAsking()),
   'machines.ready.status': (s, id) => readyingOf(s).status(id) ?? null,
   'machines.ready.install': (s, id) => readyingOf(s).install(id),
+  // Whose it is comes from the link's certificate, as above.
+  'machines.bring.next': (s, id) => bringReceiverOf(s).next(memberAsking(), id),
+  'machines.bring.put': (s, id, piece) => bringReceiverOf(s).put(memberAsking(), id, piece),
+  'machines.bring.mine': async (s, sent, name) => (await projectSentAs(s.store.getState().projects, sent, name))?.id ?? null,
   'machines.setup.start': (s, id, what) => setupWatchOf(s).start(id, what),
   'machines.setup.status': (s, id) => setupWatchOf(s).status(id),
   'machines.setup.paste': (s, id, code) => setupWatchOf(s).paste(id, code),
@@ -202,6 +209,7 @@ export const MACHINE_HANDLERS = {
   'machines.env.decide': (s, askId, choice) => needEnvSend(s).decide(askId, choice),
   'machines.env.always': (s) => needEnvSend(s).always(),
   'machines.env.forget': (s, root) => needEnvSend(s).forget(root),
+  'machines.typed': (s, typed, sent) => noteTyped(s, typed, sent),
   'machines.factoryAsks.always': (s) => factoryAsksOf(s)?.always() ?? [],
   'machines.factoryAsks.forget': (s, id) => factoryAsksOf(s)?.forget(id) ?? [],
   'machines.secrets': (s, id, on) => needMachines(s).keepSecrets(id, on),

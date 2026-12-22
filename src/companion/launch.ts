@@ -2,9 +2,10 @@ import { connect as netConnect } from 'node:net';
 import { demoUpdate, oneYouNow } from '../machines/demo-scene.js';
 import { slackOf } from '../core/slack/launch.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
+import { BringCourier } from '../machines/bring-courier.js';
 import { mentionedProjects, taggedHere } from '../machines/bring-mentioned.js';
 import { FactoryAsks, attachFactoryAsks } from '../machines/factory-asks.js';
-import { FactoryChats } from '../machines/factory-chats.js';
+import { FactoryChats, TypedWords, attachTypedWords } from '../machines/factory-chats.js';
 import { friendMention } from '../ui/suggest.js';
 import { EnvSend, attachEnvSend } from '../machines/env-send.js';
 import { EnvSync } from '../machines/env-sync.js';
@@ -56,7 +57,7 @@ import { pickUpHere } from '../factory/pick-up-here.js';
 import { ShortLived, sweepShortLived } from '../factory/run-there.js';
 import { localRunThereDeps } from '../machines/run-there-local.js';
 import { startResidue } from '../factory/residue-run.js';
-import { sendAndRunThere } from '../factory/run-there-here.js';
+import { runThereWaitMs, sendAndRunThere } from '../factory/run-there-here.js';
 import { localCaller } from '../machines/continue-on-agent.js';
 import { readyThere } from '../machines/continue-there.js';
 import { execHere } from '../machines/exec.js';
@@ -317,9 +318,13 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   // Routes for the factory's tailnet door that came before the factory was made (BLG-1582).
   const doorRoutes: RelayRoute[] = [];
   let factoriesUp = new Set<string>();
+  // Projects a message to a factory tags that it can't clone: sent from here (BLG-1697).
+  const courier = new BringCourier({ call: (id, method, args) => machines.door.callAnyway(id, method, args, installedVersion()), ...(opts.log ? { log: opts.log } : {}) });
   const mentions = { projects: () => opts.store.getState().projects, friends: () => opts.store.getState().network.friends.map((f) => friendMention(f.name).slice(1)) };
   // What agents on your factories may ask of this computer (BLG-1701): decided here, from what you said there from here.
   const factoryChats = new FactoryChats(path.join(dir, 'factory-chats.json'));
+  const typedWords = new TypedWords();
+  attachTypedWords(opts.session, (typed, sent) => typedWords.note(taggedHere(typed, mentions).map((p) => p.root), sent));
   const factoryAsks = new FactoryAsks({
     chats: factoryChats,
     projects: mentions.projects,
@@ -396,11 +401,12 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         void mesh.mailDms();
       }
     },
-    mentioned: (text) => mentionedProjects(text, mentions),
+    mentioned: (text) => mentionedProjects(text, { ...mentions, offer: (root, plastic) => courier.offer(root, plastic) }),
     ...(opts.demo ? {} : { factoryAsks: (id: string) => factoryAsks.port(id) }),
-    onSaid: (id, chat, words, made) => factoryChats[made ? 'made' : 'said'](id, chat, taggedHere(words, mentions).map((p) => p.root)),
+    onSaid: (id, chat, words, made) => factoryChats[made ? 'made' : 'said'](id, chat, typedWords.take(words)),
     onStopped: (id, chat) => factoryAsks.stopped(id, chat),
     onLeft: (id) => factoryAsks.left(id),
+    offered: (machineId, offers) => courier.follow(machineId, offers),
     onWorktree: (machineId, workspaceId) => void envSend?.offer(machineId, workspaceId).catch((err: unknown) => opts.log?.(`env-send: couldn't offer env files: ${err instanceof Error ? err.message : String(err)}`)),
     ...(opts.log ? { log: opts.log } : {}),
   });
@@ -613,7 +619,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] }): Promise<unknown> => {
     const record = machines.factories().find((r) => r.cert.device === fid);
     if (!record) return Promise.reject(new Error('You aren’t in that factory any more.'));
-    const remote = { call: (method: string, ...args: unknown[]) => machines.callFactory(deviceId(record.cert), method, args) };
+    const remote = { call: (method: string, ...args: unknown[]) => machines.callFactory(deviceId(record.cert), method, args, method === 'factory.runThere' ? runThereWaitMs(o.timeoutSec) : undefined) };
     return sendAndRunThere({ local: localCaller(opts.session), remote, place: `${opts.store.getState().self?.name || 'A member'}’s ${macName()}`, factoryName }, fid, wsId, command, o);
   };
   // Do It on My Mac (BLG-1537): a factory's task done here, its state reported back as it moves.
