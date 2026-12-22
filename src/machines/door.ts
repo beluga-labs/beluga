@@ -3,6 +3,7 @@ import { COMPUTER_CAPS, type ClientFrame, type DaemonFrame, IPC_VERSION, encodeF
 import type { MessageSocket } from '../net/transport.js';
 import type { BringProject } from '../shared/bring.js';
 import type { EnvOffer } from '../shared/env-send.js';
+import type { PlaceMention } from '../shared/place-mentions.js';
 import type { TextRange } from '../shared/text-range.js';
 import type { StateCache } from './cache.js';
 import { FRESH_MS, type FileCache, type RangeAsk, rangeAsk } from './files.js';
@@ -65,6 +66,8 @@ export interface DoorOptions {
   readonly mentioned?: (text: string) => Promise<BringProject[]> | undefined;
   /** A message with these offers of projects went to factory `machineId` (bring-courier.ts). */
   readonly offered?: (machineId: string, offers: readonly string[]) => void;
+  /** The places a message to computer `machineId` @mentions, as they are known here (mentioned-places.ts). */
+  readonly places?: (text: string, machineId: string) => PlaceMention[];
 }
 
 /** The calls that send words to an agent → where the words and the options are in their arguments. */
@@ -77,11 +80,11 @@ function offersIn(method: string, args: readonly unknown[]): string[] {
   return Array.isArray(bring) ? bring.flatMap((p: { readonly offer?: { readonly id?: unknown } } | null) => (typeof p?.offer?.id === 'string' ? [p.offer.id] : [])) : [];
 }
 
-/** The same call, with the projects its words need there. */
-function withBring(frame: CallFrame, bring: readonly BringProject[]): CallFrame {
+/** The same call, with the projects its words need there and the places they mention. */
+function withExtras(frame: CallFrame, extras: { readonly bring?: readonly BringProject[]; readonly places?: readonly PlaceMention[] }): CallFrame {
   const at = SAYS[frame.method]![1];
   const args = Array.from({ length: Math.max(frame.args.length, at + 1) }, (_, i) => frame.args[i] ?? null);
-  args[at] = { ...(args[at] as object | null), bring };
+  args[at] = { ...(args[at] as object | null), ...extras };
   return { ...frame, args };
 }
 
@@ -322,15 +325,16 @@ class MachineScreen {
     this.pass(frame, text);
   }
 
-  /** Words for a factory's agent that tag a project here: sent with its address, so the factory can get it. False: as usual. */
+  /** Words for an agent there that tag a project here (to a factory: sent with its address, so it can get it) or a place. False: as usual. */
   private say(frame: CallFrame, text: string): boolean {
     const at = SAYS[frame.method];
     const words = at && frame.args[at[0]];
     const found = this.factory && typeof words === 'string' ? this.opts.mentioned?.(words) : undefined;
-    if (!found && !this.saying) return false;
+    const places = typeof words === 'string' ? (this.opts.places?.(words, this.machineId) ?? []) : [];
+    if (!found && !places.length && !this.saying) return false;
     const turn: Promise<void> = Promise.all([found?.catch(() => []), this.saying]).then(([bring]) => {
       if (this.saying === turn) this.saying = undefined;
-      const next = bring?.length ? withBring(frame, bring) : frame;
+      const next = bring?.length || places.length ? withExtras(frame, { ...(bring?.length ? { bring } : {}), ...(places.length ? { places } : {}) }) : frame;
       this.pass(next, next === frame ? text : encodeFrame(next));
     });
     this.saying = turn;
@@ -387,13 +391,15 @@ class MachineScreen {
     if (offers.length) this.opts.offered?.(this.machineId, offers);
   }
 
-  /** What waited tags projects: they're looked at again now, as an offer is good for a short time. */
+  /** What waited tags projects or places: they're looked at again now, as an offer is good for a short time and a place's state changes. */
   private async asNow(method: string, args: readonly unknown[]): Promise<readonly unknown[]> {
     const at = SAYS[method];
     const words = at && args[at[0]];
-    if (this.machines.book.get(this.machineId)?.kind !== 'factory' || typeof words !== 'string') return args;
-    const bring = await this.opts.mentioned?.(words)?.catch(() => []);
-    return bring?.length ? withBring({ t: 'call', id: '', method, args: [...args] } as CallFrame, bring).args : args;
+    if (typeof words !== 'string') return args;
+    const bring = this.machines.book.get(this.machineId)?.kind === 'factory' ? await this.opts.mentioned?.(words)?.catch(() => []) : undefined;
+    const places = this.opts.places?.(words, this.machineId) ?? [];
+    if (!bring?.length && !places.length) return args;
+    return withExtras({ t: 'call', id: '', method, args: [...args] } as CallFrame, { ...(bring?.length ? { bring } : {}), ...(places.length ? { places } : {}) }).args;
   }
 
   /** A message while the computer is offline (BLG-1333): it waits, and the screen hears it does. */

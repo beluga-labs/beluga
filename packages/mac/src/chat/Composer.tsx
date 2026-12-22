@@ -62,6 +62,7 @@ import { MentionHighlighter } from './MentionHighlighter.js';
 import { useSuggestions } from './Suggestions.js';
 import { useChatMentions, useMentionWorld, worktreeOf } from './Mention.js';
 import { taggableProjects } from './mentions.js';
+import { offeredPlaces } from '../machines/use-place-tags.js';
 import { useSkills } from './use-skills.js';
 import { BELUGA_COMMAND_NAMES } from './command-chip.js';
 import { caretAfterDraw, useDraftChips } from './draft-chips.js';
@@ -103,6 +104,16 @@ const draftKeyOf = (view: View): string => (view.kind === 'draft' ? `new-chat:${
 
 /** What you left unsent in each chat and on each new chat or new worktree page (kept while the app runs, like the network's chats). */
 const drafts = new Map<string, string>();
+/**
+ * What was in box `key` was sent, and the page changes in this same moment (the new work's own page, or
+ * its start on another computer): no render comes in between to forget its words, so they go now.
+ * `buffer`: what the window's box holds, kept if you typed on since. Another box on screen: already kept.
+ */
+function forgetSent(key: string, buffer: string): void {
+  if (boxOf !== key) return;
+  if (buffer.trim()) drafts.set(key, buffer);
+  else drafts.delete(key);
+}
 /**
  * Where you were typing when a box went while you wrote in it, by its key. The same chat's box can
  * be drawn again under you (a worktree's "Making…" page gives way to its conversation): the new box
@@ -497,6 +508,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             projects: taggableProjects(state.projects, factoryHere ? home.store.getState().projects : []),
             ...(wsId ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${shareNameOf(wsId)}/${dir}`] } : {}),
             ...(mentionWorld.tasks ? { tasks: mentionWorld.tasks } : {}),
+            ...(mentionWorld.places ? { places: offeredPlaces(mentionWorld.places, machine) } : {}),
             chats,
             skills,
             skillsOn,
@@ -505,7 +517,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             // This chat's keys first (BLG-965): "@" puts `$NAME` in the words, a chip.
             ...(keys.chatKeys.length ? { keys: keys.chatKeys } : {}),
           })),
-    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint, factoryHere, home],
+    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, mentionWorld.places, machine, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint, factoryHere, home],
   );
   const sug = useSuggestions(suggestions, buffer, (picked) => accept(picked));
 
@@ -622,10 +634,9 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     worktreeChoices.delete(scopedKey(machine, projectId));
     setWorktreeState({ name: '' });
     disarm();
+    forgetSent(boxKey, ui.get().buffer);
     if (sent === 'sent') return;
     // Its row and "Making…" page show at once (BLG-942), whatever the daemon is busy with; a failure takes them away again.
-    // The draft's words went with it: forgotten now, as the page changes in this same moment (no render in between to do it).
-    drafts.delete(boxKey);
     const ahead = makeAhead(client, projectId, name || text || 'worktree', { ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), asked: text });
     // Started in Advanced Planning: its page shows that from the start, before the daemon has made its plan.
     const comingKey = ahead && mode.tasks ? scopedKey(machine, `ws:${ahead.id}`) : undefined;
@@ -652,7 +663,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     worktreeChoices.delete(scopedKey(machine, projectId));
     setWorktreeState({ name: '' });
     disarm();
-    drafts.delete(boxKey);
+    forgetSent(boxKey, ui.get().buffer);
     void api.board.start(task, { claude: true, ...takeStarters(), ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...planning, ...land, ...(text.trim() ? { note: text } : {}) }).catch((err: unknown) => {
       keepWords(text);
       setWorktree({ ...worktree, task });
@@ -693,6 +704,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
       if (sent === 'held') return keepWords(text);
       chatPicks.delete(boxKey);
       if (tasks) disarm();
+      forgetSent(boxKey, ui.get().buffer);
       if (sent === 'sent') return;
       // Here: with the starter prompts left on in the box (another computer sends its own).
       pick = { ...picked, ...takeStarters(), ...(tasks ? { tasks } : {}) };

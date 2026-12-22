@@ -1,8 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EnvSend, type EnvSendAsk, type EnvFilePayload, envHere, readForSending, receiveEnv, refusedEnvPath, sameRepoKey, sendableEnvFiles, writeSentEnv } from '../src/machines/env-send.js';
+import { sentIdOf } from '../src/core/sent-projects.js';
 
 /**
  * .env files for a worktree made on one of your computers (BLG-800): asked with names only, sent
@@ -193,6 +195,41 @@ describe('the ask in your app', () => {
     expect(await send.offer('factory-b', 'wt-3')).toBe('asked');
     // Taken back for the factory: your own computers keep theirs.
     expect(send.forget(root, 'factory').map((a) => a.factory)).toEqual([undefined]);
+  });
+
+  it('a project sent from here is known by its id, never by its name or the folder it was in', async () => {
+    const kept = process.env.BELUGA_HOME;
+    process.env.BELUGA_HOME = tmp();
+    try {
+      const make = (text: string): { root: string; first: string } => {
+        const root = path.join(tmp(), 'shop');
+        put(root, 'README.md', text);
+        put(root, '.env', `KEY=${SECRET}\n`);
+        const git = (...a: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...a], { cwd: root, stdio: 'pipe' }).toString().trim();
+        git('init', '-q');
+        git('add', 'README.md');
+        git('commit', '-q', '-m', text);
+        return { root, first: git('rev-parse', 'HEAD') };
+      };
+      const [other, mine] = [make('another shop'), make('the shop that was sent')];
+      const sent = sentIdOf(mine.root, mine.first);
+      const asked = async (projects: { id: string; name: string; root: string }[], theirs: object): Promise<string[]> => {
+        const { deps, published } = setup();
+        const send = new EnvSend({ ...deps, shared: () => true, origin: async () => undefined, projects: () => projects, call: async () => ({ project: { name: 'shop', ...theirs }, files: [] }) });
+        await send.offer('factory', 'wt-1');
+        return (published.at(-1) ?? []).map((a) => a.projectId);
+      };
+      const both = [{ id: 'other', name: 'shop', root: other.root }, { id: 'mine', name: 'shop-renamed', root: mine.root }];
+      expect(await asked(both, { sent })).toEqual(['mine']);
+      expect(await asked(both.slice(0, 1), { sent })).toEqual([]);
+      expect(await asked(both, {})).toEqual([]);
+      // Another project in the folder it was sent from.
+      rmSync(path.join(mine.root, '.git'), { recursive: true });
+      cpSync(path.join(other.root, '.git'), path.join(mine.root, '.git'), { recursive: true });
+      expect(await asked(both.slice(1), { sent })).toEqual([]);
+    } finally {
+      kept === undefined ? delete process.env.BELUGA_HOME : (process.env.BELUGA_HOME = kept);
+    }
   });
 
   it('Don’t Send sends nothing; a project already complete there, or not one here, asks nothing', async () => {

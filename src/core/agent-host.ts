@@ -2391,9 +2391,10 @@ export class AgentHost {
     return { text, tokens };
   }
 
-  /** What Beluga did for a message before its run (a project brought here): its agent reads it after the message. */
+  /** What Beluga says with a message (a project brought here, the places it mentions): its agent reads it after the message. */
   noteFor(requestId: string, note: string): void {
-    this.notes.set(requestId, note);
+    const had = this.notes.get(requestId);
+    this.notes.set(requestId, had ? `${had}\n\n${note}` : note);
     if (this.notes.size > 200) this.notes.delete(this.notes.keys().next().value!);
   }
 

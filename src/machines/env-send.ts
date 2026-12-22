@@ -11,8 +11,8 @@ import { isEnvFileName, scanEnvFiles } from '../workspaces/env.js';
 import { gitEnv } from '../workspaces/git.js';
 import { type CmRunner, runCm } from '../workspaces/plastic.js';
 import { identityAt } from '../workspaces/plastic-tasks.js';
-import { projectSentAs, receivedAt } from '../core/sent-projects.js';
-import type { SentId } from '../shared/bring.js';
+import { projectSentAs, receivedAt, rootCommit } from '../core/sent-projects.js';
+import { SentId } from '../shared/bring.js';
 import { publicOrigin, repoKey } from '../shared/repo-key.js';
 import { keepOutOfGit } from '../workspaces/env-private.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
@@ -223,7 +223,7 @@ export class EnvSend {
     if (shared === undefined) return NOTHING;
     const here = (await this.deps.call(machineId, 'machines.env.here', [workspaceId])) as EnvHere | undefined;
     if (!here?.project || (here.project.remote?.length ?? 0) > MAX_REMOTE) return NOTHING;
-    const local = await this.localProject(here.project);
+    const local = await this.localProject(here.project, shared);
     if (!local) return NOTHING;
     const theirs = new Set(here.files);
     const files = (await sendableEnvFiles(local.root)).filter((f) => !theirs.has(f));
@@ -333,11 +333,14 @@ export class EnvSend {
   }
 
   /** This computer's project for theirs: the one it was sent as, the same origin, else (neither has one) the same name. */
-  private async localProject(theirs: EnvHere['project']): Promise<LocalProject | undefined> {
+  private async localProject(theirs: EnvHere['project'], shared: boolean): Promise<LocalProject | undefined> {
     const projects = this.deps.projects();
     const origin = this.deps.origin ?? originOf;
     if (theirs.sent) {
-      const mine = await projectSentAs(projects, theirs.sent, theirs.name);
+      const sent = SentId.safeParse(theirs.sent);
+      const found = sent.success ? await projectSentAs(projects, sent.data, theirs.name) : undefined;
+      // Its folder may hold another project by now: the history must be the one that was sent.
+      const mine = found && (await rootCommit(found.root).catch(() => undefined)) === sent.data?.root ? found : undefined;
       // Sent by someone else: its name alone says nothing.
       if (mine || !theirs.remote) return mine;
     }
@@ -354,6 +357,8 @@ export class EnvSend {
       if (!same.length && plastic.length) this.deps.log?.(`env-send: no project here for ${theirs.remote}; Plastic projects here: ${plastic.join(', ')}`);
       return same.find((p) => p.name.toLowerCase() === theirs.name.toLowerCase()) ?? same[0];
     }
+    // On a factory a name says nothing: another member may have a project called that.
+    if (shared) return undefined;
     for (const p of projects) if (p.name.toLowerCase() === theirs.name.toLowerCase() && !(await origin(p.root))) return p;
     return undefined;
   }

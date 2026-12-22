@@ -59,4 +59,11 @@ test('Runs on lists build-box under Factory, and a chat started there shows with
   await box.press('Enter');
   await expect(side).toHaveCount(rowsBefore + 1, { timeout: 30_000 });
   await page.screenshot({ path: shot('02-sidebar-factory') });
+
+  // Sent: gone from the new chat page when you come back to it, and never in the new chat's own box.
+  await expect(page.getByLabel('Starting on build-box')).toHaveCount(0);
+  await expect(box).toHaveValue('');
+  await sidebar(page).getByRole('button', { name: 'New chat (not tied to a project)' }).click();
+  await expect(page.getByRole('button', { name: /^Runs on build-box/ }).first()).toBeVisible();
+  await expect(box).toHaveValue('');
 });
