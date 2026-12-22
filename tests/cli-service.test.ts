@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Io } from '../src/cli/io.js';
-import { type Exec, LAUNCHD_LABEL, type ServiceEnv, installService, launchdPlist, removeService, serviceInstalled, serviceStatus, startService, systemdUnit } from '../src/cli/service.js';
+import { type Exec, LAUNCHD_LABEL, type ServiceEnv, installService, keepUpdatesAlive, launchdPlist, removeService, serviceInstalled, serviceStatus, startService, systemdUnit } from '../src/cli/service.js';
 
 function capture(): Io & { readonly text: () => string; readonly errors: () => string } {
   let out = '';
@@ -42,6 +42,19 @@ describe('the service files', () => {
     expect(unit).toContain('Environment="BELUGA_HOME=/data/beluga"');
     expect(unit).toContain('Restart=on-failure');
     expect(unit).toContain('WantedBy=default.target');
+  });
+
+  it('a unit from before KillMode gets it, and keeps what it had', async () => {
+    const exec = fakeExec();
+    const e = envFor('linux', exec);
+    const file = path.join(e.home, '.config', 'systemd', 'user', 'beluga.service');
+    mkdirSync(path.dirname(file), { recursive: true });
+    const old = '[Unit]\nDescription=x\n\n[Service]\nExecStart="beluga"\nEnvironment="PATH=/opt/rocm/bin"\n\n[Install]\nWantedBy=default.target\n';
+    writeFileSync(file, old);
+    expect(await keepUpdatesAlive(e)).toBe(true);
+    expect(readFileSync(file, 'utf8').replace('KillMode=process\n', '')).toBe(old);
+    expect(exec.calls).toEqual(['systemctl --user daemon-reload']);
+    expect(await keepUpdatesAlive(e)).toBe(false);
   });
 
   it('a launchd agent does the same at login on a Mac', () => {

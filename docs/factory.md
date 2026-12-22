@@ -831,13 +831,16 @@ the phone.
 An admin updates the factory from its page. Click **•••**, then **Update Beluga on \<name\>…**. Pick
 what to install:
 
-- **The latest release.** Beluga's newest stable version, from GitHub.
+- **The latest release.** Beluga's newest stable version, from GitHub. The sheet says if there is one
+  newer than what the factory runs. If there isn't, there is nothing to install.
 - **Beluga Pre built on This Mac** (or **Beluga built on This Mac**). A server build you made on your
   own Mac. Beluga sends it to the factory over its link and installs it there. To make one, run
   `npm run build:pre` in `packages/mac` first.
 
-Then click **Update**. Nothing new starts while it updates, and waiting work keeps its place. The
-factory restarts on the new version.
+Then click **Update**. The factory updates only when nothing runs there: no agents at work, no programs
+in terminals, and no commands from members' computers. If something runs, the sheet says what. Nothing
+new starts while it updates, and waiting work keeps its place. Beluga there then starts again by
+itself. If the new version can't start, the version from before comes back, and the sheet says why.
 
 **Two channels side by side.** Beluga Pre is a separate install with its own folder, service and
 invites (`beluga-pre://`). It can run on the same server as Beluga without touching it. To set one
@@ -846,7 +849,9 @@ Pre opens `beluga-pre://` invites, and Beluga opens `beluga://` ones. See
 [Beluga Pre](updates.md#beluga-pre).
 
 An admin can also let the factory update by itself. Open **Upkeep…**, and turn on
-**Update Beluga by itself, when nothing runs**. Beluga then updates only when nothing is running.
+**Update Beluga by itself, when nothing runs**. Beluga looks for a newer release on GitHub about once an
+hour. It updates only when there is one and nothing runs, then starts again by itself. If an update
+fails, it tries that release again a day later, and says why in the factory's room.
 
 **Upkeep** is also set in **Upkeep…**, by an admin:
 

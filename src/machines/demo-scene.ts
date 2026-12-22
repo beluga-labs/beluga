@@ -169,6 +169,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         const view = need(id);
         const step = (a ?? { kind: 'stable' }) as { kind: string; path?: string };
         if (step.kind === 'builds') return [{ path: '/Users/you/Projects/beluga/pre-out/beluga-server-pre-linux-x64.tar.gz', name: 'beluga-server-pre-linux-x64.tar.gz', size: 72_000_000, at: now() - 4 * 60_000, channel: 'pre', arch: 'x64' }];
+        if (step.kind === 'check') return { state: 'idle', words: 'Beluga 3.16.0 is out.', version: view.version, latest: '3.16.0', newer: true };
         if (step.kind === 'status') {
           updateLooks++;
           if (updateLooks < 3) return { state: 'sending', words: 'Sending beluga-server-pre-linux-x64.tar.gz…', progress: updateLooks / 3 };

@@ -124,7 +124,9 @@ test('an admin updates the factory from its page with a build from this Mac', as
   await page.getByRole('menuitem', { name: 'Update Beluga on build-box…' }).click();
   const sheet = page.getByRole('dialog', { name: /Update Beluga on build-box/ });
   await expect(sheet.getByText('Beluga Pre built on this Mac, 4 min ago')).toBeVisible();
-  await expect(sheet.getByRole('radio').nth(1)).toBeChecked();
+  await expect(sheet.getByText('Beluga 3.16.0 is out.')).toBeVisible();
+  await expect(sheet.getByRole('radio').first()).toBeChecked();
+  await sheet.getByRole('radio').nth(1).check();
   await page.screenshot({ path: shot('09-update-pick') });
   await sheet.getByRole('button', { name: 'Update', exact: true }).click();
   await expect(sheet.locator('[data-update-state="sending"]')).toBeVisible();
