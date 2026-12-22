@@ -490,6 +490,19 @@ Both your computer and the factory need a Beluga version that has this.
 
 A project with no commits, a shallow clone and a Plastic project can't be sent this way.
 
+### Mention a place
+
+Type `@` in a message to pick a factory you are in, or one of your computers. For example:
+"@lucebox run the tests and bring the result back". The agent then runs that action there. The
+mention does not move the chat. To move it, ask the agent, or use **Continue On**.
+
+- If a person, a project or a worktree has the same name, the list shows `@factory:lucebox`.
+- In a chat that runs on a factory, you can mention your own computer too. The factory's agent then
+  knows which computer you mean. It can act there only if the factory can reach that computer. If it
+  can't, the agent says so.
+- **What is sent.** Only for a place you mention: its name, its id, if it is online, its local models
+  and what it runs work with.
+
 ### What its agent can ask of your computer
 
 An agent on the factory works there, but it can ask your computer for what it needs. It has one tool
