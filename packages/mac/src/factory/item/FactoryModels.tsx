@@ -172,7 +172,8 @@ function LuceboxLine({ factory, server }: { readonly factory: FactoryView; reado
         <button type="button" className={s.addLink} title={panel} onClick={() => void openExternal(panel)}>
           Open Lucebox Panel
         </button>
-      ) : null}
+      ) : null}{' '}
+      If it doesn’t open, reach port 7744 of {factory.name} through SSH, at localhost:7744.
     </div>
   );
 }

@@ -106,7 +106,9 @@ Until you save the key, the factory uses the engine on port 8080, as on any othe
 connect it, an admin does this once:
 
 1. Open the factory's page. Beside **Connect Its Lucebox**, click **Connect…**.
-2. Click **Open Lucebox Panel**. The panel is on port 7744 of the Lucebox.
+2. Click **Open Lucebox Panel**. The panel is on port 7744 of the Lucebox. Some networks don't reach
+   that port, Tailscale included. Then run `ssh -N -L 7744:127.0.0.1:7744 you@your-lucebox` and open
+   `http://localhost:7744/#apps`.
 3. In the panel, open **Advanced options › Private API** and copy the API key. Only an owner of the
    Lucebox sees the key.
 4. Paste it into the key field of port 8081, and click **Save Key**. A key that the Lucebox refuses
