@@ -55,7 +55,8 @@ describe('a factory item on a local model', () => {
 
   it('refuses a local model no admin added (no address a member names)', () => {
     expect(() => localRunOf({ kind: 'local', endpoint: 'http://10.0.0.9:8080/v1', model: MODEL }, [RUNNER], 'lucebox')).toThrow(RunsWithWait);
-    expect(() => localRunOf({ kind: 'local', endpoint: URL, model: 'other' }, [RUNNER], 'lucebox')).toThrow(/isn’t one of lucebox’s local models/);
+    expect(() => localRunOf({ kind: 'local', endpoint: URL, model: 'other' }, [RUNNER], 'lucebox')).toThrow(/other isn’t running on lucebox now: qwen3\.8-flash-next is/);
+    expect(() => localRunOf({ kind: 'local', endpoint: URL, model: 'other' }, [], 'lucebox')).toThrow(/isn’t one of lucebox’s local models/);
   });
 
   it('on the factory daemon: a kept local pick wins over the member’s own sign-in, and a factory with only a local runner runs on it', async () => {

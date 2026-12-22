@@ -208,11 +208,15 @@ export const Runner = z.discriminatedUnion('kind', [
     .strict(),
   z.object({ id: z.string().min(1).max(64), kind: z.literal('key'), agent: FactoryAgent, label: z.string().min(1).max(120) }).strict(),
   // `found`: the factory found it by itself on its loopback (BLG-1642), no admin added it.
-  z.object({ id: z.string().min(1).max(64), kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200), label: z.string().min(1).max(120), found: z.boolean().optional() }).strict(),
+  // `instead`: its server runs this other model now, and would answer with it (BLG-1729): this one can't run.
+  z.object({ id: z.string().min(1).max(64), kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200), label: z.string().min(1).max(120), found: z.boolean().optional(), instead: z.string().min(1).max(200).optional() }).strict(),
   // The factory's own GitHub sign-in (BLG-1568): for clones and for work whose owner has none there.
   z.object({ id: z.literal('github'), kind: z.literal('github'), label: z.string().min(1).max(120) }).strict(),
 ]);
 export type Runner = z.infer<typeof Runner>;
+
+/** Why a local model of the factory can't run now (undefined: it can), for its greyed row and a refused message. */
+export const notRunningWhy = (r: Extract<Runner, { kind: 'local' }>, factory: string): string | undefined => (r.instead ? `Not running on ${factory} now: ${r.instead} is` : undefined);
 
 /**
  * A model server the factory found on its own loopback (BLG-1642): Ollama, or an OpenAI-compatible
@@ -301,6 +305,8 @@ export const FactoryItem = z
     owned: Owned,
     /** A worktree a chat works in: that chat's id. It has no conversation of its own. An older factory leaves it out. */
     chat: z.string().min(1).max(200).optional(),
+    /** What it was picked to run with (BLG-1729). Unset: its owner's default there. An older factory leaves it out. */
+    runsWith: RunsWith.optional(),
     /** Running now (a chat's or worktree's agent, a sentinel's run). */
     running: z.boolean(),
     /** A plan's tasks a member may claim. */

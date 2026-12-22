@@ -5,7 +5,7 @@ import type { MachineView } from '../machines/machines.js';
 import { deviceOf } from '../machines/own-devices.js';
 import { machinesOf } from '../machines/registry.js';
 import { elsewhere, type Place } from '../shared/places.js';
-import { AGENTS, type FactoryView, type Runner, type RunsWith } from '../shared/factory.js';
+import { AGENTS, type FactoryView, type Runner, type RunsWith, notRunningWhy } from '../shared/factory.js';
 import type { Session } from './session.js';
 
 /**
@@ -21,6 +21,8 @@ export interface RunsWithOption {
   readonly key: string;
   readonly label: string;
   readonly runsWith: RunsWith;
+  /** Why it can't run now. */
+  readonly cannot?: string;
 }
 
 const AGENT_WORDS = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode' } as const;
@@ -30,7 +32,10 @@ export function runsWithOptions(runners: readonly Runner[]): RunsWithOption[] {
   const mine = AGENTS.map((agent): RunsWithOption => ({ key: `mine:${agent}`, label: `Your own ${AGENT_WORDS[agent]} sign-in there`, runsWith: { kind: 'mine', agent } }));
   const own = runners.flatMap((r): RunsWithOption[] => {
     if (r.kind === 'github') return [];
-    if (r.kind === 'local') return [{ key: `local:${r.endpoint}:${r.model}`, label: r.label, runsWith: { kind: 'local', endpoint: r.endpoint, model: r.model } }];
+    if (r.kind === 'local') {
+      const cannot = notRunningWhy(r, 'this factory');
+      return [{ key: `local:${r.endpoint}:${r.model}`, label: r.label, runsWith: { kind: 'local', endpoint: r.endpoint, model: r.model }, ...(cannot ? { cannot } : {}) }];
+    }
     return [{ key: `factory:${r.id}`, label: r.label, runsWith: { kind: 'factory', id: r.id } }];
   });
   return [...mine, ...own];
@@ -40,6 +45,7 @@ export function runsWithOptions(runners: readonly Runner[]): RunsWithOption[] {
 export function pickRunsWith(key: string, runners: readonly Runner[]): RunsWithOption {
   const found = runsWithOptions(runners).find((o) => o.key === key);
   if (!found) throw new Error('That isn’t one of the choices here: only your own sign-in, the factory’s own subscriptions and keys, and its local models. Another member’s sign-in runs only their work. Read run_options for the choices.');
+  if (found.cannot) throw new Error(`${found.label} can’t run: ${found.cannot}.`);
   return found;
 }
 
@@ -85,7 +91,7 @@ export function runSettingsBridge(session: Session, channel?: string): RunSettin
       const machines = machinesOf(session);
       return {
         models: state.models.map((m) => ({ value: m.value, label: m.label })),
-        ...(f ? { runsWith: runsWithOptions(f.runners).map((o) => ({ key: o.key, label: o.label })) } : {}),
+        ...(f ? { runsWith: runsWithOptions(f.runners).map((o) => ({ key: o.key, label: o.label, ...(o.cannot ? { cannot: o.cannot } : {}) })) } : {}),
         places: machines ? placeOptions(machines.places(), machines.list(), state.factories ?? []) : [],
       };
     },

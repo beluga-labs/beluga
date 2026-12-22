@@ -74,6 +74,13 @@ To see what the factory found, an admin opens the factory's page (**Settings ›
 the factory), and clicks **Add…** beside **Add a Local Model**. **Model servers found on Lucebox**
 lists each port, what kind of server it is and how many models it has.
 
+**A server with one model at a time.** Some servers (llama.cpp, Lucebox) run one model, and answer
+with it whatever name a request has. The factory looks at what the server runs before each message.
+A model you saved that does not run now stays in the list, greyed, with the model that runs in its
+place. A chat that uses it gets that answer too, not a reply from the other model. Pick the model
+that runs in the chat's model selector: the chat goes on with it, with its conversation. When the
+saved model runs again, you can use it again at once.
+
 **A server that needs a key.** A server that refuses Beluga without a key shows *Needs a key*. To
 use it:
 

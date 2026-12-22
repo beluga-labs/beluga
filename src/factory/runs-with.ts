@@ -116,7 +116,7 @@ export function defaultRunsWith(peer: PeerId, ctx: Pick<RunsWithContext, 'book' 
   for (const agent of ['claude', 'codex'] as const) if (memberSubscriptions(ctx.book, ctx.settings, agent, peer).length) return { kind: 'mine', agent };
   const agents = ctx.runners.filter((r) => r.kind === 'subscription' || r.kind === 'key');
   const signedIn = agents.find((r) => r.kind === 'key' || ctx.kept?.[r.id]?.signedIn !== false);
-  const own = signedIn ?? ctx.runners.find((r) => r.kind === 'local') ?? agents[0];
+  const own = signedIn ?? ctx.runners.find((r) => r.kind === 'local' && !r.instead) ?? agents[0];
   return own ? { kind: 'factory', id: own.id } : undefined;
 }
 

@@ -1,5 +1,5 @@
 import type { LocalTarget } from '../agent/runtime/local.js';
-import type { FactoryAgent, Runner, RunsWith } from '../shared/factory.js';
+import { type FactoryAgent, type Runner, type RunsWith, notRunningWhy } from '../shared/factory.js';
 import type { EndpointFormat } from '../shared/local-endpoints.js';
 import { LOCAL_RUNTIME } from '../shared/local-endpoints.js';
 import { RunsWithWait } from './runs-with.js';
@@ -45,6 +45,12 @@ function targetOf(runner: LocalRunner, keyOf?: KeyOf): LocalTarget {
   return { label: runner.label, baseUrl: runner.endpoint, model: runner.model, format: runnerFormat(runner.endpoint), ...(key ? { key } : {}) };
 }
 
+/** Its server runs another model now, and would answer as if it were this one (BLG-1729): the run doesn't start. */
+function runsNow(runner: LocalRunner, factory: string): void {
+  const why = notRunningWhy(runner, factory);
+  if (why) throw new RunsWithWait(`${runner.model}: ${why}. Pick that one, or start ${runner.model} there.`);
+}
+
 /**
  * The local run a Runs With makes, or undefined when it isn't a local model. Throws RunsWithWait
  * when the local model it names isn't one of the factory's runners (removed, or never added).
@@ -53,10 +59,15 @@ export function localRunOf(runsWith: RunsWith, runners: readonly Runner[], facto
   const locals = runners.filter((r): r is LocalRunner => r.kind === 'local');
   if (runsWith.kind === 'local') {
     const runner = locals.find((r) => same(r.endpoint, runsWith.endpoint) && r.model === runsWith.model);
-    if (!runner) throw new RunsWithWait(`${runsWith.model} isn’t one of ${factory}’s local models any more. Pick another one.`);
+    if (!runner) {
+      const now = locals.find((r) => same(r.endpoint, runsWith.endpoint) && !r.instead);
+      throw new RunsWithWait(now ? `${runsWith.model} isn’t running on ${factory} now: ${now.model} is. Pick that one, or start ${runsWith.model} there.` : `${runsWith.model} isn’t one of ${factory}’s local models any more. Pick another one.`);
+    }
+    runsNow(runner, factory);
     return { runtime: RUNTIME_OF[runsWith.agent ?? 'claude'], target: targetOf(runner, keyOf) };
   }
   if (runsWith.kind !== 'factory') return undefined;
   const runner = locals.find((r) => r.id === runsWith.id);
+  if (runner) runsNow(runner, factory);
   return runner ? { runtime: LOCAL_RUNTIME, target: targetOf(runner, keyOf) } : undefined;
 }

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import type { ModelServer, Runner } from '../shared/factory.js';
 import { localSpeaker } from '../shared/agent-label.js';
+import { loopbackOf } from '../shared/factory-models.js';
 
 /**
  * A factory's model servers, found by themselves (BLG-1642): on start and every few minutes the
@@ -173,6 +174,18 @@ export class ModelDiscovery {
   /** What the last look found (never a key). */
   servers(): readonly ModelServer[] {
     return this.found;
+  }
+
+  /**
+   * The model a server runs now when it isn't `model` (BLG-1729). A server with one model at a time
+   * (llama.cpp, Lucebox's) answers with that one whatever a request names. One that lists several, or
+   * Ollama, goes by the name itself; one not found here says nothing.
+   */
+  runsInstead(endpoint: string, model: string): string | undefined {
+    const at = loopbackOf(endpoint);
+    const server = at && this.found.find((s) => s.port === at.port && s.kind === 'openai' && !s.needsKey);
+    const [only, ...more] = server?.models ?? [];
+    return only !== undefined && !more.length && only !== model ? only : undefined;
   }
 
   runners(factory: string): Runner[] {
