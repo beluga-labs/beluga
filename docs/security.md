@@ -529,7 +529,7 @@ SYSTEM). A file the daemon's own user could write is ignored, and the factory re
 
 **It can't silently go away.** The daemon keeps a note of the last lock it obeyed. When the file is
 then missing or can't be read, the factory stays locked and says why. Only `sudo beluga factory
-unlock` at the device lifts it. That command writes an explicit "unlocked" record, never a missing file.
+unlock` on the device lifts it. That command writes an explicit "unlocked" record, never a missing file.
 A trusted file that can't be read, with no lock to remember, closes the factory to everyone.
 
 **Nothing in Beluga can change it.** There is no API method for the lock. Any method whose name
@@ -538,12 +538,13 @@ driving app, a phone and an outside agent. An agent's tool gate refuses every wr
 lock's folder, even where the file system would allow it. Reading the lock is fine. Backups don't
 carry the lock: a restored factory is locked only by the command on its own device.
 
-**The command.** `lock` and `unlock` need administrator rights and the device's own console. On
-Linux, Beluga asks systemd-logind which login session the command runs in: a remote session, or no
-session (the daemon's service, a Beluga terminal, an agent's shell), is refused. Without logind, only
-a real console terminal (`/dev/tty1`, `/dev/console`) is accepted. On macOS, a login from another
-host in `who` is refused. On Windows, only the Console session is accepted. A process under an ssh
-server is refused on every system.
+**The command.** `lock`, `unlock` and `harden` need the device's administrator rights, from any
+terminal on it, ssh included. Someone with `sudo` could write the lock's file by hand, so a rule about
+where they sit would add nothing. An agent can't run them, even with `sudo`: its tool gate refuses the
+command, and the command refuses an agent's shell. The app's Device Lock page works only on the
+device's own screen, because the system's administrator prompt works only there. Before it locks,
+Beluga reads the tailnet's access rules on the device (`tailscale debug netmap`). It refuses when they
+let nobody reach port 7643, because then nobody could get in.
 
 **While locked: three checks on every connection.**
 
