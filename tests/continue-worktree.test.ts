@@ -133,6 +133,8 @@ describe('a chat in the main folder', () => {
     expect(first.continueInWorktree).toBeTypeOf('function');
     await waitFor(() => said(kay.state, `ws:${chat.id}`).includes('Answered.'), 4000);
 
+    // You look at something else while it works.
+    kay.screen.dispatch({ type: 'view', view: { kind: 'overview' } });
     kay.session.askOwnClaude('Please make the button blue', `ws:${chat.id}`);
     await waitFor(() => kay.runs.length === 3, 8000);
     // The same chat, with a worktree of its own: no second conversation.
@@ -152,13 +154,13 @@ describe('a chat in the main folder', () => {
     // Your own request: no approval card.
     expect(kay.state().approvals).toEqual([]);
     expect(kay.state().questions).toEqual([]);
-    // One conversation, start to end, and your screen stayed on it.
+    // One conversation, start to end, and your screen stayed where you were.
     const there = said(kay.state, `ws:${chat.id}`);
     expect(there).toContain('How does the button work?');
     expect(there).toContain('Please make the button blue');
     expect(there).toContain('Moving to a new worktree.');
     expect(there.some((t) => t === 'Working in app · branch blue-button')).toBe(true);
-    expect(kay.screen.getState().view).toMatchObject({ kind: 'workspace', id: chat.id });
+    expect(kay.screen.getState().view).toEqual({ kind: 'overview' });
   });
 
   it('moves with no card about threads: threads are for work in parallel', { timeout: 30_000 }, async () => {
@@ -185,12 +187,15 @@ describe('a chat in the main folder', () => {
     await kay.session.workspaces!.startChat(project.id, 'Where is the login code?');
     await waitFor(() => kay.runs.length === 1, 4000);
     const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
+    kay.screen.dispatch({ type: 'view', view: { kind: 'overview' } });
     const moving = kay.session.workspaces!.continueInWorktree(chat.id, async (p) => `named-${p.split(' ')[0]!.toLowerCase()}`, {});
     // The sheet doesn't wait: Continue again while it's moving joins that move, it doesn't start another.
     const again = kay.session.workspaces!.continueInWorktree(chat.id, async () => 'other', {});
     const id = await moving;
     expect(await again).toBe(id);
     expect(id?.name).toBe('named-where');
+    // You asked for it: it opens.
+    expect(kay.screen.getState().view).toMatchObject({ kind: 'workspace', id: chat.id });
     await waitFor(() => kay.runs.length === 2, 4000);
     expect(kay.runs[1]!.prompt.startsWith(`${CONTINUE_PROMPT}\n\n<note>`)).toBe(true);
     expect(kay.runs[1]!.place?.cwd).toBe(id!.path);
