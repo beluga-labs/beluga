@@ -22,6 +22,7 @@ import { type Starting, failStart, hideStart, newStartId, patchStart, putStart, 
 import type { FactoryView, RunsWith } from '@beluga/shared/factory.js';
 import { currentFactories } from '../factory/join/factories.js';
 import { runsWithFor } from '../factory/item/runs-with-pick.js';
+import { type NewWorkPick, pickThere } from '../factory/item/runs-with-model.js';
 
 /**
  * Start the work on that computer (BLG-788): Runs on picked one of your computers, so the new
@@ -189,13 +190,18 @@ const factoryOf = (machine: string): FactoryView | undefined => currentFactories
 
 /** On a factory (BLG-1572): the work goes with your Runs With pick there, kept on the factory. */
 export function withRunsWith(what: WorkToStart, factory: Parameters<typeof runsWithFor>[0] | undefined): WorkToStart {
-  const runsWith = factory ? runsWithFor(factory) : undefined;
+  if (!factory) return what;
+  const runsWith = runsWithFor(factory);
+  if (what.kind === 'worktree') {
+    const there = pickThere(factory, what.opts as NewWorkPick & Record<string, unknown>, runsWith);
+    return { ...what, opts: { ...there.pick, ...(there.runsWith ? { runsWith: there.runsWith } : {}) } };
+  }
+  if (what.kind === 'chat') {
+    const there = pickThere(factory, what.pick ?? {}, runsWith);
+    return { ...what, pick: { ...there.pick, ...(there.runsWith ? { runsWith: there.runsWith } : {}) } };
+  }
   if (!runsWith) return what;
   switch (what.kind) {
-    case 'worktree':
-      return { ...what, opts: { ...what.opts, runsWith } };
-    case 'chat':
-      return { ...what, pick: { ...what.pick, runsWith } };
     case 'plan':
       return { ...what, input: { ...what.input, runsWith } };
     case 'sentinel':

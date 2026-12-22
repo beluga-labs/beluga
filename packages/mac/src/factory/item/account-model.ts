@@ -35,7 +35,8 @@ export function accountGroups(view: Pick<FactoryView, 'name' | 'you' | 'runners'
   const own = view.runners.flatMap((r): AccountGroup[] => {
     if ((r.kind !== 'subscription' && r.kind !== 'key') || r.agent !== agent) return [];
     const runsWith: RunsWith = { kind: 'factory', id: r.id };
-    return [{ key: keyOf(runsWith), account: 'factory', label: r.label, runsWith }];
+    const out = r.kind === 'subscription' && r.signedIn === false;
+    return [{ key: keyOf(runsWith), account: 'factory', label: r.label, runsWith, ...(out ? { why: `Not signed in on ${view.name}` } : {}) }];
   });
   return [
     { key: keyOf(mine), account: 'mine', label: 'Mine', runsWith: mine, ...(signedIn ? {} : { why: `Not signed in on ${view.name}`, signIn: true }) },
