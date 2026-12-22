@@ -5,6 +5,7 @@ import { Icon } from '../../components/Icon.js';
 import { Button, IconButton, cx } from '../../components/ui.js';
 import { ModelList } from '../../chat/ModelList.js';
 import { useApp } from '../../lib/beluga.js';
+import { openExternal } from '../../lib/system.js';
 import { PersonAvatar } from '../../network/Avatars.js';
 import { AGENT_OF, type AccountGroup, accountGroups, accountWords, localRows } from './account-model.js';
 import { chosenChoice, keyOf, runsWithChoices } from './runs-with-model.js';
@@ -94,7 +95,7 @@ export function FactoryLocalModels({ factory, onPicked }: { readonly factory: Fa
           <button key={r.key} type="button" role="radio" aria-checked={r.key === chosen} disabled={Boolean(r.why)} className={cx(s.model, r.key === chosen && s.modelOn, r.why && s.modelOff)} onClick={() => (pick(r), onPicked())}>
             <span className={s.radio}>{r.key === chosen ? <Icon name="check" size={9} /> : null}</span>
             <span className={s.modelName}>{r.label}</span>
-            <span className={s.modelDesc}>{r.why ?? `Runs on ${factory.name}’s own computer`}</span>
+            <span className={s.modelDesc} title={r.why ?? r.note}>{r.why ?? r.note ?? `Runs on ${factory.name}’s own computer`}</span>
           </button>
         ))
       ) : (
@@ -124,7 +125,9 @@ export function AccountMark({ factory, runsWith, named = true }: { readonly fact
 
 /** How a found server reads in its admins' list. */
 export function serverLine(server: ModelServer): string {
-  const what = server.kind === 'ollama' ? 'Ollama' : 'OpenAI-compatible';
+  if (server.lucebox && server.needsKey && !server.hasKey) return 'Lucebox · Not connected yet';
+  if (server.why) return `Lucebox · ${server.why}`;
+  const what = server.lucebox ? 'Lucebox' : server.kind === 'ollama' ? 'Ollama' : server.engine ? 'Lucebox’s engine' : 'OpenAI-compatible';
   if (server.needsKey) return `${what} · ${server.hasKey ? 'Its key was refused' : 'Needs a key'}`;
   const n = server.models.length;
   return `${what} · ${n === 1 ? '1 model' : `${n} models`}`;
@@ -157,6 +160,23 @@ export function FactoryModelServers({ factory }: { readonly factory: FactoryView
   );
 }
 
+/** A Lucebox's one step to connect it, or, once connected, where its models are started and stopped: always its own panel. */
+function LuceboxLine({ factory, server }: { readonly factory: FactoryView; readonly server: ModelServer }) {
+  const { panel } = server;
+  return (
+    <div className={s.why}>
+      {server.needsKey
+        ? `Connect it: in the Lucebox panel, open Advanced options › Private API, copy the API key and save it here. Until then, work on ${factory.name} goes around Lucebox’s own entrance.`
+        : 'Start, stop and change its models in the Lucebox panel. Beluga uses the ones that run.'}{' '}
+      {panel ? (
+        <button type="button" className={s.addLink} title={panel} onClick={() => void openExternal(panel)}>
+          Open Lucebox Panel
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function ServerRow({ factory, server }: { readonly factory: FactoryView; readonly server: ModelServer }) {
   const call = useFactoryCall();
   const [key, setKey] = useState('');
@@ -167,9 +187,10 @@ function ServerRow({ factory, server }: { readonly factory: FactoryView; readonl
         <span className={s.modelDesc}> · {serverLine(server)}</span>
         {server.named || server.hasKey ? <IconButton icon="x" label={`Forget port ${server.port}`} onClick={() => void call('factory.runners.remove', [factory.id, `server-${server.port}`], `Forgot port ${server.port}.`)} /> : null}
       </div>
+      {server.lucebox ? <LuceboxLine factory={factory} server={server} /> : null}
       {server.needsKey ? (
         <div className={s.sectionHead}>
-          <input className={s.modelName} type="password" autoComplete="off" aria-label={`Key for port ${server.port}`} placeholder="Its key (kept on the factory, never shown again)" value={key} onChange={(e) => setKey(e.target.value)} />
+          <input className={s.modelName} type="password" autoComplete="off" aria-label={`Key for port ${server.port}`} placeholder={server.lucebox ? 'Lucebox’s API key' : 'Its key (kept on the factory, never shown again)'} value={key} onChange={(e) => setKey(e.target.value)} />
           <Button disabled={!key.trim()} onClick={() => (void call('factory.runners.add', [factory.id, { kind: 'server', port: server.port, key: key.trim() }], `Saved the key for port ${server.port}.`), setKey(''))}>
             Save Key
           </Button>

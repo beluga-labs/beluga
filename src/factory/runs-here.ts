@@ -290,7 +290,7 @@ export class FactoryRuns implements FactoryExtension {
   endpointsInUse(): string[] {
     const own = this.runners.get().local.map((r) => r.endpoint);
     const picked = Object.values(this.choices.get().items).flatMap((r) => (r.kind === 'local' ? [r.endpoint] : []));
-    return [...new Set([...own, ...picked])];
+    return [...new Set([...own, ...picked].map((e) => this.deps.discovery?.through(e) ?? e))];
   }
 
   /** Whether a conversation's work runs on one of the factory's own API keys (only those are counted in money). */
@@ -397,11 +397,13 @@ export class FactoryRuns implements FactoryExtension {
         return { id, kind: 'subscription', agent, label: s.id === 'main' ? `The factory’s ${LABEL[agent]}` : `The factory’s ${LABEL[agent]} (${s.name})`.slice(0, 120), ...(signedIn !== undefined ? { signedIn } : {}), ...(account ? { account } : {}) };
       }),
     );
-    const instead = (r: { readonly endpoint: string; readonly model: string }): { readonly instead?: string } => {
-      const now = this.deps.discovery?.runsInstead(r.endpoint, r.model);
-      return now ? { instead: now } : {};
-    };
-    const local = this.runners.get().local.map((r): Runner => ({ id: r.id, kind: 'local', endpoint: r.endpoint, model: r.model, label: `${r.model} on this factory`.slice(0, 120), ...instead(r) }));
+    const discovery = this.deps.discovery;
+    const local = this.runners.get().local.map(({ id, endpoint: saved, model }): Runner => {
+      // On a connected Lucebox, one saved at its engine's port runs through its gateway (BLG-1731).
+      const endpoint = discovery?.through(saved) ?? saved;
+      const now = discovery?.runsInstead(endpoint, model);
+      return { id, kind: 'local', endpoint, model, label: `${model} on this factory`.slice(0, 120), ...(now ? { instead: now } : {}), ...discovery?.onLucebox({ endpoint, model }) };
+    });
     // Found by themselves (BLG-1642): one an admin added by hand already stays as it is.
     const added = new Set(local.map((r) => (r.kind === 'local' ? `${r.endpoint.replace(/\/+$/, '')} ${r.model}` : '')));
     const found = (this.deps.discovery?.runners(this.deps.name()) ?? []).filter((r) => r.kind === 'local' && !added.has(`${r.endpoint} ${r.model}`));
@@ -572,7 +574,7 @@ export class FactoryRuns implements FactoryExtension {
   /** An item as members see it: what it runs with, whether it runs unattended, and how it ended last. */
   private withNight(it: FactoryView['items'][number]): FactoryView['items'][number] {
     if (it.item.kind !== 'worktree' && it.item.kind !== 'chat') return it;
-    const runsWith = this.choices.get().items[it.item.id];
+    const runsWith = this.chosen(it.item.id);
     const end = this.night.endOf(it.item.id);
     const on = this.night.isOn(it.item.id);
     return { ...it, ...(runsWith ? { runsWith } : {}), ...(on ? { unattended: true } : {}), ...(this.night.draftPr(it.item.id) ? { draftPr: true } : {}), ...(end ? { ended: { state: end.state, ...(end.why ? { why: end.why } : {}), ...(end.pr ? { pr: end.pr } : {}) } } : {}) };
@@ -620,7 +622,12 @@ export class FactoryRuns implements FactoryExtension {
   localRun(channel: string): LocalRun | undefined {
     const runsWith = this.itemOf(channel)?.runsWith;
     const d = this.deps.discovery;
-    return runsWith ? localRunOf(runsWith, this.runnerList(), this.deps.name(), d ? (endpoint) => d.keyFor(endpoint) : undefined) : undefined;
+    const listed = this.runnerList();
+    // One the Lucebox doesn't list now isn't a runner: the chat gets why, and what runs.
+    const at = runsWith?.kind === 'local' && !listed.some((r) => r.kind === 'local' && r.endpoint === runsWith.endpoint && r.model === runsWith.model) ? runsWith : undefined;
+    const state = at && d?.onLucebox(at);
+    const runners = at && state?.lucebox ? [...listed, { id: 'not-listed', kind: 'local' as const, endpoint: at.endpoint, model: at.model, label: at.model, ...state }] : listed;
+    return runsWith ? localRunOf(runsWith, runners, this.deps.name(), d ? (endpoint) => d.keyFor(endpoint) : undefined, d ? (model) => d.luceboxRun(this.deps.name(), model) : undefined) : undefined;
   }
 
   /** Before a run on a local model: what its server runs is looked at again, as someone may have changed it since (BLG-1729). */
@@ -702,10 +709,16 @@ export class FactoryRuns implements FactoryExtension {
     return { settings: st.prefs.subscriptions, kept: { ...st.subscriptionState, ...mainsOut }, book: this.signIns.book(), runners: this.runnerList(), now: this.deps.now?.() ?? Date.now() };
   }
 
+  /** What was picked for an item, as it runs now (on a Lucebox: through its gateway). */
+  private chosen(id: string): RunsWith | undefined {
+    const picked = this.choices.get().items[id];
+    return picked && (this.deps.discovery?.routed(picked) ?? picked);
+  }
+
   private itemOf(channel: string): { readonly owner: string; readonly runsWith: RunsWith } | undefined {
     const owner = this.ownerOf(channel);
     if (owner === undefined) return undefined;
-    const chosen = this.choices.get().items[channel.slice(3)];
+    const chosen = this.chosen(channel.slice(3));
     const ctx = this.context();
     // The factory's own work (no owner) too: its own sign-in, else its local model when that's signed out.
     const runsWith = chosen ?? defaultRunsWith(owner, ctx) ?? { kind: 'factory' as const, id: MAIN_RUNNER('claude') };
