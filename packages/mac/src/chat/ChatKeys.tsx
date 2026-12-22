@@ -31,7 +31,7 @@ export function ChatKeys({ target, names, store, open, onOpen, onInsert, onRenam
         <Popover.Trigger asChild>
           <button type="button" className={cx(s.button, open && s.on)} aria-label={`Keys for this chat: ${label}`} data-chat-keys>
             <Icon name="key" size={12} />
-            <span>{label}</span>
+            <span className={s.words}>{label}</span>
           </button>
         </Popover.Trigger>
       </Tip>
