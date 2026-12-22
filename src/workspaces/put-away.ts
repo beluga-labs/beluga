@@ -41,3 +41,30 @@ export interface PutAwayFacts {
 
 /** Whether it is old and quiet enough that git decides. Git is only worth reading then. */
 export const isDue = (f: PutAwayFacts, now: number, afterDays: number): boolean => !f.busy && !f.prOpen && !f.keepAsked && !f.outside && now - f.lastAt >= afterDays * DAY_MS;
+
+/** Beluga suggests a quiet worktree after this long; one with nothing on its branch sooner. */
+export const IDLE_AFTER = 14 * DAY_MS;
+const NOTHING_NEW_AFTER = DAY_MS;
+
+/** A live worktree as a screen knows it (git's last look, its pull request). */
+export interface ShownFacts extends PutAwayFacts {
+  readonly status?: { readonly changed: number; readonly ahead: number; readonly unpushed?: number } | undefined;
+  readonly merged?: boolean;
+}
+
+export type ReadyReason = 'merged' | 'nothing_new' | 'idle';
+
+/** Why a screen suggests putting it away now; undefined: it doesn't. Outside ones too: there a person decides. */
+export function readyWhy(f: ShownFacts, now: number): ReadyReason | undefined {
+  if (f.busy || f.prOpen || f.keepAsked || !f.status || f.status.changed > 0) return undefined;
+  if (f.merged) return 'merged';
+  const quiet = now - f.lastAt;
+  if (f.status.ahead === 0) return quiet > NOTHING_NEW_AFTER ? 'nothing_new' : undefined;
+  return quiet > IDLE_AFTER && !f.status.unpushed ? 'idle' : undefined;
+}
+
+/** Why an old, quiet one isn't suggested: work that is only there. Undefined: nothing holds it, or it isn't old. */
+export function keptWhy(f: ShownFacts, now: number): string | undefined {
+  if (f.busy || !f.status || f.merged || now - f.lastAt <= IDLE_AFTER) return undefined;
+  return gitKeeps({ uncommitted: f.status.changed > 0, unpushed: Boolean(f.status.unpushed) });
+}

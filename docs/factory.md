@@ -191,6 +191,18 @@ A factory is not a friend. It shows in the places you already use, marked with i
   worktrees with their owners, and its queue. Its Chats list has only your own computers' chats, as
   the Mac does by default.
 
+### The factory's worktrees
+
+**Worktrees**, at the end of **Projects** in the sidebar, lists every worktree. The menu at its top picks
+the place: this computer, another computer of yours, or a factory. **Manage Worktrees…** on the
+factory's page opens it too. Each row shows whose the worktree is, what is not in main yet, its pull
+request, when it was last active, and its size.
+
+- **Ready to Clean Up** holds the ones you can put away: merged, with nothing new, or quiet for two
+  weeks with nothing that is only there.
+- **Kept** holds the old ones that stay, and says why.
+- You can archive, restore or delete your own, and those you were let in to. An admin can do it for all.
+
 ### The factory's page
 
 Open **Settings › Your Computers**, and click the factory's row. Its page has these sections, from
