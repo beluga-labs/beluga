@@ -1087,7 +1087,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           />
           {keys.ghost}
         </div>
-        <div className={s.bar}>
+        <div className={s.bar} data-busy={queueing || compose.busy ? '' : undefined}>
           {planHome && homePlan ? (
             <ActionsDropdown
               align="start"

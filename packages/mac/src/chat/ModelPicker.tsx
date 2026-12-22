@@ -215,7 +215,7 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project, 
     {signingIn && factory ? <FactorySheets factory={factory} sheet="signIns" close={() => setSigningIn(false)} /> : null}
     <Popover.Root open={open} onOpenChange={(next) => (setOpen(next), !next && (setMove(undefined), setSeen(undefined)))}>
       <Popover.Trigger asChild>
-        <button type="button" className={s.chip} aria-label="Agent, model and effort" title={chip} data-shrink="">
+        <button type="button" className={s.chip} aria-label="Agent, model and effort" title={chip} data-shrink={compact || !words ? undefined : ''}>
           {account?.kind === 'local' ? <Icon name="factory" size={12} /> : <Icon name={runtimeMark(picker.runtime)} size={12} />}
           {factory && account?.kind !== 'local' ? <AccountMark factory={factory} runsWith={account} named={!compact} /> : null}
           {compact || !words ? null : <span className={s.chipText}>{words}</span>}
