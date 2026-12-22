@@ -28,6 +28,7 @@ import { useMyAgentName } from "../lib/agent-words.js";
 import { LiveDot } from "./marks.js";
 import { PlanAsk } from "./PlanAsk.js";
 import { planAskOf } from "./plan-ask-model.js";
+import { AskGate } from "../chat/AskGate.js";
 import { type PlanMessage, planMessage, sendPlanMessage } from "./plan-send.js";
 import { useConversationLoaded } from "./use-plans.js";
 import { rememberPlanPlace } from "./use-plan-place.js";
@@ -126,6 +127,12 @@ export function PlanChat({
   const ask = useMemo(
     () => (JSON.parse(askJson) ?? undefined) as ReturnType<typeof planAskOf>,
     [askJson],
+  );
+  const asks = useApp(
+    (st) =>
+      st.questions.filter(
+        (q) => q.channel === channel && q.question.kind === "question",
+      ).length,
   );
   const asking = useApp(
     (st) =>
@@ -303,7 +310,9 @@ export function PlanChat({
           />
         </PaneLook.Provider>
       </div>
-      {ask ? <PlanAsk key={ask.qid} q={ask} /> : null}
+      <AskGate channel={channel} waiting={asks} {...(k.chip ? { className: k.chip } : {})}>
+        {(button) => (ask ? <PlanAsk key={ask.qid} q={ask} button={button} /> : null)}
+      </AskGate>
       {asking && wsId ? (
         <button
           type="button"
