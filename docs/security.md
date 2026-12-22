@@ -487,6 +487,17 @@ of a command judges its words only: a program you allow is not in a sandbox, and
 can. A hostile factory can still do two things in a chat you wrote in: read what your computer sends without
 asking, and show you a card.
 
+**Your own tools for a factory's agent.** A call of one of your MCP servers' tools runs in a Claude Code
+session on your computer (`src/agent/runtime/claude/own-tools.ts`), so tokens never cross the link.
+The session has no built-in tools and reaches no model: its API address is a loopback server of
+Beluga's, at an address nobody can guess, which reads only the tool list from the request. Each call
+has a card with its exact input. An Always is kept only for a tool that its server calls read-only, and
+that is the server's word; it ends when the server's settings change. An input that gives the path of a key, a sign-in or a `.env` file is refused
+without an ask. Beluga's own MCP server is never offered. In Chrome, one Allow gives the message's agent
+your signed-in browser for an hour at most, on http and https pages, without the tools that read a
+page's cookies, network log or files. A web page or a message that a tool returns may hold instructions:
+the agent is told that it is data.
+
 **Slack tokens.** When an admin connects the team's Slack app, the app's tokens go to the factory,
 which keeps them in its own `slack.json`, readable only by its user. A Slack mention is handed to
 the factory as Slack ids only, never its text. The factory reads the text from Slack itself.

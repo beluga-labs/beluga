@@ -4,6 +4,8 @@ import { constants, promises as fs, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import { isChromeTool } from '../agent/chrome.js';
+import type { OwnTool, OwnTools } from '../agent/own-tools.js';
 import { insideFolder, mentionsSecret } from '../agent/policy.js';
 import { isSignInStore, signInStoreVeto } from '../agent/sign-in-stores.js';
 import { type ShellRunner, keepTail, runShell } from '../core/peer-run.js';
@@ -11,10 +13,11 @@ import { expandPath } from '../core/remote-work.js';
 import { isNeverSent, isSecretPath, realOf } from '../core/shares.js';
 import { writeJson } from '../net/mesh/files.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
-import { type AskAck, type ComputerAnswer, ComputerAsk, type ComputerWant, type FactoryAlways, MAX_ASK_FILE_BYTES, MAX_ASK_SECONDS } from '../shared/computer-ask.js';
+import { type AskAck, type ComputerAnswer, ComputerAsk, type ComputerWant, type FactoryAlways, MAX_ASK_FILE_BYTES, MAX_ASK_SECONDS, TOOL_SECONDS } from '../shared/computer-ask.js';
 import { redactSecrets, redactTokens } from '../shared/steps.js';
 import { isEnvFileName } from '../workspaces/env.js';
 import { git } from '../workspaces/git.js';
+import { answerText, callShown, chromePageRefused, foundText, inputShown, namesSecret, offered, pathsIn, serverLabel, toolLabel } from './asked-tools.js';
 import { refusedOnThisMac } from './env-send.js';
 import type { FactoryChat, FactoryChats } from './factory-chats.js';
 
@@ -25,10 +28,12 @@ import type { FactoryChat, FactoryChats } from './factory-chats.js';
  *
  * - only for a chat you wrote in from here, for a while after your last message there, never after
  *   Stop (factory-chats.ts, this computer's own record);
- * - sent without asking: your projects' names and git status, and a file that holds no secret in a
+ * - sent without asking: your projects' names and git status, which tools you have, and a file that holds no secret in a
  *   project your own words mentioned in that chat;
- * - asks you first: any other file, every command. Always covers one project's files, or one exact
- *   plain command in one project, for that one factory;
+ * - asks you first: any other file, every command, every call of a tool of your MCP servers (it runs
+ *   here, on your own sign-ins; BLG-1703). Always covers one project's files, one exact plain command
+ *   in one project, or one tool that only reads, for that one factory. Your Chrome is asked for once
+ *   per message of yours;
  * - never, and never asked: keys, sign-ins, .env files (they have their own ask), git's own files,
  *   Beluga's folder. By the path named and by where it really leads, before the ask and at the read.
  */
@@ -36,6 +41,8 @@ import type { FactoryChat, FactoryChats } from './factory-chats.js';
 /** How long a card waits for you before the agent goes on without it. */
 export const ANSWER_MS = 5 * 60_000;
 const DEFAULT_SECONDS = 60;
+/** One yes to your Chrome lasts this long, and never past the message it was for. */
+const CHROME_MS = 60 * 60_000;
 const MAX_WAITING = 3;
 const MAX_AT_ONCE = 6;
 /** What one message of yours lets its agent take, asked or not. */
@@ -68,7 +75,7 @@ export interface AskCard {
   /** Exactly the path or the command. */
   readonly detail: string;
   readonly why: string;
-  /** Offers Always for this project. */
+  /** Offers Always for this project (or this tool). */
   readonly project?: string;
   readonly factory: { readonly id: string; readonly name: string; readonly chat: string };
 }
@@ -94,6 +101,11 @@ export interface FactoryAsksDeps {
   /** Where Always is kept. */
   readonly file: string;
   readonly run?: ShellRunner;
+  /** Your MCP servers' tools, through your own Claude Code (undefined: it isn't here). */
+  readonly tools?: () => OwnTools | undefined;
+  /** Your launch flags leave Chrome on. */
+  readonly chrome?: () => boolean;
+  readonly now?: () => number;
   readonly home?: string;
   readonly answerMs?: number;
   /** Paths and commands only, never what a file holds. */
@@ -128,9 +140,11 @@ interface Spent {
   readonly requests: number;
   readonly bytes: number;
   readonly declined: ReadonlySet<string>;
+  /** When you let this message's agent use your Chrome. */
+  readonly chromeAt?: number;
 }
 
-const Always = z.object({ id: z.string(), factory: z.string(), factoryName: z.string(), root: z.string(), project: z.string(), command: z.string().optional() });
+const Always = z.object({ id: z.string(), factory: z.string(), factoryName: z.string(), root: z.string(), project: z.string(), command: z.string().optional(), tool: z.string().optional(), setup: z.string().optional() });
 const Kept = z.object({ v: z.literal(1), always: z.array(Always).max(1000) });
 
 const refused = (text: string): ComputerAnswer => ({ state: 'refused', text });
@@ -240,12 +254,13 @@ export class FactoryAsks {
     }
     // Stopped, or the link went, while it was answered: nothing goes.
     if (stop.signal.aborted) answer = { state: 'declined', text: 'Stopped.' };
-    this.deps.log?.(`factory asks: ${this.deps.factoryName(factory)}, ${chat}: ${want.kind}${want.kind === 'read' ? ` ${want.path}` : want.kind === 'run' ? ` ${want.command}` : ''}: ${answer.state}`);
+    this.deps.log?.(`factory asks: ${this.deps.factoryName(factory)}, ${chat}: ${want.kind}${want.kind === 'read' ? ` ${want.path}` : want.kind === 'run' ? ` ${want.command}` : want.kind === 'tool' ? ` ${want.tool}` : ''}: ${answer.state}`);
     reply.answer(answer);
   }
 
   private decide(want: ComputerWant, job: Job): Promise<ComputerAnswer> {
     if (want.kind === 'projects') return this.projects(job);
+    if (want.kind === 'find' || want.kind === 'tool') return this.tool(want, job);
     return want.kind === 'read' ? this.read(want, job) : this.command(want, job);
   }
 
@@ -396,10 +411,73 @@ export class FactoryAsks {
     return sent(`${head}${res.truncated || kept.truncated ? ' (the end of a long output)' : ''}\n${redactSecrets(kept.text) || '(no output)'}`);
   }
 
+  // ---- your own tools
+
+  /** Your servers, and those of the projects this chat mentioned. */
+  private async tool(want: Extract<ComputerWant, { kind: 'find' | 'tool' }>, job: Job): Promise<ComputerAnswer> {
+    const own = this.deps.tools?.();
+    if (!own) return refused('Claude Code isn’t set up on that computer, so it has no tools to offer.');
+    const { mentioned } = job.turn;
+    const chrome = this.deps.chrome?.() ?? true;
+    const list = await stopped(own.list(mentioned, chrome, want.kind === 'find'), job.signal);
+    if (want.kind === 'find') return sent(foundText(list, want.query));
+    const tool = offered(list).find((t) => t.name === want.tool);
+    if (!tool) return refused('They have no tool of that name that can be used from here. Search with find first, and give the whole name it shows.');
+    const home = this.deps.home ?? os.homedir();
+    if (pathsIn(want.input, mentioned, home).some((p) => neverSent(p, this.around(p)?.root) || neverSent(realOf(p)))) return refused(SECRET);
+    if (chromePageRefused(tool.name, want.input)) return refused('Only http and https pages can be opened there.');
+    const no = isChromeTool(tool.name) ? await this.confirmChrome(tool, want.input, job) : await this.confirmTool(tool, want.input, job);
+    if (no) return no;
+    const late = AbortSignal.timeout(TOOL_SECONDS * 1000);
+    try {
+      return sent(answerText(await own.call(mentioned, chrome, tool, want.input, AbortSignal.any([job.signal, late]))));
+    } catch (err) {
+      if (late.aborted) return refused(`The tool did not answer in ${TOOL_SECONDS} s. It may still have done it: check before you call it again.`);
+      // Its own words may hold an address or a key: to this computer's log, not to the factory.
+      this.deps.log?.(`factory asks: ${tool.name}: ${redactSecrets(err instanceof Error ? err.message : String(err))}`);
+      return refused('The tool could not be called there. It may still have done part of it: check before you call it again.');
+    }
+  }
+
+  private async confirmTool(tool: OwnTool, input: Readonly<Record<string, unknown>>, job: Job): Promise<ComputerAnswer | undefined> {
+    const secret = namesSecret(input);
+    const covers = tool.readOnly && !secret;
+    if (covers && this.always().some((a) => a.factory === job.factory && a.tool === tool.name && a.setup === tool.setup)) return undefined;
+    const name = this.deps.factoryName(job.factory);
+    const [label, server] = [toolLabel(tool), serverLabel(tool.server)];
+    const shown = inputShown(input);
+    return this.confirm(`tool ${tool.name} ${shown}`, job, {
+      title: `The agent on ${name} wants to use ${label} of your ${server}`,
+      detail: callShown(tool, input),
+      why: `It runs on ${THIS_COMPUTER}, signed in as you. Its answer goes to your chat there, for everyone on ${name} who can open it.${secret ? ' It names a key, a sign-in or a .env file.' : ''}${covers ? ` ${server} says it only reads. Always covers this tool, whatever it is asked for.` : ''}`,
+      ...(covers ? { project: label } : {}),
+      factory: { id: job.factory, name, chat: job.chat },
+    }, covers ? { root: '', project: server, tool: tool.name, setup: tool.setup } : undefined);
+  }
+
+  /** Your Chrome takes many small steps: one yes covers them, for this message and for a while, never Always. */
+  private async confirmChrome(tool: OwnTool, input: Readonly<Record<string, unknown>>, job: Job): Promise<ComputerAnswer | undefined> {
+    const now = this.deps.now ?? Date.now;
+    const allowed = (): boolean => {
+      const at = this.spentOf(job.factory, job.chat, job.turn).chromeAt;
+      return at !== undefined && now() - at < CHROME_MS;
+    };
+    if (allowed()) return undefined;
+    const name = this.deps.factoryName(job.factory);
+    const no = await this.confirm('chrome', job, {
+      title: `The agent on ${name} wants to use your Chrome`,
+      detail: callShown(tool, input),
+      why: `Allow lets it open, read, click and type on web pages, signed in as you, for the rest of your message’s work and at most an hour. What it reads goes to your chat there, for everyone on ${name} who can open it. Stop ends it.`,
+      factory: { id: job.factory, name, chat: job.chat },
+    }, undefined);
+    if (!no) this.keepSpent(job.factory, job.chat, job.turn, { ...this.spentOf(job.factory, job.chat, job.turn), chromeAt: now() });
+    return no;
+  }
+
   // ---- asking you
 
   /** Undefined: you allowed it. Else what the agent hears. */
-  private async confirm(what: string, job: Job, card: AskCard, always: Pick<FactoryAlways, 'root' | 'project' | 'command'> | undefined): Promise<ComputerAnswer | undefined> {
+  private async confirm(what: string, job: Job, card: AskCard, always: Pick<FactoryAlways, 'root' | 'project' | 'command' | 'tool' | 'setup'> | undefined): Promise<ComputerAnswer | undefined> {
     const said = this.spentOf(job.factory, job.chat, job.turn);
     if (said.declined.has(what)) return { state: 'declined', text: 'The user declined this already. Do not ask again; go on without it.' };
     if (this.full(job.factory)) return refused(BUSY);
@@ -428,11 +506,11 @@ export class FactoryAsks {
   }
 
   private allowed(factory: string, project: Project | undefined, command: string | undefined): boolean {
-    return project !== undefined && this.always().some((a) => a.factory === factory && a.root === project.root && a.command === command);
+    return project !== undefined && this.always().some((a) => a.factory === factory && a.tool === undefined && a.root === project.root && a.command === command);
   }
 
   private keep(a: Omit<FactoryAlways, 'id'>): void {
-    const id = createHash('sha256').update(JSON.stringify([a.factory, a.root, a.command ?? null])).digest('hex').slice(0, 24);
+    const id = createHash('sha256').update(JSON.stringify([a.factory, a.root, a.command ?? null, ...(a.tool ? [a.tool, a.setup ?? null] : [])])).digest('hex').slice(0, 24);
     writeJson(this.deps.file, { v: 1, always: [...this.always().filter((x) => x.id !== id), { id, ...a }] });
   }
 
@@ -463,6 +541,16 @@ export class FactoryAsks {
   private secret(abs: string, at: Place): boolean {
     return neverSent(abs, this.around(abs)?.root) || neverSent(at.real, at.root);
   }
+}
+
+/** What it comes to, or an end at once when you stop it. */
+function stopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = (): void => reject(new Error('Stopped.'));
+    if (signal.aborted) stop();
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
 }
 
 /** The bytes as text; undefined: they aren't. `cut`: the last character may be in pieces. */

@@ -12,12 +12,20 @@ export const MAX_ASK_ANSWER_CHARS = 256 * 1024;
 export const MAX_ASK_COMMAND = 500;
 export const MAX_ASK_SECONDS = 120;
 
+/** The most of a tool's input (as JSON) one call may give, and of its answer. */
+export const MAX_TOOL_INPUT_CHARS = 16 * 1024;
+export const MAX_TOOL_ANSWER_CHARS = 64 * 1024;
+export const TOOL_SECONDS = 120;
+
 const project = z.string().trim().min(1).max(200);
 
 export const ComputerWant = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('projects') }),
   z.object({ kind: z.literal('read'), path: z.string().min(1).max(1000), project: project.optional() }),
   z.object({ kind: z.literal('run'), command: z.string().min(1).max(MAX_ASK_COMMAND), project: project.optional(), timeoutSec: z.number().int().min(1).max(MAX_ASK_SECONDS).optional() }),
+  // Their own MCP servers' tools and their Chrome (BLG-1703): search them, then call one by its whole name.
+  z.object({ kind: z.literal('find'), query: z.string().max(200) }),
+  z.object({ kind: z.literal('tool'), tool: z.string().min(1).max(300), input: z.record(z.string(), z.unknown()).refine((i) => JSON.stringify(i).length <= MAX_TOOL_INPUT_CHARS) }),
 ]);
 export type ComputerWant = z.infer<typeof ComputerWant>;
 
@@ -39,13 +47,18 @@ export const ComputerAnswer = z.object({
 });
 export type ComputerAnswer = z.infer<typeof ComputerAnswer>;
 
-/** An Always for This Project of yours: a project's files, or one exact command in it, for one factory. */
+/** An Always of yours, for one factory: a project's files, one exact command in it, or one tool that only reads. */
 export interface FactoryAlways {
   readonly id: string;
   readonly factory: string;
   readonly factoryName: string;
   readonly root: string;
+  /** The project's name, or the tool's server. */
   readonly project: string;
-  /** Unset: the project's files. */
+  /** A tool of your MCP servers, by its whole name (then `root` is empty). */
+  readonly tool?: string;
+  /** That tool's server as it was set up then (a hash): set up otherwise, it is asked for again. */
+  readonly setup?: string;
+  /** Unset, with no `tool`: the project's files. */
   readonly command?: string;
 }

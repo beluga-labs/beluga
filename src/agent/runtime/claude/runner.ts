@@ -36,6 +36,7 @@ import { ViewShelf } from '../../view-tools.js';
 import { runToolSuites } from '../../run-tools.js';
 import { sdkServers } from './sdk-mount.js';
 import { ownerMcpServers } from './owner-mcp.js';
+import { ClaudeOwnTools, claudeToolsSession } from './own-tools.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
 import { keepLines, trackedSpawn } from './claude-process.js';
@@ -309,6 +310,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
   const fable = new FableLimit(() => Boolean(opts.bridge.opusAtFableLimit?.()));
   // Settings' MCP list reads your saved variables as your runs do (#442).
   const mcp = opts.mcp ?? new McpConnect(claudeMcpSession(opts.claudePath, opts.signInEnv), opts.ownEnv ? { ownEnv: opts.ownEnv } : {});
+  const ownTools = new ClaudeOwnTools(claudeToolsSession(opts.claudePath, opts.signInEnv), { cwd: opts.cwd, ...(opts.ownEnv ? { ownEnv: opts.ownEnv } : {}) });
+  mcp.onSignedIn(() => ownTools.fresh());
   // Every Claude Code query running now with your servers: a sign-in that connects reaches each of them.
   const live = new Set<Query>();
   mcp.onSignedIn((name) => {
@@ -934,6 +937,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
     mcpAppCall: (projects, server, tool, args) => mcp.appCall([opts.cwd, ...projects], server, tool, args),
     mcpAppRead: (projects, server, uri) => mcp.appRead([opts.cwd, ...projects], server, uri),
     mcpSigningIn: (name) => mcp.signingIn(name),
+    ownTools,
 
     /** Ask Claude Code which models it offers (no prompt is sent). */
     async listModels() {
