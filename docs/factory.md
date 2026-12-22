@@ -863,6 +863,20 @@ An admin can also let the factory update by itself. Open **Upkeep…**, and turn
 - **Daily spend per person.** Limit what each person spends on the factory's own keys each day.
   The presets are no limit, 5, 20 or 50. Subscriptions are not counted.
 
+## When a factory stops answering
+
+If the factory's computer is on but Beluga there stopped, an admin can start it again from the app:
+
+1. Open **Settings › Your Computers**, then the factory.
+2. Click **Repair Over SSH…**. It shows while the factory is offline.
+3. Check who to sign in as, for example `admin@build-box`. Use an account that may use `sudo`, or the
+   one Beluga runs as. Beluga remembers it for next time.
+4. Click **Repair**. If SSH or `sudo` asks for a password, type it in the terminal in the sheet.
+   Beluga doesn't keep it.
+
+If an update broke off halfway, the repair puts the version from before back first. Chats, people and
+settings stay. If Beluga already runs there, it asks before it restarts it.
+
 ## Removing someone
 
 An admin can remove a member:

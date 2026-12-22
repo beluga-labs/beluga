@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
@@ -178,6 +178,17 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         updateLooks = 0;
         return { state: step.kind === 'file' ? 'sending' : 'restarting', words: step.kind === 'file' ? 'Sending beluga-server-pre-linux-x64.tar.gz…' : 'Installing the latest release; Beluga there restarts by itself.', progress: 0 };
       }
+      case 'factory.repair': {
+        // Its Beluga stopped (the demo-offline file): the terminal says what a repair does, and it's back a moment later.
+        const view = need(id);
+        if (a) {
+          setTimeout(() => {
+            rmSync(path.join(belugaHome(), DEMO_OFFLINE_FILE), { force: true });
+            onChange?.(list());
+          }, 5_000).unref?.();
+        }
+        return { host: `${view.name}.tail1234.ts.net`, command: 'echo "An update broke off halfway. Putting the version from before back..."; sleep 1; echo "Starting Beluga..."; sleep 1; echo "Beluga is running."' };
+      }
       case 'factory.task.doHere': {
         // Do It on My Mac: yours, done on this computer (the demo makes no worktree).
         joined = withTask(need(id), String(a), you);
@@ -269,7 +280,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         return { ok: true };
     }
   };
-  const list = (): FactoryView[] => (joined ? [joined] : []);
+  const list = (): FactoryView[] => (joined ? [existsSync(path.join(belugaHome(), DEMO_OFFLINE_FILE)) ? { ...joined, online: false, reconnecting: true } : joined] : []);
   return {
     list,
     ownsUpdate: true,
