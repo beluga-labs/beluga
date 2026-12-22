@@ -16,6 +16,7 @@ import type { GitHubSignIn } from './github-sign-in.js';
 import type { FactoryHealth, SignInReading } from './health.js';
 import type { FactorySetupHere } from './setup-here.js';
 import type { FactoryUpdateHere } from './update-here.js';
+import type { CleanupWorkspaces } from './upkeep-run.js';
 import { UpdateStep } from '../shared/factory-update.js';
 import { SpendBook, overWords } from './spend.js';
 import type { PressurePort } from './pressure.js';
@@ -779,7 +780,7 @@ interface SessionLike {
   readonly store: Store;
   readonly subscriptions: Subscriptions;
   readonly host: FactoryHostSide;
-  readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean; archive(id: string): Promise<boolean> };
+  readonly workspaces?: { takeOverWith(channel: string, agent: AgentRef, from: string): boolean; } & CleanupWorkspaces;
   /** Its variables (core/env-vars.ts): names read, one set at a time. */
   readonly env?: { get(projectId: string): { readonly vars: ReadonlyArray<{ readonly key: string }>; readonly dotenvKeys: readonly string[] }; setOne(projectId: string, key: string, value: string | undefined): void };
 }
@@ -933,7 +934,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
       },
     }),
   );
-  upkeepParts.startDailyUpkeep(runs, { home, dir, notify, ...(session.workspaces ? { workspaces: session.workspaces } : {}), store: session.store, inTree });
+  upkeepParts.startDailyUpkeep(runs, { home, dir, notify, ...(session.workspaces ? { workspaces: session.workspaces } : {}), store: session.store });
   attachFactoryExtension(session, runs);
   // Who runs and waits changed: members' counts and places in line reach their links (BLG-1641).
   runs.queue?.onChange(() => factoryChanged(session));
