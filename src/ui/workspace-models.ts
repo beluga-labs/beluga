@@ -252,6 +252,12 @@ export function findWorkspace(projects: readonly Project[], id: string): Workspa
   return undefined;
 }
 
+/** Where a workspace's work is: a chat's first live worktree (its agent's folder), else its own folder. */
+export function workFolderOf(projects: readonly Project[], ws: Workspace): string {
+  const tree = (ws.worktrees ?? []).map((id) => findWorkspace(projects, id)).find((w) => w?.kind === 'worktree' && !w.archived && !w.pending);
+  return tree?.path ?? ws.path;
+}
+
 /** Left / right columns on one line, right side kept visible. */
 export function split(left: Line, right: Line, width: number): Line {
   const rw = lineWidth(right);

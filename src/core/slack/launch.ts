@@ -26,8 +26,9 @@ import { existsSync } from 'node:fs';
 import { deviceId } from '../../companion/devices.js';
 import { currentAsker, runAsAsker } from '../client-context.js';
 import { machinesOf } from '../../machines/registry.js';
-import { attachFactoryExtension, hostFactoriesOf } from '../../factory/host.js';
+import { attachFactoryExtension, hostFactoriesOf, memberPolicyOf } from '../../factory/host.js';
 import type { FactorySlackHere } from './factory-mentions.js';
+import { noteTurnBy } from '../../factory/turns.js';
 import type { WhereComputer, WhereFactory } from './where.js';
 import type { MentionRef } from './protocol.js';
 
@@ -115,6 +116,10 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     follow: (chat, text, msg, ask) => {
       const ws = session.workspaces?.manager.find(chat.replace(/^ws:/, ''));
       if (!ws || ws.archived) return false;
+      // On a factory: only work this member may write in. Else their mention starts a chat of their own.
+      const asker = factory ? currentAsker() : undefined;
+      if (factory && !(asker?.kind === 'member' && memberPolicyOf(session)?.mayPostIn?.(asker.id, ws.id))) return false;
+      if (factory) noteTurnBy(session, chat);
       const id = session.askOwnClaude(text, chat);
       if (id) turns.asked(chat, id, msg, asksForReply(ask));
       return id !== undefined;
@@ -208,7 +213,7 @@ const MAX_DEPTH = 8;
 interface ReportDeps {
   readonly selfId: () => string;
   readonly linkOf: (chat: string) => string | undefined;
-  /** This Beluga is a factory: its members' threads hear the first summary only, and nothing after. */
+  /** This Beluga is a factory: nobody at it can answer the summary asked for at a chat's end, so none is. */
   readonly factory: boolean;
   /** Ask the chat's owner in Beluga, with Send / No (a card where it ended, NeedsYou and the phone). No `channel`: wherever they are. */
   readonly ask: (title: string, detail: string, channel?: string) => Promise<'yes' | 'no' | 'always'>;
@@ -267,8 +272,8 @@ const ENDED = { archived: 'The chat was archived.', deleted: 'The chat was delet
  * for a reply in words still gets one): when the work ends (a merge anywhere in the chat's family, or
  * the chat archived or deleted) Beluga asks once, "Send a summary of this chat to Slack?". On Send,
  * the AI writes the summary in the background from a copy of the chat taken then, and the bot posts
- * it, whatever happens to the chat after. On a factory nobody here can decide for the member, so the
- * first summary is all the thread hears. → stop.
+ * it, whatever happens to the chat after. On a factory nobody here can decide for the member, so it
+ * never asks at the end. → stop.
  */
 function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps: ReportDeps): () => void {
   const sent = new Set<string>();
@@ -370,7 +375,7 @@ function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps
       if (ask.first) return void queueMicrotask(() => firstSummary(chat, ask.msg, end, answer));
       void service.reactions.set(ask.msg, end);
       // A later mention that asked for a reply in words gets it; the others stay in Beluga.
-      if (end === 'done' && ask.wantsReply && !deps.factory) void service.report(chat, endReply('done', safeAnswer(answer), deps.linkOf(chat)));
+      if (end === 'done' && ask.wantsReply) void service.report(chat, endReply('done', safeAnswer(answer), deps.linkOf(chat)));
     } else if (action.type === 'approval_add') {
       waitsForYou(action.approval.channel);
     } else if (action.type === 'question_add') {

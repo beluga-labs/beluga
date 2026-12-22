@@ -1734,7 +1734,8 @@ export class Workbench {
     const existing = this.deps.terminals?.get(shellId(wsId));
     if (existing?.running) return existing;
     if (existing) this.deps.terminals?.close(shellId(wsId));
-    return this.openSession(shellId(wsId), ws, undefined, size);
+    // A chat that works in a worktree: there, as its agent does, not in the chat's own folder.
+    return this.openSession(shellId(wsId), this.manager.primaryOf(ws) ?? ws, undefined, size);
   }
 
   /**

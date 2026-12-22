@@ -507,6 +507,8 @@ export const FactoryView = z
         signIns: z.array(FactoryAgent),
         /** BLG-1646: per agent, your account there and the factory's own, with their names. An older daemon leaves it out. */
         accounts: z.array(AgentAccounts).max(3).optional(),
+        /** BLG-1746: your commit name there, whether you're signed in to GitHub there, and whether work of yours just needed that. An older factory leaves it out. */
+        git: z.object({ name: z.string().max(120).optional(), email: z.string().max(200).optional(), github: z.boolean(), needed: z.boolean().optional() }).strict().optional(),
       })
       .strict(),
     members: z.array(Member),
