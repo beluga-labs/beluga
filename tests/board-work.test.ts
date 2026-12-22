@@ -752,6 +752,19 @@ describe('work that ships from another task’s worktree (BLG-29)', () => {
     expect(board.need(t.key).status).toBe('done');
   });
 
+  it('a chat that works in worktrees of its own: the one in the task’s repo carries it, and its merge makes it Done', async () => {
+    const { store, board, work } = setup();
+    const chat = { ...ws('c1', 'chats', 'fix it all'), kind: 'chat', branch: undefined, worktrees: ['w1', 'w2'] } as unknown as Workspace;
+    store.dispatch({ type: 'projects', projects: [project('chats', 'Chats', [chat]), project('api', 'bob-api', [{ ...ws('w1', 'api', 'fix-api'), chat: 'c1' }]), project('web', 'bob-web', [{ ...ws('w2', 'web', 'fix-web'), chat: 'c1' }])] });
+    const [api, web] = ['api', 'web'].map((projectId) => board.create({ projectId, title: `Fix the ${projectId}` }, work.me()));
+    const tools = work.forRun('ws:c1', 'p-me')!.tools!;
+    for (const t of [api!, web!]) tools.update(t.key, { status: 'in_review' });
+    expect([api!, web!].map((t) => board.need(t.key).carriedBy)).toEqual(['w1', 'w2']);
+    store.dispatch({ type: 'pr', id: 'w2', pr: { number: 3, url: 'u', state: 'MERGED', title: 'Web', draft: false, checks: 'passing' } });
+    await tick();
+    expect([api!, web!].map((t) => board.need(t.key).status)).toEqual(['in_review', 'done']);
+  });
+
   it('a merge finishes the worktree’s task and what Claude moved along there, never what it only filed or mentioned', async () => {
     const { store, board, work, open } = setup();
     open(ws('w1', 'api', 'buglist'));
