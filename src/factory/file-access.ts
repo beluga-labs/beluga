@@ -16,6 +16,8 @@ import type { Workspace } from '../workspaces/types.js';
 
 export const NOT_A_SHARED_FOLDER = 'That folder isn’t one you can see on this factory: only your items’ folders, items shared with you and its projects.';
 
+export const HOLDS_A_SECRET = 'That file holds a secret, so it stays on the factory.';
+
 /** The file calls that list or search folders: only inside items and projects. */
 const LISTS = new Set(['files.browseTo', 'files.enter', 'files.loadDir', 'files.listLocal', 'files.searchNames', 'files.searchContent', 'files.setStartFolder', 'files.places']);
 
@@ -74,7 +76,7 @@ export function fileRefuses(state: Pick<DomainState, 'projects'>, c: FileCheck):
   const named = namedPaths(c.args);
   const paths = whole ? [...new Set([...named, ...named.map(realOf)])] : named;
   if (!paths.length) return undefined;
-  if (BYTES.has(c.method) && paths.some((p) => isSecretPath(p) || isNeverSent(p))) return 'That file holds a secret, so it stays on the factory.';
+  if (BYTES.has(c.method) && paths.some((p) => isSecretPath(p) || isNeverSent(p))) return HOLDS_A_SECRET;
   const items = state.projects.flatMap((p) => p.workspaces).filter((w) => w.path);
   const roots = state.projects.map((p) => p.root).filter(Boolean);
   for (const file of paths) {

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -259,5 +259,16 @@ describe('files a member may see on a factory (BLG-1664)', () => {
     expect(check(state, b, BOB, 'local.statFiles', [['/etc/passwd']])).toBe(NOT_A_SHARED_FOLDER);
     expect(check(state, b, BOB, 'machines.download.piece', ['/srv/wt/bob/link/../notes', 0])).toBe(NOT_A_SHARED_FOLDER);
     expect(check(state, b, BOB, 'local.listDirs', ['~/.ssh'])).toBe(NOT_A_SHARED_FOLDER);
+  });
+
+  it('follows a link in an item to where it leads before it gives a file’s bytes', () => {
+    const disk = mkdtempSync(path.join(os.tmpdir(), 'beluga-links-'));
+    dirs.push(disk);
+    const mine = path.join(disk, 'wt', 'bob');
+    for (const d of [mine, path.join(disk, 'home')]) mkdirSync(d, { recursive: true });
+    symlinkSync(path.join(disk, 'home'), path.join(mine, 'out'), 'junction');
+    const real = { projects: [{ id: 'p1', name: 'app', root: path.join(disk, 'app'), workspaces: [at(WB, BOB, 'bob-open', mine)] }] } as unknown as DomainState;
+    expect(check(real, b, BOB, 'machines.download.piece', [path.join(mine, 'a.md'), 0])).toBeUndefined();
+    expect(check(real, b, BOB, 'machines.download.piece', [path.join(mine, 'out', 'a.md'), 0])).toBe(NOT_A_SHARED_FOLDER);
   });
 });
