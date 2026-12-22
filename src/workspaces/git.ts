@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { dropGitLocalEnv } from '../core/git-env.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
+import { pastHalfMade } from './half-made.js';
 import { limiter } from './limit.js';
 import { withSshRoutes } from './ssh-routes.js';
 import { type Stashed, stashApply, stashDrop, stashPush } from './sync.js';
@@ -94,9 +95,13 @@ const envFor = (cwd: string, env?: Readonly<Record<string, string>>): NodeJS.Pro
 /**
  * Run git in a directory; resolves stdout, rejects with git's own message. `env`: more of git's
  * environment (GIT_INDEX_FILE…). Commands that reach a remote go over SSH where https was found not
- * to work (ssh-routes.ts).
+ * to work (ssh-routes.ts). Run again while another worktree is only half made (half-made.ts).
  */
 export function git(cwd: string, args: readonly string[], timeoutMs = 60_000, env?: Readonly<Record<string, string>>): Promise<string> {
+  return pastHalfMade(args, (a) => gitOnce(cwd, a, timeoutMs, env));
+}
+
+function gitOnce(cwd: string, args: readonly string[], timeoutMs: number, env?: Readonly<Record<string, string>>): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile('git', [...withSshRoutes(args)], { windowsHide: true, cwd, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, env: envFor(cwd, env) }, (err, stdout, stderr) => {
       if (err) reject(new GitError((stderr || err.message).trim()));
