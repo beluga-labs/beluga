@@ -14,6 +14,7 @@ import type { Live } from '../src/machines/setup.js';
 import { ModelsHere } from '../src/machines/models-here.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { localModels } from '../src/shared/local-endpoints.js';
+import { waitFor } from './helpers.js';
 
 const KEY = 'sk-lucebox-secret-0123456789';
 const ADMIN = 'a'.repeat(64);
@@ -99,6 +100,42 @@ describe('a factory finds its model servers by itself', () => {
     expect(await d.addServer(extra)).toMatchObject({ port: extra, named: true, models: ['gemma-4'] });
     // A new look (a restart) still looks there.
     expect(await new ModelDiscovery({ dir, keys: new ProjectEnv(dir), ports: [] }).refresh()).toHaveLength(1);
+  });
+});
+
+describe('a model server too busy to answer (BLG-1724)', () => {
+  /** Answers with `models` only when `quick()`; else stays silent until the look gives up. */
+  const busy = (quick: () => boolean) => async (_url: string, init: { readonly signal: AbortSignal }) => {
+    if (!quick()) await new Promise((_r, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+    return { status: 200, json: async () => ({ data: [{ id: 'gemma-4' }] }) };
+  };
+
+  it('is asked again soon after a silent start, and its models are told', async () => {
+    let asked = 0;
+    let told = 0;
+    const dir = path.join(root, 'factory');
+    const d = new ModelDiscovery({ dir, keys: new ProjectEnv(dir), ports: [8000], ollamaPort: 1, timeoutMs: 20, againMs: [20, 20], fetch: busy(() => ++asked > 2), onChange: () => void told++ }).start();
+    try {
+      await waitFor(() => d.servers().length === 1, 3_000);
+      expect(told).toBe(1);
+      // Answered: no more looks until the usual one.
+      await new Promise((r) => setTimeout(r, 100));
+      expect(asked).toBe(3);
+    } finally {
+      d.stop();
+    }
+  });
+
+  it('keeps its models while it is silent, and loses them once nothing listens there', async () => {
+    let state: 'up' | 'silent' | 'gone' = 'up';
+    const answer = busy(() => state === 'up');
+    const dir = path.join(root, 'factory');
+    const d = new ModelDiscovery({ dir, keys: new ProjectEnv(dir), ports: [8000], ollamaPort: 1, timeoutMs: 20, fetch: async (url, init) => (state === 'gone' ? Promise.reject(new Error('ECONNREFUSED')) : answer(url, init)) });
+    await d.refresh();
+    state = 'silent';
+    expect(await d.refresh()).toMatchObject([{ port: 8000, models: ['gemma-4'] }]);
+    state = 'gone';
+    expect(await d.refresh()).toEqual([]);
   });
 });
 

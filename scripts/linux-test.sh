@@ -201,6 +201,8 @@ exec docker run --rm \
       npm ci --no-audit --no-fund --loglevel=error
       echo "$want" > node_modules/.lock-sha
     fi
+    # The patch can change while package-lock.json does not: applied to the volume each time (once each).
+    node scripts/patch-hyperdht.mjs
     echo "Linux $(uname -r), node $(node -v)"
     npx vitest run "$@"
   ' sh "$@"

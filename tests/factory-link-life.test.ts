@@ -101,6 +101,51 @@ describe('a member’s factory link over time', () => {
     link.close();
   });
 
+  it('sends a call that only reads again after a drop; one that changes something says it may have run (BLG-1724)', async () => {
+    let silent = true;
+    const far = fakeFactory(() => ({ ok: true, value: 'answer' }));
+    const link = new FactoryLink({ open: far.open, version: '0.9.0', onView: () => undefined, backoffMs: [1_000] });
+    const ready = link.ready();
+    await vi.advanceTimersByTimeAsync(0);
+    await ready;
+    // Both reach the link, and it drops before either answer.
+    const first = far.sockets[0]!;
+    const send = first.send.bind(first);
+    const lost: string[] = [];
+    first.send = (text: string) => {
+      const f = parseClientFrame(text);
+      if (silent && f?.t === 'call') lost.push(f.method);
+      else send(text);
+    };
+    const read = link.call('factory.queue.list', []);
+    const change = link.call('factory.claim', []).catch((err: Error) => err.message);
+    expect(lost).toEqual(['factory.queue.list', 'factory.claim']);
+    silent = false;
+    first.terminate();
+    expect(await change).toMatch(/may have run there/);
+    await vi.advanceTimersByTimeAsync(1_300);
+    expect(await read).toBe('answer');
+    expect(far.sent.filter((f) => f.t === 'call').map((f) => (f as { method: string }).method)).toEqual(['factory.queue.list']);
+    link.close();
+  });
+
+  it('a read whose link never comes back still ends at its own time limit', async () => {
+    const far = fakeFactory(() => ({ ok: true }));
+    let up = true;
+    const open = (): ReturnType<typeof far.open> => (up ? far.open() : Promise.reject(new Error('unreachable')));
+    const link = new FactoryLink({ open, version: '0.9.0', onView: () => undefined, backoffMs: [1_000] });
+    const ready = link.ready();
+    await vi.advanceTimersByTimeAsync(0);
+    await ready;
+    far.sockets[0]!.send = () => undefined;
+    const read = link.call('factory.queue.list', [], 5_000).catch((err: Error) => err.message);
+    up = false;
+    far.sockets[0]!.terminate();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await read).toMatch(/didn’t answer in time/);
+    link.close();
+  });
+
   it('waits past the usual limit for a call given longer (a command run there)', async () => {
     const far = fakeFactory(() => ({ ok: true }));
     const link = new FactoryLink({ open: far.open, version: '0.9.0', onView: () => undefined });
