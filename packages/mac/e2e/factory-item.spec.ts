@@ -88,10 +88,20 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   await expect(menu.locator('[data-checked]')).toContainText('build-box');
   await page.screenshot({ path: shot('04-place-chip') });
   await menu.getByRole('menuitem').nth(1).click();
+  // The pick moves nothing (BLG-1721): it waits for the next message, and can be undone.
+  await expect(page.getByText('with your next message', { exact: true })).toBeVisible();
+  await page.screenshot({ path: shot('04-place-picked') });
+  await page.getByRole('button', { name: 'Stay on build-box' }).click();
+  await expect(page.getByText('with your next message', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('main').getByText(/Continued here from build-box/)).toHaveCount(0);
+  await chip.click();
+  await menu.getByRole('menuitem').nth(1).click();
+  await page.locator('textarea:not(.xterm-helper-textarea)').fill('and rollbacks?');
+  await page.keyboard.press('Enter');
   // It goes on there as a chat of This Mac's, all it said with it, and its chip offers the factory with Runs With.
-  await expect(page.locator('main button[data-runs-on="here"]')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('main').getByText(/Continued here from build-box/)).toBeVisible();
-  await page.locator('main button[data-runs-on="here"]').click();
+  await expect(page.getByRole('main').getByText(/Continued here from build-box/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('main').getByText('and rollbacks?')).toBeVisible();
+  await page.locator('main').getByRole('button', { name: /^Runs on This/ }).click();
   await page.getByRole('menuitem', { name: /^build-box/ }).first().hover();
   await expect(page.getByRole('menuitem', { name: /My Claude/ })).toBeVisible();
   await page.screenshot({ path: shot('05-place-chip-here') });

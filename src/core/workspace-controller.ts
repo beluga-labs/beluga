@@ -1242,7 +1242,7 @@ export class WorkspaceController {
     if (syncMain) this.syncRuns.delete(ws.id);
     // A conversation that picked no agent runs on yours (the project's own, else Settings' default).
     const agent = ws.agent ?? this.followedAgent(at.id);
-    const runtime = agent?.runtime ?? this.deps.defaultRuntime?.() ?? SESSION_RUNTIME_DEFAULT;
+    const runtime = this.localRuntimeOf?.(channel) ?? agent?.runtime ?? this.deps.defaultRuntime?.() ?? SESSION_RUNTIME_DEFAULT;
     // A chat's other worktrees; an epic's worktree: its sub-tasks' worktrees in other repos too (BLG-561), still there.
     const also = [...worktrees.slice(1).map((w) => w.path), ...(at.kind === 'worktree' && !at.askOnly ? this.alsoIn(at.id).filter((dir) => existsSync(dir)) : [])];
     // Claude Code files a conversation under the folder it ran in: one whose folder changed goes along.
@@ -1380,18 +1380,35 @@ export class WorkspaceController {
    */
   withCarry(channel: string, message: string, requestId?: string): string {
     const ws = this.inChannel(channel);
-    if (!ws?.carryFrom) return message;
+    if (!ws) return message;
+    // On a factory, Runs With went from a local model to a sign-in: its agent can't resume that session, so it gets the conversation.
+    const lost = this.localRuntimeOf !== undefined && Boolean(ws.sessionId) && !resumeFor(ws, this.runtimeIn(ws.id)).resume;
+    const from = ws.carryFrom ?? (lost ? 'the agent that worked here before' : undefined);
+    if (!from) return message;
     const moved = ws.movedSession;
     this.deps.manager.setCarry(ws.id, undefined);
     // Its session came along from the other computer and the agent here resumes it: only where it is now is news.
     if (moved && moved.session === ws.sessionId && resumeFor(ws, this.runtimeIn(ws.id)).resume) return movedPrompt(ws.continuedFrom ?? 'another computer', moved.dir, ws.sessionDir ?? ws.path, message);
     const log = this.deps.store.getState().log.filter((l) => !(requestId && l.type === 'chat' && l.request === requestId));
     const transcript = ws.continuedFrom ? transcriptOf(log, channel, MOVED_TRANSCRIPT.items, MOVED_TRANSCRIPT.chars) : transcriptOf(log, channel);
-    return transcript ? carriedPrompt(ws.carryFrom, transcript, message) : message;
+    return transcript ? carriedPrompt(from, transcript, message) : message;
   }
 
-  /** The runtime a workspace's conversation runs on (its pick, else yours, else the daemon's own). */
+  /** On a factory: the runtime of a conversation that runs on one of its local models (undefined: it doesn't). */
+  private localRuntimeOf?: (channel: string) => string | undefined;
+
+  /**
+   * Which conversations a factory runs on a local model, whatever agent they name. Their sessions are
+   * kept as that runtime's: Claude can't resume one (it would ask Anthropic for the local model).
+   */
+  attachLocalRuntimes(of: ((channel: string) => string | undefined) | undefined): void {
+    this.localRuntimeOf = of;
+  }
+
+  /** The runtime a workspace's conversation runs on (a factory's local model, its pick, else yours, else the daemon's own). */
   private runtimeIn(wsId: string): string {
+    const local = this.localRuntimeOf?.(`${WS_PREFIX}${wsId}`);
+    if (local) return local;
     const ws = this.deps.manager.find(wsId);
     return (ws?.agent ?? this.followedAgent(wsId))?.runtime ?? this.deps.defaultRuntime?.() ?? SESSION_RUNTIME_DEFAULT;
   }

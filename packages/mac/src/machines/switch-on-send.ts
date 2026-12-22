@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { continueOn } from '@beluga/machines/move.js';
+import { type ContinueOnInput, continueOn } from '@beluga/machines/move.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { useBeluga, useMachine } from '../lib/beluga.js';
 import { type HeldTarget, type MoveTarget, openMoved, useMoveTargets } from './move-targets.js';
@@ -7,7 +7,7 @@ import { carryImages } from './carry-images.js';
 import { noteStarted } from './started.js';
 
 /**
- * Runs on, in a worktree that has started (BLG-1413): picking another computer (or This Mac) moves
+ * Runs on, in a worktree that has started (BLG-1413) or a chat (BLG-1721): picking another computer (or This Mac) moves
  * nothing yet. The chip shows the pick and can be undone; your next message runs Continue On to it
  * (src/machines/move.ts: its branch, changes not committed, scratch folder and conversation) and
  * then goes to its agent there, so the conversation goes on where you picked. While its agent is
@@ -24,6 +24,8 @@ export interface WorktreeSwitch {
   readonly to: SwitchTo;
   /** picked: waits for Send; waiting: its agent's turn first; moving: on its way; failed: it stayed. */
   readonly phase: 'picked' | 'waiting' | 'moving' | 'failed';
+  /** Going to a factory: Open or Private there, and what it runs with. */
+  readonly arrive?: ContinueOnInput['arrive'];
   /** The step it's on ("Sending beluga/x…"), or why it failed. */
   readonly words?: string;
 }
@@ -44,7 +46,10 @@ function put(key: string, next: WorktreeSwitch | undefined): void {
   for (const l of [...listeners]) l();
 }
 
-const toOf = (t: MoveTarget): SwitchTo => t.machine?.id ?? SWITCH_HERE;
+/** A worktree or a chat, anywhere. A thread's chat goes with the chat that started it. */
+export const canMove = (ws: Workspace): boolean => !ws.archived && (ws.kind === 'worktree' ? Boolean(ws.branch) : ws.kind === 'chat' && !ws.thread);
+
+export const toOf = (t: MoveTarget): SwitchTo => t.machine?.id ?? SWITCH_HERE;
 
 export interface SwitchControl {
   readonly pending: WorktreeSwitch | undefined;
@@ -56,25 +61,25 @@ export interface SwitchControl {
   readonly fromName: string;
   /** The computer it's picked for (none: not picked, or gone from the list). */
   readonly target: MoveTarget | undefined;
-  readonly pick: (to: SwitchTo) => void;
+  readonly pick: (to: SwitchTo, arrive?: ContinueOnInput['arrive']) => void;
   readonly undo: () => void;
   /** Send with a pick waiting: the move, then `text` to its agent there. False: no pick, send as usual. */
   readonly send: (text: string, putBack: (text: string) => void) => boolean;
 }
 
-/** The pick for a started worktree on this pane, and the move it makes on Send. */
+/** The pick for a started worktree, or a chat, on this pane, and the move it makes on Send. */
 export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | undefined {
   const { home } = useBeluga();
   const machine = useMachine();
   const where = useMoveTargets();
   const key = ws ? keyOf(machine, ws.id) : '';
   const pending = useSyncExternalStore(subscribe, () => (key ? switches[key] : undefined));
-  if (!ws || where.none || ws.kind !== 'worktree' || !ws.branch || ws.archived) return undefined;
+  if (!ws || where.none || !canMove(ws)) return undefined;
   const targets = [...where.targets, ...where.asleep];
   const target = pending ? targets.find((t) => toOf(t) === pending.to) : undefined;
 
-  const run = async (picked: MoveTarget, text: string, putBack: (text: string) => void): Promise<void> => {
-    const at = (phase: WorktreeSwitch['phase'], words?: string): void => put(key, { to: toOf(picked), phase, ...(words ? { words } : {}) });
+  const run = async (picked: MoveTarget, arrive: ContinueOnInput['arrive'], text: string, putBack: (text: string) => void): Promise<void> => {
+    const at = (phase: WorktreeSwitch['phase'], words?: string): void => put(key, { to: toOf(picked), phase, ...(arrive ? { arrive } : {}), ...(words ? { words } : {}) });
     at('moving', picked.asleep ? `Waking ${picked.place.name}…` : undefined);
     let t = picked;
     let to: Awaited<ReturnType<typeof where.clientFor>>;
@@ -91,6 +96,7 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
         toPlace: t.place,
         projectThere: (project) => where.projectOn(t, to, project, (words) => at('moving', words)),
         wait: true,
+        ...(arrive ? { arrive } : {}),
         onStep: (words) => at('moving', words),
         // Said after its step: the chip says it waits for the turn.
         onWaiting: () => at('waiting'),
@@ -120,7 +126,7 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
     fromName: where.from.name,
     target,
     // Picking where it is now (or a computer no longer there) takes the pick back.
-    pick: (to) => put(key, targets.some((t) => toOf(t) === to) ? { to, phase: 'picked' } : undefined),
+    pick: (to, arrive) => put(key, targets.some((t) => toOf(t) === to) ? { to, phase: 'picked', ...(arrive ? { arrive } : {}) } : undefined),
     undo: () => put(key, undefined),
     send: (text, putBack) => {
       if (!pending) return false;
@@ -133,7 +139,7 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
       }
       // On its way: this message waits in the box, for the worktree where it lands.
       if (pending.phase === 'moving' || pending.phase === 'waiting') putBack(text);
-      else void run(target, text, putBack);
+      else void run(target, pending.arrive, text, putBack);
       return true;
     },
   };

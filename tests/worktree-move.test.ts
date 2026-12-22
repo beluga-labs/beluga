@@ -382,6 +382,27 @@ describe('Continue On another computer (BLG-808)', () => {
 
 /** The same with the real workspaces on both ends: what the next message starts its agent with. */
 describe('the next message after a move (BLG-1694)', () => {
+  it('on a factory, keeps a local model’s session as its own: the same model resumes it, Claude gets the conversation', async () => {
+    const box = await real('box');
+    try {
+      const chat = (await box.c.newChat('chats', 'deploys', undefined, { quiet: true }))!;
+      const channel = `ws:${chat.id}`;
+      let runtime: string | undefined = 'local';
+      box.c.attachLocalRuntimes(() => runtime);
+      box.c.place(channel)!.onSession('sess-9');
+      expect(box.c.manager.find(chat.id)?.sessionRuntime).toBe('local');
+      expect(box.c.place(channel)?.resume).toBe('sess-9');
+      expect(box.c.withCarry(channel, 'go on')).toBe('go on');
+      box.c.ensureLoaded(chat.id);
+      box.store.dispatch({ type: 'history', channel, items: [{ id: 'h1', type: 'chat', channel, from: 'box', name: 'Kay', text: 'how do deploys work', ts: 1, byAgent: false }] });
+      runtime = undefined;
+      expect(box.c.place(channel)?.resume).toBeUndefined();
+      expect(box.c.withCarry(channel, 'go on')).toContain('how do deploys work');
+    } finally {
+      box.c.stop?.();
+    }
+  });
+
   const real = async (name: string) => {
     const home = mkdtempSync(path.join(tmpdir(), `move-real-${name}-`));
     dirs.push(home);
@@ -398,13 +419,13 @@ describe('the next message after a move (BLG-1694)', () => {
     const box = await real('box');
     const mac = await real('mac');
     try {
-      const land = async (): Promise<string> => {
+      const land = async (agent?: { runtime: string; model: string; label: string }): Promise<string> => {
         const chat = (await box.c.newChat('chats', 'deploys', undefined, { quiet: true }))!;
         const session = path.join(box.home, 'claude', 'projects', encodeProjectDir(chat.path), 'sess-9.jsonl');
         mkdirSync(path.dirname(session), { recursive: true });
         writeFileSync(session, '{}\n');
         box.c.manager.rememberSession(chat.id, 'sess-9', 'claude', chat.path);
-        box.c.manager.saveHistory(chat.id, [{ id: 'h1', type: 'chat', channel: `ws:${chat.id}`, from: 'box', name: 'Kay', text: 'how do deploys work', ts: 1, byAgent: false }]);
+        box.c.manager.saveHistory(chat.id, [{ id: 'h1', type: 'chat', channel: `ws:${chat.id}`, from: 'box', name: 'Kay', text: 'how do deploys work', ts: 1, byAgent: false }, ...(agent ? [{ id: 'h2', type: 'agent' as const, channel: `ws:${chat.id}`, owner: 'box', requestId: 'r1', status: 'done' as const, steps: [], subagents: [], text: 'With a script.', ts: 2, agent }] : [])]);
         const packed = await box.mover.packOut(chat.id, { to: 'mac' });
         for (let n = 0; n < packed.chunks; n++) mac.mover.receive(packed.token, n, packed.chunks, box.mover.chunk(packed.token, n));
         const id = await mac.mover.landIn(packed.token, 'chats', 'box');
@@ -422,6 +443,11 @@ describe('the next message after a move (BLG-1694)', () => {
       mac.c.manager.setAgent(other, { runtime: 'codex' } as never);
       expect(mac.c.place(`ws:${other}`)?.resume).toBeUndefined();
       expect(mac.c.withCarry(`ws:${other}`, 'go on')).toContain('how do deploys work');
+
+      // A factory's local model answered last: Claude here never resumes that session (it would ask Anthropic for the model).
+      const local = await land({ runtime: 'local', model: 'deepseek-v4.1-flash', label: 'Lucebox' });
+      expect(mac.c.place(`ws:${local}`)?.resume).toBeUndefined();
+      expect(mac.c.withCarry(`ws:${local}`, 'go on')).toContain('how do deploys work');
     } finally {
       box.c.stop();
       mac.c.stop();

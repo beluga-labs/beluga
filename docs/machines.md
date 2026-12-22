@@ -390,6 +390,8 @@ used going first). Secrets are never kept or copied. Forgetting a computer clear
   got ready there if needed, the .env is asked about as for any new worktree, and the old one is
   archived once the new one is there (**Continued on …** in its details). Your next message there
   picks up the conversation.
+- **A chat's place chip** works the same way: a pick moves nothing until your next message, and its ✕
+  takes the pick back. **⋯ › Continue On ▸** moves the chat at once.
 - **A plan's ⋯ › Move To ▸** moves it between milestones (**Pause and Move** while something runs in
   it). Its worktrees' changes not committed and scratch files go along as they are, never committed
   for you: each milestone's next agent there finds them in its new worktree (a patch that no longer

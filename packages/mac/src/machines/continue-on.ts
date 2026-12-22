@@ -7,6 +7,7 @@ import { openSheet } from '../lib/sheets.js';
 import { type MoveTarget, openMoved, useMoveTargets } from './move-targets.js';
 import { continueOnInput, continueRows, factoryOf } from './move-targets-model.js';
 import { noteStarted } from './started.js';
+import { canMove } from './switch-on-send.js';
 import { placeMark } from './MachineMark.js';
 import { upFirst } from '../lib/os-words.js';
 import { useOwnerWhy } from '../factory/item/use-factory-item.js';
@@ -19,18 +20,16 @@ import { keepPick, readPick } from '../factory/item/runs-with-pick.js';
  * conversation go there, its .env is asked about as for any new worktree, and the old one is
  * archived once the new one is there; while its agent works, it waits for the turn. A chat with no
  * worktree goes the same way (BLG-1694). The composer's place chip has the same menu for a chat
- * (chat/PlaceChip.tsx); a worktree's moves with your next message (switch-on-send.ts).
- * `busy`: its agent is known to be at work, so a pick waits for its turn without asking.
+ * (chat/PlaceChip.tsx), with `onPick`: a pick there moves nothing until your next message, as a
+ * worktree's does (switch-on-send.ts).
  */
-export function useContinueOn(ws: Workspace | undefined, { busy = false }: { readonly busy?: boolean } = {}): ActionItem | undefined {
+export function useContinueOn(ws: Workspace | undefined, { onPick }: { readonly onPick?: (target: MoveTarget, arrive?: ContinueOnInput['arrive']) => void } = {}): ActionItem | undefined {
   const { home } = useBeluga();
   const where = useMoveTargets();
   // On a factory: only its owner, whom they let in, or an admin moves it away (BLG-1572), shown disabled with why.
   const moveRule = useOwnerWhy('move');
   const factories = useFactories();
-  // A worktree or a chat, anywhere. A thread's chat goes with the chat that started it.
-  const movable = ws?.kind === 'worktree' ? Boolean(ws.branch) : ws?.kind === 'chat' && !ws.thread;
-  if (!ws || where.none || !movable || ws.archived) return undefined;
+  if (!ws || where.none || !canMove(ws)) return undefined;
   const name = ws.name;
   const goes = ws.kind === 'worktree' ? 'its branch, changes and conversation' : 'its conversation and files';
 
@@ -52,8 +51,7 @@ export function useContinueOn(ws: Workspace | undefined, { busy = false }: { rea
     }
   };
 
-  const wait = busy ? { wait: true } : {};
-  const later: { readonly hint?: string } = busy ? { hint: 'After this turn' } : {};
+  const choose = (target: MoveTarget, arrive?: ContinueOnInput['arrive']): void => (onPick ? onPick(target, arrive) : void go(target, arrive ? { arrive } : {}));
 
   return {
     label: 'Continue On',
@@ -62,21 +60,21 @@ export function useContinueOn(ws: Workspace | undefined, { busy = false }: { rea
     disabled: !where.targets.length || Boolean(moveRule.why),
     submenu: continueRows(where.targets, factories, readPick).map((row): ActionItem => {
       const mark = placeMark(row.target.machine);
-      if (!row.choices || !row.access) return { label: row.label, mark, ...later, onSelect: () => void go(row.target, wait) };
+      if (!row.choices || !row.access) return { label: row.label, mark, onSelect: () => choose(row.target) };
       const access = row.access;
       const factory = factoryOf(row.target, factories);
       // Step 3 (docs/factory.md): what it runs with there; the pick is kept as your default on that factory.
       return {
         label: row.label,
         mark,
-        ...(row.hint || busy ? { hint: [later.hint, row.hint].filter(Boolean).join('. ') } : {}),
+        ...(row.hint ? { hint: row.hint } : {}),
         submenu: row.choices.map((c) => ({
           label: c.label,
           ...(c.why ? { hint: c.why, disabled: true } : {}),
           checked: c.picked,
           onSelect: () => {
             if (factory) keepPick(factory.id, c.key);
-            void go(row.target, { ...wait, arrive: { access, runsWith: c.runsWith } });
+            choose(row.target, { access, runsWith: c.runsWith });
           },
         })),
         onSelect: () => undefined,
