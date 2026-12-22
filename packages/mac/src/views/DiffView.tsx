@@ -349,8 +349,10 @@ export function DiffView() {
         <div className={cx(s.code, mode === 'file' && s.asFile, 'selectable')} tabIndex={0} aria-label={mode === 'file' ? 'The file' : 'The changes'}>
           {mode === 'file' && at ? (
             <ChangedFileView at={at} variant="focus" wrap={false} />
-          ) : !review.diff ? (
+          ) : review.diff === undefined ? (
             <div className={s.loadingDiff}>Loading the diff…</div>
+          ) : !lines.length ? (
+            <div className={s.loadingDiff}>{review.diff || 'No differences in the text.'}</div>
           ) : mode === 'unified' ? (
             <UnifiedDiff lines={lines} comments={comments} />
           ) : (
