@@ -539,7 +539,8 @@ itself, terminals included; nothing to reload.
 - **Your phone** lists the messages that wait, on Home, each with **Cancel**.
 
 A link that drops while you work doesn't freeze anything: the toolbar says **Reconnecting**, and the
-app dials again by itself.
+app dials again by itself. What it was reading is asked again once the link is back. Something you
+did in that moment says **It may have run there**: check before you do it again.
 
 ## Your account
 

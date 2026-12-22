@@ -1,10 +1,12 @@
 import type { WebSocket } from 'ws';
 import { COMPUTER_CAPS, type ClientFrame, type DaemonFrame, IPC_VERSION, encodeFrame, parseClientFrame, parseDaemonFrame, webUrl } from '../ipc/protocol.js';
+import { dialWhy } from '../companion/dial.js';
 import type { MessageSocket } from '../net/transport.js';
 import type { BringProject } from '../shared/bring.js';
 import type { EnvOffer } from '../shared/env-send.js';
 import type { PlaceMention } from '../shared/place-mentions.js';
 import type { TextRange } from '../shared/text-range.js';
+import { mayHaveRun, safeToRepeat } from '../ipc/repeat-safe.js';
 import type { StateCache } from './cache.js';
 import { FRESH_MS, type FileCache, type RangeAsk, rangeAsk } from './files.js';
 import type { Machines } from './machines.js';
@@ -19,7 +21,8 @@ import { type MachineOutbox, WAITS } from './outbox.js';
  *
  * When the link drops, the screen stays open: the door dials again with backoff, says hello again,
  * hands the screen the fresh state as a snapshot and re-attaches its terminals and attention, so it
- * catches up by itself. Calls made while it's down are answered at once with why, except a message
+ * catches up by itself. A call the drop cut off goes again once it's back when it only reads, else it
+ * says it may have run (BLG-1724). Calls made while it's down are answered at once with why, except a message
  * (outbox.ts WAITS, BLG-1333): it waits in the outbox and sends itself, in order, at the next welcome. A computer that
  * forgot this app, or speaks another protocol, closes the screen with its reason.
  *
@@ -43,6 +46,8 @@ const MAKES_WORKTREE = new Set(['workspaces.startWorktree', 'workspaces.newWorkt
 /** The app daemon's own calls on a link carry this id prefix; their answers never reach the screen. */
 const OWN_CALL = 'door:';
 const OWN_CALL_MS = 30_000;
+/** How long a read cut off by a drop waits for the link to come back. */
+const AGAIN_MS = 30_000;
 
 export interface DoorOptions {
   /** Waits between tries after the link drops (tests make them short). */
@@ -191,14 +196,19 @@ class MachineScreen {
   /** Terminals the screen shows → whether it asked for flow control (BLG-963), to attach again the same way. */
   private readonly terms = new Map<string, boolean>();
   private attention?: string;
-  /** Calls sent and not yet answered (failed at once when the link drops), with their method. */
-  private readonly inflight = new Map<string, string>();
+  /** Calls sent and not yet answered. */
+  private readonly inflight = new Map<string, CallFrame>();
+  /** Reads a drop cut off, sent again at the next welcome, or failed when none comes in time. */
+  private again: CallFrame[] = [];
+  /** The same, of this app's own calls: their ids (each keeps its own time limit). */
+  private readonly againOwn = new Set<string>();
+  private againTimer?: NodeJS.Timeout;
   /** files.readRange calls sent, by id: what to keep their answer as. */
   private readonly ranges = new Map<string, RangeAsk>();
   /** The screen's ping ids sent on this link, oldest first (BLG-1467): one link loses no frames, so its pongs come in order, id or not. */
   private readonly pings: string[] = [];
   /** This app's own calls (call()), by id. */
-  private readonly own = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+  private readonly own = new Map<string, { frame: CallFrame; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private ownSeq = 0;
   /** A message waiting to be sent with its projects: every call after it (a Stop too) goes after it, in order. */
   private saying?: Promise<void>;
@@ -254,7 +264,7 @@ class MachineScreen {
         socket.send(encodeFrame(hello));
       },
       (err: unknown) => {
-        this.opts.log?.(`machines: couldn't reach ${this.name}: ${err instanceof Error ? err.message : String(err)}`);
+        this.opts.log?.(`machines: couldn't reach ${this.name}: ${err instanceof Error ? err.message : String(err)}${dialWhy(err)}`);
         this.retry();
       },
     );
@@ -271,6 +281,7 @@ class MachineScreen {
     else if (frame.t === 'action') this.opts.states?.apply(this.machineId, frame.seq, frame.action);
     if (frame.t === 'welcome') {
       this.attempt = 0;
+      this.sendAgain();
       // What waited for it goes now, in order (BLG-1333).
       queueMicrotask(() => this.sendWaiting());
       if (!this.welcomed) {
@@ -297,7 +308,7 @@ class MachineScreen {
         else own.reject(new Error(frame.error ?? 'It failed'));
         return;
       }
-      const method = this.inflight.get(frame.id);
+      const method = this.inflight.get(frame.id)?.method;
       this.inflight.delete(frame.id);
       const range = this.ranges.get(frame.id);
       this.ranges.delete(frame.id);
@@ -395,7 +406,7 @@ class MachineScreen {
     if (frame.t === 'call') {
       // A screen's id can't pass for one of this app's own.
       if (frame.id.startsWith(OWN_CALL)) return this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: 'That call id is taken' }));
-      this.inflight.set(frame.id, frame.method);
+      this.inflight.set(frame.id, frame);
       this.noteSaid(frame.id, frame.method, frame.args);
     }
     link.send(text);
@@ -489,14 +500,16 @@ class MachineScreen {
         reject(new Error(`${this.name} didn’t answer in time`));
       }, OWN_CALL_MS);
       timer.unref();
-      this.own.set(id, { resolve, reject, timer });
+      const frame: CallFrame = { t: 'call', id, method, args: [...args] };
+      this.own.set(id, { frame, resolve, reject, timer });
       this.noteSaid(id, method, args);
-      link.send(encodeFrame({ t: 'call', id, method, args: [...args] }));
+      link.send(encodeFrame(frame));
     });
   }
 
-  private failOwn(error: string): void {
+  private failOwn(error: string, which: (own: { readonly frame: CallFrame }) => boolean = () => true): void {
     for (const [id, own] of this.own) {
+      if (!which(own)) continue;
       clearTimeout(own.timer);
       own.reject(new Error(error));
       this.own.delete(id);
@@ -510,12 +523,40 @@ class MachineScreen {
     // Pings on the dropped link get no pong: the screen sees them wait, and they can't answer later ones.
     this.pings.length = 0;
     this.starting.clear();
-    for (const id of this.inflight.keys()) this.toScreen(encodeFrame({ t: 'result', id, ok: false, error: `The link to ${this.name} dropped before it answered; try again` }));
+    const cut = [...this.inflight.values()];
     this.inflight.clear();
-    this.failOwn(`The link to ${this.name} dropped before it answered`);
+    this.failOwn(mayHaveRun(this.name), (own) => !safeToRepeat(own.frame.method));
+    for (const id of this.own.keys()) this.againOwn.add(id);
+    this.again.push(...cut.filter((f) => safeToRepeat(f.method)));
+    for (const f of cut) if (!safeToRepeat(f.method)) this.toScreen(encodeFrame({ t: 'result', id: f.id, ok: false, error: mayHaveRun(this.name) }));
     if (this.closed) return;
+    if (this.again.length && !this.againTimer) {
+      this.againTimer = setTimeout(() => this.dropAgain(), AGAIN_MS);
+      this.againTimer.unref();
+    }
     if (FINAL.has(code)) return this.end(code, code === 4010 ? `${this.name} forgot this app, or this app forgot it` : code === 4004 ? `${this.name} speaks another version of Beluga` : `${this.name} turned this app away`);
     this.retry();
+  }
+
+  /** The reads a drop cut off, on the new link. */
+  private sendAgain(): void {
+    clearTimeout(this.againTimer);
+    this.againTimer = undefined;
+    for (const f of this.again.splice(0)) {
+      this.inflight.set(f.id, f);
+      this.link?.send(encodeFrame(f));
+    }
+    for (const id of this.againOwn) {
+      const own = this.own.get(id);
+      if (own) this.link?.send(encodeFrame(own.frame));
+    }
+    this.againOwn.clear();
+  }
+
+  /** The link didn't come back in time: they did nothing there, so asking again is fine. */
+  private dropAgain(): void {
+    this.againTimer = undefined;
+    for (const f of this.again.splice(0)) this.toScreen(encodeFrame({ t: 'result', id: f.id, ok: false, error: `${this.name} can’t be reached right now; Beluga keeps trying` }));
   }
 
   private retry(): void {
@@ -537,6 +578,7 @@ class MachineScreen {
     if (this.closed) return;
     this.closed = true;
     clearTimeout(this.timer);
+    clearTimeout(this.againTimer);
     this.failOwn(`${this.name} closed`);
     const link = this.link;
     const close = (): void => {
