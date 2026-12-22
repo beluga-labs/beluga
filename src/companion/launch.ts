@@ -44,6 +44,7 @@ import { demoMachines } from '../machines/demo.js';
 import { attachFactoryHost, attachMemberPolicy, factoryChanged, factoryExtensionOf } from '../factory/host.js';
 import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
+import { memberPortsOf } from '../factory/member-ports.js';
 import { runnerPorts } from '../shared/factory-models.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
 import { lockedNow } from '../factory/lock.js';
@@ -380,8 +381,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     // Be Me While My Devices Sleep: a synced setting, so every device of yours agrees (BLG-1440).
     setStandby: (ids) => opts.session.setPrefs({ standbyComputers: [...ids] }),
     keyChanged: ({ joined }) => restartNetwork(joined),
-    // A member's models link opens only the factory's own local runners' ports (BLG-1626).
-    ...(!opts.demo && isFactory(dir) ? { factory: { ...lazyPort(() => factory), modelPorts: () => new Set(runnerPorts(factoryExtensionOf(opts.session)?.runnerList?.() ?? []).map((p) => p.port)), modelConnect: (port: number) => factoryExtensionOf(opts.session)?.memberModelConnect?.(port) ?? netConnect(port, '127.0.0.1') } } : {}),
+    // A member's tunnels link opens only the factory's own local runners' ports (BLG-1626) and their own work's dev servers (BLG-1702).
+    ...(!opts.demo && isFactory(dir) ? { factory: { ...lazyPort(() => factory), memberPort: (peer: string, port: number) => memberPortsOf(opts.session).reach(peer, port), modelPorts: () => new Set(runnerPorts(factoryExtensionOf(opts.session)?.runnerList?.() ?? []).map((p) => p.port)), modelConnect: (port: number) => factoryExtensionOf(opts.session)?.memberModelConnect?.(port) ?? netConnect(port, '127.0.0.1') } } : {}),
     youName: () => opts.store.getState().self?.name || macName(),
     // The factories you're in, as each last showed itself (their knocks and requests for NeedsYou, BLG-1569).
     onFactories: (factories) => {
