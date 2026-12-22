@@ -684,7 +684,11 @@ An admin can also let the factory update by itself. Open **Upkeep…**, and turn
 
 **Upkeep** is also set in **Upkeep…**, by an admin:
 
-- **Clean up finished work.** Finished work is archived after a week, two weeks or a month.
+- **Clean up finished work.** Finished work is archived after a week, two weeks or a month with no
+  activity. Beluga archives a worktree only when nothing would be lost: its changes are committed, and
+  its commits are pushed or merged. It never archives one whose chat or thread is at work or waits for
+  you, one with an open pull request, one you kept, or one that another tool made. An archived worktree
+  stays in the archive, and you can restore it.
 - **Keep free on disk.** New work waits when the disk has less free than this.
 - **Daily backup.** Choose a folder on the factory. Once a day, Beluga saves the factory's own
   settings there: its name, its members, who owns what, the queue and its limits, what each item
