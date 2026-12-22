@@ -90,7 +90,8 @@ export async function switchAgent(deps: AgentSwitchDeps, channel: string, agent:
   if (from.runtime === to.runtime || !needsHandoff(ws, to.runtime, deps.canResume)) {
     deps.setAgent(id, agent);
     // Back on a runtime that resumes the session: a recent conversation left for another isn't needed (another model of the same one keeps it).
-    if (from.runtime !== to.runtime) deps.carry(id, undefined);
+    // With no session (it moved here from another computer without one) nothing else tells the new agent: it stays.
+    if (from.runtime !== to.runtime && (ws.sessionId || ws.forkFromSession)) deps.carry(id, undefined);
     return 'switched';
   }
   const limited = mode === 'note' && limitHit(deps.log(), channel) !== undefined;

@@ -144,7 +144,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       }
       case 'factory.takeOver': {
         const view = need(id);
-        joined = { ...view, items: view.items.map((it) => (it.item.id === a ? (({ ended: _e, ...rest }) => ({ ...rest, unattended: false }))(it) : it)) };
+        joined = { ...view, items: view.items.map((it) => (it.item.id === a ? (({ ended: _e, ...rest }) => ({ ...rest, unattended: false, runsWith: b as RunsWith }))(it) : it)) };
         return { mode: 'resume', runsWith: b };
       }
       case 'factory.item.ending':

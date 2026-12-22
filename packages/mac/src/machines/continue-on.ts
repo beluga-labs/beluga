@@ -14,6 +14,9 @@ import { upFirst } from '../lib/os-words.js';
 import { useOwnerWhy } from '../factory/item/use-factory-item.js';
 import { useFactories } from '../factory/join/factories.js';
 import { keepPick, readPick } from '../factory/item/runs-with-pick.js';
+import { useFactoryHere } from '../factory/item/use-factory-item.js';
+import { missingWords } from './moved-agent.js';
+import { carriedAgent, fitOn, pickOnFactory, settleAgent } from './settle-agent.js';
 
 /**
  * Continue On ▸ in a worktree's ••• (BLG-808): your other computers (This Mac from a computer's
@@ -25,7 +28,8 @@ import { keepPick, readPick } from '../factory/item/runs-with-pick.js';
  * worktree's does (switch-on-send.ts).
  */
 export function useContinueOn(ws: Workspace | undefined, { onPick }: { readonly onPick?: (target: MoveTarget, arrive?: ContinueOnInput['arrive']) => void } = {}): ActionItem | undefined {
-  const { home } = useBeluga();
+  const { home, client } = useBeluga();
+  const factoryHere = useFactoryHere();
   const where = useMoveTargets();
   // On a factory: only its owner, whom they let in, or an admin moves it away (BLG-1572), shown disabled with why.
   const moveRule = useOwnerWhy('move');
@@ -39,6 +43,10 @@ export function useContinueOn(ws: Workspace | undefined, { onPick }: { readonly 
     let land: ReturnType<typeof landing> | undefined;
     try {
       const to = await where.clientFor(target);
+      // Its agent goes along, never swapped for another by itself (moved-agent.ts).
+      const factory = factoryOf(target, factories);
+      const fit = factory ? { pick: pickOnFactory(opts.arrive?.runsWith, undefined, factory, home) } : fitOn(carriedAgent(ws, client.store.getState(), factoryHere), to);
+      if ('missing' in fit) throw new Error(`${missingWords(fit.missing, target.place.name)}. Choose ${target.place.name} under the message box, then the agent beside it`);
       land = landing(home, { client: to, ...(target.machine ? { machine: target.machine.id } : {}) }, { id: ws.id, ...(where.from.id ? { machine: where.from.id } : {}) });
       const made = await continueOn({
         ...continueOnInput(where, target, to, ws.id, (project) => where.projectOn(target, to, project, () => undefined), opts),
@@ -46,6 +54,7 @@ export function useContinueOn(ws: Workspace | undefined, { onPick }: { readonly 
         ...(opts.commit ? { commit: true } : {}),
         onLanded: land.onLanded,
       });
+      if (fit.pick) await settleAgent(to, made, fit.pick, factory ? home : to);
       if (target.machine) noteStarted(target.machine.id, `ws:${made}`);
       toast(home, `${name} continues on ${target.place.name}, with ${goes}`, 'success');
     } catch (err) {

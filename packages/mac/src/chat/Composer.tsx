@@ -33,7 +33,9 @@ import { getPrefs, usePrefs } from '../lib/prefs.js';
 import { sendsToTerminal } from '../lib/convo-mode.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { cmdReturn, returnName, thisComputer, upFirst, yourComputer } from '../lib/os-words.js';
-import { type DraftPick, ModelPicker } from './ModelPicker.js';
+import type { DraftPick } from './ModelPicker.js';
+import { MovingModelPicker, NewWorkModelPicker } from './MovingModelPicker.js';
+import { HERE } from '../machines/runs-on-model.js';
 import { effortIn, placeAgent } from '@beluga/shared/agent-picker.js';
 import { localModelOf } from '@beluga/shared/agent-label.js';
 import { AutopilotChip, useAutopilot } from './AutopilotChip.js';
@@ -1076,7 +1078,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             rows={1}
             value={buffer}
             disabled={readOnly}
-            placeholder={sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !livePlan?.body && !livePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : state.placeholder}
+            placeholder={sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !livePlan?.body && !livePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : switching?.pending && switching.target ? `Your next message continues this on ${switching.target.place.name}` : state.placeholder}
             onChange={(e) => {
               const before = buffer;
               set(e.target.value);
@@ -1139,7 +1141,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           {builds && buildWith.builder ? <BuildWithChip builder={buildWith.builder} clear={buildWith.clear} /> : null}
           {!shared ? <AutopilotChip channel={channel} /> : null}
           {canRunHere && sharedWs ? <RunOnChip wsId={sharedWs.id} ownerName={state.sharedProjects.find((p) => p.owner === sharedWs.owner)?.ownerName ?? 'Their'} value={runOn} onChange={setRunOn} /> : null}
-          {!shared ? <ModelPicker channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} factory={factoryHere} /> : null}
+          {shared ? null : startedWs && switching?.pending && switching.target ? <MovingModelPicker control={switching} /> : <NewWorkModelPicker runsOn={newWork ? newRunsOn.value : HERE} channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} factory={factoryHere} />}
           {/* Where new work runs (BLG-786); a chat that runs somewhere already says where. Only with a computer paired. */}
           {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : <PlaceChip ws={startedWs} switching={switching} busy={compose.busy} />}
           {burning && effortHere === 'max' ? (

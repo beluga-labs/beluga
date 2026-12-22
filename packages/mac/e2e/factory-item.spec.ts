@@ -81,6 +81,13 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   await expect(own.getByRole('button', { name: /^Who may work on it: Private/ })).toBeVisible({ timeout: 20_000 });
   await page.screenshot({ path: shot('03-own-private') });
 
+  // It runs on build-box's own local model, which no other computer has.
+  const agent = page.getByRole('button', { name: 'Agent, model and effort' }).first();
+  await agent.click();
+  await page.getByRole('tab', { name: 'On build-box' }).click();
+  await page.getByRole('radio', { name: /qwen3-coder:30b/ }).click();
+  await expect(agent).toContainText('qwen3-coder:30b');
+
   // Its place chip in the box is Continue On ▸ (BLG-1694): from there, This Mac.
   const chip = page.locator('main button[data-runs-on]');
   await chip.click();
@@ -97,6 +104,21 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   await chip.click();
   await menu.getByRole('menuitem').nth(1).click();
   await page.locator('textarea:not(.xterm-helper-textarea)').fill('and rollbacks?');
+  // Its model isn't on This Mac: the message waits for an agent you pick, never sent to your own Claude by itself.
+  await expect(agent).toContainText('Pick an agent');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main button[data-runs-on-phase="failed"]')).toBeVisible();
+  await expect(composer(page)).toHaveValue('and rollbacks?');
+  // The agents are This Mac's now, and one can be picked.
+  await agent.click();
+  await expect(page.getByRole('tab', { name: 'On build-box' })).toHaveCount(0);
+  await page.screenshot({ path: shot('04-pick-an-agent') });
+  await page.getByRole('tab', { name: 'Claude' }).click();
+  await page.getByRole('radio', { name: /Opus/ }).first().click();
+  await page.keyboard.press('Escape');
+  await expect(agent).toContainText('Opus');
+  await page.screenshot({ path: shot('04-agent-picked') });
+  await composer(page).focus();
   // Straight from its page there to its page here (BLG-1726): the factory's Overview never shows in between.
   await page.evaluate(() => {
     const w = window as unknown as { boxGone?: string };

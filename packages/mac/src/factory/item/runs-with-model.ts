@@ -50,7 +50,19 @@ export function defaultChoice(choices: readonly RunsWithChoice[]): RunsWithChoic
   return choices.find((c) => c.group === 'mine' && !c.why) ?? choices.find((c) => c.group !== 'mine' && !c.why);
 }
 
-/** What new work on this factory runs with: the pick kept for it (one that can run), else the default. */
+const LOCAL_KEY = /^local:(https?:\/\/[^/:]+(?::\d+)?(?:\/[^:]*)?):(.+)$/;
+
+/** A kept pick of a local model the factory doesn't list now: still that model, said as not there. */
+function goneLocal(stored: string): RunsWithChoice | undefined {
+  const [, endpoint, model] = LOCAL_KEY.exec(stored) ?? [];
+  return endpoint && model ? { key: stored, label: model, group: 'local', runsWith: { kind: 'local', endpoint, model }, why: 'Not running there now' } : undefined;
+}
+
+/**
+ * What new work on this factory runs with: the pick kept for it, else the default. A pick that can't
+ * run now stays the pick, and the work says why it waits: falling back would run it on your own
+ * Claude, which you didn't pick.
+ */
 export function chosenChoice(choices: readonly RunsWithChoice[], stored: string | null): RunsWithChoice | undefined {
-  return choices.find((c) => c.key === stored && !c.why) ?? defaultChoice(choices);
+  return choices.find((c) => c.key === stored) ?? (stored ? goneLocal(stored) : undefined) ?? defaultChoice(choices);
 }

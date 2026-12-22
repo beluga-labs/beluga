@@ -21,8 +21,9 @@ import { Button, Dot, Empty, IconButton, Segmented, Tip, cx } from "../component
 import { useActions } from "../lib/actions.js";
 import { toast, useApi, useApp, useBeluga } from "../lib/beluga.js";
 import { useMyAgentName } from "../lib/agent-words.js";
-import { RunsOnPicker } from "../chat/RunsOn.js";
-import { type DraftPick, ModelPicker } from "../chat/ModelPicker.js";
+import { RunsOnPicker, useRunsOn } from "../chat/RunsOn.js";
+import type { DraftPick } from "../chat/ModelPicker.js";
+import { NewWorkModelPicker } from "../chat/MovingModelPicker.js";
 import { type WorkToStart, sendToComputer, useStartDeps } from "../machines/start-there.js";
 import { sameDeep } from "../lib/stable.js";
 import { usePrefs } from "../lib/prefs.js";
@@ -233,6 +234,7 @@ function HomeComposer({ project }: { project: Project }) {
   const [busy, setBusy] = useState(false);
   // The agent, model and effort for this one alone (unset: Settings'), as on a new chat's page.
   const [pick, setPick] = useState<DraftPick>({});
+  const runsOn = useRunsOn(project.id);
   // How you plan (BLG-1366): a plan from here starts as your last one did, and what you pick is how the next starts.
   const planDefaults = usePlanDefaults();
   const rememberPlan = useRememberPlanDefaults();
@@ -468,7 +470,7 @@ function HomeComposer({ project }: { project: Project }) {
           {/* Where it runs (BLG-786): a chat or a plan alike. Only with a computer paired. */}
           <RunsOnPicker project={project.id} />
           {/* Who works it, and how hard it thinks (a plan is drafted by your default agent). */}
-          {plan ? null : <ModelPicker channel="draft" draft={pick} onDraft={setPick} agents project={project.id} scope="for this chat" compact />}
+          {plan ? null : <NewWorkModelPicker runsOn={runsOn.value} channel="draft" draft={pick} onDraft={setPick} agents project={project.id} scope="for this chat" compact />}
           <span className={s.flex} />
           {/* The actions keep together, on the right, when the bar takes two rows (#527). */}
           <div className={s.actions}>
