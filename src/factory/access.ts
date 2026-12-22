@@ -7,6 +7,7 @@ import type { Project, Workspace } from '../workspaces/types.js';
 import { MEMBER_REFUSED, type MemberSide } from './member-coverage.js';
 import { mayActOn, sideOf } from './owner-rule.js';
 import { fileRefuses } from './file-access.js';
+import { veilOf } from './private-items.js';
 
 /**
  * Open, Claimed and Private on a factory (BLG-1523). Every chat and worktree made on a factory has an
@@ -338,30 +339,27 @@ export function memberRefuses(state: DomainState, book: AccessBook, c: CallCheck
   return undefined;
 }
 
-// ---- what each member is sent
+// ---- what each member is sent (private-items.ts)
 
-const withoutHidden = (projects: readonly Project[], hidden: ReadonlySet<string>): Project[] =>
-  projects.map((p) => (p.workspaces.some((w) => hidden.has(w.id)) ? { ...p, workspaces: p.workspaces.filter((w) => !hidden.has(w.id)) } : p));
-
-/** The state as a member's app gets it: without others' private items (and plans in them). */
+/** The state as a member's app gets it: without others' private items, and nothing about them. */
 export function stateForMember(state: DomainState, hidden: ReadonlySet<string>): DomainState {
-  if (!hidden.size) return state;
-  const plans = (state as { plans?: { plans?: ReadonlyArray<{ id: string }> } }).plans;
-  return {
-    ...state,
-    projects: withoutHidden(state.projects, hidden),
-    ...(plans?.plans ? { plans: { ...plans, plans: plans.plans.filter((p) => !hidden.has(p.id)) } } : {}),
-  } as DomainState;
+  return hidden.size ? (veilOf(state, hidden).clean(state) ?? state) : state;
 }
 
 /**
  * An action as a member's app gets it: the projects without others' private items; any other
  * action that names one is not theirs to see (undefined: send them a fresh snapshot in its place).
  */
-export function actionForMember(action: Action, hidden: ReadonlySet<string>): Action | undefined {
+export function actionForMember(state: DomainState, action: Action, hidden: ReadonlySet<string>): Action | undefined {
   if (!hidden.size) return action;
-  if (action.type === 'projects') return { ...action, projects: withoutHidden(action.projects, hidden) };
-  const text = JSON.stringify(action);
-  for (const id of hidden) if (text.includes(id)) return undefined;
-  return action;
+  const theirs = veilOf(state, hidden).clean(action);
+  return theirs === action || action.type === 'projects' ? theirs : undefined;
 }
+
+/** What a member's call answers, without others' private items. */
+export function answerForMember(state: DomainState, value: unknown, hidden: ReadonlySet<string>): unknown {
+  return hidden.size ? veilOf(state, hidden).cleanOnce(value) : value;
+}
+
+/** Whether a message to every screen names an item this member may not see. */
+export const messageHidden = (state: DomainState, text: string, hidden: ReadonlySet<string>): boolean => hidden.size > 0 && veilOf(state, hidden).names(text);

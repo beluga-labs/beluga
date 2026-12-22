@@ -68,7 +68,7 @@ import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, 
 import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 import { kindHereNow } from '../machines/kind.js';
 import type { PhoneMember } from '../machines/machines.js';
-import { stateForMember } from '../factory/access.js';
+import { answerForMember, stateForMember } from '../factory/access.js';
 import { runAsAsker } from '../core/client-context.js';
 
 /**
@@ -962,7 +962,8 @@ export class CompanionHost {
     if (link.member) {
       const refused = link.member.refuses(method, args);
       if (refused) return { ok: false, error: refused };
-      return runAsAsker(link.member.asker, () => this.opts.call(link.clientId, method, args));
+      const out = await runAsAsker(link.member.asker, () => this.opts.call(link.clientId, method, args));
+      return out.ok ? { ok: true, value: answerForMember(this.state(), out.value, link.member.hidden()) } : out;
     }
     // A conversation asked from the phone: tell it when its answer is done.
     if (method === 'session.submit') {
