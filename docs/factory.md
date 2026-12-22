@@ -222,7 +222,8 @@ see and work on it. There are three choices, shown as a control above the item:
 
 - **Open.** Everyone in the factory sees it and can write in it. This is the default.
 - **Claimed.** Everyone sees it. Only the owner works in it. Others **Knock** to ask.
-- **Private.** Only the owner, and anyone the owner lets in, see it.
+- **Private.** Only the owner, and anyone the owner lets in, see it. Admins see it too. Nothing about it
+  is sent to anyone else's app: not its name, size, pull request or messages.
 
 The owner can also let specific people in. Everyone else who can see a Claimed item sees a line
 that says who is working on it.
@@ -738,7 +739,8 @@ An admin can also let the factory update by itself. Open **Upkeep…**, and turn
   activity. Beluga archives a worktree only when nothing would be lost: its changes are committed, and
   its commits are pushed or merged. It never archives one whose chat or thread is at work or waits for
   you, one with an open pull request, one you kept, or one that another tool made. An archived worktree
-  stays in the archive, and you can restore it.
+  stays in the archive, and you can restore it. When cleanup keeps an old worktree because it has work that
+  is only there, it says why in that worktree's own chat.
 - **Keep free on disk.** New work waits when the disk has less free than this.
 - **Daily backup.** Choose a folder on the factory. Once a day, Beluga saves the factory's own
   settings there: its name, its members, who owns what, the queue and its limits, what each item

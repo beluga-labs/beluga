@@ -20,7 +20,7 @@ import type { AskedBy } from '../shared/asked-by.js';
 import { factoriesOf, memberPolicyOf, onFactoryChanged } from '../factory/host.js';
 import { FactoryFeed } from '../factory/feed.js';
 import { MemberAsks, attachMemberAsks } from '../factory/ask-member.js';
-import { actionForMember, stateForMember } from '../factory/access.js';
+import { actionForMember, answerForMember, messageHidden, stateForMember } from '../factory/access.js';
 import { MEMBER_REFUSED } from '../factory/member-coverage.js';
 import { LOCK_REFUSED, isLockMethod } from '../shared/factory.js';
 
@@ -143,8 +143,18 @@ export class DaemonServer {
         this.clients.send({ t: 'action', seq: this.seq, action: forMachine }, c.id);
         continue;
       }
-      const theirs = actionForMember(forMachine, this.hiddenFrom(peer));
+      const theirs = actionForMember(this.session.store.getState(), forMachine, this.hiddenFrom(peer));
       this.clients.send(theirs ? { t: 'action', seq: this.seq, action: theirs } : { t: 'snapshot', snapshot: this.stateFor(c), seq: this.seq }, c.id);
+    }
+  }
+
+  /** Something every screen hears; a factory's member not when it names another's private item. */
+  private sendToAll(intent: Extract<DaemonFrame, { t: 'intent' }>['intent']): void {
+    const text = JSON.stringify(intent);
+    for (const c of this.clients.list()) {
+      const peer = memberOf(c);
+      if (peer !== undefined && messageHidden(this.session.store.getState(), text, this.hiddenFrom(peer))) continue;
+      this.clients.send({ t: 'intent', intent }, c.id);
     }
   }
 
@@ -180,7 +190,7 @@ export class DaemonServer {
         // Caused by one screen: only it hears. Otherwise everyone does.
         // A message for a screen that has since closed still reaches the others; a move doesn't.
         if (target !== undefined && this.clients.get(target)) this.clients.send({ t: 'intent', intent }, target);
-        else if (target === undefined || intent.type === 'toast') this.clients.send({ t: 'intent', intent });
+        else if (target === undefined || intent.type === 'toast') this.sendToAll(intent);
       }),
       this.clients.onChange((count) => this.clients.send({ t: 'clients', count })),
     );
@@ -553,7 +563,9 @@ export class DaemonServer {
     }
     // Work it starts remembers which device asked, from the link's certificate only (BLG-1340).
     const asker = client.kind === 'machine' ? client.device : undefined;
-    return { t: 'result', id, ...(await runAsAsker(asker, () => dispatchCall(this.session, client.id, method, raw))) };
+    const outcome = await runAsAsker(asker, () => dispatchCall(this.session, client.id, method, raw));
+    if (peer === undefined || !outcome.ok) return { t: 'result', id, ...outcome };
+    return { t: 'result', id, ok: true, value: answerForMember(this.session.store.getState(), outcome.value, this.hiddenFrom(peer)) };
   }
 
   private tokenOk(token: string): boolean {

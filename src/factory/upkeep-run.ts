@@ -59,12 +59,14 @@ export interface CleanupWorkspaces {
 export interface CleanupDeps {
   readonly store: Store;
   readonly workspaces?: CleanupWorkspaces;
-  readonly notify: (text: string, level: HealthLevel) => void;
+  /** Why each was kept, as its conversation was last told (worktree id → why): said once, not every day. */
+  readonly told?: Map<string, string>;
 }
 
 export interface DailyUpkeepDeps extends CleanupDeps {
   readonly home: string;
   readonly dir: string;
+  readonly notify: (text: string, level: HealthLevel) => void;
 }
 
 /** Each is a few git processes, and maybe a fetch: a factory with many worktrees never runs them all at once. */
@@ -102,6 +104,18 @@ function factsOf(state: DomainState, w: Workspace, queued: ReadonlySet<string>, 
   };
 }
 
+/** Said in the item's own conversation, where only who may see it reads it: never in the room, which every member reads. */
+function tellKept(deps: CleanupDeps, kept: CleanupPlan['kept']): void {
+  const told = deps.told ?? new Map<string, string>();
+  for (const id of [...told.keys()]) if (!kept.some((k) => k.id === id)) told.delete(id);
+  const all = deps.store.getState().projects.flatMap((p) => p.workspaces);
+  for (const k of kept) {
+    if (told.get(k.id) === k.why) continue;
+    told.set(k.id, k.why);
+    deps.store.dispatch({ type: 'system', channel: `ws:${all.find((w) => w.id === k.id)?.chat ?? k.id}`, text: `The factory’s cleanup kept the worktree ${k.name}: ${k.why}.`, level: 'info' });
+  }
+}
+
 /** One cleanup of this factory's worktrees (cleanup.ts has the rules). */
 export async function cleanWorktrees(runs: Pick<FactoryRuns, 'queue' | 'ownerOf'>, deps: CleanupDeps, afterDays: number, now = Date.now()): Promise<CleanupPlan & { readonly archived: readonly string[] } | undefined> {
   const ctl = deps.workspaces;
@@ -130,7 +144,7 @@ export async function cleanWorktrees(runs: Pick<FactoryRuns, 'queue' | 'ownerOf'
         return w !== undefined && isDue(await facts(w), now, afterDays) && ctl.archive(id, false, { quiet: true, auto: true });
       },
       removeScratch: async () => undefined,
-      tellOwner: (_owner, lines) => deps.notify(`kept for their owner (nothing lost): ${lines.join('; ')}`, 'ok'),
+      tellKept: (kept) => tellKept(deps, kept),
       now: () => now,
     },
     { afterDays, scratchDays: 7 },
@@ -140,6 +154,7 @@ export async function cleanWorktrees(runs: Pick<FactoryRuns, 'queue' | 'ownerOf'
 /** Cleanup and the backup once a day (checked every hour). */
 export function startDailyUpkeep(runs: FactoryRuns, deps: DailyUpkeepDeps): NodeJS.Timeout {
   let lastDay = '';
+  const told = new Map<string, string>();
   const once = async (): Promise<void> => {
     const day = new Date().toISOString().slice(0, 10);
     if (day === lastDay) return;
@@ -152,7 +167,7 @@ export function startDailyUpkeep(runs: FactoryRuns, deps: DailyUpkeepDeps): Node
         deps.notify(`the daily backup to ${upkeep.backupFolder} failed: ${err instanceof Error ? err.message : String(err)}`, 'warn');
       }
     }
-    await cleanWorktrees(runs, deps, upkeep.cleanupDays);
+    await cleanWorktrees(runs, { ...deps, told }, upkeep.cleanupDays);
   };
   const timer = setInterval(() => void once().catch(() => undefined), HOUR_MS);
   timer.unref();
