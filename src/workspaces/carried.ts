@@ -27,7 +27,7 @@ export interface Carried {
 export const CARRY_MAX_FILES = 500;
 export const CARRY_MAX_BYTES = 200 * 1024 * 1024;
 
-/** Never a secret nor Beluga's own folder, as a fork's pending pack (core/friend-share/plastic-pack.ts). */
+/** Never a secret nor Beluga’s own folder: what comes along, and what a shelve of pending work takes (plastic-shelve.ts). */
 export const carriable = (rel: string): boolean => !isDenied(rel) && rel.split('/')[0] !== '.beluga';
 
 /** Hashes by file, while its size and time stay: a refresh never reads an unchanged file again. */
@@ -60,7 +60,7 @@ export function checkCarrySize(dir: string, paths: readonly string[]): void {
       // A delete: nothing to copy.
     }
   }
-  if (bytes > CARRY_MAX_BYTES) throw new Error(`Too large: the local changes there are ${Math.ceil(bytes / (1024 * 1024))} MB, and at most ${CARRY_MAX_BYTES / (1024 * 1024)} MB come along.`);
+  if (bytes > CARRY_MAX_BYTES) throw new Error(`Too large: the local changes there are ${Math.ceil(bytes / (1024 * 1024))} MB, and at most ${CARRY_MAX_BYTES / (1024 * 1024)} MB come along. Commit or check in some first.`);
 }
 
 /** The carried files that are still local only: among `dirty` (not committed, or pending) and as they came. */

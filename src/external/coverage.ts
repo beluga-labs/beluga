@@ -26,9 +26,12 @@ const REASONS = {
     WEB_SESSION: 'A browser session can answer approvals and read secret values, which no agent does (BLG-244).',
     CONSENT: 'Usage statistics are the person\'s consent, given in Beluga itself: an answer no agent gives.',
     AFTER_DEPLOY: 'Archiving or deleting a worktree once its deploy passes is a person\'s pick, in its branch menu.',
+    KEEP_OR_REMOVE: 'What Beluga’s own cleanup leaves alone, and which lost folders go for good, is the person’s pick, on the Worktrees page.',
     TAKE_OVER: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.',
     RUN_NOW: 'Run now on a waiting test or build is the person’s pick, at the screen: it lets that run skip the queue.',
     MERGE_CHAT: 'Which older chat is a friend’s is the person’s own call, in that friend’s conversation menu (BLG-1480).',
+    // The agent's policy keeps Plastic labels to Beluga (B22-98): a label marks a changeset for everyone on the repository.
+    PLASTIC_LABEL: 'A Plastic label marks a changeset for everyone on the repository: the person’s own pick, in History › Label This Changeset….',
     MUTE: 'Muting a chat’s asks is the person’s own call, on the card above the box (BLG-76): an agent never hides what it asks.',
     HOLD_UPDATES: 'Keeping a friend’s sealed updates uses this computer’s disk for them: the person’s own call, in that friend’s conversation menu (BLG-1482).',
   },
@@ -98,7 +101,7 @@ const REASONS = {
 /** Each refusal's kind, by its words: tests/external-parity.test.ts holds every refused row to one. */
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
-const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, MUTE, HOLD_UPDATES } = REASONS.approval;
+const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, MUTE, HOLD_UPDATES, KEEP_OR_REMOVE, PLASTIC_LABEL } = REASONS.approval;
 const { GRANTS, CHROME, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_MAILBOX, FACTORY_START } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS, FACTORY_RUNNERS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
@@ -213,6 +216,9 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.restore': 'covered',
   'workspaces.archivePlan': 'covered',
   'workspaces.freeSpace': 'covered',
+  'workspaces.setStay': { refused: KEEP_OR_REMOVE },
+  'workspaces.lostFolders': { refused: KEEP_OR_REMOVE },
+  'workspaces.removeLostFolders': { refused: KEEP_OR_REMOVE },
   'workspaces.fillIn': 'covered',
   'workspaces.takeTurn': 'covered',
   'workspaces.giveTurnBack': 'covered',
@@ -222,6 +228,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.land': 'covered',
   'workspaces.setLandOnBase': 'covered',
   'workspaces.checkInPending': 'covered',
+  // The Check In… sheet's unsent comment: an external agent gives plastic_checkin its own comment instead.
+  'workspaces.setCheckInDraft': 'covered',
   'workspaces.prepareRemoval': 'covered',
   'workspaces.applyEnvBack': 'gated',
   'workspaces.keepEnvHere': 'gated',
@@ -423,6 +431,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'factory.rename': { refused: FACTORY_UPKEEP },
   'factory.setIcon': { refused: FACTORY_UPKEEP },
   'factory.update': { refused: FACTORY_UPKEEP },
+  'factory.repair': { refused: FACTORY_UPKEEP },
   'factory.access.set': 'gated',
   'factory.knock': 'gated',
   'factory.knock.answer': { refused: APPROVALS },
@@ -542,7 +551,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'board.remove': 'covered',
   'board.setAgent': 'covered',
   'board.start': 'covered',
-  'board.moveTo': 'ui_only',
+  'board.moveTo': 'gated',
   'board.archive': 'covered',
   'board.archiveDone': 'covered',
   'board.unarchive': 'covered',
@@ -698,6 +707,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'git.commit': 'covered',
   'git.filters': 'covered',
   'git.worktreeAt': 'covered',
+  'git.label': { refused: PLASTIC_LABEL },
   'view.fetch': { refused: VIEW_SOURCE },
   'files.searchContent': 'covered',
   'files.searchNames': 'covered',
@@ -881,6 +891,9 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.env.always': { refused: COMPUTER_SECRETS },
   'machines.env.decide': { refused: COMPUTER_SECRETS },
   'machines.env.forget': { refused: COMPUTER_SECRETS },
+  'machines.typed': { refused: APPROVALS },
+  'machines.factoryAsks.always': { refused: COMPUTER_SECRETS },
+  'machines.factoryAsks.forget': { refused: COMPUTER_SECRETS },
   'machines.env.here': { refused: COMPUTER_SECRETS },
   'machines.env.receive': { refused: COMPUTER_SECRETS },
   'machines.forget': 'gated',
@@ -912,6 +925,9 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.setup.stop': { refused: COMPUTER_SETUP },
   'machines.ready.start': { refused: MOVE },
   'machines.ready.status': { refused: MOVE },
+  'machines.bring.next': { refused: DEVICE_LINK },
+  'machines.bring.put': { refused: DEVICE_LINK },
+  'machines.bring.mine': { refused: DEVICE_LINK },
   'machines.secrets': { refused: COMPUTER_SECRETS },
   'machines.settingsSync': 'covered',
   'machines.settingsSync.clear': 'gated',

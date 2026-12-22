@@ -1,5 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
+import { isPathInside } from '../shared/os-path.js';
 import { belugaEnv } from './beluga-env.js';
 
 /**
@@ -27,5 +28,5 @@ export { asBelugaLink } from '../shared/codes.js';
 export const otherChannelHomes = (channel: Channel = belugaChannel(), userHome: string = os.homedir()): readonly string[] =>
   channel === 'pre' ? ['.beluga', '.klaud', '.klaude'].map((n) => path.join(userHome, n)) : [path.join(userHome, homeName('pre'))];
 
-/** Whether a folder is inside the other channel's home. */
-export const inOtherChannel = (dir: string, homes: readonly string[] = otherChannelHomes()): boolean => homes.some((h) => dir === h || dir.startsWith(h + path.sep));
+/** Whether a folder is inside the other channel's home (git on Windows writes its worktrees' paths with "/", a home there has "\"). */
+export const inOtherChannel = (dir: string, homes: readonly string[] = otherChannelHomes()): boolean => homes.some((h) => isPathInside(dir, h));

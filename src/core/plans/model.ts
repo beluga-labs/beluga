@@ -269,6 +269,8 @@ export interface MilestoneAgent {
   readonly tasks: readonly string[];
   /** Its worktrees in the milestone's other repos (BLG-1184): the same agent works in them too. */
   readonly along?: readonly MilestoneAlong[];
+  /** Worktrees being made in other repos, by repo: the id each gets (BLG-1715). A try after a failure or a restart takes that one. */
+  readonly making?: Readonly<Record<string, string>>;
 }
 
 /** A milestone's worktree in another repo than its agent's own one (BLG-1184). */
@@ -331,7 +333,21 @@ export interface PlanMainMerge {
     readonly files: readonly string[];
     /** Claude was asked and it's still there: it waits for you. */
     readonly stuck?: boolean;
+    /** Plastic: files that aren't text, changed on the plan's branch and on `main`: it waits for you to keep a side of each (B22-61). */
+    readonly binary?: readonly PlanMainBinarySides[];
   };
+  /** A Plastic plan's final merge into `main` conflicted: once `main` is in, the plan merges into it by itself (B22-61). */
+  readonly then?: 'merge';
+  /** The side kept of each file that isn't text. */
+  readonly keep?: Readonly<Record<string, PlanMainKeepSide>>;
+}
+
+export type PlanMainKeepSide = 'plan' | 'main';
+/** A file that isn't text both the plan's branch and the branch it merges into changed: each side's size and time. */
+export interface PlanMainBinarySides {
+  readonly file: string;
+  readonly plan: { readonly size?: number; readonly at?: number };
+  readonly main: { readonly size?: number; readonly at?: number };
 }
 
 /** The plan's pull request as GitHub last showed it: what stands in the way of merging it too. */
@@ -367,7 +383,19 @@ export interface PlanMerge {
     readonly stuck?: boolean;
     /** In a Plastic workspace (Beluga checks the fix in), not a git worktree. */
     readonly plastic?: true;
+    /** Plastic: files that aren't text, changed in the task and on the plan's branch: it waits for you to keep a side of each (B22-60). */
+    readonly binary?: readonly PlanBinarySides[];
   };
+  /** The side kept of each file that isn't text (passed with them, B22-60). */
+  readonly keep?: Readonly<Record<string, PlanKeepSide>>;
+}
+
+export type PlanKeepSide = 'task' | 'plan';
+/** A file that isn't text both a task and the plan's branch changed: each side's size and time. */
+export interface PlanBinarySides {
+  readonly file: string;
+  readonly task: { readonly size?: number; readonly at?: number };
+  readonly plan: { readonly size?: number; readonly at?: number };
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { CallFor } from '../agent/types.js';
-import type { FactoryAgent, PeerId, Runner, RunsWith, SignInTarget } from '../shared/factory.js';
+import { type FactoryAgent, type PeerId, type Runner, type RunsWith, type SignInTarget, runsNow } from '../shared/factory.js';
 import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, type SubscriptionSettings, type SubscriptionState, hasSubscriptions, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
 import { type SignInBook, factorySubscriptions, memberSubscriptions, ownerOf } from './sign-ins.js';
 
@@ -116,7 +116,7 @@ export function defaultRunsWith(peer: PeerId, ctx: Pick<RunsWithContext, 'book' 
   for (const agent of ['claude', 'codex'] as const) if (memberSubscriptions(ctx.book, ctx.settings, agent, peer).length) return { kind: 'mine', agent };
   const agents = ctx.runners.filter((r) => r.kind === 'subscription' || r.kind === 'key');
   const signedIn = agents.find((r) => r.kind === 'key' || ctx.kept?.[r.id]?.signedIn !== false);
-  const own = signedIn ?? ctx.runners.find((r) => r.kind === 'local') ?? agents[0];
+  const own = signedIn ?? ctx.runners.find(runsNow) ?? agents[0];
   return own ? { kind: 'factory', id: own.id } : undefined;
 }
 

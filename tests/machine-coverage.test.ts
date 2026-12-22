@@ -47,7 +47,7 @@ describe('the table of what your app may do on a computer', () => {
         'machines.ssh.pair',
         'machines.ssh.factorySetup',
         // Setting up ssh to a computer, and its proxy, are this Mac's own (BLG-1531): they let keys in and open streams.
-        'machines.ssh.setUp',
+        'machines.ssh.setUp', 'factory.repair',
         'machines.ssh.proxy',
         'machines.forget',
         'machines.update',
@@ -87,6 +87,9 @@ describe('the table of what your app may do on a computer', () => {
         'machines.editor',
         'machines.env.always',
         'machines.env.forget',
+        'machines.factoryAsks.always',
+        'machines.typed',
+        'machines.factoryAsks.forget',
         // Who gets your secrets is said from your app's own Settings (BLG-805).
         'machines.secrets',
         // Who may hold your identity is said only from your app's own Settings (BLG-1440).

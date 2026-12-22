@@ -1,4 +1,5 @@
 import type { AgentRunInput } from './types.js';
+import { buildChatLinkAppend } from './view-prompt.js';
 
 /**
  * A run on a local endpoint, lean (BLG-1628). Measured on a factory (llama.cpp-style server, R9700):
@@ -8,12 +9,13 @@ import type { AgentRunInput } from './types.js';
  *  - Claude Code's core tools (Bash, Read, Edit, Write, Agent, WebFetch, Skill, the to-do list…), not
  *    its agent-team, scheduling and worktree tools, nor WebSearch (Anthropic's server runs it).
  *  - Of Beluga's: the chat (send_chat, list_peers), reports, files, and the few a run needs to finish
- *    (work_in_project in a main folder's chat, end_dialogue in a dialogue).
+ *    (work_in_project in a main folder's chat, end_dialogue in a dialogue, user_computer in a member's run on a factory).
  *  - A compact task board (board-tools.ts LEAN_BOARD): read, claim, note, settle criteria, prove, open a
  *    task, with short descriptions. Members pick up and work board tasks on a factory; same on your Mac.
  *  - By place (BLG-1644): on this Mac, your Mac's and your phone's tools stay (they're here); on a
  *    factory (a run given its endpoint whole, factory/local-run.ts) they go: it has no Mac, phone or screen.
- *  - Not: Claude in Chrome, your own MCP servers and connectors (Slack, Figma…),
+ *  - Not: Claude in Chrome, your own MCP servers and connectors (Slack, Figma…; on a factory, user_computer
+ *    finds and calls the member's one at a time, BLG-1703),
  *    sentinels and dashboards, the board's admin tools and long task brief, threads, other chats, call notes, shares, previews, views,
  *    and the briefs about them (graphs, views, orchestrating, the project's setup).
  * An endpoint set to Full tools (Settings › Local models) gets everything a run on Claude gets.
@@ -40,7 +42,7 @@ export const LEAN_LEFT_OUT_BUILTINS: readonly string[] = [
 ];
 
 /** Of Beluga's room tools (server `beluga`), the ones a lean run keeps. */
-export const LEAN_ROOM_TOOLS: ReadonlySet<string> = new Set(['send_chat', 'list_peers', 'write_report', 'send_file', 'work_in_project', 'end_dialogue']);
+export const LEAN_ROOM_TOOLS: ReadonlySet<string> = new Set(['send_chat', 'list_peers', 'write_report', 'send_file', 'work_in_project', 'end_dialogue', 'user_computer']);
 
 /** Where a lean run runs: this Mac, or a factory (its local runner given whole: factory/local-run.ts). */
 export type LeanPlace = 'mac' | 'factory';
@@ -52,6 +54,19 @@ export function leanRun(input: AgentRunInput, place: LeanPlace = leanPlaceOf(inp
   const { phoneTools, phoneBrief, macTools, macBrief, ...rest } = leanAnywhere(input);
   const here = place === 'mac' ? { ...(phoneTools ? { phoneTools } : {}), ...(phoneBrief ? { phoneBrief } : {}), ...(macTools ? { macTools } : {}), ...(macBrief ? { macBrief } : {}) } : {};
   return { ...rest, ...here };
+}
+
+/**
+ * The same run, with what differs from one chat to the next moved out of the start of its prompt
+ * (BLG-1731). A server reuses a prompt only up to the first byte that differs, and many models'
+ * templates put the tools after the system prompt. Measured on a Lucebox: a new chat reused 777 of
+ * 14,340 tokens and waited 30 to 46 s. This chat's address goes with a conversation's first message;
+ * Claude Code moves its own part (its folder, its memory's path, git status) when `stablePrompt` says so.
+ */
+export function stableStart(input: AgentRunInput): AgentRunInput {
+  const { chatLink, ...rest } = input;
+  const opening = chatLink && !input.place?.resume ? buildChatLinkAppend(chatLink).trim() : '';
+  return { ...rest, stablePrompt: true, ...(opening ? { opening } : {}) };
 }
 
 function leanAnywhere(input: AgentRunInput): AgentRunInput {

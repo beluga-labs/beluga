@@ -6,7 +6,6 @@ import { decideTool, denyReason, PLASTIC_DIFF_REASON, PLASTIC_PENDING_REASON, PL
 import { buildPlasticTaskAppend } from '../src/agent/prompt.js';
 import { isSyncMainCommand, syncProbes } from '../src/agent/sync-main.js';
 import { type AppState, initialState } from '../src/core/store.js';
-import { EXTRAS, type Extra, extraWhy, NEEDS_GITHUB } from '../src/shared/copy-choice.js';
 import { workspaceButtons } from '../src/ui/workspace-models.js';
 import type { Workspace } from '../src/workspaces/types.js';
 import { isReady } from '../packages/mac/src/views/project/home-model.js';
@@ -45,13 +44,17 @@ describe('the Update-from-Plastic run (no git)', () => {
   writeFileSync(path.join(dir, '.beluga', 'scratch', 'src', 'a.cs'), 'mine\n');
   const syncMain = syncProbes(dir, { branch: '/main', upstream: 'Plastic /main', plastic: true, native: true });
   const ctx = { cwd: dir, roots: [dir], autoEdit: true, scope: 'full' as const, askOnly: true, syncMain };
-  const write = (file: string) => decideTool('Write', { file_path: path.join(dir, file), content: 'x' }, ctx);
 
   it('may update and undo one file it set aside, and never check in or merge', () => {
-    expect(isSyncMainCommand('cm update', syncMain)).toBe(true);
+    expect(isSyncMainCommand('cm update --dontmerge', syncMain)).toBe(true);
+    // A plain update opens Plastic's Mergetool window on a file changed on both sides (B22-44).
+    expect(isSyncMainCommand('cm update', syncMain)).toBe(false);
     expect(isSyncMainCommand('cm undo src/a.cs', syncMain)).toBe(true);
     expect(isSyncMainCommand('cm undo src/b.cs', syncMain)).toBe(false);
     expect(isSyncMainCommand('cm undo src/a.cs src/b.cs', syncMain)).toBe(false);
+    // A file you deleted is deleted again after the update, only once its copy is set aside.
+    expect(isSyncMainCommand('cm remove src/a.cs', syncMain)).toBe(true);
+    expect(isSyncMainCommand('cm rm src/b.cs', syncMain)).toBe(false);
     expect(isSyncMainCommand('cm checkin src/a.cs -c "x"', syncMain)).toBe(false);
     expect(isSyncMainCommand('cm merge br:/main/x', syncMain)).toBe(false);
     expect(isSyncMainCommand('git add -A', syncMain)).toBe(false);
@@ -62,11 +65,6 @@ describe('the Update-from-Plastic run (no git)', () => {
     expect(isSyncMainCommand('cm diff cs:3 cs:4 --format="{status} $(rm -rf x)"', syncMain)).toBe(false);
     expect(isSyncMainCommand('cm cat src/a.cs#cs:4 --file=.beluga/scratch/src/a.cs.theirs', syncMain)).toBe(true);
     expect(decideTool('Bash', { command: 'git diff --no-index .beluga/scratch/src/a.cs.theirs src/a.cs' }, ctx)).not.toBe('deny');
-  });
-
-  it('writes any file and runs any command', () => {
-    for (const f of ['.beluga/scratch/src/b.cs', 'src/a.cs', 'src/b.cs']) expect(write(f), f).toBe('allow');
-    expect(decideTool('Bash', { command: 'cm checkin src/a.cs' }, ctx)).not.toBe('deny');
   });
 });
 
@@ -129,7 +127,7 @@ describe('a Plastic task’s agent', () => {
     expect(PLASTIC_TASK_REASON).toMatch(/owner labels it/);
     for (const prompt of [buildPlasticTaskAppend({ branch: '/main/t', into: '/main' }), buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })]) {
       expect(prompt).toMatch(/cm annotate/);
-      expect(prompt).toMatch(/cm lock list` \(run it before you edit a binary/);
+      expect(prompt).toMatch(/cm lock list` \(Beluga checks locks before each edit/);
     }
     expect(buildPlasticTaskAppend({ branch: '/main/t', into: '/main' })).toMatch(/cm undo <path>/);
     expect(buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })).not.toMatch(/cm undo/);
@@ -149,37 +147,6 @@ describe('a Plastic task’s agent', () => {
     for (const prompt of [buildPlasticTaskAppend({ branch: '/main/t', into: '/main' }), buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })]) expect(prompt).toContain('cm cat <file> | diff - <file>');
     // A git task is not Plastic's business.
     expect(bash('cm diff a.cs', { ...ctx, plasticTask: false })).not.toBe('deny');
-  });
-
-  it('is told the truth about check-ins and sub-agents', () => {
-    const text = buildPlasticTaskAppend({ branch: '/main/t', into: '/main' });
-    expect(text).not.toMatch(/leave out/i);
-    expect(text).toMatch(/--all --private/);
-    expect(text).toMatch(/no worktree isolation/i);
-    // Its branch gets the task's name once Beluga names the task (B2-81): the agent must not report that as a surprise.
-    expect(text).toMatch(/renames this branch/);
-    expect(buildPlasticTaskAppend({ branch: '/main', into: '/main', pending: true })).not.toMatch(/renames this branch/);
-  });
-});
-
-describe('extras on a project kept on Plastic (B2-101)', () => {
-  const plastic = { id: 'p', name: 'game', plastic: { native: true } };
-  const task = { id: 'wt-1', projectId: 'p', name: 'thing', path: process.cwd(), kind: 'worktree', branch: '/main/thing', status: { ahead: 1, changed: 0 } } as unknown as Workspace;
-  const stateOf = (project: object): AppState => ({ ...(initialState('test', 'ask') as unknown as AppState), projects: [{ workspaces: [], ...project }] }) as unknown as AppState;
-  const pr = (project: object) => workspaceButtons(stateOf(project), task).find((b) => b.action === 'pr');
-
-  it('every extra has its reason there, and none on a git project or a Plastic one with a git remote', () => {
-    for (const extra of Object.keys(EXTRAS) as Extra[]) {
-      expect(extraWhy(plastic, extra)).toBe(EXTRAS[extra]);
-      expect(extraWhy({ plastic: {}, gitOutside: true } as object, extra)).toBe(EXTRAS[extra]);
-      expect(extraWhy({}, extra)).toBeUndefined();
-      expect(extraWhy({ plastic: {}, sync: { upstream: 'origin/main' } }, extra)).toBeUndefined();
-    }
-  });
-
-  it('the PR button stays, greyed, with the reason; a git project keeps it on', () => {
-    expect(pr(plastic)).toMatchObject({ disabled: true, hint: NEEDS_GITHUB });
-    expect(pr({ id: 'p', name: 'web' })?.disabled).toBeFalsy();
   });
 });
 

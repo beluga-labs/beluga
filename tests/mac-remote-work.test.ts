@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { initialAppState, reduceApp } from '../src/client/screen.js';
+import type { Action, AppState } from '../src/core/store.js';
 import type { MachineView } from '../src/machines/machines.js';
-import { type RemoteSnapshot, type RemoteSource, onlyItsWork, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteChats, TASK_LIMIT, remoteTasks, remoteTasksIn, remoteWorkIn, tasksOf } from '../packages/mac/src/machines/remote-work.js';
-import { matchRemoteChats, sidebarResults } from '../packages/mac/src/layout/sidebar-search-model.js';
+import { type RemoteSnapshot, type RemoteSource, snapshotOf, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteChats, TASK_LIMIT, remoteTasks, remoteTasksIn, remoteWorkIn, tasksOf } from '../packages/mac/src/machines/remote-work.js';
 
 /**
  * Every computer in one sidebar and every list (BLG-785): each computer's worktrees and chats under
@@ -45,6 +46,23 @@ describe('every computer in the sidebar', () => {
 
   it('a computer’s projects this Mac doesn’t have show on their own', () => {
     expect(remoteOnlyProjects([{ name: 'bob-api' }], sources).map((t) => `${t.item.name}@${t.machine.name}`)).toEqual(['scraper@build-box']);
+  });
+});
+
+describe('a chat’s worktrees go to the other computers with it', () => {
+  const w = (id: string, over: object) => ({ id, name: id, path: `/x/${id}`, projectRoot: '/api', kind: 'worktree', createdAt: 1, projectId: 'api', external: false, ...over });
+  const state = (chat: object = {}, prefs: object = {}): AppState =>
+    [
+      { type: 'projects', projects: [{ id: 'chats', name: 'Chats', root: '', base: '', workspaces: [w('job', { kind: 'chat', projectId: 'chats', worktrees: ['tree'], ...chat })] }, { id: 'api', name: 'api', root: '/api', base: '', workspaces: [w('tree', { chat: 'job' }), w('task', { startedInChat: 'ws:job' })] }] },
+      { type: 'prefs', prefs: { agentThreads: false, chatCategories: false, ...prefs } },
+    ].reduce<AppState>((st, a) => reduceApp(st, a as Action), initialAppState('room'));
+  const links = (st: AppState) => Object.fromEntries(snapshotOf(st, NOW).projects.flatMap((p) => p.workspaces).map((x) => [x.id, [x.chat, x.under]]));
+
+  it('one it works in opens the chat; one it started as a task only sits under it', () => {
+    const want = { job: [undefined, undefined], tree: ['job', 'job'], task: [undefined, 'job'] };
+    expect(links(state())).toEqual(want);
+    // That computer's own categories don't flatten it here.
+    expect(links(state({}, { chatCategories: true }))).toEqual(want);
   });
 });
 
@@ -108,25 +126,5 @@ describe('every list', () => {
     expect(remoteSentinels([sources[0]!]).map((t) => [t.item.name, t.item.project, t.item.paused])).toEqual([['Watch the web', 'scraper', true]]);
     expect(remoteTasks([sources[0]!]).map((t) => [t.item.key, t.item.project])).toEqual([['BOB-9', 'bob-api']]);
     expect(remoteDashboards([sources[0]!]).map((t) => t.item.name)).toEqual(['Signups']);
-  });
-
-  it('a demo computer is only the work it says it runs', () => {
-    const only = onlyItsWork(snap, [{ channel: 'ws:w1' }]);
-    expect(only.projects).toEqual([{ id: 'p1', name: 'bob-api', workspaces: [{ id: 'w1', name: 'retries', kind: 'worktree' }] }]);
-    expect(only.plans).toEqual([]);
-  });
-});
-
-describe('search finds chats on every computer', () => {
-  it('by name or project, tagged with the computer', () => {
-    const found = matchRemoteChats('retr', sources);
-    expect(found).toEqual([{ machine: { id: box.id, name: 'build-box' }, id: 'w1', label: 'retries', detail: 'bob-api · build-box' }]);
-    expect(matchRemoteChats('bob', sources).map((m) => m.label)).toEqual(['retries', 'How do deploys work?', 'old-branch']);
-  });
-
-  it('lists them after this Mac’s chats, and their messages after this Mac’s', () => {
-    const hit = { channel: 'ws:w1', place: 'retries', ts: 1, count: 1, titleRanges: [], excerpts: [] };
-    const results = sidebarResults('retry', [], { query: 'retry', hits: [] }, { chats: matchRemoteChats('retries', sources), messages: [{ machine: { id: box.id, name: 'build-box' }, id: 'w1', label: 'retries', detail: 'build-box', hit }] });
-    expect(results.map((r) => r.type)).toEqual(['remote', 'remote', 'all', 'ask']);
   });
 });

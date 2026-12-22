@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { isChatFile, isOwnImageFile, isProofImageFile, realPaste } from '../core/attachments.js';
 import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isReceivedTaskFile, isSecretPath, realOf } from '../core/shares.js';
@@ -41,6 +41,10 @@ const ALWAYS_OK = new Set([
   ...['send_chat', 'list_peers', 'list_peer_files', 'read_peer_file', 'write_report', 'work_in_project'].map((n) => `mcp__beluga__${n}`),
   // set_project_setup: only your own worktree runs have it, and what it sets asks you before it first runs by itself.
   'mcp__beluga__set_project_setup',
+  // user_computer: only a member's own run on a factory has it, and that member's computer decides each request (machines/factory-asks.ts).
+  'mcp__beluga__user_computer',
+  // set_checkin_message: only a Plastic task's own runs have it; it only keeps a message on the task (B22-111).
+  'mcp__beluga__set_checkin_message',
   // end_dialogue: only a chaired dialogue's turn has it (core/dialogues); it only ends that dialogue.
   'mcp__beluga__end_dialogue',
   // The gateway's look-and-wait tools (core/gateway); ask_person and run_on ask, and the gateway checks trust itself.
@@ -48,8 +52,8 @@ const ALWAYS_OK = new Set([
   // The task board: your own runs, and a friend's you trust (BLG-701: only its repo's board, and a
   // Trusted friend's changes ask you, see boardAsks); each change is in the task's activity.
   // task_start refuses a friend's run (core/board/work.ts): it starts a worktree on this Mac.
-  // task_archive and task_delete: only your own runs have them (never a friend's, an external agent's or a sentinel run's).
-  ...['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`),
+  // task_move_to, task_archive and task_delete: only your own runs have them (never a friend's, an external agent's or a sentinel run's).
+  ...['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof', 'task_move_to', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`),
   // Sentinels (core/sentinel): only your own runs have them; a new one starts paused until it's turned on,
   // and a change to what one can do from a sentinel run pauses it. Deleting one, or its runs, just runs.
   // sentinel_test and sentinel_try_source only read: a database read-only, a file, an address without your
@@ -60,8 +64,8 @@ const ALWAYS_OK = new Set([
   ...['sentinel_measure', 'dashboard_list', 'dashboard_create', 'dashboard_update', 'dashboard_add_tile', 'dashboard_update_tile', 'dashboard_move_tile', 'dashboard_remove_tile', 'metric_list', 'metric_read', 'dashboard_remove'].map((n) => `mcp__beluga_dashboard__${n}`),
   // Other chats (core/chat-links): only your own runs have them. core/chat-links/access.ts decides each read and send,
   // and guard.ts limits sends. A message approves nothing in the chat that reads it. settle_chat only sorts the run's own chat, and you can un-settle it.
-  // merge_worktree and set_autopilot: Beluga controls itself, in runs you asked for only (core/chat-links/self-control.ts).
-  ...['list_chats', 'read_chat', 'search_chats', 'send_to_chat', 'wait_for_chat', 'settle_chat', 'merge_worktree', 'set_autopilot'].map((n) => `mcp__beluga_chats__${n}`),
+  // merge_worktree, set_autopilot, and archive_chat, restore_chat, delete_chat (a delete that would lose work needs discard): Beluga controls itself, in runs you asked for only (core/chat-links/self-control.ts).
+  ...['list_chats', 'read_chat', 'search_chats', 'send_to_chat', 'wait_for_chat', 'settle_chat', 'merge_worktree', 'set_autopilot', 'archive_chat', 'restore_chat', 'delete_chat'].map((n) => `mcp__beluga_chats__${n}`),
   // A plan's tools: only its home conversation has them (core/plans); changes to an approved plan wait for you.
   ...['plan_get', 'plan_write', 'plan_update', 'plan_gate', 'plan_review', 'plan_start_task', 'plan_message_task', 'plan_stop_task', 'plan_pause', 'plan_open', 'plan_close'].map((n) => `mcp__beluga_plan__${n}`),
   // Child threads (core/threads): only your own runs have them, with the flag on. They start, follow, archive
@@ -215,7 +219,8 @@ export interface PolicyContext {
  * The only cm commands a Plastic task's agent may run: looking, adding to its own check-in, and (CM_UNDO, `cm lock list`) taking back its own
  * changes and seeing locks. Beluga switches, updates, merges and makes branches, labels and shelves.
  */
-const TASK_CM_OK = new Set(['status', 'diff', 'add', 'mv', 'rm', 'find', 'checkin', 'ci', 'cat', 'log', 'history', 'ls', 'annotate', 'blame', 'fileinfo']);
+// remove and move are cm's other names for rm and mv.
+const TASK_CM_OK = new Set(['status', 'diff', 'add', 'mv', 'move', 'rm', 'remove', 'find', 'checkin', 'ci', 'cat', 'log', 'history', 'ls', 'annotate', 'blame', 'fileinfo']);
 /** Undo pending changes: only for paths in the task's own folder, and never in pending changes mode (the owner's pending work is in that folder too). */
 const CM_UNDO = new Set(['undo', 'unco', 'undocheckout']);
 /** cm (also by its full path, cm.exe, quoted), the word after it, and the rest of that command. */
@@ -245,6 +250,25 @@ export const runsTaskCm = (command: string, noCheckin = false, cwd?: string): bo
     undos(bare) > undos(kept[1]!)
   );
 };
+/**
+ * A Unity project's `cm mv` / `cm rm` of an asset under Assets/ that leaves its `.meta` behind (B22-93): cm moves or removes
+ * the asset alone, and its GUID goes stale for teammates. → the command that takes both, for the refusal; undefined when paired.
+ */
+export function unpairedMeta(command: string, cwd: string | undefined): string | undefined {
+  if (!cwd || !existsSync(path.join(cwd, 'ProjectSettings', 'ProjectVersion.txt'))) return undefined;
+  const asset = (w: string): boolean => /^assets\//i.test(path.relative(cwd, path.resolve(cwd, w)).split(path.sep).join('/')) && !/\.meta$/i.test(w) && existsSync(path.resolve(cwd, `${w}.meta`));
+  const q = (w: string): string => `"${w}"`;
+  for (const m of command.matchAll(CM_CALL)) {
+    const verb = m[1]!.toLowerCase();
+    const words = (m[2]!.match(SHELL_WORD) ?? []).map((w) => w.replace(/['"]/g, '')).filter((w) => !w.startsWith('-'));
+    const [from, to] = words;
+    // Paired in the same command (`cm mv A B && cm mv A.meta B.meta`): fine.
+    if ((verb === 'mv' || verb === 'move') && from && to && asset(from) && !command.includes(`${from}.meta`)) return `cm mv ${q(from)} ${q(to)} && cm mv ${q(`${from}.meta`)} ${q(`${to}.meta`)}`;
+    const alone = verb === 'rm' || verb === 'remove' ? words.filter((w) => asset(w) && !words.includes(`${w}.meta`)) : [];
+    if (alone.length) return `cm rm ${[...words, ...alone.map((w) => `${w}.meta`)].map(q).join(' ')}`;
+  }
+  return undefined;
+}
 /** What `cm diff` compares and prints as text: changesets, branches, labels and shelves. A file or a revision opens Plastic's diff window. */
 const CM_DIFF_TEXT = /^(cs|changeset|br|branch|lb|label|sh|shelve):/i;
 const CM_DIFF = /(?:^|[\s;&|(`'"\\/])cm(?:\.exe)?['"]?\s+diff\b((?:[^;&|\n)`'"]|"[^"]*"|'[^']*')*)/gi;
@@ -719,7 +743,7 @@ const namesOf = (toolName: string, input: Record<string, unknown>): string[] =>
 function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: PolicyContext, opened: OpenedSecrets | undefined): Decision {
   // Your own Claude's .env: judged as any file there, then it asks you (decideTool).
   const dotenv = ctx.dotenv === true && touchesDotenv(toolName, input, ctx, opened);
-  if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && (runsTaskCm(input.command, ctx.plasticTask === 'pending', ctx.cwd) || opensCmWindow(input.command))) return 'deny';
+  if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && (runsTaskCm(input.command, ctx.plasticTask === 'pending', ctx.cwd) || opensCmWindow(input.command) || unpairedMeta(input.command, ctx.cwd) !== undefined)) return 'deny';
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return 'deny';
   if (writesInProject(toolName, input, ctx)) return 'deny';
   // Claude Code's own plan, in its plan folder: no project's file, so it never needs anyone's yes (#607).
@@ -870,6 +894,15 @@ function writesInProject(toolName: string, input: Record<string, unknown>, ctx: 
   return ctx.movesFor.some((root) => within(root, target));
 }
 
+/** True when a call would change something (a write, or a shell command that is not clearly read-only). */
+export const changesSomething = (toolName: string, input: Record<string, unknown>, ctx: PolicyContext): boolean =>
+  changesMain(toolName, input, { ...ctx, syncMain: undefined, fixup: undefined });
+
+/** Why nothing changes any more in a turn whose work_in_project made a worktree. */
+export const TURN_OVER_REASON =
+  'Beluga blocked this: the worktree is ready, and the work goes on there in your next turn, which Beluga starts by itself. ' +
+  'This turn is over: stop now and call no more tools. Do not call mcp__beluga__work_in_project again. Nothing failed, so do not say that it did.';
+
 /** Why a chat with no project can't change a project, and what to do instead. */
 export const MOVE_REASON =
   "Beluga blocked this: a project's main folder is never changed directly. " +
@@ -897,9 +930,9 @@ export const SECRET_DECLINED =
 
 /** Why a Plastic task's agent can't run that cm command. */
 export const PLASTIC_PENDING_REASON =
-  'Beluga blocked this: this task never checks in itself. Leave your changes as they are in this folder and end your turn: Beluga takes them ' +
-  'from there (into the owner’s main folder as pending changes, or, for a task going straight to its branch, checked in on that branch). You may run cm status, diff, add, mv, rm, find, cat, log, history, ls, annotate, fileinfo and lock list. ' +
-  'To take a change back, edit the file back.';
+  'Beluga blocked this: this task never checks in or undoes with cm itself. Leave your changes as they are and end your turn: in the owner’s main folder ' +
+  'they stay pending changes the owner checks in (an undo there would take back the owner’s own work too); a task going straight to its branch is checked in there by Beluga. ' +
+  'You may run cm status, diff, add, mv, rm, find, cat, log, history, ls, annotate, fileinfo and lock list. To take a change back, edit the file back.';
 
 /** How a Plastic task's agent sees a file's difference as text (the prompt says the same). */
 export const CM_TEXT_DIFF = '`cm cat <file> | diff - <file>` (what is checked in against the file now), `cm diff cs:<a> cs:<b>` (the files two changesets differ in) and `cm cat <file>#cs:<n>` (the file at a changeset)';
@@ -961,6 +994,8 @@ export function denyReason(toolName: string, input: Record<string, unknown>, ctx
   if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && !runsTaskCm(input.command, ctx.plasticTask === 'pending', ctx.cwd) && opensCmWindow(input.command)) return PLASTIC_DIFF_REASON;
   if (ctx.plasticTask === 'pending' && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && runsTaskCm(input.command, true, ctx.cwd)) return PLASTIC_PENDING_REASON;
   if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && runsTaskCm(input.command, false, ctx.cwd)) return PLASTIC_TASK_REASON;
+  const paired = ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' ? unpairedMeta(input.command, ctx.cwd) : undefined;
+  if (paired) return `Beluga blocked this: in a Unity project an asset's .meta file goes with it, or teammates get a stale GUID. Run \`${paired}\` instead.`;
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? (ctx.syncMain.native ? PLASTIC_MAIN_REASON : SYNC_MAIN_REASON) : ASK_ONLY_REASON;
   if (writesInProject(toolName, input, ctx)) return MOVE_REASON;
   if (ctx.guest && toolName.startsWith('mcp__beluga__')) return GUEST_TOOL_REASON;

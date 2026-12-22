@@ -103,7 +103,7 @@ export const QueueItem = z
     state: QueueState,
     position: z.number().int().nonnegative(),
     at: z.number().int().nonnegative(),
-    /** Why it ended as it did (stuck, failed, waiting for you), in plain words. */
+    /** Why it waits in line, or ended as it did (stuck, failed, waiting for you), in plain words. */
     why: z.string().max(400).optional(),
     /** It runs unattended (BLG-1541). */
     unattended: z.boolean().optional(),
@@ -208,16 +208,35 @@ export const Runner = z.discriminatedUnion('kind', [
     .strict(),
   z.object({ id: z.string().min(1).max(64), kind: z.literal('key'), agent: FactoryAgent, label: z.string().min(1).max(120) }).strict(),
   // `found`: the factory found it by itself on its loopback (BLG-1642), no admin added it.
-  z.object({ id: z.string().min(1).max(64), kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200), label: z.string().min(1).max(120), found: z.boolean().optional() }).strict(),
+  // `instead`: its server runs this other model now, and would answer with it (BLG-1729): this one can't run.
+  // `lucebox`: through a Lucebox's gateway (BLG-1731). `stopped`: Lucebox's reason that no model runs there now.
+  // `cloud`: 'model' runs in the cloud itself; 'openai' runs there, but Codex's and OpenCode's requests may go to the cloud.
+  z.object({ id: z.string().min(1).max(64), kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200), label: z.string().min(1).max(120), found: z.boolean().optional(), instead: z.string().min(1).max(200).optional(), lucebox: z.boolean().optional(), stopped: z.string().min(1).max(300).optional(), cloud: z.enum(['model', 'openai']).optional() }).strict(),
   // The factory's own GitHub sign-in (BLG-1568): for clones and for work whose owner has none there.
   z.object({ id: z.literal('github'), kind: z.literal('github'), label: z.string().min(1).max(120) }).strict(),
 ]);
 export type Runner = z.infer<typeof Runner>;
 
+/** Why a local model of the factory can't run now (undefined: it can), for its greyed row and a refused message. */
+export function notRunningWhy(r: Extract<Runner, { kind: 'local' }>, factory: string): string | undefined {
+  if (r.instead) return `Not running on ${factory} now: ${r.instead} is`;
+  if (r.stopped) return `Can’t run on ${factory} now. Lucebox: ${r.stopped}`;
+  if (r.cloud === 'model') return 'Runs in the cloud, not on this Lucebox. Work here uses only the models that run on it';
+  return undefined;
+}
+
+/** A local model that can run now. */
+export const runsNow = (r: Runner): r is Extract<Runner, { kind: 'local' }> => r.kind === 'local' && !notRunningWhy(r, '');
+
+/** What a pickable model says about the cloud before it's picked (undefined: its work never goes there). */
+export const cloudNote = (r: Extract<Runner, { kind: 'local' }>): string | undefined => (r.cloud === 'openai' ? 'Cloud with Codex or OpenCode only. Claude Code’s work stays on this Lucebox' : undefined);
+
 /**
  * A model server the factory found on its own loopback (BLG-1642): Ollama, or an OpenAI-compatible
  * one. Never its key: only whether one is saved. `needsKey`: it answered 401 or 403 (with the saved
- * key too, when there is one). `named`: an admin named its port.
+ * key too, when there is one). `named`: an admin named its port. `lucebox`: a Lucebox's gateway
+ * (BLG-1731), with its `panel`; `why`: its reason that it lists no model now. `engine`: a Lucebox's
+ * engine, which work reaches only through that gateway once it has a key.
  */
 export const ModelServer = z
   .object({
@@ -227,6 +246,10 @@ export const ModelServer = z
     needsKey: z.boolean(),
     hasKey: z.boolean(),
     named: z.boolean().optional(),
+    lucebox: z.boolean().optional(),
+    panel: z.string().url().max(300).optional(),
+    why: z.string().max(300).optional(),
+    engine: z.boolean().optional(),
   })
   .strict();
 export type ModelServer = z.infer<typeof ModelServer>;
@@ -299,6 +322,10 @@ export const FactoryItem = z
     title: z.string().min(1).max(200),
     project: z.string().min(1).max(200).optional(),
     owned: Owned,
+    /** A worktree a chat works in: that chat's id. It has no conversation of its own. An older factory leaves it out. */
+    chat: z.string().min(1).max(200).optional(),
+    /** What it was picked to run with (BLG-1729). Unset: its owner's default there. An older factory leaves it out. */
+    runsWith: RunsWith.optional(),
     /** Running now (a chat's or worktree's agent, a sentinel's run). */
     running: z.boolean(),
     /** A plan's tasks a member may claim. */
@@ -424,7 +451,7 @@ export type RunMentionsOn = z.infer<typeof RunMentionsOn>;
 export const FACTORY_KINDS = ['linux', 'mac', 'windows'] as const;
 
 /**
- * The device lock as every member sees it (BLG-1581): read-only. It is set only at the device by
+ * The device lock as every member sees it (BLG-1581): read-only. It is set only on the device by
  * its administrator; no method changes it. `closed`: its lock file can't be read, nobody gets in.
  */
 export const FactoryLock = z
@@ -450,14 +477,14 @@ export type FactoryLock = z.infer<typeof FactoryLock>;
  */
 export function lockLine(lock: FactoryLock | undefined, date: (ms: number) => string = (ms) => new Date(ms).toISOString().slice(0, 10)): string | undefined {
   if (!lock || lock.state === 'none') return undefined;
-  if (lock.state === 'closed') return 'Locked shut: the lock on the device can’t be read. Only its administrator can fix it, at the device.';
+  if (lock.state === 'closed') return 'Locked shut: the lock on the device can’t be read. Only the device’s administrator can fix it.';
   const who = (lock.domains ?? []).join(', ') || 'the company';
-  return `Only through ${who}’s Tailscale.${lock.since !== undefined ? ` Set on the device on ${date(lock.since)}.` : ''} To change it, use the device itself.`;
+  return `Only through ${who}’s Tailscale.${lock.since !== undefined ? ` Set on the device on ${date(lock.since)}.` : ''} Only the device’s administrator can change it.`;
 }
 
 /** Any method about the lock: none exists, and none may ever be callable by anyone (BLG-1581). */
 export const isLockMethod = (method: string): boolean => /^factory\.(?:lock|unlock)(?:\.|$|[A-Z])/.test(method);
-export const LOCK_REFUSED = 'The factory’s lock is set only at the device itself, by its administrator (`sudo beluga factory lock`). Nothing in Beluga can change it.';
+export const LOCK_REFUSED = 'The factory’s lock is set only by the device’s administrator, in a terminal there (`sudo beluga factory lock`). Nothing in Beluga can change it.';
 
 /** A factory as one member's screens see it. `requests` is only filled for admins. */
 export const FactoryView = z
@@ -480,6 +507,8 @@ export const FactoryView = z
         signIns: z.array(FactoryAgent),
         /** BLG-1646: per agent, your account there and the factory's own, with their names. An older daemon leaves it out. */
         accounts: z.array(AgentAccounts).max(3).optional(),
+        /** BLG-1746: your commit name there, whether you're signed in to GitHub there, and whether work of yours just needed that. An older factory leaves it out. */
+        git: z.object({ name: z.string().max(120).optional(), email: z.string().max(200).optional(), github: z.boolean(), needed: z.boolean().optional() }).strict().optional(),
       })
       .strict(),
     members: z.array(Member),

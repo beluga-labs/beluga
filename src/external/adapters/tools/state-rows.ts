@@ -16,6 +16,7 @@ export const STATE_ROWS: readonly MethodRow[] = [
   // ---- the board
   { name: 'task_set_private', method: 'board.setPrivate', params: ['task', 'private'], scope: task, description: 'Make a task private, or not.' },
   { name: 'task_move', method: 'board.move', params: ['task', 'status', 'place'], scope: task, description: 'Move a task to a status, before or after another.' },
+  { name: 'task_move_to', method: 'board.moveTo', params: ['task', 'place', 'runsWith'], scope: task, wants: 'move the work of {task} to {place}', description: 'Move a started task\'s work to another place: a computer or a factory by its name, or here. It waits for the turn at work there. A person is asked each time.' },
   { name: 'task_restore_revision', method: 'board.restoreRevision', params: ['task', 'revision'], scope: task, description: 'Put a task\'s brief back to an earlier revision.' },
   { name: 'task_remove_proof', method: 'board.removeProof', params: ['task', 'proof'], scope: task, description: 'Take a proof off a task.' },
   { name: 'task_remove', method: 'board.remove', params: ['task'], scope: task, description: 'Delete a task. A person is asked each time.' },
@@ -47,13 +48,13 @@ export const STATE_ROWS: readonly MethodRow[] = [
   { name: 'plan_set_work_agent', method: 'plans.setWorkAgent', params: ['plan', 'agent'], scope: plan, description: 'Who works a plan from here on.' },
   { name: 'plan_set_role_agent', method: 'plans.setRoleAgent', params: ['plan', 'role', 'agent', 'milestone'], scope: plan, description: 'Who plans, builds or checks a plan from here on (role: planner, builder or checker). With a milestone (builder only): that milestone\'s own builder; agent null: back to the plan\'s.' },
   { name: 'plan_tidy_up', method: 'plans.tidyUp', params: ['plan', 'on'], scope: plan, takes: ofPlan, description: 'Turn a plan\'s tidying up on or off.' },
-  { name: 'plan_pass', method: 'plans.pass', params: ['plan', 'milestone'], scope: { on: 'plan_not_its_own', arg: 'plan' }, takes: ofPlan, description: 'Pass a milestone, so the next one opens. A person is asked each time. Refused on a plan that this agent changed: a checker stays separate.' },
+  { name: 'plan_pass', method: 'plans.pass', params: ['plan', 'milestone', 'keep'], scope: { on: 'plan_not_its_own', arg: 'plan' }, takes: ofPlan, description: 'Pass a milestone, so the next one opens (keep: on Plastic, a side, task or plan, for each file that is not text its merge stopped at). A person is asked each time. Refused on a plan that this agent changed: a checker stays separate.' },
   { name: 'plan_recheck', method: 'plans.recheck', params: ['plan', 'milestone'], scope: plan, description: 'Ask the plan\'s agent to check a milestone again.' },
   { name: 'plan_fix_review', method: 'plans.fixReview', params: ['plan'], scope: plan, description: 'Send what the review of a plan\'s draft found to the plan\'s agent, to fix.' },
   { name: 'plan_send_back', method: 'plans.sendBack', params: ['plan', 'milestone', 'why'], scope: plan, description: 'Send a milestone back, with what is missing.' },
   { name: 'plan_open_pr', method: 'plans.openPr', params: ['plan'], scope: plan, description: 'Open a plan\'s pull request. A person is asked each time.' },
   { name: 'plan_merge_pr', method: 'plans.mergePr', params: ['plan', 'options'], scope: plan, description: 'Merge a plan\'s pull request. A person is asked each time.' },
-  { name: 'plan_merge_local', method: 'plans.mergeLocal', params: ['plan'], scope: plan, description: 'Merge a plan\'s branch into main here. A person is asked each time.' },
+  { name: 'plan_merge_local', method: 'plans.mergeLocal', params: ['plan', 'keep'], scope: plan, description: 'Merge a plan\'s branch into main here (keep: on Plastic, a side, plan or main, for each file that is not text its merge stopped at). A person is asked each time.' },
   { name: 'plan_finish', method: 'plans.finish', params: ['plan'], scope: plan, description: 'Do the project\'s own last step for a plan whose every milestone passed (its beluga.json planDone: move its tasks to a status, or ask its agent). A person is asked each time.' },
   {
     name: 'plan_set_done_step',

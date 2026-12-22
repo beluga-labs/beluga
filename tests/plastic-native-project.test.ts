@@ -80,6 +80,48 @@ describe('a Plastic-mode project (no git)', () => {
     expect(isPlasticProject(path.join(base, 'none'))).toBe(false);
   });
 
+  it('with no cm on the computer, is not added: Install cm, or use git worktrees (B22-35)', async () => {
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-nocm-')));
+    dirs.push(base);
+    const root = path.join(base, 'game');
+    mkdirSync(path.join(root, '.plastic'), { recursive: true });
+    const store = new WorkspaceStore(path.join(base, 'home'));
+    store.saveConfig({ roots: [], projects: [], hidden: [] });
+    const mgr = new WorkspaceManager(store); // the real cm runner
+    vi.stubEnv('BELUGA_CM', path.join(base, 'no-cm', 'cm.exe'));
+    try {
+      expect(await mgr.plasticCantAdd(root)).toEqual({ error: 'Install Unity Version Control (cm), then Add again. Or use git worktrees (a full git copy).', canInit: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('removed and added again, starts from the main folder’s branch, not its old Worked on branch (B22-38)', async () => {
+    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-readd-')));
+    dirs.push(base);
+    const root = path.join(base, 'game');
+    mkdirSync(path.join(root, '.plastic'), { recursive: true });
+    const { cm } = fakeCm((args) => {
+      if (args[0] === 'status' && args[1] === '--header') return `/main@${REP} (cs:7 - head)\n`;
+      if (args[0] === 'find' && args[1] === 'branch') return '/main/art\n';
+      return '';
+    });
+    const store = new WorkspaceStore(path.join(base, 'home'));
+    store.saveConfig({ roots: [], projects: [], hidden: [] });
+    const mgr = new WorkspaceManager(store);
+    mgr.cm = cm;
+    const project = async () => {
+      await mgr.refresh();
+      return mgr.list.find((p) => p.root === root)!;
+    };
+    mgr.addProject(root);
+    await mgr.setWorkedOn((await project()).id, '/main/art');
+    expect((await project()).base).toBe('/main/art');
+    await mgr.removeProject((await project()).id);
+    mgr.addProject(root);
+    expect((await project()).base).toBe('/main');
+  });
+
   it('is added, makes a task on a child branch, merges it on the server, its board task is Done, and its tasks go to a laptop or a friend', async () => {
     ran.length = 0;
     const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-plastic-native-')));
@@ -219,9 +261,9 @@ describe('a Plastic-mode project (no git)', () => {
     expect(there.calls.some((c) => c.args[0] === 'branch')).toBe(false);
     expect(mgr.find(forked.id)?.archived).toBe(true);
 
-    // A friend's fork of the task: their pending work as a pack, their task on a new branch at its changeset.
+    // A friend's fork of the task: their task on a new branch at its changeset (nothing pending here, so no shelve).
     const out = path.join(base, 'outbox');
-    const packed = await packFork({ id: 'f1', dir: task.path, name: task.name, branch: task.branch!, history: [], have: [], out, plastic: { cm, rep: REP, base: '/main', baseCs: 7, cs: 8 } });
+    const packed = await packFork({ id: 'f1', dir: task.path, name: task.name, branch: task.branch!, history: [], have: [], out, plastic: { rep: REP, base: '/main', baseCs: 7, cs: 8, changed: 0 } });
     const got = await unpackFork(await readFile(path.join(out, packed.file)), path.join(base, 'unpacked'));
     const friendFork = await laptop.plasticTaskFrom(there1().id, 'Their take', { branch: got.meta.branch, ...got.meta.plastic! });
     await placeFork(friendFork.path, got, 'kay');
@@ -398,6 +440,72 @@ describe('a Plastic-mode project (no git)', () => {
     await mgr.refresh();
     return { base, root, mgr, calls: fake.calls, project: () => mgr.list.find((p) => p.root === root)! };
   };
+
+  it('a Straight to P task: its pending count and Changes read its folder, and no cm call has an empty branch (B22-54)', async () => {
+    let dirOf = '';
+    const { mgr, calls, project } = await plasticProject((args, cwd) => {
+      // The agent's next edit after a turn that checked in on P: one file pending in the task's workspace.
+      if (args[0] === 'status' && args.includes('--machinereadable') && dirOf && cwd === dirOf) return `STATUS 8 ${REP}\r\nCH ${path.join(dirOf, 'hud.gd')} False NO_MERGES\r\n`;
+      return undefined;
+    });
+    const task = await mgr.createWorktree(project().id, 'Straight', '/main', { landOnBase: true });
+    expect(task.branch).toBeUndefined();
+    dirOf = task.path;
+    writeFileSync(path.join(task.path, 'hud.gd'), 'x\n');
+    await mgr.refreshWorkspace(task.path);
+    expect(mgr.find(task.id)?.status).toMatchObject({ changed: 1, ahead: 0 });
+    expect((await mgr.review(task.id)).files.map((f) => f.path)).toEqual(['hud.gd']);
+    await mgr.refresh();
+    expect(mgr.find(task.id)?.status).toMatchObject({ changed: 1 });
+    const empty = calls.filter((c) => c.args.some((a) => /^br:$/.test(a) || /branch=''/.test(a)));
+    expect(empty.map((c) => c.args.join(' '))).toEqual([]);
+  });
+
+  it('with the main folder switched to a changeset, a task merges on the server into the branch it began from and the main folder stays (B22-9)', async () => {
+    let header = `/main@${REP} (cs:7 - head)\n`;
+    let csBranch = '/main/art';
+    const { root, mgr, calls, project } = await plasticProject((args, cwd) => {
+      if (args[0] === 'status' && args[1] === '--header') return cwd.endsWith('game') ? header : `/main/beluga-x@${REP} (cs:9 - head)\n`;
+      if (args[0] === 'find' && args[1] === 'changeset' && args.includes('--format={branch}')) return csBranch ? `${csBranch}\n` : '';
+      if (args[0] === 'find' && args.some((a) => a.startsWith('--format=cs:'))) return /beluga-x/.test(args[2]!) ? 'cs:9 2026-12-19T02:18:08 kay X' : '';
+      if (args[0] === 'find' && args[1] === 'changeset') return /beluga-x/.test(args[2]!) ? '9\n' : '';
+      if (args[0] === 'diff' && args.includes('--integration')) return 'C|"X.cs"\n';
+      if (args[0] === 'merge' && args.includes('--merge')) return `Created changeset cs:11@/main@${REP} (mount:'/')\n`;
+      if (args[0] === 'merge') return 'The file /X.cs#cs:9 was added on source and will be added as result of the merge\n';
+      return undefined;
+    });
+    const task = await mgr.createWorktree(project().id, 'X');
+    expect(task).toMatchObject({ branch: '/main/beluga-x', base: '/main' });
+
+    // Switched in Plastic to an old changeset of another branch: the sheet says where it merges, nothing blocks it.
+    header = `cs:5@${REP} (head:8)\n`;
+    // Check: the page hears of the switch before the tasks' numbers are read (a minute with many tasks).
+    let seen: unknown;
+    await mgr.checkPlastic(project().id, undefined, () => { const p = project(); seen = { branch: p.sync?.branch, cs: p.plastic?.changeset, main: p.workspaces.find((w) => w.kind === 'main')?.branch }; });
+    expect(seen).toEqual({ branch: '/main/art', cs: 5, main: '/main/art' });
+    // Add Projects' Current branch for a folder on a changeset: that changeset's branch.
+    expect((await mgr.plasticBranchesAt(root)).current).toBe('/main/art');
+    await mgr.refresh();
+    // The page names the changeset's branch, where new tasks start.
+    expect(project()).toMatchObject({ base: '/main/art', plastic: { changeset: 5, changesetBranch: '/main/art' } });
+    const sheet = reviewMerge(await mgr.mergePreview(task.id));
+    expect(sheet.canMerge).toBe(true);
+    expect(sheet.checks.find((c) => c.id === 'branch')?.tone).toBe('info');
+    calls.length = 0;
+    const merged = await mgr.merge(task.id);
+    expect(merged).toMatchObject({ ok: true, mainFolder: { kind: 'skipped' } });
+    expect(calls.find((c) => c.args.includes('--merge'))!.args.slice(0, 3)).toEqual(['merge', 'br:/main/beluga-x', '--to=br:/main']);
+    // Nothing moves the main folder: no update, switch or undo there.
+    expect(calls.filter((c) => c.cwd === root && ['update', 'switch', 'undo', 'checkin'].includes(c.args[0]!))).toEqual([]);
+
+    // A new task starts from the changeset's own branch; when cm can't name it (deleted since), the one refusal.
+    expect(await mgr.createWorktree(project().id, 'Y')).toMatchObject({ base: '/main/art' });
+    csBranch = '';
+    await expect(mgr.createWorktree(project().id, 'Z')).rejects.toThrow('Switch the main folder to a branch in Plastic first.');
+    // The page stops naming a branch deleted since (it named /main/art for the same changeset before).
+    await mgr.checkPlastic(project().id);
+    expect(project().plastic?.changesetBranch).toBe('');
+  });
 
   it('a renamed task renames its branch while nothing depends on the name; after a review or a hand-off only the label changes', async () => {
     const reviewed = new Set<string>();
@@ -588,6 +696,10 @@ describe('a Plastic-mode project (no git)', () => {
     // A friend's task you don't fully trust: their changeset comes without your env files.
     const theirs = await mgr.plasticTaskFrom(project().id, 'Theirs', { branch: '/main/beluga-theirs', base: '/main', cs: 3 }, {}, false);
     expect(existsSync(path.join(theirs.path, '.env'))).toBe(false);
+    // What its branch gave it is kept as key hashes, so only what the task changes is offered back (B22-105).
+    const snap = (mgr as unknown as { require: (id: string) => { envSnapshot?: Record<string, string> } }).require(theirs.id).envSnapshot ?? {};
+    expect(existsSync(path.join(theirs.path, '.env.shared')) ? Object.keys(snap).filter((k) => k.startsWith('.env.shared')).length : 1).toBeGreaterThan(0);
+    expect(Object.keys(snap).some((k) => k === '.env.shared')).toBe(false);
 
     // A check a while later asks again and follows the same list: a file Plastic ignores now comes in, the other still never does.
     ignored.push('.envrc');

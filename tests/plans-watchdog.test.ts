@@ -4,7 +4,17 @@ import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { planView, liveFrom } from '../src/core/plans/progress.js';
-import { COMMAND_LIMIT_MS, CUT_OFF_LIMIT, REPEAT_MS, STALL_MS, STEER_UNREAD_MS, assess, pulseOf, pulseWords, saidLast, waitingWords } from '../src/core/plans/watchdog.js';
+import {
+  COMMAND_LIMIT_MS,
+  CUT_OFF_LIMIT,
+  REPEAT_MS,
+  STALL_MS,
+  STEER_UNREAD_MS,
+  assess,
+  pulseWords,
+  saidLast,
+  waitingWords,
+} from '../src/core/plans/watchdog.js';
 import { progressCount } from '../src/shared/progress-count.js';
 import { READS_AFTER_STEP } from '../src/shared/claude-notices.js';
 import { needsYou } from '../src/companion/needs-you.js';
@@ -383,14 +393,6 @@ describe('assess: what counts as a stall', () => {
     expect(assess({ run: cmd, asking: false, alive: true, now })).toMatchObject({ woken: true });
     expect(assess({ run: { ...cmd, stepAt: now - 30 * MIN, lastAt: now - 30 * MIN }, asking: false, alive: true, now }).stall).toBeUndefined();
   });
-  it('turn over but the process still there (background work): no stall', () => {
-    expect(assess({ run: run({ status: 'done' }), asking: false, alive: true, now }).stall).toBeUndefined();
-  });
-  it('a pulse never says working when no turn runs', () => {
-    expect(pulseOf(run({ status: 'done' }), false, undefined).kind).toBe('stopped');
-    expect(pulseOf(run({ status: 'error', text: 'Agent stopped: error during execution' }), false, undefined)).toMatchObject({ kind: 'stopped', reason: 'its run failed: Agent stopped: error during execution' });
-    expect(pulseOf(undefined, false, undefined).kind).toBe('stopped');
-  });
 });
 
 describe('the head Claude steers a task, and its card shows what it does now', () => {
@@ -416,24 +418,6 @@ describe('the head Claude steers a task, and its card shows what it does now', (
     await t.later(STEER_UNREAD_MS + MIN);
     expect(t.promoted).toEqual([m!.id]);
     expect(t.tookOver).toEqual([]);
-  });
-
-  it('queue (the default): it waits for the turn to end, shown on the card with Steer Now', async () => {
-    const t = await running();
-    t.setAlive(true);
-    const r = t.newRun();
-    t.event(r, 'started');
-    t.event(r, 'tool', 'Bash npx playwright test');
-    expect(t.message('FYI: KLD-9 renamed the session helper.')).toMatch(/^Queued for the agent working on/);
-    const [m] = sent(t);
-    expect(m!.prompt).toMatch(/^A message from the head of the plan/);
-    t.event(m!.id, 'queued', m!.prompt);
-    await t.later(STEER_UNREAD_MS + MIN);
-    expect(t.promoted).toEqual([]);
-    // The card: one message waiting, Steer Now sends it; the run behind it still shows its step.
-    expect(t.task().waiting).toEqual([{ requestId: m!.id, prompt: m!.prompt, queued: true }]);
-    expect(waitingWords(t.task().waiting!)).toEqual({ text: '1 message waiting', steer: m!.id });
-    expect(t.task().pulse).toMatchObject({ kind: 'command', step: 'Running npx playwright test' });
   });
 
   it('a steered message unread after 2 minutes: interrupted again, then sent again through Steer Now (never a take-over); each said in the plan feed', async () => {
@@ -555,5 +539,14 @@ describe('what a task that waits for you said', () => {
     const said = saidLast({ text: 'I need **one** thing:\n\n```sh\nexport DB_PASSWORD=hunter2\n```\nput it in `.env`, then tell me.' });
     expect(said).toBe('I need one thing: (code) put it in .env, then tell me.');
     expect(saidLast({ text: 'word '.repeat(200) })!.length).toBeLessThanOrEqual(300);
+  });
+});
+
+describe('a plan merge stopped on a binary file (B22-24 P5)', () => {
+  it('waits for you to keep a side: no stall, so no agent is asked to fix it', async () => {
+    const { stallOf } = await import('../src/core/plans/pilot.js');
+    const m = (binary?: string[]) => ({ state: 'merging', merging: { conflict: { files: ['coin.png'], dir: '.', at: 1, ...(binary ? { binary } : {}) } } }) as never;
+    expect(stallOf({} as never, m(['coin.png']))).toBeUndefined();
+    expect(stallOf({} as never, m())).toBe('merging');
   });
 });

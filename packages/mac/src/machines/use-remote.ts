@@ -68,7 +68,7 @@ function watch(machine: MachineView, client: SocketClient): () => void {
     timer = undefined;
     const st = client.store.getState();
     // What the lists draw: the work itself, and what each row waits on (Claude at work, news, a question; BLG-1434).
-    const parts = [st.projects, st.plans, st.sentinel, st.board, st.log, st.unread, st.questions, st.approvals, st.conflicts, st.prs, st.claudeCode, st.triage];
+    const parts = [st.projects, st.plans, st.sentinel, st.board, st.log, st.unread, st.questions, st.approvals, st.conflicts, st.prs, st.claudeCode, st.triage, st.disk];
     if (!force && parts.every((p, i) => p === last[i])) return;
     force = false;
     last = parts;

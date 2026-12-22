@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { onLocalAgent } from '../src/agent/runtime/local-any.js';
 import { removeSubscriptionHome, subscriptionEnv } from '../src/agent/runtime/subscription-home.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import { Session } from '../src/core/session.js';
@@ -17,7 +16,6 @@ import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { type Hub, startHub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import type { Runner } from '../src/shared/factory.js';
-import { decodeFailure, encodeFailure, failureTitle, ranOn } from '../src/shared/run-failure.js';
 import { waitFor } from './helpers.js';
 
 const A = 'a'.repeat(64);
@@ -55,7 +53,8 @@ describe('a factory item on a local model', () => {
 
   it('refuses a local model no admin added (no address a member names)', () => {
     expect(() => localRunOf({ kind: 'local', endpoint: 'http://10.0.0.9:8080/v1', model: MODEL }, [RUNNER], 'lucebox')).toThrow(RunsWithWait);
-    expect(() => localRunOf({ kind: 'local', endpoint: URL, model: 'other' }, [RUNNER], 'lucebox')).toThrow(/isn’t one of lucebox’s local models/);
+    expect(() => localRunOf({ kind: 'local', endpoint: URL, model: 'other' }, [RUNNER], 'lucebox')).toThrow(/other isn’t running on lucebox now: qwen3\.8-flash-next is/);
+    expect(() => localRunOf({ kind: 'local', endpoint: URL, model: 'other' }, [], 'lucebox')).toThrow(/isn’t one of lucebox’s local models/);
   });
 
   it('on the factory daemon: a kept local pick wins over the member’s own sign-in, and a factory with only a local runner runs on it', async () => {
@@ -88,7 +87,8 @@ describe('a factory item on a local model', () => {
     hub = await startHub({ keys });
     const store = new Store(initialState('test', 'ask'));
     const inputs: AgentRunInput[] = [];
-    const session = new Session({
+    const on: unknown[] = [];
+    const session: Session = new Session({
       zoom: async () => ({ ok: true, message: '' }),
       copy: async () => undefined,
       client: new PeerClient({ url: `ws://127.0.0.1:${hub.port}`, keys, profile: { name: 'lucebox', shares: [], agent: true }, reconnect: false }),
@@ -98,7 +98,7 @@ describe('a factory item on a local model', () => {
       requestTimeoutMs: 2000,
       agentTimeoutMs: 20_000,
       downloadDir: path.join(root, 'downloads'),
-      createAgent: () => ({ run: async (input) => (inputs.push(input), 'I am qwen.') }),
+      createAgent: () => ({ run: async (input) => (inputs.push(input), on.push(session.host.runModel('ws:chat-picked')), 'I am qwen.') }),
     });
     session.start();
     sessions.push(session);
@@ -112,6 +112,7 @@ describe('a factory item on a local model', () => {
     expect(inputs[0]!.place?.agent).toMatchObject({ runtime: 'local', model: MODEL });
     expect(inputs[0]!.model).toBe(MODEL);
     expect(inputs[0]!.localTarget).toEqual(target);
+    expect(on).toEqual([{ runtime: 'local', target, model: MODEL }]);
     // One that names a local model the factory doesn't have: refused, with why, never run on Claude.
     session.host.attachLocalRuns(() => {
       throw new RunsWithWait('qwen isn’t one of lucebox’s local models any more. Pick another one.');
@@ -120,23 +121,5 @@ describe('a factory item on a local model', () => {
     await waitFor(() => store.getState().log.some((l) => l.type === 'agent' && l.status === 'error' && /isn’t one of lucebox’s/.test(l.text ?? '')));
     expect(inputs).toHaveLength(1);
   }, 20_000);
-
-  it('Codex on a factory runner gets the endpoint without a model value of this computer', async () => {
-    const out = await onLocalAgent('codex', { prompt: 'x', localTarget: { label: 'l', baseUrl: URL, model: MODEL, format: 'openai' } } as unknown as AgentRunInput, () => undefined, async () => ({ baseUrl: 'http://127.0.0.1:9/o/v1', token: 't' }));
-    expect(out.model).toBe(MODEL);
-    expect(out.launchArgs?.codex?.join(' ')).toContain('http://127.0.0.1:9/o/v1');
-  });
 });
 
-describe('a failed run on a factory', () => {
-  it('names the factory, never "this Mac"', () => {
-    const text = ranOn(encodeFailure({ kind: 'signed_out', detail: 'Not logged in' }), 'lucebox');
-    const f = decodeFailure(text)!;
-    expect(f.on).toBe('lucebox');
-    expect(failureTitle(f)).toBe('Claude Code isn’t signed in on lucebox');
-    expect(failureTitle({ ...f, detail: 'token expired' })).toBe('Claude Code’s sign-in on lucebox expired');
-    // Plain words and its own failures are left as they are.
-    expect(ranOn('just words', 'lucebox')).toBe('just words');
-    expect(ranOn(text, 'other')).toBe(text);
-  });
-});

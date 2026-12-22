@@ -275,11 +275,24 @@
 .worktreeOfChat {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   min-width: 0;
+  margin-right: 6px;
+}
+.worktreeOfChat:empty {
+  display: none;
 }
 .worktreeProject {
   color: var(--text-3);
   font-size: 0.85em;
   white-space: nowrap;
+}
+.worktreePick {
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.worktreePick:hover {
+  color: var(--text);
 }

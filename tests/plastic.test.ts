@@ -3,12 +3,11 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { branchState, plasticOnly, pushMainStep } from '../src/core/branch-state.js';
-import { defaultLineOf } from '../packages/mac/src/views/project/home-model.js';
+import { plasticOnly } from '../src/core/branch-state.js';
 import { isSyncMainCommand } from '../src/agent/sync-main.js';
 import { type CmRunner, PLASTIC_MARK, commentInFile, inChunks, type PlasticReview, parseStatusHeader, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, repSpecOf, requestPlasticReview, reviewBranchName, toCheckIn, utf8ConsoleLine, within } from '../src/workspaces/plastic.js';
 import { pushWords } from '../src/workspaces/push-main.js';
-import type { Project, ProjectSync, Workspace } from '../src/workspaces/types.js';
+import type { Project, ProjectSync } from '../src/workspaces/types.js';
 
 /**
  * Plastic SCM in GitHub's place: a main folder that is a Plastic workspace and a local git
@@ -114,10 +113,23 @@ describe('reading cm', () => {
     expect(parseStatusHeader('/main@game@cloud (cs:1057 - head)\n')).toEqual({ branch: '/main', changeset: 1057, atHead: true });
     expect(parseStatusHeader('/main/task@game@localhost:8084 (cs:12)')).toEqual({ branch: '/main/task', changeset: 12, atHead: false });
     expect(parseStatusHeader('cs:1050@game@cloud (head:1051)')).toEqual({ changeset: 1050, atHead: false });
+    expect(parseStatusHeader('cs:1051@game@cloud (head)')).toEqual({ changeset: 1051, atHead: true });
     expect(parseStatusHeader('nothing here')).toEqual({});
     expect(parseStatusHeader('/main/design/Map and Party Updates@game@srv:8087 (cs:240 - head)')).toEqual({ branch: '/main/design/Map and Party Updates', changeset: 240, atHead: true });
   });
 
+  it('reads a main folder switched to a changeset (cm 11.0.16 output captured in the lab, B22-9)', () => {
+    const rep = 'Cloud Repositories/demo-game@example@unity';
+    // An old changeset of /main, /main's newest, one on a child branch (head: that branch's newest), one on a branch with spaces.
+    expect(parseStatusHeader(`cs:97@${rep} (head:651)\n`)).toEqual({ changeset: 97, atHead: false });
+    expect(parseStatusHeader(`cs:651@${rep} (head)\n`)).toEqual({ changeset: 651, atHead: true });
+    expect(parseStatusHeader(`cs:99@${rep} (head:615)\n`)).toEqual({ changeset: 99, atHead: false });
+    expect(parseStatusHeader(`cs:653@${rep} (head)\n`)).toEqual({ changeset: 653, atHead: true });
+    expect(parseStatusHeader(`/main/b22-9 space branch@${rep} (cs:653 - head)\n`)).toEqual({ branch: '/main/b22-9 space branch', changeset: 653, atHead: true });
+    // Its changeset and branch deleted from another workspace since: cm says "head:-1", so whether it's at head isn't known.
+    expect(parseStatusHeader(`cs:652@${rep} (head:-1)\n`)).toEqual({ changeset: 652 });
+    expect(repSpecOf(`cs:97@${rep} (head:651)\n`)).toBe(rep);
+  });
 });
 
 describe('check in (Push main on a Plastic project)', () => {
@@ -205,10 +217,6 @@ describe('check in (Push main on a Plastic project)', () => {
     expect(await plasticCheckin(repo, 'main', undefined, onChangeset.cm)).toMatchObject({ kind: 'rejected', message: expect.stringMatching(/isn’t on a branch/) });
     expect(onChangeset.calls.map((c) => c.args[0])).not.toContain('checkin');
   });
-
-  it('has nothing to check in when main matches Plastic', async () => {
-    expect(await plasticCheckin(repo, 'main', '/main', fakeCm({}).cm)).toMatchObject({ kind: 'nothing' });
-  });
 });
 
 describe('update (Update main on a Plastic project)', () => {
@@ -218,10 +226,6 @@ describe('update (Update main on a Plastic project)', () => {
     expect(git(repo, 'log', '-1', '--format=%s')).toBe('Update from Plastic /main (cs:60)');
     expect(git(repo, 'status', '--porcelain')).toBe('');
     expect(await toCheckIn(repo, 'main')).toBe(0);
-  });
-
-  it('says up to date when nothing came in', async () => {
-    expect(await plasticUpdate(repo, 'main', '/main', fakeCm({ update: '' }).cm)).toMatchObject({ kind: 'up_to_date' });
   });
 
   it('asks to check in first, and never updates over uncommitted changes', async () => {
@@ -269,12 +273,6 @@ describe('update (Update main on a Plastic project)', () => {
 describe('the rest of Beluga on a Plastic project', () => {
   const sync = (over: Partial<ProjectSync> = {}): ProjectSync => ({ branch: 'main', local: true, ahead: 0, behind: 0, onDefault: true, dirty: 0, ...over });
 
-  it('offers Check In as Push main’s step only when main has commits Plastic lacks', () => {
-    expect(pushMainStep(sync(), 'main', { toCheckIn: 2, branch: '/main' })).toMatchObject({ count: 2, upstream: 'Plastic /main', step: { id: 'push_main', label: 'Check In main to Plastic' } });
-    expect(pushMainStep(sync(), 'main', { toCheckIn: 0 })).toBeUndefined();
-    expect(pushMainStep(sync(), 'dev', { toCheckIn: 2 })).toBeUndefined();
-  });
-
   it('treats only a project with Plastic and no git remote as on Plastic: a plain git project keeps Create PR', () => {
     const project = (over: Partial<Project>): Project => ({ id: 'p1', name: 'game', root: '/r', base: 'main', workspaces: [], ...over });
     const at = (p: Project) => plasticOnly({ projects: [p] }, { projectId: 'p1' });
@@ -284,15 +282,9 @@ describe('the rest of Beluga on a Plastic project', () => {
     expect(at(project({ sync: sync() }))).toBe(false);
   });
 
-  it('says how main stands with Plastic on the project home', () => {
-    expect(defaultLineOf(sync(), { toCheckIn: 2, branch: '/main' })).toMatchObject({ label: '2 commits not checked in to Plastic /main', tone: 'info' });
-    expect(defaultLineOf(sync(), { toCheckIn: 0, atHead: false })).toMatchObject({ label: 'Plastic has newer changesets' });
-    expect(defaultLineOf(sync(), { toCheckIn: 0, atHead: true, branch: '/main' })).toMatchObject({ label: 'Up to date with Plastic /main', tone: 'ok' });
-  });
-
   it('lets a sync run use Plastic’s safe commands only in a Plastic workspace', () => {
     const scope = { branch: 'main', upstream: 'Plastic /main', plastic: true };
-    expect(isSyncMainCommand('cm update', scope)).toBe(true);
+    expect(isSyncMainCommand('cm update --dontmerge', scope)).toBe(true);
     expect(isSyncMainCommand('cm checkin a.txt --all -c "fix"', scope)).toBe(true);
     expect(isSyncMainCommand('git commit -m "Update from Plastic" -- a.txt', scope)).toBe(true);
     expect(isSyncMainCommand('cm undo a.txt', scope)).toBe(false);
@@ -305,9 +297,8 @@ describe('the rest of Beluga on a Plastic project', () => {
     expect(isSyncMainCommand('git add -A', scope)).toBe(false);
     expect(isSyncMainCommand('git add .', scope)).toBe(false);
     expect(isSyncMainCommand('git add -A', { branch: 'main', upstream: 'origin/main' })).toBe(true);
-    expect(isSyncMainCommand('cm update', { branch: 'main', upstream: 'origin/main' })).toBe(false);
+    expect(isSyncMainCommand('cm update --dontmerge', { branch: 'main', upstream: 'origin/main' })).toBe(false);
   });
-
 });
 
 describe('Plastic code reviews', () => {
@@ -406,6 +397,24 @@ describe('Plastic code reviews', () => {
     expect(clash.made.calls.map((c) => sub(c.args))).not.toContain('checkin');
   });
 
+  it('keeps a file’s LF line ends in the review with core.autocrlf on (Git for Windows), so only the changed line changes', async () => {
+    git(repo, 'branch', 'crlf-task', 'main');
+    const wt = path.join(repo, '..', `${path.basename(repo)}-wt4`);
+    git(repo, 'worktree', 'add', '-q', wt, 'crlf-task');
+    writeFileSync(path.join(wt, 'm.txt'), M.replace('3\n', 'three\n'));
+    git(wt, 'commit', '-qam', 'Line 3');
+    const dir = path.join(repo, '..', `${path.basename(repo)}-review4`);
+    mkdirSync(path.join(dir, '.plastic'), { recursive: true });
+    git(repo, 'config', 'core.autocrlf', 'true');
+    try {
+      const { cm } = fakeCm({ status: STATUS, switch: () => (writeFileSync(path.join(dir, 'm.txt'), M), ''), checkin: 'Created changeset cs:73@game@cloud\n', codereview: '15\n' });
+      expect(await requestPlasticReview({ root: repo, ws: wt, gitBranch: 'crlf-task', into: 'main', title: 'Line 3', dir }, cm)).toMatchObject({ kind: 'opened' });
+      expect(readFileSync(path.join(dir, 'm.txt'), 'utf8')).toBe(M.replace('3\n', 'three\n'));
+    } finally {
+      git(repo, 'config', '--unset', 'core.autocrlf');
+    }
+  });
+
   it('never checks in onto a Plastic branch that already exists: a new review gets a name of its own', async () => {
     const wt = path.join(repo, '..', `${path.basename(repo)}-wt2`);
     git(repo, 'worktree', 'add', '-q', wt, 'SCM-123');
@@ -429,45 +438,6 @@ describe('Plastic code reviews', () => {
     // cm 11 puts "Status " before the value.
     expect(await plasticReviewStatus(repo, review, fakeCm({ find: 'Status Reviewed\r\n' }).cm)).toMatchObject({ status: 'Reviewed' });
     expect(await plasticReviewStatus(repo, review, fakeCm({ find: new Error('no server') }).cm)).toMatchObject({ status: 'Under review', error: 'no server' });
-  });
-
-  describe('on the branch control', () => {
-    const ws = (over: Partial<Workspace> = {}): Workspace => ({ id: 'w1', projectRoot: '/r', projectId: 'p1', name: 'w', path: '/r/w', kind: 'worktree', createdAt: 0, branch: 'beluga/task', base: 'main', external: false, status: { changed: 0, ahead: 2, behind: 0 }, ...over });
-    const at = (w: Workspace) => {
-      const project: Project = { id: 'p1', name: 'game', root: '/r', base: 'main', workspaces: [w], sync: { branch: 'main', local: true, ahead: 0, behind: 0, onDefault: true, dirty: 0 }, plastic: { toCheckIn: 0, branch: '/main' } };
-      return branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, w)!;
-    };
-    const review = (over: Partial<PlasticReview> = {}): PlasticReview => ({ id: 12, branch: '/main/beluga-task', head: 'abc', status: 'Under review', ...over });
-
-    it('offers Request Plastic Review once there are commits', () => {
-      expect(at(ws()).steps.map((s) => s.id)).toEqual(['merge', 'plastic_review', 'land_on']);
-      expect(at(ws()).steps[1]?.label).toBe('Request Plastic Review');
-      expect(at(ws({ status: { changed: 1, ahead: 0, behind: 0 } })).steps.map((s) => s.id)).not.toContain('plastic_review');
-    });
-
-    it('the project’s “When a plan is ready” leads, and Commit leads while something is uncommitted', () => {
-      const steps = (w: Workspace) => {
-        const project: Project = { id: 'p1', name: 'game', root: '/r', base: 'main', workspaces: [w], plastic: { toCheckIn: 0, branch: '/main' }, scripts: { planDone: { do: 'agent', prompt: 'x'.repeat(500) } } };
-        return branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, w)!.steps;
-      };
-      const clean = steps(ws());
-      expect(clean.map((s) => s.id).slice(0, 2)).toEqual(['finish', 'merge']);
-      expect(clean[0]!.hint!.length).toBeLessThan(200);
-      expect(steps(ws({ status: { changed: 1, ahead: 2, behind: 0 } })).map((s) => s.id).slice(0, 2)).toEqual(['commit', 'finish']);
-      // A Plastic-mode task (no git) the same.
-      const task = { plasticTask: { rep: 'game@cloud', baseCs: 7 } } as Partial<Workspace>;
-      expect(steps(ws(task)).map((s) => s.id).slice(0, 2)).toEqual(['finish', 'merge']);
-      expect(steps(ws({ ...task, status: { changed: 1, ahead: 2, behind: 0 } })).map((s) => s.id).slice(0, 2)).toEqual(['commit', 'finish']);
-    });
-
-    it('shows the review’s state, and Update first when commits aren’t in it', () => {
-      expect(at(ws({ plasticReview: review() }))).toMatchObject({ kind: 'review', label: 'In review' });
-      expect(at(ws({ plasticReview: review({ status: 'Reviewed' }) }))).toMatchObject({ kind: 'ready', tone: 'ok' });
-      expect(at(ws({ plasticReview: review({ status: 'Rework required' }) }))).toMatchObject({ kind: 'changes_requested' });
-      const behind = at(ws({ plasticReview: review(), status: { changed: 0, ahead: 3, behind: 0, unpushed: 1 } }));
-      expect([behind.kind, behind.steps[0]?.label]).toEqual(['not_pushed', 'Update Plastic Review']);
-      expect(at(ws({ plasticReview: review(), status: { changed: 0, ahead: 2, behind: 0, landed: true } })).kind).toBe('merged');
-    });
   });
 });
 

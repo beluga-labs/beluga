@@ -13,6 +13,8 @@ const fid = FactoryId;
 const name = z.string().trim().min(1).max(80);
 const queueId = z.string().min(1).max(64);
 const wsId = z.string().regex(/^wt-[0-9a-f-]{12}$/);
+/** What a command runs on a copy of: a worktree, or a chat with none (its own files). */
+const runFrom = z.string().regex(/^(?:wt-[0-9a-f-]{12}|chat-[0-9a-f]{8})$/);
 const taskKey = z.string().regex(/^[A-Z][A-Z0-9]{0,9}-\d{1,7}$/);
 const sentinelId = z.string().min(1).max(64);
 /** A Slack mention handed over: Slack ids only, never its text (the factory reads it from Slack). */
@@ -45,6 +47,9 @@ export const FACTORY_API = {
   // Update Beluga on the factory (admins, BLG-1651), one step at a time: the latest release, or a server
   // file from this Mac sent in pieces; `status` says how it stands (shared/factory-update.ts). No step: the latest release.
   'factory.update': { args: z.tuple([fid, UpdateStep.optional()]) },
+  // Repair a factory that stopped answering, over your own ssh. Nothing to run: → { host } to offer. With a host: runs it in a
+  // terminal here (you type any password into it) → { host, key }, the terminal's key.
+  'factory.repair': { args: z.tuple([fid, z.object({ host: z.string().trim().max(255).regex(/^[A-Za-z0-9_][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$/), size: z.object({ cols: z.number().int().min(1).max(1000), rows: z.number().int().min(1).max(500) }).optional() }).strict().optional()]) },
 
   // ---- who may see and work on an item
   // Open, Claimed or Private, and whom its owner lets in.
@@ -82,7 +87,7 @@ export const FACTORY_API = {
   // An item runs unattended (or not), and opens a draft pull request when it ends (its owner).
   'factory.unattended.set': { args: z.tuple([fid, wsId, z.object({ on: z.boolean(), draftPr: z.boolean().optional() }).strict()]) },
   // Continue an item here with another Runs With, keeping its conversation: → TakeOverResult.
-  'factory.takeOver': { args: z.tuple([fid, wsId, RunsWith]) },
+  'factory.takeOver': { args: z.tuple([fid, runFrom, RunsWith]) },
   // How an unattended item ended: → ItemEnding, or null when it hasn't.
   'factory.item.ending': { args: z.tuple([fid, wsId]) },
   // Ready to pick up (BLG-1617), on your own computer: Continue Here brings your work from the factory
@@ -118,11 +123,11 @@ export const FACTORY_API = {
   'factory.runThere': {
     args: z.tuple([
       fid,
-      wsId,
+      runFrom,
       z.string().trim().min(1).max(4000),
       z
         .object({
-          sent: z.object({ token: z.string().uuid(), project: z.object({ name: z.string().min(1).max(200), origin: z.string().max(400).optional() }).strict(), from: z.string().min(1).max(80) }).strict().optional(),
+          sent: z.object({ token: z.string().uuid(), project: z.object({ name: z.string().min(1).max(200), origin: z.string().max(400).optional(), chat: z.literal(true).optional() }).strict(), from: z.string().min(1).max(80) }).strict().optional(),
           keep: z.boolean().optional(),
           timeoutSec: z.number().int().min(1).max(3600).optional(),
           // BLG-1668: paths or globs in the worktree to bring back (test reports, a build).

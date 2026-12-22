@@ -94,8 +94,8 @@ test('a factory’s people and settings in Settings, its card under friends, and
   await expect(page.locator('[data-factory-page]')).toHaveCount(0);
 });
 
-/** The factory's page (BLG-1639): Work with who made each and what runs, People, Health and Models; New Chat starts there. */
-test('the factory’s page: its work with who made what, people, health and models, and New Chat on it, light and dark', async ({ page }) => {
+/** The factory's page (BLG-1639): Work with how much is there and what runs, People, Health and Models; New Chat starts there. */
+test('the factory’s page: its work as a count, people, health and models, and New Chat on it, light and dark', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto('/');
   await join(page);
@@ -104,10 +104,8 @@ test('the factory’s page: its work with who made what, people, health and mode
     await openComputers(page);
     await page.locator('[data-factory]').getByRole('button', { name: 'Settings…' }).click();
     const pane = page.locator('[data-factory-settings]');
-    await expect(pane.locator('[data-factory-work]').first()).toBeVisible({ timeout: 30_000 });
-    await expect(pane.locator('[data-factory-work][data-mine]').first()).toContainText('Yours');
-    await expect(pane.locator('[data-factory-work]').filter({ hasText: /By \w+/ }).first()).toBeVisible();
-    await expect(pane.locator('[data-factory-work]').filter({ hasText: /Running (with|now)/ }).first()).toBeVisible();
+    // Work is a count, never a list (BLG-1732).
+    await expect(pane.locator('[data-factory-work]')).toContainText(/\d+ (chat|worktree)s?.* · \d+ running/, { timeout: 30_000 });
     await expect(pane.locator('[data-member]').first()).toBeVisible();
     await expect(pane.locator('[data-factory-health]')).toBeVisible();
     // An admin sees its own models with their controls (the read-only Models group is a member's).
@@ -244,6 +242,10 @@ test('Rename…, How Much Runs at Once, and the factory’s own models: each sav
   await limits.getByRole('radio', { name: /^Busy/ }).check();
   await limits.getByRole('button', { name: 'Save' }).click();
   await expect(limits).toHaveCount(0);
+  // Kept as picked, not found by the factory again.
+  await row(pane, 'How Much Runs at Once').getByRole('button', { name: 'Change…' }).click();
+  await expect(limits.getByRole('radio', { name: /^Busy/ })).toBeChecked();
+  await limits.getByRole('button', { name: 'Close' }).click();
   await expect(row(pane, 'How Much Runs at Once')).toContainText('8 at once, 3 for each person');
 
   // Own Models › Add…: a local model and a port to look at, both listed at once; the model removed from the pane.

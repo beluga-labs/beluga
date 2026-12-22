@@ -1,5 +1,5 @@
-import type { Access, FactoryView, QueueItem, Runner, RunsWith } from '@beluga/shared/factory.js';
-import { meOn, mayWork, seesOn } from '@beluga/shared/factory.js';
+import type { FactoryView, QueueItem, Runner, RunsWith } from '@beluga/shared/factory.js';
+import { seesOn } from '@beluga/shared/factory.js';
 
 /**
  * What the factory's page shows (BLG-1528), worked out from a FactoryView. Pure and browser-safe:
@@ -44,6 +44,12 @@ export function howLong(from: number, now: number): string {
   return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
 }
 
+/** "just now", "5 min ago". */
+export const longAgo = (from: number, now: number): string => {
+  const long = howLong(from, now);
+  return long === 'just now' ? long : `${long} ago`;
+};
+
 /** Queue limits as plain-word presets: how much runs at once in all, and per person. */
 export const LIMIT_PRESETS = [
   { id: 'gentle', label: 'Gentle', detail: 'A small computer, or one used for other things too.', running: 2, perMember: 1 },
@@ -51,59 +57,37 @@ export const LIMIT_PRESETS = [
   { id: 'busy', label: 'Busy', detail: 'A big server: many runs at once.', running: 8, perMember: 3 },
 ] as const;
 
-/** The preset these limits are, or none (a slider moved them). */
-export const presetOf = (limits: FactoryView['limits']): string | undefined => LIMIT_PRESETS.find((p) => p.running === limits.running && p.perMember === limits.perMember)?.id;
+/** The factory finds the number by itself (its default), and says what it is now in `running`. */
+export const autoLimits = (limits: FactoryView['limits']): boolean => (limits.mode ?? 'auto') === 'auto';
+
+/** The preset these limits are, or none (a slider moved them, or the factory finds the number). */
+export const presetOf = (limits: FactoryView['limits']): string | undefined => (autoLimits(limits) ? undefined : LIMIT_PRESETS.find((p) => p.running === limits.running && p.perMember === limits.perMember)?.id);
 
 /** The invite a teammate gets in a DM: its link (the card) and its code. */
 export const inviteMessage = (factoryName: string, link: string, code: string): string => `Join ${factoryName}, our factory: ${link} (or the code ${code})`;
 
-/** One chat or worktree in the factory page's Work (BLG-1639): who made it, who may work on it, and what runs it now. */
-export interface WorkRow {
-  readonly id: string;
-  readonly kind: 'chat' | 'worktree';
-  readonly title: string;
-  readonly project?: string;
-  /** Who made it: "You", or the member's name. */
-  readonly by: string;
-  readonly mine: boolean;
-  readonly access: Access;
-  /** You may only watch it (Claimed or Private to someone else): Knock to work on it. */
-  readonly watchOnly: boolean;
-  /** Running now, in words: "Running with qwen3-coder:30b on lucebox", or "Running now" when the queue doesn't say with what. */
-  readonly running?: string;
-  /** Kept on the factory (BLG-1669): "Kept on lucebox: it has commits not pushed". */
-  readonly kept?: string;
-}
-
 /** A kept item's words (BLG-1669): where, and why when Beluga kept it for you. */
 export const keptLine = (factoryName: string, why: string): string => (why === 'you kept it' ? `Kept on ${factoryName}` : `Kept on ${factoryName}: ${why}`);
 
-/**
- * The factory's chats and worktrees you may see (the factory's rule, seesOn), yours first, each with
- * who made it and what runs it now. Running is the queue's word, else the item's own flag.
- */
-export function factoryWork(f: Pick<FactoryView, 'you' | 'members' | 'items' | 'queue' | 'name' | 'runners'>): WorkRow[] {
-  const me = meOn(f);
-  const runs = new Map(f.queue.filter((q) => q.state === 'running').map((q) => [q.id.replace(/^ws:/, ''), q] as const));
-  const nameOf = (peer: string): string => (peer === me ? 'You' : (f.members.find((m) => m.peerId === peer)?.name ?? 'A member'));
-  const rows = f.items
-    .filter((it) => (it.item.kind === 'chat' || it.item.kind === 'worktree') && seesOn(f, it.owned))
-    .map((it): WorkRow => {
-      const run = runs.get(it.item.id);
-      const by = nameOf(it.owned.owner);
-      const running = run ? `Running with ${runsWithWords(run.runsWith, f.runners, by === 'You' ? 'Your' : `${by}’s`, f.name)}` : it.running ? 'Running now' : undefined;
-      return {
-        id: it.item.id,
-        kind: it.item.kind as 'chat' | 'worktree',
-        title: it.title,
-        ...(it.project ? { project: it.project } : {}),
-        by,
-        mine: it.owned.owner === me,
-        access: it.owned.access,
-        watchOnly: !mayWork(it.owned, me ?? ''),
-        ...(running ? { running } : {}),
-        ...(it.kept ? { kept: keptLine(f.name, it.kept.why) } : {}),
-      };
-    });
-  return [...rows.filter((r) => r.mine), ...rows.filter((r) => !r.mine)];
+/** How many chats and worktrees the factory page's Work counts, and how many of them run now. */
+export interface WorkCounts {
+  readonly chats: number;
+  readonly worktrees: number;
+  readonly running: number;
+}
+
+/** The factory's chats and worktrees you may see (the factory's rule, seesOn). One runs when the queue says so, or by its own flag. */
+export function workCounts(f: Pick<FactoryView, 'you' | 'members' | 'items' | 'queue'>): WorkCounts {
+  const runs = new Set(f.queue.filter((q) => q.state === 'running').map((q) => q.id.replace(/^ws:/, '')));
+  const seen = f.items.filter((it) => (it.item.kind === 'chat' || it.item.kind === 'worktree') && seesOn(f, it.owned));
+  const chats = seen.filter((it) => it.item.kind === 'chat').length;
+  return { chats, worktrees: seen.length - chats, running: seen.filter((it) => it.running || runs.has(it.item.id)).length };
+}
+
+const counted = (n: number, one: string): string => (n ? `${n} ${one}${n === 1 ? '' : 's'}` : '');
+
+/** The counts in words: "3 chats, 1 worktree · 2 running"; none when there is nothing. */
+export function workLine(c: WorkCounts): string | undefined {
+  const what = [counted(c.chats, 'chat'), counted(c.worktrees, 'worktree')].filter(Boolean).join(', ');
+  return what ? [what, c.running ? `${c.running} running` : ''].filter(Boolean).join(' · ') : undefined;
 }

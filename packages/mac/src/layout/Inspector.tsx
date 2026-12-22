@@ -11,6 +11,7 @@ import { noticeAgo, noticeLook } from '@beluga/ui/notice-models.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Button, Dot, Tip } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
+import { attemptStep } from '../lib/step-attempt.js';
 import { useApi, useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { showWorktreeFolder } from '../lib/remote-open.js';
 import { revealThereLabel } from '@beluga/machines/open.js';
@@ -64,6 +65,8 @@ function NeedsYou() {
             <Dot tone="warn" />
             {a.title}
           </div>
+          {/* A factory's agent asks (BLG-1701): exactly what for, wherever it can be allowed. */}
+          {a.factory ? <code className={s.needDetail}>{a.detail}</code> : null}
           <div className={s.needActions}>
             <ApprovalActions approval={a} />
           </div>
@@ -212,7 +215,8 @@ function WorkspaceDetails({ id }: { id: string }) {
           <Field label="Copy">
             Code only · without {(ws.leftOut ?? []).join(', ')}{' '}
             <Tip label={ws.plasticTask ? "Bring the art files in: the engine can open the folder then" : "Bring the left-out folders in: the engine can open it then (Git LFS files are fetched)"}>
-              <button type="button" className={r.link} onClick={() => void api.workspaces.fillIn(ws.id).catch(() => undefined)}>
+              {/* Busy while it downloads; a failure shows in the step-failed alert (the Mac draws no toasts). */}
+              <button type="button" className={r.link} onClick={() => void attemptStep(client, ws.id, { id: 'fill_in', label: 'Bring Them In' }, () => api.workspaces.fillIn(ws.id))}>
                 Bring Them In
               </button>
             </Tip>

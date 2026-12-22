@@ -10,7 +10,8 @@ import { type DeviceBook, deviceId } from '../companion/devices.js';
 import type { DeviceCert, DeviceReach, PhoneComputer } from '../companion/protocol.js';
 import type { RelayRoute } from '../companion/relay.js';
 import type { Identity } from '../net/crypto.js';
-import { type MessageSocket, fromStream } from '../net/transport.js';
+import { ABNORMAL_CLOSE, type MessageSocket, fromStream } from '../net/transport.js';
+import { carries } from '../net/carries.js';
 import { MachineBook, type MachineRecord } from './book.js';
 import { DeviceSet, type SetDeviceView } from './controllers.js';
 import { loadDeviceKeys } from './device-key.js';
@@ -20,9 +21,9 @@ import { StateCache } from './cache.js';
 import { FileCache } from './files.js';
 import { readJson } from '../net/mesh/files.js';
 import { FileCopies } from './copies.js';
-import { MachineDoor } from './door.js';
+import { MachineDoor, type DoorOptions } from './door.js';
 import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
-import { isTunnelsHello, serveMemberModels } from './forward.js';
+import { isTunnelsHello, serveMember } from './forward.js';
 import { factoryRoute, isMailHello, mailOverLink } from '../factory/mailbox.js';
 import type { DropHost } from '../net/mesh/drop-client.js';
 import type { TakeBack } from '../net/mesh/drop-pass.js';
@@ -221,8 +222,20 @@ export interface MachinesOptions {
   readonly tunnels?: (socket: MessageSocket) => void;
   /** In the app: a screen of yours made a worktree on a computer (the .env ask, BLG-800). */
   readonly onWorktree?: (machineId: string, workspaceId: string) => void;
+  /** A factory asks for a worktree's .env files (door.ts DoorOptions.offerEnv). */
+  readonly offerEnv?: DoorOptions['offerEnv'];
   /** In the app: the projects here that a message to a factory @mentions (bring-mentioned.ts). */
   readonly mentioned?: import('./door.js').DoorOptions['mentioned'];
+  /** In the app: what agents on a factory may ask of this computer (factory-asks.ts), and what you said there. */
+  readonly factoryAsks?: (factory: string) => import('./factory-asks.js').AskPort;
+  readonly onSaid?: import('./door.js').DoorOptions['onSaid'];
+  readonly onStopped?: import('./door.js').DoorOptions['onStopped'];
+  /** You left a factory: what this computer kept of its chats goes. */
+  readonly onLeft?: (factory: string) => void;
+  /** In the app: a message with offers of those projects went to a factory (bring-courier.ts). */
+  readonly offered?: import('./door.js').DoorOptions['offered'];
+  /** In the app: the places a message to another computer @mentions (mentioned-places.ts). */
+  readonly mentionedPlaces?: import('./door.js').DoorOptions['places'];
   /** Your settings, the same on every device of yours (sync.ts, BLG-805): they ride every sync. */
   readonly settings?: SettingsSync;
   /** Your projects' .env files, the same on your devices with the app (env-sync.ts, BLG-1418): they ride every sync. */
@@ -317,7 +330,7 @@ export class Machines {
     this.copies = new FileCopies({ dir: path.join(opts.dir, 'cache', 'computer-copies'), ...(opts.log ? { log: opts.log } : {}) });
     this.states = new StateCache({ dir: path.join(opts.dir, 'cache', 'computer-state'), ...(opts.log ? { log: opts.log } : {}) });
     this.outbox = new MachineOutbox(path.join(opts.dir, OUTBOX_FILE), { ...(opts.log ? { log: opts.log } : {}) });
-    this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}), ...(opts.mentioned ? { mentioned: opts.mentioned } : {}) });
+    this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}), ...(opts.offerEnv ? { offerEnv: opts.offerEnv } : {}), ...(opts.mentioned ? { mentioned: opts.mentioned } : {}), ...(opts.offered ? { offered: opts.offered } : {}), ...(opts.mentionedPlaces ? { places: opts.mentionedPlaces } : {}), ...(opts.onSaid ? { onSaid: opts.onSaid } : {}), ...(opts.onStopped ? { onStopped: opts.onStopped } : {}) });
     this.nearby = new Nearby({ ...(opts.log ? { log: opts.log } : {}), ...opts.nearby });
     this.invite = new InviteHost({
       node: opts.node,
@@ -680,13 +693,18 @@ export class Machines {
         this.track(cert.device, socket);
         return this.opts.factory!.mail(socket, member.member.peerId, text);
       }
-      // The factory's local models on the member's Mac (BLG-1626): only its own runners' ports open.
+      // On the member's own computer: the factory's local models (BLG-1626) and their own work's dev servers (BLG-1702).
       if (isTunnelsHello(text)) {
-        const ports = this.opts.factory!.modelPorts;
-        if (!ports) return socket.close(4001, 'No models here');
+        const { modelPorts, modelConnect, memberPort } = this.opts.factory!;
+        if (!modelPorts && !memberPort) return socket.close(4001, 'No ports here');
         this.track(cert.device, socket);
-        const connect = this.opts.factory!.modelConnect;
-        return void serveMemberModels(socket, () => ports(), { ...(this.opts.log ? { log: this.opts.log } : {}), ...(connect ? { connect: (port: number) => connect(port) } : {}) });
+        const peer = member.member.peerId;
+        return void serveMember(socket, {
+          models: () => modelPorts?.() ?? new Set(),
+          ...(modelConnect ? { connect: (port: number) => modelConnect(port) } : {}),
+          ...(memberPort ? { server: (port: number) => memberPort(peer, port) } : {}),
+          ...(this.opts.log ? { log: this.opts.log } : {}),
+        });
       }
       const frame = parseSync(text);
       if (frame) {
@@ -713,7 +731,10 @@ export class Machines {
     const set = this.links.get(device) ?? new Set<MessageSocket>();
     set.add(socket);
     this.links.set(device, set);
-    socket.once('close', () => {
+    const since = Date.now();
+    socket.once('close', (code) => {
+      // One that broke, never one either side closed: how long it stood, its way and the transport's error (BLG-1724).
+      if (code === ABNORMAL_CLOSE) this.opts.log?.(`machines: a link broke after ${Math.round((Date.now() - since) / 1000)} s (${[socket.route?.(), socket.failure?.()].filter(Boolean).join(', ') || 'no error'})`);
       set.delete(socket);
       if (!set.size && this.links.get(device) === set) this.links.delete(device);
     });
@@ -743,16 +764,25 @@ export class Machines {
   async openLink(r: MachineRecord, keyPair: KeyPair = this.keys.link as KeyPair): Promise<MessageSocket> {
     if (r.kind === 'factory' && r.tailnet) return this.openTailnetLink(r, r.tailnet, keyPair);
     const node = this.opts.refuseDirect ? undefined : await this.opts.node();
-    const dialed = await dialMac({
-      ...(node ? { node } : {}),
-      target: Buffer.from(r.address, 'hex'),
-      keyPair,
-      relays: r.relays,
-      openRelay: this.opts.openRelay ?? nodeOpenRelay,
-      timeoutMs: SYNC_TIMEOUT_MS,
-      ...(this.opts.staggerMs !== undefined ? { staggerMs: this.opts.staggerMs } : {}),
-      ...(this.opts.refuseDirect ? { noP2p: true } : {}),
-    });
+    let dialed: Awaited<ReturnType<typeof dialMac>>;
+    const until = Date.now() + SYNC_TIMEOUT_MS;
+    for (;;) {
+      dialed = await dialMac({
+        ...(node ? { node } : {}),
+        target: Buffer.from(r.address, 'hex'),
+        keyPair,
+        relays: r.relays,
+        openRelay: this.opts.openRelay ?? nodeOpenRelay,
+        timeoutMs: SYNC_TIMEOUT_MS,
+        ...(this.opts.staggerMs !== undefined ? { staggerMs: this.opts.staggerMs } : {}),
+        ...(this.opts.refuseDirect ? { noP2p: true } : {}),
+      });
+      // Open on this side only (BLG-1724): nothing sent on it arrives, so a fresh dial takes its place.
+      if (await carries(dialed.stream)) break;
+      dialed.stream.destroy();
+      this.opts.log?.(`machines: a link to ${r.name} opened but nothing came over it`);
+      if (Date.now() >= until) throw new Error(`Couldn’t reach ${r.name}`);
+    }
     if (dialed.relay && !r.relays.includes(dialed.relay)) this.book.update(deviceId(r.cert), { relays: [dialed.relay, ...r.relays].slice(0, 4) });
     const socket = fromStream(dialed.stream as unknown as Duplex, { maxBytes: MAX_LINK_BYTES, open: true, compress: true });
     socket.on('error', () => undefined);
@@ -982,6 +1012,14 @@ export class Machines {
     return listSshHosts(this.opts.home);
   }
 
+  /** Who to sign in as over ssh to repair a factory you're in: as last time, else its Tailscale name. `used`: kept for next time. */
+  factoryRepairHost(factory: string, used?: string): string {
+    const r = this.factories().find((x) => x.cert.device === factory);
+    if (!r) throw new Error('You aren’t in that factory');
+    if (used) this.book.update(deviceId(r.cert), { repairSsh: used });
+    return used ?? r.repairSsh ?? r.tailnet?.replace(/:\d+$/, '') ?? '';
+  }
+
   /**
    * Add Over SSH (BLG-781): Beluga installed and started on `host` when it isn't, a pairing opened
    * there, and joined from here; resolves with the computer's offer as joinStart does, once the
@@ -1130,7 +1168,7 @@ export class Machines {
    * factories every screen of yours reads (the phone too, BLG-1678), and goes back if it's refused;
    * the factory's push then says how it really is.
    */
-  async callFactory(id: string, method: string, args: readonly unknown[]): Promise<unknown> {
+  async callFactory(id: string, method: string, args: readonly unknown[], timeoutMs?: number): Promise<unknown> {
     const link = this.factoryLink(id);
     const before = this.factoryViews.get(id);
     const change = before ? changeOf(method, args, meOn(before)) : undefined;
@@ -1140,7 +1178,11 @@ export class Machines {
       this.opts.onFactories?.(this.factoryViewList());
     }
     try {
-      return await link.call(method, args);
+      const value = await link.call(method, args, timeoutMs);
+      // Start Something There (from your phone, or your agent once you allowed it): your words, from this computer.
+      const topic = method === 'factory.startChat' ? (value as { topic?: unknown } | undefined)?.topic : undefined;
+      if (typeof topic === 'string') this.opts.onSaid?.(id, topic, String(args[1] ?? ''), true);
+      return value;
     } catch (err) {
       // Refused or lost: back to the factory's own view.
       if (shown && before && this.factoryViews.get(id) === shown) {
@@ -1173,6 +1215,7 @@ export class Machines {
       },
       version: this.opts.version,
       onView: (view, state) => this.factoryHeard(id, view, state),
+      ...(this.opts.factoryAsks ? { asks: this.opts.factoryAsks(id), computer: this.opts.name } : {}),
       ...(this.opts.factoryLink ?? {}),
       ...(this.opts.log ? { log: this.opts.log } : {}),
     });
@@ -1296,6 +1339,7 @@ export class Machines {
     this.factoryLinks.get(id)?.close();
     this.factoryLinks.delete(id);
     this.factoryViews.delete(id);
+    this.opts.onLeft?.(id);
     this.opts.onFactories?.(this.factoryViewList());
     this.opts.onChange?.();
   }

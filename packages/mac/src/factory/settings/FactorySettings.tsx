@@ -18,7 +18,7 @@ import { DesktopGroup } from '../page/desktop.js';
 import { InviteSheet } from '../page/InviteSheet.js';
 import { FactoryAccounts } from '../page/accounts.js';
 import { runnerLine } from '../page/own-sign-out.js';
-import { howLong } from '../page/page-model.js';
+import { longAgo } from '../page/page-model.js';
 import { SlackRow } from '../page/slack.js';
 import { FactorySaidLine } from '../page/said.js';
 import { useFactoryCall, useYouIn } from '../page/use-factory-call.js';
@@ -31,7 +31,7 @@ import c from '../../machines/machines.module.css';
 
 /**
  * Settings › Your Computers › a factory (BLG-1588): its own page, built with Settings' rows and
- * groups. New Chat on it is the one main action (BLG-1639); then Work (who made what, what runs now),
+ * groups. New Chat on it is the one main action (BLG-1639); then Work (how much is there, what runs now),
  * People (presence, role as a value, Invite People… for admins, join requests,
  * Make Admin or Member and Remove… behind •••), My Sign-Ins There, and for admins its own sign-ins
  * and models, how much runs at once, Upkeep, Set Up, Slack, the mailbox and the lock's line.
@@ -60,6 +60,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
   const admin = factory.you.role === 'admin';
   const [inviting, setInviting] = useState(false);
   const [sheet, setSheet] = useState<FactorySheet>();
+  const toConnect = factory.modelServers?.some((x) => x.lucebox && !x.hasKey) ?? false;
   const [leaving, setLeaving] = useState(false);
   const lock = lockLine(factory.lock, day);
   const leave = (): void => {
@@ -67,8 +68,12 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
     setFactoryPane(undefined);
     void call('factory.leave', [factory.id], `You left ${factory.name}.`);
   };
+  const showInSidebar = (): void => {
+    setFactoryPane(undefined);
+    showFactoryWork(ui, factory.id);
+  };
   const more: ActionItem[] = [
-    { label: 'Show in Sidebar', icon: 'rows', onSelect: () => (setFactoryPane(undefined), showFactoryWork(ui, factory.id)) },
+    { label: 'Show in Sidebar', icon: 'rows', onSelect: showInSidebar },
     ...(admin ? [{ label: 'Rename…', icon: 'pencil' as const, onSelect: () => setSheet('rename') }, { label: `Update Beluga on ${factory.name}…`, icon: 'download' as const, onSelect: () => setSheet('update') }] : []),
     { label: `Leave ${factory.name}…`, icon: 'x', danger: true, separate: true, onSelect: () => setLeaving(true) },
   ];
@@ -93,6 +98,13 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
             <IconButton icon="more" label={`More for ${factory.name}`} />
           </ActionsDropdown>
         </div>
+        {admin && !factory.online ? (
+          <Row label={`${factory.name} Isn’t Answering`} detail="If it stays offline while the computer is on, start Beluga there again.">
+            <Button icon="terminal" onClick={() => setSheet('repair')}>
+              Repair Over SSH…
+            </Button>
+          </Row>
+        ) : null}
         {lock ? <Row label="Device Lock" detail={factory.lock?.problem ? `${lock} ${factory.lock.problem}` : lock} /> : null}
       </Group>
 
@@ -104,7 +116,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
         </Group>
       ) : null}
 
-      <WorkGroup factory={factory} />
+      <WorkGroup factory={factory} showInSidebar={showInSidebar} />
 
       <Group title="People">
         {admin ? (
@@ -149,6 +161,11 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
           ) : (
             <Row label="None Yet" detail="Work there runs with an account above." />
           )}
+          {toConnect ? (
+            <Row label="Connect Its Lucebox" detail={`${factory.name} runs on a Lucebox. With its API key, work goes through Lucebox’s own entrance.`}>
+              <Button onClick={() => setSheet('runners')}>Connect…</Button>
+            </Row>
+          ) : null}
           <Row label="Add a Local Model" detail="What anyone’s work there can run with besides an account.">
             <Button onClick={() => setSheet('runners')}>Add…</Button>
           </Row>
@@ -222,7 +239,7 @@ function RequestRow({ factory, request }: { readonly factory: FactoryView; reado
   const now = useClock(true, 30_000);
   return (
     <div data-join-request={request.peerId}>
-      <Row label={request.name} detail={`Asked ${howLong(request.at, now)} ago`} name>
+      <Row label={request.name} detail={`Asked ${longAgo(request.at, now)}`} name>
         <Button size="small" onClick={() => void call('factory.requests.decline', [factory.id, request.peerId], `Declined ${request.name}.`)}>
           Decline
         </Button>

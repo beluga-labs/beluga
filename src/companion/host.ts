@@ -68,8 +68,8 @@ import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, 
 import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
 import { kindHereNow } from '../machines/kind.js';
 import type { PhoneMember } from '../machines/machines.js';
-import { stateForMember } from '../factory/access.js';
-import { runAsAsker } from '../core/client-context.js';
+import { answerForMember, stateForMember } from '../factory/access.js';
+import { currentAsker, runAsAsker } from '../core/client-context.js';
 
 /**
  * Your Mac's side of the phone link (docs/companion.md, "The link"). Its own DHT node listens at
@@ -126,6 +126,7 @@ export interface CompanionHostOptions {
   readonly statsDays?: ViewContext['statsDays'];
   /** One you on every device on Home (BLG-1352): copy state, account and waiting messages. */
   readonly oneYou?: ViewContext['oneYou'];
+  readonly places?: ViewContext['places'];
   /** A phone looks at these conversations: keep their outputs fresh. */
   readonly watching?: (channels: readonly string[], linked: boolean) => void;
   readonly pusher?: Pusher;
@@ -576,7 +577,7 @@ export class CompanionHost {
     this.voice = opts.voice ?? sharedVoice();
     this.files = new FileServer({ refs: this.refs, thumbsDir: opts.thumbsDir, ...(opts.thumbnail ? { thumbnail: opts.thumbnail } : {}), ...(opts.documents ? { documents: opts.documents } : {}) });
     this.icons = opts.icons ?? new ProjectIcons({ dir: path.join(path.dirname(opts.thumbsDir), 'icons'), root: (id) => this.state().projects.find((p) => p.id === id)?.root, changed: () => this.refreshViews() });
-    this.ctx = { refs: this.refs, mac: { name: opts.macName(), version: opts.version }, ...(opts.outputs ? { outputs: opts.outputs } : {}), ...(opts.appSteps ? { appSteps: opts.appSteps } : {}), ...(opts.statsDays ? { statsDays: opts.statsDays } : {}), ...(opts.oneYou ? { oneYou: opts.oneYou } : {}), icons: (id) => this.icons.sumFor(id), merges: (id) => this.mergeState.get(id) };
+    this.ctx = { refs: this.refs, mac: { name: opts.macName(), version: opts.version }, ...(opts.outputs ? { outputs: opts.outputs } : {}), ...(opts.appSteps ? { appSteps: opts.appSteps } : {}), ...(opts.statsDays ? { statsDays: opts.statsDays } : {}), ...(opts.oneYou ? { oneYou: opts.oneYou } : {}), ...(opts.places ? { places: opts.places } : {}), icons: (id) => this.icons.sumFor(id), merges: (id) => this.mergeState.get(id) };
     this.control = new PhoneControl({
       sys: opts.system ?? realSystem,
       devices: opts.devices,
@@ -721,7 +722,8 @@ export class CompanionHost {
   /** Turns of a conversation (or messages of a chat) before one the phone has. */
   older(topic: string, before: string, limit?: number): unknown {
     const state = this.state();
-    if (topic.startsWith('conv:')) return convTurns(state, this.ctx, topic.slice(5), { before, ...(limit ? { limit } : { limit: VIEW_TURNS }) });
+    const asker = currentAsker();
+    if (topic.startsWith('conv:')) return convTurns(state, asker?.kind === 'member' ? { ...this.ctx, member: asker.id } : this.ctx, topic.slice(5), { before, ...(limit ? { limit } : { limit: VIEW_TURNS }) });
     if (topic.startsWith('chat:')) return chatMessages(state, this.ctx, topic.slice(5), { before, ...(limit ? { limit } : {}) });
     throw new Error('Nothing older there');
   }
@@ -961,7 +963,8 @@ export class CompanionHost {
     if (link.member) {
       const refused = link.member.refuses(method, args);
       if (refused) return { ok: false, error: refused };
-      return runAsAsker(link.member.asker, () => this.opts.call(link.clientId, method, args));
+      const out = await runAsAsker(link.member.asker, () => this.opts.call(link.clientId, method, args));
+      return out.ok ? { ok: true, value: answerForMember(this.state(), out.value, link.member.hidden()) } : out;
     }
     // A conversation asked from the phone: tell it when its answer is done.
     if (method === 'session.submit') {
@@ -999,7 +1002,7 @@ export class CompanionHost {
   render(topic: Topic, link?: PhoneLink): unknown {
     // A factory member's phone sees what they may: never another member's private items.
     const state = link?.member ? stateForMember(this.state(), link.member.hidden()) : this.state();
-    let data = viewOf(state, this.ctx, topic);
+    let data = viewOf(state, link?.member ? { ...this.ctx, member: link.member.asker.id } : this.ctx, topic);
     // A view must fit in a frame: a long conversation sends fewer turns (the rest: companion.older).
     let size = data === undefined ? 0 : Buffer.byteLength(JSON.stringify(data));
     while (size > MAX_COMPANION_FRAME - 4096 && data && typeof data === 'object' && 'turns' in data) {

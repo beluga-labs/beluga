@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FACTORY_ADMIN_TOOL_NAMES } from '../src/agent/factory-admin-tools.js';
-import { type LockArgs, type LockHost, factoryLock, factoryLockStatus, factoryUnlock, linuxSession, macSession, remoteByEnv } from '../src/cli/factory-lock.js';
+import { type LockArgs, type LockHost, factoryLock, factoryUnlock, linuxSession, macSession, remoteByEnv } from '../src/cli/factory-lock.js';
 import { phoneMay } from '../src/companion/coverage.js';
 import { sessionMethods } from '../src/external/adapters/session-methods.js';
 import { ALL_METHOD_ROWS } from '../src/external/adapters/tools/method-rows.js';
@@ -14,7 +14,7 @@ import { sideOf } from '../src/factory/owner-rule.js';
 import { METHODS } from '../src/ipc/api.js';
 import { machineRefuses } from '../src/machines/coverage.js';
 import type { Session } from '../src/core/session.js';
-import { FactoryView, isLockMethod } from '../src/shared/factory.js';
+import { isLockMethod } from '../src/shared/factory.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -109,12 +109,6 @@ describe('the lock policy (BLG-1581)', () => {
     expect(lockView(watch.state)).toMatchObject({ state: 'closed' });
   });
 
-  it('shows the app one read-only field', () => {
-    const view = lockView({ kind: 'locked', from: 'file', policy: { require: 'tailscale', domains: ['company.com'], graceHours: 0, since: 5 } });
-    expect(view).toEqual({ state: 'locked', require: 'tailscale', domains: ['company.com'], since: 5 });
-    expect(FactoryView.shape.lock.safeParse(view).success).toBe(true);
-  });
-
   it('never carries the lock in a backup', () => {
     expect(BACKED_UP.some((f) => f.includes('lock'))).toBe(false);
   });
@@ -140,7 +134,7 @@ describe('no way in from Beluga', () => {
     expect(ALL_METHOD_ROWS.filter((r) => isLockMethod(r.method))).toEqual([]);
     expect(FACTORY_ADMIN_TOOL_NAMES.filter((n) => /lock/i.test(n))).toEqual([]);
     const calls = sessionMethods({ store: { getState: () => ({ projects: [] }) } } as unknown as Session);
-    await expect(Promise.resolve().then(() => calls.call('factory.lock.set' as never, []))).rejects.toThrow(/only at the device/);
+    await expect(Promise.resolve().then(() => calls.call('factory.lock.set' as never, []))).rejects.toThrow(/only by the device’s administrator/);
   });
 
   it('lets agents read the lock but never write its folder', () => {
@@ -151,12 +145,14 @@ describe('no way in from Beluga', () => {
     expect(linux('Bash', { command: 'cat /etc/beluga/factory-lock.json' })).toBeUndefined();
     expect(linux('Bash', { command: 'echo {} > /etc/beluga/factory-lock.json' })).toBe(LOCK_WRITE_REFUSED);
     expect(linux('Bash', { command: 'sudo rm -rf /etc/beluga' })).toBe(LOCK_WRITE_REFUSED);
+    for (const command of ['sudo beluga factory unlock', 'cd / && sudo /home/beluga/.beluga/server/bin/beluga factory lock --tailscale --domain a.com', 'sudo "$(command -v beluga)" factory lock harden', 'sudo -n beluga-pre factory unlock']) expect(linux('Bash', { command }), command).toBe(LOCK_WRITE_REFUSED);
+    for (const command of ['beluga factory lock status', '/opt/bin/beluga factory lock check --json', 'grep -rn "beluga factory lock" docs', 'beluga factory status']) expect(linux('Bash', { command }), command).toBeUndefined();
     expect(lockWriteVeto('Write', { file_path: '/Library/Application Support/Beluga/factory-lock.json' }, '/', 'darwin', {})).toBe(LOCK_WRITE_REFUSED);
     expect(lockWriteVeto('Write', { file_path: 'C:\\ProgramData\\Beluga\\factory-lock.json' }, 'C:\\', 'win32', { ProgramData: 'C:\\ProgramData' })).toBe(LOCK_WRITE_REFUSED);
   });
 });
 
-describe('the command at the device', () => {
+describe('the command on the device', () => {
   function host(over: Partial<LockHost> = {}): LockHost & { written: string[] } {
     const written: string[] = [];
     return { platform: 'linux', env: {}, isAdmin: () => true, session: () => ({ local: true, why: 'the device’s console (tty)' }), read: () => undefined, write: (_d, _f, text) => void written.push(text), untrusted: () => undefined, now: () => 42, written, ...over };
@@ -168,17 +164,31 @@ describe('the command at the device', () => {
   };
   const ARGS: LockArgs = { tailscale: true, domain: 'company.com' };
 
-  it('refuses set and unlock in a remote session, saying to run it at the device', () => {
-    for (const why of ['an ssh session', 'a Beluga terminal', 'a Beluga agent’s shell']) {
-      const h = host({ session: () => ({ local: false, why }) });
+  it('takes sudo from anywhere, ssh included, and never an agent’s shell', () => {
+    const h = host({ session: () => ({ local: false, why: 'an ssh session' }), env: { SSH_CONNECTION: '1 2 3 4' } });
+    expect(factoryLock(ARGS, io().io, h)).toBe(0);
+    expect(factoryUnlock(io().io, h)).toBe(0);
+    expect(h.written).toHaveLength(2);
+    for (const env of [{ CLAUDECODE: '1' }, { BELUGA_TOOLS_URL: 'x' }]) {
+      const agent = host({ env });
       const a = io();
-      expect(factoryLock(ARGS, a.io, h)).toBe(1);
-      expect(a.err.join('')).toMatch(new RegExp(`Refused: this is ${why}.*\\n.*console.*sudo beluga factory lock --tailscale --domain company.com`, 's'));
-      const b = io();
-      expect(factoryUnlock(b.io, h)).toBe(1);
-      expect(b.err.join('')).toMatch(/at the device itself.*sudo beluga factory unlock/s);
-      expect(h.written).toEqual([]);
+      expect(factoryLock(ARGS, a.io, agent)).toBe(1);
+      expect(a.err.join('')).toMatch(/an agent can’t change.*sudo beluga factory lock --tailscale --domain company.com/s);
+      expect(factoryUnlock(io().io, agent)).toBe(1);
+      expect(agent.written).toEqual([]);
     }
+  });
+
+  it('doesn’t lock everyone out when the tailnet’s rules keep its port closed, unless told to', () => {
+    const h = host({ doorOpen: () => false });
+    const a = io();
+    expect(factoryLock(ARGS, a.io, h)).toBe(1);
+    expect(a.err.join('')).toMatch(/Not locked.*tcp:7643.*--anyway/s);
+    expect(h.written).toEqual([]);
+    expect(factoryLock({ ...ARGS, anyway: true }, io().io, h)).toBe(0);
+    // Rules Beluga can't read refuse nothing, and unlocking never asks.
+    expect(factoryLock(ARGS, io().io, host({ doorOpen: () => undefined }))).toBe(0);
+    expect(factoryUnlock(io().io, h)).toBe(0);
   });
 
   it('refuses set and unlock without administrator rights, saying to use sudo', () => {
@@ -195,7 +205,7 @@ describe('the command at the device', () => {
     expect(h.written).toEqual([]);
   });
 
-  it('at the console with administrator rights, writes the lock, and unlock writes an explicit record', () => {
+  it('with administrator rights, writes the lock, and unlock writes an explicit record', () => {
     const h = host();
     const a = io();
     expect(factoryLock({ ...ARGS, domain: 'Company.com, other.org' }, a.io, h)).toBe(0);
@@ -204,15 +214,6 @@ describe('the command at the device', () => {
     expect(JSON.parse(h.written[1]!)).toEqual({ require: 'none', since: 42 });
     expect(factoryLock({ tailscale: true }, io().io, h)).toBe(2);
     expect(factoryLock({ tailscale: true, domain: 'not a domain' }, io().io, h)).toBe(2);
-  });
-
-  it('shows the lock to anyone, and a file Beluga would ignore', () => {
-    const a = io();
-    expect(factoryLockStatus(a.io, host({ read: () => JSON.stringify(POLICY) }))).toBe(0);
-    expect(a.out.join('')).toMatch(/Locked since .*company\.com/);
-    const b = io();
-    expect(factoryLockStatus(b.io, host({ read: () => JSON.stringify(POLICY), untrusted: () => 'it is not owned by root' }))).toBe(1);
-    expect(b.out.join('')).toMatch(/PROBLEM.*not owned by root/);
   });
 
   it('tells the console from a remote session', () => {

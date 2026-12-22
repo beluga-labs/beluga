@@ -43,9 +43,10 @@ export const shortLabel = (step: BranchStep): string => STEP_SHORT[step.id] ?? s
 
 /**
  * Folded, a quiet pill (no pull request, nothing to fix: "3 changes") is only an icon that reads as
- * a warning, so it goes: its words move to the step's tip.
+ * a warning, so it goes: its words move to the step's tip. A branch with nothing on it (No changes)
+ * has nothing to say, so it never has one.
  */
-export const pillHidden = (branch: BranchState, fold: BranchFold): boolean => fold !== 'none' && !branch.pr && Boolean(branch.steps[0]) && (branch.tone === 'muted' || branch.tone === 'info');
+export const pillHidden = (branch: BranchState, fold: BranchFold): boolean => !branch.pr && (branch.kind === 'clean' || (fold !== 'none' && Boolean(branch.steps[0]) && (branch.tone === 'muted' || branch.tone === 'info')));
 
 interface BranchProps {
   wsId: string;
@@ -261,7 +262,7 @@ export function BranchControl({ wsId, branch: plain, fold = 'none', deployFailed
           onSelect: () => undefined,
           submenu: [
             // One with no branch of its own reads "Work on a Branch" (B2-164): the step's own label.
-            { label: landing ? landSteps[0]!.label : 'Stay on Its Branch', hint: `Nothing reaches ${branch.into} until you open a PR or merge it`, checked: !landing, onSelect: () => (landing ? requestAnimationFrame(() => run(landSteps[0]!)) : undefined) },
+            { label: landing ? landSteps[0]!.label : 'Stay on Its Branch', hint: landing ? landSteps[0]!.hint : `Nothing reaches ${branch.into} until you open a PR or merge it`, checked: !landing, onSelect: () => (landing ? requestAnimationFrame(() => run(landSteps[0]!)) : undefined) },
             { label: `Straight to ${branch.into} on ${THIS_COMPUTER}`, hint: `Each time it finishes, its work is committed to ${branch.into} in your main folder. Nothing is pushed`, checked: landing, onSelect: () => (landing ? undefined : requestAnimationFrame(() => run(landSteps[0]!))) },
           ],
         },

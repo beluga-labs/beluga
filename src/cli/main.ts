@@ -90,7 +90,7 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
       const [sub = 'status', ...rest] = cmd.positionals;
       // The drop's own process (BLG-1565): before anything else of the factory loads.
       if (sub === 'drop') return (await import('./factory-drop.js')).factoryDrop(rest[0]).then(() => new Promise<never>(() => undefined));
-      // The device lock (BLG-1581): at the device only, never through the daemon.
+      // The device lock (BLG-1581): the administrator's own command, never through the daemon.
       if (sub === 'lock' || sub === 'unlock') {
         const l = await import('./factory-lock.js');
         if (sub === 'unlock') return l.factoryUnlock(io);
@@ -98,7 +98,7 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
         if (rest[0] === 'check') return l.factoryLockCheck(io, undefined, cmd.flags.json === true);
         if (rest[0] === 'harden') return withCtrlC((ctrlC) => l.factoryLockHarden(io, asker(ctrlC), undefined, undefined, cmd.flags.yes === true));
         const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
-        return l.factoryLock({ tailscale: cmd.flags.tailscale === true, ...(str(cmd.flags.domain) ? { domain: str(cmd.flags.domain)! } : {}), ...(str(cmd.flags.tailnet) ? { tailnet: str(cmd.flags.tailnet)! } : {}), ...(str(cmd.flags.grace) ? { grace: str(cmd.flags.grace)! } : {}) }, io);
+        return l.factoryLock({ tailscale: cmd.flags.tailscale === true, ...(str(cmd.flags.domain) ? { domain: str(cmd.flags.domain)! } : {}), ...(str(cmd.flags.tailnet) ? { tailnet: str(cmd.flags.tailnet)! } : {}), ...(cmd.flags.anyway === true ? { anyway: true } : {}), ...(str(cmd.flags.grace) ? { grace: str(cmd.flags.grace)! } : {}) }, io);
       }
       const f = await import('./factory.js');
       if (sub === 'setup') {

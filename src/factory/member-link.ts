@@ -3,6 +3,8 @@ import { LINK_TOKEN } from '../machines/door.js';
 import type { MessageSocket } from '../net/transport.js';
 import { applyEvents } from '../shared/factory-events.js';
 import type { FactoryView } from '../shared/factory.js';
+import type { AskPort } from '../machines/factory-asks.js';
+import { mayHaveRun, safeToRepeat } from '../ipc/repeat-safe.js';
 
 /**
  * A member daemon's one link to a factory (BLG-1640, decision live-link-lean). Not one per window,
@@ -12,8 +14,8 @@ import type { FactoryView } from '../shared/factory.js';
  *
  * Quiet when idle (BLG-1677): no polling, only a ping that backs off to once a minute while all is
  * well; a ping not answered (the Mac slept, the network went) drops the link, and the next link
- * starts with a fresh snapshot. A drop: calls in flight fail, the factory shows Reconnecting, it
- * links again with backoff and jitter, and calls made meanwhile wait for it (up to their timeout).
+ * starts with a fresh snapshot. A drop: the factory shows Reconnecting, it links again with backoff
+ * and jitter, and calls made meanwhile wait for it (up to their timeout). A call in flight that only reads waits with them and goes again; any other fails, saying it may have run (BLG-1724).
  */
 
 /** How the link stands, for the factory's row: linked, linking again after a drop, or given up (no longer a member). */
@@ -25,6 +27,10 @@ export interface FactoryLinkOptions {
   readonly version: string;
   /** The factory's view as this member sees it, each time it or the link's state changes. */
   readonly onView: (view: FactoryView | undefined, state: FactoryLinkState) => void;
+  /** What the member's agents there ask of this computer (BLG-1701); it decides. Unset: it takes no requests. */
+  readonly asks?: AskPort;
+  /** This computer's name, as its member's agents there may say it. */
+  readonly computer?: () => string;
   readonly callTimeoutMs?: number;
   /** Waits before linking again after a drop, in turn (the last repeats). */
   readonly backoffMs?: readonly number[];
@@ -88,7 +94,7 @@ export class FactoryLink {
   readonly stats: FactoryLinkStats = { links: 0, calls: 0, pings: 0, snapshots: 0, batches: 0, resyncs: 0, framesOut: 0, bytesIn: 0 };
   private socket?: MessageSocket;
   private opening?: Promise<MessageSocket>;
-  private readonly pending = new Map<string, Pending>();
+  private readonly pending = new Map<string, Waiting>();
   /** Calls made while there was no link: sent once it's back. */
   private waiting: Waiting[] = [];
   private nextId = 0;
@@ -138,9 +144,9 @@ export class FactoryLink {
 
   /**
    * One call on the factory, as this member, over the one link. Without a link it waits for the next
-   * one (linking now), and fails when none comes within its timeout.
+   * one (linking now), and fails when none comes within its timeout (`timeoutMs`: a call that works for longer).
    */
-  call(method: string, args: readonly unknown[]): Promise<unknown> {
+  call(method: string, args: readonly unknown[], timeoutMs = this.opts.callTimeoutMs ?? 20_000): Promise<unknown> {
     if (this.closed) return Promise.reject(new Error('The link to the factory closed'));
     if (this.pending.size + this.waiting.length >= MAX_CALLS) return Promise.reject(new Error('Too many actions are waiting for the factory: try again in a moment.'));
     const id = `f${++this.nextId}`;
@@ -150,7 +156,7 @@ export class FactoryLink {
           this.pending.delete(id);
           this.waiting = this.waiting.filter((w) => w.id !== id);
           reject(new Error('The factory didn’t answer in time'));
-        }, this.opts.callTimeoutMs ?? 20_000),
+        }, timeoutMs),
       );
       const socket = this.socket?.isOpen ? this.socket : undefined;
       if (socket) return this.send(socket, { id, method, args, resolve, reject, timer });
@@ -165,6 +171,7 @@ export class FactoryLink {
     this.closed = true;
     clearTimeout(this.retry);
     this.stopBeat();
+    this.opts.asks?.gone();
     this.socket?.close(1000);
     this.failAll('The link to the factory closed');
     for (const w of this.waiting.splice(0)) {
@@ -253,13 +260,16 @@ export class FactoryLink {
         clearTimeout(timer);
         if (code === 4010) this.finalWhy = NOT_A_MEMBER;
         if (!welcomed) reject(new Error(this.finalWhy ?? 'The factory closed the link'));
+        // An old one closing late: the link in use, and the calls on it, stand.
+        if (this.socket && this.socket !== socket) return;
         if (this.socket === socket) {
+          this.opts.asks?.gone();
           this.socket = undefined;
           this.stopBeat();
         }
         this.dropped(FINAL_CODES.has(code));
       });
-      this.out(socket, { t: 'hello', token: LINK_TOKEN, ipc: IPC_VERSION, kind: 'cli', version: this.opts.version, caps: [], feed: 'factory' });
+      this.out(socket, { t: 'hello', token: LINK_TOKEN, ipc: IPC_VERSION, kind: 'cli', version: this.opts.version, caps: [], feed: 'factory', ...(this.opts.asks ? { asks: 1 as const } : {}), ...(this.opts.computer ? { computer: this.opts.computer().slice(0, 80) } : {}) });
     });
   }
 
@@ -278,6 +288,15 @@ export class FactoryLink {
       else p.reject(new Error(frame.error ?? 'It failed'));
       return;
     }
+    if (frame.t === 'member_ask') {
+      const id = String(frame.id).slice(0, 200);
+      const say = (reply: Parameters<typeof encodeFrame>[0]): void => {
+        if (this.socket === socket && socket.isOpen) this.out(socket, reply);
+      };
+      this.opts.asks?.heard(id, frame.ask, { ack: (state) => say({ t: 'member_ack', id, state }), answer: (answer) => say({ t: 'member_answer', id, answer }) });
+      return;
+    }
+    if (frame.t === 'member_ask_stop') return this.opts.asks?.stop(String(frame.id));
     if (frame.t === 'factory_snapshot') {
       this.stats.snapshots++;
       this.v = frame.v;
@@ -335,9 +354,11 @@ export class FactoryLink {
     this.pongTimer = undefined;
   }
 
-  /** The link went (or never came): calls in flight fail, the factory shows Reconnecting, and it links again later (not when the factory said no for good). */
+  /** The link went (or never came): calls in flight go again or fail, the factory shows Reconnecting, and it links again later (not when the factory said no for good). */
   private dropped(final = false): void {
-    this.failAll(this.finalWhy ?? 'The factory closed the link');
+    // Not for a link closed for good: nothing goes again, and the factory's reason stands.
+    if (!final && !this.closed) this.keepReads();
+    this.failAll(this.finalWhy ?? (final || this.closed ? 'The factory closed the link' : mayHaveRun('the factory')));
     this.v = -1;
     this.resyncing = false;
     if (this.closed) return;
@@ -363,6 +384,13 @@ export class FactoryLink {
         wait + Math.floor(Math.random() * wait * 0.2),
       ),
     );
+  }
+
+  /** Calls in flight that only read wait for the next link, before what was asked after them. */
+  private keepReads(): void {
+    const again = [...this.pending.values()].filter((p) => safeToRepeat(p.method));
+    for (const p of again) this.pending.delete(p.id);
+    this.waiting = [...again, ...this.waiting];
   }
 
   private failAll(why: string): void {

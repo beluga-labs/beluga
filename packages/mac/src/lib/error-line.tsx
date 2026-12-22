@@ -18,8 +18,8 @@ const QUIET_MS = 3_500;
 /** How long an open sheet gets to show the reason itself before the line does. */
 const SHEET_SAYS_MS = 150;
 
-/** The reason without the client's generic lead-in ("Something went wrong: "). */
-const reasonOf = (text: string): string => text.replace(/^Something went wrong: /, '').slice(0, 80);
+/** The reason without its lead-in ("Something went wrong: ", "Couldn't create the worktree: "): an alert says that part in its title. */
+const reasonOf = (text: string): string => text.replace(/^(Something went wrong|Couldn['’]t [^:]{1,60}): /, '').slice(0, 80);
 
 /** Whether an open sheet or alert already says it in its own words (then the line stays quiet). */
 const saidInSheet = (text: string): boolean => {

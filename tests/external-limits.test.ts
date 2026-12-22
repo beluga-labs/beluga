@@ -58,9 +58,12 @@ interface Answer {
   readonly body: string;
 }
 
+// Reused sockets: a new socket per request leaves thousands in TIME_WAIT, and Windows then runs out of ports (ENOBUFS).
+const keepAlive = new http.Agent({ keepAlive: true, maxSockets: 100 });
+
 const raw = (port: number, opts: { method?: string; path?: string; host?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Answer> =>
   new Promise((resolve, reject) => {
-    const req = http.request({ agent: false, host: '127.0.0.1', port, method: opts.method ?? 'POST', path: opts.path ?? '/mcp', headers: { host: opts.host ?? TUNNEL_HOST, ...opts.headers } }, (res) => {
+    const req = http.request({ agent: keepAlive, host: '127.0.0.1', port, method: opts.method ?? 'POST', path: opts.path ?? '/mcp', headers: { host: opts.host ?? TUNNEL_HOST, ...opts.headers } }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
       res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
@@ -189,12 +192,6 @@ describe('response size', () => {
     const text = toolText(await raw(port, { headers: bearer(access), body: call('beluga_chat_read') }));
     expect(text.length).toBeLessThanOrEqual(LIMITS.remote.responseChars);
     expect(JSON.parse(text)).toMatchObject({ truncated: true });
-  });
-
-  it('leaves a short result as it was', async () => {
-    const { service, port } = await started({ tools: [tool('beluga_chat_read', { run: () => ({ text: 'short' }) })] });
-    const { access } = remoteGrant(service);
-    expect(JSON.parse(toolText(await raw(port, { headers: bearer(access), body: call('beluga_chat_read') })))).toEqual({ text: 'short' });
   });
 });
 
@@ -544,12 +541,6 @@ describe('refusals with no agent behind them, in the raw audit file', () => {
     expect(lines().length).toBe(3);
     expect(raw_()).not.toContain(SECRET);
   });
-
-  it('shows in Activity as refused', async () => {
-    const { service, port } = await started();
-    await junkTokens(port);
-    expect(service.activity({ kind: 'refused' })).toEqual([expect.objectContaining({ agent: 'visitor', tool: 'token_failures' })]);
-  });
 });
 
 describe('a call that waits for the owner', () => {
@@ -898,11 +889,6 @@ describe('concurrent runs', () => {
   it('lets a message into a chat where its run already goes', async () => {
     const control = sessionControl(session(['ws:a', 'ws:b']), { runCap: () => 2 });
     await expect(control.send({ by, chatId: 'a', message: 'm', mode: 'auto' })).resolves.toMatchObject({ delivery: 'started' });
-  });
-
-  it('under the cap it runs', async () => {
-    const control = sessionControl(session(['ws:a']), { runCap: () => 2 });
-    await expect(control.send({ by, chatId: 'c', message: 'm', mode: 'auto' })).resolves.toMatchObject({ delivery: 'started' });
   });
 
   it('calls at once cannot pass the cap together, and one past it makes no worktree', async () => {

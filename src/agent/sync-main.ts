@@ -190,9 +190,12 @@ function checkinPaths(args: readonly string[], scope: SyncScope): boolean {
 
 function syncCm(args: readonly string[], scope: SyncScope): boolean {
   const [sub = '', ...rest] = args;
+  // A plain update opens Plastic's Mergetool window on a file changed here and on the server (B22-44).
+  if (sub === 'update') return rest.includes('--dontmerge');
   if (scope.native) {
     // One file at a time, and only one whose own version was copied to .beluga/scratch first.
-    if (sub === 'undo') return rest.length === 1 && !rest[0]!.startsWith('-') && Boolean(scope.setAside?.(rest[0]!));
+    // A file you deleted goes back to deleted after the update the same way (B22-7): its copy is kept there.
+    if (sub === 'undo' || sub === 'remove' || sub === 'rm') return rest.length === 1 && !rest[0]!.startsWith('-') && Boolean(scope.setAside?.(rest[0]!));
     return PLASTIC_SYNC.has(sub);
   }
   if (sub === 'checkin' || sub === 'ci') return checkinPaths(rest, scope);
@@ -215,7 +218,7 @@ function withoutSideGit(args: readonly string[], scope: SyncScope): readonly str
 /**
  * Plastic's commands a sync run in a Plastic workspace may use: looking and updating (never merge,
  * undo, remove or delete). Check-ins name their paths (checkinPaths); a native main folder never
- * checks in, and its `undo` of a set-aside file is checked on its own.
+ * checks in, and its `undo` or `remove` of a set-aside file is checked on its own.
  */
 const PLASTIC_SYNC = new Set(['status', 'update', 'diff', 'log', 'find', 'wi', 'workspaceinfo', 'history', 'getstatus', 'cat']);
 const CHECKIN_FLAGS = new Set(['--all', '-a', '--private', '--machinereadable']);
@@ -236,7 +239,7 @@ export function plasticSyncPrompt(ctx: { branch: string; plastic: string; situat
     ...(ctx.sideGit ? [`Beluga keeps this project's git outside its folder, so plain git here finds no repository. Write every git command as git --git-dir=${slashed(ctx.sideGit.gitDir)} --work-tree=${slashed(ctx.sideGit.workTree)} <command>.`] : []),
     '',
     '1. Look first: git status, git log --oneline -10, cm status.',
-    `2. Bring Plastic's new changesets into the workspace (cm update; resolve conflicts keeping both sides' intent, and ask me with a question if one needs a decision only I can make), then commit the result on ${ctx.branch}: git add <those files>, then git commit -m "<message>" -- <those files>. Beluga refuses a commit that names no files unless a merge is in progress.`,
+    `2. Bring Plastic's new changesets into the workspace (cm update --dontmerge; it stops instead of merging when a file changed in the workspace also changed on the server: tell me which files and stop there. Resolve conflicts keeping both sides' intent, and ask me with a question if one needs a decision only I can make), then commit the result on ${ctx.branch}: git add <those files>, then git commit -m "<message>" -- <those files>. Beluga refuses a commit that names no files unless a merge is in progress.`,
     `3. Check in to Plastic the files ${ctx.branch}'s own commits changed (cm checkin <paths> --all --private -c "<their subjects>"), and nothing else I'm editing.`,
     '4. Never discard anything (no cm undo, git reset --hard, clean, checkout -- <file>, stash drop), and never delete branches or changesets.',
     `5. Finish with a short explanation: what you did, what conflicted and how you resolved it, and where ${ctx.branch} and Plastic stand now (git status, cm status).`,
@@ -273,7 +276,15 @@ export function mergeIntoMainPrompt(ctx: { branch: string; mainFolder: string; c
  * (Plastic recorded the merge) and wrote conflict markers in `conflicts`. The agent resolves them
  * and checks in on the task's branch; Merge then has nothing left to conflict on.
  */
-export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[]; pending?: boolean; straight?: boolean; kept?: Readonly<Record<string, 'task' | 'branch'>>; aside?: boolean }): string {
+export function plasticSolvePrompt(ctx: { branch: string; into: string; conflicts: readonly string[]; pending?: boolean; straight?: boolean; main?: boolean; kept?: Readonly<Record<string, 'task' | 'branch'>>; aside?: boolean }): string {
+  // A task in the main folder itself (B22-58): Check In… or Update from Plastic updated the main folder and merged its files; the owner checks in again once they're solved.
+  if (ctx.main)
+    return [
+      `Beluga updated the main folder to the newest ${ctx.into} and merged it into your pending changes.`,
+      `Your changes and ${ctx.into} changed the same lines in: ${ctx.conflicts.join(', ')}. Each place is marked with <<<<<<< yours, =======, >>>>>>> Plastic (the newest ${ctx.into}). Resolve each one keeping both sides' intent, remove every marker, and ask me with a question if one needs a decision only I can make. Change no other file: the owner's other pending changes stay as they are.`,
+      'Then run the tests. Check nothing in, and never run cm undo, cm switch, cm update or cm merge, and never git.',
+      'Then end your turn, saying the files are ready for Check In…. If something is left unresolved, say what is left.',
+    ].join('\n');
   // Files that aren't text: the owner picked a side of each, and Beluga laid it in place (B2-108). The agent must not undo that pick.
   const picked = Object.entries(ctx.kept ?? {});
   const kept = picked.length
@@ -323,8 +334,8 @@ export function plasticMainPrompt(ctx: { branch: string; situation: string }): s
     `2. cm update waits for good on a file I changed that also changed on the server, so first list what's new: cm diff cs:<the changeset in the header> cs:<the head in the header> --format="{status} {path}" (two changesets: a branch as the second one is read as a path).`,
     '   Never give cm diff a file path: it opens a window nobody can close. To compare one file, save the other version with cm cat <file>#cs:<n> --file=.beluga/scratch/<file>.theirs, then git diff --no-index .beluga/scratch/<file>.theirs <file>.',
     '   For each file both in that list and changed by me: copy my version to the same path under .beluga/scratch (src/a.cs goes to .beluga/scratch/src/a.cs), then cm undo only that file (cm undo src/a.cs). Beluga refuses cm undo on a file with no copy there.',
-    `3. Run cm update. Then put my changes back into each file you set aside, on top of the new version, keeping both sides' intent; ask me with a question if one needs a decision only I can make. My changes stay pending (not checked in).`,
-    '4. Never check in, never undo any other file, never switch branches, and never delete anything: what is checked in is mine to decide.',
+    `3. Run cm update --dontmerge (it stops instead of merging when a file is still changed here and on the server: set that one aside too, then run it again). Then put my changes back into each file you set aside, on top of the new version, keeping both sides' intent; ask me with a question if one needs a decision only I can make. A file I deleted: delete it again with cm remove <file> (its copy stays under .beluga/scratch). My changes stay pending (not checked in).`,
+    '4. Never check in, never undo any other file, never switch branches, and never delete anything else: what is checked in is mine to decide.',
     '5. Finish with a short explanation: what you did, what conflicted and how you resolved it, and where the workspace stands now (cm status --header).',
   ].join('\n');
 }
@@ -399,7 +410,7 @@ const hasMarkers = (file: string): boolean => {
 
 /** Why an Update-from-Plastic run (a main folder with no git) can't do it. */
 export const PLASTIC_MAIN_REASON =
-  'Beluga blocked this: this run may only bring the Plastic workspace up to date (cm status, diff, find, update; writing under .beluga/scratch; ' +
+  'Beluga blocked this: this run may only bring the Plastic workspace up to date (cm status, diff, find, update --dontmerge; writing under .beluga/scratch; ' +
   'cm undo of one file you copied to the same path under .beluga/scratch first, and editing it again). Never check in, merge, switch or delete. ' +
   "If that's what it would take, stop and explain the situation so the user can decide.";
 
@@ -474,7 +485,7 @@ export function buildSyncMainAppend(project: string, branch: string, upstream: s
       '',
       `IMPORTANT: You're in the main folder of ${project}, a Plastic SCM workspace with no git, and this run's job is to bring it up to date with ${upstream}.`,
       'Beyond reading, you may ONLY do this here (Beluga blocks everything else):',
-      '- cm status, cm diff, cm find, cm update',
+      '- cm status, cm diff, cm find, cm update --dontmerge',
       '- write files under .beluga/scratch; copy a file of yours to the same path there before cm undo <that one file>, and edit it again after',
       '- edit files that have conflict markers',
       'Never check in, merge, switch branches or delete anything.',

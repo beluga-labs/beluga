@@ -3,11 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildCommitAppend } from '../src/agent/prompt.js';
 import { CARRY_MAX_FILES, checkCarrySize } from '../src/workspaces/carried.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
-import { fakeCm } from './fake-cm.js';
+import { fakeCm, fakeShelve } from './fake-cm.js';
 
 /**
  * B2-57: a task started with a workspace's local changes has them as local changes of its own.
@@ -154,6 +153,7 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
     let taskDir = '';
     let atHead = true;
     let mainMoved = false;
+    let branchHasGone = false;
     const line = (dir: string, code: string, rel: string): string => `${code} ${path.join(dir, rel)} False NO_MERGES`;
     // What cm lists as pending in a folder: the main folder's own, and in the task whatever differs from its branch.
     const pendingIn = (cwd: string): string[] => {
@@ -165,7 +165,9 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
       if (existsSync(path.join(cwd, '.plastic')) && !existsSync(path.join(cwd, 'Gone.cs'))) here.push(line(cwd, 'LD', 'Gone.cs'));
       return here;
     };
+    const shelve = fakeShelve(root, () => calls);
     const { cm, calls } = fakeCm((args, cwd) => {
+      if (args[0] === 'shelveset') return shelve(args, cwd);
       if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:7 - ${atHead ? 'head' : 'head:9'})\n` : `/main/beluga-the-task@${REP} (cs:7 - head)\n`;
       if (args[0] === 'status') return ['STATUS 7 game', ...pendingIn(cwd)].join('\n');
       // /main went on to cs:9, where Main.cs changed.
@@ -174,6 +176,8 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
       if (args[0] === 'workspace' && args[1] === 'create') {
         taskDir = args[3]!;
         mkdirSync(path.join(taskDir, '.plastic'), { recursive: true });
+        // The task's branch has Gone.cs again (it took the carried delete back and checked it in).
+        if (branchHasGone) write(taskDir, 'Gone.cs', 'class Gone {}\n');
       }
       return '';
     });
@@ -187,11 +191,6 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
     await mgr.refresh();
     const id = mgr.list.find((p) => p.root === root)!.id;
     const checkins = () => calls.filter((c) => c.args[0] === 'checkin');
-
-    // Behind its branch: its files would be laid over newer ones.
-    atHead = false;
-    await expect(mgr.prepareCarry(id)).rejects.toThrow(/behind \/main: update it first/);
-    atHead = true;
 
     // A task that keeps its work as pending changes in the main folder never starts with the main folder's: asked for, or the project's default.
     await expect(mgr.prepareCarry(id, undefined, true)).rejects.toThrow(/starts with the main folder’s pending changes already/);
@@ -212,7 +211,8 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
     expect(existsSync(path.join(task.path, 'Gone.cs'))).toBe(false);
     expect(existsSync(path.join(task.path, '.env'))).toBe(false);
     expect(checkins()).toHaveLength(0);
-    expect(calls.filter((c) => c.cwd === root && !['status', 'branch', 'find', 'workspace', 'diff'].includes(c.args[0]!))).toEqual([]);
+    // In the main folder only the shelve is made and deleted: nothing undone or checked in there.
+    expect(calls.filter((c) => c.cwd === root && !['status', 'branch', 'find', 'workspace', 'diff'].includes(c.args[0]!)).map((c) => (c.args[0] === 'shelveset' ? c.args.slice(0, 2).join(' ') : c.args[0]))).toEqual(['add', 'shelveset create', 'shelveset delete']);
     expect(mgr.find(task.id)?.status).toMatchObject({ changed: 0, carried: 3 });
 
     // Only what came along is pending: nothing is checked in, and a merge is not refused for them.
@@ -244,6 +244,15 @@ describe('a Plastic task started with the main folder’s pending changes (no gi
     expect((await mgr.prepareCarry(id, task.id)).paths).toContain('Main.cs');
     mainMoved = true;
     await expect(mgr.prepareCarry(id, task.id)).rejects.toThrow(/Main\.cs is not the same in the-task and on \/main.*fork the-task instead/);
+
+    // A carried delete the task took back is its work: Archive and Restore never delete it again (B22-13).
+    write(task.path, 'Gone.cs', 'class Gone {}\n');
+    branchHasGone = true;
+    rmSync(path.join(task.path, 'Main.cs')); // checked in above: the fake lists what is there
+    await mgr.archive(task.id);
+    rmSync(task.path, { recursive: true, force: true });
+    await mgr.restore(task.id);
+    expect(read(task.path, 'Gone.cs')).toBe('class Gone {}\n');
   });
 });
 
@@ -271,7 +280,9 @@ describe('solving a Plastic task’s merge conflict while carried files are pend
     };
     let atCheckin: { readonly main: string; readonly newCs: boolean } | undefined;
     let input: string | undefined;
+    const shelve = fakeShelve(root, () => fake.calls);
     const fake = fakeCm((args, cwd) => {
+      if (args[0] === 'shelveset') return shelve(args, cwd);
       if (args[0] === 'status' && args[1] === '--header') return cwd === root ? `/main@${REP} (cs:7 - head)\n` : `/main/beluga-the-task@${REP} (cs:7 - head)\n`;
       if (args[0] === 'status') return ['STATUS 7 game', ...pendingIn(cwd)].join('\n');
       if (args[0] === 'workspace' && args[1] === 'create') {
@@ -335,23 +346,3 @@ describe('solving a Plastic task’s merge conflict while carried files are pend
   });
 });
 
-describe('what the task’s agent is told', () => {
-  const carried = { from: 'the main folder', paths: ['a.txt', 'sub/new.txt'] };
-
-  it('names the carried files and says to commit only what its task needs', () => {
-    const git = buildCommitAppend(undefined, undefined, undefined, undefined, undefined, carried);
-    expect(git).toContain('- a.txt');
-    expect(git).toContain('- sub/new.txt');
-    expect(git).toMatch(/commit only the files your task needs/);
-    expect(buildCommitAppend()).not.toMatch(/came along/);
-  });
-
-  it('a Plastic task is no longer told to check in everything', () => {
-    const task = { branch: '/main/beluga-t', into: '/main' };
-    const plastic = buildCommitAppend(undefined, undefined, undefined, undefined, task, carried);
-    expect(plastic).not.toContain('`cm checkin --all --private -c=');
-    expect(plastic).toMatch(/check in only the files your task needs/);
-    expect(plastic).toContain('- a.txt');
-    expect(buildCommitAppend(undefined, undefined, undefined, undefined, task)).toContain('`cm checkin --all --private -c=');
-  });
-});

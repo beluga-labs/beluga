@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DomainState } from '../src/core/store.js';
-import { AccessBook, NOT_HERE, NOT_YOURS, actionForMember, memberRefuses, stateForMember } from '../src/factory/access.js';
+import { AccessBook, NOT_HERE, NOT_YOURS, actionForMember, memberRefuses, messageHidden, stateForMember } from '../src/factory/access.js';
 import { MEMBER_REFUSED } from '../src/factory/member-coverage.js';
 import { NOT_A_SHARED_FOLDER } from '../src/factory/file-access.js';
 import type { FactoryView } from '../src/shared/factory.js';
@@ -99,11 +99,28 @@ describe('who may do what on a factory', () => {
     expect(seen.projects[0]!.workspaces.map((w) => w.id)).toEqual([WB]);
     expect((seen as unknown as { plans: { plans: unknown[] } }).plans.plans).toEqual([]);
     expect(JSON.stringify(seen)).not.toContain(WA);
+    // Everything else in the state too, whatever it's called: keyed by it, about it, or only a mention.
+    const secret = { ...ws(WA, ALICE, 'Secret deal'), kind: 'worktree', path: '/srv/wt/secret' };
+    const full = {
+      ...stateWith(secret as never, { ...ws(WB, BOB, 'Bob’s chat'), path: '/srv/wt/secret-two' } as never),
+      disk: { [WA]: 1, [WB]: 2 },
+      prs: { [WA]: { title: 'Secret PR' } },
+      log: [{ id: '1', channel: `ws:${WA}`, text: 'Secret line' }, { id: '2', channel: 'room', text: `see /srv/wt/secret/a.ts and ws:${WA}` }],
+      claudeCode: { sessions: [{ id: 's', cwd: '/srv/wt/secret', title: 'Secret session' }] },
+      board: { issues: [{ id: 'i1', title: 'A task', worktrees: [WA, WB] }] },
+      somethingNew: [{ workspaceId: WA, note: 'Secret note' }],
+    } as unknown as DomainState;
+    const theirs = stateForMember(full, hidden) as unknown as Record<string, unknown>;
+    expect(JSON.stringify(theirs)).not.toMatch(/Secret|wt\/secret(?!-two)|wt-aaaaaaaa-aaa/);
+    expect(theirs).toMatchObject({ disk: { [WB]: 2 }, prs: {}, log: [{ id: '2', text: 'see private/a.ts and ws:private' }], board: { issues: [{ id: 'i1', worktrees: [WB] }] } });
+    expect((theirs.projects as Array<{ workspaces: unknown[] }>)[0]!.workspaces).toEqual([full.projects[0]!.workspaces[1]]);
+    expect(messageHidden(full, 'Archived Secret deal', hidden)).toBe(true);
+    expect(messageHidden(full, 'Archived something else', hidden)).toBe(false);
     // Actions: the projects without it; any other action naming it doesn't go.
-    const projects = actionForMember({ type: 'projects', projects: state.projects } as never, hidden);
+    const projects = actionForMember(state, { type: 'projects', projects: state.projects } as never, hidden);
     expect(JSON.stringify(projects)).not.toContain(WA);
-    expect(actionForMember({ type: 'system', text: `done in ws:${WA}`, id: 'x', ts: 1 } as never, hidden)).toBeUndefined();
-    expect(actionForMember({ type: 'system', text: 'elsewhere', id: 'y', ts: 1 } as never, hidden)).toBeDefined();
+    expect(actionForMember(state, { type: 'system', text: `done in ws:${WA}`, id: 'x', ts: 1 } as never, hidden)).toBeUndefined();
+    expect(actionForMember(state, { type: 'system', text: 'elsewhere', id: 'y', ts: 1 } as never, hidden)).toBeDefined();
     // Not even reading or posting.
     expect(check(state, b, BOB, 'session.submit', [`ws:${WA}`, 'hi'])).toBe(NOT_HERE);
     expect(check(state, b, BOB, 'inbox.read', [`ws:${WA}`])).toBe(NOT_HERE);
@@ -136,6 +153,46 @@ describe('who may do what on a factory', () => {
 });
 
 const net = useFactoryNet();
+
+describe('a chat’s worktree has its chat’s owner and access', () => {
+  const JOB = 'chat-aaaaaaaa';
+  const TREE = 'wt-cccccccc-ccc';
+  const job = { ...ws(JOB, ALICE, 'Secret job') };
+  const tree = { id: TREE, name: 'secret-tree', kind: 'worktree', chat: JOB, path: '/tmp/secret-tree' };
+  const setUp = (chat: object | undefined = job) => {
+    const state = stateWith(...([chat, tree].filter(Boolean) as ReturnType<typeof ws>[]));
+    const b = book();
+    b.find = (id) => state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
+    return { state, b, wt: state.projects[0]!.workspaces.find((w) => w.id === TREE)! };
+  };
+
+  it('is the member’s who started the chat, not the factory’s', () => {
+    const { state, b, wt } = setUp();
+    expect(b.owned(wt)).toMatchObject({ owner: ALICE, access: 'open' });
+    expect(check(state, b, ALICE, 'workspaces.archive', [TREE])).toBeUndefined();
+    expect(check(state, b, BOB, 'workspaces.archive', [TREE])).toBe(NOT_YOURS);
+  });
+
+  it('a private chat hides its worktree too: from the state, from calls and from files', () => {
+    const { state, b } = setUp();
+    b.set(state, ALICE, false, { kind: 'chat', id: JOB }, 'private');
+    const hidden = b.hiddenFrom(state, BOB);
+    expect([...hidden].sort()).toEqual([JOB, TREE].sort());
+    expect(JSON.stringify(stateForMember(state, hidden))).not.toMatch(/secret|chat-aaaaaaaa/i);
+    expect(check(state, b, BOB, 'workspaces.open', [TREE])).toBe(NOT_HERE);
+    expect(b.hiddenFrom(state, ALICE).size).toBe(0);
+  });
+
+  it('stays private when the chat is archived or deleted, and a change on the worktree is the chat’s', () => {
+    const { state, b, wt } = setUp();
+    b.set(state, ALICE, false, { kind: 'worktree', id: TREE }, 'private');
+    expect(b.owned(job as never).access).toBe('private');
+    b.find = () => ({ ...job, archived: true }) as never;
+    expect(b.owned(wt).access).toBe('private');
+    b.find = () => undefined;
+    expect(b.owned({ ...wt, askedBy: { kind: 'member', id: ALICE, name: 'Alice' } })).toMatchObject({ owner: ALICE, access: 'private' });
+  });
+});
 
 describe('a factory on a test network', () => {
   it('one account’s open chat shows live in the other’s app, with the first as owner; a private one doesn’t', async () => {
@@ -194,5 +251,24 @@ describe('files a member may see on a factory (BLG-1664)', () => {
     expect(check(state, b, BOB, 'files.listLocal', ['/etc'])).toBe(NOT_A_SHARED_FOLDER);
     expect(check(state, b, BOB, 'files.searchNames', [{ root: '/home/factory' }])).toBe(NOT_A_SHARED_FOLDER);
     expect(check(state, b, BOB, 'files.listLocal', ['/srv/wt/../wt/alice'])).toBe(NOT_HERE);
+    // Opening a file an agent named: what is there, then its bytes.
+    expect(check(state, b, BOB, 'local.statFiles', [['/srv/wt/bob/.beluga/scratch/a.md']])).toBeUndefined();
+    expect(check(state, b, BOB, 'machines.download.piece', ['/srv/wt/bob/.beluga/scratch/a.md', 0])).toBeUndefined();
+    expect(check(state, b, BOB, 'machines.download.piece', ['/srv/wt/bob/.env', 0])).toMatch(/secret/);
+    expect(check(state, b, BOB, 'local.statFiles', [['/srv/wt/alice/a.md']])).toBe(NOT_HERE);
+    expect(check(state, b, BOB, 'local.statFiles', [['/etc/passwd']])).toBe(NOT_A_SHARED_FOLDER);
+    expect(check(state, b, BOB, 'machines.download.piece', ['/srv/wt/bob/link/../notes', 0])).toBe(NOT_A_SHARED_FOLDER);
+    expect(check(state, b, BOB, 'local.listDirs', ['~/.ssh'])).toBe(NOT_A_SHARED_FOLDER);
+  });
+
+  it('follows a link in an item to where it leads before it gives a file’s bytes', () => {
+    const disk = mkdtempSync(path.join(os.tmpdir(), 'beluga-links-'));
+    dirs.push(disk);
+    const mine = path.join(disk, 'wt', 'bob');
+    for (const d of [mine, path.join(disk, 'home')]) mkdirSync(d, { recursive: true });
+    symlinkSync(path.join(disk, 'home'), path.join(mine, 'out'), 'junction');
+    const real = { projects: [{ id: 'p1', name: 'app', root: path.join(disk, 'app'), workspaces: [at(WB, BOB, 'bob-open', mine)] }] } as unknown as DomainState;
+    expect(check(real, b, BOB, 'machines.download.piece', [path.join(mine, 'a.md'), 0])).toBeUndefined();
+    expect(check(real, b, BOB, 'machines.download.piece', [path.join(mine, 'out', 'a.md'), 0])).toBe(NOT_A_SHARED_FOLDER);
   });
 });

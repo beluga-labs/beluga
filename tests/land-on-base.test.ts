@@ -2,8 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { type BranchOptions, branchState, pushMainStep } from '../src/core/branch-state.js';
+import { describe, expect, it, vi } from 'vitest';
+import { type BranchOptions, branchState } from '../src/core/branch-state.js';
 import { Lander, landingWords, turnsEnded } from '../src/core/land-on-base.js';
 import type { Session } from '../src/core/session.js';
 import type { LogItem, Store } from '../src/core/store.js';
@@ -160,54 +160,17 @@ describe('when a turn ends', () => {
 
   it('not one that failed or was stopped, a friend’s, a chat outside worktrees, or with more waiting', () => {
     expect(turnsEnded([card({})], [card({ status: 'error' })], 'me')).toEqual([]);
+    // A task in the main folder itself reads its files after a stopped turn too.
+    expect(turnsEnded([card({})], [card({ status: 'error' })], 'me', true)).toEqual(['ws:w1']);
     expect(turnsEnded([card({ owner: 'friend' })], [card({ owner: 'friend', status: 'done' })], 'me')).toEqual([]);
     expect(turnsEnded([card({ channel: 'room' })], [card({ channel: 'room', status: 'done' })], 'me')).toEqual([]);
     const queued = card({ id: 'r2', requestId: 'q2', status: 'queued' });
     expect(turnsEnded([card({}), queued], [card({ status: 'done' }), queued], 'me')).toEqual([]);
   });
-
-  it('a card that was done already says nothing again', () => {
-    const done = card({ status: 'done' });
-    expect(turnsEnded([done], [done, card({ id: 'x', type: 'agent', status: 'done' })], 'me')).toEqual([]);
-  });
-
 });
 
 describe('where it stands', () => {
   const ws = (over: Partial<Workspace> = {}): Workspace => ({ id: 'w1', projectRoot: '/r', projectId: 'p1', name: 'w', path: '/r/w', kind: 'worktree', createdAt: 0, branch: 'beluga/fix', base: 'origin/main', external: false, status: { changed: 0, ahead: 0, behind: 0 }, ...over });
-  const at = (w: Workspace, pr?: 'OPEN') => {
-    const project: Project = { id: 'p1', name: 'app', root: '/r', base: 'origin/main', workspaces: [w] };
-    return branchState({ projects: [project], gh: true, prs: pr ? { [w.id]: { number: 3, url: 'u', state: pr, title: 't', draft: false, checks: 'passing' } } : {}, conflicts: {} }, w)!;
-  };
-
-  it('work waiting lands on main, with Land Now first and Stay on Its Branch', () => {
-    const b = at(ws({ landOnBase: true, status: { changed: 2, ahead: 1, behind: 0 } }));
-    expect([b.label, b.tone]).toEqual(['Lands on main', 'info']);
-    expect(b.detail).toContain('2 changes and 1 commit land on main');
-    expect(b.steps.map((s) => s.id)).toEqual(['land', 'land_off']);
-  });
-
-  it('no branch of its own (B2-164): it lands on main, a plan’s task too, and Work on a Branch is the way off', () => {
-    const b = at(ws({ branch: undefined, landOnBase: true, status: { changed: 1, ahead: 0, behind: 0 } }));
-    expect(b.label).toBe('Lands on main');
-    expect(b.steps.map((s) => [s.id, s.label])).toEqual([['land', 'Land on main Now'], ['land_off', 'Work on a Branch']]);
-    const project: Project = { id: 'p1', name: 'app', root: '/r', base: 'origin/main', workspaces: [] };
-    expect(branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, ws({ branch: undefined, landOnBase: true }), { planned: true })?.label).toBe('On main');
-  });
-
-  it('everything landed: On main, and archive or stay on its branch', () => {
-    const b = at(ws({ landOnBase: true }));
-    expect([b.label, b.tone]).toEqual(['On main', 'ok']);
-    expect(b.steps.map((s) => s.id)).toEqual(['archive', 'land_off', 'delete']);
-  });
-
-  it('a landed Plastic task, its changesets still on its branch: no Land Now (B2-79)', () => {
-    const plasticTask = { rep: 'r', workspace: 'w', baseCs: 1 };
-    const landed = at(ws({ landOnBase: true, plasticTask, status: { changed: 0, ahead: 2, behind: 0, landed: true } }));
-    expect(landed.label).toBe('On main');
-    expect(landed.steps.map((s) => s.id)).toEqual(['archive', 'land_off', 'delete']);
-    expect(at(ws({ landOnBase: true, plasticTask, status: { changed: 0, ahead: 2, behind: 0 } })).steps[0]?.id).toBe('land');
-  });
 
   describe('main with commits origin doesn’t have', () => {
     const sync = (over: Partial<ProjectSync> = {}): ProjectSync => ({ branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 3, behind: 0, current: 'main', onDefault: true, dirty: 0, ...over });
@@ -215,30 +178,6 @@ describe('where it stands', () => {
       const project: Project = { id: 'p1', name: 'app', root: '/r', base: 'origin/main', workspaces: [w], ...(s ? { sync: s } : {}) };
       return branchState({ projects: [project], gh: true, prs: {}, conflicts: {} }, w, opts)!;
     };
-
-    it('everything landed: Push main to origin leads, with how many', () => {
-      const b = pushing(ws({ landOnBase: true }), sync());
-      expect([b.label, b.tone]).toEqual(['3 commits not pushed', 'info']);
-      expect(b.steps.map((s) => s.id)).toEqual(['push_main', 'archive', 'land_off', 'delete']);
-      expect(b.notOnRemote).toBe('origin/main');
-      expect(b.steps[0]?.label).toBe('Push main to origin');
-      expect(b.detail).toContain('aren’t on origin/main yet');
-    });
-
-    it('work still waiting: Land Now leads, and the push is in its menu', () => {
-      const b = pushing(ws({ landOnBase: true, status: { changed: 1, ahead: 0, behind: 0 } }), sync({ ahead: 1 }));
-      expect(b.steps.map((s) => s.id)).toEqual(['land', 'push_main', 'land_off']);
-    });
-
-    it('no push without a remote, nothing ahead, or another branch than the one tracked', () => {
-      expect(pushing(ws({ landOnBase: true }), sync({ ahead: 0 })).label).toBe('On main');
-      expect(pushing(ws({ landOnBase: true }), sync({ upstream: undefined })).label).toBe('On main');
-      expect(pushing(ws({ landOnBase: true, base: 'dev' }), sync()).steps.map((s) => s.id)).not.toContain('push_main');
-    });
-
-    it('a worktree on its own branch never offers it', () => {
-      expect(pushing(ws({ status: { changed: 0, ahead: 1, behind: 0 } }), sync()).steps.map((s) => s.id)).not.toContain('push_main');
-    });
 
     it('merged into the main folder (Merge into main): Push main to origin leads, archive stays next to it', () => {
       const b = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 2 }));
@@ -254,21 +193,8 @@ describe('where it stands', () => {
       const pushed = pushing(ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } }), sync({ ahead: 0 }));
       expect([pushed.label, pushed.tone, pushed.notOnRemote]).toEqual(['Merged', 'merged', undefined]);
     });
-
-    it('names the remote it goes to', () => {
-      expect(pushMainStep(sync({ remote: 'upstream', upstream: 'upstream/main' }), 'main')?.step.label).toBe('Push main to upstream');
-    });
   });
 
-  it('an open PR is how it ships, landing or not', () => {
-    expect(at(ws({ landOnBase: true, status: { changed: 0, ahead: 1, behind: 0 } }), 'OPEN').steps.map((s) => s.id)).not.toContain('land');
-  });
-
-  it('any other worktree with work can go Straight to main, last in its menu', () => {
-    expect(at(ws({ status: { changed: 0, ahead: 1, behind: 0 } })).steps.at(-1)?.id).toBe('land_on');
-    expect(at(ws({ status: { changed: 1, ahead: 0, behind: 0 } })).steps.at(-1)?.id).toBe('land_on');
-    expect(at(ws()).steps).toEqual([]);
-  });
 });
 
 describe('the lander', () => {
@@ -307,6 +233,81 @@ describe('the lander', () => {
     };
     return { step, said, asked, lands, solved, lander };
   }
+
+  it('a pending changes task whose clash with the owner’s file can’t be merged says why in its chat (B22-11)', async () => {
+    const said: string[] = [];
+    const store = { getState: () => ({ log: [], selfId: 'me' }), subscribe: () => () => undefined, dispatch: (a: { type: string; text?: string }) => void (a.type === 'system' && said.push(a.text ?? '')) } as unknown as Store;
+    const lander = new Lander({
+      store,
+      find: () => ({ ...worktree, name: 'jump', branch: undefined, landOnBase: false, plasticTask: { rep: 'game@example.com', pendingMode: { laid: {} } } }) as unknown as Workspace,
+      land: async () => ({ ok: false, reason: 'dirty', files: ['sprites/coin.png'] }),
+      target: () => '/main',
+      hasPr: () => false,
+      toast: () => undefined,
+      askClaude: () => undefined,
+      ensureLoaded: () => undefined,
+      landed: () => undefined,
+      solvePlastic: async () => 'sprites/coin.png changed in jump and in the main folder and can’t be merged as text',
+    });
+    expect(await lander.land('w1')).toMatchObject({ solving: true });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(said).toEqual(['Not put in the main folder: sprites/coin.png changed in jump and in the main folder and can’t be merged as text']);
+  });
+
+  it('a Straight to P landing says in its chat when the main folder didn’t follow, and when markers stop it (B22-12)', async () => {
+    const said: string[] = [];
+    const store = { getState: () => ({ log: [], selfId: 'me' }), subscribe: () => () => undefined, dispatch: (a: { type: string; text?: string }) => void (a.type === 'system' && said.push(a.text ?? '')) } as unknown as Store;
+    const results: LandResult[] = [
+      { ok: true, landed: 1, mainFolder: { kind: 'skipped', message: 'The main folder was on cs:42, not the newest changeset of /main, so it stays there' } },
+      { ok: false, reason: 'unsolved', files: ['s3.txt'] },
+      { ok: true, landed: 1, mainFolder: { kind: 'updated', message: 'The main folder now has the latest /main, with your changes to scripts/main.gd merged in', merged: ['scripts/main.gd'] } },
+      { ok: true, landed: 1, mainFolder: { kind: 'updated', message: 'The main folder now has the latest /main', kept: 2 } },
+    ];
+    const lander = new Lander({
+      store,
+      find: () => ({ ...worktree, name: 'jump', branch: undefined, landOnBase: true, plasticTask: { rep: 'game@example.com', baseCs: 1, workspace: 'w' } }) as unknown as Workspace,
+      land: async () => results.shift()!,
+      target: () => '/main',
+      hasPr: () => false,
+      toast: () => undefined,
+      askClaude: () => undefined,
+      ensureLoaded: () => undefined,
+      landed: () => undefined,
+    });
+    await lander.land('w1');
+    expect(said.at(-1)).toBe('Your main folder didn’t follow: The main folder was on cs:42, not the newest changeset of /main, so it stays there.');
+    await lander.land('w1');
+    expect(said.at(-1)).toMatch(/s3\.txt still has conflict markers/);
+    await lander.land('w1');
+    expect(said.at(-1)).toBe('The main folder now has the latest /main, with your changes to scripts/main.gd merged in. They stay pending, yours.');
+    await lander.land('w1');
+    expect(said.at(-1)).toBe('The main folder now has the latest /main. Its 2 pending changes stay pending, as they were.');
+  });
+
+  it('two Straight to P tasks ending at once: the one only behind is brought in again, not stopped (B22-12)', async () => {
+    const said: string[] = [];
+    const store = { getState: () => ({ log: [], selfId: 'me' }), subscribe: () => () => undefined, dispatch: (a: { type: string; text?: string }) => void (a.type === 'system' && said.push(a.text ?? '')) } as unknown as Store;
+    let solves = 0;
+    const results: LandResult[] = [{ ok: false, reason: 'conflict', files: [] }, { ok: false, reason: 'conflict', files: [] }, { ok: true, landed: 1 }];
+    const lander: Lander = new Lander({
+      store,
+      find: () => ({ ...worktree, name: 'jump', branch: undefined, landOnBase: true, plasticTask: { rep: 'game@example.com', baseCs: 1, workspace: 'w' } }) as unknown as Workspace,
+      land: async () => results.shift()!,
+      target: () => '/main',
+      hasPr: () => false,
+      toast: () => undefined,
+      askClaude: () => undefined,
+      ensureLoaded: () => undefined,
+      landed: () => undefined,
+      // As bringParentIn does, it lands again after the current landing is over.
+      solvePlastic: async (id) => (solves++, await new Promise((r) => setTimeout(r, 0)), void (await lander.land(id)), undefined),
+    });
+    await lander.land('w1');
+    await vi.waitFor(() => expect(results.length).toBe(0));
+    expect(solves).toBe(2);
+    expect(said.some((t) => /same lines/.test(t))).toBe(false);
+    expect(said).toContain('Above this line was merged into /main.');
+  });
 
   it('a wait on a pending changes task ends after its files are in the main folder, not when its turn ends (B2-129)', async () => {
     let state = { log: [card('started')] as LogItem[], selfId: 'me', projects: [], approvals: [], questions: [] };

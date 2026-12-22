@@ -16,7 +16,8 @@ import { KEPT_ASKED } from './residue.js';
 export interface RunThereAsk {
   /** The package the member's Mac sent (workspaces.moveReceive), by its token. */
   readonly token: string;
-  readonly project: { readonly name: string; readonly origin?: string };
+  /** `chat`: a chat with no worktree, so there is no project to get ready. */
+  readonly project: { readonly name: string; readonly origin?: string; readonly chat?: true };
   /** Where it came from ("Kayra’s MacBook"). */
   readonly from: string;
   readonly command: string;
@@ -71,7 +72,7 @@ export interface RunThereDeps {
 }
 
 export async function runThere(deps: RunThereDeps, ask: RunThereAsk): Promise<RunThereResult> {
-  const projectId = await deps.ready(ask.project);
+  const projectId = ask.project.chat ? '' : await deps.ready(ask.project);
   const wsId = await deps.land(ask.token, projectId, ask.from);
   deps.shortLived.add(wsId);
   try {

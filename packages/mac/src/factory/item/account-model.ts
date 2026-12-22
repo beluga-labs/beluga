@@ -1,4 +1,4 @@
-import { AGENTS, type AccountSide, type AgentAccounts, type FactoryAgent, type FactoryView, type RunsWith } from '../../../../../src/shared/factory.js';
+import { AGENTS, type AccountSide, type AgentAccounts, type FactoryAgent, type FactoryView, type RunsWith, cloudNote, notRunningWhy } from '../../../../../src/shared/factory.js';
 import { keyOf } from './runs-with-model.js';
 
 /**
@@ -18,6 +18,8 @@ export interface AccountGroup {
   readonly runsWith: RunsWith;
   /** Why it can't run (greyed with this). */
   readonly why?: string;
+  /** What to know before picking it: it may send work to the cloud (a Lucebox, BLG-1731). */
+  readonly note?: string;
   /** What fixes it: your sign-in there. */
   readonly signIn?: boolean;
 }
@@ -33,7 +35,8 @@ export function accountGroups(view: Pick<FactoryView, 'name' | 'you' | 'runners'
   const own = view.runners.flatMap((r): AccountGroup[] => {
     if ((r.kind !== 'subscription' && r.kind !== 'key') || r.agent !== agent) return [];
     const runsWith: RunsWith = { kind: 'factory', id: r.id };
-    return [{ key: keyOf(runsWith), account: 'factory', label: r.label, runsWith }];
+    const out = r.kind === 'subscription' && r.signedIn === false;
+    return [{ key: keyOf(runsWith), account: 'factory', label: r.label, runsWith, ...(out ? { why: `Not signed in on ${view.name}` } : {}) }];
   });
   return [
     { key: keyOf(mine), account: 'mine', label: 'Mine', runsWith: mine, ...(signedIn ? {} : { why: `Not signed in on ${view.name}`, signIn: true }) },
@@ -46,7 +49,9 @@ export function localRows(view: Pick<FactoryView, 'name' | 'runners'>): AccountG
   return view.runners.flatMap((r): AccountGroup[] => {
     if (r.kind !== 'local') return [];
     const runsWith: RunsWith = { kind: 'local', endpoint: r.endpoint, model: r.model };
-    return [{ key: keyOf(runsWith), account: 'local', label: r.model, runsWith }];
+    const why = notRunningWhy(r, view.name);
+    const note = cloudNote(r);
+    return [{ key: keyOf(runsWith), account: 'local', label: r.model, runsWith, ...(why ? { why } : {}), ...(note ? { note } : {}) }];
   });
 }
 

@@ -7,6 +7,9 @@ import { SCRATCH_DIR } from '../shared/scratch-dir.js';
 import { dialogueHeader } from '../core/dialogues/view.js';
 import { agentPicker, pickedAgent } from '../shared/agent-picker.js';
 import { phoneModels } from '../shared/model-search.js';
+import { takenNames } from '../core/taken-names.js';
+import { placeTags } from '../shared/place-mentions.js';
+import { type Place, elsewhere } from '../shared/places.js';
 import { roomAgentTags } from '../shared/agent-tags.js';
 import { type Approval, type DomainState, type LogItem, type SubAgent, isRunning } from '../core/store.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
@@ -45,6 +48,8 @@ import type { LiveClaude, MessageView, PersonView } from '../net/mesh/views.js';
 import { inInboxOrder } from '../shared/inbox-order.js';
 import { liveStepLine } from '../shared/live-step.js';
 import { type Reaction, quickReactions } from '../shared/reactions.js';
+import { askedByOf } from '../shared/asked-by.js';
+import { writerOf } from '../shared/written-by.js';
 import { chatReactions, reactableChannel } from '../core/chat-reactions.js';
 import { resumeOf } from '../core/auto-continue.js';
 import { chatPeople, claudePill, offlineNote, waitingIn, waitingLabel } from '../core/chat-people.js';
@@ -178,6 +183,10 @@ export interface ViewContext {
   readonly statsDays?: () => StatsSnapshot['days'] | undefined;
   /** One you on every device (BLG-1352): this Mac's copy state, account and waiting messages, as Home shows them. */
   readonly oneYou?: () => OneYouHere;
+  /** Every place work can run (Machines.places): what "@" offers in a message box. */
+  readonly places?: () => readonly Place[];
+  /** On a factory: the member whose phone this is for (their peer id there), so their own messages are theirs. */
+  readonly member?: string;
 }
 
 /** What Home's one-you parts are made of (companion/launch.ts reads them off the session). */
@@ -535,17 +544,25 @@ function withStartersNamed(text: string): string {
   return starters.length ? `${words}\n\n_With ${starters.length === 1 ? 'a starter prompt' : `${starters.length} starter prompts`}: ${starters.map((x) => x.title).join(', ')}_` : text;
 }
 
-function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[], cc: ReadonlyMap<string, CcAgent> = new Map(), steer?: SteeredMessage, pictures: (prose: ProseView) => ProseView = (p) => p, appSteps?: ViewContext['appSteps']): TurnView | undefined {
+/** On a member's phone: a chat another member of the factory started. */
+function othersChat(state: DomainState, channel: string, member: string | undefined): boolean {
+  if (!member || !channel.startsWith('ws:')) return false;
+  const by = askedByOf(state.projects.flatMap((p) => p.workspaces).find((w) => w.id === channel.slice(3))?.askedBy);
+  return by?.kind === 'member' && by.id !== member;
+}
+
+function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[], cc: ReadonlyMap<string, CcAgent> = new Map(), steer?: SteeredMessage, pictures: (prose: ProseView) => ProseView = (p) => p, appSteps?: ViewContext['appSteps'], member?: string): TurnView | undefined {
   const me = myId(state);
   // A task-run notice saved as your message before BLG-1258: Beluga's line, not yours.
   const oldNotice = item.type === 'chat' ? oldTaskRunNotice(item, me) : undefined;
   if (oldNotice) return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(taskRunText(oldNotice)), ts: item.ts };
   if (item.type === 'chat') {
-    const who = item.byAgent ? 'claude' : item.from === me ? 'you' : 'friend';
+    const writer = writerOf(item, { selfId: me, member, othersChat: othersChat(state, item.channel, member) });
+    const who = item.byAgent ? 'claude' : writer.mine ? 'you' : 'friend';
     const prose = who === 'claude' ? pictures(proseOf(item.text)) : proseOf(withStartersNamed(item.text));
     const edit = who === 'you' && !steer && !item.via && !item.fromApp ? editOf(state, item.channel, item.text, prose) : undefined;
     const reactions = reactableChannel(item.channel) ? chipsView(state, chatReactions(item), me) : undefined;
-    return { id: item.id, who, name: clip(who === 'you' ? myName(state) : item.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}) };
+    return { id: item.id, who, name: clip(who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}) };
   }
   if (item.type === 'system') {
     // Earlier lines of a shared workspace's conversation ("bob: …") read as that person's turn.
@@ -907,7 +924,7 @@ export function convTurns(state: DomainState, ctx: ViewContext, named: string, o
   const outputs = task ? [] : outputsOf(ctx, conv);
   const cc = ccAgents(state, channel);
   const pictures = (p: ProseView) => withPictures(p, ctx.refs, 'cwd' in conv ? conv.cwd : undefined);
-  const turned = task ? taskTurns(state, ctx, task) : withLateOutputs(withSteers(state, itemsOf(state, channel)).flatMap(({ item, steer }) => (turnOf(state, item, outputs, cc, steer, pictures, ctx.appSteps) ?? [])), outputs);
+  const turned = task ? taskTurns(state, ctx, task) : withLateOutputs(withSteers(state, itemsOf(state, channel)).flatMap(({ item, steer }) => (turnOf(state, item, outputs, cc, steer, pictures, ctx.appSteps, ctx.member) ?? [])), outputs);
   // A run stopped by your usage limit: when it continues on its own (1.42).
   const resume = task ? undefined : resumeOf(state, channel, Date.now());
   const all = resume ? turned.map((t) => (t.id === resume.id ? { ...t, resumesAt: resume.at } : t)) : turned;
@@ -964,6 +981,7 @@ export function convView(state: DomainState, ctx: ViewContext, topic: Topic): Co
     ...waitingOf(state, channel),
     ...pickerOf(state, channel, conv?.mine ?? false),
     ...tagsOf(state, channel),
+    ...(conv?.mine ? placesOf(state, ctx) : {}),
     ...terminalOf(state, channel),
     ...(reactableChannel(channel) ? { quick: quickRow(state) } : {}),
     ...schedulesOf(state, channel),
@@ -997,6 +1015,12 @@ function tagsOf(state: DomainState, channel: string): Pick<ConvView, 'tags'> {
   if (channel !== 'room') return {};
   const tags = roomAgentTags(state.peers, state.selfId, state.runtimes).slice(0, 40);
   return tags.length ? { tags: tags.map((t) => ({ tag: clip(t.tag, 80), hint: clip(t.hint, 200), agent: agentRefView(t.agent) })) } : {};
+}
+
+/** The factories you're in and your computers, for "@" in your own conversation. */
+function placesOf(state: DomainState, ctx: ViewContext): Pick<ConvView, 'places'> {
+  const tags = placeTags(elsewhere(ctx.places?.() ?? []), takenNames({ selfId: state.selfId, projects: state.projects, peers: state.peers, friends: state.network.friends })).slice(0, 40);
+  return tags.length ? { places: tags.map(({ tag, place }) => ({ tag: clip(`@${tag}`, 130), hint: `${place.kind === 'factory' ? 'Factory' : 'Computer'}, ${place.online ? 'online' : 'offline'}`, kind: place.kind === 'factory' ? 'factory' : 'computer' })) } : {};
 }
 
 /** Your own worktree or chat: its agent picker, as the Mac's composer shows it (efforts stay the Mac's). */
@@ -1062,7 +1086,8 @@ function mergeOf(state: DomainState, ctx: ViewContext, channel: string): Pick<Co
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
   const ws = id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : undefined;
   // Straight to main with no branch (B2-164): its branch card (Land Now, Work on a Branch) shows, and Merge doesn't.
-  if (!id || !ws || ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase) || ws.archived) return {};
+  // A pending changes task (no branch either) has its card too: Put in the Main Folder, Check In… (B22-22).
+  if (!id || !ws || ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase && !ws.plasticTask?.pendingMode) || ws.archived) return {};
   if (!ws.branch) {
     const branch = branchViewOf(state, ws);
     return branch ? { branch } : {};

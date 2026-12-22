@@ -1,6 +1,7 @@
 // Relative, not @beluga: the root's tests and typecheck read this file too.
 import type { FactoryView } from '../../../../../src/shared/factory.js';
-import type { RemoteSource, RemoteWorkspace, Tagged } from '../../machines/remote-work.js';
+import type { RemoteSource } from '../../machines/remote-work.js';
+import { type RemoteNode, nestRows, placedRows, rowKey } from '../../machines/remote-nesting.js';
 import { type FactoryMark, ME } from './sidebar-model.js';
 
 /**
@@ -21,15 +22,18 @@ export const othersOpen = (folded: readonly string[], id: string): boolean => fo
 /** The folded list with one key turned the other way. */
 export const toggled = (folded: readonly string[], key: string): string[] => (folded.includes(key) ? folded.filter((k) => k !== key) : [...folded, key]);
 
-export type FactoryRow = Tagged<RemoteWorkspace> & { readonly mark: FactoryMark | undefined };
-
 export interface FactoryGroup {
   readonly factory: FactoryView;
   /** The computer the factory is (its rows open there); none while no screen of it is open yet. */
   readonly machine?: string;
-  readonly mine: readonly FactoryRow[];
-  readonly others: readonly FactoryRow[];
+  /** Your chats and worktrees there, each with the worktrees under it. */
+  readonly mine: readonly RemoteNode[];
+  /** Everyone else's, one flat row each: what started what is their own business. */
+  readonly others: readonly RemoteNode[];
 }
+
+/** A tree's rows, each on its own. */
+const flat = (n: RemoteNode): RemoteNode[] => [{ ...n, children: [] }, ...n.children.flatMap(flat)];
 
 /** A factory's chats and worktrees, as `factorySource` turned them, split into yours and others'. */
 export function factoryGroupsOf(
@@ -42,14 +46,11 @@ export function factoryGroupsOf(
     const machine = machineOf(factory);
     const src = sources.find((s) => s.machine.id === machine);
     if (!src) return { factory, mine: [], others: [] };
-    const offline = !src.live || src.machine.status !== 'online';
-    const rows: FactoryRow[] = (src.snapshot?.projects ?? []).flatMap((p) =>
-      p.workspaces
-        .filter((w) => w.kind !== 'main')
-        .map((w) => ({ machine: src.machine, item: w, offline, ...(src.at !== undefined ? { at: src.at } : {}), mark: marks.get(`${machine}/${w.id}`) })),
-    );
-    const mine = rows.filter((r) => (r.mark?.person ?? ME) === ME);
-    return { factory, machine, mine, others: rows.filter((r) => !mine.includes(r)) };
+    // Your job is your chat with the worktrees under it. Other members' rows aren't nested.
+    const jobs = nestRows(placedRows([src]));
+    const isMine = (n: RemoteNode): boolean => (marks.get(rowKey(n.row))?.person ?? ME) === ME;
+    const rest = jobs.filter((n) => !isMine(n)).flatMap(flat);
+    return { factory, machine, mine: [...jobs.filter(isMine), ...rest.filter(isMine)], others: rest.filter((n) => !isMine(n)) };
   });
 }
 

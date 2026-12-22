@@ -172,12 +172,26 @@ button.head:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin-left: auto;
+  /* A comfortable target; the negative margins keep the head as short as its words. */
+  min-height: 22px;
+  margin: -3px 0 -3px auto;
+  padding: 0 7px;
+  border-radius: 5px;
   color: var(--text-3);
   font-size: 0.95em;
 }
 .copy:hover {
+  background: var(--bg-hover);
   color: var(--text);
+}
+.copy:active {
+  opacity: 0.7;
+}
+.copy.copyDone {
+  color: var(--ok);
+}
+.copy.copyFailed {
+  color: var(--error);
 }
 .command,
 .term,
@@ -651,6 +665,8 @@ button.head:focus-visible {
 /* A finished answer's steps fold away (the height, then nothing) and open again from Show Steps. */
 .folding {
   display: grid;
+  /* Never wider than the chat: an auto column grows to its longest row, past a narrow pane's edge. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
   transition:
     grid-template-rows calc(var(--dur) * 2) ease,

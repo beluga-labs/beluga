@@ -2,11 +2,13 @@ import { useState } from 'react';
 import type { FactoryView } from '@beluga/shared/factory.js';
 import { Button, IconButton } from '../../components/ui.js';
 import { Sheet } from '../../dialogs/native/parts.js';
+import { AtHome } from '../../lib/beluga.js';
 import { FactoryModelServers } from '../item/FactoryModels.js';
-import { LIMIT_PRESETS, presetOf } from './page-model.js';
+import { LIMIT_PRESETS, autoLimits, presetOf } from './page-model.js';
 import { MailboxSheet } from './mailbox.js';
 import { FactoryAccounts } from './accounts.js';
 import { runnerLine } from './own-sign-out.js';
+import { RepairSheet } from './repair-sheet.js';
 import { SetupSheet } from './setup.js';
 import { UpdateSheet } from './update-sheet.js';
 import { UpkeepSheet } from './upkeep.js';
@@ -20,7 +22,7 @@ import p from './page.module.css';
  * Models; for everyone, Accounts (yours there and the factory's own).
  */
 
-export type FactorySheet = 'rename' | 'limits' | 'runners' | 'signIns' | 'upkeep' | 'setup' | 'mailbox' | 'update';
+export type FactorySheet = 'rename' | 'limits' | 'runners' | 'signIns' | 'upkeep' | 'setup' | 'mailbox' | 'update' | 'repair';
 
 export function FactorySheets({ factory, sheet, close }: { readonly factory: FactoryView; readonly sheet: FactorySheet; readonly close: () => void }) {
   switch (sheet) {
@@ -34,6 +36,13 @@ export function FactorySheets({ factory, sheet, close }: { readonly factory: Fac
       return <UpkeepSheet factory={factory} close={close} />;
     case 'update':
       return <UpdateSheet factory={factory} close={close} />;
+    case 'repair':
+      // Its terminal runs on this computer, whatever computer's page is open behind Settings.
+      return (
+        <AtHome>
+          <RepairSheet factory={factory} close={close} />
+        </AtHome>
+      );
     case 'setup':
       return <SetupSheet factory={factory} close={close} />;
     case 'mailbox':
@@ -76,12 +85,18 @@ function RenameSheet({ factory, close }: { readonly factory: FactoryView; readon
   );
 }
 
+/** The most the sliders offer. */
+const MOST_AT_ONCE = 16;
+
 function LimitsSheet({ factory, close }: { readonly factory: FactoryView; readonly close: () => void }) {
   const call = useFactoryCall();
   const [limits, setLimits] = useState(factory.limits);
   const preset = presetOf(limits);
+  const auto = autoLimits(limits);
+  // A number picked here is pinned: without its mode the factory would keep finding its own.
+  const most = auto ? MOST_AT_ONCE : limits.running;
   const save = (): void => {
-    void call('factory.queue.limits', [factory.id, limits]);
+    void call('factory.queue.limits', [factory.id, limits], `Saved: ${auto ? 'Beluga finds how much runs at once' : `up to ${limits.running} at once`} on ${factory.name}.`);
     close();
   };
   return (
@@ -101,9 +116,16 @@ function LimitsSheet({ factory, close }: { readonly factory: FactoryView; readon
     >
       <div className={p.stack}>
         <div className={p.presets} role="radiogroup" aria-label="Presets">
+          <label className={p.preset}>
+            <input type="radio" name="limits" checked={auto} onChange={() => setLimits({ ...limits, mode: 'auto' })} />
+            <span className={p.rowText}>
+              <span>Automatic</span>
+              <span className={p.dim}>Beluga finds the number that keeps {factory.name} fast.</span>
+            </span>
+          </label>
           {LIMIT_PRESETS.map((x) => (
             <label key={x.id} className={p.preset}>
-              <input type="radio" name="limits" checked={preset === x.id} onChange={() => setLimits({ running: x.running, perMember: x.perMember })} />
+              <input type="radio" name="limits" checked={preset === x.id} onChange={() => setLimits({ running: x.running, perMember: x.perMember, mode: 'pinned' })} />
               <span className={p.rowText}>
                 <span>{x.label}</span>
                 <span className={p.dim}>{x.detail}</span>
@@ -113,13 +135,13 @@ function LimitsSheet({ factory, close }: { readonly factory: FactoryView; readon
         </div>
         <label className={p.slider}>
           <span>Runs at once</span>
-          <input type="range" min={1} max={16} value={limits.running} onChange={(e) => setLimits({ running: Number(e.target.value), perMember: Math.min(limits.perMember, Number(e.target.value)) })} />
-          <span>{limits.running}</span>
+          <input type="range" min={1} max={MOST_AT_ONCE} value={limits.running} onChange={(e) => setLimits({ running: Number(e.target.value), perMember: Math.min(limits.perMember, Number(e.target.value)), mode: 'pinned' })} />
+          <span>{auto ? `${limits.running} now` : limits.running}</span>
         </label>
         <label className={p.slider}>
           <span>For each person</span>
-          <input type="range" min={1} max={limits.running} value={limits.perMember} onChange={(e) => setLimits({ ...limits, perMember: Number(e.target.value) })} />
-          <span>{limits.perMember}</span>
+          <input type="range" min={1} max={most} value={Math.min(limits.perMember, most)} onChange={(e) => setLimits({ ...limits, perMember: Number(e.target.value) })} />
+          <span>{Math.min(limits.perMember, most)}</span>
         </label>
       </div>
     </Sheet>

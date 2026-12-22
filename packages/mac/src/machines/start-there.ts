@@ -8,6 +8,7 @@ import { type Route, projectThere, routeWork } from '@beluga/machines/route.js';
 import { toast, type UiStore, useBeluga } from '../lib/beluga.js';
 import { useActions } from '../lib/actions.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
+import { webServed } from '../lib/boot.js';
 import { runsOnFor } from '../chat/RunsOn.js';
 import { runtimeIn } from '../chat/my-agent.js';
 import { carryImages } from './carry-images.js';
@@ -21,6 +22,7 @@ import { type Starting, failStart, hideStart, newStartId, patchStart, putStart, 
 import type { FactoryView, RunsWith } from '@beluga/shared/factory.js';
 import { currentFactories } from '../factory/join/factories.js';
 import { runsWithFor } from '../factory/item/runs-with-pick.js';
+import { type NewWorkPick, pickThere } from '../factory/item/runs-with-model.js';
 
 /**
  * Start the work on that computer (BLG-788): Runs on picked one of your computers, so the new
@@ -99,6 +101,8 @@ export const noAnswer = (name: string, platform?: MachineView['platform']): stri
  * ensureMachine does nothing while one is open or opening).
  */
 export async function clientOf(machine: MachineView, d: Pick<StartDeps, 'home' | 'windowUi'>): Promise<SocketClient> {
+  // A browser on Beluga's web port never reaches your other computers (boot.ts connectMachine): say so, not "didn't answer".
+  if (webServed()) throw new Error(`${machine.name} can be reached from the Beluga app only, not from a browser: open the app on this computer, then Try Again there`);
   const until = Date.now() + CONNECT_MS;
   for (;;) {
     ensureMachine(machine.id, d.home, d.windowUi);
@@ -139,8 +143,12 @@ async function projectOn(id: string, client: SocketClient, machine: MachineView,
 export async function plasticReady(home: SocketClient, projectId: string): Promise<PlasticReady | undefined> {
   const p = home.store.getState().projects.find((x) => x.id === projectId);
   if (!p?.base) return undefined;
-  const choice = (await home.call('projects.copyChoice', projectId).catch(() => null)) as { use?: string } | null;
-  return { branch: p.base, ...(choice?.use === 'lean' ? { codeOnly: true } : {}) };
+  // Asked fresh: with the main folder on a changeset, `base` is only the branch last seen; the engine names that changeset's branch.
+  const [branches, choice] = await Promise.all([
+    home.call('workspaces.branches', projectId).catch(() => null) as Promise<{ base?: string } | null>,
+    home.call('projects.copyChoice', projectId).catch(() => null) as Promise<{ use?: string } | null>,
+  ]);
+  return { branch: branches?.base || p.base, ...(choice?.use === 'lean' ? { codeOnly: true } : {}) };
 }
 
 /**
@@ -150,8 +158,9 @@ export async function plasticReady(home: SocketClient, projectId: string): Promi
 export async function projectReadyOn(client: SocketClient, machine: MachineView, project: { readonly name: string; readonly origin?: string; readonly plastic?: PlasticReady }, onRun?: (run: ReadyRun) => void): Promise<string> {
   const { origin } = project;
   // There already: the project with the same origin (as the computer reports its projects), else the same name.
-  const named = projectThere(machine, project) ?? project.name;
-  const known = client.store.getState().projects.find((p) => p.name === named && p.root);
+  // A Plastic project is never taken by its name alone: Get Ready there finds it by its repository, or makes it.
+  const named = projectThere(machine, project) ?? (project.origin?.startsWith('plastic:') ? undefined : project.name);
+  const known = named ? client.store.getState().projects.find((p) => p.name === named && p.root) : undefined;
   if (known) return known.id;
   // Not there: the computer gets it ready from its origin.
   if (!origin) throw new Error(`${project.name} has no git origin here to get it from, so ${machine.name} can’t get it`);
@@ -181,13 +190,18 @@ const factoryOf = (machine: string): FactoryView | undefined => currentFactories
 
 /** On a factory (BLG-1572): the work goes with your Runs With pick there, kept on the factory. */
 export function withRunsWith(what: WorkToStart, factory: Parameters<typeof runsWithFor>[0] | undefined): WorkToStart {
-  const runsWith = factory ? runsWithFor(factory) : undefined;
+  if (!factory) return what;
+  const runsWith = runsWithFor(factory);
+  if (what.kind === 'worktree') {
+    const there = pickThere(factory, what.opts as NewWorkPick & Record<string, unknown>, runsWith);
+    return { ...what, opts: { ...there.pick, ...(there.runsWith ? { runsWith: there.runsWith } : {}) } };
+  }
+  if (what.kind === 'chat') {
+    const there = pickThere(factory, what.pick ?? {}, runsWith);
+    return { ...what, pick: { ...there.pick, ...(there.runsWith ? { runsWith: there.runsWith } : {}) } };
+  }
   if (!runsWith) return what;
   switch (what.kind) {
-    case 'worktree':
-      return { ...what, opts: { ...what.opts, runsWith } };
-    case 'chat':
-      return { ...what, pick: { ...what.pick, runsWith } };
     case 'plan':
       return { ...what, input: { ...what.input, runsWith } };
     case 'sentinel':

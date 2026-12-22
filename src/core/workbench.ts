@@ -375,6 +375,8 @@ export class Workbench {
   private agent(): string {
     return agentName(defaultAgentOf(this.deps.store.getState().self));
   }
+  /** A new worktree's setup waits for this (a factory's: its owner's .env files). */
+  beforeSetup?: (ws: Workspace) => Promise<void> | undefined;
   private diskTimer?: NodeJS.Timeout;
   private agentTimer?: NodeJS.Timeout;
   private agentEvery?: NodeJS.Timeout;
@@ -1732,7 +1734,8 @@ export class Workbench {
     const existing = this.deps.terminals?.get(shellId(wsId));
     if (existing?.running) return existing;
     if (existing) this.deps.terminals?.close(shellId(wsId));
-    return this.openSession(shellId(wsId), ws, undefined, size);
+    // A chat that works in a worktree: there, as its agent does, not in the chat's own folder.
+    return this.openSession(shellId(wsId), this.manager.primaryOf(ws) ?? ws, undefined, size);
   }
 
   /**
@@ -1744,6 +1747,12 @@ export class Workbench {
     if (existing?.running) return existing;
     if (existing) this.deps.terminals?.close(key);
     return this.openSession(key, { path: dir }, undefined, size);
+  }
+
+  /** One command in a terminal of its own, in your home folder (repairing a factory over ssh). One already there under `key` is closed first. */
+  runInHome(key: string, command: string, title: string, size?: { cols: number; rows: number }): PtyProcess | undefined {
+    if (this.deps.terminals?.get(key)) this.closeTerminal(key);
+    return this.openSession(key, { path: os.homedir() }, command, size, { title });
   }
 
   /**
@@ -2098,7 +2107,7 @@ export class Workbench {
     };
     // This computer may still be setting up the project's main folder (just made ready here): the
     // worktree and its agent start now; its own setup waits for that one and reuses it (BLG-1457).
-    const looking = Promise.all([this.workOut(ws), this.afterProjectSetup(ws)]);
+    const looking = Promise.all([this.workOut(ws), this.afterProjectSetup(ws), this.beforeSetup?.(ws)]);
     void looking.then(setup);
   }
 
@@ -2321,6 +2330,16 @@ export class Workbench {
         this.deps.toast(`Setup for ${project.name} is now \`${value}\`: ${why}`, 'success');
         return `Saved: new worktrees of ${project.name} run \`${value}\` (the owner approves it once the first time it runs by itself).`;
       },
+      // B22-111: a task whose work isn't checked in by its agent (pending changes, or Straight to its branch with none of its own).
+      ...(ws.plasticTask && (ws.plasticTask.pendingMode || !ws.branch)
+        ? {
+            checkinMessage: (text: string) => {
+              this.manager.setCheckinDraft(wsId, text, 'agent');
+              this.deps.controller.show();
+              return 'Saved: it is the comment of this task’s next check-in.';
+            },
+          }
+        : {}),
     };
   }
 

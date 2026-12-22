@@ -3,12 +3,14 @@ import { outsideActingAgent } from '../acting-agent.js';
 import type { AgentRef } from '../../protocol.js';
 import { agentName } from '../../shared/agent-label.js';
 import type { CombineResult } from '../../workspaces/git.js';
+import type { Workspace } from '../../workspaces/types.js';
 import { type Actor, type BoardState, type Issue, answersTo } from '../board/model.js';
 import type { BoardWork } from '../board/work.js';
 import type { Action, Store } from '../store.js';
+import { MilestoneAlongs, homeOf, placed } from './along.js';
 import { openMilestone } from './apply.js';
 import { openMilestoneEpic } from './epics.js';
-import { type MilestoneAlong, type Plan, type PlanMerge, type PlanPr, type PlanRescue, planMainMerge, planProjects, planPrs, type PlanMilestone, allTasks, openMilestones, planAutonomy, planBranchName, startsByItself, stuckLine, milestoneAgent, milestoneOfTask } from './model.js';
+import { type Plan, type PlanKeepSide, type PlanMainKeepSide, type PlanMerge, type PlanPr, type PlanRescue, planMainMerge, planProjects, planPrs, type PlanMilestone, allTasks, openMilestones, planAutonomy, planBranchName, startsByItself, stuckLine, milestoneAgent, milestoneOfTask } from './model.js';
 import type { PlanGit } from './plan-git.js';
 import { CLOSED, type Plans } from './plans.js';
 import { agentMoves } from './agent-sync.js';
@@ -175,7 +177,8 @@ export type StallKind = 'checking' | 'stalled' | 'working' | 'failed' | 'merging
  * pass on Check-ins, a task for you, a step-by-step start).
  */
 export function stallOf(view: PlanView, m: MilestoneView): StallKind | undefined {
-  if (m.state === 'merging') return 'merging';
+  // A binary file both changed waits for you to keep a side (B22-60): no agent can merge it.
+  if (m.state === 'merging') return m.merging?.conflict?.binary?.length ? undefined : 'merging';
   if (m.state === 'failed') return m.autonomy === 'autopilot' ? 'failed' : undefined;
   if (m.tasks.some((t) => t.state === 'asking')) return undefined;
   if (m.tasks.some((t) => t.state === 'stalled' && !t.watch?.answered)) return 'stalled';
@@ -297,6 +300,10 @@ export class PlanPilot {
   private channels?: { readonly plans: readonly Plan[]; readonly board: BoardState; readonly map: Map<string, Set<string>> };
   /** Milestones whose Claude is being started now (`plan:milestone`). */
   private readonly launching = new Set<string>();
+  /** Milestones' worktrees in their other repos: one each, made once. */
+  private readonly alongs: MilestoneAlongs;
+  /** Those being made now (plan, milestone and repo): what goes with one is said once. */
+  private readonly placing = new Set<string>();
   /**
    * What each milestone's Claude was last sent (`plan:milestone`): the tasks ready then, its
    * conversation's last run before, how often for those same tasks; `told`: it's been left to you.
@@ -324,6 +331,7 @@ export class PlanPilot {
 
   constructor(private readonly deps: PilotDeps) {
     if (deps.away) this.remote = new RemoteMilestones({ plans: deps.plans, board: deps.work, places: deps.away.places, work: deps.away.work, ...(deps.now ? { now: deps.now } : {}), ...(deps.away.pollMs !== undefined ? { pollMs: deps.away.pollMs } : {}), changed: () => this.schedule() });
+    this.alongs = new MilestoneAlongs({ store: deps.store, plans: deps.plans, work: deps.work });
     this.watchdog = new TaskWatchdog({
       store: deps.store,
       plans: deps.plans,
@@ -518,7 +526,13 @@ export class PlanPilot {
     this.failed.delete(issue.id);
     if (m.agent) {
       const channel = `ws:${m.agent.worktree}`;
-      this.hand(plan, m, [t]);
+      // Its worktree in another repo first (one being made for another task there is waited for, then joined).
+      const first = this.hand(plan, m, [t]);
+      if (first.waiting.size) {
+        await Promise.all(first.making);
+        const now = this.view(this.deps.plans.need(plan.id)).milestones.find((x) => x.milestone.id === t.milestoneId);
+        if (!first.making.length || !now || this.hand(plan, now, [t]).waiting.size) throw new Error(`The worktree for ${issue.key} in ${this.projectName(issue.projectId)} isn’t there yet: try again in a moment`);
+      }
       this.deps.askClaude(milestoneNextPrompt(this.view(this.deps.plans.need(plan.id)), m, [t], m.autonomy === 'step' ? 'only' : 'new'), channel, false);
       this.sentOn.set(key, { sig: issue.id, ...this.after(channel), count: 1 });
       this.handed.delete(key);
@@ -536,12 +550,23 @@ export class PlanPilot {
    * Pass a milestone. With a plan branch, its task branches are merged into it first (it passes once
    * they're in); then those that waited on it open (their tasks come out of the Backlog), or the plan is done.
    */
-  pass(planId: string, milestoneId: string, by: Actor): Plan {
+  pass(planId: string, milestoneId: string, by: Actor, keep?: Readonly<Record<string, PlanKeepSide>>): Plan {
     // A closed plan passes nothing new: only a merge already under way finishes (see merge()).
     const plan = this.deps.plans.open(planId);
     if (!plan.body?.milestones.some((m) => m.id === milestoneId)) throw new Error('That milestone isn’t in the approved plan');
     if (plan.runs[milestoneId]?.passedAt) return plan;
-    if (plan.merging?.[milestoneId]) return plan;
+    const merging = plan.merging?.[milestoneId];
+    // Stopped at files that aren't text (Plastic, B22-60): passed again with a side for each, the merge goes on.
+    if (merging?.conflict?.binary?.length && keep) {
+      const kept = { ...merging.keep, ...keep };
+      const left = merging.conflict.binary.filter((b) => !kept[b.file]).map((b) => b.file);
+      if (left.length) throw new Error(`Keep a side of ${left.join(', ')} too`);
+      const { conflict: _c, ...rest } = merging;
+      const next = this.deps.plans.setMerging(planId, milestoneId, { ...rest, keep: kept });
+      this.stepMerges(next);
+      return next;
+    }
+    if (merging) return plan;
     // Merging retires its tasks' worktrees and branches: never while a Claude still works in one.
     const m = this.deps.git && plan.branch ? this.view(plan).milestones.find((x) => x.milestone.id === milestoneId) : undefined;
     const busy = m ? stillWorking(m) : undefined;
@@ -760,7 +785,7 @@ export class PlanPilot {
     const key = (id: string): string => `${plan.id}:${id}`;
     if (m) {
       const k = key(m.milestone.id);
-      if (this.launching.has(k) || this.askingCheck.has(k) || this.mergingNow.has(k)) return true;
+      if (this.launching.has(k) || this.alongs.busy(plan.id, m.milestone.id) || this.askingCheck.has(k) || this.mergingNow.has(k)) return true;
       if (m.tasks.some((t) => t.issue && this.starting.has(t.issue.id))) return true;
     }
     return this.branching.has(plan.id);
@@ -850,8 +875,16 @@ export class PlanPilot {
     for (const t of todo) if (t.issue) this.failed.delete(t.issue.id);
     const key = `${plan.id}:${m.milestone.id}`;
     this.sentOn.delete(key);
-    const ready = todo.filter((t) => t.state === 'ready' || t.state === 'idle' || t.state === 'running');
-    if (!ready.length) return undefined;
+    const agent = m.agent;
+    const homeless = (t: TaskView): boolean => Boolean(agent && this.byMilestone && t.state === 'ready' && t.issue && !placed(agent, t.issue, homeOf(agent, m.tasks)));
+    const able = todo.filter((t) => t.state === 'ready' || t.state === 'idle' || t.state === 'running');
+    const ready = able.filter((t) => !homeless(t));
+    if (!able.length) return undefined;
+    // Only tasks whose worktree in another repo couldn't be made: made again, then its agent is sent on.
+    if (!ready.length) {
+      this.schedule();
+      return `tried again to make the worktree for ${able.map((t) => t.issue!.key).join(', ')}`;
+    }
     if (!m.agent || !this.byMilestone) {
       // What stopped it the last time it tried, and what stops it now: said, not "started again" over nothing.
       const last = todo.map((t) => (t.issue ? this.startFailure.get(t.issue.id) : undefined)).find(Boolean);
@@ -941,12 +974,14 @@ export class PlanPilot {
       }
       // Step by step (or waiting for your Start): you hand it each task.
       if (!startsByItself(plan, m.autonomy)) continue;
-      const fresh = unbegun.filter((t) => !t.issue!.worktrees.some((w) => w === agent.worktree || agent.along?.some((a) => a.worktree === w)));
-      if (fresh.length) this.hand(plan, m, fresh);
+      const home = homeOf(agent, m.tasks);
+      const fresh = unbegun.filter((t) => !placed(agent, t.issue!, home));
+      const { waiting } = this.hand(plan, m, fresh);
       const channel = `ws:${agent.worktree}`;
       // At work, or a task of it started and stopped (the watchdog wakes that one).
       if (live.busy(channel) || this.deps.alive?.(channel) || m.tasks.some((t) => t.worktree === agent.worktree && (t.state === 'running' || t.state === 'asking' || t.state === 'idle' || t.state === 'stalled'))) continue;
-      const ready = todo.filter((t) => t.state === 'ready');
+      // One whose worktree in another repo isn't there yet: sent on to once it is.
+      const ready = todo.filter((t) => t.state === 'ready' && !waiting.has(t.task.id));
       if (!ready.length) continue;
       // Stopped on your usage limit: sent on once it resets, not before (it would be refused, and look like not answering).
       const run = live.run?.(channel);
@@ -993,50 +1028,96 @@ export class PlanPilot {
     return last ? { after: last } : {};
   }
 
-  /** Tasks go to a milestone's Claude: they link its worktree (and it's told when it's next sent on). */
-  private hand(plan: Plan, m: MilestoneView, tasks: readonly TaskView[]): void {
+  /**
+   * Tasks go to a milestone's Claude: they link its worktree (and it's told when it's next sent on).
+   * Across repos (BLG-1184): a task in another repo goes to the worktree there, made when there's
+   * none yet. → the tasks that have no worktree yet (not to be sent on to), and what makes them.
+   */
+  private hand(plan: Plan, m: MilestoneView, tasks: readonly TaskView[]): { readonly waiting: ReadonlySet<string>; readonly making: ReadonlyArray<Promise<void>> } {
+    const none = { waiting: new Set<string>(), making: [] };
     const agent = m.agent;
-    if (!agent) return;
-    const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === agent.worktree);
-    // Across repos (BLG-1184): a task in another repo goes to the worktree there (made when there's none yet).
-    const home = ws?.projectId;
-    const elsewhere = tasks.filter((t) => t.issue && home && t.issue.projectId !== home);
-    for (const t of tasks) if (t.issue && !elsewhere.includes(t)) this.deps.work.linkShared(t.issue.id, { id: agent.worktree, ...(agent.branch ? { branch: agent.branch } : {}), name: ws?.name ?? agent.worktree });
-    if (elsewhere.length) {
-      void this.alongFor(plan, elsewhere, ws?.name ?? agent.worktree, milestoneAgent(plan, m.milestone), agent.along ?? [])
-        .then((made) => {
-          const now = this.deps.plans.need(plan.id).runs[m.milestone.id]?.agent;
-          if (made.length && now) this.deps.plans.setAgent(plan.id, m.milestone.id, { ...now, along: [...(now.along ?? []), ...made] });
-        })
-        .catch((err: unknown) => this.deps.plans.note(plan.id, 'problem', `couldn’t start “${m.milestone.title}” in another project: ${err instanceof Error ? err.message : String(err)}`, { kind: 'beluga' }));
+    if (!agent) return none;
+    const ws = this.workspace(agent.worktree);
+    const home = ws?.projectId ?? homeOf(agent, m.tasks);
+    const waiting = new Set<string>();
+    const elsewhere = new Map<string, TaskView[]>();
+    const joined: string[] = [];
+    for (const t of tasks) {
+      if (!t.issue) continue;
+      const project = t.issue.projectId;
+      // Of a few there (made by the loop BLG-1715 fixed), the last one still here: it's the one its tasks link.
+      const at = !home || project === home ? agent : agent.along?.filter((a) => a.project === project && (!ws || this.isHere(a.worktree))).at(-1);
+      if (at) {
+        this.deps.work.linkShared(t.issue.id, { id: at.worktree, ...(at.branch ? { branch: at.branch } : {}), name: ws?.name ?? agent.worktree });
+        joined.push(t.task.id);
+        continue;
+      }
+      waiting.add(t.task.id);
+      // Couldn't be made: tried again when you Start it, or the rescue does. The projects not read yet (Beluga just started): once they are.
+      if (ws && !this.failed.has(t.issue.id)) elsewhere.set(project, [...(elsewhere.get(project) ?? []), t]);
     }
-    const ids = [...new Set([...agent.tasks, ...tasks.map((t) => t.task.id)])];
-    if (ids.length !== agent.tasks.length) {
-      this.deps.plans.setAgent(plan.id, m.milestone.id, { ...agent, tasks: ids });
+    const now = this.deps.plans.need(plan.id).runs[m.milestone.id]?.agent ?? agent;
+    const ids = [...new Set([...now.tasks, ...joined])];
+    if (ids.length !== now.tasks.length) {
+      this.deps.plans.setAgent(plan.id, m.milestone.id, { ...now, tasks: ids });
       this.handed.add(`${plan.id}:${m.milestone.id}`);
     }
+    const making = [...elsewhere].map(([project, there]) => this.placeIn(plan, m.milestone, project, there, ws!.name));
+    // Said in the plan's activity by placeIn.
+    for (const job of making) void job.catch(() => undefined);
+    return { waiting, making };
+  }
+
+  private isHere(id: string): boolean {
+    const ws = this.workspace(id);
+    return Boolean(ws && !ws.archived);
+  }
+
+  private workspace(id: string): Workspace | undefined {
+    return this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
   }
 
   /**
-   * A milestone's worktrees in its other repos (BLG-1184): one per repo its tasks run in,
-   * named like its own, from the plan's branch there (or the one its agent left when the plan moved here); linked to those tasks. Nobody is asked anything
-   * there: the milestone's one agent works in them too (BoardWork's alsoIn).
+   * A milestone's worktree in another repo, for its tasks there: named like its own, from the plan's
+   * branch there (or the one its agent left when the plan moved here). Nobody is asked anything
+   * there: the milestone's one agent works in it too (BoardWork's alsoIn). One that can't be made is
+   * said once, and not tried again by itself on every look.
    */
-  private async alongFor(plan: Plan, tasks: readonly TaskView[], name: string, agent: AgentRef | undefined, have: readonly MilestoneAlong[] = [], left: Readonly<Record<string, string>> = {}, milestone?: string): Promise<MilestoneAlong[]> {
-    const made: MilestoneAlong[] = [];
-    for (const project of [...new Set(tasks.map((t) => t.issue!.projectId))]) {
-      const ids = tasks.filter((t) => t.issue!.projectId === project).map((t) => t.issue!.id);
-      const there = have.find((a) => a.project === project);
-      if (there) {
-        for (const id of ids) this.deps.work.linkShared(id, { id: there.worktree, ...(there.branch ? { branch: there.branch } : {}), name });
-        continue;
+  private async placeIn(plan: Plan, milestone: PlanMilestone, project: string, tasks: readonly TaskView[], name: string): Promise<void> {
+    const key = `${plan.id}:${milestone.id}:${project}`;
+    // Being made: this waits for it, and what goes with it is done once.
+    const first = !this.placing.has(key);
+    if (first) this.placing.add(key);
+    const left = plan.runs[milestone.id]?.resumeIn?.[project];
+    try {
+      await this.alongs.ensure(plan.id, milestone.id, project, {
+        tasks: tasks.map((t) => ({ id: t.task.id, issue: t.issue!.id })),
+        name,
+        agent: milestoneAgent(plan, milestone),
+        base: async () => left ?? this.branchIn(plan, project),
+        ...(left ? { ready: (dir: string) => this.bringCarried(plan.id, milestone.id, project, dir) } : {}),
+      });
+      if (first) this.handed.add(`${plan.id}:${milestone.id}`);
+      // The last repo a moved plan's agent goes on in (while it launches, launch does this).
+      if (left && !this.launching.has(`${plan.id}:${milestone.id}`)) {
+        const run = this.deps.plans.need(plan.id).runs[milestone.id];
+        const home = run?.agent && this.workspace(run.agent.worktree)?.projectId;
+        if (Object.keys(run?.resumeIn ?? {}).every((p) => p === home || run?.agent?.along?.some((a) => a.project === p))) this.deps.plans.resumed(plan.id, milestone.id);
       }
-      const branch = left[project] ?? (await this.branchIn(plan, project));
-      const ws = await this.deps.work.startShared(ids, name, { quiet: true, ...(branch ? { base: branch } : {}), ...(agent ? { agent } : {}) });
-      if (left[project] && milestone) await this.bringCarried(plan.id, milestone, project, ws.path);
-      made.push({ project, worktree: ws.id, ...(ws.branch ? { branch: ws.branch } : {}) });
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      for (const t of tasks) {
+        this.failed.add(t.issue!.id);
+        this.startFailure.set(t.issue!.id, why.split('\n')[0]!.slice(0, 200));
+      }
+      if (first && this.deps.plans.get(plan.id)) this.deps.plans.note(plan.id, 'problem', `couldn’t make the worktree of “${milestone.title}” in ${this.projectName(project)}: ${why}`, { kind: 'beluga' });
+      throw err;
+    } finally {
+      if (first) {
+        this.placing.delete(key);
+        this.schedule();
+      }
     }
-    return made;
   }
 
   /** What a moved milestone's worktree carried, put in its new one here; said in the plan's activity. Never fails the start. */
@@ -1133,10 +1214,18 @@ export class PlanPilot {
       const name = `${first.issue.key} ${m.milestone.title}`;
       const ws = await this.deps.work.startShared(homeIds, name, { quiet: true, ...(base ? { base } : {}), ...(agent ? { agent } : {}) });
       if (left[home]) await this.bringCarried(plan.id, milestoneId, home, ws.path);
-      const along = await this.alongFor(plan, ordered.filter((t) => t.issue!.projectId !== home), name, agent, [], left, milestoneId);
-      this.deps.plans.setAgent(plan.id, milestoneId, { worktree: ws.id, ...(ws.branch ? { branch: ws.branch } : {}), at: Date.now(), tasks: ordered.map((t) => t.task.id), ...(along.length ? { along } : {}) });
-      const fresh = this.deps.plans.resumed(plan.id, milestoneId);
-      const keys = ordered.map((t) => t.issue!.key);
+      // On the run at once: whatever happens to the others, this one isn't made again.
+      this.deps.plans.setAgent(plan.id, milestoneId, { worktree: ws.id, ...(ws.branch ? { branch: ws.branch } : {}), at: Date.now(), tasks: ordered.filter((t) => t.issue!.projectId === home).map((t) => t.task.id) });
+      // One that can't be made is said, and the agent starts on the rest.
+      const missing = new Set<string>();
+      for (const project of new Set(ordered.map((t) => t.issue!.projectId).filter((p) => p !== home))) {
+        const there = ordered.filter((t) => t.issue!.projectId === project);
+        await this.placeIn(plan, m.milestone, project, there, name).catch(() => there.forEach((t) => missing.add(t.task.id)));
+      }
+      const begun = ordered.filter((t) => !missing.has(t.task.id));
+      // One still to be made goes on from the branch its agent left there (placeIn): that's kept until then.
+      const fresh = missing.size ? this.deps.plans.need(plan.id) : this.deps.plans.resumed(plan.id, milestoneId);
+      const keys = begun.map((t) => t.issue!.key);
       const said = `started one agent for “${m.milestone.title}” (${keys.join(', ')}) in a new worktree${base ? ` from ${base}` : ''}`;
       this.deps.plans.note(plan.id, 'started', said, by);
       const now = this.view(fresh);
@@ -1144,7 +1233,7 @@ export class PlanPilot {
       const channel = `ws:${ws.id}`;
       const after = this.after(channel);
       const all = new Map(mv.tasks.map((t) => [t.task.id, t]));
-      this.deps.askClaude(milestonePrompt(now, mv, ordered.map((t) => all.get(t.task.id) ?? t), { only: Boolean(only) || mv.autonomy === 'step', ...(base ? { base } : {}) }), channel, false);
+      this.deps.askClaude(milestonePrompt(now, mv, begun.map((t) => all.get(t.task.id) ?? t), { only: Boolean(only) || mv.autonomy === 'step', ...(base ? { base } : {}) }), channel, false);
       this.sentOn.set(key, { sig: first.issue.id, ...after, count: 0 });
       this.handed.delete(key);
       return said.charAt(0).toUpperCase() + said.slice(1);
@@ -1502,6 +1591,8 @@ export class PlanPilot {
     if (!now || plan.shipped || this.mergingNow.has(`main:${plan.id}`)) return;
     const c = now.merge.conflict;
     const key = `main:${plan.id}:${now.project}`;
+    // Files that aren't text wait for your side of each (mergeLocal with keep), never for an agent.
+    if (c?.binary?.length) return;
     if (c?.stuck) {
       const wait = (this.stuckTried.get(key) ?? c.at) + STUCK_RETRY_MS - Date.now();
       if (wait > 0) return void this.wakeIn(wait);
@@ -1571,22 +1662,30 @@ export class PlanPilot {
     try {
       // A repo the plan came to since it was approved may not have its branch yet.
       await this.ensureBranch(project, branch);
-      res = await git.mergeInto(project, branch, [main]);
+      const keep = merging.keep ? Object.fromEntries(Object.entries(merging.keep).map(([f, side]) => [f, side === 'plan' ? ('branch' as const) : ('merging' as const)])) : undefined;
+      res = await git.mergeInto(project, branch, [main], keep);
     } catch (err) {
       this.deps.plans.setMainMerge(planId, project, undefined);
       throw new Error(`Couldn’t merge ${main} into ${branch}: ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`);
+    }
+    if (!res.ok && res.binary?.length) {
+      // Plastic can't merge these, and neither can an agent: you keep a side of each on the plan's page (B22-61).
+      const binary = res.binary.map((b) => ({ file: b.file, plan: b.branch, main: b.merging }));
+      this.deps.plans.setMainMerge(planId, project, { ...merging, conflict: { at: Date.now(), dir: res.dir, files: res.files, binary } });
+      this.deps.plans.note(planId, 'problem', `merging ${main} into ${branch}${where}: both changed ${res.files.join(', ')}, which can’t be merged as text: keep a side of each on the plan’s page`, beluga);
+      return;
     }
     if (!res.ok) {
       const asks = this.fixAsked.get(key)?.asks ?? 0;
       const stuck = asks >= FIXUP_ASKS;
       const was = this.deps.plans.need(planId).along?.[project]?.mainMerge?.conflict;
-      this.deps.plans.setMainMerge(planId, project, { at: merging.at, main, conflict: { at: was?.stuck && stuck ? was.at : Date.now(), dir: res.dir, files: res.files, ...(stuck ? { stuck } : {}) } });
+      this.deps.plans.setMainMerge(planId, project, { ...merging, conflict: { at: was?.stuck && stuck ? was.at : Date.now(), dir: res.dir, files: res.files, ...(stuck ? { stuck } : {}) } });
       this.deps.allowFixup?.(plan.home, res.dir);
       if (!stuck) {
         const after = this.lastRun(plan.home);
         this.fixAsked.set(key, { asks: asks + 1, ...(after ? { after } : {}) });
         if (!asks) this.deps.plans.note(planId, 'problem', `merging ${main} into ${branch}${where}: it conflicts in ${res.files.join(', ')}; Claude is fixing it`, beluga);
-        this.deps.askClaude(mainFixupPrompt(`${branch}${where}`, main, plan.along?.[project]?.pr?.number, res), plan.home, false);
+        this.deps.askClaude(mainFixupPrompt(`${branch}${where}`, main, plan.along?.[project]?.pr?.number, res, merging.then === 'merge'), plan.home, false);
       } else if (!was?.stuck) {
         this.deps.plans.note(planId, 'problem', `merging ${main} into ${branch}${where}: the conflict in ${res.files.join(', ')} is still there; fix it and it goes on`, beluga);
       }
@@ -1597,6 +1696,11 @@ export class PlanPilot {
     this.stuckTried.delete(key);
     this.deps.plans.setMainMerge(planId, project, undefined);
     this.deps.plans.note(planId, 'passed', `merged ${main} into ${branch}${where}`, beluga);
+    // The final merge that conflicted (Plastic, B22-61): with ${main} in, it goes on now. One that stops again is said, or starts over.
+    if (merging.then === 'merge') {
+      await this.mergeLocal(planId, undefined, { direct: true }).catch((err: unknown) => void this.deps.plans.note(planId, 'problem', `merged ${main} into ${branch}${where}, but couldn’t merge it into ${main}: ${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`, beluga));
+      return;
+    }
     // Only where its pull request is open: in a repo that is only here, or before it's opened, nothing is up to bring along.
     if (plan.along?.[project]?.pr?.state !== 'OPEN') return void this.publish(planId);
     await git.push(project, branch).catch((err: unknown) => {
@@ -1658,6 +1762,8 @@ export class PlanPilot {
       const key = `merge:${plan.id}:${id}`;
       if (this.mergingNow.has(key)) continue;
       const c = merge.conflict;
+      // Files that aren't text wait for your side of each (pass with keep), never for an agent.
+      if (c?.binary?.length) continue;
       if (c?.stuck) {
         const wait = (this.stuckTried.get(key) ?? c.at) + STUCK_RETRY_MS - Date.now();
         if (wait > 0) {
@@ -1733,7 +1839,8 @@ export class PlanPilot {
         for (const project of new Set(tasks.map((t) => t.issue!.projectId))) {
           const here = tasks.filter((t) => t.issue!.projectId === project);
           await this.ensureBranch(project, branch);
-          res = await git.mergeInto(project, branch, [...new Set(here.map((t) => t.issue!.branch!))]);
+          const keep = merge.keep ? Object.fromEntries(Object.entries(merge.keep).map(([f, side]) => [f, side === 'plan' ? ('branch' as const) : ('merging' as const)])) : undefined;
+          res = await git.mergeInto(project, branch, [...new Set(here.map((t) => t.issue!.branch!))], keep);
           if (!res.ok) {
             stoppedIn = project;
             break;
@@ -1759,6 +1866,13 @@ export class PlanPilot {
       const asks = this.fixAsked.get(key)?.asks ?? 0;
       const stuck = asks >= FIXUP_ASKS;
       const was = merge.conflict;
+      if (res.binary?.length) {
+        // Plastic can't merge these, and neither can an agent: you keep a side of each on the plan's page (B22-60).
+        const binary = res.binary.map((b) => ({ file: b.file, task: b.merging, plan: b.branch }));
+        this.deps.plans.setMerging(planId, milestoneId, { ...merge, conflict: { at: Date.now(), dir: res.dir, ...(stoppedIn ? { project: stoppedIn } : {}), merging: res.merging, key: conflictKey, files: res.files, plastic: true, binary } });
+        this.deps.plans.note(planId, 'problem', `merging “${m.milestone.title}” into ${branch}${where}: ${conflictKey} and ${branch} both changed ${res.files.join(', ')}, which can’t be merged as text: keep a side of each on the plan’s page`, beluga);
+        return;
+      }
       const conflict = { at: was?.stuck && stuck ? was.at : Date.now(), dir: res.dir, ...(stoppedIn ? { project: stoppedIn } : {}), merging: res.merging, key: conflictKey, files: res.files, ...(stuck ? { stuck } : {}), ...(res.plastic ? { plastic: res.plastic } : {}) };
       this.deps.plans.setMerging(planId, milestoneId, { ...merge, conflict });
       this.deps.allowFixup?.(plan.home, res.dir);
@@ -2079,13 +2193,32 @@ export class PlanPilot {
     return planMainMerge(plan)?.merge.conflict?.dir ?? Object.values(plan.merging ?? {}).find((m) => m.conflict)?.conflict?.dir ?? Object.values(plan.combining ?? {}).find((c) => c.conflict)?.conflict?.dir;
   }
 
-  /** Merge the plan's branch into main here, or (a Plastic project whose board says so) ask for a Plastic review of it. */
-  async mergeLocal(planId: string): Promise<Plan> {
+  /**
+   * Merge the plan's branch into main here, or (a Plastic project whose board says so, unless
+   * `direct`) ask for a Plastic review of it. On Plastic, one that conflicts brings the branch it
+   * merges into into the plan's branch first, as a milestone's conflict is solved (B22-61); `keep`:
+   * the side of each file that isn't text that stopped it.
+   */
+  async mergeLocal(planId: string, keep?: Readonly<Record<string, PlanMainKeepSide>>, opts: { readonly direct?: boolean } = {}): Promise<Plan> {
     this.deps.plans.open(planId);
     const { git, plan, branch } = this.shippable(planId);
+    const waiting = planMainMerge(plan);
+    if (keep && waiting?.merge.conflict?.binary?.length) {
+      const kept = { ...waiting.merge.keep, ...keep };
+      const left = waiting.merge.conflict.binary.filter((b) => !kept[b.file]).map((b) => b.file);
+      if (left.length) throw new Error(`Keep a side of ${left.join(', ')} too`);
+      const { conflict: _c, ...rest } = waiting.merge;
+      this.deps.plans.setMainMerge(planId, waiting.project, { ...rest, keep: kept });
+      await this.mainMerges(planId, [waiting.project]);
+      return this.deps.plans.need(planId);
+    }
+    // Under way already (its conflict being solved): it merges by itself once that's in.
+    if (waiting?.merge.then === 'merge') return plan;
     // A Plastic project's plan (one project only) goes to a Plastic review when its board says so.
     const sole = planProjects(plan).length === 1 ? planProjects(plan)[0] : undefined;
-    if (git.review && sole && this.deps.store.getState().board.projects[sole]?.plasticFinish === 'review') {
+    // Its review open already (B22-63): a review doesn't merge, so this is the merge, from here.
+    const reviewing = sole !== undefined && plan.along?.[sole]?.pr?.state === 'OPEN';
+    if (!opts.direct && !reviewing && git.review && sole && this.deps.store.getState().board.projects[sole]?.plasticFinish === 'review') {
       const review = await git.review(sole, branch, this.view(plan).body?.title ?? branch);
       if (review) {
         this.deps.plans.note(planId, 'passed', `asked for Plastic review #${review.number} of ${branch}: its tasks are Done once it’s merged`, { kind: 'beluga' });
@@ -2102,9 +2235,21 @@ export class PlanPilot {
       if (!res.ok) {
         if (res.reason === 'wrong_branch') throw new Error(`The main folder${where} is on ${res.current}, not ${res.expected}: switch it to ${res.expected} first`);
         if (res.reason === 'dirty') throw new Error(`The main folder${where} has uncommitted changes that clash with the plan's work (${res.files.slice(0, 3).join(', ')}): nothing was merged and they are as they were; commit or stash them first`);
-        throw new Error(`Merging ${branch} into main${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there`);
+        // A Plastic plan's branch is made under the branch it merges into (/main/dev/beluga-plan-x → /main/dev).
+        const into = branch.startsWith('/') ? branch.slice(0, branch.lastIndexOf('/')) || '/main' : 'main';
+        // Plastic (B22-61): nothing changed in `into`; it comes into the plan's branch in a hidden workspace, the plan's agent solves it there, and then it merges.
+        if (branch.startsWith('/') && res.reason === 'conflict') {
+          this.deps.plans.setMainMerge(planId, project, { at: Date.now(), main: into, then: 'merge' });
+          this.deps.plans.note(planId, 'problem', `merging ${branch} into ${into}${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there; ${into} comes into the plan’s branch first, and it merges once that’s solved`, { kind: 'beluga' });
+          await this.mainMerges(planId, [project]);
+          return this.deps.plans.need(planId);
+        }
+        throw new Error(`Merging ${branch} into ${into}${where} conflicts in ${res.files.slice(0, 3).join(', ')}: nothing was changed there. Merge ${into} into ${branch} and solve ${res.files.length === 1 ? 'it' : 'them'}${branch.startsWith('/') ? ' in the Plastic client' : ''}, then try again`);
       }
       this.ship(this.deps.plans.need(planId), 'local', undefined, project);
+      // A Plastic merge happens on the server: what the main folder did is said on the plan when it didn't follow.
+      const mainFolder = 'mainFolder' in res ? res.mainFolder : undefined;
+      if (mainFolder && mainFolder.kind !== 'updated' && mainFolder.kind !== 'up_to_date') this.deps.plans.note(planId, mainFolder.kind === 'failed' ? 'problem' : 'done', `merged ${branch}${where} on Plastic. ${mainFolder.message}`, { kind: 'beluga' });
       // An origin that isn't GitHub (cnb.cool, GitLab…): main goes up too, so the plan reaches it, not only this Mac.
       if (git.pushMain) {
         try {

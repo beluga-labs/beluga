@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { RunsWith } from '../shared/factory.js';
 import { Bring } from '../shared/bring.js';
+import { PlaceMentions } from '../shared/place-mentions.js';
 import { EDITABLE_PROMPT_IDS } from '../shared/editable-prompts.js';
 import { COPY_KINDS, COPY_MODES } from '../shared/worktree-copy.js';
 import { WHEN_DONE_PICKS } from '../shared/when-done.js';
@@ -213,8 +214,8 @@ const EnvRows = z.array(z.object({ key: z.union([z.literal(''), z.string().regex
 
 const WorkspaceTab = z.enum(['chat', 'files', 'review', 'terminal']);
 const Policy = z.enum(['ask', 'auto', 'deny']);
-/** 'project': always, for this project (a .env approval, and your agent's Chrome in a project). */
-const Answer = z.enum(['yes', 'no', 'always', 'project']);
+/** 'project': always, for this project (a .env approval, and your agent's Chrome in a project). 'message': a factory agent's other commands too, for this message. */
+const Answer = z.enum(['yes', 'no', 'always', 'project', 'message']);
 const LinkOptions = z.object({ scope: id, can: GuestCan, knock: bool, singleUse: bool, expiresInMs: z.number().int().min(0) });
 const GuestPatch = z.object({ addProject: opt(id), room: opt(bool), can: opt(GuestCan) });
 /** A project (by id) or a group (by name) in the sidebar's arrangement. */
@@ -224,7 +225,7 @@ const TermSize = z.object({ cols: z.number().int().min(1).max(1000), rows: z.num
 export const API = {
   // ---- the room, chat and your preferences
   // `terminal`: the conversation is seen as its agent's terminal and hasn't had a turn yet: that opens on the message (BLG-553).
-  'session.submit': args(str, opt(z.object({ channel: opt(channel), urgent: opt(bool), id: opt(id), terminal: opt(bool), bring: opt(Bring) }))),
+  'session.submit': args(str, opt(z.object({ channel: opt(channel), urgent: opt(bool), id: opt(id), terminal: opt(bool), bring: opt(Bring), places: opt(PlaceMentions) }))),
   'session.copyInvite': args(),
   'session.copyLastAnswer': args(),
   'session.copyText': args(str, z.string().max(500)),
@@ -394,13 +395,13 @@ export const API = {
   // `titleFrom`: the first message its title was cut from, so a small model's title may take its place (prefs.generateChatTitles; left out: the title stays).
   'workspaces.newChat': args(id, z.string().max(200), opt(path.nullable()), opt(z.object({ titleFrom: opt(str) }))),
   // `terminal`: you see it as its agent's terminal, so that opens on the message (BLG-553).
-  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), tasks: opt(bool), agent: opt(AgentRef), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), ...OwnPick }))),
+  'workspaces.startChat': args(id, str, opt(path.nullable()), opt(z.object({ terminal: opt(bool), plan: opt(bool), tasks: opt(bool), agent: opt(AgentRef), vars: opt(EnvRows), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), places: opt(PlaceMentions), ...OwnPick }))),
   // → the new worktree's id. `plan`: its Claude plans first. `tasks`: Plan with Tasks, its conversation is a
   // draft plan's home, written from the first message. `quiet`: started from the phone, the Mac's window stays put.
   // `id`: the id it gets, chosen by the screen that shows it as being made already (BLG-942; taken only when free).
   // `land`: Straight to main, its work lands on its base in the main folder each time its agent's turn ends (no PR).
   // `pending`: a Plastic task in pending changes mode or not (unset: the project's default; docs/plastic.md, Pending changes).
-  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), ...OwnPick }))),
+  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), places: opt(PlaceMentions), ...OwnPick }))),
   // What a new worktree can start from: → { base: the default, branches: default first, then newest }.
   'workspaces.branches': args(id),
   /** Take Over Here (BLG-1340): work another device of yours asked for becomes this computer's own. */
@@ -421,7 +422,8 @@ export const API = {
   // There: one piece coming in, then landed as a worktree on its branch in that project → its id (the .env ask follows).
   'workspaces.moveReceive': args(z.string().uuid(), z.number().int().min(0).max(200), z.number().int().min(1).max(201), z.string().max(2 * 1024 * 1024)),
   // On a factory (BLG-1536): Private if the mover picked it, and what it runs with there.
-  'workspaces.moveLand': args(z.string().uuid(), id, z.string().min(1).max(80), opt(z.object({ access: opt(z.enum(['open', 'private'])), runsWith: opt(RunsWith) }).strict())),
+  // threads (BLG-1694): the threads that landed before it, by their ids there → here: linked to it again.
+  'workspaces.moveLand': args(z.string().uuid(), id, z.string().min(1).max(80), opt(z.object({ access: opt(z.enum(['open', 'private'])), runsWith: opt(RunsWith), threads: opt(z.record(z.string().min(1).max(100), id)) }).strict())),
   // Here: the new one runs there, this one is archived (saying where it went). There: a landed one whose move didn't finish, archived again.
   'workspaces.moveDone': args(id, z.string().min(1).max(80)),
   'workspaces.moveUndo': args(id),
@@ -439,6 +441,12 @@ export const API = {
   'workspaces.leavePreview': args(id),
   // Throw away a worktree's dependencies, builds and caches → bytes freed.
   'workspaces.freeSpace': args(id),
+  // Keep a worktree (on) or stop keeping it: Beluga never puts a kept one away by itself.
+  'workspaces.setStay': args(id, z.boolean()),
+  // Folders where Beluga keeps worktrees and chats that nothing knows any more → LostFolder[] (their sizes are measured: it can take a while).
+  'workspaces.lostFolders': args(),
+  // Remove these, those of them still lost and not in use → how many went.
+  'workspaces.removeLostFolders': args(z.array(z.string().min(1).max(4096)).max(200)),
   /** A code-only worktree gets the folders it left out (BLG-1063). */
   'workspaces.fillIn': args(id),
   /** Turns in the main folder (BLG-1068): this task gets the main folder now (whoever has it parks their work). → whether it did. */
@@ -455,10 +463,13 @@ export const API = {
   'workspaces.land': args(id),
   // Straight to main on or off for a worktree: on, each finished turn of its agent lands on its base in the main folder.
   'workspaces.setLandOnBase': args(id, bool),
-  // A Plastic task in pending changes mode: check in, from the main folder, the files it put there, with this comment → { checkedIn, changeset? }.
-  'workspaces.checkInPending': args(id, z.string().min(1).max(2000)),
+  // A Plastic task in pending changes mode: check in, from the main folder, the files it put there, with this comment → whether it was.
+  // `follow`: the main folder is on an older changeset, and the owner asked to merge its branch's newest in first (B22-58).
+  'workspaces.checkInPending': args(id, z.string().min(1).max(2000), opt(bool)),
+  // The owner's own comment in Check In…, kept when they close it without checking in (B22-111).
+  'workspaces.setCheckInDraft': args(id, z.string().max(2000)),
   'workspaces.prepareRemoval': args(id),
-  'workspaces.applyEnvBack': args(id, opt(bool)),
+  'workspaces.applyEnvBack': args(id, opt(bool), opt(bool)),
   // A worktree's env changes stay there: not asked about again until they change (BLG-369).
   'workspaces.keepEnvHere': args(id),
   // Save a worktree's env changes as the project's own variables in Beluga (every worktree gets them; the main .env is left alone).
