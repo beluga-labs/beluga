@@ -13,6 +13,8 @@ import { platformHere } from '../machines/machines.js';
 import { kindHere } from '../machines/kind.js';
 import { computerName } from '../core/computer-name.js';
 import { belugaHome } from '../core/home.js';
+import { projectSentAs } from '../core/sent-projects.js';
+import { bringReceiverOf } from './bring-first.js';
 import { readyingOf } from '../machines/ready.js';
 import { currentAsker } from '../core/client-context.js';
 import { setupWatchOf } from '../machines/setup-registry.js';
@@ -171,6 +173,10 @@ export const MACHINE_HANDLERS = {
   'machines.ready.start': (s, origin, name, plastic) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name, plastic, memberAsking()),
   'machines.ready.status': (s, id) => readyingOf(s).status(id) ?? null,
   'machines.ready.install': (s, id) => readyingOf(s).install(id),
+  // Whose it is comes from the link's certificate, as above.
+  'machines.bring.next': (s, id) => bringReceiverOf(s).next(memberAsking(), id),
+  'machines.bring.put': (s, id, piece) => bringReceiverOf(s).put(memberAsking(), id, piece),
+  'machines.bring.mine': async (s, sent, name) => (await projectSentAs(s.store.getState().projects, sent, name))?.id ?? null,
   'machines.setup.start': (s, id, what) => setupWatchOf(s).start(id, what),
   'machines.setup.status': (s, id) => setupWatchOf(s).status(id),
   'machines.setup.paste': (s, id, code) => setupWatchOf(s).paste(id, code),

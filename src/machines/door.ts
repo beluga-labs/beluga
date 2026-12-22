@@ -63,10 +63,19 @@ export interface DoorOptions {
   readonly now?: () => number;
   /** The projects here that a message to a factory @mentions (bring-mentioned.ts); undefined: none. */
   readonly mentioned?: (text: string) => Promise<BringProject[]> | undefined;
+  /** A message with these offers of projects went to factory `machineId` (bring-courier.ts). */
+  readonly offered?: (machineId: string, offers: readonly string[]) => void;
 }
 
 /** The calls that send words to an agent → where the words and the options are in their arguments. */
 const SAYS: Readonly<Record<string, readonly [words: number, options: number]>> = { 'session.submit': [0, 1], 'workspaces.startChat': [1, 3], 'workspaces.startWorktree': [1, 2] };
+
+/** The offers of projects a call carries. */
+function offersIn(method: string, args: readonly unknown[]): string[] {
+  const at = SAYS[method];
+  const bring = at && (args[at[1]] as { readonly bring?: unknown } | null | undefined)?.bring;
+  return Array.isArray(bring) ? bring.flatMap((p: { readonly offer?: { readonly id?: unknown } } | null) => (typeof p?.offer?.id === 'string' ? [p.offer.id] : [])) : [];
+}
 
 /** The same call, with the projects its words need there. */
 function withBring(frame: CallFrame, bring: readonly BringProject[]): CallFrame {
@@ -370,6 +379,21 @@ class MachineScreen {
       this.inflight.set(frame.id, frame.method);
     }
     link.send(text);
+    if (frame.t === 'call') this.offered(frame.method, frame.args);
+  }
+
+  private offered(method: string, args: readonly unknown[]): void {
+    const offers = offersIn(method, args);
+    if (offers.length) this.opts.offered?.(this.machineId, offers);
+  }
+
+  /** What waited tags projects: they're looked at again now, as an offer is good for a short time. */
+  private async asNow(method: string, args: readonly unknown[]): Promise<readonly unknown[]> {
+    const at = SAYS[method];
+    const words = at && args[at[0]];
+    if (this.machines.book.get(this.machineId)?.kind !== 'factory' || typeof words !== 'string') return args;
+    const bring = await this.opts.mentioned?.(words)?.catch(() => []);
+    return bring?.length ? withBring({ t: 'call', id: '', method, args: [...args] } as CallFrame, bring).args : args;
   }
 
   /** A message while the computer is offline (BLG-1333): it waits, and the screen hears it does. */
@@ -390,7 +414,10 @@ class MachineScreen {
       .flush(this.machineId, async (method, args) => {
         if (!this.live) return 'unreachable';
         try {
-          await this.call(method, args);
+          const now = await this.asNow(method, args);
+          const answer = this.call(method, now);
+          this.offered(method, now);
+          await answer;
           return 'sent';
         } catch {
           return this.live ? 'refused' : 'unreachable';

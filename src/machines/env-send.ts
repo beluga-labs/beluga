@@ -11,6 +11,8 @@ import { isEnvFileName, scanEnvFiles } from '../workspaces/env.js';
 import { gitEnv } from '../workspaces/git.js';
 import { type CmRunner, runCm } from '../workspaces/plastic.js';
 import { identityAt } from '../workspaces/plastic-tasks.js';
+import { projectSentAs, receivedAt } from '../core/sent-projects.js';
+import type { SentId } from '../shared/bring.js';
 import { publicOrigin, repoKey } from '../shared/repo-key.js';
 import { keepOutOfGit } from '../workspaces/env-private.js';
 import { THIS_COMPUTER } from '../shared/assistant.js';
@@ -163,7 +165,8 @@ export async function originOf(root: string, cm: CmRunner = runCm): Promise<stri
 
 /** What a computer says about the project of a worktree just made there: names only. */
 export interface EnvHere {
-  readonly project: { readonly name: string; readonly remote?: string };
+  /** `sent`: it came from a member's own computer, so that computer knows it again with no remote. */
+  readonly project: { readonly name: string; readonly remote?: string; readonly sent?: SentId };
   readonly files: readonly string[];
 }
 
@@ -329,10 +332,15 @@ export class EnvSend {
     return written;
   }
 
-  /** This Mac's project for theirs: the same origin, else (neither has one) the same name. */
+  /** This computer's project for theirs: the one it was sent as, the same origin, else (neither has one) the same name. */
   private async localProject(theirs: EnvHere['project']): Promise<LocalProject | undefined> {
     const projects = this.deps.projects();
     const origin = this.deps.origin ?? originOf;
+    if (theirs.sent) {
+      const mine = await projectSentAs(projects, theirs.sent, theirs.name);
+      // Sent by someone else: its name alone says nothing.
+      if (mine || !theirs.remote) return mine;
+    }
     if (theirs.remote) {
       const key = sameRepoKey(theirs.remote);
       const same: LocalProject[] = [];
@@ -412,7 +420,8 @@ export async function envHereFor(state: MemberState, workspaceId: string, member
   const { project, path: dir } = ownWorktree(state, workspaceId, member);
   const origin = await originOf(project.root);
   const remote = origin?.startsWith('plastic:') ? origin : origin && publicOrigin(origin);
-  return { project: { name: project.name, ...(remote ? { remote } : {}) }, files: await scanEnvFiles(dir) };
+  const sent = receivedAt(project.root)?.project;
+  return { project: { name: project.name, ...(remote ? { remote } : {}), ...(sent ? { sent } : {}) }, files: await scanEnvFiles(dir) };
 }
 
 /**

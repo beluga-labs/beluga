@@ -17,6 +17,7 @@ import { FactoryQueue } from '../src/factory/queue.js';
 import { FactoryRuns } from '../src/factory/runs-here.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
 import { encodeFrame, parseClientFrame } from '../src/ipc/protocol.js';
+import { BringCourier } from '../src/machines/bring-courier.js';
 import { mentionedProjects } from '../src/machines/bring-mentioned.js';
 import { MachineDoor } from '../src/machines/door.js';
 import { EnvSend, type EnvSendAsk } from '../src/machines/env-send.js';
@@ -80,8 +81,9 @@ function repo(name: string, dir: string): string {
 }
 
 /** What the sender's computer says with the words (its projects: each folder by its name). */
-const said = async (text: string, ...dirs: string[]): Promise<BringProject[]> =>
-  (await mentionedProjects(text, { projects: () => dirs.map((root) => ({ name: path.basename(root), root })), friends: () => [] })) ?? [];
+const said = async (text: string, ...dirs: string[]): Promise<BringProject[]> => saidWith(undefined, text, ...dirs);
+const saidWith = async (courier: BringCourier | undefined, text: string, ...dirs: string[]): Promise<BringProject[]> =>
+  (await mentionedProjects(text, { projects: () => dirs.map((root) => ({ name: path.basename(root), root })), friends: () => [], ...(courier ? { offer: (r, pl) => courier.offer(r, pl) } : {}) })) ?? [];
 
 async function factory(projects: string[], agent?: (input: AgentRunInput) => Promise<string>) {
   const store = new Store(initialState('test', 'auto'));
@@ -120,6 +122,8 @@ async function factory(projects: string[], agent?: (input: AgentRunInput) => Pro
     lines: () => store.getState().log.flatMap((l) => ('text' in l ? [l.text] : [])),
     /** A new chat (with no project, unless one is named), as the app starts one there. */
     newChat: (text: string, bring: BringProject[], project?: string) => as(() => HANDLERS['workspaces.startChat'](session, store.getState().projects.find((p) => p.name === project)?.id ?? 'chats', text, null, { bring })) as Promise<{ id: string }>,
+    /** Ada's computer: it sends what it offered with a message. */
+    courier: () => new BringCourier({ call: async (_m, method, args) => as(() => (HANDLERS as unknown as Record<string, (s: Session, ...a: unknown[]) => unknown>)[method]!(session, ...args)), backoffMs: [5] }),
     submit: (id: string, text: string, bring: BringProject[]) => as(() => HANDLERS['session.submit'](session, text, { channel: `ws:${id}`, bring })),
   };
 }
@@ -170,6 +174,25 @@ describe('a factory chat that @mentions a project of the sender’s computer', (
     await waitFor(() => f.lines().some((l) => l.includes('gone couldn’t be brought to')) && f.lines().some((l) => l.includes('local has no git remote')) && f.lines().some((l) => l.startsWith('Not sent:')), 30_000);
     expect(f.runs).toHaveLength(0);
     expect(f.names()).toEqual([]);
+  });
+
+  it('one with no remote, and one whose clone is refused, come from the sender’s computer, and the chat goes on', { timeout: 60_000 }, async () => {
+    const local = repo('local', path.join(base, 'mac', 'local'));
+    git(local, 'remote', 'remove', 'origin');
+    writeFileSync(path.join(local, 'draft.md'), 'not committed');
+    const closed = repo('closed', path.join(base, 'mac', 'closed'));
+    git(closed, 'remote', 'set-url', 'origin', 'https://github.com/acme/no-such.git');
+    const f = await factory([]);
+    const courier = f.courier();
+    const text = 'compare @local with @closed';
+    const bring = await saidWith(courier, text, local, closed);
+    await f.newChat(text, bring);
+    courier.follow('lucebox', bring.map((p) => p.offer!.id));
+    await waitFor(() => f.runs.length > 0, 40_000);
+    expect(f.names().sort()).toEqual(['closed', 'local']);
+    expect(f.runs[0]!.prompt).toContain('no git remote here: don’t push');
+    expect(f.runs[0]!.prompt).toContain('git cherry-pick --no-commit ');
+    expect(f.lines().filter((l) => l.includes('from your computer ('))).toHaveLength(2);
   });
 
   it('Stop while it’s on its way takes the message back, and the next one doesn’t wait for it', { timeout: 60_000 }, async () => {
@@ -270,6 +293,22 @@ describe('the project’s .env files, from the member’s computer', () => {
     expect(app.ever()).toBe(1);
   });
 
+  it('a project the factory can’t clone, sent from her computer, gets them too', { timeout: 60_000 }, async () => {
+    const mine = mineWithEnv();
+    git(mine, 'remote', 'set-url', 'origin', 'https://github.com/acme/no-such.git');
+    const f = await factory([], works);
+    const app = withApp(f, mine);
+    const courier = f.courier();
+    const bring = await saidWith(courier, ASK, mine);
+    await f.newChat(ASK, bring);
+    courier.follow('lucebox', bring.map((p) => p.offer!.id));
+    await waitFor(() => app.asks().length === 1, 40_000);
+    // It came with its history, and without the file.
+    expect(existsSync(path.join(f.state().projects.find((p) => p.name === 'transkribe')!.root, '.env'))).toBe(false);
+    await app.app.decide(app.asks()[0]!.id, 'once');
+    await waitFor(() => said1(f, `has API_KEY=${VALUE}`), 20_000);
+  });
+
   it('Don’t Send, no answer or a computer that is off: the work starts, and the agent hears which are missing', { timeout: 60_000 }, async () => {
     const mine = mineWithEnv();
     const f = await factory([], works);
@@ -332,11 +371,13 @@ describe('what the sender’s computer says', () => {
   it('goes with the message to a factory, in order, with no password; never to another computer', async () => {
     const mine = repo('transkribe', path.join(base, 'mac', 'transkribe'));
     git(mine, 'remote', 'set-url', 'origin', 'https://x:SECRET@github.com/acme/transkribe.git');
+    const offer = { id: '11111111-1111-4111-8111-111111111111', project: { id: '22222222-2222-4222-8222-222222222222', root: 'a'.repeat(40) }, tip: 'b'.repeat(40) };
+    const followed: string[] = [];
     const sent = async (kind?: 'factory'): Promise<unknown[][]> => {
       const link = Object.assign(new EventEmitter(), { isOpen: true, out: [] as string[], send(t: string) { this.out.push(t); }, close() { this.isOpen = false; } });
       const screen = Object.assign(new EventEmitter(), { OPEN: 1, readyState: 1, send() {}, close() {} });
       const machines = { book: { get: () => ({ name: 'lucebox', ...(kind ? { kind } : {}) }) }, drives: () => true, openLink: async () => link } as unknown as Machines;
-      const door = new MachineDoor(machines, { mentioned: (t) => mentionedProjects(t, { projects: () => [{ name: 'transkribe', root: mine }], friends: () => [] }), offerEnv: async (_id, ws) => ({ state: 'asked', sent: [], missing: [ws] }) });
+      const door = new MachineDoor(machines, { mentioned: (t) => mentionedProjects(t, { projects: () => [{ name: 'transkribe', root: mine }], friends: () => [], offer: async () => ({ offer }) }), offered: (id, ids) => followed.push(id, ...ids), offerEnv: async (_id, ws) => ({ state: 'asked', sent: [], missing: [ws] }) });
       door.open('0123456789abcdef', screen as never, { t: 'hello', token: 't', caps: [] } as never);
       await waitFor(() => link.out.length === 1);
       link.emit('message', encodeFrame({ t: 'welcome', clientId: 'x', version: '1', ipc: 1, snapshot: {} as never, seq: 0, clients: 1 }));
@@ -354,7 +395,10 @@ describe('what the sender’s computer says', () => {
       door.closeAll('done');
       return calls();
     };
-    expect(await sent('factory')).toEqual([['chats', ASK, null, { bring: [{ name: 'transkribe', origin: 'https://github.com/acme/transkribe.git' }] }], ['then this', { channel: 'ws:a' }]]);
+    expect(await sent('factory')).toEqual([['chats', ASK, null, { bring: [{ name: 'transkribe', origin: 'https://github.com/acme/transkribe.git', offer }] }], ['then this', { channel: 'ws:a' }]]);
+    // Only now, and only that factory, is asked whether it needs it.
+    expect(followed).toEqual(['0123456789abcdef', offer.id]);
     expect(await sent()).toEqual([['chats', ASK], ['then this', { channel: 'ws:a' }]]);
+    expect(followed).toHaveLength(2);
   });
 });

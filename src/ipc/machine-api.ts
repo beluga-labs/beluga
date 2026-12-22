@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AppUpdateReport } from '../machines/app-update.js';
+import { BringPiece, SentId } from '../shared/bring.js';
 import { MACHINE_ICONS } from '../shared/settings-schema.js';
 import { PHONE_WAITS } from '../machines/outbox-words.js';
 import { MAX_ENV_SEND_BYTES, MAX_ENV_SEND_FILES } from '../shared/env-send.js';
@@ -77,6 +78,12 @@ export const MACHINE_API = {
   'machines.ready.status': { args: z.tuple([z.string().uuid()]) },
   // You said yes: install what's missing there (a user-level way first), then go on.
   'machines.ready.install': { args: z.tuple([z.string().uuid()]) },
+  // On a factory: a member's computer asks what to do about its offer of a project their message tagged → { state: unknown | waiting | wanted | over, off?, have? }.
+  'machines.bring.next': { args: z.tuple([z.string().uuid()]) },
+  // On a factory: one piece of that project from the member's computer, or why it can't be sent → the same answer.
+  'machines.bring.put': { args: z.tuple([z.string().uuid(), BringPiece]) },
+  // The project here that was sent to a factory as this id (arg 2: its name there) → its id, or null.
+  'machines.bring.mine': { args: z.tuple([SentId, z.string().min(1).max(200)]) },
   // In the app or phone (BLG-1408): Set Up computer `id`: install what isn't there (gh, Claude Code; with { desktop }: only a desktop's packages, BLG-1534) and sign each in → the run, followed by the daemon.
   'machines.setup.start': { args: z.tuple([deviceId, z.object({ desktop: z.literal(true).optional() }).strict().optional()]) },
   // How Set Up on computer `id` is going: each step, and the link and code of a sign-in that waits on you (null: none).
