@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import { type ContinueOnInput, continueOn } from '@beluga/machines/move.js';
+import { MoveAsk } from '@beluga/machines/move-plan.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { useBeluga, useMachine } from '../lib/beluga.js';
+import { openSheet } from '../lib/sheets.js';
 import { type HeldTarget, type MoveTarget, landing, useMoveTargets } from './move-targets.js';
 import { carryImages } from './carry-images.js';
 import { noteStarted } from './started.js';
@@ -46,8 +48,11 @@ function put(key: string, next: WorktreeSwitch | undefined): void {
   for (const l of [...listeners]) l();
 }
 
-/** A worktree or a chat, anywhere. A thread's chat goes with the chat that started it. */
-export const canMove = (ws: Workspace): boolean => !ws.archived && (ws.kind === 'worktree' ? Boolean(ws.branch) : ws.kind === 'chat' && !ws.thread);
+/**
+ * A worktree or a chat, anywhere. A thread's chat goes with the chat that started it. A Plastic task with no
+ * branch of its own (pending changes, Straight to P) goes too: its pending files travel as a shelve.
+ */
+export const canMove = (ws: Workspace): boolean => !ws.archived && (ws.kind === 'worktree' ? Boolean(ws.branch || (ws.plasticTask && ws.base)) : ws.kind === 'chat' && !ws.thread);
 
 export const toOf = (t: MoveTarget): SwitchTo => t.machine?.id ?? SWITCH_HERE;
 
@@ -78,7 +83,7 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
   const targets = [...where.targets, ...where.asleep];
   const target = pending ? targets.find((t) => toOf(t) === pending.to) : undefined;
 
-  const run = async (picked: MoveTarget, arrive: ContinueOnInput['arrive'], text: string, putBack: (text: string) => void): Promise<void> => {
+  const run = async (picked: MoveTarget, arrive: ContinueOnInput['arrive'], text: string, putBack: (text: string) => void, commit = false): Promise<void> => {
     const at = (phase: WorktreeSwitch['phase'], words?: string): void => put(key, { to: toOf(picked), phase, ...(arrive ? { arrive } : {}), ...(words ? { words } : {}) });
     at('moving', picked.asleep ? `Waking ${picked.place.name}…` : undefined);
     let t = picked;
@@ -97,7 +102,9 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
         fromPlace: where.from,
         toPlace: t.place,
         projectThere: (project) => where.projectOn(t, to, project, (words) => at('moving', words)),
+        hereAs: await where.hereAs(),
         wait: true,
+        ...(commit ? { commit: true } : {}),
         ...(arrive ? { arrive } : {}),
         onStep: (words) => at('moving', words),
         onLanded: land.onLanded,
@@ -107,6 +114,12 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
     } catch (err) {
       land?.back();
       putBack(text);
+      // A Plastic task's changes not checked in: asked first, as the ••• menu does.
+      if (err instanceof MoveAsk && err.kind === 'checkin') {
+        put(key, { to: toOf(picked), phase: 'picked', ...(arrive ? { arrive } : {}) });
+        openSheet({ kind: 'confirm', title: `Check in and continue on ${picked.place.name}?`, message: err.message, confirm: 'Check In and Continue', run: () => void run(picked, arrive, text, putBack, true) });
+        return;
+      }
       // The chip already says "Stays on …": its words are only why.
       at('failed', err instanceof Error ? err.message : String(err));
       return;

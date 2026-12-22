@@ -727,6 +727,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'git.fetchIfStale': 'owner',
   'git.updateMain': 'owner',
   'git.pushMain': 'owner',
+  // A Plastic label marks a changeset for everyone on the repository.
+  'git.label': 'admin',
   'git.plasticReview': 'owner',
   'git.stashAndUpdate': 'owner',
   'git.moveAndUpdate': 'owner',
@@ -738,6 +740,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'git.githubRepo': 'owner',
   'git.log': 'all',
   'git.mergePreview': 'owner',
+  'workspaces.setCheckInDraft': 'owner',
   'git.agentReview': 'owner',
   'git.commit': 'owner',
   'git.filters': 'owner',

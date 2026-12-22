@@ -441,7 +441,7 @@ export function triggerOfKind(kind: TriggerKind, was: Trigger, now = Date.now())
     case 'webhook':
       return { kind: 'webhook' };
     case 'plastic':
-      return { kind: 'plastic', minutes: 2 };
+      return { kind: 'plastic', minutes: 2, skipOwn: true };
   }
 }
 
@@ -659,13 +659,16 @@ export interface StepChoice {
 }
 
 /** Add a step: the ten kinds, each with why it can't be added when it can't (a later update, or the access). */
-export function stepChoices(access: Access, plasticNative = false): StepChoice[] {
+/** A sentinel's project with no GitHub remote: a git one without it or one kept on Plastic (B22-53). No project: not this question. */
+export const withoutGitHub = (project: { readonly github?: boolean } | undefined): boolean => project !== undefined && !project.github;
+
+export function stepChoices(access: Access, noGitHub = false): StepChoice[] {
   // Wake one of your chats is made by /schedule in that chat (BLG-400) or by your agent (sentinel_create): no Add step for it.
   return (Object.keys(STEP_INFO) as StepKind[]).filter((kind) => kind !== 'chat').map((kind) => {
     const info = STEP_INFO[kind];
     const later = !stepAvailable(kind);
-    // A project kept on Plastic has no pull requests: those two steps say so (B2-83).
-    const refused = later ? undefined : plasticNative && (kind === 'pr' || kind === 'merge') ? NEEDS_GITHUB : stepRefusal(access, kind);
+    // A project with no GitHub remote (git, or kept on Plastic) has no pull requests: those two steps say so (B2-83, B22-53).
+    const refused = later ? undefined : noGitHub && (kind === 'pr' || kind === 'merge') ? NEEDS_GITHUB : stepRefusal(access, kind);
     return { kind, label: info.label, hint: later ? LATER : (refused ?? info.hint), disabled: later || Boolean(refused) };
   });
 }
@@ -731,9 +734,14 @@ export function chatChoices(network: { readonly friends: ReadonlyArray<{ readonl
 export const mergeWords = (step: Pick<MergeStep, 'require'>): string =>
   step.require.approval ? 'It merges once the checks pass, the agent’s review says ship, and you tap Merge (here or on your phone).' : 'It merges by itself once the checks pass and the agent’s review says ship. A hold still asks you.';
 
-/** The access sentence, as the picker shows it (Ship says when a merge goes by itself). */
-export function accessSentence(access: Access, steps: readonly Step[]): string {
-  if (access === 'ship' && steps.some((st) => st.kind === 'merge' && !st.require.approval)) return 'Your agent can change code in a worktree, open pull requests, and merge by itself when the checks pass';
+/** The access sentence, as the picker shows it (Ship says when a merge goes by itself); a Plastic project's says task branch and check in. */
+export function accessSentence(access: Access, steps: readonly Step[], plastic = false): string {
+  const byItself = access === 'ship' && steps.some((st) => st.kind === 'merge' && !st.require.approval);
+  if (plastic && access !== 'look') {
+    const work = 'Your agent can change code on a task branch of its own and check it in';
+    return access === 'work' ? work : `${work}, and merge it ${byItself ? 'by itself when the checks pass' : 'when the checks pass and you’ve approved'}`;
+  }
+  if (byItself) return 'Your agent can change code in a worktree, open pull requests, and merge by itself when the checks pass';
   return ACCESS_INFO[access].sentence;
 }
 

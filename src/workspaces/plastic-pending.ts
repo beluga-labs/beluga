@@ -1,14 +1,26 @@
 import { createHash } from 'node:crypto';
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { type CmRunner, cmPaths, parseStatusHeader, within } from './plastic.js';
+import { type CmRunner, cmPaths, parseStatusHeader, updateWithoutMerge, within } from './plastic.js';
 import { CLOAK, MERGE_MS, type PendingFile, type PlasticHead, catAt, checkinMainPaths, cloakArt, headOf, inside, isBinary, mapLimit, pendingFiles, writeSeen } from './plastic-tasks.js';
 import { mergeThree } from '../shared/text-merge.js';
 import { carriable, checkCarrySize } from './carried.js';
+import { isReadOnlyCommand } from '../agent/read-only.js';
+import type { CheckinDraft } from './types.js';
 
 /**
- * Pending changes mode for a Plastic project's task (docs/plastic.md, Pending changes): the task's
- * folder is a workspace on the worked-on branch itself (no branch of its own), its agent never checks
+ * Pending changes mode for a Plastic project's task (docs/plastic.md, Pending changes).
+ *
+ * A task made now (B22-41) has no folder of its own: its agent works in the project's main folder
+ * itself, on the owner's files as they are. Which files are the task's is read around each turn
+ * (mainSnapshot before and after, attribute): a file whose state or content changed in its turn is
+ * the task's, with its hash after, when its agent wrote it (agentChanges, B22-57; any other change is
+ * the owner's); one the owner changes later is theirs again (stillTasks). Check In
+ * takes the task's files only, by path. Rewind Here keeps copies of the task's files only (saveMainPoint).
+ *
+ * Older tasks (legacy, own folder) work as below until their work is in the main folder.
+ *
+ * The task's folder is a workspace on the worked-on branch itself (no branch of its own), its agent never checks
  * in, and when a turn ends its pending files are copied into the main folder, where they are the
  * owner's pending changes. Nothing reaches the server until the owner checks in.
  *
@@ -24,6 +36,8 @@ import { carriable, checkCarrySize } from './carried.js';
 /** Per path (from the folder's top, "/" between): the hash of what Beluga put in the main folder; GONE: it deleted the file there. */
 export type Laid = Readonly<Record<string, string>>;
 const GONE = 'gone';
+const caseless = process.platform === 'win32' || process.platform === 'darwin';
+const key = (rel: string): string => (caseless ? rel.toLowerCase() : rel);
 
 // shortcut: every pending file is read whole to hash it, on each landing and Check; compare size and time first if big art makes that slow.
 const sig = (root: string, rel: string): string => {
@@ -46,15 +60,16 @@ export async function changedFiles(cm: CmRunner, dir: string): Promise<PendingFi
   if (!maybe.length) return files;
   const list = cmPaths(maybe);
   // cm failing here leaves every file a change, as cm status said.
-  const out = await cm(dir, ['ls', ...list.args, '--format={hash}|{path}'], list.input).catch(() => '');
+  const out = await cm(dir, ['ls', ...list.args, '--format={revid}|{hash}|{path}'], list.input).catch(() => '');
   const rel = within(dir);
   const same = new Set<string>();
   for (const line of out.split(/\r?\n/)) {
-    const at = line.indexOf('|');
-    const file = at > 0 ? line.slice(at + 1).trim() : '';
-    const to = file && rel(file);
+    const [revid, hash] = line.split('|', 2);
+    const file = line.slice((revid?.length ?? 0) + (hash?.length ?? 0) + 2).trim();
+    // A checked-out file (CO, after a switch or a shelve brought changes) has no revision of its own: cm gives the hash of what is on disk, never Plastic's (B22-11).
+    const to = revid !== '-1' && hash && file && rel(file);
     try {
-      if (to && createHash('md5').update(readFileSync(file)).digest('base64') === line.slice(0, at)) same.add(to.split(path.sep).join('/').toLowerCase());
+      if (to && createHash('md5').update(readFileSync(file)).digest('base64') === hash) same.add(to.split(path.sep).join('/').toLowerCase());
     } catch {
       // Not a file to read (a folder, or gone since): cm status has the last word.
     }
@@ -81,7 +96,8 @@ function workOf(dir: string, files: readonly PendingFile[]): Work[] {
     }
   };
   for (const f of files) {
-    if (f.from) add({ path: f.from, gone: true, fresh: false });
+    // A move only by letter case (cm prints one MV line) is one file on a disk that ignores case: never a delete of itself too (B22-105).
+    if (f.from && key(f.from) !== key(f.path)) add({ path: f.from, gone: true, fresh: false });
     const abs = path.join(dir, ...f.path.split('/'));
     const fresh = f.state === 'untracked' || f.state === 'added' || f.state === 'renamed';
     if (f.state === 'deleted' || !existsSync(abs)) add({ path: f.path, gone: true, fresh: false });
@@ -102,6 +118,9 @@ export type PendingLanding =
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };
 
 const cleanPath = (l: string): string => l.trim().replace(/^"|"$/g, '').replace(/\\/g, '/').replace(/^\//, '');
+
+/** The main folder's pending files by path, a move by its old path too: the owner moved that file away, so it is theirs as much as a changed one. */
+const byPath = (files: readonly PendingFile[]): Map<string, PendingFile> => new Map(files.flatMap((f): Array<[string, PendingFile]> => (f.from ? [[f.from, f], [f.path, f]] : [[f.path, f]])));
 
 /** The files that changed on the branch between two changesets (none when they are the same one). */
 export async function movedBetween(cm: CmRunner, root: string, a = 0, b = 0): Promise<Set<string>> {
@@ -174,7 +193,7 @@ export async function landPending(cm: CmRunner, o: { readonly root: string; read
   const [main, task] = await Promise.all([headOf(cm, o.root), headOf(cm, o.dir)]);
   if (!task.branch || main.branch !== task.branch) return { ok: false, reason: 'wrong_branch', files: [], current: main.branch ?? 'a changeset', expected: task.branch ?? '' };
   const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files)), changedFiles(cm, o.root)]);
-  const mine = new Map(mainFiles.map((f) => [f.path, f]));
+  const mine = byPath(mainFiles);
   const moved = await movedBetween(cm, o.root, main.changeset, task.changeset);
   const came = o.came ?? {};
   /** Still (or again) as they came: not the task's work. */
@@ -195,6 +214,8 @@ export async function landPending(cm: CmRunner, o: { readonly root: string; read
     }
     next[w.path] = want;
     if (have === want) continue;
+    // Put there before and changed there since: the owner's now, as pendingState counts it, and left as it is (B22-11).
+    if (o.laid[w.path] === want && mine.has(w.path)) continue;
     if (o.laid[w.path] === have || came[w.path] === have) write.push(w);
     // A folder the task deleted: anything pending under it in the main folder is someone's work.
     else if (mine.has(w.path) || (have === 'folder' && mainFiles.some((f) => f.path.startsWith(`${w.path}/`)))) dirty.push(w.path);
@@ -261,13 +282,13 @@ export async function bringMainEditsIn(cm: CmRunner, o: { readonly root: string;
   const [main, task] = await Promise.all([headOf(cm, o.root), headOf(cm, o.dir)]);
   if (!task.branch || main.branch !== task.branch || task.changeset === undefined) return { conflicts: [], came };
   const [work, mainFiles] = await Promise.all([changedFiles(cm, o.dir).then((files) => workOf(o.dir, files)), changedFiles(cm, o.root)]);
-  const mine = new Map(mainFiles.map((f) => [f.path, f]));
+  const mine = byPath(mainFiles);
   const moved = await movedBetween(cm, o.root, main.changeset, task.changeset);
   // landPending's dirty files, of those on the same revision in both folders (a moved one is the folder update's).
   const clash = work.filter((w) => {
     const want = now(o.dir, w);
     const have = sig(o.root, w.path);
-    return came[w.path] !== want && have !== want && o.laid[w.path] !== have && came[w.path] !== have && mine.has(w.path) && !moved.has(w.path);
+    return came[w.path] !== want && have !== want && o.laid[w.path] !== have && o.laid[w.path] !== want && came[w.path] !== have && mine.has(w.path) && !moved.has(w.path);
   });
   if (!clash.length) return { conflicts: [], came };
   const names = (files: readonly string[]): string => `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`;
@@ -339,18 +360,21 @@ export async function pendingState(cm: CmRunner, o: { readonly root: string; rea
   const dropped = waits.filter((w) => !w.gone && o.laid[w.path] === now(o.dir, w) && !mine.has(w.path));
   const later = dropped.length ? await checkedInSince(cm, o.root, o.dir, dropped.map((w) => w.path)) : new Set<string>();
   const waiting = waits.filter((w) => !later.has(w.path)).length;
-  const inMain = laid.filter(([rel]) => mine.has(rel)).length;
+  // One the owner changed there since is theirs (landPending leaves it, checkinLaid too): it neither counts nor holds the task back (B22-11).
+  const owners = (rel: string, was: string): boolean => mine.has(rel) && sig(o.root, rel) !== was;
+  const inMain = laid.filter(([rel, was]) => mine.has(rel) && !owners(rel, was)).length;
   // A file checked in and changed by a later changeset counts as checked in too (B2-163): the task is done, not "pending in main folder".
-  const checkedIn = work.length > 0 && waiting === 0 && work.every((w) => w.path in o.laid) && laid.every(([rel, was]) => !mine.has(rel) && (sig(o.root, rel) === was || later.has(rel)));
+  const checkedIn = work.length > 0 && waiting === 0 && work.every((w) => w.path in o.laid) && laid.every(([rel, was]) => owners(rel, was) || (!mine.has(rel) && (sig(o.root, rel) === was || later.has(rel))));
   return { changed: work.length, waiting, inMain, checkedIn };
 }
 
 /**
  * Check in, from the main folder, the files a task put there (those still pending), in one
- * changeset: the owner asked for it. What else is pending there stays pending.
+ * changeset: the owner asked for it. What else is pending there stays pending, a file the owner
+ * changed there since too: it is theirs now (B22-11).
  */
 export const checkinLaid = (cm: CmRunner, root: string, laid: Laid, comment: string): Promise<{ readonly checkedIn: readonly string[]; readonly changeset?: number }> =>
-  checkinMainPaths(cm, root, Object.keys(laid), comment, Number.POSITIVE_INFINITY);
+  checkinMainPaths(cm, root, Object.keys(laid).filter((rel) => sig(root, rel) === laid[rel]), comment, Number.POSITIVE_INFINITY);
 
 /**
  * A task's folder after its work was checked in from the main folder: its own copies of that work
@@ -362,7 +386,7 @@ export async function startAgain(cm: CmRunner, o: { readonly dir: string; readon
   await cm(o.dir, ['undo', '.', '-r']);
   for (const f of files) if (f.state === 'untracked' || f.state === 'added' || f.state === 'renamed') rmSync(path.join(o.dir, ...f.path.split('/')), { recursive: true, force: true });
   if (o.codeOnly) cloakArt(o.dir);
-  await cm(o.dir, ['update'], undefined, { timeoutMs: MERGE_MS });
+  await updateWithoutMerge(cm, o.dir, { timeoutMs: MERGE_MS });
   return parseStatusHeader(await cm(o.dir, ['status', '--header'])).changeset;
 }
 
@@ -443,6 +467,21 @@ export function keepPoints(all: string, id: string, keep: number): void {
   writeFileSync(file, JSON.stringify(order.slice(-keep)));
 }
 
+/** Rewind Here to message `id`: its copy and those after it go with the messages, so they don't take the slots of the ones left (keepPoints). */
+export function dropPointsFrom(all: string, id: string): void {
+  const file = path.join(all, 'order.json');
+  let order: string[];
+  try {
+    order = (JSON.parse(readFileSync(file, 'utf8')) as unknown[]).filter((x): x is string => typeof x === 'string');
+  } catch {
+    return;
+  }
+  const at = order.indexOf(id);
+  if (at < 0) return;
+  for (const gone of order.slice(at)) rmSync(path.join(all, gone), { recursive: true, force: true });
+  writeFileSync(file, JSON.stringify(order.slice(0, at)));
+}
+
 /**
  * A point's files laid on a task's folder: deleted ones deleted, the others written so cm sees them
  * (writeSeen). Nothing lands outside `dir` or in its `.beluga`.
@@ -462,7 +501,7 @@ export function layPoint(dir: string, files: readonly PointFile[], read: (rel: s
 }
 
 /** Rewind Here on a pending changes task: `left`, files the branch changed since, which stay as they are. */
-export type PendingRewind = { readonly kind: 'done'; readonly left: readonly string[]; /** The main folder still has the later files (the landing was refused). */ readonly mainKept?: true } | { readonly kind: 'none' } | { readonly kind: 'too_big' };
+export type PendingRewind = { readonly kind: 'done'; readonly left: readonly string[]; /** The main folder still has the later files (the landing was refused). */ readonly mainKept?: true; /** A task in the main folder itself: its files someone else changed since, left as they are. */ readonly kept?: readonly string[] } | { readonly kind: 'none' } | { readonly kind: 'too_big' };
 
 /**
  * A task's folder back to a copy savePoint made (`from`): what is pending now and wasn't then goes
@@ -492,5 +531,269 @@ export async function rewindPending(cm: CmRunner, dir: string, from: string): Pr
   return { kind: 'done', left: [...left] };
 }
 
+// ------------------------------------------------- a task in the main folder itself (B22-41)
+
+/** The main folder's pending files now, one per file (a new folder as its files, a move as a delete and a new file), `.beluga` left out: each by its hash, GONE when deleted. `files`: changedFiles already read. */
+export async function mainSnapshot(cm: CmRunner, root: string, files?: Promise<readonly PendingFile[]>): Promise<Laid> {
+  const list = await (files ?? changedFiles(cm, root));
+  return Object.fromEntries(workOf(root, list).map((w) => [w.path, now(root, w)]));
+}
+
+/**
+ * Whose file is it: a task working in the main folder owns each file whose state or content changed
+ * in its turn (`before` → `after`, both mainSnapshot), with its hash after. One no longer pending after
+ * the turn is not its any more. `task`: its files so far. → its files now.
+ */
+export function attribute(task: Laid, before: Laid, after: Laid, mine: (rel: string) => boolean = () => true): Laid {
+  const out: Record<string, string> = { ...task };
+  for (const rel of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (before[rel] === after[rel]) continue;
+    if (!(rel in after)) delete out[rel];
+    else if (mine(rel)) out[rel] = after[rel]!;
+  }
+  return out;
+}
+
+/** What a main-folder task's agent did in its turn, from its tool calls as they ran (noteTurnStep). */
+export interface TurnSteps {
+  /** Paths it named in a file tool or a cm add/mv/rm (a folder: what is in it), each with the file's hash after its last write ('' until seen). */
+  readonly wrote?: Readonly<Record<string, string>>;
+  /** When each of its shell commands ran, by step id: [from, to] in ms, [from] while running. */
+  readonly ran?: Readonly<Record<string, readonly number[]>>;
+}
+
+/** A step of the agent as the step recorder gives it (shared/steps.ts StepRecord). */
+interface Step {
+  readonly id: string;
+  readonly tool?: string;
+  readonly status: string;
+  readonly input?: Readonly<Record<string, unknown>>;
+  readonly startedAt: number;
+  readonly endedAt?: number;
+}
+
+/** Tools that run a shell command in `input.command` (agent/policy.ts judges PowerShell as Bash too). */
+const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell']);
+const FILE_TOOLS: Readonly<Record<string, string>> = { Write: 'file_path', Edit: 'file_path', MultiEdit: 'file_path', NotebookEdit: 'notebook_path' };
+const CM_WRITES = new Set(['add', 'mv', 'move', 'rm', 'remove']);
+/** A shell command that only waits: `sleep 30`, `python -c "import time; time.sleep(30)"`. */
+const ONLY_WAITS = /^\s*(sleep\s+[\d.]+[smh]?|python3?\s+-c\s+(["'])import time;?\s*time\.sleep\([\d.]+\)\2)\s*$/;
+
+/** The paths a shell command's cm add/mv/rm names (`cm add -R Art "New Folder"`), as given. */
+export function cmWritten(command: string): string[] {
+  const out: string[] = [];
+  for (const part of command.split(/&&|\|\||[;|\n]/)) {
+    const words = [...part.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]!);
+    const at = words.findIndex((w) => /(^|[\\/])cm(\.exe)?$/i.test(w));
+    if (at < 0 || !CM_WRITES.has(words[at + 1] ?? '')) continue;
+    out.push(...words.slice(at + 2).filter((w) => !w.startsWith('-')));
+  }
+  return out;
+}
+
+/**
+ * A step of a main-folder task's agent in its turn (root: the main folder; cwd: where it ran) →
+ * its turn's steps with it, or undefined when it says nothing about the folder's files.
+ */
+export function noteTurnStep(turn: TurnSteps, root: string, cwd: string, step: Step): TurnSteps | undefined {
+  const rel = (p: string): string | undefined => {
+    const r = path.relative(root, path.resolve(cwd, p));
+    return !r || r.startsWith('..') || path.isAbsolute(r) ? undefined : r.split(path.sep).join('/');
+  };
+  const field = step.tool ? FILE_TOOLS[step.tool] : undefined;
+  const command = step.tool && SHELL_TOOLS.has(step.tool) && typeof step.input?.command === 'string' ? step.input.command : undefined;
+  // Codex changes several files in one step: `files` has them all (codex/events.ts).
+  const several = Array.isArray(step.input?.files) ? step.input.files.filter((f): f is string => typeof f === 'string') : [];
+  const named = (field && typeof step.input?.[field] === 'string' ? [step.input[field], ...several] : command ? cmWritten(command) : []).map(rel).filter((r): r is string => r !== undefined);
+  const done = step.status !== 'running';
+  const wrote = named.length ? { ...turn.wrote, ...Object.fromEntries(named.map((r) => [r, done ? sig(root, r) : ''])) } : turn.wrote;
+  // A command that can only read or wait opens no window (a file changed meanwhile is someone else's).
+  const shell = command !== undefined && !isReadOnlyCommand(command) && !ONLY_WAITS.test(command);
+  if (!named.length && !shell) return undefined;
+  // A background shell goes on after its step returned (B22-74): its window stays open to the turn's end.
+  // shortcut: Beluga doesn't see the background shell's own end; close it there if a turn's later owner edits get counted.
+  const background = step.input?.run_in_background === true;
+  const ran = shell ? { ...turn.ran, [step.id]: done && !background ? [step.startedAt, step.endedAt ?? Date.now()] : [step.startedAt] } : turn.ran;
+  return { ...(wrote ? { wrote } : {}), ...(ran ? { ran } : {}) };
+}
+
+/** Slack around a shell command's run for a file's time (the clock and the file system's times). */
+const RAN_SLACK_MS = 1000;
+
+/**
+ * Whose change is it (B22-57): a file changed in a turn (`before` → `after`) is its task's only when its
+ * agent named it (a file tool, cm add/mv/rm) or it changed while one of its shell commands ran (its
+ * time, or its folder's when deleted); any other change is the owner's. → the task's (`mine`), and
+ * those of them someone else changed after the agent's last write of them (`also`, the owner's edits in it),
+ * those of them only a shell run's time made its (`byShell`), and the changed files that stayed the owner's (`yours`).
+ */
+export function agentChanges(root: string, before: Laid, after: Laid, turn: TurnSteps, end = Date.now()): { readonly mine: ReadonlySet<string>; readonly also: ReadonlySet<string>; readonly byShell: readonly string[]; readonly yours: readonly string[] } {
+  const wrote = new Map(Object.entries(turn.wrote ?? {}).map(([rel, hash]) => [key(rel), hash]));
+  const ran = Object.values(turn.ran ?? {});
+  const nameOf = (rel: string): string | undefined => {
+    const k = key(rel);
+    if (wrote.has(k)) return wrote.get(k);
+    for (const w of wrote.keys()) if (k.startsWith(`${w}/`)) return '';
+    return undefined;
+  };
+  const whileRan = (rel: string): boolean => {
+    if (!ran.length) return false;
+    let at = path.join(root, ...rel.split('/'));
+    let time: number | undefined;
+    while (time === undefined && at.startsWith(root)) {
+      try {
+        time = statSync(at).mtimeMs;
+      } catch {
+        at = path.dirname(at);
+      }
+    }
+    return time !== undefined && ran.some(([from, to]) => time! >= from! - RAN_SLACK_MS && time! <= (to ?? end) + RAN_SLACK_MS);
+  };
+  const mine = new Set<string>();
+  const also = new Set<string>();
+  const byShell: string[] = [];
+  const yours: string[] = [];
+  for (const rel of Object.keys(after)) {
+    if (before[rel] === after[rel]) continue;
+    const hash = nameOf(rel);
+    const shell = whileRan(rel);
+    if (hash === undefined && !shell) {
+      yours.push(rel);
+      continue;
+    }
+    mine.add(rel);
+    if (hash === undefined) byShell.push(rel);
+    if (hash && hash !== after[rel] && !shell) also.add(rel);
+  }
+  return { mine, also, byShell: byShell.sort(), yours: yours.sort() };
+}
+
+/**
+ * Which of a main-folder task's files also hold the owner's own pending edits (Check In… takes the
+ * whole file): one its turn changed while it was pending with someone else's content (`before[rel]`
+ * isn't the task's), or one marked so before that was still the task's as the turn began.
+ * Also one someone else changed in the turn after its agent wrote it (`by.also`).
+ * `had`: the files marked so far; `task`: its files before the turn. → the marked files of `attribute(task, before, after)`.
+ */
+export function ownerEditsIn(had: readonly string[], task: Laid, before: Laid, after: Laid, by?: ReturnType<typeof agentChanges>): string[] {
+  const now = attribute(task, before, after, by ? (rel) => by.mine.has(rel) : undefined);
+  return Object.keys(now)
+    .filter((rel) => (had.includes(rel) && before[rel] === task[rel]) || (before[rel] !== after[rel] && (!by || by.mine.has(rel)) && ((rel in before && before[rel] !== task[rel]) || by?.also.has(rel))))
+    .sort();
+}
+
+/** Of a main-folder task's files, the ones still pending with its content (`main`: mainSnapshot): one the owner changed since is theirs again. */
+export const stillTasks = (task: Laid, main: Laid): string[] => Object.keys(task).filter((rel) => main[rel] === task[rel]).sort();
+
+/** A main-folder task's copy at a message (Rewind Here): its files then by hash, and what was pending in the main folder then. */
+interface MainPoint {
+  readonly task: Laid;
+  readonly pending: Laid;
+  /** The changeset the main folder was on: a file the branch changed since isn't put back over the newer one. */
+  readonly cs?: number;
+  readonly tooBig?: true;
+}
+
+/**
+ * Beluga's copy of a main-folder task's files as a message starts, in `to` (Beluga's data folder):
+ * only the task's own (`task`, those still its in `pending`), never the owner's. Over `max` bytes only
+ * the fact that it was too big is kept.
+ */
+export function saveMainPoint(root: string, to: string, task: Laid, pending: Laid, max = POINT_MAX_BYTES, cs?: number): void {
+  const mine = Object.fromEntries(stillTasks(task, pending).map((rel) => [rel, task[rel]!]));
+  const files = Object.entries(mine).filter(([, h]) => h !== GONE && h !== 'folder').map(([rel]) => rel);
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(to, { recursive: true });
+  const big = files.reduce((n, rel) => n + statSync(path.join(root, ...rel.split('/'))).size, 0) > max;
+  for (const rel of big ? [] : files) {
+    const copy = path.join(to, 'files', ...rel.split('/'));
+    mkdirSync(path.dirname(copy), { recursive: true });
+    copyFileSync(path.join(root, ...rel.split('/')), copy, constants.COPYFILE_FICLONE);
+  }
+  // Written last: a copy cut short has none and is never used.
+  const point: MainPoint = big ? { task: {}, pending: {}, tooBig: true } : { task: mine, pending, ...(cs !== undefined ? { cs } : {}) };
+  writeFileSync(path.join(to, POINT), JSON.stringify(point));
+}
+
+/** Rewind Here on a main-folder task: `task`, its files after; `kept`, files someone else changed since (or the owner had changes in before the task), left as they are. */
+export type MainRewind = { readonly kind: 'done'; readonly task: Laid; readonly kept: readonly string[] } | { readonly kind: 'none' } | { readonly kind: 'too_big' };
+
+/**
+ * A main-folder task's files back to a copy saveMainPoint made (`from`). Only the task's files are
+ * touched, never the owner's other pending files: one that is the task's now (`task`, still with its
+ * content) goes back to the copy, or, changed only after the copy, to what Plastic has (cm undo; a new
+ * file is deleted). A file someone else changed since, or one the owner had pending changes in before
+ * the task changed it, stays as it is and is named. So does one in `unsure` (it may hold the owner's
+ * work: only a shell command's time made it the task's, or the owner edited it too), as Beluga has no
+ * copy of theirs, and one the branch changed since the copy: the older version would undo that change
+ * at the next check-in. Nothing is checked in.
+ */
+export async function rewindMain(cm: CmRunner, root: string, from: string, task: Laid, unsure: readonly string[] = []): Promise<MainRewind> {
+  let point: MainPoint;
+  try {
+    point = JSON.parse(readFileSync(path.join(from, POINT), 'utf8')) as MainPoint;
+  } catch {
+    return { kind: 'none' };
+  }
+  if (point.tooBig) return { kind: 'too_big' };
+  if (!point.task) return { kind: 'none' };
+  const files = await changedFiles(cm, root);
+  const main = await mainSnapshot(cm, root, Promise.resolve(files));
+  // No changeset on the copy (cm didn't say then): nothing is known to be safe to put back over.
+  const moved = point.cs === undefined ? undefined : await movedBetween(cm, root, point.cs, (await headOf(cm, root)).changeset ?? point.cs);
+  const theirs = new Set(unsure);
+  const out: Record<string, string> = { ...task };
+  const kept: string[] = [];
+  const lay: string[] = [];
+  const undo: string[] = [];
+  const drop: string[] = [];
+  for (const rel of new Set([...Object.keys(task), ...Object.keys(point.task)])) {
+    const mine = rel in task && main[rel] === task[rel];
+    if (theirs.has(rel) || (rel in point.task && (!moved || moved.has(rel)))) {
+      if (rel in main && main[rel] !== point.task[rel]) kept.push(rel);
+    } else if (rel in point.task) {
+      // Still the task's now, or nobody's (no pending change in it): back to the copy.
+      if (mine || (!(rel in task) && !(rel in main))) {
+        lay.push(rel);
+        out[rel] = point.task[rel]!;
+      } else if (main[rel] !== point.task[rel]) kept.push(rel);
+    } else if (mine) {
+      // Changed after the copy: back to what Plastic has, unless the owner had a change in it then (Beluga has no copy of theirs).
+      if (rel in point.pending) kept.push(rel);
+      else {
+        const f = files.find((x) => x.path === rel || x.from === rel || rel.startsWith(`${x.path}/`));
+        if (!f || f.state === 'untracked' || f.state === 'added') drop.push(rel);
+        else undo.push(path.join(root, ...f.path.split('/')));
+        delete out[rel];
+      }
+    } else if (rel in main) kept.push(rel);
+  }
+  if (undo.length) {
+    const list = cmPaths([...new Set(undo)]);
+    await cm(root, ['undo', ...list.args], list.input);
+  }
+  for (const rel of drop) {
+    const at = inside(root, rel);
+    if (at) rmSync(at, { force: true });
+  }
+  layPoint(root, lay.map((rel) => ({ path: rel, gone: point.task[rel] === GONE })), pointFile(from));
+  return { kind: 'done', task: out, kept: kept.sort() };
+}
+
 /** Why a task in this mode has no changeset to go back to, nothing to check in and no merge, said where each is asked for. */
 export const NO_CHANGESETS = 'This task keeps its work as pending changes and checks nothing in';
+
+/**
+ * The check-in message after its agent (`agent`) or the owner in Check In… (`owner`) gave `text` (B22-111).
+ * The agent's replaces the agent's; the owner's own text is kept beside it (`newer`: the agent's came after it),
+ * and is dropped when it is the agent's again. Empty: nothing changes.
+ */
+export function nextDraft(cur: CheckinDraft | undefined, text: string, by: 'agent' | 'owner'): CheckinDraft | undefined {
+  const said = text.trim();
+  if (by === 'agent') return said ? { agent: said, ...(cur?.mine !== undefined && cur.mine !== said ? { mine: cur.mine, newer: true as const } : {}) } : cur;
+  if (!said || said === cur?.agent) return cur?.agent ? { agent: cur.agent } : undefined;
+  return { ...(cur?.agent ? { agent: cur.agent } : {}), mine: said };
+}
+
+/** The comment a check-in of it takes with no sheet to edit it (the phone, Straight to its branch): the owner's text, else its agent's. */
+export const draftComment = (d: CheckinDraft | undefined): string | undefined => d?.mine ?? d?.agent;

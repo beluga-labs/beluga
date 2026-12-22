@@ -219,13 +219,23 @@ const NONE: ToolbarActions = { icons: [], more: [] };
 /** Delete…, beside Archive… (Archive keeps everything; Delete is for what you don't want back). */
 const DELETE: ToolAction = { id: 'delete', label: 'Delete…', hint: 'Delete it for good: the folder, its branch and the conversation', icon: ICON.delete, action: 'delete', danger: true };
 
-export function toolbarActions(state: AppState, ws: Workspace): ToolbarActions {
+/**
+ * A row's right-click menu (and the sidebar's picked rows): all the toolbar has. No branch control sits beside it,
+ * so its steps (Archive, Delete…) stay, and the top bar buttons you hid still show here (B22-122).
+ */
+export function rowActions(state: AppState, ws: Workspace): ToolAction[] {
+  const { primary, icons, more } = toolbarActions({ ...state, prefs: { ...state.prefs, hiddenButtons: [] } }, ws, true);
+  return [...(primary ? [primary] : []), ...icons, ...more.flat()];
+}
+
+export function toolbarActions(state: AppState, ws: Workspace, row = false): ToolbarActions {
   if (ws.pending) return NONE;
   const pr = Boolean(state.prs[ws.id]);
   const buttons = workspaceButtons(state, ws);
   // Not for worktrees another tool made: those are removed on the Worktrees page (their branch kept).
   const withDelete = !ws.archived && ws.kind !== 'main' && !ws.external && !buttons.some((b) => b.action === 'delete') && !state.prefs.hiddenButtons.includes('delete');
-  const own = [...buttons.map((b) => {
+  // A Plastic task has no pull request: Merge… and Request Plastic Review are its ways (B22-114).
+  const own = [...buttons.filter((b) => !(ws.plasticTask && b.action === 'pr')).map((b) => {
     // While the run script runs, its button stops it.
     if (b.action === 'run' && runRunning(state, ws.id)) return { ...toAction(b, pr), id: 'stop_run', action: 'stop_run' as const, label: 'Stop Running', icon: 'stop' as const, hint: 'Stop the run script', ...keysOf('stop_run') };
     return toAction(b, pr);
@@ -238,7 +248,7 @@ export function toolbarActions(state: AppState, ws: Workspace): ToolbarActions {
   const shown = (a: ToolAction): boolean => a.action !== primary?.action || isPrStep(primary.action);
   const icons = ICONS.flatMap((id) => all.filter((a) => a.action === id && shown(a)));
   // What the branch's own menu offers (Archive, Delete, Continue After Merge, Commit…) lives there, not twice in ⋯.
-  const steps = new Set<string>(branch?.steps.map((step) => step.id));
+  const steps = new Set<string>(row ? [] : branch?.steps.map((step) => step.id));
   const more = inSections(all.filter((a) => !icons.includes(a) && shown(a) && !steps.has(a.action)));
   return { ...(branch ? { branch } : {}), ...(primary ? { primary } : {}), icons, more };
 }

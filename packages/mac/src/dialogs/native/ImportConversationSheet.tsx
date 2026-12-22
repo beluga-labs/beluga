@@ -6,6 +6,7 @@ import { Icon, type IconName } from '../../components/Icon.js';
 import { Button, cx } from '../../components/ui.js';
 import { tildePath } from '../../layout/outside-model.js';
 import { useApi, useApp, useMachine } from '../../lib/beluga.js';
+import { sayFailed } from '../../lib/step-attempt.js';
 import { pickFiles, pickFolders } from '../../lib/projects.js';
 import { agoText } from '../../views/project/home-model.js';
 import s from './import-conversation.module.css';
@@ -167,8 +168,8 @@ export function ImportConversationSheet({ projectId: given, close }: { projectId
       canSubmit={Boolean(chosen) && (opening || Boolean(name.trim()))}
       onSubmit={() => {
         if (!chosen) return;
-        // The chat opens when it's made; a failure comes back as a toast.
-        void api.workspaces.importChat(chosen.source === 'export' ? target : (project?.id ?? ''), chosen.source, chosen.file ?? found?.dir, chosen.id, opening ? undefined : name.trim()).catch(() => undefined);
+        // The chat opens when it's made; a failure opens an alert that says why.
+        void api.workspaces.importChat(chosen.source === 'export' ? target : (project?.id ?? ''), chosen.source, chosen.file ?? found?.dir, chosen.id, opening ? undefined : name.trim()).catch((err: unknown) => sayFailed('Couldn’t bring in the conversation', err));
         close();
       }}
       onCancel={close}

@@ -189,6 +189,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workspaces.land': 'drive',
   'workspaces.setLandOnBase': 'drive',
   'workspaces.checkInPending': 'drive',
+  'workspaces.setCheckInDraft': 'drive',
   'workspaces.prepareRemoval': 'drive',
   'workspaces.applyEnvBack': 'drive',
   'workspaces.keepEnvHere': 'drive',
@@ -757,6 +758,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'git.commit': 'drive',
   'git.filters': 'drive',
   'git.worktreeAt': 'drive',
+  'git.label': 'drive',
   // ---- view
   'view.fetch': 'drive',
   // ---- companion

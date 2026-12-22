@@ -6,6 +6,7 @@ import type { MergePreview } from '../workspaces/merge-preview.js';
 import type { MergeCheckView, MergeView } from './protocol.js';
 import { plainLine } from './strip.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
+import { computerName } from '../core/computer-name.js';
 
 /**
  * Merging a worktree from the phone (BLG-67), on the Mac's own path: the checks of its Merge sheet
@@ -25,7 +26,8 @@ const named = (files: readonly string[]): string[] => files.slice(0, 100).map((f
 export function worktreeOf(s: Session, topic: string): string {
   const id = topic.startsWith('conv:ws:') ? topic.slice('conv:ws:'.length) : '';
   const ws = id ? s.workspaces?.manager.find(id) : undefined;
-  if (!ws || ws.kind !== 'worktree' || !ws.branch || ws.archived) throw new Error('Only a worktree of yours can be merged');
+  // A task with no branch of its own (pending changes, Straight to its branch) has its steps too: Check In, Land.
+  if (!ws || ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase && !ws.plasticTask?.pendingMode) || ws.archived) throw new Error('Only a worktree of yours can be merged');
   return id;
 }
 
@@ -46,6 +48,12 @@ export function mergeCheckOf(p: MergePreview): MergeCheckView {
   };
 }
 
+/** The PC's words for a binary changed on both sides point at Resolve Conflicts…, a picker the phone hasn't got: say it's picked on `pc` (B22-73). */
+export const pickOnPc = (why: string, pc: string): string =>
+  why
+    .replace('pick which side to keep for each (Resolve Conflicts…), or ', `pick which side to keep for each on ${pc} (Resolve Conflicts… in this task there), or `)
+    .replace('click Resolve Conflicts… to pick which side to keep', `pick which side to keep on ${pc} (Resolve Conflicts… in this task there)`);
+
 export interface MergeBook {
   get(id: string): MergeView | undefined;
   set(id: string, merge: MergeView | undefined): void;
@@ -58,12 +66,14 @@ export async function mergeCheck(s: Session, topic: string): Promise<MergeCheckV
 }
 
 /** Merge it, as the Mac's Merge does; the conversation's view says how it went. */
-export async function merge(s: Session, book: MergeBook, topic: string): Promise<MergeView> {
+export async function merge(s: Session, book: MergeBook, topic: string, pc = computerName()): Promise<MergeView> {
   const id = worktreeOf(s, topic);
   book.set(id, { phase: 'merging', at: Date.now() });
   // What stopped it is told as the PC tells it (a Plastic merge refuses in words: a file locked, a binary changed on both sides) (B2-83).
+  // The controller's merge doesn't throw: it toasts the reason and tells `failed` (B22-22).
   let threw = '';
-  const result = await s.workspaces!.merge(id).catch((err: unknown) => void (threw = (err instanceof Error ? err.message : String(err)).split('\n')[0]!.trim()));
+  const said = (why: string): void => void (threw = pickOnPc(why.split('\n')[0]!.trim(), pc));
+  const result = await s.workspaces!.merge(id, { failed: said }).catch((err: unknown) => said(err instanceof Error ? err.message : String(err)));
   const at = Date.now();
   const done: MergeView = !result
     ? { phase: 'blocked', at, why: threw ? clip(`It couldn’t merge: ${threw}`, 500) : `It couldn’t merge: check it on ${YOUR_COMPUTER}` }
@@ -79,12 +89,12 @@ export async function merge(s: Session, book: MergeBook, topic: string): Promise
 }
 
 /** Claude merges it in that worktree's conversation and resolves the conflicts (Solve merge conflict). */
-export async function resolve(s: Session, book: MergeBook, topic: string): Promise<MergeView> {
+export async function resolve(s: Session, book: MergeBook, topic: string, pc = computerName()): Promise<MergeView> {
   const id = worktreeOf(s, topic);
   const files = s.store.getState().conflicts[id] ?? book.get(id)?.conflicts ?? [];
   // A Plastic task's agent can't always be asked (it is working, or Plastic can't bring the branch in): the phone says why (B2-78).
   const why = await s.workspaces!.askClaudeToMerge(id, files);
-  const view: MergeView = why ? { phase: 'blocked', at: Date.now(), why: clip(`Your agent wasn’t asked: ${why}`, 500) } : { phase: 'resolving', at: Date.now(), ...(files.length ? { conflicts: named(files) } : {}) };
+  const view: MergeView = why ? { phase: 'blocked', at: Date.now(), why: clip(`Your agent wasn’t asked: ${pickOnPc(why, pc)}`, 500) } : { phase: 'resolving', at: Date.now(), ...(files.length ? { conflicts: named(files) } : {}) };
   book.set(id, view);
   return view;
 }

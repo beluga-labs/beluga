@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ArchivePreview } from '@beluga/workspaces/archive.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import type { EnvChange } from '@beluga/workspaces/env.js';
-import type { DeletePlan } from '@beluga/workspaces/types.js';
+import { type DeletePlan, inMainFolder } from '@beluga/workspaces/types.js';
 import { archiveOptionId } from '@beluga/ui/menus.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { branchState } from '@beluga/core/branch-state.js';
@@ -167,7 +167,8 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         ))}
       </>
     ) : null;
-  const changed = ws.status?.changed ?? 0;
+  // A task in the main folder itself leaves its files there: Delete loses none of them.
+  const changed = inMainFolder(ws) ? 0 : (ws.status?.changed ?? 0);
   const envs = [...(env.length ? [{ id: ws.id, name: ws.name, env }] : []), ...others.filter((o) => o.env.length)];
   const vars = [...ownVars, ...others.flatMap((o) => o.vars)];
   // Only its own: "its". Else whose they are is said.
@@ -176,7 +177,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   const home = homes.length > 1 ? 'their projects' : (homes[0] ?? projectName);
   const table = envs.length
     ? {
-        caption: 'Env changes the main folder doesn’t have',
+        caption: 'Env changes made here, not in the main folder yet',
         columns: [...(others.length ? ['Worktree'] : []), 'File', 'Keys'],
         rows: envs.flatMap((o) => o.env.map((c) => [...(others.length ? [o.name] : []), <code key="f">{c.file}</code>, <EnvKeys key="k" change={c} />])),
       }
@@ -258,7 +259,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
     }
     // Uncommitted changes go with the folder, and work only in main here isn't shipped (BLG-1428): Archive leads, as for unpushed commits.
     const careful = family.loses || (worktree && changed > 0) || Boolean(notOnRemote);
-    const title = family.loses ? `Delete “${ws.name}” and its ${family.word}’ unpushed work?` : worktree && changed > 0 ? `Delete “${ws.name}” and its uncommitted changes?` : notOnRemote ? `Delete “${ws.name}”? ${notOnRemote} doesn’t have its work yet` : `Delete “${ws.name}”?`;
+    const title = family.loses ? `Delete “${ws.name}” and its ${family.word}’ unpushed work?` : worktree && changed > 0 ? `Delete “${ws.name}” and its ${ws.plasticTask ? 'pending' : 'uncommitted'} changes?` : notOnRemote ? `Delete “${ws.name}”? ${notOnRemote} doesn’t have its work yet` : `Delete “${ws.name}”?`;
     return (
       <Alert
         icon="alert"
@@ -267,9 +268,11 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
         message={
           <>
             <p>
-              {worktree && ws.plasticTask ? (
+              {worktree && ws.plasticTask && inMainFolder(ws) ? (
+                <>This deletes the conversation. The task’s files in your main folder stay as they are.</>
+              ) : worktree && ws.plasticTask ? (
                 <>
-                  This deletes the task’s folder and the conversation. {ws.plasticTask.pendingMode ? 'What it put in the main folder stays there.' : <>What is checked in on <code>{ws.branch ?? ''}</code> stays on Plastic.</>}
+                  This deletes the task’s folder and the conversation. {ws.plasticTask.pendingMode ? 'What it put in the main folder stays there.' : <>What is checked in on <code>{ws.branch || ws.base}</code> stays on Plastic.</>}
                   {changed ? <> <strong>{count(changed, 'pending file')}</strong> not checked in (see Changes) {changed === 1 ? 'goes' : 'go'} with the folder.</> : null}
                 </>
               ) : worktree ? (
@@ -286,7 +289,8 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
               </p>
             ) : null}
             <p>You can’t undo this.</p>
-            {worktree && changed > 0 ? (
+            {/* A Plastic task's pending files are named above already. */}
+            {worktree && changed > 0 && !ws.plasticTask ? (
               <p>
                 <strong>{count(changed, 'uncommitted file')}</strong> {changed === 1 ? 'is' : 'are'} in no commit: deleting loses {changed === 1 ? 'it' : 'them'}.
               </p>
@@ -297,7 +301,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
               </p>
             ) : null}
             {waiting ? <p className={s.muted}>Checking for work that would be lost, then deleting…</p> : null}
-            {late ? <p className={s.muted}>Beluga couldn’t finish checking for commits that were never pushed. {ws.archived ? 'Keep it archived if you’re not sure.' : 'If you’re not sure, Archive keeps the branch and the conversation.'}</p> : null}
+            {late ? <p className={s.muted}>{ws.plasticTask ? 'Beluga couldn’t ask the Plastic server which changesets aren’t merged yet (they stay on the branch either way).' : 'Beluga couldn’t finish checking for commits that were never pushed.'} {ws.archived ? 'Keep it archived if you’re not sure.' : `If you’re not sure, Archive keeps the ${ws.plasticTask ? 'task' : 'branch'} and the conversation.`}</p> : null}
           </>
         }
         table={table}
@@ -314,19 +318,26 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
   }
 
   const worktree = ws.kind === 'worktree';
+  // Straight to its branch with no branch of its own, with pending work (B22-12): Archive can't keep it, so it isn't offered.
+  const stuck = worktree && !inMainFolder(ws) && Boolean(ws.plasticTask) && !ws.plasticTask?.pendingMode && !ws.branch && Boolean(changed);
   const freed = plan?.dropBytes ? ` (${formatBytes(plan.dropBytes)} here)` : '';
   const message = (
     <>
       <p>
-        {worktree ? (
+        {worktree && inMainFolder(ws) ? (
+          'The conversation leaves the sidebar. The task’s files in your main folder stay as they are.'
+        ) : worktree ? (
           <>
             {ws.plasticTask?.pendingMode ? (
               <>What it put in the main folder stays there as pending changes.</>
+            ) : ws.plasticTask && !ws.branch && changed ? (
+              // Straight to its branch with no branch of its own (B22-12): nothing goes on the branch unasked, so pending work stops Archive.
+              <><strong>{count(changed, 'pending file')}</strong> {changed === 1 ? 'isn’t' : 'aren’t'} on <code>{ws.base ?? ''}</code> yet, and it has no branch of its own to keep {changed === 1 ? 'it' : 'them'}: Archive stops until {changed === 1 ? 'it lands' : 'they land'} (Land on {ws.base ?? ''} Now) or you undo {changed === 1 ? 'it' : 'them'}.</>
             ) : ws.plasticTask ? (
-              <>Everything of yours is kept: {changed ? <><strong>{count(changed, 'pending file')}</strong> {changed === 1 ? 'is' : 'are'} checked in on its branch first</> : 'what is checked in stays on Plastic'}, and ignored files like <code>.env</code> are kept here.</>
+              <>Everything of yours is kept: {changed ? <><strong>{count(changed, 'pending file')}</strong> {changed === 1 ? 'is' : 'are'} checked in on its branch first</> : 'what is checked in stays on Plastic'}, and files Plastic doesn’t track, like a private <code>.env</code>, are kept here.</>
             ) : (
               <>Everything of yours is kept: {changed ? <strong>{count(changed, 'uncommitted file')}</strong> : 'uncommitted changes'}, new files, and ignored files like <code>.env</code>.</>
-            )} Its dependencies, builds and caches are cleared to save space{freed}, and the folder goes.
+            )}{stuck ? null : <> Its dependencies, builds and caches are cleared to save space{freed}, and the folder goes.</>}
           </>
         ) : (
           'The chat leaves the sidebar. You can restore it from Overview.'
@@ -357,8 +368,14 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       ) : null}
       {worktree ? (
         <p>
-          {ws.plasticTask?.pendingMode ? (
+          {inMainFolder(ws) ? (
+            <>The conversation stays, and Restore brings it back.</>
+          ) : ws.plasticTask?.pendingMode ? (
             <>The conversation stays. Restoring makes its folder again on <code>{ws.base ?? ''}</code>, with what is pending in the main folder.</>
+          ) : ws.plasticTask && !ws.branch ? (
+            <>The conversation stays. Restoring makes its folder again on <code>{ws.base ?? ''}</code>.</>
+          ) : plan?.branchGoes ? (
+            <>Its branch <code>{ws.branch ?? ''}</code> has nothing on it, so it’s removed too; the conversation stays. Restoring makes the branch again where it started.</>
           ) : (
             <>Its branch <code>{ws.branch ?? ''}</code> and the conversation stay. Restoring brings the folder back as it was{plan?.remake.length ? <> and runs the project’s setup to make the rest again</> : null}.</>
           )}
@@ -385,7 +402,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
       title={`Archive “${ws.name}”?`}
       message={message}
       table={table}
-      confirm={{ label: 'Archive', onClick: archive }}
+      confirm={{ label: 'Archive', onClick: archive, ...(stuck ? { disabled: true } : {}) }}
       {...(commitOwn || family.commits.length ? { alternative: { label: 'Commit & Archive', onClick: () => void commitAndArchive() } } : {})}
       onCancel={close}
       wide={wide}

@@ -1,11 +1,9 @@
-import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import type { AgentRef } from '../protocol.js';
 import type { SentId } from '../shared/bring.js';
 import { commitAll, tryGit } from '../workspaces/git.js';
-import { carriable } from '../workspaces/carried.js';
-import { readPoint } from '../workspaces/plastic-pending.js';
+import { GUID, changesetGuid, changesetHere } from '../workspaces/plastic-shelve.js';
 import { branchWithSpace, pendingFiles, shareableBranch } from '../workspaces/plastic-tasks.js';
 import type { Workspace } from '../workspaces/types.js';
 import { currentAsker } from './client-context.js';
@@ -39,9 +37,10 @@ import { CHATS_PROJECT } from '../workspaces/manager.js';
  * threads, each moved as a conversation of its own before the chat that started it (move.ts). What
  * can't go is counted, said in the chat, and the old copy is then kept, never swept.
  *
- * A Plastic task in pending changes mode has no branch of its own: its pending files go in the
- * package themselves (version 3), with the changeset its folder is on, and a task in the same mode
- * is made there with them. Nothing is checked in, and nothing goes to the Plastic server.
+ * A Plastic task in pending changes mode has no branch of its own: its own pending files go as a
+ * shelve on the Plastic server (version 6), with the changeset they were made on (number and GUID),
+ * and a task in the same mode is made there and the shelve applied in it, then deleted. Nothing is
+ * checked in. An older Beluga's versions 3 and 5 carry the files themselves.
  */
 
 export interface WorktreeCheck {
@@ -73,11 +72,11 @@ interface MovedFrom {
 
 export interface WorktreePackage {
   /** 2: it carries changes not committed or scratch files (an older Beluga there refuses it rather than drop them). 3: a pending changes task's, with `pending` (a Beluga that reads only 1 and 2 would make a task on the worked-on branch itself, whose agent checks in there). */
-  /** 4: a chat with no worktree (BLG-1616), `chat` set and its branch ''. */
-  /** 5: a whole conversation (BLG-1694), with any of the fields from `from` on. An older Beluga would drop them. */
-  readonly version: 1 | 2 | 3 | 4 | 5;
-  /** `baseCs`: a Plastic task's, the changeset of its base it began at (for "behind"). */
-  readonly ws: { readonly name: string; readonly branch: string; readonly agent?: AgentRef; readonly model?: string; readonly baseCs?: number; readonly effort?: Workspace['effort']; readonly named?: true };
+  /** 4: a chat with no worktree (BLG-1616), `chat` set and its branch ''. 5: a whole conversation (BLG-1694), with any of the fields from `from` on. An older Beluga would drop them. */
+  /** 6: a pending changes task's with a shelve instead of the files (one that reads 3 or 5 would lay empty files). 7: a Straight to P task's (`pending.straight`; one that reads 6 would make a pending changes task of it). */
+  readonly version: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  /** `baseCs`: a Plastic task's, the changeset of its base it began at (for "behind"), and its GUID (another server numbers it another way). */
+  readonly ws: { readonly name: string; readonly branch: string; readonly agent?: AgentRef; readonly model?: string; readonly baseCs?: number; readonly baseGuid?: string; readonly effort?: Workspace['effort']; readonly named?: true };
   readonly history: readonly LogItem[];
   readonly git: PlanBranches;
   readonly project: { readonly name: string; readonly origin?: string };
@@ -86,8 +85,12 @@ export interface WorktreePackage {
   /** Its .beluga/scratch files, newest first; `scratchLeft` stayed in its archive (too many or too big). */
   readonly scratch?: readonly ScratchFile[];
   readonly scratchLeft?: number;
-  /** A pending changes task's: the changeset its folder is on, and its own pending files (`data`: base64; none for a deleted one). `ws.branch` is the branch it works on. */
-  readonly pending?: { readonly cs: number; readonly files: readonly { readonly path: string; readonly gone: boolean; readonly data?: string }[] };
+  /**
+   * A pending changes task's: the changeset its files were made on (and its GUID), its own pending
+   * files as a list, and `shelve` holding them on the Plastic server (version 3: `data`, base64, none
+   * for a deleted one); `left`: what stayed (secrets, `.beluga`); `straight`: a Straight to P task's, which goes on in a folder of its own. `ws.branch` is the branch it works on.
+   */
+  readonly pending?: { readonly cs: number; readonly guid?: string; readonly shelve?: number; readonly straight?: boolean; readonly left?: readonly string[]; readonly files: readonly { readonly path: string; readonly gone: boolean; readonly data?: string }[] };
   /** A chat with no worktree: it lands as a chat. */
   readonly chat?: true;
   readonly from?: MovedFrom;
@@ -108,8 +111,9 @@ export interface WorktreePackage {
   readonly filesLeft?: number;
 }
 
-/** A pending changes task's files go along whole, at most this much in all (the package is at most MAX_MOVE, and base64 adds a third). */
-export const PENDING_MOVE_MAX = 100 * 1024 * 1024;
+/** A sent shelve the other computer never took is deleted here after this long (it deletes one it took itself). */
+const SHELVE_KEEP_MS = 15 * 60_000;
+const Guid = z.string().regex(GUID);
 
 /** A git branch name, or a Plastic one ("/main/beluga-çiz"). */
 const Branch = z
@@ -123,15 +127,15 @@ const Thread = z
 
 const Package = z
   .object({
-    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
-    ws: z.object({ name: z.string().min(1).max(200), branch: z.union([Branch, z.literal('')]), agent: z.unknown().optional(), model: z.string().max(100).optional(), baseCs: z.number().int().min(0).optional(), effort: z.string().max(20).nullable().optional(), named: z.literal(true).optional() }),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7)]),
+    ws: z.object({ name: z.string().min(1).max(200), branch: z.union([Branch, z.literal('')]), agent: z.unknown().optional(), model: z.string().max(100).optional(), baseCs: z.number().int().min(0).optional(), baseGuid: Guid.optional(), effort: z.string().max(20).nullable().optional(), named: z.literal(true).optional() }),
     history: z.array(z.object({ id: z.string(), channel: z.string(), type: z.string() }).passthrough()).max(50_000),
     git: z.union([z.object({ branches: z.array(Branch).max(1), via: z.literal('origin') }), z.object({ branches: z.array(Branch).max(1), via: z.literal('bundle'), bundle: z.string() })]),
     project: z.object({ name: z.string(), origin: z.string().optional() }),
     wip: z.string().optional(),
     scratch: CargoFiles.optional(),
     scratchLeft: z.number().int().min(0).optional(),
-    pending: z.object({ cs: z.number().int().min(0), files: z.array(z.object({ path: z.string().min(1).max(1000), gone: z.boolean(), data: z.string().optional() })).max(100_000) }).optional(),
+    pending: z.object({ cs: z.number().int().min(0), guid: Guid.optional(), shelve: z.number().int().min(1).optional(), straight: z.boolean().optional(), left: z.array(z.string().max(1000)).max(1000).optional(), files: z.array(z.object({ path: z.string().min(1).max(1000), gone: z.boolean(), data: z.string().optional() })).max(100_000) }).optional(),
     chat: z.literal(true).optional(),
     from: z.object({ id: z.string().min(1).max(100), talk: z.array(z.string().min(2).max(2000)).min(1).max(8), tree: z.array(z.string().min(2).max(2000)).max(8).optional(), pastes: z.string().max(2000), self: z.string().max(200) }).optional(),
     session: MovedSession.optional(),
@@ -149,6 +153,8 @@ const Package = z
   .refine((p) => p.chat === true || p.ws.branch !== '');
 
 const WS = 'ws:';
+/** A Plastic task with no branch of its own (pending changes, Straight to P): its pending work goes as a shelve. */
+const shelved = (ws: Workspace): boolean => Boolean(ws.plasticTask && !ws.branch && ws.base);
 const DIRTY_SHOWN = 8;
 const GOES_ON = { resumes: 'Its agent goes on where it was, with your next message.', replays: 'Its agent here starts fresh: your next message takes this conversation along.' } as const;
 
@@ -174,8 +180,6 @@ export interface WorktreeMoverDeps {
   readonly store: Store;
   readonly controller: WorkspaceController;
   readonly now?: () => number;
-  /** PENDING_MOVE_MAX (a test makes it small). */
-  readonly pendingMax?: number;
 }
 
 /** The details of a conversation's steps, kept apart from it (core/step-book.ts, through the agent host). */
@@ -217,7 +221,8 @@ export class WorktreeMover {
       const tree = this.deps.controller.manager.primaryOf(ws);
       return tree ? { talk: ws, tree } : { talk: ws };
     }
-    if (ws.plasticTask?.pendingMode && ws.base) return { talk: ws, tree: ws };
+    // In your main folder itself (B22-41) too: only its own files go, as a shelve; yours stay pending here.
+    if (shelved(ws)) return { talk: ws, tree: ws };
     if (ws.kind !== 'worktree' || !ws.branch) throw new Error('Only a worktree (its own branch) continues on another computer');
     return { talk: ws, tree: ws };
   }
@@ -240,7 +245,7 @@ export class WorktreeMover {
     const busy = this.busy(talk.id) || (ws !== undefined && ws !== talk && this.busy(ws.id));
     if (!ws) return { name: talk.name, dirty: [], busy, project: { name: talk.name }, chat: true };
     // A Plastic task: what isn't checked in yet. A pending changes task's pending files go along as they are.
-    const dirty = ws.plasticTask?.pendingMode ? [] : ws.plasticTask ? (await pendingFiles(this.deps.controller.manager.cm, ws.path)).map((f) => f.path) : ((await tryGit(ws.path, ['--no-optional-locks', 'status', '--porcelain'])) ?? '').split('\n').filter(Boolean).map((l) => l.slice(3));
+    const dirty = shelved(ws) ? [] : ws.plasticTask ? (await pendingFiles(this.deps.controller.manager.cm, ws.path)).map((f) => f.path) : ((await tryGit(ws.path, ['--no-optional-locks', 'status', '--porcelain'])) ?? '').split('\n').filter(Boolean).map((l) => l.slice(3));
     return { name: ws.name, branch: ws.branch ?? ws.base!, dirty: dirty.slice(0, DIRTY_SHOWN).concat(dirty.length > DIRTY_SHOWN ? [`${dirty.length - DIRTY_SHOWN} more`] : []), busy, project: await this.project(ws) };
   }
 
@@ -259,7 +264,7 @@ export class WorktreeMover {
     const plastic = ws.plasticTask ? this.deps.controller.manager.cm : undefined;
     if (plastic && !shareableBranch(ws.branch ?? ws.base!)) throw new Error(branchWithSpace(ws.branch ?? ws.base!));
     const c = await this.checkOne(id);
-    if (ws.plasticTask?.pendingMode) return this.transfers.send(await this.pendingPackage(ws, c.project, talk), 'This task');
+    if (shelved(ws)) return this.transfers.send(await this.pendingPackage(ws, c.project, opts.to, talk), 'This task');
     const message = `Work in progress, before continuing on ${opts.to}`;
     // A Plastic task's can't go as a patch: they are checked in to its branch, and the other computer takes them from the server.
     if (c.dirty.length && plastic && !opts.commit) throw new Error(`It has changes not committed (${c.dirty.join(', ')})`);
@@ -276,7 +281,7 @@ export class WorktreeMover {
     const carries = Boolean(wip || scratch.files.length);
     const pkg: WorktreePackage = {
       version: whole ? 5 : carries ? 2 : 1,
-      ws: { ...this.about(ws, talk), branch: ws.branch!, ...(ws.plasticTask ? { baseCs: ws.plasticTask.baseCs } : {}) },
+      ws: { ...this.about(ws, talk), branch: ws.branch!, ...(ws.plasticTask ? await this.baseOf(ws) : {}) },
       history: whole?.history ?? this.history(talk.id),
       git,
       project: c.project,
@@ -439,26 +444,30 @@ export class WorktreeMover {
     };
   }
 
-  /** A pending changes task's package: its own pending files themselves (not what still is as it came from the main folder, nor a secret), read once whole. */
-  private async pendingPackage(ws: Workspace, project: WorktreeCheck['project'], talk: Workspace): Promise<WorktreePackage> {
-    const point = await readPoint(this.deps.controller.manager.cm, ws.path, ws.plasticTask!.pendingMode!.came);
-    const files = point.files.filter((f) => carriable(f.path));
-    const at = (rel: string): string => path.join(ws.path, ...rel.split('/'));
-    const bytes = files.reduce((n, f) => (f.gone ? n : n + statSync(at(f.path)).size), 0);
-    const max = this.deps.pendingMax ?? PENDING_MOVE_MAX;
-    if (bytes > max) throw new Error(`Its pending files are ${Math.ceil(bytes / (1024 * 1024))} MB, and at most ${Math.floor(max / (1024 * 1024))} MB go to another computer: put its work in the main folder and check some of it in first`);
+  /** A pending changes task's package: its own pending files (not yours in the main folder, nor what still is as it came, nor a secret) as a shelve, and its whole conversation. */
+  private async pendingPackage(ws: Workspace, project: WorktreeCheck['project'], to: string, talk: Workspace): Promise<WorktreePackage> {
+    const m = this.deps.controller.manager;
+    const shelved = await m.shelveTask(ws.id, `${ws.name} continued on ${to}`);
+    if (shelved.id !== undefined) setTimeout(() => void m.dropShelve(shelved.root, shelved.id!), SHELVE_KEEP_MS).unref?.();
     const scratch = await this.whole(talk, ws);
     return {
-      version: 5,
+      version: ws.landOnBase ? 7 : 6,
       ws: { ...this.about(ws, talk), branch: ws.base! },
       history: scratch.history,
       git: { branches: [], via: 'origin' },
       project,
-      pending: { cs: point.cs, files: files.map((f) => (f.gone ? f : { ...f, data: readFileSync(at(f.path)).toString('base64') })) },
+      pending: { cs: shelved.cs, ...(shelved.guid ? { guid: shelved.guid } : {}), ...(shelved.id !== undefined ? { shelve: shelved.id } : {}), ...(shelved.left.length ? { left: shelved.left } : {}), ...(ws.landOnBase ? { straight: true } : {}), files: shelved.files },
       ...(scratch.files.length ? { scratch: scratch.files } : {}),
       ...(scratch.left ? { scratchLeft: scratch.left } : {}),
       ...scratch.more,
     };
+  }
+
+  /** A Plastic task's base changeset, with its GUID. */
+  private async baseOf(ws: Workspace): Promise<{ readonly baseCs: number; readonly baseGuid?: string }> {
+    const baseCs = ws.plasticTask!.baseCs;
+    const baseGuid = await changesetGuid(this.deps.controller.manager.cm, ws.path, baseCs);
+    return { baseCs, ...(baseGuid ? { baseGuid } : {}) };
   }
 
   chunk = (token: string, n: number): string => this.transfers.chunk(token, n);
@@ -480,15 +489,17 @@ export class WorktreeMover {
     // A Plastic project's branch is on its server: only checked, and the folder made here takes it over. A pending changes task has none.
     const kept: string[] = [];
     const made = pkg.pending ? [] : await takeBranches(project.root, pkg.git, { force: true, kept, ...(project.plastic?.native ? { cm: m.cm } : {}) });
+    const shelve = pkg.pending?.shelve;
     try {
       // On a factory (BLG-1536): the member who moved it owns it there (their link says who, never the caller).
       const asker = currentAsker();
       const extra = { continuedFrom: from, carryFrom: `your agent on ${from}`, ...(asker ? { askedBy: asker } : {}), ...(pkg.ws.agent ? { agent: pkg.ws.agent as AgentRef } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}), ...(pkg.ws.effort !== undefined ? { effort: pkg.ws.effort } : {}), ...(pkg.ws.named ? { name: pkg.ws.name, nameSetByUser: true } : {}) };
       const sent = pkg.pending ? new Map(pkg.pending.files.map((f) => [f.path, f.data ?? ''])) : undefined;
+      // The changesets by GUID first: a replicated server numbers them its own way.
       const ws =
         pkg.pending && sent
-          ? await m.takePendingTask(projectId, pkg.ws.name, { base: pkg.ws.branch, cs: pkg.pending.cs, files: pkg.pending.files.map((f) => ({ path: f.path, gone: f.gone })), read: (rel) => Buffer.from(sent.get(rel) ?? '', 'base64') }, extra)
-          : await m.createWorktreeOn(projectId, pkg.ws.name, pkg.ws.branch, extra, pkg.ws.baseCs !== undefined ? { baseCs: pkg.ws.baseCs } : {});
+          ? await m.takePendingTask(projectId, pkg.ws.name, { base: pkg.ws.branch, cs: await changesetHere(m.cm, project.root, pkg.pending), files: pkg.pending.files.map((f) => ({ path: f.path, gone: f.gone })), ...(shelve !== undefined ? { shelve } : { read: (rel: string) => Buffer.from(sent.get(rel) ?? '', 'base64') }), ...(pkg.pending.straight ? { straight: true } : {}) }, extra)
+          : await m.createWorktreeOn(projectId, pkg.ws.name, pkg.ws.branch, extra, pkg.ws.baseCs !== undefined ? { baseCs: await changesetHere(m.cm, project.root, { cs: pkg.ws.baseCs, guid: pkg.ws.baseGuid }) } : {});
       let landed: ReturnType<WorktreeMover['landWhole']>;
       try {
         if (pkg.wip) await applyWip(ws.path, pkg.wip);
@@ -499,11 +510,12 @@ export class WorktreeMover {
         throw err;
       }
       const carried = [pkg.wip ? 'its changes not committed' : '', pkg.scratch?.length ? 'its scratch folder' : ''].filter(Boolean).join(' and ');
+      const stayed = pkg.pending?.left?.length ? ` Stayed on ${from}: ${pkg.pending.left.slice(0, 5).join(', ')}${pkg.pending.left.length > 5 ? ` and ${pkg.pending.left.length - 5} more` : ''} (secrets and Beluga’s own files don’t travel).` : '';
       const channel = `${WS}${ws.id}`;
       const at = (this.deps.now ?? Date.now)();
       m.saveHistory(ws.id, [
         ...landed.history.map((l) => ({ ...l, channel }) as LogItem),
-        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} ${pkg.pending ? `with its pending changes, on ${pkg.ws.branch}` : `on ${pkg.ws.branch}`}${carried ? `, with ${carried}` : ''}. ${GOES_ON[landed.resumes ? 'resumes' : 'replays']}${this.leftWords(pkg, from)}${kept.length ? ` Your own ${pkg.ws.branch} had other work here: it is kept as ${kept.join(', ')}.` : ''}`, ts: at, level: 'info' } as LogItem,
+        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} ${pkg.pending ? `with its pending changes, on ${pkg.ws.branch}` : `on ${pkg.ws.branch}`}${carried ? `, with ${carried}` : ''}. ${GOES_ON[landed.resumes ? 'resumes' : 'replays']}${this.leftWords(pkg, from)}${stayed}${kept.length ? ` Your own ${pkg.ws.branch} had other work here: it is kept as ${kept.join(', ')}.` : ''}`, ts: at, level: 'info' } as LogItem,
       ]);
       this.adoptThreads(pkg, ws, threads);
       await this.deps.controller.refresh();
@@ -511,6 +523,9 @@ export class WorktreeMover {
     } catch (err) {
       await dropBranches(project.root, made);
       throw err;
+    } finally {
+      // Your computers are one Plastic user: the shelve goes once applied, or once it couldn't be (the task stays where it was).
+      if (shelve !== undefined) await m.dropShelve(project.root, shelve);
     }
   }
 
@@ -573,7 +588,7 @@ export class WorktreeMover {
     const ws = this.deps.controller.manager.find(id);
     if (!ws?.continuedFrom) throw new Error('That worktree didn’t come from another computer');
     // A pending changes task's work is still on the computer it came from: archived here without it.
-    if (!ws.archived && ws.plasticTask?.pendingMode) this.deps.controller.manager.markContinuedOn(id, ws.continuedFrom);
+    if (!ws.archived && shelved(ws)) this.deps.controller.manager.markContinuedOn(id, ws.continuedFrom);
     if (!ws.archived) await this.deps.controller.archive(id, true, { quiet: true });
   }
 
