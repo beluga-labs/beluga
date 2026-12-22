@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { z } from 'zod';
 import type { AgentRef } from '../protocol.js';
 import type { SentId } from '../shared/bring.js';

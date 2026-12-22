@@ -78,7 +78,8 @@ const hearThen = (f: () => void): (() => void) => (thenHeard.add(f), () => void 
 export function useDraftWords(projectId: string | undefined): { readonly subtitle: string; readonly detail: string } {
   const project = useApp((st) => st.projects.find((p) => p.id === projectId));
   const land = useSyncExternalStore(hearThen, () => (projectId ? thenPicks.get(projectId) : undefined));
-  if (project && thenOf(land, project) === 'pending')
+  const global = useApp((st) => st.prefs.whenDone);
+  if (project && thenOf(land, project, global) === 'pending')
     return {
       subtitle: `No branch or folder of its own: your agent works in ${project.name}’s main folder, on your pending changes`,
       detail: 'Describe the task below. Your agent works in your main folder, with your pending changes, and starts right away. You check its work in when you choose.',
@@ -147,7 +148,8 @@ export function WorktreeDraft({ projectId, choice, onChange }: { projectId: stri
   const base = choice.base ?? liveBaseChoice(projectId, branches?.branches) ?? fallback ?? '';
   const options = branches?.branches.length ? branches.branches : base ? [base] : [];
   // A pending changes task works in the main folder as it is: no branch to start from, nothing copied.
-  const inMain = thenOf(choice.land, project) === 'pending';
+  const whenDone = useApp((st) => st.prefs.whenDone);
+  const inMain = thenOf(choice.land, project, whenDone) === 'pending';
   return (
     <div className={s.draft} role="group" aria-label="New worktree">
       <span className={s.project}>
