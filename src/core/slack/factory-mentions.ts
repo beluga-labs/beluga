@@ -50,6 +50,8 @@ export interface FactoryMentionPorts {
   /** Seen before (and marked seen now). */
   readonly seenBefore: (key: string) => boolean;
   readonly unsee: (key: string) => void;
+  /** The mention was read and starts now: its first reaction. */
+  readonly heard: (msg: SlackMsg) => void;
   /** The mention's outcome, for the page and its reaction. */
   readonly done: (m: MentionRef, o: Outcome) => void;
   readonly now: () => number;
@@ -152,6 +154,7 @@ export class FactoryMentions {
     if (claim.kind === 'started' || (claim.kind === 'moving' && claim.to !== this.place)) return 'already';
     if (this.p.seenBefore(claim.kind === 'moving' ? `mv:${mentionId(m)}:${claim.msg.ts}` : `m:${mentionId(m)}`)) return 'already';
     const msg: SlackMsg = { channel: m.channel, ts: m.ts };
+    this.p.heard(msg);
     const name = this.p.here.name();
     const factories = [{ id: this.p.here.id, name }];
     const outcome = await startHere(
