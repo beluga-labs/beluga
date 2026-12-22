@@ -428,7 +428,12 @@ You can move a chat to the factory, and move it back. Its conversation and its w
 
 1. Open the chat's **Continue On ▸** menu, and pick **This Mac**.
 
-The place in the chat's message box (the factory's name, or **This Mac**) opens the same menu.
+The place in the chat's message box (the factory's name, or **This Mac**) has the same choices. A pick
+there moves nothing yet: the chat moves when you send your next message. Click the **×** beside it to
+stay. **Continue On ▸** moves the chat at once.
+
+If one of the factory's local models answered last, your agent on the other computer can't open that
+model's session. It gets the recent conversation with your next message.
 
 A chat that has no worktree moves as a chat, with its conversation and all the files in its folder.
 

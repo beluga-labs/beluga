@@ -1796,6 +1796,7 @@ export class AgentHost {
    */
   attachLocalRuns(of: ((channel: string) => LocalRun | undefined) | undefined): void {
     this.localRunOf = of;
+    this.deps.workspaces?.attachLocalRuntimes?.(of ? (channel) => this.localAgentIn(channel)?.runtime : undefined);
   }
 
   attachRunNotes(of: ((channel: string) => string | undefined) | undefined): void {

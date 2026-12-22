@@ -74,7 +74,7 @@ export function changeOf(method: string, args: readonly unknown[], you: string |
     // On the factory's own screen: the workspace id comes first.
     case 'workspaces.archive':
     case 'workspaces.remove':
-    case 'workspaces.movePack':
+    case 'workspaces.moveDone':
       return typeof args[0] === 'string' ? { kind: 'drop', id: args[0] } : { kind: 'none' };
     default:
       return id ? { kind: 'none', id } : { kind: 'none' };

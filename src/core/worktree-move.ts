@@ -13,6 +13,7 @@ import { MoveTransfers } from './move-transfer.js';
 import { type AgentDirs, type CargoFile, CargoFiles, type CargoBudget, MovedAttachments, type MovedAttachment, MovedSession, cargoBudget, landAttachments, landFiles, landOwn, landSession, mapStrings, packAttachments, packFolder, packOwn, packSession, relocate, withoutEnvValues } from './move-cargo.js';
 import { attachmentsDir } from './attachments.js';
 import { SCRATCH_DIR } from '../shared/scratch-dir.js';
+import { LOCAL_AGENT_PREFIX, LOCAL_RUNTIME } from '../shared/local-endpoints.js';
 import type { StepRecord } from '../shared/steps.js';
 import type { ThreadRecord } from '../shared/threads.js';
 import { pathVariants } from '../agent/runtime/claude/claude-sessions.js';
@@ -150,6 +151,18 @@ const Package = z
 const WS = 'ws:';
 const DIRTY_SHOWN = 8;
 const GOES_ON = { resumes: 'Its agent goes on where it was, with your next message.', replays: 'Its agent here starts fresh: your next message takes this conversation along.' } as const;
+
+/**
+ * Did a local model answer last here? Then its session stays behind and the conversation is replayed:
+ * Claude Code takes a resumed session's model from its transcript, and Anthropic has no such model.
+ * Read from the messages, since a factory's older Beluga kept such a session as Claude's.
+ */
+function ranLocal(history: readonly LogItem[]): boolean {
+  const last = [...history].reverse().find((l) => l.type === 'agent' && l.agent !== undefined);
+  if (last?.type !== 'agent' || !last.agent) return false;
+  return last.agent.runtime === LOCAL_RUNTIME || Boolean(last.agent.model?.startsWith(LOCAL_AGENT_PREFIX));
+}
+
 /** Characters of its steps' details that go along, newest runs first. */
 const STEPS_MAX = 40 * 1024 * 1024;
 /** A chat's own files when it lands as a worktree: beside the work, never in it. */
@@ -291,7 +304,7 @@ export class WorktreeMover {
     const budget: CargoBudget = cargoBudget();
     // The session first: without it the agent only gets a replay. Then what the messages show, then files.
     const sessionId = talk.sessionId ?? talk.forkFromSession;
-    const session = sessionId ? await packSession({ id: sessionId, ...(talk.sessionRuntime ? { runtime: talk.sessionRuntime } : {}), dir: talk.sessionDir ?? at.path }, clean, budget, this.places.agents) : undefined;
+    const session = sessionId && !ranLocal(history) ? await packSession({ id: sessionId, ...(talk.sessionRuntime ? { runtime: talk.sessionRuntime } : {}), dir: talk.sessionDir ?? at.path }, clean, budget, this.places.agents) : undefined;
     const attachments = packAttachments(history, budget, this.places.attachments);
     const scratch = this.scratchOf(at.path, budget);
     const talkScratch = apart ? this.scratchOf(talk.path, budget) : undefined;
@@ -348,7 +361,7 @@ export class WorktreeMover {
     if (pkg.files) landFiles(filesAt, pkg.files);
     if (pkg.talkScratch) landFiles(scratch, pkg.talkScratch, false);
     const names = pkg.attachments ? landAttachments(pkg.attachments, dir) : new Map<string, string>();
-    const session = pkg.session && landSession(pkg.session, ws.path, this.places.agents) ? pkg.session : undefined;
+    const session = pkg.session && !ranLocal(pkg.history) && landSession(pkg.session, ws.path, this.places.agents) ? pkg.session : undefined;
     const wasIn = (at.tree ?? at.talk)[0]!;
     if (session) m.sessionMovedHere(ws.id, session, ws.path, wasIn);
     if (pkg.steps) this.places.steps?.keepMoved(pkg.steps);
