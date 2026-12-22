@@ -201,11 +201,11 @@ export async function detachedRun(command: string, args: readonly string[], env:
   if (process.platform === 'linux' && process.env.INVOCATION_ID && (process.getuid?.() ?? 0) !== 0) {
     const keep = ['PATH', 'HOME', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'].flatMap((k) => (process.env[k] ? [`--setenv=${k}=${process.env[k]}`] : []));
     const sets = Object.entries(env).map(([k, v]) => `--setenv=${k}=${v}`);
-    const r = spawnSync('systemd-run', ['--user', '--collect', '--quiet', `--unit=beluga-update-${Date.now()}`, ...keep, ...sets, '--', 'sh', ...logged], { stdio: 'ignore', timeout: 15_000 });
+    const r = spawnSync('systemd-run', ['--user', '--collect', '--quiet', `--unit=beluga-update-${Date.now()}`, ...keep, ...sets, '--', 'sh', ...logged], { windowsHide: true, stdio: 'ignore', timeout: 15_000 });
     if (r.status === 0) return;
   }
   const fd = openSync(log, 'a');
-  const child = spawn('sh', logged, { detached: true, stdio: ['ignore', fd, fd], env: { ...process.env, ...env } });
+  const child = spawn('sh', logged, { windowsHide: true, detached: true, stdio: ['ignore', fd, fd], env: { ...process.env, ...env } });
   closeSync(fd);
   child.unref();
 }

@@ -101,6 +101,28 @@ describe('a member’s factory link over time', () => {
     link.close();
   });
 
+  it('waits past the usual limit for a call given longer (a command run there)', async () => {
+    const far = fakeFactory(() => ({ ok: true }));
+    const link = new FactoryLink({ open: far.open, version: '0.9.0', onView: () => undefined });
+    const ready = link.ready();
+    await vi.advanceTimersByTimeAsync(0);
+    await ready;
+    // The factory still answers pings, but the command goes on.
+    const socket = far.sockets[0]!;
+    const send = socket.send.bind(socket);
+    let id = '';
+    socket.send = (text: string) => {
+      const f = parseClientFrame(text);
+      if (f?.t === 'call') id = f.id;
+      else send(text);
+    };
+    const run = link.call('factory.runThere', [], 180_000);
+    await vi.advanceTimersByTimeAsync(120_000);
+    socket.emit('message', encodeFrame({ t: 'result', id, ok: true, value: 'done' }));
+    expect(await run).toBe('done');
+    link.close();
+  });
+
   it('drops a link whose heartbeat goes unanswered (the Mac slept), and links again with a fresh snapshot', async () => {
     const far = fakeFactory(() => ({ ok: true }));
     const link = new FactoryLink({ open: far.open, version: '0.9.0', onView: () => undefined, backoffMs: [1_000] });

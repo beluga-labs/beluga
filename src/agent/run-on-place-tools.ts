@@ -13,7 +13,7 @@ export const RUN_ON_PLACE_TOOL = 'mcp__beluga__run_on_place';
 export function runOnPlaceToolDef(places: PlacesBridge) {
   return tool(
     'run_on_place',
-    'Run one command (the project’s tests, a build) on another place your user has: one of their computers or a factory they are in (who_can lists them), on a copy of this worktree as it is now (its branch and changes not committed; nothing here is committed or moved). It runs in a short-lived worktree there, which is deleted afterwards unless keep is true. Its output and exit code come back, and the files you name in artifacts (paths or globs in the worktree, like "coverage/**" or "test-results.xml"; up to 10 MB each, 25 MB in all) are saved in this worktree’s .beluga/scratch/from-<place>/. Use it for heavy work while you keep working here.',
+    'Run one command (the project’s tests, a build) on another place your user has: one of their computers or a factory they are in (run_options lists them with their state), on a copy of this worktree as it is now (its branch and changes not committed; nothing here is committed or moved). In a chat with no worktree, the chat’s own files go instead. It runs in a short-lived copy there, which is deleted afterwards unless keep is true. Its output and exit code come back, and the files you name in artifacts (paths or globs in the worktree, like "coverage/**" or "test-results.xml"; up to 10 MB each, 25 MB in all) are saved in this worktree’s .beluga/scratch/from-<place>/. Use it for heavy work while you keep working here.',
     {
       place: z.string().min(1).max(200).describe('The computer’s or factory’s name'),
       command: z.string().min(1).max(4000).describe('The command, run in the worktree’s folder there'),

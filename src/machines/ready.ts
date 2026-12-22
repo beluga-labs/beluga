@@ -140,6 +140,21 @@ export class Readying {
     return this.findHere(origin);
   }
 
+  /** A project that is here already (one a member's computer sent: bring-land.ts), from its tools and setup on. */
+  startHere(project: { readonly id: string; readonly root: string; readonly name: string }, asker: string): ReadyRun {
+    const run: ReadyRun = { id: randomUUID(), computer: this.deps.name(), project: project.name, origin: `here:${project.id}`, askedBy: asker, state: 'running', steps: firstSteps(project.name).map((s) => (s.id === 'folder' || s.id === 'clone' ? { ...s, state: 'skipped' as const } : s)), projectId: project.id, path: project.root };
+    this.set(run);
+    this.go(run.id, () => this.checkTools(run.id));
+    return run;
+  }
+
+  /** The folder projects go in here, made if it isn't there. */
+  folder(): string {
+    const folder = projectsFolder(this.deps.platform, this.deps.home, this.deps.isDir, this.deps.projectsFolder?.());
+    this.deps.mkdir(folder);
+    return folder;
+  }
+
   status(id: string): ReadyRun | undefined {
     return this.runs.get(id);
   }

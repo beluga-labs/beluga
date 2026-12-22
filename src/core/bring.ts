@@ -7,8 +7,8 @@ import { keepPlaces } from './mentioned-places.js';
  * a message reaches its agent (a chat, a new chat, a new worktree) waits for them at one place.
  */
 
-/** Gets them ready here. `say`: what it's doing now. → what the agent is told; throws why it can't. */
-export type GetProjects = (say: (doing: string) => void, channel: string) => Promise<string>;
+/** Gets them ready here. `say`: what it's doing now; `signal`: Stop took the message back. → what the agent is told; throws why it can't. */
+export type GetProjects = (say: (doing: string) => void, channel: string, signal?: AbortSignal) => Promise<string>;
 
 export interface Bringing {
   readonly names: readonly string[];

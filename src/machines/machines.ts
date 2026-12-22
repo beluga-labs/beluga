@@ -223,6 +223,8 @@ export interface MachinesOptions {
   readonly onWorktree?: (machineId: string, workspaceId: string) => void;
   /** In the app: the projects here that a message to a factory @mentions (bring-mentioned.ts). */
   readonly mentioned?: import('./door.js').DoorOptions['mentioned'];
+  /** In the app: a message with offers of those projects went to a factory (bring-courier.ts). */
+  readonly offered?: import('./door.js').DoorOptions['offered'];
   /** In the app: the places a message to another computer @mentions (mentioned-places.ts). */
   readonly mentionedPlaces?: import('./door.js').DoorOptions['places'];
   /** Your settings, the same on every device of yours (sync.ts, BLG-805): they ride every sync. */
@@ -319,7 +321,7 @@ export class Machines {
     this.copies = new FileCopies({ dir: path.join(opts.dir, 'cache', 'computer-copies'), ...(opts.log ? { log: opts.log } : {}) });
     this.states = new StateCache({ dir: path.join(opts.dir, 'cache', 'computer-state'), ...(opts.log ? { log: opts.log } : {}) });
     this.outbox = new MachineOutbox(path.join(opts.dir, OUTBOX_FILE), { ...(opts.log ? { log: opts.log } : {}) });
-    this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}), ...(opts.mentioned ? { mentioned: opts.mentioned } : {}), ...(opts.mentionedPlaces ? { places: opts.mentionedPlaces } : {}) });
+    this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}), ...(opts.mentioned ? { mentioned: opts.mentioned } : {}), ...(opts.offered ? { offered: opts.offered } : {}), ...(opts.mentionedPlaces ? { places: opts.mentionedPlaces } : {}) });
     this.nearby = new Nearby({ ...(opts.log ? { log: opts.log } : {}), ...opts.nearby });
     this.invite = new InviteHost({
       node: opts.node,
@@ -1132,7 +1134,7 @@ export class Machines {
    * factories every screen of yours reads (the phone too, BLG-1678), and goes back if it's refused;
    * the factory's push then says how it really is.
    */
-  async callFactory(id: string, method: string, args: readonly unknown[]): Promise<unknown> {
+  async callFactory(id: string, method: string, args: readonly unknown[], timeoutMs?: number): Promise<unknown> {
     const link = this.factoryLink(id);
     const before = this.factoryViews.get(id);
     const change = before ? changeOf(method, args, meOn(before)) : undefined;
@@ -1142,7 +1144,7 @@ export class Machines {
       this.opts.onFactories?.(this.factoryViewList());
     }
     try {
-      return await link.call(method, args);
+      return await link.call(method, args, timeoutMs);
     } catch (err) {
       // Refused or lost: back to the factory's own view.
       if (shown && before && this.factoryViews.get(id) === shown) {

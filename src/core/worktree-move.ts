@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import type { AgentRef } from '../protocol.js';
+import type { SentId } from '../shared/bring.js';
 import { commitAll, tryGit } from '../workspaces/git.js';
 import { carriable } from '../workspaces/carried.js';
 import { readPoint } from '../workspaces/plastic-pending.js';
@@ -19,6 +20,7 @@ import { type ScratchFile, applyWip, landScratch, packScratch, packWip } from '.
 import { type PlanBranches } from './plans/move.js';
 import { dropBranches, sendBranches, takeBranches } from './plans/move-git.js';
 import { liveFrom } from './plans/progress.js';
+import { receivedAt } from './sent-projects.js';
 import type { LogItem, Store } from './store.js';
 import { familyHolds, familyIds } from './threads/family.js';
 import type { WorkspaceController } from './workspace-controller.js';
@@ -48,7 +50,8 @@ export interface WorktreeCheck {
   readonly dirty: readonly string[];
   /** Its agent is at work now: it moves once that turn ends. */
   readonly busy: boolean;
-  readonly project: { readonly name: string; readonly origin?: string };
+  /** `sent`: it came here from a member's own computer (core/sent-projects.ts): how that computer knows it again. */
+  readonly project: { readonly name: string; readonly origin?: string; readonly sent?: SentId };
   /** A chat with no worktree (BLG-1616): only its conversation and scratch folder go, as a chat (no project needed there). */
   readonly chat?: true;
   /** The conversations that go with it (BLG-1694), each moved before it: its threads, and a chat's other worktrees. */
@@ -238,8 +241,7 @@ export class WorktreeMover {
     if (opts.snapshot && opts.commit) throw new Error('A copy to run a command on is never committed first');
     if (!opts.snapshot && (await this.checkOne(id)).busy) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
     if (!ws) {
-      if (opts.snapshot) throw new Error('This chat has no worktree to run a command in');
-      return this.transfers.send(await this.chatPackage(talk), 'This chat');
+      return this.transfers.send(await (opts.snapshot ? this.chatCopy(talk) : this.chatPackage(talk)), 'This chat');
     }
     const plastic = ws.plasticTask ? this.deps.controller.manager.cm : undefined;
     if (plastic && !shareableBranch(ws.branch ?? ws.base!)) throw new Error(branchWithSpace(ws.branch ?? ws.base!));
@@ -403,6 +405,27 @@ export class WorktreeMover {
     };
   }
 
+  /** A chat with no worktree, to run a command on: its own files and scratch folder, nothing of the conversation. */
+  private chatCopy(chat: Workspace): WorktreePackage {
+    const budget = cargoBudget();
+    const scratch = this.scratchOf(chat.path, budget);
+    // A folder of yours it was opened in stays yours: only a folder Beluga made for it goes.
+    const own = this.deps.controller.manager.ownsFolder?.(chat) ? packFolder(chat.path, budget) : undefined;
+    return {
+      version: 5,
+      chat: true,
+      ws: { ...this.about(chat, chat), branch: '' },
+      history: [],
+      git: { branches: [], via: 'origin' },
+      project: { name: chat.name },
+      from: { id: chat.id, talk: pathVariants(chat.path), pastes: path.join(this.places.attachments ?? attachmentsDir(), 'pastes'), self: this.deps.store.getState().selfId },
+      ...(scratch.files.length ? { scratch: scratch.files } : {}),
+      ...(scratch.left ? { scratchLeft: scratch.left } : {}),
+      ...(own?.files.length ? { files: own.files } : {}),
+      ...(own?.left ? { filesLeft: own.left } : {}),
+    };
+  }
+
   /** A pending changes task's package: its own pending files themselves (not what still is as it came from the main folder, nor a secret), read once whole. */
   private async pendingPackage(ws: Workspace, project: WorktreeCheck['project'], talk: Workspace): Promise<WorktreePackage> {
     const point = await readPoint(this.deps.controller.manager.cm, ws.path, ws.plasticTask!.pendingMode!.came);
@@ -442,7 +465,8 @@ export class WorktreeMover {
     const project = this.deps.store.getState().projects.find((p) => p.id === projectId && p.root);
     if (!project) throw new Error('That project isn’t here');
     // A Plastic project's branch is on its server: only checked, and the folder made here takes it over. A pending changes task has none.
-    const made = pkg.pending ? [] : await takeBranches(project.root, pkg.git, { force: true, ...(project.plastic?.native ? { cm: m.cm } : {}) });
+    const kept: string[] = [];
+    const made = pkg.pending ? [] : await takeBranches(project.root, pkg.git, { force: true, kept, ...(project.plastic?.native ? { cm: m.cm } : {}) });
     try {
       // On a factory (BLG-1536): the member who moved it owns it there (their link says who, never the caller).
       const asker = currentAsker();
@@ -466,7 +490,7 @@ export class WorktreeMover {
       const at = (this.deps.now ?? Date.now)();
       m.saveHistory(ws.id, [
         ...landed.history.map((l) => ({ ...l, channel }) as LogItem),
-        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} ${pkg.pending ? `with its pending changes, on ${pkg.ws.branch}` : `on ${pkg.ws.branch}`}${carried ? `, with ${carried}` : ''}. ${GOES_ON[landed.resumes ? 'resumes' : 'replays']}${this.leftWords(pkg, from)}`, ts: at, level: 'info' } as LogItem,
+        { id: `continued-${at}`, type: 'system', channel, text: `Continued here from ${from} ${pkg.pending ? `with its pending changes, on ${pkg.ws.branch}` : `on ${pkg.ws.branch}`}${carried ? `, with ${carried}` : ''}. ${GOES_ON[landed.resumes ? 'resumes' : 'replays']}${this.leftWords(pkg, from)}${kept.length ? ` Your own ${pkg.ws.branch} had other work here: it is kept as ${kept.join(', ')}.` : ''}`, ts: at, level: 'info' } as LogItem,
       ]);
       this.adoptThreads(pkg, ws, threads);
       await this.deps.controller.refresh();
@@ -556,12 +580,16 @@ export class WorktreeMover {
     return [...saved.map((l) => now.get(l.id) ?? l), ...live.filter((l) => !known.has(l.id))];
   }
 
-  private async project(ws: Workspace): Promise<{ readonly name: string; readonly origin?: string }> {
+  private async project(ws: Workspace): Promise<WorktreeCheck['project']> {
     const p = this.deps.store.getState().projects.find((x) => x.workspaces.some((w) => w.id === ws.id));
     const root = p?.root ?? ws.projectRoot;
     // A Plastic project's identity stands where the origin does.
     const origin = ws.plasticTask ? await this.deps.controller.manager.remoteOf(ws.projectId) : (await tryGit(root, ['remote', 'get-url', 'origin']))?.trim();
-    return { name: p?.name ?? 'project', ...(origin ? { origin } : {}) };
+    const came = origin ? undefined : receivedAt(root);
+    // The address is what its sender said and nobody checked: only they get it back, so it never steers another member's work.
+    const by = currentAsker();
+    const address = origin || (by?.kind === 'member' && by.id === came?.by ? came.origin : undefined);
+    return { name: p?.name ?? 'project', ...(address ? { origin: address } : {}), ...(came ? { sent: came.project } : {}) };
   }
 }
 
