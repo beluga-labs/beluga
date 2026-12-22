@@ -96,6 +96,40 @@ way. To remove a key, click the **×** on that port.
 **Another port.** Type the port into **Another port** and click **Look There**. The factory looks
 there from now on, after restarts too. Click the **×** on the port to stop.
 
+### A factory on a Lucebox
+
+A Lucebox runs its models under its own manager. Its gateway listens on port 8081, in front of the
+engine on port 8080. The gateway shares the GPU between the models and the image model, and asks for
+a key. A factory recognises a Lucebox by itself, from how the gateway refuses a request with no key.
+
+Until you save the key, the factory uses the engine on port 8080, as on any other computer. To
+connect it, an admin does this once:
+
+1. Open the factory's page. Beside **Connect Its Lucebox**, click **Connect…**.
+2. Click **Open Lucebox Panel**. The panel is on port 7744 of the Lucebox. Some networks don't reach
+   that port, Tailscale included. Then run `ssh -N -L 7744:127.0.0.1:7744 you@your-lucebox` and open
+   `http://localhost:7744/#apps`.
+3. In the panel, open **Advanced options › Private API** and copy the API key. Only an owner of the
+   Lucebox sees the key.
+4. Paste it into the key field of port 8081, and click **Save Key**. A key that the Lucebox refuses
+   is not saved.
+
+From then on:
+
+- **Only the gateway.** The models come from the gateway, one row each. A chat that used a model on
+  port 8080 goes on through the gateway, with its conversation. While the gateway is down, work waits
+  and says so. It does not go back to port 8080. To disconnect, click the **×** on port 8081.
+- **Only what runs now.** People start, stop and change models in the Lucebox panel, never in
+  Beluga. When a model stops, the chat gets the reason from the Lucebox and the models that run. Pick
+  one of them to go on.
+- **Its own limits.** Claude Code gets the model's context window, and an output of at most a quarter
+  of it (32,768 tokens at most), as the Lucebox gives to the agents it starts. A different output
+  limit set in the panel is not read.
+- **The cloud.** With Cloud help or Lucebox Mix on, the list also has cloud models. They are greyed
+  and say why. Claude Code's work stays on the Lucebox. Work of Codex and OpenCode may go to the
+  cloud, and the model's row says so.
+- **The key** stays on the factory. Claude Code gets a token of Beluga's bridge, never the key.
+
 **On your Mac.** A factory you're in offers its models on your Mac too, on by default. Pick one under
 **Local model** in the agent box, the same as any model: *Lucebox · Qwen3.8 Flash Next*. Your
 requests go to the factory over Beluga's own link. No port is opened on the factory, and you don't
@@ -197,6 +231,12 @@ tokens. Beluga keeps the start of the prompt the same from one message to the ne
   conversation's first message, so it changed the first bytes of every new conversation. Runs on an
   endpoint set `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, and the translator drops the block if it still
   comes. Only Anthropic's API reads it.
+- Claude Code names the chat's folder and its memory's path near the start of the system prompt, and
+  many models read the tools after it. So a new chat reused almost nothing: on a Lucebox, 777 of
+  about 14,340 tokens, and the first answer waited 30 to 46 seconds. Runs on an endpoint use Claude
+  Code's `excludeDynamicSections`, which moves these to the first message. Beluga sends the chat's
+  own address with the first message too. A new chat then reuses the system prompt and the tools.
+  This does not apply to a run in the agent's terminal.
 - The translator writes the system prompt, the tools and the earlier messages the same way each time.
   Only the new turn is new.
 

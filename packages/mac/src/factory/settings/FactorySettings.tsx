@@ -60,6 +60,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
   const admin = factory.you.role === 'admin';
   const [inviting, setInviting] = useState(false);
   const [sheet, setSheet] = useState<FactorySheet>();
+  const toConnect = factory.modelServers?.some((x) => x.lucebox && !x.hasKey) ?? false;
   const [leaving, setLeaving] = useState(false);
   const lock = lockLine(factory.lock, day);
   const leave = (): void => {
@@ -153,6 +154,11 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
           ) : (
             <Row label="None Yet" detail="Work there runs with an account above." />
           )}
+          {toConnect ? (
+            <Row label="Connect Its Lucebox" detail={`${factory.name} runs on a Lucebox. With its API key, work goes through Lucebox’s own entrance.`}>
+              <Button onClick={() => setSheet('runners')}>Connect…</Button>
+            </Row>
+          ) : null}
           <Row label="Add a Local Model" detail="What anyone’s work there can run with besides an account.">
             <Button onClick={() => setSheet('runners')}>Add…</Button>
           </Row>

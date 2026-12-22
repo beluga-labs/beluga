@@ -108,4 +108,26 @@ describe.skipIf(!bin)('a local model’s requests, for real', () => {
     expect(JSON.stringify(b!.messages.slice(a!.messages.length))).toContain('second message');
     expect(JSON.stringify(log[0]!.body.system)).toBe(JSON.stringify(log[1]!.body.system));
   }, 120_000);
+
+  it('a second new chat, in another folder, sends the same system prompt and tools, so a prefix cache reuses them', async () => {
+    const target = { label: 'Lucebox', baseUrl: `http://127.0.0.1:${port}`, model: 'qwen3.8-flash-next' };
+    const from = log.length;
+    for (const name of ['chat-one', 'chat-two']) {
+      const cwd = path.join(root, name);
+      mkdirSync(cwd, { recursive: true });
+      const backend = localRuntime(() => target).create({ cwd, autoEdit: true, additionalDirectories: [], bridge: room, executablePath: bin! });
+      await backend.run(input(`hello from ${name}`, undefined, () => undefined, { localTarget: target, chatLink: { owner: 'a'.repeat(32), channel: `ws:${name}` }, place: { cwd, additionalDirectories: [], autoEdit: true, onSession: () => undefined } }));
+    }
+    const [a, b] = log.slice(from).map((r) => toOpenAIRequest(r.body as never) as { messages: Array<{ content: unknown }>; tools: unknown });
+    // As a chat template writes it: the system prompt, the tools, then the conversation.
+    const shared = [JSON.stringify(a!.messages[0]), JSON.stringify(a!.tools)].join('').length;
+    const text = (r: typeof a): string => [JSON.stringify(r!.messages[0]), JSON.stringify(r!.tools), JSON.stringify(r!.messages.slice(1))].join('');
+    const [x, y] = [text(a), text(b)];
+    let same = 0;
+    while (same < x.length && x[same] === y[same]) same++;
+    expect(Math.min(same, shared) / shared).toBeGreaterThan(0.8);
+    // What differs is still said, with the first message.
+    expect(JSON.stringify(b!.messages.slice(1))).toContain('ws:chat-two');
+    expect(JSON.stringify(b!.messages.slice(1))).toContain(path.join(root, 'chat-two').replaceAll('\\', '\\\\'));
+  }, 120_000);
 });
