@@ -351,7 +351,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.env.always` | ✓ Settings › Your Computers › Env files sent without asking |
 | `machines.env.forget` | ✓ Settings › Your Computers › Env files sent without asking › Ask Again |
 | `machines.typed` | – the message box: tells this computer which words you typed, before they go to a factory |
-| `machines.factoryAsks.always` | ✓ Settings › Your Computers › What factories take without asking |
+| `machines.factoryAsks.always` | ✓ Settings › Your Computers › What factories take without asking (projects, commands, tools) |
 | `machines.factoryAsks.forget` | ✓ Settings › Your Computers › What factories take without asking › Ask Again |
 | `companion.phone.use` | ✓ Settings › Phone › Let your agent use this phone: Off · Ask each time · Use · Full (BLG-150) |
 | `companion.phone.pairAdb` | ✓ Settings › Phone › Connect, once the phone shows a Wireless-debugging pairing code (runs `adb pair`) |

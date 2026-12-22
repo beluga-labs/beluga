@@ -13,7 +13,8 @@ import type { AgentRunInput } from './types.js';
  *    task, with short descriptions. Members pick up and work board tasks on a factory; same on your Mac.
  *  - By place (BLG-1644): on this Mac, your Mac's and your phone's tools stay (they're here); on a
  *    factory (a run given its endpoint whole, factory/local-run.ts) they go: it has no Mac, phone or screen.
- *  - Not: Claude in Chrome, your own MCP servers and connectors (Slack, Figma…),
+ *  - Not: Claude in Chrome, your own MCP servers and connectors (Slack, Figma…; on a factory, user_computer
+ *    finds and calls the member's one at a time, BLG-1703),
  *    sentinels and dashboards, the board's admin tools and long task brief, threads, other chats, call notes, shares, previews, views,
  *    and the briefs about them (graphs, views, orchestrating, the project's setup).
  * An endpoint set to Full tools (Settings › Local models) gets everything a run on Claude gets.

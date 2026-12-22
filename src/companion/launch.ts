@@ -4,6 +4,7 @@ import { slackOf } from '../core/slack/launch.js';
 import { oneYouHere } from '../machines/one-you-phone.js';
 import { BringCourier } from '../machines/bring-courier.js';
 import { mentionedProjects, taggedHere } from '../machines/bring-mentioned.js';
+import { chromeOffByFlags } from '../agent/chrome.js';
 import { FactoryAsks, attachFactoryAsks } from '../machines/factory-asks.js';
 import { FactoryChats, TypedWords, attachTypedWords } from '../machines/factory-chats.js';
 import { mentionedPlaces } from '../machines/mentioned-places.js';
@@ -335,6 +336,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       const answer = await opts.session.host.askForFactory(card, signal);
       return answer === 'always' ? 'yes' : answer;
     },
+    tools: () => opts.session.backend?.ownTools,
+    chrome: () => !chromeOffByFlags(opts.store.getState().prefs.claudeArgs),
     file: path.join(dir, 'factory-asks.json'),
     ...(opts.log ? { log: opts.log } : {}),
   });

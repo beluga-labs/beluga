@@ -579,8 +579,8 @@ mention does not move the chat. To move it, ask the agent, or use **Continue On*
 ### What its agent can ask of your computer
 
 An agent on the factory works there, but it can ask your computer for what it needs. It has one tool
-for this, `user_computer`. It can list your projects, read a file or list a folder, and run a command
-in a project's folder. The request comes back over the link your app keeps to the factory. **Your
+for this, `user_computer`. It can list your projects, read a file or list a folder, run a command
+in a project's folder, and use your own tools (Slack, Figma, your Chrome). The request comes back over the link your app keeps to the factory. **Your
 computer decides each request.** It does not trust what the factory says about the chat or about what
 you mentioned: it checks its own record of what you sent from there.
 
@@ -591,6 +591,9 @@ you mentioned: it checks its own record of what you sent from there.
 | A file there that looks like it holds a secret (`secrets.yml`, `terraform.tfvars`, a password written in it) | You are asked, each time |
 | Any other file or folder | You are asked. The card shows the exact path, and where a link leads |
 | Any command | You are asked. The card shows the exact command |
+| The names of your tools, and how to call them | Sent |
+| A call of one of your tools | You are asked. The card shows the tool and its exact input |
+| Your Chrome | You are asked once for each message of yours |
 | SSH keys, sign-ins, `.env` files, git's own files, Beluga's folder | Never sent, and you are not asked |
 
 - **Which chats.** Only a chat you wrote in from that computer, up to 12 hours after your last message
@@ -608,6 +611,7 @@ you mentioned: it checks its own record of what you sent from there.
   for one factory. The command still runs what your project says it runs: `npm test` runs the test
   script in your folder. Take an Always back in **Settings › Your Computers › What factories take
   without asking**.
+- **Your own tools.** See [Use your own tools there](#use-your-own-tools-there).
 - **A file outside your projects** has no Always. You are asked each time.
 - **Where the card shows.** In the chat's page on the factory, in your own chats, and in **Needs You**
   on your phone. If you do not answer in 5 minutes, the agent goes on without it. If you decline, the
@@ -625,6 +629,34 @@ names a key, a sign-in or a `.env` file, but it can not know what a program does
 `grep -r password .` also reads `.env` files. Read the card first.
 
 Both your computer and the factory need a Beluga version that has this.
+
+### Use your own tools there
+
+Ask an agent on the factory to "post this in Slack" or "look at my Figma file". It searches the tools
+of your MCP servers, your claude.ai connectors and your Chrome, then calls the one it needs. **The call
+runs on your computer**, through your own Claude Code. Your sign-ins stay there: the factory gets the
+answer, never a token.
+
+- **Always your own account.** Each member's turn reaches only that member's computer. If two members
+  write in one chat, each turn uses the Slack account of the member who started it. A schedule, a
+  sentinel or another member's turn gets none of your tools.
+- **You allow each call.** The card shows the tool and exactly what it is given. **Always** is there
+  only for a tool that its server says only reads. It covers that tool, whatever it is asked for, for
+  that one factory. If you set that server up in another way, you are asked again. A tool that sends or
+  changes something asks each time. On your phone, you open the card and read all of it before you allow.
+- **After Stop**, no new call starts. A call that already runs can not be taken back.
+- **Your Chrome.** One Allow covers the rest of that message's work, for an hour at most. The agent can
+  open web pages, read them, click and type, signed in as you. It can not run JavaScript, read the
+  network log or the console, upload a file, or open a page that is not http or https.
+- **Which servers.** The ones you set up for everywhere, your plugins' servers, and the ones of a
+  project you typed with @ in that chat. A server that needs a sign-in is named to the agent, and you
+  sign in on your computer.
+- **Answers are text**, 64 KB at most. Pictures, also screenshots of Chrome, are left out. Known keys and
+  tokens in an answer are left out too.
+- **What you need.** Claude Code on your computer, signed in. The search opens Claude Code there for a
+  short time, and uses none of your plan: no model runs.
+
+The answer of a tool stays in the chat on the factory, so everyone who can open the chat can read it.
 
 ### Ready to pick up
 
