@@ -34,6 +34,11 @@ export interface ContinueOnInput {
   readonly onStep?: (words: string) => void;
   /** Its agent is at work and the move waits for its turn (each time it checks). */
   readonly onWaiting?: () => void;
+  /**
+   * The new one is there, whole, and the old one not archived yet: the screen goes to it now. Shown
+   * only after, the old one's page would first fall back to another page (BLG-1726).
+   */
+  readonly onLanded?: (made: string) => Promise<void> | void;
   readonly waitMs?: number;
   readonly pollMs?: number;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -69,6 +74,7 @@ export async function continueOn(input: ContinueOnInput): Promise<string> {
   }
   say(`Archiving it on ${fromPlace.name}…`);
   try {
+    await input.onLanded?.(made);
     await from.call('workspaces.moveDone', id, toPlace.name);
   } catch (err) {
     await takeBack(to, landed);

@@ -67,6 +67,8 @@ export interface ContinueHereInput extends Omit<ContinueThereInput, 'arrive' | '
   readonly thereName: string;
   /** This computer, where it goes. */
   readonly hereName: string;
+  /** It is here, and the one there not archived yet (move.ts). */
+  readonly onLanded?: (made: string) => Promise<void> | void;
 }
 
 export function continueHere(input: ContinueHereInput): Promise<string> {
@@ -80,6 +82,7 @@ export function continueHere(input: ContinueHereInput): Promise<string> {
     wait: true,
     projectThere: (project) => readyThere(input.local, input.hereName, project, sleep, input.pollMs ?? READY_POLL_MS),
     ...(input.onStep ? { onStep: input.onStep } : {}),
+    ...(input.onLanded ? { onLanded: input.onLanded } : {}),
     ...(input.pollMs ? { pollMs: input.pollMs } : {}),
     ...(input.waitMs ? { waitMs: input.waitMs } : {}),
     sleep,

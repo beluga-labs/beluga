@@ -136,4 +136,4 @@ export class OptimisticActions {
 }
 
 /** The factory screen's methods the helper takes (the rest go straight through). */
-export const SCREEN_ACTIONS: ReadonlySet<string> = new Set(['workspaces.archive', 'workspaces.remove', 'workspaces.movePack', 'session.stopAgent', 'workspaces.startWorktree', 'board.start']);
+export const SCREEN_ACTIONS: ReadonlySet<string> = new Set(['workspaces.archive', 'workspaces.remove', 'workspaces.moveDone', 'session.stopAgent', 'workspaces.startWorktree', 'board.start']);

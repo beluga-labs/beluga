@@ -74,7 +74,7 @@ describe('the optimistic helper', () => {
     expect(changeOf('factory.claim', [fid, { kind: 'chat', id: 'c1' }], 'me')).toEqual({ kind: 'access', id: 'c1', access: 'claimed' });
     expect(changeOf('workspaces.remove', ['wt-1'], 'me')).toEqual({ kind: 'drop', id: 'wt-1' });
     expect(changeOf('workspaces.archive', ['wt-1'], 'me')).toEqual({ kind: 'drop', id: 'wt-1' });
-    expect(changeOf('workspaces.movePack', ['wt-1', { to: 'x' }], 'me')).toEqual({ kind: 'drop', id: 'wt-1' });
+    expect(changeOf('workspaces.moveDone', ['wt-1', 'x'], 'me')).toEqual({ kind: 'drop', id: 'wt-1' });
     expect(changeOf('factory.knock', [fid, { kind: 'chat', id: 'c1' }], 'me')).toEqual({ kind: 'none', id: 'c1' });
   });
 });
