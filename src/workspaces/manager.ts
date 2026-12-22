@@ -17,6 +17,8 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { findProjects, isMainCheckout, isPlasticProject } from './discovery.js';
 import * as g from './git.js';
+import { type LostFolder, type LostWhere, lostFolders, stillLost } from './lost-folders.js';
+import { KEPT_ASKED } from './put-away.js';
 import { type FolderMove, type MoveSteps, moveFolder, moveTmpOf, settleMove } from './folder-move.js';
 import { moveGitOut, setUpSideGit } from './side-git.js';
 import { mergedPrAtHead, prFromCommits } from './pr.js';
@@ -25,7 +27,7 @@ import { type EnvChange, type PlasticEnv, applyEnvChanges, copyEnvFiles, envChan
 import { WorkspaceStore } from './store.js';
 import { migrateMainConversations, repairChatTitles } from './main-migration.js';
 import { within } from './bounded-run.js';
-import { type LeavePreview, NOTHING_OPEN, closeLeftovers, openIn } from './leftovers.js';
+import { type LeavePreview, NOTHING_OPEN, closeLeftovers, openIn, inUse } from './leftovers.js';
 import { applySnapshot, dropSnapshots, forkRef, snapshot, snapshotBase } from './snapshots.js';
 import { archivedChanges, type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, samePath, sweepArchivedLeftovers, sweepPartialArchives } from './archive.js';
 import { worktreeOrigin } from './origin.js';
@@ -2154,7 +2156,7 @@ export class WorkspaceManager {
     else if (ws.kind === 'worktree') await copyEnvFiles(ws.projectRoot, ws.path);
     // Active again in OpenCode too, when Beluga archived it there (below, once it's back here).
     const inOpenCode = Boolean(this.records.find((r) => r.id === id)?.inOpenCode);
-    this.patchRecord(id, { archived: false, archive: undefined, branchRemoved: undefined, inOpenCode: inOpenCode ? 'restoring' : undefined, ...(branch !== ws.branch ? { branch } : {}), ...(gone?.newest && baseCs !== undefined ? { plasticTask: { ...ws.plasticTask!, baseCs } } : {}) });
+    this.patchRecord(id, { archived: false, archive: undefined, putAway: undefined, branchRemoved: undefined, inOpenCode: inOpenCode ? 'restoring' : undefined, ...(branch !== ws.branch ? { branch } : {}), ...(gone?.newest && baseCs !== undefined ? { plasticTask: { ...ws.plasticTask!, baseCs } } : {}) });
     await this.refresh();
     if (inOpenCode) void this.restoreInOpenCode(id);
     return manifest;
@@ -2492,6 +2494,42 @@ export class WorkspaceManager {
   markKept(id: string, why: string | undefined): void {
     this.require(id);
     this.patchRecord(id, { kept: why ? { why, at: Date.now() } : undefined });
+  }
+
+  /** Keep: Beluga never puts it away by itself. Off takes back a Keep asked any way. */
+  setStay(id: string, on: boolean): void {
+    const ws = this.require(id);
+    if (ws.kind !== 'worktree') throw new WorkspaceError('Only a worktree can be kept');
+    this.patchRecord(id, { stay: on ? { at: Date.now() } : undefined, ...(on || ws.kept?.why !== KEPT_ASKED ? {} : { kept: undefined }) });
+  }
+
+  /** Beluga archived it by itself, and why. */
+  markPutAway(id: string, why: string): void {
+    this.patchRecord(id, { putAway: { why, at: Date.now() } });
+  }
+
+  private get lostWhere(): LostWhere {
+    const listed = this.projects.flatMap((p) => p.workspaces.map((w) => w.path));
+    const making = [...this.claimed].filter((c) => path.isAbsolute(c) && !c.includes('\n'));
+    return { worktrees: this.store.workspacesDir, chats: this.chatsDir, known: [...this.records.map((r) => r.path), ...listed, ...making] };
+  }
+
+  /** Folders of deleted or half-made worktrees and chats that nothing knows any more (lost-folders.ts). */
+  async lostFolders(): Promise<LostFolder[]> {
+    // An unreadable workspaces.json reads as no records: then every folder would look lost.
+    return this.records.length ? lostFolders(this.lostWhere) : [];
+  }
+
+  /** Remove those of `asked` that are still lost and that nothing works in. → how many went. */
+  async removeLostFolders(asked: readonly string[]): Promise<number> {
+    let gone = 0;
+    if (!this.records.length) return gone;
+    for (const dir of await stillLost(this.lostWhere, asked)) {
+      if (await inUse(dir)) continue;
+      await deleteFolderInBackground(dir);
+      gone++;
+    }
+    return gone;
   }
 
   /** Continued on another computer of yours (BLG-808): said on it, in the Archive. */

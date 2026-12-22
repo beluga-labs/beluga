@@ -200,7 +200,12 @@ request, when it was last active, and its size.
 
 - **Ready to Clean Up** holds the ones you can put away: merged, with nothing new, or quiet for two
   weeks with nothing that is only there.
-- **Kept** holds the old ones that stay, and says why.
+- **Kept** holds the old ones that stay, and says why. **Keep** on a row (right-click) makes cleanup leave it
+  alone, and **Stop Keeping** takes that back.
+- When cleanup archived something this week, a line at the top says how many. Each one says why under
+  **Archived**, where you can restore it.
+- A line under the list counts leftover folders: those of deleted worktrees and chats that nothing uses,
+  with no git in them. **Remove…** names them first. On a factory, only admins see it.
 - You can archive, restore or delete your own, and those you were let in to. An admin can do it for all.
 
 ### The factory's page

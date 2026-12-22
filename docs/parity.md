@@ -444,6 +444,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.deleteLoss` | ✓ each Delete dialog names the threads that would lose work, uncommitted files (an archived one's too) and commits pushed nowhere, or says that Beluga could not check one |
 | `workspaces.leavePreview` | ✓ the Delete and Archive dialogs list what closes with it: servers (their ports open at a click), Docker containers, other processes and terminals |
 | `workspaces.freeSpace` | ✓ Free Up Space on a worktree: clears its dependencies, builds and caches |
+| `workspaces.setStay` | ✓ Keep / Stop Keeping on a row of the Worktrees page: Beluga never puts a kept one away by itself |
+| `workspaces.lostFolders` | ✓ Worktrees page: the line under the list about folders that no project or chat knows (on a factory, admins) |
+| `workspaces.removeLostFolders` | ✓ that line's Remove…, after it names them (each is checked again first) |
 | `workspaces.takeTurn` | ✓ A task waiting for its turn in the main folder: the banner above its message box › Take It Now (BLG-1068) |
 | `workspaces.giveTurnBack` | ✓ The task holding the main folder: the banner above its message box › Give It Back (BLG-1068) |
 | `workspaces.fillIn` | ✓ Inspector › Copy › Bring Them In, on a code-only worktree: the folders it left out come in (BLG-1063); on a code-only Plastic task, the art comes in |

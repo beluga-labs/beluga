@@ -14,6 +14,8 @@ export interface GitReading {
   readonly unpushed: boolean;
 }
 
+/** The `kept` mark of a run_on_place copy you asked to keep. */
+export const KEPT_ASKED = 'you kept it';
 export const UNREADABLE = 'Beluga couldn’t read its git state';
 export const NOT_COMMITTED = 'it has changes not committed';
 export const NOT_PUSHED = 'it has commits not pushed';

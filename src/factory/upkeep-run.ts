@@ -22,6 +22,7 @@ import { checkDevice, lockHealth, readDevice } from './lock-check.js';
 
 const PROBE_MS = 4_000;
 const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 
 /** A model server answers when it gives any HTTP answer at all (a 404 too): it is up. */
 async function answers(url: string): Promise<boolean> {
@@ -54,6 +55,7 @@ export interface CleanupWorkspaces {
   /** `auto`: refused while something under it works or needs you. */
   archive(id: string, force?: boolean, opts?: { readonly quiet?: boolean; readonly auto?: boolean }): Promise<boolean>;
   deleteLoss(id: string): Promise<DeleteLoss>;
+  readonly manager: { markPutAway(id: string, why: string): void };
 }
 
 export interface CleanupDeps {
@@ -99,9 +101,15 @@ function factsOf(state: DomainState, w: Workspace, queued: ReadonlySet<string>, 
     lastAt: Math.max(folderAt, ...both.map((x) => Math.max(x.usage?.lastAt ?? 0, x.createdAt))),
     busy: Boolean(w.pending) || both.some(works),
     prOpen: state.prs[w.id]?.state === 'OPEN',
-    keepAsked: w.kept?.why === KEPT_ASKED,
+    keepAsked: Boolean(w.stay) || w.kept?.why === KEPT_ASKED,
     outside: Boolean(w.external),
   };
+}
+
+/** Why it went, for its row under Archived. */
+function putAwayWhy(state: DomainState, w: Workspace, days: number): string {
+  const what = state.prs[w.id]?.state === 'MERGED' ? 'merged' : w.status?.ahead === 0 ? 'nothing new on its branch' : 'nothing in it that is only there';
+  return `${what}, quiet for ${days} days`;
 }
 
 /** Said in the item's own conversation, where only who may see it reads it: never in the room, which every member reads. */
@@ -141,7 +149,10 @@ export async function cleanWorktrees(runs: Pick<FactoryRuns, 'queue' | 'ownerOf'
       archive: async (id) => {
         // Reading them all takes a while: work may have started in it since.
         const w = live().find((x) => x.id === id);
-        return w !== undefined && isDue(await facts(w), now, afterDays) && ctl.archive(id, false, { quiet: true, auto: true });
+        const f = w && (await facts(w));
+        if (!w || !f || !isDue(f, now, afterDays) || !(await ctl.archive(id, false, { quiet: true, auto: true }))) return false;
+        ctl.manager.markPutAway(id, putAwayWhy(deps.store.getState(), w, Math.floor((now - f.lastAt) / DAY_MS)));
+        return true;
       },
       removeScratch: async () => undefined,
       tellKept: (kept) => tellKept(deps, kept),

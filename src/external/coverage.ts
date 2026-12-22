@@ -26,6 +26,7 @@ const REASONS = {
     WEB_SESSION: 'A browser session can answer approvals and read secret values, which no agent does (BLG-244).',
     CONSENT: 'Usage statistics are the person\'s consent, given in Beluga itself: an answer no agent gives.',
     AFTER_DEPLOY: 'Archiving or deleting a worktree once its deploy passes is a person\'s pick, in its branch menu.',
+    KEEP_OR_REMOVE: 'What Beluga’s own cleanup leaves alone, and which lost folders go for good, is the person’s pick, on the Worktrees page.',
     TAKE_OVER: 'Take Over Here is the person’s own pick on the computer that runs the work, in its conversation.',
     RUN_NOW: 'Run now on a waiting test or build is the person’s pick, at the screen: it lets that run skip the queue.',
     MERGE_CHAT: 'Which older chat is a friend’s is the person’s own call, in that friend’s conversation menu (BLG-1480).',
@@ -97,7 +98,7 @@ const REASONS = {
 /** Each refusal's kind, by its words: tests/external-parity.test.ts holds every refused row to one. */
 export const REFUSAL_KIND: ReadonlyMap<string, RefusalKind> = new Map(Object.entries(REASONS).flatMap(([kind, reasons]) => Object.values(reasons).map((reason) => [reason, kind as RefusalKind] as const)));
 
-const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, HOLD_UPDATES } = REASONS.approval;
+const { APPROVALS, AUTOPILOT, WEB_SESSION, CONSENT, AFTER_DEPLOY, TAKE_OVER, RUN_NOW, MERGE_CHAT, HOLD_UPDATES, KEEP_OR_REMOVE } = REASONS.approval;
 const { GRANTS, CHROME, LOCAL_FILES, FACTORY_PEOPLE, FACTORY_UPKEEP, FACTORY_SLACK, FACTORY_SETUP, FACTORY_MAILBOX, FACTORY_START } = REASONS.grant;
 const { SECRET_VALUES, ENV_LIST, TEAM_ENV, FORK_SECRETS, TRACES, TURN, COMPUTER_SECRETS, FACTORY_RUNNERS } = REASONS.secret;
 const { PAIRING, SIGN_IN, COMPUTER_PAIRING, COPIED_INSTALL, DEVICE_LINK } = REASONS.sign_in;
@@ -212,6 +213,9 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.restore': 'covered',
   'workspaces.archivePlan': 'covered',
   'workspaces.freeSpace': 'covered',
+  'workspaces.setStay': { refused: KEEP_OR_REMOVE },
+  'workspaces.lostFolders': { refused: KEEP_OR_REMOVE },
+  'workspaces.removeLostFolders': { refused: KEEP_OR_REMOVE },
   'workspaces.fillIn': 'covered',
   'workspaces.takeTurn': 'covered',
   'workspaces.giveTurnBack': 'covered',

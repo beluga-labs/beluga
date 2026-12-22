@@ -13,6 +13,7 @@ import { useApp } from '../../lib/beluga.js';
 import { outsideLocation } from '../../layout/outside-model.js';
 import { agoText } from '../project/home-model.js';
 import { useMachine } from '../../lib/beluga.js';
+import { KEPT_ASKED } from '@beluga/workspaces/put-away.js';
 import { REASON } from '../usage/usage-model.js';
 import type { Whose } from './use-place.js';
 import { type MadeBy, type WorktreeRow, archivedText } from './worktrees-model.js';
@@ -28,6 +29,7 @@ export interface ItemActions {
   readonly free: (rows: readonly WorktreeRow[]) => void;
   readonly restore: (rows: readonly WorktreeRow[]) => void;
   readonly remove: (rows: readonly WorktreeRow[]) => void;
+  readonly keep: (row: WorktreeRow, on: boolean) => void;
 }
 
 /** Who made it, as a small tinted tag: Beluga's own, a sub-agent's (Claude's colour), or another tool's. */
@@ -131,9 +133,10 @@ function NameCell({ row }: { row: WorktreeRow }) {
               {plan}
             </span>
           ) : null}
+          {w.archived && w.putAway ? `Archived by Beluga: ${w.putAway.why} · ` : null}
           {[w.branch, where?.folder, row.facts?.chat ? `in “${row.facts.chat.name}”` : undefined].filter(Boolean).join(' · ') || w.path}
         </span>
-        {row.kept ? <span className={s.sub}>{row.kept === 'you kept it' ? 'Kept' : `Kept: ${row.kept}`}</span> : row.ready && !row.work.done ? <span className={s.sub}>{`Ready: ${REASON[row.ready].toLowerCase()}`}</span> : null}
+        {row.kept ? <span className={s.sub}>{row.kept === KEPT_ASKED ? 'Kept' : `Kept: ${row.kept}`}</span> : row.ready && !row.work.done ? <span className={s.sub}>{`Ready: ${REASON[row.ready].toLowerCase()}`}</span> : null}
       </span>
     </span>
   );
@@ -145,6 +148,7 @@ export function WorktreeItem({ row, plan, ticked, onTick, act, whose }: { row: W
   const machine = useMachine();
   const mayAct = whose?.mayAct ?? true;
   const w = row.ws;
+  const kept = row.kept === KEPT_ASKED;
   const open = (): void => actions.run({ type: 'open_ws', id: w.id });
   const parent = row.madeBy.kind === 'agent' ? row.madeBy.parentId : undefined;
   const items: ActionItem[] = [
@@ -153,6 +157,7 @@ export function WorktreeItem({ row, plan, ticked, onTick, act, whose }: { row: W
     // Its folder is on that computer: nothing here can show it.
     ...(machine ? [] : [{ label: revealLabel(), icon: 'folder' as const, onSelect: () => actions.run({ type: 'ws', id: w.id, action: 'finder' }) }]),
     { label: 'Remove Build Files…', icon: 'archive', separate: true, disabled: !mayAct || !plan?.dropBytes, hint: plan && !plan.dropBytes ? 'None to remove' : 'node_modules, builds and caches; your work stays', onSelect: () => act.free([row]) },
+    kept ? { label: 'Stop Keeping', icon: 'pin', separate: true, disabled: !mayAct, hint: 'Cleanup may archive it again', onSelect: () => act.keep(row, false) } : { label: 'Keep', icon: 'pin', separate: true, disabled: !mayAct, hint: 'Cleanup leaves it alone', onSelect: () => act.keep(row, true) },
     { label: 'Archive…', icon: 'archive', disabled: !mayAct, hint: mayAct ? 'Keeps your work; restore it any time' : `Only ${whose?.name ?? 'its owner'} or an admin can`, onSelect: () => act.archive([row]) },
     { label: 'Delete Permanently…', icon: 'x', danger: true, separate: true, disabled: !mayAct || Boolean(row.archiving), hint: row.madeBy.kind === 'beluga' ? 'The folder, its branch and the conversation' : 'The folder and the conversation; its branch stays', onSelect: () => act.remove([row]) },
   ];
