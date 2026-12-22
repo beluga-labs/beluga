@@ -846,7 +846,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   const projectEnv = new ProjectEnv(dir);
   // Its model servers, found by themselves, their keys kept with projects' variables (BLG-1642).
   const { ModelDiscovery } = await import('./model-discovery.js');
-  const discovery = new ModelDiscovery({ dir, keys: projectEnv }).start();
+  const discovery = new ModelDiscovery({ dir, keys: projectEnv, onChange: () => factoryChanged(session) }).start();
   const [{ EnvWaits }, { screenDoorOf }] = await Promise.all([import('./env-waits.js'), import('../machines/registry.js')]);
   const envWaits = new EnvWaits({
     name,

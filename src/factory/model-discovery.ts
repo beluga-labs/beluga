@@ -25,6 +25,8 @@ export const COMMON_PORTS: readonly number[] = [8000, 8080, 8081, 1234, 5000];
 /** How often the factory looks again. */
 export const DISCOVERY_EVERY_MS = 3 * 60_000;
 const PROBE_TIMEOUT_MS = 1500;
+/** A port that took the call and stayed silent (its server is busy, or the computer is) is asked again after these. */
+const AGAIN_MS: readonly number[] = [2_000, 5_000, 15_000, 30_000];
 const MAX_MODELS = 50;
 
 export type FetchLike = (url: string, init: { readonly headers: Record<string, string>; readonly signal: AbortSignal }) => Promise<{ readonly status: number; json(): Promise<unknown> }>;
@@ -44,8 +46,8 @@ const OpenAiModels = z.object({ data: z.array(z.object({ id: z.string().min(1).m
 
 const host = '127.0.0.1';
 
-/** Ask one port on loopback what it serves. Undefined: nothing there, or not a model server. */
-export async function probePort(port: number, opts: { readonly key?: string; readonly fetch?: FetchLike; readonly timeoutMs?: number; readonly ollamaPort?: number } = {}): Promise<Omit<ModelServer, 'hasKey' | 'named'> | undefined> {
+/** Ask one port on loopback what it serves. Undefined: nothing there, or not a model server. 'silent': no answer in time. */
+export async function probePort(port: number, opts: { readonly key?: string; readonly fetch?: FetchLike; readonly timeoutMs?: number; readonly ollamaPort?: number } = {}): Promise<Omit<ModelServer, 'hasKey' | 'named'> | 'silent' | undefined> {
   const kind = port === (opts.ollamaPort ?? OLLAMA_PORT) ? 'ollama' : 'openai';
   const url = kind === 'ollama' ? `http://${host}:${port}/api/tags` : `http://${host}:${port}/v1/models`;
   const fetcher = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);
@@ -60,7 +62,7 @@ export async function probePort(port: number, opts: { readonly key?: string; rea
     if (!names) return undefined;
     return { port, kind, models: [...new Set(names)].slice(0, MAX_MODELS), needsKey: false };
   } catch {
-    return undefined;
+    return ctl.signal.aborted ? 'silent' : undefined;
   } finally {
     clearTimeout(timer);
   }
@@ -88,6 +90,9 @@ export interface ModelDiscoveryDeps {
   readonly ports?: readonly number[];
   readonly ollamaPort?: number;
   readonly every?: number;
+  /** How long a port may take to answer, and the waits before a silent one is asked again (tests: short). */
+  readonly timeoutMs?: number;
+  readonly againMs?: readonly number[];
   /** Told when what was found changes. */
   readonly onChange?: () => void;
 }
@@ -120,6 +125,9 @@ function keyProxy(port: number, key: () => string | undefined): Promise<http.Ser
 export class ModelDiscovery {
   private found: readonly ModelServer[] = [];
   private timer: NodeJS.Timeout | undefined;
+  /** The early look for silent ports, and how many went without an answer. */
+  private again: NodeJS.Timeout | undefined;
+  private silentLooks = 0;
   private looking: Promise<readonly ModelServer[]> | undefined;
   private readonly proxies = new Map<number, Promise<http.Server>>();
 
@@ -156,6 +164,8 @@ export class ModelDiscovery {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    clearTimeout(this.again);
+    this.again = undefined;
     for (const p of this.proxies.values()) void p.then((s) => s.close(), () => undefined);
     this.proxies.clear();
   }
@@ -229,10 +239,16 @@ export class ModelDiscovery {
   private async look(): Promise<readonly ModelServer[]> {
     const named = this.named();
     const ports = [...new Set([...this.common(), ...named])].sort((a, b) => a - b);
+    let silent = false;
     const answers = await Promise.all(
       ports.map(async (port): Promise<ModelServer | undefined> => {
         const key = this.key(port);
-        const s = await probePort(port, { ...(key ? { key } : {}), ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}), ...(this.deps.ollamaPort ? { ollamaPort: this.deps.ollamaPort } : {}) });
+        const s = await probePort(port, { ...(key ? { key } : {}), ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}), ...(this.deps.ollamaPort ? { ollamaPort: this.deps.ollamaPort } : {}), ...(this.deps.timeoutMs ? { timeoutMs: this.deps.timeoutMs } : {}) });
+        // Busy, not gone: what it had stays (BLG-1724).
+        if (s === 'silent') {
+          silent = true;
+          return this.found.find((f) => f.port === port);
+        }
         return s ? { ...s, hasKey: Boolean(key), ...(named.includes(port) ? { named: true } : {}) } : undefined;
       }),
     );
@@ -240,6 +256,18 @@ export class ModelDiscovery {
     const changed = JSON.stringify(found) !== JSON.stringify(this.found);
     this.found = found;
     if (changed) this.deps.onChange?.();
+    this.lookAgain(silent);
     return found;
+  }
+
+  /** While it runs, a silent port doesn't wait for the usual look, a few minutes away. */
+  private lookAgain(silent: boolean): void {
+    clearTimeout(this.again);
+    this.again = undefined;
+    this.silentLooks = silent ? this.silentLooks + 1 : 0;
+    const wait = (this.deps.againMs ?? AGAIN_MS)[this.silentLooks - 1];
+    if (!this.timer || wait === undefined) return;
+    this.again = setTimeout(() => void this.refresh(), wait);
+    this.again.unref?.();
   }
 }
