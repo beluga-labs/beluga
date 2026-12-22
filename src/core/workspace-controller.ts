@@ -1584,6 +1584,7 @@ export class WorkspaceController {
   /** `id`: the id it gets (from newWorktreeId), else a fresh one. */
   /** `copy`: make it a full or an instant copy (unset: the project's choice, BLG-1051). */
   /** `failed`: told why it couldn't be made (the toast says it too). */
+  /** `resume`: a try before may have been cut short: what it made is taken (manager.takeHalfMade). */
   /**
    * Whether a new worktree in this project that comes with no When done pick goes Straight to main:
    * the project's own default, else Settings' (shared/when-done.ts). A pick always wins over it.
@@ -1593,7 +1594,7 @@ export class WorkspaceController {
     return landsByDefault(project, this.deps.store.getState().prefs.whenDone);
   }
 
-  async newWorktree(projectId: string, name: string, opts: { base?: string; quiet?: boolean; agent?: AgentRef; id?: string; thread?: ThreadRecord; land?: boolean; pending?: boolean; copy?: CopyKind; failed?: (why: string) => void } = {}): Promise<Workspace | undefined> {
+  async newWorktree(projectId: string, name: string, opts: { base?: string; quiet?: boolean; agent?: AgentRef; id?: string; thread?: ThreadRecord; land?: boolean; pending?: boolean; copy?: CopyKind; resume?: boolean; failed?: (why: string) => void } = {}): Promise<Workspace | undefined> {
     const project = this.deps.manager.list.find((p) => p.root !== '' && (p.id === projectId || p.root === projectId));
     const id = opts.id ?? this.deps.manager.newWorktreeId();
     if (project) {
@@ -1601,7 +1602,7 @@ export class WorkspaceController {
       this.publish();
       if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'workspace', id, tab: 'chat' } });
     }
-    const ws = await this.act("Couldn't create the worktree", () => this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.pending !== undefined ? { pendingMode: opts.pending } : {}), ...(opts.copy ? { copy: opts.copy } : {}), ...withAsker(this.askedFor(opts.thread)) }), undefined, { later: true, ...(opts.failed ? { failed: opts.failed } : {}) });
+    const ws = await this.act("Couldn't create the worktree", async () => (opts.resume ? await this.deps.manager.takeHalfMade(projectId, name, id, opts.base) : undefined) ?? this.deps.manager.createWorktree(projectId, name, opts.base, { id, ...(opts.agent ? { agent: opts.agent } : {}), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.land ? { landOnBase: true } : {}), ...(opts.pending !== undefined ? { pendingMode: opts.pending } : {}), ...(opts.copy ? { copy: opts.copy } : {}), ...withAsker(this.askedFor(opts.thread)) }), undefined, { later: true, ...(opts.failed ? { failed: opts.failed } : {}) });
     const shown = this.ahead.making.delete(id);
     this.publish();
     if (ws) {
