@@ -341,9 +341,11 @@ export interface Status {
    * A Plastic task in pending changes mode (plastic-pending.ts): of its `changed` files, `waiting`
    * aren't in the main folder yet, and `inMain` files it put there are still pending there.
    */
-  readonly pendingMode?: { readonly waiting: number; readonly inMain: number };
+  readonly pendingMode?: { readonly waiting: number; readonly inMain: number; /** A task in the main folder itself: its files that also hold the owner's own edits. */ readonly withOwner?: readonly string[] };
   /** Local changes that came along and are still as they came (B2-57, carried.ts): not counted in `changed`. Absent: none. */
   readonly carried?: number;
+  /** A Plastic task whose server didn't answer: `changed` is the folder's pending files only, the rest as last read (B22-50). */
+  readonly offline?: true;
 }
 
 /** Whether a branch's work is in a base, by (HEAD, base) commit: the answer never changes for the same two. */
@@ -677,6 +679,8 @@ export interface Review {
   readonly base: string;
   readonly commits: readonly { readonly hash: string; readonly subject: string }[];
   readonly files: readonly ChangedFile[];
+  /** Why the line counts are missing (a Plastic computer with no diff tool). */
+  readonly note?: string;
 }
 
 /** Everything that differs from `base`: commits plus committed, staged, unstaged and new files. */
@@ -771,7 +775,7 @@ export interface MergeOpts {
 
 export type MergeResult =
   /** `mainFolder`: a Plastic merge happens on the server; this says what the main folder did after it (`clash`: your own changes there stopped it). */
-  | { readonly ok: true; readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string; readonly clash?: true } }
+  | { readonly ok: true; readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string; readonly clash?: true; /** Your pending files there the update merged its changes into (still pending). */ readonly merged?: readonly string[]; readonly kept?: number } }
   /** `untracked`: the files are ones git doesn't track in the main folder, which the branch adds (merge-keep.ts). */
   | { readonly ok: false; readonly reason: 'dirty' | 'conflict'; readonly files: readonly string[]; readonly untracked?: boolean }
   | { readonly ok: false; readonly reason: 'wrong_branch'; readonly files: readonly string[]; readonly current: string; readonly expected: string };
@@ -936,7 +940,24 @@ export async function neededBranches(repo: string, branches: readonly string[], 
 export type CombineResult =
   | { readonly ok: true; readonly branch: string }
   /** `merging` conflicted: the merge is left in `dir` to fix (conflict markers in `files`). */
-  | { readonly ok: false; readonly branch: string; readonly dir: string; readonly merging: string; readonly files: readonly string[]; /** In a Plastic workspace (Beluga checks the fix in), not a git worktree. */ readonly plastic?: true };
+  | {
+      readonly ok: false;
+      readonly branch: string;
+      readonly dir: string;
+      readonly merging: string;
+      readonly files: readonly string[];
+      /** In a Plastic workspace (Beluga checks the fix in), not a git worktree. */
+      readonly plastic?: true;
+      /** Plastic: files that aren't text, changed on both sides, still without a side to keep (`branch`: what `branch` has, `merging`: what the merged branch has). Nothing was merged for them. */
+      readonly binary?: readonly CombineBinary[];
+    };
+
+/** A file that isn't text in a combine that stopped: each side's size and time (B22-60). */
+export interface CombineBinary {
+  readonly file: string;
+  readonly branch: { readonly size?: number; readonly at?: number };
+  readonly merging: { readonly size?: number; readonly at?: number };
+}
 
 /** A conflict marker line (git's, and Beluga's own for Plastic). */
 export const MARKER = /^(<{7}|>{7})( |$)|^={7}$/m;

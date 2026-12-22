@@ -20,7 +20,8 @@ import { canRunOn } from '@beluga/core/trust.js';
 import { menuSpec } from '@beluga/ui/menus.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Alert } from '../../components/Alert.js';
-import { Field, FormSheet, Popup, TextInput } from '../../components/FormSheet.js';
+import { Button } from '../../components/ui.js';
+import { Field, FormSheet, Popup, TextArea, TextInput } from '../../components/FormSheet.js';
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga, useMachine } from '../../lib/beluga.js';
 import { type NativeSheet, closeSheet, openSheet, useSheet } from '../../lib/sheets.js';
@@ -60,7 +61,12 @@ function ForkSheet({ wsId, close }: { wsId: string; close: () => void }) {
     <FormSheet
       title={`Fork “${ws.name}”`}
       icon="branch"
-      intro={`A new worktree that starts exactly where this one is: its ${ws.plasticTask ? 'changesets, pending changes' : 'commits, uncommitted changes'}, Scratch and conversation, so you can try another direction. This one stays as it is.`}
+      intro={
+        // A pending changes task's fork works in the same main folder: only the conversation goes with it.
+        ws.plasticTask?.pendingMode
+          ? 'A new task in your main folder with this conversation, so you can try another direction. The files stay with this one.'
+          : `A new worktree that starts exactly where this one is: its ${ws.plasticTask ? 'changesets, pending changes' : 'commits, uncommitted changes'}, Scratch and conversation, so you can try another direction. This one stays as it is.`
+      }
       submitLabel="Fork"
       canSubmit={Boolean(slug(name)) && !taken}
       onSubmit={() => {
@@ -276,7 +282,7 @@ function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'c
           sheet.run(family.told);
         },
       }}
-      {...(sheet.cancel ? { cancel: sheet.cancel } : {})}
+      {...(sheet.cancel !== undefined ? { cancel: sheet.cancel } : {})}
       onCancel={close}
     >
       {family.box}
@@ -293,23 +299,53 @@ function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string
   const api = useApi();
   const { client } = useBeluga();
   const name = useApp((st) => findWorkspace(st.projects, wsId)?.name ?? '');
-  const [comment, setComment] = useState(name);
+  const pending = useApp((st) => findWorkspace(st.projects, wsId)?.status?.pendingMode);
+  // B22-111: your own text from last time, else its agent's message, else the task's name. An agent's newer message is one press away.
+  const draft = useApp((st) => findWorkspace(st.projects, wsId)?.checkinDraft);
+  const [start] = useState(draft?.mine ?? draft?.agent ?? name);
+  const [comment, setComment] = useState(start);
+  const agents = draft?.newer && draft.agent && comment.trim() !== draft.agent ? draft.agent : undefined;
+  // What you typed stays with the task until it is checked in.
+  const keep = (): Promise<unknown> => (comment.trim() !== start.trim() ? api.workspaces.setCheckInDraft(wsId, comment) : Promise.resolve());
+  const count = pending?.inMain ? `the ${pending.inMain === 1 ? 'file' : `${pending.inMain} files`}` : 'the files';
+  const mixed = pending?.withOwner ?? [];
+  const named = mixed.slice(0, 3).map((rel) => rel.split('/').pop()).join(', ') + (mixed.length > 3 ? ` and ${mixed.length - 3} more` : '');
+  // Plastic checks in a whole file: your own edits in one the task changed (before or during its turn) go with it.
+  const yours = mixed.length ? ` ${named} also ${mixed.length === 1 ? 'has' : 'have'} your own edits: they are checked in too.` : '';
+  // The main folder is on an older changeset, not its branch (B22-58): as cm asks, the branch's newest is merged in first.
+  const head = useApp((st) => st.projects.find((p) => p.workspaces.some((w) => w.id === wsId))?.plastic);
+  const pinned = Boolean(head && !head.branch && head.atHead === false);
+  const short = shortBranch(into);
   return (
     <FormSheet
-      title={`Check In to ${shortBranch(into)}`}
+      title={`Check In to ${short}`}
       icon="commit"
-      intro="Checks in the files this task put in your main folder. Your other pending changes stay pending."
-      submitLabel="Check In"
+      intro={`${pinned ? `Your main folder is on cs:${head?.changeset}, an older changeset of ${into}. The newest ${into} is merged in first (your pending changes are kept), then ` : ''}${pinned ? 'it checks' : 'Checks'} in ${count} this task put in your main folder. Your other pending changes stay pending.${yours}`}
+      submitLabel={pinned ? `Merge the Newest ${short} In, Then Check In` : 'Check In'}
       canSubmit={Boolean(comment.trim())}
-      onCancel={close}
+      onCancel={() => {
+        void keep();
+        close();
+      }}
       onSubmit={() => {
         close();
         // The check-in takes cm a while: the branch control says Working… until it shows Checked in. One that didn't go opens the alert (the Mac shows no toasts).
-        void attemptStep(client, wsId, { id: 'checkin_pending', label: 'Check In…' }, () => api.workspaces.checkInPending(wsId, comment.trim()));
+        void attemptStep(client, wsId, { id: 'checkin_pending', label: 'Check In…' }, () => keep().then(() => api.workspaces.checkInPending(wsId, comment.trim(), pinned || undefined)));
       }}
     >
-      <Field label="Comment" htmlFor="checkin-comment">
-        <TextInput id="checkin-comment" value={comment} onChange={setComment} maxLength={2000} data-autofocus />
+      <Field
+        label="Comment"
+        htmlFor="checkin-comment"
+        aside={
+          agents ? (
+            <Button size="small" variant="quiet" icon="sparkles" onClick={() => setComment(agents)}>
+              Use the Agent’s Message
+            </Button>
+          ) : undefined
+        }
+      >
+        {/* Plastic keeps a comment's line breaks. */}
+        <TextArea id="checkin-comment" value={comment} onChange={setComment} maxLength={2000} rows={3} data-autofocus />
       </Field>
     </FormSheet>
   );

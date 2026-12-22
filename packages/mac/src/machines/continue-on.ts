@@ -2,6 +2,7 @@ import { type ContinueOnInput, continueOn } from '@beluga/machines/move.js';
 import { MoveAsk } from '@beluga/machines/move-plan.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import type { ActionItem } from '../components/SpecMenu.js';
+import { errorWords } from '@beluga/shared/step-failure.js';
 import { toast, useBeluga } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
 import { type MoveTarget, openMoved, useMoveTargets } from './move-targets.js';
@@ -29,26 +30,33 @@ export function useContinueOn(ws: Workspace | undefined, { busy = false }: { rea
   const moveRule = useOwnerWhy('move');
   const factories = useFactories();
   // A worktree or a chat, anywhere. A thread's chat goes with the chat that started it.
-  const movable = ws?.kind === 'worktree' ? Boolean(ws.branch) : ws?.kind === 'chat' && !ws.thread;
+  // A pending changes or Straight to P task has no branch of its own: its pending files go along as a shelve (docs/plastic.md › Sharing).
+  const movable = ws?.kind === 'worktree' ? Boolean(ws.branch || (ws.plasticTask && ws.base)) : ws?.kind === 'chat' && !ws.thread;
   if (!ws || where.none || !movable || ws.archived) return undefined;
   const name = ws.name;
   const goes = ws.kind === 'worktree' ? 'its branch, changes and conversation' : 'its conversation and files';
 
-  const go = async (target: MoveTarget, opts: { readonly wait?: boolean; readonly arrive?: ContinueOnInput['arrive'] }): Promise<void> => {
+  const go = async (target: MoveTarget, opts: { readonly wait?: boolean; readonly commit?: boolean; readonly arrive?: ContinueOnInput['arrive'] }): Promise<void> => {
     toast(home, opts.wait ? `${name} continues on ${target.place.name} once its agent’s turn ends` : `Continuing ${name} on ${target.place.name}…`, 'info');
     try {
       const to = await where.clientFor(target);
-      const made = await continueOn(continueOnInput(where, target, to, ws.id, (project) => where.projectOn(target, to, project, () => undefined), opts));
+      const made = await continueOn({
+        ...continueOnInput(where, target, to, ws.id, (project) => where.projectOn(target, to, project, () => undefined), opts),
+        hereAs: await where.hereAs(),
+        ...(opts.commit ? { commit: true } : {}),
+      });
       if (target.machine) noteStarted(target.machine.id, `ws:${made}`);
       toast(home, `${name} continues on ${target.place.name}, with ${goes}`, 'success');
       const page = { kind: 'workspace' as const, id: made, tab: 'chat' as const };
       openMoved(home, target.machine?.id, page);
     } catch (err) {
       if (err instanceof MoveAsk) {
-        openSheet({ kind: 'confirm', title: `Continue on ${target.place.name} once its turn ends?`, message: `Its agent is at work. It continues there as soon as this turn ends.`, confirm: 'Continue Then', run: () => void go(target, { ...opts, wait: true }) });
+        if (err.kind === 'checkin') openSheet({ kind: 'confirm', title: `Check in and continue on ${target.place.name}?`, message: err.message, confirm: 'Check In and Continue', run: () => void go(target, { ...opts, commit: true }) });
+        else openSheet({ kind: 'confirm', title: `Continue on ${target.place.name} once its turn ends?`, message: `Its agent is at work. It continues there as soon as this turn ends.`, confirm: 'Continue Then', run: () => void go(target, { ...opts, wait: true }) });
         return;
       }
-      toast(home, `Couldn’t continue ${name} on ${target.place.name}: ${err instanceof Error ? err.message : String(err)}. It stays here as it was.`, 'error');
+      // The Mac draws no toasts, so a failure opens the step-failed alert. Not attemptStep: this can wait a whole turn, and the worktree isn't busy meanwhile.
+      openSheet({ kind: 'step_failed', wsId: ws.id, step: 'continue_on', label: `Continue on ${target.place.name}`, error: `${errorWords(err)}. It stays here as it was.` });
     }
   };
 

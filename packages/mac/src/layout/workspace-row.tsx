@@ -26,6 +26,7 @@ import { slackRepliesItems } from '../lib/slack-replies.js';
 import { isPlanAction, runPlanAction } from '../lib/plan-task.js';
 import { ExtrasName, Row, type RowExtras } from './sidebar-parts.js';
 import type { RowColor } from '../lib/row-colors.js';
+import { sayFailed } from '../lib/step-attempt.js';
 import { triageItems } from './row-triage-actions.js';
 import { makingAs } from '../chat/CopyField.js';
 import { isInstant } from '@beluga/shared/worktree-copy.js';
@@ -96,7 +97,7 @@ function renameWorkspace(client: ReturnType<typeof useBeluga>['client'], ws: Wor
     },
     (err: unknown) => {
       settled();
-      toast(client, err instanceof Error ? err.message : `Cannot rename the ${what}`, 'error');
+      sayFailed(`Couldn’t rename the ${what}`, err);
     },
   );
 }

@@ -11,6 +11,7 @@ import { belugaCursor, belugaEvent, remembered } from '../src/core/sentinel/trig
 import { ghTrouble, lookGitHub, startGitHub, type GitHubCursor } from '../src/core/sentinel/triggers/github.js';
 import { Triggers } from '../src/core/sentinel/triggers/index.js';
 import { type PlasticCursor, branchChangesets, parseChangesets, plasticStep, startPlastic } from '../src/core/sentinel/triggers/plastic.js';
+import { madeByBeluga, noteOwnChangesets } from '../src/workspaces/plastic.js';
 import { NO_SENTRY_TOKEN, type SentryCursor, fetchSentry, parseSentryIssues, sentryStep, startSentry } from '../src/core/sentinel/triggers/sentry.js';
 import { NO_STRIPE, type StripeCursor, lookStripe, moneyText, startStripe } from '../src/core/sentinel/triggers/stripe.js';
 import { type FetchLike, MAX_BACKOFF_MS, TROUBLE_MS, type TriggerDeps, type TriggerEvent, startPolling } from '../src/core/sentinel/triggers/types.js';
@@ -378,6 +379,19 @@ describe('Plastic', () => {
     expect(asked[0]!.args.slice(0, 3)).toEqual(['find', 'changeset', "where branch='/main/task-1' order by changesetid desc limit 20"]);
   });
 
+  it('leaves out the changesets Beluga made in that repository, and still moves past them (B22-51)', () => {
+    // cm 11 ends the line with the mount (lab c run).
+    noteOwnChangesets('Checking in…\r\nCreated changeset cs:58@br:/main@Cloud Repositories/game@org@unity (mount:\'/\')\r\n');
+    noteOwnChangesets('Created changeset cs:60@br:/main@other@local\n'); // the same number in another repository is not ours here
+    // cm 11's merge-to names the branch without br: (B22-24 S4).
+    noteOwnChangesets('Created changeset cs:59@/main@Cloud Repositories/game@org@unity (mount:\'/\')\n');
+    const own = (id: number): boolean => madeByBeluga('Cloud Repositories/game@org@unity', id);
+    const s = plasticStep('/main', parseChangesets(out([60, 'ada', 'c'], [59, 'me', 'merge'], [58, 'me', 'beluga'], [57, 'bo', 'old'])), { changeset: 57 }, own);
+    expect(s.events.map((e) => (e.payload as { changeset: number }).changeset)).toEqual([60]);
+    expect(s.cursor).toEqual({ changeset: 60 });
+    expect(plasticStep('/main', parseChangesets(out([58, 'me', 'beluga'])), { changeset: 57 }, own)).toEqual({ events: [], cursor: { changeset: 58 } });
+  });
+
   it('watches the project’s own branch, and says so when the project isn’t on Plastic', async () => {
     const t = { kind: 'plastic' as const };
     vi.useFakeTimers();
@@ -395,6 +409,16 @@ describe('Plastic', () => {
       expect(asked).toEqual(["where branch='/dev' order by changesetid desc limit 20"]);
       expect(on.ctx.cursor()).toEqual({ changeset: 57 });
       stop();
+      // Beluga just started and the project isn't loaded yet (B22-17 lab run): tried again in minutes, never "isn’t on Plastic" for 10.
+      let loaded = false;
+      const early = context<PlasticCursor>(sentinel(t));
+      const stopEarly = startPlastic(t, early.ctx, { ...deps(true), plasticOf: () => { if (!loaded) throw new Error('Its project is still loading'); return { root: 'game', branch: '/dev' }; } });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(early.troubles.filter(Boolean)).toEqual([]);
+      loaded = true;
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(early.ctx.cursor()).toEqual({ changeset: 57 });
+      stopEarly();
     } finally {
       vi.useRealTimers();
     }

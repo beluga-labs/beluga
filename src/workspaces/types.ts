@@ -15,6 +15,8 @@ export interface PlasticLine {
   readonly branch?: string;
   /** The changeset the workspace has. */
   readonly changeset?: number;
+  /** On a changeset, not a branch: the branch that changeset was checked in on (cm find changeset), when cm says; '' when cm says none (deleted since). */
+  readonly changesetBranch?: string;
   /** false: the branch has newer changesets than the workspace (Update main brings them). */
   readonly atHead?: boolean;
   /** Commits on main that aren't checked in to Plastic yet. */
@@ -246,13 +248,32 @@ export interface WorkspaceRecord {
     /** A friend's task's branch it started from (Run Here: your agent on their task finds it again). */
     readonly from?: string;
     /**
-     * Pending changes mode (plastic-pending.ts): the task has no branch of its own (`branch` is unset,
-     * its folder is on `base`), nothing is checked in, and its work is copied into the main folder as
-     * pending changes when a turn ends. `laid`: what Beluga put there, per path, by hash. `checkedIn`:
-     * that work was checked in from the main folder and nothing new was done since.
+     * Pending changes mode (plastic-pending.ts): the task has no branch of its own (`branch` is unset)
+     * and nothing is checked in unless the owner asks. A task made now has no folder of its own: its
+     * `path` is the project's main folder, where its agent works on the owner's files (inMainFolder).
+     * `laid`: the task's files there, per path, by hash after its turn (GONE: it deleted the file).
+     * An older task (its own folder, legacy) copies its work in when a turn ends: `laid` is what Beluga
+     * put there. `checkedIn`: that work was checked in from the main folder and nothing new was done since.
      */
-    readonly pendingMode?: { readonly laid: Readonly<Record<string, string>>; readonly checkedIn?: true; /** The main folder's pending files its folder started with, each as it came (plastic-pending.ts bringPending): the owner's, not its work. */ readonly came?: Readonly<Record<string, string>> };
+    readonly pendingMode?: {
+      readonly laid: Readonly<Record<string, string>>;
+      readonly checkedIn?: true;
+      /** The main folder's pending files its folder started with, each as it came (plastic-pending.ts bringPending): the owner's, not its work. Legacy only. */
+      readonly came?: Readonly<Record<string, string>>;
+      /** In the main folder: what was pending there, by hash, as its turn began (mainSnapshot); unset between turns. */
+      readonly before?: Readonly<Record<string, string>>;
+      /** In the main folder, during a turn: the files its agent named, and when its shell commands ran (plastic-pending.ts TurnSteps). */
+      readonly wrote?: Readonly<Record<string, string>>;
+      readonly ran?: Readonly<Record<string, readonly number[]>>;
+      /** In the main folder: its files that also hold the owner's own pending edits (ownerEditsIn), so Check In… says it takes them too. */
+      readonly withOwner?: readonly string[];
+    };
   };
+  /**
+   * The check-in message for its work that isn't checked in yet (B22-111, plastic-pending.ts nextDraft): its agent's
+   * (`agent`), and the owner's own text from Check In… (`mine`); `newer`: the agent's came after it. A check-in clears it.
+   */
+  readonly checkinDraft?: CheckinDraft;
   /**
    * After its PR merged: archive or delete it once the deploy on merge commit `sha` passes (core/ci/after-deploy.ts).
    * A failed deploy keeps it, and says so in its chat.
@@ -287,6 +308,12 @@ export interface WorkspaceRecord {
    * checkout is no conversation of its own; opening it opens that chat, or the project's home.
    */
   readonly movedTo?: string;
+}
+
+export interface CheckinDraft {
+  readonly agent?: string;
+  readonly mine?: string;
+  readonly newer?: true;
 }
 
 export interface MergeWait {
@@ -332,6 +359,9 @@ export interface DeleteLoss {
   /** Those commits could not be checked against the remote (BLG-1315). */
   readonly unchecked?: true;
 }
+
+/** A pending changes task made since B22-41: no folder of its own, its agent works in the project's main folder itself. One with its own folder is an older one (legacy). */
+export const inMainFolder = (ws: Pick<WorkspaceRecord, 'path' | 'projectRoot' | 'plasticTask'>): boolean => Boolean(ws.plasticTask?.pendingMode) && ws.path === ws.projectRoot;
 
 /** A workspace as shown in the UI: record + live git status. */
 export interface Workspace extends WorkspaceRecord {

@@ -1,4 +1,6 @@
 import { actingVia, asActingAgent } from './acting-agent.js';
+import { writeLockGate } from '../workspaces/plastic-locks.js';
+import { runCm } from '../workspaces/plastic.js';
 import { type OrchestrateOpts, buildOrchestrateAppend, vetChatRun } from '../agent/orchestrate.js';
 import { isWorkChat } from '../shared/chat-work.js';
 import { randomUUID } from 'node:crypto';
@@ -624,7 +626,9 @@ export class AgentHost {
   }
 
   /** A step of a run, kept: a slow command's usual time goes with it, and its time is remembered (BLG-1378). */
-  private putStep(requestId: string, record: StepRecord, cwd: string | undefined): void {
+  private putStep(requestId: string, record: StepRecord, cwd: string | undefined, channel: string): void {
+    // Which files a main-folder task's agent wrote (B22-57); a stand-in controller may not keep them.
+    this.deps.workspaces?.noteStep?.(channel, record, cwd);
     this.steps.put(runKey(requestId), this.deps.commandTimes ? this.deps.commandTimes.observe(record, cwd) : record);
   }
 
@@ -1510,7 +1514,7 @@ export class AgentHost {
       model: this.modelNow(body.channel),
       context: this.recentChat(body.channel),
       onEvent: (kind, text) => emit(kind, text),
-      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd),
+      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd, body.channel),
       // Sent close behind another, Claude Code may answer both in one turn.
       onFolded: () => emit('done', STEERED_IN),
       onDone: (final) => {
@@ -1561,7 +1565,7 @@ export class AgentHost {
         read = true;
         emit(kind, text);
       },
-      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd),
+      onStep: (record) => this.putStep(body.requestId, record, lane.runCwd, body.channel),
       onStart: () => {
         read = true;
         settled();
@@ -2183,7 +2187,7 @@ export class AgentHost {
             else if (!controller.signal.aborted) openTools.delete(record.id);
             lastTool = record;
           }
-          this.putStep(body.requestId, record, place?.cwd);
+          this.putStep(body.requestId, record, place?.cwd, body.channel);
           if (night && record.tool && !record.parent && (record.status === 'done' || record.status === 'error')) {
             stopStuck(night.step({ tool: record.tool, ...(record.input ? { input: record.input } : {}), ok: record.status !== 'error', ...(record.output ? { output: record.output } : {}) }));
           }
@@ -2193,6 +2197,8 @@ export class AgentHost {
         onFileTouched: (abs) => this.announceAgentFocus(abs),
         // Unattended: what its night run didn't refuse runs without asking (as Full Autopilot).
         canUseTool: night ? async () => true : (toolName, input) => this.authorizeTool(external ?? from, requesterName, toolName, input, body.channel, place?.cwd),
+        // A Plastic task: a file someone else holds locked is refused before it's written, and a lockable one is checked out (B22-94).
+        ...(place?.plasticTask ? { beforeTool: writeLockGate(runCm, place.cwd, place.plasticTask.branch) } : {}),
         // Only your own Claude may ask for a .env file; for anyone else it stays refused.
         ...(yours ? { canUseSecret: (toolName: string, input: Record<string, unknown>) => this.authorizeSecret(toolName, input, body.channel, place?.cwd, external) } : {}),
         ...(lane.pastes ? { pastes: lane.pastes } : {}),

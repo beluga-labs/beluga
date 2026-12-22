@@ -1,4 +1,4 @@
-import { plasticMainPrompt, plasticSyncPrompt, syncForkPrompt, syncMainPrompt, syncWorktreePrompt } from '../agent/sync-main.js';
+import { plasticMainPrompt, plasticSolvePrompt, plasticSyncPrompt, syncForkPrompt, syncMainPrompt, syncWorktreePrompt } from '../agent/sync-main.js';
 import { createHash } from 'node:crypto';
 import { onPlastic } from './branch-state.js';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import { type ForkOf, type GhRunner, type GitHubInfo, type GitHubRepo, fetchFork
 import type { WorkspaceManager } from '../workspaces/manager.js';
 import { type PushMainOutcome, pushDefault, pushWords } from '../workspaces/push-main.js';
 import { type CmRunner, dropReviewWorkspace, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, requestPlasticReview, runCm } from '../workspaces/plastic.js';
-import { followBranch, headOf, updateMainFolder } from '../workspaces/plastic-tasks.js';
+import { followBranch, headOf } from '../workspaces/plastic-tasks.js';
 import * as sync from '../workspaces/sync.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
@@ -44,6 +44,8 @@ export interface MainSyncDeps {
   readonly merged?: (wsId: string) => void;
   /** A Plastic task went to a code review: its board tasks move to In Review. */
   readonly inReview?: (wsId: string) => void;
+  /** The board task a worktree does ("GM-1 Fix the HUD"): a Plastic review's title, so teammates know what it is. */
+  readonly taskLabel?: (wsId: string) => string | undefined;
   /** A Plastic main folder couldn't take a merged task's work by itself (a NeedsYou item), or it has it now (undefined). */
   readonly stuck?: (projectId: string, stuck?: MainStuck) => void;
   /** No agent works in this task now: a pending changes task's folder may catch up with its branch on a Check (B2-147). */
@@ -165,7 +167,11 @@ export class MainSync {
    */
   fetch(projectId: string, opts: { quiet?: boolean } = {}): Promise<FetchOutcome> {
     const busy = this.running.get(projectId);
-    if (busy) return busy;
+    if (busy) {
+      // A Plastic check runs a minute with many tasks: a Check pressed meanwhile reads now what moved since it began (quiet polls just wait).
+      if (!opts.quiet && this.project(projectId).plastic?.native) void this.recheckPlastic(projectId).catch(() => undefined);
+      return busy;
+    }
     const job = this.doFetch(projectId, opts).finally(() => this.running.delete(projectId));
     this.running.set(projectId, job);
     return job;
@@ -196,11 +202,21 @@ export class MainSync {
     return { ok: false, reason: result.reason, message: result.message };
   }
 
+  /** A Check during a running Plastic check (B22-92): the main folder's place, then the tasks whose branch moved since it began. */
+  private async recheckPlastic(projectId: string): Promise<void> {
+    await this.deps.manager.checkPlasticHead(projectId);
+    this.deps.publish();
+    const landed = await this.deps.manager.checkPlasticMoved(projectId);
+    for (const id of landed) this.deps.merged?.(id);
+    if (landed.length) await this.followLanded(this.project(projectId), landed).catch(() => undefined);
+    await this.deps.refresh();
+  }
+
   /** Plastic's "fetch": ask cm where the main folder stands (nothing changes on disk). */
   private async askPlastic(project: Project, opts: { quiet?: boolean }): Promise<FetchOutcome> {
     this.tried.set(project.id, this.now);
     // A Plastic-mode project: the main folder's place and every task's numbers (no git).
-    const native = project.plastic?.native ? await this.deps.manager.checkPlastic(project.id, this.deps.idle) : undefined;
+    const native = project.plastic?.native ? await this.deps.manager.checkPlastic(project.id, this.deps.idle, () => this.deps.publish()) : undefined;
     let error = native?.error;
     if (!native) {
       const { toCheckIn: _n, ...line } = await plasticStatus(project.root, project.sync?.branch ?? 'main', this.cm);
@@ -228,7 +244,11 @@ export class MainSync {
     if (this.exclusive.has(project.id) || this.deps.manager.turnLine(project.root).holder) return;
     const ws = this.deps.manager.find(landed[0]!);
     const came = landed.flatMap((id) => this.deps.manager.find(id)?.carried?.files ?? []);
-    const out = await this.alone(project.id, () => followBranch(this.cm, project.root, ws?.base ?? project.base, came));
+    // A cm that fails is a Needs You too (B22-105): swallowed, the main folder stayed behind and nothing said so.
+    const out = await this.alone(project.id, () => followBranch(this.cm, project.root, ws?.base ?? project.base, came)).catch((err: unknown) => ({
+      kind: 'failed' as const,
+      message: `The main folder couldn’t take ${ws?.name ?? 'a task'}’s merged work: ${err instanceof Error ? err.message : String(err)}`,
+    }));
     if (out.kind === 'updated') this.deps.toast(out.message, 'success');
     this.settle(project, ws?.name ?? 'a task', out);
   }
@@ -260,6 +280,7 @@ export class MainSync {
    */
   async requestReview(wsId: string): Promise<{ readonly ok: boolean; readonly message: string }> {
     const ws = this.deps.manager.find(wsId);
+    if (ws?.kind === 'worktree' && !ws.branch) return { ok: false, message: 'This task has no branch of its own (its work goes in the main folder as pending changes), so there is nothing to review in Plastic. Check its work in, or start the task on its own branch' };
     if (!ws?.branch || ws.kind !== 'worktree') return { ok: false, message: 'Only a worktree’s branch can go to a Plastic review' };
     const project = this.project(ws.projectId);
     if (!onPlastic(project)) return { ok: false, message: `${project.name} isn’t shared on Plastic` };
@@ -280,7 +301,7 @@ export class MainSync {
   /** A Plastic task's review: one `cm codereview` on its own branch; its board tasks move to In Review. */
   private async reviewTask(ws: Workspace): Promise<{ readonly ok: boolean; readonly message: string }> {
     try {
-      const { review, opened } = await this.deps.manager.reviewPlasticTask(ws.id, ws.name.replace(/-/g, ' '));
+      const { review, opened } = await this.deps.manager.reviewPlasticTask(ws.id, this.deps.taskLabel?.(ws.id) ?? ws.name.replace(/-/g, ' '));
       if (opened) this.deps.inReview?.(ws.id);
       await this.deps.refresh();
       const message = opened ? `Plastic review #${review.id} is open on ${review.branch}: every check-in there is in it` : `Plastic review #${review.id} already has every check-in on ${review.branch}`;
@@ -359,7 +380,7 @@ export class MainSync {
     const project = this.project(projectId);
     this.deps.manager.setFetchState(projectId, { fetching: true });
     this.deps.publish();
-    const outcome = await (project.plastic?.native ? updateMainFolder(this.cm, project.root) : onPlastic(project) ? plasticUpdate(project.root, project.base, project.plastic?.branch, this.cm) : sync.updateDefault(project.root, project.base, { carry: true })).catch((err: unknown): sync.UpdateOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
+    const outcome = await (project.plastic?.native ? this.updatePlasticMain(project) : onPlastic(project) ? plasticUpdate(project.root, project.base, project.plastic?.branch, this.cm) : sync.updateDefault(project.root, project.base, { carry: true })).catch((err: unknown): sync.UpdateOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
     this.tried.set(projectId, this.now);
     this.deps.manager.setFetchState(projectId, outcome.kind === 'fetch_failed' ? { fetchError: { reason: outcome.reason, message: outcome.message, at: this.now } } : {});
     // Plastic: where main stands now (at head after an update, unless someone checked in meanwhile).
@@ -376,9 +397,27 @@ export class MainSync {
     return outcome;
   }
 
+  /**
+   * Update from Plastic in a Plastic project's main folder (B22-81): the tasks working there keep their
+   * files (WorkspaceManager.updateMainWithTasks), and each one left with conflict markers gets its agent.
+   */
+  private async updatePlasticMain(project: Project): Promise<sync.UpdateOutcome> {
+    const out = await this.deps.manager.updateMainWithTasks(project.root);
+    const into = out.branch ?? project.base;
+    for (const t of out.tasks ?? []) {
+      if (!t.conflicts?.length) continue;
+      this.deps.toast(`${t.conflicts.slice(0, 3).join(', ')} changed in ${t.name} and on ${into} on the same lines: its agent is solving the conflict markers`, 'info');
+      this.deps.askClaude(plasticSolvePrompt({ branch: t.name, into, conflicts: t.conflicts, main: true }), `ws:${t.id}`);
+    }
+    const upstream = `Plastic ${out.branch ?? ''}`;
+    if (out.kind === 'updated') return { kind: 'updated', branch: into, upstream, commits: 0, message: out.message, ...(out.merged?.length ? { merged: out.merged } : {}), ...(out.conflicts?.length ? { marked: out.conflicts } : {}), ...(out.whole?.length ? { whole: out.whole } : {}) };
+    if (out.kind === 'up_to_date') return { kind: 'up_to_date', branch: into, upstream, ahead: 0 };
+    return { kind: 'failed', message: out.message };
+  }
+
   /** Say how an update went, for the outcomes that need no decision. */
   private report(outcome: sync.UpdateOutcome, extra = ''): void {
-    if (outcome.kind === 'updated') this.deps.toast(`${outcome.branch} is up to date${outcome.commits ? ` (${plural(outcome.commits, 'new commit')})` : ''}${outcome.carried?.length ? ' · your changes are back' : ''}${extra}`, 'success');
+    if (outcome.kind === 'updated') this.deps.toast(outcome.merged?.length && outcome.message ? `${outcome.message}${extra}` : `${outcome.branch} is up to date${outcome.commits ? ` (${plural(outcome.commits, 'new commit')})` : ''}${outcome.carried?.length ? ' · your changes are back' : ''}${extra}`, outcome.marked?.length ? 'info' : 'success');
     else if (outcome.kind === 'up_to_date') this.deps.toast(`${outcome.branch} is already up to date with ${outcome.upstream}${outcome.ahead ? ` (and ${outcome.ahead} ahead)` : ''}${extra}`, 'info');
     else if (outcome.kind === 'fetch_failed') this.deps.toast(outcome.message, outcome.reason === 'auth' ? 'warn' : 'error');
     else if (outcome.kind === 'no_upstream') this.deps.toast(`${outcome.branch} doesn’t track a remote branch, so there’s nothing to update from`, 'info');

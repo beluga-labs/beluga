@@ -9,6 +9,19 @@ import { CM_TEXT_DIFF } from './policy.js';
 import { SHELL_LIMIT_MS } from './runtime/types.js';
 
 /** A Plastic task: `cm diff` on a file opens a window, so the agent is told the text ways (B2-106). */
+/** A task whose work Beluga or the owner checks in (B22-111): its agent drafts that check-in's comment. */
+const checkinMessageLines = (into: string): string[] => [
+  'Every turn that changed files ends with one more step, even when you were asked to change nothing else (it changes no file): just before your',
+  'last answer, call mcp__beluga__set_checkin_message (load it with ToolSearch if it is not loaded yet) with the comment the check-in of this',
+  'task’s work gets. It says what changed and why, in the words of the work, not of this chat: a first line of about 70 characters, then a few',
+  `short lines when there is more than one change. Each call replaces the last, so it covers every change of this task not checked in yet (all`,
+  `files you made or changed since its last check-in), not only this turn's. Match the style of the last changesets on ${into}: read their`,
+  `comments once per task (\`cm find changeset "where branch='${into}' order by changesetid desc limit 5" --format="{comment}" --nototal\`) and`,
+  'write in their language. When they start with a task key (ABC-12), put this task’s key in front the same way if the request, the task’s name',
+  'or its board card gives one; never make one up.',
+  'A turn that changed no file does not call it.',
+];
+
 const CM_DIFF_LINE = `\`cm diff\` on a file or a revision opens a window nobody can close, so Beluga refuses it. To see a difference as text: ${CM_TEXT_DIFF}.`;
 
 /** `agent`: the agent this prompt is for ("You are kay's Codex"); default Claude, the runner's. */
@@ -260,7 +273,15 @@ export interface PlasticTaskPlace {
   readonly pending?: true;
   /** With `pending`: Straight to `into` with no branch of its own (B2-171): Beluga checks its work in on `into` when its turn ends. */
   readonly straight?: true;
+  /** With `pending`: no folder of its own (B22-41), it works in the owner's main folder itself, among the owner's pending changes. */
+  readonly mainFolder?: true;
+  /** A Unity project (ProjectSettings/ProjectVersion.txt): an asset's .meta file goes with it (B22-93). */
+  readonly unity?: true;
 }
+
+/** A Unity project's rule for its assets' .meta files (B22-93); Beluga refuses an unpaired `cm mv` or `cm rm` of an asset. */
+const unityLines = (task: PlasticTaskPlace): string[] =>
+  task.unity ? ['Unity project: an asset under Assets/ and its .meta file always go together. Move both (`cm mv A.cs B.cs && cm mv A.cs.meta B.cs.meta`), delete both, and check in both.'] : [];
 
 /**
  * A Plastic task's run: it checks in to its own branch at the end of every turn that changed files,
@@ -273,13 +294,33 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
       `You work in a Plastic SCM workspace of your own on ${task.into} itself: this task has no branch of its own. There is no git here: never run git.`,
       `Never check in yourself: when your turn ends, Beluga checks your changes in on ${task.into}. Beluga refuses \`cm checkin\`.`,
       'You may run cm status, diff, add, mv, rm, find, cat, log, history and ls (use `cm mv` and `cm rm` to move or delete a file Plastic has),',
-      'and `cm annotate <file>` (who changed each line), `cm fileinfo <file>` and `cm lock list` (run it before you edit a binary file).',
+      'and `cm annotate <file>` (who changed each line), `cm fileinfo <file>` and `cm lock list` (Beluga checks locks before each edit: it takes a lockable file’s lock for you and refuses a file a teammate holds).',
       CM_DIFF_LINE,
+      ...unityLines(task),
       'Beluga refuses every other cm command (switch, update, undo, merge, branches and the rest). To take a change back, edit the file back.',
       'Never write secrets into files here: everything pending in this folder is checked in.',
       'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
       ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),
       `Your last answer says the work is checked in on ${task.into} when your turn ends.`,
+      ...checkinMessageLines(task.into),
+    ].join('\n');
+  if (task.pending && task.mainFolder)
+    return [
+      '',
+      `You work in the owner’s own Plastic SCM main folder, on ${task.into}. There is no git here: never run git.`,
+      'It has the owner’s pending changes, the files they changed and haven’t checked in: those are theirs. Build on them as they are, and never',
+      'change them back. Files you change become this task’s; the owner checks them in when they choose.',
+      'Never check in: this task sends nothing to the Plastic server. Leave your changes as they are. Beluga refuses `cm checkin` and `cm undo`',
+      '(it would undo the owner’s work too): to take a change of yours back, edit the file back.',
+      'You may run cm status, diff, add, mv, rm, find, cat, log, history and ls (use `cm mv` and `cm rm` to move or delete a file Plastic has),',
+      'and `cm annotate <file>` (who changed each line), `cm fileinfo <file>` and `cm lock list` (Beluga checks locks before each edit: it takes a lockable file’s lock for you and refuses a file a teammate holds).',
+      CM_DIFF_LINE,
+      ...unityLines(task),
+      'Beluga refuses every other cm command (switch, update, merge, branches and the rest).',
+      'Never write secrets into files here.',
+      'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
+      `Your last answer says the work is pending changes in the main folder on ${task.into}, not checked in.`,
+      ...checkinMessageLines(task.into),
     ].join('\n');
   if (task.pending)
     return [
@@ -288,8 +329,9 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
       'Never check in: this task sends nothing to the Plastic server. Leave your changes as they are in this folder. When your turn ends, Beluga',
       'copies them into the owner’s main folder as pending changes, and the owner checks in when they choose. Beluga refuses `cm checkin`.',
       'You may run cm status, diff, add, mv, rm, find, cat, log, history and ls (use `cm mv` and `cm rm` to move or delete a file Plastic has),',
-      'and `cm annotate <file>` (who changed each line), `cm fileinfo <file>` and `cm lock list` (run it before you edit a binary file).',
+      'and `cm annotate <file>` (who changed each line), `cm fileinfo <file>` and `cm lock list` (Beluga checks locks before each edit: it takes a lockable file’s lock for you and refuses a file a teammate holds).',
       CM_DIFF_LINE,
+      ...unityLines(task),
       'Beluga refuses every other cm command (switch, update, undo, merge, branches and the rest). To take a change back, edit the file back.',
       'Never write secrets into files here, and never change files outside this folder: the main folder is the owner’s.',
       'This folder started with the pending changes the owner’s main folder had then, so `cm status` may list files you didn’t change: they are',
@@ -297,6 +339,7 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
       'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
       ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),
       `Your last answer says the work is in the main folder as pending changes on ${task.into}, not checked in.`,
+      ...checkinMessageLines(task.into),
     ].join('\n');
   return [
     '',
@@ -314,10 +357,11 @@ export function buildPlasticTaskAppend(task: PlasticTaskPlace, landsOn?: string,
           'stays out, so never write secrets into files here.',
         ]),
     'You may also run cm status, diff, add, mv, rm, find, cat, log, history and ls, and `cm annotate <file>` (who changed each line), `cm fileinfo <file>`,',
-    '`cm lock list` (run it before you edit a binary file) and `cm undo <path>` for a change of yours in this folder that you want back as checked in.',
+    '`cm lock list` (Beluga checks locks before each edit: it takes a lockable file’s lock for you and refuses a file a teammate holds) and `cm undo <path>` for a change of yours in this folder that you want back as checked in.',
     'Beluga refuses every other cm command (switch, update, merge, label, shelve, branches and the rest): it does those.',
     'Never delete branches, changesets, or files you didn’t make or change for this task.',
     CM_DIFF_LINE,
+    ...unityLines(task),
     'If a check-in fails because someone locked a file, stop and say which file.',
     'Sub-agents you start share this folder: there is no worktree isolation here (never ask for it), so give each one different files.',
     ...(task.leftOut?.length ? [`Art files (${task.leftOut.slice(0, 6).join(', ')}…) aren’t in this folder: never add, move or delete them here.`] : []),
