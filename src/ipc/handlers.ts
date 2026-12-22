@@ -337,7 +337,7 @@ export const HANDLERS = {
   'workspaces.branches': (s, projectId) => ctl(s)?.branches(projectId),
   'workspaces.takeOver': (s, id) => ctl(s)?.takeOver(id),
   'workspaces.fork': async (s, id, name, opts) => (await ctl(s)?.fork(id, name, opts?.copy ? { copy: opts.copy } : {}))?.id,
-  'workspaces.editPrompt': (s, id, line, text, mode) => ctl(s)?.editPrompt(id, line, text, mode),
+  'workspaces.editPrompt': (s, id, line, text, mode) => byYourHand(text, () => ctl(s)?.editPrompt(id, line, text, mode)),
   'workspaces.continueInWorktree': async (s, id, opts) =>
     // Claude starts there once whatever runs in the conversation now has finished (its session is complete then).
     (await ctl(s)?.continueInWorktree(id, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.task ? { task: opts.task } : {}), ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.project ? { project: opts.project } : {}), after: s.host.idle(`ws:${id}`) }))?.id,
