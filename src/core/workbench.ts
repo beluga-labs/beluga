@@ -1749,6 +1749,12 @@ export class Workbench {
     return this.openSession(key, { path: dir }, undefined, size);
   }
 
+  /** One command in a terminal of its own, in your home folder (repairing a factory over ssh). One already there under `key` is closed first. */
+  runInHome(key: string, command: string, title: string, size?: { cols: number; rows: number }): PtyProcess | undefined {
+    if (this.deps.terminals?.get(key)) this.closeTerminal(key);
+    return this.openSession(key, { path: os.homedir() }, command, size, { title });
+  }
+
   /**
    * A program in a workspace's folder as one of its terminals, not your shell: the agent's own
    * terminal app (BLG-534). Your variables and the worktree's, the program's own over them. One
