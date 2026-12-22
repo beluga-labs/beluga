@@ -96,6 +96,7 @@ export const MACHINE_API = {
   // the worktree's project and the env files its folder has → { project: { name, remote? }, files } (names only).
   'machines.env.here': { args: z.tuple([z.string().min(1).max(200)]) },
   // On the computer: env files your app sent (base64), written 0600 into those worktrees' project folders and the worktrees, never over one there → { written }.
+  // From a factory's member: only into their own worktrees there, never the project's folder.
   'machines.env.receive': {
     args: z.tuple([
       z.array(z.string().min(1).max(200)).min(1).max(16),
@@ -159,8 +160,8 @@ export const MACHINE_API = {
   'machines.env.decide': { args: z.tuple([z.string().uuid(), z.enum(['once', 'always', 'never'])]) },
   // The projects whose env files go to your computers without asking (Settings › Your Computers).
   'machines.env.always': { args: z.tuple([]) },
-  // Take Always back for a project (by its folder): asked again next time → the list now.
-  'machines.env.forget': { args: z.tuple([z.string().min(1).max(4096)]) },
+  // Take Always back for a project (by its folder; for a factory: its id too): asked again next time → the list now.
+  'machines.env.forget': { args: z.tuple([z.string().min(1).max(4096), z.string().min(1).max(200).optional()]) },
   // Keep My Secrets in Sync With a computer (BLG-805: your own variables follow, after this one ask per computer), or stop → the computer.
   'machines.secrets': { args: z.tuple([deviceId, z.boolean()]) },
   // How your settings sync across your devices: how many, and conflicts to say (the same setting changed on two while apart).

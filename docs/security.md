@@ -323,6 +323,11 @@ kept as tightly as who may open a terminal on it.
   are written readable only by you. Values never reach an ask or the phone. Keys, certificates,
   `.ssh`, `.aws`, `~/.beluga` and links pointing at them never go, whatever you choose; a file
   dropped on a chat there is checked the same way.
+- **A factory gets .env files only with a yes for that factory.** A factory may ask a member's app
+  about a worktree (`offerEnv`, `src/factory/env-waits.ts`). The member's daemon decides, never the
+  factory or the screen: it asks with names only, and says every member there can read the files. An
+  Always for your own computers does not count. The factory takes the files only for a worktree that
+  is the member's own work, never the project's folder, and keeps them out of git first.
 - **Teammates' env is asked for by name, key by key** (BLG-1071, `src/core/team/env-share.ts`).
   On a teamed project, each Mac tells its teammates which env files it has and their keys, never
   a value. A Mac that lacks keys the team has offers to ask one teammate for those, and asks only

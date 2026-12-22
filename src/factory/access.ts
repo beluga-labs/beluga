@@ -272,6 +272,26 @@ export class AccessBook {
   }
 }
 
+/**
+ * Whose work a worktree is. One a chat works in is its chat's owner's, whoever claimed it since (its
+ * agent runs in that chat, on that member's word); else its own owner's, its thread's parent's, or
+ * that of the one it was forked from.
+ */
+export function workOwner(state: Pick<DomainState, 'projects'>, book: AccessBook, id: string): string | undefined {
+  const all = new Map(workspacesOf(state).map((w) => [w.id, w]));
+  const seen = new Set<string>();
+  let at = all.get(id);
+  while (at && !seen.has(at.id)) {
+    seen.add(at.id);
+    const chat = at.chat ? all.get(at.chat) : undefined;
+    const { owner } = book.owned(at);
+    if (!chat && owner !== FACTORY_OWNER) return owner;
+    const from: string | undefined = at.thread?.parent.replace(/^ws:/, '') ?? at.forkedFrom;
+    at = chat ?? (from ? all.get(from) : undefined);
+  }
+  return undefined;
+}
+
 // ---- the per-call check
 
 export const NOT_YOURS = 'That is another member’s: only its owner, people they let in, or an admin can do that. Knock to ask.';

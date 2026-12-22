@@ -135,6 +135,8 @@ export interface MemberPolicy {
   readonly refuses: (peer: string, method: string, args: readonly unknown[]) => string | undefined;
   /** The workspace and plan ids `peer` may not see. */
   readonly hidden: (peer: string) => ReadonlySet<string>;
+  /** Whose work a worktree is: the member whose .env files it may get (undefined: nobody's). */
+  readonly workOwner?: (workspaceId: string) => string | undefined;
   /** The factory's admins (told what waits for a member who's away). */
   readonly admins: () => readonly string[];
   /** Work a member moved here (BLG-1536): made Private when they picked it (it's theirs already). */

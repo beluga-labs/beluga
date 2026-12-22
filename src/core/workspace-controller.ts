@@ -761,7 +761,8 @@ export class WorkspaceController {
    */
   private syncExample(w: Workspace, noteOnly: boolean): void {
     try {
-      const done = this.deps.env?.syncExample?.(w.id, noteOnly);
+      // Names from a .env a factory's member sent are that member's: noted, never written in a file that's committed.
+      const done = this.deps.env?.syncExample?.(w.id, noteOnly || Boolean(this.deps.manager.find(w.id)?.envSent));
       if (!done || done.caughtUp) return;
       const what = [...done.added.map((k) => `+${k}`), ...done.removed.map((k) => `−${k}`)].join(' ');
       this.deps.toast(`${w.name}: ${done.file} updated (${what}), so it goes with this work`, 'info');

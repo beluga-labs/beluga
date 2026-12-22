@@ -384,6 +384,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     },
     mentioned: (text) => mentionedProjects(text, { projects: () => opts.store.getState().projects, friends: () => opts.store.getState().network.friends.map((f) => friendMention(f.name).slice(1)), offer: (root, plastic) => courier.offer(root, plastic) }),
     offered: (machineId, offers) => courier.follow(machineId, offers),
+    offerEnv: (machineId, workspaceId, wait) => (envSend ? (wait ? envSend.answered(machineId, workspaceId) : envSend.offerNow(machineId, workspaceId)) : Promise.reject(new Error('Beluga is starting'))),
     mentionedPlaces: (text, machineId) => {
       const known = machinesOf(opts.session);
       return known ? mentionedPlaces(text, { places: known.places(), machines: known.list(), hereId: known.runOnDevice().id, state: opts.store.getState() }, machineId) : [];
@@ -399,6 +400,10 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     machineName: (id) => placeName(id),
     call: (machineId, method, args) => machines.door.call(machineId, method, args),
     publish: (asks) => opts.store.dispatch({ type: 'env_sends', asks }),
+    shared: (id) => {
+      const record = machines.book.get(id);
+      return record && record.kind === 'factory';
+    },
     auto: (id) => {
       const record = machines.book.get(id);
       return Boolean(record && machines.sameEnvWith(record.cert));

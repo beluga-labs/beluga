@@ -160,6 +160,8 @@ export interface WorkspaceRecord {
   readonly envSnapshot?: Readonly<Record<string, string>>;
   /** Env files changed here that you said stay in this worktree (by their hash then): not asked again until they change. */
   readonly envKept?: Readonly<Record<string, string>>;
+  /** Env files a factory's member sent for this worktree alone: never offered to, or copied into, the project's folder. */
+  readonly envSent?: readonly string[];
   /** Model picked for this conversation (unset: your default). */
   readonly model?: string;
   /**

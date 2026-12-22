@@ -20,7 +20,7 @@ import { StateCache } from './cache.js';
 import { FileCache } from './files.js';
 import { readJson } from '../net/mesh/files.js';
 import { FileCopies } from './copies.js';
-import { MachineDoor } from './door.js';
+import { MachineDoor, type DoorOptions } from './door.js';
 import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
 import { isTunnelsHello, serveMemberModels } from './forward.js';
 import { factoryRoute, isMailHello, mailOverLink } from '../factory/mailbox.js';
@@ -221,6 +221,8 @@ export interface MachinesOptions {
   readonly tunnels?: (socket: MessageSocket) => void;
   /** In the app: a screen of yours made a worktree on a computer (the .env ask, BLG-800). */
   readonly onWorktree?: (machineId: string, workspaceId: string) => void;
+  /** A factory asks for a worktree's .env files (door.ts DoorOptions.offerEnv). */
+  readonly offerEnv?: DoorOptions['offerEnv'];
   /** In the app: the projects here that a message to a factory @mentions (bring-mentioned.ts). */
   readonly mentioned?: import('./door.js').DoorOptions['mentioned'];
   /** In the app: a message with offers of those projects went to a factory (bring-courier.ts). */
@@ -321,7 +323,7 @@ export class Machines {
     this.copies = new FileCopies({ dir: path.join(opts.dir, 'cache', 'computer-copies'), ...(opts.log ? { log: opts.log } : {}) });
     this.states = new StateCache({ dir: path.join(opts.dir, 'cache', 'computer-state'), ...(opts.log ? { log: opts.log } : {}) });
     this.outbox = new MachineOutbox(path.join(opts.dir, OUTBOX_FILE), { ...(opts.log ? { log: opts.log } : {}) });
-    this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}), ...(opts.mentioned ? { mentioned: opts.mentioned } : {}), ...(opts.offered ? { offered: opts.offered } : {}), ...(opts.mentionedPlaces ? { places: opts.mentionedPlaces } : {}) });
+    this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}), ...(opts.offerEnv ? { offerEnv: opts.offerEnv } : {}), ...(opts.mentioned ? { mentioned: opts.mentioned } : {}), ...(opts.offered ? { offered: opts.offered } : {}), ...(opts.mentionedPlaces ? { places: opts.mentionedPlaces } : {}) });
     this.nearby = new Nearby({ ...(opts.log ? { log: opts.log } : {}), ...opts.nearby });
     this.invite = new InviteHost({
       node: opts.node,

@@ -455,6 +455,8 @@ export class AgentHost {
   private factoryQueue?: FactoryQueue;
   /** On a factory: the run's owner's git and GitHub environment. */
   private ownerEnv?: (channel: string) => Readonly<Record<string, string>> | undefined;
+  /** On a factory: what a conversation's next run is told once (its .env files: factory/env-waits.ts). */
+  private runNote?: (channel: string) => string | undefined;
   /** On a factory: a conversation's run when its item runs unattended (factory/unattended.ts, BLG-1541). */
   private nightOf?: (channel: string, cwd: string | undefined) => NightRun | undefined;
   /** On a factory: a conversation's run when its item runs on a local model (factory/local-run.ts). */
@@ -1783,6 +1785,10 @@ export class AgentHost {
     this.localRunOf = of;
   }
 
+  attachRunNotes(of: ((channel: string) => string | undefined) | undefined): void {
+    this.runNote = of;
+  }
+
   /** This computer is a factory: its queue decides when each run starts (undefined: as before). */
   attachFactoryQueue(queue: FactoryQueue | undefined): void {
     this.factoryQueue = queue;
@@ -2681,7 +2687,7 @@ export class AgentHost {
     const stopped = this.shellsStoppedNote.get(body.channel);
     this.shellsStoppedNote.delete(body.channel);
     const whole = stopped ? `[Beluga: an automatic notice. ${stopped}]\n\n${carried}` : carried;
-    const note = from === this.selfId ? this.notes.get(body.requestId) : undefined;
+    const note = from === this.selfId ? [this.notes.get(body.requestId), this.runNote?.(body.channel)].filter(Boolean).join('\n\n') : undefined;
     return this.links.finished(body, note ? `${whole}\n\n${note}` : whole);
   }
 
