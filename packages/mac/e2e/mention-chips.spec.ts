@@ -80,6 +80,7 @@ test('picks from the @ and / lists are chips with an icon for their kind', async
 test('@ offers your factories and computers; one picked with the keyboard is a chip, then a pill', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
   // Join the demo's factory, build-box.
   await page.keyboard.press('ControlOrMeta+,');
   await page.getByRole('button', { name: 'Your Computers' }).click();
