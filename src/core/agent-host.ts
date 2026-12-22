@@ -1752,13 +1752,12 @@ export class AgentHost {
         const next = head ? lane.waiting.shift() : undefined;
         let holds = !free;
         if (holds) this.running++;
-        const leaveQueue = holds ? this.factoryQueue?.start(lane.channel) : undefined;
+        // Started by hand past the limit, it still runs on the factory: its queue counts it, and it's out of line.
+        const leaveQueue = holds || head?.urgent ? this.factoryQueue?.start(lane.channel) : undefined;
         // A run that answered and only waits on its background agents gives its slot back (see runAgent).
         const release = (): void => {
-          if (holds) {
-            this.running--;
-            leaveQueue?.();
-          }
+          if (holds) this.running--;
+          leaveQueue?.();
           holds = false;
         };
         try {
