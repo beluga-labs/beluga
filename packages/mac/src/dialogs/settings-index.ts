@@ -382,7 +382,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Company domain', 'Members whose Tailscale login is at this domain get in.', 'domain company login'],
     ['Tailscale here', 'Whether this device is on the tailnet, and as whom.', 'tailscale tailnet connected'],
     ['Problem', 'Something the lock file on this device needs.', 'problem lock file'],
-    ['Not this screen', 'The lock changes only at the device’s own screen and keyboard.', 'remote desktop ssh screen'],
+    ['Not this screen', 'The app changes the lock only on the device’s own screen; a terminal there works with sudo.', 'remote desktop ssh screen'],
     ['On this system', 'The command to run where the app has no administrator prompt.', 'sudo command terminal'],
   ]),
   ...rows('computers', 'When you quit Beluga', [['Keep Running', 'On for a computer of yours; off stops Beluga fully when you quit.', 'quit background login service stop fully']]),

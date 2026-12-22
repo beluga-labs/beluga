@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
  * The whole device, not only Beluga (BLG-1583): what still listens beyond the tailnet, each with the
  * one line that closes it. Beluga's door is one way into the computer; its ssh server and its model
  * server are others. `beluga factory lock check` lists them and changes nothing; `harden` applies
- * the firewall part (ufw on Linux), at the console with administrator rights, after asking.
+ * the firewall part (ufw on Linux), with administrator rights, after asking.
  *
  * The rules are pure (checkDevice, on fixed readings); reading the device goes through small parsers
  * of `ss`, `lsof`, `netstat`, `tailscale status --json` and `ufw status verbose`.
@@ -134,6 +134,25 @@ export function readNetstat(text: string): Listener[] {
     const at = local.lastIndexOf(':');
     return [{ address: local.slice(0, at).replace(/^\[|\]$/g, ''), port: Number(local.slice(at + 1)) }];
   });
+}
+
+/**
+ * Whether the tailnet's access rules let anyone reach this machine's `port` over TCP, from
+ * `tailscale debug netmap` (PacketFilterRules; administrators only). Undefined: it can't be told
+ * (another Tailscale version's shape), and nothing is refused for it.
+ */
+export function readDoorRules(json: string, ips: readonly string[], port: number): boolean | undefined {
+  const rules = (JSON.parse(json) as { PacketFilterRules?: unknown }).PacketFilterRules;
+  if (!Array.isArray(rules)) return undefined;
+  type Rule = { DstPorts?: Array<{ IP?: string; Ports?: { First?: number; Last?: number } }>; IPProto?: number[] };
+  // One address must be this machine's; "*", a wider range or a subnet counts as reaching it.
+  const here = (ip: string): boolean => {
+    const single = ip.replace(/\/(?:32|128)$/, '');
+    return /[*/-]/.test(single) || ips.includes(single);
+  };
+  return (rules as Rule[]).some(
+    (r) => (!r.IPProto?.length || r.IPProto.includes(6)) && (r.DstPorts ?? []).some((d) => typeof d.IP === 'string' && here(d.IP) && (d.Ports?.First ?? 0) <= port && port <= (d.Ports?.Last ?? 65_535)),
+  );
 }
 
 /** `tailscale status --json`: this machine's addresses, tags and key expiry. */

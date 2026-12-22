@@ -432,7 +432,7 @@ export type RunMentionsOn = z.infer<typeof RunMentionsOn>;
 export const FACTORY_KINDS = ['linux', 'mac', 'windows'] as const;
 
 /**
- * The device lock as every member sees it (BLG-1581): read-only. It is set only at the device by
+ * The device lock as every member sees it (BLG-1581): read-only. It is set only on the device by
  * its administrator; no method changes it. `closed`: its lock file can't be read, nobody gets in.
  */
 export const FactoryLock = z
@@ -458,14 +458,14 @@ export type FactoryLock = z.infer<typeof FactoryLock>;
  */
 export function lockLine(lock: FactoryLock | undefined, date: (ms: number) => string = (ms) => new Date(ms).toISOString().slice(0, 10)): string | undefined {
   if (!lock || lock.state === 'none') return undefined;
-  if (lock.state === 'closed') return 'Locked shut: the lock on the device can’t be read. Only its administrator can fix it, at the device.';
+  if (lock.state === 'closed') return 'Locked shut: the lock on the device can’t be read. Only the device’s administrator can fix it.';
   const who = (lock.domains ?? []).join(', ') || 'the company';
-  return `Only through ${who}’s Tailscale.${lock.since !== undefined ? ` Set on the device on ${date(lock.since)}.` : ''} To change it, use the device itself.`;
+  return `Only through ${who}’s Tailscale.${lock.since !== undefined ? ` Set on the device on ${date(lock.since)}.` : ''} Only the device’s administrator can change it.`;
 }
 
 /** Any method about the lock: none exists, and none may ever be callable by anyone (BLG-1581). */
 export const isLockMethod = (method: string): boolean => /^factory\.(?:lock|unlock)(?:\.|$|[A-Z])/.test(method);
-export const LOCK_REFUSED = 'The factory’s lock is set only at the device itself, by its administrator (`sudo beluga factory lock`). Nothing in Beluga can change it.';
+export const LOCK_REFUSED = 'The factory’s lock is set only by the device’s administrator, in a terminal there (`sudo beluga factory lock`). Nothing in Beluga can change it.';
 
 /** A factory as one member's screens see it. `requests` is only filled for admins. */
 export const FactoryView = z

@@ -859,35 +859,39 @@ The member's devices are cut off from the factory at once. They can no longer re
 A locked factory can be reached only over your company's Tailscale network (its tailnet), and only
 by a member whose Tailscale login is at your company's domain. When someone leaves the company and
 loses their company login, they lose the factory at the same moment. Nobody can loosen the lock from
-Beluga, an admin included. It changes only at the device itself.
+Beluga, an admin included. Only the device's administrator can change it, with `sudo` on the device.
 
 ### Set up a new device from nothing
 
-Do these steps at the device's own console: its keyboard and screen, or the server's out-of-band
-console. Do not do them over ssh: Beluga refuses to set the lock from a remote session.
+Do these steps in a terminal on the device: at its own screen, or over ssh. The commands that change
+the lock need `sudo`. An agent can't run them.
 
 1. Install Tailscale and join the device to the company tailnet: `curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up`.
 2. In the Tailscale admin console, open **Machines**, find the device, and click **Disable key expiry**.
 3. In the same place, click **Edit ACL tags** and give it a tag (for example `tag:factory`). Then it
    belongs to no one's login, and it stays when the person who set it up leaves.
 4. Set Beluga up as a factory: `beluga factory setup`.
-5. Lock it: `sudo beluga factory lock --tailscale --domain company.com`. Add `--tailnet <name>` to
+5. In the Tailscale admin console, open **Access controls**. If your rules list the ports that people
+   may reach on this device, add `tcp:7643`: members reach a locked factory on that port. Beluga
+   refuses to lock while the rules let nobody reach it. `--anyway` locks it all the same.
+6. Lock it: `sudo beluga factory lock --tailscale --domain company.com`. Add `--tailnet <name>` to
    accept only your own tailnet. To accept more than one domain, separate them with commas. When
    `sudo` can't find `beluga`, run `sudo "$(command -v beluga)" factory lock …` instead.
-6. Check the whole device: `beluga factory lock check`. It lists what still listens beyond the
+7. Check the whole device: `beluga factory lock check`. It lists what still listens beyond the
    tailnet (the ssh server, a model server, any other port), each with the one line that closes it.
    It changes nothing.
-7. Turn on the firewall part: `sudo beluga factory lock harden`. On Ubuntu it shows the `ufw`
+8. Turn on the firewall part: `sudo beluga factory lock harden`. On Ubuntu it shows the `ufw`
    commands it will run, asks, and then lets in only the tailnet. It does not change the ssh
-   server's or the model server's own settings: it says those lines, and you run them.
-8. Run `beluga factory lock check` again. When it says nothing listens beyond the tailnet, invite people.
+   server's or the model server's own settings: it says those lines, and you run them. After it, ssh and
+   web pages on the device open only over Tailscale, so connect over Tailscale first.
+9. Run `beluga factory lock check` again. When it says nothing listens beyond the tailnet, invite people.
 
 On macOS and Windows, `check` works the same, and `harden` gives the lines to run by hand.
 
 ### From the app on the device
 
 When a screen and keyboard are plugged into the device and the Beluga app runs there, you can do
-steps 5 to 8 without typing a command:
+steps 6 to 9 without typing a command:
 
 1. In the app on the device, open **Settings › Factory**.
 2. Check the company domain. Beluga suggests the one from this device's Tailscale login.
@@ -896,14 +900,13 @@ steps 5 to 8 without typing a command:
 5. Click **Check the Device**. To turn on the firewall, click **•••** and then **Harden…**.
 
 **Remove the Lock…** is also behind **•••**. The page shows only in the app on the device itself.
-In a member's app, and on the factory's remote Desktop, the lock can't be changed: use the device's
-own screen and keyboard. A device with no screen has no page: use the command at its console, or
-plug in a screen and keyboard for the moment. On macOS and Windows the page shows the command to run.
+In a member's app, and on the factory's remote Desktop, the page can't change the lock. A device with
+no screen has no page: use the commands above over ssh. On macOS and Windows the page shows the command to run.
 
 ### What members see
 
 - The factory's pane in Settings and its Upkeep sheet show the lock in one line, for example: *Only through
-  company.com's Tailscale. Set on the device on 19 Dec 2026. To change it, use the device itself.*
+  company.com's Tailscale. Set on the device on 19 Dec 2026. Only the device's administrator can change it.*
   There is no button for it. The phone shows the same line.
 - The health line says **Locked**, and says when a port is still open on the office network.
 - The Join sheet says the factory needs the company's Tailscale, with the tailnet's name, before Join.
@@ -925,8 +928,8 @@ notice. That person could read what the factory holds, so change these:
 
 ### Who can undo it
 
-Only a person at the device with its administrator password can change or remove the lock:
-`sudo beluga factory unlock`, at the console. Whoever holds that password is the root of the lock.
+Only the device's administrator can change or remove the lock: `sudo beluga factory unlock`, in a
+terminal on the device or over ssh. Whoever holds that password is the root of the lock.
 `beluga factory lock status` shows the lock to anyone, from anywhere.
 
 ### What it doesn't cover
