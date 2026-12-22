@@ -78,6 +78,8 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     };
   };
   const projects = (): string[] => slackProjects(store.getState().projects);
+  // The session's id, never the network's: a factory locked to its tailnet runs with the network off, and its chats end and have links all the same.
+  const linkOf = (chat: string): string | undefined => chatLink({ owner: session.selfId, channel: chat });
   const turns = new SlackTurns(KEEP_SENT);
   // This Beluga is a factory: its members' mentions run here (factory-mentions.ts).
   const factory = host.demo || !existsSync(path.join(belugaHome(), 'factory', 'factory.json')) ? undefined : factorySlack(session, turns);
@@ -117,7 +119,8 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
       if (id) turns.asked(chat, id, msg, asksForReply(ask));
       return id !== undefined;
     },
-    chatLink: (chat) => (mesh ? chatLink({ owner: mesh.peerId, channel: chat }) : undefined),
+    chatLink: linkOf,
+    unsaid: (chat, why) => store.dispatch({ type: 'system', level: 'warn', channel: chat, text: `The answer didn’t reach the Slack thread: ${why}` }),
     computer: () => (factory ? factory.name() : computerName()),
     kind: () => (factory ? 'server' : kindHereNow()?.kind === 'macbook' ? 'laptop' : 'desktop'),
     factories: () => memberOf(session),
@@ -147,8 +150,8 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
   });
 
   const offReports = reportBack(store, service, turns, {
-    selfId: () => mesh?.peerId ?? '',
-    linkOf: (chat) => (mesh ? chatLink({ owner: mesh.peerId, channel: chat }) : undefined),
+    selfId: () => session.selfId,
+    linkOf,
     ask: (title, detail, channel) => session.host.ask('request', title, detail, undefined, channel ?? 'room', { once: true, words: { yes: 'Send', no: 'No' } }),
     summarize: (content) => session.slackSummary(content),
     factory: factory !== undefined,
