@@ -1,4 +1,5 @@
 import { setProjectNaming } from '../core/naming-rules.js';
+import { cancelCopy } from '../machines/copy-progress.js';
 import { lastEnd } from '../core/threads/away.js';
 import { liveFrom } from '../core/plans/progress.js';
 import type { LogItem } from '../core/store.js';
@@ -195,7 +196,7 @@ export const HANDLERS = {
   },
 
   'host.answerApproval': (s, answer, id, typed) => s.answerApproval(answer, id, typed),
-  'host.cancelTransfer': (s, id) => s.remote.transfers.cancel(id, 'you'),
+  'host.cancelTransfer': (s, id) => cancelCopy(id) || s.remote.transfers.cancel(id, 'you'),
   'host.promote': (s, requestId, opts) => s.host.promote(requestId, opts),
   'host.sendNext': (s, requestId) => s.host.sendNext(requestId),
   'host.steerNow': (s, requestId) => s.host.steerNow(requestId),
