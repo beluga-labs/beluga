@@ -241,8 +241,7 @@ export class WorktreeMover {
     if (opts.snapshot && opts.commit) throw new Error('A copy to run a command on is never committed first');
     if (!opts.snapshot && (await this.checkOne(id)).busy) throw new Error(`Its agent, or a thread of it, is at work: let it finish its turn, then continue it on ${opts.to}`);
     if (!ws) {
-      if (opts.snapshot) throw new Error('This chat has no worktree to run a command in');
-      return this.transfers.send(await this.chatPackage(talk), 'This chat');
+      return this.transfers.send(await (opts.snapshot ? this.chatCopy(talk) : this.chatPackage(talk)), 'This chat');
     }
     const plastic = ws.plasticTask ? this.deps.controller.manager.cm : undefined;
     if (plastic && !shareableBranch(ws.branch ?? ws.base!)) throw new Error(branchWithSpace(ws.branch ?? ws.base!));
@@ -403,6 +402,27 @@ export class WorktreeMover {
       ...(scratch.files.length ? { scratch: scratch.files } : {}),
       ...(scratch.left ? { scratchLeft: scratch.left } : {}),
       ...scratch.more,
+    };
+  }
+
+  /** A chat with no worktree, to run a command on: its own files and scratch folder, nothing of the conversation. */
+  private chatCopy(chat: Workspace): WorktreePackage {
+    const budget = cargoBudget();
+    const scratch = this.scratchOf(chat.path, budget);
+    // A folder of yours it was opened in stays yours: only a folder Beluga made for it goes.
+    const own = this.deps.controller.manager.ownsFolder?.(chat) ? packFolder(chat.path, budget) : undefined;
+    return {
+      version: 5,
+      chat: true,
+      ws: { ...this.about(chat, chat), branch: '' },
+      history: [],
+      git: { branches: [], via: 'origin' },
+      project: { name: chat.name },
+      from: { id: chat.id, talk: pathVariants(chat.path), pastes: path.join(this.places.attachments ?? attachmentsDir(), 'pastes'), self: this.deps.store.getState().selfId },
+      ...(scratch.files.length ? { scratch: scratch.files } : {}),
+      ...(scratch.left ? { scratchLeft: scratch.left } : {}),
+      ...(own?.files.length ? { files: own.files } : {}),
+      ...(own?.left ? { filesLeft: own.left } : {}),
     };
   }
 

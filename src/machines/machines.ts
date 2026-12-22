@@ -1132,7 +1132,7 @@ export class Machines {
    * factories every screen of yours reads (the phone too, BLG-1678), and goes back if it's refused;
    * the factory's push then says how it really is.
    */
-  async callFactory(id: string, method: string, args: readonly unknown[]): Promise<unknown> {
+  async callFactory(id: string, method: string, args: readonly unknown[], timeoutMs?: number): Promise<unknown> {
     const link = this.factoryLink(id);
     const before = this.factoryViews.get(id);
     const change = before ? changeOf(method, args, meOn(before)) : undefined;
@@ -1142,7 +1142,7 @@ export class Machines {
       this.opts.onFactories?.(this.factoryViewList());
     }
     try {
-      return await link.call(method, args);
+      return await link.call(method, args, timeoutMs);
     } catch (err) {
       // Refused or lost: back to the factory's own view.
       if (shown && before && this.factoryViews.get(id) === shown) {
