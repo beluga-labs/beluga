@@ -441,6 +441,12 @@ export const API = {
   'workspaces.leavePreview': args(id),
   // Throw away a worktree's dependencies, builds and caches → bytes freed.
   'workspaces.freeSpace': args(id),
+  // Keep a worktree (on) or stop keeping it: Beluga never puts a kept one away by itself.
+  'workspaces.setStay': args(id, z.boolean()),
+  // Folders where Beluga keeps worktrees and chats that nothing knows any more → LostFolder[] (their sizes are measured: it can take a while).
+  'workspaces.lostFolders': args(),
+  // Remove these, those of them still lost and not in use → how many went.
+  'workspaces.removeLostFolders': args(z.array(z.string().min(1).max(4096)).max(200)),
   /** A code-only worktree gets the folders it left out (BLG-1063). */
   'workspaces.fillIn': args(id),
   /** Turns in the main folder (BLG-1068): this task gets the main folder now (whoever has it parks their work). → whether it did. */

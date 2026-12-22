@@ -12,9 +12,10 @@ import { type Batch, BatchAlert } from './BatchAlerts.js';
 import { ArchivedItem, WorktreeItem } from './WorktreeItem.js';
 import { forgetRebuildable, useRebuildable } from './use-rebuildable.js';
 import { useMachine } from '../../lib/beluga.js';
+import { LostFolders } from './LostFolders.js';
 import { usePlaceMenu, useWhose } from './use-place.js';
 import { factsIn } from './worktree-facts.js';
-import { FILTERS, MADE_FILTERS, type WorktreeFilter, type WorktreeRow, archivedRows, filterRows, totals, worktreeRows } from './worktrees-model.js';
+import { FILTERS, MADE_FILTERS, type WorktreeFilter, type WorktreeRow, archivedRows, filterRows, putAwayLately, totals, worktreeRows } from './worktrees-model.js';
 import s from './worktrees.module.css';
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -117,6 +118,7 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
     // Restoring loses nothing: no question first.
     restore: (list: readonly WorktreeRow[]) => void run('restore', list.filter((r) => r.archived?.restorable)),
     remove: (list: readonly WorktreeRow[]) => setBatch({ kind: 'delete', rows: list }),
+    keep: (r: WorktreeRow, on: boolean) => void api.workspaces.setStay(r.ws.id, on).catch((err: unknown) => toast(client, `${r.ws.name}: ${errorText(err)}`, 'error')),
   };
   const projectItems: ActionItem[] = [
     { label: 'All Projects', checked: !projectId, onSelect: () => actions.run({ type: 'view', view: { kind: 'worktrees' } }) },
@@ -124,6 +126,7 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
   ];
   // Worktrees made outside Beluga that can go without losing anything: the Clean Up sheet, per project.
   const outsideIn = projects.filter((p) => p.root && (!projectId || p.id === projectId) && outsideOf(p).length);
+  const lately = putAwayLately(filterRows(put, 'archived', projectId), Date.now()).length;
   const madeOnly = MADE_FILTERS.find((f) => f.id === filter);
   const moreItems: ActionItem[] = [
     ...MADE_FILTERS.map((f) => ({ label: `Show Only ${f.label}`, hint: `${filterRows(rows, f.id, projectId).length} · ${f.hint}`, checked: f.id === filter, onSelect: () => setFilter(f.id === filter ? 'all' : f.id) })),
@@ -141,7 +144,13 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
       </Button>
     </ActionsDropdown>
   ) : null;
-  if (!rows.length) return <Empty icon="branch" title={machine && place ? `No worktrees on ${place.name}` : 'No worktrees'} detail="Worktrees made by Beluga, by Claude Code’s sub-agents or by other tools show up here, with the space they take." {...(placeButton ? { action: placeButton } : {})} />;
+  if (!rows.length)
+    return (
+      <>
+        <Empty icon="branch" title={machine && place ? `No worktrees on ${place.name}` : 'No worktrees'} detail="Worktrees made by Beluga, by Claude Code’s sub-agents or by other tools show up here, with the space they take." {...(placeButton ? { action: placeButton } : {})} />
+        <LostFolders key={machine ?? 'here'} />
+      </>
+    );
   return (
     <div className={s.page}>
       <header className={s.head}>
@@ -159,6 +168,14 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
               </>
             )}
           </p>
+          {lately && !archivedView ? (
+            <p className={s.summary} data-put-away={lately}>
+              Beluga archived {lately} here this week{' '}
+              <Button size="small" variant="quiet" onClick={() => setFilter('archived')}>
+                Show
+              </Button>
+            </p>
+          ) : null}
         </div>
         <div className={s.tools}>
           {placeButton}
@@ -221,6 +238,7 @@ export function WorktreesView({ projectId }: { projectId?: string | undefined })
           <p className={s.none}>Nothing here: {[...FILTERS, ...MADE_FILTERS].find((f) => f.id === filter)?.hint.toLowerCase()}.</p>
         )}
       </div>
+      <LostFolders key={machine ?? 'here'} />
       {picked.length ? (
         <footer className={s.bar} role="toolbar" aria-label="Selected worktrees">
           {archivedView ? (

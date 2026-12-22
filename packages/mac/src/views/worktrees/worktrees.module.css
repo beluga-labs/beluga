@@ -221,6 +221,21 @@
 .row:focus-within .more {
   opacity: 1;
 }
+.lost {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 76rem;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 8px 24px;
+  color: var(--text-2);
+}
+.lostList {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
 .none {
   padding: 28px 8px;
   color: var(--text-3);

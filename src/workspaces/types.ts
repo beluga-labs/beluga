@@ -186,6 +186,10 @@ export interface WorkspaceRecord {
   readonly startedInChat?: string;
   /** Kept on this factory (BLG-1669): its owner asked to keep it, or Beluga left it because removing it would lose work (why). */
   readonly kept?: { readonly why: string; readonly at: number };
+  /** Someone chose Keep on it (BLG-1712): Beluga never puts it away by itself. Apart from `kept`, whose Remove deletes at once. */
+  readonly stay?: { readonly at: number };
+  /** Beluga archived it by itself, and why. */
+  readonly putAway?: { readonly why: string; readonly at: number };
   /** Continued on another computer of yours (its name, BLG-808): archived here once it ran there. */
   readonly continuedOn?: string;
   /** Continued here from another computer of yours (its name). */

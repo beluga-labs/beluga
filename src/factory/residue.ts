@@ -1,4 +1,4 @@
-import { NOT_COMMITTED, NOT_PUSHED, UNREADABLE } from '../workspaces/put-away.js';
+import { KEPT_ASKED, NOT_COMMITTED, NOT_PUSHED, UNREADABLE } from '../workspaces/put-away.js';
 
 /**
  * Nothing left on a factory unless you keep it (BLG-1669). Work that moved back is removed there at
@@ -34,7 +34,7 @@ export interface ResiduePlan {
   readonly unmark: readonly string[];
 }
 
-export const KEPT_ASKED = 'you kept it';
+export { KEPT_ASKED };
 
 /** The marks that version made. */
 const OLD_MARKS: ReadonlySet<string> = new Set([UNREADABLE, NOT_COMMITTED, NOT_PUSHED]);

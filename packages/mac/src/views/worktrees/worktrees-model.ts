@@ -3,7 +3,7 @@ import type { AgentOrigin } from '../../../../../src/core/claude-code/model.js';
 import type { AppState } from '../../../../../src/core/store.js';
 import type { ArchivePhase } from '../../../../../src/workspaces/archive.js';
 import { worktreeOrigin } from '../../../../../src/workspaces/origin.js';
-import { type ReadyReason, type ShownFacts, keptWhy, readyWhy } from '../../../../../src/workspaces/put-away.js';
+import { KEPT_ASKED, type ReadyReason, type ShownFacts, keptWhy, readyWhy } from '../../../../../src/workspaces/put-away.js';
 import type { Project, Workspace } from '../../../../../src/workspaces/types.js';
 
 /**
@@ -107,9 +107,9 @@ export function worktreeRows(state: State, now = Date.now(), factsFor: (ws: Work
         const left = ws.status ? { left: { commits: ws.status.ahead, files: ws.status.changed } } : {};
         const pr = state.prs[ws.id];
         const facts = factsFor(ws);
-        const shown: ShownFacts = { lastAt: facts.lastActive, busy: facts.mood !== 'quiet' || Boolean(ws.pending), prOpen: pr?.state === 'OPEN', merged: pr?.state === 'MERGED', keepAsked: Boolean(ws.kept), status: ws.status };
+        const shown: ShownFacts = { lastAt: facts.lastActive, busy: facts.mood !== 'quiet' || Boolean(ws.pending), prOpen: pr?.state === 'OPEN', merged: pr?.state === 'MERGED', keepAsked: Boolean(ws.kept || ws.stay), status: ws.status };
         const ready = readyWhy(shown, now);
-        const kept = ws.kept?.why ?? keptWhy(shown, now);
+        const kept = ws.stay ? KEPT_ASKED : (ws.kept?.why ?? keptWhy(shown, now));
         return {
           ws,
           project,
@@ -147,6 +147,9 @@ export function archivedRows(state: State): WorktreeRow[] {
   );
   return rows.sort((a, b) => (b.archived?.at ?? b.ws.createdAt) - (a.archived?.at ?? a.ws.createdAt) || a.ws.name.localeCompare(b.ws.name));
 }
+
+/** Those Beluga archived by itself in the last week. */
+export const putAwayLately = (rows: readonly WorktreeRow[], now: number): WorktreeRow[] => rows.filter((r) => r.archived && r.ws.putAway && now - r.ws.putAway.at < 7 * 86_400_000);
 
 /**
  * For an archived worktree: whether it can come back and how, and what deleting it for good

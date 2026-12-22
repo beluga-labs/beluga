@@ -76,12 +76,17 @@ describe('the daily cleanup', () => {
     expect((await sweepResidue({ session: { store, workspaces: ctl }, dir: base })).removed).toEqual([]);
     expect(manager.find(empty.id)).toMatchObject({ archived: true });
     expect(manager.find(empty.id)?.kept).toBeUndefined();
+    // It says why it went, until it's restored.
+    expect(manager.find(empty.id)?.putAway?.why).toBe('nothing new on its branch, quiet for 15 days');
+    await ctl.restore(empty.id);
+    expect(manager.find(empty.id)?.putAway).toBeUndefined();
   }, 60_000);
 
   it('never takes one whose chat is at work or was used lately, one with an open pull request, one kept, or another tool’s', async () => {
     const pr = await make('has-pr');
     store.dispatch({ type: 'pr', id: pr.id, pr: { number: 1, state: 'OPEN', title: 't', url: 'https://x' } } as never);
     manager.markKept((await make('kept')).id, 'you kept it');
+    await ctl.setStay((await make('stays')).id, true);
     git(repo, 'worktree', 'add', '-q', '-b', 'by-hand', path.join(base, 'by-hand'));
     const chat = (await ctl.newChat('chats', 'job'))!;
     const { wt } = await manager.attachWorktree(chat.id, 'its-work', { project: projectId() });

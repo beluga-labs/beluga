@@ -137,7 +137,7 @@ export function cleanups(state: AppState, rows: readonly ProjectRow[], now: numb
       const chat = ownerChatOf(state.projects, r.ws);
       const busy = [r.ws, ...(chat ? [chat] : [])].some((w) => familyHolds(state, w.id) || activityOf(state.log, `ws:${w.id}`).running);
       const lastAt = Math.max(r.lastActive, chat ? lastActiveOf(state, chat) : 0);
-      const reason = readyWhy({ lastAt, busy, prOpen: pull === 'OPEN', merged: pull === 'MERGED', keepAsked: Boolean(r.ws.kept), status: r.ws.status }, now);
+      const reason = readyWhy({ lastAt, busy, prOpen: pull === 'OPEN', merged: pull === 'MERGED', keepAsked: Boolean(r.ws.kept || r.ws.stay), status: r.ws.status }, now);
       if (reason) out.push({ key: r.ws.id, reason, project: pr.project, slot: pr.slot, disk: r.disk ?? 0, ws: r.ws });
     }
     if (pr.agents?.clean) out.push({ key: `agents:${pr.project.id}`, reason: 'agents', project: pr.project, slot: pr.slot, disk: pr.agents.disk, agents: pr.agents });
