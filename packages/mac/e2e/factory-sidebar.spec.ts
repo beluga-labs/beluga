@@ -190,3 +190,28 @@ test('a factory chat has its worktree under it, and the worktree opens the chat 
   await expect(under).toHaveCount(0);
   await expect(job).toHaveAttribute('aria-expanded', 'false');
 });
+
+test('the Worktrees page lists a factory’s worktrees: whose each is, and only yours to act on', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/');
+  await join(page);
+  await sidebar(page).getByRole('button', { name: /^Worktrees/ }).first().click({ timeout: 15_000 });
+  const place = page.locator('[data-worktrees-place]');
+  await expect(place).toHaveAttribute('data-worktrees-place', 'here');
+  await place.click();
+  await page.getByRole('menuitem', { name: /^build-box/ }).first().click();
+  await expect(place).toHaveText(/build-box/, { timeout: 30_000 });
+  const grid = page.getByRole('grid', { name: 'Worktrees' });
+  await expect(grid.getByRole('columnheader', { name: 'Whose' })).toBeVisible();
+  await expect(grid.getByRole('row').nth(1)).toBeVisible();
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: shot(`30-worktrees-on-factory-${scheme}`) });
+  }
+  await place.click();
+  await page.screenshot({ path: shot('31-place-menu') });
+  await page.getByRole('menuitem').first().click();
+  await expect(place).toHaveAttribute('data-worktrees-place', 'here');
+  await expect(grid.getByRole('columnheader', { name: 'Made by' })).toBeVisible();
+});

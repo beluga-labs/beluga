@@ -10,6 +10,7 @@ import { ownerChatOf, stateOf } from '../../../../src/ui/workspace-models.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
 import { type Signal, workspaceSignal } from '../layout/attention-model.js';
 import { type Nesting, nestingElsewhere } from '../layout/nesting.js';
+import { type PlaceWorktrees, placeWorktrees } from '../views/worktrees/worktree-facts.js';
 import { seenAgo } from './model.js';
 
 /**
@@ -61,6 +62,8 @@ export interface RemoteSnapshot {
   readonly sentinels: ReadonlyArray<{ readonly id: string; readonly name: string; readonly projectId?: string; readonly paused?: boolean }>;
   readonly tasks: ReadonlyArray<{ readonly id: string; readonly key: string; readonly title: string; readonly status: string; readonly projectId: string }>;
   readonly dashboards: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  /** Its worktrees in a line, for the Worktrees page's place menu. None: taken by an older app. */
+  readonly worktrees?: PlaceWorktrees;
 }
 
 /** One computer's work: live while its screen is open, else as last seen. */
@@ -139,6 +142,7 @@ export function snapshotOf(state: AppState, now = Date.now()): RemoteSnapshot {
     sentinels: state.sentinel.items.slice(0, LIMIT).map((x) => ({ id: x.id, name: x.name, ...(x.projectId ? { projectId: x.projectId } : {}), ...(x.paused ? { paused: true } : {}) })),
     tasks: state.board.enabled ? tasksOf(state.board.issues) : [],
     dashboards: (state.sentinel.dashboards ?? []).slice(0, 50).map((d) => ({ id: d.id, name: d.name })),
+    worktrees: placeWorktrees(state, now),
   };
 }
 

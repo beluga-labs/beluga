@@ -70,6 +70,11 @@ export function WorkGroup({ factory }: { readonly factory: FactoryView }) {
   };
   return (
     <Group title={running ? `Work · ${running} running` : 'Work'}>
+      <Row label="Worktrees" detail={`Every worktree on ${factory.name} you may see: what is ready to clean up, and what is archived.`}>
+        <Button variant="quiet" icon="branch" onClick={() => leave(() => actions.run({ type: 'view', view: onMachine(factoryMachineId(factory), { kind: 'worktrees' }) }))} disabled={!factory.online} data-factory-worktrees>
+          Manage Worktrees…
+        </Button>
+      </Row>
       {rows.length ? (
         rows.map((r) => (
           <div key={r.id} data-factory-work={r.id} data-mine={r.mine || undefined}>

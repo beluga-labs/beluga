@@ -73,12 +73,13 @@ test('lists every worktree with who made it and whether it’s done; filters nar
   await expect(row(page, 'add-auth')).toBeVisible();
   await expect(row(page, 'add-auth')).toContainText('Beluga');
   // Sub-agent worktrees: Claude's, with who started them (or that nothing says).
-  await page.getByRole('tab', { name: /^Sub-agents/ }).click();
+  await page.getByRole('button', { name: 'More for worktrees' }).click();
+  await page.getByRole('menuitem', { name: /^Show Only Sub-agents/ }).click();
   await expect(grid(page).getByRole('row').filter({ hasText: 'Sub-agent' }).first()).toBeVisible();
   await expect(row(page, 'add-auth')).toHaveCount(0);
   await page.getByRole('tab', { name: /^All/ }).click();
   // What can be cleared comes in as each is looked at.
-  await expect(row(page, 'webhook-retries').getByRole('cell').nth(5)).toContainText(/\d+(\.\d+)? (KB|MB)/, { timeout: 20_000 });
+  await expect(row(page, 'webhook-retries').getByRole('cell').nth(6)).toContainText(/\d+(\.\d+)? (KB|MB)/, { timeout: 20_000 });
   await shot(page, 'worktrees-page');
 });
 
