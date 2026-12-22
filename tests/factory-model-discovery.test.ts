@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type net from 'node:net';
 import os from 'node:os';
@@ -13,6 +13,7 @@ import { FactoryRuns } from '../src/factory/runs-here.js';
 import type { Live } from '../src/machines/setup.js';
 import { ModelsHere } from '../src/machines/models-here.js';
 import type { FactoryView } from '../src/shared/factory.js';
+import { runnerPorts } from '../src/shared/factory-models.js';
 import { localModels } from '../src/shared/local-endpoints.js';
 import { waitFor } from './helpers.js';
 
@@ -171,6 +172,59 @@ describe('the factory with found servers', () => {
     asker = ADMIN;
     expect(runs.view(base).modelServers).toEqual([{ port: keyed, kind: 'openai', models: ['qwen3.8-flash-next'], needsKey: false, hasKey: true }]);
     runs.stop();
+  });
+});
+
+describe('a server that swapped its model (BLG-1729)', () => {
+  it('its saved model is not offered as running, refuses a run with what runs instead, and comes back by itself', async () => {
+    let models = ['qwen3.8-flash-next'];
+    const server = http.createServer((_req, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: models.map((id) => ({ id })) })));
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const port = (server.address() as net.AddressInfo).port;
+    const endpoint = `http://127.0.0.1:${port}/v1`;
+    const dir = path.join(root, 'factory');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'runners.json'), JSON.stringify({ local: [{ id: 'local-0000beef', endpoint, model: 'qwen3.8-flash-next' }] }));
+    const store = new Store(initialState('room'));
+    store.dispatch({ type: 'identity', selfId: 'factory', isHost: true });
+    const ws = { id: 'chat-0000aaaa', name: 'c', path: '/p/c', kind: 'chat', createdAt: 0, askedBy: { kind: 'member', id: MEMBER, name: 'Mia' } };
+    store.dispatch({ type: 'projects', projects: [{ id: 'p', name: 'api', root: '/p', workspaces: [ws] } as never] });
+    const subs = new Subscriptions({ store, setPrefs: (prefs) => store.dispatch({ type: 'prefs', prefs }), record: () => undefined, setRecord: () => undefined, card: () => undefined, status: async () => ({ state: 'ready', models: [] }), signIn: async () => true, signOut: async () => true, home: { env: subscriptionEnv, remove: removeSubscriptionHome } });
+    const discovery = new ModelDiscovery({ dir, keys: new ProjectEnv(dir), ports: [port] });
+    let look: ((channel: string) => Promise<void>) | undefined;
+    const host = { attachFactoryQueue: () => undefined, yieldRun: () => false, dropWaiting: () => 0, attachLocalRuns: (_of: unknown, before?: typeof look) => void (look = before) };
+    const runs = new FactoryRuns({ store, subscriptions: subs, host, dir, name: () => 'Lucebox', command: () => undefined, spawn: () => ({}) as Live, discovery, asker: () => ADMIN, isAdmin: () => true }).attach();
+    try {
+      await discovery.refresh();
+      const pick = { kind: 'local', endpoint, model: 'qwen3.8-flash-next' } as const;
+      runs.keepRunsWith(ws.id, pick);
+      expect(runs.localRun(`ws:${ws.id}`)?.target.model).toBe('qwen3.8-flash-next');
+      const item = { item: { kind: 'chat', id: ws.id }, title: 'c', owned: { owner: MEMBER, access: 'open', letIn: [] }, running: false };
+      expect(runs.view({ runners: [], members: [], items: [item] } as unknown as FactoryView).items[0]!.runsWith).toEqual(pick);
+
+      // Someone starts another model there: the look before the next run sees it.
+      models = ['deepseek-v4.1-flash'];
+      await look!(`ws:${ws.id}`);
+      const of = (m: string) => runs.runnerList().find((r) => r.kind === 'local' && r.model === m);
+      expect(of('qwen3.8-flash-next')).toMatchObject({ instead: 'deepseek-v4.1-flash' });
+      expect(of('deepseek-v4.1-flash')).not.toHaveProperty('instead');
+      expect(() => runs.localRun(`ws:${ws.id}`)).toThrow(/qwen3\.8-flash-next: Not running on Lucebox now: deepseek-v4\.1-flash is/);
+      expect(runnerPorts(runs.runnerList()).find((p) => p.port === port)?.models).toEqual(['deepseek-v4.1-flash']);
+      // The chat goes on with the one that runs.
+      runs.takeOver(ws.id, { kind: 'local', endpoint, model: 'deepseek-v4.1-flash' });
+      expect(runs.localRun(`ws:${ws.id}`)?.target.model).toBe('deepseek-v4.1-flash');
+
+      // Started again: no setting up. A server with several goes by the name itself.
+      models = ['qwen3.8-flash-next'];
+      await discovery.refresh();
+      expect(of('qwen3.8-flash-next')).not.toHaveProperty('instead');
+      models = ['a', 'b'];
+      await discovery.refresh();
+      expect(of('qwen3.8-flash-next')).not.toHaveProperty('instead');
+    } finally {
+      runs.stop();
+      server.close();
+    }
   });
 });
 

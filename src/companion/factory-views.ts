@@ -1,5 +1,5 @@
 import type { FactoryItem, FactoryView, RunsWith } from '../shared/factory.js';
-import { AGENTS, lockLine, maySee, mayWork, meOn } from '../shared/factory.js';
+import { AGENTS, lockLine, maySee, mayWork, meOn, notRunningWhy } from '../shared/factory.js';
 import type { FactoryItemView, FactoryQueueView, FactoryRunsWithView, PhoneFactoryView } from './protocol.js';
 
 /**
@@ -88,7 +88,7 @@ function runsWithOf(f: FactoryView): FactoryRunsWithView[] {
     const own = f.runners.flatMap((r): FactoryRunsWithView[] => ((r.kind === 'subscription' || r.kind === 'key') && r.agent === agent ? [{ label: clip(r.label, 120), group: clip(`${name} · ${r.label}`, 120), value: { kind: 'factory', id: r.id } }] : []));
     return [mine, ...own];
   });
-  const local = f.runners.flatMap((r): FactoryRunsWithView[] => (r.kind === 'local' ? [{ label: clip(`${r.model} on ${f.name}`, 120), group: clip(`On ${f.name}`, 120), value: { kind: 'local', endpoint: r.endpoint, model: r.model } }] : []));
+  const local = f.runners.flatMap((r): FactoryRunsWithView[] => (r.kind === 'local' ? [{ label: clip(`${r.model} on ${f.name}`, 120), group: clip(`On ${f.name}`, 120), value: { kind: 'local', endpoint: r.endpoint, model: r.model }, ...(notRunningWhy(r, f.name) ? { why: clip(notRunningWhy(r, f.name)!, 200) } : {}) }] : []));
   return [...byAgent, ...local].slice(0, 16);
 }
 

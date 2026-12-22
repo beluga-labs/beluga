@@ -470,6 +470,8 @@ export class AgentHost {
   private nightOf?: (channel: string, cwd: string | undefined) => NightRun | undefined;
   /** On a factory: a conversation's run when its item runs on a local model (factory/local-run.ts). */
   private localRunOf?: (channel: string) => LocalRun | undefined;
+  /** Looks at what a local model's server runs now, before a run there reads localRunOf. */
+  private lookBefore?: (channel: string) => Promise<void>;
   /** klaud is quitting (see abort): nothing waiting starts. */
   private quitting = false;
   /** Approvals waiting per person, so one person can't crowd out everyone else's. */
@@ -1725,6 +1727,7 @@ export class AgentHost {
           holds = false;
         };
         try {
+          await this.lookBefore?.(lane.channel).catch(() => undefined);
           if (!next || next.compact) await this.runCompaction(lane, auto, next?.body.prompt);
           else await this.runAgent(next.from, next.body, lane, next.askTo, release).catch((err: unknown) => this.system(`Agent run failed: ${errorText(err)}`, 'error'));
         } finally {
@@ -1798,8 +1801,9 @@ export class AgentHost {
    * On a factory: an item whose Runs With is a local model runs there, on the local runtime with that
    * endpoint (no sign-in of anyone's), whatever agent the conversation's place names.
    */
-  attachLocalRuns(of: ((channel: string) => LocalRun | undefined) | undefined): void {
+  attachLocalRuns(of: ((channel: string) => LocalRun | undefined) | undefined, lookBefore?: (channel: string) => Promise<void>): void {
     this.localRunOf = of;
+    this.lookBefore = lookBefore;
     this.deps.workspaces?.attachLocalRuntimes?.(of ? (channel) => this.localAgentIn(channel)?.runtime : undefined);
   }
 

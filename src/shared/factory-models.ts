@@ -34,7 +34,8 @@ export function loopbackOf(endpoint: string): { readonly port: number; readonly 
 export function runnerPorts(runners: readonly Runner[]): RunnerPort[] {
   const byPort = new Map<number, { prefix: string; models: string[] }>();
   for (const r of runners) {
-    if (r.kind !== 'local') continue;
+    // One its server doesn't run now would be answered by another (BLG-1729): not offered.
+    if (r.kind !== 'local' || r.instead) continue;
     const at = loopbackOf(r.endpoint);
     if (!at) continue;
     const had = byPort.get(at.port);

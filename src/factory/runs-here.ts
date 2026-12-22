@@ -119,7 +119,7 @@ export interface FactoryHostSide {
   attachUnattended?(nightOf: ((channel: string, cwd: string | undefined) => NightRun | undefined) | undefined): void;
   attachRunNotes?(of: ((channel: string) => string | undefined) | undefined): void;
   /** Which items run on a local model, and where (factory/local-run.ts). */
-  attachLocalRuns?(of: ((channel: string) => LocalRun | undefined) | undefined): void;
+  attachLocalRuns?(of: ((channel: string) => LocalRun | undefined) | undefined, lookBefore?: (channel: string) => Promise<void>): void;
 }
 
 /** What runs-here answers for unattended work and Take Over. */
@@ -195,7 +195,7 @@ export class FactoryRuns implements FactoryExtension {
     this.deps.host?.attachOwnerEnv?.(this.deps.git || this.deps.projectEnv ? (channel) => this.runEnv(channel) : undefined);
     this.deps.host?.attachRunNotes?.((channel) => this.deps.envWaits?.note(channel));
     this.deps.host?.attachUnattended?.((channel, cwd) => this.nightRun(channel, cwd));
-    this.deps.host?.attachLocalRuns?.((channel) => this.localRun(channel));
+    this.deps.host?.attachLocalRuns?.((channel) => this.localRun(channel), (channel) => this.lookBefore(channel));
     return this;
   }
 
@@ -397,7 +397,11 @@ export class FactoryRuns implements FactoryExtension {
         return { id, kind: 'subscription', agent, label: s.id === 'main' ? `The factory’s ${LABEL[agent]}` : `The factory’s ${LABEL[agent]} (${s.name})`.slice(0, 120), ...(signedIn !== undefined ? { signedIn } : {}), ...(account ? { account } : {}) };
       }),
     );
-    const local = this.runners.get().local.map((r): Runner => ({ id: r.id, kind: 'local', endpoint: r.endpoint, model: r.model, label: `${r.model} on this factory`.slice(0, 120) }));
+    const instead = (r: { readonly endpoint: string; readonly model: string }): { readonly instead?: string } => {
+      const now = this.deps.discovery?.runsInstead(r.endpoint, r.model);
+      return now ? { instead: now } : {};
+    };
+    const local = this.runners.get().local.map((r): Runner => ({ id: r.id, kind: 'local', endpoint: r.endpoint, model: r.model, label: `${r.model} on this factory`.slice(0, 120), ...instead(r) }));
     // Found by themselves (BLG-1642): one an admin added by hand already stays as it is.
     const added = new Set(local.map((r) => (r.kind === 'local' ? `${r.endpoint.replace(/\/+$/, '')} ${r.model}` : '')));
     const found = (this.deps.discovery?.runners(this.deps.name()) ?? []).filter((r) => r.kind === 'local' && !added.has(`${r.endpoint} ${r.model}`));
@@ -565,12 +569,13 @@ export class FactoryRuns implements FactoryExtension {
     return { mode, runsWith: to };
   }
 
-  /** An item as members see it: whether it runs unattended, and how it ended last. */
+  /** An item as members see it: what it runs with, whether it runs unattended, and how it ended last. */
   private withNight(it: FactoryView['items'][number]): FactoryView['items'][number] {
     if (it.item.kind !== 'worktree' && it.item.kind !== 'chat') return it;
+    const runsWith = this.choices.get().items[it.item.id];
     const end = this.night.endOf(it.item.id);
     const on = this.night.isOn(it.item.id);
-    return { ...it, ...(on ? { unattended: true } : {}), ...(this.night.draftPr(it.item.id) ? { draftPr: true } : {}), ...(end ? { ended: { state: end.state, ...(end.why ? { why: end.why } : {}), ...(end.pr ? { pr: end.pr } : {}) } } : {}) };
+    return { ...it, ...(runsWith ? { runsWith } : {}), ...(on ? { unattended: true } : {}), ...(this.night.draftPr(it.item.id) ? { draftPr: true } : {}), ...(end ? { ended: { state: end.state, ...(end.why ? { why: end.why } : {}), ...(end.pr ? { pr: end.pr } : {}) } } : {}) };
   }
 
   /** How an unattended item ended (undefined: it hasn't). */
@@ -616,6 +621,11 @@ export class FactoryRuns implements FactoryExtension {
     const runsWith = this.itemOf(channel)?.runsWith;
     const d = this.deps.discovery;
     return runsWith ? localRunOf(runsWith, this.runnerList(), this.deps.name(), d ? (endpoint) => d.keyFor(endpoint) : undefined) : undefined;
+  }
+
+  /** Before a run on a local model: what its server runs is looked at again, as someone may have changed it since (BLG-1729). */
+  private async lookBefore(channel: string): Promise<void> {
+    if (this.deps.discovery && this.endpointOf(channel)) await this.deps.discovery.refresh();
   }
 
   /** The local model server a conversation's work runs on (undefined: none). */

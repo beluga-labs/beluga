@@ -32,6 +32,9 @@ describe('account groups on a factory', () => {
     ]);
     expect(codex.map(runsWithOfRow)).toEqual([undefined, undefined]);
     expect(localRows(view).map((g) => g.label)).toEqual(['qwen3-coder:30b']);
+    // Its server runs another model now (BLG-1729).
+    const swapped = { ...view, runners: view.runners.map((r) => (r.kind === 'local' ? { ...r, instead: 'other' } : r)) };
+    expect(localRows(swapped)[0]!.why).toBe('Not running on build-box now: other is');
   });
 
   it('maps a row to its RunsWith and back', () => {

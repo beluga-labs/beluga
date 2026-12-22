@@ -7,9 +7,10 @@ import { ModelList } from '../../chat/ModelList.js';
 import { useApp } from '../../lib/beluga.js';
 import { PersonAvatar } from '../../network/Avatars.js';
 import { AGENT_OF, type AccountGroup, accountGroups, accountWords, localRows } from './account-model.js';
-import { chosenChoice, runsWithChoices } from './runs-with-model.js';
+import { chosenChoice, keyOf, runsWithChoices } from './runs-with-model.js';
 import { keepPick, readPick, subscribePick } from './runs-with-pick.js';
 import { useFactoryCall } from '../page/use-factory-call.js';
+import { useFactoryItem, useItemRunsWith } from './use-factory-item.js';
 import s from '../../chat/picker.module.css';
 
 /**
@@ -19,27 +20,43 @@ import s from '../../chat/picker.module.css';
  * (yours there and the factory's own, page/accounts.tsx) where your sign-in is what's missing.
  */
 
-/** The account picked for new work on `factory` (kept per factory on this Mac), as a RunsWith. */
+/** What the page's chat or worktree there runs with; for new work, the account picked for it (kept per factory on this Mac). */
 export function useFactoryAccount(factory: FactoryView | undefined): RunsWith | undefined {
   const stored = useSyncExternalStore(subscribePick, () => (factory ? readPick(factory.id) : null));
-  return factory ? chosenChoice(runsWithChoices(factory), stored)?.runsWith : undefined;
+  const own = useItemRunsWith();
+  return factory ? (own ?? chosenChoice(runsWithChoices(factory), stored)?.runsWith) : undefined;
 }
 
-const keyOfPick = (factory: FactoryView, stored: string | null): string | undefined => chosenChoice(runsWithChoices(factory), stored)?.key;
+/**
+ * The picked row, and what picking another does: a chat or worktree there goes on with it from its
+ * next message, with its conversation (BLG-1729); on a page for new work it is kept for that.
+ */
+function useAccountPick(factory: FactoryView): { readonly chosen: string | undefined; readonly pick: (row: AccountGroup) => void } {
+  const now = useFactoryAccount(factory);
+  const here = useFactoryItem();
+  const call = useFactoryCall();
+  const chosen = now && keyOf(now);
+  return {
+    chosen,
+    pick: (row) => {
+      if (!here) return keepPick(factory.id, row.key);
+      if (row.key !== chosen) void call('factory.takeOver', [factory.id, here.item.item.id, row.runsWith]);
+    },
+  };
+}
 
 /** The rail's entry for its local models: a runtime id no agent has. */
 export const LOCAL_RAIL = 'factory-local';
 
 /** An agent's models under each account on the factory. */
 export function FactoryAccountModels({ factory, group, onPick, onSignIn }: { readonly factory: FactoryView; readonly group: PickerGroup; readonly onPick: (value: string) => void; readonly onSignIn: () => void }) {
-  const stored = useSyncExternalStore(subscribePick, () => readPick(factory.id));
-  const chosen = keyOfPick(factory, stored);
+  const { chosen, pick } = useAccountPick(factory);
   const agent = AGENT_OF[group.runtime];
   if (!agent) return <ModelList group={group} onPick={onPick} />;
   return (
     <div className={s.accounts} data-factory-accounts={factory.id}>
       {accountGroups(factory, agent).map((g) => (
-        <AccountSection key={g.key} factory={factory} account={g} group={group} on={g.key === chosen} onPick={onPick} onSignIn={onSignIn} />
+        <AccountSection key={g.key} factory={factory} account={g} group={group} on={g.key === chosen} onPick={(value) => (pick(g), onPick(value))} onSignIn={onSignIn} />
       ))}
     </div>
   );
@@ -58,15 +75,14 @@ function AccountSection({ factory, account, group, on, onPick, onSignIn }: { rea
           </button>
         ) : null}
       </div>
-      {account.why ? null : <ModelList group={{ ...group, models }} onPick={(value) => (keepPick(factory.id, account.key), onPick(value))} />}
+      {account.why ? null : <ModelList group={{ ...group, models }} onPick={onPick} />}
     </div>
   );
 }
 
 /** The factory's local models: one row each; picking one is the model and the account at once. */
 export function FactoryLocalModels({ factory, onPicked }: { readonly factory: FactoryView; readonly onPicked: () => void }) {
-  const stored = useSyncExternalStore(subscribePick, () => readPick(factory.id));
-  const chosen = keyOfPick(factory, stored);
+  const { chosen, pick } = useAccountPick(factory);
   const rows = localRows(factory);
   return (
     <div className={s.models} role="radiogroup" aria-label={`Local models on ${factory.name}`} data-factory-local={factory.id}>
@@ -75,10 +91,10 @@ export function FactoryLocalModels({ factory, onPicked }: { readonly factory: Fa
       </div>
       {rows.length ? (
         rows.map((r) => (
-          <button key={r.key} type="button" role="radio" aria-checked={r.key === chosen} className={cx(s.model, r.key === chosen && s.modelOn)} onClick={() => (keepPick(factory.id, r.key), onPicked())}>
+          <button key={r.key} type="button" role="radio" aria-checked={r.key === chosen} disabled={Boolean(r.why)} className={cx(s.model, r.key === chosen && s.modelOn, r.why && s.modelOff)} onClick={() => (pick(r), onPicked())}>
             <span className={s.radio}>{r.key === chosen ? <Icon name="check" size={9} /> : null}</span>
             <span className={s.modelName}>{r.label}</span>
-            <span className={s.modelDesc}>Runs on {factory.name}’s own computer</span>
+            <span className={s.modelDesc}>{r.why ?? `Runs on ${factory.name}’s own computer`}</span>
           </button>
         ))
       ) : (

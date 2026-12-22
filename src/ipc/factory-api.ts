@@ -84,7 +84,7 @@ export const FACTORY_API = {
   // An item runs unattended (or not), and opens a draft pull request when it ends (its owner).
   'factory.unattended.set': { args: z.tuple([fid, wsId, z.object({ on: z.boolean(), draftPr: z.boolean().optional() }).strict()]) },
   // Continue an item here with another Runs With, keeping its conversation: → TakeOverResult.
-  'factory.takeOver': { args: z.tuple([fid, wsId, RunsWith]) },
+  'factory.takeOver': { args: z.tuple([fid, runFrom, RunsWith]) },
   // How an unattended item ended: → ItemEnding, or null when it hasn't.
   'factory.item.ending': { args: z.tuple([fid, wsId]) },
   // Ready to pick up (BLG-1617), on your own computer: Continue Here brings your work from the factory

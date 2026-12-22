@@ -1,4 +1,4 @@
-import { AGENTS, type AccountSide, type AgentAccounts, type FactoryAgent, type FactoryView, type RunsWith } from '../../../../../src/shared/factory.js';
+import { AGENTS, type AccountSide, type AgentAccounts, type FactoryAgent, type FactoryView, type RunsWith, notRunningWhy } from '../../../../../src/shared/factory.js';
 import { keyOf } from './runs-with-model.js';
 
 /**
@@ -46,7 +46,8 @@ export function localRows(view: Pick<FactoryView, 'name' | 'runners'>): AccountG
   return view.runners.flatMap((r): AccountGroup[] => {
     if (r.kind !== 'local') return [];
     const runsWith: RunsWith = { kind: 'local', endpoint: r.endpoint, model: r.model };
-    return [{ key: keyOf(runsWith), account: 'local', label: r.model, runsWith }];
+    const why = notRunningWhy(r, view.name);
+    return [{ key: keyOf(runsWith), account: 'local', label: r.model, runsWith, ...(why ? { why } : {}) }];
   });
 }
 

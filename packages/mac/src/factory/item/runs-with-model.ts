@@ -1,4 +1,4 @@
-import { AGENTS, type FactoryAgent, type FactoryView, type RunsWith } from '@beluga/shared/factory.js';
+import { AGENTS, type FactoryAgent, type FactoryView, type RunsWith, notRunningWhy } from '@beluga/shared/factory.js';
 
 /**
  * The Runs With choices on a factory (BLG-1529): your own sign-ins there, the factory's own
@@ -30,12 +30,19 @@ export function runsWithChoices(view: Pick<FactoryView, 'name' | 'you' | 'runner
     if (r.kind === 'github') return [];
     if (r.kind === 'local') {
       const runsWith = { kind: 'local', endpoint: r.endpoint, model: r.model } as const;
-      return [{ key: keyOf(runsWith), label: r.label, group: 'local', runsWith }];
+      const why = notRunningWhy(r, view.name);
+      return [{ key: keyOf(runsWith), label: r.label, group: 'local', runsWith, ...(why ? { why } : {}) }];
     }
     const runsWith = { kind: 'factory', id: r.id } as const;
     return [{ key: keyOf(runsWith), label: r.label, group: r.kind, runsWith }];
   });
   return [...mine, ...own];
+}
+
+/** What a chat or worktree there runs with, as the picker lists it: a local runner picked by its id is its model's row. */
+export function asPicked(view: Pick<FactoryView, 'runners'>, r: RunsWith | undefined): RunsWith | undefined {
+  const runner = r?.kind === 'factory' ? view.runners.find((x) => x.id === r.id) : undefined;
+  return runner?.kind === 'local' ? { kind: 'local', endpoint: runner.endpoint, model: runner.model } : r;
 }
 
 /** What new work runs with when nothing was chosen: your first sign-in there, else the factory's first own. */
