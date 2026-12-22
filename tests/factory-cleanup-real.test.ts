@@ -55,7 +55,7 @@ const commit = (w: Workspace, file: string): void => {
 };
 const clean = async (days: number) => {
   const runs = { ownerOf: () => 'mia', queue: { runs: () => ({ running: running.map((key) => ({ key })) }), line: () => [] } } as unknown as Parameters<typeof cleanWorktrees>[0];
-  return (await cleanWorktrees(runs, { store, workspaces: ctl, notify: () => undefined }, 14, Date.now() + days * DAY))!;
+  return (await cleanWorktrees(runs, { store, workspaces: ctl }, 14, Date.now() + days * DAY))!;
 };
 
 describe('the daily cleanup', () => {
@@ -71,6 +71,8 @@ describe('the daily cleanup', () => {
     const out = await clean(15);
     expect([...out.archived].sort()).toEqual([empty.id, squashed.id].sort());
     expect(Object.fromEntries(out.kept.map((k) => [k.name, k.why]))).toEqual({ dirty: 'it has changes not committed', ahead: 'it has commits not pushed' });
+    // Said in the worktree's own conversation, never in the room.
+    expect(store.getState().log.filter((l) => l.type === 'system' && l.text.includes('cleanup kept')).map((l) => l.channel).sort()).toEqual([`ws:${dirty.id}`, `ws:${ahead.id}`].sort());
     expect((await sweepResidue({ session: { store, workspaces: ctl }, dir: base })).removed).toEqual([]);
     expect(manager.find(empty.id)).toMatchObject({ archived: true });
     expect(manager.find(empty.id)?.kept).toBeUndefined();

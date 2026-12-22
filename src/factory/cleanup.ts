@@ -58,19 +58,17 @@ export interface CleanupPorts {
   /** Archive an item and remove its worktree (false: it refused, e.g. it changed meanwhile). */
   readonly archive: (id: string) => Promise<boolean>;
   readonly removeScratch: (id: string) => Promise<void>;
-  /** Tell an owner which of theirs were kept, and why. */
-  readonly tellOwner: (owner: string, lines: readonly string[]) => void;
+  /** What was kept, and why: for whoever may see each. */
+  readonly tellKept: (kept: CleanupPlan['kept']) => void;
   readonly now?: () => number;
 }
 
-/** One cleanup: archive what may go, remove old scratch, tell owners what was kept. */
+/** One cleanup: archive what may go, remove old scratch, say what was kept. */
 export async function runCleanup(ports: CleanupPorts, settings: CleanupSettings = CLEANUP_DEFAULTS): Promise<CleanupPlan & { readonly archived: readonly string[] }> {
   const plan = planCleanup(await ports.items(), ports.now?.() ?? Date.now(), settings);
   const archived: string[] = [];
   for (const id of plan.archive) if (await ports.archive(id).catch(() => false)) archived.push(id);
   for (const id of plan.removeScratch) await ports.removeScratch(id).catch(() => undefined);
-  const byOwner = new Map<string, string[]>();
-  for (const k of plan.kept) byOwner.set(k.owner, [...(byOwner.get(k.owner) ?? []), `${k.name}: ${k.why}`]);
-  for (const [owner, lines] of byOwner) if (owner) ports.tellOwner(owner, lines);
+  ports.tellKept(plan.kept);
   return { ...plan, archived };
 }
