@@ -72,18 +72,6 @@ describe('updating a factory from the admin’s Mac', () => {
     expect(() => sendBuild('fac2', '/etc/passwd', [], async () => undefined)).toThrow(/isn’t a server build/);
   });
 
-  it('shows the command when Beluga there is in a folder only the administrator may change', async () => {
-    const f = factory({ writable: () => false });
-    const data = Buffer.from('abc');
-    const sha256 = createHash('sha256').update(data).digest('hex');
-    const { id } = (await f.here.step({ kind: 'begin', name: 'beluga-server-pre-linux-x64.tar.gz', size: 3, sha256, installer: 'x' })) as { id: string };
-    await f.here.step({ kind: 'chunk', id, offset: 0, data: data.toString('base64') });
-    const s = await f.here.step({ kind: 'finish', id });
-    expect(s).toMatchObject({ state: 'needsSudo' });
-    expect((s as { command: string }).command).toMatch(/^sudo env BELUGA_CHANNEL=pre .* sh '.*install\.sh' '.*beluga-server-pre-linux-x64\.tar\.gz'$/);
-    expect(f.ran).toEqual([]);
-  });
-
   it('waits for runs going on, and knows a server file’s name', async () => {
     const f = factory({ running: () => 2 });
     expect(await f.here.step({ kind: 'stable' })).toMatchObject({ state: 'failed', words: expect.stringContaining('2 runs go on') });

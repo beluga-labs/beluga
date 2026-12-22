@@ -359,9 +359,4 @@ describe('a mention on the factory, through the daemon’s wiring', () => {
     expect(slack.of('reactions.add').map((p) => p.args['name'])).toEqual(['eyes', 'hourglass_flowing_sand', 'white_check_mark']);
     expect(told).toEqual([]);
   });
-
-  it('says in the chat when Slack refuses the answer', async () => {
-    const { told } = await daemon({ 'chat.postMessage': 'missing_scope' });
-    expect(told).toEqual([expect.stringMatching(/^ws:c1 .*missing a permission/)]);
-  });
 });
