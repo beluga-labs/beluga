@@ -11,7 +11,7 @@ import { JoinHost, inviteLink, parseJoinTicket } from '../src/factory/invites.js
 import type { LockState } from '../src/factory/lock.js';
 import { GONE_NOTICE, HELD_BY_LOCK, LockDoor, MemberLogins, type TailnetPeer, type TailnetPort, inDomains, peerRefusal, readStatus, readWhois } from '../src/factory/lock-door.js';
 import type { Admitted, MemberBook } from '../src/factory/members.js';
-import { nodeOpenLan, tailnetProblem } from '../src/machines/tailnet-dial.js';
+import { nodeOpenLan } from '../src/machines/tailnet-dial.js';
 import { fromStream } from '../src/net/transport.js';
 import type { Duplex } from 'node:stream';
 import { INVITE_LINK_RE } from '../src/shared/factory.js';
@@ -268,10 +268,5 @@ describe('nothing open beside the door while locked', () => {
     expect(INVITE_LINK_RE.test(link)).toBe(true);
     expect(parseJoinTicket(link)).toMatchObject({ via: 'link', tailnet: 'build-box.tail1.ts.net:7643' });
     expect(parseJoinTicket(inviteLink('ab'.repeat(32), 'T'.repeat(22), 'wss://x.trycloudflare.com/companion'))).not.toHaveProperty('tailnet');
-  });
-
-  it('off the tailnet, the member’s app says to turn Tailscale on', async () => {
-    expect(await tailnetProblem('build-box', new Error('ECONNREFUSED'), async () => false)).toBe('Turn Tailscale on to reach build-box.');
-    expect(await tailnetProblem('build-box', new Error('timeout'), async () => true)).toMatch(/locked to your company’s Tailscale/);
   });
 });

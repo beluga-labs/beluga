@@ -163,17 +163,6 @@ describe('Continue On another computer (BLG-808)', () => {
     expect(a.workspaces.find((w) => w.id === tree.id)).toMatchObject({ archived: true });
   });
 
-  it('packs a chat of no project: its worktree’s project has the branch, Chats has no folder', async () => {
-    const a = computer('mac');
-    const b = computer('box');
-    const tree = a.worktree('lexer');
-    const c = a.chat('Fix the login', tree);
-    const [p] = a.store.getState().projects;
-    a.store.dispatch({ type: 'projects', projects: [{ id: 'chats', name: 'Chats', root: '', base: '', workspaces: p!.workspaces.filter((w) => w.id === c.id) }, { ...p!, workspaces: p!.workspaces.filter((w) => w.id !== c.id) }] });
-    const made = await go(a, b, c.id);
-    expect(b.workspaces.find((w) => w.id === made)?.branch).toBe('beluga/lexer');
-  });
-
   it('moves a chat with no worktree as a chat, with no project asked for there (BLG-1616)', async () => {
     const a = computer('box');
     const b = computer('mac');

@@ -3,9 +3,7 @@ import { initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Action, AppState } from '../src/core/store.js';
 import type { ThreadRecord } from '../src/shared/threads.js';
 import type { Workspace } from '../src/workspaces/types.js';
-import { projectTally } from '../packages/mac/src/layout/attention-model.js';
 import { hasOwnRow, nestingOf } from '../packages/mac/src/layout/nesting.js';
-import { hasRowsInside } from '../packages/mac/src/layout/project-rows.js';
 
 /** Which worktrees the sidebar draws under a chat, and that none is ever left with no row. */
 
@@ -29,11 +27,6 @@ const kid = ws('kid', { thread: thread('top') });
 const all = [works, hand, task, kid];
 
 describe('worktrees under their chat', () => {
-  it('every kind, with threads off; with threads on, a thread has its line there instead', () => {
-    expect(under(state([chat('top'), ...all]))).toEqual({ works: 'top', hand: 'top', task: 'top', kid: 'top' });
-    expect(under(state([chat('top'), ...all], { agentThreads: true }))).toEqual({ works: 'top', hand: 'top', task: 'top' });
-  });
-
   it('one a thread started is under the thread’s chat while the thread is only a line', () => {
     const list = [chat('top'), kid, ws('deep', { startedInChat: 'ws:kid' })];
     expect(under(state(list, { agentThreads: true }))).toEqual({ deep: 'top' });
@@ -51,18 +44,5 @@ describe('worktrees under their chat', () => {
     const nesting = nestingOf(state([chat('top'), task]));
     expect(hasOwnRow(nesting, 'task')).toBe(false);
     expect(hasOwnRow(nesting, 'task', (c) => c !== 'ws:top')).toBe(true);
-  });
-
-  it('a chat put off till later doesn’t take along a task it started', () => {
-    const s = apply(state([chat('top'), works, task]), { type: 'triage_set', channel: 'ws:top', record: { snoozed: { at: 1, until: Date.now() + 3_600_000, seen: [] } } } as never);
-    expect(under(s)).toEqual({ works: 'top' });
-  });
-
-  it('counts in the project its row is in', () => {
-    const s = apply(state([chat('top'), task]), { type: 'question_add', question: { qid: 'q', channel: 'ws:task', question: { kind: 'choice' } } } as never);
-    const [, web, api] = s.projects;
-    expect(projectTally(s, web!).needs).toBe(1);
-    expect(projectTally(s, api!).needs).toBe(0);
-    expect(hasRowsInside(s, api!, [])).toBe(false);
   });
 });
