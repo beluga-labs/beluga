@@ -125,7 +125,10 @@ export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id'
     if (it.item.kind !== 'chat' && it.item.kind !== 'worktree') continue;
     const seen = there.get(it.item.id);
     const working = it.running && !seen?.signal ? { signal: { ...IDLE_SIGNAL, working: true, tip: 'Working' } } : {};
-    add(projectOf(it, chatsThere), { id: it.item.id, name: it.title, kind: it.item.kind, ...(seen?.signal ? { signal: seen.signal } : {}), ...(seen?.git ? { git: seen.git } : {}), ...working });
+    // An older factory names no chat: its own screen may.
+    const chat = it.chat ?? seen?.chat;
+    const under = chat ?? seen?.under;
+    add(projectOf(it, chatsThere), { id: it.item.id, name: it.title, kind: it.item.kind, ...(seen?.signal ? { signal: seen.signal } : {}), ...(seen?.git ? { git: seen.git } : {}), ...(chat ? { chat } : {}), ...(under ? { under } : {}), ...working });
     const person = personOf(it.owned.owner, you);
     const m = mark(person, person === ME ? 'You' : nameOf(factory, it.owned.owner), it.owned.owner, it.owned.access);
     marks.set(it.item.id, it.kept ? { ...m, kept: keptLine(factory.name, it.kept.why) } : m);

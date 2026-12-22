@@ -844,6 +844,9 @@ export class WorkspaceController {
       if (chat && !chat.archived) return this.open(chat.id, tab, req);
       return this.deps.intend({ type: 'navigate', view: { kind: 'project', id: ws.projectId } });
     }
+    // A worktree a chat works in has no conversation of its own: its chat opens.
+    const conv = tab === 'chat' && ws.kind === 'worktree' ? this.conversationOf(id) : undefined;
+    if (conv && conv.id !== id) return this.open(conv.id, tab, req);
     this.watchOpened(ws);
     const fresh = this.ensureLoaded(id);
     // A worktree from another tool re-reads its conversation each time (it may have gone on there) until you talk in it here.

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gateTool } from '../src/agent/tool-gate.js';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { Session } from '../src/core/session.js';
@@ -296,6 +296,10 @@ describe('a chat with no project', () => {
     expect(kay.session.workspaces!.place(`ws:${chat.id}`)?.cwd).toBe(second!.path);
     // A request to a worktree's agent goes to its chat.
     expect(kay.session.workspaces!.conversationOf(second!.id)?.id).toBe(chat.id);
+    // Opening that worktree opens its chat, never an empty page of its own.
+    const intend = vi.spyOn(kay.session, 'intend');
+    kay.session.workspaces!.open(second!.id);
+    expect(intend).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'navigate', view: { kind: 'workspace', id: chat.id, tab: 'chat' } }));
   });
 
   it('merging one of its two worktrees leaves the other working, and says so in the chat', { timeout: 30_000 }, async () => {

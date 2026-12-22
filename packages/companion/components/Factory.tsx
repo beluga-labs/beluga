@@ -161,11 +161,11 @@ function ItemRow({ f, i, first, onMore }: { readonly f: PhoneFactoryView; readon
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: first ? 0 : 0.5, borderTopColor: color.hairline }}>
       <IconBadge Icon={Icon} tone={i.ended ? QUEUE_LOOK[i.ended.state].tone : i.running ? 'sky' : 'plain'} size={32} />
       <View style={{ flex: 1 }}>
-        <T v="body" numberOfLines={1} style={{ fontWeight: '500' }} onPress={() => router.push(convHref(`conv:ws:${i.id}`, factoryComputer(f)) as never)}>
+        <T v="body" numberOfLines={1} style={{ fontWeight: '500' }} onPress={() => router.push(convHref(`conv:ws:${i.chat ?? i.id}`, factoryComputer(f)) as never)}>
           {i.title}
         </T>
         <T v="caption" numberOfLines={1}>
-          {[whose, i.project, how].filter(Boolean).join(' · ')}
+          {[i.worktreeOf ? `Worktree of “${i.worktreeOf}”` : undefined, whose, i.project, how].filter(Boolean).join(' · ')}
         </T>
       </View>
       {i.mine && i.kind === 'worktree' ? <More onPress={onMore} /> : null}

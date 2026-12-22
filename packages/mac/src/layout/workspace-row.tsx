@@ -258,8 +258,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
         onClick={(event) => {
           if (row.pick(event)) return;
           if (extras) extras.open();
-          // A worktree a chat works in has no conversation of its own: its row opens the chat.
-          else actions.run({ type: 'open_ws', id: ws.chat && owner ? ws.chat : ws.id });
+          else actions.run({ type: 'open_ws', id: ws.id });
         }}
         trailing={
           archiving ? (

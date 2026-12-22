@@ -1753,7 +1753,7 @@ export class WorkspaceManager {
     const project = opts.project ? this.projects.find((p) => (p.id === opts.project || p.name === opts.project) && p.root) : chat.projectRoot ? this.projectOf(chat) : undefined;
     if (!project) throw new WorkspaceError(opts.project ? 'Project not found' : 'Say which project this chat works in');
     const primary = !this.primaryOf(chat);
-    const made = await this.createWorktree(project.id, name, opts.base === project.base ? undefined : opts.base, opts.landOnBase ? { landOnBase: true } : {});
+    const made = await this.createWorktree(project.id, name, opts.base === project.base ? undefined : opts.base, { ...(opts.landOnBase ? { landOnBase: true } : {}), ...(chat.askedBy ? { askedBy: chat.askedBy } : {}) });
     // Its Scratch comes along to its first working folder (links in its old messages open there too); the old one stays.
     if (primary) await copyScratch(chat.path, made.path).catch(() => false);
     this.patchRecord(made.id, { chat: chatId });
@@ -2389,7 +2389,8 @@ export class WorkspaceManager {
   /** Take Over Here (BLG-1340): work another device asked for becomes this computer's own. */
   clearAskedBy(id: string): void {
     this.require(id);
-    this.patchRecord(id, { askedBy: undefined });
+    // A chat's worktrees go with it: they are its work.
+    for (const r of this.records.filter((x) => x.id === id || (x.chat === id && x.askedBy))) this.patchRecord(r.id, { askedBy: undefined });
   }
 
   /** The chat that started this worktree's task (task_start): its channel, kept across restarts. */
