@@ -274,4 +274,11 @@ describe('nothing open beside the door while locked', () => {
     expect(await tailnetProblem('build-box', new Error('ECONNREFUSED'), async () => false)).toBe('Turn Tailscale on to reach build-box.');
     expect(await tailnetProblem('build-box', new Error('timeout'), async () => true)).toMatch(/locked to your company’s Tailscale/);
   });
+
+  it('on the tailnet, a refused connection says Beluga is stopped there, not to check Tailscale', async () => {
+    const refused = Object.assign(new Error('The factory’s tailnet door didn’t answer'), { code: 'ECONNREFUSED' });
+    const said = await tailnetProblem('build-box', refused, async () => true);
+    expect(said).toMatch(/^Beluga isn’t running on build-box/);
+    expect(said).not.toMatch(/Tailscale/);
+  });
 });
