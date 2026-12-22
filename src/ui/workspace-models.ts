@@ -6,6 +6,7 @@ import { extraWhy } from '../shared/copy-choice.js';
 import { describePr } from '../shared/format.js';
 import { COMPUTER, type ComputerKind, FILE_MANAGER } from '../shared/assistant.js';
 import { formatBytes } from '../shared/format.js';
+import { shortBranch } from '../shared/branch-label.js';
 import { fallbackFor, runtimeHere } from '../shared/runtime-fallbacks.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { worktreeOrigin } from '../workspaces/origin.js';
@@ -211,6 +212,29 @@ export function conversationIdOf(projects: readonly Project[], id: string): stri
 /** A chat's worktrees that are still there, its working folder (primary) first. */
 export function chatWorktreesOf(projects: readonly Project[], chat: Pick<Workspace, 'id' | 'worktrees'>): Workspace[] {
   return (chat.worktrees ?? []).map((id) => findWorkspace(projects, id)).filter((w): w is Workspace => Boolean(w && !w.archived && w.chat === chat.id));
+}
+
+/** The worktree of a chat that its files and changes are shown for: the one picked while it is still there, else its working folder. */
+export function shownWorktreeOf(projects: readonly Project[], chat: Pick<Workspace, 'id' | 'worktrees'>, picked: string | undefined): Workspace | undefined {
+  const all = chatWorktreesOf(projects, chat);
+  return all.find((w) => w.id === picked) ?? all[0];
+}
+
+/** A chat's worktrees when it has several, each with a name that tells it from the others: its project, and its branch too where two are in one project. None for a chat with one. */
+export function severalWorktreesOf(projects: readonly Project[], chat: Pick<Workspace, 'id' | 'worktrees'>): Array<{ readonly ws: Workspace; readonly project: string; readonly name: string }> {
+  const all = chatWorktreesOf(projects, chat);
+  if (all.length < 2) return [];
+  return all.map((ws) => {
+    const project = projects.find((p) => p.id === ws.projectId)?.name ?? '';
+    const alone = all.every((w) => w === ws || w.projectId !== ws.projectId);
+    return { ws, project, name: alone ? project : `${project} · ${shortBranch(ws.branch ?? ws.name)}` };
+  });
+}
+
+/** What names this worktree among its chat's several; undefined when its chat has no other, so nothing needs telling apart. */
+export function nameAmongWorktrees(projects: readonly Project[], ws: Workspace): string | undefined {
+  const chat = ownerChatOf(projects, ws);
+  return chat && severalWorktreesOf(projects, chat).find((w) => w.ws.id === ws.id)?.name;
 }
 
 /** The projects a chat works in (one per project, in the order its worktrees came), for its chips. */
