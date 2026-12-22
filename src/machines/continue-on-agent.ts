@@ -1,7 +1,7 @@
 import type { PlacesBridge } from '../agent/continue-on-tools.js';
 import type { Session } from '../core/session.js';
 import { installedVersion } from '../core/version.js';
-import type { FactoryView, RunsWith } from '../shared/factory.js';
+import { type FactoryView, type RunsWith, runsNow } from '../shared/factory.js';
 import { continueThere } from './continue-there.js';
 import type { MoveCaller } from './move-plan.js';
 import { ownDevicesPort } from './own-devices.js';
@@ -25,7 +25,7 @@ export function defaultRunsWithOn(factory: Pick<FactoryView, 'you' | 'runners'> 
   if (!factory) return undefined;
   const mine = factory.you.signIns[0];
   if (mine) return { kind: 'mine', agent: mine };
-  const own = factory.runners.find((r) => r.kind !== 'github');
+  const own = factory.runners.find((r) => (r.kind === 'local' ? runsNow(r) : r.kind !== 'github'));
   if (!own) return undefined;
   return own.kind === 'local' ? { kind: 'local', endpoint: own.endpoint, model: own.model } : { kind: 'factory', id: own.id };
 }

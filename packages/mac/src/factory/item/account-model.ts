@@ -1,4 +1,4 @@
-import { AGENTS, type AccountSide, type AgentAccounts, type FactoryAgent, type FactoryView, type RunsWith, notRunningWhy } from '../../../../../src/shared/factory.js';
+import { AGENTS, type AccountSide, type AgentAccounts, type FactoryAgent, type FactoryView, type RunsWith, cloudNote, notRunningWhy } from '../../../../../src/shared/factory.js';
 import { keyOf } from './runs-with-model.js';
 
 /**
@@ -18,6 +18,8 @@ export interface AccountGroup {
   readonly runsWith: RunsWith;
   /** Why it can't run (greyed with this). */
   readonly why?: string;
+  /** What to know before picking it: it may send work to the cloud (a Lucebox, BLG-1731). */
+  readonly note?: string;
   /** What fixes it: your sign-in there. */
   readonly signIn?: boolean;
 }
@@ -47,7 +49,8 @@ export function localRows(view: Pick<FactoryView, 'name' | 'runners'>): AccountG
     if (r.kind !== 'local') return [];
     const runsWith: RunsWith = { kind: 'local', endpoint: r.endpoint, model: r.model };
     const why = notRunningWhy(r, view.name);
-    return [{ key: keyOf(runsWith), account: 'local', label: r.model, runsWith, ...(why ? { why } : {}) }];
+    const note = cloudNote(r);
+    return [{ key: keyOf(runsWith), account: 'local', label: r.model, runsWith, ...(why ? { why } : {}), ...(note ? { note } : {}) }];
   });
 }
 

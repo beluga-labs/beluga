@@ -1,4 +1,5 @@
 import type { AgentRunInput } from './types.js';
+import { buildChatLinkAppend } from './view-prompt.js';
 
 /**
  * A run on a local endpoint, lean (BLG-1628). Measured on a factory (llama.cpp-style server, R9700):
@@ -53,6 +54,19 @@ export function leanRun(input: AgentRunInput, place: LeanPlace = leanPlaceOf(inp
   const { phoneTools, phoneBrief, macTools, macBrief, ...rest } = leanAnywhere(input);
   const here = place === 'mac' ? { ...(phoneTools ? { phoneTools } : {}), ...(phoneBrief ? { phoneBrief } : {}), ...(macTools ? { macTools } : {}), ...(macBrief ? { macBrief } : {}) } : {};
   return { ...rest, ...here };
+}
+
+/**
+ * The same run, with what differs from one chat to the next moved out of the start of its prompt
+ * (BLG-1731). A server reuses a prompt only up to the first byte that differs, and many models'
+ * templates put the tools after the system prompt. Measured on a Lucebox: a new chat reused 777 of
+ * 14,340 tokens and waited 30 to 46 s. This chat's address goes with a conversation's first message;
+ * Claude Code moves its own part (its folder, its memory's path, git status) when `stablePrompt` says so.
+ */
+export function stableStart(input: AgentRunInput): AgentRunInput {
+  const { chatLink, ...rest } = input;
+  const opening = chatLink && !input.place?.resume ? buildChatLinkAppend(chatLink).trim() : '';
+  return { ...rest, stablePrompt: true, ...(opening ? { opening } : {}) };
 }
 
 function leanAnywhere(input: AgentRunInput): AgentRunInput {

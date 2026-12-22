@@ -11,6 +11,7 @@ import { needMachines } from './registry.js';
 import { deviceId } from '../companion/devices.js';
 import type { Runner } from '../shared/factory.js';
 import { runnerPorts } from '../shared/factory-models.js';
+import type { EndpointFormat } from '../shared/local-endpoints.js';
 
 /**
  * A computer's local models on this Mac (BLG-1532): Use Its Models Here listens on a free
@@ -69,7 +70,7 @@ export interface ModelsHereDeps {
   readonly computer: (id: string) => { readonly name: string } | undefined;
   readonly openPort: (machineId: string, port: number) => Promise<Duplex>;
   /** env.json's endpoints (EnvVars). */
-  readonly saveEndpoint: (change: { readonly id?: string; readonly label: string; readonly baseUrl: string; readonly key?: string; readonly models?: readonly string[]; readonly format?: 'openai' }) => string;
+  readonly saveEndpoint: (change: { readonly id?: string; readonly label: string; readonly baseUrl: string; readonly key?: string; readonly models?: readonly string[]; readonly format?: EndpointFormat }) => string;
   readonly removeEndpoint: (id: string) => void;
   readonly endpoint: (id: string) => { readonly key?: string } | undefined;
   /** Look at the endpoints again (the picker updates). */
@@ -116,6 +117,8 @@ interface Wanted {
   readonly prefix: string;
   readonly label: string;
   readonly models: readonly string[];
+  /** A Lucebox's gateway speaks Claude Code's format itself (BLG-1731); any other goes through the translator. */
+  readonly format: EndpointFormat;
 }
 
 /** The key a request carries: x-api-key, or Authorization: Bearer. */
@@ -183,7 +186,7 @@ export class ModelsHere {
       const ports = runnerPorts(f.runners);
       const name = `${f.name.slice(0, 30)}’s models`;
       for (const p of ports) {
-        const w: Wanted = { machineId: f.id, remote: factoryRemote(p.port), there: p.port, prefix: p.prefix, label: ports.length > 1 ? `${name} · ${p.models[0]}`.slice(0, 60) : name, models: p.models };
+        const w: Wanted = { machineId: f.id, remote: factoryRemote(p.port), there: p.port, prefix: p.prefix, label: ports.length > 1 ? `${name} · ${p.models[0]}`.slice(0, 60) : name, models: p.models, format: p.lucebox ? 'anthropic' : 'openai' };
         want.set(entryKey(w), w);
       }
     }
@@ -208,7 +211,7 @@ export class ModelsHere {
         await this.listen(had).catch((err: unknown) => this.deps.log?.(`models-here: couldn't listen for ${w.machineId}: ${err instanceof Error ? err.message : String(err)}`));
         const now = this.entries.find((e) => entryKey(e) === entryKey(w))!;
         if (now.label === w.label && now.prefix === w.prefix && sameList(now.models, w.models)) continue;
-        this.deps.saveEndpoint({ id: now.endpointId, label: w.label, baseUrl: `${address(now.port)}${w.prefix}`, models: w.models, format: 'openai' });
+        this.deps.saveEndpoint({ id: now.endpointId, label: w.label, baseUrl: `${address(now.port)}${w.prefix}`, models: w.models, format: w.format });
         this.keep(this.entries.map((e) => (e === now ? { ...now, prefix: w.prefix, label: w.label, models: w.models } : e)));
         changed = true;
         continue;
@@ -216,7 +219,7 @@ export class ModelsHere {
       const key = randomBytes(24).toString('hex');
       const server = await this.serve({ machineId: w.machineId, remote: w.remote, there: w.there }, had?.port ?? 0);
       const port = (server.address() as net.AddressInfo).port;
-      const endpointId = this.deps.saveEndpoint({ label: w.label, baseUrl: `${address(port)}${w.prefix}`, key, models: w.models, format: 'openai' });
+      const endpointId = this.deps.saveEndpoint({ label: w.label, baseUrl: `${address(port)}${w.prefix}`, key, models: w.models, format: w.format });
       this.keep([...this.entries.filter((e) => entryKey(e) !== entryKey(w)), { machineId: w.machineId, remote: w.remote, endpointId, port, there: w.there, prefix: w.prefix, label: w.label, models: w.models }]);
       changed = true;
     }

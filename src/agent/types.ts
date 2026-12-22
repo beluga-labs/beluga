@@ -98,6 +98,10 @@ export interface AgentRunInput {
   readonly lean?: boolean;
   /** Claude Code's built-in tools this run leaves out (the SDK's `disallowedTools`): a lean run's. */
   readonly leaveOutTools?: readonly string[];
+  /** The system prompt starts the same in every chat, for a local server's prefix cache (lean-run.ts stableStart). */
+  readonly stablePrompt?: boolean;
+  /** What only this chat's prompt says, sent with its first message rather than in the system prompt. */
+  readonly opening?: string;
   /** Your own runs: your own MCP servers from Claude Code (agent/owner-mcp.ts); never a friend's or a guest's. */
   readonly ownerMcp?: boolean;
   /**

@@ -209,19 +209,34 @@ export const Runner = z.discriminatedUnion('kind', [
   z.object({ id: z.string().min(1).max(64), kind: z.literal('key'), agent: FactoryAgent, label: z.string().min(1).max(120) }).strict(),
   // `found`: the factory found it by itself on its loopback (BLG-1642), no admin added it.
   // `instead`: its server runs this other model now, and would answer with it (BLG-1729): this one can't run.
-  z.object({ id: z.string().min(1).max(64), kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200), label: z.string().min(1).max(120), found: z.boolean().optional(), instead: z.string().min(1).max(200).optional() }).strict(),
+  // `lucebox`: through a Lucebox's gateway (BLG-1731). `stopped`: Lucebox's reason that no model runs there now.
+  // `cloud`: 'model' runs in the cloud itself; 'openai' runs there, but Codex's and OpenCode's requests may go to the cloud.
+  z.object({ id: z.string().min(1).max(64), kind: z.literal('local'), endpoint: z.string().url().max(400), model: z.string().min(1).max(200), label: z.string().min(1).max(120), found: z.boolean().optional(), instead: z.string().min(1).max(200).optional(), lucebox: z.boolean().optional(), stopped: z.string().min(1).max(300).optional(), cloud: z.enum(['model', 'openai']).optional() }).strict(),
   // The factory's own GitHub sign-in (BLG-1568): for clones and for work whose owner has none there.
   z.object({ id: z.literal('github'), kind: z.literal('github'), label: z.string().min(1).max(120) }).strict(),
 ]);
 export type Runner = z.infer<typeof Runner>;
 
 /** Why a local model of the factory can't run now (undefined: it can), for its greyed row and a refused message. */
-export const notRunningWhy = (r: Extract<Runner, { kind: 'local' }>, factory: string): string | undefined => (r.instead ? `Not running on ${factory} now: ${r.instead} is` : undefined);
+export function notRunningWhy(r: Extract<Runner, { kind: 'local' }>, factory: string): string | undefined {
+  if (r.instead) return `Not running on ${factory} now: ${r.instead} is`;
+  if (r.stopped) return `Can’t run on ${factory} now. Lucebox: ${r.stopped}`;
+  if (r.cloud === 'model') return 'Runs in the cloud, not on this Lucebox. Work here uses only the models that run on it';
+  return undefined;
+}
+
+/** A local model that can run now. */
+export const runsNow = (r: Runner): r is Extract<Runner, { kind: 'local' }> => r.kind === 'local' && !notRunningWhy(r, '');
+
+/** What a pickable model says about the cloud before it's picked (undefined: its work never goes there). */
+export const cloudNote = (r: Extract<Runner, { kind: 'local' }>): string | undefined => (r.cloud === 'openai' ? 'Cloud with Codex or OpenCode only. Claude Code’s work stays on this Lucebox' : undefined);
 
 /**
  * A model server the factory found on its own loopback (BLG-1642): Ollama, or an OpenAI-compatible
  * one. Never its key: only whether one is saved. `needsKey`: it answered 401 or 403 (with the saved
- * key too, when there is one). `named`: an admin named its port.
+ * key too, when there is one). `named`: an admin named its port. `lucebox`: a Lucebox's gateway
+ * (BLG-1731), with its `panel`; `why`: its reason that it lists no model now. `engine`: a Lucebox's
+ * engine, which work reaches only through that gateway once it has a key.
  */
 export const ModelServer = z
   .object({
@@ -231,6 +246,10 @@ export const ModelServer = z
     needsKey: z.boolean(),
     hasKey: z.boolean(),
     named: z.boolean().optional(),
+    lucebox: z.boolean().optional(),
+    panel: z.string().url().max(300).optional(),
+    why: z.string().max(300).optional(),
+    engine: z.boolean().optional(),
   })
   .strict();
 export type ModelServer = z.infer<typeof ModelServer>;
