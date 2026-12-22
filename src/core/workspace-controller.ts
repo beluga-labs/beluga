@@ -235,7 +235,7 @@ export const pendingBackWords = (back: PendingRewind): string =>
   back.kind === 'done' && back.mainKept
     ? `${pendingBackWords({ kind: 'done', left: back.left })} Your main folder still has the later files: click Put in the Main Folder to see why.`
     : back.kind === 'done' && back.kept?.length
-    ? ` This task’s files are as they were then, except ${namesOf(back.kept)}: ${back.kept.length === 1 ? 'it was' : 'they were'} changed since in the main folder (by you or another task), so ${back.kept.length === 1 ? 'it stays' : 'they stay'} as ${back.kept.length === 1 ? 'it is' : 'they are'}.`
+    ? ` This task’s files are as they were then, except ${namesOf(back.kept)}: ${back.kept.length === 1 ? 'it may hold' : 'they may hold'} changes that aren’t this task’s (yours, another task’s or newer ones from Plastic), so ${back.kept.length === 1 ? 'it stays' : 'they stay'} as ${back.kept.length === 1 ? 'it is' : 'they are'}.`
     : back.kind === 'done'
     ? back.left.length
       ? ` The files are as they were then, except ${namesOf(back.left)}: the branch changed ${back.left.length === 1 ? 'it' : 'them'} since.`
@@ -2966,8 +2966,9 @@ export class WorkspaceController {
   /** Straight to main on or off for a worktree: on, what's done so far lands too, unless its agent is working. */
   async setLandOnBase(id: string, on: boolean): Promise<void> {
     const was = this.deps.manager.find(id);
-    // Work on a Branch moves its folder onto a new branch: never under a turn that's editing it.
-    if (!on && was && !was.branch && this.working(id)) return void this.deps.toast(`Wait for ${was.name}’s agent to finish its turn, then work on a branch`, 'warn');
+    // Work on a Branch switches a Plastic folder with cm, which shelves and lays back its files: never under a turn that's editing it.
+    // A git worktree only gets a branch where it is, so there it stops this turn's landing at once.
+    if (!on && was?.plasticTask && !was.branch && this.working(id)) return void this.deps.toast(`Wait for ${was.name}’s agent to finish its turn, then work on a branch`, 'warn');
     const done = await this.act("Couldn't change it", async () => {
       await this.deps.manager.setLandOnBase(id, on);
       return true;

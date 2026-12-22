@@ -267,6 +267,8 @@ export interface WorkspaceRecord {
       readonly ran?: Readonly<Record<string, readonly number[]>>;
       /** In the main folder: its files that also hold the owner's own pending edits (ownerEditsIn), so Check In… says it takes them too. */
       readonly withOwner?: readonly string[];
+      /** In the main folder: its files that only a shell command's time made its (agentChanges `byShell`): they may be the owner's, so Rewind Here leaves them. */
+      readonly byShell?: readonly string[];
     };
   };
   /**
