@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ArchivePreview } from '@beluga/workspaces/archive.js';
 import { formatBytes } from '@beluga/shared/format.js';
 import type { EnvChange } from '@beluga/workspaces/env.js';
-import { type DeletePlan, inMainFolder } from '@beluga/workspaces/types.js';
+import { type DeletePlan, inMainFolder, stuckInArchive } from '@beluga/workspaces/types.js';
 import { archiveOptionId } from '@beluga/ui/menus.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { branchState } from '@beluga/core/branch-state.js';
@@ -319,7 +319,7 @@ export function ConfirmAlert({ menu, close }: NativeMenuProps<'confirm'>) {
 
   const worktree = ws.kind === 'worktree';
   // Straight to its branch with no branch of its own, with pending work (B22-12): Archive can't keep it, so it isn't offered.
-  const stuck = worktree && !inMainFolder(ws) && Boolean(ws.plasticTask) && !ws.plasticTask?.pendingMode && !ws.branch && Boolean(changed);
+  const stuck = stuckInArchive(ws);
   const freed = plan?.dropBytes ? ` (${formatBytes(plan.dropBytes)} here)` : '';
   const message = (
     <>

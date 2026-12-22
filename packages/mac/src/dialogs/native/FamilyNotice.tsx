@@ -2,7 +2,7 @@ import { type ReactElement, useEffect, useState } from 'react';
 import { formatBytes } from '@beluga/shared/format.js';
 import type { ArchivePreview } from '@beluga/workspaces/archive.js';
 import { familyWord, lossWords, threadsGo } from '@beluga/shared/threads.js';
-import type { DeleteLoss, DeletePlan } from '@beluga/workspaces/types.js';
+import { type DeleteLoss, type DeletePlan, stuckInArchive } from '@beluga/workspaces/types.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import { sameDeep } from '../../lib/stable.js';
@@ -39,7 +39,7 @@ export interface FamilyNotice {
 export function useFamilyNotice(picked: string | readonly string[], action: 'archive' | 'delete', own = false): FamilyNotice {
   const family = useApp((st) => {
     const f = threadFamily(st, picked, action);
-    const named = (ids: readonly string[]) => ids.flatMap((id) => findWorkspace(st.projects, id) ?? []).map((w) => ({ id: w.id, name: w.name, worktree: w.kind === 'worktree', live: w.kind === 'worktree' && !w.archived, changed: w.kind === 'worktree' && !w.plasticTask?.pendingMode ? (w.status?.changed ?? 0) : 0, plastic: Boolean(w.plasticTask) }));
+    const named = (ids: readonly string[]) => ids.flatMap((id) => findWorkspace(st.projects, id) ?? []).map((w) => ({ id: w.id, name: w.name, worktree: w.kind === 'worktree', live: w.kind === 'worktree' && !w.archived, changed: w.kind === 'worktree' && !w.plasticTask?.pendingMode ? (w.status?.changed ?? 0) : 0, plastic: Boolean(w.plasticTask), stuck: stuckInArchive(w), inChat: w.chat !== undefined }));
     return { ...f, threads: named(f.ids), own: own ? named(typeof picked === 'string' ? [picked] : picked).filter((w) => w.worktree) : [] };
   }, sameDeep);
   const deleting = action === 'delete';
@@ -52,9 +52,12 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
     return loss === 'unknown' ? [{ ...t, loss: undefined }] : loss.files || loss.unpushed ? [{ ...t, loss }] : [];
   });
   // Archive keeps uncommitted work in these as in one archived on its own, and the dialog says so as that one's does.
-  const kept = deleting ? [] : family.threads.filter((t) => t.changed);
+  const kept = deleting ? [] : family.threads.filter((t) => t.changed && !t.stuck);
+  const stuck = deleting ? [] : family.threads.filter((t) => t.stuck);
+  // Those that stay aren't counted with what goes.
+  const going = { ...family, count: family.count - stuck.length, worktrees: (family.worktrees ?? 0) - stuck.filter((t) => t.inChat).length };
   const commits = kept.filter((t) => !t.plastic).map((t) => t.id);
-  const worktrees = family.threads.filter((t) => t.live).map(({ id, name }) => ({ id, name }));
+  const worktrees = family.threads.filter((t) => t.live && (deleting || !t.stuck)).map(({ id, name }) => ({ id, name }));
   const { answers: plans } = useChecks<ArchivePreview>(deleting ? [] : worktrees.map((t) => t.id), (api, id) => api.workspaces.archivePlan(id));
   const planOf = (id: string): ArchivePreview | undefined => { const p = plans.get(id); return p === 'unknown' ? undefined : p; };
   const freed = worktrees.reduce((n, t) => n + (planOf(t.id)?.dropBytes ?? 0), 0);
@@ -64,7 +67,7 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
   const hand = family.handmade.length;
   const box = (
     <div data-family-notice="">
-      {family.count ? <p>{threadsGo(action, family, one).join(' ')}</p> : null}
+      {going.count ? <p>{threadsGo(action, going, one).join(' ')}</p> : null}
       {!deleting && worktrees.length ? (
         <p>
           Everything of yours in {worktrees.length === 1 ? 'it' : 'them'} is kept: uncommitted changes, new files, and ignored files like <code>.env</code>. Dependencies, builds and caches are cleared to save space{freed ? ` (${formatBytes(freed)} here)` : ''}, and the {worktrees.length === 1 ? 'folder goes' : 'folders go'}. Restoring brings {worktrees.length === 1 ? 'it' : 'them'} back.
@@ -81,10 +84,16 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
           </ul>
         </>
       ) : null}
+      {stuck.map((t) => (
+        <p key={t.id}>
+          <strong>{t.name}</strong> stays: {count(t.changed, 'pending file')} not landed yet, and no branch of its own to keep them.
+        </p>
+      ))}
       {worktrees.flatMap((t) => {
-        const unlanded = planOf(t.id)?.unlanded;
+        const { unlanded, branchGoes } = planOf(t.id) ?? ({} as Partial<ArchivePreview>);
         return [
           ...(unlanded ? [<p key={`${t.id}:unlanded`}><strong>{t.name}</strong>: {count(unlanded.count, 'changeset')} not merged into <code>{unlanded.into}</code> yet. {unlanded.count === 1 ? 'It stays' : 'They stay'} on the branch.</p>] : []),
+          ...(branchGoes ? [<p key={`${t.id}:branch`}><strong>{t.name}</strong>: its branch has nothing on it, so it’s removed too. Restoring makes it again.</p>] : []),
         ];
       })}
       {losses.length ? (
