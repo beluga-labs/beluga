@@ -2949,7 +2949,8 @@ export class WorkspaceManager {
    * You renamed a workspace. A worktree's branch takes the name too: beluga/<name> (or your prefix)
    * for one Beluga made, the same folder for one of yours (feature/<name>), or exactly what you typed
    * when it has a / in it. A branch already on a remote keeps its name (its pull request follows it),
-   * and the folder stays where it is (sessions and terminals run in it).
+   * and the folder stays where it is (sessions and terminals run in it). The list has the new name when
+   * this ends; the caller scans the projects again (that can take a minute, so nobody waits for it here).
    */
   async renameByUser(id: string, typed: string): Promise<RenameResult> {
     const ws = this.require(id);
@@ -2959,11 +2960,24 @@ export class WorkspaceManager {
     }
     const text = typed.trim();
     if (ws.plasticTask) return this.renamePlasticTask(ws, text.slice(text.lastIndexOf('/') + 1), true);
+    // One at a time: a second rename starts from the branch the first one made.
+    return this.inTaskTurn(id, () => this.renameGitWorktree(id, text));
+  }
+
+  /** A renamed branch in the status shown too, before the next scan reads it. */
+  private showStatusBranch(id: string, branch: string | undefined): void {
+    if (!branch) return;
+    this.projects = this.projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => (w.id === id && w.status ? { ...w, status: { ...w.status, branch } } : w)) }));
+  }
+
+  private async renameGitWorktree(id: string, text: string): Promise<RenameResult> {
+    const ws = this.require(id);
     const exact = text.includes('/') ? await this.validBranch(ws.path, text) : undefined;
     const label = exact ? exact.slice(exact.lastIndexOf('/') + 1) : text;
     if (!/[a-z0-9]/i.test(label)) throw new WorkspaceError('A worktree needs a name with a letter or a digit in it');
     const s = slug(label);
-    const old = ws.branch;
+    // Asked of git now: a scan that began before an earlier rename can have put the old branch back in the list.
+    const old = (await g.tryGit(ws.path, ['symbolic-ref', '--quiet', '--short', 'HEAD']))?.trim() || ws.branch;
     const kept = !old ? undefined : (await this.onRemote(ws.path, old)) ? ('pushed' as const) : undefined;
     let branch = old;
     if (old && !kept) {
@@ -2973,7 +2987,7 @@ export class WorkspaceManager {
       if (branch !== old) await g.git(ws.path, ['branch', '-m', old, branch]);
     }
     this.patchRecord(id, { name: s, nameSetByUser: true, ...(branch ? { branch } : {}) });
-    await this.refresh();
+    this.showStatusBranch(id, branch);
     return { name: s, ...(branch ? { branch } : {}), ...(kept ? { branchKept: kept } : {}) };
   }
 
@@ -3047,7 +3061,7 @@ export class WorkspaceManager {
     this.patchRecord(ws.id, { name: s, ...(byUser ? { nameSetByUser: true } : {}), ...(branch ? { branch } : {}) });
     const status = this.taskStatuses.get(ws.id);
     if (status && branch) this.taskStatuses.set(ws.id, { ...status, branch });
-    await this.refresh();
+    this.showStatusBranch(ws.id, branch);
     return { name: s, ...(branch ? { branch } : {}), ...(kept ? { branchKept: 'plastic' as const } : {}) };
   }
 

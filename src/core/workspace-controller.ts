@@ -1716,10 +1716,11 @@ export class WorkspaceController {
     return ws;
   }
 
-  /** Set the workspace name (a worktree's branch follows) and publish it to connected screens. */
+  /** Set the workspace name (a worktree's branch follows) and publish it at once: the scan of every project comes after. */
   async rename(id: string, name: string): Promise<RenameResult> {
     const done = await this.deps.manager.renameByUser(id, name);
-    await this.refresh();
+    this.show();
+    void this.refresh().catch(() => undefined);
     return done;
   }
 
