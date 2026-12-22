@@ -162,7 +162,9 @@ clicks **Remove…** and confirms. **Invite People…** is at the top of the pan
 
 A factory is not a friend. It shows in the places you already use, marked with its name.
 
-- **Factories.** The section is under **Projects** in the sidebar. Each factory you're in is one
+- **Factories.** The section is under **Projects** in the sidebar, only while you're in a factory.
+  To join or set up your first one, open an invite, or use Settings › Your Computers ›
+  **Add a Computer…** › •••. Each factory you're in is one
   group: its mark, its name and a dot for whether it is online. Hover its name for your role, who
   is online ("2 of 3 online", you included while you reach it) and its line. Click the name to fold
   the group.
