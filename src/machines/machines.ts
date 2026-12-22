@@ -22,7 +22,7 @@ import { readJson } from '../net/mesh/files.js';
 import { FileCopies } from './copies.js';
 import { MachineDoor, type DoorOptions } from './door.js';
 import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
-import { isTunnelsHello, serveMemberModels } from './forward.js';
+import { isTunnelsHello, serveMember } from './forward.js';
 import { factoryRoute, isMailHello, mailOverLink } from '../factory/mailbox.js';
 import type { DropHost } from '../net/mesh/drop-client.js';
 import type { TakeBack } from '../net/mesh/drop-pass.js';
@@ -692,13 +692,18 @@ export class Machines {
         this.track(cert.device, socket);
         return this.opts.factory!.mail(socket, member.member.peerId, text);
       }
-      // The factory's local models on the member's Mac (BLG-1626): only its own runners' ports open.
+      // On the member's own computer: the factory's local models (BLG-1626) and their own work's dev servers (BLG-1702).
       if (isTunnelsHello(text)) {
-        const ports = this.opts.factory!.modelPorts;
-        if (!ports) return socket.close(4001, 'No models here');
+        const { modelPorts, modelConnect, memberPort } = this.opts.factory!;
+        if (!modelPorts && !memberPort) return socket.close(4001, 'No ports here');
         this.track(cert.device, socket);
-        const connect = this.opts.factory!.modelConnect;
-        return void serveMemberModels(socket, () => ports(), { ...(this.opts.log ? { log: this.opts.log } : {}), ...(connect ? { connect: (port: number) => connect(port) } : {}) });
+        const peer = member.member.peerId;
+        return void serveMember(socket, {
+          models: () => modelPorts?.() ?? new Set(),
+          ...(modelConnect ? { connect: (port: number) => modelConnect(port) } : {}),
+          ...(memberPort ? { server: (port: number) => memberPort(peer, port) } : {}),
+          ...(this.opts.log ? { log: this.opts.log } : {}),
+        });
       }
       const frame = parseSync(text);
       if (frame) {

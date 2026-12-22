@@ -815,6 +815,8 @@ export interface AgentBackend {
   mcpAppCall?(projects: readonly string[], server: string, tool: string, args: Readonly<Record<string, unknown>>): Promise<import('../shared/mcp-apps.js').AppToolResult>;
   /** MCP Apps: an app's resources/read of a `ui://` resource. */
   mcpAppRead?(projects: readonly string[], server: string, uri: string): Promise<import('../shared/mcp-apps.js').AppReadResult>;
+  /** Every tool of your MCP servers, and calling one with no model turn (BLG-1703). The caller has your yes. */
+  readonly ownTools?: import('./own-tools.js').OwnTools;
   /** A sign-in to it is waiting for the browser now (started from Settings, the MCP chip or a run's mcp_sign_in). */
   mcpSigningIn?(name: string, runtime?: string): boolean;
   /** Turn one on or off where its agent keeps it (Codex: config.toml). Only rows with canTurnOff. */

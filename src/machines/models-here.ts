@@ -21,7 +21,7 @@ import { runnerPorts } from '../shared/factory-models.js';
  *
  * A factory you're in offers its own local runners the same way (BLG-1626), on by default: one
  * endpoint per runner port on its loopback (`/v1` kept, format OpenAI), named after the factory.
- * The factory opens only those ports for a member (machines.ts, serveMemberModels). Turning it off
+ * The factory opens only those ports for a member (machines.ts, serveMember). Turning it off
  * keeps the factory in `off`, so it stays off.
  *
  * The port asks for a key of its own, made here and kept as the endpoint's key in ~/.beluga/env.json

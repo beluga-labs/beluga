@@ -1,14 +1,16 @@
 import type { Bringing } from '../core/bring.js';
 import type { BringProject } from '../shared/bring.js';
 import type { SentHere, Sendable } from './bring-land.js';
-import { mb } from './bring-pack.js';
+import type { LocalHere } from './bring-local.js';
+import { NO_BRANCH, mb } from './bring-pack.js';
 import type { ReadyRun } from './ready-model.js';
 
 /**
  * The factory's side of an @mentioned project (shared/bring.ts): the project is found here by its
  * git address, whatever it's called here, or got ready with the same run Get Ready uses (ready.ts:
  * the asking member's GitHub token, the tools, the setup). One it can't clone comes from the sender's
- * own computer over the link (bring-land.ts), then gets the same tools and setup. The agent is then told which project it
+ * own computer over the link (bring-land.ts), then gets the same tools and setup. Of one it can,
+ * the sender's computer sends what origin lacks (bring-local.ts). The agent is then told which project it
  * is, so it never asks where it is.
  */
 
@@ -39,6 +41,14 @@ export interface BringDeps {
     get(p: Sendable, say: (doing: string) => void, signal?: AbortSignal): Promise<SentHere>;
     /** Nothing (more) is needed from the sender's computer for this offer. */
     over(offer: string): void;
+  };
+  /** What origin lacks of it, from the sender's computer (bring-local.ts), as where this conversation starts. */
+  readonly local: {
+    get(p: Sendable, project: HereProject, channel: string, say: (doing: string) => void, signal?: AbortSignal): Promise<LocalHere>;
+    /** This conversation's own worktree of it put there, when nothing was done in it yet → whether it was. */
+    move(project: HereProject, channel: string): Promise<boolean>;
+    /** This conversation starts at the project's base again. */
+    drop(project: HereProject, channel: string): Promise<void>;
   };
   /** The short commit `ref` is at in a project here. */
   readonly commit: (root: string, ref: string) => Promise<string | undefined>;
@@ -121,6 +131,59 @@ function sentNote(got: SentHere, base: string): string[] {
   ];
 }
 
+/** The sender's own version of a project that is here: what came, or why it didn't. */
+type Local = { readonly got: LocalHere; readonly at: string; readonly moved: boolean } | { readonly why: string };
+
+async function bringLocal(p: BringProject, at: HereProject, deps: BringDeps, channel: string, say: (doing: string) => void, signal?: AbortSignal): Promise<Local | undefined> {
+  if (!channel.startsWith('ws:')) return undefined;
+  if (!p.offer || !p.on) {
+    await deps.local.drop(at, channel);
+    return undefined;
+  }
+  try {
+    const got = await deps.local.get({ ...p, offer: p.offer }, at, channel, say, signal);
+    const moved = (got.unpushed > 0 || got.work !== undefined) && (await deps.local.move(at, channel));
+    return { got, at: (await deps.commit(at.root, got.tip)) ?? got.tip.slice(0, 9), moved };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    return { why: plainWhy(err) };
+  }
+}
+
+/** "2 commits not pushed and 3 changed files not committed": what came of theirs. */
+const cameWith = (got: LocalHere): string => [...(got.unpushed ? [`${many(got.unpushed, 'commit', 'commits')} not pushed`] : []), ...(got.changed ? [`${many(got.changed, 'changed file', 'changed files')} not committed`] : [])].join(' and ');
+
+/** "main at abc1234"; a main folder on no branch: "commit abc1234". */
+const versionOf = (got: LocalHere, at: string): string => (got.branch === NO_BRANCH ? `commit ${at}` : `${got.branch} at ${at}`);
+
+/** The chat's words on which version the work starts from. */
+function localLine(local: { readonly got: LocalHere; readonly at: string; readonly moved: boolean }, version: string, working: boolean): string {
+  const { got } = local;
+  const came = cameWith(got);
+  return [
+    !came
+      ? `Work on it starts from ${version}.`
+      : working && !local.moved
+        ? `Your computer’s version came too: ${versionOf(got, local.at)}, with ${came}. This chat’s worktree is in use, so it stays as it is, and its agent knows where your version is.`
+        : `Work on it starts from your computer’s version: ${versionOf(got, local.at)}, with ${came}.`,
+    ...(got.workLeft ? ['Your changes not committed stayed on your computer: they are too big to send.'] : []),
+    ...(got.secrets ? [`${many(got.secrets, 'changed file that holds secrets', 'changed files that hold secrets')} stayed on your computer.`] : []),
+  ].join(' ');
+}
+
+/** What its agent is told about the sender's own version. */
+function localNote(local: { readonly got: LocalHere; readonly at: string; readonly moved: boolean }, working: boolean): string[] {
+  const { got } = local;
+  const came = cameWith(got);
+  if (!came) return [];
+  const where = `The user’s own version of it came from their computer: ${versionOf(got, local.at)}, with ${came}.`;
+  const keep = 'That is the user’s work: build on it, never throw it away, and say in your answer that your branch has it.';
+  if (local.moved) return [where, `This conversation’s worktree is at that version now${got.work ? ', with the changes in it, not committed' : ''}. ${keep}`];
+  const pick = `git merge ${got.tip}${got.work ? `, then git cherry-pick --no-commit ${got.work}` : ''}`;
+  if (working) return [where, `This conversation’s worktree was not changed. If the work needs that version and your worktree doesn’t have it yet, commit your own work there first, then run ${pick}, and say that you did.`];
+  return [where, `The project’s main folder does not have it; read a file of it with git show ${got.work ?? got.tip}:<path>. The worktree that work_in_project makes starts from it by itself${got.work ? ', with the changes in it, not committed' : ''}. ${keep} A thread doesn’t start from it: there, run ${pick} first.`];
+}
+
 async function bringOne(p: BringProject, deps: BringDeps, channel: string, say: (doing: string) => void, signal?: AbortSignal): Promise<string> {
   const computer = deps.computer();
   const byId = (id: string | undefined): HereProject | undefined => deps.projects().find((x) => x.id === id);
@@ -157,20 +220,26 @@ async function bringOne(p: BringProject, deps: BringDeps, channel: string, say: 
   const base = at.base || 'HEAD';
   const commit = await deps.commit(at.root, base);
   const version = `${base}${commit ? ` (${commit})` : ''}`;
-  const left = got ? undefined : unsent(p);
+  const working = deps.worksIn(channel).has(at.id);
+  const local = got ? undefined : await bringLocal(p, at, deps, channel, say, signal);
+  const theirs = local && 'got' in local ? local : undefined;
+  const left = got || theirs ? undefined : unsent(p);
+  const why = local && 'why' in local ? local.why : undefined;
   const line = got
     ? sentLine(p, got, at.name, computer, version, refused)
-    : `${run ? `Got ${at.name} onto ${computer}` : `${at.name} is on ${computer}`}, at ${version}.${left ? ` It doesn’t have ${left} that ${p.name} has where you sent this from: push them to work on them here.` : ''}`;
-  const news = got ? got.fresh || got.bytes > 0 || got.stale : run || left;
-  const key = got ? `${channel} ${at.id} ${line}` : `${channel} ${at.id} ${left ?? ''}`;
+    : theirs
+      ? `${run ? `Got ${at.name} onto ${computer}` : `${at.name} is on ${computer}`}. ${localLine(theirs, version, working)}`
+      : `${run ? `Got ${at.name} onto ${computer}` : `${at.name} is on ${computer}`}, at ${version}.${why ? ` Your work on it couldn’t come (${why}), so work starts from ${version}, without ${left ?? 'it'}. Push it, or fix that and send your message again.` : left ? ` It doesn’t have ${left} that ${p.name} has where you sent this from: push them to work on them here.` : ''}`;
+  const news = got ? got.fresh || got.bytes > 0 || got.stale : run || left || theirs;
+  const key = got || theirs || why ? `${channel} ${at.id} ${line}` : `${channel} ${at.id} ${left ?? ''}`;
   if (news && !deps.said.has(key)) {
     deps.said.add(key);
     deps.tell(channel, line);
   }
-  const working = deps.worksIn(channel).has(at.id);
   return [
     `@${p.name} is the project "${at.name}" here, in ${at.root}, at ${version}.`,
     ...(got ? sentNote(got, base) : []),
+    ...(theirs ? localNote(theirs, working) : []),
     ...(left ? [`The user has ${left} of it elsewhere that aren’t pushed, so they aren’t here.`] : []),
     ...(run?.missing?.length ? [`Not installed here, and it asks for: ${run.missing.map((m) => m.words).join(', ')}.`] : []),
     ...(working ? ['This conversation works in it already.'] : [`To change its files, call mcp__beluga__work_in_project with project "${at.name}" and go on in this chat (without that tool: a thread in "${at.name}").`]),

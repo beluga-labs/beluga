@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 78 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 79 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -397,6 +397,8 @@ export const NeedsYou = z.object({
   group: z.object({ of: z.number().int().min(2), steps: z.array(NeedStep).min(1).max(5) }).optional(),
   /** 1.70 (BLG-1408): a page to open on this phone (a sign-in for one of your computers), and the code to give it. An older phone shows the detail, which says both. */
   link: z.object({ url: z.string().url().max(2000), label: z.string().max(40), code: z.string().max(40).optional() }).optional(),
+  /** 1.79 (BLG-1703): the detail is exactly what a yes lets happen: a yes is given where all of it shows. */
+  readFirst: z.boolean().optional(),
 });
 export type NeedsYou = z.infer<typeof NeedsYou>;
 

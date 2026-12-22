@@ -879,7 +879,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.download.copy': 'refuse',
   'machines.download.preview': 'refuse',
   'machines.editor': 'refuse',
-  'machines.ports': 'refuse',
+  // A member's app opens the dev servers of their own work at localhost (BLG-1702): the handler answers only those (factory/member-ports.ts).
+  'machines.ports': 'all',
   'machines.forwards': 'refuse',
   'machines.share': 'refuse',
   'machines.unshare': 'refuse',

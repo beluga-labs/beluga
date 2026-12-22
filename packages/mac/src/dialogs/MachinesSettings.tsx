@@ -221,7 +221,7 @@ function FactoryAlwaysRows() {
   return (
     <Group title="What factories take without asking">
       {always.map((a) => (
-        <Row key={a.id} label={a.project} detail={a.command ? `${a.factoryName} runs exactly: ${a.command}` : `${a.factoryName} reads its files that hold no secrets.`}>
+        <Row key={a.id} label={a.project} detail={a.tool ? `${a.factoryName} uses ${a.tool.split('__').slice(2).join('__')}, which only reads.` : a.command ? `${a.factoryName} runs exactly: ${a.command}` : `${a.factoryName} reads its files that hold no secrets.`}>
           <Button size="small" variant="quiet" onClick={() => void client.call('machines.factoryAsks.forget', a.id).then((list) => setAlways(list as readonly FactoryAlways[]), () => undefined)}>
             Ask Again
           </Button>

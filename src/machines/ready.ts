@@ -564,6 +564,9 @@ const cloneEnvs = new WeakMap<object, (asker: string | undefined) => Readonly<Re
 export const attachCloneEnv = (session: object, env: ((asker: string | undefined) => Readonly<Record<string, string>> | undefined) | undefined): void =>
   void (env ? cloneEnvs.set(session, env) : cloneEnvs.delete(session));
 
+/** The same, for git on a project that is here already. */
+export const cloneEnvOf = (session: object, asker: string): Readonly<Record<string, string>> | undefined => cloneEnvs.get(session)?.(asker);
+
 /** A clone with a member's token (or the factory's) that failed: neither can read it, said so with what to do. */
 function ownedCloneTrouble(out: string, computer: string): { readonly words: string; readonly fix?: { readonly words: string } } {
   if (/could not read username|authentication failed|terminal prompts disabled|403|denied to|repository not found|not found/i.test(out)) {

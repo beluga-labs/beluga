@@ -25,6 +25,7 @@ export interface Arrived {
 interface Want {
   readonly dir: string;
   readonly have: readonly string[];
+  readonly only?: 'branch';
   readonly onBytes: (got: number, size: number) => void;
   readonly done: (a: Arrived) => void;
   readonly fail: (err: Error) => void;
@@ -77,7 +78,7 @@ export class BringReceiver {
 
   private view(e: Entry | undefined): BringNext {
     if (!e) return { state: 'unknown' };
-    return e.state === 'wanted' ? { state: 'wanted', off: e.want!.got, have: [...e.want!.have] } : { state: e.state };
+    return e.state === 'wanted' ? { state: 'wanted', off: e.want!.got, have: [...e.want!.have], ...(e.want!.only ? { only: e.want!.only } : {}) } : { state: e.state };
   }
 
   /** The sender's computer asks what to do about its offer: answered when there's something to say, or after a while. */
@@ -116,7 +117,7 @@ export class BringReceiver {
     if (!e || !w || e.state !== 'wanted') return this.view(e);
     w.heard = Date.now();
     if ('cannot' in piece) {
-      w.fail(piece.cannot === 'too-big' ? new TooBig(piece.size ?? MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_BYTES) : new Error('your computer couldn’t pack it'));
+      w.fail(piece.cannot === 'too-big' ? new TooBig(piece.size ?? MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_BYTES) : new Error(piece.cannot === 'secrets' ? 'a commit you didn’t push has a file that holds secrets, so your computer sent nothing' : 'your computer couldn’t pack it'));
       return { state: 'over' };
     }
     if (piece.off === 0 && w.got === 0 && piece.about) {
@@ -140,7 +141,7 @@ export class BringReceiver {
   }
 
   /** Ask the sender's computer for it, into `dir` (made here; the caller removes it). Rejects when it's stopped, can't be sent, or that computer goes quiet. */
-  async want(id: string, dir: string, opts: { readonly have: readonly string[]; readonly signal?: AbortSignal; readonly onBytes: (got: number, size: number) => void }): Promise<Arrived> {
+  async want(id: string, dir: string, opts: { readonly have: readonly string[]; readonly only?: 'branch'; readonly signal?: AbortSignal; readonly onBytes: (got: number, size: number) => void }): Promise<Arrived> {
     const e = this.offers.get(id);
     if (!e || e.state !== 'waiting') throw new Error('its offer isn’t good any more');
     await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -152,7 +153,7 @@ export class BringReceiver {
         stop = () => fail(new Error('Stopped'));
         if (opts.signal?.aborted) return stop();
         opts.signal?.addEventListener('abort', stop, { once: true });
-        const want: Want = { dir, have: opts.have, onBytes: opts.onBytes, done, fail, got: 0, heard: Date.now() };
+        const want: Want = { dir, have: opts.have, ...(opts.only ? { only: opts.only } : {}), onBytes: opts.onBytes, done, fail, got: 0, heard: Date.now() };
         e.want = want;
         e.state = 'wanted';
         timer = setInterval(() => Date.now() - want.heard > silent && fail(new Error('your computer went offline before all of it was here')), Math.min(1_000, silent));

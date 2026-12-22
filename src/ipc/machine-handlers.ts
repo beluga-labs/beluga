@@ -35,6 +35,7 @@ import { existsSync } from 'node:fs';
 import { portsByFolder } from '../workspaces/ports.js';
 import { type MachinePort, type MachinePorts, needForwarder } from '../machines/forward.js';
 import { memberPolicyOf } from '../factory/host.js';
+import { memberPortsOf } from '../factory/member-ports.js';
 import { FACTORY_NOT_READY } from '../shared/factory.js';
 import { desktopHandlers } from '../machines/desktop/handlers.js';
 import { desktopHere } from '../machines/desktop/host.js';
@@ -183,7 +184,11 @@ export const MACHINE_HANDLERS = {
   'machines.setup.status': (s, id) => setupWatchOf(s).status(id),
   'machines.setup.paste': (s, id, code) => setupWatchOf(s).paste(id, code),
   'machines.setup.stop': (s, id) => setupWatchOf(s).stop(id),
-  'machines.ports': async (s) => machinePorts(s.store.getState(), await previewServing(s)),
+  // On a factory: only the asking member's own (who asks comes from the link's certificate).
+  'machines.ports': async (s) => {
+    const by = currentAsker();
+    return by?.kind === 'member' ? memberPortsOf(s).list(by.id) : machinePorts(s.store.getState(), await previewServing(s));
+  },
   'machines.forwards': (s) => s.store.getState().forwards,
   'machines.share': (s, wsId, port) => needForwarder(s).share(wsId, port),
   'machines.unshare': (s, wsId, port) => needForwarder(s).unshare(wsId, port),

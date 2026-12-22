@@ -474,17 +474,37 @@ not have to be on the factory.
 
 Messages you write while it waits go after it, in order. **Stop** puts them back in the box.
 
-- **Work you did not push.** The factory gets what is on origin. If your main folder has changed
-  files, or commits you did not push, the chat says how many and which version the factory has.
+- **Work you did not push.** See [Your version of a project](#your-version-of-a-project).
 - **It can't come.** The chat says why and what to do. The agent does not start.
 - **What is sent.** Only for a project you mention: its name, its git address without a password,
-  those two counts, an id for the project, its first commit and its last commit.
+  how many files you changed and commits you did not push, an id for the project, its first commit,
+  its last commit and the commits of origin that your work stands on. Then your work itself (below).
   `.env` files go only after you say yes (below). Other secrets are not sent.
 - **Its `.env` files.** See [The project's .env files](#the-projects-env-files).
 - **Who sees it.** The project is then one of the factory's projects, as with any project made ready
   there. You need to be able to write in the chat.
 
 Both your computer and the factory need a Beluga version that has this.
+
+#### Your version of a project
+
+The factory gets the project from origin. If your main folder has changed files, or commits you did
+not push, your computer sends that work too. The agent's worktree then starts from your version.
+
+- **What goes.** The commits of the branch you are on that origin does not have, and your changes that
+  are not committed, new files included. In the worktree your changes are there, not committed. Your
+  other branches and your tags stay. Nothing changes in the project on your computer.
+- **What stays.** Files that git ignores, and changed files that hold secrets. If a commit that you
+  did not push has a file that holds secrets, nothing is sent and the chat says so.
+- **What the chat says.** The branch, the commit, and how many commits and changed files came. If your
+  work can't come, the chat says why, and the work starts from origin's version.
+- **Others on the factory.** The project's main folder and its branches there do not change. The
+  worktree gets a branch of its own, also in a project that works straight to main.
+- **A worktree that has work in it** stays as it is. Its agent is told where your version is.
+- **Size.** Up to 200 MB, compressed. If only your changes that are not committed make it too big,
+  they stay and the commits go.
+
+A thread or a board task that the agent starts does not start from your version by itself.
 
 #### A project your computer sends
 
@@ -559,8 +579,8 @@ mention does not move the chat. To move it, ask the agent, or use **Continue On*
 ### What its agent can ask of your computer
 
 An agent on the factory works there, but it can ask your computer for what it needs. It has one tool
-for this, `user_computer`. It can list your projects, read a file or list a folder, and run a command
-in a project's folder. The request comes back over the link your app keeps to the factory. **Your
+for this, `user_computer`. It can list your projects, read a file or list a folder, run a command
+in a project's folder, and use your own tools (Slack, Figma, your Chrome). The request comes back over the link your app keeps to the factory. **Your
 computer decides each request.** It does not trust what the factory says about the chat or about what
 you mentioned: it checks its own record of what you sent from there.
 
@@ -571,6 +591,9 @@ you mentioned: it checks its own record of what you sent from there.
 | A file there that looks like it holds a secret (`secrets.yml`, `terraform.tfvars`, a password written in it) | You are asked, each time |
 | Any other file or folder | You are asked. The card shows the exact path, and where a link leads |
 | Any command | You are asked. The card shows the exact command |
+| The names of your tools, and how to call them | Sent |
+| A call of one of your tools | You are asked. The card shows the tool and its exact input |
+| Your Chrome | You are asked once for each message of yours |
 | SSH keys, sign-ins, `.env` files, git's own files, Beluga's folder | Never sent, and you are not asked |
 
 - **Which chats.** Only a chat you wrote in from that computer, up to 12 hours after your last message
@@ -588,6 +611,7 @@ you mentioned: it checks its own record of what you sent from there.
   for one factory. The command still runs what your project says it runs: `npm test` runs the test
   script in your folder. Take an Always back in **Settings › Your Computers › What factories take
   without asking**.
+- **Your own tools.** See [Use your own tools there](#use-your-own-tools-there).
 - **A file outside your projects** has no Always. You are asked each time.
 - **Where the card shows.** In the chat's page on the factory, in your own chats, and in **Needs You**
   on your phone. If you do not answer in 5 minutes, the agent goes on without it. If you decline, the
@@ -605,6 +629,34 @@ names a key, a sign-in or a `.env` file, but it can not know what a program does
 `grep -r password .` also reads `.env` files. Read the card first.
 
 Both your computer and the factory need a Beluga version that has this.
+
+### Use your own tools there
+
+Ask an agent on the factory to "post this in Slack" or "look at my Figma file". It searches the tools
+of your MCP servers, your claude.ai connectors and your Chrome, then calls the one it needs. **The call
+runs on your computer**, through your own Claude Code. Your sign-ins stay there: the factory gets the
+answer, never a token.
+
+- **Always your own account.** Each member's turn reaches only that member's computer. If two members
+  write in one chat, each turn uses the Slack account of the member who started it. A schedule, a
+  sentinel or another member's turn gets none of your tools.
+- **You allow each call.** The card shows the tool and exactly what it is given. **Always** is there
+  only for a tool that its server says only reads. It covers that tool, whatever it is asked for, for
+  that one factory. If you set that server up in another way, you are asked again. A tool that sends or
+  changes something asks each time. On your phone, you open the card and read all of it before you allow.
+- **After Stop**, no new call starts. A call that already runs can not be taken back.
+- **Your Chrome.** One Allow covers the rest of that message's work, for an hour at most. The agent can
+  open web pages, read them, click and type, signed in as you. It can not run JavaScript, read the
+  network log or the console, upload a file, or open a page that is not http or https.
+- **Which servers.** The ones you set up for everywhere, your plugins' servers, and the ones of a
+  project you typed with @ in that chat. A server that needs a sign-in is named to the agent, and you
+  sign in on your computer.
+- **Answers are text**, 64 KB at most. Pictures, also screenshots of Chrome, are left out. Known keys and
+  tokens in an answer are left out too.
+- **What you need.** Claude Code on your computer, signed in. The search opens Claude Code there for a
+  short time, and uses none of your plan: no model runs.
+
+The answer of a tool stays in the chat on the factory, so everyone who can open the chat can read it.
 
 ### Ready to pick up
 
@@ -666,6 +718,22 @@ A factory can run your Slack mentions. If your team has a factory, a mention can
 "on build-box" in the mention, for example. It keeps running even when your Macs are off.
 The full steps are in [Slack](slack.md).
 
+## Your dev servers
+
+A dev server that runs in your worktree on a factory opens at `localhost` on your computer, with
+hot reload. While you have the factory open in Beluga, the worktree's **Background** tab lists each
+server, with **Open** at `localhost:<port>`. It uses the same port when that port is free on your
+computer. When it isn't, it uses the next free one, and the tab says which.
+
+- You get the servers of your own chats and worktrees, and of those whose owner let you in. When
+  the owner takes that back, the open pages stop too.
+- A teammate's Open worktree doesn't open its servers on your computer: they would take ports that
+  your own servers need. Ask its owner to let you in.
+- When chats of several members share one folder (a project's main folder), its servers open for
+  nobody, because the factory can't tell whose they are. Run the server in a worktree.
+- The factory checks each connection again. It never opens another port of its own.
+- You can't share a port of your computer with a factory.
+
 ## Use Its Models Here
 
 A factory can keep a local model server on its own computer, such as Ollama, a llama.cpp server,
@@ -686,8 +754,7 @@ Each model it finds is named after the factory, such as **Lucebox · Qwen3 Coder
 - While the factory is offline, its models stay in the picker, greyed.
 
 Beluga carries each request to the model's port over Beluga's own end-to-end link. The factory
-opens a member's request only to the ports of its own local models, on its own `127.0.0.1`, and
-never to any other port. A runner on another computer of the network is not offered. The details
+opens a request for a model only to the ports of its own local models, on its own `127.0.0.1`. A runner on another computer of the network is not offered. The details
 are in [Local models](local-models.md#a-computers-models-use-its-models-here).
 
 ## Desktop

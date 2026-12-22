@@ -1994,14 +1994,16 @@ export class WorkspaceController {
     const fresh = goesOn ? '' : ` ${who} starts fresh there, handed the conversation so far.`;
     // Straight to main says so, with where to change it: its work lands on main as each turn ends.
     const into = landTarget(wt.base ?? project.base);
-    const where = wt.landOnBase ? `straight to ${into}. Each time its agent finishes, Beluga commits its work to ${into} in your main folder. The branch button changes this.` : `branch ${(wt.branch ?? wt.name).split('/').pop()}`;
+    const where = wt.landOnBase ? `straight to ${into}. Each time its agent finishes, Beluga commits its work to ${into} in your main folder. The branch button changes this.` : `branch ${(wt.branch ?? wt.name).split('/').pop()}${made.start ? `, from your computer’s version (${made.start.tip.slice(0, 9)}${made.start.work ? ' with your changes not committed' : ''})` : ''}`;
     this.deps.store.dispatch({ type: 'system', channel, text: `${made.primary ? 'Working' : 'Also working'} in ${project.name} · ${where}${fresh}` });
     this.deps.toast(wt.landOnBase ? `Working in ${wt.name} in ${project.name}, straight to ${into}` : `Working in ${wt.name} in ${project.name}`, 'success');
     this.created(wt, { from: source.id, about: opts.about });
     void (async () => {
       // Beluga ends that run itself (agent-host.ts endMoved), so this never waits for good. Going earlier would put the task into that run, in the main folder.
       if (opts.after) await opts.after;
-      const prompt = opts.task || CONTINUE_PROMPT;
+      // Said again here: an agent that starts fresh never saw the note that came with the message.
+      const theirs = made.start ? `\n\n<note>\nThis worktree starts from the user’s own version, brought from their computer (${made.start.tip.slice(0, 9)})${made.start.work ? ', with their changes in it, not committed' : ''}. That is their work: build on it and never throw it away.\n</note>` : '';
+      const prompt = (opts.task || CONTINUE_PROMPT) + theirs;
       // A conversation that goes on keeps the instructions it began with (a main folder's: questions only, never
       // commit), so the worktree's own rules go with this message, unseen: a Plastic task's check-in above all (B2-102).
       const place = goesOn ? this.place(channel) : undefined;

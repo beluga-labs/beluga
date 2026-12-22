@@ -5,7 +5,12 @@ import type { ComputerWant } from '../shared/computer-ask.js';
 import type { Session } from './session.js';
 
 /** What was asked for, in a line of the chat. */
-const wantWords = (w: ComputerWant): string => (w.kind === 'projects' ? 'its projects and their git status' : `${w.kind === 'run' ? `\`${w.command}\`` : `\`${w.path}\``}${w.project ? ` in ${w.project}` : ''}`);
+function wantWords(w: ComputerWant): string {
+  if (w.kind === 'projects') return 'its projects and their git status';
+  if (w.kind === 'find') return `its tools for “${w.query}”`;
+  if (w.kind === 'tool') return `\`${w.tool.split('__').slice(1).join(' ')}\``;
+  return `${w.kind === 'run' ? `\`${w.command}\`` : `\`${w.path}\``}${w.project ? ` in ${w.project}` : ''}`;
+}
 const size = (text: string): string => (text.length < 1024 ? `${text.length} characters` : `${Math.round(text.length / 1024)} KB`);
 
 /**

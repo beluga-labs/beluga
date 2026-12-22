@@ -346,6 +346,9 @@ The other way round, **Share a Port from This Mac** lets the computer reach a se
 (a local database, an emulator): type the port and **Share**. Only the ports you shared are
 reachable from the computer, and **Unshare** closes one at once.
 
+A dev server in your own worktree on a factory opens the same way: see
+[Your dev servers](factory.md#your-dev-servers).
+
 ## Files
 
 A computer's files open in Files and the reader as this Mac's do. What you read is streamed: the

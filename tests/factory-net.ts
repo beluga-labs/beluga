@@ -13,6 +13,7 @@ import type { BoardPort } from '../src/factory/access.js';
 import type { OpenRelay } from '../src/companion/dial.js';
 import type { RelayTunnel } from '../src/companion/reach.js';
 import { lazyPort } from '../src/factory/port.js';
+import { memberPortsOf } from '../src/factory/member-ports.js';
 import { attachFactoryHost, attachMemberPolicy, factoryChanged } from '../src/factory/host.js';
 import { FactoryHere, factoryHost, writeFactoryFile } from '../src/factory/service.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
@@ -79,7 +80,7 @@ export function useFactoryNet() {
       ...(opts.refuseDirect ? { refuseDirect: true } : {}),
       ...(opts.openRelay ? { openRelay: opts.openRelay } : {}),
       ...(opts.asks ? { factoryAsks: () => opts.asks! } : {}),
-      ...(opts.factory ? { factory: lazyPort(() => factory) } : {}),
+      ...(opts.factory ? { factory: { ...lazyPort(() => factory), memberPort: (peer: string, port: number) => memberPortsOf(session as never).reach(peer, port) } } : {}),
     });
     attachMachines(session, machines);
     server.routeMachines((id, ws, hello) => machines.door.open(id, ws, hello));

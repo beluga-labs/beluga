@@ -364,7 +364,9 @@ kept as tightly as who may open a terminal on it.
   two Macs can send a value back and forth. Only Use Theirs takes an older value, because you chose it.
 - **Ports go only where you said.** Your app may open a stream to any port on a computer it drives
   (it could run anything there anyway); a computer reaches only the ports of this Mac you shared
-  with it, until you Unshare.
+  with it, until you Unshare. A factory opens to a member only its local models' ports and the
+  servers of that member's own work (or work they were let in to). It looks at who holds the port
+  each time, connects only to that server's own address, and ends the stream when access ends.
 - **What stays on your Mac.** A computer's last state and the pieces of files you read are cached
   under `~/.beluga/cache` (capped, never beside your keys), so an offline computer stays readable.
   `.env` files and keys are never cached.
@@ -486,6 +488,17 @@ sign-ins, `.env` files, `.git` and Beluga's folder are refused without an ask. E
 of a command judges its words only: a program you allow is not in a sandbox, and it can read what you
 can. A hostile factory can still do two things in a chat you wrote in: read what your computer sends without
 asking, and show you a card.
+
+**Your own tools for a factory's agent.** A call of one of your MCP servers' tools runs in a Claude Code
+session on your computer (`src/agent/runtime/claude/own-tools.ts`), so tokens never cross the link.
+The session has no built-in tools and reaches no model: its API address is a loopback server of
+Beluga's, at an address nobody can guess, which reads only the tool list from the request. Each call
+has a card with its exact input. An Always is kept only for a tool that its server calls read-only, and
+that is the server's word; it ends when the server's settings change. An input that gives the path of a key, a sign-in or a `.env` file is refused
+without an ask. Beluga's own MCP server is never offered. In Chrome, one Allow gives the message's agent
+your signed-in browser for an hour at most, on http and https pages, without the tools that read a
+page's cookies, network log or files. A web page or a message that a tool returns may hold instructions:
+the agent is told that it is data.
 
 **Slack tokens.** When an admin connects the team's Slack app, the app's tokens go to the factory,
 which keeps them in its own `slack.json`, readable only by its user. A Slack mention is handed to

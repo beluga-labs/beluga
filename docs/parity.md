@@ -322,8 +322,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.setup.status` | ✓ the same, each step under the computer's row as it goes (install, then each sign-in), with a sign-in's link and code |
 | `machines.setup.paste` | ✓ the same: Claude's sign-in › Paste the code › Send; the phone's Needs You › Send Code |
 | `machines.setup.stop` | ✓ the same: Stop under the steps; the phone's Needs You › Stop |
-| `machines.ports` | – asked by your app over a computer's link every few seconds (BLG-802): each worktree's dev servers there |
-| `machines.forwards` | ✓ a worktree on a computer › the panel's Background tab › Ports: each server with Open at localhost:<port>, and which port when the same was taken |
+| `machines.ports` | – asked by your app over a computer's link every few seconds (BLG-802): each worktree's dev servers there; on a factory, only the servers of the member's own work (BLG-1702) |
+| `machines.forwards` | ✓ a worktree on a computer or a factory › the panel's Background tab › Ports: each server with Open at localhost:<port>, and which port when the same was taken |
 | `machines.share` | ✓ a worktree on a computer › the panel's Background tab › Share a Port from This Mac: a port and Share |
 | `machines.unshare` | ✓ a worktree on a computer › Background › a port shared from this Mac › Unshare |
 | `machines.upload.put` | – asked by your app over a computer's link (BLG-793): one piece of a file you dropped on a chat there, written into its uploads |
@@ -351,7 +351,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.env.always` | ✓ Settings › Your Computers › Env files sent without asking |
 | `machines.env.forget` | ✓ Settings › Your Computers › Env files sent without asking › Ask Again |
 | `machines.typed` | – the message box: tells this computer which words you typed, before they go to a factory |
-| `machines.factoryAsks.always` | ✓ Settings › Your Computers › What factories take without asking |
+| `machines.factoryAsks.always` | ✓ Settings › Your Computers › What factories take without asking (projects, commands, tools) |
 | `machines.factoryAsks.forget` | ✓ Settings › Your Computers › What factories take without asking › Ask Again |
 | `companion.phone.use` | ✓ Settings › Phone › Let your agent use this phone: Off · Ask each time · Use · Full (BLG-150) |
 | `companion.phone.pairAdb` | ✓ Settings › Phone › Connect, once the phone shows a Wireless-debugging pairing code (runs `adb pair`) |

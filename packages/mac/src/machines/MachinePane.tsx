@@ -13,7 +13,7 @@ import { conversationPage, loadShownConversation, onMachine, paneOf, paneViewFor
 import { background, retryMachine, useMachinePane } from './pane-clients.js';
 import { useMachineView } from './use-machines.js';
 import { placeNameOf, usePlaceMachines } from './places.js';
-import { setDesktopTab } from '../lib/panel.js';
+import { pickWorktree, setDesktopTab } from '../lib/panel.js';
 import c from './machines.module.css';
 
 /**
@@ -114,6 +114,7 @@ function Synced({ machine, home, client, children }: { machine: string; home: So
     const asked = paneOf(windowView).view;
     const page = conversationPage(st.projects, asked);
     if (page !== asked) {
+      if (asked.kind === 'workspace') pickWorktree(st.projects, asked.id);
       home.store.dispatch({ type: 'view', view: onMachine(machine, page) });
       return;
     }

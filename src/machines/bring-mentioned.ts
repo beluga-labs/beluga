@@ -1,5 +1,5 @@
 import type { BringCourier } from './bring-courier.js';
-import { type BringProject, MAX_BRING, projectsTagged } from '../shared/bring.js';
+import { type BringProject, MAX_BRING, MAX_ON, projectsTagged } from '../shared/bring.js';
 import { publicOrigin } from '../shared/repo-key.js';
 import { git } from '../workspaces/git.js';
 
@@ -42,7 +42,7 @@ function sendable(origin: string): string | undefined {
   return clean && !/^(?:http|git):\/\//i.test(clean) ? clean : undefined;
 }
 
-const countOf = async (work: Promise<string>, read: (out: string) => number): Promise<number | undefined> => {
+const readOf = async <T>(work: Promise<string>, read: (out: string) => T): Promise<T | undefined> => {
   try {
     return read(await work);
   } catch {
@@ -50,14 +50,25 @@ const countOf = async (work: Promise<string>, read: (out: string) => number): Pr
   }
 };
 
+/** A branch's own commits, and origin's commits they stand on (`rev-list --boundary` marks those with a dash). */
+function ownCommits(out: string): { readonly unpushed: number; readonly on: readonly string[] } {
+  const lines = out.split('\n').filter(Boolean);
+  const on = lines.filter((l) => l.startsWith('-')).map((l) => l.slice(1));
+  return { unpushed: lines.length - on.length, on: on.slice(0, MAX_ON) };
+}
+
 async function describe(p: Mentionable, offer: MentionedDeps['offer']): Promise<BringProject> {
-  const [origin, changed, unpushed, own] = await Promise.all([
+  const [origin, changed, commits, own] = await Promise.all([
     git(p.root, ['remote', 'get-url', 'origin'], GIT_MS).then((o) => sendable(o.trim()), () => undefined),
-    countOf(git(p.root, ['status', '--porcelain'], COUNT_MS), (o) => o.split('\n').filter(Boolean).length),
-    countOf(git(p.root, ['rev-list', '--count', 'HEAD', '--not', '--remotes'], COUNT_MS), (o) => Number(o.trim()) || 0),
+    readOf(git(p.root, ['status', '--porcelain'], COUNT_MS), (o) => o.split('\n').filter(Boolean).length),
+    readOf(git(p.root, ['rev-list', '--boundary', 'HEAD', '--not', '--remotes=origin'], COUNT_MS), ownCommits),
     offer?.(p.root, Boolean(p.plastic?.native)).catch(() => undefined),
   ]);
-  return { name: p.name, ...(origin ? { origin } : {}), ...(changed ? { changed } : {}), ...(unpushed ? { unpushed } : {}), ...own };
+  const unpushed = commits?.unpushed;
+  const offered = own && 'offer' in own ? own.offer : undefined;
+  // Nothing to push: its changes stand on the last commit itself.
+  const on = origin && offered && commits && (changed || unpushed) ? (unpushed ? commits.on : [offered.tip]) : undefined;
+  return { name: p.name, ...(origin ? { origin } : {}), ...(changed ? { changed } : {}), ...(unpushed ? { unpushed } : {}), ...(on ? { on: [...on] } : {}), ...own };
 }
 
 /** The projects here that `text` tags. */

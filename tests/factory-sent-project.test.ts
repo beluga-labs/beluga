@@ -9,6 +9,9 @@ import { projectSentAs, receivedAt } from '../src/core/sent-projects.js';
 import { BringCourier, type CourierDeps } from '../src/machines/bring-courier.js';
 import { type LandDeps, type Sendable, landSent } from '../src/machines/bring-land.js';
 import { readyThere } from '../src/machines/continue-there.js';
+import { landLocal } from '../src/machines/bring-local.js';
+import { mentionedProjects } from '../src/machines/bring-mentioned.js';
+import { startOf } from '../src/workspaces/chat-start.js';
 import { packLocal } from '../src/machines/bring-pack.js';
 import { BringReceiver } from '../src/machines/bring-receive.js';
 import type { BringNext, BringPiece } from '../src/shared/bring.js';
@@ -184,6 +187,61 @@ describe('a project sent from the member’s own computer', () => {
     expect(packed.about).toMatchObject({ workLeft: true });
     expect(packed.about.work).toBeUndefined();
     await expect(packLocal(mine, path.join(base, 'out2'), [], 100)).rejects.toThrow(/at most/);
+  });
+});
+
+describe('what origin lacks of a project the factory can clone', () => {
+  it('only the branch it’s on and its changes come; a secret in a commit not pushed keeps it all back; the original stays as it was', async () => {
+    const github = path.join(base, 'github.git');
+    const mine = local('app');
+    git(base, 'clone', '-q', '--bare', mine, github);
+    git(mine, 'remote', 'add', 'origin', 'https://github.com/acme/app.git');
+    git(mine, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    const there = path.join(base, 'there');
+    git(base, 'clone', '-q', github, there);
+    git(mine, 'checkout', '-q', '-b', 'private');
+    const secretBranch = commit(mine, { 'other.md': 'another branch' });
+    git(mine, 'checkout', '-q', 'main');
+    git(mine, 'tag', 'mine-only', secretBranch);
+    const f = both();
+    const get = async (chat: string) => {
+      const [p] = (await mentionedProjects('@app', { projects: () => [{ name: 'app', root: mine }], friends: () => [], offer: (r) => f.courier.offer(r) }))!;
+      const sent = p as Sendable;
+      f.receiver.register(ADA, [sent]);
+      f.courier.follow('f', [sent.offer.id]);
+      return { p: sent, got: await landLocal(sent, there, chat, { receiver: f.receiver, fetch: async () => undefined, alive: (id) => id !== 'gone' }, () => undefined) };
+    };
+    const as = (): string[] => [git(mine, 'status', '--porcelain'), git(mine, 'for-each-ref'), git(mine, 'count-objects', '-v'), git(mine, 'config', '--list', '--local')];
+
+    // Only changes: they stand on origin's own commit.
+    write(mine, { 'README.md': '# changed\n', '.env': 'KEY=secret-value', 'build/out.js': 'built' });
+    git(mine, 'add', 'README.md');
+    const before = as();
+    expect((await get('gone')).got).toMatchObject({ unpushed: 0, changed: 1, secrets: 1 });
+    expect(as()).toEqual(before);
+
+    const tip = commit(mine, { '.env.example': 'KEY=' , 'README.md': '# mine\n', '.gitignore': 'build/\n.env\n' });
+    write(mine, { 'new.md': 'new' });
+    const { p, got } = await get('chat-1');
+    expect(p).toMatchObject({ changed: 1, unpushed: 1, on: [git(there, 'rev-parse', 'HEAD')] });
+    expect(got).toMatchObject({ branch: 'main', tip, unpushed: 1, changed: 1, secrets: 0 });
+    expect(await startOf(there, 'chat-1')).toEqual({ tip, work: got.work });
+    expect(git(there, 'ls-tree', '-r', '--name-only', got.work!).split('\n')).toEqual(['.env.example', '.gitignore', 'README.md', 'new.md']);
+    // A conversation that's gone keeps nothing, and no other branch or tag came.
+    expect(await startOf(there, 'gone')).toBeUndefined();
+    expect(() => git(there, 'cat-file', '-e', secretBranch)).toThrow();
+    expect(git(there, 'tag')).toBe('');
+    expect(git(there, 'for-each-ref', '--format=%(refname)', 'refs/heads')).toBe('refs/heads/main');
+
+    // In one commit, gone in the next: still in what would be sent.
+    write(mine, { 'conf/.env.local': 'KEY=secret-value' });
+    git(mine, 'add', '-f', 'conf/.env.local');
+    git(mine, 'commit', '-q', '-m', 'oops');
+    git(mine, 'rm', '-q', 'conf/.env.local');
+    git(mine, 'commit', '-q', '-m', 'gone again');
+    await expect(get('chat-1')).rejects.toThrow(/holds secrets/);
+    // What came before isn't their version any more.
+    expect(await startOf(there, 'chat-1')).toBeUndefined();
   });
 });
 
