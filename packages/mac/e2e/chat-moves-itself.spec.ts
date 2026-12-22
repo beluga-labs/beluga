@@ -34,8 +34,11 @@ test('a chat with no project gets a worktree of the project it names, and stays 
   await showChats(page);
   await client.api.workspaces.startChat('chats', 'Fix the typo in the README of bob-api');
   const id = await chatOf(client, 'Fix the typo in the README of bob-api');
-  await sidebar(page).getByRole('button', { name: 'Fix the typo in the README of bob-api', exact: true }).first().click();
-  await expect(page.getByRole('main').getByText(/Working in bob-api · branch /)).toBeVisible({ timeout: 30_000 });
+  // Its agent's move never opens the chat, so a page the dev server reloaded on its first run is opened again here.
+  await expect(async () => {
+    await sidebar(page).getByRole('button', { name: 'Fix the typo in the README of bob-api', exact: true }).first().click();
+    await expect(page.getByRole('main').getByText(/Working in bob-api · branch /)).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 45_000 });
   // The same chat: what you asked is still there, and it is bob-api's now.
   await expect(page.getByRole('main').getByText('Fix the typo in the README of bob-api').first()).toBeVisible();
   await expect.poll(() => client.store.getState().projects.find((p) => p.name === 'bob-api')?.workspaces.some((w) => w.chat === id), { timeout: 15_000 }).toBe(true);

@@ -1442,7 +1442,7 @@ export class BoardWork {
         const issue = pick(key);
         const away = o?.place && o.place.trim().toLowerCase() !== 'here' ? needPlace(this.needPlaces(), o.place) : 'here';
         if (away !== 'here') return this.startOnFor(issue, away, o?.model, by());
-        const wsId = await this.start(issue.id, { claude: true, by: by(), ...(o?.model ? { agent: this.withModel(issue, o.model) } : {}) });
+        const wsId = await this.start(issue.id, { claude: true, quiet: true, by: by(), ...(o?.model ? { agent: this.withModel(issue, o.model) } : {}) });
         const started = this.workspaces().find((w) => w.id === wsId);
         const repos = reposOf(state(), boardOf(issue));
         const inRepo = repos.length > 1 || issue.projectId !== wsProject() ? ` in ${named(issue.projectId)}` : '';

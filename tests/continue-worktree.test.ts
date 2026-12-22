@@ -131,6 +131,8 @@ describe('a chat in the main folder', () => {
     expect(first.continueInWorktree).toBeTypeOf('function');
     await waitFor(() => said(kay.state, `ws:${chat.id}`).includes('Answered.'), 4000);
 
+    // You look at something else while it works.
+    kay.screen.dispatch({ type: 'view', view: { kind: 'overview' } });
     kay.session.askOwnClaude('Please make the button blue', `ws:${chat.id}`);
     await waitFor(() => kay.runs.length === 3, 8000);
     // The same chat, with a worktree of its own: no second conversation.
@@ -150,13 +152,13 @@ describe('a chat in the main folder', () => {
     // Your own request: no approval card.
     expect(kay.state().approvals).toEqual([]);
     expect(kay.state().questions).toEqual([]);
-    // One conversation, start to end, and your screen stayed on it.
+    // One conversation, start to end, and your screen stayed where you were.
     const there = said(kay.state, `ws:${chat.id}`);
     expect(there).toContain('How does the button work?');
     expect(there).toContain('Please make the button blue');
     expect(there).toContain('Moving to a new worktree.');
     expect(there.some((t) => t === 'Working in app · branch blue-button')).toBe(true);
-    expect(kay.screen.getState().view).toMatchObject({ kind: 'workspace', id: chat.id });
+    expect(kay.screen.getState().view).toEqual({ kind: 'overview' });
   });
 });
 
@@ -183,7 +185,10 @@ describe('a chat with no project', () => {
     // Without a project, a chat with no project has nowhere to go.
     expect(await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'nowhere', { task: 'Add a line to the README' })).toBeUndefined();
 
+    kay.screen.dispatch({ type: 'view', view: { kind: 'overview' } });
     const wt = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'readme-line', { task: 'Add a line to the README', project: 'app' });
+    // You asked for it (Work in a Project…): it opens.
+    expect(kay.screen.getState().view).toMatchObject({ kind: 'workspace', id: chat.id });
     expect(wt).toMatchObject({ kind: 'worktree', name: 'readme-line', projectRoot: dir, chat: chat.id });
     // Still the same chat, with no project, now working in that worktree.
     expect(kay.workspaces.find(chat.id)).toMatchObject({ kind: 'chat', projectId: CHATS_PROJECT, worktrees: [wt!.id] });

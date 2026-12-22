@@ -22,6 +22,8 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
   store.dispatch({ type: 'projects', projects: [project('api', 'bob-api'), project('land', 'landing')] });
   const listeners: Array<(e: WorktreeEvent) => void> = [];
   const asked: Array<[string, string]> = [];
+  /** The worktrees made without taking the screen to them. */
+  const quietly: string[] = [];
   /** Whether plan mode was on in the conversation as each ask went. */
   const planningAtAsk: boolean[] = [];
   let n = 0;
@@ -37,10 +39,11 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
       return () => undefined;
     },
     landsByDefault: () => false,
-    newWorktree: async (projectId: string, name: string, o: { base?: string; failed?: (why: string) => void } = {}) => {
+    newWorktree: async (projectId: string, name: string, o: { base?: string; quiet?: boolean; failed?: (why: string) => void } = {}) => {
       // As the real one: a base that isn't there toasts why, tells `failed`, and makes nothing.
       if (o.base === 'gone') return void o.failed?.("There's no branch called gone");
       const w = ws(`w${++n}`, projectId, name);
+      if (o.quiet) quietly.push(w.id);
       open(w);
       return w;
     },
@@ -59,7 +62,7 @@ function setup(opts: { readonly autoTasks?: boolean; readonly describeProject?: 
     const t = board.create({ projectId: w.projectId, title, status: 'in_progress', assignee: work.me() }, work.me());
     board.linkWorktree(t.id, w.id, { branch: w.branch, name: w.name }, work.me());
   };
-  return { store, board, work, open, doing, emit, asked, planningAtAsk, controller };
+  return { store, board, work, open, doing, emit, asked, quietly, planningAtAsk, controller };
 }
 
 describe('Claude writes what a project is about, in the background (BLG-298)', () => {
@@ -292,8 +295,8 @@ describe('Claude and the board', () => {
     expect(() => run.tools!.create({ title: 'x', board: 'Nope' })).toThrow(/no board called Nope/);
   });
 
-  it('task_start: a worktree in another project starts the task it made there, its agent on it; once', async () => {
-    const { board, work, open, asked } = setup();
+  it('task_start: a worktree in another project starts the task it made there, its agent on it, your screen left alone; once', async () => {
+    const { board, work, open, asked, quietly } = setup();
     open(ws('wa', 'api', 'add-auth'));
     const run = work.forRun('ws:wa', 'p-me')!;
     expect(run.brief).toContain('task_start makes a task');
@@ -305,6 +308,11 @@ describe('Claude and the board', () => {
     expect(said).toBe(`Started LND-1 in the worktree "lnd-1-hero-copy" in landing: its agent is working it from its brief now. Name both in your answer: \`task:LND-1\` and \`worktree:${wsId}\`. Beluga sends this chat a message when its run ends or it asks a question: don’t watch it another way.`);
     expect(issue).toMatchObject({ status: 'in_progress', assignee: { kind: 'person', id: 'p-me' } });
     expect(asked.at(-1)![1]).toBe(`ws:${wsId}`);
+    expect(quietly).toEqual([wsId]);
+    // Your own Start opens it.
+    const yours = board.create({ projectId: 'api', title: 'Retries', status: 'todo' }, work.me());
+    await work.start(yours.key, { claude: true });
+    expect(quietly).toEqual([wsId]);
     // A chat not in any project can start one too; a task already started points at its worktree.
     await expect(work.forRun('room', 'p-me')!.tools!.start('LND-1')).rejects.toThrow(/already being worked on in lnd-1-hero-copy/);
   });
