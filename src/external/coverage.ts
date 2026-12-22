@@ -541,7 +541,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'board.remove': 'covered',
   'board.setAgent': 'covered',
   'board.start': 'covered',
-  'board.moveTo': { refused: MOVE },
+  'board.moveTo': 'gated',
   'board.archive': 'covered',
   'board.archiveDone': 'covered',
   'board.unarchive': 'covered',

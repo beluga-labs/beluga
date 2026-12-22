@@ -469,6 +469,8 @@ export interface BoardTools {
   note(key: string | undefined, text: string): string;
   relate(key: string | undefined, relation: 'blocked_by' | 'blocks' | 'related', other: string, remove?: boolean): string;
   attachProof(key: string | undefined, proof: { readonly kind: 'image' | 'url' | 'file' | 'graph' | 'text'; readonly title: string; readonly path?: string; readonly url?: string; readonly body?: string }): string;
+  /** Move To: its worktree goes to a place (a computer, a factory, or `here`), on a factory with `runsWith` (a choice's key). Your own runs only, as archive. */
+  moveTo?(key: string, place: string, runsWith?: string): Promise<string>;
   /** To the Archive (a Done or Canceled task). Your own runs only: never a friend's, an external agent's or a sentinel run's. */
   archive?(key: string): string;
   /** Delete a task for good. Your own runs only, as archive. */

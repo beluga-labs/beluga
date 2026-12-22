@@ -278,6 +278,7 @@ export const MORE_STATE_TOOLS = [
   'calls_list',
   'task_set_private',
   'task_move',
+  'task_move_to',
   'task_restore_revision',
   'task_remove_proof',
   'task_remove',
@@ -905,6 +906,8 @@ export const TOOL_ACCESS: ToolAccess<ExternalTool> = {
   project_remove: 'destructive',
   task_set_private: 'state_write',
   task_move: 'state_write',
+  // It archives the worktree here, and lands on another computer or a team's factory.
+  task_move_to: 'gated',
   task_restore_revision: 'state_write',
   task_remove_proof: 'state_write',
   task_remove: 'destructive',

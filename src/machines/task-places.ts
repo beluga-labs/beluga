@@ -1,4 +1,5 @@
 import type { TaskPlace, TaskPlaces } from '../core/board/task-places.js';
+import { runsWithOptions } from '../core/run-settings.js';
 import type { Session } from '../core/session.js';
 import { installedVersion } from '../core/version.js';
 import type { FactoryView, RunsWith } from '../shared/factory.js';
@@ -52,6 +53,11 @@ export function taskPlacesWith(d: TaskPlacesDeps): TaskPlaces {
       const local = model ? locals(place).find((r) => r.kind === 'local' && r.model === model) : undefined;
       if (local?.kind === 'local') return { kind: 'local', endpoint: local.endpoint, model: local.model };
       return defaultRunsWithOn(f);
+    },
+    runsWithChoices: (place) => {
+      const f = factoryOf(place);
+      // Your own sign-in only where you signed in: the factory has no other to use.
+      return f ? runsWithOptions(f.runners).filter(({ runsWith: r }) => r.kind !== 'mine' || f.you.signIns.includes(r.agent)) : [];
     },
     start: async (place, req) => {
       const project = await d.project(req.project);

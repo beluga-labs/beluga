@@ -48,8 +48,8 @@ const ALWAYS_OK = new Set([
   // The task board: your own runs, and a friend's you trust (BLG-701: only its repo's board, and a
   // Trusted friend's changes ask you, see boardAsks); each change is in the task's activity.
   // task_start refuses a friend's run (core/board/work.ts): it starts a worktree on this Mac.
-  // task_archive and task_delete: only your own runs have them (never a friend's, an external agent's or a sentinel run's).
-  ...['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`),
+  // task_move_to, task_archive and task_delete: only your own runs have them (never a friend's, an external agent's or a sentinel run's).
+  ...['task_define', 'task_get', 'task_list', 'task_create', 'task_start', 'board_create', 'task_update', 'task_brief_edit', 'task_note', 'task_relate', 'task_attach_proof', 'task_move_to', 'task_archive', 'task_delete'].map((n) => `mcp__beluga_board__${n}`),
   // Sentinels (core/sentinel): only your own runs have them; a new one starts paused until it's turned on,
   // and a change to what one can do from a sentinel run pauses it. Deleting one, or its runs, just runs.
   // sentinel_test and sentinel_try_source only read: a database read-only, a file, an address without your
