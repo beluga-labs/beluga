@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carries } from '../src/machines/carries.js';
+import { carries } from '../src/net/carries.js';
 
 /** A link hyperdht calls open may carry nothing (BLG-1724): only a packet from the other side proves it. */
 describe('does a link carry', () => {

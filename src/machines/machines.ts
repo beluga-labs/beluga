@@ -11,7 +11,7 @@ import type { DeviceCert, DeviceReach, PhoneComputer } from '../companion/protoc
 import type { RelayRoute } from '../companion/relay.js';
 import type { Identity } from '../net/crypto.js';
 import { ABNORMAL_CLOSE, type MessageSocket, fromStream } from '../net/transport.js';
-import { carries } from './carries.js';
+import { carries } from '../net/carries.js';
 import { MachineBook, type MachineRecord } from './book.js';
 import { DeviceSet, type SetDeviceView } from './controllers.js';
 import { loadDeviceKeys } from './device-key.js';
