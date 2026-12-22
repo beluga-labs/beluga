@@ -62,7 +62,6 @@ const WINDOW_ONLY: readonly Method[] = [
 
 /** Actions a tool should reach and does not yet: each waits on its proposed task. Nothing joins this list. */
 const NOT_YET: readonly Method[] = [
-  'board.moveTo',
   'machines.download.fetch',
   'machines.download.piece',
   'machines.outbox',

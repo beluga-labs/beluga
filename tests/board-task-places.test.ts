@@ -7,9 +7,11 @@ import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { MoveCaller } from '../src/machines/move-plan.js';
 import { taskPlacesWith } from '../src/machines/task-places.js';
+import { NOT_YOURS } from '../src/factory/access.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import type { Place } from '../src/shared/places.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
+import { waitFor } from './helpers.js';
 
 /** A board task on any place (BLG-1666): started on a factory with a model and Runs With, and moved there and back. */
 
@@ -59,8 +61,28 @@ function setup(places?: TaskPlaces) {
   return { store, board, work, calls, asked };
 }
 
-const toolCall = (work: BoardWork, name: string) => {
-  const defs = createBoardToolDefs(work.forRun('room', 'p-me')!.tools!);
+/** A board whose task has a worktree here, and the real place rules over a move that lands (or does what `there` says). */
+function movable(there: () => Promise<string> = async () => 'there-7') {
+  const store = new Store(initialState('room'));
+  store.dispatch({ type: 'projects', projects: [{ ...project('api', 'bob-api'), workspaces: [ws('w1', 'api', 'w1')] }] });
+  const board = new Board({ store, dir: null, projectName: () => 'bob-api' });
+  const moves: Array<{ worktree: string; runsWith: unknown }> = [];
+  const signedIn = { ...factory, you: { signIns: ['claude'] } } as unknown as FactoryView;
+  const rules = taskPlacesWith({ places: () => [lucebox], factories: () => [signedIn], link: () => Promise.reject(new Error('no link')), local: { call: async () => undefined }, project: async () => undefined, hereName: () => 'Kay’s Mac' });
+  const places: TaskPlaces = {
+    ...rules,
+    moveThere: (_place, worktree, runsWith) => {
+      moves.push({ worktree, runsWith });
+      return there();
+    },
+  };
+  return { store, board, places, moves };
+}
+
+const boardWork = (store: Store, board: Board, places: TaskPlaces, refusesMove?: () => string) => new BoardWork({ store, board, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined, places, ...(refusesMove ? { refusesMove } : {}) });
+
+const toolCall = (work: BoardWork, name: string, channel = 'room') => {
+  const defs = createBoardToolDefs(work.forRun(channel, 'p-me')!.tools!);
   return defs.find((d) => d.name === name)!.handler as (a: unknown, e: unknown) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
 };
 
@@ -145,6 +167,45 @@ describe('Move To on a task (BLG-1666)', () => {
     await work.start(t.id, { claude: true });
     await expect(work.moveTo(t.key, 'lucebox')).rejects.toThrow('link dropped');
     expect(board.need(t.id).runsOn).toBeUndefined();
+  });
+
+  it('task_move_to moves it with the Runs With asked for, and lists the choices for one that isn’t there', async () => {
+    const { store, board, places, moves } = movable();
+    const work = boardWork(store, board, places);
+    const t = board.create({ projectId: 'api', title: 'Fix login' }, work.me());
+    board.linkWorktree(t.id, 'w1', { branch: 'beluga/w1', name: 'w1' }, work.me());
+    const move = toolCall(work, 'task_move_to');
+    expect((await move({ key: t.key, place: 'lucebox', runs_with: 'mine:codex' }, {})).content[0]!.text).toMatch(/Choices there: mine:claude .*qwen3-coder/);
+    expect((await move({ key: t.key, place: 'nowhere' }, {})).content[0]!.text).toBe('There is no place called nowhere. Places: here, lucebox.');
+    expect(moves).toEqual([]);
+    const out = await move({ key: t.key, place: 'lucebox', runs_with: 'qwen3-coder' }, {});
+    expect(out.isError).toBeUndefined();
+    expect(moves).toEqual([{ worktree: 'w1', runsWith: { kind: 'local', endpoint: QWEN.endpoint, model: 'qwen3-coder' } }]);
+    expect(board.need(t.id).runsOn).toMatchObject({ name: 'lucebox', worktree: 'there-7', model: 'qwen3-coder', state: 'working' });
+  });
+
+  it('task_move_to on its own worktree answers before the move, which waits for this turn to end', async () => {
+    let land!: (id: string) => void;
+    const { store, board, places } = movable(() => new Promise<string>((r) => (land = r)));
+    const work = boardWork(store, board, places);
+    const t = board.create({ projectId: 'api', title: 'Fix login' }, work.me());
+    board.linkWorktree(t.id, 'w1', { branch: 'beluga/w1', name: 'w1' }, work.me());
+    const out = await toolCall(work, 'task_move_to', 'ws:w1')({ key: t.key, place: 'lucebox' }, {});
+    expect(out.isError).toBeUndefined();
+    expect(board.need(t.id).runsOn?.state).toBe('moving');
+    // A second ask while it moves is refused.
+    expect((await toolCall(work, 'task_move_to')({ key: t.key, place: 'lucebox' }, {})).isError).toBe(true);
+    land('there-7');
+    await waitFor(() => board.need(t.id).runsOn?.state === 'working');
+  });
+
+  it('on a factory, a member who may not move the task is refused before anything moves', async () => {
+    const { store, board, places, moves } = movable();
+    const work = boardWork(store, board, places, () => NOT_YOURS);
+    const t = board.create({ projectId: 'api', title: 'Fix login' }, work.me());
+    board.linkWorktree(t.id, 'w1', { branch: 'beluga/w1', name: 'w1' }, work.me());
+    expect(await toolCall(work, 'task_move_to')({ key: t.key, place: 'lucebox' }, {})).toMatchObject({ isError: true, content: [{ text: NOT_YOURS }] });
+    expect(moves).toEqual([]);
   });
 });
 

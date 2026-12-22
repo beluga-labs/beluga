@@ -397,7 +397,7 @@ function onLocal<T extends { readonly agent?: AgentRef }>(place: T | undefined, 
 
 /** The board without archiving or deleting tasks (a sentinel run's: see runAgent). */
 function withoutRemoving(tools: BoardTools): BoardTools {
-  const { archive: _archive, remove: _remove, ...rest } = tools;
+  const { archive: _archive, remove: _remove, moveTo: _moveTo, ...rest } = tools;
   return rest;
 }
 
@@ -2050,7 +2050,7 @@ export class AgentHost {
       const friendBoard = from === this.selfId ? undefined : this.boardAccess(from);
       const runBoard = noBoard || (from !== this.selfId && !friendBoard) ? undefined : this.deps.board?.(body.channel, from, { plan: planFirst && from === this.selfId, ...(friendBoard ? { friend: { id: from, name: requesterName } } : {}) });
       // A sentinel run makes tasks but never starts one: it acts on what it watched, with nobody there.
-      // Nor archives or deletes one (task_archive, task_delete are your own runs').
+      // Nor archives, deletes or moves one to another place (task_archive, task_delete, task_move_to are your own runs').
       const board = runBoard?.tools && sentinel?.inRun ? { ...runBoard, tools: { ...withoutRemoving(runBoard.tools), start: () => Promise.reject(new Error('A sentinel run doesn’t start tasks: it leaves them in Ready for the user to Start')) } } : runBoard;
       // Child threads: your own runs in your own chats, with the flag on. A dialogue's turn comes through runDialogueTurn and never gets them.
       // Not an external agent's run: a thread would run as you, without its grant, label or Stop.

@@ -110,18 +110,18 @@ async function account(user: string, io: Io, p: RootPorts): Promise<Account | un
 
 const versionOf = (p: RootPorts, root: string): string | undefined => {
   try {
-    return p.exists(path.join(root, 'VERSION')) ? readFileSync(path.join(root, 'VERSION'), 'utf8').trim() : undefined;
+    return p.exists(path.posix.join(root, 'VERSION')) ? readFileSync(path.posix.join(root, 'VERSION'), 'utf8').trim() : undefined;
   } catch {
     return undefined;
   }
 };
 
-/** Beluga in the service user's own folder (it updates itself there, no sudo), and `beluga` for everyone. */
+/** Beluga in the service user's own folder (it updates itself there, no sudo), and `beluga` for everyone. Root's half is Linux only, so its paths are POSIX ones. */
 async function installFor(a: Account, io: Io, p: RootPorts): Promise<string | undefined> {
-  const folder = path.join(a.home, p.homeName);
-  const target = path.join(folder, 'server');
-  const launcher = path.join(target, 'bin', 'beluga');
-  const fresh = p.serverRoot && path.resolve(p.serverRoot) !== path.resolve(target) && (!p.exists(launcher) || versionOf(p, p.serverRoot) !== versionOf(p, target));
+  const folder = path.posix.join(a.home, p.homeName);
+  const target = path.posix.join(folder, 'server');
+  const launcher = path.posix.join(target, 'bin', 'beluga');
+  const fresh = p.serverRoot && path.posix.resolve(p.serverRoot) !== path.posix.resolve(target) && (!p.exists(launcher) || versionOf(p, p.serverRoot) !== versionOf(p, target));
   if (fresh) {
     const steps: ReadonlyArray<readonly [string, readonly string[]]> = [
       ['mkdir', ['-p', folder]],
