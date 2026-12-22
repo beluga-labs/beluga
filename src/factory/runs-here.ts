@@ -570,6 +570,7 @@ export class FactoryRuns implements FactoryExtension {
       const end = state === 'done' ? this.night.endOf(id) : undefined;
       const ended = end && end.at >= r.at ? end : undefined;
       const unattended = this.night.isOn(id);
+      const why = state === 'queued' ? q.whyWaits(r.key)?.replace(/^Waiting: /, '').slice(0, 400) : ended?.why;
       return [
         {
           id: r.key.slice(0, 64),
@@ -579,7 +580,7 @@ export class FactoryRuns implements FactoryExtension {
           state: ended?.state ?? state,
           position,
           at: Math.round(r.at),
-          ...(ended?.why && !hidden ? { why: ended.why } : {}),
+          ...(why && !hidden ? { why } : {}),
           ...(unattended ? { unattended } : {}),
           ...(ended?.pr && !hidden ? { pr: ended.pr } : {}),
         },

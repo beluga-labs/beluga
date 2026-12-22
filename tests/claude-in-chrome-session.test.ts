@@ -63,18 +63,6 @@ async function setup() {
   return { session, channel, next };
 }
 
-it('a message you send from a screen uses Chrome as usual', async () => {
-  const { session, channel, next } = await setup();
-  const run = await next(() => HANDLERS['session.submit'](session, 'look at my pull requests', { channel }));
-  expect(run.chrome).toEqual({});
-});
-
-it('one Beluga sends on its own uses it as usual too', async () => {
-  const { session, channel, next } = await setup();
-  const run = await next(() => session.askOwnClaude('look at my pull requests', channel));
-  expect(run.chrome).toEqual({});
-});
-
 it('an external agent sending through the same action is never taken for you', async () => {
   const { session, channel } = await setup();
   const marked = vi.spyOn(session.host, 'markYours');

@@ -103,7 +103,7 @@ export const QueueItem = z
     state: QueueState,
     position: z.number().int().nonnegative(),
     at: z.number().int().nonnegative(),
-    /** Why it ended as it did (stuck, failed, waiting for you), in plain words. */
+    /** Why it waits in line, or ended as it did (stuck, failed, waiting for you), in plain words. */
     why: z.string().max(400).optional(),
     /** It runs unattended (BLG-1541). */
     unattended: z.boolean().optional(),
