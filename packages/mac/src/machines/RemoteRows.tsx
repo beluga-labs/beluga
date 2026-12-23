@@ -20,6 +20,8 @@ import { type PlacedRow, nestRows, placedRows, rowKey } from './remote-nesting.j
 import { RemoteTree } from './RemoteTree.js';
 import { useSidebarWork } from '../factory/sidebar/use-sidebar-work.js';
 import { AccessMark, FactoryChip, KeptMark, OwnerLead } from '../factory/sidebar/FactoryMarks.js';
+import { factoryCategory } from '../factory/sidebar/factory-inbox.js';
+import { factoryTriageItems, keepItem } from '../factory/sidebar/factory-row-actions.js';
 import { type FactoryMark, ME, factoryRowName } from '../factory/sidebar/sidebar-model.js';
 import c from './machines.module.css';
 
@@ -88,9 +90,8 @@ interface RemoteWorkRowProps {
   /** The projects a chat works in, as icons after its name. */
   readonly worksIn?: readonly string[];
   readonly fold?: RemoteFold;
-  /** The list's own buttons and menu items (the Inbox: Settle). */
+  /** The list's own buttons (the Inbox: Remind Me Later, Settle). */
   readonly tools?: ReactNode;
-  readonly items?: readonly ActionItem[];
 }
 
 /**
@@ -98,19 +99,21 @@ interface RemoteWorkRowProps {
  * when it needs you, a count and a bold name for news, Claude's pulse while it works, else its git
  * dot; then the computer's mark.
  */
-export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = [], fold, tools, items = [] }: RemoteWorkRowProps) {
+export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = [], fold, tools }: RemoteWorkRowProps) {
   const actions = useActions();
   const here = useOnPage(t.machine.id, t.item.id);
   const git = t.item.git;
   const quiet = signal.remindAt ? <LaterMark /> : git ? <DotMark tone={git.tone} /> : null;
   const said = signal.tip || git?.label;
   const open = (): void => actions.run({ type: 'view', view: onMachine(t.machine.id, { kind: 'workspace', id: t.item.chat ?? t.item.id, tab: 'chat' }) });
-  const { ui } = useBeluga();
+  const { ui, home } = useBeluga();
+  // Yours there: put it off, settle it or keep it, as on this computer's rows. A worktree a chat works in goes with that chat.
+  const own = (m: FactoryMark): ActionItem[] => (m.person !== ME || t.item.chat ? [] : [...factoryTriageItems(home, t, factoryCategory(t.item.place, signal)), ...keepItem(home, t, m)]);
   // The factory's settings (BLG-1588); its work is its group under Factories (BLG-1629).
-  const factory: ActionItem[] | undefined = mark ? [{ label: `${mark.factoryName} Settings…`, icon: 'gear', separate: true, onSelect: () => openFactorySettings(ui, mark.factory) }] : undefined;
+  const factory = (): ActionItem[] | undefined => mark ? [...own(mark), { label: `${mark.factoryName} Settings…`, icon: 'gear', separate: true, onSelect: () => openFactorySettings(ui, mark.factory) }] : undefined;
   const icon = mark && mark.person !== ME ? <OwnerLead mark={mark} /> : <Icon name={t.item.kind === 'chat' ? 'chat' : 'branch'} size={13} />;
   return (
-    <ActionsContext items={() => remoteItems(t, open, [...items, ...(factory ?? [])])}>
+    <ActionsContext items={() => remoteItems(t, open, factory())}>
       <Row
         indent={indent}
         selected={here}

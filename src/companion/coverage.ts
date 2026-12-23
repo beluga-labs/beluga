@@ -458,6 +458,7 @@ export const PHONE: Record<Method, Side> = {
   'factory.pickUp': 'phone',
   'factory.follow': 'mac',
   'factory.unfollow': 'mac',
+  'factory.sorting.set': 'mac',
   'factory.slack.connect': 'mac',
   'factory.startChat': 'phone',
   'factory.slack.disconnect': 'mac',

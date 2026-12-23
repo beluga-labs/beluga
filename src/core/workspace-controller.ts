@@ -2523,7 +2523,7 @@ export class WorkspaceController {
     return pr?.state === 'MERGED' && pr.head ? [pr.head] : [];
   }
 
-  /** Keep a worktree: Beluga never puts it away by itself. */
+  /** Keep a chat or a worktree: Beluga never puts it away by itself. */
   async setStay(id: string, on: boolean): Promise<void> {
     await this.act("Couldn't keep it", async () => this.deps.manager.setStay(id, on));
   }

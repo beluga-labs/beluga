@@ -445,6 +445,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'factory.pickUp': 'refuse',
   'factory.follow': 'all',
   'factory.unfollow': 'all',
+  'factory.sorting.set': 'all',
   'factory.slack.connect': 'admin',
   'factory.startChat': 'all',
   'factory.slack.disconnect': 'admin',
@@ -716,12 +717,12 @@ export const MEMBER: Record<Method, MemberSide> = {
   'team.envUse': 'admin',
   'team.envSkip': 'admin',
   'team.envRefresh': 'admin',
-  // ---- triage
-  'triage.settle': 'all',
-  'triage.unsettle': 'all',
-  'triage.snooze': 'all',
-  'triage.wake': 'all',
-  'triage.setAutoSettle': 'all',
+  // ---- triage (one record per item, its owner's: another member can't put it away for them)
+  'triage.settle': 'owner',
+  'triage.unsettle': 'owner',
+  'triage.snooze': 'owner',
+  'triage.wake': 'owner',
+  'triage.setAutoSettle': 'owner',
   'triage.mute': 'all',
   'triage.unmute': 'all',
   // ---- git

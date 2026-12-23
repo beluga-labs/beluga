@@ -25,12 +25,15 @@ import type { DropPort } from './drop/port.js';
 import type { FactoryPort } from './port.js';
 import type { RelayRoute } from '../companion/relay.js';
 import { FactoryTaskLinks } from './task-link.js';
+import { SortingBook } from './sorting.js';
+import { Sorting } from '../shared/sorting.js';
 import { FollowBook, NewsBook, recipients } from './follow.js';
 import { maySee, mayWork } from '../shared/factory.js';
 import type { TaskHere } from './task-here.js';
 import { PickUpBook, runTimes } from './pick-up.js';
 import { liveFrom } from '../core/plans/progress.js';
 import { ownerChatOf } from '../ui/workspace-models.js';
+import { KEPT_ASKED } from '../workspaces/put-away.js';
 import type { Workspace } from '../workspaces/types.js';
 import { type RunThereDeps, type RunThereResult, runThere, sweepShortLived } from './run-there.js';
 
@@ -107,6 +110,8 @@ export class FactoryHere {
   readonly access: AccessBook;
   readonly taskLinks: FactoryTaskLinks;
   readonly follows: FollowBook;
+  /** How each member sorts their chats. */
+  readonly sorting: SortingBook;
   private readonly news = new NewsBook();
   /** Members' mail while they're away (BLG-1561). */
   readonly mail: FactoryMailbox;
@@ -130,6 +135,7 @@ export class FactoryHere {
     this.access = new AccessBook(path.join(dir, 'access.json'));
     this.taskLinks = new FactoryTaskLinks(path.join(dir, 'task-links.json'));
     this.follows = new FollowBook(path.join(dir, 'follows.json'));
+    this.sorting = new SortingBook(path.join(dir, 'sorting.json'));
     this.pickUps = new PickUpBook(path.join(dir, 'pick-up.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
     this.access.find = (id) => this.opts.state().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
@@ -185,6 +191,7 @@ export class FactoryHere {
     hidden: (peer) => (this.members.isAdmin(peer) ? new Set<string>() : this.access.hiddenFrom(this.opts.state(), peer)),
     admins: () => this.members.admins().map((m) => m.peerId),
     workOwner: (id) => workOwner(this.opts.state(), this.access, id),
+    sorter: (id) => this.sorter(id),
     worksIn: (peer, id) => Boolean(this.members.get(peer)) && !this.door.gone(peer) && worksIn(this.opts.state(), this.access, peer, id),
     mayPostIn: (peer, id) => {
       const w = this.opts.state().projects.flatMap((p) => p.workspaces).find((x) => x.id === id);
@@ -342,6 +349,25 @@ export class FactoryHere {
     }).slice(0, 50);
   }
 
+  /** The member an item shows under: its owner, else who asked for it, else the first admin. */
+  private shownOwner(w: Workspace, owner: string, members: ReadonlySet<string>): string | undefined {
+    return members.has(owner) ? owner : (askedByOf(w.askedBy)?.id ?? this.members.admins()[0]?.peerId);
+  }
+
+  private sorter(id: string): ReturnType<NonNullable<MemberPolicy['sorter']>> {
+    const w = this.opts.state().projects.flatMap((p) => p.workspaces).find((x) => x.id === id);
+    const peer = w && this.shownOwner(w, this.access.owned(w).owner, new Set(this.members.live().map((m) => m.peerId)));
+    if (!peer) return undefined;
+    const sorting = this.sorting.of(peer);
+    return { peer, ...(sorting ? { sorting } : {}) };
+  }
+
+  /** A member's app says how they sort their chats: it rules theirs only. */
+  setSorting(sorting: Sorting, peer = askerPeer()): void {
+    if (!peer) throw new FactoryError('Say how you sort your chats from your app: it’s a member’s.');
+    this.sorting.set(peer, Sorting.parse(sorting));
+  }
+
   /** The factory's chats and worktrees the asker may see, each with its owner and access. */
   private items(peer: string | undefined): FactoryItem[] {
     const state = this.opts.state();
@@ -358,10 +384,12 @@ export class FactoryHere {
           const o = this.access.owned(w);
           if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && !this.members.isAdmin(peer)) return [];
           // Shown with a member as owner; the factory's own work shows its first admin's.
-          const owner = members.has(o.owner) ? o.owner : (askedByOf(w.askedBy)?.id ?? this.members.admins()[0]?.peerId);
+          const owner = this.shownOwner(w, o.owner, members);
           if (!owner) return [];
+          // Keep on its row (`stay`), or a mark Beluga or run_on_place left (`kept`).
+          const why = w.stay ? KEPT_ASKED : w.kept?.why;
           // A chat outside a project names none (BLG-1629): the app's Chats goes by the id, not the name "Chats".
-          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false, ...chatOf(w), ...(w.kept ? { kept: { why: w.kept.why.slice(0, 200) } } : {}) }];
+          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false, ...chatOf(w), ...(why ? { kept: { why: why.slice(0, 200) } } : {}) }];
         }),
     );
   }
@@ -704,6 +732,8 @@ export function factoryHost(here: FactoryHere | undefined, mine: Memberships | u
         case 'factory.follow':
         case 'factory.unfollow':
           return own(fid).follow(String(a), method === 'factory.follow');
+        case 'factory.sorting.set':
+          return own(fid).setSorting(a as Sorting);
         case 'factory.drop.set':
           return own(fid).setDropOn(a === true);
         case 'factory.drop.mine':

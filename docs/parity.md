@@ -444,7 +444,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.deleteLoss` | ✓ each Delete dialog names the threads that would lose work, uncommitted files (an archived one's too) and commits pushed nowhere, or says that Beluga could not check one |
 | `workspaces.leavePreview` | ✓ the Delete and Archive dialogs list what closes with it: servers (their ports open at a click), Docker containers, other processes and terminals |
 | `workspaces.freeSpace` | ✓ Free Up Space on a worktree: clears its dependencies, builds and caches |
-| `workspaces.setStay` | ✓ Keep / Stop Keeping on a row of the Worktrees page: Beluga never puts a kept one away by itself |
+| `workspaces.setStay` | ✓ Keep / Stop Keeping on a row of the Worktrees page, and on your own row on a factory in the sidebar: Beluga never puts a kept one away by itself |
 | `workspaces.lostFolders` | ✓ Worktrees page: the line under the list about folders that no project or chat knows (on a factory, admins) |
 | `workspaces.removeLostFolders` | ✓ that line's Remove…, after it names them (each is checked again first) |
 | `workspaces.takeTurn` | ✓ A task waiting for its turn in the main folder: the banner above its message box › Take It Now (BLG-1068) |
@@ -722,6 +722,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.unfollow` | Stop following a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.sorting.set` | Your Sidebar categories settings, told to each factory you're in by your own Beluga: your chats there settle and archive as you chose, other members' as they chose. No button: Settings › Sidebar categories is it |
 | `factory.startChat` | A new chat on the factory with your first message, as you: the phone's Join a Factory ends with it (Start Something There, packages/companion/app/join.tsx). The Mac starts one with Runs on set to the factory instead (BLG-1682) |
 | `factory.slack.connect` | The team's Slack app runs on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.slack.disconnect` | The team's Slack app stops on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
