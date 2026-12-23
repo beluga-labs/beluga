@@ -55,6 +55,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
       if (o.urgent) session.requestAgent(session.selfId, prompt, false, channel, true, undefined, requestId);
       else session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId);
     },
+    notYours: (requestId) => session.host.markNotYours(requestId),
     handed: (text, from, to, asks) => handBetween(manager.list, text, from, to, asks),
     stopRun: (channel) => void session.host.stopRun(channel, { quiet: true }),
     runsAgent: (agent) => session.runsAgent(agent),

@@ -573,7 +573,7 @@ function AgentPane() {
         <Row label="Ask before running commands" detail="Your own agent. Secrets stay blocked either way.">
           <Switch label="Self approval" on={p.selfApproval === 'ask'} onChange={(v) => void api.session.setPrefs({ selfApproval: v ? 'ask' : 'never' })} />
         </Row>
-        <Row label="Chats in a main folder" detail={`What your own agent may do in a chat in a project’s main folder, on ${thisComputer()}. Requests from other people and agents outside Beluga stay questions only. It applies from the next run.`}>
+        <Row label="Chats in a main folder" detail={`What your own agent may do in a chat in a project’s main folder, on ${thisComputer()}. Your read-only threads run commands too. Requests from other people and agents outside Beluga stay questions only. It applies from the next run.`}>
           <Select
             label="Chats in a main folder"
             value={p.mainFolderChats}

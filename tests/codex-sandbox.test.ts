@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type CodexConnect, findCodex, spawnAppServer } from '../src/agent/runtime/codex/app-server.js';
 import { codexComplete } from '../src/agent/runtime/codex/complete.js';
-import { PROFILE, codexConfinement, originOf, readsUndeniable, sideCallConfinement, trustRow, withoutReadDenials } from '../src/agent/runtime/codex/sandbox.js';
+import { PROFILE, codexConfinement, freeWrites, originOf, readsUndeniable, sideCallConfinement, trustRow, withoutReadDenials } from '../src/agent/runtime/codex/sandbox.js';
 
 /** A JSON value as TOML (inline tables), for `codex -c key=value`. */
 function toml(value: unknown): string {
@@ -185,6 +185,23 @@ describe.skipIf(!codex || !['darwin', 'linux'].includes(process.platform))("Code
     expect(out).toContain('write-denied');
     expect(out).not.toContain('wrote');
     expect(out).toContain('env-denied');
+  });
+
+  it('your own run that works freely in a main folder writes, fetches and commits there; your read-only thread writes only in its scratch and temp folders', () => {
+    const main = path.join(dir, 'main');
+    const git = (cwd: string, ...args: string[]) => expect(spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd }).status, args.join(' ')).toBe(0);
+    mkdirSync(path.join(main, '.beluga', 'scratch'), { recursive: true });
+    git(main, 'init', '-qb', 'main');
+    git(main, 'commit', '-q', '--allow-empty', '-m', 'first');
+    git(dir, 'clone', '-q', '--bare', main, 'up.git');
+    git(main, 'remote', 'add', 'origin', path.join(dir, 'up.git'));
+    const tries = 'try() { if sh -c "$2" >/dev/null 2>&1; then echo "$1 yes"; else echo "$1 no"; fi; }; try file "echo x > a.txt"; try scratch "echo x > .beluga/scratch/r.md"; try temp "echo x > /tmp/beluga-codex-$$ && rm /tmp/beluga-codex-$$"; try fetch "git fetch origin"; try commit "git add a.txt && git -c user.name=t -c user.email=t@example.com commit -qm x"; try hook "echo x > .git/hooks/pre-commit"';
+    const run = (reads: boolean) => {
+      const free = freeWrites({ cwd: main, mainFolder: { project: 'p', reads } });
+      return inCodexSandbox(codex!, codexConfinement('own', 'full', { cwd: main, folders: free, writable: free, worksInMain: !reads }).config, main, tries).trim().split('\n');
+    };
+    expect(run(true)).toEqual(['file no', 'scratch yes', 'temp yes', 'fetch no', 'commit no', 'hook no']);
+    expect(run(false)).toEqual(['file yes', 'scratch yes', 'temp yes', 'fetch yes', 'commit yes', 'hook no']);
   });
 
   it('an external agent below full trust works without reading the rest of home', () => {

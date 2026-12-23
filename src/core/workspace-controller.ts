@@ -1355,11 +1355,23 @@ export class WorkspaceController {
     };
   }
 
+  /** Whether tasks work in this project's main folder too, in turns (Turns in the main folder, a Plastic project). */
+  sharesMainFolder(root: string): boolean {
+    const project = this.deps.manager.list.find((p) => p.root === root);
+    return Boolean(project && (project.plastic?.native || this.deps.manager.takesTurns(project.id) || project.workspaces.some((w) => w.turn && !w.archived)));
+  }
+
+  /** Where a read-only thread never writes a file: every project's main folder, and the folder it reads unless that is a chat's own. */
+  private keptFrom(ws: Workspace): readonly string[] {
+    const roots = this.deps.manager.list.flatMap((p) => (p.root ? [p.root] : []));
+    return this.deps.manager.ownsFolder(ws) ? roots : [ws.path, ...roots];
+  }
+
   /** A main folder's questions-only place: whose folder it is, whether the chat is a read-only thread, and whether tasks work in that folder too. */
   private askOnlyOf(ws: Workspace): NonNullable<AgentPlace['askOnly']> {
     const project = this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path));
-    const shared = project && (project.plastic?.native || this.deps.manager.takesTurns(project.id) || project.workspaces.some((w) => w.turn && !w.archived));
-    return { project: project?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true } : {}), ...(shared ? { shared: true } : {}) };
+    const shared = project && this.sharesMainFolder(project.root);
+    return { project: project?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true, ...(ws.thread.yours ? { frees: { keeps: this.keptFrom(ws) } } : {}) } : {}), ...(shared ? { shared: true } : {}) };
   }
 
   /** A worktree forked from a friend's (BLG-1017): what came with it and what stayed with them, for its agent. */

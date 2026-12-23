@@ -79,7 +79,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
   const service = new ThreadService(deps);
   const finish = (channel: string, requestId: string, event: 'done' | 'error' = 'done', text = 'All green.') => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: ME, event, text, ts: Date.now(), channel });
   const event = (channel: string, requestId: string, kind: 'started' | 'queued' | 'awaiting_approval') => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: ME, event: kind, text: '', ts: Date.now(), channel });
-  const tools = (channel = 'ws:root') => service.forRun(channel)!;
+  const tools = (channel = 'ws:root', yours = false) => service.forRun(channel, () => yours)!;
   return { store, service, chats, made, titledFrom, asks, stops, tools, add, finish, event };
 }
 
@@ -118,6 +118,14 @@ describe('thread_start', () => {
     const id = idOf(await t.tools().start({ task: 'Read the code', where: 'read' }));
     expect(t.made).toEqual(['chat:p1:/code/app/root']);
     expect(t.chats.get(id)!.thread!.readOnly).toBe(true);
+    // Yours only when a run that is your own word started it, until another run sends it a message (core/main-folder.ts).
+    expect(t.chats.get(id)!.thread!.yours).toBeUndefined();
+    const mine = idOf(await t.tools('ws:root', true).start({ task: 'Read more', title: 'Mine', where: 'read' }));
+    expect(t.chats.get(mine)!.thread!.yours).toBe(true);
+    await t.tools('ws:root', true).message({ id: mine, text: 'and this' });
+    expect(t.chats.get(mine)!.thread!.yours).toBe(true);
+    await t.tools().message({ id: mine, text: 'and that' });
+    expect(t.chats.get(mine)!.thread!.yours).toBeUndefined();
     // Titled from its task, unless the agent gave it a title.
     await t.tools().start({ task: 'Read the tests', title: 'Test reader', where: 'read' });
     expect(t.titledFrom).toEqual(['Read the code']);

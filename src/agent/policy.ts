@@ -5,6 +5,7 @@ import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isReceivedTaskFile, isS
 import { expandHome } from '../core/home-path.js';
 import { isReadOnlyCommand } from './read-only.js';
 import { withoutSearchPatterns } from './search-pattern.js';
+import { SCRATCH_DIR } from '../shared/scratch-dir.js';
 import { SourceSchema } from '../shared/view-spec.js';
 import { type ScriptPlan, planScript } from '../core/views/scripts.js';
 import { PLASTIC_MAIN_REASON, SYNC_MAIN_REASON, type SyncScope } from './sync-main.js';
@@ -213,6 +214,8 @@ export interface PolicyContext {
    * itself a worktree of one first (work_in_project).
    */
   readonly movesFor?: readonly string[];
+  /** A read-only thread that may run commands: folders its file tools never write in, except its scratch folder (core/main-folder.ts). */
+  readonly keeps?: readonly string[];
 }
 
 /**
@@ -745,7 +748,7 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   const dotenv = ctx.dotenv === true && touchesDotenv(toolName, input, ctx, opened);
   if (ctx.plasticTask && SHELL_TOOLS.has(toolName) && typeof input.command === 'string' && (runsTaskCm(input.command, ctx.plasticTask === 'pending', ctx.cwd) || opensCmWindow(input.command) || unpairedMeta(input.command, ctx.cwd) !== undefined)) return 'deny';
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return 'deny';
-  if (writesInProject(toolName, input, ctx)) return 'deny';
+  if (writesInProject(toolName, input, ctx) || writesInKept(toolName, input, ctx)) return 'deny';
   // Claude Code's own plan, in its plan folder: no project's file, so it never needs anyone's yes (#607).
   if (planFileOf(toolName, input, ctx)) return 'allow';
   // Your own Claude on one credential file: you're asked, once (a main folder's run changes nothing, there too).
@@ -887,11 +890,22 @@ function changesMain(toolName: string, input: Record<string, unknown>, ctx: Poli
 /** A chat with no project writing a file in one of your projects' main folders (see movesFor). */
 function writesInProject(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): boolean {
   if (!ctx.movesFor?.length) return false;
+  const target = writtenBy(toolName, input, ctx);
+  return target !== undefined && ctx.movesFor.some((root) => within(root, target));
+}
+
+/** A read-only thread writing a file in a project, outside its scratch folder (see keeps). */
+function writesInKept(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): boolean {
+  if (!ctx.keeps?.length) return false;
+  const target = writtenBy(toolName, input, ctx);
+  return target !== undefined && ctx.keeps.some((root) => within(root, target)) && !within(path.join(ctx.cwd, SCRATCH_DIR), target);
+}
+
+/** The file a call writes: a file tool's, or where a friend's file is saved. */
+function writtenBy(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string | undefined {
   const field = WRITE_TOOLS[toolName];
-  const raw = field ? input[field] : toolName === 'mcp__beluga__get_peer_file' && typeof input.save_to === 'string' ? expandHome(input.save_to) : undefined;
-  if (raw === undefined) return false;
-  const target = resolveTarget(ctx.cwd, raw);
-  return ctx.movesFor.some((root) => within(root, target));
+  if (field) return resolveTarget(ctx.cwd, input[field]);
+  return toolName === 'mcp__beluga__get_peer_file' && typeof input.save_to === 'string' ? resolveTarget(ctx.cwd, expandHome(input.save_to)) : undefined;
 }
 
 /** True when a call would change something (a write, or a shell command that is not clearly read-only). */
@@ -908,6 +922,12 @@ export const MOVE_REASON =
   "Beluga blocked this: a project's main folder is never changed directly. " +
   'Call mcp__beluga__work_in_project with the task and `project` (its name) first: this chat gets a new worktree of that project, ' +
   'with the whole conversation, and you make the change there in your next turn. Use `new_project: true` when the work clearly fits no project; leave both out when you are not sure: Beluga asks the user.';
+
+/** Why a read-only thread can't write a project's file, and what it can do. */
+export const KEEPS_REASON =
+  'Beluga blocked this: you are a read-only thread, so you do not change files of a project. Do not try another way to change them. ' +
+  'You can run commands, and write in your scratch folder (.beluga/scratch) and outside the projects. ' +
+  'If a change to the project is necessary, say in your report what it is. The chat that started you gets the report.';
 
 /** A file tool on a credential file: the file is the cause, never the folder it is in. */
 export const DENY_REASON =
@@ -998,6 +1018,7 @@ export function denyReason(toolName: string, input: Record<string, unknown>, ctx
   if (paired) return `Beluga blocked this: in a Unity project an asset's .meta file goes with it, or teammates get a stale GUID. Run \`${paired}\` instead.`;
   if (ctx.askOnly && changesMain(toolName, input, ctx)) return ctx.syncMain ? (ctx.syncMain.native ? PLASTIC_MAIN_REASON : SYNC_MAIN_REASON) : ASK_ONLY_REASON;
   if (writesInProject(toolName, input, ctx)) return MOVE_REASON;
+  if (writesInKept(toolName, input, ctx)) return KEEPS_REASON;
   if (ctx.guest && toolName.startsWith('mcp__beluga__')) return GUEST_TOOL_REASON;
   const named = secretNameIn(commandOf(toolName, input, ctx.cwd) ?? '');
   if (named) return secretCommandReason(named);

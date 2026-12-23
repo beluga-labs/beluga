@@ -12,6 +12,7 @@ import { appContextsOf } from '../mcp-apps/contexts.js';
 import { threadsOf } from './threads/launch.js';
 import { selfControlFor } from './chat-links/self-control.js';
 import { memberPolicyOf } from '../factory/host.js';
+import { isFactoryHome } from '../factory/runs-here.js';
 import { needTriage } from './triage/launch.js';
 import type { ModelChoice } from './work-store.js';
 import { WorkspaceController } from './workspace-controller.js';
@@ -314,7 +315,8 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       }),
       sentinelChat: (channel, from) => sentinelOf(session)?.chatPlace(channel, from),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
-      threads: (channel) => threadsOf(session)?.forRun(channel),
+      isFactory: () => isFactoryHome(belugaHome()),
+      threads: (channel, yours) => threadsOf(session)?.forRun(channel, yours),
       ...selfControlParts(session, workspaces),
       settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
       appContext: (channel) => appContextsOf(session).take(channel),

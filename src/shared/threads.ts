@@ -67,6 +67,8 @@ export interface ThreadRecord {
   readonly key?: string;
   /** A read-only chat (thread_start where=read): questions only, whatever folder it is in. */
   readonly readOnly?: true;
+  /** Your own run started it: not a sentinel's (nor what that led to), an agent's outside Beluga, a plan being made or its checker (agent-host.ts ownWord). Unset: not known to be, so it never works freely (core/main-folder.ts). */
+  readonly yours?: true;
   /** Requests whose results the parent is owed. A person's turn is not in it. */
   readonly owed: readonly string[];
   readonly outcome?: ThreadOutcome;

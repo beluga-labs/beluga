@@ -176,7 +176,10 @@ export interface AgentHostDeps {
   /** A plan's home conversation (your own runs): its plan tools and what Claude is told about the plan (core/plans). */
   readonly plans?: (channel: string, from: string, chain?: () => import('../agent/types.js').ChatChain) => { readonly tools?: import('../agent/types.js').PlanTools; readonly brief?: string; readonly checker?: boolean; readonly opener?: boolean } | undefined;
   /** Child threads (core/threads): their tools, bound to this chat. Your own runs only, with the flag on (see runAgent). */
-  readonly threads?: (channel: string) => import('../agent/types.js').ThreadTools | undefined;
+  /** This computer is a factory, also when its queue could not start. */
+  readonly isFactory?: () => boolean;
+  /** `yours`: whether what the run does now is still your own word (see ownWord). */
+  readonly threads?: (channel: string, yours: () => boolean) => import('../agent/types.js').ThreadTools | undefined;
   /** Beluga controls itself (core/chat-links/self-control.ts): merge a worktree, Full Autopilot. Runs you asked for only (see runAgent). */
   readonly selfControl?: (channel: string) => import('./chat-links/self-control.js').SelfControl | undefined;
   /** Bring an archived chat of yours back, for a message your agent sends it; throws why when it stays archived. */
@@ -302,6 +305,8 @@ interface Lane {
   runFrom?: string;
   /** The current run works freely in a main folder (main-folder.ts): only a message that may do so too joins it (see gainsFreedom). */
   runFree?: boolean;
+  /** Whether the last run here was your own word, all of it (see ownWord). Kept after it ends: what Beluga sends on by itself (a thread's result, a run that goes on) is what that run was. */
+  own?: boolean;
   /** On a factory: the member whose own message the current run answers, and nobody else's (see memberRun). */
   runMember?: string;
   /** On a factory: whose account the current run (or the last one) is on, whoever joined it since ('' the factory's own). */
@@ -406,6 +411,12 @@ export function planSteer(status: LiveStatus | undefined, now: number): { kind: 
   return { kind: 'steer' };
 }
 
+/** Add to a set of ids, of which only the newest are kept. */
+function keepLast(ids: Set<string>, id: string): void {
+  ids.add(id);
+  if (ids.size > 1000) ids.delete(ids.values().next().value!);
+}
+
 /** A place without its questions-only rule (a plan's own conversation: see runAgent). */
 function withoutAskOnly<T extends { readonly askOnly?: unknown }>(place: T): T {
   const { askOnly: _askOnly, ...rest } = place;
@@ -506,8 +517,10 @@ export class AgentHost {
   private readonly remoteRequests = new Set<string>();
   /** On a factory: the member whose own message a request is (see markYours), or whose turn it goes on with. */
   private readonly requestMembers = new Map<string, string>();
-  /** Chains a sentinel's run began or went on with: what it sends to other chats is still its own (see mayWorkFreely). */
-  private readonly sentinelChains = new Set<string>();
+  /** Chains of runs that weren't your own word (a sentinel's, or one it led to): what they send to other chats isn't either (see ownWord). */
+  private readonly otherChains = new Set<string>();
+  /** Requests a run that wasn't your own word sent to one of its threads. */
+  private readonly otherRequests = new Set<string>();
   /** Members' names by their id, as their link's certificate gave them. */
   private readonly memberNames = new Map<string, string>();
   /** Each run's working folder, by request: a picture its answer names by a wrong path is looked for there (BLG-1299). */
@@ -1106,7 +1119,7 @@ export class AgentHost {
       // Its running tool call is cut for this message: the agent reads why first.
       const plain = this.followUp(lane, item);
       const followUp = { ...plain, prompt: midStepNote(note) + plain.prompt };
-      this.joinsRun(lane, body.requestId);
+      this.joinsRun(lane, from, body);
       this.raiseHop(lane, body);
       // Sent, not read yet: Claude's step is being stopped for it (its turn starts once it is).
       emit('text', STOPPING_FOR);
@@ -1594,13 +1607,13 @@ export class AgentHost {
       onError: (reason) => emit('error', reason),
     });
     if (sent) {
-      this.joinsRun(lane, body.requestId);
+      this.joinsRun(lane, from, body);
       // A turn of its own, in the run that is already open: its tools read the same chain object.
       // A person's message starts a new chain; a chat's message never lowers the hop of the run.
       if (lane.chain) {
         const next = this.links.chainOf(body);
-        if (this.sentinelChains.has(lane.chain.chainId)) this.noteSentinelChain(next.chainId);
         Object.assign(lane.chain, body.origin ? { ...next, hop: Math.max(lane.chain.hop, next.hop) } : next);
+        if (!lane.own) keepLast(this.otherChains, lane.chain.chainId);
       }
       if (lane.turn) lane.turn.id = body.requestId;
       openTurns?.set(body.requestId, (reason) => emit('error', reason));
@@ -1675,7 +1688,7 @@ export class AgentHost {
     if (this.othersTurn(lane, item.body.requestId) || this.gainsFreedom(lane, item.from, item.body)) return false;
     const followUp = this.followUp(lane, item);
     if (!steer(followUp)) return false;
-    this.joinsRun(lane, item.body.requestId);
+    this.joinsRun(lane, item.from, item.body);
     this.raiseHop(lane, item.body);
     (lane.steered ??= new Map()).set(item.body.requestId, { followUp, item });
     this.emitAgent(item.body.requestId, item.from, 'text', READS_AFTER_STEP, item.body.channel);
@@ -2090,7 +2103,7 @@ export class AgentHost {
     const sentinelChat = root || mac ? undefined : this.deps.sentinelChat?.(body.channel, from);
     // A friend's worktree, your own agent asked there: it works here and reads theirs from afar.
     const guest = root || mac || sentinelChat ? undefined : this.deps.guestRun?.(body.channel, from);
-    const place = root ? { cwd: root, additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: body.project ?? '' } } : (mac?.place ?? sentinelChat ?? guest?.place ?? this.deps.workspaces?.place(body.channel));
+    const place = root ? { cwd: root, additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: body.project ?? '', ...(this.deps.workspaces?.sharesMainFolder?.(root) ? { shared: true } : {}) } } : (mac?.place ?? sentinelChat ?? guest?.place ?? this.deps.workspaces?.place(body.channel));
     lane.runCwd = place?.cwd;
     let markFinished: () => void = () => undefined;
     /** Claude Code's process for this run (see gone), and whether the run is over. */
@@ -2156,8 +2169,20 @@ export class AgentHost {
     if (place) this.runFolders.set(body.requestId, place.cwd);
     this.emitAgent(body.requestId, from, 'started', '', body.channel);
     try {
-      // A workspace (not a main folder, where nothing may change) gets its scratch folder.
-      const scratch = place && !place.askOnly && this.store.getState().prefs.scratchFolder && (await ensureScratch(place.cwd)) ? SCRATCH_DIR : undefined;
+      // A plan's home conversation (a main folder's chat, often): the plan's tools.
+      const plans = from !== this.selfId || place?.syncMain ? undefined : this.deps.plans?.(body.channel, from, () => ({ ...chain }));
+      // A plan's home (its head Claude), not a chat that can only open one (chatPlans' plan_open): that chat stays as it is.
+      const planHome = plans?.tools && !plans.opener;
+      // Sentinels (your own runs): a sentinel run's Claude step gets its brief, and the task tools (it makes tasks).
+      const sentinel = from === this.selfId && !place?.syncMain ? this.deps.sentinel?.(body.channel, from, this.requestMembers.get(body.requestId)) : undefined;
+      // Whether this run is your own word: then it works freely in a main folder, when you set it so.
+      const readsOnly = Boolean(plans?.checker || sentinel?.inRun || sentinel?.readsOnly);
+      lane.own = !readsOnly && this.ownWord(lane, from, body);
+      if (!lane.own) keepLast(this.otherChains, chain.chainId);
+      const freed = place && !planHome && lane.own && !body.plan && this.mainFoldersFree() ? freeInMainFolder(place) : place;
+      lane.runFree = Boolean(freed?.mainFolder);
+      // A workspace gets its scratch folder (not a main folder where nothing may change).
+      const scratch = place && !freed?.askOnly && this.store.getState().prefs.scratchFolder && (await ensureScratch(place.cwd)) ? SCRATCH_DIR : undefined;
       // What you send it (images, files) is copied into its scratch folder, this message and the ones that join this run.
       lane.sent = scratch && place && from === this.selfId ? { root: place.cwd, rel: sentFolder(body.channel, this.ownFolder(body.channel)) } : undefined;
       // The long pastes your messages name (BLG-1248): this run may Read them, also with no scratch folder (a main folder).
@@ -2177,10 +2202,6 @@ export class AgentHost {
       const previewBrief = from === this.selfId && inProject && experimentOn(this.store.getState().prefs.experiments, 'previews') ? buildPreviewAppend() : undefined;
       // And check one before they show it: built here, drawn off screen in the Mac window (preview/check.ts, loaded when used).
       const previewTools = previewBrief && place ? previewToolsFor(place.cwd, scratch ? path.join(place.cwd, scratch, 'previews') : undefined, this.deps.drawPreview, (name) => findWorkspace(this.store.getState().projects, name)?.path) : undefined;
-      // A plan's home conversation (a main folder's chat, often): the plan's tools.
-      const plans = from !== this.selfId || place?.syncMain ? undefined : this.deps.plans?.(body.channel, from, () => ({ ...chain }));
-      // A plan's home (its head Claude), not a chat that can only open one (chatPlans' plan_open): that chat stays as it is.
-      const planHome = plans?.tools && !plans.opener;
       // Syncing main never gets them, so it never counts as missing them. An opener run has only plan_open: once that makes the plan, it misses them.
       lane.runPlanTools = Boolean(planHome || place?.syncMain);
       // Your own runs get the board: a run doing a task gets it, and the tools to keep it true. A main
@@ -2189,8 +2210,6 @@ export class AgentHost {
       // milestone's checker gets only what its check asks of it: reading the tasks and ticking what
       // it checked (task_get, task_list, task_brief_edit, task_attach_proof; board-tools.ts CHECK_TOOLS).
       const planFirst = body.plan && !planHome;
-      // Sentinels (your own runs): a sentinel run's Claude step gets its brief, and the task tools (it makes tasks).
-      const sentinel = from === this.selfId && !place?.syncMain ? this.deps.sentinel?.(body.channel, from, this.requestMembers.get(body.requestId)) : undefined;
       // Other chats (core/chat-links): only runs you asked for find and read them, never a friend's, a guest's or an external agent's.
       // A Look sentinel's run and one syncing main send to none: a message makes a chat act, with nobody there.
       // An Ask chat (BLG-63) only reads: it gets no way to send at all.
@@ -2217,7 +2236,7 @@ export class AgentHost {
       // Not a guest's run, an Ask chat's or one syncing main.
       const shareOps = place?.syncMain || mac?.ask || (from !== this.selfId && this.deps.isGuest?.(from)) ? undefined : this.deps.shareFolders?.();
       const shareTools = shareOps ? shareToolsFor(shareOps, { owner: yours && !sentinel?.inRun, confirm: async (title, detail) => (await this.askTool(external ?? from, title, detail, body.channel, { once: true })) !== 'no' }) : undefined;
-      const threads = from === this.selfId && !external && this.store.getState().prefs.agentThreads && !root && !place?.syncMain && !sentinelChat && !sentinel?.inRun ? this.deps.threads?.(body.channel) : undefined;
+      const threads = from === this.selfId && !external && this.store.getState().prefs.agentThreads && !root && !place?.syncMain && !sentinelChat && !sentinel?.inRun ? this.deps.threads?.(body.channel, () => lane.current === controller && lane.own === true && !body.plan) : undefined;
       // A run stopped but not ending (wedged, or never started: no Claude Code yet) has its Claude
       // Code killed after a moment (at once when it's gone already), then is left behind so what
       // comes next in the conversation starts (BLG-402): never while its Claude Code could still
@@ -2252,10 +2271,6 @@ export class AgentHost {
       // The plan's head Claude orchestrates: it may change things where it runs (your approvals and
       // Beluga's secrets rules still apply), not only read like other main-folder chats: a change request
       // there gives the chat a worktree of its own (work_in_project).
-      // Your own run in a main folder works freely when you set it so. What a sentinel's run sends on, however far, never does.
-      if (sentinel?.inRun) this.noteSentinelChain(chain.chainId);
-      const freed = place && !planHome && !plans?.checker && !sentinel?.inRun && !sentinel?.readsOnly && this.mayWorkFreely(from, body) ? freeInMainFolder(place) : place;
-      lane.runFree = Boolean(freed?.mainFolder);
       const runPlace = onLocal(planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : freed, localRun);
       // An Ask chat (BLG-63) only reads chats: readChatsOnly keeps that of the run, and nothing else.
       const scoped = mac?.ask ? readChatsOnly : (run: AgentRunInput): AgentRunInput => run;
@@ -2481,23 +2496,32 @@ export class AgentHost {
 
   /** You let your own runs work freely in main folders. Never on a factory: its members' runs all have its own id, and its main folders are everyone's. */
   private mainFoldersFree(): boolean {
-    return this.store.getState().prefs.mainFolderChats === 'free' && !this.factoryQueue && !this.nextTurn;
+    return this.store.getState().prefs.mainFolderChats === 'free' && !this.factoryQueue && !this.nextTurn && !this.deps.isFactory?.();
   }
 
-  /** Whether this request is one of yours that may: not a friend's, an external agent's or a sentinel's (nor what its run sent on), nor a plan being made. */
-  private mayWorkFreely(from: string, body: BodyOf<'agent_request'>): boolean {
+  /**
+   * Whether a request is your own word: not a friend's, an external agent's or a sentinel's, nor sent on by a
+   * run that wasn't. What Beluga sends by itself in a chat (no other chat's message, not typed by you) is
+   * what the last run there was, or, in a thread that had none, what the run that started it was.
+   */
+  private ownWord(lane: Lane, from: string, body: BodyOf<'agent_request'>): boolean {
+    if (from !== this.selfId || this.agentOf(from, body) || body.origin?.sentinel || this.otherRequests.has(body.requestId)) return false;
     const chain = body.origin?.chainId ?? body.chain?.chainId;
-    return this.mainFoldersFree() && from === this.selfId && !this.agentOf(from, body) && !body.plan && !body.origin?.sentinel && !(chain && this.sentinelChains.has(chain));
+    if (chain) return !this.otherChains.has(chain);
+    if (this.yourRequests.has(body.requestId)) return true;
+    if (lane.own !== undefined) return lane.own;
+    const thread = this.deps.workspaces?.inChannel?.(body.channel)?.thread;
+    return !thread || thread.yours === true;
   }
 
-  private noteSentinelChain(chainId: string): void {
-    this.sentinelChains.add(chainId);
-    if (this.sentinelChains.size > 500) this.sentinelChains.delete(this.sentinelChains.values().next().value!);
+  /** A run that isn't your own word sent this to a thread (core/threads). */
+  markNotYours(requestId: string): void {
+    keepLast(this.otherRequests, requestId);
   }
 
   /** A message that may not work freely never joins a run that does: it would get what that run may do. It waits for a run of its own. */
   private gainsFreedom(lane: Lane, from: string, body: BodyOf<'agent_request'>): boolean {
-    return Boolean(lane.current && lane.runFree && !this.mayWorkFreely(from, body));
+    return Boolean(lane.current && lane.runFree && (body.plan || !this.mainFoldersFree() || !this.ownWord(lane, from, body)));
   }
 
   /**
@@ -2517,7 +2541,7 @@ export class AgentHost {
     const requesterName = peerName(this.store.getState(), this.selfId);
     const worktree = place.autoEdit && !place.askOnly ? place.cwd : undefined;
     const tag: Record<string, string> = worktree ? belugaEnvBoth('WORKTREE', worktree) : {};
-    const scratch = !guarded.askOnly && this.store.getState().prefs.scratchFolder && (await ensureScratch(place.cwd)) ? SCRATCH_DIR : undefined;
+    const scratch = !place.askOnly && this.store.getState().prefs.scratchFolder && (await ensureScratch(place.cwd)) ? SCRATCH_DIR : undefined;
     const phone = this.deps.phone?.(scratch ? path.join(place.cwd, scratch) : undefined);
     const board = this.deps.board?.(channel, this.selfId, { plan: false });
     const setup = worktree && channel.startsWith('ws:') ? this.deps.setup?.(channel) : undefined;
@@ -2619,8 +2643,13 @@ export class AgentHost {
   }
 
   /** A message joins the running turn: from then on the turn is a member's only while every message in it is theirs. */
-  private joinsRun(lane: Lane, requestId: string): void {
-    if (this.requestMembers.get(requestId) !== lane.runMember) lane.runMember = undefined;
+  private joinsRun(lane: Lane, from: string, body: BodyOf<'agent_request'>): void {
+    if (this.requestMembers.get(body.requestId) !== lane.runMember) lane.runMember = undefined;
+    // Nor is it your own word any more once someone else's message is in it.
+    if (lane.own && !this.ownWord(lane, from, body)) {
+      lane.own = false;
+      if (lane.chain) keepLast(this.otherChains, lane.chain.chainId);
+    }
   }
 
   /** Words that answer a run's question join it as a message does: another member's end its being only one member's. */

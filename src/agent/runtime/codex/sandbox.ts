@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { belugaHomeDir } from '../../../core/shares.js';
-import type { AgentRunInput } from '../../types.js';
+import { SCRATCH_DIR } from '../../../shared/scratch-dir.js';
+import type { AgentPlace, AgentRunInput } from '../../types.js';
 import type { AskForApproval } from './protocol.js';
 
 /**
@@ -126,14 +127,20 @@ export function worktreeGitDirs(root: string): { readonly own: string; readonly 
   }
 }
 
+/** A plain checkout's own .git (a main folder your run works freely in): Codex keeps it read-only too, so a fetch or a commit there failed. */
+function plainGitDir(root: string): { readonly own: string; readonly common: string } | undefined {
+  const dir = path.join(root, '.git');
+  return statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? { own: dir, common: dir } : undefined;
+}
+
 /**
  * Your own run may write its worktree's git dirs, never what makes code run later: hooks and the
  * repository's config (core.hooksPath, filters, aliases), nor the worktree's own config.
  */
-function gitDirRules(writable: Iterable<string>): Record<string, string> {
+function gitDirRules(writable: Iterable<string>, mainFolder?: string): Record<string, string> {
   const rules: Record<string, string> = {};
   for (const root of writable) {
-    const dirs = worktreeGitDirs(root);
+    const dirs = worktreeGitDirs(root) ?? (root === mainFolder ? plainGitDir(root) : undefined);
     if (!dirs) continue;
     rules[dirs.common] = 'write';
     rules[dirs.own] = 'write';
@@ -142,6 +149,17 @@ function gitDirRules(writable: Iterable<string>): Record<string, string> {
     rules[path.join(dirs.own, 'config.worktree')] = 'read';
   }
   return rules;
+}
+
+/**
+ * Where your own run that works freely in a main folder writes (core/main-folder.ts): that folder, or for a
+ * read-only thread its scratch folder and the temp folders. Not when your agent asks before commands: then
+ * the sandbox stays as it was, or an edit there would skip the ask.
+ */
+export function freeWrites(place: Pick<AgentPlace, 'cwd' | 'mainFolder'> | undefined): string[] {
+  if (!place?.mainFolder) return [];
+  if (!place.mainFolder.reads) return [place.cwd];
+  return [...new Set([path.join(place.cwd, SCRATCH_DIR), ...[os.tmpdir(), '/tmp'].filter((d) => existsSync(d)).map((d) => realpathSync(d))])];
 }
 
 /** Codex's own features a friend's task never gets: what you set up for yourself. */
@@ -162,6 +180,8 @@ export interface ConfinementPlace {
   readonly folders: readonly string[];
   /** Of those (and cwd), the ones the run may change: none in a main folder, while planning, or in a read-only share. */
   readonly writable: readonly string[];
+  /** `cwd` is a main folder your own run works freely in (freeWrites): it may write its .git too, as in a worktree. */
+  readonly worksInMain?: boolean;
   /** Your own MCP servers in ~/.codex/config.toml, switched off when the row says so. */
   readonly yourServers?: readonly string[];
   readonly home?: string;
@@ -234,7 +254,7 @@ export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', pl
   }
   for (const root of roots) filesystem[root] = writable.has(root) ? 'write' : 'read';
   for (const root of roots) for (const glob of SECRET_GLOBS) filesystem[`${root}/**/${glob}`] = 'deny';
-  if (row.origin === 'own') Object.assign(filesystem, gitDirRules(writable));
+  if (row.origin === 'own') Object.assign(filesystem, gitDirRules(writable, place.worksInMain ? path.resolve(place.cwd) : undefined));
   // Linux cannot reopen read-only descendants of a denied home. Start restricted runs from
   // system-tool reads instead; only the declared folders and git config expose user files.
   const minimalLinux = process.platform === 'linux' && row.home === 'denied';

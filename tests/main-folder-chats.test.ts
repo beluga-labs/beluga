@@ -21,7 +21,7 @@ const FROM_CHAT = { ref: 'me/ws:other', title: 'Other', agent: CLAUDE_AGENT, cha
 const FROM_SENTINEL = { ...FROM_CHAT, sentinel: { id: 's1', name: 'Watch' } };
 
 /** What the audit found refused: none changes a file of the project in a way a normal chat may not. */
-const COMMANDS = ['git fetch origin', 'gh pr view 12', 'curl -sI https://example.com', 'ls | xargs -n1 echo', 'for f in a b; do echo $f; done', 'echo "a > b"', 'claude mcp get granola'];
+const COMMANDS = ['git fetch origin', 'gh pr view 12', 'curl -sI https://example.com', 'ls | xargs -n1 echo', 'for f in a b; do echo $f; done', 'echo "a > b"', "grep -n '=>' src/cli.ts", "awk '{print $1}' README.md", 'claude mcp get granola'];
 
 interface Opts {
   readonly freely?: boolean;
@@ -80,6 +80,7 @@ const judge = (run: AgentRunInput, tool: string, input: Record<string, unknown>)
     yourRun: isYourRun(run),
     askOnly: Boolean(run.place!.askOnly),
     ...(run.place!.movesFor ? { movesFor: run.place!.movesFor } : {}),
+    ...(run.place!.keeps ? { keeps: run.place!.keeps } : {}),
   });
 
 const refused = (run: AgentRunInput): boolean => COMMANDS.every((command) => judge(run, 'Bash', { command }) === 'deny') && judge(run, 'Write', { file_path: path.join(run.place!.cwd, 'a.txt') }) === 'deny';
@@ -114,7 +115,7 @@ describe('chats in a main folder', () => {
     expect(refused(await factory.ask())).toBe(true);
   });
 
-  it('Work freely never reaches a run made to only read: a read-only thread, a folder tasks take turns in, a plan being made, a plan’s checker, a sentinel’s step or prompt, updating main', async () => {
+  it('Work freely never reaches a run made to only read: a read-only thread another run started, a folder tasks take turns in, a plan being made, a plan’s checker, a sentinel’s step or prompt, updating main', async () => {
     expect(refused(await setup({ place: { askOnly: { project: 'app', stays: true } } }).ask())).toBe(true);
     expect(refused(await setup({ place: { askOnly: { project: 'app', shared: true } } }).ask())).toBe(true);
     expect(refused(await setup().ask(ME, { plan: true }))).toBe(true);
@@ -167,5 +168,45 @@ describe('chats in a main folder', () => {
     await send('from your own chat', CHAT, 'c2');
     await waitFor(() => runs.length === 3);
     expect(runs.map((r) => Boolean(r.place!.askOnly))).toEqual([true, true, false]);
+  });
+
+  it('your own read-only thread runs commands and writes outside the project, never a project’s file with its file tools', async () => {
+    const t = setup();
+    const kept = [t.cwd, t.other];
+    const u = setup({ place: { cwd: t.cwd, movesFor: undefined, askOnly: { project: 'app', stays: true, frees: { keeps: kept } } } });
+    const run = await u.ask();
+    for (const command of COMMANDS) expect(judge(run, 'Bash', { command }), command).toBe('ask');
+    for (const file of [path.join(os.tmpdir(), 'note.txt'), path.join(t.cwd, '.beluga', 'scratch', 'report.md')]) expect(judge(run, 'Write', { file_path: file }), file).toBe('ask');
+    for (const file of [path.join(t.cwd, 'a.txt'), path.join(t.other, 'a.txt'), path.join(t.cwd, '.beluga', 'scratch', '..', '..', 'a.txt')]) for (const tool of ['Write', 'Edit']) expect(judge(run, tool, { file_path: file }), file).toBe('deny');
+    expect(run.continueInWorktree).toBeUndefined();
+    // Made to only read by another person's or agent's run, or with the default: refused as before.
+    expect(refused(await setup({ freely: false, place: { askOnly: { project: 'app', stays: true, frees: { keeps: kept } } } }).ask())).toBe(true);
+  });
+
+  it('a run knows whether what it starts is your own word: not after a sentinel’s prompt, nor in what Beluga sends on from it, until you write', async () => {
+    const said: boolean[] = [];
+    const runs: AgentRunInput[] = [];
+    let yours: () => boolean = () => false;
+    const agent: AgentBackend = { run: async (input) => (runs.push(input), said.push(yours()), 'done') };
+    const t = setup({ deps: { agent: () => agent, threads: (_channel, own) => ((yours = own), {} as never) } });
+    const send = async (requestId: string, more: Partial<BodyOf<'agent_request'>> = {}) => {
+      const n = runs.length;
+      await t.host.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt: requestId, viaAgent: false, channel: CHAT, urgent: false, plan: false, ...more });
+      await waitFor(() => runs.length === n + 1 && !t.host.runningIn(CHAT));
+    };
+    await send('yours');
+    await send('a plan', { plan: true });
+    await send('sentinel', { origin: FROM_SENTINEL });
+    await send('a thread’s result');
+    t.host.markYours('typed');
+    await send('typed');
+    t.host.markNotYours('from a guarded run');
+    await send('from a guarded run');
+    expect(said).toEqual([true, false, false, false, true, false]);
+    expect(runs.map((r) => !r.place!.askOnly)).toEqual(said);
+    // What the prompted run sent to another chat, with its chain.
+    await t.host.onAgentRequest(ME, { kind: 'agent_request', requestId: 'on', prompt: 'on', viaAgent: false, channel: 'ws:next', urgent: false, plan: false, origin: { ...FROM_CHAT, messageId: 'on' } });
+    await waitFor(() => runs.length === 7);
+    expect(runs[6]!.place!.askOnly).toBeDefined();
   });
 });

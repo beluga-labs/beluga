@@ -48,6 +48,8 @@ export interface ThreadServiceDeps {
   readonly setEffort: (id: string, effort: Effort) => void;
   /** Send a prompt under `requestId`. The chat shows `shown` as sent by an agent. */
   readonly ask: (prompt: string, channel: string, requestId: string, opts: { readonly urgent: boolean; readonly shown: string }) => void;
+  /** This request isn't your own word: its run never works freely in a main folder (agent-host.ts). */
+  readonly notYours?: (requestId: string) => void;
   /** One chat's words as another can use them: the scratch files they name, kept for it (handed-files.ts). `asks`: they say what to do, so they stay as written. */
   readonly handed?: (text: string, from: string, to: string, asks?: boolean) => string;
   readonly stopRun: (channel: string) => void;
@@ -132,19 +134,20 @@ export class ThreadService {
   }
 
   /** The tools for one run, bound to its chat. A parent is a workspace chat or a Your Mac chat: never the room or a chat with friends. */
-  forRun(channel: string): ThreadTools | undefined {
+  /** `yours`: whether what the run does now is still your own word (agent-host.ts); left out, it isn't. */
+  forRun(channel: string, yours: () => boolean = () => false): ThreadTools | undefined {
     if (!channel.startsWith(WS) && !isAssistant(channel)) return undefined;
     const born = this.stopCounts.get(channel) ?? 0;
     const reached = (): boolean => (this.stopCounts.get(channel) ?? 0) !== born;
     return {
       start: async (input) => {
         if (reached()) throw new Error(RUN_STOPPED);
-        return this.start(channel, input, reached);
+        return this.start(channel, input, reached, yours());
       },
       status: (input) => this.status(channel, input),
       message: (input) => {
         if (reached()) throw new Error(RUN_STOPPED);
-        return this.message(channel, input);
+        return this.message(channel, input, yours());
       },
       stop: (input) => {
         // A thread on another place (BLG-1683): stopped there, if it's this chat's.
@@ -220,20 +223,20 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_start
 
-  private start(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
-    if (!input.key) return this.startNow(parent, input, reached);
+  private start(parent: string, input: ThreadStartInput, reached: () => boolean, yours: boolean): Promise<string> {
+    if (!input.key) return this.startNow(parent, input, reached, yours);
     const existing = this.nodes().find((n) => n.thread.parent === parent && n.thread.key === input.key);
     if (existing) return Promise.resolve(`This key already has thread "${existing.id}". Beluga started no second run. Use thread_status to see its state.`);
     const slot = `${parent}\0${input.key}`;
     const running = this.starting.get(slot);
     if (running) return running;
-    const job = this.startNow(parent, input, reached).finally(() => this.starting.delete(slot));
+    const job = this.startNow(parent, input, reached, yours).finally(() => this.starting.delete(slot));
     this.starting.set(slot, job);
     return job;
   }
 
 
-  private async startNow(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
+  private async startNow(parent: string, input: ThreadStartInput, reached: () => boolean, yours: boolean): Promise<string> {
     const from = this.parentOf(parent);
     const plan = this.planFor(parent, input.plan);
     const where = this.resolveWhere(parent, from, input);
@@ -266,6 +269,7 @@ export class ThreadService {
       owed: [requestId],
       ...(input.key ? { key: input.key } : {}),
       ...(where.kind === 'read' ? { readOnly: true as const } : {}),
+      ...(yours ? { yours: true as const } : {}),
     };
     // A worktree thread of a worktree chat in the same project starts on that chat's branch (BLG-1614): it sees the parent's commits, and its own merge back holds only its work.
     const base = where.kind === 'worktree' ? (input.base ?? parentBranch(from.ws, where.projectId)) : undefined;
@@ -460,16 +464,18 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_message
 
-  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string | Promise<string> {
+  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }, yours: boolean): string | Promise<string> {
     const n = this.need(caller, input.id);
     const ws = this.deps.find(n.id);
     // Archived: Beluga restores it first (with the threads that went with it), as the app's Restore does.
-    if (ws?.archived) return this.restoreThen(n.id, () => this.message(caller, input));
+    if (ws?.archived) return this.restoreThen(n.id, () => this.message(caller, input, yours));
     const steer = input.mode === 'steer';
     if (steer && !this.deps.canSteer(ws?.agent?.runtime)) throw new Error(`${ws?.agent?.label ?? 'This agent'} cannot steer. Use mode "queue": it reads the message when its turn ends.`);
     const requestId = randomUUID();
-    const { stopped: _stopped, ...thread } = n.thread;
-    this.deps.setThread(n.id, { ...thread, owed: [...n.thread.owed, requestId] });
+    // Sent by a run that isn't your own word: the thread is no longer yours alone, from this message on.
+    const { stopped: _stopped, yours: was, ...thread } = n.thread;
+    if (!yours) this.deps.notYours?.(requestId);
+    this.deps.setThread(n.id, { ...thread, ...(was && yours ? { yours: true as const } : {}), owed: [...n.thread.owed, requestId] });
     this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), steer), n.channel, requestId, steer, input.text);
     return steer ? `Steered into thread "${n.id}": its agent gets the message now.` : `Queued for thread "${n.id}": its agent reads the message when its current turn ends. The result comes back to this chat.`;
   }

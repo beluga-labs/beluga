@@ -633,7 +633,18 @@ export function buildMainFolderAppend(project: string, canMove: boolean): string
     canMove
       ? 'For a code change, a worktree is still the better place: call mcp__beluga__work_in_project first, unless the user wants the change made here.'
       : 'For a code change, a worktree is still the better place: suggest one, unless the user wants the change made here.',
-    'Put temporary files in the system temp folder, not in this folder.',
+    'Put temporary files in your scratch folder or the system temp folder, not elsewhere in this folder.',
+  ].join('\n');
+}
+
+/** For your own read-only threads with that setting at Work freely: commands run, the project stays as it is. */
+export function buildFreeReaderAppend(): string {
+  return [
+    '',
+    'You are a read-only thread. You can run commands, and you can write files in your scratch folder and outside the projects',
+    '(for example in the system temp folder). Do not change the project: no edits to its files, no commits, checkouts, merges,',
+    'pushes or installs, also not with a command. Beluga refuses the file tools there. If a change is necessary, say in your report',
+    'what it is. You cannot start a thread in a worktree. The chat that started you gets your report.',
   ].join('\n');
 }
 
