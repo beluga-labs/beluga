@@ -16,6 +16,7 @@ import { credentialCommandAsk, credentialFileAsk, dotenvAsk } from './secret-ask
 import { withAppContext } from '../mcp-apps/domain/app-requests.js';
 import { CHROME_MISSING, type ChromeAccess, chromeCard, chromeOffByFlags, chromeStep, elsewhereCard } from '../agent/chrome.js';
 import { ChromeAccessBook } from './chrome-access.js';
+import { autopilotIn } from './autopilot/model.js';
 import { outsideYourHand } from './by-hand.js';
 import { type AgentRef, type BodyInput, type BodyOf, CLAUDE_AGENT, MAX_TEXT, type MessageVia } from '../protocol.js';
 import { mcpSignInTools } from './mcp-sign-in.js';
@@ -269,6 +270,8 @@ const CONTEXT_LINES = 20;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Requests one person may have waiting for your Claude at once. */
 const MAX_QUEUED_PER_PERSON = 10;
+/** A suggested next message is a few words; anything much longer isn't one. */
+const MAX_SUGGESTION = 500;
 
 /** A message waiting in a conversation. `askTo`: who gets Claude's questions. `compact`: not a message but compacting the conversation (Compact now, /compact). */
 interface Waiting {
@@ -2266,6 +2269,8 @@ export class AgentHost {
       const fixedVars = new Set(['PATH', ...Object.keys(ownVars)]);
       lane.runKeys = yours ? this.chatKeys(body.channel) : undefined;
       lane.liveVars = undefined;
+      // A suggested next message (BLG-1799): only after what you sent from a screen, where you may answer from the box.
+      const suggests = yours && !external && !body.viaAgent && !body.origin && !night && !sentinel?.inRun && !localRun && !place?.syncMain && this.suggestsIn(body.channel, body.requestId);
       const final = await Promise.race([gone, exited, outsideYourHand(() => agent.run(scoped({
         ...(scratch ? { scratchDir: scratch } : {}),
         ...this.links.linkOf(body.channel),
@@ -2332,6 +2337,7 @@ export class AgentHost {
         },
         // Another Claude asked: give it the answer now rather than after every background agent.
         ...(body.viaAgent && from !== this.selfId ? { onAnswered: (text: string) => this.emitAgent(body.requestId, from, 'answered', text, body.channel) } : {}),
+        ...(suggests ? { onSuggestion: (text: string) => this.suggest(lane, controller, text) } : {}),
         onFileTouched: (abs) => this.announceAgentFocus(abs),
         // Unattended: what its night run didn't refuse runs without asking (as Full Autopilot).
         canUseTool: night ? async () => true : (toolName, input) => this.authorizeTool(external ?? from, requesterName, toolName, input, body.channel, place?.cwd),
@@ -2565,6 +2571,20 @@ export class AgentHost {
   markFromBeluga(requestId: string): void {
     this.belugaRequests.add(requestId);
     if (this.belugaRequests.size > 500) this.belugaRequests.delete(this.belugaRequests.values().next().value!);
+  }
+
+  /** Whether this request's turn ends with a suggested next message: yours, in a worktree or project chat, with nobody standing in for you. */
+  private suggestsIn(channel: string, requestId: string): boolean {
+    const state = this.store.getState();
+    return state.prefs.promptSuggestions && channel.startsWith('ws:') && this.yourRequests.has(requestId) && !autopilotIn(state, channel);
+  }
+
+  /** The suggestion came, maybe after the run returned: shown unless something newer was asked for here, or you turned them off. */
+  private suggest(lane: Lane, run: AbortController, text: string): void {
+    const state = this.store.getState();
+    const newer = lane.currentRequest?.controller !== run || lane.waiting.length > 0;
+    if (newer || run.signal.aborted || !state.prefs.promptSuggestions) return;
+    this.store.dispatch({ type: 'suggestion', channel: lane.channel, text: text.slice(0, MAX_SUGGESTION) });
   }
 
   /** A request you sent from a screen yourself (see Session.requestAgent). */
