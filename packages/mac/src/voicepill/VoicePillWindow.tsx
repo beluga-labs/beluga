@@ -4,7 +4,7 @@ import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { connect, inApp } from '../lib/boot.js';
 import { accelLabel, HOLD_MS } from '../lib/dictation-model.js';
-import { cancelDictation, dictateThrough, dictateTo, dictationWave, type DictationState, finishDictation, getDictation, gettingLine, startDictation, useDictation } from '../lib/dictation.js';
+import { cancelDictation, dictateThrough, dictateTo, dictationWave, type DictationState, finishDictation, getDictation, gettingLine, startDictation, useDictation, writerName } from '../lib/dictation.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { VoicePill } from '../voice/VoicePill.js';
 import { Teleprompter } from './Teleprompter.js';
@@ -13,14 +13,14 @@ import s from './voicepill.module.css';
 /**
  * Speaking into any app (BLG-1780): the talk shortcut shows this pill over what you're doing, with
  * and opens to hold your last words, gliding by in it (Teleprompter.tsx). Hold and talk, let go; or tap, talk, tap again. Esc throws
- * it away. The words go where you were typing (src-tauri/src/voice_pill.rs pastes them), or wait on
+ * it away, Return writes it like the shortcut. The words go where you were typing (src-tauri/src/voice_pill.rs pastes them), or wait on
  * the clipboard when they can't.
  *
  * It listens itself, in its own window: Beluga's window may be hidden, and nothing about your
  * voice has to cross windows to be drawn. Mouse clicks pass through it, and it never takes the keyboard.
  */
 
-type Key = 'down' | 'up' | 'escape';
+type Key = 'down' | 'up' | 'escape' | 'enter';
 type Pasted = 'pasted' | 'unsure' | 'copied';
 /** How long the last word on it stays. */
 const SAYS_MS = { pasted: 700, unsure: 2_600, copied: 2_600, error: 3_200 } as const;
@@ -94,6 +94,11 @@ export function VoicePillWindow() {
         cancelDictation();
         return leave(0);
       }
+      if (k === 'enter') {
+        downAt.current = 0;
+        if (now.kind === 'listening') void finishDictation({ send: false });
+        return;
+      }
       if (k === 'down') {
         if (now.kind === 'listening') {
           downAt.current = 0;
@@ -122,7 +127,7 @@ export function VoicePillWindow() {
     let off: (() => void) | undefined;
     let gone = false;
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
-      off = await listen<Key>('voice-pill-key', ({ payload }) => key(payload));
+      off = await listen<Key>('voice-pill-key', ({ payload }) => key(payload), { target: 'voice-pill' });
       if (gone) return off();
       // The press that made this window came before it could hear it.
       const first = await native<Key | null>('voice_pill_ready');
@@ -133,6 +138,12 @@ export function VoicePillWindow() {
       off?.();
     };
   }, []);
+
+  // Return is the pill's only while it listens: the app you're in has it back at once.
+  const listening = d.kind === 'listening';
+  useEffect(() => {
+    if (inApp()) void native('voice_pill_listening', { on: listening }).catch(() => undefined);
+  }, [listening]);
 
   // What went wrong shows on it, then it leaves.
   const error = d.kind === 'off' ? d.error : undefined;
@@ -166,7 +177,7 @@ export function PillView({ state: d, there, said }: { readonly state: DictationS
     if (there) return () => setPrefs({ voicePillHints: Math.min(HINTS, getPrefs().voicePillHints + 1) });
     return undefined;
   }, [there]);
-  const hint = d.kind === 'listening' && !words && prefs.voicePillHints < HINTS ? `${accelLabel(prefs.voiceShortcut)} again to write it · esc to cancel` : '';
+  const hint = d.kind === 'listening' && !words && prefs.voicePillHints < HINTS ? `${writerName(d.by)} · ↩ to write it · esc to cancel` : '';
   const news = said && said.kind !== 'pasted' ? said.text : d.kind === 'getting' && d.progress > 0 ? gettingLine(d) : hint;
   // What leaves keeps its text while it fades.
   const kept = useRef({ words: '', news: '' });

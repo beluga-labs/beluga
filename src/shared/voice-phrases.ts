@@ -40,6 +40,9 @@ export interface Cut {
   readonly speechMs: number;
 }
 
+/** The phrase still being said: samples [start, end) of everything heard so far. */
+export type Underway = Cut;
+
 /** The noise floor is the quietest frame of the last 3 s. */
 const FLOOR_FRAMES = 100;
 /** A phrase keeps this much of the quiet after it (0.36 s): a breath, not a silence. */
@@ -80,6 +83,11 @@ export class PhraseCutter {
       if (cut) cuts.push(cut);
     }
     return cuts;
+  }
+
+  /** The phrase so far, not cut yet (to write it down while it's being said). */
+  get underway(): Underway {
+    return { start: this.phraseStart, end: this.heard, speechMs: ms(this.speechFrames) };
   }
 
   /** The recording stopped: what's left is the last phrase (undefined when it holds no speech). */

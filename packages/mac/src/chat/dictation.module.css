@@ -185,6 +185,12 @@
   color: var(--warn);
 }
 
+/* Who writes it down: quiet, beside esc. */
+.controls .writer {
+  color: var(--text);
+  animation: appear 240ms ease both;
+}
+
 /* What went wrong, over the field for a moment. */
 .unfold {
   overflow: hidden;
@@ -212,6 +218,13 @@
   color: var(--text-2);
   font-size: 0.86rem;
 }
+.ask {
+  background: var(--bg-press);
+}
+.askText {
+  flex: 1;
+  min-width: 0;
+}
 .text {
   min-width: 0;
   overflow: hidden;
@@ -224,6 +237,7 @@
   .letter,
   .caret,
   .esc,
+  .controls .writer,
   .check,
   .hint,
   .dots i {

@@ -97,7 +97,7 @@ export function VoiceSettings() {
           <Select
             label="Model"
             value={prefs.voiceModel}
-            onChange={(v) => setPrefs({ voiceModel: v })}
+            onChange={(v) => setPrefs({ voiceModel: v, voicePicked: true })}
             options={[
               { value: 'suggested', label: `Suggested (${claude?.available && triesClaude({ ...its, model: 'suggested' }) ? 'Claude' : VOICE_MODELS[suggested].label})` },
               ...(inApp() || prefs.voiceModel === 'claude' ? [{ value: 'claude' as const, label: 'Claude: sent to Anthropic' }] : []),
