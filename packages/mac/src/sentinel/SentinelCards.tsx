@@ -33,7 +33,6 @@ import { Checkbox, TextArea, TextInput } from '../components/FormSheet.js';
 import { CodeEditor } from '../components/markdown/CodeEditor.js';
 import { Icon } from '../components/Icon.js';
 import { Select } from '../components/Select.js';
-import { useAgentEntries } from '../components/agent-options.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, IconButton, Segmented } from '../components/ui.js';
 import { useApp } from '../lib/beluga.js';
@@ -68,12 +67,12 @@ import {
   everySegment,
   intervalOf,
   withInterval,
-  agentFields,
   stepAgentChoice,
 } from './sentinel-model.js';
 import { EventControls, OnceControls } from './EventControls.js';
 import { MeasureFields } from './MeasureFields.js';
 import { useDraft } from './use-draft.js';
+import { StepModelFields } from './StepModels.js';
 import { sentinelGraph } from '@beluga/core/sentinel/workflow.js';
 import { GraphBlock } from '../components/graph/GraphBlock.js';
 import s from './sentinel.module.css';

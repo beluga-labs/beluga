@@ -182,8 +182,10 @@ export class SentinelMirror implements SentinelGuests {
       const got = SyncRuns.parse(await this.deps.call(factory, 'sentinel.syncRuns', [wanted.slice(i, i + SYNC_RUNS_MAX)])) as unknown as SyncedRun[];
       for (const { run, report, outputs } of got) {
         if (run.sentinelId !== entry.sentinel.id || !wanted.includes(run.id)) continue;
-        here.set(run.id, run);
-        fresh.push(run);
+        // Where its report lies there means nothing here: its text came with it.
+        const { report: _path, ...shown } = run;
+        here.set(run.id, shown);
+        fresh.push(shown);
         this.keepRun(factory, run.id, { ...(report !== undefined ? { report } : {}), ...(outputs ? { outputs: [...outputs] } : {}) });
       }
     }

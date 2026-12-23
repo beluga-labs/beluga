@@ -50,8 +50,10 @@ export function modelsOn(factory: FactoryView, models: (agent: FactoryAgent) => 
       if (g.why && !g.signIn) return [];
       const section = g.account === 'mine' ? `Your ${LABEL[agent]} on ${factory.name}` : g.label;
       if (g.why) return agent === 'opencode' ? [] : [{ section, options: [{ value: `off:${g.key}`, label: LABEL[agent], disabled: true, description: `${g.why}: sign in on its page, under Accounts` }] }];
+      // The closed button says whose account, as two steps in a row may both be Claude.
+      const whose = g.account === 'mine' ? `Your ${LABEL[agent]}` : g.label;
       const own = models(agent).filter((m) => m.value);
-      return [{ section, options: [option({ runtime: agent, runsWith: g.runsWith }, LABEL[agent], { description: 'Its own default model' }), ...own.map((m) => option({ runtime: agent, model: m.value, runsWith: g.runsWith }, `${LABEL[agent]} · ${m.label}`))] }];
+      return [{ section, options: [option({ runtime: agent, runsWith: g.runsWith }, LABEL[agent], { short: whose, description: 'Its own default model' }), ...own.map((m) => option({ runtime: agent, model: m.value, runsWith: g.runsWith }, `${LABEL[agent]} · ${m.label}`, { short: `${whose} · ${m.label}` }))] }];
     }),
   );
   const valueOf = (c: ModelChoice): string => {

@@ -225,7 +225,7 @@ function TimelineStep({ run, step, index, now, worktree, gone, open, there }: { 
         </div>
         {run.channel && kind === 'claude' && gone ? <span className={s.tNote}>{gone}</span> : null}
         {/* What did it, and what could not (docs/sentinel.md, Models and fallbacks). */}
-        {run.ranWith ? <span className={s.tNote}>{run.state === 'running' ? 'Runs' : 'Ran'} with {run.ranWith}</span> : null}
+        {run.ranWith ? <span className={s.tNote}>{run.state === 'running' ? 'Runs' : 'Ran'} with {run.ranWith.replace(/^Your /, 'your ')}</span> : null}
         {run.tried?.map((t, i) => (
           <span key={i} className={s.tNote} data-tried>
             {t.label} couldn’t{t.why ? `: ${t.why}` : ''}

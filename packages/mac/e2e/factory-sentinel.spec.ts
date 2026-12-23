@@ -1,0 +1,72 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { expect, test, type Page } from './fixtures.js';
+
+/**
+ * A sentinel on a factory (docs/factory.md, Sentinels), in the demo's factory scene: yours is on your
+ * own Sentinel page with its place, its page has a model and fallbacks per step and who sees it, its
+ * run says what did each step; a teammate's shows only once you follow it. Screenshots, light and
+ * dark, go to .beluga/scratch/factory-sentinel-*.png.
+ */
+
+test.use({ demoScene: 'factory' });
+
+const shots = path.join(import.meta.dirname, '..', '..', '..', '.beluga', 'scratch');
+const main = (page: Page) => page.locator('main');
+
+async function shoot(page: Page, name: string): Promise<void> {
+  mkdirSync(shots, { recursive: true });
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: path.join(shots, `factory-sentinel-${name}-${scheme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+}
+
+test('yours on a factory, and one a teammate shares', async ({ page }) => {
+  page.setDefaultTimeout(8_000);
+  await page.goto('/');
+  const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
+  await sidebar.getByRole('button', { name: /^bob, / }).click({ timeout: 30_000 });
+  await page.locator('[data-factory-invite]').first().getByRole('button', { name: 'Join…' }).click({ timeout: 30_000 });
+  const sheet = page.getByRole('dialog', { name: 'Join a Factory' });
+  await sheet.getByRole('button', { name: 'Join', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await sidebar.getByRole('button', { name: /^Sentinel/ }).click();
+  const mine = main(page).getByRole('row', { name: /^Nightly build and tests/ });
+  await expect(mine).toContainText('build-box', { timeout: 8_000 });
+  await expect(main(page).getByRole('row', { name: /^Preview deploys/ })).toHaveCount(0);
+  await mine.scrollIntoViewIfNeeded();
+  await shoot(page, 'list');
+
+  // Its page: each step's own model, and who takes over.
+  await mine.click();
+  const steps = main(page).getByRole('region', { name: 'Steps' });
+  await steps.getByRole('listitem').nth(1).getByRole('button', { name: 'Show its fields' }).click();
+  await expect(steps.getByRole('combobox', { name: 'Agent and model', exact: true })).toContainText('qwen3-coder:30b');
+  await expect(steps.locator('[data-fallback]')).toHaveCount(2);
+  await steps.locator('[data-fallback="2"]').scrollIntoViewIfNeeded();
+  await shoot(page, 'page');
+  await steps.locator('[data-fallback="2"]').getByRole('button', { name: 'Remove this fallback' }).click();
+  await expect(steps.locator('[data-fallback]')).toHaveCount(1);
+
+  // Shared from its page.
+  await expect(main(page).getByRole('combobox', { name: 'Who sees it' })).toContainText('Only me');
+
+  // The night its local model was down.
+  await main(page).getByRole('region', { name: 'History' }).getByText('checkout.spec.ts was slow again').click();
+  await expect(main(page).locator('[data-tried]')).toContainText('doesn’t answer');
+  await shoot(page, 'run');
+
+  // Mia's: one folded line until you follow it; then with yours, and nothing in it is yours to change.
+  await main(page).getByRole('button', { name: 'Sentinel', exact: true }).click();
+  await main(page).getByRole('button', { name: /^Shared by your team/ }).click();
+  await main(page).getByRole('button', { name: 'Follow', exact: true }).scrollIntoViewIfNeeded();
+  await shoot(page, 'shared');
+  await main(page).getByRole('button', { name: 'Follow', exact: true }).click();
+  await main(page).getByRole('row', { name: /^Preview deploys/ }).click();
+  await expect(main(page).getByTestId('sentinel-followed')).toBeVisible();
+  await expect(main(page).getByRole('button', { name: 'Run Now' })).toHaveCount(0);
+  await shoot(page, 'followed');
+});
