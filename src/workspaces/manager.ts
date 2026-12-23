@@ -1719,6 +1719,11 @@ export class WorkspaceManager {
     return ws.kind === 'chat' && ws.projectRoot === '' && this.isChatScratch(ws.path);
   }
 
+  /** Whether a chat's folder is the one made for this very chat (ownsFolder also takes another chat's folder it was started in). */
+  madeFor(ws: Pick<Workspace, 'id' | 'kind' | 'path' | 'projectRoot'>): boolean {
+    return this.ownsFolder(ws) && real(ws.path) === path.join(real(this.chatsDir), ws.id);
+  }
+
   /** A Claude chat with no project: its own scratch folder for anything Claude makes. */
   async createStandaloneChat(title: string, inDir?: string, thread?: ThreadRecord, askedBy?: AskedBy): Promise<Workspace> {
     const id = `chat-${randomUUID().slice(0, 8)}`;

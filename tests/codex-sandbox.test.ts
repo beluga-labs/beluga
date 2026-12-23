@@ -256,14 +256,19 @@ describe.skipIf(!codex || !['darwin', 'linux'].includes(process.platform))("Code
     mkdirSync(path.join(chat, 'fake-git'));
     writeFileSync(path.join(chat, 'fake-git', 'commondir'), belugaHome);
     writeFileSync(path.join(chat, '.git'), 'gitdir: fake-git\n');
-    const place = { cwd: chat, folders: [], writable: [], ownFolder: true, belugaHome };
-    const tries = `for f in .beluga/scratch/a.txt '${other}/b.txt' '${belugaHome}/settings.json'; do if echo x 2>/dev/null > "$f"; then echo "wrote $(basename "$f")"; else echo "denied $(basename "$f")"; fi; done 2>/dev/null; cat .env 2>/dev/null || echo env-denied`;
+    // A project of yours cloned in there: Beluga runs git in it, so its config stays out of reach.
+    const repo = path.join(chat, 'repo');
+    mkdirSync(path.join(repo, '.git'), { recursive: true });
+    const place = { cwd: chat, folders: [], writable: [], ownFolder: { projects: [repo] }, belugaHome };
+    const tries = `for f in .beluga/scratch/a.txt repo/.git/config '${other}/b.txt' '${belugaHome}/settings.json'; do if echo x 2>/dev/null > "$f"; then echo "wrote $(basename "$f")"; else echo "denied $(basename "$f")"; fi; done 2>/dev/null; cat .env 2>/dev/null || echo env-denied`;
     const own = inCodexSandbox(codex!, codexConfinement('own', 'full', place).config, chat, tries);
     expect(own).toContain('wrote a.txt');
+    expect(own).toContain('denied config');
     expect(own).toContain('denied b.txt');
     expect(own).toContain('denied settings.json');
     expect(own).toContain('env-denied');
-    for (const origin of ['friend', 'agent'] as const) expect(codexConfinement(origin, 'folder', place)).toEqual(codexConfinement(origin, 'folder', { ...place, ownFolder: false }));
+    const { ownFolder: _own, ...without } = place;
+    for (const [origin, scope] of [['friend', 'folder'], ['friend', 'full'], ['agent', 'folder']] as const) expect(codexConfinement(origin, scope, place)).toEqual(codexConfinement(origin, scope, without));
   });
 
   it('a shared config folder does not expose credentials inside it or other private home files', () => {

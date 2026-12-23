@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { belugaHomeDir } from '../../../core/shares.js';
-import type { AgentRunInput } from '../../types.js';
+import type { AgentRunInput, OwnFolder } from '../../types.js';
 import type { AskForApproval } from './protocol.js';
 
 /**
@@ -163,7 +163,7 @@ export interface ConfinementPlace {
   /** Of those (and cwd), the ones the run may change: none in a main folder, while planning, or in a read-only share. */
   readonly writable: readonly string[];
   /** `cwd` is the folder Beluga made for this chat alone (AgentPlace.ownFolder): your own run writes in it, anyone else's only reads it. */
-  readonly ownFolder?: boolean;
+  readonly ownFolder?: OwnFolder;
   /** Your own MCP servers in ~/.codex/config.toml, switched off when the row says so. */
   readonly yourServers?: readonly string[];
   readonly home?: string;
@@ -218,7 +218,8 @@ export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', pl
   const home = place.home ?? os.homedir();
   const roots = [...new Set([place.cwd, ...place.folders].map((p) => path.resolve(p)))];
   const worktrees = place.writable.map((p) => path.resolve(p));
-  const writable = new Set([...worktrees, ...(place.ownFolder && row.origin === 'own' ? [path.resolve(place.cwd)] : [])]);
+  const ownFolder = row.origin === 'own' ? place.ownFolder : undefined;
+  const writable = new Set([...worktrees, ...(ownFolder ? [path.resolve(place.cwd)] : [])]);
   const filesystem: Record<string, string> = {};
   // Your home out of reach first (a friend reaching only shared folders); git still reads its config.
   if (row.home === 'denied') {
@@ -236,6 +237,8 @@ export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', pl
     for (const glob of [...SECRET_GLOBS, '.*_history']) filesystem[`${kept}/**/${glob}`] = 'deny';
   }
   for (const root of roots) filesystem[root] = writable.has(root) ? 'write' : 'read';
+  // A project cloned into the chat's folder keeps its main folder read-only: Beluga runs git there, with its config and hooks.
+  for (const project of ownFolder?.projects ?? []) if (existsSync(project)) filesystem[path.resolve(project)] = 'read';
   for (const root of roots) for (const glob of SECRET_GLOBS) filesystem[`${root}/**/${glob}`] = 'deny';
   // Not for a chat's own folder: it is no worktree, and a .git pointer left there could name any folder (all of ~/.beluga).
   if (row.origin === 'own') Object.assign(filesystem, gitDirRules(worktrees));

@@ -1323,7 +1323,7 @@ export class WorkspaceController {
       ...(also.length ? { alsoEdit: also } : {}),
       // Worktrees are disposable sandboxes, so edits there don't need approval; so is a task's own turn in the main folder (on its branch).
       autoEdit: at.kind === 'worktree' || ws.turnAt === 'holding',
-      ...(at === ws && !ws.askOnly && this.deps.manager.ownsFolder(ws) ? { ownFolder: true as const } : {}),
+      ...(at === ws ? this.ownFolderOf(ws) : {}),
       ...(ws.turn && ws.turnAt === 'holding' ? { turn: { branch: ws.turn.branch } } : {}),
       // A project's main folder is questions only: work happens in worktrees (a chat's own, once it has one).
       ...(ws.askOnly && at === ws ? { askOnly: { project: this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path))?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true } : {}) } } : {}),
@@ -1354,6 +1354,15 @@ export class WorkspaceController {
       // A plan's conversation, wherever it is (a main folder, a worktree, a chat in no project).
       ...(this.fixups.has(ws.id) ? { fixup: this.fixups.get(ws.id)! } : {}),
     };
+  }
+
+  /** The folder Beluga made for a chat with no project (AgentPlace.ownFolder): not one that is a project's main folder, or in one. */
+  private ownFolderOf(ws: Workspace): Pick<AgentPlace, 'ownFolder'> {
+    if (ws.askOnly || !this.deps.manager.madeFor(ws)) return {};
+    const dir = real(ws.path);
+    const roots = this.deps.manager.list.filter((p) => p.root).map((p) => real(p.root));
+    if (roots.some((root) => root === dir || insideFolder(root, dir))) return {};
+    return { ownFolder: { projects: roots.filter((root) => insideFolder(dir, root)) } };
   }
 
   /** A worktree forked from a friend's (BLG-1017): what came with it and what stayed with them, for its agent. */
