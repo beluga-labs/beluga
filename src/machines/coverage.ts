@@ -477,6 +477,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'factory.startChat': 'drive',
   'factory.slack.disconnect': 'drive',
   'factory.slack.take': 'drive',
+  'factory.slack.mine': 'drive',
   // ---- revenuecat
   'revenuecat.connect': 'drive',
   'revenuecat.disconnect': 'drive',

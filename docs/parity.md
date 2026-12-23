@@ -740,6 +740,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.slack.connect` | The team's Slack app runs on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.slack.disconnect` | The team's Slack app stops on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.slack.take` | A Slack mention handed to the factory (Slack ids only). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.slack.mine` | Your Slack account, computer name and pause, told to your factory by your daemon itself (no control) (BLG-1783) |
 | `revenuecat.connect` | Mac only (like `stripe.*`; nothing on the phone): the Earnings sheet's RevenueCat section checks the V2 secret key with RevenueCat, asks which project when the key sees several, and shows the apps |
 | `revenuecat.disconnect` | Mac only: the Earnings sheet's RevenueCat section › Disconnect |
 | `revenuecat.refresh` | Mac only: Refresh Now in the Earnings sheet (the daemon also looks again every 10 minutes by itself) |

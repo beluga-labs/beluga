@@ -11,7 +11,7 @@ import type { AgentRef } from '../protocol.js';
 import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryAgent as FactoryAgentName, FactoryTool, SignInTarget, type FactoryView, type ItemEnding, type ItemPick, PeerId, type QueueItem, QueueLimits, type RanOn, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
 import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, hasSubscriptions, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
 import { attachGitAs } from '../workspaces/git-as.js';
-import { type FactoryExtension, type PickChange, factoryChanged, memberPolicyOf } from './host.js';
+import { type FactoryExtension, type PickChange, factoriesOf, factoryChanged, memberPolicyOf } from './host.js';
 import { FACTORY_GIT, GitIdentity, type GitOwnerBook, credentialEnv, ownerGitEnv } from './git-owner.js';
 import type { GitHubSignIn } from './github-sign-in.js';
 import type { FactoryHealth, SignInReading } from './health.js';
@@ -1246,6 +1246,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
       ready: { start: (origin, by) => readyingOf(session as never, name).start(origin, undefined, undefined, by), status: (id) => readyingOf(session as never, name).status(id) as never },
       runners: () => runs.runnerList(),
       signIns: () => runs.signInReadings(),
+      slack: () => factoriesOf(session)[0]?.slack.connected,
       who: () => {
         const by = asker();
         return by?.kind === 'member' ? { peer: by.id, name: by.name } : { name: `${name()}’s own terminal` };
