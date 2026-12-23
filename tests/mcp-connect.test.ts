@@ -106,11 +106,11 @@ describe('McpConnect', () => {
   it('waits for the tools when the server was connected without them before the sign-in', async () => {
     const h = home();
     const bare = [http('figma', 'connected', { tools: [] })];
-    const f = fake([bare, bare, [http('figma', 'connected', { tools: [{ name: 'get' }] })]], 'https://figma.com/oauth');
+    const f = fake([[http('figma', 'pending')], bare, [http('figma', 'connected', { tools: [{ name: 'get' }] })]], 'https://figma.com/oauth');
     const mcp = new McpConnect(f.open, { ...quick, env: {}, home: h.home });
     await mcp.signIn(['/room'], 'figma');
     expect(await mcp.signedIn('figma')).toBe(true);
-    const never = new McpConnect(fake([bare], 'https://figma.com/oauth').open, { ...quick, signInMs: 20, env: {}, home: h.home });
+    const never = new McpConnect(fake([[http('figma', 'pending')], bare], 'https://figma.com/oauth').open, { ...quick, signInMs: 20, env: {}, home: h.home });
     await never.signIn(['/room'], 'figma');
     expect(await never.signedIn('figma')).toBe(false);
   });

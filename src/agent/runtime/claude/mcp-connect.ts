@@ -294,7 +294,7 @@ export class McpConnect {
       await sleep(this.opts.pollMs ?? POLL_MS);
       const st = (await session.mcpServerStatus().catch(() => [])).find((s) => s.name === name);
       if (st === undefined) return false;
-      before ??= withoutTools(st);
+      if (st.status !== 'pending') before ??= withoutTools(st);
       if (st.status === 'connected' && !(before && withoutTools(st))) return true;
     }
     return false;

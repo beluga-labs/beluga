@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { existsSync, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -43,6 +43,8 @@ const TIMEOUT_MS = 5_000;
 const LOCK = '.storage-write.lock';
 const LOCK_STALE_MS = 15_000;
 const LOCK_TRIES = 10;
+/** In an added subscription's folder once its store holds no whole copy of Main's sign-ins any more (see withMainMcp). */
+const LENT = '.beluga-mcp-lent';
 
 type Entry = Readonly<Record<string, unknown>>;
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -54,20 +56,22 @@ const expiry = (e: Entry): number => (typeof e.expiresAt === 'number' ? e.expire
 /**
  * The added subscription's store with your first one's MCP sign-ins lent to it: each server it has
  * none for, or an older lent one. A sign-in made there (it has a refresh token) stays. The same
- * object when nothing changes. `now`: in ms, as `expiresAt` is.
+ * object when nothing changes. `now`: in ms, as `expiresAt` is. `firstTime`: the store may hold whole
+ * copies from before Beluga lent them, which look like sign-ins made there: a newer one of Main's
+ * replaces them, as it did then.
  */
-export function withMainMcp(sub: StoreDoc, main: StoreDoc, now: number): StoreDoc {
+export function withMainMcp(sub: StoreDoc, main: StoreDoc, now: number, firstTime = false): StoreDoc {
   const mainTokens = isRecord(main[TOKENS]) ? main[TOKENS] : {};
   const subTokens = isRecord(sub[TOKENS]) ? sub[TOKENS] : {};
   const lent = Object.entries(mainTokens).flatMap(([key, m]) => {
     const s = subTokens[key];
-    if (!hasToken(m, 'accessToken') || expiry(m) <= now) return [];
-    if (hasToken(s, 'refreshToken')) {
-      // Its own sign-in, unless it's Main's: a whole copy, which Beluga made before it lent them.
-      if (s.refreshToken !== m.refreshToken) return [];
-    } else if (hasToken(s, 'accessToken') && expiry(m) <= expiry(s)) return [];
-    const { refreshToken: _, ...access } = m;
-    return [[key, access] as const];
+    if (!isRecord(m)) return [];
+    const newer = !hasToken(s, 'accessToken') || expiry(m) > expiry(s);
+    // Main's own refresh token there: a whole copy, never a sign-in made there.
+    const whole = hasToken(s, 'refreshToken') && s.refreshToken === m.refreshToken;
+    if (hasToken(s, 'refreshToken') && !whole && !(firstTime && newer)) return [];
+    if (hasToken(m, 'accessToken') && expiry(m) > now && (whole || newer)) return [[key, withoutRefresh(m)] as const];
+    return whole ? [[key, withoutRefresh(s)] as const] : [];
   });
   const mainClients = isRecord(main[CLIENTS]) ? main[CLIENTS] : {};
   const subClients = isRecord(sub[CLIENTS]) ? sub[CLIENTS] : {};
@@ -78,6 +82,10 @@ export function withMainMcp(sub: StoreDoc, main: StoreDoc, now: number): StoreDo
     ...(lent.length ? { [TOKENS]: { ...subTokens, ...Object.fromEntries(lent) } } : {}),
     ...(clients.length ? { [CLIENTS]: { ...subClients, ...Object.fromEntries(clients) } } : {}),
   };
+}
+
+function withoutRefresh({ refreshToken: _, ...access }: Entry): Entry {
+  return access;
 }
 
 /** The Keychain item Claude Code keeps a config folder's store in (`configDir`: its CLAUDE_CONFIG_DIR, unset for ~/.claude). */
@@ -207,9 +215,12 @@ export async function shareMcpSignIns(dir: string, opts: ShareOptions = {}): Pro
     const sub = await to.read();
     // Not signed in there yet: its store is made by its own sign-in, never here.
     if (!sub) return 'skipped';
-    const merged = withMainMcp(sub, main, (opts.now ?? Date.now)());
-    if (merged === sub) return 'same';
-    return (await to.write!(merged)) ? 'copied' : 'skipped';
+    const mark = path.join(dir, LENT);
+    const firstTime = !existsSync(mark);
+    const merged = withMainMcp(sub, main, (opts.now ?? Date.now)(), firstTime);
+    if (merged !== sub && !(await to.write!(merged))) return 'skipped';
+    if (firstTime) await fs.writeFile(mark, '');
+    return merged === sub ? 'same' : 'copied';
   });
 }
 

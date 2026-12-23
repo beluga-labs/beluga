@@ -34,9 +34,10 @@ describe('withMainMcp', () => {
     expect(withMainMcp(sub, main, NOW)).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('main-a', 20), 'b|2': server('sub-b', 10) } });
   });
 
-  it('takes the refresh token back out of a whole copy an older Beluga made', () => {
-    const main: StoreDoc = { mcpOAuth: { 'a|1': server('same', 10) } };
-    expect(withMainMcp({ mcpOAuth: { 'a|1': server('same', 10) } }, main, NOW)).toEqual({ mcpOAuth: { 'a|1': lent('same', 10) } });
+  it('takes the refresh token back out of a whole copy an older Beluga made, also once Main’s sign-in has expired', () => {
+    const whole = (at: number): StoreDoc => ({ mcpOAuth: { 'a|1': server('same', at) } });
+    expect(withMainMcp(whole(10), whole(10), NOW)).toEqual({ mcpOAuth: { 'a|1': lent('same', 10) } });
+    expect(withMainMcp(whole(4), whole(4), NOW)).toEqual({ mcpOAuth: { 'a|1': lent('same', 4) } });
   });
 
   it('fills a stub with no tokens (or ones Claude Code emptied), never copies one, and keeps a client registration it has', () => {
@@ -89,6 +90,16 @@ describe('shareMcpSignIns on a Mac', () => {
     expect(writes.map((c) => c[c.indexOf('-s') + 1])).toEqual([keychainService(dir)]);
     expect(writes[0]![writes[0]!.indexOf('-a') + 1]).toBe('me');
     expect(existsSync(path.join(dir, '.storage-write.lock'))).toBe(false);
+  });
+
+  it('replaces an older copy Main has refreshed since, the first time only: after that it is a sign-in made there', async () => {
+    const dir = tmp();
+    const kc = keychain({ [keychainService()]: { mcpOAuth: { 'a|1': server('main', 20) } }, [keychainService(dir)]: { claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': server('old-copy', 10) } } });
+    const share = () => shareMcpSignIns(dir, { platform: 'darwin', now: () => NOW, run: kc.run, env, mainDir: tmp() });
+    expect(await share()).toBe('copied');
+    expect(kc.items[keychainService(dir)]).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('main', 20) } });
+    kc.items[keychainService(dir)] = { claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': server('made-there', 10) } };
+    expect(await share()).toBe('same');
   });
 
   it('writes nothing when there is nothing new, or the added one isn’t signed in yet', async () => {
