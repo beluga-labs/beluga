@@ -11,9 +11,10 @@ import { veilOf } from './private-items.js';
 
 /**
  * Open, Claimed and Private on a factory (BLG-1523). Every chat and worktree made on a factory has an
- * owner: the member who asked for it (its `askedBy`, set from the link, never by the caller). Its
- * access starts Open; the owner (or an admin) makes it Claimed or Private and lets people in. A plan
- * follows the chat it lives in. Kept in ~/.beluga/factory/access.json (0600).
+ * owner: the member who asked for it (its `askedBy`, set from the link, never by the caller). It
+ * starts Private (`startAccess`); the owner (or an admin) says whether people can see it (`claimed`)
+ * and edit it (`open`), and lets people in. A plan follows the chat it lives in. Kept in
+ * ~/.beluga/factory/access.json (0600).
  *
  * `memberRefuses` is the per-call check a member's call passes in the daemon (beside the computers'
  * table); `stateForMember` / `actionForMember` leave other members' private items out of what each
@@ -40,6 +41,8 @@ const AccessFile = z.object({
   knocks: z.array(KnockRecord).max(500).default([]),
   /** Board tasks a member claimed (issue id → peer id): the worktrees doing them start Claimed (BLG-1569). */
   tasks: z.record(z.string(), z.string().max(200)).default({}),
+  /** Members' work made since then starts Private (BLG-1767). What was here before keeps the Open it had. */
+  privateSince: z.number().int().nonnegative().optional(),
 });
 
 /** A board task as access reads it: the worktrees doing it. */
@@ -74,7 +77,7 @@ const WS_ID = /wt-[0-9a-f-]{12}|chat-[0-9a-f]{8}(?![0-9a-f])/g;
 const workspacesOf = (state: Pick<DomainState, 'projects'>): Workspace[] => state.projects.flatMap((p) => p.workspaces);
 
 /** What access reads of a workspace. */
-type ItemLike = Pick<Workspace, 'id' | 'askedBy' | 'chat'>;
+type ItemLike = Pick<Workspace, 'id' | 'askedBy' | 'chat'> & Partial<Pick<Workspace, 'createdAt' | 'thread' | 'fromSlack'>>;
 
 /** The member who asked for a workspace, if one did. */
 const askerOf = (w: Pick<Workspace, 'askedBy'>): string | undefined => {
@@ -94,6 +97,10 @@ export class AccessBook {
   ) {
     const parsed = AccessFile.safeParse(readJson(file));
     this.state = parsed.success ? parsed.data : { v: 1, items: {}, knocks: [], tasks: {} };
+    if (this.state.privateSince === undefined) {
+      this.state = { ...this.state, privateSince: this.now() };
+      this.save();
+    }
   }
 
   /** The board's tasks (the factory's own board); none: no task claims. */
@@ -111,7 +118,7 @@ export class AccessBook {
   }
 
   /** What stands for a workspace here: for a worktree a chat works in, that chat; else itself. */
-  private holderOf(w: ItemLike): Pick<Workspace, 'id' | 'askedBy'> {
+  private holderOf(w: ItemLike): Omit<ItemLike, 'chat'> {
     if (!w.chat) return w;
     const chat = this.find(w.chat);
     if (chat) return chat;
@@ -119,14 +126,33 @@ export class AccessBook {
     return this.state.items[w.chat] ? { id: w.chat, ...(w.askedBy ? { askedBy: w.askedBy } : {}) } : w;
   }
 
-  private own(w: Pick<Workspace, 'id' | 'askedBy'>): OwnedItem {
+  private own(w: Omit<ItemLike, 'chat'>): OwnedItem {
     const e = this.state.items[w.id];
     if (!e) {
       // Work started from a claimed task starts Claimed, its claimer's.
       const task = this.issues().find((i) => i.worktrees.includes(w.id) && this.state.tasks[i.id]);
       if (task) return { owner: this.state.tasks[task.id]!, access: 'claimed', letIn: [] };
     }
-    return { owner: e?.owner ?? askerOf(w) ?? FACTORY_OWNER, access: e?.access ?? 'open', letIn: e?.letIn ?? [] };
+    const owner = e?.owner ?? askerOf(w) ?? FACTORY_OWNER;
+    if (e) return { owner, access: e.access, letIn: e.letIn };
+    return { owner, ...this.startAccess(w, owner) };
+  }
+
+  /**
+   * What an item nobody said anything about has: a member's is Private. Open stays for what was made
+   * before that rule, for the factory's own work (nobody would see it), and for a Slack thread's chat
+   * (the people in that thread read and answer it there). A thread has what the chat that started it has.
+   */
+  private startAccess(w: Omit<ItemLike, 'chat'>, owner: string): Pick<OwnedItem, 'access' | 'letIn'> {
+    const old = w.createdAt === undefined || w.createdAt < (this.state.privateSince ?? 0);
+    if (old || owner === FACTORY_OWNER || w.fromSlack) return { access: 'open', letIn: [] };
+    const parent = w.thread ? this.find(w.thread.parent.replace(/^ws:/, '')) : undefined;
+    if (parent && parent.id !== w.id) {
+      const theirs = this.owned(parent);
+      // Its starter sees what the chat's owner sees, whoever that is.
+      return { access: theirs.access, letIn: [...new Set([...theirs.letIn, ...(theirs.owner && theirs.owner !== owner ? [theirs.owner] : [])])] };
+    }
+    return { access: 'private', letIn: [] };
   }
 
   /** Any item by its id (a sentinel: BLG-1539): its owner as set here, else `asker`, else the factory's; its access. */
@@ -143,7 +169,7 @@ export class AccessBook {
   }
 
   /** What an item's access is kept on: the workspace it is, or the chat a worktree works for. */
-  private workspace(state: DomainState, item: ItemRef): Pick<Workspace, 'id' | 'askedBy'> {
+  private workspace(state: DomainState, item: ItemRef): Omit<ItemLike, 'chat'> {
     const id = this.wsOf(state, item);
     const w = id ? workspacesOf(state).find((x) => x.id === id) : undefined;
     if (!w) throw new AccessError('That isn’t on this factory');

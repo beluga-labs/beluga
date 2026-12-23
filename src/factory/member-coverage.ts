@@ -145,6 +145,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'workspaces.continueInWorktree': 'owner',
   'workspaces.moveCheck': 'owner',
   'workspaces.movePack': 'owner',
+  // A copy leaves it as it is: whoever may see it (access.ts checks that).
+  'workspaces.copyPack': 'all',
   'workspaces.moveChunk': 'owner',
   'workspaces.moveReceive': 'owner',
   'workspaces.moveLand': 'owner',

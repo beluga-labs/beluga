@@ -435,6 +435,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.movePack` | ✓ a worktree's ⋯ › Continue On ▸ or Runs on chip, on the computer it's on (its branch pushed, or bundled over the link; changes not committed as a patch, its scratch folder, its agent's session, a chat's own files, its pictures and pastes, its steps) |
 | `workspaces.moveChunk` | ✓ a worktree's ⋯ › Continue On ▸ (your app fetches it in pieces) |
 | `workspaces.moveReceive` | ✓ a worktree's ⋯ › Continue On ▸, on the computer it goes to |
+| `workspaces.copyPack` | ✓ another member's chat or worktree on a factory: its ⋯ › Copy to This Mac (its conversation, branch, changes and files; the original stays as it is) |
 | `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one); its agent resumes its session, or gets the conversation replayed, and its threads are linked to it again. A Plastic task: its branch from the server; one with no branch (pending changes, Straight to P): its pending work from a shelve |
 | `workspaces.moveDone` | ✓ a worktree's ⋯ › Continue On ▸: the old one archived with its threads once the new one is there, and Kept when files of it could not go (Continued on … in its details) |
 | `workspaces.moveUndo` | ✓ a worktree's ⋯ › Continue On ▸: a new one whose move didn't finish is archived again |
@@ -688,7 +689,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.repair` | ✓ Settings › Your Computers › a factory that's offline › Repair Over SSH… (admins): one ssh command in a terminal in the sheet puts back the version an interrupted update left aside and starts Beluga there |
 | `factory.connect` | ✓ A factory that can't be reached › the strip above the message box, or Settings › Your Computers › the factory: Turn On Tailscale, Log In, Open Tailscale or Try Again, by why it can't. The phone says why (Work › the factory) and has no button |
 | `factory.update` | Update Beluga on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
-| `factory.access.set` | An item's access: Open, Claimed or Private, and whom its owner lets in. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.access.set` | An item's access: People can see it, People can edit it (kept as open, claimed or private), and whom its owner lets in. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.knock` | Knock on a claimed or private item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.knock.answer` | The owner lets a knock in, or not: Allow / Not Now on the knock's Needs You card (bell, phone) and the item's knock strip (BLG-1521, BLG-1543) |
 | `factory.claim` | Claim an item: others watch and Knock. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

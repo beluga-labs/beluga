@@ -230,7 +230,7 @@ function sameComposer<T extends { readonly compose: object }>(a: T, b: T): boole
 /** Work another device asked for is watch-only here: its strip takes the box's place (machines/AskedBy.tsx, BLG-1342). */
 export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const asked = useAskedPage();
-  // Someone else's Claimed item on a factory (BLG-1529): watch-only, with Knock.
+  // Someone else's item on a factory you may only see (BLG-1529): watch-only, with Knock.
   const watchOnly = useFactoryWatchOnly();
   if (watchOnly) return <div className={s.wrap}><FactoryWatchStrip /></div>;
   return asked ? <div className={s.wrap}><AskedStrip id={asked.id} by={asked.by} /></div> : <ComposerBox autoFocus={autoFocus} />;

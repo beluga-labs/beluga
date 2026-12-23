@@ -440,6 +440,9 @@ export class DaemonServer {
             if (this.termOwner.get(frame.term) === me.id) pty.write(frame.data);
             return;
           }
+          // A member types only where they may (their own work, or let in), and never in an agent's terminal another member opened: it runs on that one's account.
+          const peer = memberOf(me);
+          if (peer !== undefined && (memberPolicyOf(this.session)?.refuses(peer, 'terminals.shell', [frame.term]) !== undefined || this.session.agentTerms?.mayType(frame.term, peer) === false)) return;
           this.termOwner.set(frame.term, me.id);
           pty.write(frame.data);
           return;

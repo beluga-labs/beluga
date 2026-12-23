@@ -173,6 +173,22 @@
   vertical-align: middle;
   white-space: nowrap;
 }
+/* The computer or factory a page is on: a step before the title, as a project's name is (layout/Toolbar.module.css .crumb). */
+.place {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.place .mark {
+  margin-top: 0;
+}
+.place::after {
+  content: '›';
+  margin-left: 2px;
+}
 .tag .mark {
   margin-top: 0;
 }

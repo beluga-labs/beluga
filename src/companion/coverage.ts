@@ -149,6 +149,7 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.archive': 'mac',
   'workspaces.moveCheck': 'mac',
   'workspaces.movePack': 'mac',
+  'workspaces.copyPack': 'mac',
   'workspaces.moveChunk': 'mac',
   'workspaces.moveReceive': 'mac',
   'workspaces.moveLand': 'mac',

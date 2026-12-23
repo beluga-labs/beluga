@@ -36,7 +36,7 @@ export interface WorktreeSwitch {
   readonly to: SwitchTo;
   /** picked: waits for Send; waiting: its agent's turn first; moving: on its way; failed: it stayed. */
   readonly phase: 'picked' | 'waiting' | 'moving' | 'failed';
-  /** Going to a factory: Open or Private there, and what it runs with. */
+  /** Going to a factory: what it runs with there (it is private until you say). */
   readonly arrive?: ContinueOnInput['arrive'];
   /** The agent you picked for it there (none: the one it runs on now). */
   readonly agent?: MovedPick;

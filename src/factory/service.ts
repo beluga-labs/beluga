@@ -197,6 +197,10 @@ export class FactoryHere {
       const w = this.opts.state().projects.flatMap((p) => p.workspaces).find((x) => x.id === id);
       return w !== undefined && Boolean(this.members.get(peer)) && !this.door.gone(peer) && mayWork(this.access.owned(w), peer);
     },
+    owned: (id) => {
+      const w = this.access.find(id);
+      return w && this.access.owned(w);
+    },
     arrived: (workspaceId, access) => this.setAccess({ kind: 'worktree', id: workspaceId }, access),
   };
 

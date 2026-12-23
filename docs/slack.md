@@ -75,7 +75,8 @@ Continue On in the chat's ••• menu). A later mention in that thread goes t
 names another place. The pause in Settings › Slack stops your mentions on the factory too. A
 mention that says "on my Mac" while your Mac is off waits for it, and the bot offers the factory.
 
-Work on the factory is yours: you own the chat, it is Open to the team, it waits in the factory's
+Work on the factory is yours: you own the chat, the team can see and edit it (the people in
+the Slack thread answer there), it waits in the factory's
 queue, and it runs with your default Runs With there (your own sign-in when you have one there,
 else the factory's own, else a local model). Someone who isn't a member of the factory gets a
 message only they see, saying how to join.

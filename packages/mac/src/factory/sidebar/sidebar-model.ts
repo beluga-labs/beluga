@@ -170,9 +170,9 @@ export function peopleOf<F extends Pick<FactoryView, 'members'>>(factories: read
   return [{ id: ME, label: 'You' }, ...[...seen].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label))];
 }
 
-/** A row's access as one icon's tooltip: Claimed or Private say so; open says nothing. */
+/** A row's access as one icon's tooltip: only to see, or private; one people can edit says nothing. */
 export function accessTip(mark: Pick<FactoryMark, 'access' | 'owner'>): string | undefined {
-  if (mark.access === 'claimed') return mark.owner === 'You' ? 'Claimed by you: others watch and Knock' : `Claimed by ${mark.owner}: you can watch and Knock`;
+  if (mark.access === 'claimed') return mark.owner === 'You' ? 'People can see it; only you, and whom you let in, edit it' : `You can see it; ${mark.owner} edits it. Knock to ask`;
   if (mark.access === 'private') return mark.owner === 'You' ? 'Private: only you and whom you let in see it' : `Private to ${mark.owner}: you were let in`;
   return undefined;
 }
