@@ -3,6 +3,7 @@ import type { TranscriptView, VoiceMacView } from '@beluga/companion/protocol.js
 import { claudeVoiceLanguage, triesClaude } from '@beluga/shared/claude-voice.js';
 import { suggestVoice, VOICE_MODELS, type VoiceModelId, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
+import { claudeCant, type ClaudeVoiceStatus } from './claude-voice-words.js';
 import { copyText } from './copy.js';
 import { insertText } from '../chat/paste-paths.js';
 import { inApp } from './boot.js';
@@ -361,6 +362,18 @@ function sayOnce(): void {
   client?.store.dispatch({ type: 'toast', text: `Claude writes down what you say now, so the sound goes to Anthropic. To keep it on ${thisComputer()}, pick another model in Settings › Voice.`, level: 'info' });
 }
 
+/** You picked Claude and it can't: said once for each reason, with who writes it down instead. */
+let saidWhy: string | undefined;
+async function sayWhyNot(model: VoiceModelId): Promise<void> {
+  const p = getPrefs();
+  if (p.voiceModel !== 'claude' || only) return;
+  const status = await (client!.api.voice.claude() as Promise<ClaudeVoiceStatus>).catch(() => ({ available: false }));
+  const why = claudeCant(status, { language: p.voiceLanguage, locale: navigator.language });
+  if (why === saidWhy) return;
+  saidWhy = why;
+  client?.store.dispatch({ type: 'toast', text: `${why} ${writerName(model)} writes it down on ${thisComputer()} instead.`, level: 'info' });
+}
+
 /* ---------- Start, stop ---------- */
 
 async function openMicrophone(mine: number): Promise<boolean> {
@@ -436,6 +449,7 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?
       sayOnce();
       return listen();
     }
+    if (language) void sayWhyNot(model);
     if (!(await modelReady(model))) return;
     // Loaded while you begin to speak.
     void api.voice.prepare(model).catch(() => undefined);
