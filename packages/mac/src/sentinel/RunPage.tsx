@@ -78,10 +78,12 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
     if (from && place?.kind === 'workspace') actions.run({ type: 'view', view: onMachine(from.factory.slice(0, 16), { kind: 'workspace', id: place.id, tab: 'chat' }) });
     else if (!from) a.openChannel(channel);
   };
+  // One worktree and one pull request in each project it worked in (a run from before that has its one).
+  const left = run.works?.length ? { prs: run.works.flatMap((w) => w.pr ?? []), worktrees: run.works.map((w) => w.worktreeId) } : { prs: run.pr ? [run.pr] : [], worktrees: run.worktreeId ? [run.worktreeId] : [] };
   const waiting = run.state === 'needs-you';
   const ended = run.state !== 'queued' && run.state !== 'running' && !waiting;
   // Its own chats (a project or Your Mac chat), not its worktree's: what Delete Chat deletes.
-  const ownChat = !run.chatDeleted && !run.putAway && [run.channel, ...run.steps.map((x) => x.channel)].some((c) => c && c !== (run.worktreeId ? `ws:${run.worktreeId}` : undefined));
+  const ownChat = !run.chatDeleted && !run.putAway && [run.channel, ...run.steps.map((x) => x.channel)].some((c) => c && !left.worktrees.includes(c.replace(/^ws:/, '')));
   const why = run.steps.find((x) => x.why && x.state === 'running')?.why;
   const more: ActionItem[] = [
     ...(isRunning(run.state) && !theirs ? [{ label: 'Stop', icon: 'stop' as const, danger: true, onSelect: () => void a.act(() => a.api.stop(run.id), 'Stopped') }] : []),
@@ -158,7 +160,7 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
             </header>
             <div className={s.timeline} role="list">
               {run.steps.map((st, i) => (
-                <TimelineStep key={st.id} run={st} step={sentinel?.steps.find((x) => x.id === st.id)} index={i} now={now} worktree={run.worktreeId} gone={st.channel !== undefined && st.channel !== (run.worktreeId ? `ws:${run.worktreeId}` : undefined) ? keptNote : undefined} open={open} there={from?.name} />
+                <TimelineStep key={st.id} run={st} step={sentinel?.steps.find((x) => x.id === st.id)} index={i} now={now} worktree={left.worktrees.find((id) => st.channel === `ws:${id}`) ?? run.worktreeId} gone={st.channel !== undefined && !left.worktrees.includes(st.channel.replace(/^ws:/, '')) ? keptNote : undefined} open={open} there={from?.name} />
               ))}
             </div>
           </section>
@@ -180,12 +182,12 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
                 <h3 className={s.cardTitle}>What it left</h3>
               </header>
               <div className={s.proof}>
-                {run.pr ? (
-                  <Button size="small" icon="pr" onClick={() => actions.openLink({ kind: 'url', url: run.pr!.url })}>
-                    Pull request #{run.pr.number}
+                {left.prs.map((pr) => (
+                  <Button key={pr.url || pr.number} size="small" icon="pr" onClick={() => actions.openLink({ kind: 'url', url: pr.url })}>
+                    Pull request #{pr.number}
                   </Button>
-                ) : null}
-                {run.worktreeId && !from ? <WorktreeChip id={run.worktreeId} /> : null}
+                ))}
+                {from ? null : left.worktrees.map((id) => <WorktreeChip key={id} id={id} />)}
                 {run.tasks.map((k) => (
                   <TaskChip key={k} taskKey={k} />
                 ))}

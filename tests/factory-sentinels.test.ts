@@ -47,6 +47,9 @@ describe('two members of a factory', () => {
       places: { ...places, projectChat: (id, title) => (madeAs.push(currentAsker()), places.projectChat(id, title)) },
       shell: async () => ({ exitCode: 0, output: 'private output', truncated: false, timedOut: false, ms: 1 }),
       as: (s, make) => runAsAsker(s.askedBy && { ...s.askedBy, sentinel: true }, make),
+      scope: (member) => (member ? { kind: 'member', id: member, name: member } : 'nobody'),
+      wake: { refusal: () => undefined, deliver: async () => 'm', wait: async () => ({ state: 'answered' }) },
+      mayWake: () => 'a sentinel wakes only its owner’s own chats',
     });
     serveFactorySentinels(box.session, box.store, there, box.factory!);
     const mirrorOf = (at: typeof alice) => {
@@ -76,6 +79,19 @@ describe('two members of a factory', () => {
     expect(seenByBob()).not.toContain('Nightly check');
     for (const [method, ...args] of [['sentinel.update', made.id, { name: 'x' }], ['sentinel.run', 'Nightly check'], ['sentinel.runGet', run.id], ['factory.follow', fid, made.id]] as const) await expect((screenB.call as (m: string, ...a: unknown[]) => Promise<unknown>)(method, ...args)).rejects.toThrow(/isn’t on this factory/);
     await expect(screenB.call('factory.access.set', fid, { kind: 'sentinel', id: made.id }, 'claimed')).rejects.toThrow(/isn’t on this factory/);
+
+    // Nor by a sentinel of his own named like her run, an action button or a chained step that names hers.
+    const his = await theirs.createOn('build-box', { name: run.id, steps: [] }, false);
+    await expect(screenB.call('sentinel.runGet', run.id)).rejects.toThrow(/isn’t on this factory/);
+    await expect(screenB.call('sentinel.update', his.id, { steps: [{ kind: 'trigger', sentinelId: made.id }] } as never)).rejects.toThrow(/no sentinel/);
+    await expect(screenB.call('sentinel.update', his.id, { steps: [{ kind: 'chat', to: `${box.identity.peerId}/ws:her-chat`, text: 'hi' }] } as never)).rejects.toThrow(/only its owner’s own chats/);
+    // An agent answering Bob reaches his, wherever he writes; one that answers nobody reaches none.
+    const tools = (member?: string) => there.forRun('ws:her-chat', box.identity.peerId, member)!.tools;
+    expect(tools(bob.identity.peerId).list()).not.toContain('Nightly check');
+    expect(() => tools(bob.identity.peerId).get(made.id)).toThrow(/no sentinel/);
+    expect(tools(alice.identity.peerId).list()).toContain('Nightly check');
+    expect(tools().list()).toBe('No sentinels yet.');
+    await theirs.call('sentinel.remove', [his.id]);
 
     // Shared: Bob may follow it. Until he does, it isn't on his page.
     await screenA.call('factory.access.set', fid, { kind: 'sentinel', id: made.id }, 'claimed');

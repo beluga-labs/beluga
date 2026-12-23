@@ -8,7 +8,7 @@ import { MEMBER_REFUSED, type MemberSide } from './member-coverage.js';
 import { mayActOn, sideOf } from './owner-rule.js';
 import { fileRefuses } from './file-access.js';
 import { veilOf } from './private-items.js';
-import { type OwnedSentinel, sentinelRefuses } from './sentinel-rule.js';
+import { NAMES_A_RUN, type OwnedSentinel, sentinelRefuses } from './sentinel-rule.js';
 
 /**
  * Open, Claimed and Private on a factory (BLG-1523). Every chat and worktree made on a factory has an
@@ -103,20 +103,20 @@ export class AccessBook {
   /** A chat or worktree on this factory by its id, archived ones too (the service sets it). */
   find: (id: string) => Workspace | undefined = () => undefined;
 
-  /** A sentinel here by its id, its name or a run's id, and whose it is ('' the factory's own); undefined: none (the service sets it). */
-  sentinelOf: (ref: string) => { readonly id: string; readonly owner: string } | undefined = () => undefined;
+  /** A sentinel here by its id or name, or by a run's id, and whose it is ('' the factory's own); undefined: none (the service sets it). */
+  sentinelOf: (ref: string, by: 'sentinel' | 'run') => { readonly id: string; readonly owner: string } | undefined = () => undefined;
   /** Every sentinel here with its owner (the service sets it). */
   sentinels: () => ReadonlyArray<{ readonly id: string; readonly owner: string }> = () => [];
 
   /** A sentinel as its owner shares it: Private until they say otherwise. */
-  ownedSentinel(ref: string): OwnedSentinel | undefined {
-    const s = this.sentinelOf(ref);
+  ownedSentinel(ref: string, by: 'sentinel' | 'run' = 'sentinel'): OwnedSentinel | undefined {
+    const s = this.sentinelOf(ref, by);
     return s && { ...s, access: this.state.items[s.id]?.access === 'claimed' ? 'claimed' : 'private' };
   }
 
   /** Only its owner shares a sentinel, or takes it back: `claimed`, the team sees its reports and numbers; `private`, nobody. */
   private setSentinel(by: string, ref: string, access: Access): OwnedItem {
-    const s = this.sentinelOf(ref);
+    const s = this.sentinelOf(ref, 'sentinel');
     if (!s || (s.owner !== by && this.ownedSentinel(ref)?.access === 'private')) throw new AccessError(NOT_HERE);
     if (s.owner !== by) throw new AccessError('Only its owner decides who sees a sentinel');
     if (access === 'open') throw new AccessError('A sentinel runs on its owner’s account, so nobody else can change it: share it for the team to see');
@@ -252,6 +252,26 @@ export class AccessBook {
     return new Set(this.sentinels().filter((s) => s.owner !== peer).map((s) => s.id));
   }
 
+  /**
+   * What even an admin isn't shown: other members' sentinels, and the chats and worktrees their runs
+   * made, which hold what the sentinels were told. An admin pauses or deletes a sentinel by its row.
+   */
+  hiddenFromAdmin(state: DomainState, peer: string): Set<string> {
+    const hidden = new Set(this.othersSentinels(peer));
+    for (const w of workspacesOf(state)) if (this.sentinelsOwn(w) && !maySee(this.owned(w), peer)) hidden.add(w.id);
+    return hidden;
+  }
+
+  /** Whether a member's sentinel made it. */
+  sentinelsOwn = (w: ItemLike): boolean => askedByOf(this.holderOf(w).askedBy)?.sentinel === true;
+
+  /** A sentinel handed to someone else starts Private again. */
+  forgetSentinel(id: string): void {
+    const { [id]: _gone, ...items } = this.state.items;
+    this.state = { ...this.state, items };
+    this.save();
+  }
+
   /** Workspace, plan and sentinel ids `peer` may not see (others' private items). */
   hiddenFrom(state: DomainState, peer: string): Set<string> {
     const hidden = new Set(this.othersSentinels(peer));
@@ -358,7 +378,7 @@ export function memberRefuses(state: DomainState, book: AccessBook, c: CallCheck
   if (side === 'refuse') return MEMBER_REFUSED;
   if (side === 'admin') return c.admin ? undefined : 'Only an admin of this factory can do that.';
   if (c.method.startsWith('sentinel.')) {
-    const refused = sentinelRefuses(c, typeof c.args[0] === 'string' ? book.ownedSentinel(c.args[0]) : undefined);
+    const refused = sentinelRefuses(c, typeof c.args[0] === 'string' ? book.ownedSentinel(c.args[0], NAMES_A_RUN.has(c.method) ? 'run' : 'sentinel') : undefined);
     if (refused) return refused;
   }
   // Files by path (BLG-1664): only items they may see, and the factory's projects.
@@ -369,7 +389,7 @@ export function memberRefuses(state: DomainState, book: AccessBook, c: CallCheck
   const items = workspacesOf(state).filter((w) => ids.has(w.id));
   for (const w of items) {
     const o = book.owned(w);
-    if (!maySee(o, c.peer) && !c.admin) return NOT_HERE;
+    if (!maySee(o, c.peer) && (!c.admin || book.sentinelsOwn(w))) return NOT_HERE;
     if (side !== 'owner' || c.admin) continue;
     if (!mayActOn(c.method, o, c.peer, c.admin)) return NOT_YOURS;
   }
@@ -380,7 +400,13 @@ export function memberRefuses(state: DomainState, book: AccessBook, c: CallCheck
 
 /** The state as a member's app gets it: without others' private items, and nothing about them. */
 export function stateForMember(state: DomainState, hidden: ReadonlySet<string>): DomainState {
-  return hidden.size ? (veilOf(state, hidden).clean(state) ?? state) : state;
+  if (!hidden.size) return state;
+  const theirs = veilOf(state, hidden).clean(state) ?? state;
+  if (!theirs.sentinel?.live) return theirs;
+  // The runs going now are kept by the run's id alone, which says nothing of whose it is.
+  const shown = new Set(theirs.sentinel.runs.map((r) => r.id));
+  const live = Object.entries(theirs.sentinel.live).filter(([id]) => shown.has(id));
+  return live.length === Object.keys(theirs.sentinel.live).length ? theirs : { ...theirs, sentinel: { ...theirs.sentinel, live: Object.fromEntries(live) } };
 }
 
 /**

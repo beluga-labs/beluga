@@ -23,6 +23,8 @@ import { type SentinelTest, previewBroken } from './preview.js';
 export interface SentinelMovePort {
   readonly get: (id: string) => Sentinel | undefined;
   readonly count: () => number;
+  /** A run by that id is here already, of any sentinel. */
+  readonly hasRun: (id: string) => boolean;
   readonly max: number;
   readonly runsOf: (id: string) => readonly RunSummary[];
   readonly running: (id: string) => boolean;
@@ -56,6 +58,11 @@ const Package = z
     project: z.object({ name: z.string(), origin: z.string().optional() }).optional(),
   })
   .passthrough();
+
+/** As Sentinels makes them (`sn_…`, `run_…`): an id that can't be another thing's here, nor share its folder. */
+const SENTINEL_ID = /^sn_[a-z0-9_]+$/;
+const RUN_ID = /^run_[a-z0-9_]+$/;
+const LANDED_FILE = /^(?:step-\d{1,3}\.(?:txt|json)|report\.md|trigger\.json)$/;
 
 export class SentinelMover {
   private readonly transfers: MoveTransfers;
@@ -132,8 +139,14 @@ export class SentinelMover {
    * Landed here, paused (in `projectId`, or none): its runs and their files, its numbers, its tiles
    * on the dashboards of the same names; then its sources checked here, and what it lacks here said.
    */
-  async land(pkg: SentinelPackage, projectId: string | undefined, from: string): Promise<SentinelLanding> {
-    const was = pkg.sentinel;
+  async land(sent: SentinelPackage, projectId: string | undefined, from: string): Promise<SentinelLanding> {
+    const was = sent.sentinel;
+    // Its own runs and files only, under names that are one sentinel's: a package can't write over what is here already.
+    if (!SENTINEL_ID.test(was.id)) throw new Error('What came over isn’t a sentinel this Beluga can read');
+    const runs = sent.runs.filter((r) => r.sentinelId === was.id && RUN_ID.test(r.id) && !this.port.hasRun(r.id));
+    const own = new Set(runs.map((r) => r.id));
+    const files = Object.fromEntries(Object.entries(sent.files).flatMap(([id, named]) => (own.has(id) ? [[id, Object.fromEntries(Object.entries(named).filter(([name]) => LANDED_FILE.test(name)))]] : [])));
+    const pkg: SentinelPackage = { ...sent, runs, files };
     if (this.port.get(was.id)) throw new Error(`“${was.name}” is here already`);
     if (this.port.count() >= this.port.max) throw new Error(`Up to ${this.port.max} sentinels here: delete one you don’t need first`);
     if (projectId && !this.store.getState().projects.some((p) => p.id === projectId)) throw new Error('That project isn’t here');

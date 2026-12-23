@@ -30,10 +30,9 @@ import { plasticDeps, plasticPort } from './plastic-port.js';
 import { Sentinels, type SentinelsDeps } from './sentinels.js';
 import { existsSync } from 'node:fs';
 import { runAsAsker } from '../client-context.js';
-import { factoryExtensionOf, memberPolicyOf } from '../../factory/host.js';
+import { factoriesOf, factoryExtensionOf, memberPolicyOf } from '../../factory/host.js';
 import { memberOf } from '../../factory/sentinel-rule.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
-import { type AskedBy, askedByOf } from '../../shared/asked-by.js';
 import { stepAgent } from './model.js';
 import { ownWorkOf } from '../../machines/own-work.js';
 import { keepWidgetSnapshot } from './widgets.js';
@@ -121,7 +120,7 @@ function modelHere(store: Store): NonNullable<SentinelsDeps['ready']> {
  * worktrees are theirs and Private, its steps run on what they picked with their sign-in, git name
  * and token there, and an agent working for one member never reaches another's.
  */
-function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'as' | 'ready' | 'scope' | 'maySee' | 'envFor' | 'places'> {
+function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'as' | 'ready' | 'scope' | 'maySee' | 'mayWake' | 'notify' | 'envFor' | 'places'> {
   const ctl = session.workspaces;
   const places = sentinelPlaces(session);
   const ext = () => factoryExtensionOf(session);
@@ -132,11 +131,15 @@ function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'as' | '
       if (!look) throw new Error('This factory is still starting');
       return look(memberOf(s), s.id, choice);
     },
-    scope: (channel): AskedBy | null => {
-      const owner = ext()?.ownerOf?.(channel);
-      if (!owner) return null;
-      const by = askedByOf(store.getState().projects.flatMap((p) => p.workspaces).find((w) => `ws:${w.id}` === channel)?.askedBy);
-      return { kind: 'member', id: owner, name: by?.id === owner ? by.name : owner };
+    scope: (member) => (member ? { kind: 'member', id: member, name: factoriesOf(session)[0]?.members.find((m) => m.peerId === member)?.name ?? member } : 'nobody'),
+    // Only its owner's own work, or work they were let in to: every chat here looks like this Beluga's own.
+    mayWake: (member, to) => {
+      const id = /ws:([\w-]+)$/.exec(to)?.[1];
+      return !member || (id && memberPolicyOf(session)?.worksIn?.(member, id)) ? undefined : 'a sentinel wakes only its owner’s own chats';
+    },
+    // Whose it is hears of it on their own computer (factory/sentinel-mirror.ts): never on whichever app is linked here.
+    notify: (e, s) => {
+      if (!memberOf(s)) session.notifier.notify(e);
     },
     maySee: (member, workspaceId) => !memberPolicyOf(session)?.hidden(member).has(workspaceId),
     envFor: (cwd, s) => ({ ...ghRepoEnv(cwd), ...commandEnv(cwd), ...(s ? ext()?.gitEnvOf?.(memberOf(s)) : {}) }),

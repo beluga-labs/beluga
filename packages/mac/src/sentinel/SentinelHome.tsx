@@ -12,7 +12,9 @@ import { type ActionItem, ActionsContext, ActionsDropdown } from '../components/
 import { Button, Empty, IconButton, Segmented, Tip } from '../components/ui.js';
 import { projectsOf } from './step-parts.js';
 import { useActions } from '../lib/actions.js';
-import { useApi, useApp } from '../lib/beluga.js';
+import { useApi, useApp, useBeluga } from '../lib/beluga.js';
+import { settleInto } from '../lib/nav.js';
+import type { View } from '@beluga/core/store.js';
 import { isShortcut, shortcutKeys } from '../lib/shortcuts.js';
 import { currentSheet, openSheet } from '../lib/sheets.js';
 import { useClock } from '../lib/window-active.js';
@@ -50,22 +52,20 @@ export function SentinelHome() {
   const view = useApp((st) => st.view);
   const actions = useActions();
   const [scope, setScope] = useState<string | undefined>(view.kind === 'sentinel' ? view.projectId : undefined);
-  const [board, setBoard] = useState<string | undefined>(view.kind === 'dashboard' ? view.id : undefined);
-  // Sentinels do, dashboards show: one at a time. The chat beside them keeps the one you were on.
-  const [tab, setTab] = useState<HomeTab>(view.kind === 'dashboard' ? 'dashboards' : 'sentinels');
-  useEffect(() => {
-    if (view.kind === 'sentinel') setTab('sentinels');
-    if (view.kind === 'dashboard') setTab('dashboards');
-    if (view.kind === 'sentinel' && view.projectId !== undefined) setScope(view.projectId);
-    if (view.kind === 'dashboard' && view.id) setBoard(view.id);
-  }, [view]);
-  const go = (next: HomeTab, id = board): void => {
-    setTab(next);
-    if (next === 'dashboards' && id) setBoard(id);
-    if (!asking) actions.run({ type: 'view', view: next === 'dashboards' ? { kind: 'dashboard', ...(id ? { id } : {}) } : { kind: 'sentinel', ...(scope ? { projectId: scope } : {}) } });
-  };
   const asking = view.kind === 'sentinel_chat';
   const active = useApp((st) => st.sentinel.chats?.active ?? FIRST_SENTINEL_CHAT);
+  // Sentinels do, dashboards show: one at a time, as the view says (the chat beside it keeps the one you were on).
+  const board = view.kind === 'dashboard' ? (view.id ?? '') : asking ? view.board : undefined;
+  const tab: HomeTab = board === undefined ? 'sentinels' : 'dashboards';
+  useEffect(() => {
+    if (view.kind === 'sentinel' && view.projectId !== undefined) setScope(view.projectId);
+  }, [view]);
+  /** One of the two, as a view: the page alone, or with the chat beside it. */
+  const viewOf = (next: HomeTab, id: string | undefined, chat: string | undefined): View => {
+    if (chat !== undefined) return { kind: 'sentinel_chat', chat, ...(next === 'dashboards' ? { board: id ?? '' } : {}) };
+    return next === 'dashboards' ? { kind: 'dashboard', ...(id ? { id } : {}) } : { kind: 'sentinel', ...(scope ? { projectId: scope } : {}) };
+  };
+  const go = (next: HomeTab, id?: string): void => actions.run({ type: 'view', view: viewOf(next, id, asking ? (view.chat ?? active) : undefined) });
   // Ask Sentinel stays docked on the right (it opens with the page) until you close it.
   const docked = useAskDocked();
   const phone = usePhoneLayout();
@@ -79,11 +79,11 @@ export function SentinelHome() {
     if (emptied && asking) return void actions.run({ type: 'view', view: { kind: 'sentinel' } });
     if (asking) setAskDocked(true);
     // Not on a phone (BLG-8): there it would cover the page you came to see; it opens when you ask.
-    else if (docked && !phone && any && (view.kind === 'sentinel' || view.kind === 'dashboard')) actions.run({ type: 'view', view: { kind: 'sentinel_chat', chat: active } });
+    else if (docked && !phone && any && (view.kind === 'sentinel' || view.kind === 'dashboard')) settleInto(() => actions.run({ type: 'view', view: viewOf(tab, board, active) }));
   }, [view, docked, any, phone]);
   const close = (): void => {
     setAskDocked(false);
-    actions.run({ type: 'view', view: tab === 'dashboards' ? { kind: 'dashboard', ...(board ? { id: board } : {}) } : { kind: 'sentinel', ...(scope ? { projectId: scope } : {}) } });
+    settleInto(() => actions.run({ type: 'view', view: viewOf(tab, board, undefined) }));
   };
 
   if (!state.enabled) return <Empty icon="sentinel" title="Sentinel needs the Beluga app" detail={`Sentinels run on ${thisComputer()}, as you: open the Beluga app to make one.`} />;
@@ -100,7 +100,7 @@ export function SentinelHome() {
   }
   return (
     <div className={s.home} data-asking={asking || undefined}>
-      <div className={s.page}>{!any ? <FirstVisit /> : tab === 'dashboards' ? <Dashboards state={state} board={board} go={go} /> : <Lived state={state} scope={scope} setScope={setScope} go={go} />}</div>
+      <div className={s.page}>{!any ? <FirstVisit /> : tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} scope={scope} setScope={setScope} go={go} />}</div>
       {asking ? (
         <AskPanel>
           <SentinelChat key={view.chat ?? 'main'} onClose={close} />
@@ -138,12 +138,14 @@ const useAskDocked = (): boolean =>
 /** Open the Sentinel chat beside the page, and send it this (when there's something to send). */
 function useAsk(): (text?: string) => void {
   const api = useApi();
+  const { client } = useBeluga();
   const actions = useActions();
   const active = useApp((st) => st.sentinel.chats?.active ?? FIRST_SENTINEL_CHAT);
   return (text) => {
     const said = text?.trim();
     if (said) void api.session.submit(said, { channel: sentinelChatChannel(active) });
-    actions.run({ type: 'view', view: { kind: 'sentinel_chat', chat: active } });
+    const now = client.store.getState().view;
+    actions.run({ type: 'view', view: { kind: 'sentinel_chat', chat: active, ...(now.kind === 'dashboard' ? { board: now.id ?? '' } : {}) } });
   };
 }
 

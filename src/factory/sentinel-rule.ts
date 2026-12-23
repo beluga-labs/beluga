@@ -19,6 +19,8 @@ export interface OwnedSentinel {
 
 /** Calls that name no sentinel of someone's, or answer each member only with what they may see. */
 const FOR_ALL: ReadonlySet<string> = new Set(['sentinel.create', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncMetric', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.moveChunk']);
+/** Calls whose first argument is a run's id; the rest name a sentinel. Never one for the other: a sentinel can be named like a run. */
+export const NAMES_A_RUN: ReadonlySet<string> = new Set(['sentinel.stop', 'sentinel.runGet', 'sentinel.runDelete', 'sentinel.decide', 'sentinel.runFile', 'sentinel.runFileOpen']);
 /** The factory's own settings and its one Sentinel chat. */
 const FOR_ADMINS: ReadonlySet<string> = new Set(['sentinel.setRunAtOnce', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
 

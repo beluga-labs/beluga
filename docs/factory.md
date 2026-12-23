@@ -764,6 +764,10 @@ sign-in there.
 | Change it, run it, turn it on | ✓ | | |
 | Pause, stop or delete it | ✓ | | ✓ |
 
+Beluga keeps to this table in its app, its agents and its phone. The factory is still one shared
+computer: someone who runs commands there can read its files, also a sentinel's (see
+[What a factory is not](#what-a-factory-is-not)).
+
 A new one is **Only me**. **Who sees it › My team** lets members follow it: it is then one folded
 line, **Shared by your team**, on their Sentinel page. Nothing else reaches them until they click
 **Follow**. Then it is with their own, they hear of its results, and can put its numbers on their

@@ -229,13 +229,13 @@ export interface RunnerDeps {
   readonly envFor: (cwd: string, sentinel?: Sentinel) => Record<string, string>;
   /** Makes a run's chat or worktree as its sentinel's owner (a factory's member); unset: as you. */
   readonly as?: <T>(sentinel: Sentinel, make: () => T) => T;
-  readonly notify: (e: NoticeEvent) => void;
+  readonly notify: (e: NoticeEvent, sentinel: Sentinel) => void;
   readonly folders: RunFolders;
   readonly project: (id: string) => { readonly name: string; readonly root: string } | undefined;
   /** A step's own project here (its id), by origin, else name. */
   readonly findProject?: (ref: StepProject) => string | undefined;
   /** Beluga's own data for templates: open tasks, worktrees, plans (of a project, or all). */
-  readonly beluga: (projectId: string | undefined) => { readonly tasks: string; readonly worktrees: string; readonly plans: string };
+  readonly beluga: (projectId: string | undefined, sentinel: Sentinel) => { readonly tasks: string; readonly worktrees: string; readonly plans: string };
   readonly home: string;
   /** A turn among the Claude steps that may run together (Run at Once) → give it back when done. */
   readonly claudeTurn: (signal: AbortSignal) => Promise<() => void>;
@@ -245,6 +245,8 @@ export interface RunnerDeps {
   readonly github?: SentinelGitHub;
   readonly chat?: SentinelChat;
   readonly wake?: SentinelWake;
+  /** Why this sentinel may not wake that chat, beside what `wake` says (a factory's member: only their own work). */
+  readonly mayWake?: (sentinel: Sentinel, to: string) => string | undefined;
   /** Pause the sentinel, with why (a chat step's chat that is not yours alone). */
   readonly pause?: (sentinelId: string, why: string) => void;
   readonly friends?: SentinelFriends;
@@ -741,7 +743,7 @@ export class SentinelRunner {
       const headline = hold ? `${n}: the agent says hold. Merge it anyway?` : `Merge ${n}?`;
       const since = this.deps.now();
       live.run({ state: 'needs-you', headline, waitingSince: since });
-      this.deps.notify({ kind: 'needsYou', tag: 'sentinel', title: `${active.sentinel.name}: merge ${n}?`, body: why, need: `sentinel:${active.run.id}`, key: `${active.run.id}:merge`, ...(active.run.channel ? { channel: active.run.channel } : {}) });
+      this.deps.notify({ kind: 'needsYou', tag: 'sentinel', title: `${active.sentinel.name}: merge ${n}?`, body: why, need: `sentinel:${active.run.id}`, key: `${active.run.id}:merge`, ...(active.run.channel ? { channel: active.run.channel } : {}) }, active.sentinel);
       const asked = await race(wait(active), APPROVAL_MS + 60_000, signal);
       // The time it waited for you doesn't count against its time limit.
       active.deadline += this.deps.now() - since;
@@ -819,7 +821,7 @@ export class SentinelRunner {
     const chats = this.deps.wake;
     if (!chats) return { kind: 'failed', why: NO_CHAT_WAKE };
     if (!step.to) return { kind: 'failed', why: 'pick the chat it wakes' };
-    const refusal = chats.refusal(step.to);
+    const refusal = chats.refusal(step.to) ?? this.deps.mayWake?.(active.sentinel, step.to);
     if (refusal) {
       this.deps.pause?.(active.sentinel.id, `Paused: ${refusal}`);
       return { kind: 'failed', why: refusal };
@@ -949,7 +951,7 @@ export class SentinelRunner {
     const s = active.sentinel;
     const projectId = this.projectOf(s, step);
     const project = projectId ? this.deps.project(projectId) : undefined;
-    const own = this.deps.beluga(projectId);
+    const own = this.deps.beluga(projectId, s);
     return {
       trigger: active.run.trigger,
       ...(outputs.length ? { previous: outputs.at(-1)!.output, previousName: outputs.at(-1)!.name, ...(outputs.at(-1)!.file ? { previousFile: outputs.at(-1)!.file } : {}) } : {}),
@@ -1166,7 +1168,7 @@ export class SentinelRunner {
     const body = redactSecrets((step.body?.trim() ? render(step.body, ctx) : firstLine(ctx.previous ?? '', 200)) || 'It ran');
     const channel = active.run.channel;
     // The run's id is the key: its end isn't told again.
-    this.deps.notify({ kind: 'done', tag: 'sentinel', title, body: firstLine(body, 300), key: active.run.id, ...(channel ? { channel } : {}) });
+    this.deps.notify({ kind: 'done', tag: 'sentinel', title, body: firstLine(body, 300), key: active.run.id, ...(channel ? { channel } : {}) }, active.sentinel);
     // With step.phone, the companion host tells the phone when the run ends (src/companion/views.ts
     // sentinelDone: a `done` nudge collapsed as `sentinel:<id>`, the report on the sentinel's page).
     return { kind: 'done', output: `Told you${step.phone ? ' (${COMPUTER_WORD} and phone)' : ''}: ${title}${body ? ` · ${firstLine(body, 200)}` : ''}` };

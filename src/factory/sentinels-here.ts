@@ -32,9 +32,9 @@ export interface FactorySentinelsDeps {
 export class FactorySentinels {
   constructor(private readonly deps: FactorySentinelsDeps) {}
 
-  /** A sentinel by its id, its name or a run's id, with its owner. */
-  find(ref: string): { readonly id: string; readonly owner: string } | undefined {
-    const s = this.deps.sentinels.get(ref) ?? this.deps.sentinels.ofRun(ref);
+  /** A sentinel with its owner: by its id or name, or by the id of a run of it, whichever the call means. */
+  find(ref: string, by: 'sentinel' | 'run'): { readonly id: string; readonly owner: string } | undefined {
+    const s = by === 'run' ? this.deps.sentinels.ofRun(ref) : this.deps.sentinels.get(ref);
     return s && { id: s.id, owner: memberOf(s) };
   }
 

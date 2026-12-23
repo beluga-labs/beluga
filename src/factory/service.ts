@@ -134,7 +134,7 @@ export class FactoryHere {
     this.pickUps = new PickUpBook(path.join(dir, 'pick-up.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
     this.access.find = (id) => this.opts.state().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
-    this.access.sentinelOf = (ref) => this.opts.sentinels?.()?.find(ref);
+    this.access.sentinelOf = (ref, by) => this.opts.sentinels?.()?.find(ref, by);
     this.access.sentinels = () => this.opts.sentinels?.()?.owners() ?? [];
     this.drop = new FactoryDrop({ file: path.join(dir, 'drop.json'), folder: path.join(dir, 'drop'), members: this.members, held: () => (this.lock?.state.kind !== 'none' ? HELD_BY_LOCK : undefined), ...(opts.dropPort ? { port: opts.dropPort } : {}), ...(opts.log ? { log: opts.log } : {}) });
     this.mail = new FactoryMailbox({ dir: path.join(dir, 'mail'), isMember: (peer) => this.members.get(peer) !== undefined, drop: () => this.drop, ...(opts.log ? { log: opts.log } : {}) });
@@ -186,7 +186,7 @@ export class FactoryHere {
       return memberRefuses(this.opts.state(), this.access, { method, args, peer, admin: this.members.isAdmin(peer) });
     },
     // An admin sees every chat and worktree; a sentinel is its owner's alone (admins pause or delete it by its row).
-    hidden: (peer) => (this.members.isAdmin(peer) ? this.access.othersSentinels(peer) : this.access.hiddenFrom(this.opts.state(), peer)),
+    hidden: (peer) => (this.members.isAdmin(peer) ? this.access.hiddenFromAdmin(this.opts.state(), peer) : this.access.hiddenFrom(this.opts.state(), peer)),
     admins: () => this.members.admins().map((m) => m.peerId),
     workOwner: (id) => workOwner(this.opts.state(), this.access, id),
     worksIn: (peer, id) => Boolean(this.members.get(peer)) && !this.door.gone(peer) && worksIn(this.opts.state(), this.access, peer, id),
@@ -310,7 +310,8 @@ export class FactoryHere {
       const w = id ? state.projects.flatMap((p) => p.workspaces).find((x) => x.id === id) : undefined;
       if (!w) return;
       const owner = this.access.owned(w).owner;
-      if (!this.members.get(owner) || state.askers[owner] !== undefined) return;
+      // One of their sentinel's runs waits for them, on their own Sentinel page.
+      if (!this.members.get(owner) || state.askers[owner] !== undefined || this.access.sentinelsOwn(w)) return;
       out.push({ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: title.slice(0, 300) || 'A question', in: (w.name || 'Chat').slice(0, 200), owner });
     };
     for (const q of (state as { questions?: readonly { channel: string; question: { kind: string; questions?: readonly { question: string }[] } }[] }).questions ?? []) waitIn(q.channel, q.question.kind === 'plan' ? 'A plan to approve' : (q.question.questions?.[0]?.question ?? 'A question'));
@@ -371,7 +372,7 @@ export class FactoryHere {
         .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && (!w.archived || Boolean(w.kept)))
         .flatMap((w): FactoryItem[] => {
           const o = this.access.owned(w);
-          if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && !this.members.isAdmin(peer)) return [];
+          if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && (!this.members.isAdmin(peer) || this.access.sentinelsOwn(w))) return [];
           // Shown with a member as owner; the factory's own work shows its first admin's.
           const owner = members.has(o.owner) ? o.owner : (askedByOf(w.askedBy)?.id ?? this.members.admins()[0]?.peerId);
           if (!owner) return [];
@@ -515,6 +516,7 @@ export class FactoryHere {
     this.access.handOver(this.opts.state(), peerId, to);
     // Their sentinels stop: each ran on their account. An admin gets them, paused, to look at or delete.
     const admin = this.members.get(to);
+    for (const s of this.access.sentinels()) if (s.owner === peerId) this.access.forgetSentinel(s.id);
     this.opts.sentinels?.()?.handOver(peerId, admin ? { kind: 'member', id: admin.peerId, name: admin.name } : undefined);
     this.opts.onRemoved?.(peerId);
   }
