@@ -8,6 +8,7 @@ import { Subscriptions } from './subscriptions.js';
 import { switchAgent } from './agent-switch.js';
 import { runtimeChoices } from '../shared/agent-runtimes.js';
 import type { SessionOptions, Session } from './session.js';
+import { externalRequester } from './trust.js';
 import { appContextsOf } from '../mcp-apps/contexts.js';
 import { threadsOf } from './threads/launch.js';
 import { selfControlFor } from './chat-links/self-control.js';
@@ -228,6 +229,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         fixRun: (dir, failed, output) => session.fixRun(dir, failed, output),
         workOutScripts: (dir, want) => (session.worksOutScripts ? session.workOutScripts(dir, want) : undefined),
         hasClaude: () => session.hasAgent,
+        externalLevel: (id) => session.host.externalLevel(externalRequester(id)),
       });
     }
     const questions = new QuestionBroker({

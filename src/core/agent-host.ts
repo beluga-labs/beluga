@@ -2784,6 +2784,10 @@ export class AgentHost {
       const answer = await this.askTool(requester, `${wants} change ${path.basename(file)}, a file that can run commands on ${YOUR_COMPUTER}`, file, channel, { once: true });
       return answer !== 'no';
     }
+    // What new worktrees run by themselves: asked each time, as this can be the only question about that command.
+    if (!asOwner && toolName === 'mcp__beluga__set_project_setup') {
+      return (await this.askTool(requester, `${wants} set the command that runs in each new worktree`, String(input.command), channel, { once: true })) !== 'no';
+    }
     // Invited by link to edit this project: as if you prompted, inside its folder (secrets were already refused).
     if (cwd && requester !== this.selfId && !external && this.deps.canEditIn?.(requester, channel) && toolInside(toolName, input, cwd)) return true;
     // An edit outside the shared folders (BLG-1244): its own card, and an Always for that folder alone,

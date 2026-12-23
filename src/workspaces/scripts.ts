@@ -22,6 +22,11 @@ export interface ProjectScripts {
   readonly looked?: boolean;
   /** Which of your commands Claude worked out (setting one yourself takes it off). */
   readonly byClaude?: ReadonlyArray<'setup' | 'run'>;
+  /**
+   * Yours only: Claude read this setup in a worktree that someone below Full trust could write in (a
+   * friend's request, an external agent's, a fork's pull request), so it asks you whatever your settings say.
+   */
+  readonly setupAsks?: true;
   /** How new worktrees are made (BLG-1051): Automatic when unset. */
   readonly copy?: CopyMode;
   /** Yours only, a Plastic project: the branch new tasks start from and merge into ("/main/dev"); unset: the main folder's. */
