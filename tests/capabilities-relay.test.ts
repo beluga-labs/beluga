@@ -1,0 +1,249 @@
+import { mkdtempSync, realpathSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { afterEach, describe, expect, it } from 'vitest';
+import { type CopiedTool, type GatewayRun, type MountedGateway, PassedCalls } from '../src/agent/mcp-gateway.js';
+import { type McpLinkOptions, mcpLinks, wayTo } from '../src/capabilities/adapters/mcp-link.js';
+import { Relay } from '../src/capabilities/adapters/relay.js';
+import { SIGN_IN_FILE, SignInFile } from '../src/capabilities/adapters/sign-in-file.js';
+import { type ConnectionTimes, ServerConnections } from '../src/capabilities/connections.js';
+import type { McpServer } from '../src/capabilities/domain/server.js';
+import { McpGateway } from '../src/capabilities/gateway.js';
+import { SignIns } from '../src/capabilities/sign-ins.js';
+import { waitFor } from './helpers.js';
+import { httpFixture } from './mcp-http-fixture.js';
+import { type OAuthFixture, type OAuthFixtureOptions, oauthFixture } from './mcp-oauth-fixture.js';
+
+/** The gateway without an agent: which servers it serves and why not, and what goes through it. */
+
+const closing: Array<() => unknown> = [];
+afterEach(async () => {
+  for (const close of closing.splice(0).reverse()) await close();
+});
+
+const FIXTURE = path.resolve('tests/fixtures/mcp-server.mjs');
+const http = (name: string, url: string, extra: Partial<McpServer> = {}): McpServer => ({ runtime: 'claude', name, label: name, from: 'user', except: [], reach: { kind: 'http', url, headers: {} }, ...extra });
+const program = (name: string, ...args: string[]): McpServer => ({ ...http(name, ''), reach: { kind: 'stdio', command: process.execPath, args: [FIXTURE, ...args], env: {}, inherits: 'all' } });
+
+interface Setup {
+  readonly servers: () => readonly McpServer[];
+  /** What the agent's own copies give; a name that isn't there couldn't be asked. */
+  readonly own?: (names: readonly string[]) => Record<string, CopiedTool[]>;
+  readonly times?: Partial<ConnectionTimes>;
+  readonly slowMs?: number;
+  readonly file?: string;
+}
+
+function setup({ servers, own = () => ({}), times, slowMs, file }: Setup) {
+  const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'relay-')));
+  let on = true;
+  let now = Date.now();
+  const signIns = new SignIns(new SignInFile(file ?? path.join(home, SIGN_IN_FILE)), { now: () => now });
+  const links: McpLinkOptions = { vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) };
+  const connections = new ServerConnections(mcpLinks(links), { times: { retryMs: 0, ...times } });
+  const relay = new Relay({ wayTo: (s) => wayTo(s, links), serve: { command: 'beluga', args: [] }, failed: (s, p) => connections.found(s, p) });
+  const compared: string[][] = [];
+  const gateway = new McpGateway({ on: () => on, connections: () => connections, accounts: (url) => signIns.accounts(url), copiesFor: async () => servers(), ownTools: async (_r, _f, names) => (compared.push([...names]), own(names)), relay, home, now: () => now, ...(slowMs ? { slowMs } : {}) });
+  signIns.onChange((url) => servers().forEach((s) => s.reach.kind === 'http' && s.reach.url === url && signIns.accounts(url).forEach((a) => connections.reset({ ...s, account: a }))));
+  closing.push(() => signIns.close(), () => connections.closeAll(), () => relay.kill());
+  const run: GatewayRun = { runtime: 'claude', cwd: home, vars: process.env, env: process.env };
+  const calls = new PassedCalls(async () => false, 150);
+  const open = async (): Promise<MountedGateway | undefined> => {
+    const mounted = await gateway.open(run, calls);
+    if (mounted) closing.push(() => mounted.close());
+    return mounted;
+  };
+  return {
+    gateway, connections, signIns, calls, compared, open,
+    later: (ms: number) => void (now += ms),
+    turnOff: () => void (on = false),
+    /** After the comparison that the first run starts. */
+    settled: async (): Promise<MountedGateway | undefined> => {
+      (await open())?.close();
+      await waitFor(() => !gateway.busy);
+      return open();
+    },
+  };
+}
+
+async function agent(mounted: MountedGateway | undefined, name: string): Promise<Client> {
+  const { url, headers } = mounted!.servers[name]!;
+  const client = new Client({ name: 'agent', version: '1' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { ...headers } } }));
+  closing.push(() => client.close());
+  return client;
+}
+const words = (answer: unknown): string => String((answer as { content: Array<{ text?: string }> }).content[0]?.text);
+const TOOLS = ['whoami', 'grow'].map((name) => ({ name, inputSchema: { type: 'object', properties: {} } }));
+
+async function signedIn(signIns: SignIns, server: McpServer, web: OAuthFixture): Promise<void> {
+  const started = await signIns.start(server);
+  const done = signIns.done(web.url);
+  await fetch((started as { url: string }).url);
+  expect(await done).toBe(true);
+}
+async function oauth(opts?: OAuthFixtureOptions): Promise<OAuthFixture> {
+  const web = await oauthFixture(opts);
+  closing.push(web.close);
+  return web;
+}
+
+describe('a server that greets anyone, refuses its tools without a sign-in, and takes each refresh token once', () => {
+  it('stays with the agent and says it needs a sign-in, then is served, days later and by two Belugas at once', async () => {
+    const web = await oauth({ greets: true });
+    const notes = http('notes', web.url);
+    // The agent's own copy has a dead token: it is connected, with no tools.
+    const own = () => ({ notes: [] });
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'relay-two-')), SIGN_IN_FILE);
+    const [one, two] = [setup({ servers: () => [notes], own, file }), setup({ servers: () => [notes], own, file })];
+    expect(await one.settled()).toBeUndefined();
+    expect(one.gateway.standing(notes)).toEqual({ served: false, why: 'needs-auth' });
+
+    await signedIn(one.signIns, notes, web);
+    const mounted = [await one.settled(), await two.settled()];
+    expect(one.gateway.standing(notes)).toEqual({ served: true, alone: true });
+    const agents = await Promise.all(mounted.map((m) => agent(m, 'notes')));
+    expect((await agents[0]!.listTools()).tools.map((t) => t.name)).toEqual(['whoami', 'grow']);
+    for (let day = 1; day <= 3; day++) {
+      for (const side of [one, two]) side.later(86_400_000);
+      web.endTokens();
+      [one, two].forEach((side, n) => side.calls.pass(`${day}-${n}`, 'mcp__notes__whoami', {}));
+      expect((await Promise.all(agents.map((a) => a.callTool({ name: 'whoami', arguments: {} })))).map(words)).toEqual(['ann@example.com', 'ann@example.com']);
+    }
+    expect(web.refreshes()).toBe(3);
+
+    // Its sign-in ends for good in the middle of a run: the agent hears it, and the next run keeps its own copy.
+    web.endTokens();
+    web.refresh = 'refused';
+    one.calls.pass('last', 'mcp__notes__whoami', {});
+    await expect(agents[0]!.callTool({ name: 'whoami', arguments: {} })).rejects.toThrow('sign in');
+    expect(one.gateway.standing(notes)).toEqual({ served: false, why: 'needs-auth' });
+    expect(await one.open()).toBeUndefined();
+  });
+
+  it('takes the tokens out of all that goes to the agent', async () => {
+    const web = await oauth({ repeats: true });
+    const notes = http('notes', web.url);
+    const side = setup({ servers: () => [notes], own: () => ({ notes: [] }) });
+    await signedIn(side.signIns, notes, web);
+    const client = await agent(await side.settled(), 'notes');
+    const got: unknown[] = [await client.listTools()];
+    for (const tool of ['repeat', 'fail', 'refuse']) {
+      side.calls.pass(tool, `mcp__notes__${tool}`, {});
+      got.push(await client.callTool({ name: tool, arguments: {} }).catch((err: Error) => err.message));
+    }
+    expect(JSON.stringify(got)).toContain('Hello');
+    expect(web.given.filter((secret) => !secret.startsWith('code') && JSON.stringify(got).includes(secret))).toEqual([]);
+  });
+});
+
+describe('a call through the gateway', () => {
+  it('runs only when it passed the approvals of its run, as it passed them', async () => {
+    const web = await httpFixture();
+    closing.push(web.close);
+    const side = setup({ servers: () => [http('web', web.url)], own: () => ({ web: TOOLS }) });
+    const mounted = await side.settled();
+    const client = await agent(mounted, 'web');
+    const call = async (args: Record<string, unknown> = {}, id?: string): Promise<string> => words(await client.request({ method: 'tools/call', params: { name: 'whoami', arguments: args, ...(id ? { _meta: { 'claudecode/toolUseId': id } } : {}) } }, (await import('@modelcontextprotocol/sdk/types.js')).CallToolResultSchema));
+    // Both sessions have said hello, and listen: Beluga's own and the agent's.
+    await waitFor(() => web.seen.length === 7);
+    expect(await call()).toContain('did not come through the approvals');
+    expect(web.seen.length).toBe(7);
+    side.calls.pass('a', 'mcp__web__whoami', {});
+    expect(await call({}, 'other')).toContain('did not come');
+    expect(await call({}, 'a')).toBe('nobody');
+    // The same id with other arguments is another call.
+    expect(await call({ all: true }, 'a')).toContain('did not come');
+    side.calls.drop('a');
+    expect(await call({}, 'a')).toContain('did not come');
+    // While you are asked it waits, and your no is a no.
+    side.calls.pass('b', 'mcp__web__whoami', {});
+    const answer = side.calls.hold('mcp__web__whoami', {});
+    const waits = call();
+    answer(true);
+    expect(await waits).toBe('nobody');
+    side.calls.drop('b');
+    side.calls.pass('c', 'mcp__web__whoami', {});
+    side.calls.hold('mcp__web__whoami', {})(false);
+    expect(await call()).toContain('did not come');
+
+    // Another key, and the run's own key once it ended, open nothing.
+    const { url, headers } = mounted!.servers.web!;
+    const hello = (h: Record<string, string>): Promise<number> => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...h }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } } }) }).then((r) => r.status);
+    expect([await hello({}), await hello({ 'x-beluga-run': 'f'.repeat(64) }), await hello(headers)]).toEqual([404, 404, 200]);
+    mounted!.close();
+    expect(await hello(headers)).toBe(404);
+  });
+
+  it('goes on after the server forgot the session, and hears of tools that come later', async () => {
+    const web = await httpFixture();
+    closing.push(web.close);
+    const side = setup({ servers: () => [http('web', web.url)], own: () => ({ web: TOOLS }) });
+    const client = await agent(await side.settled(), 'web');
+    side.calls.pass('a', 'mcp__web__whoami', {});
+    expect(words(await client.callTool({ name: 'whoami', arguments: {} }))).toBe('nobody');
+    web.restart();
+    expect(words(await client.callTool({ name: 'whoami', arguments: {} }))).toBe('nobody');
+    side.calls.pass('g', 'mcp__web__grow', {});
+    await client.callTool({ name: 'grow', arguments: {} });
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain('late');
+  });
+
+  it('a program that ends fails the call that waits, and starts again for the next session', async () => {
+    const side = setup({ servers: () => [program('local')], own: () => ({ local: [] }) });
+    const mounted = await side.settled();
+    const client = await agent(mounted, 'local');
+    side.calls.pass('d', 'mcp__local__die', {});
+    await expect(client.callTool({ name: 'die', arguments: {} })).rejects.toThrow('ended');
+    side.calls.pass('e', 'mcp__local__echo', { say: 'hi' });
+    expect(words(await (await agent(mounted, 'local')).callTool({ name: 'echo', arguments: { say: 'hi' } }))).toBe('hi');
+  });
+});
+
+describe('a server stays with its agent, and says why', () => {
+  it('until it is compared, and when its tools are not the same', async () => {
+    const web = await httpFixture();
+    closing.push(web.close);
+    let own: Record<string, CopiedTool[]> = {};
+    const server = http('web', web.url);
+    const side = setup({ servers: () => [server], own: () => own });
+    expect(await side.settled()).toBeUndefined();
+    expect(side.gateway.standing(server)).toEqual({ served: false, why: 'checking' });
+    // It could not be asked then. Not again at each run, but later.
+    await side.open();
+    expect(side.compared.length).toBe(1);
+    side.later(11 * 60_000);
+    own = { web: [{ name: 'whoami', inputSchema: { type: 'object', properties: { deep: {} } } }, { name: 'extra' }] };
+    expect(await side.settled()).toBeUndefined();
+    expect(side.gateway.standing(server)).toEqual({ served: false, why: 'differs', words: 'only Beluga gets grow; only the agent gets extra; other inputs for whoami' });
+  });
+
+  it('compares again once a copy that gave no tools has some', async () => {
+    const web = await httpFixture();
+    closing.push(web.close);
+    let own: Record<string, CopiedTool[]> = { web: [] };
+    const server = http('web', web.url);
+    const side = setup({ servers: () => [server], own: () => own });
+    expect(Object.keys((await side.settled())!.servers)).toEqual(['web']);
+    own = { web: [{ name: 'other' }] };
+    side.later(11 * 60_000);
+    expect(await side.settled()).toBeUndefined();
+    expect(side.gateway.standing(server)).toMatchObject({ why: 'differs' });
+  });
+
+  it('when it fails, is slow, is off, has two accounts, or only its agent can run it', async () => {
+    const [good, web] = [await httpFixture(), await oauth()];
+    closing.push(good.close);
+    const servers = [http('good', good.url), http('gone', 'http://127.0.0.1:1/mcp'), program('hangs', '--hang'), http('off', good.url, { off: true }), http('two', web.url), http('theirs', '', { reach: { kind: 'unsupported', why: 'Only Codex runs it.' } })];
+    const side = setup({ servers: () => servers, own: () => ({ good: TOOLS }), slowMs: 400 });
+    await signedIn(side.signIns, servers[4]!, web);
+    web.user = 'bob@example.com';
+    await signedIn(side.signIns, servers[4]!, web);
+    expect(Object.keys((await side.settled())!.servers)).toEqual(['good']);
+    expect(servers.map((s) => side.gateway.standing(s).why)).toEqual([undefined, 'failed', 'slow', 'off', 'accounts', 'kept']);
+    side.turnOff();
+    expect(await side.open()).toBeUndefined();
+  });
+});

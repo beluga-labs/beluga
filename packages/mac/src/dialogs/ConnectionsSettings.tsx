@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ConnectionRow } from '@beluga/shared/capabilities.js';
+import type { ConnectionRow, Standing } from '@beluga/shared/capabilities.js';
 import { Alert } from '../components/Alert.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Dot, IconButton } from '../components/ui.js';
@@ -22,10 +22,23 @@ const STATUS: Readonly<Record<ConnectionRow['status'], { readonly words: string;
 // agent-wording: claude (which of the two agents has the server, by name)
 const AGENT = { claude: 'Claude', codex: 'Codex' } as const;
 
+/** Why an agent keeps its own copy of a server. */
+const STAYS: Readonly<Record<NonNullable<Standing['why']>, string>> = {
+  off: 'Turned off',
+  kept: 'Only its agent can run it',
+  accounts: 'Beluga has more than one account there. Remove all but one',
+  checking: 'Not compared yet',
+  'needs-auth': 'Beluga needs you to sign in',
+  slow: 'It took too long to start',
+  failed: 'Beluga couldn’t connect',
+  'no-tools': 'It has no tools',
+  differs: 'Beluga gets other tools than the agent',
+};
+
 /**
- * Settings › Experimental › Your own connections: Beluga's own connection to each of your MCP
- * servers, once, whichever agents have it (src/capabilities/own-connections.ts). Sign in, add an
- * account, name it and remove it. The sign-ins can be removed with the experiment off too.
+ * Settings › Experimental › Beluga connects to your MCP servers: Beluga's own connection to each of
+ * your MCP servers, once, whichever agents have it (src/capabilities/own-connections.ts), and which
+ * agent uses it. Sign in, add an account, name it and remove it. The sign-ins can be removed with the experiment off too.
  */
 export function ConnectionsSettings({ on }: { on: boolean }) {
   const { client } = useBeluga();
@@ -132,6 +145,9 @@ function Server({ row, onSignIn, onCancel, onRename, onRemove }: ServerProps) {
             ) : null}
             {` · ${row.denied ? 'Denied in your agent’s settings' : status.words}${tools}`}
             {why ? <div className={x.why}>{why}</div> : null}
+            {row.agents.map((a) => (
+              <div key={`${a.runtime}-${a.why ?? ''}-${a.words ?? ''}`}>{standingWords(a)}</div>
+            ))}
           </>
         }
       >
@@ -155,6 +171,15 @@ function Server({ row, onSignIn, onCancel, onRename, onRemove }: ServerProps) {
       </Row>
     </div>
   );
+}
+
+/** "Claude: through Beluga", or that it uses its own copy, and why. */
+function standingWords(a: ConnectionRow['agents'][number]): string {
+  const agent = AGENT[a.runtime];
+  if (a.served) return a.alone ? `${agent}: through Beluga. Its own copy gives no tools, so there was nothing to compare.` : `${agent}: through Beluga`;
+  const why = a.why ? STAYS[a.why] : '';
+  // A failure's own words stand above already.
+  return `${agent}: its own copy. ${why}${a.words && a.why !== 'failed' ? `: ${a.words}` : ''}`;
 }
 
 /** "Claude and Codex · Yours, in every project": who has it, and where it's set. */

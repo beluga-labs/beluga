@@ -27,9 +27,9 @@ async function openExperimental(page: Page): Promise<Locator> {
   await page.getByRole('navigation', { name: 'Sidebar' }).waitFor();
   await page.keyboard.press('Meta+,');
   const settings = settingsOf(page);
-  await settings.getByRole('combobox', { name: 'Search settings' }).fill('your own connections');
+  await settings.getByRole('combobox', { name: 'Search settings' }).fill('own connections');
   await page.keyboard.press('Enter');
-  return settings.getByRole('switch', { name: 'Your own connections' });
+  return settings.getByRole('switch', { name: 'Beluga connects to your MCP servers' });
 }
 /** The page opens in your browser, the server sends it back to Beluga, and it says so. */
 async function inBrowser(page: Page, press: () => Promise<void>): Promise<void> {
@@ -51,6 +51,10 @@ test('turn it on, sign in, add an account, and turn it off', async ({ page }) =>
   await expect(server(page, 'context7')).toContainText('Claude and Codex');
   await expect(server(page, 'linear')).toContainText('Connected · 3 tools');
   await expect(server(page, 'sentry')).toContainText('wasn’t found');
+  // Which agent goes through Beluga, and why another keeps its own copy.
+  await expect(server(page, 'linear')).toContainText('Claude: through Beluga');
+  await expect(server(page, 'github')).toContainText('Codex: its own copy. Beluga gets other tools than the agent: only the agent gets merge_pull_request');
+  await expect(server(page, 'notes')).toContainText('Claude: its own copy. Beluga needs you to sign in');
 
   await inBrowser(page, () => server(page, 'notes').getByRole('button', { name: 'Sign In…' }).click());
   await expect(server(page, 'notes')).toContainText('ann@example.com · Connected · 2 tools');
