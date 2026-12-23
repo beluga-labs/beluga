@@ -101,7 +101,7 @@ export class TriageService {
   private readonly carried = new Set<string>();
   /** Workspaces archived by themselves since the daemon started: each is tried once, so a refused archive doesn't repeat each minute. */
   private readonly archiving = new Set<string>();
-  /** Chats whose agent asked to settle them when its run ends, by record. Never saved (see settle-asked.ts). */
+  /** Chats whose agent asked to settle them when its run ends, by the record it is for (askedId). Never saved (see settle-asked.ts). */
   private readonly asked = new Map<string, Book & { readonly by: AskingRun }>();
 
   constructor(private readonly deps: TriageServiceDeps) {
@@ -138,7 +138,7 @@ export class TriageService {
     const book = this.bookOf(channel, 'categories', this.deps.members?.guests?.turnOf(channel));
     const refusal = askRefusal(this.state(), book.key, channel, by);
     if (refusal) throw new Error(refusal);
-    this.asked.set(key, { ...book, by });
+    this.asked.set(askedId(book), { ...book, by });
   }
 
   unsettle(channel: string): void {
@@ -325,7 +325,7 @@ export class TriageService {
     const at = action.ts;
     if (action.byAgent) return this.apply(key, { kind: 'agent_text', at }, who);
     if (mine && this.unprompted) return;
-    if (who === undefined) this.asked.delete(key);
+    this.dropAsked(key, who);
     if (mine) return this.apply(key, { kind: 'own_message', at }, who);
     this.apply(key, { kind: self && mentionOf(self.name).test(action.text) ? 'mention' : 'person_message', at }, who);
   }
@@ -357,16 +357,14 @@ export class TriageService {
 
   /** The settle its agent asked for happens when that run ends. Not marked as read: its final answer is news. */
   private settleAsked(action: Extract<Action, { type: 'agent_event' }>): void {
-    const state = this.state();
-    const key = action.channel && triageKey(state, action.channel);
-    const asked = key ? this.asked.get(key) : undefined;
-    if (!key || !asked) return;
-    const then = askedAfter(asked.by, action.requestId, action.event);
-    if (then === 'keep') return;
-    this.asked.delete(key);
-    if (then !== 'end' || !canSettleNow(state, asked.key)) return;
-    // Let out while it ran: nothing of theirs to settle.
-    if (asked.who === undefined || this.recordsOf(asked.who)[asked.key]) this.apply(asked.key, { kind: 'settle', at: this.now(), why: 'you' }, asked.who);
+    if (!action.channel) return;
+    for (const { who, key } of this.booksOf(action.channel)) {
+      const asked = this.asked.get(askedId({ who, key }));
+      const then = asked ? askedAfter(asked.by, action.requestId, action.event) : 'keep';
+      if (then === 'keep') continue;
+      this.dropAsked(key, who);
+      if (then === 'end' && canSettleNow(this.state(), key)) this.apply(key, { kind: 'settle', at: this.now(), why: 'you' }, who);
+    }
   }
 
   /** A hand went up just now: it ends a settle (what was already up doesn't). A snooze waits for its time (BLG-74). */
@@ -537,7 +535,7 @@ export class TriageService {
 
   /** The settle an agent asked for goes when the person it was for puts the chat elsewhere. */
   private dropAsked(key: string, who: Who): void {
-    for (const [at, asked] of this.asked) if (asked.key === key && asked.who === who) this.asked.delete(at);
+    this.asked.delete(askedId({ who, key }));
   }
 
   /** The conversation a record is for: a plan's is its home. */
@@ -698,6 +696,8 @@ export class TriageService {
   private state = (): DomainState => this.deps.store.getState();
   private now = (): number => this.deps.now?.() ?? Date.now();
 }
+
+const askedId = ({ who, key }: Book): string => `${who ?? ''} ${key}`;
 
 const entriesOf = (value: unknown): Array<[string, unknown]> => (typeof value === 'object' && value !== null ? Object.entries(value) : []);
 

@@ -1,5 +1,6 @@
 import type { Sorting } from '../../shared/sorting.js';
 import type { Action, DomainState } from '../store.js';
+import { muteKeys } from './facts.js';
 import { triageKey } from './model.js';
 
 /**
@@ -38,7 +39,8 @@ export function triageInChat(state: DomainState, peer: string, channel: string |
   const theirs = state.guestTriage[peer];
   const key = channel === undefined ? undefined : triageKey(state, channel);
   const alone = key === undefined || theirs?.[key] ? undefined : theirs?.[channel!];
-  return alone ? { ...seen, triage: { ...seen.triage, [key!]: alone } } : seen;
+  // Every record a mute is read from (a plan's home too): the owner's isn't theirs.
+  return alone ? { ...seen, triage: { ...seen.triage, ...Object.fromEntries(muteKeys(state, channel!).map((k) => [k, alone])) } } : seen;
 }
 
 /**

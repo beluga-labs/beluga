@@ -10,7 +10,7 @@ import { TriageService } from '../src/core/triage/service.js';
 import type { Issue } from '../src/core/board/model.js';
 import { normalizeBody } from '../src/core/plans/edit.js';
 import type { Plan } from '../src/core/plans/model.js';
-import { categoryOf } from '../src/core/triage/model.js';
+import { categoryOf, triageKey } from '../src/core/triage/model.js';
 import { NO_SORTING, type Sorting } from '../src/shared/sorting.js';
 import { laterUntil, mutedChat, triageFacts } from '../src/core/triage/facts.js';
 import { encodeFailure } from '../src/shared/run-failure.js';
@@ -943,6 +943,30 @@ describe('on a factory, where members sort their chats differently', () => {
       expect([laterUntil(cats, CH), mutedChat(cats, CH)]).toEqual([NOW + 2 * HOUR, true]);
       expect(store.getState().triage['ws:w2']).toMatchObject({ snoozed: { until: NOW + HOUR } });
       expect(store.getState().triage['ws:w2']?.muted).toBeUndefined();
+
+      // The settle they ask its agent for doesn't hear the chat they can't see.
+      as('cat', () => service.wake(CH));
+      run(store, 'started', 'r1');
+      run(store, 'started', 'r2', 'ws:w2');
+      as('cat', () => service.settleAfterRun(CH, { run: 'r1', turn: 'r1' }));
+      run(store, 'text', 'r2', 'ws:w2');
+      chat(store, 'me', 'go on', { channel: 'ws:w2' });
+      run(store, 'done', 'r1');
+      expect(seen(store, 'cat')?.settled?.why).toBe('you');
+      expect(store.getState().triage['ws:w2']?.settled).toBeUndefined();
+    });
+
+    it('sees only a worktree of a plan: the owner’s mute of the plan is not theirs', () => {
+      const body = normalizeBody({ title: 'P', goal: 'g', milestones: [{ id: 'one', title: 'One', tasks: [{ id: 'a', title: 'A', issueId: 'ia' }] }] });
+      const plan = { id: 'pl', defaultProject: 'p1', perRepo: true, home: 'ws:w2', status: 'active', body, draftRev: 1, autonomy: 'gated', maxParallel: 3, paused: false, testsAt: 'end', runs: {}, activity: [], createdAt: 0, updatedAt: 0 } as Plan;
+      const base = makeStore(false).getState();
+      const store = new Store({ ...base, board: { ...base.board, issues: [{ id: 'ia', key: 'X-1', projectId: 'p1', status: 'in_progress', worktrees: ['w1'] } as unknown as Issue] }, plans: { ...base.plans, plans: [plan] } });
+      people = new Map([['w1', ['bob', 'cat']], ['w2', ['bob']]]);
+      hidden = 'w2';
+      const service = shared(store);
+      as('bob', () => service.mute('ws:w2'));
+      expect(triageKey(store.getState(), CH)).toBe('plan:pl');
+      expect(['bob', 'cat'].map((who) => mutedChat(triageInChat(store.getState(), who, CH), CH))).toEqual([true, false]);
     });
 
     it('becoming the owner keeps how they sorted it', () => {
