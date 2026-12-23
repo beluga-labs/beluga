@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
+import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
+import { withLock, withLockNow } from './file-lock.js';
 
 /**
  * Beluga's own sign-ins to MCP servers, in one file only you can read (~/.beluga/mcp-sign-ins.json).
@@ -29,24 +29,52 @@ export const Account = z.object({
 export type Account = z.infer<typeof Account>;
 const File = z.object({ v: z.literal(1), accounts: z.array(Account) });
 
-export class SignInFile {
-  private list: readonly Account[];
+/** Another Beluga holds the file only to rewrite it: a moment. */
+const EDIT_WAIT_MS = 5_000;
 
-  constructor(private readonly file: string) {
-    this.list = read(file);
-  }
+/** Two Belugas may use the file at once: it's read again when it changed, and each edit is made on what it holds by then. */
+export class SignInFile {
+  private list: readonly Account[] = [];
+  private seen?: string;
+
+  constructor(private readonly file: string) {}
 
   accounts(): readonly Account[] {
+    const now = versionOf(this.file);
+    if (now !== this.seen) {
+      this.list = now === undefined ? [] : read(this.file);
+      this.seen = now;
+    }
     return this.list;
   }
 
-  /** Save atomically, readable only by you. */
-  save(list: readonly Account[]): void {
-    this.list = list;
-    mkdirSync(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ v: 1, accounts: list }, null, 2)}\n`, { mode: 0o600 });
-    renameSync(tmp, this.file);
+  /** Change the accounts, atomically, readable only by you. `change` gets them as they are now. */
+  edit(change: (list: readonly Account[]) => readonly Account[]): void {
+    withLockNow(`${this.file}.lock`, EDIT_WAIT_MS, () => {
+      this.seen = undefined;
+      const before = this.accounts();
+      const after = change(before);
+      if (after === before) return;
+      const tmp = `${this.file}.${process.pid}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify({ v: 1, accounts: after }, null, 2)}\n`, { mode: 0o600 });
+      renameSync(tmp, this.file);
+      this.list = after;
+      this.seen = versionOf(this.file);
+    });
+  }
+
+  /** The only one, in any Beluga, that spends this account's refresh token now. */
+  alone<T>(id: string, waitMs: number, work: () => Promise<T>): Promise<T> {
+    return withLock(`${this.file}.${id}.lock`, waitMs, work);
+  }
+}
+
+function versionOf(file: string): string | undefined {
+  try {
+    const { ino, mtimeNs, size } = statSync(file, { bigint: true });
+    return `${ino} ${mtimeNs} ${size}`;
+  } catch {
+    return undefined;
   }
 }
 

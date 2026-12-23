@@ -100,6 +100,74 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
     expect(f.refreshes()).toBe(2);
   });
 
+  it('two Belugas on one file spend each refresh token once, and both go on', async () => {
+    let now = Date.now();
+    const one = open({}, () => now);
+    await signIn(one.signIns);
+    const two = open({}, () => now);
+    const [a, b] = [as(one.signIns, 0), as(two.signIns, 0)];
+    for (let round = 1; round <= 3; round++) {
+      now += 3_590_000;
+      expect(await Promise.all([whoami(one.connections, a), whoami(two.connections, b), whoami(two.connections, b), whoami(one.connections, a)])).toEqual(Array(4).fill('ann@example.com'));
+      expect(f.refreshes()).toBe(round);
+    }
+    // Days later the one that did not renew it still has a good sign-in.
+    now += 14 * 3_600_000;
+    f.endTokens();
+    expect([await whoami(one.connections, a), await whoami(two.connections, b)]).toEqual(['ann@example.com', 'ann@example.com']);
+    expect(f.refreshes()).toBe(4);
+  });
+
+  it('what one Beluga signs in to, names or removes, the other has at once, and neither writes over the other', async () => {
+    const [one, two] = [open(), open()];
+    await signIn(one.signIns);
+    f.user = 'bob@example.com';
+    await signIn(two.signIns);
+    expect(one.signIns.accounts(f.url).map((x) => x.name)).toEqual(['ann@example.com', 'bob@example.com']);
+    one.signIns.rename(one.signIns.accounts(f.url)[1]!.id, 'Work');
+    two.signIns.remove(two.signIns.accounts(f.url)[0]!.id);
+    expect([one, two].map((x) => x.signIns.accounts(f.url).map((y) => y.name))).toEqual([['Work'], ['Work']]);
+  });
+
+  it('a sign-in made while an old token is refused stays', async () => {
+    const { signIns, connections } = open();
+    await signIn(signIns);
+    const account = as(signIns, 0);
+    f.endTokens();
+    f.refresh = 'refused';
+    let go!: () => void;
+    const until = new Promise<void>((resolve) => (go = resolve));
+    f.hold = { path: '/token', until };
+    const call = whoami(connections, account);
+    await waitFor(() => existsSync(`${file}.${account.account!.id}.lock`));
+    // The page is done by another Beluga: its code goes to the same endpoint once that answers again.
+    const other = open();
+    const started = await other.signIns.start(server(), account.account!.id);
+    const done = other.signIns.done(f.url);
+    await fetch((started as { url: string }).url);
+    f.hold = undefined;
+    await done;
+    go();
+    await call.catch(() => undefined);
+    expect(signIns.accounts(f.url)).toMatchObject([{ expired: false }]);
+    expect(await whoami(connections, account)).toBe('ann@example.com');
+  });
+
+  it('a server that greets anyone and refuses its tools needs a sign-in, and has its tools after it', async () => {
+    await f.close();
+    f = await oauthFixture({ greets: true });
+    const { signIns, connections } = open();
+    await expect(connections.tools(server())).rejects.toMatchObject({ problem: 'needs-auth' });
+    expect(connections.state(server())).toMatchObject({ status: 'needs-auth' });
+    await signIn(signIns);
+    expect((await connections.tools(as(signIns, 0))).map((t) => t.name)).toEqual(['whoami', 'grow']);
+    // Its sign-in ended for good: it says so again.
+    f.endTokens();
+    f.refresh = 'refused';
+    connections.reset(as(signIns, 0));
+    await expect(connections.tools(as(signIns, 0))).rejects.toMatchObject({ problem: 'needs-auth' });
+  });
+
   it('asks for a sign-in again when the server refuses a refresh, and keeps it when the server is only away', async () => {
     const { signIns, connections } = open();
     await signIn(signIns);

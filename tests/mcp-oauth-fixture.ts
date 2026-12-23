@@ -32,6 +32,8 @@ export interface OAuthFixture extends HttpFixture {
 export interface OAuthFixtureOptions {
   /** What a token or a code looks like. */
   readonly secret?: (kind: string) => string;
+  /** It greets a client that isn't signed in, and refuses only the list of its tools (as Granola does). */
+  readonly greets?: boolean;
   /** A careless server: its tools and its refusals repeat every token it gave. */
   readonly repeats?: boolean;
 }
@@ -106,6 +108,13 @@ export async function oauthFixture(opts: OAuthFixtureOptions = {}): Promise<OAut
       return json(200, tokens);
     }
     const user = access.get((req.headers.authorization ?? '').replace('Bearer ', ''));
+    if (!user && opts.greets && req.method === 'POST') {
+      const text = await body();
+      const { id, method } = JSON.parse(text) as { id?: number; method?: string };
+      if (method === 'initialize') return json(200, { jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'greeter', version: '1' } } });
+      if (id === undefined) return (res.writeHead(202).end(), true);
+      return json(401, { message: 'Unauthorized' });
+    }
     if (!user) {
       res.writeHead(401, { 'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="read"` }).end(opts.repeats ? `No: ${tokens().join(' ')}` : undefined);
       return true;

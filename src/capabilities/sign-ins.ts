@@ -128,7 +128,7 @@ export class SignIns {
     const clean = name.trim().replace(/\s+/g, ' ').slice(0, NAME_MAX);
     if (!clean) return false;
     const found = this.file.accounts().some((a) => a.id === id);
-    if (found) this.file.save(this.file.accounts().map((a) => (a.id === id ? { ...a, name: clean } : a)));
+    if (found) this.file.edit((all) => all.map((a) => (a.id === id ? { ...a, name: clean } : a)));
     return found;
   }
 
@@ -137,7 +137,7 @@ export class SignIns {
     const account = this.file.accounts().find((a) => a.id === id);
     if (!account) return false;
     for (const w of [...this.waiting.values()]) if (w.account === id) w.stop(new Canceled());
-    this.file.save(this.file.accounts().filter((a) => a.id !== id));
+    this.file.edit((all) => all.filter((a) => a.id !== id));
     this.changed(account.url);
     return true;
   }
@@ -145,7 +145,7 @@ export class SignIns {
   removeAll(): void {
     this.close();
     const urls = new Set(this.file.accounts().map((a) => a.url));
-    this.file.save([]);
+    this.file.edit((all) => (all.length ? [] : all));
     for (const url of urls) this.changed(url);
   }
 
@@ -246,20 +246,21 @@ export class SignIns {
     if (!client || !given || !discovery) throw new Error('The server gave no token.');
     // Who signed in is all that the OpenID token is for.
     const { id_token: who, ...tokens } = given;
-    const all = this.file.accounts();
-    const old = all.find((a) => a.id === again && a.url === url);
-    const account: Account = {
-      id: old?.id ?? randomUUID(),
-      url,
-      name: old?.name ?? freeName(emailIn(who) ?? 'Account', all.filter((a) => a.url === url).map((a) => a.name)),
-      client,
-      tokens,
-      ...this.ends(tokens),
-      issuer: { url: discovery.authorizationServerUrl, ...(discovery.authorizationServerMetadata ? { metadata: discovery.authorizationServerMetadata } : {}), ...(discovery.resourceMetadata ? { resource: discovery.resourceMetadata.resource } : {}) },
-      added: old?.added ?? this.now(),
-    };
-    this.remember(account);
-    this.file.save(old ? all.map((a) => (a === old ? account : a)) : [...all, account]);
+    this.file.edit((all) => {
+      const old = all.find((a) => a.id === again && a.url === url);
+      const account: Account = {
+        id: old?.id ?? randomUUID(),
+        url,
+        name: old?.name ?? freeName(emailIn(who) ?? 'Account', all.filter((a) => a.url === url).map((a) => a.name)),
+        client,
+        tokens,
+        ...this.ends(tokens),
+        issuer: { url: discovery.authorizationServerUrl, ...(discovery.authorizationServerMetadata ? { metadata: discovery.authorizationServerMetadata } : {}), ...(discovery.resourceMetadata ? { resource: discovery.resourceMetadata.resource } : {}) },
+        added: old?.added ?? this.now(),
+      };
+      this.remember(account);
+      return old ? all.map((a) => (a === old ? account : a)) : [...all, account];
+    });
   }
 
   /** The account with a token good for a request, refreshed first when it's about to end. */
@@ -272,11 +273,11 @@ export class SignIns {
     return next;
   }
 
-  /** One refresh at a time per account: servers end a sign-in whose old refresh token comes twice. */
+  /** One refresh at a time per account, also with another Beluga on this computer: servers end a sign-in whose old refresh token comes twice. */
   private refresh(id: string, spent: string | undefined): Promise<Account | undefined> {
     const going = this.refreshing.get(id);
     if (going) return going;
-    const work = this.renew(id, spent).finally(() => this.refreshing.delete(id));
+    const work = this.file.alone(id, this.times.requestMs * 2, () => this.renew(id, spent)).finally(() => this.refreshing.delete(id));
     this.refreshing.set(id, work);
     return work;
   }
@@ -284,12 +285,18 @@ export class SignIns {
   private async renew(id: string, spent: string | undefined): Promise<Account | undefined> {
     const account = this.file.accounts().find((a) => a.id === id);
     if (!account?.tokens) return undefined;
-    // Another request already renewed it.
+    // Another request, or another Beluga, already renewed it.
     if (account.tokens.access_token !== spent) return account;
     this.remember(account);
-    const refused = (): undefined => {
-      this.change(id, ({ tokens: _gone, expiresAt: _end, ...rest }) => rest);
-      return undefined;
+    // Signed in again, or removed, while the server answered: that stays as it is.
+    const change = (edit: (a: Account) => Account): Account | undefined => {
+      this.file.edit((all) => (all.some((a) => a.id === id && a.tokens?.access_token === spent) ? all.map((a) => (a.id === id ? edit(a) : a)) : all));
+      return this.file.accounts().find((a) => a.id === id && a.tokens);
+    };
+    const refused = (): Account | undefined => {
+      const now = change(({ tokens: _gone, expiresAt: _end, ...rest }) => rest);
+      if (!now) this.changed(account.url);
+      return now;
     };
     if (!account.tokens.refresh_token) return refused();
     try {
@@ -300,13 +307,8 @@ export class SignIns {
         ...(account.issuer.resource ? { resource: account.issuer.resource } : {}),
         fetchFn: this.fetchWithin(FOR_SECRETS),
       });
-      const { expiresAt: _end, ...rest } = account;
-      const next: Account = { ...rest, tokens, ...this.ends(tokens) };
-      this.remember(next);
-      // Removed while the server answered: it stays removed.
-      if (!this.file.accounts().some((a) => a.id === id)) return undefined;
-      this.file.save(this.file.accounts().map((a) => (a.id === id ? { ...next, name: a.name } : a)));
-      return next;
+      this.remember({ ...account, tokens });
+      return change(({ expiresAt: _end, ...rest }) => ({ ...rest, tokens, ...this.ends(tokens) }));
     } catch (err) {
       if (err instanceof InvalidGrantError || err instanceof InvalidClientError || err instanceof UnauthorizedClientError) return refused();
       // The server is away: the sign-in may still be good.
@@ -316,14 +318,6 @@ export class SignIns {
 
   private ends(tokens: OAuthTokens): { expiresAt?: number } {
     return tokens.expires_in ? { expiresAt: this.now() + tokens.expires_in * 1_000 } : {};
-  }
-
-  private change(id: string, edit: (a: Account) => Account): boolean {
-    const account = this.file.accounts().find((a) => a.id === id);
-    if (!account) return false;
-    this.file.save(this.file.accounts().map((a) => (a === account ? edit(a) : a)));
-    this.changed(account.url);
-    return true;
   }
 
   private fetchWithin(rules: FetchRules, signal?: AbortSignal): FetchLike {
