@@ -6,8 +6,7 @@ import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { insertText } from '../chat/paste-paths.js';
 import { inApp } from './boot.js';
 import { getPrefs, setPrefs, usePrefs, type UiPrefs } from './prefs.js';
-import { joinHead } from '@beluga/shared/voice-join.js';
-import { FRAME, joinPhrases, PhraseCutter, PHRASE_RATE, promptFrom, Resampler } from '@beluga/shared/voice-phrases.js';
+import { joinPhrases, PhraseCutter, PHRASE_RATE, promptFrom, Resampler } from '@beluga/shared/voice-phrases.js';
 import { accelLabel, cleanWords, DICTATION_MAX_SECONDS, dictationAudio, HOLD_MS, matchesAccel, parseAccel, spoken, wavFromFloats } from './dictation-model.js';
 import { isRecording } from './shortcuts.js';
 import { microphoneSettings, thisComputer } from './os-words.js';
@@ -20,9 +19,9 @@ import { microphoneSettings, thisComputer } from './os-words.js';
  * in at the cursor of the box you were in, to read over; or, with Send right away, they're sent.
  *
  * Signed in to Claude, Claude Code's own dictation writes it down instead (src/agent/claude-voice.ts).
- * It opens the microphone itself, a moment after the window did. The window records from the click:
- * words said before Claude listened are written down by the computer's own model and joined to
- * Claude's (shared/voice-join.ts), and when Claude hears nothing or fails, that model writes down all.
+ * It opens the microphone itself, so one Claude is kept open and ready for you: it
+ * listens a tenth of a second after the click, and "listening" shows only once it does. The window
+ * records too: when Claude can't, or hears nothing, the computer's own model writes down all of it.
  *
  * The shortcut: hold it and talk, let go to write it in; or tap it, talk, then ↩ (or the shortcut
  * again). ⌘↩ writes it in and sends it whatever the setting; esc throws it away. "From any app"
@@ -136,6 +135,7 @@ async function modelReady(model: VoiceModelId): Promise<boolean> {
   let v = (await api.voice.models()) as VoiceMacView;
   const here = (x: VoiceMacView) => x.models.find((m) => m.model === model);
   if (here(v)?.ready) return true;
+  set({ kind: 'getting', model, progress: 0 });
   v = (await api.voice.prepare(model)) as VoiceMacView;
   for (;;) {
     const m = here(v);
@@ -175,8 +175,6 @@ let rec: Recording | undefined;
 /** The recording at 16 kHz (two minutes and a little), and how much of it there is. */
 let samples = new Float32Array(0);
 let heard = 0;
-/** Where you first spoke. */
-let spokeAt: number | undefined;
 let cutter: PhraseCutter | undefined;
 /** Phrases are written down one after another; `run` counts recordings, so a cancelled one's answers are dropped. */
 let queue: Promise<void> = Promise.resolve();
@@ -189,14 +187,11 @@ let keyDownAt: number | undefined;
 let writer: 'opening' | 'claude' | 'local' = 'local';
 /** The phrases cut while it isn't the computer's own model: for when it has to after all. */
 let held: Array<{ readonly from: number; readonly to: number }> = [];
-/** Claude listening now: its id, where in the recording it surely listened, and asking for its words. */
-let claude: { readonly id: string; readonly from: number; readonly ask: () => void } | undefined;
-/** What you said before Claude listened, written down by the computer's own model ('' while it's coming). */
-let head: { text: string; readonly done: Promise<void> } | undefined;
+/** Claude listening now: its id, and asking for its words. */
+let claude: { readonly id: string; readonly ask: () => void } | undefined;
 
 const WORDS_EVERY_MS = 250;
-/** This much after Claude began goes into the head too: the words both have join the two. */
-const HEAD_OVERLAP = PHRASE_RATE * 2;
+const KEEP_READY_MS = 4 * 60_000;
 
 const phrasesNow = (): readonly Phrase[] => phrases;
 function showPhrases(): void {
@@ -269,7 +264,7 @@ function claudeLanguage(): ClaudeLanguage | undefined {
   return inApp() && triesClaude(its) ? (claudeVoiceLanguage(its.language, its.locale) as ClaudeLanguage) : undefined;
 }
 
-/** You're about to speak (pointing at the microphone): Claude opens, not listening, so it starts at once. */
+/** You may speak soon (pointing at the microphone, or you speak to Beluga often): Claude opens, not listening, so it starts at once. */
 export function warmDictation(): void {
   const language = claudeLanguage();
   if (language && client && state.kind === 'off') void client.api.voice.claudeWarm(language).catch(() => undefined);
@@ -286,8 +281,7 @@ function followClaude(id: string): void {
     void (client!.api.voice.claudeWords(id) as Promise<{ text: string; listening: boolean }>).then(
       (w) => {
         if (mine !== run || state.kind !== 'listening' || writer !== 'claude') return;
-        const text = head?.text ? (joinHead(head.text, w.text) ?? w.text) : w.text;
-        if (text) phrases = [{ id: 0, status: 'done', text, live: true }];
+        if (w.text) phrases = [{ id: 0, status: 'done', text: w.text, live: true }];
         showPhrases();
         // It stopped by itself (a minute of silence): what it has goes in. With nothing heard, go on:
         // the recording here is written down at the end.
@@ -297,34 +291,16 @@ function followClaude(id: string): void {
     );
   };
   writer = 'claude';
-  claude = { id, from: heard, ask };
+  claude = { id, ask };
 }
 
-/** You spoke before Claude listened: that part by the computer's own model, once enough of it is there. */
-function writeHead(end: number): void {
-  const its: { text: string; done: Promise<void> } = { text: '', done: Promise.resolve() };
+/** Stopped: Claude's words. False: it has none. */
+async function claudeWrites(id: string): Promise<boolean> {
   const mine = run;
-  its.done = transcribePart(0, end).then(
-    (t) => {
-      if (mine === run) its.text = t;
-    },
-    () => undefined,
-  );
-  head = its;
-}
-
-/** Stopped: Claude's words, with the first ones before them. False: it has none, or they don't join. */
-async function claudeWrites(c: NonNullable<typeof claude>): Promise<boolean> {
-  const mine = run;
-  const spokeFirst = spokeAt !== undefined && spokeAt < c.from;
-  if (spokeFirst && !head && localReady) writeHead(heard);
-  const text = await (client!.api.voice.claudeStop(c.id) as Promise<{ text: string }>).then((r) => cleanWords(r.text), () => '');
-  await head?.done;
+  const text = await (client!.api.voice.claudeStop(id) as Promise<{ text: string }>).then((r) => cleanWords(r.text), () => '');
   if (mine !== run) return true;
   if (!text) return false;
-  const whole = spokeFirst && localReady ? joinHead(head?.text ?? '', text) : text;
-  if (!whole) return false;
-  phrases = [{ id: 0, status: 'done', text: whole }];
+  phrases = [{ id: 0, status: 'done', text }];
   showPhrases();
   return true;
 }
@@ -337,9 +313,6 @@ function sayOnce(): void {
 }
 
 /* ---------- Start, stop ---------- */
-
-/** The computer's own model is here (it can write down the first words, or everything). */
-let localReady = false;
 
 async function openMicrophone(mine: number): Promise<boolean> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: dictationAudio(getPrefs().voiceMic) });
@@ -354,10 +327,7 @@ async function openMicrophone(mine: number): Promise<boolean> {
   const node = ctx.createScriptProcessor(1024, 1, 1);
   const resample = new Resampler(ctx.sampleRate);
   const c = (cutter = new PhraseCutter());
-  let frames = 0;
   c.onFrame = (level, speaking) => {
-    frames++;
-    if (speaking) spokeAt ??= Math.max(0, (frames - 2) * FRAME);
     wave.push({ level, speaking, at: performance.now() });
     if (wave.length > WAVE_KEEP) wave = wave.slice(-WAVE_KEEP);
   };
@@ -367,9 +337,7 @@ async function openMicrophone(mine: number): Promise<boolean> {
     samples.set(at16.subarray(0, room), heard);
     heard += room;
     for (const cut of c.push(at16.subarray(0, room))) phraseCut(cut);
-    if (!claude) return;
-    claude.ask();
-    if (!head && localReady && spokeAt !== undefined && spokeAt < claude.from && heard >= claude.from + HEAD_OVERLAP) writeHead(heard);
+    claude?.ask();
   };
   source.connect(node);
   node.connect(ctx.destination);
@@ -389,32 +357,20 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?
   phrases = [];
   held = [];
   wave = [];
-  head = undefined;
   claude = undefined;
-  spokeAt = undefined;
-  localReady = false;
   heard = 0;
   samples = new Float32Array(PHRASE_RATE * (DICTATION_MAX_SECONDS + 2));
   writer = 'opening';
   set({ kind: 'getting', model, progress: 0 });
 
-  // All at once: the microphone (it records from here), whether the computer's own model is here, and Claude.
+  // Both at once: the microphone here, and Claude's.
   const mic = openMicrophone(mine);
   const listen = (): void => {
-    if (mine === run && state.kind === 'getting' && rec) set({ kind: 'listening', since: Date.now() - Math.round((heard / PHRASE_RATE) * 1000), phrases: phrasesNow() });
+    if (mine === run && state.kind === 'getting' && rec) set({ kind: 'listening', since: Date.now(), phrases: phrasesNow() });
   };
   const beluga = async (): Promise<void> => {
     if (reach) client = await reach;
     const api = client!.api;
-    const here = (api.voice.models() as Promise<VoiceMacView>).then(
-      async (v) => {
-        if (mine !== run) return;
-        localReady = v.models.some((m) => m.model === model && m.ready);
-        // It can write down whatever comes from here on, so say it listens. Else wait for Claude.
-        if (localReady && (await mic)) listen();
-      },
-      () => undefined,
-    );
     const id = language ? await (api.voice.claudeStart(language) as Promise<{ id: string }>).then((r) => r.id, () => undefined) : undefined;
     // Esc, or stopped already, while Claude opened: its microphone closes.
     if (mine !== run || writer !== 'opening') {
@@ -427,9 +383,7 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?
       sayOnce();
       return listen();
     }
-    await here;
-    if (!localReady && !(await modelReady(model))) return;
-    localReady = true;
+    if (!(await modelReady(model))) return;
     if (!(await mic) || mine !== run || writer !== 'opening') return;
     localWrites();
     listen();
@@ -466,15 +420,12 @@ export async function finishDictation(opts: { send?: boolean } = {}): Promise<vo
   if (writer !== 'local') {
     const c = claude;
     claude = undefined;
-    // Stopped before Claude listened: all of it is in the recording here.
-    if (!c) void client.api.voice.claudeCancel().catch(() => undefined);
-    if (!c || !(await claudeWrites(c))) {
+    if (!c || !(await claudeWrites(c.id))) {
       if (mine !== run) return;
-      if (held.length && !localReady) {
-        const model = voiceModelOf(getPrefs());
-        set({ kind: 'getting', model, progress: 0 });
+      // Nothing from Claude, though you spoke: the recording here, by the computer's own model (it may come first).
+      if (held.length) {
         try {
-          if (!(await modelReady(model)) || mine !== run) return;
+          if (!(await modelReady(voiceModelOf(getPrefs()))) || mine !== run) return;
         } catch (e) {
           if (mine === run) set({ kind: 'off', error: `Couldn’t write that down: ${errorText(e)}` });
           return;
@@ -510,7 +461,6 @@ export function cancelDictation(): void {
   if (state.kind !== 'off' && writer !== 'local') void client?.api.voice.claudeCancel().catch(() => undefined);
   run++;
   claude = undefined;
-  head = undefined;
   held = [];
   writer = 'local';
   cutter = undefined;
@@ -648,6 +598,16 @@ export function useDictationSetup(c: SocketClient): void {
       off?.();
     };
   }, [global, prefs.voicePill, prefs.voiceShortcut]);
+
+  // One Claude stays ready while you use it to speak (it holds about 180 MB): said again now and then,
+  // so it goes by itself once Beluga's window has.
+  const ready = inApp() && (prefs.voiceClaudeTold || global);
+  useEffect(() => {
+    if (!ready) return;
+    warmDictation();
+    const t = setInterval(warmDictation, KEEP_READY_MS);
+    return () => clearInterval(t);
+  }, [ready, prefs.voiceModel, prefs.voiceMic, prefs.voiceLanguage]);
 
   // Errors fade after a while.
   useEffect(() => {

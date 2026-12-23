@@ -25,7 +25,7 @@ export const VOICE_API = {
   // Claude Code's own dictation (src/agent/claude-voice.ts), on the computer whose microphone it is:
   // whether it can → { available, why? }.
   'voice.claude': { args: z.tuple([]) },
-  // You may speak soon (the pointer is on the microphone): have it opened, not listening.
+  // Have one opened and ready, not listening (asked again now and then to keep it).
   'voice.claudeWarm': { args: z.tuple([z.enum(CLAUDE_VOICE_LANGUAGES)]) },
   // Listening from when it answers → { id }. It fails when it can't: the computer's own model does it then.
   'voice.claudeStart': { args: z.tuple([z.enum(CLAUDE_VOICE_LANGUAGES)]) },

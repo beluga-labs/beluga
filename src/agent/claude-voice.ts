@@ -20,9 +20,9 @@ import { shellQuote } from './terminal-hook.js';
  * UserPromptSubmit hook keeps the words in a file and blocks the prompt, so no model ever runs.
  * The screen is read only for the words so far, and for whether it's recording.
  *
- * One process per dictation. After one (or when the window says you're about to speak) the next
- * waits, opened but not listening, so it starts in a moment: only Space opens the microphone. It
- * goes when it wasn't used for a while. A window that stops asking for the words (closed, crashed)
+ * One process per dictation, and the next one ready behind it: opened but not listening, so it
+ * listens 0.1 s after you ask (0.5 to 1.5 s without it). Only Space opens the microphone. It goes when
+ * no window has asked for it for a while. A window that stops asking for the words (closed, crashed)
  * ends the one that listens.
  */
 
@@ -43,9 +43,10 @@ const WINDOW_GONE_MS = 8_000;
 /** After it couldn't start, the computer's own model is used at once for this long. */
 const REST_MS = 10 * 60_000;
 const STATUS_MS = 60_000;
-/** One waits this long for the next time you speak, after one, and when you only pointed at the microphone (it holds about 450 MB). */
-const WAITS_MS = 3 * 60_000;
-const POINTED_MS = 60_000;
+/** The one ready goes this long after a window last asked for it (they ask every 4 minutes while you use it). */
+const WAITS_MS = 10 * 60_000;
+/** One this old is opened again, so it has your sign-in and settings of now. */
+const OLD_MS = 60 * 60_000;
 /** Told to end, Claude Code takes a while: ended for it after this long, so it can't keep the microphone. */
 const ENDS_MS = 300;
 
@@ -116,6 +117,7 @@ const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)
 
 /** One dictation: its own Claude Code, from Space to its words. */
 class Dictation {
+  readonly since = Date.now();
   readonly id = randomBytes(9).toString('base64url');
   private readonly out: string;
   private readonly pty: PtyProcess;
@@ -297,19 +299,19 @@ export class ClaudeVoice {
     this.next = undefined;
     if (!n) return undefined;
     clearTimeout(n.timer);
-    if (n.d.language === language && n.d.alive) return n.d;
+    if (n.d.language === language && n.d.alive && Date.now() - n.d.since < OLD_MS) return n.d;
     n.d.close();
     return undefined;
   }
 
   /** You may speak soon: have one waiting, its microphone closed. Never throws; asked again, it waits longer. */
-  async warm(language: string, waits = POINTED_MS): Promise<void> {
+  async warm(language: string): Promise<void> {
     if (!(await this.status()).available) return;
     const d = this.takeNext(language) ?? new Dictation(this.dirOf(), language);
     const timer = setTimeout(() => {
       if (this.next?.d === d) this.next = undefined;
       d.close();
-    }, waits);
+    }, WAITS_MS);
     timer.unref?.();
     this.next = { d, timer };
   }
@@ -322,15 +324,18 @@ export class ClaudeVoice {
     const d = this.now?.id === id ? this.now : undefined;
     if (!d) return { text: '' };
     const text = await d.stop();
-    void this.warm(d.language, WAITS_MS).catch(() => undefined);
+    void this.warm(d.language).catch(() => undefined);
     return { text };
   }
 
   /** Throw it away, also one still opening. */
   cancel(): void {
     this.turn++;
-    this.now?.close();
+    const d = this.now;
     this.now = undefined;
+    if (!d || d.closed) return;
+    d.close();
+    void this.warm(d.language).catch(() => undefined);
   }
 }
 
