@@ -7,7 +7,7 @@ import { CallToolResultSchema, ErrorCode, McpError, ToolListChangedNotificationS
 import { hasOwnKey, type McpServer, type Reach, secretsOf } from '../domain/server.js';
 import { type LinkEvents, type OpenLink, ServerError, type ServerLink, type ServerTool, type ToolAnswer } from '../ports/server-link.js';
 import { withoutKnown, withoutSecrets } from '../domain/words.js';
-import { type LostAnswers, RESUMES, watchRequests, watchSession } from './answer-streams.js';
+import { type LostAnswers, watchRequests, watchSession } from './answer-streams.js';
 import { carefulFetch } from './careful-fetch.js';
 import { StdioTransport } from './stdio-transport.js';
 
@@ -135,7 +135,7 @@ function transportFor(server: McpServer, opts: McpLinkOptions, lost?: LostAnswer
   const requestInit = { headers: { ...reach.headers } };
   const fetch = opts.fetchFor?.(server) ?? carefulFetch({ own: Object.keys(reach.headers) });
   if (reach.kind === 'sse') return new SSEClientTransport(new URL(reach.url), { requestInit, fetch: lost ? watchSession(fetch, lost) : fetch });
-  return new StreamableHTTPClientTransport(new URL(reach.url), { requestInit, fetch: lost ? watchRequests(fetch, lost) : fetch, reconnectionOptions: RESUMES });
+  return new StreamableHTTPClientTransport(new URL(reach.url), { requestInit, fetch: lost ? watchRequests(fetch, lost) : fetch });
 }
 
 function processEnv(reach: Extract<Reach, { kind: 'stdio' }>, vars: Readonly<Record<string, string | undefined>>): Record<string, string> {

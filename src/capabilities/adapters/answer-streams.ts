@@ -1,11 +1,11 @@
-import type { StreamableHTTPReconnectionOptions } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { isJSONRPCErrorResponse, isJSONRPCRequest, isJSONRPCResultResponse, type RequestId } from '@modelcontextprotocol/sdk/types.js';
-import { createParser } from 'eventsource-parser';
+import { createParser, type EventSourceMessage } from 'eventsource-parser';
 
 /**
- * Tells which requests can't be answered any more, because the stream that would bring the answer
- * ended. The SDK's transports say nothing then: whoever asked would wait without an end.
+ * Every request gets its answer, or word that none comes. The SDK's transports say nothing when a
+ * stream ends before the answer that it was for, and whoever asked would wait without an end.
  */
 
 export interface LostAnswers {
@@ -15,100 +15,129 @@ export interface LostAnswers {
   readonly dropped: () => void;
 }
 
-/** How the SDK asks for the rest of a stream. Said here, as its last try is when the answer is lost. */
-export const RESUMES: StreamableHTTPReconnectionOptions = { initialReconnectionDelay: 1_000, maxReconnectionDelay: 30_000, reconnectionDelayGrowFactor: 1.5, maxRetries: 2 };
+/** A stream that ended early is asked for again this often, unless it brings something new in between. */
+const TRIES = 2;
+/** Before the first try, where the server names no time of its own. The next one waits longer. */
+const WAIT_MS = 1_000;
+const WAIT_MAX_MS = 30_000;
 
-/** Streamable HTTP: each request has a stream of its own, and the server may let it go on in another one, from its last event. */
+/**
+ * Streamable HTTP: each request has a response of its own. When its stream ends early the server may
+ * have the rest, from the last event on (Last-Event-ID). It is asked for here, so that the SDK sees
+ * one stream with no event ids, and nothing to resume by itself.
+ */
 export function watchRequests(base: FetchLike, { lost }: Pick<LostAnswers, 'lost'>): FetchLike {
-  /** Requests whose stream ended and may go on, by its last event. */
-  const paused = new Map<string, { readonly id: RequestId; failed: number }>();
-  let closing: AbortSignal | null | undefined;
-  const giveUp = (event: string): void => {
-    const { id } = paused.get(event)!;
-    paused.delete(event);
-    lost(id);
-  };
-  const follow = (res: Response, id: RequestId): Response => {
-    let last: string | undefined;
-    let answered = false;
-    return watched(res, (event) => {
-      last = event.id || last;
-      answered ||= answers(event.data) === id;
-    }, () => {
-      if (answered) return;
-      if (last === undefined || closing?.aborted) return lost(id);
-      paused.set(last, { id, failed: 0 });
-    });
-  };
   return async (url, init) => {
-    if (init?.signal && init.signal !== closing) {
-      closing = init.signal;
-      // Closed, the transport asks for no more streams.
-      closing.addEventListener('abort', () => [...paused.keys()].forEach(giveUp), { once: true });
-    }
     const id = init?.method === 'POST' ? asks(init.body) : undefined;
-    if (id !== undefined) {
-      const res = await base(url, init);
-      return isStream(res) ? follow(res, id) : res;
-    }
-    const event = init?.method === 'GET' ? new Headers(init.headers).get('last-event-id') : null;
-    const was = event === null ? undefined : paused.get(event);
-    if (event === null || !was) return base(url, init);
-    let res: Response | undefined;
-    try {
-      res = await base(url, init);
-      if (!isStream(res)) return res;
-      paused.delete(event);
-      return follow(res, was.id);
-    } finally {
-      // 405: it has no such streams, and the SDK doesn't ask again.
-      if (paused.has(event) && (res?.status === 405 || ++was.failed >= RESUMES.maxRetries)) giveUp(event);
-    }
+    const res = await base(url, init);
+    // Refused: the SDK says so itself.
+    if (id === undefined || !res.ok) return res;
+    if (isStream(res)) return streamed(res, whole(res, id, rest(base, url, init!), init?.signal ?? undefined, lost));
+    const text = await res.text();
+    if (![parsed(text)].flat().some((msg) => answers(msg) === id)) lost(id);
+    return new Response(text || null, res);
   };
 }
 
 /** The older HTTP+SSE: one stream brings every answer. A new one is a new session, which knows nothing of what was asked. */
 export function watchSession(base: FetchLike, { lost, dropped }: LostAnswers): FetchLike {
   const waiting = new Set<RequestId>();
+  async function* events(res: Response): AsyncGenerator<EventSourceMessage> {
+    try {
+      for await (const event of eventsOf(res)) {
+        waiting.delete(answered(event)!);
+        yield event;
+      }
+    } finally {
+      dropped();
+      for (const id of waiting) lost(id);
+      waiting.clear();
+    }
+  }
   return async (url, init) => {
     const id = init?.method === 'POST' ? asks(init.body) : undefined;
     if (id !== undefined) waiting.add(id);
     const res = await base(url, init);
-    if (init?.method === 'POST' || !isStream(res)) return res;
-    return watched(res, ({ data }) => void waiting.delete(answers(data)!), () => {
-      dropped();
-      for (const one of waiting) lost(one);
-      waiting.clear();
-    });
+    return init?.method !== 'POST' && isStream(res) ? streamed(res, events(res)) : res;
   };
 }
 
-/** The same answer, with every event of its stream seen before it goes on, and its end, however it ends. */
-function watched(res: Response, seen: (event: { readonly id?: string; readonly data: string }) => void, over: () => void): Response {
-  const reader = res.body!.getReader();
+/** The events of the stream and of those that go on with it, until one brings the answer. */
+async function* whole(first: Response, id: RequestId, next: (last: string) => Promise<Response>, signal: AbortSignal | undefined, lost: (id: RequestId) => void): AsyncGenerator<EventSourceMessage> {
+  let done = false;
+  let last: string | undefined;
+  let tried = 0;
+  let wait = WAIT_MS;
+  try {
+    for (let res: Response | undefined = first; ; ) {
+      if (res) {
+        for await (const event of eventsOf(res, (ms) => (wait = ms))) {
+          if (event.id && event.id !== last) [last, tried] = [event.id, 0];
+          done ||= answered(event) === id;
+          yield event;
+        }
+      }
+      if (done || last === undefined || tried === TRIES) return;
+      await sleep(Math.min(wait * 1.5 ** tried++, WAIT_MAX_MS), undefined, { signal });
+      res = await next(last).catch(() => undefined);
+      // It has no such streams.
+      if (res?.status === 405) return;
+      if (res && !isStream(res)) {
+        await res.body?.cancel().catch(() => undefined);
+        res = undefined;
+      }
+    }
+  } catch (err) {
+    // Closed while it waited.
+    if (!signal?.aborted) throw err;
+  } finally {
+    if (!done) lost(id);
+  }
+}
+
+/** Asks for what comes after an event, with the headers of the request itself. */
+function rest(base: FetchLike, url: string | URL, { headers: sent, signal }: RequestInit): (last: string) => Promise<Response> {
+  return (last) => {
+    const headers = new Headers(sent);
+    headers.delete('content-type');
+    headers.set('accept', 'text/event-stream');
+    headers.set('last-event-id', last);
+    return base(url, { method: 'GET', headers, signal });
+  };
+}
+
+/** Until the stream ends. A dropped connection is an end like any other. */
+async function* eventsOf(res: Response, retry?: (ms: number) => void): AsyncGenerator<EventSourceMessage> {
+  const got: EventSourceMessage[] = [];
+  const parser = createParser({ onEvent: (event) => void got.push(event), onRetry: retry });
   const text = new TextDecoder();
-  const parser = createParser({ onEvent: seen });
+  const reader = res.body!.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+      if (done || !value) return;
+      parser.feed(text.decode(value, { stream: true }));
+      yield* got.splice(0);
+    }
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+}
+
+function streamed(res: Response, events: AsyncGenerator<EventSourceMessage>): Response {
+  const encoder = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({
     async pull(out) {
-      try {
-        const { done, value } = await reader.read();
-        if (!done) {
-          parser.feed(text.decode(value, { stream: true }));
-          return out.enqueue(value);
-        }
-        out.close();
-      } catch (err) {
-        out.error(err);
-      }
-      over();
+      const { done, value } = await events.next();
+      if (done) return out.close();
+      const lines = value.data.split('\n').map((line) => `data: ${line}\n`);
+      out.enqueue(encoder.encode(`${value.event ? `event: ${value.event}\n` : ''}${lines.join('')}\n`));
     },
-    cancel(why) {
-      over();
-      return reader.cancel(why);
+    async cancel() {
+      await events.return(undefined);
     },
   });
-  // Not a new Response: that one forgets its address.
-  return Object.defineProperty(res, 'body', { value: body });
+  return new Response(body, res);
 }
 
 const isStream = (res: Response): boolean => res.ok && res.body !== null && /^\s*text\/event-stream\s*(;|$)/i.test(res.headers.get('content-type') ?? '');
@@ -119,11 +148,9 @@ function asks(body: RequestInit['body']): RequestId | undefined {
   return isJSONRPCRequest(msg) ? msg.id : undefined;
 }
 
-/** The id of the request that this answers. */
-function answers(data: string): RequestId | undefined {
-  const msg = parsed(data);
-  return isJSONRPCResultResponse(msg) || isJSONRPCErrorResponse(msg) ? msg.id : undefined;
-}
+/** The id of the request that an event answers. One with another name isn't read as a message. */
+const answered = ({ event, data }: EventSourceMessage): RequestId | undefined => (!event || event === 'message' ? answers(parsed(data)) : undefined);
+const answers = (msg: unknown): RequestId | undefined => (isJSONRPCResultResponse(msg) || isJSONRPCErrorResponse(msg) ? msg.id : undefined);
 
 function parsed(text: string): unknown {
   try {

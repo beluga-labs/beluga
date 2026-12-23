@@ -14,7 +14,7 @@ import type { McpServer } from '../src/capabilities/domain/server.js';
 import { McpGateway } from '../src/capabilities/gateway.js';
 import { SignIns } from '../src/capabilities/sign-ins.js';
 import { waitFor } from './helpers.js';
-import { DROPS, DROP_TOOLS, dropFixture } from './mcp-drop-fixture.js';
+import { DROPS, DROP_TOOLS, dropFixture, LATE } from './mcp-drop-fixture.js';
 import { httpFixture } from './mcp-http-fixture.js';
 import { type OAuthFixture, type OAuthFixtureOptions, oauthFixture } from './mcp-oauth-fixture.js';
 
@@ -271,9 +271,9 @@ describe('a connection that drops in the middle of an answer', () => {
     const side = setup({ servers: () => [http('web', '', { reach: { kind, url: kind === 'http' ? web.url : web.sse, headers: {} } })], own: () => ({ web: DROP_TOOLS }) });
     const client = await agent(await side.settled(), 'web');
     // Past this limit it is a call without an end: the agent has none of its own.
-    const call = (name: string): Promise<unknown> => {
-      side.calls.pass(name, `mcp__web__${name}`, {});
-      return client.callTool({ name, arguments: {} }, undefined, { timeout: 4_000 });
+    const call = (name: string, args: Record<string, unknown> = {}): Promise<unknown> => {
+      side.calls.pass(`${name} ${JSON.stringify(args)}`, `mcp__web__${name}`, args);
+      return client.callTool({ name, arguments: args }, undefined, { timeout: 4_000 });
     };
     return { web, call };
   };
@@ -285,10 +285,16 @@ describe('a connection that drops in the middle of an answer', () => {
     expect(web.ran).toEqual([how, 'fine']);
   });
 
-  it('an answer that the server gives after all, on a new stream, comes through', async () => {
+  it.each(LATE)('an answer that the server gives after all, on a later stream, comes through (%s)', async (how) => {
     const { web, call } = await dropping('http');
-    expect(words(await call('resumed'))).toBe('resumed');
-    expect(web.ran).toEqual(['resumed']);
+    expect(words(await call(how))).toBe(how);
+    expect(web.ran).toEqual([how]);
+  });
+
+  it('two calls at once both hear so, also when the server gives their events the same id', async () => {
+    const { web, call } = await dropping('http');
+    await Promise.all([1, 2].map((n) => expect(call('refused', { n })).rejects.toThrow('ended before its answer came')));
+    expect(web.ran).toEqual(['refused', 'refused']);
   });
 
   it('on the older HTTP+SSE, every call that waits hears so, and the next one says hello again', async () => {
@@ -300,6 +306,13 @@ describe('a connection that drops in the middle of an answer', () => {
     await waits;
     expect(words(await call('fine'))).toBe('fine');
     expect(web.ran).toEqual(['fine', 'forgotten', 'reset', 'fine']);
+
+    // The new session ends as it starts: the call has a word, and the next one a session.
+    await expect(call('reset')).rejects.toThrow('ended before its answer came');
+    web.shy = true;
+    expect(await call('fine').then(words, (err: Error) => err.message)).toMatch(/^fine$|ended/);
+    expect(web.shy).toBe(false);
+    expect(words(await call('fine'))).toBe('fine');
   });
 });
 

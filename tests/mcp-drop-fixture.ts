@@ -1,14 +1,18 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-/** How the server loses an answer, by the tool that is called. `fine` and `resumed` don't lose it. */
-export const DROPS = ['reset', 'end', 'cut', 'refused', 'gone', 'forgotten'] as const;
-export const DROP_TOOLS = [...DROPS, 'resumed', 'fine'].map((name) => ({ name, inputSchema: { type: 'object', properties: {} } }));
+/** How the server loses an answer, by the tool that is called. */
+export const DROPS = ['reset', 'end', 'cut', 'refused', 'gone', 'forgotten', 'nothing', 'page', 'other', 'accepted', 'empty'] as const;
+/** The same, and the answer comes after all: on the next stream, or on the one after a stream that drops too. */
+export const LATE = ['resumed', 'twice'] as const;
+export const DROP_TOOLS = [...DROPS, ...LATE, 'fine'].map((name) => ({ name, inputSchema: { type: 'object', properties: {} } }));
 
 export interface DropFixture {
   readonly url: string;
   /** The same tools over the older HTTP+SSE, where every answer comes on one stream. */
   readonly sse: string;
+  /** On HTTP+SSE: end the next session as soon as it starts. */
+  shy: boolean;
   /** The tools it was asked to run. */
   readonly ran: string[];
   readonly close: () => Promise<void>;
@@ -20,7 +24,7 @@ type Message = { readonly id?: number | string; readonly method?: string; readon
 export async function dropFixture(): Promise<DropFixture> {
   const ran: string[] = [];
   /** What an ended stream was about, by the id of its last event. */
-  const left = new Map<string, { readonly msg: Message; readonly tool: string }>();
+  const left = new Map<string, { readonly msg: Message; readonly tool: string; asked: number }>();
   const sessions = new Map<string, { readonly out: http.ServerResponse; greeted: boolean }>();
   let ids = 0;
   const event = (data: unknown, id?: string): string => `${id ? `id: ${id}\nretry: 10\n` : ''}data: ${data === '' ? '' : JSON.stringify(data)}\n\n`;
@@ -48,6 +52,10 @@ export async function dropFixture(): Promise<DropFixture> {
     if (pathname === '/post') {
       const session = sessions.get(searchParams.get('s')!)!;
       session.greeted ||= msg.method === 'initialize';
+      if (msg.method === 'notifications/initialized' && fixture.shy) {
+        fixture.shy = false;
+        session.out.destroy();
+      }
       res.writeHead(202).end();
       if (msg.id === undefined) return;
       if (!session.greeted) return void session.out.write(event({ jsonrpc: '2.0', id: msg.id, error: { code: -32_002, message: 'Say hello first' } }));
@@ -58,25 +66,34 @@ export async function dropFixture(): Promise<DropFixture> {
     if (req.method === 'GET') {
       const was = left.get(String(req.headers['last-event-id']));
       if (!was || was.tool === 'refused') return void res.writeHead(405).end();
+      was.asked++;
       if (was.tool === 'gone') return void res.writeHead(500).end();
+      if (was.tool === 'nothing') return void res.writeHead(204).end();
+      if (was.tool === 'page') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<p>Hello</p>');
       stream(res);
-      return void res.end(was.tool === 'resumed' ? event(answer(was.msg), `${++ids}`) : ': nothing\n\n');
+      const now = was.tool === 'resumed' || (was.tool === 'twice' && was.asked === 2);
+      return void res.end(now ? event(answer(was.msg), 'last') : ': nothing\n\n');
     }
     if (msg.id === undefined) return void res.writeHead(202).end();
     const tool = msg.method === 'tools/call' ? msg.params!.name! : 'fine';
     if (tool === 'fine') return void res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'one' }).end(JSON.stringify(answer(msg)));
+    if (tool === 'accepted') return void res.writeHead(202).end();
+    if (tool === 'empty') return void res.writeHead(200, { 'content-type': 'application/json' }).end('[]');
     stream(res);
     if (tool === 'reset') return void res.write(': working\n\n', () => res.destroy());
     if (tool === 'end') return void res.end(': working\n\n');
     // Its last event is not whole.
     if (tool === 'cut') return void res.end(event(answer(msg)).slice(0, -9));
-    const id = String(++ids);
-    left.set(id, { msg, tool });
-    res.end(event('', id));
+    // Two calls of `refused` get the same id, as from a server that counts the events of each stream from the start.
+    const id = tool === 'refused' ? 'same' : String(++ids);
+    left.set(id, { msg, tool, asked: 0 });
+    // An answer to something else ends nothing.
+    res.end(tool === 'other' ? event({ ...(answer(msg) as object), id: `${msg.id}` }, id) : event('', id));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return {
+  const fixture: DropFixture = {
+    shy: false,
     url: `${origin}/mcp`,
     sse: `${origin}/sse`,
     ran,
@@ -85,4 +102,5 @@ export async function dropFixture(): Promise<DropFixture> {
       return new Promise((resolve) => server.close(() => resolve()));
     },
   };
+  return fixture;
 }

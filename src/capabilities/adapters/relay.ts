@@ -265,7 +265,9 @@ class Pipe {
 
   private async send(msg: JSONRPCMessage): Promise<void> {
     if (this.over || !this.way) throw new Error('The connection is closed.');
-    if (this.stale) await this.renewed();
+    // The new session can end as it starts. Once more, then whoever asked hears so.
+    for (let n = 0; (this.stale || this.again) && n < 2; n++) await this.renewed();
+    if (this.stale) throw new Error('The server ended its new session.');
     const { way } = this;
     try {
       await way.transport.send(msg);
@@ -306,8 +308,11 @@ class Pipe {
       clearTimeout(timer);
       this.own.delete(id);
     }
-    await this.way!.transport.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
     this.stale = false;
+    await this.way!.transport.send({ jsonrpc: '2.0', method: 'notifications/initialized' }).catch((err: unknown) => {
+      this.stale = true;
+      throw err;
+    });
   }
 
   private async toAgent(raw: JSONRPCMessage): Promise<void> {
