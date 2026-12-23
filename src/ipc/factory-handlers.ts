@@ -64,6 +64,8 @@ export const FACTORY_HANDLERS = {
     if (!demo) needMachines(s).factoryRepairHost(fid, run.host);
     return { host: run.host, key: pty.id };
   },
+  // Here too: it's this computer's Tailscale and its link.
+  'factory.connect': (s, fid) => (hostOwnsUpdate(s) ? factoryCall(s, 'factory.connect', [fid]) : needMachines(s).connectFactory(fid)),
   'factory.access.set': via('factory.access.set'),
   'factory.knock': via('factory.knock'),
   'factory.knock.answer': via('factory.knock.answer'),

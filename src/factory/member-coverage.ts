@@ -409,6 +409,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'factory.setIcon': 'admin',
   'factory.update': 'admin',
   'factory.repair': 'refuse',
+  'factory.connect': 'refuse',
   'factory.access.set': 'owner',
   'factory.knock': 'all',
   'factory.knock.answer': 'owner',
