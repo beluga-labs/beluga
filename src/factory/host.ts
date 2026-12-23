@@ -1,8 +1,10 @@
+import type { Sorting } from '../shared/sorting.js';
 import type { Socket } from 'node:net';
 import type { Method } from '../ipc/api.js';
+import type { AgentRef } from '../protocol.js';
 import type { ReadyModel } from '../core/sentinel/fallback.js';
 import type { ModelChoice } from '../core/sentinel/model.js';
-import { FACTORY_NOT_READY, type FactoryView, type Runner, RunsWith } from '../shared/factory.js';
+import { FACTORY_NOT_READY, type FactoryView, type ItemPick, type OwnedLike, type Runner, RunsWith } from '../shared/factory.js';
 
 /**
  * What answers the `factory.*` methods on this daemon (BLG-1521). Until factories are built, no host
@@ -36,6 +38,12 @@ export interface FactoryExtension {
   readonly keepRunsWith?: (key: string, runsWith: RunsWith) => void;
   /** Whose a conversation is ('' the factory's own; undefined: not a factory item: BLG-1571). */
   readonly ownerOf?: (channel: string) => string | undefined;
+  /** Whose turn it is in a conversation, or was last: what it runs with is theirs (BLG-1766). */
+  readonly turnOf?: (channel: string) => string | undefined;
+  /** What a member's messages in a conversation run with. */
+  readonly pickOf?: (channel: string, member: string) => ItemPick;
+  /** A member changed their own model, agent or effort in a chat: true when it is kept for their next turn, as another's turn holds the chat's now. */
+  readonly pickFor?: (channel: string, change: PickChange) => boolean;
   /** The factory's own runners (its subscriptions, keys, local models). */
   readonly runnerList?: () => readonly Runner[];
   /** What an item runs with from its next run. */
@@ -49,6 +57,16 @@ export interface FactoryExtension {
   /** A member's tunnel to a runner port: through the key-adding proxy when it needs a key (BLG-1643). */
   readonly memberModelConnect?: (port: number) => Socket;
 }
+
+/** One change of a member's own pick, as the composer makes it. */
+export type PickChange = { readonly model: string } | { readonly effort: string } | { readonly agent: AgentRef | undefined };
+
+/** On a factory: the asking member's pick kept for their own next turn (see FactoryExtension.pickFor). False: the caller changes the chat's own. */
+export const keptOwnPick = (session: object, channel: string | undefined, change: PickChange): boolean => {
+  const kept = channel !== undefined && extensionOf(session)?.pickFor?.(channel, change) === true;
+  if (kept) factoryChanged(session);
+  return kept;
+};
 
 const parts = new WeakMap<object, ReadonlyMap<string, FactoryExtension>>();
 
@@ -74,6 +92,9 @@ function extensionOf(session: object): FactoryExtension | undefined {
     // What only some parts have: the first part that has it answers.
     keepRunsWith: (key, runsWith) => all.find((e) => e.keepRunsWith)?.keepRunsWith?.(key, runsWith),
     ownerOf: (channel) => all.find((e) => e.ownerOf)?.ownerOf?.(channel),
+    turnOf: (channel) => all.find((e) => e.turnOf)?.turnOf?.(channel),
+    ...(all.some((e) => e.pickOf) ? { pickOf: (channel: string, member: string) => all.find((e) => e.pickOf)!.pickOf!(channel, member) } : {}),
+    pickFor: (channel, change) => all.find((e) => e.pickFor)?.pickFor?.(channel, change) ?? false,
     runnerList: () => all.find((e) => e.runnerList)?.runnerList?.() ?? [],
     setRunsWith: (workspaceId, runsWith) => all.find((e) => e.setRunsWith)?.setRunsWith?.(workspaceId, runsWith),
     ...(all.some((e) => e.memberModelConnect) ? { memberModelConnect: (port: number) => all.find((e) => e.memberModelConnect)!.memberModelConnect!(port) } : {}),
@@ -154,10 +175,14 @@ export interface MemberPolicy {
   readonly mayPostIn?: (peer: string, workspaceId: string) => boolean;
   /** Whether a sentinel's owner unlocked it, so every member may change it. */
   readonly unlocked?: (sentinel: string) => boolean;
+  /** Whose Inbox a chat or worktree is in, and how that member sorts theirs (undefined: they haven't said). */
+  readonly sorter?: (workspaceId: string) => { readonly peer: string; readonly sorting?: Sorting } | undefined;
   /** The factory's admins (told what waits for a member who's away). */
   readonly admins: () => readonly string[];
-  /** Work a member moved here (BLG-1536): made Private when they picked it (it's theirs already). */
-  readonly arrived?: (workspaceId: string, access: 'private') => void;
+  /** A chat's or worktree's owner and access (undefined: not here). */
+  readonly owned?: (workspaceId: string) => OwnedLike | undefined;
+  /** Work a member moved here (BLG-1536): Open or Private as they picked it (it's theirs already). */
+  readonly arrived?: (workspaceId: string, access: 'open' | 'private') => void;
 }
 
 const policies = new WeakMap<object, MemberPolicy>();

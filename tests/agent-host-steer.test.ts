@@ -4,6 +4,7 @@ import { AgentHost, planSteer } from '../src/core/agent-host.js';
 import { READS_AFTER_STEP, STOPPING_FOR, TAKEN_BACK } from '../src/shared/claude-notices.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { BodyOf } from '../src/protocol.js';
+import { runAsAsker } from '../src/core/client-context.js';
 import { STEERED_IN } from '../src/shared/claude-notices.js';
 import { waitFor } from './helpers.js';
 
@@ -156,6 +157,38 @@ describe('planSteer', () => {
     expect(planSteer({ lastEventAt: now - 1_000, between: false, alive: false }, now).kind).toBe('restart');
     expect(planSteer({ lastEventAt: now - 1_000, between: true, alive: false }, now).kind).toBe('restart');
     expect(planSteer({ lastEventAt: now - 1_000, between: false, alive: true }, now).kind).toBe('steer');
+  });
+});
+
+describe('members of a factory in one chat (BLG-1766)', () => {
+  it('another member’s urgent message never joins the running turn: it gets its own, as its sender', async () => {
+    const b = backend({ followUps: true });
+    const t = host(b.agent);
+    let turn = 'ada';
+    t.h.attachTurns((_channel, member, goesOn) => (turn = member ?? goesOn ?? turn));
+    const from = (id: string, requestId: string, prompt: string, urgent = false): Promise<void> =>
+      runAsAsker({ kind: 'member', id, name: id }, () => (t.h.markYours(requestId), t.ask(requestId, prompt, urgent)));
+    await from('ada', 'r1', 'slow');
+    await waitFor(() => Boolean(b.live.finish));
+    // Hers joins her own turn; Bo's waits.
+    await from('ada', 'r2', 'and this', true);
+    await from('bo', 'r3', 'mine', true);
+    expect([...b.steered, ...b.followed].map((f) => f.prompt)).toEqual(['and this']);
+    expect(t.card('r3')?.status).toBe('queued');
+    // Nor does he open anything on her account meanwhile.
+    expect(() => runAsAsker({ kind: 'member', id: 'bo', name: 'bo' }, () => t.h.turnFor('room', () => 'asked'))).toThrow(/Another member/);
+    // Send now doesn't push it in either.
+    t.h.sendNext('r3');
+    expect(b.steered).toHaveLength(1);
+    for (const f of [...b.steered, ...b.followed]) f.onFolded?.();
+    b.live.finish!();
+    await waitFor(() => b.prompts.includes('mine'));
+    await t.h.idle('room');
+    expect(b.prompts).toEqual(['slow', 'mine']);
+    expect(turn).toBe('bo');
+    // A side question of Ada's has her account for that call only.
+    runAsAsker({ kind: 'member', id: 'ada', name: 'ada' }, () => t.h.turnFor('room', () => expect(turn).toBe('ada')));
+    expect(turn).toBe('bo');
   });
 });
 

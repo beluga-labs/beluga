@@ -145,6 +145,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'workspaces.continueInWorktree': 'owner',
   'workspaces.moveCheck': 'owner',
   'workspaces.movePack': 'owner',
+  // A copy leaves it as it is: whoever may see it (access.ts checks that).
+  'workspaces.copyPack': 'all',
   'workspaces.moveChunk': 'owner',
   'workspaces.moveReceive': 'owner',
   'workspaces.moveLand': 'owner',
@@ -395,6 +397,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'slack.pause': 'admin',
   'slack.channels': 'admin',
   'slack.setReplies': 'admin',
+  'slack.endSummary': 'admin',
   'slack.setRunMentionsOn': 'refuse',
   // ---- factory
   'factory.list': 'all',
@@ -445,6 +448,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'factory.pickUp': 'refuse',
   'factory.follow': 'all',
   'factory.unfollow': 'all',
+  'factory.sorting.set': 'all',
   'factory.slack.connect': 'admin',
   'factory.startChat': 'all',
   'factory.slack.disconnect': 'admin',
@@ -720,12 +724,12 @@ export const MEMBER: Record<Method, MemberSide> = {
   'team.envUse': 'admin',
   'team.envSkip': 'admin',
   'team.envRefresh': 'admin',
-  // ---- triage
-  'triage.settle': 'all',
-  'triage.unsettle': 'all',
-  'triage.snooze': 'all',
-  'triage.wake': 'all',
-  'triage.setAutoSettle': 'all',
+  // ---- triage (one record per item, its owner's: another member can't put it away for them)
+  'triage.settle': 'owner',
+  'triage.unsettle': 'owner',
+  'triage.snooze': 'owner',
+  'triage.wake': 'owner',
+  'triage.setAutoSettle': 'owner',
   'triage.mute': 'all',
   'triage.unmute': 'all',
   // ---- git
@@ -882,6 +886,11 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.download.piece': 'all',
   'machines.download.thumb': 'all',
   'machines.exec': 'refuse',
+  'machines.copies.ready': 'all',
+  'machines.copies.run': 'all',
+  'machines.copies.remove': 'all',
+  'machines.runs.remove': 'refuse',
+  'machines.runs.leave': 'refuse',
   'machines.runThere': 'refuse',
   'machines.ask': 'refuse',
   'machines.ask.wait': 'refuse',
@@ -937,6 +946,9 @@ export const MEMBER: Record<Method, MemberSide> = {
   // ---- chats
   'chats.resolve': 'all',
   'chats.snapshot': 'all',
+  'chats.knock': 'refuse',
+  'chats.cancelKnock': 'refuse',
+  'chats.answerKnock': 'refuse',
   // ---- voice
   'voice.models': 'refuse',
   'voice.prepare': 'refuse',

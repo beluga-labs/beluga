@@ -1,6 +1,7 @@
 import { UpdateStep } from '../shared/factory-update.js';
 import { z } from 'zod';
 import { Access, FactoryAgent, FactoryId, FactoryTool, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, SignInTarget, RunsWith, TaskReport, Upkeep } from '../shared/factory.js';
+import { Sorting } from '../shared/sorting.js';
 
 /**
  * Factories (BLG-1521, src/shared/factory.ts): one always-on computer a team works on together.
@@ -146,6 +147,8 @@ export const FACTORY_API = {
   // Follow a factory's sentinel (its reports reach you), or stop.
   'factory.follow': { args: z.tuple([fid, sentinelId]) },
   'factory.unfollow': { args: z.tuple([fid, sentinelId]) },
+  // How you sort your chats (Settings › Sidebar categories), for yours there only: your daemon says it by itself.
+  'factory.sorting.set': { args: z.tuple([fid, Sorting]) },
 
   // ---- Slack on the factory
   // The team's Slack app runs on the factory (admins), or stops there.
