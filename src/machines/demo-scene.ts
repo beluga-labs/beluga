@@ -82,7 +82,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
   // Its sentinels (demo-sentinels.ts): your page's copies come from here.
   const sentinels = new DemoSentinels(
     now,
-    (key) => (joined?.items.find((it) => it.item.id === key)?.owned.access === 'claimed' ? 'claimed' : 'private'),
+    (key) => joined?.items.find((it) => it.item.id === key)?.owned.access ?? 'private',
     () => onChange?.(list()),
   );
 

@@ -16,7 +16,7 @@ export function serveFactorySentinels(session: object, store: Store, sentinels: 
     store,
     heard: (peer) => factory.hears(peer),
     nameOf: (peer) => factory.members.get(peer)?.name,
-    access: (id) => (factory.access.ownedSentinel(id)?.access === 'claimed' ? 'claimed' : 'private'),
+    access: (id) => factory.access.ownedSentinel(id)?.access ?? 'private',
     runsWith: (key) => factoryExtensionOf(session)?.pickedFor?.(key),
   });
   attachFactorySentinels(session, made);

@@ -584,7 +584,7 @@ function TileCell({ d, tile, state, source, movable, place, onSize, onPointerDow
   const sentinelId = tile.metric?.sentinelId ?? tile.metrics?.[0]?.sentinelId ?? tile.sentinelId ?? tile.step?.sentinelId;
   // The step it shows, in a pipeline you can change: the way back from a dashboard.
   const feeder = state.items.find((i) => i.id === sentinelId);
-  const feeds = feeder && feeder.from?.mine !== false ? stepOfTile(tile, feeder) : undefined;
+  const feeds = feeder && feeder.from?.edit !== false ? stepOfTile(tile, feeder) : undefined;
   const output = tile.kind === 'output' ? tileOutput(state, tile) : undefined;
   const menu: ActionItem[] = [
     { label: 'Rename…', icon: 'pencil', onSelect: () => onRename?.() },

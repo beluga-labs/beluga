@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { RunsWith } from '../../shared/factory.js';
-import { hostOf, type MetricSeries, type RunSummary, type Sentinel, type Step, type Trigger } from './model.js';
+import { hostOf, type MetricSeries, type RunSummary, type Sentinel, type SentinelAccess, type Step, type Trigger } from './model.js';
 import type { MetricLine } from './metrics.js';
 import { SavedRunSchema, SavedSentinelSchema } from './schema.js';
 
@@ -23,7 +23,7 @@ export const SyncEntry = z.object({
   sentinel: SavedSentinelSchema,
   mine: z.boolean(),
   owner: z.string().max(200),
-  access: z.enum(['private', 'claimed']),
+  access: z.enum(['private', 'claimed', 'open']),
   project: z.object({ name: z.string().max(200), origin: z.string().max(500).optional() }).optional(),
   nextAt: z.number().optional(),
   trouble: z.string().max(1000).optional(),
@@ -41,7 +41,7 @@ export interface SyncEntryOf {
   readonly sentinel: Sentinel;
   readonly mine: boolean;
   readonly owner: string;
-  readonly access: 'private' | 'claimed';
+  readonly access: SentinelAccess;
   readonly project?: { readonly name: string; readonly origin?: string };
   readonly nextAt?: number;
   readonly trouble?: string;
@@ -60,8 +60,8 @@ export interface SyncedMetric {
   readonly lines: readonly MetricLine[];
 }
 
-/** What a run is now, in a few characters: it differs once anything the copy shows did. */
-export const runStamp = (r: RunSummary): string => `${r.state}:${r.endedAt ?? 0}:${r.steps.map((s) => s.state[0]).join('')}:${r.tasks.length}${r.putAway ? 'a' : ''}${r.chatDeleted ? 'd' : ''}:${r.headline.length}`.slice(0, 80);
+/** What a run is now, in a few characters: it differs once anything the copy shows did. `whole`: all of it, not a teammate's part (locking it takes the rest back). */
+export const runStamp = (r: RunSummary, whole = true): string => `${whole ? '' : 't:'}${r.state}:${r.endedAt ?? 0}:${r.steps.map((s) => s.state[0]).join('')}:${r.tasks.length}${r.putAway ? 'a' : ''}${r.chatDeleted ? 'd' : ''}:${r.headline.length}`.slice(0, 80);
 
 // ---------------------------------------------------------------- what a teammate gets
 
@@ -103,7 +103,7 @@ function triggerFor(t: Trigger): Trigger {
 
 /** A shared sentinel as the team sees it: what it's called, when it runs and what its steps are called. */
 export function sentinelForTeam(s: Sentinel): Sentinel {
-  const { projectId: _p, askedBy: _a, recipe: _r, pausedWhy: _w, ...rest } = s;
+  const { projectId: _p, askedBy: _a, recipe: _r, pausedWhy: _w, team: _t, changedBy: _b, ...rest } = s;
   return { ...rest, trigger: triggerFor(s.trigger), steps: s.steps.map(withoutInsides) };
 }
 

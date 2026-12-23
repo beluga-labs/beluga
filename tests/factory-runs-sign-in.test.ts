@@ -420,5 +420,10 @@ describe('the model of a member’s sentinel (docs/factory.md, Sentinels)', () =
     // Used, the run's chat goes on Bo's own sign-in.
     bo.use!('wt-b');
     expect(f.runEnv('ws:wt-b').CLAUDE_CONFIG_DIR).toContain('sub-');
+    // Unlocked, it is nobody's: "Your Claude" is the factory's own, never the one Bo signed in.
+    const ours = await look('', { runsWith: { kind: 'mine', agent: 'claude' } });
+    expect(ours.label).toBe('The factory’s Claude');
+    expect(ours.why).toMatch(/factory’s Claude is not signed in/);
+    expect((await look('', { runtime: 'local', model: 'qwen' })).why).toBeUndefined();
   });
 });

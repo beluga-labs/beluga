@@ -39,7 +39,7 @@ import {
   whenText,
 } from './sentinel-model.js';
 import { useDraft } from './use-draft.js';
-import { FollowedBanner, PlaceTag, WhoSees, useShareItem } from './place.js';
+import { AccountsBanner, FollowedBanner, LockButton, PlaceTag, WhoSees, useShareItem } from './place.js';
 import { useStepModels, withModel } from './StepModels.js';
 import { useClock } from '../lib/window-active.js';
 import { useRunsFolder, useSentinelActions, useSentinelState } from './use-sentinel.js';
@@ -71,7 +71,7 @@ function Page({ item }: { item: Sentinel }) {
   const save = (patch: SentinelPatch): void => void a.act(() => a.update(item.id, patch));
   // The Sentinel chat docks beside the page when you ask from here (its properties make room for it).
   const asking = useApp((st) => st.view.kind === 'sentinel_chat' && st.view.about === item.id);
-  const theirs = item.from?.mine === false;
+  const theirs = item.from?.edit === false;
   return (
     <div className={home.home}>
       <div ref={wrap} className={cx(t.pageWrap, home.grow, s.canvas)}>
@@ -87,13 +87,14 @@ function Page({ item }: { item: Sentinel }) {
               <>
                 <AskBox item={item} />
                 <Banners item={item} />
+                <AccountsBanner item={item} save={save} />
                 <PipelineCard item={item} save={save} />
               </>
             )}
             <NumbersCard item={item} />
             <History item={item} />
             {/* Its kept files are the owner's, and on the factory. */}
-            {theirs ? null : <DataCard item={item} />}
+            {item.from?.mine === false ? null : <DataCard item={item} />}
           </div>
           {asking || theirs ? null : <Properties item={item} save={save} />}
         </div>
@@ -133,14 +134,14 @@ function Header({ item, save }: { item: Sentinel; save: (patch: SentinelPatch) =
   // Move To ▸ another computer of yours (BLG-807): Pause and Move To while it runs.
   const moveTo = useSentinelMoveTo(item);
   const share = useShareItem();
-  const theirs = item.from?.mine === false;
+  const theirs = item.from?.edit === false;
   const more: ActionItem[] = theirs ? share(item) : [
     { label: 'Duplicate', icon: 'copy', onSelect: () => void a.duplicate(item) },
     { label: 'Copy as JSON', icon: 'copy', onSelect: () => a.copyJson(item) },
     ...share(item),
     ...(folder && !item.from ? [{ label: runsFolder, icon: 'folder' as const, onSelect: () => a.openFolder(folder) }] : []),
     ...(moveTo ? [moveTo] : []),
-    { label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(item, () => a.openList()) },
+    ...(item.from?.mine === false ? [] : [{ label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(item, () => a.openList()) }]),
   ];
   return (
     <header className={s.head}>
@@ -164,7 +165,7 @@ function Header({ item, save }: { item: Sentinel; save: (patch: SentinelPatch) =
       </div>
       <div className={s.headActions}>
         {/* Where it runs (BLG-786): the computer it was made on. Only with a computer paired. */}
-        {item.from ? <PlaceTag item={item} /> : <RunsOnLabel tip="It runs on the computer it was made on until you move it." />}
+        {item.from ? <><PlaceTag item={item} /><LockButton item={item} /></> : <RunsOnLabel tip="It runs on the computer it was made on until you move it." />}
         {theirs ? null : (<>
         <Tip label={item.paused ? 'Once now, even though it’s paused' : 'Once now, whatever its schedule'}>
           <Button size="small" icon="play" variant={item.paused ? 'plain' : 'primary'} onClick={() => void a.runNow(item)}>
@@ -387,7 +388,7 @@ function Properties({ item, save }: { item: Sentinel; save: (patch: SentinelPatc
           onChange={(v) => save({ projectId: v === MAC_SCOPE ? null : v })}
         />
       </Prop>
-      {item.from ? (
+      {item.from?.mine ? (
         <Prop label="Who sees it">
           <WhoSees item={item} />
         </Prop>
@@ -452,7 +453,7 @@ function Properties({ item, save }: { item: Sentinel; save: (patch: SentinelPatc
         <span className={t.propStatic}>{ago(item.createdAt)}</span>
       </Prop>
       <Prop label="Changed" quiet>
-        <span className={t.propStatic}>{ago(item.updatedAt)}</span>
+        <span className={t.propStatic}>{[ago(item.updatedAt), item.changedBy?.name && `by ${item.changedBy.name}`].filter(Boolean).join(' ')}</span>
       </Prop>
     </aside>
   );

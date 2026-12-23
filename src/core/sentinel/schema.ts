@@ -151,7 +151,7 @@ export const SentinelDraftSchema = z.object({
   recipe: z.string().min(1).max(40).optional(),
 });
 
-export const SentinelPatchSchema = SentinelDraftSchema.omit({ recipe: true }).partial();
+export const SentinelPatchSchema = SentinelDraftSchema.omit({ recipe: true }).partial().extend({ base: z.number().optional(), accounts: z.literal('owner').optional() });
 
 /** A sentinel as saved in sentinel.json: checked (it's our own file), the rest kept as it is. */
 export const SavedSentinelSchema = z

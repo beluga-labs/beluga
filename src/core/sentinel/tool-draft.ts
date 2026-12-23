@@ -85,6 +85,7 @@ const TOOL_STEP = z.discriminatedUnion('kind', [
 export const TOOL_DRAFT_SHAPE = {
   on: z.string().max(80).optional().describe('The name of a factory the user is in, when they want it there ("on lucebox", "while my computer is off"): it runs there and its results come back here. Leave out: this computer'),
   team: z.boolean().optional().describe('On a factory: true only when the user asks to share it with the team. Members who follow it see its reports and numbers. Leave out: only the user sees it'),
+  unlocked: z.boolean().optional().describe('On a factory: true only when the user asks that everyone there can edit it. It then runs on the factory’s own accounts, never the user’s. Leave out: locked, only the user changes it'),
   name: z.string().trim().min(1).max(80).describe('A short name, like "Morning brief"'),
   project: z.string().max(200).optional().describe(`The project’s name; leave out for ${ASSISTANT_TITLE}`),
   trigger: TOOL_TRIGGER,
@@ -100,6 +101,7 @@ export type ToolStep = z.infer<typeof TOOL_STEP>;
 
 /** sentinel_update: only what changes. Steps are the whole new list, in order. */
 export const TOOL_PATCH_SHAPE = {
+  unlocked: z.boolean().optional().describe('For one on a factory, only when the user asks: true unlocks it, so everyone there can edit and run it (on the factory’s own accounts, never the user’s); false locks it, so only its owner does'),
   name: TOOL_DRAFT_SHAPE.name.optional(),
   project: z.string().max(200).nullable().optional().describe(`The project’s name; null for ${ASSISTANT_TITLE}`),
   trigger: TOOL_TRIGGER.optional(),

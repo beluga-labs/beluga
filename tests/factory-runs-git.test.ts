@@ -90,6 +90,10 @@ describe('git and GitHub as the work’s owner', () => {
     expect(runs.gitAs('/srv/wt/a/src')?.GH_TOKEN).toBe(TOKEN_A);
     asker = B;
     expect(runs.gitAs('/srv/wt/a')?.GH_TOKEN).toBe(TOKEN_B);
+    // An unlocked sentinel is no member: the factory's own, whoever owns it.
+    b.setToken(FACTORY_GIT, TOKEN_F);
+    asker = `team:sn_1:${A}`;
+    expect(Object.assign(Object.create(runs) as FactoryRuns, { ownerOf: () => '' }).gitAs('/srv/wt/a')?.GH_TOKEN).toBe(TOKEN_F);
     expect(runs.gitAs('/srv/wt/ab')).toBeUndefined();
     expect(runs.gitAs('/srv/app')).toBeUndefined();
   });

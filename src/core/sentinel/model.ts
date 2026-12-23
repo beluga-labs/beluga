@@ -404,15 +404,20 @@ export function keepsChat(keep: KeepChats, run: Pick<Run, 'id' | 'state'>, lates
 export const TIME_LIMITS = [10, 30, 60, 120] as const;
 
 /** The factory a copied sentinel is on, and whose it is there. */
+/** Who may do what with a sentinel on a factory: its owner's choice. */
+export type SentinelAccess = 'private' | 'claimed' | 'open';
+
 export interface SentinelFrom {
   /** The factory's id and name. */
   readonly factory: string;
   readonly name: string;
-  /** Yours: you change and run it. Else a teammate shared it, and you follow it. */
+  /** Yours. Else a teammate shared it, and you follow it. */
   readonly mine: boolean;
+  /** You may change it and run it: it's yours, or its owner unlocked it. */
+  readonly edit: boolean;
   readonly owner: string;
-  /** `private`: only its owner sees it. `claimed`: the team may follow it. */
-  readonly access: 'private' | 'claimed';
+  /** `private`: only its owner sees it. `claimed`: the team may follow it. `open`: unlocked, the team may change it too. */
+  readonly access: SentinelAccess;
   /** Its project's name there. */
   readonly project?: string;
   /** What its steps with no model of their own run with there. */
@@ -428,6 +433,14 @@ export interface Sentinel {
   readonly projectId?: string;
   /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it. */
   readonly askedBy?: AskedBy;
+  /**
+   * On a factory: it runs on the factory's own accounts, never its owner's (docs/factory.md, Lock and
+   * unlock). Set when it's unlocked, as anyone there may then have written what it does; it stays when
+   * it's locked again, until its owner has looked and takes it back to their own (SentinelPatch.accounts).
+   */
+  readonly team?: true;
+  /** On a factory: who changed it last. */
+  readonly changedBy?: { readonly id: string; readonly name: string };
   /**
    * Kept in step from another computer of yours (BLG-1499), and its project isn't on this one: it
    * shows here but never runs here. Found by origin, else by name, once the project is added.
@@ -494,7 +507,12 @@ export interface SentinelDraft {
 }
 
 /** sentinel.update: what changes (projectId null: Your Mac). */
-export type SentinelPatch = Partial<Omit<SentinelDraft, 'recipe'>>;
+export type SentinelPatch = Partial<Omit<SentinelDraft, 'recipe'>> & {
+  /** The `updatedAt` this change was made from: someone else's change since then refuses it, instead of being lost. */
+  readonly base?: number;
+  /** Its owner takes it back to their own sign-ins, once it's locked. */
+  readonly accounts?: 'owner';
+};
 
 export interface Recipe {
   readonly id: string;
@@ -563,6 +581,8 @@ export interface Run {
   /** When it went needs-you (the 24 hours count from here). */
   readonly waitingSince?: number;
   /** Keys of the tasks it made. */
+  /** It ran on the factory's accounts (Sentinel.team): the team may read all of it while it's unlocked. */
+  readonly team?: true;
   readonly tasks: readonly string[];
   /** Where report.md is (none in memory-only runs: sentinel.runGet still has its text). */
   readonly report?: string;

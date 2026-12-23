@@ -31,7 +31,7 @@ import { Sentinels, type SentinelsDeps } from './sentinels.js';
 import { existsSync } from 'node:fs';
 import { runAsAsker } from '../client-context.js';
 import { factoriesOf, factoryExtensionOf, memberPolicyOf } from '../../factory/host.js';
-import { memberOf } from '../../factory/sentinel-rule.js';
+import { accountOf, askerFor, memberOf } from '../../factory/sentinel-rule.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
 import { stepAgent } from './model.js';
 import { ownWorkOf } from '../../machines/own-work.js';
@@ -120,16 +120,17 @@ function modelHere(store: Store): NonNullable<SentinelsDeps['ready']> {
  * worktrees are theirs and Private, its steps run on what they picked with their sign-in, git name
  * and token there, and an agent working for one member never reaches another's.
  */
-function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'as' | 'ready' | 'scope' | 'maySee' | 'mayWake' | 'notify' | 'envFor' | 'places'> {
+function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'as' | 'ready' | 'scope' | 'unlocked' | 'maySee' | 'mayWake' | 'notify' | 'envFor' | 'places'> {
   const ctl = session.workspaces;
   const places = sentinelPlaces(session);
   const ext = () => factoryExtensionOf(session);
   return {
-    as: (s, make) => runAsAsker(s.askedBy?.kind === 'member' ? { ...s.askedBy, sentinel: true } : undefined, make),
+    as: (s, make) => runAsAsker(askerFor(s), make),
+    unlocked: (id) => memberPolicyOf(session)?.unlocked?.(id) ?? false,
     ready: async (s, choice) => {
       const look = ext()?.sentinelModel;
       if (!look) throw new Error('This factory is still starting');
-      return look(memberOf(s), s.id, choice);
+      return look(accountOf(s), s.id, choice);
     },
     scope: (member) => (member ? { kind: 'member', id: member, name: factoriesOf(session)[0]?.members.find((m) => m.peerId === member)?.name ?? member } : 'nobody'),
     // Only its owner's own work, or work they were let in to: every chat here looks like this Beluga's own.
@@ -142,7 +143,7 @@ function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'as' | '
       if (!memberOf(s)) session.notifier.notify(e);
     },
     maySee: (member, workspaceId) => !memberPolicyOf(session)?.hidden(member).has(workspaceId),
-    envFor: (cwd, s) => ({ ...ghRepoEnv(cwd), ...commandEnv(cwd), ...(s ? ext()?.gitEnvOf?.(memberOf(s)) : {}) }),
+    envFor: (cwd, s) => ({ ...ghRepoEnv(cwd), ...commandEnv(cwd), ...(s ? ext()?.gitEnvOf?.(accountOf(s)) : {}) }),
     ...(places && ctl
       ? {
           places: {

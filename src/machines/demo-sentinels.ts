@@ -1,17 +1,18 @@
-import type { MetricSeries, RunSummary, Sentinel, SentinelPatch, StepDraft, StepRun } from '../core/sentinel/model.js';
+import type { MetricSeries, RunSummary, Sentinel, SentinelAccess, SentinelPatch, StepDraft, StepRun } from '../core/sentinel/model.js';
 import { type SyncEntryOf, type SyncedMetric, type SyncedRun, runForTeam, runStamp, sentinelForTeam } from '../core/sentinel/sync-model.js';
 import { nextRunAt } from '../core/sentinel/clock.js';
 import { redactSecrets } from '../shared/steps.js';
 
 /**
  * The demo factory's sentinels, answered as a factory answers (sentinel.syncList and the calls your
- * page sends there): yours, which ran on a fallback one night, and one Mia shares.
+ * page sends there): yours, which ran on a fallback one night, one Mia shares, and one she unlocked.
  */
 
 const HOUR = 3_600_000;
 const LOCAL = { kind: 'local', endpoint: 'http://127.0.0.1:11434', model: 'qwen3-coder:30b' } as const;
 const NIGHTLY = 'factory-sentinel-nightly';
 const PREVIEWS = 'factory-sentinel-previews';
+const RELEASES = 'factory-sentinel-releases';
 
 interface Held {
   sentinel: Sentinel;
@@ -28,7 +29,7 @@ export class DemoSentinels {
   constructor(
     private readonly now: () => number,
     /** Whether it's shared with the team, as the demo's factory view says. */
-    private readonly access: (id: string) => 'private' | 'claimed',
+    private readonly access: (id: string) => SentinelAccess,
     private readonly changed: () => void,
   ) {
     const at = now();
@@ -47,9 +48,24 @@ export class DemoSentinels {
       ],
     };
     const previews: Sentinel = { ...base, id: PREVIEWS, name: 'Preview deploys', icon: 'pulse', trigger: { kind: 'schedule', every: 'hours', hours: 6, at: '00:00', missed: 'skip' }, steps: [{ kind: 'claude', id: 'st_look', name: 'Look at each preview', where: 'project', prompt: 'Mia’s own words' }] };
+    const releases: Sentinel = {
+      ...base,
+      id: RELEASES,
+      name: 'Release notes',
+      icon: 'tag',
+      team: true,
+      changedBy: { id: 'theo', name: 'Theo' },
+      updatedAt: at - 3 * HOUR,
+      trigger: { kind: 'schedule', every: 'week', days: [5], at: '15:00', missed: 'catch-up' },
+      steps: [
+        { kind: 'claude', id: 'st_merged', name: 'Read what was merged', where: 'project', prompt: 'List this week’s merged pull requests, grouped by what a customer notices.', runtime: 'local', model: LOCAL.model, runsWith: LOCAL, fallbacks: [{ runtime: 'claude', runsWith: { kind: 'factory', id: 'runner-claude' } }] },
+        { kind: 'claude', id: 'st_notes', name: 'Write the notes', where: 'project', prompt: 'Write release notes from {{previous}}, in plain words.', runtime: 'claude', runsWith: { kind: 'factory', id: 'runner-claude' } },
+      ],
+    };
     this.held = [
       { sentinel: nightly, owner: 'Ada', mine: true, runs: [5, 4, 3, 2, 1].map((d) => this.nightlyRun(at - d * 24 * HOUR + 6 * HOUR, d)) },
       { sentinel: previews, owner: 'Mia', mine: false, runs: [2, 1].map((d) => this.run(previews, at - d * 6 * HOUR, d === 1 ? '4 previews are up, 1 is slow: new-hero takes 6 s' : '5 previews are up', [{ ranWith: 'Your Claude' }])) },
+      { sentinel: releases, owner: 'Mia', mine: false, runs: [{ ...this.run(releases, at - 5 * 24 * HOUR, 'Notes for 9 changes: cards at checkout, and a faster home page', [{ ranWith: `${LOCAL.model} on build-box` }, { ranWith: 'build-box’s Claude Max' }]), team: true }] },
     ];
   }
 
@@ -65,7 +81,9 @@ export class DemoSentinels {
   }
 
   /** Those your app keeps a copy of. */
-  private heard = (): Held[] => this.held.filter((h) => h.mine || (this.follows.has(h.sentinel.id) && this.access(h.sentinel.id) === 'claimed'));
+  private heard = (): Held[] => this.held.filter((h) => h.mine || (this.follows.has(h.sentinel.id) && this.access(h.sentinel.id) !== 'private'));
+  /** All of it, or what a teammate gets of a locked one. */
+  private whole = (h: Held): boolean => h.mine || this.access(h.sentinel.id) === 'open';
 
   rev = (): string => this.heard().map((h) => `${h.sentinel.id}:${h.sentinel.updatedAt}:${h.sentinel.paused}:${this.access(h.sentinel.id)}:${h.runs.length}`).join().slice(-80);
 
@@ -81,7 +99,7 @@ export class DemoSentinels {
       case 'sentinel.syncList':
         return { v: 1, items: this.heard().map((h) => this.entry(h)) };
       case 'sentinel.syncRuns':
-        return this.heard().flatMap((h) => h.runs.filter((r) => (ref as string[]).includes(r.id)).map((r): SyncedRun => ({ run: h.mine ? r : runForTeam(r, h.owner), report: this.report(r) })));
+        return this.heard().flatMap((h) => h.runs.filter((r) => (ref as string[]).includes(r.id)).map((r): SyncedRun => ({ run: this.whole(h) ? r : runForTeam(r, h.owner), report: this.report(r) })));
       case 'sentinel.syncMetric':
         return this.metric();
       case 'sentinel.runGet':
@@ -94,8 +112,9 @@ export class DemoSentinels {
         return this.done(made);
       }
       case 'sentinel.update': {
-        const { projectId: _p, steps, limits, ...patch } = args[1] as SentinelPatch;
-        held!.sentinel = { ...held!.sentinel, ...patch, ...(steps ? { steps: this.named(steps) } : {}), limits: { ...held!.sentinel.limits, ...limits }, updatedAt: this.now() } as Sentinel;
+        const { projectId: _p, steps, limits, base: _b, accounts, ...patch } = args[1] as SentinelPatch;
+        const { team, ...was } = held!.sentinel;
+        held!.sentinel = { ...was, ...(team && !accounts ? { team } : {}), changedBy: { id: 'ada', name: 'Ada' }, ...patch, ...(steps ? { steps: this.named(steps) } : {}), limits: { ...held!.sentinel.limits, ...limits }, updatedAt: this.now() } as Sentinel;
         return this.done(held!.sentinel);
       }
       case 'sentinel.pause':
@@ -121,10 +140,15 @@ export class DemoSentinels {
     return value;
   }
 
-  private entry({ sentinel, owner, mine, runs }: Held): SyncEntryOf {
+  private entry(h: Held): SyncEntryOf {
+    const { owner, mine, runs } = h;
+    // Unlocked, it leaves its owner's accounts; it stays so once it's locked again.
+    if (this.access(h.sentinel.id) === 'open' && !h.sentinel.team) h.sentinel = { ...h.sentinel, team: true };
+    const { sentinel } = h;
+    const whole = this.whole(h);
     const last = runs.at(-1)?.endedAt;
     const next = sentinel.paused || sentinel.trigger.kind !== 'schedule' ? undefined : nextRunAt(sentinel.trigger, last, this.now());
-    return { ...(next !== undefined ? { nextAt: next } : {}), sentinel: mine ? sentinel : sentinelForTeam(sentinel), mine, owner, access: this.access(sentinel.id), project: { name: 'bob-api' }, runs: runs.map((r) => [r.id, runStamp(r)] as const), metrics: sentinel.id === NIGHTLY && last ? [['tests', last]] : [] };
+    return { ...(next !== undefined ? { nextAt: next } : {}), sentinel: whole ? sentinel : sentinelForTeam(sentinel), mine, owner, access: this.access(sentinel.id), project: { name: 'bob-api' }, runs: runs.map((r) => [r.id, runStamp(r, whole)] as const), metrics: sentinel.id === NIGHTLY && last ? [['tests', last]] : [] };
   }
 
   private metric(): SyncedMetric {

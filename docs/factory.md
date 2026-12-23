@@ -748,7 +748,7 @@ build-box, run the tests and read what failed with Qwen, else with my Claude". I
 there as any other, and its numbers go on your dashboards. Pick **On \<factory\>** in the project
 menu to see only those.
 
-**Whose account it uses.** Yours, always. Its chats and worktrees there are Private to you. Its steps
+**Whose account it uses.** Yours, unless you unlock it (below). Its chats and worktrees there are Private to you. Its steps
 run with what you pick for each: your own sign-in there, the factory's own, or a local model, each
 with its fallbacks. Another member's sign-in is never a choice and never used. Its scripts and
 service calls get the project's variables as an admin set them there, and your git name and GitHub
@@ -756,13 +756,13 @@ sign-in there.
 
 **Who sees it.**
 
-| | You | Your team, when you share it | Admins |
-|---|---|---|---|
-| That it exists | ✓ | ✓ | its name and owner |
-| Reports, numbers, how each run went | ✓ | members who follow it | |
-| Prompts, commands, step outputs, chats | ✓ | | |
-| Change it, run it, turn it on | ✓ | | |
-| Pause, stop or delete it | ✓ | | ✓ |
+| | You | Your team, when you share it | Your team, when you unlock it | Admins |
+|---|---|---|---|---|
+| That it exists | ✓ | ✓ | ✓ | its name and owner |
+| Reports, numbers, how each run went | ✓ | members who follow it | members who follow it | |
+| Prompts, commands, step outputs, chats | ✓ | | ✓, of its runs since then | |
+| Change it, run it, pause it, turn it on | ✓ | | ✓ | pause and stop |
+| Delete it, move it, lock or unlock it | ✓ | | | delete |
 
 Beluga keeps to this table in its app, its agents and its phone. The factory is still one shared
 computer: someone who runs commands there can read its files, also a sentinel's (see
@@ -773,13 +773,29 @@ line, **Shared by your team**, on their Sentinel page. Nothing else reaches them
 **Follow**. Then it is with their own, they hear of its results, and can put its numbers on their
 dashboards. Take it back, and it leaves their page.
 
+**Lock and unlock.** A new one is locked: only you change it. Click **Locked** on its page (or
+**Unlock…** in its menu, or ask your agent) and every member of the factory can change it and run it,
+from their own Sentinel page once they follow it. Its page says who changed it last. Two people can
+change it at the same time: the second one is told, and nothing is lost without a word.
+
+- **Unlocked, it uses nobody's sign-in.** Its steps run on the factory's own accounts and local
+  models, and its git and GitHub are the factory's. "Your Claude" in a step becomes the factory's own
+  Claude; if the factory has none, that step's next fallback takes over. Anyone there may write what
+  it does, so it never runs as you.
+- **What it ran before stays yours.** The team reads the runs made since you unlocked it.
+- **It reaches only what is unlocked too.** While it starts one of your locked sentinels, or writes in
+  a chat of yours, it can't be unlocked: Beluga says which step to take out.
+- **Locked again,** members still follow it, without its insides. It stays on the factory's accounts
+  until you have looked over its steps and click **Use My Accounts**.
+
 **When you were away.** Your computer keeps a copy of each: its runs, reports and numbers. When it is
 back, it takes what it lacks: each run once, by its id. One notice says what you missed. A factory
 keeps the last 200 runs of a sentinel, so older ones are gone from the list after a long time away;
 its numbers are kept for two years, and all of them come. While the factory can't be reached you can
 still read the copy. A change then says that nothing changed.
 
-**When you leave the factory,** your sentinels there stop. An admin gets them, paused.
+**When you leave the factory,** your locked sentinels there stop, and an admin gets them, paused. The
+unlocked ones go on, as they use nothing of yours.
 
 **An older factory** (before this) runs a sentinel on its own account and shows it to everyone, so
 your app doesn't make one there from an agent: an admin updates Beluga on it first.

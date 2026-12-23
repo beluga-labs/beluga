@@ -26,6 +26,7 @@ import { FactoryQueue, type Ran } from './queue.js';
 import { defaultRunsWith, factoryRunsGate, resolveRunsWith, type RunsWithContext } from './runs-with.js';
 import type { ReadyModel } from '../core/sentinel/fallback.js';
 import type { ModelChoice } from '../core/sentinel/model.js';
+import { teamOf } from './sentinel-rule.js';
 import { LOCAL_RUNTIME, parseLocalModel } from '../shared/local-endpoints.js';
 import { type LocalRun, localRunOf } from './local-run.js';
 import { addViewVars } from '../core/views/sources.js';
@@ -257,7 +258,7 @@ export class FactoryRuns implements FactoryExtension {
     const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).filter((w) => w.kind !== 'main' && inside(w.path)).sort((a, b) => b.path.length - a.path.length)[0];
     if (!git || !ws) return undefined;
     const asker = (this.deps.asker ?? memberAsking)();
-    return asker ? ownerGitEnv(asker, git.book, git.helper).env : this.gitEnv(`ws:${ws.id}`);
+    return asker && !teamOf(asker) ? ownerGitEnv(asker, git.book, git.helper).env : this.gitEnv(`ws:${ws.id}`);
   }
 
   /** Members whose work was refused by GitHub for want of a sign-in, until they have one. */
@@ -473,7 +474,11 @@ export class FactoryRuns implements FactoryExtension {
     const place = this.deps.name();
     const asked = choice.runsWith ?? runsWithOf(choice, owner, ctx) ?? this.choices.get().items[`sentinel:${sentinelId}`];
     if (asked === 'unknown') return { label: choice.model ?? choice.runtime ?? 'Its model', why: choice.runtime === LOCAL_RUNTIME ? `${place} has no local model called ${choice.model ?? ''}` : `${place} runs Claude, Codex, OpenCode and its local models only` };
-    const picked = asked ? (this.deps.discovery?.routed(asked) ?? asked) : defaultRunsWith(owner, ctx);
+    // On the factory's accounts (Sentinel.team), "Your Claude" is the factory's own.
+    const theirs = !owner && asked?.kind === 'mine' ? asked.agent : undefined;
+    const own = theirs && ctx.runners.find((r) => (r.kind === 'subscription' || r.kind === 'key') && r.agent === theirs);
+    if (theirs && !own) return { label: `${place}’s ${LABEL[theirs]}`, why: `${place} has no ${LABEL[theirs]} of its own: an admin signs one in, or pick a local model` };
+    const picked = own ? ({ kind: 'factory', id: own.id } as const) : asked ? (this.deps.discovery?.routed(asked) ?? asked) : defaultRunsWith(owner, ctx);
     if (!picked) return { label: 'No model', why: `${place} has nothing to run it with: sign in there, or add a local model` };
     const runner = picked.kind === 'factory' ? ctx.runners.find((r) => r.id === picked.id) : undefined;
     const agent = runner?.kind === 'subscription' || runner?.kind === 'key' ? runner.agent : agentOf(picked);
@@ -505,7 +510,8 @@ export class FactoryRuns implements FactoryExtension {
     const said = this.owners?.(id);
     if (said !== undefined) return said;
     const by = askedByOf(ws.askedBy);
-    return by?.kind === 'member' ? by.id : '';
+    // A sentinel on the factory's accounts is no member: its work is the factory's own.
+    return by?.kind === 'member' && !teamOf(by.id) ? by.id : '';
   }
 
   /** The factory's own ways to run work: its sign-ins (never a member's) and its local models. */

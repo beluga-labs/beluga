@@ -151,7 +151,7 @@ export class SentinelMover {
     if (this.port.count() >= this.port.max) throw new Error(`Up to ${this.port.max} sentinels here: delete one you don’t need first`);
     if (projectId && !this.store.getState().projects.some((p) => p.id === projectId)) throw new Error('That project isn’t here');
     const at = this.now();
-    const { projectId: _p, pausedWhy: _w, askedBy: hadAsker, ...rest } = was;
+    const { projectId: _p, pausedWhy: _w, askedBy: hadAsker, team: _t, changedBy: _b, ...rest } = was;
     // On a factory it's whoever sends it: never who the package says, or it would run on another member's account.
     const by = currentAsker();
     const askedBy = by?.kind === 'member' ? by : hadAsker?.kind === 'member' ? undefined : hadAsker;

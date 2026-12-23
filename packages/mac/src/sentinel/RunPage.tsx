@@ -70,7 +70,7 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
   // Put away as its sentinel keeps chats (BLG-566): the report and outputs stay, the chat doesn't.
   // On a factory: its chat is there, one click away, and its folder isn't on this computer.
   const from = sentinel?.from;
-  const theirs = from?.mine === false;
+  const theirs = from?.edit === false;
   const chat = run.putAway ? undefined : (run.channel ?? run.steps.find((x) => x.channel)?.channel);
   const keptNote = theirs ? undefined : run.chatDeleted ? 'You deleted its chat. The report and outputs stay here.' : run.chatArchived ? 'Its chat has threads, so it was archived with them. Nothing was deleted.' : run.putAway ? `Its chat was put away: ${sentinel ? `${sentinel.name} ${KEEP_CHATS_INFO[sentinel.keepChats ?? DEFAULT_KEEP_CHATS].keeps}` : 'its sentinel keeps fewer chats'}. The report and outputs stay here.` : undefined;
   const open = (channel: string): void => {

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Sentinels } from '../core/sentinel/sentinels.js';
 import type { Store } from '../core/store.js';
-import { type RunSummary, type Sentinel, STEP_OUTPUT_IN_STATE, firstLine, isLive } from '../core/sentinel/model.js';
+import { type RunSummary, type Sentinel, type SentinelAccess, STEP_OUTPUT_IN_STATE, firstLine, isLive } from '../core/sentinel/model.js';
 import { SYNC_REPORT_MAX, SYNC_RUNS_MAX, type SyncEntryOf, type SyncedMetric, type SyncedRun, runForTeam, runStamp, sentinelForTeam } from '../core/sentinel/sync-model.js';
 import type { AskedBy } from '../shared/asked-by.js';
 import type { RunsWith } from '../shared/factory.js';
@@ -16,6 +16,8 @@ import { SENTINEL_NOT_HERE, memberOf } from './sentinel-rule.js';
 export interface HeardSentinel {
   readonly id: string;
   readonly mine: boolean;
+  /** They may change it: theirs, or unlocked. */
+  readonly edit: boolean;
 }
 
 export interface FactorySentinelsDeps {
@@ -25,7 +27,7 @@ export interface FactorySentinelsDeps {
   readonly heard: (peer: string) => readonly HeardSentinel[];
   /** A member's name. */
   readonly nameOf: (peer: string) => string | undefined;
-  readonly access: (id: string) => 'private' | 'claimed';
+  readonly access: (id: string) => SentinelAccess;
   readonly runsWith: (key: string) => RunsWith | undefined;
 }
 
@@ -33,9 +35,18 @@ export class FactorySentinels {
   constructor(private readonly deps: FactorySentinelsDeps) {}
 
   /** A sentinel with its owner: by its id or name, or by the id of a run of it, whichever the call means. */
-  find(ref: string, by: 'sentinel' | 'run'): { readonly id: string; readonly owner: string } | undefined {
-    const s = by === 'run' ? this.deps.sentinels.ofRun(ref) : this.deps.sentinels.get(ref);
-    return s && { id: s.id, owner: memberOf(s) };
+  find(ref: string, by: 'sentinel' | 'run'): { readonly id: string; readonly owner: string; readonly ownersRun?: boolean } | undefined {
+    if (by === 'sentinel') {
+      const s = this.deps.sentinels.get(ref);
+      return s && { id: s.id, owner: memberOf(s) };
+    }
+    const s = this.deps.sentinels.ofRun(ref);
+    return s && { id: s.id, owner: memberOf(s), ownersRun: !this.deps.sentinels.runGet(ref).run.team };
+  }
+
+  /** Its owner unlocks it: it runs on the factory's accounts from its next run. */
+  unlock(id: string): void {
+    this.deps.sentinels.unlock(id);
   }
 
   owners(): Array<{ readonly id: string; readonly owner: string }> {
@@ -61,7 +72,7 @@ export class FactorySentinels {
     for (const h of heard) {
       const s = this.deps.sentinels.get(h.id);
       const run = last.get(h.id);
-      hash.update(JSON.stringify([h.id, h.mine, s?.updatedAt, s?.paused, s?.failures, s?.lastScheduledAt, this.deps.access(h.id), run?.id, run && runStamp(run), counts.get(h.id), sentinel.troubles?.[h.id]]));
+      hash.update(JSON.stringify([h.id, h.mine, h.edit, s?.updatedAt, s?.paused, s?.failures, s?.lastScheduledAt, this.deps.access(h.id), run?.id, run && runStamp(run), counts.get(h.id), sentinel.troubles?.[h.id]]));
     }
     return hash.digest('hex').slice(0, 16);
   }
@@ -71,24 +82,24 @@ export class FactorySentinels {
   async list(peer: string): Promise<{ readonly v: 1; readonly items: readonly SyncEntryOf[] }> {
     const state = this.deps.sentinels.state();
     const items = await Promise.all(
-      this.deps.heard(peer).map(async ({ id, mine }): Promise<SyncEntryOf | undefined> => {
+      this.deps.heard(peer).map(async ({ id, mine, edit }): Promise<SyncEntryOf | undefined> => {
         const s = this.deps.sentinels.get(id);
         if (!s) return undefined;
         const project = await this.deps.sentinels.projectRef(s.projectId);
         const { askedBy: _a, ...own } = s;
         const nextAt = state.nextAt[id];
-        const trouble = mine ? state.troubles?.[id] : undefined;
-        const runsWith = mine ? this.deps.runsWith(`sentinel:${id}`) : undefined;
+        const trouble = edit ? state.troubles?.[id] : undefined;
+        const runsWith = edit ? this.deps.runsWith(`sentinel:${id}`) : undefined;
         return {
-          sentinel: mine ? own : sentinelForTeam(s),
+          sentinel: edit ? own : sentinelForTeam(s),
           mine,
           owner: this.deps.nameOf(memberOf(s)) ?? '',
           access: this.deps.access(id),
-          ...(project ? { project: mine ? project : { name: project.name } } : {}),
+          ...(project ? { project: edit ? project : { name: project.name } } : {}),
           ...(nextAt !== undefined ? { nextAt } : {}),
           ...(trouble ? { trouble } : {}),
           ...(runsWith ? { runsWith } : {}),
-          runs: [...this.deps.sentinels.runsOf(id)].reverse().map((r) => [r.id, runStamp(r)] as const),
+          runs: [...this.deps.sentinels.runsOf(id)].reverse().map((r) => [r.id, runStamp(r, mine || (edit && r.team === true))] as const),
           metrics: Object.values(state.metrics?.[id] ?? {}).map((m) => [m.name, m.rowsAt ?? m.points.at(-1)?.at ?? 0] as const),
         };
       }),
@@ -106,7 +117,8 @@ export class FactorySentinels {
       const { payload: _p, ...trigger } = run.trigger;
       const summary: RunSummary = { ...run, trigger, steps: run.steps.map(({ output: _o, ...st }) => st) };
       const text = report === undefined ? {} : { report: report.slice(0, SYNC_REPORT_MAX) };
-      if (!h.mine) return [{ run: runForTeam(summary, this.deps.nameOf(memberOf(s)) ?? 'Its owner'), ...text }];
+      // What it ran as its owner's, before it was unlocked, stays theirs.
+      if (!h.mine && !(h.edit && run.team)) return [{ run: runForTeam(summary, this.deps.nameOf(memberOf(s)) ?? 'Its owner'), ...text }];
       return [{ run: summary, ...text, outputs: run.steps.map((st) => st.output?.slice(0, STEP_OUTPUT_IN_STATE) ?? null) }];
     });
   }
@@ -122,9 +134,14 @@ export class FactorySentinels {
 
   // ---- its owner left
 
-  /** Every sentinel of `from` stops and goes to `to` (an admin), paused; with nobody to take them, they're the factory's, paused. */
+  /**
+   * Every sentinel of `from` stops and goes to `to` (an admin), paused; with nobody to take them,
+   * they're the factory's, paused. An unlocked one is the team's work, on no account of theirs: it goes on.
+   */
   handOver(from: string, to: AskedBy | undefined): void {
-    for (const s of this.deps.sentinels.list()) if (memberOf(s) === from) this.deps.sentinels.handTo(s.id, to, `Paused: ${firstLine(this.nameWas(s), 80)} left this factory`);
+    for (const s of this.deps.sentinels.list())
+      if (memberOf(s) === from && s.team && this.deps.access(s.id) === 'open') this.deps.sentinels.passTo(s.id, to);
+      else if (memberOf(s) === from) this.deps.sentinels.handTo(s.id, to, `Paused: ${firstLine(this.nameWas(s), 80)} left this factory`);
   }
 
   private nameWas = (s: Sentinel): string => s.askedBy?.name || 'its owner';

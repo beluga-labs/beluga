@@ -152,6 +152,8 @@ export interface MemberPolicy {
   readonly worksIn?: (peer: string, workspaceId: string) => boolean;
   /** Work the member may write in: their own, one they are let in to, or an Open one. */
   readonly mayPostIn?: (peer: string, workspaceId: string) => boolean;
+  /** Whether a sentinel's owner unlocked it, so every member may change it. */
+  readonly unlocked?: (sentinel: string) => boolean;
   /** The factory's admins (told what waits for a member who's away). */
   readonly admins: () => readonly string[];
   /** Work a member moved here (BLG-1536): made Private when they picked it (it's theirs already). */

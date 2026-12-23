@@ -6,7 +6,7 @@ import type { NoticeEvent } from '../core/notify.js';
 import { MetricFiles } from '../core/sentinel/metric-files.js';
 import type { MetricLine } from '../core/sentinel/metrics.js';
 import { OUTPUT_STEP_KINDS, outputFormat } from '../core/sentinel/dashboard-model.js';
-import { KEEP_IN_STATE, type MetricSeries, type RunDetail, type RunSummary, STEP_OUTPUT_IN_STATE, type Sentinel, type SentinelAction, type SentinelDraft, type StepOutput, isLive } from '../core/sentinel/model.js';
+import { KEEP_IN_STATE, type MetricSeries, type RunDetail, type RunSummary, STEP_OUTPUT_IN_STATE, type Sentinel, type SentinelAccess, type SentinelAction, type SentinelDraft, type StepOutput, isLive } from '../core/sentinel/model.js';
 import { SYNC_RUNS_MAX, SyncEntry, type SyncEntryOf, SyncList, SyncRuns, type SyncedMetric, type SyncedRun } from '../core/sentinel/sync-model.js';
 import { SavedRunSchema } from '../core/sentinel/schema.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
@@ -284,7 +284,7 @@ export class SentinelMirror implements SentinelGuests {
 
   runs(id: string): boolean {
     const s = this.find(id);
-    return s?.from?.mine === true && !s.paused && s.id === id;
+    return s?.from?.edit === true && !s.paused && s.id === id;
   }
 
   private whereIs(ref: string): { readonly factory: string; readonly copy: Copy; readonly run?: RunSummary } | undefined {
@@ -337,8 +337,9 @@ export class SentinelMirror implements SentinelGuests {
         return this.metricRead(ref, name, since);
       }
       case 'sentinel.runGet':
-        // Its owner reads it whole from the factory while it answers; else, and for a teammate, what came with the copy.
-        if (copy.entry.mine && view?.online) {
+        // Whoever may change it reads it whole from the factory while it answers; else what came with the copy
+        // (a run from before it was unlocked is its owner's alone: the factory refuses it).
+        if (mayEdit(copy.entry) && view?.online) {
           try {
             return await this.deps.call(factory, method, args);
           } catch {
@@ -349,9 +350,13 @@ export class SentinelMirror implements SentinelGuests {
       default:
     }
     if (OPENS_THERE.has(method)) throw new Error(`Its files are on ${place}: open them from there`);
-    if (!copy.entry.mine) throw new Error(`“${copy.entry.sentinel.name}” is ${copy.entry.owner || 'a teammate'}’s, on ${place}: only they change it or run it`);
+    if (!mayEdit(copy.entry)) throw new Error(`“${copy.entry.sentinel.name}” is ${copy.entry.owner || 'a teammate'}’s, on ${place}, and it is locked: only they change it or run it`);
     if (!view?.online) throw new Error(`${place} can’t be reached now, and “${copy.entry.sentinel.name}” is on it. Nothing changed.`);
-    const value = await this.deps.call(factory, method, method === 'sentinel.update' ? this.updateThere(args as Args<'sentinel.update'>) : args);
+    const value = await this.deps.call(factory, method, method === 'sentinel.update' ? this.updateThere(args as Args<'sentinel.update'>, copy.entry) : args).catch(async (err: unknown) => {
+      // Someone else changed it, or it was locked just now: what's here is old.
+      await this.sync(factory).catch(() => this.later(factory));
+      throw err;
+    });
     // Shown at once here, not with the factory's next word. The change itself went through whatever this does.
     if (!READS.has(method)) await this.sync(factory).catch(() => this.later(factory));
     const id = method === 'sentinel.duplicate' ? (value as Sentinel).id : copy.entry.sentinel.id;
@@ -360,7 +365,7 @@ export class SentinelMirror implements SentinelGuests {
 
   factories = (): readonly string[] => this.deps.factories().map((f) => f.name);
 
-  async createOn(name: string, draft: SentinelDraft, forTeam: boolean): Promise<Sentinel> {
+  async createOn(name: string, draft: SentinelDraft, access: SentinelAccess): Promise<Sentinel> {
     const views = this.deps.factories();
     const f = views.find((x) => x.name.toLowerCase() === name.trim().toLowerCase()) ?? views.find((x) => x.id === name);
     if (!f) throw new Error(views.length ? `You’re not in a factory called ${name}. Yours: ${views.map((x) => x.name).join(', ')}` : 'You’re not in a factory yet: join one first');
@@ -372,9 +377,16 @@ export class SentinelMirror implements SentinelGuests {
       if (project && err instanceof Error && err.message.includes('no project')) throw new Error(`${f.name} doesn’t have the project ${project} yet. New Sentinel with Runs on ${f.name} gets it ready there; or an admin adds it on its page, under Set Up`);
       throw err;
     })) as Sentinel;
-    if (forTeam) await this.deps.call(f.id, 'factory.access.set', [f.id, { kind: 'sentinel', id: made.id }, 'claimed']);
+    if (access !== 'private') await this.deps.call(f.id, 'factory.access.set', [f.id, { kind: 'sentinel', id: made.id }, access]);
     await this.sync(f.id);
     return this.find(made.id) ?? made;
+  }
+
+  async setLock(id: string, unlocked: boolean): Promise<void> {
+    const at = this.whereIs(id);
+    if (!at) throw new Error(`There's no sentinel ${id}`);
+    await this.deps.call(at.factory, 'factory.access.set', [at.factory, { kind: 'sentinel', id: at.copy.entry.sentinel.id }, unlocked ? 'open' : 'claimed']);
+    await this.sync(at.factory).catch(() => this.later(at.factory));
   }
 
   // ---- shown and kept
@@ -386,7 +398,7 @@ export class SentinelMirror implements SentinelGuests {
     return {
       ...rest,
       ...(projectId ? { projectId } : {}),
-      from: { factory, name: this.view(factory)?.name ?? 'Factory', mine: entry.mine, owner: entry.owner, access: entry.access, ...(entry.project ? { project: entry.project.name } : {}), ...(entry.runsWith ? { runsWith: entry.runsWith } : {}) },
+      from: { factory, name: this.view(factory)?.name ?? 'Factory', mine: entry.mine, edit: mayEdit(entry), owner: entry.owner, access: entry.access, ...(entry.project ? { project: entry.project.name } : {}), ...(entry.runsWith ? { runsWith: entry.runsWith } : {}) },
     };
   }
 
@@ -401,8 +413,9 @@ export class SentinelMirror implements SentinelGuests {
     return this.deps.projects().find((p) => p.id === projectId)?.name ?? projectId;
   }
 
-  private updateThere([id, patch]: Args<'sentinel.update'>): Args<'sentinel.update'> {
-    return [id, patch.projectId ? { ...patch, projectId: this.projectThere(patch.projectId) } : patch];
+  /** `base`: what this change was made from, where others may change it too. */
+  private updateThere([id, patch]: Args<'sentinel.update'>, { access, sentinel }: SyncEntryOf): Args<'sentinel.update'> {
+    return [id, { ...patch, ...(patch.projectId ? { projectId: this.projectThere(patch.projectId) } : {}), ...(access === 'open' ? { base: sentinel.updatedAt } : {}) }];
   }
 
   private keptDetail(factory: string, { entry, runs }: Copy, run: RunSummary): RunDetail {
@@ -476,6 +489,8 @@ export class SentinelMirror implements SentinelGuests {
     for (const id of ids) if (!this.deps.own(id)) this.deps.dispatch({ type: 'sentinel_remove', id });
   }
 }
+
+const mayEdit = (e: Pick<SyncEntryOf, 'mine' | 'access'>): boolean => e.mine || e.access === 'open';
 
 /** Calls that open a file in an app or a folder: that computer's, not this one's. */
 const OPENS_THERE: ReadonlySet<string> = new Set(['sentinel.documentOpen', 'sentinel.storageOpen', 'sentinel.runFileOpen', 'sentinel.dataExport', 'sentinel.dataReveal']);

@@ -17,8 +17,8 @@ export function useStepModels(item: Sentinel): StepModels {
   return useMemo(() => {
     if (!factory) return modelsHere(here);
     const used = item.steps.flatMap((st) => (st.kind === 'claude' ? choicesOf(st) : []));
-    return modelsOn(factory, (agent) => (agent === 'claude' ? models : (runtimes.find((r) => r.id === agent)?.models ?? [])), item.from?.runsWith, used);
-  }, [factory, here, runtimes, models, item.steps, item.from?.runsWith]);
+    return modelsOn(factory, (agent) => (agent === 'claude' ? models : (runtimes.find((r) => r.id === agent)?.models ?? [])), item.from?.runsWith, used, item.team === true);
+  }, [factory, here, runtimes, models, item.steps, item.from?.runsWith, item.team]);
 }
 
 /**

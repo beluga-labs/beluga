@@ -1458,7 +1458,7 @@ function sentinelSummary(state: DomainState, s: SentinelState, sn: Sentinel): Se
     icon: clip(sn.icon, 40),
     ...(sn.projectId ? { projectId: clip(sn.projectId, 200) } : {}),
     ...(project ? { project: clip(project.name, 200) } : {}),
-    ...(sn.from ? { runsOn: clip(sn.from.name, 200), ...(sn.from.mine ? {} : { sharedBy: clip(sn.from.owner || 'A teammate', 200) }) } : {}),
+    ...(sn.from ? { runsOn: clip(sn.from.name, 200), ...(sn.from.mine ? {} : { sharedBy: clip(sn.from.owner || 'A teammate', 200) }), ...(sn.from.access === 'open' ? { unlocked: true } : {}) } : {}),
     sentence: clip(scheduleSentence(sn.trigger, (id) => sentinelById(s, id)?.name), 300),
     paused: sn.paused,
     ...(pausedWords(sn) ? { pausedWhy: clip(pausedWords(sn)!, 300) } : {}),

@@ -97,7 +97,7 @@ export const useRunsFolder = (): string | undefined => useApp((s) => runsFolderO
 
 /** A sentinel's menu (right-click and ⋯ on its row): Run Now, Pause or Turn On, Open Last Run, Duplicate, sharing (`share`), Delete…. A teammate's: only what's yours to do. */
 export function sentinelMenu(s: Sentinel, last: RunSummary | undefined, a: SentinelActions, share: readonly ActionItem[] = []): ActionItem[] {
-  if (s.from && !s.from.mine) return [{ label: 'Open Last Run', icon: 'arrowRight', disabled: !last, onSelect: () => last && a.openRun(last.id) }, ...share];
+  if (s.from && !s.from.edit) return [{ label: 'Open Last Run', icon: 'arrowRight', disabled: !last, onSelect: () => last && a.openRun(last.id) }, ...share];
   return [
     { label: 'Run Now', icon: 'play', hint: s.paused ? 'Once, even though it’s paused' : undefined, onSelect: () => void a.runNow(s) },
     s.paused
@@ -106,7 +106,8 @@ export function sentinelMenu(s: Sentinel, last: RunSummary | undefined, a: Senti
     { label: 'Open Last Run', icon: 'arrowRight', disabled: !last, separate: true, onSelect: () => last && a.openRun(last.id) },
     { label: 'Duplicate', icon: 'copy', onSelect: () => void a.duplicate(s) },
     ...share,
-    { label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(s) },
+    // Unlocked for you, it is still its owner's to delete.
+    ...(s.from?.mine === false ? [] : [{ label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(s) }]),
   ];
 }
 

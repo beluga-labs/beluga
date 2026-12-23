@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { deviceId } from '../companion/devices.js';
 import { currentAsker } from '../core/client-context.js';
 import type { FactorySentinels } from './sentinels-here.js';
+import { teamOf } from './sentinel-rule.js';
 import type { MachineRecord } from '../machines/book.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../shared/factory.js';
@@ -189,6 +190,7 @@ export class FactoryHere {
     hidden: (peer) => (this.members.isAdmin(peer) ? this.access.hiddenFromAdmin(this.opts.state(), peer) : this.access.hiddenFrom(this.opts.state(), peer)),
     admins: () => this.members.admins().map((m) => m.peerId),
     workOwner: (id) => workOwner(this.opts.state(), this.access, id),
+    unlocked: (id) => this.access.ownedSentinel(id)?.access === 'open',
     worksIn: (peer, id) => Boolean(this.members.get(peer)) && !this.door.gone(peer) && worksIn(this.opts.state(), this.access, peer, id),
     mayPostIn: (peer, id) => {
       const w = this.opts.state().projects.flatMap((p) => p.workspaces).find((x) => x.id === id);
@@ -207,6 +209,8 @@ export class FactoryHere {
   /** Answers the item's access as it is now, so the app shows it at once (no wait for its next view). */
   setAccess(item: ItemRef, access: Access, letIn?: readonly string[]): OwnedItem {
     const w = this.who();
+    // Unlocked, a sentinel leaves its owner's accounts before anyone else can change it.
+    if (item.kind === 'sentinel' && access === 'open' && this.access.ownedSentinel(item.id)?.owner === w.peer) this.opts.sentinels?.()?.unlock(item.id);
     return this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
   }
 
@@ -242,10 +246,11 @@ export class FactoryHere {
   }
 
   /** The sentinels this member's app keeps a copy of: their own, and the shared ones they follow. */
-  hears(peer: string): Array<{ readonly id: string; readonly owner: string; readonly mine: boolean }> {
-    return this.access.sentinels().flatMap((s): Array<{ readonly id: string; readonly owner: string; readonly mine: boolean }> => {
-      if (s.owner === peer) return [{ ...s, mine: true }];
-      return this.access.ownedSentinel(s.id)?.access === 'claimed' && this.follows.followers(s.id).includes(peer) ? [{ ...s, mine: false }] : [];
+  hears(peer: string): Array<{ readonly id: string; readonly owner: string; readonly mine: boolean; readonly edit: boolean }> {
+    return this.access.sentinels().flatMap((s): Array<{ readonly id: string; readonly owner: string; readonly mine: boolean; readonly edit: boolean }> => {
+      if (s.owner === peer) return [{ ...s, mine: true, edit: true }];
+      const access = this.access.ownedSentinel(s.id)?.access ?? 'private';
+      return access !== 'private' && this.follows.followers(s.id).includes(peer) ? [{ ...s, mine: false, edit: access === 'open' }] : [];
     });
   }
 
@@ -374,7 +379,10 @@ export class FactoryHere {
           const o = this.access.owned(w);
           if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && (!this.members.isAdmin(peer) || this.access.sentinelsOwn(w))) return [];
           // Shown with a member as owner; the factory's own work shows its first admin's.
-          const owner = members.has(o.owner) ? o.owner : (askedByOf(w.askedBy)?.id ?? this.members.admins()[0]?.peerId);
+          // A sentinel on the factory's accounts made it: its owner's row.
+          const asker = askedByOf(w.askedBy)?.id;
+          const made = teamOf(asker);
+          const owner = members.has(o.owner) ? o.owner : made ? (members.has(made.owner) ? made.owner : this.members.admins()[0]?.peerId) : (asker ?? this.members.admins()[0]?.peerId);
           if (!owner) return [];
           // A chat outside a project names none (BLG-1629): the app's Chats goes by the id, not the name "Chats".
           return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false, ...chatOf(w), ...(w.kept ? { kept: { why: w.kept.why.slice(0, 200) } } : {}) }];
@@ -516,7 +524,8 @@ export class FactoryHere {
     this.access.handOver(this.opts.state(), peerId, to);
     // Their sentinels stop: each ran on their account. An admin gets them, paused, to look at or delete.
     const admin = this.members.get(to);
-    for (const s of this.access.sentinels()) if (s.owner === peerId) this.access.forgetSentinel(s.id);
+    // An unlocked one is the team's, on no account of theirs: it stays unlocked and goes on.
+    for (const s of this.access.sentinels()) if (s.owner === peerId && this.access.ownedSentinel(s.id)?.access !== 'open') this.access.forgetSentinel(s.id);
     this.opts.sentinels?.()?.handOver(peerId, admin ? { kind: 'member', id: admin.peerId, name: admin.name } : undefined);
     this.opts.onRemoved?.(peerId);
   }

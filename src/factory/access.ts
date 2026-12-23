@@ -8,7 +8,7 @@ import { MEMBER_REFUSED, type MemberSide } from './member-coverage.js';
 import { mayActOn, sideOf } from './owner-rule.js';
 import { fileRefuses } from './file-access.js';
 import { veilOf } from './private-items.js';
-import { NAMES_A_RUN, type OwnedSentinel, sentinelRefuses } from './sentinel-rule.js';
+import { NAMES_A_RUN, type OwnedSentinel, TEAM_MAY, sentinelRefuses, teamOf } from './sentinel-rule.js';
 
 /**
  * Open, Claimed and Private on a factory (BLG-1523). Every chat and worktree made on a factory has an
@@ -104,22 +104,21 @@ export class AccessBook {
   find: (id: string) => Workspace | undefined = () => undefined;
 
   /** A sentinel here by its id or name, or by a run's id, and whose it is ('' the factory's own); undefined: none (the service sets it). */
-  sentinelOf: (ref: string, by: 'sentinel' | 'run') => { readonly id: string; readonly owner: string } | undefined = () => undefined;
+  sentinelOf: (ref: string, by: 'sentinel' | 'run') => { readonly id: string; readonly owner: string; readonly ownersRun?: boolean } | undefined = () => undefined;
   /** Every sentinel here with its owner (the service sets it). */
   sentinels: () => ReadonlyArray<{ readonly id: string; readonly owner: string }> = () => [];
 
   /** A sentinel as its owner shares it: Private until they say otherwise. */
   ownedSentinel(ref: string, by: 'sentinel' | 'run' = 'sentinel'): OwnedSentinel | undefined {
     const s = this.sentinelOf(ref, by);
-    return s && { ...s, access: this.state.items[s.id]?.access === 'claimed' ? 'claimed' : 'private' };
+    return s && { ...s, access: this.state.items[s.id]?.access ?? 'private' };
   }
 
-  /** Only its owner shares a sentinel, or takes it back: `claimed`, the team sees its reports and numbers; `private`, nobody. */
+  /** Only its owner says who may do what: `private`, nobody else; `claimed`, the team sees its reports and numbers; `open`, unlocked, they may change it too (service.ts puts it on the factory's accounts first). */
   private setSentinel(by: string, ref: string, access: Access): OwnedItem {
     const s = this.sentinelOf(ref, 'sentinel');
     if (!s || (s.owner !== by && this.ownedSentinel(ref)?.access === 'private')) throw new AccessError(NOT_HERE);
-    if (s.owner !== by) throw new AccessError('Only its owner decides who sees a sentinel');
-    if (access === 'open') throw new AccessError('A sentinel runs on its owner’s account, so nobody else can change it: share it for the team to see');
+    if (s.owner !== by) throw new AccessError('Only its owner locks or unlocks a sentinel, and decides who sees it');
     this.put(s.id, { access, letIn: [] });
     return { owner: by, access, letIn: [] };
   }
@@ -142,6 +141,13 @@ export class AccessBook {
   }
 
   private own(w: Pick<Workspace, 'id' | 'askedBy'>): OwnedItem {
+    // What a sentinel on the factory's accounts made: no member's work (no sign-in of anyone's fits it). Everyone's
+    // while it's unlocked, else its owner's alone.
+    const team = teamOf(askedByOf(w.askedBy)?.id);
+    if (team) {
+      const s = this.ownedSentinel(team.sentinel);
+      return s?.access === 'open' ? { owner: FACTORY_OWNER, access: 'open', letIn: [] } : { owner: FACTORY_OWNER, access: 'private', letIn: [s?.owner ?? team.owner].filter(Boolean) };
+    }
     const e = this.state.items[w.id];
     if (!e) {
       // Work started from a claimed task starts Claimed, its claimer's.
@@ -289,6 +295,7 @@ export class AccessBook {
     const moved: string[] = [];
     const items = { ...this.state.items };
     for (const w of workspacesOf(state)) {
+      if (teamOf(askedByOf(this.holderOf(w).askedBy)?.id)) continue;
       const o = this.owned(w);
       const key = this.holderOf(w).id;
       const letIn = o.letIn.filter((p) => p !== from);
@@ -425,7 +432,8 @@ const MADE_FOR_THEM = /^(?:factory\.|sentinel\.sync)/;
 /** What a member's call answers, without others' private items. */
 export function answerForMember(state: DomainState, method: string, value: unknown, hidden: ReadonlySet<string>): unknown {
   // Those name another's shared sentinel on purpose, already without its insides (core/sentinel/sync-model.ts).
-  const sentinels = MADE_FOR_THEM.test(method) ? new Set(state.sentinel.items.map((s) => s.id)) : undefined;
+  // And a call on an unlocked one, which was let through (sentinel-rule.ts), answers that one.
+  const sentinels = MADE_FOR_THEM.test(method) || TEAM_MAY.has(method) ? new Set(state.sentinel.items.map((s) => s.id)) : undefined;
   const from = sentinels ? new Set([...hidden].filter((id) => !sentinels.has(id))) : hidden;
   return from.size ? veilOf(state, from).cleanOnce(value) : value;
 }
