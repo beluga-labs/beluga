@@ -79,7 +79,7 @@ counted, and a computer whose old number was taken stayed off the network at eve
 
 When the network can't start, it tries again by itself after 5 s, then twice as long each time, up to
 every minute (`networkSwitch`). Meanwhile `network.down` in the shared state says why: the sidebar
-shows "Friends can't reach you · retrying" in place of your status, with the reason and Try Again, and
+shows "Not connected · retrying" in place of your status, with the reason and Try Again, and
 each try is in the black box log. A computer that stays off on purpose (you turned it off, a copied
 folder, a computer without the app) isn't tried again.
 

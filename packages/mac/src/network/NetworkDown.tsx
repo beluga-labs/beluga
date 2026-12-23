@@ -3,6 +3,7 @@ import { type ReactNode, useState } from 'react';
 import { Button } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { errorText, quietly, useNetwork } from './use-net.js';
+import { REACH_LINE } from './net-model.js';
 import { PersonAvatar } from './Avatars.js';
 import s from './network.module.css';
 
@@ -28,7 +29,7 @@ export function NetworkDownBar({ extra }: { readonly extra?: ReactNode }) {
       setBusy(false);
     }
   };
-  const line = 'Friends can’t reach you · retrying';
+  const line = REACH_LINE.unreachable;
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
