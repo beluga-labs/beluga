@@ -1104,7 +1104,7 @@ export class AgentHost {
       // Its running tool call is cut for this message: the agent reads why first.
       const plain = this.followUp(lane, item);
       const followUp = { ...plain, prompt: midStepNote(note) + plain.prompt };
-      this.joinsRun(lane, body.requestId);
+      this.joinsRun(lane, body);
       this.raiseHop(lane, body);
       // Sent, not read yet: Claude's step is being stopped for it (its turn starts once it is).
       emit('text', STOPPING_FOR);
@@ -1594,7 +1594,7 @@ export class AgentHost {
       onError: (reason) => emit('error', reason),
     });
     if (sent) {
-      this.joinsRun(lane, body.requestId);
+      this.joinsRun(lane, body);
       // A turn of its own, in the run that is already open: its tools read the same chain object.
       // A person's message starts a new chain; a chat's message never lowers the hop of the run.
       if (lane.chain) {
@@ -1674,7 +1674,7 @@ export class AgentHost {
     if (this.othersTurn(lane, item.body.requestId)) return false;
     const followUp = this.followUp(lane, item);
     if (!steer(followUp)) return false;
-    this.joinsRun(lane, item.body.requestId);
+    this.joinsRun(lane, item.body);
     this.raiseHop(lane, item.body);
     (lane.steered ??= new Map()).set(item.body.requestId, { followUp, item });
     this.emitAgent(item.body.requestId, item.from, 'text', READS_AFTER_STEP, item.body.channel);
@@ -2060,7 +2060,8 @@ export class AgentHost {
     lane.current = controller;
     lane.currentRequest = { id: body.requestId, controller };
     lane.runFrom = from;
-    lane.runMember = this.requestMembers.get(body.requestId);
+    // An agent's message (a member's chat tools) runs on their account, and is no word of their own (memberRun).
+    lane.runMember = body.origin ? undefined : this.requestMembers.get(body.requestId);
     lane.runOn = { runtime: localRun?.runtime ?? (other && named ? named : (this.deps.agentRef?.(body.channel) ?? CLAUDE_AGENT)).runtime, ...(localRun ? { target: localRun.target } : {}) };
     const chain = this.links.chainOf(body);
     lane.chain = chain;
@@ -2594,8 +2595,8 @@ export class AgentHost {
   }
 
   /** A message joins the running turn: from then on the turn is a member's only while every message in it is theirs. */
-  private joinsRun(lane: Lane, requestId: string): void {
-    if (this.requestMembers.get(requestId) !== lane.runMember) lane.runMember = undefined;
+  private joinsRun(lane: Lane, body: BodyOf<'agent_request'>): void {
+    if (body.origin || this.requestMembers.get(body.requestId) !== lane.runMember) lane.runMember = undefined;
   }
 
   /** Words that answer a run's question join it as a message does: another member's end its being only one member's. */

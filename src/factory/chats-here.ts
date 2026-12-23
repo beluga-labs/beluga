@@ -103,19 +103,22 @@ function factoryChatCalls(session: ChatsSession) {
       const alone = owned !== undefined && owned.owner === member.id && owned.access !== 'open' && !owned.letIn.length;
       // Others read this chat too (an admin reads each one): what the member's own chat is called stays theirs.
       const theirsOnly = alone && owned.access === 'private' && policy.admins().every((a) => a === member.id);
+      const title = theirsOnly ? ask.from.title : PRIVATE_TITLE;
+      // Beluga writes out the ids that a message names (its worktrees' names and folders): only what the app would take from them.
+      if (!may('session.submit', [`${ask.text}\n${title}\n${ask.from.agent.label}`, { channel }])) return { refused: 'names_hidden' };
       const delivery: MemberDelivery = {
         member,
         requestId: ask.id,
         channel,
         text: ask.text,
         steer: ask.steer === true,
-        from: { ...ask.from, ref: `${member.id}/${ask.from.channel}`, title: theirsOnly ? ask.from.title : PRIVATE_TITLE },
+        from: { ...ask.from, ref: `${member.id}/${ask.from.channel}`, title },
         replyWanted: ask.replyWanted === true,
         own: alone,
         mayRestore: may('workspaces.restore', [id]),
+        // Before its turn can start: nothing in that turn passes for the member's own hand.
+        onAccepted: () => noteTurnBy(session, channel, true),
       };
-      // Before its turn can start: nothing in that turn passes for the member's own hand.
-      noteTurnBy(session, channel, true);
       try {
         const { delivery: how } = await session.host.chatSends.deliverFromMember(delivery);
         return { delivery: how };

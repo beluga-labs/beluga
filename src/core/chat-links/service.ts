@@ -6,7 +6,7 @@ import type { AgentRef, BodyOf, ChatOrigin } from '../../protocol.js';
 import type { LogItem, Store } from '../store.js';
 import { chatAccessOf } from './access.js';
 import { type FactoryChats, FactoryChatError, type FactoryPlace, factoryAt, needReady } from './factories.js';
-import { type GuardRefusal, type GuardState, NO_SENDS, checkSend, checkSentOn, receiptOf, renewChain, sentSoFar, undoSend } from './guard.js';
+import { type GuardRefusal, type GuardState, NO_SENDS, checkSend, checkSentOn, chainAbroad, receiptOf, renewChain, sentSoFar, undoSend } from './guard.js';
 import { oneLine } from '../gateway/result.js';
 import { FactoryChatOutcome, FactoryChatSent, MAX_WAIT_THERE_MS } from '../../shared/factory-chats.js';
 import { type ResolvedChat, resolveChat } from './resolve.js';
@@ -74,6 +74,8 @@ export interface MemberDelivery {
   readonly own: boolean;
   /** They may bring it back from the archive. */
   readonly mayRestore: boolean;
+  /** Told once the limits let it through, before the chat gets it. */
+  readonly onAccepted?: () => void;
 }
 
 export type MessageState ='queued' | 'working' | 'answered' | 'failed' | 'lost';
@@ -144,6 +146,7 @@ const DEFAULT_WAIT_SEC = 120;
 const MAX_WAIT_SEC = 600;
 /** What a wait on a factory gets on top of its own time, to cross the link. */
 const WAIT_SLACK_MS = 10_000;
+const WAIT_AGAIN_MS = 1_000;
 const MAX_KEPT = 500;
 
 const WORDS: Readonly<Record<SendRefusal, string>> = {
@@ -177,6 +180,9 @@ export class ChatSendService {
   /** Chains you stopped: nothing more goes through them. */
   private readonly stopped = new Set<string>();
 
+  /** Sends that cross to another chat now, by source and request id: the same one asked again gets the same end. */
+  private readonly crossing = new Map<string, Promise<unknown>>();
+
   constructor(private readonly deps: ChatSendDeps) {}
 
   /** The tools of one run. The sender and its chain come from the run, never from a tool's arguments. */
@@ -209,7 +215,7 @@ export class ChatSendService {
 
   private async send(run: SendingRun, refText: string, text: string, opts: Parameters<ChatTools['send']>[2]): Promise<string> {
     const there = this.deps.factories && factoryAt(this.deps.factories, refOf(refText));
-    if (there) return this.sendToFactory(run, there.place, there.channel, text, opts);
+    if (there) return this.once(opts.requestId && `${run.channel}\n${opts.requestId}`, () => this.sendToFactory(run, there.place, there.channel, text, opts));
     const state = this.deps.store.getState();
     const self = this.deps.selfId();
     const { parsed, chat, remote, target } = this.targetOf(state, run.requester, refText, { restorable: true });
@@ -312,7 +318,8 @@ export class ChatSendService {
       this.guard = undoSend(this.guard, ask);
       this.sent.delete(id);
     };
-    const from = { channel: run.channel, title: (resolveChat(this.deps.store.getState(), { owner: self, channel: run.channel }).title ?? '').slice(0, 200), agent: this.deps.agentIn(run.channel), chainId: chain.chainId, hop: decision.hop };
+    const abroad = chainAbroad(this.guard, chain.chainId, decision.hop);
+    const from = { channel: run.channel, title: (resolveChat(this.deps.store.getState(), { owner: self, channel: run.channel }).title ?? '').slice(0, 200), agent: this.deps.agentIn(run.channel), ...abroad };
     let sent: FactoryChatSent;
     try {
       sent = await factories.call(place, 'factory.chats.send', [{ channel, text, id, from, ...(opts.mode === 'steer' ? { steer: true } : {}), ...(opts.reply === 'wanted' ? { replyWanted: true } : {}) }], FactoryChatSent, SEND_THERE_MS);
@@ -336,7 +343,11 @@ export class ChatSendService {
    * the member's account, with the limits of a send. The chain they name is a claim, so it has a
    * budget here of that member's own; its hops go on from theirs, as no chat here sends back to them.
    */
-  async deliverFromMember(d: MemberDelivery): Promise<Delivered> {
+  deliverFromMember(d: MemberDelivery): Promise<Delivered> {
+    return this.once(`${memberSource(d.member.id)}\n${d.requestId}`, () => this.takeFromMember(d));
+  }
+
+  private async takeFromMember(d: MemberDelivery): Promise<Delivered> {
     const state = this.deps.store.getState();
     const self = this.deps.selfId();
     const { chat, remote, target } = this.targetOf(state, self, `${self}/${d.channel}`, { restorable: d.mayRestore });
@@ -363,6 +374,7 @@ export class ChatSendService {
       throw refused('chat_archived');
     }
     this.deps.load(target);
+    d.onAccepted?.();
     const request: BodyOf<'agent_request'> = {
       kind: 'agent_request',
       requestId: asked,
@@ -380,6 +392,15 @@ export class ChatSendService {
     }
     message.delivered = delivered;
     return delivered;
+  }
+
+  private once<T>(key: string | undefined, work: () => Promise<T>): Promise<T> {
+    if (!key) return work();
+    const going = this.crossing.get(key);
+    if (going) return going as Promise<T>;
+    const end = work().finally(() => this.crossing.delete(key));
+    this.crossing.set(key, end);
+    return end;
   }
 
   /** The message that a member's agent sent with this id, and the chat it went to; undefined: none of theirs. */
@@ -583,9 +604,12 @@ export class ChatSendService {
     let last: FactoryChatOutcome = { state: 'working' };
     for (;;) {
       const left = Math.max(0, until - this.now());
+      const asked = this.now();
       const now = await Promise.race([this.deps.factories!.call(place, 'factory.chats.wait', [messageId, Math.min(left, MAX_WAIT_THERE_MS)], FactoryChatOutcome, MAX_WAIT_THERE_MS + WAIT_SLACK_MS), stopped]);
       if (now) last = now;
       if (!now || now.state === 'unknown' || isFinal(now.state) || until <= this.now()) break;
+      // It answered before the time was up: asked again a moment later, never in a loop at the link's speed.
+      if (this.now() - asked < WAIT_AGAIN_MS) await new Promise((resolve) => setTimeout(resolve, WAIT_AGAIN_MS));
     }
     if (last.state === 'unknown') return JSON.stringify({ message_id: messageId, state: 'lost', note: `${place.name} does not know this message: it did not arrive, or ${place.name} started again since. Read the chat before you send again.` }, null, 2);
     return JSON.stringify({ message_id: messageId, state: last.state, ...(last.answer ? { answer: last.answer } : {}), ...(last.state === 'answered' ? { note: ANSWER_NOTE } : {}) }, null, 2);

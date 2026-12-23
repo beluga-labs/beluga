@@ -9,6 +9,7 @@ import { factoryChatsThere } from '../src/factory/chats-there.js';
 import { turnByOf } from '../src/factory/turns.js';
 import type { BodyOf, ChatOrigin } from '../src/protocol.js';
 import { useFactoryNet } from './factory-net.js';
+import { runAsAsker } from '../src/core/client-context.js';
 import { waitFor } from './helpers.js';
 
 /**
@@ -56,6 +57,7 @@ function hostOn(at: Install, answers = true) {
         return new Promise<string>((resolve, reject) => {
           finish.set(input.channel!, resolve);
           input.signal.addEventListener('abort', () => reject(new Error('stopped')));
+          input.onSteer?.(Object.assign(() => true, { status: () => ({ lastEventAt: Date.now(), between: false }) }) as never);
         });
       },
     }),
@@ -151,12 +153,39 @@ describe('the chat tools on a factory’s chats', () => {
       // It is no message of Bob's own hand: what only that unlocks stays shut.
       expect(turnByOf(t.box.session, `ws:${id}`)).not.toBe(t.bob.identity.peerId);
     }
+    // The words name another member's private chat by its id: refused, as from the app, and nothing says it's there.
+    await expect(tools.send(t.ref(MINE), `see worktree:${SECRET}`, {})).rejects.toThrow(/^names_hidden:/);
     await expect(tools.send(t.ref(VIEW_ONLY), 'hi', {})).rejects.toThrow(/^view_only:.*build-box/);
     const refused = (id: string) => tools.send(t.ref(id), 'hi', {}).then(() => '', (e: Error) => e.message);
     expect(await refused(SECRET)).toMatch(/^not_found:/);
     expect(await refused(SECRET)).toBe(await refused('chat-0000dead'));
     expect(t.there.prompts.map((p) => p.channel)).not.toContain(`ws:${VIEW_ONLY}`);
     expect(t.there.prompts.map((p) => p.channel)).not.toContain(`ws:${SECRET}`);
+  }, 60_000);
+
+  it('gives the agent there no way to the member’s computer, and one answer to two sends with one id', async () => {
+    const t = await scene({ answers: false });
+    const tools = await t.start();
+    const both = await Promise.all([1, 2].map(() => tools.send(t.ref(VIEW_ONLY), 'hi', { requestId: 'same' }).then(() => 'sent', (e: Error) => e.message)));
+    expect(both[0]).toMatch(/^view_only:/);
+    expect(both[1]).toBe(both[0]);
+    // What asks the member's computer goes by memberRun: their own message started the run, and only theirs.
+    await tools.send(t.ref(MINE), 'please look', {});
+    await waitFor(() => t.there.finish.has(`ws:${MINE}`));
+    expect(t.there.host.memberRun(`ws:${MINE}`)).toBeUndefined();
+    t.there.finish.get(`ws:${MINE}`)!('done');
+    await t.there.host.idle(`ws:${MINE}`);
+    t.there.finish.clear();
+    // Nor when it joins a run that their own message started.
+    await runAsAsker(by(t.bob) as never, async () => {
+      const requestId = randomUUID();
+      t.there.host.markYours(requestId);
+      await t.there.host.onAgentRequest(t.box.identity.peerId, { kind: 'agent_request', requestId, prompt: 'mine', viaAgent: false, channel: `ws:${MINE}`, urgent: false, plan: false });
+    });
+    await waitFor(() => t.there.finish.has(`ws:${MINE}`));
+    expect(t.there.host.memberRun(`ws:${MINE}`)?.member).toBe(t.bob.identity.peerId);
+    expect(JSON.parse(await tools.send(t.ref(MINE), 'and this', { mode: 'steer' }))).toMatchObject({ delivery: 'steered' });
+    expect(t.there.host.memberRun(`ws:${MINE}`)).toBeUndefined();
   }, 60_000);
 
   it('keeps an answer from a member who lost sight of the chat', async () => {

@@ -35,6 +35,7 @@ const STOP = 'Not sent, and a retry is refused too: do not send it again, end yo
 const WORDS: Readonly<Record<string, (name: string) => string>> = {
   not_found: (name) => `no such chat on ${name}, or your user cannot see it.`,
   view_only: (name) => `your user can read that chat on ${name}, but not write in it. Nothing was sent. Its owner can let them in: tell your user to click Knock on it.`,
+  names_hidden: (name) => `the message names a chat or worktree on ${name} by its id, and your user cannot work on one with that id there. Nothing was sent. Leave the id out and send it again.`,
   offline: (name) => `${name} is offline or cannot be reached. Nothing was sent and nothing was queued. Try again later.`,
   factory_older: (name) => `${name} runs an older Beluga that has no chat tools for its members. Nothing was sent. An admin of ${name} must update Beluga there. Tell your user.`,
   not_a_member: (name) => `your user is not a member of ${name} any more.`,
@@ -59,12 +60,12 @@ export class FactoryChatError extends Error {
     readonly code: string,
     place: Pick<FactoryPlace, 'name'>,
     retryAt?: number,
-    /** The link's own words, when no answer came. */
-    unanswered?: string,
+    /** Words that are not Beluga's for a code: the link's, when no answer came, or the factory's own. */
+    own: { readonly unanswered?: string; readonly said?: string } = {},
   ) {
-    const words = unanswered !== undefined ? `${place.name} did not answer: ${unanswered}` : (WORDS[code]?.(place.name) ?? `${place.name} refused it. Tell your user.`);
+    const words = own.unanswered !== undefined ? `${place.name} did not answer: ${own.unanswered}` : own.said !== undefined ? `${place.name} said no: ${own.said}` : (WORDS[code]?.(place.name) ?? `${place.name} refused it. Tell your user.`);
     super(`${code}: ${words}${retryAt === undefined || words.endsWith(STOP) ? '' : ` Try again after ${new Date(retryAt).toISOString()}, in a later turn.`}`);
-    this.sure = unanswered === undefined;
+    this.sure = own.unanswered === undefined;
   }
 }
 

@@ -3,7 +3,7 @@ import { type FactoryChats, FactoryChatError, type FactoryPlace } from '../core/
 import { machinesOf } from '../machines/registry.js';
 import { NOT_HERE, NOT_YOURS } from './access.js';
 import { MEMBER_REFUSED } from './member-coverage.js';
-import { NOT_A_MEMBER } from './member-link.js';
+import { FactorySaidNo, NOT_A_MEMBER } from './member-link.js';
 
 /**
  * The factories you're in, for your own agent's chat tools (core/chat-links/factories.ts): each call
@@ -44,11 +44,12 @@ export function factoryChatsThere(session: object): FactoryChats {
         if (code) throw new FactoryChatError(code, place);
         // The page's position is the caller's to put right.
         if (text.startsWith('bad_position:')) throw new Error(text);
-        throw new FactoryChatError('no_answer', place, undefined, text);
+        if (err instanceof FactorySaidNo) throw new FactoryChatError('refused', place, undefined, { said: text });
+        throw new FactoryChatError('no_answer', place, undefined, { unanswered: text });
       }
       const read = answer.safeParse(value);
       // A send that got an answer nobody can read may have gone.
-      if (!read.success) throw method === 'factory.chats.send' ? new FactoryChatError('no_answer', place, undefined, 'its answer could not be read') : new FactoryChatError('unreadable', place);
+      if (!read.success) throw method === 'factory.chats.send' ? new FactoryChatError('no_answer', place, undefined, { unanswered: 'its answer could not be read' }) : new FactoryChatError('unreadable', place);
       return read.data as never;
     },
   };

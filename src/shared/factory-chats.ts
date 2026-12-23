@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentRef, MAX_TEXT } from '../protocol.js';
+import { isAddressableChannel } from './chat-ref.js';
 
 /**
  * A factory's chats for the chat tools of a member's own agent (`factory.chats.*`): what goes there
@@ -8,7 +9,6 @@ import { AgentRef, MAX_TEXT } from '../protocol.js';
  * the member's side makes the ref, so no answer can name a chat of the member's own. Zod only.
  */
 
-const short = z.string().min(1).max(256);
 /** A chat or worktree there. Its own Mac, Sentinel and room conversations are no member's. */
 export const FactoryChatChannel = z.string().regex(/^ws:[\w:.-]{1,80}$/);
 export const FactoryChatState = z.enum(['idle', 'working', 'archived']);
@@ -27,7 +27,7 @@ export const FactoryChatSend = z.object({
   steer: z.boolean().optional(),
   replyWanted: z.boolean().optional(),
   /** The chat it comes from. Whose that is, the factory takes from the link. */
-  from: z.object({ channel: short, title: z.string().max(200), agent: AgentRef, chainId: z.string().min(1).max(100), hop: z.number().int().min(1).max(1000) }),
+  from: z.object({ channel: z.string().refine(isAddressableChannel), title: z.string().max(200), agent: AgentRef, chainId: z.string().min(1).max(200), hop: z.number().int().min(1).max(1000) }),
 });
 export type FactoryChatSend = z.infer<typeof FactoryChatSend>;
 

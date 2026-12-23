@@ -484,7 +484,7 @@ card, as between chats on one computer. The factory answers each call (`src/fact
 state that this member's app is sent, and lets a send through by the rule of a message from the app. A chat the
 member can't see and one that doesn't exist have the same answer. The message is marked as an agent's: it is
 no message of the member's own hand, so it gives the agent there no way to the member's computer and changes no
-settings. The factory takes who sent it from the link, never from the message, and counts the limits itself.
+settings, archives nothing and moves no work. The factory takes who sent it from the link, never from the message, and counts the limits itself.
 
 **Sign-in stores.** A member's own Claude, Codex or OpenCode sign-in on the factory is kept in its
 own folder there. Beluga never shows it again, and never puts it in a prompt, a log or the phone.
