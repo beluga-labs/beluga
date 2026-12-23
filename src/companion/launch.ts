@@ -553,6 +553,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         machines.net = mesh;
         if (!mesh) return;
         mesh.duties.offer(PHONES_DUTY);
+        // Tailscale going off closes no link: the factories' are checked as soon as the network changes.
+        mesh.on('network', () => machines.networkChanged());
         // Friends who are members of a factory with you: mail for them waits there too (BLG-1561).
         mesh.setMailRoutes(() => machines.factoryMailRoutes());
         // And members who can't connect directly link through it (BLG-1562).
