@@ -14,6 +14,8 @@ export interface TriageHost {
   readonly session: Session;
   readonly store: Store;
   readonly demo: boolean;
+  /** This Beluga is a factory: its members settle by hand there (service.ts settleByHand). */
+  readonly factory?: boolean;
 }
 
 /** Start each chat's category and Remind Me Later for the daemon: ~/.beluga/triage.json; the demo's lives in a temporary folder. */
@@ -23,6 +25,7 @@ export function launchTriage(host: TriageHost): () => void {
   const service = new TriageService({
     store,
     file: path.join(dir, 'triage.json'),
+    ...(host.factory ? { settleByHand: true } : {}),
     notify: (e) => session.notifier.notify(e),
     history: (id) => session.workspaces?.manager.loadHistory<LogItem>(id) ?? [],
     ...(session.workspaces ? { onWorktree: (listener: (event: WorktreeEvent) => void) => session.workspaces!.onWorktree(listener), forgetReminders: (ids: readonly string[]) => session.workspaces!.forgetReminders(ids), archive: (id: string) => session.workspaces!.archive(id, false, { quiet: true, auto: true }) } : {}),

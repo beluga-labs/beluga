@@ -18,6 +18,7 @@ import { type AskingRun, askRefusal, askedAfter, canSettleNow } from './settle-a
  * `chatCategories` off too: a chat put off till later is watched, reminded and saved either way.
  * Everything else (settling, by you or by itself) is off with the setting: no change, and no file
  * or timer unless something is put off. What was saved stays, so turning it on again restores it.
+ * On a factory you still settle by hand with it off (`settleByHand`), and news there un-settles.
  */
 
 export interface TriageServiceDeps {
@@ -35,6 +36,11 @@ export interface TriageServiceDeps {
   /** Archive a workspace quietly (a chat settled for `archiveSettledDays`); true when it did. */
   readonly archive?: (workspaceId: string) => Promise<boolean>;
   readonly now?: () => number;
+  /**
+   * A factory: its members settle their own chats there by hand, whatever its own `chatCategories`
+   * says (each member's app decides whether it sorts). Nothing settles or archives by itself for it.
+   */
+  readonly settleByHand?: boolean;
 }
 
 const TICK_MAX_MS = 30_000;
@@ -215,11 +221,11 @@ export class TriageService {
 
   /** A merge into main here settles the chat, now or when it next can. A restored chat is back: un-settled, so it isn't archived again. */
   private onWorktree(event: WorktreeEvent): void {
-    if (!this.on) return;
+    if (!this.sorts) return;
     if (event.kind === 'restored') {
       this.archiving.delete(event.id);
       this.applyIn(`ws:${event.id}`, { kind: 'unsettle' });
-    } else if (event.kind === 'merged') {
+    } else if (event.kind === 'merged' && this.on) {
       // A thread's merge is a step of its chat's work: the chat settles on its own.
       if (rowHolders(this.state()).has(event.id)) return;
       this.applyIn(`ws:${event.id}`, { kind: 'merged_here' });
@@ -307,7 +313,7 @@ export class TriageService {
     const key = triageKey(state, channel);
     if (!key) return;
     const record = state.triage[key];
-    if (record?.snoozed || !(this.on && record?.settled)) return;
+    if (record?.snoozed || !(this.sorts && record?.settled)) return;
     if (handRaisedOf(record, handSourceOf(state, key)) && !handRaisedOf(record, handSourceOf(prev, key))) this.apply(key, { kind: 'hand_raised', at: this.now() });
   }
 
@@ -343,9 +349,15 @@ export class TriageService {
     this.arm();
   }
 
-  /** What reaches a chat's record while the categories are off: only what ends its snooze, or keeps it. */
+  /** You can settle here: the categories are on, or it's a factory (settled by hand only). */
+  private get sorts(): boolean {
+    return this.on || this.deps.settleByHand === true;
+  }
+
+  /** What reaches a chat's record while the categories are off: only what ends its snooze (on a factory, its settle too), or keeps it. */
   private heard(key: string): boolean {
-    return this.on || this.state().triage[key]?.snoozed !== undefined;
+    const record = this.state().triage[key];
+    return this.on || record?.snoozed !== undefined || (this.sorts && record?.settled !== undefined);
   }
 
   private halt(): void {
@@ -482,7 +494,7 @@ export class TriageService {
 
   /** The record that speaks for this chat, or why it can't be sorted. `any`: Remind Me Later, which needs no categories. */
   private keyOf(channel: string, needs: 'categories' | 'any' = 'categories'): string {
-    if (!this.on && needs === 'categories') throw new Error(OFF_MESSAGE);
+    if (!this.sorts && needs === 'categories') throw new Error(OFF_MESSAGE);
     const key = triageKey(this.state(), channel);
     if (!key) throw new Error('This chat has no category.');
     return key;

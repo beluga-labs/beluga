@@ -31,6 +31,7 @@ import type { TaskHere } from './task-here.js';
 import { PickUpBook, runTimes } from './pick-up.js';
 import { liveFrom } from '../core/plans/progress.js';
 import { ownerChatOf } from '../ui/workspace-models.js';
+import { KEPT_ASKED } from '../workspaces/put-away.js';
 import type { Workspace } from '../workspaces/types.js';
 import { type RunThereDeps, type RunThereResult, runThere, sweepShortLived } from './run-there.js';
 
@@ -360,8 +361,10 @@ export class FactoryHere {
           // Shown with a member as owner; the factory's own work shows its first admin's.
           const owner = members.has(o.owner) ? o.owner : (askedByOf(w.askedBy)?.id ?? this.members.admins()[0]?.peerId);
           if (!owner) return [];
+          // Keep on its row (`stay`), or a mark Beluga or run_on_place left (`kept`).
+          const why = w.stay ? KEPT_ASKED : w.kept?.why;
           // A chat outside a project names none (BLG-1629): the app's Chats goes by the id, not the name "Chats".
-          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false, ...chatOf(w), ...(w.kept ? { kept: { why: w.kept.why.slice(0, 200) } } : {}) }];
+          return [{ item: { kind: w.kind === 'chat' ? 'chat' : 'worktree', id: w.id }, title: (w.name || 'Chat').slice(0, 200), ...(p.id === 'chats' ? {} : { project: p.name.slice(0, 200) }), owned: { owner, access: o.access, letIn: [...o.letIn] }, running: false, ...chatOf(w), ...(why ? { kept: { why: why.slice(0, 200) } } : {}) }];
         }),
     );
   }

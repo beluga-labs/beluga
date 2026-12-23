@@ -773,3 +773,27 @@ describe('a settle the agent asks for (settle_chat)', () => {
     expect(settled(store)).toBeUndefined();
   });
 });
+
+describe('on a factory, its own categories off', () => {
+  const factory = (store: Store): TriageService => {
+    const service = new TriageService({ store, file, notify: (e) => notices.push(e), history: () => [], now: () => Date.now(), settleByHand: true });
+    services.push(service);
+    return service;
+  };
+
+  it('settles by hand, keeps it over a restart, and news there brings it back; nothing settles by itself', () => {
+    const first = makeStore(false);
+    const service = factory(first);
+    service.settle(CH);
+    service.stop();
+
+    const store = makeStore(false);
+    factory(store);
+    expect(category(store)).toBe('settled');
+    vi.setSystemTime(NOW + 30 * 24 * HOUR);
+    vi.advanceTimersByTime(61_000);
+    expect(store.getState().triage['ws:w2']?.settled).toBeUndefined();
+    run(store, 'started');
+    expect(store.getState().triage[CH]?.settled).toBeUndefined();
+  });
+});

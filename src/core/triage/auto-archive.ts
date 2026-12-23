@@ -18,8 +18,11 @@ export function autoArchive(state: DomainState, now: number): readonly string[] 
   if (!state.prefs.chatCategories || days <= 0) return [];
   const limit = days * DAY_MS;
   return Object.entries(state.triage)
-    .filter(([key, record]) => record.settled !== undefined && now - record.settled.at > limit && isOwn(state, key) && !triageFacts(state, key).working && !familyHolds(state, key.slice(3)))
+    .filter(([key, record]) => record.settled !== undefined && now - record.settled.at > limit && isOwn(state, key) && !isKept(state, key) && !triageFacts(state, key).working && !familyHolds(state, key.slice(3)))
     .map(([key]) => key.slice(3));
 }
+
+/** You asked to keep it (Keep): never put away by itself. */
+const isKept = (state: DomainState, key: string): boolean => state.projects.some((p) => p.workspaces.some((w) => `ws:${w.id}` === key && w.stay !== undefined));
 
 const isOwn = (state: DomainState, key: string): boolean => key.startsWith('ws:') && triageKey(state, key) === key && state.projects.some((p) => p.workspaces.some((w) => `ws:${w.id}` === key));

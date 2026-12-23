@@ -10,7 +10,7 @@ import { meshKeys } from '../src/net/mesh/keys.js';
 
 /** A factory's People rows: who is linked now, and how much of their work runs and waits. */
 
-async function factoryWith(askers: Record<string, boolean>) {
+async function factoryWith(askers: Record<string, boolean>, projects: readonly unknown[] = []) {
   const people = [generateIdentity(), generateIdentity(), generateIdentity()];
   const here = new FactoryHere({
     home: mkdtempSync(path.join(os.tmpdir(), 'beluga-factory-presence-')),
@@ -20,7 +20,7 @@ async function factoryWith(askers: Record<string, boolean>) {
     },
     version: 'test',
     cutOff: () => undefined,
-    state: () => ({ projects: [], approvals: [], askers }) as never,
+    state: () => ({ projects, approvals: [], askers }) as never,
   });
   for (const [i, p] of people.entries()) here.members.join((await meshKeys(p)).card, `member${i}`, i === 0 ? 'admin' : 'member');
   return { here, ids: people.map((p) => p.peerId) };
@@ -48,3 +48,12 @@ describe('members’ presence in the factory’s view', () => {
   });
 });
 
+
+describe('an item someone chose to Keep', () => {
+  it('says so in the factory’s view, a chat too', async () => {
+    const item = (id: string, kind: string, more = {}) => ({ id, name: id, kind, createdAt: 1, ...more });
+    const { here, ids } = await factoryWith({}, [{ id: 'chats', name: 'Chats', workspaces: [item('kept', 'chat', { stay: { at: 1 } }), item('plain', 'chat'), item('wt', 'worktree', { stay: { at: 1 } })] }]);
+    const view = runAsAsker({ kind: 'member', id: ids[0]!, name: 'a' }, () => here.view());
+    expect(Object.fromEntries(view.items.map((i) => [i.item.id, i.kept?.why]))).toEqual({ kept: 'you kept it', plain: undefined, wt: 'you kept it' });
+  });
+});

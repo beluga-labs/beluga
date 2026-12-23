@@ -186,6 +186,10 @@ A factory is not a friend. It shows in the places you already use, marked with i
 - **Marks.** Someone else's item shows their avatar at the start of its row. A hand means
   **Claimed**, and a lock means **Private**. A pin means **Kept on \<factory\>**: the factory keeps
   it and its cleanup leaves it alone. The words are in the tooltip.
+- **Keep, Remind Me Later and Settle.** Right-click your own chat or worktree there: **Keep on
+  \<factory\>** pins it (a chat's worktrees stay with it), and **Stop Keeping** takes that back.
+  **Remind Me Later** and **Settle** work as on your own computer's chats, also from the row's buttons in
+  the Inbox. The factory saves them, so they stay after a restart and on your other computers.
 - **Runs on.** Starting work on the factory is the same as on This Mac: pick it under **Runs on**.
 - **Work and Sentinel.** The factory's plans are in **Work › Plans**, and its sentinels in
   **Sentinel**, with the same marks. **Work › Queue** shows what runs and waits on the factory.

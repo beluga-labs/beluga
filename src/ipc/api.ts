@@ -441,7 +441,7 @@ export const API = {
   'workspaces.leavePreview': args(id),
   // Throw away a worktree's dependencies, builds and caches → bytes freed.
   'workspaces.freeSpace': args(id),
-  // Keep a worktree (on) or stop keeping it: Beluga never puts a kept one away by itself.
+  // Keep a chat or a worktree (on) or stop keeping it: Beluga never puts a kept one away by itself.
   'workspaces.setStay': args(id, z.boolean()),
   // Folders where Beluga keeps worktrees and chats that nothing knows any more → LostFolder[] (their sizes are measured: it can take a while).
   'workspaces.lostFolders': args(),
