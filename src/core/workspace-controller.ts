@@ -1362,8 +1362,10 @@ export class WorkspaceController {
     const dir = real(ws.path);
     const roots = this.deps.manager.list.filter((p) => p.root).map((p) => real(p.root));
     if (roots.some((root) => root === dir || insideFolder(root, dir))) return {};
-    const worktrees = this.deps.manager.list.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree').map((w) => path.join(real(w.path), '.git'));
-    return { ownFolder: { keep: [...roots, ...worktrees].filter((kept) => insideFolder(dir, kept)) } };
+    const worktrees = this.deps.manager.list.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived).map((w) => path.join(real(w.path), '.git'));
+    const keep = [...roots, ...worktrees].filter((kept) => insideFolder(dir, kept));
+    // One git still lists with its folder gone can't be kept (Linux masks only what is there), and the run could make it again.
+    return keep.every((kept) => existsSync(kept)) ? { ownFolder: { keep } } : {};
   }
 
   /** A worktree forked from a friend's (BLG-1017): what came with it and what stayed with them, for its agent. */

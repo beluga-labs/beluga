@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -81,6 +81,8 @@ describe('a place and its agent', () => {
     sh(path.join(own.path, 'repo'), 'worktree', 'add', '-b', 'side', path.join(own.path, 'wt'));
     await ctl.refresh();
     expect(of(own.id)).toEqual({ keep: [path.join(realpathSync(own.path), 'repo'), path.join(realpathSync(own.path), 'wt', '.git')] });
+    rmSync(path.join(own.path, 'wt'), { recursive: true });
+    expect(of(own.id)).toBeUndefined();
     await asProject(own.path);
     expect(of(own.id)).toBeUndefined();
   });
