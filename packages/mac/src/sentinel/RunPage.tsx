@@ -106,14 +106,14 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
     return () => window.removeEventListener('keydown', onKey);
   }, [chat, a, from?.factory]);
   return (
-    <div ref={wrap} className={t.pageWrap}>
+    <div ref={wrap} className={cx(t.pageWrap, s.canvas)}>
       <SwipeBackEdge progress={swipe} />
       <div className={t.page}>
         <div className={t.pageMain} data-run-page={run.id}>
           <nav className={t.crumbs} aria-label="Where this run is">
             <IconButton size="small" icon="back" label="Back" keys={shortcutKeys('page-back')} className={t.crumbBack} onClick={back} />
             <button type="button" className={t.crumb} onClick={() => a.openList()}>
-              Sentinel
+              All Sentinels
             </button>
             <Icon name="chevronRight" size={10} />
             {sentinel ? (

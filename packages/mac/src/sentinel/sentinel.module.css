@@ -6,32 +6,6 @@
 
 /* ---------- Marks ---------- */
 
-.disc {
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  --tint: var(--text-3);
-  color: color-mix(in srgb, var(--tint) 85%, var(--text));
-  background: color-mix(in srgb, var(--tint) 14%, transparent);
-}
-.disc[data-tone='clock'] {
-  --tint: var(--info);
-}
-.disc[data-tone='hand'] {
-  --tint: var(--accent);
-}
-.disc[data-tone='event'] {
-  --tint: var(--merge);
-}
-.disc[data-tone='claude'] {
-  --tint: var(--claude);
-}
-.disc[data-tone='paused'] {
-  --tint: var(--text-3);
-  color: var(--text-3);
-}
-
 .chips {
   display: inline-flex;
   align-items: center;
@@ -289,6 +263,29 @@
 
 /* ---------- A sentinel's page ---------- */
 
+/* A sentinel's page and a run's: the same canvas as Sentinel's own pages, the cards a step above it. */
+.canvas {
+  --bg-page: var(--bg-sunken);
+  background: var(--bg-page);
+}
+/* The row with the way back stays on the canvas as the page scrolls under it. */
+.canvas nav {
+  background: var(--bg-page);
+}
+.pageBadge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
+  color: var(--text-2);
+}
+.pageBadge[data-paused] {
+  color: var(--text-3);
+}
 .head {
   display: flex;
   align-items: center;
@@ -667,11 +664,12 @@ button.link:hover {
   margin-bottom: 10px;
 }
 .stripDot {
-  width: 12px;
-  height: 12px;
+  /* The list's own marks for a run, a little bigger. */
+  width: 9px;
+  height: 18px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 3px;
   --tint: var(--text-3);
   background: color-mix(in srgb, var(--tint) 55%, var(--bg));
   cursor: pointer;
@@ -1281,18 +1279,7 @@ button.chatName:hover {
 .sideMore {
   color: var(--text-3);
 }
-/* One sentinel and, when opened, its runs: a little air between sentinels. */
-.sideList {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.sideHead {
-  padding: 8px 8px 2px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-3);
-}
+/* One sentinel and, when opened, its runs. */
 .sideGroup {
   display: flex;
   flex-direction: column;
@@ -1301,6 +1288,36 @@ button.chatName:hover {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+/* When it runs next, or what it waits for; on hover the way to its runs takes its place. */
+.sideWord {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.sideWord[data-need='merge'] {
+  color: var(--accent);
+}
+.sideWord[data-need='failing'],
+.sideWord[data-need='trouble'] {
+  color: var(--error);
+}
+.sideWord[data-need='draft'],
+.sideWord[data-need='changed'] {
+  color: var(--merged);
+}
+.sideOpen {
+  position: absolute;
+  right: 4px;
+  opacity: 0;
+}
+.sideRow:hover .sideOpen,
+.sideOpen:focus-visible {
+  opacity: 1;
+}
+.sideRow:hover .sideTrail:has(.sideOpen) .sideWord {
+  visibility: hidden;
 }
 /* A paused sentinel: its icon and name a step quieter. */
 .sidePaused {

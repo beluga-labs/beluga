@@ -10,6 +10,9 @@
   min-width: 0;
   overflow-y: auto;
   padding: 14px 24px 40px;
+  /* A canvas a step below the cards on it. */
+  --canvas: var(--bg-sunken);
+  background: var(--canvas);
 }
 /* Nothing set up yet: the conversation is the page, in a column down its middle (BLG-590). */
 .middle {
@@ -84,6 +87,7 @@
 
 .bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   position: sticky;
@@ -91,7 +95,14 @@
   z-index: 2;
   margin: -14px -24px 0;
   padding: 12px 24px 10px;
-  background: var(--bg);
+  background: var(--canvas);
+}
+/* The switch, the picker and the buttons keep their words; the find field gives way. */
+.bar > * {
+  flex-shrink: 0;
+}
+.bar > .find {
+  flex-shrink: 1;
 }
 .pick {
   display: inline-flex;
@@ -106,6 +117,7 @@
   font: inherit;
   font-size: var(--control-text-small);
   color: var(--text);
+  white-space: nowrap;
   cursor: default;
 }
 .pick:hover {
@@ -123,11 +135,14 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  width: 210px;
+  flex: 1000 1 120px;
+  max-width: 220px;
+  min-width: 0;
   height: 26px;
   padding: 0 9px;
   border: 1px solid var(--hairline);
   border-radius: 7px;
+  background: var(--bg-raised);
   color: var(--text-3);
 }
 .find input {
@@ -144,194 +159,6 @@
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
-/* ---------- needs you ---------- */
-
-.needs {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.need {
-  --tint: var(--accent);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px 8px 12px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--tint) 5%, var(--bg));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 18%, transparent);
-}
-.need[data-kind='draft'],
-.need[data-kind='changed'] {
-  --tint: var(--merged);
-}
-.need[data-kind='failing'],
-.need[data-kind='trouble'] {
-  --tint: var(--error);
-}
-.needIcon {
-  flex: none;
-  color: color-mix(in srgb, var(--tint) 85%, var(--text));
-}
-.needText {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  border: 0;
-  padding: 0;
-  background: none;
-  font: inherit;
-  text-align: left;
-  color: var(--text);
-  cursor: default;
-}
-.needText strong {
-  font-weight: 560;
-}
-.needText span {
-  font-size: 12px;
-  color: var(--text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* ---------- watching ---------- */
-
-.group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 10px 0 2px;
-  padding: 0 10px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-3);
-}
-.row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 54px;
-  padding: 7px 8px 7px 10px;
-  border-radius: 9px;
-  cursor: default;
-  outline: none;
-}
-.row + .row {
-  box-shadow: 0 -1px 0 var(--hairline);
-}
-.row:hover {
-  background: var(--bg-hover);
-  box-shadow: none;
-}
-.row:hover + .row {
-  box-shadow: none;
-}
-.row:focus-visible {
-  background: var(--bg-selected);
-}
-.rowMain {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.rowTop {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.rowName {
-  flex: none;
-  font-weight: 590;
-  max-width: 50%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rowWhat {
-  min-width: 0;
-  font-size: 12px;
-  color: var(--text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.found {
-  font-size: 12.5px;
-  color: var(--text-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.found[data-state='failed'] {
-  color: var(--error);
-}
-.row[data-paused] .rowName,
-.row[data-paused] .found {
-  color: var(--text-3);
-}
-.problem {
-  color: var(--error);
-}
-.quiet {
-  color: var(--text-3);
-}
-.dots {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 3px;
-  width: 112px;
-}
-.dots i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  --tint: var(--text-3);
-  background: color-mix(in srgb, var(--tint) 55%, var(--bg));
-}
-.dots i[data-tone='ok'] {
-  --tint: var(--ok);
-}
-.dots i[data-tone='error'] {
-  --tint: var(--error);
-}
-.dots i[data-tone='claude'] {
-  --tint: var(--claude);
-}
-.dots i[data-tone='info'] {
-  --tint: var(--info);
-}
-.dots i[data-tone='muted'] {
-  background: var(--hairline-strong);
-}
-.dots i[data-live] {
-  background: var(--claude);
-}
-.next {
-  flex: none;
-  width: 92px;
-  text-align: right;
-  font-size: 11.5px;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-.rowMore {
-  flex: none;
-  opacity: 0;
-}
-.row:hover .rowMore,
-.row:focus-within .rowMore,
-.rowMore:has([data-state='open']) {
-  opacity: 1;
-}
 .nothing {
   padding: 14px 10px;
   color: var(--text-3);
@@ -554,17 +381,10 @@
 .latest {
   margin-top: 16px;
 }
-.latestHead {
-  margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-2);
-}
 .messages {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 10px;
-  align-items: start;
+  /* Columns, not a grid: a short report leaves no hole beside a long one. */
+  columns: 360px;
+  column-gap: 12px;
 }
 .message {
   display: flex;
@@ -575,12 +395,8 @@
   background: var(--bg-raised);
   box-shadow: inset 0 0 0 1px var(--hairline);
   min-width: 0;
-}
-.message[data-state='failed'] {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error) 30%, transparent);
-}
-.message[data-state='needs-you'] {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+  margin-bottom: 12px;
+  break-inside: avoid;
 }
 .messageHead {
   display: flex;
@@ -594,6 +410,10 @@
   text-align: left;
   color: var(--text);
   cursor: default;
+}
+.messageHead > svg {
+  flex: none;
+  color: var(--text-2);
 }
 .messageHead strong {
   font-weight: 590;
@@ -613,9 +433,6 @@
 .messageLine {
   color: var(--text);
 }
-.message[data-state='failed'] .messageLine {
-  color: var(--error);
-}
 .messageBody {
   max-height: 150px;
   overflow: hidden;
@@ -624,10 +441,6 @@
 }
 .messageBody[data-open] {
   max-height: none;
-}
-.messageQuiet {
-  font-size: 12px;
-  color: var(--text-3);
 }
 .messageMore {
   align-self: flex-start;
@@ -728,12 +541,4 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.worksIn {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  align-self: center;
-  gap: 3px;
 }

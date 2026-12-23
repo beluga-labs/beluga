@@ -110,12 +110,30 @@ export function sentinelMenu(s: Sentinel, last: RunSummary | undefined, a: Senti
   ];
 }
 
+/** The dashboard you looked at last: Sentinel opens on it (kept on this Mac). */
+const LAST = 'sentinel.board.last';
+export function lastDashboard(): string | undefined {
+  try {
+    return localStorage.getItem(LAST) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+function keepLast(id: string): void {
+  try {
+    localStorage.setItem(LAST, id);
+  } catch {
+    // Not kept: it opens on the first one.
+  }
+}
+
 /** The dashboard on the page now (none: the sentinels are), for its row in the sidebar: the chat beside it has the view. */
 let shownDashboard: string | undefined;
 const shownWatchers = new Set<() => void>();
 export function showDashboard(id: string | undefined): void {
   if (id === shownDashboard) return;
   shownDashboard = id;
+  if (id) keepLast(id);
   for (const w of [...shownWatchers]) w();
 }
 export const useShownDashboard = (): string | undefined =>

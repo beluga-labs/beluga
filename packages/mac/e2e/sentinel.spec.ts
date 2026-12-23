@@ -32,7 +32,9 @@ const showDashboards = (page: Page) => main(page).getByRole('tablist', { name: '
 
 async function openList(page: Page): Promise<void> {
   await page.goto('/');
-  await sidebar(page).getByRole('button', { name: /^Sentinel/ }).click();
+  await sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Sentinel/ }).click();
+  // It opens on the dashboards; the list is the other view.
+  await main(page).getByRole('tablist', { name: 'Show', exact: true }).getByRole('tab', { name: 'Sentinels' }).click();
   await expect(main(page).locator('[data-sentinel]').first()).toBeVisible({ timeout: 20_000 });
 }
 
@@ -328,10 +330,11 @@ test('one Sentinel row, one page: the old Dashboard and Chat links land on it', 
   await openList(page);
   // The dashboards are the page's other view.
   await expect(main(page).locator('[data-dashboard]')).toHaveCount(0);
-  // Ask Sentinel is docked beside the page.
+  // Ask Sentinel docks beside the page.
+  await main(page).getByRole('button', { name: 'Ask Your Agent', exact: true }).click();
   await expect(main(page).locator('[data-sentinel-chat]')).toBeVisible();
   // The sidebar's Sentinel row stays selected with the chat open.
-  await expect(sidebar(page).getByRole('button', { name: /^Sentinel/ })).toHaveAttribute('aria-current', /.+/);
+  await expect(sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Sentinel/ })).toHaveAttribute('aria-current', /.+/);
   await main(page).getByRole('complementary', { name: 'Ask Sentinel' }).getByRole('button', { name: 'Close' }).click();
   await expect(main(page).locator('[data-sentinel-chat]')).toHaveCount(0);
   // ⌘K › Go to Dashboard still works: it lands on the page, the board in view.
@@ -552,6 +555,7 @@ test('Add a Tile takes a description: Claude adds it, and sets up a draft sentin
 test('the Sentinel chat: its own conversation about all of Sentinel; a delete you ask for is done; Clear and New Chat', async ({ page }) => {
   await openList(page);
   const chat = main(page).locator('[data-sentinel-chat]');
+  await main(page).getByRole('button', { name: 'Ask Your Agent', exact: true }).click();
   await expect(chat).toBeVisible();
   // The demo's short exchange.
   await expect(chat).toContainText('What did my sentinels find this week?');

@@ -966,7 +966,9 @@ export function startingPoints(recipes: readonly Recipe[], per = 4): Array<{ rea
 export function sentinelSubtitle(state: SentinelState): string {
   if (!state.items.length) return 'Things Beluga keeps an eye on for you';
   const needs = needsOf(state).length;
-  return [sidebarLine(state).text, ...(needs ? [`${needs} ${needs === 1 ? 'needs' : 'need'} you`] : [])].join(' · ');
+  const on = state.items.filter((s) => !s.paused);
+  const soonest = on.map((s) => state.nextAt[s.id]).filter((n): n is number => n !== undefined).sort((a, b) => a - b)[0];
+  return [on.length ? `${on.length} watching` : 'Nothing watching', ...(soonest !== undefined ? [`next at ${clockOf(soonest)}`] : []), ...(needs ? [`${needs} ${needs === 1 ? 'needs' : 'need'} you`] : [])].join(' · ');
 }
 
 /**

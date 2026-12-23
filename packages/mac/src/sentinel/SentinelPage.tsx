@@ -16,13 +16,12 @@ import home from './home.module.css';
 import { useSwipeBack } from '../tasks/use-swipe-back.js';
 import { SwipeBackEdge } from '../tasks/SwipeBackEdge.js';
 import { ago } from '../tasks/tasks-model.js';
-import { ClaudeMark, Disc, RunPill } from './marks.js';
+import { ClaudeMark, RunPill } from './marks.js';
 import { PipelineCard } from './SentinelCards.js';
 import { DataCard } from './DataCard.js';
 import { NumbersCard } from './NumbersCard.js';
 import {
   MAC_SCOPE,
-  ON_FACTORY,
   NOTIFY_LABEL,
   PAUSE_AFTER_CHOICES,
   PER_DAY_CHOICES,
@@ -75,11 +74,11 @@ function Page({ item }: { item: Sentinel }) {
   const theirs = item.from?.mine === false;
   return (
     <div className={home.home}>
-      <div ref={wrap} className={cx(t.pageWrap, home.grow)}>
+      <div ref={wrap} className={cx(t.pageWrap, home.grow, s.canvas)}>
         <SwipeBackEdge progress={swipe} />
         <div className={t.page}>
           <div className={t.pageMain} data-sentinel-page={item.id}>
-            <Crumbs item={item} back={back} />
+            <Crumbs back={back} />
             <Header item={item} save={save} />
             {theirs ? (
               // A teammate's, followed: what it found, nothing to change.
@@ -108,18 +107,13 @@ function Page({ item }: { item: Sentinel }) {
   );
 }
 
-function Crumbs({ item, back }: { item: Sentinel; back: () => void }) {
-  const a = useSentinelActions();
-  const project = useApp((st) => st.projects.find((p) => p.id === item.projectId));
+/** Back to the list. No project here: a sentinel belongs to none (its steps say where they work). */
+function Crumbs({ back }: { back: () => void }) {
   return (
     <nav className={t.crumbs} aria-label="Where this sentinel is">
       <IconButton size="small" icon="back" label="Back" keys={shortcutKeys('page-back')} className={t.crumbBack} onClick={back} />
-      <button type="button" className={t.crumb} onClick={() => a.openList()}>
-        Sentinel
-      </button>
-      <Icon name="chevronRight" size={10} />
-      <button type="button" className={t.crumb} onClick={() => a.openList(item.projectId ?? (item.from ? `${ON_FACTORY}${item.from.factory}` : MAC_SCOPE))}>
-        {project?.name ?? item.from?.project ?? item.from?.name ?? ASSISTANT_TITLE}
+      <button type="button" className={t.crumb} onClick={back}>
+        All Sentinels
       </button>
       <span className={t.grow} />
     </nav>
@@ -150,7 +144,9 @@ function Header({ item, save }: { item: Sentinel; save: (patch: SentinelPatch) =
   ];
   return (
     <header className={s.head}>
-      <Disc icon={item.paused ? 'pause' : iconOf(item.icon)} tone={item.paused ? 'paused' : item.trigger.kind === 'schedule' ? 'clock' : item.trigger.kind === 'manual' || item.trigger.kind === 'after' ? 'hand' : 'event'} size={40} />
+      <span className={s.pageBadge} data-paused={item.paused || undefined} aria-hidden="true">
+        <Icon name={item.paused ? 'pause' : iconOf(item.icon)} size={19} />
+      </span>
       <div className={s.headText}>
         <input
           className={s.name}

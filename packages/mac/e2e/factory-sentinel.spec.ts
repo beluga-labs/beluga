@@ -35,6 +35,7 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   await sheet.getByRole('button', { name: 'Join', exact: true }).click();
   await sheet.getByRole('button', { name: 'Done' }).click();
   await sidebar.getByRole('button', { name: /^Sentinel/ }).click();
+  await main(page).getByRole('tab', { name: 'Sentinels' }).click();
   const mine = main(page).getByRole('row', { name: /^Nightly build and tests/ });
   await expect(mine).toContainText('build-box', { timeout: 8_000 });
   await expect(main(page).getByRole('row', { name: /^Preview deploys/ })).toHaveCount(0);
@@ -60,7 +61,7 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   await expect(main(page).getByRole('button', { name: 'Dashboard: Ops' })).toBeVisible();
   await main(page).getByText('Read what failed').first().scrollIntoViewIfNeeded();
   await shoot(page, 'dashboard');
-  // The tile's way back to its step; and Back, which leaves the dashboard with its chat docked.
+  // The tile's way back to its step; and Back, to the dashboard and to the page before it.
   const tile = main(page).locator('[data-tile]').filter({ hasText: 'Read what failed' });
   await tile.hover();
   await tile.getByRole('button', { name: /^More for / }).click();
@@ -86,7 +87,7 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   await shoot(page, 'run');
 
   // Mia's: one folded line until you follow it; then with yours, and nothing in it is yours to change.
-  await main(page).getByRole('button', { name: 'Sentinel', exact: true }).click();
+  await main(page).getByRole('button', { name: 'All Sentinels', exact: true }).click();
   await main(page).getByRole('button', { name: /^Shared by your team/ }).click();
   await main(page).getByRole('button', { name: 'Follow', exact: true }).scrollIntoViewIfNeeded();
   await shoot(page, 'shared');

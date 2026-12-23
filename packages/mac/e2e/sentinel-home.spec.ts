@@ -24,14 +24,47 @@ async function shoot(page: Page, name: string): Promise<void> {
 
 async function openSentinel(page: Page): Promise<void> {
   await page.goto('/');
-  await sidebar(page).getByRole('button', { name: /^Sentinel/ }).click();
+  await place(page).click();
+  // It opens on the dashboards; the list is the other view.
+  await show(page, 'Sentinels');
   await expect(main(page).locator('[data-sentinel]').first()).toBeVisible({ timeout: 20_000 });
 }
 
-/** The page's switch: the dashboards, or the sentinels again. */
+/** Sentinel's place in the bar of the sidebar's bottom card. */
+const place = (page: Page) => sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Sentinel/ });
+/** The page's switch: the dashboards, or the sentinels. */
 const show = (page: Page, what: 'Sentinels' | 'Dashboards') => main(page).getByRole('tablist', { name: 'Show', exact: true }).getByRole('tab', { name: what }).click();
+/** Ask Your Agent: the chat beside the page. */
+const ask = (page: Page) => main(page).getByRole('button', { name: 'Ask Your Agent', exact: true }).click();
 
 test.describe.configure({ mode: 'serial' });
+
+test('Sentinel opens on the dashboard you looked at last, with what needs you above it', async ({ page }) => {
+  await page.goto('/');
+  await place(page).click();
+  const dashboard = main(page).getByRole('region', { name: 'Dashboard' });
+  await expect(dashboard.getByRole('button', { name: 'Dashboard: Overview' })).toBeVisible({ timeout: 20_000 });
+  await expect(main(page).getByRole('region', { name: 'Needs you' }).getByRole('button', { name: 'Merge', exact: true })).toBeVisible();
+  await expect(main(page).getByRole('complementary', { name: 'Ask Sentinel' })).toHaveCount(0);
+  await sidebar(page).locator('[data-dashboard-row]').filter({ hasText: 'Revenue' }).click();
+  await expect(dashboard.getByRole('button', { name: 'Dashboard: Revenue' })).toBeVisible();
+  await sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Chats/ }).click();
+  await place(page).click();
+  await expect(dashboard.getByRole('button', { name: 'Dashboard: Revenue' })).toBeVisible();
+  // After a restart too.
+  await page.goto('/');
+  await sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Chats/ }).click();
+  await place(page).click();
+  await expect(dashboard.getByRole('button', { name: 'Dashboard: Revenue' })).toBeVisible();
+  // A mark beside its name opens the sentinel that fills it; the sidebar's All Sentinels, the list.
+  await dashboard.getByRole('group', { name: 'Filled by' }).getByRole('button', { name: /^Stripe revenue/ }).click();
+  await expect(main(page).getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Stripe revenue');
+  await sidebar(page).locator('[data-all-sentinels]').click();
+  await expect(main(page).getByRole('region', { name: 'Watching' })).toBeVisible();
+  // The day's strip: a mark opens its run.
+  await main(page).getByRole('region', { name: /^The last 24 hours/ }).getByRole('button', { name: /^Stripe revenue · .* · Done/ }).last().click();
+  await expect(main(page).locator('[data-run-page]')).toBeVisible();
+});
 
 test('two views: Sentinels has what needs you and every sentinel; Dashboards has only tiles', async ({ page }) => {
   await openSentinel(page);
@@ -73,9 +106,11 @@ test('the project dropdown lists only projects with sentinels; Find filters', as
   await expect(watching.locator('[data-sentinel]')).toHaveCount(1);
 });
 
-test('Ask Sentinel is docked beside the page; × closes it until you ask again', async ({ page }) => {
+test('Ask Sentinel docks beside the page once you ask; × closes it until you ask again', async ({ page }) => {
   await openSentinel(page);
   const panel = main(page).getByRole('complementary', { name: 'Ask Sentinel' });
+  await expect(panel).toHaveCount(0);
+  await ask(page);
   await expect(panel.locator('[data-sentinel-chat]')).toContainText('What did my sentinels find this week?');
   // It reads as your agent, whatever the panel's width.
   await expect(panel.getByText('Your Agent', { exact: true })).toBeVisible();
@@ -86,8 +121,8 @@ test('Ask Sentinel is docked beside the page; × closes it until you ask again',
   await expect(panel).toHaveCount(0);
   // Closed, it stays closed when you come back.
   await sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Chats/ }).click();
-  await sidebar(page).getByRole('button', { name: /^Sentinel/ }).click();
-  await expect(main(page).getByRole('region', { name: 'Watching' })).toBeVisible();
+  await place(page).click();
+  await expect(main(page).getByRole('region', { name: 'Dashboard' })).toBeVisible();
   await expect(panel).toHaveCount(0);
   await main(page).getByRole('button', { name: 'Ask Your Agent' }).click();
   await expect(panel).toBeVisible();
@@ -102,6 +137,7 @@ test('Ask Sentinel is docked beside the page; × closes it until you ask again',
 test('Ask Sentinel’s panel is resized by its edge, and its message box stays on one line', async ({ page }) => {
   await openSentinel(page);
   const panel = main(page).getByRole('complementary', { name: 'Ask Sentinel' });
+  await ask(page);
   await expect(panel).toBeVisible();
   // It slid in: measured once it's there.
   await panel.evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((x) => x.finished)));
@@ -148,6 +184,7 @@ test('Ask Sentinel’s panel is resized by its edge, and its message box stays o
 test('a new chat shows what your agent builds: dashboards, watchers and pipelines, each with examples', async ({ page }) => {
   await openSentinel(page);
   const panel = main(page).getByRole('complementary', { name: 'Ask Sentinel' });
+  await ask(page);
   await panel.getByRole('button', { name: 'New Chat' }).click();
   const starts = panel.getByTestId('sentinel-starts');
   await expect(starts).toBeVisible();
@@ -260,13 +297,11 @@ test('a tile is moved by dragging it; Escape puts it back', async ({ page }) => 
   await expect.poll(() => spot(first)).toBe(there);
 });
 
-test('what came back: each sentinel’s latest run as a message; tiles say where they come from', async ({ page }) => {
+test('the latest reports, only where there is more to read than the row says; tiles say where they come from', async ({ page }) => {
   await openSentinel(page);
-  const feed = main(page).getByRole('feed', { name: 'Latest results' });
-  await expect(feed.locator('article')).toHaveCount(6);
-  await feed.getByRole('button', { name: /^Show \d+ more$/ }).click();
-  await expect(feed.locator('article')).toHaveCount(11);
+  const feed = main(page).getByRole('feed', { name: 'Latest reports' });
   await expect(feed.locator('article').filter({ hasText: 'Morning brief' })).toContainText('3 commits landed');
+  await expect(feed.locator('article').filter({ hasText: 'YouTube subscribers' })).toHaveCount(0);
   // Picking a project shows its messages only.
   await main(page).getByRole('button', { name: /^Project: All projects/ }).click();
   await page.getByRole('menu', { name: 'Project' }).getByText('landing').click();

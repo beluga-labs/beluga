@@ -24,6 +24,9 @@ import { TINTS, setTintChoice, tintChoiceOf, useProjectTint } from './tint.js';
 import { SHOW_TILE } from '../lib/widget-links.js';
 import { useSentinelActions, useSentinelState } from './use-sentinel.js';
 import { goToStep, stepOfTile } from './step-parts.js';
+import { DashGlyph } from './DashGlyph.js';
+import { FedBy } from './FedBy.js';
+import { useClock } from '../lib/window-active.js';
 import n from './numbers.module.css';
 import { ASSISTANT_TITLE } from '@beluga/shared/assistant.js';
 import { keyPlatform } from '../lib/shortcuts-model.js';
@@ -70,7 +73,7 @@ function tileProject(state: SentinelState, tile: Tile, projects: ReadonlyArray<{
   return p ? { id: p.id, name: p.name, sentinel: item.name } : { name: ASSISTANT_TITLE, sentinel: item.name };
 }
 
-/** No board yet: a quiet strip that says what goes here, and Add (the first board is made for it). */
+/** No dashboard yet: what goes here, and the first tile (its dashboard is made for it). Your sentinels stay one switch away. */
 function NoBoard({ onPick, children }: { onPick: (id: string) => void; children?: React.ReactNode }) {
   const api = useApi();
   const a = useSentinelActions();
@@ -82,14 +85,21 @@ function NoBoard({ onPick, children }: { onPick: (id: string) => void; children?
   };
   return (
     <section className={n.glance} aria-label="Dashboard">
-      <SectionHead title="Dashboard" />
-      <button type="button" className={n.noBoard} onClick={() => void add()} data-testid="board-empty">
-        <Icon name="plus" size={14} />
-        <span>
-          <strong>Put a number here</strong>
-          <span>Revenue, open pull requests, how fast your site answers, what your agent wrote this morning: it updates each time its sentinel runs.</span>
+      <div className={n.noBoard} data-testid="board-empty">
+        {/* What one looks like, before there is one. */}
+        <span className={n.noBoardTiles} aria-hidden="true">
+          <i />
+          <i />
+          <i />
+          <i data-wide="" />
+          <i />
         </span>
-      </button>
+        <strong>Your sentinels’ results, in one place</strong>
+        <span>Revenue, open pull requests, how fast your site answers, what your agent wrote this morning. Each tile updates when its sentinel runs.</span>
+        <Button variant="primary" icon="plus" onClick={() => void add()}>
+          Add the First Tile
+        </Button>
+      </div>
       {children}
     </section>
   );
@@ -126,6 +136,7 @@ function Page({ d, all, onPick, scope, children }: { d: Dashboard; all: readonly
   const a = useSentinelActions();
   const state = useSentinelState();
   const refreshing = state.refreshing?.[d.id];
+  const now = useClock(true, 30_000);
   const [renaming, setRenaming] = useState(false);
   const save = (patch: Args<'dashboard.update'>[1]): void => void a.act(() => api.dashboard.update(d.id, patch));
   const sentinels = dashboardSentinels(d).filter((sid) => state.items.some((i) => i.id === sid && !i.paused));
@@ -153,7 +164,7 @@ function Page({ d, all, onPick, scope, children }: { d: Dashboard; all: readonly
   ];
   return (
     <section className={n.glance} data-dashboard={d.id} aria-label="Dashboard">
-      <div className={n.sectionHead}>
+      <div className={n.dashHead}>
         {renaming ? (
           <RenameTab
             name={d.name}
@@ -165,7 +176,7 @@ function Page({ d, all, onPick, scope, children }: { d: Dashboard; all: readonly
         ) : (
           <PickMenu<string>
             label="Dashboards"
-            choices={all.map((x) => ({ value: x.id, label: x.name, mark: <Icon name="gauge" size={13} />, hint: `${x.tiles.length} ${x.tiles.length === 1 ? 'tile' : 'tiles'}` }))}
+            choices={all.map((x) => ({ value: x.id, label: x.name, mark: <DashGlyph d={x} />, hint: `${x.tiles.length} ${x.tiles.length === 1 ? 'tile' : 'tiles'}` }))}
             chosen={[d.id]}
             onPick={onPick}
             actions={[{ label: 'New Dashboard', icon: 'plus', onSelect: newBoard }]}
@@ -176,7 +187,8 @@ function Page({ d, all, onPick, scope, children }: { d: Dashboard; all: readonly
             </button>
           </PickMenu>
         )}
-        <span className={n.sectionRule} />
+        <FedBy d={d} state={state} now={now} />
+        <span className={n.sectionGap} />
         <PickMenu<Compare> label="Compare every tile with" choices={COMPARE.map((c) => ({ value: c, label: COMPARE_WORDS[c] }))} chosen={[d.compare]} onPick={(compare) => save({ compare })}>
           <button type="button" className={n.headPick} aria-label={`Compare: ${COMPARE_WORDS[d.compare]}`}>
             {COMPARE_WORDS[d.compare]}
@@ -518,7 +530,7 @@ function emptyCells(taken: readonly TilePlace[], rows: number): Spot[] {
 }
 const ADD = '\u0000add';
 /** The grid's gap (numbers.module.css .grid), for working out a column's width. */
-const GAP = 10;
+const GAP = 12;
 const SHOW_WORDS: Readonly<Record<OutputShow, string>> = { auto: 'As it reads', markdown: 'Markdown', tree: 'A JSON tree', table: 'A table', text: 'Plain text' };
 
 type Source = ReturnType<typeof tileProject>;
@@ -716,7 +728,7 @@ function TileCell({ d, tile, state, source, movable, place, onSize, onPointerDow
     </div>
   );
   return (
-    <div ref={cellRef} className={n.cell} data-shown={shown || undefined} data-tile={tile.id} data-kind={tile.kind} data-w={size.w} data-h={size.h} data-movable={movable && !ghost ? '' : undefined} data-sizing={sizing ? '' : undefined} data-state={cap.state} data-tinted={tint ? '' : undefined} style={{ ...place, ...(tint ? ({ '--tint': tint } as React.CSSProperties) : {}) }} role="listitem" onPointerDown={onPointerDown}>
+    <div ref={cellRef} className={n.cell} data-shown={shown || undefined} data-tile={tile.id} data-kind={tile.kind} data-w={size.w} data-h={size.h} data-movable={movable && !ghost ? '' : undefined} data-sizing={sizing ? '' : undefined} data-state={cap.state} data-tinted={!tint ? undefined : source?.id && tintChoiceOf(source.id) !== 'auto' ? 'picked' : ''} style={{ ...place, ...(tint ? ({ '--tint': tint } as React.CSSProperties) : {}) }} role="listitem" onPointerDown={onPointerDown}>
       {tile.kind === 'number' ? null : head}
       <div className={n.cellBody}>
         <TileBody d={d} tile={tile} state={state} compare={compare} note={note} lead={tile.kind === 'number' ? mark : null} more={tile.kind === 'number' ? more : null} titleInput={tile.kind === 'number' ? titleInput : null} />
