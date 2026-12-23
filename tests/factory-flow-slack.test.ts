@@ -1,3 +1,4 @@
+import { waitFor } from './helpers.js';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -238,6 +239,34 @@ describe('a mention on the factory, with Slack stood in', () => {
     await flush();
     expect(factoryChats).toHaveLength(1);
     expect(startedReplies(slack)).toHaveLength(1);
+  });
+});
+
+describe('a mention nobody could pass on (BLG-1774)', () => {
+  it('starts on its author’s own computer from their mailbox in Slack while the friends network is down', async () => {
+    const { slack, mia, miaChats } = team({ mia: { net: () => undefined, mailboxMs: 5 } });
+    slack.add('C1', { ts: '10.0', user: 'UMIA', text: '<@UBOT> fix the login' });
+    slack.add('DUMIA', { ts: '11.0', user: 'UBOT', bot_id: 'B1', text: 'waits', metadata: { event_type: WAIT, event_payload: { channel: 'C1', ts: '10.0' } } });
+    mia.start();
+    await waitFor(() => (slack.messages.get('DUMIA') ?? []).some((m) => (m['metadata'] as { event_type?: string } | undefined)?.event_type === TOOK));
+    mia.stop();
+    expect(miaChats).toHaveLength(1);
+  });
+
+  it('is taken by the factory from the mailbox of a member it knows, when another listener heard it', async () => {
+    const { slack, factory, factoryChats } = team();
+    slack.add('C1', { ts: '9.0', user: 'UMIA', text: '<@UBOT> on build-box hi' });
+    await factory.factoryTake(ref('9.0'), MIA);
+    slack.add('C1', { ts: '10.0', user: 'UMIA', text: '<@UBOT> fix the login' });
+    const mailbox = (factory as unknown as { checkMailbox(): Promise<void> }).checkMailbox.bind(factory);
+    slack.add('DUMIA', { ts: String(NOW / 1000 - 10), user: 'UBOT', bot_id: 'B1', text: 'waits', metadata: { event_type: WAIT, event_payload: { channel: 'C1', ts: '10.0' } } });
+    // Her computers get a while first.
+    await mailbox();
+    expect(factoryChats).toHaveLength(1);
+    slack.messages.get('DUMIA')!.at(-1)!['ts'] = String(NOW / 1000 - 200);
+    await mailbox();
+    await mailbox();
+    expect(factoryChats.map((c) => c.ask)).toEqual(['hi', 'fix the login']);
   });
 });
 

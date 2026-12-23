@@ -5,6 +5,7 @@ import type DHT from 'hyperdht';
 import type { KeyPair, NoiseSocket } from 'hyperdht';
 import { type DeviceKeys, hex, isDriven, kindOf, roleOf } from '../companion/device-crypto.js';
 import { DialError, type NoiseStream, type OpenLan, type OpenRelay, dialMac, dialTailnet } from '../companion/dial.js';
+import type { ItemPick } from '../shared/factory.js';
 import { nodeOpenLan, tailnetProblem } from './tailnet-dial.js';
 import { type DeviceBook, deviceId } from '../companion/devices.js';
 import type { DeviceCert, DeviceReach, PhoneComputer } from '../companion/protocol.js';
@@ -16,6 +17,7 @@ import { MachineBook, type MachineRecord } from './book.js';
 import { DeviceSet, type SetDeviceView } from './controllers.js';
 import { loadDeviceKeys } from './device-key.js';
 import { type ComputerOffer, joinComputer, nodeOpenRelay } from './enroll.js';
+import { MAX_LINK_BYTES } from '../ipc/link-limits.js';
 import { IPC_VERSION, encodeFrame, parseClientFrame } from '../ipc/protocol.js';
 import { StateCache } from './cache.js';
 import { FileCache } from './files.js';
@@ -78,8 +80,6 @@ import { type Place, buildPlaces, placeMachines } from '../shared/places.js';
 const SYNC_RETRY_MS = 60_000;
 const SYNC_TIMEOUT_MS = 15_000;
 const MAX_SYNC_BYTES = 1024 * 1024;
-/** A link carries the app protocol too: as much as a screen's socket does (daemon/server.ts MAX_FRAME_BYTES). */
-const MAX_LINK_BYTES = 8 * 1024 * 1024;
 /** How often the app asks each computer what it has free (BLG-778), and how long one unheard from still counts as online. */
 const POLL_MS = 30_000;
 /** A computer without the app you let on your network is given your account's key again this often (it keeps one copy). */
@@ -151,6 +151,8 @@ export interface PhoneMember {
   readonly asker: AskedBy;
   readonly refuses: (method: string, args: readonly unknown[]) => string | undefined;
   readonly hidden: () => ReadonlySet<string>;
+  /** What their messages in a chat run with (BLG-1766): the chat's record may hold another member's. */
+  readonly pick: (channel: string) => ItemPick | undefined;
 }
 
 export interface MachinesOptions {
@@ -498,6 +500,7 @@ export class Machines {
       asker: { kind: 'member', id: peerId, name },
       refuses: (method, args) => (f.refuses ? f.refuses(peerId, method, args) : 'This factory isn’t ready yet.'),
       hidden: () => f.hidden?.(peerId) ?? new Set<string>(),
+      pick: (channel) => f.pick?.(peerId, channel),
     };
   }
 

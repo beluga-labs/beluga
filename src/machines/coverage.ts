@@ -166,6 +166,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workspaces.archive': 'drive',
   'workspaces.moveCheck': 'drive',
   'workspaces.movePack': 'drive',
+  'workspaces.copyPack': 'drive',
   'workspaces.moveChunk': 'drive',
   'workspaces.moveReceive': 'drive',
   'workspaces.moveLand': 'drive',
@@ -420,6 +421,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'slack.pause': 'drive',
   'slack.channels': 'drive',
   'slack.setReplies': 'drive',
+  'slack.endSummary': 'drive',
   'slack.setRunMentionsOn': 'drive',
   // Factories (BLG-1521): driven like friends and invitations, as if you sat at that computer.
   'factory.list': 'drive',
@@ -619,6 +621,10 @@ export const MACHINE: Record<Method, MachineSide> = {
   'sentinel.dataExport': 'drive',
   'sentinel.dataReveal': 'drive',
   'sentinel.runRow': 'drive',
+  'sentinel.syncList': 'drive',
+  'sentinel.syncRuns': 'drive',
+  'sentinel.syncMetric': 'drive',
+  'sentinel.syncNow': 'drive',
   'sentinel.chatNew': 'drive',
   'sentinel.chatOpen': 'drive',
   'sentinel.chatClear': 'drive',
@@ -876,6 +882,11 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.download.thumb': 'drive',
   // A command your agent on another device of yours runs here, as you (BLG-1414).
   'machines.exec': 'drive',
+  'machines.copies.ready': 'drive',
+  'machines.copies.run': 'drive',
+  'machines.copies.remove': 'drive',
+  'machines.runs.remove': 'drive',
+  'machines.runs.leave': 'drive',
   'machines.runThere': 'drive',
   // A job your agent on another device of yours hands to a chat here, and its answer (BLG-1420).
   'machines.ask': 'drive',
@@ -978,6 +989,9 @@ export const MACHINE: Record<Method, MachineSide> = {
   // ---- chats (chat links: a chat's chip, a chat's copy)
   'chats.resolve': 'drive',
   'chats.snapshot': 'drive',
+  'chats.knock': 'drive',
+  'chats.cancelKnock': 'drive',
+  'chats.answerKnock': 'drive',
   // ---- external agents: letting one in stays with the computer itself.
   'external.activity': 'drive',
   'external.agents': 'drive',

@@ -188,6 +188,8 @@ export interface WorkspaceRecord {
   readonly startedInChat?: string;
   /** Kept on this factory (BLG-1669): its owner asked to keep it, or Beluga left it because removing it would lose work (why). */
   readonly kept?: { readonly why: string; readonly at: number };
+  /** A copy of a worktree on another computer (`from`), here only to run its commands (factory/warm-copies.ts): it goes by itself unless kept. */
+  readonly runCopy?: { readonly from: string; readonly branch: string };
   /** Someone chose Keep on it (BLG-1712): Beluga never puts it away by itself (a chat's: nor the worktrees it works in). Apart from `kept`, whose Remove deletes at once. */
   readonly stay?: { readonly at: number };
   /** Beluga archived it by itself, and why. */
