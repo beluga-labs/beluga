@@ -2,6 +2,7 @@ import { KNOCK_TTL_MS } from '../friend-share-store.js';
 import { FIRST_CHAT, assistantChatOf, assistantChatTitle } from '../../shared/assistant.js';
 import { type ChatRef, formatChatRef, parseChatRef } from '../../shared/chat-ref.js';
 import { FIRST_SENTINEL_CHAT, sentinelChatOf, sentinelChatTitle } from '../sentinel/model.js';
+import { botOf, sentinelChatView, sentinelOfBotChannel } from '../sentinel/bot.js';
 import { type DomainState, type View, busyChannels } from '../store.js';
 import { chatsWithThreadsWorking } from '../threads/model.js';
 
@@ -130,7 +131,8 @@ function ownChat(state: DomainState, channel: string): Found | undefined {
   if (sentinel) {
     const chats = state.sentinel.chats?.chats ?? [];
     if (!chats.some((c) => c.channel === channel) && (chats.length || sentinel !== FIRST_SENTINEL_CHAT)) return undefined;
-    return { title: sentinelChatTitle(channel, state.log, 60), kind: 'sentinel', view: { kind: 'sentinel_chat', chat: sentinel } };
+    const own = sentinelOfBotChannel(state.sentinel.items, channel);
+    return { title: own ? botOf(own).name : sentinelChatTitle(channel, state.log, 60), kind: 'sentinel', view: sentinelChatView(state.sentinel.items, sentinel) };
   }
   return undefined;
 }

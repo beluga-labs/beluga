@@ -806,9 +806,9 @@ async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRu
   await sleep(500 * pace, input.signal);
   input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_list');
   const list = tools.list();
-  // "Morning brief · Every day at 7:00 · watching · Look · last run done: … · `sentinel:sn_x`"
+  // "Morning brief · called Pearl · Every day at 7:00 · watching · Look · last run done: … · `sentinel:sn_x`"
   const items = list.split('\n').flatMap((l) => {
-    const m = /^(.+?) · (.+?) · (.+?) · .*`sentinel:([\w-]+)`/.exec(l);
+    const m = /^(.+?) · called .+? · (.+?) · (.+?) · .*`sentinel:([\w-]+)`/.exec(l);
     return m ? [{ name: m[1]!, when: m[2]!, state: m[3]!, id: m[4]!, line: l }] : [];
   });
   const named = items.filter((x) => said.includes(x.name.toLowerCase()) || x.name.toLowerCase().split(/\s+/).some((w) => w.length > 4 && said.includes(w)));
@@ -856,6 +856,29 @@ async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRu
     '',
     'Ask me to change one, add a tile for something, or set up a new watcher.',
   ].join('\n');
+}
+
+/** The demo's sentinel in its own chat: new, or told when to run, it sets itself up; else it says what it did last. */
+async function mockBot(input: AgentRunInput, tools: NonNullable<AgentRunInput['sentinelTools']>, id: string, pace: number): Promise<string> {
+  const said = input.prompt.toLowerCase();
+  const brief = input.sentinelBrief ?? '';
+  const newborn = /You are new and have no job yet/.test(brief);
+  if (/\b(turn (you )?on|wake up|start now|yes, start)\b/.test(said) && !newborn) {
+    input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_resume');
+    await tools.resume(id);
+    return 'I’m awake. I’ll tell you here when there’s something.';
+  }
+  if (newborn || /\b(every|each|at \d|daily|weekly|weekday|hourly|make it|do it)\b/.test(said)) {
+    const done = await mockSentinelAsk(input, tools, id, pace);
+    const when = /^Set it up: (.+?), Claude/.exec(done)?.[1];
+    if (!when) return done;
+    return newborn ? `Got it. ${when.charAt(0).toUpperCase()}${when.slice(1)} I’ll look at what changed and tell you what needs you first. Nothing runs yet: turn me on when you’re ready, or let me try once.` : `Done. From now on it’s ${when}.`;
+  }
+  await sleep(500 * pace, input.signal);
+  input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_runs');
+  await sleep(600 * pace, input.signal);
+  const last = /<your_runs>\n- \S+ · (.+?) · (\w+): (.+)/.exec(brief);
+  return last ? `Last time (${last[1]}) I found this: ${last[3]}.\n\nWant me to look again now?` : 'I haven’t run yet. Let me try once, and I’ll show you what I find.';
 }
 
 /**
@@ -1143,6 +1166,8 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     if (input.dashboardTools?.building) return mockDashboardAsk(input, input.dashboardTools, input.dashboardTools.building, pace);
     // The Sentinel chat: it reads Sentinel and acts on the sentinel the words name.
     if (input.sentinelTools && /You are the Sentinel chat/.test(input.sentinelBrief ?? '')) return mockSentinelChat(input, input.sentinelTools, input.dashboardTools, pace);
+    // A sentinel's own chat (docs/sentinel-bots.md): it answers as itself, and sets itself up from what you say.
+    if (input.sentinelTools?.asking && /^\s*You are .+?, an? .+?: one of the user’s sentinels/.test(input.sentinelBrief ?? '')) return mockBot(input, input.sentinelTools, input.sentinelTools.asking, pace);
     // Changing a sentinel (sentinel.ask): it reads the words, fills the sentinel in with its tools.
     if (input.sentinelTools?.asking) return mockSentinelAsk(input, input.sentinelTools, input.sentinelTools.asking, pace);
     // chatPlans: "turn this into a plan" (or "close the plan and open a new one") in a project chat.

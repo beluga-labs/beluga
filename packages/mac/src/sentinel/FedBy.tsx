@@ -1,17 +1,18 @@
 import { RUN_STATE_INFO, lastRunOf } from '@beluga/core/sentinel/model.js';
 import type { SentinelState } from '@beluga/core/sentinel/model.js';
 import { type Dashboard, dashboardSentinels } from '@beluga/core/sentinel/dashboard-model.js';
-import { Icon } from '../components/Icon.js';
+import { botOf } from '@beluga/core/sentinel/bot.js';
+import { Creature } from './bot/Creature.js';
 import { Tip } from '../components/ui.js';
 import { ago } from '../tasks/tasks-model.js';
-import { brokenWords, iconOf, nextText } from './sentinel-model.js';
+import { brokenWords, nextText } from './sentinel-model.js';
 import { useSentinelActions } from './use-sentinel.js';
 import n from './numbers.module.css';
 
 /** As many as have room beside the name; the rest are a number. */
 const SHOWN = 8;
 
-/** Who fills a dashboard: its sentinels as small marks beside its name (one that stopped or failed says so), each a click away; and how fresh it is. */
+/** Who fills a dashboard: its sentinels' faces beside its name (one that stopped or failed says so), each a click away; and how fresh it is. */
 export function FedBy({ d, state, now }: { d: Dashboard; state: SentinelState; now: number }) {
   const a = useSentinelActions();
   const feeds = dashboardSentinels(d).flatMap((id) => state.items.find((i) => i.id === id) ?? []);
@@ -26,9 +27,9 @@ export function FedBy({ d, state, now }: { d: Dashboard; state: SentinelState; n
           const bad = brokenWords(f) !== undefined || last?.state === 'failed';
           const how = brokenWords(f) ?? [last ? `${RUN_STATE_INFO[last.state].label} ${ago(last.startedAt, now)}` : 'No runs yet', f.paused ? 'paused' : next !== undefined ? `next ${nextText(next, now)}` : undefined].filter(Boolean).join(' · ');
           return (
-            <Tip key={f.id} label={`${f.name} · ${how}`}>
+            <Tip key={f.id} label={`${botOf(f).name}: ${f.name} · ${how}`}>
               <button type="button" className={n.feed} data-paused={f.paused || undefined} data-bad={bad || undefined} aria-label={`${f.name}, ${how}`} onClick={() => a.open(f.id)}>
-                <Icon name={iconOf(f.icon)} size={12} />
+                <Creature bot={botOf(f)} mood={bad ? 'sorry' : f.paused ? 'asleep' : 'idle'} size={28} still />
               </button>
             </Tip>
           );

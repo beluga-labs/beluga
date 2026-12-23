@@ -120,48 +120,6 @@
 }
 
 /* ---------- the Dashboard page */
-
-.page {
-  height: 100%;
-  overflow-y: auto;
-  padding: 18px 24px 40px;
-}
-.bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-.tabs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  overflow-x: auto;
-}
-.tab {
-  height: 28px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--text-2);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.tab:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.tab[aria-selected='true'] {
-  color: var(--text);
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline-strong);
-}
 .tabInput {
   width: 160px;
   height: 28px;
@@ -182,33 +140,6 @@
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--text-3);
-}
-
-.describe {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  padding: 6px 6px 6px 10px;
-  border-radius: 10px;
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-.describeInput {
-  flex: 1;
-  min-width: 0;
-  height: 26px;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
-}
-.describeInput:focus {
-  outline: none;
-}
-.describeInput::placeholder {
   color: var(--text-3);
 }
 .describeLine {
@@ -253,31 +184,25 @@
  * as --col and --row), spanning its width and height.
  */
 .cell,
-.gap,
 .slot,
 .addCell {
   grid-column: var(--col, auto) / span var(--w, 1);
   grid-row: var(--row, auto) / span var(--h, 1);
 }
-.cell[data-w='2'],
-.gap[data-w='2'] {
+.cell[data-w='2'] {
   --w: 2;
 }
-.cell[data-w='3'],
-.gap[data-w='3'] {
+.cell[data-w='3'] {
   --w: 3;
 }
-.cell[data-w='4'],
-.gap[data-w='4'] {
+.cell[data-w='4'] {
   --w: 4;
 }
-.cell[data-w='6'],
-.gap[data-w='6'] {
+.cell[data-w='6'] {
   --w: 6;
 }
 /* Tall: two rows (a long report, a big chart, a number with its chart beside smaller tiles). */
-.cell[data-h='2'],
-.gap[data-h='2'] {
+.cell[data-h='2'] {
   --h: 2;
 }
 .cell[data-h='2'] {
@@ -303,14 +228,10 @@
     display: none;
   }
   .cell,
-  .gap,
   .addCell {
     --col: auto !important;
     --row: auto !important;
   }
-}
-.cell[data-lifted] {
-  opacity: 0.35;
 }
 .cell[data-state='paused'],
 .cell[data-state='draft'],
@@ -325,36 +246,44 @@
   min-height: 116px;
   pointer-events: none;
 }
-/* Where a lifted tile lands: a quiet dashed well its size, in the page's greys. */
-.gap {
-  border-radius: 12px;
+/* A lifted tile's place, where it would land: a quiet well its size. What was in it is in the air. */
+.cell[data-lifted] {
   background: var(--bg-hover);
   box-shadow: inset 0 0 0 1px var(--hairline-strong);
-  min-height: 110px;
-  outline: 1px dashed var(--hairline-strong);
-  outline-offset: -4px;
 }
-/* The lifted tile: picked up a little (a touch larger, a soft shadow), following the pointer. */
-.ghost {
+.cell[data-lifted] > * {
+  opacity: 0;
+}
+/* The tile in the air: a copy of it, moved by the browser alone (board/use-tile-drag.ts). */
+.ghost.ghost {
   position: fixed;
-  z-index: 50;
+  top: 0;
+  left: 0;
+  z-index: 80;
+  margin: 0;
   pointer-events: none;
-  border-radius: 12px;
-  background: var(--bg-raised);
+  transform-origin: 50% 40%;
+  will-change: transform;
   box-shadow:
     0 0 0 1px var(--hairline-strong),
-    0 14px 32px -12px rgba(0, 0, 0, 0.3);
-  transform: scale(1.02);
-  animation: lift 0.16s ease-out;
+    0 22px 44px -16px rgba(0, 0, 0, 0.34),
+    0 6px 14px -8px rgba(0, 0, 0, 0.18);
+  animation: lift 0.18s var(--ease-out);
 }
-.ghost > .cell {
-  height: 100%;
+.ghost[data-kind='divider'] {
+  background: var(--bg-raised);
 }
 @keyframes lift {
   from {
-    transform: scale(1);
     box-shadow: 0 0 0 1px var(--hairline);
   }
+}
+/* A chart under the pointer says nothing while a tile moves over it, nor does the one in the air. */
+:root[data-dragging='tile'] :global(:is(.recharts-tooltip-wrapper, .recharts-tooltip-cursor, .recharts-active-dot)) {
+  display: none;
+}
+:root[data-dragging='tile'] .cellBody {
+  pointer-events: none;
 }
 :root[data-dragging='tile'],
 :root[data-dragging='tile'] * {
@@ -461,101 +390,11 @@
 }
 
 /* ---------- Add a Tile */
-
-.sheet {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.kinds {
-  display: flex;
-}
-.picker {
-  display: flex;
-  flex-direction: column;
-  max-height: 240px;
-  overflow-y: auto;
-  border-radius: 10px;
-  background: var(--bg-raised);
-  box-shadow: inset 0 0 0 1px var(--hairline);
-}
-.group {
-  padding: 8px 12px 4px;
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
-.pick {
-  display: grid;
-  width: 100%;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 12px;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  color: var(--text);
-  cursor: pointer;
-}
-.pick:hover {
-  background: var(--bg-hover);
-}
-.pick[aria-checked='true'] {
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-}
-.pick > svg {
-  color: var(--accent);
-}
-.pickName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pickName small {
-  margin-left: 6px;
-  font-size: 11.5px;
-  color: var(--text-3);
-}
-.pickValue {
-  font-size: 12px;
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-.preview {
-  padding: 10px;
-  border-radius: 12px;
-  background: var(--bg-sunken);
-}
-.previewLabel {
-  margin-bottom: 6px;
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-}
 .previewTile {
   border-radius: 12px;
   background: var(--bg-raised);
   box-shadow: inset 0 0 0 1px var(--hairline);
   overflow: hidden;
-}
-.row2 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.row2Label {
-  width: 90px;
-  flex: none;
-  font-size: 12.5px;
-  color: var(--text-2);
 }
 
 /* A tile's title, renamed in place. */
@@ -707,22 +546,20 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
-  background: var(--bg-raised);
-  box-shadow: 0 0 0 1px var(--hairline);
-  color: var(--text-2);
+  border-radius: 9px;
+  background: none;
+  outline: none;
   cursor: default;
 }
-.feed:hover,
+.feed:hover {
+  background: var(--bg-hover);
+}
 .feed:focus-visible {
-  z-index: 1;
-  outline: none;
-  color: var(--text);
-  box-shadow: 0 0 0 1px var(--text-3);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 .feed[data-paused] {
   color: var(--text-3);
@@ -907,39 +744,94 @@
 .cell[data-sizing] .resize {
   color: var(--text-2);
 }
-.sizing {
+/* The other edges take a drag too; the corner is the one you see. */
+.edgeX,
+.edgeY {
   position: absolute;
-  right: 26px;
-  bottom: 6px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
-  background: var(--bg-raised);
-  box-shadow: 0 0 0 0.5px var(--hairline-strong), 0 2px 6px rgba(0, 0, 0, 0.08);
-  color: var(--text-2);
+  z-index: 2;
+}
+.edgeX {
+  top: 12px;
+  right: -5px;
+  bottom: 22px;
+  width: 10px;
+  cursor: ew-resize;
+}
+.edgeY {
+  left: 12px;
+  right: 22px;
+  bottom: -5px;
+  height: 10px;
+  cursor: ns-resize;
+}
+/* The size as the pointer has it, to the pixel, while the tile takes the nearest one there is. */
+.frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
   pointer-events: none;
 }
-:root[data-dragging='resize'],
-:root[data-dragging='resize'] * {
+.sizing {
+  position: absolute;
+  right: 10px;
+  bottom: 9px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 540;
+  white-space: nowrap;
+  background: var(--accent);
+  color: #fff;
+}
+.cell[data-sizing] {
+  z-index: 3;
+}
+:root[data-dragging='resize-xy'] * {
   cursor: nwse-resize !important;
+}
+:root[data-dragging='resize-x'] * {
+  cursor: ew-resize !important;
+}
+:root[data-dragging='resize-y'] * {
+  cursor: ns-resize !important;
+}
+:root[data-dragging^='resize'] * {
   user-select: none;
 }
-
-/* Where a tile comes from (its project), when the board mixes projects. */
-.source {
-  display: inline-flex;
+.cell:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 2px;
+}
+/* Who fills the tile: its small face. */
+.filler {
   flex: none;
-  align-items: center;
-  color: var(--text-3);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  margin: -3px 0 -3px -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  outline: none;
+  cursor: default;
 }
-.sourceEnd {
-  display: inline-flex;
-  margin-left: auto;
+.filler:hover {
+  background: var(--bg-hover);
 }
-.sourceEnd + .cellMore {
-  margin-left: 0;
+.filler:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.dividerMore {
+  position: absolute;
+  top: 4px;
+  right: 0;
 }
 .tileGroup + .tileGroup {
   margin-top: 14px;

@@ -371,6 +371,7 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
   );
 
   seedNumbers(sentinels, travel, api, landing, now, { sentinelId: brief.id, stepId: brief.steps[0]!.id });
+  seedVoices(sentinels, travel, guard.id);
 
   travel(0);
   // The schedules start from now: the clock's first look catches nothing up (the history above is
@@ -389,6 +390,21 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
   }, 90_000 * Math.min(1, Number(process.env.KLAUD_DEMO_PACE) || 1));
 }
 
+
+/** What each one said in its own chat (docs/sentinel-bots.md): its last few runs, as it would have then; and one question that waits. */
+function seedVoices(sentinels: Sentinels, travel: (msAgo: number) => void, asking: string): void {
+  for (const s of sentinels.list()) {
+    const runs = sentinels.runsOf(s.id).filter((r) => r.state !== 'running').slice(0, 4).reverse();
+    for (const r of runs) {
+      travel(Math.max(0, Date.now() - (r.endedAt ?? r.startedAt)));
+      sentinels.voice.ran(s, r);
+    }
+  }
+  travel(6 * MIN);
+  const s = sentinels.need(asking);
+  sentinels.voice.asks(s, { text: 'The site went down twice this week, each time right after a deploy. Shall I check it every minute for an hour after each one?', choices: ['Yes, Watch Deploys', 'No, Leave It'] });
+  travel(0);
+}
 
 const NUMBER_RECIPES: ReadonlySet<string> = new Set(['stripe-revenue', 'youtube-subscribers', 'site-speed', 'last-job-run']);
 

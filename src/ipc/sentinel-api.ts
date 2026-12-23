@@ -44,6 +44,8 @@ export const SENTINEL_API = {
   // Gone from here with the tiles that showed only it: the copy runs on the other computer (or, there, a copy whose move didn't finish).
   // `toFactory`: it went to a factory: its tiles stay for its copy, and it goes from your other computers too.
   'sentinel.moveDrop': { args: z.tuple([id, z.boolean().optional()]) },
+  // You tapped an answer to what a sentinel asked in its own chat (docs/sentinel-bots.md): its id, the question's, the answer.
+  'sentinel.answer': { args: z.tuple([id, id, z.string().min(1).max(60)]) },
   // A chat's schedules (BLG-399): the sentinels whose chat step wakes it (its channel, or its ref) → ChatSchedule[].
   'sentinel.forChat': { args: z.tuple([z.string().min(1).max(400)]) },
   // Its whole index (the last 200 runs), newest first, without outputs.

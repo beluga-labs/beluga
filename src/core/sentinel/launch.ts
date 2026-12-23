@@ -37,6 +37,10 @@ import { stepAgent } from './model.js';
 import { ownWorkOf } from '../../machines/own-work.js';
 import { keepWidgetSnapshot } from './widgets.js';
 import path from 'node:path';
+import { homedir } from 'node:os';
+import { isSecretPath } from '../shares.js';
+import { computerProbe } from './triggers/computer-probe.js';
+import { folderPath } from './triggers/computer.js';
 
 /**
  * Start Sentinel for the daemon (the Mac app's Beluga): sentinels in ~/.beluga/sentinel.json,
@@ -73,6 +77,11 @@ export function launchSentinel(host: SentinelHost): () => void {
     // The demo's pull requests open, pass and merge without GitHub.
     github: host.demo ? demoGitHub() : github(session, store),
     chat: chat(session, store),
+    folderRefusal,
+    stopChat: (channel) => {
+      if (busyChannels(store.getState().log).has(channel)) session.host.stopRun(channel);
+      session.host.forgetContext(channel);
+    },
     wake: wake(session, store),
     friends: friends(session),
     // The demo's GitHub, Stripe, Sentry, sites and tunnel answer without the network.
@@ -220,9 +229,17 @@ function triggers(session: Session, store: Store): Omit<TriggerDeps, 'store' | '
     },
     env: (id) => commandEnv(rootOf(id)),
     tunnel: cloudflareTunnel,
+    computer: computerProbe,
+    folderRefusal,
     // The daemon's start replays tasks, pull requests and plans: none of that is news.
     warmupMs: 20_000,
   };
+}
+
+/** A folder a sentinel may not watch: one that keeps secrets, or Beluga's own. */
+function folderRefusal(folder: string): string | undefined {
+  const dir = folderPath(folder, homedir());
+  return isSecretPath(dir) || isSecretPath(path.join(dir, 'x')) ? `${path.basename(dir)} keeps private files: a sentinel can’t watch it` : undefined;
 }
 
 /** A Cloudflare quick tunnel to the webhook server, handed out once its name answers. */

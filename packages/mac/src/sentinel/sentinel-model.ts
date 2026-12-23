@@ -1,5 +1,6 @@
 import { NEEDS_GITHUB } from '@beluga/shared/copy-choice.js';
 import {
+  type BotAsk,
   type Access,
   type AfterTrigger,
   type BelugaTrigger,
@@ -42,6 +43,7 @@ import {
   stepRefusal,
   triggerAvailable,
 } from '../../../../src/core/sentinel/model.js';
+import { botOf } from '../../../../src/core/sentinel/bot.js';
 import { agentForChoice } from '../../../../src/ui/agent-choice.js';
 import type { IconName } from '../components/Icon.js';
 import { dateLocale } from '../i18n/index.js';
@@ -82,6 +84,7 @@ export const TRIGGER_ICON: Readonly<Record<TriggerKind, IconName>> = {
   sentry: 'alert',
   webhook: 'link',
   plastic: 'commit',
+  computer: 'laptop',
 };
 
 export const STEP_ICON: Readonly<Record<StepKind, IconName>> = {
@@ -405,6 +408,7 @@ const TRIGGER_HINT: Readonly<Record<TriggerKind, string>> = {
   sentry: 'A new issue, a regression, a spike',
   webhook: 'Its own URL: GitHub, Stripe or anything that posts',
   plastic: 'A new changeset on a Plastic branch',
+  computer: 'It wakes, a file lands in a folder, an app opens, the battery is low',
 };
 
 /** A trigger of another kind, with what it needs filled in (an uptime starts on the project's site when it has one; one time, at the next whole hour). */
@@ -433,6 +437,8 @@ export function triggerOfKind(kind: TriggerKind, was: Trigger, now = Date.now())
       return { kind: 'webhook' };
     case 'plastic':
       return { kind: 'plastic', minutes: 2, skipOwn: true };
+    case 'computer':
+      return { kind: 'computer', what: 'file-added', folder: '~/Downloads' };
   }
 }
 
@@ -903,10 +909,11 @@ export function dotsOf(state: Pick<SentinelState, 'runs'>, id: string, now: numb
 /** Something on Sentinel's page that waits for you, with what you'd do about it. */
 export type Need =
   | { readonly kind: 'merge'; readonly key: string; readonly sentinel: Sentinel; readonly run: RunSummary; readonly title: string; readonly detail: string }
+  | { readonly kind: 'ask'; readonly key: string; readonly sentinel: Sentinel; readonly ask: BotAsk; readonly title: string; readonly detail: string }
   | { readonly kind: 'draft' | 'changed' | 'failing' | 'trouble'; readonly key: string; readonly sentinel: Sentinel; readonly title: string; readonly detail: string };
 
 /**
- * What needs you, first on the page: runs waiting for your Merge, sentinels Claude changed (they
+ * What needs you, first on the page: runs waiting for your Merge, questions they asked you, sentinels Claude changed (they
  * wait to be turned on again), ones paused after failures, ones that can't watch, and drafts (made,
  * never turned on nor run). Each once, the most pressing first.
  */
@@ -918,17 +925,21 @@ export function needsOf(state: SentinelState, scope?: string): Need[] {
     if (run.state !== 'needs-you') continue;
     const s = items.find((i) => i.id === run.sentinelId);
     if (!s) continue;
-    out.push({ kind: 'merge', key: `run:${run.id}`, sentinel: s, run, title: run.pr ? `${s.name} wants to merge #${run.pr.number}` : `${s.name} waits for you`, detail: headlineOf(run) });
+    out.push({ kind: 'merge', key: `run:${run.id}`, sentinel: s, run, title: run.pr ? `${botOf(s).name} wants to merge #${run.pr.number}` : `${botOf(s).name} waits for you`, detail: headlineOf(run) });
+  }
+  for (const { ask, sentinelId } of state.chats?.chats ?? []) {
+    const s = ask && items.find((i) => i.id === sentinelId);
+    if (s && !out.some((n) => n.sentinel.id === s.id)) out.push({ kind: 'ask', key: `ask:${ask.id}`, sentinel: s, ask, title: `${botOf(s).name} asks`, detail: ask.text });
   }
   for (const s of items) {
     // A teammate's: theirs to see to.
     if (s.from && !s.from.edit) continue;
-    if (s.paused && s.pausedWhy === CLAUDE_CHANGED) out.push({ kind: 'changed', key: `s:${s.id}`, sentinel: s, title: `Your agent changed what “${s.name}” can do`, detail: 'Look it over, then turn it on again' });
-    else if (s.paused && s.pausedWhy) out.push({ kind: 'failing', key: `s:${s.id}`, sentinel: s, title: `${s.name}: ${pausedWords(s) ?? 'paused'}`, detail: headlineOf(lastRunOf(state, s.id) ?? { headline: '', state: 'failed' }) });
-    else if (!s.paused && troubleOf(state, s)) out.push({ kind: 'trouble', key: `s:${s.id}`, sentinel: s, title: `${s.name} can’t watch`, detail: troubleOf(state, s)! });
+    if (s.paused && s.pausedWhy === CLAUDE_CHANGED) out.push({ kind: 'changed', key: `s:${s.id}`, sentinel: s, title: `What ${botOf(s).name} may do has changed`, detail: 'Look it over, then turn it on again' });
+    else if (s.paused && s.pausedWhy) out.push({ kind: 'failing', key: `s:${s.id}`, sentinel: s, title: `${botOf(s).name}: ${pausedWords(s) ?? 'paused'}`, detail: headlineOf(lastRunOf(state, s.id) ?? { headline: '', state: 'failed' }) });
+    else if (!s.paused && troubleOf(state, s)) out.push({ kind: 'trouble', key: `s:${s.id}`, sentinel: s, title: `${botOf(s).name} can’t watch`, detail: troubleOf(state, s)! });
   }
   for (const s of items) {
-    if (s.from?.edit !== false && s.paused && !s.pausedWhy && !lastRunOf(state, s.id)) out.push({ kind: 'draft', key: `s:${s.id}`, sentinel: s, title: `“${s.name}” is ready: look it over`, detail: [scheduleSentence(s.trigger, nameOf), doesLine(s)].join(' · ') });
+    if (s.from?.edit !== false && s.paused && !s.pausedWhy && !lastRunOf(state, s.id)) out.push({ kind: 'draft', key: `s:${s.id}`, sentinel: s, title: `${botOf(s).name} is ready: look it over`, detail: [scheduleSentence(s.trigger, nameOf), doesLine(s)].join(' · ') });
   }
   return out;
 }

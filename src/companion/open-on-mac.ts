@@ -2,6 +2,7 @@ import type { DomainState, View } from '../core/store.js';
 import { FIRST_CHAT, assistantChatOf, macChatTarget } from '../shared/assistant.js';
 import { viewFor } from '../client/screen.js';
 import { sentinelChatOf } from '../core/sentinel/model.js';
+import { sentinelChatView } from '../core/sentinel/bot.js';
 
 /**
  * "Open on your Mac" from the phone (BLG-40): what the Mac app's window shows for something the
@@ -34,7 +35,7 @@ export function macViewFor(state: DomainState, target: OpenTarget): View | undef
         return chat === FIRST_CHAT ? { kind: 'assistant' } : undefined;
       }
       const sentinelChat = sentinelChatOf(channel);
-      if (sentinelChat) return { kind: 'sentinel_chat', chat: sentinelChat };
+      if (sentinelChat) return sentinelChatView(state.sentinel.items, sentinelChat);
       if (channel.startsWith('task:')) return { kind: 'requests' };
       if (channel.startsWith('ws:')) {
         const id = channel.slice(3);

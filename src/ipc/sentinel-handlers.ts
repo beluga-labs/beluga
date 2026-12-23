@@ -44,6 +44,7 @@ const HERE = {
   'sentinel.moveReceive': (s, token, n, total, data) => needSentinel(s).mover.receive(token, n, total, data),
   'sentinel.moveLand': (s, token, projectId, from) => needSentinel(s).mover.landIn(token, projectId ?? null, from),
   'sentinel.moveDrop': (s, id, toFactory) => needSentinel(s).mover.drop(id, toFactory),
+  'sentinel.answer': (s, id, ask, choice) => needSentinel(s).voice.answer(id, ask, choice),
   'sentinel.forChat': (s, chat) => needSentinel(s).forChat(chat),
   'sentinel.runs': (s, id) => needSentinel(s).runsOf(id),
   'sentinel.runGet': (s, runId) => needSentinel(s).runGet(runId),
@@ -101,7 +102,7 @@ const HERE = {
 } satisfies SentinelHandlers;
 
 /** Those whose first argument isn't a sentinel or a run. */
-const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.create', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
+const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.create', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
 
 /** A call about a sentinel that lives on a factory you're in goes there (core/sentinel/guests.ts); the rest is done here. */
 const orThere = <M extends SentinelMethod>(method: M, here: (s: Session, ...args: Args<M>) => unknown) =>

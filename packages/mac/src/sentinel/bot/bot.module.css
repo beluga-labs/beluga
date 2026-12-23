@@ -1,0 +1,429 @@
+/* A sentinel's own page (BotChat.tsx): its face and name on top, its chat, and Details beside it. */
+
+.grow {
+  flex: 1;
+}
+.talk {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.theirs {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 0 24px 40px;
+}
+.theirs > * + * {
+  margin-top: 14px;
+}
+
+/* ---------- who it is ---------- */
+
+.head {
+  container: bothead / inline-size;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 16px 8px 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+.theirs > .head {
+  margin: 0 -24px;
+}
+.portrait {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 72px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  outline: none;
+  cursor: default;
+  transition: background var(--dur-fast);
+}
+.portrait:not(:disabled):hover,
+.portrait[data-state='open'] {
+  background: var(--bg-hover);
+}
+.portrait:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.who {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.name,
+.jobName {
+  max-width: 100%;
+  margin-left: -5px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-overflow: ellipsis;
+  field-sizing: content;
+}
+.name {
+  align-self: flex-start;
+  font-size: 20px;
+  font-weight: 640;
+  letter-spacing: -0.015em;
+  line-height: 26px;
+}
+.jobName {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: -5px;
+  font-weight: 540;
+  color: var(--text-2);
+}
+.name:not(:read-only):is(:hover, :focus),
+.jobName:not(:read-only):is(:hover, :focus) {
+  background: var(--bg-hover);
+}
+.job {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.job > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.job > * + span::before {
+  content: '·';
+  margin-right: 6px;
+}
+.head > :is(button, span):not(.portrait, .grow) {
+  flex: none;
+}
+
+@container bothead (max-width: 700px) {
+  .next,
+  .where {
+    display: none;
+  }
+}
+
+@container bothead (max-width: 460px) {
+  .job > span {
+    display: none;
+  }
+}
+
+/* ---------- its chat ---------- */
+
+/* In the chat's 26 pt gutter: a little wider than it, so it isn't smaller than a person's face. */
+.face {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+}
+.said[data-folded] {
+  max-height: 260px;
+  overflow: hidden;
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--accent);
+  cursor: default;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 9px;
+}
+.waking {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 var(--composer-inset, 24px) 8px;
+  padding: 7px 8px 7px 14px;
+  border-radius: 12px;
+  background: var(--bg-sunken);
+  box-shadow: 0 0 0 1px var(--hairline);
+  font-size: 13px;
+  color: var(--text-2);
+}
+.waking[data-tone='error'] {
+  background: color-mix(in srgb, var(--error) 7%, var(--bg));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--error) 22%, transparent);
+}
+.wakingText {
+  flex: 1;
+  min-width: 0;
+}
+.wakingText strong {
+  font-weight: 580;
+  color: var(--text);
+}
+
+/* ---------- before anything was said ---------- */
+
+.meet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 24px;
+  text-align: center;
+  animation: meet 0.5s var(--ease-out) both;
+}
+@keyframes meet {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.meetTitle {
+  margin: 18px 0 0;
+  font-size: 21px;
+  font-weight: 640;
+  letter-spacing: -0.017em;
+  color: var(--text);
+  text-wrap: balance;
+}
+.meetLine {
+  max-width: 420px;
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.starts {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  margin-top: 18px;
+}
+.start {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text);
+  cursor: default;
+  transition: background var(--dur-fast);
+}
+.start:not(:disabled):hover {
+  background: var(--bg-hover);
+}
+
+/* ---------- how it looks ---------- */
+
+.look {
+  z-index: 60;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  animation: look 0.16s var(--ease-out);
+  transform-origin: var(--radix-popover-content-transform-origin);
+}
+@keyframes look {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.lookSpecies {
+  display: grid;
+  grid-template-columns: repeat(4, 66px);
+  gap: 4px;
+}
+.lookOne {
+  display: grid;
+  place-items: center;
+  height: 58px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  outline: none;
+  cursor: default;
+}
+.lookOne:hover {
+  background: var(--bg-hover);
+}
+.lookOne[aria-checked='true'] {
+  background: var(--bg-selected);
+}
+.lookTints {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding: 9px 6px 2px;
+  border-top: 1px solid var(--hairline);
+}
+.lookTint {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid;
+  border-radius: 50%;
+  outline: none;
+  cursor: default;
+}
+.lookTint[aria-checked='true'] {
+  box-shadow:
+    0 0 0 2px var(--bg-raised),
+    0 0 0 4px var(--accent);
+}
+:is(.lookOne, .lookTint):focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* ---------- Details ---------- */
+
+.details {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.detailsHead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 10px 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+.detailsBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px;
+  background: var(--bg-sunken);
+}
+.detailsBody > * + * {
+  margin-top: 12px;
+}
+.limits {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
+}
+
+/* ---------- Memory ---------- */
+
+.size {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.size strong {
+  font-size: 22px;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.sizeBar {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin-top: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.sizeBar > i {
+  min-width: 3px;
+}
+:is(.sizeBar, .sizeKey) i {
+  background: #7da9d6;
+}
+:is(.sizeBar, .sizeKey) i[data-kind='documents'] {
+  background: #e0b06c;
+}
+:is(.sizeBar, .sizeKey) i[data-kind='numbers'] {
+  background: #7fbfa3;
+}
+:is(.sizeBar, .sizeKey) i[data-kind='chat'] {
+  background: #a9a2cf;
+}
+.sizeKey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.sizeKey > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sizeKey i {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+.sizeKey span {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.remember {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+  font-size: 13px;
+}
+.rememberHint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-3);
+}

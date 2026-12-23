@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Recipe, SentinelDraft } from '@beluga/core/sentinel/model.js';
 import { Field, FormSheet, Popup, TextArea, TextInput } from '../components/FormSheet.js';
 import { Segmented } from '../components/ui.js';
-import { useApp } from '../lib/beluga.js';
+import { useApi, useApp } from '../lib/beluga.js';
+import { botChannel } from '@beluga/core/sentinel/bot.js';
 import { RunsOnRow } from '../chat/RunsOn.js';
 import { type WorkToStart, sendToComputer, useStartDeps } from '../machines/start-there.js';
 import { projectOfView } from '../tasks/use-tasks.js';
@@ -16,19 +17,20 @@ import { useRunsWithHere } from '../factory/item/use-factory-item.js';
 type Way = 'describe' | 'recipe' | 'build';
 
 const WAYS: ReadonlyArray<{ readonly value: Way; readonly label: string; readonly icon: 'claude' | 'wand' | 'wrench'; readonly hint: string }> = [
-  { value: 'describe', label: 'Describe it', icon: 'claude', hint: 'Say what it should do; your agent writes it' },
+  { value: 'describe', label: 'Describe it', icon: 'claude', hint: 'Say what it should do; it sets itself up' },
   { value: 'recipe', label: 'Recipe', icon: 'wand', hint: 'Start from one that works, then change anything' },
   { value: 'build', label: 'Build it yourself', icon: 'wrench', hint: 'A name and a project; you add when it runs and its steps' },
 ];
 
 /**
  * New Sentinel: three ways in, as the project home's composer offers them. Describe it makes an
- * empty, paused sentinel and asks your Claude to fill it in (the page opens and shows it working);
+ * empty, paused sentinel and tells it your words in its own chat, where it sets itself up;
  * a recipe makes one filled in (paused) and opens its page; Build it yourself makes an empty one
  * that runs when you press Run. Every new sentinel starts paused.
  */
 export function NewSentinelSheet({ projectId, way: first = 'describe', close }: { projectId?: string; way?: Way; close: () => void }) {
   const a = useSentinelActions();
+  const api = useApi();
   const startDeps = useStartDeps();
   const runsWithHere = useRunsWithHere();
   const all = useApp((st) => st.projects);
@@ -75,7 +77,8 @@ export function NewSentinelSheet({ projectId, way: first = 'describe', close }: 
     if (!made) return 'Couldn’t make it: see the message above';
     close();
     a.open(made.id);
-    await a.act(() => a.api.ask(made.id, text));
+    // It takes it from here, in its own chat.
+    void api.session.submit(text, { channel: botChannel(made.id) });
   };
   /** A recipe: its sentinel filled in (paused), and the one that runs after it when it has one. */
   const pick = async (r: Recipe): Promise<void> => {
@@ -95,8 +98,8 @@ export function NewSentinelSheet({ projectId, way: first = 'describe', close }: 
     <FormSheet
       title="New Sentinel"
       icon="sentinel"
-      intro="A sentinel runs on a schedule or when you press Run, does its steps in order, and leaves a report. It starts paused: you look it over, then Turn It On."
-      submitLabel={way === 'build' ? 'Make Sentinel' : way === 'describe' ? 'Write It' : 'Pick a Recipe'}
+      intro="A new one gets a name, a look and a chat of its own. It starts asleep: nothing runs until you turn it on."
+      submitLabel={way === 'build' ? 'Make Sentinel' : way === 'describe' ? 'Make It' : 'Pick a Recipe'}
       canSubmit={(way === 'build' && Boolean(name.trim())) || (way === 'describe' && Boolean(words.trim()))}
       width={640}
       onCancel={close}
@@ -118,7 +121,7 @@ export function NewSentinelSheet({ projectId, way: first = 'describe', close }: 
         {/* Which computer it runs on (BLG-786). Only with a computer paired. */}
         <RunsOnRow project={project === MAC_SCOPE ? undefined : project} className={s.row2} alignClassName={s.label} />
         {way === 'describe' ? (
-          <Field label="What should it do?" htmlFor="sentinel-words" hint={`Your agent sets it up in ${projectName ?? ASSISTANT_TITLE}, looking at the project first when that helps. It starts paused: look it over, then Turn On.`}>
+          <Field label="What should it do?" htmlFor="sentinel-words" hint={`It sets itself up in ${projectName ?? ASSISTANT_TITLE}, and looks at the project first when that helps.`}>
             <TextArea
               id="sentinel-words"
               value={words}

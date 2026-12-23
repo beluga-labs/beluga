@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { FIRST_SENTINEL_CHAT, sentinelChatChannel } from '@beluga/core/sentinel/model.js';
+import { botChannel } from '@beluga/core/sentinel/bot.js';
 import type { View } from '@beluga/core/store.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { MachineView } from '@beluga/machines/machines.js';
@@ -247,11 +247,10 @@ async function make(home: SocketClient, client: SocketClient, projectId: string 
         // On a factory: its page is your own, where its copy is; your agent sets it up from there, beside it.
         await home.call('sentinel.syncNow', factory.id);
         if (!what.ask) return { kind: 'sentinel_page', id: made.id };
-        const chat = home.store.getState().sentinel.chats?.active ?? FIRST_SENTINEL_CHAT;
-        void home.call('session.submit', `Set up “${String(what.draft.name)}” (\`sentinel:${made.id}\`, on ${factory.name}): ${what.ask}`, { channel: sentinelChatChannel(chat) });
-        return { kind: 'sentinel_chat', chat, about: made.id };
+        void home.call('session.submit', what.ask, { channel: botChannel(made.id) });
+        return { kind: 'sentinel_page', id: made.id };
       }
-      if (what.ask) void client.call('sentinel.ask', made.id, what.ask).catch(() => undefined);
+      if (what.ask) void client.call('session.submit', what.ask, { channel: botChannel(made.id) }).catch(() => undefined);
       return { kind: 'sentinel_page', id: made.id };
     }
   }

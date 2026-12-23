@@ -58,6 +58,8 @@ export interface SentinelMirrorDeps {
   /** The steps the boards show changed what they said. */
   readonly outputsChanged: (sentinelId: string) => void;
   readonly notify: (e: NoticeEvent) => void;
+  /** A run ended there: the sentinel says so in its own chat here, with its report. */
+  readonly ran?: (s: Sentinel, run: RunSummary, report: string | undefined) => void;
   readonly now?: () => number;
 }
 
@@ -169,6 +171,8 @@ export class SentinelMirror implements SentinelGuests {
     if (actions.length > BULK || (!had.size && next.size)) this.deps.showAll();
     else for (const a of actions) this.deps.dispatch(a);
     for (const id of [...next.keys(), ...gone]) this.deps.outputsChanged(id);
+    // After a week away: each one's newest few, not every run it had.
+    for (const { s, run, mine } of ended.filter((e, i) => e.mine && ended.slice(i + 1).filter((x) => x.s.id === e.s.id).length < EACH)) if (mine) this.deps.ran?.(s, run, this.readRun(factory, run.id)?.report);
     this.tell(factory, ended);
   }
 

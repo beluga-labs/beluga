@@ -58,6 +58,7 @@ import type { WorkspaceController } from './workspace-controller.js';
 import type { Intent } from './intents.js';
 import { agentName } from '../shared/agent-label.js';
 import { sentinelChatOf } from './sentinel/model.js';
+import { sentinelChatView } from './sentinel/bot.js';
 import { ASSISTANT_TITLE, assistantChatOf, assistantChatTitle, isAssistant, THE_COMPUTER, THIS_COMPUTER } from '../shared/assistant.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import type { RuntimeChoice } from '../shared/agent-runtimes.js';
@@ -2520,7 +2521,7 @@ export class Workbench {
     }
     const sentinelChat = sentinelChatOf(hit.channel);
     if (sentinelChat) {
-      this.deps.intend({ type: 'navigate', view: { kind: 'sentinel_chat', chat: sentinelChat } });
+      this.deps.intend({ type: 'navigate', view: sentinelChatView(this.deps.store.getState().sentinel.items, sentinelChat) });
       return;
     }
     // A chat with a friend or a group: its channel is the conversation's id (the Mac adds its tab).

@@ -1,6 +1,7 @@
 import type { GitHubRepo, GhRunner } from '../../../workspaces/github.js';
 import type { Store } from '../../store.js';
 import type { Sentinel } from '../model.js';
+import type { ComputerProbe } from './computer.js';
 
 /**
  * Event triggers (docs/sentinel.md §1, phase 3): what each kind needs, what it tells its sentinel,
@@ -55,6 +56,10 @@ export interface TriggerDeps {
   readonly stripeKey?: (projectId: string) => string | undefined;
   /** Your variables (Settings › Environment) for a project, or yours with none. */
   readonly env?: (projectId: string | undefined) => Record<string, string>;
+  /** What this computer says of itself (its apps, power, disk, folders): computer-probe.ts. */
+  readonly computer?: ComputerProbe;
+  /** Why a folder can't be watched (it holds secrets, or it is Beluga's own), in words. */
+  readonly folderRefusal?: (dir: string) => string | undefined;
   /** Makes the webhook server public: a Cloudflare quick tunnel (none: the webhook kind has no address). */
   readonly tunnel?: WebhookTunnel;
   /** Beluga events are only listened to after this long from start (the start's own state settling isn't news). */

@@ -1,6 +1,8 @@
 import type { Dashboard } from './dashboard-model.js';
 import { ACCESS_INFO, type Access, type Recipe, type Sentinel, STEP_INFO, type StepKind, accessNeeded, scheduleSentence, sentinelLabel, stepAvailable, stepSentence } from './model.js';
 import { ASSISTANT_TITLE, COMPUTER_WORD, THE_COMPUTER } from '../../shared/assistant.js';
+import { botRunLines } from './bot-prompt.js';
+import { botOf } from './bot.js';
 
 /**
  * Sentinels in Claude's words (built like board/prompt.ts: short lines, material in tags it
@@ -8,7 +10,7 @@ import { ASSISTANT_TITLE, COMPUTER_WORD, THE_COMPUTER } from '../../shared/assis
  */
 
 /** Text that can't close (or open) our tags: their names never appear in it. */
-const fence = (text: string): string => text.replace(/sentinel_(trigger|step)/gi, (m) => m.replace('_', '‑')).replace(/<(\/?)sentinel>/gi, '‹$1sentinel›');
+export const fence = (text: string): string => text.replace(/sentinel_(trigger|step)/gi, (m) => m.replace('_', '‑')).replace(/<(\/?)sentinel>/gi, '‹$1sentinel›');
 
 /** A tag's attribute, escaped. */
 const attr = (text: string): string => fence(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -85,7 +87,8 @@ export function sentinelRunPrompt(input: RunBriefInput): string {
     '',
     `This is a run of the sentinel “${s.name}” in Beluga: a watcher the user set up that runs on its own (${scheduleSentence(s.trigger).toLowerCase()}) and leaves a report.`,
     `What it does: ${s.steps.map((st) => `${st.name} (${stepSentence(st)})`).join(' → ')}.`,
-    'Nobody is watching this conversation while it runs: don’t ask the user questions, decide and say what you decided.',
+    'Nobody is watching this conversation while it runs: don’t ask the user questions here, decide and say what you decided.',
+    ...botRunLines(s),
     '<sentinel_trigger>',
     fence(input.trigger.summary),
     ...(payload ? [fence(payload)] : []),
@@ -125,6 +128,7 @@ export function sentinelNote(): string {
     '(sentinel_resume) sentinels when the user asks: turn one on only when they asked for that. A change you make keeps it as it was: one that is on',
     'stays on (say so when it now runs something new: a script, a service call, a pull request or a merge step). sentinel_remove deletes one when they ask.',
     'Sentinels can keep numbers, series, rows and outputs (a Keep the numbers step: subscribers, revenue per day, open issues, an API’s answer).',
+    'Each sentinel has a character with a name of its own (Pearl, Echo…) and its own chat, where it reports and where the user talks to it: they may call one by either name.',
     'metric_list and metric_read(sentinel, name, since) (mcp__beluga_dashboard__*) answer "what were subscribers a month ago"; dashboard_list,',
     'dashboard_create and dashboard_add_tile arrange them on the user’s dashboards (Sentinel › Dashboard). dashboard_remove deletes one when they ask.',
     ...DATA_LINES,
@@ -150,7 +154,7 @@ const DATA_LINES = [
 ];
 
 /** The tiles Claude can put on a dashboard, and how they're given to dashboard_add_tile. */
-const TILE_LINES = [
+export const TILE_LINES = [
   'Tiles (mcp__beluga_dashboard__dashboard_add_tile with the dashboard’s id, then the tile): number (sentinel and metric: its value and',
   'its change against the last one, or a pinned compare; 1 wide), series (metrics: [{ sentinel, metric }] over time, or one series metric',
   'whose array it draws; chart: line | area | bar; 3 wide), table (a rows metric; 3 wide), output (a step’s latest export: sentinel and',
@@ -162,7 +166,7 @@ const TILE_LINES = [
 ];
 
 /** When nothing fetches what the user wants yet: a draft sentinel that does, then the tile. */
-const FETCH_LINES = [
+export const FETCH_LINES = [
   'When nothing kept yet is what the user wants ("my Stripe revenue per day", "the open PR count", "last night’s review summary"),',
   'set up a sentinel that fetches it with mcp__beluga_sentinel__sentinel_create: when it runs (a schedule, an event, or after another',
   'sentinel), the step that fetches (a script such as `gh pr list --state open --json number --jq length`, a Call a service step with $VAR',
@@ -271,7 +275,7 @@ function sentinelsMaterial(items: readonly Sentinel[], line: (s: Sentinel) => st
   if (!items.length) return 'No sentinels yet.';
   const text = items
     .slice(0, 100)
-    .map((s) => [`${s.name} (id ${s.id}) · ${scheduleSentence(s.trigger, (id) => items.find((i) => i.id === id)?.name)} · ${s.paused ? (s.pausedWhy ? 'paused by Beluga' : 'paused') : 'on'} · ${ACCESS_INFO[s.access].label}${line(s)}`, ...s.steps.map((st) => `  - step ${st.id}: ${st.kind} “${st.name}”, ${stepSentence(st)}`)].join('\n'))
+    .map((s) => [`${s.name} (id ${s.id}) · called ${botOf(s).name} · ${scheduleSentence(s.trigger, (id) => items.find((i) => i.id === id)?.name)} · ${s.paused ? (s.pausedWhy ? 'paused by Beluga' : 'paused') : 'on'} · ${ACCESS_INFO[s.access].label}${line(s)}`, ...s.steps.map((st) => `  - step ${st.id}: ${st.kind} “${st.name}”, ${stepSentence(st)}`)].join('\n'))
     .join('\n');
   return fence(text).replace(/<\/?(sentinels|dashboards|metrics|dashboard)>/gi, '');
 }
@@ -321,11 +325,11 @@ export function sentinelAskBrief(s: Sentinel, items: readonly Sentinel[], recipe
 /** Sentinels one per line, for sentinel_list. */
 export function describeSentinels(items: readonly Sentinel[], extra: (s: Sentinel) => string): string {
   if (!items.length) return 'No sentinels yet.';
-  return items.map((s) => `${s.name} · ${scheduleSentence(s.trigger)} · ${s.paused ? (s.pausedWhy ?? 'paused') : 'watching'} · ${ACCESS_INFO[s.access].label}${extra(s)} · \`sentinel:${s.id}\``).join('\n');
+  return items.map((s) => `${s.name} · called ${botOf(s).name} · ${scheduleSentence(s.trigger)} · ${s.paused ? (s.pausedWhy ?? 'paused') : 'watching'} · ${ACCESS_INFO[s.access].label}${extra(s)} · \`sentinel:${s.id}\``).join('\n');
 }
 
 /** How sentinels work, in Claude's words: triggers, steps and their fields, templates, access, recipes. */
-function howSentinelsWork(others: readonly Sentinel[], recipes: readonly Recipe[]): string[] {
+export function howSentinelsWork(others: readonly Sentinel[], recipes: readonly Recipe[]): string[] {
   const kinds = (Object.keys(STEP_INFO) as StepKind[]).filter(stepAvailable);
   return [
     'When it runs: schedule (every: minutes with minutes 1 | 5 | 10 | 15 | 30 on the clock, hours | day | other-day | week | month, at "HH:MM",',
@@ -335,7 +339,9 @@ function howSentinelsWork(others: readonly Sentinel[], recipes: readonly Recipe[
     'repository, polled; what: issue-opened | issue-labelled with label | pr-opened | workflow-failed | deployment-failed), stripe (the',
     'project’s Stripe from Earnings; what: payment-failed | subscription-started | subscription-ended | dispute-opened | refund), uptime',
     '(url, minutes 1 | 5 | 15, expect a status; fires when it goes down and when it’s back), sentry (org, project, what: new-issue |',
-    'regression | spike; needs $SENTRY_TOKEN), webhook (its URL is on the sentinel’s page; signature github | stripe). What fired is {{trigger}}',
+    'regression | spike; needs $SENTRY_TOKEN), webhook (its URL is on the sentinel’s page; signature github | stripe), computer (what happens on',
+    `${THE_COMPUTER}: wakes | file-added with folder and match like *.pdf | app-opened or app-quit with app | battery-low with percent | plugged-in |`,
+    'unplugged | disk-low with freeGb). What fired is {{trigger}}',
     'and {{trigger.json}} in prompts.',
     'Steps, each with a short name:',
     ...kinds.map((k) => `- ${k}: ${STEP_INFO[k].label}, ${STEP_INFO[k].hint.toLowerCase()} (${STEP_FIELDS[k]}; needs ${ACCESS_INFO[accessNeeded(k)].label} access${k === 'claude' ? ', Work in a worktree' : ''})`),

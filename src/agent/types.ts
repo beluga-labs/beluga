@@ -292,6 +292,10 @@ export interface ShareTools {
 export interface SentinelTools {
   /** Inside a sentinel run only: nothing to do this time, the run ends as skipped with the reason. */
   stop?(reason: string): string;
+  /** Inside a sentinel run only: say something in the sentinel's own chat now (docs/sentinel-bots.md). */
+  tell?(text: string): string;
+  /** Inside a sentinel run only: ask the user one question there, with answers to tap. It never waits. */
+  askUser?(question: string, choices: readonly string[]): string;
   list(): string;
   /**
    * A new sentinel from a draft (it starts paused; the answer links it as `sentinel:<id>`). One with a

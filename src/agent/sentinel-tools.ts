@@ -11,7 +11,7 @@ import { ASSISTANT_TITLE, THE_COMPUTER } from '../shared/assistant.js';
  * turn on or delete one (deleting asks you), and inside a sentinel's run, stop it when there's nothing to do.
  */
 
-export const SENTINEL_TOOL_NAMES = ['sentinel_stop', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_update', 'sentinel_pause', 'sentinel_resume', 'sentinel_remove', 'sentinel_runs', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`);
+export const SENTINEL_TOOL_NAMES = ['sentinel_stop', 'sentinel_tell_user', 'sentinel_ask_user', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_update', 'sentinel_pause', 'sentinel_resume', 'sentinel_remove', 'sentinel_runs', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`);
 
 const ref = z.string().min(1).max(80).describe('The sentinel’s id (from sentinel_list) or its name');
 
@@ -28,7 +28,7 @@ const READ_FIRST =
   'Before writing a source’s query, read the schema with sentinel_try_source: the columns of every table you join, how the foreign keys actually link (which column holds which id), and child rows that would double-count (chunks or retries pointing at a parent). For a table of events, include who did it when there is a user. Ask the user about columns whose meaning isn’t obvious instead of guessing. Leave a postgres source without url or env: it uses the project’s own variables (DATABASE_URL, or Supabase’s).';
 
 export function createSentinelToolDefs(sentinel: SentinelTools) {
-  const stop = sentinel.stop;
+  const { stop, tell, askUser } = sentinel;
   return [
     ...(stop
       ? [
@@ -37,6 +37,26 @@ export function createSentinelToolDefs(sentinel: SentinelTools) {
             'This sentinel run has nothing to do this time ("nothing changed since yesterday"): it ends as skipped, not failed, with your reason as its line. Call it, then end your turn with one short line.',
             { reason: z.string().min(1).max(200) },
             (a) => guarded(() => stop(a.reason)),
+          ),
+        ]
+      : []),
+    ...(tell
+      ? [
+          tool(
+            'sentinel_tell_user',
+            'Say something to the user now, as this sentinel, in its own chat (Markdown, short): only what can’t wait for the report at the end. At most three times in a run.',
+            { text: z.string().min(1).max(4000) },
+            (a) => guarded(() => tell(a.text)),
+          ),
+        ]
+      : []),
+    ...(askUser
+      ? [
+          tool(
+            'sentinel_ask_user',
+            'Ask the user one thing they must decide, as this sentinel: it shows in its chat, and on their phone, with your answers as buttons. It does not wait: finish this run, and their answer is dealt with in the chat. A new question takes the place of one still open.',
+            { question: z.string().min(1).max(400), answers: z.array(z.string().min(1).max(60)).min(2).max(4).describe('What they can tap: short, each one a clear choice (“Restart it”, “Leave it”)') },
+            (a) => guarded(() => askUser(a.question, a.answers)),
           ),
         ]
       : []),

@@ -10,9 +10,11 @@ import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { runChatOf, sentinelRunGroups } from '../layout/places-model.js';
 import { Row, Section } from '../layout/sidebar-parts.js';
 import { openSheet } from '../lib/sheets.js';
+import { botOf, isNewborn } from '@beluga/core/sentinel/bot.js';
+import { Creature } from './bot/Creature.js';
 import { DashGlyph } from './DashGlyph.js';
 import { ago } from '../tasks/tasks-model.js';
-import { type Need, brokenWords, clockOf, headlineOf, iconOf, needsOf, nextText } from './sentinel-model.js';
+import { type Need, brokenWords, clockOf, headlineOf, needsOf, nextText } from './sentinel-model.js';
 import { useSentinelActions, useShownDashboard } from './use-sentinel.js';
 import x from './sentinel.module.css';
 
@@ -115,7 +117,7 @@ export function sentinelSummary(sentinel: Sentinel, last: RunSummary | undefined
 
 /** What the end of a sentinel's one line says: what it waits for, that it runs, or when it runs next. */
 function sideWord(sentinel: Sentinel, last: RunSummary | undefined, next: number | undefined, need: Need | undefined, now: number): string | undefined {
-  if (need) return need.kind === 'merge' ? (need.run.pr ? `Merge #${need.run.pr.number}` : 'Waits') : need.kind === 'draft' ? 'New' : need.kind === 'changed' ? 'Changed' : need.kind === 'failing' ? 'Stopped' : 'Can’t watch';
+  if (need) return need.kind === 'merge' ? (need.run.pr ? `Merge #${need.run.pr.number}` : 'Waits') : need.kind === 'ask' ? 'Asks' : need.kind === 'draft' ? 'New' : need.kind === 'changed' ? 'Changed' : need.kind === 'failing' ? 'Stopped' : 'Can’t watch';
   if (sentinel.paused) return undefined;
   if (last?.state === 'running') return 'Running';
   // Within a day the clock says it all; "tomorrow" is for the row's hint.
@@ -124,6 +126,7 @@ function sideWord(sentinel: Sentinel, last: RunSummary | undefined, next: number
 
 function SentinelGroup({ sentinel, runs, next, need }: { sentinel: Sentinel; runs: readonly RunSummary[]; next: number | undefined; need: Need | undefined }) {
   const a = useSentinelActions();
+  const me = botOf(sentinel);
   const open = usePrefs().openSentinels.includes(sentinel.id);
   const selected = useApp((s) => s.view.kind === 'sentinel_page' && s.view.id === sentinel.id);
   const last = runs[0];
@@ -143,18 +146,23 @@ function SentinelGroup({ sentinel, runs, next, need }: { sentinel: Sentinel; run
           {word}
         </span>
       ) : null}
-      {runs.length ? <IconButton size="small" className={x.sideOpen} icon={open ? 'chevronDown' : 'chevronRight'} label={open ? `Hide ${sentinel.name}’s runs` : `Show ${sentinel.name}’s runs`} aria-expanded={open} onClick={(e) => (e.stopPropagation(), toggle())} /> : null}
+      {runs.length ? <IconButton size="small" className={x.sideOpen} icon={open ? 'chevronDown' : 'chevronRight'} label={open ? `Hide ${me.name}’s runs` : `Show ${me.name}’s runs`} aria-expanded={open} onClick={(e) => (e.stopPropagation(), toggle())} /> : null}
     </span>
   );
   return (
     <div className={x.sideGroup}>
       <Row
-        icon={<Icon name={iconOf(sentinel.icon)} size={14} />}
-        label={sentinel.name}
+        icon={<Creature bot={me} mood={sentinel.paused ? 'asleep' : 'idle'} size={23} still className={x.sideFace} />}
+        label={
+          <>
+            {me.name}
+            <span className={x.sideJob}>{isNewborn(sentinel) ? 'New' : sentinel.name}</span>
+          </>
+        }
         selected={selected}
         className={cx(x.sideRow, sentinel.paused && !need && x.sidePaused)}
         data-sentinel-row={sentinel.id}
-        detail={[need?.title, sentinelSummary(sentinel, last, next, Date.now()), sentinel.from ? `runs on ${sentinel.from.name}` : undefined].filter(Boolean).join(' · ')}
+        detail={[sentinel.name, need?.title, sentinelSummary(sentinel, last, next, Date.now()), sentinel.from ? `runs on ${sentinel.from.name}` : undefined].filter(Boolean).join(' · ')}
         onClick={() => a.open(sentinel.id)}
         trailing={trailing}
       />

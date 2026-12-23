@@ -5,7 +5,9 @@ import { COLUMN_ENCODINGS, COLUMN_KINDS, FILES_KEEP_MAX } from './columns.js';
 import { COMPARE } from './metrics.js';
 import { MAX_FALLBACKS } from './fallback.js';
 import { RunsWith } from '../../shared/factory.js';
-import { ACCESS, BELUGA_EVENTS, KEEP_CHATS, BETTER, SCRIPT_CODE_MAX, SCRIPT_LANGUAGES, GITHUB_EVENTS, MEASURE_FROM, METRIC_KINDS, NOTIFY_WHERE, ROWS_KEPT, SCHEDULE_EVERY, SENTRY_EVENTS, STRIPE_EVENTS } from './model.js';
+import { ACCESS, BELUGA_EVENTS, KEEP_CHATS, BETTER, SCRIPT_CODE_MAX, SCRIPT_LANGUAGES, GITHUB_EVENTS, MEASURE_FROM, METRIC_KINDS, NOTIFY_WHERE, ROWS_KEPT, SCHEDULE_EVERY, SENTRY_EVENTS, STRIPE_EVENTS, COMPUTER_EVENTS } from './model.js';
+import { CREATURE_TINTS, SPECIES } from '../../shared/creature.js';
+import { BOT_NAME_MAX } from './bot.js';
 
 /**
  * Sentinels as zod checks: what the API takes (sentinel-api.ts), what sentinel.json holds, and
@@ -40,6 +42,17 @@ export function pastOnce(trigger: { readonly kind: string; readonly at?: string 
   return Date.parse(trigger.at) <= now ? `That moment has passed (${trigger.at}): pick a time to come` : undefined;
 }
 
+/** Its folder or app may be filled in later (empty: the page says to). */
+export const ComputerTriggerSchema = z.object({
+  kind: z.literal('computer'),
+  what: z.enum(COMPUTER_EVENTS),
+  folder: z.string().max(1000).optional(),
+  match: z.string().max(200).optional(),
+  app: z.string().max(100).optional(),
+  percent: z.number().int().min(1).max(95).optional(),
+  freeGb: z.number().min(1).max(10_000).optional(),
+});
+
 export const TriggerSchema = z.discriminatedUnion('kind', [
   ScheduleTriggerSchema,
   OnceTriggerSchema,
@@ -54,6 +67,7 @@ export const TriggerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('sentry'), org: text(100), project: text(100), what: z.enum(SENTRY_EVENTS) }),
   z.object({ kind: z.literal('webhook'), signature: z.enum(['github', 'stripe']).optional() }),
   z.object({ kind: z.literal('plastic'), branch: text(200).optional(), minutes: z.number().int().min(1).max(60).optional(), skipOwn: z.boolean().optional() }),
+  ComputerTriggerSchema,
 ]);
 
 const stepId = z.string().min(1).max(40).optional();
@@ -138,6 +152,11 @@ export const LimitsSchema = z.object({
   pauseAfter: z.number().int().min(0).max(50),
 });
 
+/** What a sentinel is called and how it looks. */
+export const BotSchema = z.object({ name: z.string().trim().min(1).max(BOT_NAME_MAX), species: z.enum(SPECIES), tint: z.enum(CREATURE_TINTS) });
+/** Days it keeps its runs; 0: everything. */
+const remember = z.number().int().min(0).max(3650);
+
 export const SentinelDraftSchema = z.object({
   name: z.string().trim().min(1).max(80),
   icon: z.string().min(1).max(40).optional(),
@@ -149,6 +168,8 @@ export const SentinelDraftSchema = z.object({
   keepChats: z.enum(KEEP_CHATS).optional(),
   notify: z.enum(NOTIFY_WHERE).optional(),
   recipe: z.string().min(1).max(40).optional(),
+  bot: BotSchema.partial().optional(),
+  remember: remember.optional(),
 });
 
 export const SentinelPatchSchema = SentinelDraftSchema.omit({ recipe: true }).partial().extend({ base: z.number().optional(), accounts: z.literal('owner').optional() });
@@ -158,6 +179,10 @@ export const SavedSentinelSchema = z
   .object({
     id,
     name: z.string().min(1).max(80),
+    // One a newer Beluga drew in a way this one doesn't know gets a face of its own again.
+    bot: BotSchema.optional().catch(undefined),
+    madeBy: id.optional().catch(undefined),
+    remember: remember.optional().catch(undefined),
     icon: z.string().default('eye'),
     projectId: id.optional(),
     trigger: TriggerSchema,

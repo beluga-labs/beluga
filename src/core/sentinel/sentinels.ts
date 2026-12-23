@@ -14,7 +14,10 @@ import { delayWords, failedOnNetwork, MODEL_RETRY_DELAYS_MS, retryDelay, WAKE_SE
 import { NO_MODEL, failedOnModel } from './fallback.js';
 import type { AgentPlace } from '../../agent/types.js';
 import { SentinelChats } from './chat.js';
-import { type Dashboard, type MetricRef, OUTPUT_STEP_KINDS, type StepRef, TILE_INFO, dashboardSentinels, layoutTiles, outputFormat, outputSteps } from './dashboard-model.js';
+import { BOT_NAME_MAX, botChannel, botChatId, botOf, forgottenRuns, autoRemember, newBot, sentinelOfBotChannel, withBots } from './bot.js';
+import { BotVoice } from './bot-voice.js';
+import { botChatBrief } from './bot-prompt.js';
+import { type Dashboard, type MetricRef, OUTPUT_STEP_KINDS, type StepRef, TILE_INFO, autoTiles, dashboardSentinels, layoutTiles, outputFormat, outputSteps } from './dashboard-model.js';
 import { Dashboards, type TileInput, type TilePatch } from './dashboards.js';
 import { type DocumentRead, FILES_DIR, FILES_KEEP_DAYS, runFileMime, type MetricColumn, SIGNED_SECONDS, STORAGE_MAX, documentMime, isDocumentKind, safeFileName, sameRow, sizeWords, splitStorage, storageName, takeDocuments, typedWords, withStorage } from './columns.js';
 import { RunFolders, SentinelFile, pruneRuns } from './files.js';
@@ -77,6 +80,7 @@ import {
   frequentAgentNote,
   sentinelLabel,
   toSummary,
+  type Trigger,
 } from './model.js';
 import { redactSecrets } from '../../shared/steps.js';
 import { agentLabel, agentName } from '../../shared/agent-label.js';
@@ -176,6 +180,10 @@ export interface SentinelsDeps {
   readonly unlocked?: (id: string) => boolean;
   /** On a factory: whether the member may see the chat or worktree an event is about. */
   readonly maySee?: (member: string, workspaceId: string) => boolean;
+  /** Why a folder can't be watched (it holds secrets, or is Beluga's own). */
+  readonly folderRefusal?: (folder: string) => string | undefined;
+  /** Stop what an agent does in a conversation that is about to go. */
+  readonly stopChat?: (channel: string) => void;
 }
 
 const TICK_MS = 30_000;
@@ -281,6 +289,10 @@ export class Sentinels {
   private outputs: Record<string, Record<string, StepOutput>> = {};
   /** The Sentinel chat's conversations (§12). */
   readonly chats: SentinelChats;
+  /** What a sentinel says in its own chat by itself (docs/sentinel-bots.md). */
+  readonly voice: BotVoice;
+  /** When old runs were looked over last (tick). */
+  private prunedAt = 0;
   /** Sentinels whose sources are being tested now (one test at a time each). */
   private readonly testing = new Set<string>();
 
@@ -294,7 +306,8 @@ export class Sentinels {
     this.secrets = { ...data.secrets };
     this.signingSecrets = { ...data.signingSecrets };
     const at = this.now();
-    this.items = data.items.map((s) => (!s.paused && s.trigger.kind === 'schedule' && s.lastScheduledAt === undefined ? { ...s, lastScheduledAt: at } : s));
+    // One from before they had characters gets its own now, kept from here on.
+    this.items = withBots(data.items).map((s) => (!s.paused && s.trigger.kind === 'schedule' && s.lastScheduledAt === undefined ? { ...s, lastScheduledAt: at } : s));
     // Runs that were going (or waiting their turn) when Beluga closed or crashed ended there; one
     // that waits for you (a merge) still does.
     this.runs = data.runs.map((r) => (r.state === 'running' || r.state === 'queued' ? { ...r, state: 'failed', why: 'Beluga closed while it ran', headline: 'Beluga closed while it ran', endedAt: r.endedAt ?? at, steps: r.steps.map((s) => (s.state === 'running' || s.state === 'waiting' ? { ...s, state: 'skipped' as const } : s)) } : r));
@@ -303,6 +316,7 @@ export class Sentinels {
     if (!data.lossy) this.sweepFolders();
     // What didn't read is kept beside it now: sentinel.json is written again without it.
     else this.save();
+    if (data.items.some((s) => !s.bot)) this.save();
     this.metricFiles = new MetricFiles(deps.dir, this.now);
     this.loadMetrics(!data.lossy);
     for (const item of this.items) this.sweepDocuments(item);
@@ -312,7 +326,21 @@ export class Sentinels {
       // An output tile added (or the last one of a step removed): its step's latest output follows.
       this.syncOutputs();
     }, deps.saveDelayMs ?? 300);
-    this.chats = new SentinelChats({ store: deps.store, dir: deps.dir, selfId: deps.selfId, now: this.now });
+    this.chats = new SentinelChats({ store: deps.store, dir: deps.dir, selfId: deps.selfId, now: this.now, sentinelOf: (chat) => this.everyone().find((s) => botChatId(s.id) === chat)?.id });
+    const claude = deps.claude;
+    this.voice = new BotVoice({
+      store: deps.store,
+      chats: this.chats,
+      selfId: deps.selfId,
+      now: this.now,
+      items: () => this.everyone(),
+      report: (runId) => this.folders.read(runId, 'report.md'),
+      metrics: (id) => Object.values(this.metricsOf(id) ?? {}),
+      onDashboard: (id) => this.dashboards.list().some((d) => dashboardSentinels(d).includes(id)),
+      addTiles: (id) => this.addTilesOf(id),
+      ...(claude ? { ask: (prompt: string, channel: string, shown: string) => claude.ask(prompt, channel, shown) } : {}),
+      notify: (e, s) => deps.notify(e, s),
+    });
     this.syncOutputs(undefined, false);
     this.runner = new SentinelRunner({
       now: this.now,
@@ -426,6 +454,16 @@ export class Sentinels {
 
   /** A sentinel here, or one copied from a factory. */
   private known = (ref: string): Sentinel | undefined => this.get(ref) ?? this.guests?.find(ref);
+
+  /** Every sentinel you have: here, and on the factories you're in. */
+  private everyone = (): readonly Sentinel[] => [...this.items, ...(this.guests?.state().items ?? [])];
+
+  /** What a sentinel keeps, on your first dashboard (made when there is none) → its name. */
+  private addTilesOf(id: string): string {
+    const d = this.dashboards.list()[0] ?? this.dashboards.create('Overview');
+    for (const { id: _id, ...tile } of autoTiles(Object.values(this.metricsOf(id) ?? {}), () => '').slice(0, 6)) this.dashboards.addTile(d.id, tile as TileInput);
+    return d.name;
+  }
 
   private metricsOf = (id: string): Readonly<Record<string, MetricSeries>> | undefined => this.metrics[id] ?? this.guests?.state().metrics[id];
 
@@ -545,7 +583,8 @@ export class Sentinels {
     this.replace({ ...rest, ...(to ? { askedBy: to } : {}) });
   }
 
-  get = (ref: string): Sentinel | undefined => this.items.find((s) => s.id === ref) ?? this.items.find((s) => s.name.toLowerCase() === ref.trim().toLowerCase());
+  /** By its id, by what it does, or by what you call it. */
+  get = (ref: string): Sentinel | undefined => named(this.items, ref);
 
   need(ref: string): Sentinel {
     const s = this.get(ref);
@@ -607,7 +646,7 @@ export class Sentinels {
   // ------------------------------------------------------------------ changing
 
   /** A new sentinel, paused until you Turn It On. */
-  create(draft: SentinelDraft): Sentinel {
+  create(draft: SentinelDraft, by: { readonly madeBy?: string } = {}): Sentinel {
     if (this.items.length >= MAX_SENTINELS) throw new Error(`Up to ${MAX_SENTINELS} sentinels: delete one you don’t need first`);
     const at = this.now();
     const past = pastOnce(draft.trigger, at);
@@ -617,14 +656,23 @@ export class Sentinels {
     const steps = this.stepsOf(draft.steps ?? [], access);
     // Asked over a device link: that device's sentinel (BLG-1340); the draft can't say so itself.
     const askedBy = currentAsker();
+    const id = short('sn');
+    // Its owner's others are the ones it stands beside.
+    const face = newBot(id, this.items.filter((s) => s.askedBy?.id === askedBy?.id).map(botOf));
+    const trigger: Trigger = draft.trigger?.kind === 'plastic' && draft.trigger.skipOwn === undefined ? { ...draft.trigger, skipOwn: true } : (draft.trigger ?? { kind: 'manual' });
+    this.checkListens(trigger, askedBy);
     const item: Sentinel = {
-      id: short('sn'),
+      id,
       name: oneLine(draft.name, 80) || 'New sentinel',
+      bot: { ...face, ...draft.bot, ...(draft.bot?.name ? { name: oneLine(draft.bot.name, BOT_NAME_MAX) || face.name } : {}) },
+      ...(by.madeBy ? { madeBy: by.madeBy } : {}),
+      // Nothing to do yet: it is chosen once it has (update).
+      ...(draft.remember !== undefined ? { remember: draft.remember } : steps.length ? { remember: autoRemember(trigger) } : {}),
       icon: draft.icon ?? 'eye',
       ...(projectId ? { projectId } : {}),
       ...(askedBy ? { askedBy } : {}),
       // A new Plastic sentinel leaves Beluga's own check-ins out unless told otherwise; one saved before keeps firing on them (B22-51).
-      trigger: draft.trigger?.kind === 'plastic' && draft.trigger.skipOwn === undefined ? { ...draft.trigger, skipOwn: true } : (draft.trigger ?? { kind: 'manual' }),
+      trigger,
       steps,
       access,
       limits: limitsOf({ ...DEFAULT_LIMITS, ...draft.limits }),
@@ -640,7 +688,16 @@ export class Sentinels {
     this.checkOwners(item);
     this.items = [...this.items, item];
     this.put(item);
+    this.voice.hello(item);
     return item;
+  }
+
+  /** Listening to a computer is for the one it was made on, by the person whose computer it is, and never in a folder of secrets. */
+  private checkListens(t: Trigger, askedBy: AskedBy | undefined): void {
+    if (t.kind !== 'computer') return;
+    if (this.deps.unlocked || askedBy) throw new Error('A sentinel listens to a computer only from that computer: make it there');
+    const refused = t.folder?.trim() ? this.deps.folderRefusal?.(t.folder) : undefined;
+    if (refused) throw new Error(refused);
   }
 
   /** A sentinel that wakes a chat waits where nothing can wake one: its trigger starts nothing and counts no failure. */
@@ -684,12 +741,16 @@ export class Sentinels {
     const newMoment = patch.trigger?.kind === 'once' && (was.trigger.kind !== 'once' || Date.parse(was.trigger.at) !== Date.parse(patch.trigger.at));
     const past = newMoment ? pastOnce(patch.trigger, this.now()) : undefined;
     if (past) throw new Error(past);
+    if (patch.trigger) this.checkListens(patch.trigger, was.askedBy);
+    const firstJob = !was.steps.length && steps.length > 0 && was.remember === undefined;
     const next: Sentinel = {
       ...rest,
       ...(team ? { team } : {}),
       ...this.changer(by),
       ...(patch.name !== undefined ? { name: oneLine(patch.name, 80) || was.name } : {}),
       ...(patch.icon ? { icon: patch.icon } : {}),
+      ...(patch.bot ? { bot: { ...botOf(was), ...patch.bot, name: oneLine(patch.bot.name ?? '', BOT_NAME_MAX) || botOf(was).name } } : {}),
+      ...(patch.remember !== undefined ? { remember: patch.remember } : firstJob ? { remember: autoRemember(patch.trigger ?? was.trigger) } : {}),
       ...(projectId ? { projectId } : {}),
       ...(patch.trigger ? { trigger: patch.trigger } : {}),
       steps,
@@ -708,6 +769,7 @@ export class Sentinels {
     if (patch.steps) this.relabelNumbers(next);
     // Keeping fewer chats puts the ones it no longer keeps away now, not at its next run.
     if (patch.keepChats && patch.keepChats !== (was.keepChats ?? DEFAULT_KEEP_CHATS)) this.tidyChats(next);
+    if (patch.remember !== undefined && patch.remember !== was.remember) this.prune();
     return next;
   }
 
@@ -777,7 +839,12 @@ export class Sentinels {
     this.triggers?.sync(this.items);
     this.deps.store.dispatch({ type: 'sentinel_remove', id: s.id });
     this.save();
-    if (!opts.moved) this.changed({ ids: [s.id], removed: true });
+    // Its own chat goes with it (one that moved keeps talking to you from there).
+    if (!opts.moved) {
+      this.deps.stopChat?.(botChannel(s.id));
+      void this.chats.deleteChat(botChatId(s.id)).catch(() => undefined);
+      this.changed({ ids: [s.id], removed: true });
+    }
   }
 
   // ------------------------------------------------------------------ moving to another computer (BLG-807)
@@ -914,12 +981,14 @@ export class Sentinels {
   duplicate(ref: string): Sentinel {
     const s = this.need(ref);
     // A copy is its maker's own, paused. Of one others could change, it stays on the factory's accounts too, until they have looked and take it to theirs.
-    const { id: _id, createdAt: _c, updatedAt: _u, pausedWhy: _w, lastScheduledAt: _l, recipe: _r, changedBy: _b, projectId, askedBy: was, ...rest } = s;
+    const { id: _id, createdAt: _c, updatedAt: _u, pausedWhy: _w, lastScheduledAt: _l, recipe: _r, changedBy: _b, projectId, askedBy: was, madeBy: _m, ...rest } = s;
     const askedBy = currentAsker() ?? was;
     const at = this.now();
-    const copy: Sentinel = { ...rest, ...(askedBy ? { askedBy } : {}), ...(projectId ? { projectId } : {}), id: short('sn'), name: `${s.name} copy`.slice(0, 80), paused: true, failures: 0, createdAt: at, updatedAt: at };
+    const id = short('sn');
+    const copy: Sentinel = { ...rest, ...(askedBy ? { askedBy } : {}), ...(projectId ? { projectId } : {}), id, bot: newBot(id, this.items.map(botOf)), name: `${s.name} copy`.slice(0, 80), paused: true, failures: 0, createdAt: at, updatedAt: at };
     this.items = [...this.items, copy];
     this.put(copy);
+    this.voice.hello(copy);
     return copy;
   }
 
@@ -1072,6 +1141,7 @@ export class Sentinels {
     if (!settling) this.wokeAt = undefined;
     this.expireWaiting();
     this.findAway();
+    if (now - this.prunedAt > PRUNE_EVERY_MS) this.prune();
     if (!settling) this.retryDue(now);
     for (const s of this.items) {
       if (s.away || s.paused || (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once') || this.chatsOff(s)) continue;
@@ -1157,6 +1227,19 @@ export class Sentinels {
     const building = this.dashboardChannels.get(channel);
     const dashboard = building ? this.dashboards.get(building) : undefined;
     if (dashboard) return { tools: this.toolsFor(undefined, undefined, (id) => this.madeFor(dashboard.id, id), undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, dashboard.id, undefined, scope), brief: dashboardAskBrief(this.seenOn(dashboard, scope), this.metricList((s) => this.within(s, scope)), mine, RECIPES), inRun: false };
+    // A sentinel's own chat: who it is, what it did and keeps, and how it changes itself.
+    const own = sentinelOfBotChannel(this.everyone(), channel);
+    if (own && this.within(own, scope)) {
+      const brief = botChatBrief({
+        sentinel: own,
+        others: mine.filter((s) => s.id !== own.id),
+        recipes: RECIPES,
+        runs: this.runsFor(own, scope).slice(0, 15).map((r) => `- ${r.id} · ${new Date(r.startedAt).toLocaleString()} · ${r.state}${r.headline ? `: ${firstLine(r.headline, 200)}` : ''}${r.why ? ` (${firstLine(r.why, 200)})` : ''}`).join('\n') || 'You haven’t run yet.',
+        metrics: this.metricList((s) => s.id === own.id) || 'Nothing yet.',
+        dashboards: this.dashboards.list().map((d) => `${d.name} (id ${d.id})${dashboardSentinels(d).includes(own.id) ? ': shows some of yours' : ''}`).join('\n') || 'None yet.',
+      });
+      return { tools: this.toolsFor(undefined, own.from ? undefined : own.id, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: brief + this.factoryLine(), inRun: false };
+    }
     // The Sentinel chat (§12): how Sentinel works, and all of it as it is now.
     if (isSentinelChat(channel)) return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelChatBrief([...mine, ...(this.guests?.state().items ?? [])], this.dashboards.list().map((d) => this.seenOn(d, scope)), this.metricList((s) => this.within(s, scope)), RECIPES, (sn) => this.lastLine(sn, scope)) + this.factoryLine(), inRun: false };
     return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelNote() + this.factoryLine(), inRun: false };
@@ -1528,6 +1611,8 @@ export class Sentinels {
   /** The run's end, told: failures (and pausing) as problems, a finished run where the sentinel says. */
   private tell(s: Sentinel, run: Run, paused: boolean): void {
     for (const w of this.endWatchers) w(s, run);
+    this.voice.ran(s, toSummary(run), paused);
+    if (run.state === 'done') this.voice.offerTile(s);
     const where = s.notify;
     const channel = run.channel ? { channel: run.channel } : {};
     if (paused) {
@@ -1586,6 +1671,7 @@ export class Sentinels {
 
   /** A merge waits for your Merge or Not Now (decide), or 24 hours. */
   private waitForYou(active: ActiveRun): Promise<YourAnswer> {
+    this.voice.ran(active.sentinel, toSummary(active.run));
     return new Promise((resolve) => {
       const timer = setTimeout(() => finish({ choice: 'expired' }), this.deps.approvalMs ?? APPROVAL_MS);
       timer.unref?.();
@@ -1640,6 +1726,8 @@ export class Sentinels {
       ...(p.limits ? { limits: p.limits } : {}),
       ...(p.notify ? { notify: p.notify } : {}),
       ...(p.keepChats ? { keepChats: p.keepChats } : {}),
+      ...(p.called ? { bot: { name: p.called } } : {}),
+      ...(p.remember !== undefined ? { remember: p.remember } : {}),
     };
   }
 
@@ -1673,7 +1761,9 @@ export class Sentinels {
   }
 
   private onAction(a: Action): void {
-    if (a.type !== 'board_issue' || this.closed) return;
+    if (this.closed) return;
+    if (a.type === 'chat' && !a.byAgent && a.channel) return this.voice.heard(a.channel);
+    if (a.type !== 'board_issue') return;
     const issue = a.issue;
     for (const active of this.active.values()) {
       if (!issue.labels.includes(sentinelLabel(active.sentinel)) || issue.createdAt < active.run.startedAt || active.run.tasks.includes(issue.key)) continue;
@@ -1869,7 +1959,12 @@ export class Sentinels {
   }
 
   private prune(): void {
-    const { kept, gone } = pruneRuns(this.runs);
+    this.prunedAt = this.now();
+    const { kept: newest, gone: past } = pruneRuns(this.runs);
+    // What each sentinel no longer remembers goes the same way.
+    const forgotten = new Set(forgottenRuns(this.items, newest, this.now()));
+    const kept = newest.filter((r) => !forgotten.has(r.id));
+    const gone = [...past, ...forgotten];
     if (!gone.length) return;
     // A run that goes takes its conversations with it: else they'd show up as anyone's chats.
     for (const id of gone) {
@@ -1878,6 +1973,7 @@ export class Sentinels {
     }
     this.runs = kept;
     for (const id of gone) this.folders.remove(id);
+    if (forgotten.size) this.deps.store.dispatch({ type: 'sentinel_runs_gone', ids: [...forgotten] });
     this.save();
   }
 
@@ -2168,7 +2264,10 @@ export class Sentinels {
         });
         return files.length ? [{ runId: r.id, at: r.endedAt ?? r.startedAt, headline: r.headline, state: r.state, files }] : [];
       });
-    return { metrics, runs, keepsDays: this.filesKeepDays(s) };
+    const files = runs.flatMap((r) => r.files);
+    const sizeOf = (documents: boolean): number => files.filter((f) => (f.kind === 'document') === documents).reduce((n, f) => n + f.size, 0);
+    const bytes = { runs: sizeOf(false), documents: sizeOf(true), numbers: this.metricFiles.bytesOf(s.id), chat: this.chats.bytesOf(s.id) };
+    return { metrics, runs, keepsDays: this.filesKeepDays(s), ...(s.remember !== undefined ? { remember: s.remember } : {}), bytes };
   }
 
   /** A run's file as you read its name: a document's own, the report, a step's by the step ("Ask Stripe.txt"). */
@@ -2626,7 +2725,7 @@ export class Sentinels {
   private needFor(scope: Scope | undefined, copies = true): (ref: string) => Sentinel {
     return (ref) => {
       const mine = this.items.filter((s) => this.within(s, scope));
-      const s = mine.find((x) => x.id === ref) ?? mine.find((x) => x.name.toLowerCase() === ref.trim().toLowerCase()) ?? (copies ? this.guests?.find(ref) : undefined);
+      const s = named(mine, ref) ?? (copies ? this.guests?.find(ref) : undefined);
       if (!s) throw new Error(`There's no sentinel ${ref}`);
       return s;
     };
@@ -2658,6 +2757,11 @@ export class Sentinels {
               active.stopReason = oneLine(reason, 200) || 'nothing to do';
               return 'Noted: this run ends as skipped (nothing to do) when you finish this message. Keep it to one line.';
             },
+            tell: (text: string) => this.voice.tell(active.sentinel, active.run.id, redactSecrets(text)),
+            askUser: (question: string, choices: readonly string[]) => {
+              this.voice.asks(active.sentinel, { text: redactSecrets(question), choices, runId: active.run.id });
+              return 'Asked, in your chat and on their phone. Finish this run now: their answer is dealt with there.';
+            },
           }
         : {}),
       list: () => describeSentinels([...this.items.filter((s) => visible(s) && this.within(s, scope)), ...(external ? [] : (this.guests?.state().items ?? []))], line),
@@ -2665,10 +2769,12 @@ export class Sentinels {
         if (given.on) throw new Error(`This Beluga is not in a factory called ${given.on}`);
         const d: ToolDraft = { ...given, steps: thisChat(given.steps) };
         const { name: _n, ...refs } = this.fromToolPatch({ trigger: d.trigger, steps: d.steps });
+        const parent = active?.sentinel ?? sentinelOfBotChannel(this.everyone(), here);
+        const by = parent ? { madeBy: parent.id } : {};
         const draft: SentinelDraft = { ...fromToolDraft(d), ...refs };
         const made = (s: Sentinel): string => `Made “${s.name}” (${scheduleSentence(s.trigger)}), paused: \`sentinel:${s.id}\`. Its steps: ${s.steps.map((st) => `${st.name} (step ${st.id})`).join(', ') || 'none'}. It runs once it is on: the user turns it on from its page, or you do with sentinel_resume when they ask.${heedPlan(s)}`;
         if (!(draft.steps ?? []).some(isSourceStep)) {
-          const s = asOwner(() => this.create(draft));
+          const s = asOwner(() => this.create(draft, by));
           onMade?.(s.id);
           return made(s);
         }
@@ -2679,7 +2785,7 @@ export class Sentinels {
           const checks = await this.checkSources(steps, projectId, true);
           const broken = checks.filter((c) => previewBroken(c.preview));
           if (broken.length) throw new Error(notSaved('Not saved', broken));
-          const s = asOwner(() => this.create({ ...draft, steps }));
+          const s = asOwner(() => this.create({ ...draft, steps }, by));
           onMade?.(s.id);
           const run = this.recordTest(s, 'claude', checks, `${this.yourAgent()} checked it when setting it up`);
           return `${made(s)}\n\nIts ${checks.length === 1 ? 'source was' : 'sources were'} run once (a test run in its history${run.state === 'done' ? '; what it found is kept, so its tiles fill' : ''}). Show the user this preview before you say it’s done, and fix any flagged column (sentinel_update) or ask them what it means:\n\n${redactSecrets(describePreviews(checks.map((c) => c.preview)))}`;
@@ -2862,6 +2968,10 @@ export interface SentinelData {
   readonly runs: ReadonlyArray<{ readonly runId: string; readonly at: number; readonly headline: string; readonly state: RunSummary['state']; readonly files: ReadonlyArray<{ readonly name: string; readonly label: string; readonly kind: 'report' | 'step' | 'document'; readonly size: number }> }>;
   /** How many days its documents are kept. */
   readonly keepsDays: number;
+  /** Days it keeps its runs (none or 0: everything). */
+  readonly remember?: number;
+  /** What it takes on disk, by what it is. */
+  readonly bytes: { readonly runs: number; readonly documents: number; readonly numbers: number; readonly chat: number };
 }
 
 /** How long, and how much, the documents the phone streams stay in memory. */
@@ -2912,6 +3022,15 @@ function accountOf({ runtime, account }: { readonly runtime?: string | undefined
 /** An ask that ran past its sentinel's time limit says this. */
 export const TOOK_TOO_LONG = 'The agent took too long';
 
+/** A sentinel by its id, by its name (what it does), or by what you call it. */
+function named(items: readonly Sentinel[], ref: string): Sentinel | undefined {
+  const said = ref.trim().toLowerCase();
+  return items.find((s) => s.id === ref) ?? items.find((s) => s.name.toLowerCase() === said) ?? items.find((s) => s.bot?.name.toLowerCase() === said);
+}
+
+/** Old runs are looked over this often, besides at each run's end. */
+const PRUNE_EVERY_MS = 60 * 60_000;
+
 const capitalFirst = (text: string): string => (text ? text[0]!.toUpperCase() + text.slice(1) : text);
 
 /** Claude's draft as a sentinel draft (its project by name). */
@@ -2924,6 +3043,8 @@ export function fromToolDraft(d: ToolDraft): SentinelDraft {
     ...(d.access ? { access: d.access } : {}),
     ...(d.notify ? { notify: d.notify } : {}),
     ...(d.keepChats ? { keepChats: d.keepChats } : {}),
+    ...(d.called ? { bot: { name: d.called } } : {}),
+    ...(d.remember !== undefined ? { remember: d.remember } : {}),
   };
 }
 

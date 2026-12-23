@@ -46,7 +46,7 @@ const TombstoneFile = z.object({ v: z.literal(1), gone: z.record(Id, Ts) });
 
 /** What a computer of yours can keep in step: never one that belongs to this computer only. */
 export function syncable(s: Sentinel): boolean {
-  return !s.askedBy && s.trigger.kind !== 'webhook' && !s.steps.some((st) => st.kind === 'chat');
+  return !s.askedBy && s.trigger.kind !== 'webhook' && s.trigger.kind !== 'computer' && !s.steps.some((st) => st.kind === 'chat');
 }
 
 /** The part of a sentinel that is the same everywhere: without what each computer keeps for itself. */

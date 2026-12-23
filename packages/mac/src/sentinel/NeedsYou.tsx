@@ -1,4 +1,7 @@
+import { botOf } from '@beluga/core/sentinel/bot.js';
 import { Icon } from '../components/Icon.js';
+import { Answers } from './bot/BotMessage.js';
+import { Creature } from './bot/Creature.js';
 import { Button } from '../components/ui.js';
 import type { Need } from './sentinel-model.js';
 import type { SentinelActions } from './use-sentinel.js';
@@ -17,7 +20,9 @@ export function NeedsYou({ needs, a, most = Infinity, onAll }: { needs: readonly
     <section aria-label="Needs you" className={s.needs}>
       {shown.map((x) => (
         <div key={x.key} className={s.need} data-kind={x.kind} data-need={x.key}>
-          <Icon name={x.kind === 'merge' ? 'merge' : x.kind === 'draft' || x.kind === 'changed' ? 'claude' : 'alert'} size={14} className={s.needIcon} />
+          <span className={s.needFace}>
+            <Creature bot={botOf(x.sentinel)} mood={x.kind === 'failing' || x.kind === 'trouble' ? 'sorry' : x.kind === 'draft' ? 'asleep' : 'asking'} size={30} still />
+          </span>
           <button type="button" className={s.needText} title={`${x.title}. ${x.detail}`} onClick={() => (x.kind === 'merge' ? a.openRun(x.run.id) : a.open(x.sentinel.id))}>
             <strong>{x.title}</strong>
             <span>{x.detail}</span>
@@ -31,6 +36,8 @@ export function NeedsYou({ needs, a, most = Infinity, onAll }: { needs: readonly
                 Merge
               </Button>
             </>
+          ) : x.kind === 'ask' ? (
+            <Answers sentinel={x.sentinel} askId={x.ask.id} small />
           ) : (
             <>
               <Button size="small" variant="quiet" onClick={() => a.open(x.sentinel.id)}>

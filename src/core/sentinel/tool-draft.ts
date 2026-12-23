@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { ACCESS, BELUGA_EVENTS, GITHUB_EVENTS, KEEP_CHATS, NOTIFY_WHERE, SENTRY_EVENTS, STRIPE_EVENTS } from './model.js';
 import { SOURCE_KINDS } from '../../shared/view-spec.js';
-import { LimitsSchema, MetricSpecSchema, OnceTriggerSchema, ScheduleTriggerSchema } from './schema.js';
+import { ComputerTriggerSchema, LimitsSchema, MetricSpecSchema, OnceTriggerSchema, ScheduleTriggerSchema } from './schema.js';
 import { ASSISTANT_TITLE, THE_COMPUTER } from '../../shared/assistant.js';
 import { MAX_FALLBACKS } from './fallback.js';
+import { BOT_NAME_MAX } from './bot.js';
 
 /**
  * What Claude's sentinel_create and sentinel_update take (agent/sentinel-tools.ts): a sentinel in
@@ -36,6 +37,7 @@ const TOOL_TRIGGER = z
     z.object({ kind: z.literal('sentry'), org: z.string().min(1).max(100), project: z.string().min(1).max(100), what: z.enum(SENTRY_EVENTS) }).describe('Needs $SENTRY_TOKEN in Settings › Environment'),
     z.object({ kind: z.literal('webhook'), signature: z.enum(['github', 'stripe']).optional() }).describe('Something posts to its URL (shown on the sentinel’s page)'),
     z.object({ kind: z.literal('plastic'), branch: z.string().max(200).optional().describe('A Plastic branch like "/main" (leave out: the project’s own)'), minutes: z.number().int().min(1).max(60).optional().describe('How often Plastic is asked (2 by default)') }).describe('Someone checks in a new changeset to a Plastic branch (Plastic SCM projects only)'),
+    ComputerTriggerSchema.describe(`Something happens on ${THE_COMPUTER}: it wakes; a file lands in folder ("~/Downloads", with match like "*.pdf"); an app opens or quits (app: its name as its icon shows it); battery-low (percent, 20); the charger goes in or out; disk-low (freeGb, 10). Not on a factory`),
   ])
   .describe('When it runs');
 
@@ -93,6 +95,8 @@ export const TOOL_DRAFT_SHAPE = {
   access: z.enum(ACCESS).optional().describe('look (default): read and report; work: change code in a worktree and open pull requests; ship: also merge after checks and approval'),
   notify: z.enum(NOTIFY_WHERE).optional().describe('Where the run’s end is told (mac by default)'),
   keepChats: z.enum(KEEP_CHATS).optional().describe('Which runs’ agent conversations it keeps: all (default), failed (only failed or stopped runs’: right for frequent sentinels the user only checks when something breaks), latest (only the newest run’s). The rest are put away when a run ends; reports and outputs stay on each run'),
+  called: z.string().trim().min(1).max(BOT_NAME_MAX).optional().describe('What the user calls it, only when they said ("call it Kona"). Leave out: it gets a name of its own'),
+  remember: z.number().int().min(0).max(3650).optional().describe('Days it keeps its runs and their files, 0 for everything (kept numbers stay on their charts either way). Leave out: what suits how often it runs'),
 };
 
 export const ToolDraftSchema = z.object(TOOL_DRAFT_SHAPE);
@@ -110,6 +114,8 @@ export const TOOL_PATCH_SHAPE = {
   limits: LimitsSchema.partial().optional().describe('minutes per run, perDay (0: no limit), pauseAfter failures in a row (0: never)'),
   notify: TOOL_DRAFT_SHAPE.notify,
   keepChats: TOOL_DRAFT_SHAPE.keepChats,
+  called: TOOL_DRAFT_SHAPE.called,
+  remember: TOOL_DRAFT_SHAPE.remember,
 };
 
 export const ToolPatchSchema = z.object(TOOL_PATCH_SHAPE);

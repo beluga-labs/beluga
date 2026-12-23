@@ -1,3 +1,4 @@
+import { botOf } from '@beluga/core/sentinel/bot.js';
 import { agentLabel } from '@beluga/shared/agent-label.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
 import { planForHome } from '@beluga/core/plans/model.js';
@@ -479,7 +480,7 @@ export function Toolbar() {
         title={
           <>
             <span className={s.crumb}>Sentinel</span>
-            <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'Sentinel'} · Run` : (item?.name ?? 'Sentinel')}</span>
+            <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'Sentinel'} · Run` : item ? botOf(item).name : 'Sentinel'}</span>
           </>
         }
       />

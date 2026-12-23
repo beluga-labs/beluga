@@ -8,6 +8,7 @@ import { ASSISTANT_TITLE, THE_COMPUTER } from '../../shared/assistant.js';
 import { chatMentionsAsTitles } from '../../shared/chat-ref.js';
 import { knownOr } from '../../shared/known-or.js';
 import type { AskedBy } from '../../shared/asked-by.js';
+import type { CreatureTint, Species } from '../../shared/creature.js';
 import type { RunsWith } from '../../shared/factory.js';
 
 /**
@@ -18,7 +19,7 @@ import type { RunsWith } from '../../shared/factory.js';
 
 // ---------------------------------------------------------------- triggers
 
-export const TRIGGER_KINDS = ['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook', 'plastic'] as const;
+export const TRIGGER_KINDS = ['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook', 'plastic', 'computer'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
 export const SCHEDULE_EVERY = ['minutes', 'hours', 'day', 'other-day', 'week', 'month'] as const;
@@ -124,7 +125,26 @@ export interface PlasticTrigger {
   readonly skipOwn?: boolean;
 }
 
-export type Trigger = ScheduleTrigger | OnceTrigger | ManualTrigger | AfterTrigger | BelugaTrigger | GitHubTrigger | StripeTrigger | UptimeTrigger | SentryTrigger | WebhookTrigger | PlasticTrigger;
+export const COMPUTER_EVENTS = ['wakes', 'file-added', 'app-opened', 'app-quit', 'battery-low', 'plugged-in', 'unplugged', 'disk-low'] as const;
+export type ComputerEvent = (typeof COMPUTER_EVENTS)[number];
+
+/** Something happens on this computer (triggers/computer.ts). It stays here: it listens to the computer it was made on. */
+export interface ComputerTrigger {
+  readonly kind: 'computer';
+  readonly what: ComputerEvent;
+  /** file-added: the folder ("~/Downloads"), and what the name must match ("*.pdf"; none: any file). */
+  readonly folder?: string;
+  readonly match?: string;
+  /** app-opened, app-quit: the app's name ("Figma"). */
+  readonly app?: string;
+  /** battery-low: at this percent or under (20). disk-low: with less than this many GB free (10). */
+  readonly percent?: number;
+  readonly freeGb?: number;
+}
+export const BATTERY_LOW = 20;
+export const DISK_LOW_GB = 10;
+
+export type Trigger = ComputerTrigger | ScheduleTrigger | OnceTrigger | ManualTrigger | AfterTrigger | BelugaTrigger | GitHubTrigger | StripeTrigger | UptimeTrigger | SentryTrigger | WebhookTrigger | PlasticTrigger;
 
 // ---------------------------------------------------------------- steps
 
@@ -424,9 +444,42 @@ export interface SentinelFrom {
   readonly runsWith?: RunsWith;
 }
 
+/** Who a sentinel is to you (bot.ts): what you call it, and which animal it is. Its `name` says what it does. */
+export interface Bot {
+  readonly name: string;
+  readonly species: Species;
+  readonly tint: CreatureTint;
+}
+
+/** A question a sentinel asked you in its chat, with what you can answer in one tap. */
+export interface BotAsk {
+  readonly id: string;
+  readonly text: string;
+  readonly choices: readonly string[];
+  readonly at: number;
+  /** The run that asked. */
+  readonly runId?: string;
+  /** Beluga's own offer: the first choice does this at once, with no agent. */
+  readonly offer?: 'tile';
+}
+
+/** On a message a sentinel wrote in its own chat (not an answer to you): what it is about. */
+export interface BotMark {
+  readonly kind: 'hello' | 'run' | 'ask' | 'note';
+  readonly runId?: string;
+  readonly askId?: string;
+}
+
 export interface Sentinel {
   readonly id: string;
+  /** What it does ("Morning brief"). */
   readonly name: string;
+  /** None: from an older Beluga (botOf works one out). */
+  readonly bot?: Bot;
+  /** The sentinel whose chat made it. */
+  readonly madeBy?: string;
+  /** Days it keeps its runs and their files (none or 0: everything, as before it could be chosen). */
+  readonly remember?: number;
   /** An icon name the screens know ("calendar", "wrench"…). */
   readonly icon: string;
   /** The project it works in; none: Your Mac. */
@@ -504,6 +557,10 @@ export interface SentinelDraft {
   readonly keepChats?: KeepChats;
   readonly notify?: NotifyWhere;
   readonly recipe?: string;
+  /** What you call it and how it looks (the rest is picked for it). */
+  readonly bot?: Partial<Bot>;
+  /** Days it keeps its runs (0: everything; none: what suits how often it runs). */
+  readonly remember?: number;
 }
 
 /** sentinel.update: what changes (projectId null: Your Mac). */
@@ -733,6 +790,10 @@ export interface SentinelChat {
   readonly id: string;
   readonly channel: string;
   readonly createdAt: number;
+  /** This sentinel's own conversation (bot.ts); none: a general one. */
+  readonly sentinelId?: string;
+  /** What it waits for you to answer. */
+  readonly ask?: BotAsk;
 }
 
 export interface SentinelChats {
@@ -1073,6 +1134,7 @@ export const TRIGGER_INFO: Readonly<Record<TriggerKind, { readonly label: string
   sentry: { label: 'When Sentry sees something', phase: 3 },
   webhook: { label: 'When something posts to its URL', phase: 3 },
   plastic: { label: 'When someone checks in on Plastic', phase: 3 },
+  computer: { label: `When something happens on ${THE_COMPUTER}`, phase: 3 },
 }, (v) => ({ label: v, phase: 3 }));
 
 export const STEP_INFO: Readonly<Record<StepKind, { readonly label: string; readonly hint: string; readonly needs: Access; readonly phase: 1 | 2 | 3 | 5 }>> = knownOr({
@@ -1177,6 +1239,8 @@ const triggerTarget = (t: Trigger): string => {
       return stable({ k: t.kind, signature: t.signature });
     case 'plastic':
       return stable({ k: t.kind, branch: t.branch?.trim() || undefined });
+    case 'computer':
+      return stable({ k: t.kind, what: t.what, folder: t.folder?.trim() || undefined, app: t.app?.trim().toLowerCase() || undefined });
   }
 };
 
@@ -1371,6 +1435,34 @@ export function scheduleSentence(trigger: Trigger, nameOf: (id: string) => strin
       return trigger.signature === 'github' ? 'When GitHub posts to its URL' : trigger.signature === 'stripe' ? 'When Stripe posts to its URL' : 'When something posts to its URL';
     case 'plastic':
       return `When someone checks in to ${trigger.branch?.trim() ? `Plastic ${trigger.branch.trim()}` : 'the project’s Plastic branch'}`;
+    case 'computer':
+      return computerSentence(trigger);
+  }
+}
+
+/** "When a PDF lands in Downloads" for a computer event. */
+function computerSentence(t: ComputerTrigger): string {
+  const app = t.app?.trim() || 'an app';
+  switch (t.what) {
+    case 'wakes':
+      return `When ${THE_COMPUTER} wakes up`;
+    case 'file-added': {
+      const folder = t.folder?.trim().replace(/[\\/]+$/, '').split(/[\\/]/).at(-1);
+      const kind = /^\*\.([a-z0-9]{1,8})$/i.exec(t.match?.trim() ?? '')?.[1];
+      return `When ${kind ? `a ${kind.toUpperCase()} file` : t.match?.trim() ? `a file like ${t.match.trim()}` : 'a file'} lands in ${folder || 'a folder'}`;
+    }
+    case 'app-opened':
+      return `When ${app} opens`;
+    case 'app-quit':
+      return `When ${app} quits`;
+    case 'battery-low':
+      return `When the battery is at ${t.percent ?? BATTERY_LOW}% or less`;
+    case 'plugged-in':
+      return 'When the charger is plugged in';
+    case 'unplugged':
+      return 'When the charger is unplugged';
+    case 'disk-low':
+      return `When less than ${t.freeGb ?? DISK_LOW_GB} GB is free`;
   }
 }
 

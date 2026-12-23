@@ -22,11 +22,11 @@ import { PickMenu } from '../tasks/PickMenu.js';
 import { Board } from './DashboardPage.js';
 import { HomeHead, type HomeTab } from './HomeHead.js';
 import { NeedsYou } from './NeedsYou.js';
-import { Reports } from './Reports.js';
 import { RunStrip } from './RunStrip.js';
-import { SentinelTable } from './SentinelTable.js';
+import { Pod } from './bot/Pod.js';
+import { TellNew } from './bot/TellNew.js';
+import { FirstMeeting } from './bot/FirstMeeting.js';
 import { AskPanel, SentinelChat } from './SentinelChat.js';
-import { Showcase } from './Showcase.js';
 import { MAC_SCOPE, ON_FACTORY, filterSentinels, inScope, needsOf, scopesOf } from './sentinel-model.js';
 import { lastDashboard, showDashboard, useRunsFolder, useSentinelActions, useSentinelState, useShownDashboard } from './use-sentinel.js';
 import s from './home.module.css';
@@ -34,11 +34,11 @@ import { thisComputer } from '../lib/os-words.js';
 import { useOpenFolderLabel } from '../lib/remote-open.js';
 
 /**
- * Sentinel (docs/sentinel.md §10): two halves, each a tab. Dashboards, the one it opens on: what
- * your sentinels bring back, fed by their steps, under what needs you. Sentinels: what needs you, the
- * day's runs on a strip, every sentinel as a row, then their latest reports. Asking Claude (to set one up, change one, or put
- * something on the board) opens the Sentinel chat as a panel beside the page, where its approvals
- * show too. With nothing set up yet, the page says what a sentinel is and offers starting points.
+ * Sentinel (docs/sentinel-bots.md): two halves, each a tab. Sentinels: every one you have as itself
+ * (bot/Pod.tsx), who waits for you first, with a box to say what a new one should do, and the day's
+ * runs on a strip. Dashboards: what they bring back, under what needs you. Asking your agent about
+ * all of it opens the Sentinel chat as a panel beside the page, where its approvals show too. With
+ * none yet, the page is the first meeting: say what you want, and the first one takes it.
  *
  * The views `sentinel`, `dashboard` and `sentinel_chat` all land here (old links, ⌘K and Back keep
  * working): `dashboard` picks the board, `sentinel_chat` opens the panel on that chat. The page
@@ -110,7 +110,7 @@ export function SentinelHome() {
         ) : null}
         {/* Each half starts at its top. */}
         <div key={tab} className={s.page}>
-          {!any ? <FirstVisit /> : tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} scope={scope} setScope={setScope} />}
+          {!any ? <FirstMeeting /> : tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} scope={scope} setScope={setScope} />}
         </div>
       </div>
       {asking ? (
@@ -261,8 +261,7 @@ function Lived({ state: all, scope, setScope }: { state: SentinelState; scope: s
   ];
   return (
     <>
-      {/* Whatever is picked or typed below: what waits for you isn't filtered away. */}
-      <NeedsYou needs={needsOf(all)} a={a} />
+      <TellNew {...(scoped && scoped !== MAC_SCOPE && !scoped.startsWith(ON_FACTORY) ? { projectId: scoped } : {})} />
       <div className={s.bar}>
         <PickMenu<string>
           label="Project"
@@ -301,17 +300,15 @@ function Lived({ state: all, scope, setScope }: { state: SentinelState; scope: s
         </ActionsDropdown>
       </div>
 
-      {query ? null : <RunStrip state={state} now={now} a={a} />}
-
       <section aria-label="Watching">
         {!shown.length ? (
-          <div className={s.nothing}>{query ? `Nothing called “${query}”${scoped ? ` in ${here.label}` : ''}.` : `No sentinels in ${here.label}.`}</div>
+          <div className={s.nothing}>{query ? `Nobody called “${query}”${scoped ? ` in ${here.label}` : ''}.` : `No sentinels in ${here.label}.`}</div>
         ) : (
-          <SentinelTable items={shown} state={state} now={now} a={a} projects={projects} />
+          <Pod items={shown} state={all} now={now} projects={projects} />
         )}
       </section>
+      {query ? null : <RunStrip state={state} now={now} a={a} />}
       {query ? null : <SharedByTeam />}
-      {query ? null : <Reports state={state} now={now} a={a} />}
       {/* Sentinels and dashboards on your computers (BLG-785). */}
       <RemoteSentinels />
     </>
@@ -336,84 +333,3 @@ function RemoteDashboards() {
   const dashboards = useMemo(() => remoteDashboards(sources).map((t) => ({ ...t, item: { id: t.item.id, title: t.item.name, page: { kind: 'dashboard' as const, id: t.item.id } } })), [sources]);
   return <RemoteList title="Dashboards on your computers" rows={dashboards} />;
 }
-
-// ---------------------------------------------------------------- the first visit
-
-/** One-tap ideas under the box: the first lets Claude look at your projects and suggest. */
-const IDEAS: ReadonlyArray<{ readonly label: string; readonly icon: Parameters<typeof Icon>[0]['name']; readonly prompt: string }> = [
-  { label: 'Suggest Some for Me', icon: 'sparkles', prompt: 'I’m new to Sentinel. Look at my projects and what they use, and suggest three watchers that would help me, each in one plain line. Set them up, with a board for their numbers, when I say yes.' },
-  { label: 'Make Me a Dashboard', icon: 'gauge', prompt: 'Make me a dashboard with the numbers that matter for my projects, and set up what keeps them fresh.' },
-  { label: 'A Morning Brief', icon: 'clock', prompt: 'Every weekday morning, tell me on my phone what changed in my projects and what needs me first.' },
-  { label: 'Watch My Website', icon: 'pulse', prompt: 'Check my website every 5 minutes and tell me the moment it stops answering, and when it’s back.' },
-  { label: 'Fix Failing Tests', icon: 'wrench', prompt: 'When the tests fail on GitHub for one of my projects, have the agent fix it and open a pull request for me to merge.' },
-];
-
-/**
- * Nothing set up yet (BLG-334): shown before it's explained. What Sentinel can do as a few scenes,
- * a box to say what you want, a few one-tap ideas (the first has Claude look and suggest), and every
- * recipe one tap away. Under forty words before the scenes.
- */
-function FirstVisit() {
-  const ask = useAsk();
-  // A conversation already under way (you went back to this page from it): one click returns to it.
-  const talked = useApp((st) => {
-    const channel = sentinelChatChannel(st.sentinel.chats?.active ?? FIRST_SENTINEL_CHAT);
-    return st.log.some((l) => l.channel === channel);
-  });
-  const [words, setWords] = useState('');
-  const send = (): void => {
-    if (!words.trim()) return;
-    ask(words);
-    setWords('');
-  };
-  return (
-    <div className={s.first} data-testid="sentinel-first">
-      <h1 className={s.firstTitle}>Let your agent keep an eye on things</h1>
-      <p className={s.lede}>Say what you want to see or keep an eye on. Your agent builds the dashboard, watcher or pipeline for you; nothing runs until you turn it on.</p>
-      <Showcase onPick={(slide) => ask(slide.prompt)} />
-      <div className={s.composer}>
-        <textarea
-          className={s.composerText}
-          value={words}
-          rows={2}
-          placeholder="Every morning, tell me what changed and what needs me first…"
-          aria-label="What should Beluga keep an eye on?"
-          onChange={(e) => setWords(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
-        <div className={s.composerRow}>
-          <span className={s.composerHint}>Your agent asks before anything new can run</span>
-          <span className={s.grow} />
-          <IconButton size="small" icon="send" label="Ask Your Agent" className={s.send} disabled={!words.trim()} onClick={send} />
-        </div>
-      </div>
-      <div className={s.ideas} role="list" aria-label="Ideas">
-        {IDEAS.map((x, i) => (
-          <button key={x.label} type="button" role="listitem" className={s.idea} data-lead={i === 0 || undefined} onClick={() => ask(x.prompt)}>
-            <Icon name={x.icon} size={13} />
-            {x.label}
-          </button>
-        ))}
-      </div>
-      <div className={s.firstFoot}>
-        {talked ? (
-          <button type="button" className={s.link} onClick={() => ask()}>
-            Back to your conversation
-          </button>
-        ) : null}
-        <button type="button" className={s.link} onClick={() => openSheet({ kind: 'new_sentinel', way: 'recipe' })}>
-          Every recipe
-        </button>
-        <button type="button" className={s.link} onClick={() => openSheet({ kind: 'new_sentinel', way: 'build' })}>
-          Build one step by step
-        </button>
-      </div>
-    </div>
-  );
-}
-

@@ -596,6 +596,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'sentinel.moveReceive': 'owner',
   'sentinel.moveLand': 'owner',
   'sentinel.moveDrop': 'owner',
+  'sentinel.answer': 'owner',
   'sentinel.forChat': 'owner',
   'sentinel.runs': 'all',
   'sentinel.runDelete': 'owner',

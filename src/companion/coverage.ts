@@ -982,6 +982,8 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.moveLand': 'mac',
   'sentinel.moveDrop': 'mac',
   // A chat's schedules (BLG-399): the Info panel on the Mac, the conversation sheet on the phone (BLG-401).
+  // What a sentinel asked in its own chat: answered from the phone too (docs/sentinel-bots.md).
+  'sentinel.answer': 'phone',
   'sentinel.forChat': 'phone',
   'sentinel.runs': 'phone',
   'sentinel.runGet': 'phone',

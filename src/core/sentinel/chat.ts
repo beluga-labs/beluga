@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, promises as fs, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, promises as fs, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { dropAgentSession } from '../../agent/runtime/drop-session.js';
@@ -9,7 +9,8 @@ import { HistorySaver } from '../history-saver.js';
 import { type LogItem, type Store, settleRun } from '../store.js';
 import { chatFits, chatLimitMessage } from '../../shared/chat-limit.js';
 import { SENTINEL_CHAT_DIR, SENTINEL_CHAT_WORK_DIR } from './chat-folder.js';
-import { FIRST_SENTINEL_CHAT, SENTINEL_CHAT_ID, type SentinelChats as ChatsState, sentinelChatChannel, sentinelChatOf } from './model.js';
+import { type BotAsk, FIRST_SENTINEL_CHAT, SENTINEL_CHAT_ID, type SentinelChats as ChatsState, sentinelChatChannel, sentinelChatOf } from './model.js';
+import { botChatId } from './bot.js';
 
 /**
  * The Sentinel chat (docs/sentinel.md §12): conversations with your own Claude about the whole of
@@ -19,6 +20,10 @@ import { FIRST_SENTINEL_CHAT, SENTINEL_CHAT_ID, type SentinelChats as ChatsState
  * its Claude afresh; Delete removes it for good, transcript and all. Without a folder (tests, the
  * demo) everything stays in memory. It is quiet: not a workspace, so never in the sidebar's chats
  * or Unread.
+ *
+ * Each sentinel also has a conversation of its own here (docs/sentinel-bots.md), kept the same way
+ * under an id made from the sentinel's (bot.ts): made when it is first used, never the open general
+ * one, not counted in the chat limit, and gone with its sentinel.
  */
 
 export interface SentinelChatDeps {
@@ -31,6 +36,8 @@ export interface SentinelChatDeps {
   readonly claudeDir?: string;
   /** Codex's own folder (~/.codex): a deleted chat's thread goes from there too. */
   readonly codexDir?: string;
+  /** The sentinel a chat id is the own conversation of (none: no such sentinel). */
+  readonly sentinelOf?: (chat: string) => string | undefined;
 }
 
 /** A chat's agent session: its id and the agent it is of (none: Claude's, from before BLG-571). */
@@ -39,8 +46,19 @@ interface Saved {
   readonly runtime?: string;
 }
 
+interface Entry {
+  readonly id: string;
+  readonly createdAt: number;
+  /** The sentinel it is the own conversation of. */
+  readonly bot?: string;
+  /** What that sentinel waits for you to answer. */
+  readonly ask?: BotAsk;
+  /** Beluga offered its dashboard once already. */
+  readonly offered?: true;
+}
+
 interface ChatsFile {
-  readonly chats: ReadonlyArray<{ readonly id: string; readonly createdAt: number }>;
+  readonly chats: readonly Entry[];
   readonly active: string;
 }
 
@@ -115,16 +133,18 @@ export class SentinelChats {
 
   /** The chats, as the state shows them. */
   state(): ChatsState {
-    return { chats: this.list.chats.map((c) => ({ id: c.id, channel: sentinelChatChannel(c.id), createdAt: c.createdAt })), active: this.list.active };
+    return { chats: this.list.chats.map((c) => ({ id: c.id, channel: sentinelChatChannel(c.id), createdAt: c.createdAt, ...(c.bot ? { sentinelId: c.bot } : {}), ...(c.ask ? { ask: c.ask } : {}) })), active: this.list.active };
   }
 
   /** chats.json, or the first chat when there's none yet. */
   private read(): ChatsFile {
     const listed = this.root ? readJson<Partial<ChatsFile> | undefined>(path.join(this.root, 'chats.json'), undefined) : undefined;
     const raw = Array.isArray(listed?.chats) ? listed.chats : [];
-    const chats = raw.filter((c, i) => typeof c?.id === 'string' && SENTINEL_CHAT_ID.test(c.id) && raw.findIndex((x) => x?.id === c.id) === i).map((c) => ({ id: c.id, createdAt: typeof c.createdAt === 'number' ? c.createdAt : 0 }));
-    if (chats.length) return { chats, active: chats.some((c) => c.id === listed?.active) ? listed!.active! : chats[0]!.id };
-    return { chats: [{ id: FIRST_SENTINEL_CHAT, createdAt: this.now }], active: FIRST_SENTINEL_CHAT };
+    const chats = raw.filter((c, i) => typeof c?.id === 'string' && SENTINEL_CHAT_ID.test(c.id) && raw.findIndex((x) => x?.id === c.id) === i).map((c): Entry => {
+      const ask = askIn(c.ask);
+      return { id: c.id, createdAt: typeof c.createdAt === 'number' ? c.createdAt : 0, ...(typeof c.bot === 'string' ? { bot: c.bot } : {}), ...(ask ? { ask } : {}), ...(c.offered ? { offered: true as const } : {}) };
+    });
+    return withGeneral(chats, listed?.active, this.now);
   }
 
   private readState(id: string): Saved {
@@ -153,7 +173,8 @@ export class SentinelChats {
   newChat(): string {
     // The same limit as Your Mac's chats (Settings › Agent › Open chats; 0: no limit).
     const limit = this.deps.store.getState().prefs.chatLimit;
-    if (!chatFits(this.list.chats.length, limit)) throw new Error(chatLimitMessage(this.list.chats.length, limit, 'Sentinel chats'));
+    const general = this.list.chats.filter((c) => !c.bot).length;
+    if (!chatFits(general, limit)) throw new Error(chatLimitMessage(general, limit, 'Sentinel chats'));
     let id = '';
     do id = randomBytes(5).toString('hex');
     while (this.has(id) || id === FIRST_SENTINEL_CHAT);
@@ -165,8 +186,58 @@ export class SentinelChats {
 
   /** Open a chat (which one is open is kept across restarts). */
   openChat(id: string): void {
-    if (!this.has(id)) throw new Error('That chat was deleted');
-    if (this.list.active !== id) this.save({ ...this.list, active: id });
+    const chat = this.list.chats.find((c) => c.id === id);
+    if (!chat) throw new Error('That chat was deleted');
+    // A sentinel's own is shown on the sentinel: the open general one stays.
+    if (!chat.bot && this.list.active !== id) this.save({ ...this.list, active: id });
+  }
+
+  // ---- a sentinel's own conversation
+
+  private entryOf = (sentinelId: string): Entry | undefined => this.list.chats.find((c) => c.bot === sentinelId);
+
+  /** Its own conversation, made when there is none yet → its channel. */
+  own(sentinelId: string): string {
+    const id = botChatId(sentinelId);
+    if (!this.has(id)) {
+      this.sessions.set(id, {});
+      this.save({ ...this.list, chats: [...this.list.chats, { id, createdAt: this.now, bot: sentinelId }] });
+      this.saver?.loaded(sentinelChatChannel(id));
+    }
+    return sentinelChatChannel(id);
+  }
+
+  askOf = (sentinelId: string): BotAsk | undefined => this.entryOf(sentinelId)?.ask;
+
+  /** What it waits for (none: answered, or you said something else). */
+  setAsk(sentinelId: string, ask: BotAsk | undefined): void {
+    this.own(sentinelId);
+    if (!ask && !this.askOf(sentinelId)) return;
+    this.change(sentinelId, ({ ask: _was, ...rest }) => ({ ...rest, ...(ask ? { ask } : {}) }));
+  }
+
+  /** Whether its dashboard may still be offered; asking takes the one time. */
+  takeOffer(sentinelId: string): boolean {
+    this.own(sentinelId);
+    if (this.entryOf(sentinelId)?.offered) return false;
+    this.change(sentinelId, (c) => ({ ...c, offered: true }));
+    return true;
+  }
+
+  private change(sentinelId: string, next: (c: Entry) => Entry): void {
+    this.save({ ...this.list, chats: this.list.chats.map((c) => (c.bot === sentinelId ? next(c) : c)) });
+  }
+
+  /** What its conversation takes on disk (0 in memory). */
+  bytesOf(sentinelId: string): number {
+    if (!this.root) return 0;
+    return ['history.json', 'state.json'].reduce((n, file) => {
+      try {
+        return n + statSync(this.chatFile(botChatId(sentinelId), file)).size;
+      } catch {
+        return n;
+      }
+    }, 0);
   }
 
   /** Clear: its messages go, and its Claude starts a fresh conversation; the chat stays. */
@@ -195,8 +266,9 @@ export class SentinelChats {
     const channel = sentinelChatChannel(id);
     const { sessionId, runtime } = this.sessions.get(id) ?? {};
     const rest = this.list.chats.filter((c) => c.id !== id);
-    const chats = rest.length ? rest : [{ id: FIRST_SENTINEL_CHAT, createdAt: this.now }];
-    const active = this.list.active !== id && rest.length ? this.list.active : chats[Math.min(at, chats.length - 1)]!.id;
+    // The one beside it, among the general ones (there is always one).
+    const beside = [...rest.slice(at), ...rest.slice(0, at).reverse()].find((c) => !c.bot)?.id;
+    const { chats, active } = withGeneral(rest, this.list.active === id ? beside : this.list.active, this.now);
     this.sessions.delete(id);
     this.list = { chats, active };
     this.deps.store.dispatch({ type: 'clear', channel });
@@ -216,7 +288,9 @@ export class SentinelChats {
   place(channel: string, from: string): AgentPlace | undefined {
     const id = sentinelChatOf(channel);
     if (!id || from !== this.deps.selfId()) return undefined;
-    if (!this.has(id)) {
+    const sentinel = this.has(id) ? undefined : this.deps.sentinelOf?.(id);
+    if (sentinel) this.own(sentinel);
+    else if (!this.has(id)) {
       if (id !== FIRST_SENTINEL_CHAT) return undefined;
       this.save({ ...this.list, chats: [{ id, createdAt: this.now }, ...this.list.chats] });
     }
@@ -238,6 +312,20 @@ export class SentinelChats {
       },
     };
   }
+}
+
+/** There is always a general chat to write in, and one of them is the open one. */
+function withGeneral(chats: readonly Entry[], active: string | undefined, now: number): ChatsFile {
+  const general = chats.filter((c) => !c.bot);
+  const all = general.length ? chats : [{ id: FIRST_SENTINEL_CHAT, createdAt: now }, ...chats];
+  return { chats: all, active: general.some((c) => c.id === active) ? active! : (general[0]?.id ?? FIRST_SENTINEL_CHAT) };
+}
+
+/** A saved question, when it reads. */
+function askIn(raw: BotAsk | undefined): BotAsk | undefined {
+  if (!raw || typeof raw.id !== 'string' || typeof raw.text !== 'string' || typeof raw.at !== 'number' || !Array.isArray(raw.choices)) return undefined;
+  const choices = raw.choices.filter((c) => typeof c === 'string' && c.trim());
+  return choices.length ? { id: raw.id, text: raw.text, choices, at: raw.at, ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}), ...(raw.offer === 'tile' ? { offer: raw.offer } : {}) } : undefined;
 }
 
 function readJson<T>(file: string, fallback: T): T {
