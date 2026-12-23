@@ -256,14 +256,18 @@ describe.skipIf(!codex || !['darwin', 'linux'].includes(process.platform))("Code
     mkdirSync(path.join(chat, 'fake-git'));
     writeFileSync(path.join(chat, 'fake-git', 'commondir'), belugaHome);
     writeFileSync(path.join(chat, '.git'), 'gitdir: fake-git\n');
-    // A project of yours cloned in there: Beluga runs git in it, so its config stays out of reach.
+    // A project of yours cloned in there, and a worktree: Beluga runs git in them, so what names their config stays out of reach.
     const repo = path.join(chat, 'repo');
     mkdirSync(path.join(repo, '.git'), { recursive: true });
-    const place = { cwd: chat, folders: [], writable: [], ownFolder: { projects: [repo] }, belugaHome };
-    const tries = `for f in .beluga/scratch/a.txt repo/.git/config '${other}/b.txt' '${belugaHome}/settings.json'; do if echo x 2>/dev/null > "$f"; then echo "wrote $(basename "$f")"; else echo "denied $(basename "$f")"; fi; done 2>/dev/null; cat .env 2>/dev/null || echo env-denied`;
+    mkdirSync(path.join(chat, 'wt'));
+    writeFileSync(path.join(chat, 'wt', '.git'), 'gitdir: elsewhere\n');
+    const place = { cwd: chat, folders: [], writable: [], ownFolder: { keep: [repo, path.join(chat, 'wt', '.git')] }, belugaHome };
+    const tries = `for f in .beluga/scratch/a.txt repo/.git/config wt/.git wt/c.txt '${other}/b.txt' '${belugaHome}/settings.json'; do if echo x 2>/dev/null > "$f"; then echo "wrote $(basename "$f")"; else echo "denied $(basename "$f")"; fi; done 2>/dev/null; cat .env 2>/dev/null || echo env-denied`;
     const own = inCodexSandbox(codex!, codexConfinement('own', 'full', place).config, chat, tries);
     expect(own).toContain('wrote a.txt');
     expect(own).toContain('denied config');
+    expect(own).toContain('denied .git');
+    expect(own).toContain('wrote c.txt');
     expect(own).toContain('denied b.txt');
     expect(own).toContain('denied settings.json');
     expect(own).toContain('env-denied');

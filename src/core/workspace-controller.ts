@@ -1362,7 +1362,8 @@ export class WorkspaceController {
     const dir = real(ws.path);
     const roots = this.deps.manager.list.filter((p) => p.root).map((p) => real(p.root));
     if (roots.some((root) => root === dir || insideFolder(root, dir))) return {};
-    return { ownFolder: { projects: roots.filter((root) => insideFolder(dir, root)) } };
+    const worktrees = this.deps.manager.list.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree').map((w) => path.join(real(w.path), '.git'));
+    return { ownFolder: { keep: [...roots, ...worktrees].filter((kept) => insideFolder(dir, kept)) } };
   }
 
   /** A worktree forked from a friend's (BLG-1017): what came with it and what stayed with them, for its agent. */

@@ -693,9 +693,9 @@ export interface AgentPlace {
   readonly turn?: TurnPlace;
 }
 
-/** A chat's own folder (AgentPlace.ownFolder). `projects`: your projects' main folders inside it, which stay read-only as anywhere. */
+/** A chat's own folder (AgentPlace.ownFolder). `keep`: what stays read-only inside it, as Beluga runs git there: your projects' main folders, and the `.git` of worktrees. */
 export interface OwnFolder {
-  readonly projects: readonly string[];
+  readonly keep: readonly string[];
 }
 
 /** What a fork brought from its owner's computer and what it left there (core/friend-share/carry.ts ForkNote). */

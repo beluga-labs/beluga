@@ -237,8 +237,8 @@ export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', pl
     for (const glob of [...SECRET_GLOBS, '.*_history']) filesystem[`${kept}/**/${glob}`] = 'deny';
   }
   for (const root of roots) filesystem[root] = writable.has(root) ? 'write' : 'read';
-  // A project cloned into the chat's folder keeps its main folder read-only: Beluga runs git there, with its config and hooks.
-  for (const project of ownFolder?.projects ?? []) if (existsSync(project)) filesystem[path.resolve(project)] = 'read';
+  // A project cloned into the chat's folder, or a worktree's .git there: Beluga runs git in them, so a config the run wrote would run outside the sandbox.
+  for (const kept of ownFolder?.keep ?? []) if (existsSync(kept)) filesystem[path.resolve(kept)] = 'read';
   for (const root of roots) for (const glob of SECRET_GLOBS) filesystem[`${root}/**/${glob}`] = 'deny';
   // Not for a chat's own folder: it is no worktree, and a .git pointer left there could name any folder (all of ~/.beluga).
   if (row.origin === 'own') Object.assign(filesystem, gitDirRules(worktrees));

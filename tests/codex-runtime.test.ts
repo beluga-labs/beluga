@@ -124,7 +124,7 @@ describe('a Codex run', () => {
   it("writes in a chat's own folder, but not while planning, in a main folder or in a talk", async () => {
     const extendsOf = async (extra: Partial<AgentRunInput>, place: Partial<AgentPlace> = {}): Promise<string[]> => {
       const codex = new FakeCodex();
-      await backend(codex).run(input('hello', { place: { cwd, additionalDirectories: [], autoEdit: false, ownFolder: { projects: [] }, onSession: () => undefined, ...place }, ...extra }));
+      await backend(codex).run(input('hello', { place: { cwd, additionalDirectories: [], autoEdit: false, ownFolder: { keep: [] }, onSession: () => undefined, ...place }, ...extra }));
       return [...codex.sent('thread/start'), ...codex.sent('thread/resume')].map((p) => (p.config as Record<string, { extends: string }>)['permissions.beluga']!.extends);
     };
     const askUser = async () => ({ kind: 'plan' as const, approve: true, feedback: '' });

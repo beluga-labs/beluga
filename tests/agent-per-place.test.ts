@@ -69,7 +69,7 @@ describe('a place and its agent', () => {
     const inIt = (await ctl.newChat('chats', 'two', own.path))!;
     const inMain = (await ctl.newChat(projectId(), 'three'))!;
     const of = (id: string) => ctl.place(`ws:${id}`)!.ownFolder;
-    expect([of(own.id), of(inIt.id), of(inMain.id)]).toEqual([{ projects: [] }, undefined, undefined]);
+    expect([of(own.id), of(inIt.id), of(inMain.id)]).toEqual([{ keep: [] }, undefined, undefined]);
     const asProject = async (dir: string): Promise<void> => {
       mkdirSync(dir, { recursive: true });
       sh(dir, 'init', '-b', 'main');
@@ -78,7 +78,9 @@ describe('a place and its agent', () => {
       await ctl.refresh();
     };
     await asProject(path.join(own.path, 'repo'));
-    expect(of(own.id)).toEqual({ projects: [realpathSync(path.join(own.path, 'repo'))] });
+    sh(path.join(own.path, 'repo'), 'worktree', 'add', '-b', 'side', path.join(own.path, 'wt'));
+    await ctl.refresh();
+    expect(of(own.id)).toEqual({ keep: [path.join(realpathSync(own.path), 'repo'), path.join(realpathSync(own.path), 'wt', '.git')] });
     await asProject(own.path);
     expect(of(own.id)).toBeUndefined();
   });
