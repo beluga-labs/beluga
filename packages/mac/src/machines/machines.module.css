@@ -587,6 +587,12 @@
 }
 
 /* A worktree that runs on another computer of yours (BLG-1466): one quiet line above the box. */
+/* What folds away above the box: the room it takes, its gap below and its hairline too. */
+.runsThereFold {
+  overflow: hidden;
+  margin: -1px;
+  padding: 1px;
+}
 .runsThere {
   display: flex;
   align-items: center;

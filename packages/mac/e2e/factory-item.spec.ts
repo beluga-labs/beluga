@@ -65,9 +65,14 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   await expect(page.getByRole('menuitem', { name: 'Continue On' })).toHaveCount(0);
   await page.screenshot({ path: shot('02-copy') });
   await page.keyboard.press('Escape');
+  // The line that says where it runs is there until the first message.
+  const place = page.getByRole('status', { name: 'Runs on build-box' });
+  await expect(place).toBeVisible();
   await composer(page).fill('Can I help with the retry tests?');
   await composer(page).press('Enter');
   await expect(page.getByRole('main').getByText('Can I help with the retry tests?').first()).toBeVisible();
+  await expect(place).toHaveCount(0);
+  await page.screenshot({ path: shot('02-place-line-gone') });
 
   // The model selector: models under Mine and build-box's own; its local model under On build-box. No Runs With chip.
   await expect(page.locator('[data-runs-with]')).toHaveCount(0);
