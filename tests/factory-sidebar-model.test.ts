@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
 import { type RemoteNode } from '../packages/mac/src/machines/remote-nesting.js';
 import type { FactoryView } from '../src/shared/factory.js';
-import { factoryInboxRows } from '../packages/mac/src/factory/sidebar/factory-inbox.js';
-import { IDLE_SIGNAL } from '../packages/mac/src/layout/attention-model.js';
 import { HERE, ME, MINE_ONLY, type PlaceFilter, factorySource, hereShows, inboxShows, placeShows } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
 import { factoryGroupsOf, ownListSources } from '../packages/mac/src/factory/sidebar/factory-groups.js';
-import { remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
+import { factoryInboxRows, factorySecondLine } from '../packages/mac/src/factory/sidebar/factory-inbox.js';
+import { IDLE_SIGNAL } from '../packages/mac/src/layout/attention-model.js';
+import { type RemoteSnapshot, remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
 import { meOn } from '../src/shared/factory.js';
 import { factoryMachineId } from '../packages/mac/src/machines/runs-on-model.js';
 import { type PlaceFactory, buildPlaces, placeMachines } from '../src/shared/places.js';
@@ -121,12 +121,13 @@ describe('the sidebar’s Factories section (BLG-1629)', () => {
 });
 
 describe('another member’s chat that lets you in is in your category lists', () => {
-  const lists = (you: FactoryView['you'], items = factory.items) => {
+  const lists = (you: FactoryView['you'], items = factory.items, snapshot: RemoteSnapshot = src.snapshot) => {
     const f = { ...factory, items, you, online: true } as unknown as FactoryView;
-    const { source, marks: byId } = factorySource(src, f, YOU);
+    const { source, marks: byId } = factorySource({ ...src, snapshot }, f, YOU);
     const marks = new Map([...byId].map(([id, m]) => [`${BOX}/${id}`, m]));
     const [group] = factoryGroupsOf([f], [source], marks, factoryMachineId);
-    return { group: group!, marks: byId, inbox: factoryInboxRows([group!], () => IDLE_SIGNAL).map((r) => r.node.row.item.id) };
+    const rows = factoryInboxRows([group!], () => IDLE_SIGNAL);
+    return { group: group!, marks: byId, rows, inbox: rows.map((r) => r.node.row.item.id) };
   };
   const now: FactoryView['you'] = { peerId: YOU, role: 'member', signIns: [], sortsLetIn: true };
 
@@ -144,6 +145,34 @@ describe('another member’s chat that lets you in is in your category lists', (
     const out = factory.items.map((it) => ({ ...it, owned: { ...it.owned, letIn: [] } }));
     expect(lists(now, out).inbox).toEqual(['c-mine', 'c-new']);
     expect(lists({ peerId: YOU, role: 'member', signIns: [] }).inbox).toEqual(['c-mine', 'c-new']);
+  });
+
+  it('has the same second line as your own: where it lives, and what happened last there', () => {
+    const work = { ...src.snapshot, projects: [{ id: 'p2', name: 'landing', workspaces: [{ id: 'w-private', name: 'pricing', kind: 'worktree' as const, line: 'Three plans, not two' }] }] };
+    expect(lists(now, factory.items, work).rows.map((r) => factorySecondLine(r)).at(-1)).toEqual({ where: 'landing', line: 'Three plans, not two' });
+  });
+});
+
+describe('the second line of your factory chat in the Inbox', () => {
+  const second = (id: string, line: string | undefined, over: { live?: boolean; running?: boolean } = {}) => {
+    const project = id === 'c-new' ? { id: 'chats', name: 'Chats' } : { id: 'p1', name: 'bob-api' };
+    const snapshot = { ...src.snapshot, projects: [{ ...project, workspaces: [{ id, name: id, kind: 'chat' as const, ...(line ? { line } : {}) }] }] };
+    const f = { ...factory, items: factory.items.filter((it) => it.item.id === id).map((it) => ({ ...it, running: over.running ?? false })) };
+    const { source, marks } = factorySource({ machine: { ...box, lastSeen: 1 }, live: over.live ?? true, snapshot }, f, YOU);
+    const groups = factoryGroupsOf([{ ...f, online: true } as unknown as FactoryView], [source], new Map([...marks].map(([k, m]) => [`${BOX}/${k}`, m])), factoryMachineId);
+    const [row] = factoryInboxRows(groups, (t) => (t.offline ? IDLE_SIGNAL : (t.item.signal ?? IDLE_SIGNAL)));
+    return factorySecondLine(row!, 5 * 60_000);
+  };
+
+  it('says where it lives and what happened last there', () => {
+    expect(second('c-mine', 'From main, on every push.')).toEqual({ where: 'bob-api', line: 'From main, on every push.' });
+    expect(second('c-new', 'Hello')).toEqual({ where: 'Chats', line: 'Hello' });
+  });
+
+  it('offline, says so and never what it was doing; with no words yet, only what the factory says', () => {
+    expect(second('c-mine', 'Running the tests', { live: false, running: true })).toEqual({ where: 'bob-api', line: 'build-box · offline, seen 5 min ago' });
+    expect(second('c-mine', undefined, { running: true })).toEqual({ where: 'bob-api', line: 'Working' });
+    expect(second('c-mine', undefined)).toEqual({ where: 'bob-api', line: '' });
   });
 });
 
