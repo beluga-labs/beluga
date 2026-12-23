@@ -185,24 +185,6 @@
   color: var(--warn);
 }
 
-/* Who writes it down: quiet, beside esc. */
-.writer {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
-  border-radius: 13px;
-  color: var(--text-2);
-  font-size: 0.86rem;
-  white-space: nowrap;
-  animation: appear 240ms ease both;
-}
-.writer:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
 /* What went wrong, over the field for a moment. */
 .unfold {
   overflow: hidden;
@@ -237,6 +219,17 @@
   flex: 1;
   min-width: 0;
 }
+.keptText {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.key {
+  margin-left: 4px;
+  font: inherit;
+  opacity: 0.55;
+}
 .text {
   min-width: 0;
   overflow: hidden;
@@ -249,7 +242,6 @@
   .letter,
   .caret,
   .esc,
-  .writer,
   .check,
   .hint,
   .dots i {

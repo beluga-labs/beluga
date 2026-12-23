@@ -1,12 +1,10 @@
 import type { Glyph } from '@beluga/shared/voice-glyphs.js';
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.js';
-import { ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Tip, cx } from '../components/ui.js';
-import { inApp } from '../lib/boot.js';
 import { thisComputer } from '../lib/os-words.js';
 import { accelLabel } from '../lib/dictation-model.js';
-import { askingIn, cancelDictation, changeWriter, clearDictationError, dictatingInto, dictationWave, type DictationState, errorIn, finishDictation, gettingLine, pickWriter, toggleDictation, useDictation, voiceModelOf, type VoiceWriter, warmDictation, writerName } from '../lib/dictation.js';
+import { askingIn, cancelDictation, clearDictationError, copyKept, dictatingInto, dictationWave, type DictationState, errorIn, finishDictation, gettingLine, keptIn, pickWriter, stopDictation, toggleDictation, useDictation, voiceModelOf, warmDictation, writerName } from '../lib/dictation.js';
 import { usePrefs } from '../lib/prefs.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { HarpEdge } from '../voice/HarpEdge.js';
@@ -33,9 +31,8 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
     return (
       // Send and what's beside it wait while you talk (dictation.module.css): the check has their place.
       <span className={s.controls} data-voice-keep="">
-        {d.kind === 'listening' ? <WriterPick by={d.by} /> : null}
-        <Tip label="Throw it away" keys="esc">
-          <button type="button" className={s.esc} aria-label="Cancel" onMouseDown={(e) => e.preventDefault()} onClick={cancelDictation}>
+        <Tip label="Stop" keys="esc">
+          <button type="button" className={s.esc} aria-label="Stop" onMouseDown={(e) => e.preventDefault()} onClick={stopDictation}>
             esc
           </button>
         </Tip>
@@ -65,23 +62,6 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
   );
 }
 
-/** Who writes it down now, and another one from here on: quiet, like the box's other pickers. */
-function WriterPick({ by }: { readonly by: VoiceWriter }) {
-  const here = `On ${thisComputer()}`;
-  const item = (writer: VoiceWriter, hint: string) => ({ label: writerName(writer), hint, checked: by === writer, onSelect: () => changeWriter(writer) });
-  return (
-    <ActionsDropdown
-      align="end"
-      items={[...(inApp() ? [item('claude', 'The sound goes to Anthropic')] : []), item('whisper-turbo', `${here} · every language`), item('parakeet', `${here} · fastest, 25 European languages`)]}
-    >
-      <button type="button" className={s.writer} aria-label={`Who writes it down: ${writerName(by)}`} onMouseDown={(e) => e.preventDefault()}>
-        {writerName(by)}
-        <Icon name="chevronDown" size={9} />
-      </button>
-    </ActionsDropdown>
-  );
-}
-
 /** Before the first time: who should write it down. */
 function AskWriter() {
   const prefs = usePrefs();
@@ -90,12 +70,30 @@ function AskWriter() {
     <div className={cx(s.error, s.ask)} role="group" aria-label="Who writes down what you say?">
       <Icon name="mic" size={12} />
       <span className={s.askText}>
-        <b>Who writes down what you say?</b> With Claude, the sound goes to Anthropic{prefs.voiceMic ? ' and it uses the system microphone, not the one you picked' : ''}. {writerName(local)} stays on {thisComputer()}. You can change it any time while you speak.
+        <b>Who writes down what you say?</b> With Claude, the sound goes to Anthropic{prefs.voiceMic ? ' and it uses the system microphone, not the one you picked' : ''}. {writerName(local)} stays on {thisComputer()}. Settings › Voice changes it later.
       </span>
       <Button onClick={() => pickWriter(local)}>{writerName(local)}</Button>
       <Button onClick={() => pickWriter('claude')}>Claude</Button>
       <Button variant="quiet" onClick={clearDictationError}>
         Not Now
+      </Button>
+    </div>
+  );
+}
+
+/** Esc stopped it: copy what you said, or let it go. */
+function Kept({ words }: { readonly words: string }) {
+  return (
+    <div className={cx(s.error, s.ask)} role="group" aria-label="Keep what you said?">
+      <Icon name="mic" size={12} />
+      <span className={cx(s.askText, s.keptText)}>
+        <b>Keep what you said?</b> {words}
+      </span>
+      <Button variant="quiet" onClick={cancelDictation}>
+        Discard <kbd className={s.key}>esc</kbd>
+      </Button>
+      <Button onClick={copyKept}>
+        Copy <kbd className={s.key}>↩</kbd>
       </Button>
     </div>
   );
@@ -181,6 +179,7 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
   const on = d.kind !== 'off' && dictatingInto(box.current);
   const error = errorIn(box.current);
   const asking = askingIn(box.current);
+  const kept = keptIn(box.current);
   // The strings close into the outline after it's over.
   const [closing, setClosing] = useState(false);
   const closed = useCallback(() => setClosing(false), []);
@@ -198,6 +197,8 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
           </div>
         ) : asking ? (
           <AskWriter />
+        ) : kept ? (
+          <Kept words={kept} />
         ) : null}
       </Unfold>
       {(on || closing) && around ? <HarpEdge box={around} levels={dictationWave} listening={on} onClosed={closed} /> : null}

@@ -180,8 +180,6 @@ export interface UiPrefs {
   readonly voicePill: boolean;
   /** Your last words glide by in the voice pill. */
   readonly voicePillWords: boolean;
-  /** How many times the pill has said how to end it (it stops after a few). */
-  readonly voicePillHints: number;
   /** The microphone dictation listens to (a device id; '' : the one macOS uses). Calls pick their own. */
   readonly voiceMic: string;
   /** Settings › Keyboard (BLG-289): the shortcuts you gave other keys (the rest keep theirs). */
@@ -298,7 +296,6 @@ export const DEFAULT_PREFS: UiPrefs = {
   voiceAnyApp: false,
   voicePill: false,
   voicePillWords: true,
-  voicePillHints: 0,
   voiceMic: '',
   shortcuts: {},
 };

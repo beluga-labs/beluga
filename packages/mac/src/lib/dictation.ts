@@ -3,6 +3,7 @@ import type { TranscriptView, VoiceMacView } from '@beluga/companion/protocol.js
 import { claudeVoiceLanguage, triesClaude } from '@beluga/shared/claude-voice.js';
 import { suggestVoice, VOICE_MODELS, type VoiceModelId, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
+import { copyText } from './copy.js';
 import { insertText } from '../chat/paste-paths.js';
 import { inApp } from './boot.js';
 import { getPrefs, setPrefs, usePrefs, type UiPrefs } from './prefs.js';
@@ -46,9 +47,11 @@ export type DictationState =
   /** `asking`: who should write it down, before the first time (Claude, or this computer). */
   | { readonly kind: 'off'; readonly error?: string; readonly asking?: boolean }
   | { readonly kind: 'getting'; readonly model: VoiceModelId; readonly progress: number }
-  | { readonly kind: 'listening'; readonly since: number; readonly phrases: readonly Phrase[]; /** Who writes it down now. */ readonly by: VoiceWriter }
+  | { readonly kind: 'listening'; readonly since: number; readonly phrases: readonly Phrase[] }
   /** Stopped: the last phrases are being written down (then they go in, or are sent). */
-  | { readonly kind: 'writing'; readonly phrases: readonly Phrase[]; readonly send: boolean };
+  | { readonly kind: 'writing'; readonly phrases: readonly Phrase[]; readonly send: boolean }
+  /** Stopped with esc: the words, until you say whether to copy them or let them go. */
+  | { readonly kind: 'kept'; readonly words: string };
 
 let state: DictationState = { kind: 'off' };
 const subs = new Set<() => void>();
@@ -81,10 +84,13 @@ const targets = new Set<Target>();
 let lastTarget: Target | undefined;
 /** The box the words go to while one is being written down. */
 let into: Target | undefined;
-export const dictatingInto = (el: HTMLTextAreaElement | null): boolean => state.kind !== 'off' && Boolean(el) && into?.el() === el;
+export const dictatingInto = (el: HTMLTextAreaElement | null): boolean => state.kind !== 'off' && state.kind !== 'kept' && Boolean(el) && into?.el() === el;
 /** What went wrong shows under the box it was meant for (or the first on screen, when there was none). */
 export const errorIn = (el: HTMLTextAreaElement | null): string | undefined =>
   state.kind === 'off' && state.error && el && (into?.el()?.isConnected ? into.el() === el : pickTarget()?.el() === el) ? state.error : undefined;
+
+/** The words esc stopped, asked about at this box. */
+export const keptIn = (el: HTMLTextAreaElement | null): string | undefined => (state.kind === 'kept' && el && into?.el() === el ? state.words : undefined);
 
 /** Who should write it down is asked in this box. */
 export const askingIn = (el: HTMLTextAreaElement | null): boolean => state.kind === 'off' && Boolean(state.asking) && Boolean(el) && into?.el() === el;
@@ -193,6 +199,8 @@ let phrases: Phrase[] = [];
 /** The shortcut went down at (push-to-talk if it's held past HOLD_MS). */
 let keyDownAt: number | undefined;
 
+/** Esc stopped it: its words are asked about, not written in. */
+let asks = false;
 /** Who writes this one down: not known yet (Claude is opening), Claude, or the computer's own model. */
 let writer: 'opening' | 'claude' | 'local' = 'local';
 /** The phrases cut while it isn't the computer's own model: for when it has to after all. */
@@ -402,6 +410,7 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?
   claude = undefined;
   draft = undefined;
   told = undefined;
+  asks = false;
   heard = 0;
   samples = new Float32Array(PHRASE_RATE * (DICTATION_MAX_SECONDS + 2));
   writer = 'opening';
@@ -410,7 +419,7 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?
   // Both at once: the microphone here, and Claude's.
   const mic = openMicrophone(mine);
   const listen = (): void => {
-    if (mine === run && state.kind === 'getting' && rec) set({ kind: 'listening', since: Date.now(), phrases: phrasesNow(), by: writer === 'claude' ? 'claude' : model });
+    if (mine === run && state.kind === 'getting' && rec) set({ kind: 'listening', since: Date.now(), phrases: phrasesNow() });
   };
   const beluga = async (): Promise<void> => {
     if (reach) client = await reach;
@@ -462,24 +471,11 @@ async function startOrAsk(prefer?: HTMLTextAreaElement | null): Promise<void> {
   return startDictation(prefer);
 }
 
-/** Your answer: kept, and it starts listening. */
+/** Your answer: kept (Settings › Voice changes it), and it starts listening. */
 export function pickWriter(by: VoiceWriter): void {
   const el = into?.el();
-  keepWriter(by);
-  set({ kind: 'off' });
-  void startDictation(el);
-}
-const keepWriter = (by: VoiceWriter): void => {
   if (by !== 'whisper-base') setPrefs({ voiceModel: by, voicePicked: true, ...(by === 'claude' ? { voiceClaudeTold: true } : {}) });
-};
-
-/** Another one from now on: at once when you haven't said anything yet, else the next time. */
-export function changeWriter(by: VoiceWriter): void {
-  keepWriter(by);
-  if (state.kind !== 'listening' || state.by === by) return;
-  if (state.phrases.length || held.length) return void client?.store.dispatch({ type: 'toast', text: `${writerName(by)} writes it down from the next time you speak.`, level: 'info' });
-  const el = into?.el();
-  cancelDictation();
+  set({ kind: 'off' });
   void startDictation(el);
 }
 export const writerName = (by: VoiceWriter): string => (by === 'claude' ? 'Claude' : VOICE_MODELS[by].label);
@@ -526,6 +522,7 @@ export async function finishDictation(opts: { send?: boolean } = {}): Promise<vo
   const words = joinPhrases(phrases.map((x) => x.text));
   const failed = phrases.some((x) => x.status === 'failed');
   if (!target) return set({ kind: 'off' });
+  if (asks) return set(words ? { kind: 'kept', words } : { kind: 'off' });
   if (!words) return set({ kind: 'off', error: failed ? 'Couldn’t write that down. Try again.' : 'Didn’t catch that. Try again a little closer to the microphone.' });
   if (target.take) {
     set({ kind: 'off' });
@@ -539,10 +536,30 @@ export async function finishDictation(opts: { send?: boolean } = {}): Promise<vo
   if (now.send && !failed) requestAnimationFrame(() => target.send());
 }
 
+/** Esc: it stops. With something said, its words wait for your answer ('kept'); with nothing, or a second esc, it's gone. */
+export function stopDictation(): void {
+  const said = phrasesNow().some((p) => p.text) || held.length > 0 || (cutter?.underway.speechMs ?? 0) >= 450;
+  if (state.kind !== 'listening' || !said) return cancelDictation();
+  asks = true;
+  void finishDictation({ send: false });
+}
+
+/** Your answer to the words esc stopped: on the clipboard. (Let go: cancelDictation.) */
+export function copyKept(): void {
+  if (state.kind !== 'kept') return;
+  const { words } = state;
+  set({ kind: 'off' });
+  void copyText(words).then(
+    () => client?.store.dispatch({ type: 'toast', text: 'Copied what you said', level: 'info' }),
+    () => set({ kind: 'off', error: 'Couldn’t copy that' }),
+  );
+}
+
 export function cancelDictation(): void {
   stopRecording();
   // Also one still opening: its microphone never outlives this.
-  if (state.kind !== 'off' && writer !== 'local') void client?.api.voice.claudeCancel().catch(() => undefined);
+  asks = false;
+  if (state.kind !== 'off' && state.kind !== 'kept' && writer !== 'local') void client?.api.voice.claudeCancel().catch(() => undefined);
   run++;
   claude = undefined;
   held = [];
@@ -616,7 +633,12 @@ export function useDictationSetup(c: SocketClient): void {
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
-          return cancelDictation();
+          return stopDictation();
+        }
+        if (e.key === 'Enter' && state.kind === 'kept' && !e.isComposing) {
+          e.preventDefault();
+          e.stopPropagation();
+          return copyKept();
         }
         if (e.key === 'Enter' && (state.kind === 'listening' || state.kind === 'writing') && !e.isComposing) {
           e.preventDefault();

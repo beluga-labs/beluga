@@ -16,11 +16,11 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 pub const LABEL: &str = "voice-pill";
-/// The pill, its two lines of words, and see-through room for its shadow (voicepill.module.css).
+/// The pill at its widest, the card it opens into, and see-through room for its shadow (voicepill.module.css).
 const WIDTH: f64 = 500.0;
-const HEIGHT: f64 = 126.0;
+const HEIGHT: f64 = 180.0;
 /// How far its window stays from the bottom of the screen (over the Dock or the taskbar).
-const MARGIN: f64 = 14.0;
+const MARGIN: f64 = 8.0;
 const KEY: &str = "voice-pill-key";
 /// A recording ends by itself after two minutes (dictation-model.ts).
 const LISTENS_AT_MOST: std::time::Duration = std::time::Duration::from_secs(130);
@@ -94,6 +94,9 @@ fn ensure<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::WebviewWindow<
         .focused(false)
         .focusable(false)
         .visible(false);
+    // The card's buttons take the first click, in whatever app you are.
+    #[cfg(target_os = "macos")]
+    let builder = builder.accept_first_mouse(true);
     // WebView2 started as every Beluga window starts it (src/media_access.rs).
     let builder = builder.additional_browser_args(crate::media_access::WEBVIEW2_ARGS);
     let window = crate::popup::build_quietly(|| crate::menu::without_menu_bar(app, builder).build())?;
@@ -170,10 +173,21 @@ fn hold_return(app: &AppHandle, on: bool) {
     });
 }
 
-/// The page listens, or stopped.
+/// The page listens or asks (`on`), or neither. While it asks, clicks reach its buttons.
 #[tauri::command]
-pub async fn voice_pill_listening(app: AppHandle, on: bool) {
+pub async fn voice_pill_listening(app: AppHandle, on: bool, asks: bool) {
     hold_return(&app, on);
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.set_ignore_cursor_events(!asks);
+    }
+}
+
+/// What you said, on the clipboard: your answer after esc.
+#[tauri::command]
+pub async fn voice_pill_copy(app: AppHandle, text: String) -> Result<(), String> {
+    hold_escape(&app, false);
+    hold_return(&app, false);
+    app.clipboard().write_text(text).map_err(|e| e.to_string())
 }
 
 fn pressed(app: &AppHandle) {

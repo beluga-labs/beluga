@@ -733,8 +733,8 @@ Advanced at the bottom. Learn it once and it works everywhere.
   **■** puts them in the field to edit; **↑** sends them as you said them once the last phrase is
   written (the conversation opens with it). While it records, the stage takes the field's place (`components/Voice.tsx`), in the field's own type:
   the words arriving phrase by phrase where they'll stay, a shimmer where one is still being written, a
-  light tick at each pause, and under them the voice pill (`components/VoicePill.tsx`, drawn on the UI
-  thread, its bars from `src/shared/voice-pill.ts` as on the desktop). The microphone opens at the tap:
+  light tick at each pause, and under them your voice as bars, with the time (`components/VoicePill.tsx`,
+  drawn on the UI thread, from `src/shared/voice-pill.ts` as on the desktop). The microphone opens at the tap:
   what you say while the model gets ready is kept and written down once it's there. Where and by which model is
   **Settings › Voice** (BLG-142): four presets (Quick or Best on this phone: Whisper Base 57 MB,
   Whisper Turbo 547 MB; Best or Fastest on your Mac: Whisper Turbo, Parakeet), the one Beluga

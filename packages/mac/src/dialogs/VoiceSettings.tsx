@@ -165,7 +165,7 @@ export function VoiceSettings() {
               !prefs.voiceAnyApp
                 ? 'The shortcut works only in Beluga.'
                 : prefs.voicePill
-                  ? 'A small pill shows your words over any app, then puts them where you’re typing, or on the clipboard when it can’t.'
+                  ? 'A small pill listens over any app. ↩ or the shortcut puts your words where you’re typing; esc stops, and asks whether to copy them.'
                   : 'The shortcut brings Beluga forward and writes into the chat you were last in.'
             }
           >
@@ -182,7 +182,7 @@ export function VoiceSettings() {
           </Row>
         ) : null}
         {inApp() && prefs.voiceAnyApp && prefs.voicePill ? (
-          <Row label="Words in the pill" detail={prefs.voicePillWords ? 'Your last words glide by as you speak, and the pill closes around them when you pause.' : 'Only the pill shows while you speak.'}>
+          <Row label="Words in the pill" detail={prefs.voicePillWords ? 'Your last words glide by as you speak, and the pill closes to its bars when you pause.' : 'Only the pill shows while you speak.'}>
             <Switch label="Words in the pill" on={prefs.voicePillWords} onChange={(v) => setPrefs({ voicePillWords: v })} />
           </Row>
         ) : null}

@@ -5,21 +5,18 @@ import s from './teleprompter.module.css';
 
 /**
  * Your last words on one line in the open pill, like a teleprompter: each letter settling into
- * place, and the line gliding left under them, so the newest are always near the middle and the
- * older ones fade out. Nothing jumps: when letters come, go or change, the ones there stay where they
+ * place. A short line starts at the bars; a longer one glides left, its older words fading out there. Nothing jumps: when letters come, go or change, the ones there stay where they
  * are and the whole line glides on from there.
  */
 
 /** Letters kept on the line: more than fit in view. */
 const KEPT = 110;
-/** A line shorter than this much of the width sits in the middle; a longer one keeps its end here. */
-const END = 0.86;
 /** How soon the line catches up (ms): slow enough to read. */
 const GLIDE_MS = 210;
 
 const still = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export function Teleprompter({ text, quiet, away }: { readonly text: string; readonly quiet?: boolean; readonly away?: boolean }) {
+export function Teleprompter({ text, quiet, away, onWidth }: { readonly text: string; readonly quiet?: boolean; readonly away?: boolean; /** How much room its line takes now (px). */ readonly onWidth?: (width: number) => void }) {
   const view = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLSpanElement>(null);
   const letters = useTyped(text, quiet || still()).slice(-KEPT);
@@ -38,17 +35,17 @@ export function Teleprompter({ text, quiet, away }: { readonly text: string; rea
       x.current = same ? x.current + held.current.get(same.id)! - now.get(same.id)! : undefined;
     }
     held.current = now;
+    onWidth?.(Math.min(el.offsetWidth, view.current!.clientWidth));
     place();
   }, [letters]);
 
   const goal = (): number => {
-    const width = line.current!.offsetWidth;
-    const room = view.current!.clientWidth;
-    return Math.min((room - width) / 2, room * END - width);
+    return Math.min(0, view.current!.clientWidth - line.current!.offsetWidth);
   };
   const place = (): void => {
     if (!line.current || !view.current) return;
     x.current ??= goal();
+    view.current.classList.toggle(s.over!, x.current < -1);
     line.current.style.transform = `translate3d(${x.current.toFixed(2)}px, 0, 0)`;
   };
 
