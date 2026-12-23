@@ -954,6 +954,12 @@ export const MEMBER: Record<Method, MemberSide> = {
   'voice.prepare': 'refuse',
   'voice.load': 'refuse',
   'voice.transcribe': 'refuse',
+  'voice.claude': 'refuse',
+  'voice.claudeWarm': 'refuse',
+  'voice.claudeStart': 'refuse',
+  'voice.claudeWords': 'refuse',
+  'voice.claudeStop': 'refuse',
+  'voice.claudeCancel': 'refuse',
   // ---- calls
   'calls.start': 'refuse',
   'calls.join': 'refuse',

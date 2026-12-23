@@ -410,6 +410,12 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `voice.models` | Settings › Voice: the models on this Mac, here or coming |
 | `voice.prepare` | Settings › Voice › Get now |
 | `voice.load` | – asked by a call's window now and then: how busy this Mac is, to decide who writes down whose words (BLG-718) |
+| `voice.claude` | Settings › Voice › Model: whether Claude Code can write down what you say here |
+| `voice.claudeWarm` | One Claude kept open, not listening, while you use it to speak (and on pointing at the composer's microphone), so speaking starts at once |
+| `voice.claudeStart` | The composer's microphone and the talk shortcut, when Claude writes it down |
+| `voice.claudeWords` | The words so far, in the strip over the message box |
+| `voice.claudeStop` | Done, ↩ or letting go of the talk shortcut |
+| `voice.claudeCancel` | esc, or Cancel in the strip |
 | `voice.transcribe` | The composer's microphone beside Send, and the talk shortcut (Settings › Voice) |
 | `calls.start` | A DM's, channel's or room's header › the phone button: rings everyone in it (BLG-706, BLG-716) |
 | `calls.join` | The incoming call card's Join, the floating card's Join, the call strip's Join on a call going on; the phone's Needs you › Answer on Mac |
