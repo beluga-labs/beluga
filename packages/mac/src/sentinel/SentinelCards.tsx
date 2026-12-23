@@ -128,7 +128,7 @@ function StartNode({ item, save }: { item: Sentinel; save: Save }) {
               }}
             />
           </div>
-          {t.kind === 'schedule' ? <ScheduleControls t={t} set={(trigger) => save({ trigger })} note={frequentAgentNote({ trigger: t, steps: item.steps, limits: item.limits })} /> : null}
+          {t.kind === 'schedule' ? <ScheduleControls t={t} set={(trigger) => save({ trigger })} factory={item.from?.name} note={frequentAgentNote({ trigger: t, steps: item.steps, limits: item.limits })} /> : null}
           {t.kind === 'manual' ? <p className={s.hint}>It runs only when you press Run Now: here, on its row, or from your phone.</p> : null}
           {t.kind === 'after' ? <AfterControls t={t} item={item} items={items} save={save} /> : null}
           {t.kind === 'once' ? <OnceControls t={t} set={(trigger) => save({ trigger })} /> : null}
@@ -161,7 +161,9 @@ function AfterControls({ t, item, items, save }: { t: AfterTrigger; item: Sentin
 }
 
 /** A schedule's controls: how often, at what time, which days, and a missed run. The sentinel page and the chat's /schedule sheet (BLG-400) use them. */
-export function ScheduleControls({ t, set, note: heavy }: { t: ScheduleTrigger; set: (next: ScheduleTrigger) => void; note?: string | undefined }) {
+export function ScheduleControls({ t, set, note: heavy, factory }: { t: ScheduleTrigger; set: (next: ScheduleTrigger) => void; note?: string | undefined; factory?: string | undefined }) {
+  // What could be off at that moment: this computer, or the factory it runs on.
+  const missed = factory ? `If ${factory} was off` : `If my ${computerWord()} was asleep`;
   const often = t.every === 'hours' || t.every === 'minutes';
   return (
     <>
@@ -209,16 +211,16 @@ export function ScheduleControls({ t, set, note: heavy }: { t: ScheduleTrigger; 
         </div>
       ) : null}
       <div className={s.controlRow}>
-        <span className={s.controlLabel}>If my {computerWord()} was asleep</span>
+        <span className={s.controlLabel}>{missed}</span>
         <Select
-          label={`If my ${computerWord()} was asleep`}
+          label={missed}
           size="small"
           value={t.missed}
           options={[
-            { value: 'catch-up', label: 'Run as soon as it wakes', description: 'Once, however many runs it missed' },
+            { value: 'catch-up', label: factory ? 'Run as soon as it’s back' : 'Run as soon as it wakes', description: 'Once, however many runs it missed' },
             { value: 'skip', label: 'Skip that run', description: 'It waits for the next one' },
           ]}
-          onChange={(missed) => set({ ...t, missed })}
+          onChange={(then) => set({ ...t, missed: then })}
         />
       </div>
       {heavy ? <p className={s.hint}>{heavy}</p> : null}
