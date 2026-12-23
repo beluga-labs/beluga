@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { query, type Options, type Query, type Settings } from '@anthropic-ai/claude-agent-sdk';
+import { query, type HookCallback, type Options, type Query, type Settings } from '@anthropic-ai/claude-agent-sdk';
 import { MAX_ATTACHMENT_BYTES, linkedImages, mediaTypeOf, withImagePaths } from '../../../core/attachments.js';
 import { buildPrompt, summarizeTool } from '../../prompt.js';
 import { runInstructions } from '../../run-instructions.js';
@@ -42,6 +42,9 @@ import { runToolSuites } from '../../run-tools.js';
 import { sdkServers } from './sdk-mount.js';
 import { ownerMcpServers } from './owner-mcp.js';
 import { ClaudeOwnTools, claudeToolsSession } from './own-tools.js';
+import { copiedTools } from './copied-tools.js';
+import { throughGateway } from './served-servers.js';
+import { PassedCalls } from '../../mcp-gateway.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
 import { keepLines, trackedSpawn } from './claude-process.js';
@@ -286,6 +289,18 @@ function showThinking(q: unknown): void {
   }
 }
 
+/** What Beluga's own check let through may go on through its gateway. With no word from it, only what canUseTool says after counts. */
+function withPassed(passed: PassedCalls, check: HookCallback): HookCallback {
+  return async (hookInput, id, how) => {
+    const said = await check(hookInput, id, how);
+    if (hookInput.hook_event_name !== 'PreToolUse') return said;
+    const decided = 'hookSpecificOutput' in said && said.hookSpecificOutput?.hookEventName === 'PreToolUse' ? said.hookSpecificOutput.permissionDecision : undefined;
+    if (decided === 'allow') passed.pass(hookInput.tool_use_id, hookInput.tool_name, hookInput.tool_input);
+    else if (decided !== 'deny') passed.see(hookInput.tool_use_id, hookInput.tool_name, hookInput.tool_input);
+    return said;
+  };
+}
+
 /**
  * A sign-in just connected `name`: ask this running Claude Code to load it now, so its tools are there
  * in this turn. If it can't (an older Claude Code, a query already ending), the next turn loads it.
@@ -426,6 +441,13 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       /** Never on a local model: there it would be a whole request on your own computer. */
       const suggests = Boolean(input.onSuggestion && !input.signsInFromEnv);
       const failure = (end: RunEnd): RunFailedError => new RunFailedError(withSignInHint(classifyRun(end), launchEnv, inheritsDaemonEnv(input) || Boolean(signInEnv)));
+      // Your MCP servers, those that Beluga reaches for this run in place of Claude Code's own copies (agent/mcp-gateway.ts).
+      const passed = new PassedCalls(async (name, args) => !(await gateTool(name, args, input, policy)));
+      const ownVars = { ...process.env, ...input.env };
+      const mounts = own && !input.lean;
+      const gateway = mounts ? await input.mcpGateway?.({ runtime: 'claude', cwd, vars: ownVars, env: launchEnv ?? process.env }, passed).catch(() => undefined) : undefined;
+      const closeGateway = (): void => gateway?.close();
+      abortController.signal.addEventListener('abort', closeGateway, { once: true });
       const options: Options = {
         cwd,
         additionalDirectories: [...extraDirs, ...(fixup ? [fixup] : [])],
@@ -441,14 +463,14 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         ...(Object.keys(extraArgs).length ? { extraArgs } : {}),
         // Your own MCP servers first, so a name of Beluga's always means Beluga's.
         // A lean run on a local endpoint leaves your own MCP servers and connectors out (agent/lean-run.ts).
-        mcpServers: { ...(input.ownerMcp && !input.guest && !input.lean ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
+        mcpServers: { ...(mounts ? throughGateway(ownerMcpServers(cwd, ownVars), gateway) : {}), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
         // The hook runs before Claude Code's own permission logic, even for commands it would
         // auto-approve, so the machine owner stays in control of every risky action.
         hooks: {
           PreToolUse: [
             {
               hooks: [
-                async (hookInput) => {
+                withPassed(passed, async (hookInput) => {
                   if (hookInput.hook_event_name !== 'PreToolUse') return {};
                   // It runs now: until here it waited behind the calls before it (usage statistics: BLG-1029).
                   input.onToolRun?.(hookInput.tool_use_id, Date.now());
@@ -491,7 +513,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   const gone = yes && isChromeTool(hookInput.tool_name) ? await chromeOf(hookInput.session_id).again(hookInput.tool_name) : undefined;
                   if (gone) return verdict('deny', gone);
                   return yes ? allow('Approved by the machine owner.') : verdict('deny', declinedReason(hookInput.tool_name, judged, policy));
-                },
+                }),
               ],
             },
           ],
@@ -554,13 +576,16 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         ...claudeExecutable(opts.claudePath),
         // Its last words, so a crash says why (see shared/run-failure.ts): read by our own spawn when there is one.
         ...(tracked ? { spawnClaudeCodeProcess: tracked.spawn } : { stderr: keepStderr }),
-        canUseTool: async (toolName, toolInput) => {
+        canUseTool: async (toolName, toolInput, { toolUseID }) => {
           if (toolName === 'AskUserQuestion') return answerQuestion(toolInput);
           if (toolName === 'ExitPlanMode') return reviewPlan(toolInput);
           // The same gate the stdio tool server asks (agent/tool-gate.ts). A directory search is narrowed first.
           const confined = confineSearch(toolName, toolInput, policy);
           const judged = confined ?? toolInput;
+          // Until you answer, it did not pass.
+          passed.drop(toolUseID);
           const denied = await gateTool(toolName, judged, input, policy);
+          if (!denied) passed.pass(toolUseID, toolName, judged);
           return denied ? { behavior: 'deny', message: denied } : { behavior: 'allow', updatedInput: judged };
         },
       };
@@ -844,6 +869,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
           return query({ prompt: prompts, options: { ...options, ...(over ? { settings: over.file?.file ?? (over.settings as Settings) } : {}) } });
         } catch (err) {
           over?.file?.remove();
+          closeGateway();
           throw err;
         }
       };
@@ -904,6 +930,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             if (started) turns.read([started]);
             apps?.observe(msg as TrackedMessage);
             recorder.observe(msg as RecorderMessage);
+            if (msg.type === 'user' && Array.isArray(msg.message.content)) for (const block of msg.message.content) if (block.type === 'tool_result') passed.drop(block.tool_use_id);
             if (msg.type === 'user' && msg.parent_tool_use_id === null) {
               for (const e of subagents.user(msg.message.content as never)) input.onEvent('sub', JSON.stringify(e));
               // A command's output that says how far it got (a test run polled in the background): its card shows "137/215".
@@ -1005,6 +1032,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
           if (over?.file) void (proc?.exited ?? Promise.resolve()).then(over.file.remove);
           if (vars) void (proc?.exited ?? Promise.resolve()).then(() => vars.remove());
           live.delete(q);
+          closeGateway();
           recorder.finish(!left && (failed || abortController.signal.aborted));
           finish();
           lingering?.ended();
@@ -1021,6 +1049,11 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
     btw: (req) => askBtw(req, { ...(opts.claudePath ? { claudePath: opts.claudePath } : {}), ...(opts.signInEnv ? { env: onSubscription(undefined, opts.signInEnv()) } : {}) }),
 
     // Your MCP servers (BLG-251): the room's folder first, where Claude Code starts, then your projects'.
+    mcpCopiedTools: (folder, names) => {
+      const env = { ...process.env, ...opts.ownEnv?.(folder) };
+      const servers = Object.fromEntries(Object.entries(ownerMcpServers(folder, env)).filter(([name]) => names.includes(name)));
+      return copiedTools(claudeToolsSession(opts.claudePath, opts.signInEnv), folder, servers, env);
+    },
     mcpServers: (projects) => mcp.list([opts.cwd, ...projects]),
     mcpSignIn: (projects, name) => mcp.signIn([opts.cwd, ...projects], name),
     mcpSignedIn: (name) => mcp.signedIn(name),

@@ -111,6 +111,8 @@ export interface AgentRunInput {
   readonly stablePrompt?: boolean;
   /** What only this chat's prompt says, sent with its first message rather than in the system prompt. */
   readonly opening?: string;
+  /** A run you asked for yourself, with Beluga as the way to your MCP servers (agent/mcp-gateway.ts): opens that way before the agent starts. */
+  readonly mcpGateway?: import('./mcp-gateway.js').OpenGateway;
   /** Your own runs: your own MCP servers from Claude Code (agent/owner-mcp.ts); never a friend's or a guest's. */
   readonly ownerMcp?: boolean;
   /**
@@ -829,6 +831,10 @@ export interface AgentBackend {
    * Your MCP servers for these project folders, with how each is now (Claude: claude/mcp-connect.ts,
    * Codex: codex/mcp.ts). `runtime`: whose (a routed backend asks that runtime's; unset: the default's).
    */
+  /** Codex: each server of its configuration for this folder, whole, for Beluga's own connections (src/capabilities). Stays in the daemon. */
+  mcpEntries?(folder: string, runtime?: string): Promise<readonly import('../capabilities/adapters/codex-servers.js').CodexServerEntry[]>;
+  /** The tools this agent's own copies of these servers give it in that folder, for Beluga's gateway to compare. One that couldn't be asked isn't there. */
+  mcpCopiedTools?(folder: string, names: readonly string[], runtime?: string): Promise<Readonly<Record<string, readonly import('./mcp-gateway.js').CopiedTool[]>>>;
   mcpServers?(projects: readonly string[], runtime?: string): Promise<readonly import('../shared/mcp.js').McpServerRow[]>;
   /** Start signing in to one of them: the page to open in your browser. */
   mcpSignIn?(projects: readonly string[], name: string, runtime?: string): Promise<import('../shared/mcp.js').McpSignIn>;

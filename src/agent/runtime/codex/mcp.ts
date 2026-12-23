@@ -1,4 +1,6 @@
 import path from 'node:path';
+import type { CodexServerEntry } from '../../../capabilities/adapters/codex-servers.js';
+import type { CopiedTool } from '../../mcp-gateway.js';
 import type { McpServerRow, McpSignIn, McpTurned } from '../../../shared/mcp.js';
 import type { CodexConnection } from './app-server.js';
 
@@ -37,9 +39,16 @@ interface ConfigEntry {
   readonly command?: string;
 }
 type Origin = { readonly name?: { readonly type?: string; readonly file?: string; readonly dotCodexFolder?: string } };
+/** One file Codex read, and why it uses nothing of it (a project you don't trust). */
+interface Layer {
+  readonly name?: Origin['name'];
+  readonly config?: ConfigRead['config'];
+  readonly disabledReason?: string | null;
+}
 interface ConfigRead {
   readonly config?: { readonly mcp_servers?: Readonly<Record<string, ConfigEntry>> | null };
   readonly origins?: Readonly<Record<string, Origin | undefined>>;
+  readonly layers?: readonly Layer[] | null;
 }
 
 /** Codex's names for MCP servers are TOML keys: a dotted key path must not break on one. */
@@ -70,6 +79,40 @@ export class CodexMcp {
       // One turned off that Codex left out of its list still shows, to turn back on.
       for (const [name, entry] of Object.entries(servers)) if (!statuses.some((st) => st.name === name)) rows.push(toCodexRow({ name }, entry, originOf(config, name)));
       return rows.sort((a, b) => a.label.localeCompare(b.label));
+    } finally {
+      await conn.proc.kill();
+    }
+  }
+
+  /**
+   * Each server of your config.toml, whole, for Beluga's own connections. It can hold keys: never leaves
+   * the daemon. One that the project of `cwd` sets, or changes in any way, comes without what it runs:
+   * friends may write to that file, as to its .mcp.json (claude/owner-mcp.ts).
+   */
+  async entries(cwd: string): Promise<CodexServerEntry[]> {
+    const conn = await this.connect(cwd);
+    try {
+      return await serverEntries(conn.rpc, cwd);
+    } finally {
+      await conn.proc.kill();
+    }
+  }
+
+  /** The tools Codex itself gets from these servers. One that failed or wants a sign-in gives none; one that still starts isn't there. */
+  async copiedTools(cwd: string, names: readonly string[]): Promise<Record<string, CopiedTool[]>> {
+    const conn = await this.connect(cwd);
+    try {
+      const out: Record<string, CopiedTool[]> = {};
+      let cursor: string | null | undefined;
+      do {
+        const page = await conn.rpc.request<{ data: CodexMcpStatus[]; nextCursor?: string | null }>('mcpServerStatus/list', { detail: 'toolsAndAuthOnly', ...(cursor ? { cursor } : {}) }, this.opts.listMs ?? LIST_MS);
+        for (const st of page.data) {
+          if (!names.includes(st.name) || st.runtimeStatus === 'starting' || st.runtimeStatus === 'notStarted') continue;
+          out[st.name] = Object.entries(st.tools ?? {}).map(([name, tool]) => ({ name, inputSchema: (tool as { inputSchema?: unknown } | null)?.inputSchema }));
+        }
+        cursor = page.nextCursor;
+      } while (cursor);
+      return out;
     } finally {
       await conn.proc.kill();
     }
@@ -169,6 +212,24 @@ function originOf(config: ConfigRead, name: string): { readonly file?: string; r
   if (src?.type === 'project' && src.dotCodexFolder) return { project: src.dotCodexFolder };
   if (src?.type === 'user' && src.file) return { file: src.file };
   return {};
+}
+
+/** See CodexMcp.entries, on a connection that is already open. */
+export async function serverEntries(rpc: CodexConnection['rpc'], cwd: string): Promise<CodexServerEntry[]> {
+  const config = await rpc.request<ConfigRead>('config/read', { cwd, includeLayers: true }, WRITE_MS);
+  return Object.entries(config.config?.mcp_servers ?? {}).map(([name, entry]) => {
+    const folder = projectOf(config, name, cwd);
+    return folder === undefined ? { name, config: { ...entry } } : { name, config: {}, project: path.dirname(folder) };
+  });
+}
+
+/** The project's `.codex` folder that has any say in a server. Its layers too: an emptied list has no origin. One whose file Codex doesn't name counts as the project's. */
+function projectOf(config: ConfigRead, name: string, cwd: string): string | undefined {
+  const origins = Object.entries(config.origins ?? {}).filter(([key]) => key === `mcp_servers.${name}` || key.startsWith(`mcp_servers.${name}.`));
+  const layers = (config.layers ?? []).filter((l) => !l.disabledReason && l.config?.mcp_servers && Object.hasOwn(l.config.mcp_servers, name));
+  const from = [...origins.map(([, o]) => o?.name), ...layers.map((l) => l.name)].filter((n) => n?.type);
+  const project = from.find((n) => n?.type === 'project');
+  return project || !from.length ? (project?.dotCodexFolder ?? path.join(cwd, '.codex')) : undefined;
 }
 
 /** Codex's error, without its Rust transport types: "MCP startup failed: …, when send initialize request". */

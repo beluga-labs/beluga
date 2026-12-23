@@ -505,6 +505,13 @@ export const MEMBER: Record<Method, MemberSide> = {
   'stats.leaderboard': 'all',
   'stats.note': 'all',
   'stats.saveImage': 'all',
+  // ---- the owner's own connections to MCP servers: their sign-ins, never a factory's
+  'capabilities.connections': 'refuse',
+  'capabilities.signIn': 'refuse',
+  'capabilities.cancelSignIn': 'refuse',
+  'capabilities.renameAccount': 'refuse',
+  'capabilities.removeAccount': 'refuse',
+  'capabilities.removeSignIns': 'refuse',
   // ---- diagnostics
   'diagnostics.report': 'all',
   'diagnostics.windowProblem': 'admin',
