@@ -2515,9 +2515,9 @@ export class AgentHost {
     if (chain) return !this.otherChains.has(chain) && !chain.startsWith(DEVICE_CHAIN);
     if (this.yourRequests.has(body.requestId)) return true;
     if (lane.own !== undefined) return lane.own;
-    // Its first run since Beluga started: as its record says.
+    // Its first run since Beluga started: as its record says (none, as for Your Mac's chats: not known to be).
     const ws = this.deps.workspaces?.inChannel?.(body.channel);
-    return !ws?.notYours && (!ws?.thread || ws.thread.yours === true);
+    return Boolean(ws && !ws.notYours && (!ws.thread || ws.thread.yours));
   }
 
   /** A run that isn't your own word sent this to a thread (core/threads). */
