@@ -26,6 +26,10 @@ async function shoot(page: Page, name: string): Promise<void> {
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
+/** Unfold what starts it: the pipeline's first node. */
+const openWhen = (page: Page) => main(page).getByRole('button', { name: 'Change when it runs' }).click();
+const showDashboards = (page: Page) => main(page).getByRole('tablist', { name: 'Show', exact: true }).getByRole('tab', { name: 'Dashboards' }).click();
+
 async function openList(page: Page): Promise<void> {
   await page.goto('/');
   await sidebar(page).getByRole('button', { name: /^Sentinel/ }).click();
@@ -34,7 +38,7 @@ async function openList(page: Page): Promise<void> {
 
 test.describe.configure({ mode: 'serial' });
 
-test('the list shows the demo’s sentinels, grouped by project, with their last runs', async ({ page }) => {
+test('the list shows the demo’s sentinels, with their last runs', async ({ page }) => {
   await openList(page);
   const rows = main(page).locator('[data-sentinel]');
   await expect(rows).toHaveCount(11);
@@ -154,6 +158,7 @@ test('an event trigger: Uptime guard’s page, its events, and the down-then-bac
   await main(page).getByRole('row', { name: /^Uptime guard/ }).click();
   await expect(main(page).getByTestId('sentinel-sentence')).toHaveText('When landing.example.com stops answering (checked every 5 minutes), and when it’s back');
   const when = main(page).getByRole('region', { name: 'When' });
+  await openWhen(page);
   await expect(when.getByRole('textbox', { name: 'Address to check' })).toHaveValue('https://landing.example.com');
   await expect(when).toContainText('Two misses in a row start a run');
   const history = main(page).getByRole('region', { name: 'History' });
@@ -182,6 +187,7 @@ test('a webhook: its URL with Copy, the signature, Rotate Secret asks first', as
   await main(page).getByRole('row', { name: /^GitHub pushes/ }).click();
   await expect(main(page).getByTestId('sentinel-sentence')).toHaveText('When GitHub posts to its URL');
   const when = main(page).getByRole('region', { name: 'When' });
+  await openWhen(page);
   const url = when.getByTestId('webhook-url');
   await expect(url).toHaveValue(/^https:\/\/quiet-harbor-demo\.trycloudflare\.com\/hook\/sn_[0-9a-f]+\/[0-9a-f]{64}$/, { timeout: 15_000 });
   const before = await url.inputValue();
@@ -320,10 +326,8 @@ test('Keep the numbers on a page: what it reads, each number with where it is, i
 
 test('one Sentinel row, one page: the old Dashboard and Chat links land on it', async ({ page }) => {
   await openList(page);
-  // No Dashboard row of its own in the sidebar, and no tabs: the board and the chat are Sentinel's page.
-  await expect(sidebar(page).getByRole('button', { name: /^Dashboard/ })).toHaveCount(0);
-  await expect(main(page).getByRole('tablist', { name: 'Sentinel' })).toHaveCount(0);
-  await expect(main(page).locator('[data-dashboard]')).toBeVisible({ timeout: 20_000 });
+  // The dashboards are the page's other view.
+  await expect(main(page).locator('[data-dashboard]')).toHaveCount(0);
   // Ask Sentinel is docked beside the page.
   await expect(main(page).locator('[data-sentinel-chat]')).toBeVisible();
   // The sidebar's Sentinel row stays selected with the chat open.
@@ -334,32 +338,34 @@ test('one Sentinel row, one page: the old Dashboard and Chat links land on it', 
   await page.keyboard.press('Meta+k');
   await page.keyboard.type('Go to Dashboard');
   await page.keyboard.press('Enter');
-  await expect(main(page).getByRole('region', { name: 'At a glance' })).toBeVisible();
+  await expect(main(page).getByRole('region', { name: 'Dashboard' })).toBeVisible();
 });
 
-/** The board picker's menu (named by its button, "Board: Overview"). */
-const boardsMenu = (page: Page) => page.getByRole('menu', { name: /^Board: / });
+/** The board picker's menu (named by its button, "Dashboard: Overview"). */
+const boardsMenu = (page: Page) => page.getByRole('menu', { name: /^Dashboard: / });
 
-/** Open At a glance's board picker (the page may still be settling as the demo's runs land: try again until it's open). */
+/** Open the dashboard picker (the page may still be settling as the demo's runs land: try again until it's open). */
 async function openBoards(page: Page): Promise<void> {
+  if (!(await main(page).locator('[data-dashboard]').isVisible())) await showDashboards(page);
   await expect(async () => {
-    if (!(await boardsMenu(page).isVisible())) await main(page).getByRole('button', { name: /^Board: / }).click();
+    if (!(await boardsMenu(page).isVisible())) await main(page).getByRole('button', { name: /^Dashboard: / }).click();
     await expect(boardsMenu(page)).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
 }
 
-/** Show another board in At a glance (its picker). */
+/** Show another dashboard (the picker). */
 async function pickBoard(page: Page, name: string): Promise<void> {
   await openBoards(page);
   await boardsMenu(page).getByText(name, { exact: true }).click();
-  await expect(main(page).getByRole('button', { name: `Board: ${name}` })).toBeVisible();
+  await expect(main(page).getByRole('button', { name: `Dashboard: ${name}` })).toBeVisible();
 }
 
 test('the Dashboard: every kind of tile (numbers, series, a table, outputs from Claude and from an API, text, dividers), compare, Refresh', async ({ page }) => {
   await openList(page);
+  await showDashboards(page);
   const board = main(page).locator('[data-dashboard]');
   await expect(board).toBeVisible({ timeout: 20_000 });
-  await expect(main(page).getByRole('button', { name: 'Board: Overview' })).toBeVisible();
+  await expect(main(page).getByRole('button', { name: 'Dashboard: Overview' })).toBeVisible();
   await openBoards(page);
   await expect(boardsMenu(page)).toContainText('Revenue');
   await expect(boardsMenu(page)).toContainText('Ops');
@@ -434,6 +440,7 @@ test('the Dashboard: every kind of tile (numbers, series, a table, outputs from 
 
 test('Rename… on a number tile: its label turns into a field, and Enter keeps the new title', async ({ page }) => {
   await openList(page);
+  await showDashboards(page);
   const board = main(page).locator('[data-dashboard]');
   await expect(board).toBeVisible({ timeout: 20_000 });
   const tile = board.locator('[data-kind="number"]').first();
@@ -453,6 +460,7 @@ test('Rename… on a number tile: its label turns into a field, and Enter keeps 
 
 test('a tile goes anywhere on the grid, like a home screen: dropped with an empty row above it, it stays there; the logo shows in full colour', async ({ page }) => {
   await openList(page);
+  await showDashboards(page);
   const board = main(page).locator('[data-dashboard]');
   await pickBoard(page, 'Ops');
   await expect(board.locator('[data-tile]')).toHaveCount(4);
@@ -494,10 +502,11 @@ test('a tile goes anywhere on the grid, like a home screen: dropped with an empt
 
 test('Add a Tile takes a description: Claude adds it, and sets up a draft sentinel when nothing fetches it yet', async ({ page }) => {
   await openList(page);
+  await showDashboards(page);
   const board = main(page).locator('[data-dashboard]');
   await pickBoard(page, 'Ops');
   await expect(board.locator('[data-tile]')).toHaveCount(4);
-  await main(page).getByRole('button', { name: 'Add to the board' }).click();
+  await main(page).getByRole('button', { name: 'Add a tile here' }).click();
   const sheet = page.getByRole('dialog', { name: 'Add to Ops' });
   await sheet.getByRole('textbox', { name: 'What should it show?' }).fill('the open PR count');
   await shoot(page, 'add-tile-describe');
@@ -520,7 +529,7 @@ test('Add a Tile takes a description: Claude adds it, and sets up a draft sentin
   await main(page).getByRole('button', { name: /^Back/ }).first().click().catch(() => undefined);
   await openList(page);
   await pickBoard(page, 'Ops');
-  await main(page).getByRole('button', { name: 'Add to the board' }).click();
+  await main(page).getByRole('button', { name: 'Add a tile here' }).click();
   // Pick it: what's kept on the left, how it looks on the right (pictures, sizes as shapes, a preview).
   await sheet.getByRole('option', { name: /^Signups by day/ }).first().click();
   await expect(sheet.getByRole('radiogroup', { name: 'Show it as' }).getByRole('radio')).toHaveCount(2);
@@ -579,6 +588,7 @@ test('a schedule every few minutes: Through the day’s Every menu, on the clock
   await openList(page);
   await main(page).getByRole('row', { name: /^Morning brief/ }).click();
   const when = main(page).getByRole('region', { name: 'When' });
+  await openWhen(page);
   await when.getByRole('tab', { name: 'Through the day' }).click();
   await expect(main(page).getByTestId('sentinel-sentence')).toHaveText('Every 3 hours');
   await when.getByRole('combobox', { name: 'Every how long' }).click();

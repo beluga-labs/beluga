@@ -51,6 +51,18 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   await steps.locator('[data-fallback="2"]').getByRole('button', { name: 'Remove this fallback' }).click();
   await expect(steps.locator('[data-fallback]')).toHaveCount(1);
 
+  // A step's output to a dashboard, in the middle of the pipeline; the tile leads back to it.
+  await steps.getByRole('listitem').nth(1).hover();
+  await steps.getByRole('button', { name: 'Show “Read what failed” on a dashboard' }).click();
+  await page.getByRole('menuitem', { name: 'Ops' }).or(page.getByRole('menuitemcheckbox', { name: 'Ops' })).click();
+  await steps.locator('[data-shows-on="Ops"]').click();
+  await expect(main(page).getByRole('button', { name: 'Dashboard: Ops' })).toBeVisible();
+  await main(page).getByText('Read what failed').first().scrollIntoViewIfNeeded();
+  await shoot(page, 'dashboard');
+  await main(page).getByRole('button', { name: 'Go back' }).click();
+  await main(page).getByRole('button', { name: 'Change when it runs' }).click();
+  await shoot(page, 'pipeline');
+
   // Shared from its page.
   await expect(main(page).getByRole('combobox', { name: 'Who sees it' })).toContainText('Only me');
 

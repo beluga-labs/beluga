@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { CLAUDE_CHANGED, type RunSummary, type Sentinel, type SentinelDraft, type SentinelPatch, type SentinelState } from '@beluga/core/sentinel/model.js';
 import type { Args } from '@beluga/ipc/api.js';
 import type { View } from '@beluga/core/store.js';
@@ -109,3 +109,17 @@ export function sentinelMenu(s: Sentinel, last: RunSummary | undefined, a: Senti
     { label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(s) },
   ];
 }
+
+/** The dashboard on the page now (none: the sentinels are), for its row in the sidebar: the chat beside it has the view. */
+let shownDashboard: string | undefined;
+const shownWatchers = new Set<() => void>();
+export function showDashboard(id: string | undefined): void {
+  if (id === shownDashboard) return;
+  shownDashboard = id;
+  for (const w of [...shownWatchers]) w();
+}
+export const useShownDashboard = (): string | undefined =>
+  useSyncExternalStore(
+    (w) => (shownWatchers.add(w), () => void shownWatchers.delete(w)),
+    () => shownDashboard,
+  );

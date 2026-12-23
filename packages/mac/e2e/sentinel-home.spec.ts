@@ -28,23 +28,35 @@ async function openSentinel(page: Page): Promise<void> {
   await expect(main(page).locator('[data-sentinel]').first()).toBeVisible({ timeout: 20_000 });
 }
 
+/** The page's switch: the dashboards, or the sentinels again. */
+const show = (page: Page, what: 'Sentinels' | 'Dashboards') => main(page).getByRole('tablist', { name: 'Show', exact: true }).getByRole('tab', { name: what }).click();
+
 test.describe.configure({ mode: 'serial' });
 
-test('one page: Needs you, At a glance and Watching, no tabs', async ({ page }) => {
+test('two views: Sentinels has what needs you and every sentinel; Dashboards has only tiles', async ({ page }) => {
   await openSentinel(page);
-  await expect(main(page).getByRole('tablist', { name: 'Sentinel' })).toHaveCount(0);
   const needs = main(page).getByRole('region', { name: 'Needs you' });
   await expect(needs.locator('[data-kind="merge"]')).toContainText('Fix what broke');
   await expect(needs.locator('[data-kind="merge"]').getByRole('button', { name: 'Merge', exact: true })).toBeVisible();
   await expect(needs.locator('[data-kind="failing"]')).toContainText('Nightly tests');
-  const glance = main(page).getByRole('region', { name: 'At a glance' });
-  await expect(glance.locator('[data-tile]').first()).toBeVisible();
-  await expect(glance.getByRole('button', { name: 'Board: Overview' })).toBeVisible();
   const watching = main(page).getByRole('region', { name: 'Watching' });
   await expect(watching.locator('[data-sentinel]')).toHaveCount(11);
+  await expect(main(page).locator('[data-tile]')).toHaveCount(0);
   // The row leads with what it found.
   await expect(watching.getByRole('row', { name: /^Stripe revenue/ })).toContainText('$3,412');
   await shoot(page, 'page');
+  await show(page, 'Dashboards');
+  const dashboard = main(page).getByRole('region', { name: 'Dashboard' });
+  await expect(dashboard.locator('[data-tile]').first()).toBeVisible();
+  await expect(dashboard.getByRole('button', { name: 'Dashboard: Overview' })).toBeVisible();
+  await expect(main(page).locator('[data-sentinel]')).toHaveCount(0);
+  // Its row in the sidebar opens another one.
+  await sidebar(page).locator('[data-dashboard-row]').filter({ hasText: 'Ops' }).click();
+  await expect(dashboard.getByRole('button', { name: 'Dashboard: Ops' })).toBeVisible();
+  await shoot(page, 'dashboards');
+  await sidebar(page).locator('[data-dashboard-row]').filter({ hasText: 'Overview' }).click();
+  await show(page, 'Sentinels');
+  await expect(watching).toBeVisible();
 });
 
 test('the project dropdown lists only projects with sentinels; Find filters', async ({ page }) => {
@@ -59,7 +71,6 @@ test('the project dropdown lists only projects with sentinels; Find filters', as
   await page.getByRole('menu', { name: 'Project' }).getByText('All projects').click();
   await main(page).getByRole('textbox', { name: 'Find a sentinel' }).fill('brief');
   await expect(watching.locator('[data-sentinel]')).toHaveCount(1);
-  await expect(main(page).getByRole('region', { name: 'At a glance' })).toHaveCount(0);
 });
 
 test('Ask Sentinel is docked beside the page; × closes it until you ask again', async ({ page }) => {
@@ -175,7 +186,8 @@ test('asking about one sentinel opens the chat beside its page, naming it', asyn
 
 test('a tile is resized by dragging its corner', async ({ page }) => {
   await openSentinel(page);
-  const glance = main(page).getByRole('region', { name: 'At a glance' });
+  await show(page, 'Dashboards');
+  const glance = main(page).getByRole('region', { name: 'Dashboard' });
   const tile = glance.locator('[data-tile][data-kind="number"]').first();
   await expect(tile).toHaveAttribute('data-w', '1');
   await tile.hover();
@@ -214,7 +226,8 @@ test('a tile is resized by dragging its corner', async ({ page }) => {
 
 test('a tile is moved by dragging it; Escape puts it back', async ({ page }) => {
   await openSentinel(page);
-  const glance = main(page).getByRole('region', { name: 'At a glance' });
+  await show(page, 'Dashboards');
+  const glance = main(page).getByRole('region', { name: 'Dashboard' });
   const tiles = glance.locator('[data-tile][data-kind="number"]');
   const first = (await tiles.nth(0).getAttribute('data-tile'))!;
   const second = (await tiles.nth(1).getAttribute('data-tile'))!;
@@ -243,18 +256,25 @@ test('a tile is moved by dragging it; Escape puts it back', async ({ page }) => 
   await expect.poll(() => spot(second)).not.toBe(there);
   // It stays there: the board saved it.
   await openSentinel(page);
+  await show(page, 'Dashboards');
   await expect.poll(() => spot(first)).toBe(there);
 });
 
 test('what came back: each sentinel’s latest run as a message; tiles say where they come from', async ({ page }) => {
   await openSentinel(page);
-  const feed = main(page).getByRole('feed', { name: 'What came back' });
+  const feed = main(page).getByRole('feed', { name: 'Latest results' });
   await expect(feed.locator('article')).toHaveCount(6);
   await feed.getByRole('button', { name: /^Show \d+ more$/ }).click();
   await expect(feed.locator('article')).toHaveCount(11);
   await expect(feed.locator('article').filter({ hasText: 'Morning brief' })).toContainText('3 commits landed');
-  // A board that mixes projects marks each tile with its project.
-  const glance = main(page).getByRole('region', { name: 'At a glance' });
+  // Picking a project shows its messages only.
+  await main(page).getByRole('button', { name: /^Project: All projects/ }).click();
+  await page.getByRole('menu', { name: 'Project' }).getByText('landing').click();
+  await expect(feed.locator('article').filter({ hasText: 'Morning brief' })).toHaveCount(0);
+  await shoot(page, 'came-back');
+  // A dashboard that mixes projects marks each tile with its project.
+  await show(page, 'Dashboards');
+  const glance = main(page).getByRole('region', { name: 'Dashboard' });
   await expect(glance.locator('[data-tile][data-kind="number"]').first().getByLabel(/^From /)).toBeVisible();
   // Each tile carries its project's colour; Tint in its ⋯ changes it for the project's tiles.
   const revenue = glance.locator('[data-tile][data-kind="number"]').filter({ hasText: 'Revenue' }).first();
@@ -274,13 +294,6 @@ test('what came back: each sentinel’s latest run as a message; tiles say where
   await page.keyboard.press('Enter');
   await expect(revenue).toHaveAttribute('data-tinted', '');
   await shoot(page, 'tinted');
-  await glance.getByRole('article').first().scrollIntoViewIfNeeded();
-  await shoot(page, 'came-back');
-  // Picking a project shows its tiles and its messages only.
-  await main(page).getByRole('button', { name: /^Project: All projects/ }).click();
-  await page.getByRole('menu', { name: 'Project' }).getByText('landing').click();
-  await expect(feed.locator('article').filter({ hasText: 'Morning brief' })).toHaveCount(0);
-  await expect(glance.locator('[data-tile]').filter({ hasText: 'Revenue' })).toHaveCount(0);
 });
 
 test('with nothing set up: what it can do as scenes, the box, ideas, and every recipe a tap away', async ({ page }) => {

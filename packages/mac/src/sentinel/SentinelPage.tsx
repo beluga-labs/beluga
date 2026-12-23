@@ -17,7 +17,7 @@ import { useSwipeBack } from '../tasks/use-swipe-back.js';
 import { SwipeBackEdge } from '../tasks/SwipeBackEdge.js';
 import { ago } from '../tasks/tasks-model.js';
 import { ClaudeMark, Disc, RunPill } from './marks.js';
-import { StepsCard, WhenCard } from './SentinelCards.js';
+import { PipelineCard } from './SentinelCards.js';
 import { DataCard } from './DataCard.js';
 import { NumbersCard } from './NumbersCard.js';
 import {
@@ -88,8 +88,7 @@ function Page({ item }: { item: Sentinel }) {
               <>
                 <AskBox item={item} />
                 <Banners item={item} />
-                <WhenCard item={item} save={save} />
-                <StepsCard item={item} save={save} />
+                <PipelineCard item={item} save={save} />
               </>
             )}
             <NumbersCard item={item} />

@@ -698,6 +698,24 @@
   background: var(--hairline);
   margin: 0 4px;
 }
+.dashName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: -6px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+}
+.dashName:hover,
+.dashName[data-state='open'] {
+  background: var(--bg-hover);
+}
 .headPick {
   display: inline-flex;
   align-items: center;

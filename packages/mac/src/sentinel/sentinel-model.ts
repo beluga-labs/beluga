@@ -180,37 +180,14 @@ export function filterSentinels(items: readonly Sentinel[], opts: { readonly sco
   });
 }
 
-export interface Group {
-  /** The project's id (none: Your Mac). */
-  readonly projectId?: string;
-  /** A factory's, with no project of theirs here. */
-  readonly factory?: string;
-  readonly name: string;
-  readonly items: readonly Sentinel[];
-}
-
 /** The factories these are on, by name. */
 export function factoriesIn(items: readonly Sentinel[]): Array<{ readonly id: string; readonly name: string }> {
   const names = new Map(items.flatMap((s) => (s.from ? [[s.from.factory, s.from.name] as const] : [])));
   return [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Rows grouped by project, in the sidebar's order of projects, Your Mac last; names A to Z inside. */
-export function groupSentinels(items: readonly Sentinel[], projects: ReadonlyArray<{ readonly id: string; readonly name: string }>): Group[] {
-  const byName = (a: Sentinel, b: Sentinel): number => a.name.localeCompare(b.name);
-  const out: Group[] = [];
-  for (const p of projects) {
-    const mine = items.filter((s) => s.projectId === p.id);
-    if (mine.length) out.push({ projectId: p.id, name: p.name, items: [...mine].sort(byName) });
-  }
-  const known = new Set(projects.map((p) => p.id));
-  const rest = items.filter((s) => !s.projectId || !known.has(s.projectId));
-  // On a factory with no project here: under the factory, never as work on this computer.
-  for (const { id, name } of factoriesIn(rest)) out.push({ factory: id, name, items: rest.filter((s) => s.from?.factory === id).sort(byName) });
-  const mac = rest.filter((s) => !s.from);
-  if (mac.length) out.push({ name: ASSISTANT_TITLE, items: mac.sort(byName) });
-  return out;
-}
+/** The list's order: what's on, then what's paused; A to Z in each. Not by project: one can work in several, or none. */
+export const byState = (items: readonly Sentinel[]): Sentinel[] => [...items].sort((a, b) => Number(a.paused) - Number(b.paused) || a.name.localeCompare(b.name));
 
 export interface Row {
   readonly sentence: string;
@@ -957,13 +934,14 @@ export function needsOf(state: SentinelState, scope?: string): Need[] {
 }
 
 /** The project dropdown: All, then only the projects that have sentinels (sidebar order), then Your Mac, each with its count. */
-export function scopesOf(items: readonly Sentinel[], projects: ReadonlyArray<{ readonly id: string; readonly name: string }>): Array<{ readonly value: string | undefined; readonly label: string; readonly count: number }> {
+export function scopesOf(items: readonly Sentinel[], projects: ReadonlyArray<{ readonly id: string; readonly name: string }>, worksIn: (s: Sentinel) => readonly string[] = (s) => (s.projectId ? [s.projectId] : [])): Array<{ readonly value: string | undefined; readonly label: string; readonly count: number }> {
   const known = new Set(projects.map((p) => p.id));
-  const mac = items.filter((s) => !s.from && (!s.projectId || !known.has(s.projectId))).length;
+  const mac = items.filter((s) => !s.from && !worksIn(s).some((id) => known.has(id))).length;
   return [
     { value: undefined, label: 'All projects', count: items.length },
     ...projects.flatMap((p) => {
-      const count = items.filter((s) => s.projectId === p.id).length;
+      // One that works in several counts in each.
+      const count = items.filter((s) => worksIn(s).includes(p.id)).length;
       return count ? [{ value: p.id, label: p.name, count }] : [];
     }),
     ...(mac ? [{ value: MAC_SCOPE, label: ASSISTANT_TITLE, count: mac }] : []),

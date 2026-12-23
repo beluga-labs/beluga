@@ -1,6 +1,6 @@
 # Sentinel — design (BLG-236)
 
-Sentinel watches so you don't have to. A **sentinel** is one watcher: it runs **when** something is due or happens, does a short list of **steps** (ask the agent, run a script, call a service, open a pull request, merge, notify, message), and leaves a **report**. Every day at seven, the agent reads what changed and writes a brief for your phone. When CI fails, the agent fixes it and opens a pull request. When Sentry sees a new error, the agent investigates, fixes it, and merges once the checks are green and you've tapped Merge. When a Stripe payment fails, a task appears. A sentinel is yours only: it runs on your Mac, as you, with your agent, your logins and your approvals. Friends never make or run one.
+Sentinel watches so you don't have to. A **sentinel** is one watcher: it runs **when** something is due or happens, does a short list of **steps** (ask the agent, run a script, call a service, open a pull request, merge, notify, message), and leaves a **report**. Every day at seven, the agent reads what changed and writes a brief for your phone. When CI fails, the agent fixes it and opens a pull request. When Sentry sees a new error, the agent investigates, fixes it, and merges once the checks are green and you've tapped Merge. When a Stripe payment fails, a task appears. A sentinel is yours only: it runs on your Mac, as you, with your agent, your logins and your approvals. Friends never make or run one. It can also live on a factory you're in, and run there while your computer is off ([Factories](factory.md#sentinels-and-follow)).
 
 The window says **Sentinel** (the section) and **a sentinel** (one watcher). The code says `sentinel` too (`src/core/sentinel/`), with `Trigger`, `Step` and `Run`. "Rule", "automation" and "job" don't appear anywhere.
 
@@ -12,7 +12,7 @@ This document is the whole design: the section is one page (§10, BLG-300) with 
 
 ```
 Sentinel
-├── name, icon, project (or Your Mac)
+├── name, icon, and a project its steps work in unless they name their own (or none)
 ├── trigger      when it runs: a schedule, an event, by hand, or after another sentinel
 ├── steps[]      what it does, in order; each step sees the trigger and the steps before it
 ├── access       Look · Work · Ship
@@ -51,6 +51,14 @@ Times are the Mac's local time. The schedule's **sentence** (`scheduleSentence(t
 ### Steps (`Step`, `kind`)
 
 Each step has an `id`, a `name` the window shows ("Read what changed"), and its kind's fields. Steps run in order. A step's **output** is text: the agent's last message, a script's stdout, a service's response body. The run **stops** when a script exits non-zero, a service answers an error, the agent calls `sentinel_stop` ("nothing to do today"), or the time limit is reached. Stopping early with "nothing to do" is a normal outcome (`skipped`), not a failure. There is no branching in the list: the judgement lives in the agent's step ("if nothing changed, stop"), and in a script's exit code.
+
+**A step's project** (`in`: `{ name, origin? }`). A sentinel belongs to no single project. A step with no project of its own works in the sentinel's; one that names its own works there, so one run can read Stripe, change two repositories and open a pull request in each. The run keeps one worktree and one pull request per project (`works`), and a pull request or merge step goes on with its own project's (none named: the last one made). `worktreeId`, `pr` and `prHead` are the last one worked on: the merge that waits for you is always theirs. A step's project is kept by its origin and name, never by an id, so your other computers and a factory find the same one; where it isn't there, the step fails and says so.
+
+**Models and fallbacks** (`fallback.ts`). Each agent step names its own model, and up to five fallbacks in order. Codex can find the cause and Claude can fix it: any step uses what an earlier one said (`{{previous}}`, `{{steps.<name>}}`).
+- Each model is looked at right before it's used (`ready`): not set up, signed out, at its limit, or a local server that doesn't answer gives way to the next. One that goes away in the middle (overloaded, a dropped connection) hands over too, and the next one is told to look at what is there already.
+- A bad answer, the time limit and Stop never fall back.
+- The run's step says what did it (`ranWith`) and what couldn't, with why (`tried`).
+- When none can run, the run fails with each reason. A scheduled one tries again after 5, 15 and 45 minutes. It isn't a failure of the sentinel, so it doesn't count toward Pause After: a night without its model server doesn't leave it paused.
 
 | Kind | Window says | Fields | Phase |
 |---|---|---|---|
@@ -265,7 +273,15 @@ Built in, each `{ id, name, icon, line, sentinel: SentinelDraft, then? }` (`then
 
 A sentinel watches passively: on a schedule, on a hook, on a trigger. Most of what it brings back is worth seeing at a glance: a number and how it moved, a series, a table, an agent session's result, an API's answer. So **Sentinel itself has a dashboard**: one place under Sentinel where you pick up anything a run produced, fully arranged by you, or by the agent when you ask. There is no separate Dashboard section: the window says **Sentinel › Dashboard**; the code says `metric` and `dashboard`.
 
+### Two views (BLG-1763)
+
+**Sentinels do, dashboards show.** The page has one switch. **Sentinels**: what needs you, every sentinel (what's on, then what's paused; not by project, as one can work in several), what your team shares, and the latest results. **Dashboards**: tiles only. The sidebar lists the dashboards above the sentinels.
+
+The two meet in a sentinel's **Pipeline**: what starts it, then its steps from top to bottom on one line. Each row says the project it works in when it has its own, the model that does it, and the dashboards that show its output. **Show on…** puts a step on a dashboard, in the middle of the pipeline or at its end: what an agent, a script or a service said, or each number a Keep the numbers step keeps. The tile's ⋯ › **Open Its Step** leads back. Point at the line between two steps to add one there.
+
 ### One page (BLG-300; it was three tabs before)
+
+*How it was before the two views above; the parts not named there still hold.*
 
 The sidebar has one place, **Sentinel**, and it opens one page (`SentinelHome`). Kayra designed three tabs (Sentinels · Dashboard · Chat) and found them hard to follow: nothing tied them together, the list read like settings, and the asks to the agent ran in hidden chats whose approvals landed under Your Mac. So the page puts it all in one place, top to bottom:
 

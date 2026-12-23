@@ -4,13 +4,14 @@ import { RUN_STATE_INFO } from '@beluga/core/sentinel/model.js';
 import { shownChannel } from '@beluga/core/store.js';
 import { Icon } from '../components/Icon.js';
 import { Dot, IconButton } from '../components/ui.js';
+import { useActions } from '../lib/actions.js';
 import { useApp } from '../lib/beluga.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { runChatOf, sentinelRunGroups } from '../layout/places-model.js';
 import { Row } from '../layout/sidebar-parts.js';
 import { ago } from '../tasks/tasks-model.js';
 import { brokenWords, headlineOf, iconOf, nextText } from './sentinel-model.js';
-import { useSentinelActions } from './use-sentinel.js';
+import { useSentinelActions, useShownDashboard } from './use-sentinel.js';
 import x from './sentinel.module.css';
 
 /** Runs listed under an opened sentinel; the rest are on its page. */
@@ -39,9 +40,29 @@ export function SentinelSidebar() {
   if (!enabled) return <div className={x.sideNone}>Sentinel needs the Beluga app</div>;
   if (!groups.length) return <div className={x.sideNone}>No sentinels yet</div>;
   return (
-    <section aria-label="Sentinels and their runs" className={x.sideList}>
-      {groups.map((g) => (
-        <SentinelGroup key={g.sentinel.id} sentinel={g.sentinel} runs={g.runs} next={nextAt[g.sentinel.id]} />
+    <>
+      <DashboardRows />
+      <section aria-label="Sentinels and their runs" className={x.sideList}>
+        <div className={x.sideHead}>Sentinels</div>
+        {groups.map((g) => (
+          <SentinelGroup key={g.sentinel.id} sentinel={g.sentinel} runs={g.runs} next={nextAt[g.sentinel.id]} />
+        ))}
+      </section>
+    </>
+  );
+}
+
+/** Your dashboards, above the sentinels that feed them: a place of their own, not part of one. */
+function DashboardRows() {
+  const actions = useActions();
+  const dashboards = useApp((s) => s.sentinel.dashboards);
+  const shown = useShownDashboard();
+  if (!dashboards?.length) return null;
+  return (
+    <section aria-label="Dashboards" className={x.sideList}>
+      <div className={x.sideHead}>Dashboards</div>
+      {dashboards.map((d) => (
+        <Row key={d.id} icon={<Icon name="gauge" size={14} />} label={d.name} selected={shown === d.id} data-dashboard-row={d.id} onClick={() => actions.run({ type: 'view', view: { kind: 'dashboard', id: d.id } })} />
       ))}
     </section>
   );

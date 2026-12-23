@@ -23,6 +23,7 @@ import { ProjectIcon } from '../components/ProjectIcon.js';
 import { TINTS, setTintChoice, tintChoiceOf, useProjectTint } from './tint.js';
 import { SHOW_TILE } from '../lib/widget-links.js';
 import { useSentinelActions, useSentinelState } from './use-sentinel.js';
+import { goToStep, stepOfTile } from './step-parts.js';
 import n from './numbers.module.css';
 import { ASSISTANT_TITLE } from '@beluga/shared/assistant.js';
 import { keyPlatform } from '../lib/shortcuts-model.js';
@@ -80,8 +81,8 @@ function NoBoard({ onPick, children }: { onPick: (id: string) => void; children?
     openSheet({ kind: 'add_tile', dashboardId: d.id });
   };
   return (
-    <section className={n.glance} aria-label="At a glance">
-      <SectionHead title="At a glance" />
+    <section className={n.glance} aria-label="Dashboard">
+      <SectionHead title="Dashboard" />
       <button type="button" className={n.noBoard} onClick={() => void add()} data-testid="board-empty">
         <Icon name="plus" size={14} />
         <span>
@@ -129,30 +130,30 @@ function Page({ d, all, onPick, scope, children }: { d: Dashboard; all: readonly
   const save = (patch: Args<'dashboard.update'>[1]): void => void a.act(() => api.dashboard.update(d.id, patch));
   const sentinels = dashboardSentinels(d).filter((sid) => state.items.some((i) => i.id === sid && !i.paused));
   const copyMarkdown = (): void => void copyText(dashboardMarkdown(d, (tile) => tileWords(state, d, tile))).then(() => toast(client, `Copied ${d.name} as Markdown`, 'success'));
-  const newBoard = (): void => void a.act(() => api.dashboard.create(`Board ${all.length + 1}`)).then((x) => x && onPick(x.id));
+  const newBoard = (): void => void a.act(() => api.dashboard.create(`Dashboard ${all.length + 1}`)).then((x) => x && onPick(x.id));
   const more: ActionItem[] = [
     { label: 'Rename…', icon: 'pencil', onSelect: () => setRenaming(true) },
     { label: 'Copy as Markdown', icon: 'copy', onSelect: copyMarkdown },
     { label: 'Group by Project', icon: 'folder', checked: grouped, hint: 'Each project’s tiles under its name (drag tiles in the board as one)', onSelect: () => group(!grouped) },
-    { label: 'New Board', icon: 'plus', separate: true, onSelect: newBoard },
+    { label: 'New Dashboard', icon: 'plus', separate: true, onSelect: newBoard },
     {
-      label: 'Delete Board…',
+      label: 'Delete Dashboard…',
       danger: true,
       separate: true,
       onSelect: () =>
         openSheet({
           kind: 'confirm',
           title: `Delete “${d.name}”?`,
-          message: 'Its tiles go; the numbers stay with their sentinels, and other boards keep theirs.',
-          confirm: 'Delete Board',
+          message: 'Its tiles go; the numbers stay with their sentinels, and other dashboards keep theirs.',
+          confirm: 'Delete Dashboard',
           destructive: true,
           run: () => void a.act(() => api.dashboard.remove(d.id), `Deleted ${d.name}`),
         }),
     },
   ];
   return (
-    <section className={n.glance} data-dashboard={d.id} aria-label="At a glance">
-      <SectionHead title="At a glance">
+    <section className={n.glance} data-dashboard={d.id} aria-label="Dashboard">
+      <div className={n.sectionHead}>
         {renaming ? (
           <RenameTab
             name={d.name}
@@ -163,18 +164,19 @@ function Page({ d, all, onPick, scope, children }: { d: Dashboard; all: readonly
           />
         ) : (
           <PickMenu<string>
-            label="Boards"
+            label="Dashboards"
             choices={all.map((x) => ({ value: x.id, label: x.name, mark: <Icon name="gauge" size={13} />, hint: `${x.tiles.length} ${x.tiles.length === 1 ? 'tile' : 'tiles'}` }))}
             chosen={[d.id]}
             onPick={onPick}
-            actions={[{ label: 'New Board', icon: 'plus', onSelect: newBoard }]}
+            actions={[{ label: 'New Dashboard', icon: 'plus', onSelect: newBoard }]}
           >
-            <button type="button" className={n.headPick} aria-label={`Board: ${d.name}`} onDoubleClick={() => setRenaming(true)}>
+            <button type="button" className={n.dashName} aria-label={`Dashboard: ${d.name}`} onDoubleClick={() => setRenaming(true)}>
               {d.name}
               <Icon name="chevronDown" size={10} />
             </button>
           </PickMenu>
         )}
+        <span className={n.sectionRule} />
         <PickMenu<Compare> label="Compare every tile with" choices={COMPARE.map((c) => ({ value: c, label: COMPARE_WORDS[c] }))} chosen={[d.compare]} onPick={(compare) => save({ compare })}>
           <button type="button" className={n.headPick} aria-label={`Compare: ${COMPARE_WORDS[d.compare]}`}>
             {COMPARE_WORDS[d.compare]}
@@ -194,7 +196,7 @@ function Page({ d, all, onPick, scope, children }: { d: Dashboard; all: readonly
         <ActionsDropdown items={more}>
           <IconButton size="small" icon="more" label={`More for ${d.name}`} />
         </ActionsDropdown>
-      </SectionHead>
+      </div>
       <AskLine d={d} />
       {scope ? (
         <Grid d={d} state={state} projects={projects} tiles={d.tiles.filter((x) => x.kind !== 'divider' && inScope({ projectId: tileProject(state, x, projects)?.id }, scope) && tileProject(state, x, projects))} />
@@ -430,7 +432,7 @@ function Grid({ d, state, tiles: only, projects = [] }: { d: Dashboard; state: S
         </div>
       ) : null}
       {drag || only ? null : (
-        <button type="button" className={n.addCell} data-first={d.tiles.length ? undefined : ''} style={d.tiles.length && add ? ({ '--col': add.col + 1, '--row': add.row + 1 } as React.CSSProperties) : undefined} onClick={() => openSheet({ kind: 'add_tile', dashboardId: d.id })} aria-label="Add to the board">
+        <button type="button" className={n.addCell} data-first={d.tiles.length ? undefined : ''} style={d.tiles.length && add ? ({ '--col': add.col + 1, '--row': add.row + 1 } as React.CSSProperties) : undefined} onClick={() => openSheet({ kind: 'add_tile', dashboardId: d.id })} aria-label="Add a tile here">
           <Icon name="plus" size={14} />
           <span>{d.tiles.length ? 'Add' : 'Add a number, a chart or what your agent wrote'}</span>
         </button>
@@ -568,6 +570,9 @@ function TileCell({ d, tile, state, source, movable, place, onSize, onPointerDow
   const compare = tileCompare(d, tile);
   const update = (patch: Args<'dashboard.updateTile'>[2]): void => void a.act(() => api.dashboard.updateTile(d.id, tile.id, patch));
   const sentinelId = tile.metric?.sentinelId ?? tile.metrics?.[0]?.sentinelId ?? tile.sentinelId ?? tile.step?.sentinelId;
+  // The step it shows, in a pipeline you can change: the way back from a dashboard.
+  const feeder = state.items.find((i) => i.id === sentinelId);
+  const feeds = feeder && feeder.from?.mine !== false ? stepOfTile(tile, feeder) : undefined;
   const output = tile.kind === 'output' ? tileOutput(state, tile) : undefined;
   const menu: ActionItem[] = [
     { label: 'Rename…', icon: 'pencil', onSelect: () => onRename?.() },
@@ -583,7 +588,7 @@ function TileCell({ d, tile, state, source, movable, place, onSize, onPointerDow
           ...(tile.kind === 'output' ? [{ label: 'Show as', icon: 'eye' as const, onSelect: noop, submenu: OUTPUT_SHOWS.map((k) => ({ label: SHOW_WORDS[k], checked: (tile.show ?? 'auto') === k, onSelect: () => update({ show: k }) })) }] : []),
           ...(tile.kind === 'text' ? [{ label: 'Shows', icon: 'eye' as const, onSelect: noop, submenu: [{ label: 'Its last headline', checked: tile.text !== 'report', onSelect: () => update({ text: 'headline' }) }, { label: 'Its last report', checked: tile.text === 'report', onSelect: () => update({ text: 'report' }) }] }] : []),
           ...(output?.runId ? [{ label: 'Open the Run', icon: 'arrowRight' as const, separate: true, onSelect: () => a.openRun(output.runId) }] : []),
-          ...(sentinelId && cap.state !== 'gone' ? [{ label: 'Open Its Sentinel', icon: 'sentinel' as const, ...(output?.runId ? {} : { separate: true }), onSelect: () => a.open(sentinelId) }] : []),
+          ...(sentinelId && cap.state !== 'gone' ? [{ label: feeds ? `Open Its Step, “${feeds.name}”` : 'Open Its Sentinel', icon: 'sentinel' as const, ...(output?.runId ? {} : { separate: true }), onSelect: () => (feeds && goToStep(sentinelId, feeds.id), a.open(sentinelId)) }] : []),
         ]),
     // Desktop widgets are macOS's (WidgetKit): only a Mac offers them.
     ...(tile.kind === 'divider' || keyPlatform() !== 'mac'

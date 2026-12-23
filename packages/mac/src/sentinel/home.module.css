@@ -729,3 +729,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.worksIn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 3px;
+}
