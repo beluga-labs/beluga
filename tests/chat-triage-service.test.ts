@@ -12,7 +12,7 @@ import { normalizeBody } from '../src/core/plans/edit.js';
 import type { Plan } from '../src/core/plans/model.js';
 import { categoryOf } from '../src/core/triage/model.js';
 import { NO_SORTING, type Sorting } from '../src/shared/sorting.js';
-import { triageFacts } from '../src/core/triage/facts.js';
+import { mutedChat, triageFacts } from '../src/core/triage/facts.js';
 import { encodeFailure } from '../src/shared/run-failure.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import type { WorktreeEvent } from '../src/core/workspace-controller.js';
@@ -829,6 +829,7 @@ describe('on a factory, where members sort their chats differently', () => {
     let people: Map<string, readonly string[]>;
     let asker: string | undefined;
     let told: string[];
+    let hidden: string | undefined;
     const archived: string[] = [];
     const shared = (store: Store): TriageService => {
       const service = new TriageService({
@@ -842,7 +843,7 @@ describe('on a factory, where members sort their chats differently', () => {
         members: {
           ownerOf: (c) => owners[c],
           sortingOf: (c) => sorting[owners[c]!] ?? NO_SORTING,
-          guests: { people: () => people, sees: () => true, sortingFor: (peer) => (peer === 'cat' ? cats : NO_SORTING), asker: () => asker, turnOf: () => asker },
+          guests: { people: () => people, sees: (_peer, id) => id !== hidden, sortingFor: (peer) => (peer === 'cat' ? cats : NO_SORTING), asker: () => asker, turnOf: () => asker },
         },
       });
       services.push(service);
@@ -860,6 +861,7 @@ describe('on a factory, where members sort their chats differently', () => {
     beforeEach(() => {
       people = new Map([['w1', ['ann', 'cat']], ['w2', ['bob']]]);
       told = [];
+      hidden = undefined;
       archived.length = 0;
     });
 
@@ -904,6 +906,46 @@ describe('on a factory, where members sort their chats differently', () => {
       expect([told, seen(store, 'cat')?.snoozed !== undefined]).toEqual([[], true]);
       store.dispatch({ type: 'askers', askers: { cat: true } });
       expect([told, notices, seen(store, 'cat')?.snoozed]).toEqual([['cat woke'], [], undefined]);
+    });
+
+    it('the owner’s answer and mute leave their record alone, on a chat with a plan too; their own answer brings it back', () => {
+      const store = makeStore(false);
+      const service = shared(store);
+      as('cat', () => service.snooze(CH, NOW + HOUR));
+      const answer = (who: string): void => {
+        store.dispatch({ type: 'question_add', question: question(who) });
+        as(who, () => store.dispatch({ type: 'question_remove', qid: who }));
+      };
+      answer('ann');
+      expect(seen(store, 'cat')?.snoozed).toBeDefined();
+      answer('cat');
+      expect(seen(store, 'cat')?.snoozed).toBeUndefined();
+
+      store.dispatch({ type: 'plan_put', plan: { id: 'pl', home: CH, status: 'active', repos: [], body: normalizeBody({ title: 'P', summary: 's' } as never), createdAt: NOW, updatedAt: NOW } as never });
+      as('ann', () => service.mute(CH));
+      expect(['cat', 'ann'].map((who) => mutedChat(triageAsMember(store.getState(), who), CH))).toEqual([false, true]);
+    });
+
+    it('let in to a thread only, its merge settles it for them', () => {
+      const store = makeStore(false, [project(ws('w1', { thread: { parent: 'ws:w2' } } as never), ws('w2', { kind: 'chat' }))]);
+      people = new Map([['w1', ['bob', 'cat']], ['w2', ['bob']]]);
+      hidden = 'w2';
+      shared(store).syncGuests();
+      store.dispatch({ type: 'pr', id: 'w1', pr: { number: 7, state: 'MERGED', title: 't', url: 'https://x' } } as never);
+      expect(seen(store, 'cat')?.settled?.why).toBe('pr_merged');
+      expect(settled(store)).toEqual([]);
+    });
+
+    it('becoming the owner keeps how they sorted it', () => {
+      const store = makeStore(false);
+      const service = shared(store);
+      as('ann', () => service.settle(CH));
+      as('cat', () => service.snooze(CH, NOW + HOUR));
+      owners[CH] = 'cat';
+      service.syncGuests();
+      owners[CH] = 'ann';
+      expect(store.getState().triage[CH]).toMatchObject({ snoozed: { until: NOW + HOUR } });
+      expect(store.getState().triage[CH]?.settled).toBeUndefined();
     });
 
     it('losing the access ends their record; whoever was never let in has none', () => {

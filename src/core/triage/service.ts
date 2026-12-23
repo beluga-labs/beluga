@@ -231,13 +231,13 @@ export class TriageService {
       case 'approval_remove': {
         const gone = prev.approvals.find((a) => a.id === action.id);
         // One that ran out of time was never answered.
-        if (gone?.channel && !(gone.askedAt !== undefined && gone.timeoutMs !== undefined && gone.askedAt + gone.timeoutMs <= this.now())) this.applyIn(gone.channel, { kind: 'answer', at: this.now() });
+        if (gone?.channel && !(gone.askedAt !== undefined && gone.timeoutMs !== undefined && gone.askedAt + gone.timeoutMs <= this.now())) this.answered(gone.channel);
         this.settleWhatCan();
         return;
       }
       case 'question_remove': {
         const gone = prev.questions.find((q) => q.qid === action.qid);
-        if (gone?.channel && !action.unanswered) this.applyIn(gone.channel, { kind: 'answer', at: this.now() });
+        if (gone?.channel && !action.unanswered) this.answered(gone.channel);
         this.settleWhatCan();
         return;
       }
@@ -254,6 +254,16 @@ export class TriageService {
     }
   }
 
+  /** An answer brings the chat back for whoever gave it. To the other people sorting it, it's only news: what they put off stays. */
+  private answered(channel: string): void {
+    const at = this.now();
+    const by = this.deps.members?.guests?.asker();
+    for (const { who, key } of this.booksOf(channel)) {
+      const theirs = by === undefined ? who === undefined : by === (who ?? this.deps.members?.ownerOf(this.homeOf(key)));
+      if (who !== undefined || this.heard(key)) this.apply(key, { kind: theirs ? 'answer' : 'agent_text', at }, who);
+    }
+  }
+
   /** A merge into main here settles the chat, now or when it next can. A restored chat is back: un-settled, so it isn't archived again. */
   private onWorktree(event: WorktreeEvent): void {
     if (!this.on) return;
@@ -261,9 +271,11 @@ export class TriageService {
       this.archiving.delete(event.id);
       this.applyIn(`ws:${event.id}`, { kind: 'unsettle' });
     } else if (event.kind === 'merged') {
-      // A thread's merge is a step of its chat's work: the chat settles on its own.
-      if (rowHolders(this.state()).has(event.id)) return;
-      for (const { who, key } of this.booksOf(`ws:${event.id}`)) if (this.sortingIn(who, key).chatCategories && (who !== undefined || this.heard(key))) this.apply(key, { kind: 'merged_here' }, who);
+      // A thread's merge is a step of its chat's work: the chat settles on its own. For a member who sees only the thread, it's the whole work.
+      const thread = rowHolders(this.state()).has(event.id);
+      const books = this.booksOf(`ws:${event.id}`).filter((b) => !thread || b.key === `ws:${event.id}`);
+      if (!books.length) return;
+      for (const { who, key } of books) if (this.sortingIn(who, key).chatCategories && (who !== undefined || this.heard(key))) this.apply(key, { kind: 'merged_here' }, who);
       this.settleWhatCan();
     } else return;
     this.saveSoon();
@@ -275,10 +287,14 @@ export class TriageService {
     const now = this.now();
     this.lastAuto = now;
     for (const who of this.everyone()) {
-      const theirs = who === undefined ? undefined : this.state().guestTriage[who];
-      for (const { key, why, pr } of autoSettle(this.stateOf(who), now, (k) => this.sortingIn(who, k))) {
-        // Only the chats they were let in to.
-        if (who === undefined || theirs?.[key]) this.apply(key, { kind: 'settle', at: now, why, ...(pr !== undefined ? { pr } : {}) }, who);
+      const state = this.stateOf(who);
+      const keyOf = (channel: string): string | undefined => {
+        const key = triageKey(state, channel);
+        return who === undefined || !key ? key : this.guestBook(who, key, channel)?.key;
+      };
+      for (const { key, why, pr } of autoSettle(state, now, (k) => this.sortingIn(who, k), keyOf)) {
+        // Only the chats they were let in to, by the record that speaks for each.
+        if (who === undefined || keyOf(key) === key) this.apply(key, { kind: 'settle', at: now, why, ...(pr !== undefined ? { pr } : {}) }, who);
       }
     }
     this.archiveWhatCan(now);
@@ -428,7 +444,8 @@ export class TriageService {
     const state = this.state();
     const people = guests.people();
     if (!people.size) return;
-    const due = new Map<string, Set<string>>();
+    /** Each member's records, and whether each speaks for its chat now. */
+    const due = new Map<string, Map<string, boolean>>();
     for (const ws of state.projects.flatMap((p) => p.workspaces)) {
       const key = triageKey(state, `ws:${ws.id}`);
       if (!key) continue;
@@ -438,8 +455,11 @@ export class TriageService {
         // The owner of the chat a thread works for has the chat's own record.
         if (peer === owner) continue;
         // Their app can't see what this one works for: there it stands on its own.
-        const theirs = home === `ws:${ws.id}` || guests.sees(peer, home.slice(3)) ? key : `ws:${ws.id}`;
-        due.set(peer, (due.get(peer) ?? new Set()).add(theirs));
+        const seen = home === `ws:${ws.id}` || guests.sees(peer, home.slice(3));
+        // A plan's chat has a record beside the plan's (facts.ts muteKeys): without one of theirs, the owner's mute would be theirs.
+        const theirs = due.get(peer) ?? new Map<string, boolean>();
+        if (seen && !theirs.has(home)) theirs.set(home, false);
+        due.set(peer, theirs.set(seen ? key : `ws:${ws.id}`, true));
       }
     }
     for (const [member, records] of Object.entries(state.guestTriage)) {
@@ -447,12 +467,21 @@ export class TriageService {
         const home = this.homeOf(channel);
         const there = people.get(home.slice(3));
         // Not here (yet), or put away while they're still let in: kept, as an owner's is.
-        if (due.get(member)?.has(channel) || !there || (there.includes(member) && members.ownerOf(home) !== member)) continue;
+        const owns = members.ownerOf(home) === member;
+        if (due.get(member)?.has(channel) || !there || (there.includes(member) && !owns)) continue;
+        // It's theirs now: how they sorted it goes on, not how the owner before them did.
+        if (owns) this.deps.store.dispatch({ type: 'triage_set', channel, record: records[channel]! });
         this.deps.store.dispatch({ type: 'triage_set', channel, member });
       }
     }
     // Being let in is news: an idle rule counts from now.
-    for (const [member, keys] of due) for (const channel of keys) if (!state.guestTriage[member]?.[channel]) this.deps.store.dispatch({ type: 'triage_set', channel, member, record: { lastAt: this.now() } });
+    for (const [member, keys] of due) {
+      for (const [channel, speaks] of keys) {
+        const was = state.guestTriage[member]?.[channel];
+        if (was && (!speaks || was.lastAt !== undefined)) continue;
+        this.deps.store.dispatch({ type: 'triage_set', channel, member, record: { ...was, ...(speaks ? { lastAt: this.now() } : {}) } });
+      }
+    }
   }
 
   /** Whose records there are: the owners', and each member's who was let in somewhere. */
