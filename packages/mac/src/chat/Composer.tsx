@@ -1,6 +1,12 @@
+import { AnimatePresence, motion } from 'motion/react';
+import { useStill } from '../lib/use-still.js';
+import { noteTyped } from '../lib/note-typed.js';
+import { joinOnPaste } from '../factory/join/join-sheet.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { answersHere } from '../layout/split/pane-context.js';
 import { waitingNote } from '@beluga/core/friend-share-people.js';
 import { type AppState, type View, channelOf, peerName } from '@beluga/core/store.js';
+import { mutedChat } from '@beluga/core/triage/facts.js';
 import { localDirKey } from '@beluga/core/local-key.js';
 import { workspaceMentions } from '@beluga/core/mentions.js';
 import { composeState, queueIn } from '@beluga/ui/compose.js';
@@ -14,44 +20,57 @@ import { shareNameOf } from '@beluga/shared/share-names.js';
 import { secretIn } from '@beluga/shared/secret-text.js';
 import { steeredMessages } from '@beluga/shared/claude-notices.js';
 import { fallbackFor, runtimeHas, runtimeHere } from '@beluga/shared/runtime-fallbacks.js';
-import { defaultAgentOf } from '@beluga/protocol.js';
+import { type AgentRef, defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
+import { HereMark } from '../machines/HereMark.js';
+import { AskedStrip, useAskedPage } from '../machines/AskedBy.js';
+import { FactoryAwayHere } from '../factory/item/AwayStrip.js';
+import { RunsThereStrip } from '../machines/RunsThere.js';
 import { Kbd, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { recipientLabel, recipientPrefix, toast, useApi, useApp, useBeluga, useUi, useMachine, useScopedKey } from '../lib/beluga.js';
-import { makeAhead } from '../lib/make-ahead.js';
+import { fitHeight } from '../lib/fit-height.js';
+import { makeAhead, makeFailed } from '../lib/make-ahead.js';
 import { agentName, useAgentNameIn, useMyAgentName } from '../lib/agent-words.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
 import { getPrefs, usePrefs } from '../lib/prefs.js';
 import { sendsToTerminal } from '../lib/convo-mode.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { cmdReturn, returnName, thisComputer, upFirst, yourComputer } from '../lib/os-words.js';
-import { type DraftPick, ModelPicker, myRuntime } from './ModelPicker.js';
-import { effortIn } from '@beluga/shared/agent-picker.js';
+import type { DraftPick } from './ModelPicker.js';
+import { MovingModelPicker, NewWorkModelPicker } from './MovingModelPicker.js';
+import { HERE } from '../machines/runs-on-model.js';
+import { effortIn, placeAgent } from '@beluga/shared/agent-picker.js';
+import { localModelOf } from '@beluga/shared/agent-label.js';
 import { AutopilotChip, useAutopilot } from './AutopilotChip.js';
 import { BuildWithChip, useBuildWith } from './BuildWith.js';
 import { ContextMeter } from './ContextMeter.js';
 import { McpChip } from './McpChip.js';
 import { boxChats, plainWords } from './chat-box.js';
 import { taskByKey, taskKeysAsMentions } from '@beluga/shared/task-refs.js';
-import { RunsOnLabel, RunsOnPicker } from './RunsOn.js';
+import { RunsOnPicker, useRunsOn } from './RunsOn.js';
+import { FactoryWatchStrip, useFactoryWatchOnly } from '../factory/item/WatchStrip.js';
+import { useFactoryHere, useFactoryLocalModel, useFactoryPicked, useOwnerReadWhy, useRunsWithHere } from '../factory/item/use-factory-item.js';
 import { sendToComputer, useStartDeps } from '../machines/start-there.js';
 import { EDIT_ANSWER_EVENT } from './QuestionGroup.js';
 import { QueueTray } from './QueueTray.js';
 import { BtwCard, askBtw } from './BtwCard.js';
 import { expectClaude, launchFlight } from './flight.js';
 import { lastMineIn } from './starting-model.js';
-import { type WorktreeChoice, WorktreeDraft, baseOf, landsOnBase } from './WorktreeDraft.js';
+import { type WorktreeChoice, WorktreeDraft, baseOf, noteThenPick, thenOpts } from './WorktreeDraft.js';
 import { sendSteerNow, stopClaude } from '../lib/commands.js';
 import { useAttachments } from './use-attachments.js';
 import { useKeyPaste } from './KeyPasteCard.js';
 import { forgetHeld, heldFor, targetOf } from './key-paste-model.js';
 import { CommentCards } from './CommentCards.js';
+import { StarterLine, forgetStarters, startersPicked } from './StarterLine.js';
 import { useWaitingComments } from '../views/DiffComment.js';
 import { takeComments, withComments } from '../views/diff-comments.js';
 import { MentionHighlighter } from './MentionHighlighter.js';
 import { useSuggestions } from './Suggestions.js';
 import { useChatMentions, useMentionWorld, worktreeOf } from './Mention.js';
+import { taggableProjects } from './mentions.js';
+import { offeredPlaces } from '../machines/use-place-tags.js';
 import { useSkills } from './use-skills.js';
 import { BELUGA_COMMAND_NAMES } from './command-chip.js';
 import { caretAfterDraw, useDraftChips } from './draft-chips.js';
@@ -80,6 +99,8 @@ import { answerSend, answeringIn, sendAction, sendsUrgent, steerBlockNote } from
 import { useSteerBlock } from './use-steer.js';
 
 import { scopedKey } from '../machines/pane-model.js';
+import { useWorktreeSwitch } from '../machines/switch-on-send.js';
+import { PlaceChip } from './PlaceChip.js';
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -91,6 +112,22 @@ const draftKeyOf = (view: View): string => (view.kind === 'draft' ? `new-chat:${
 
 /** What you left unsent in each chat and on each new chat or new worktree page (kept while the app runs, like the network's chats). */
 const drafts = new Map<string, string>();
+/**
+ * What was in box `key` was sent, and the page changes in this same moment (the new work's own page, or
+ * its start on another computer): no render comes in between to forget its words, so they go now.
+ * `buffer`: what the window's box holds, kept if you typed on since. Another box on screen: already kept.
+ */
+function forgetSent(key: string, buffer: string): void {
+  if (boxOf !== key) return;
+  if (buffer.trim()) drafts.set(key, buffer);
+  else drafts.delete(key);
+}
+/**
+ * Where you were typing when a box went while you wrote in it, by its key. The same chat's box can
+ * be drawn again under you (a worktree's "Making…" page gives way to its conversation): the new box
+ * takes your caret on, instead of starting at the first character.
+ */
+const carets = new Map<string, { readonly start: number; readonly end: number }>();
 /** The branch and name picked on each project's new worktree page, kept with its words. */
 const worktreeChoices = new Map<string, WorktreeChoice>();
 /**
@@ -110,10 +147,21 @@ function withoutPick(choice: WorktreeChoice): WorktreeChoice {
 /** Whose words are in the box now (the window keeps one box's words, `buffer`, for the chat on screen). */
 let boxOf: string | undefined;
 
-/** The words in the box, before you start typing: what it does here. */
-function placeholderOf(state: AppState, ui: { pending?: { kind: string; projectId: string; peerId?: string } }): string {
-  const agent = agentName(defaultAgentOf(state.self));
+/** An agent as the chat names it: a local model by its picker row ("Lucebox · Qwen3.8 Flash Next"), else its name. */
+function localRowName(state: Pick<AppState, 'runtimes'>, ref: AgentRef): string {
+  const row = localModelOf(ref) ? state.runtimes.flatMap((r) => r.models ?? []).find((m) => m.value === ref.model) : undefined;
+  return row?.label ?? agentName(ref);
+}
+
+/**
+ * The words in the box, before you start typing: what it does here. `runs`: the agent that runs here
+ * when the place says another (a factory's Runs With on a local model names that model).
+ */
+function placeholderOf(state: AppState, ui: { pending?: { kind: string; projectId: string; peerId?: string } }, runs?: string): string {
+  const agent = runs ?? agentName(defaultAgentOf(state.self));
   const q = state.questions[0];
+  // Its card may be only a chip (AskGate.tsx): nothing "above" to pick from.
+  if (q && q.channel === channelOf(state.view) && (state.prefs.notify.askCard === false || mutedChat(state, q.channel))) return q.question.kind === 'plan' ? 'Say what to change in the plan waiting for you' : 'Type your own answer to the question waiting for you';
   if (q && q.channel === channelOf(state.view)) return q.question.kind === 'plan' ? 'Say what to change in the plan, or approve it above' : 'Type your own answer, or pick an option above';
   const p = ui.pending;
   if (p?.kind === 'peer_run') return `A command to run on ${peerName(state, p.peerId ?? '')}'s computer`;
@@ -135,8 +183,8 @@ function placeholderOf(state: AppState, ui: { pending?: { kind: string; projectI
     if (ws?.turn && ws.turnAt !== 'holding') return 'Write to it: its agent reads this when it gets the main folder…';
     if (ws?.turn) return 'Ask for a change…';
     if (ws?.askOnly) return `Ask about ${state.projects.find((x) => x.root && x.workspaces.includes(ws))?.name ?? 'this project'}…`;
-    // The worktree's own agent (a Codex worktree says Codex), else yours.
-    return `Tell ${ws?.agent ? agentName(ws.agent) : agent} what to do in ${ws?.name ?? 'this workspace'}`;
+    // The worktree's own agent with its model (a Codex worktree says Codex, a local model its name), else yours.
+    return `Tell ${runs ?? (ws ? localRowName(state, placeAgent(ws, defaultAgentOf(state.self))) : agent)} what to do in ${ws?.name ?? 'this workspace'}`;
   }
   if (v.kind === 'shared') {
     const w = state.shared.find((x) => x.id === v.id);
@@ -163,11 +211,11 @@ function RunOnChip({ wsId, ownerName, value, onChange }: { wsId: string; ownerNa
       align="start"
       items={[
         { label: `${ownerName}’s computer`, hint: 'Their agent, in their worktree', icon: 'people', checked: value === 'owner', onSelect: () => pick('owner') },
-        { label: upFirst(thisComputer()), hint: 'Your agent, in your copy, on the same branch', icon: 'laptop', checked: value === 'here', onSelect: () => pick('here') },
+        { label: upFirst(thisComputer()), hint: 'Your agent, in your copy, on the same branch', mark: <HereMark size={13} />, checked: value === 'here', onSelect: () => pick('here') },
       ]}
     >
       <button type="button" className={cx(s.chip, value === 'here' && s.chipOn)} aria-label={`Runs on ${value === 'here' ? thisComputer() : `${ownerName}’s computer`}`}>
-        <Icon name={value === 'here' ? 'laptop' : 'people'} size={12} />
+        {value === 'here' ? <HereMark size={12} /> : <Icon name="people" size={12} />}
         {value === 'here' ? upFirst(thisComputer()) : `${ownerName}’s computer`}
         <Icon name="chevronDown" size={9} />
       </button>
@@ -182,13 +230,24 @@ function sameComposer<T extends { readonly compose: object }>(a: T, b: T): boole
   return sameFields(ra, rb) && sameDeep(ca, cb);
 }
 
+/** Work another device asked for is watch-only here: its strip takes the box's place (machines/AskedBy.tsx, BLG-1342). */
 export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
-  const { ui, client } = useBeluga();
+  const asked = useAskedPage();
+  // Someone else's item on a factory you may only see (BLG-1529): watch-only, with Knock.
+  const watchOnly = useFactoryWatchOnly();
+  if (watchOnly) return <div className={s.wrap}><FactoryWatchStrip /></div>;
+  return asked ? <div className={s.wrap}><AskedStrip id={asked.id} by={asked.by} /></div> : <ComposerBox autoFocus={autoFocus} />;
+}
+
+function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
+  const { ui, client, home } = useBeluga();
   const api = useApi();
   const actions = useActions();
   const prefs = usePrefs();
   const buffer = useUi((u) => u.buffer);
   const pending = useUi((u) => u.pending);
+  // On a factory whose Runs With is a local model: the box names that model, not Claude.
+  const factoryModel = useFactoryLocalModel();
   const agent = useMyAgentName();
   // Only what the box reads (and what it works out from the rest), so it isn't drawn again for
   // events that change none of it. Worked out on each render too, so the words you type count.
@@ -210,7 +269,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       compose: composeState(full, ui.get(), full.selfId, channelOf(full.view), full.view.kind === 'shared'),
       waiting: full.view.kind === 'shared' ? waitingNote(full, full.view.id) : undefined,
       project: projectOfView(full),
-      placeholder: placeholderOf(full, pending ? { pending } : {}),
+      placeholder: placeholderOf(full, pending ? { pending } : {}, factoryModel),
       answering: answeringIn(full.questions, channelOf(full.view)),
     }),
     sameComposer,
@@ -253,6 +312,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   // A plan or a question waiting above the box: what you type answers it (the turn is waiting on you, not working).
   const answering = state.answering;
   // During a turn, the preference selects the main action. The secondary action uses the other choice.
+  const still = useStill();
   const queueing = compose.busy && !answering && (compose.typing || !buffer.trim());
   // Plan First and agents that can't steer queue with either key (a plan message would stop the turn).
   const steerBlock = useSteerBlock(channel);
@@ -270,6 +330,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const buildWith = useBuildWith(channel);
   // Plan with Tasks: this conversation is a plan's home (milestones and tasks, approved onto the board).
   const homePlan = planForHome(state.plans, channel);
+  // A finished plan doesn't hold the conversation: Advanced Planning there makes a new plan (as the daemon does).
+  const livePlan = homePlan && homePlan.status !== 'done' ? homePlan : undefined;
   // Beside its Plan tab, the plan (and the way to its page) is already on screen.
   const planBeside = usePlanBeside();
   // Picked but nothing sent yet: only the box knows. The plan is made with the first message, so
@@ -277,17 +339,22 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   // A new worktree's page is picked for by its project (new chats and worktrees all share "draft"):
   // its worktree starts as the plan's home.
   const newWorktree = state.view.kind === 'draft_worktree';
-  const tasksKey = newWorktree ? boxKey : scopedKey(machine, channel);
+  // A new chat's page too: its first message starts the chat as the plan's home.
+  const newChatProject = state.view.kind === 'draft' ? state.view.projectId : undefined;
+  const tasksKey = newWorktree || newChatProject ? boxKey : scopedKey(machine, channel);
   const [, redraw] = useState(0);
   // In a chat with no project, with Chat plans on (its plan's tasks say where they run).
-  const canPlanTasks = state.plans.enabled && (newWorktree || (channel.startsWith('ws:') && state.projects.some((p) => (p.root || state.prefs.chatPlans) && p.workspaces.some((w) => `ws:${w.id}` === channel && (p.root || !w.thread)))));
+  const plansIn = (p: { readonly root?: string }): boolean => Boolean(p.root) || state.prefs.chatPlans;
+  const canPlanTasks = state.plans.enabled && (newWorktree
+    || (newChatProject !== undefined && state.projects.some((p) => p.id === newChatProject && plansIn(p)))
+    || (channel.startsWith('ws:') && state.projects.some((p) => plansIn(p) && p.workspaces.some((w) => `ws:${w.id}` === channel && (p.root || !w.thread)))));
   // A new worktree's page starts as Settings says; a pick there is for that worktree alone.
-  const armed = !homePlan && (tasksPicked.get(tasksKey) ?? (newWorktree && canPlanTasks && state.prefs.startMode === 'tasks'));
+  const armed = !livePlan && (tasksPicked.get(tasksKey) ?? ((newWorktree || newChatProject !== undefined) && canPlanTasks && state.prefs.startMode === 'tasks'));
   // Sent in Advanced Planning, its plan not here yet: the box stays in Advanced Planning (never Act for a moment).
-  const planComing = !homePlan && plansComing.waiting(tasksKey);
+  const planComing = !livePlan && plansComing.waiting(tasksKey);
   useEffect(() => {
-    if (homePlan) plansComing.settle(tasksKey);
-  }, [homePlan, tasksKey]);
+    if (livePlan) plansComing.settle(tasksKey);
+  }, [livePlan, tasksKey]);
   const arm = (on: boolean): void => {
     plansComing.settle(tasksKey);
     if (on === armed) return redraw((n) => n + 1);
@@ -311,7 +378,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const leave = (): void => {
       if ((next === 'plan') !== plan) void api.session.setPlanMode(channel, next === 'plan');
     };
-    arm(next === 'tasks' && !homePlan);
+    arm(next === 'tasks' && !livePlan);
     // Leaving a draft plan: an empty one just goes; one with something in it is thrown away only if you say so.
     // (Plan mode waits for it to go: a plan's own conversation has none.)
     if (next !== 'tasks' && drafting && homePlan) {
@@ -342,9 +409,31 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   // New work (a new chat or worktree): Runs on picks where it goes.
   const newWork = state.view.kind === 'draft_worktree' || state.view.kind === 'draft' ? { project: state.view.projectId === 'chats' ? undefined : state.view.projectId, folder: state.view.kind === 'draft' ? state.view.dir || undefined : undefined } : undefined;
   const startDeps = useStartDeps();
+  // New work Runs on sends to a factory: its Runs With too (BLG-1544).
+  const newRunsOn = useRunsOn(newWork?.project);
+  const pickedFactory = useFactoryPicked(newWork ? newRunsOn.value : undefined);
+  const runsWithHere = useRunsWithHere(pickedFactory);
+  // On a factory (BLG-1589): the model selector picks the account too.
+  const factoryHere = useFactoryHere() ?? pickedFactory;
+  // Starter prompts (BLG-1510): a new chat's or worktree's first message carries its place's (a project's by name, or Chats').
+  const starterPlace = newWork && !shared ? { project: newWork.project ? state.projects.find((p) => p.id === newWork.project && p.root)?.name : undefined } : undefined;
+  /** The starter prompts left on in the box, by id; the box forgets its picks once they went. */
+  const takeStarters = (): { starters?: string[] } => {
+    if (!starterPlace) return {};
+    const starters = startersPicked(boxKey, client.store.getState().prefs.starters, starterPlace);
+    forgetStarters(boxKey);
+    return { starters };
+  };
+  // A started worktree's Runs on (BLG-1413): a pick there moves it with your next message.
+  const viewWsId = state.view.kind === 'workspace' ? state.view.id : undefined;
+  const startedWs = useMemo(() => (viewWsId ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === viewWsId) : undefined), [state.projects, viewWsId]);
+  const switching = useWorktreeSwitch(shared ? undefined : startedWs);
   const choiceKey = draftProject ? scopedKey(machine, draftProject) : undefined;
   const [worktree, setWorktreeState] = useState<WorktreeChoice>(() => (choiceKey && worktreeChoices.get(choiceKey)) || { name: '' });
   useEffect(() => setWorktreeState((choiceKey && worktreeChoices.get(choiceKey)) || { name: '' }), [choiceKey]);
+  useEffect(() => {
+    if (draftProject) noteThenPick(draftProject, worktree.land);
+  }, [draftProject, worktree.land]);
   const setWorktree = (choice: WorktreeChoice): void => {
     if (choiceKey) worktreeChoices.set(choiceKey, choice);
     setWorktreeState(choice);
@@ -366,9 +455,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const canScheduleHere = useApp((st) => canSchedule(channel, Boolean(shared), st.assistant.chats));
   const [asideIn, setAsideIn] = useState<string | undefined>(undefined);
   const aside = canBtw && asideIn === channel;
-  // A message that starts with a time: a card offers to schedule it (BLG-1267). Only an ordinary one in a chat.
-  const offerTime = !aside && !pending && !draftProject && state.view.kind !== 'draft' && !buffer.trimStart().startsWith('/');
-  const sched = useScheduleMode({ channel, can: canScheduleHere, offer: offerTime, words: () => ui.get().buffer, clear: () => ui.patch({ buffer: '', cursor: 0 }) });
+  const sched = useScheduleMode({ channel, can: canScheduleHere, words: () => ui.get().buffer, clear: () => ui.patch({ buffer: '', cursor: 0 }) });
   // Who builds a plan made here: only while planning, and only with someone else to pick (BLG-1023).
   const builds = channel.startsWith('ws:') && mode !== 'act' && !sched.on && buildWith.show;
   const btwOpen = useApp((st) => Boolean(st.btw?.[channel]));
@@ -379,7 +466,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   const typedTo = typeof caret === 'number' ? buffer.slice(0, caret) : buffer;
   // "@src/au" in a worktree: its folders and files (loaded as you type into a folder).
   const wsId = worktreeOf(channel);
-  const atDir = wsId ? mentionDir(typedTo) : undefined;
+  const noFiles = useOwnerReadWhy('files.loadDir', wsId);
+  const atDir = wsId && !noFiles ? mentionDir(typedTo) : undefined;
   useEffect(() => {
     if (wsId && atDir !== undefined) void api.files.loadDir({ owner: state.selfId, share: shareNameOf(wsId), path: atDir });
   }, [wsId, atDir, state.selfId]);
@@ -406,10 +494,9 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       : { hint: `ask your agent: it reads ${ownerName}’s worktree from here`, owner: { name: ownerName, hint: `ask ${ownerName}’s agent, in their worktree` } };
   // Suggestions as you type: commands, people and Claudes, workspaces, folders, tasks.
   // An API key pasted here (BLG-965): a card offers to keep it in Beluga, the message saying $NAME instead.
-  const newChatIn = state.view.kind === 'draft' ? state.projects.find((p) => p.id === (state.view as { projectId: string }).projectId) : undefined;
   const keyTarget = targetOf(channel, {
     ...(draftProject ? { draftProject } : {}),
-    ...(state.view.kind === 'draft' ? { newChatProject: { id: state.view.projectId, name: newChatIn?.name ?? 'the project', root: newChatIn?.root ?? '' } } : {}),
+    ...(state.view.kind === 'draft' ? { newChatProject: { id: state.view.projectId } } : {}),
     worktree: state.projects.some((p) => p.workspaces.some((w) => `ws:${w.id}` === channel && w.kind === 'worktree')),
   });
   // `resend`: Send pressed while a paste was still being looked at, and it held no key.
@@ -432,9 +519,10 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
             // In the room: each agent by name, with its mark ("@codex", "@bob:codex", BLG-520).
             ...(state.view.kind === 'room' ? { agentTags: roomAgentTags(state.peers, state.selfId, runtimes) } : {}),
             friends: state.friends,
-            projects: state.projects.filter((p) => p.root),
+            projects: taggableProjects(state.projects, factoryHere ? home.store.getState().projects : []),
             ...(wsId ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${shareNameOf(wsId)}/${dir}`] } : {}),
             ...(mentionWorld.tasks ? { tasks: mentionWorld.tasks } : {}),
+            ...(mentionWorld.places ? { places: offeredPlaces(mentionWorld.places, machine) } : {}),
             chats,
             skills,
             skillsOn,
@@ -443,7 +531,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
             // This chat's keys first (BLG-965): "@" puts `$NAME` in the words, a chip.
             ...(keys.chatKeys.length ? { keys: keys.chatKeys } : {}),
           })),
-    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint],
+    [keys.chatKeys, buffer, caret, state.peers, state.selfId, state.dirCache, state.view.kind, state.projects, state.friends, wsId, mentionWorld.tasks, mentionWorld.places, machine, chats, skills, skillsOn, canBtw, canScheduleHere, runtimes, claudeHere?.hint, factoryHere, home],
   );
   const sug = useSuggestions(suggestions, buffer, (picked) => accept(picked));
 
@@ -462,8 +550,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = '0px';
-    el.style.height = `${Math.min(el.scrollHeight, 12 * 20 + 16)}px`;
+    fitHeight(el, 12 * 20 + 16);
   }, [buffer]);
   // Each chat keeps its own unsent words: going to another puts its words in the box, never these.
   useLayoutEffect(() => {
@@ -488,12 +575,38 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     else drafts.delete(boxKey);
   }, [boxKey, buffer]);
   useEffect(() => {
-    const focus = (): void => ref.current?.focus();
+    // Chats side by side: only the focused one's box takes the keyboard (layout/split/pane-context.ts).
+    const focus = (): void => {
+      if (answersHere(ref.current)) ref.current?.focus();
+    };
     document.addEventListener('beluga:focus-composer', focus);
     return () => document.removeEventListener('beluga:focus-composer', focus);
   }, []);
+  // A box drawn again while you typed in it (a PR's worktree made under you) keeps your caret and focus.
+  const keyNow = useRef(boxKey);
+  keyNow.current = boxKey;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const was = carets.get(keyNow.current);
+    carets.delete(keyNow.current);
+    if (el && was && was.end <= el.value.length) {
+      el.focus();
+      el.setSelectionRange(was.start, was.end);
+    }
+    return () => {
+      if (el && document.activeElement === el) carets.set(keyNow.current, { start: el.selectionStart, end: el.selectionEnd });
+    };
+  }, []);
+  // Chats side by side: only a chat new to the focused pane takes the keyboard, never one just
+  // focused by a click (that click may be selecting words in it) nor one beside it.
+  const shownView = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (autoFocus) ref.current?.focus();
+    const key = JSON.stringify(state.view);
+    const again = shownView.current === key;
+    shownView.current = key;
+    if (!autoFocus || !answersHere(ref.current)) return;
+    if (again && ref.current?.closest('[data-chat-pane]')) return;
+    ref.current?.focus();
   }, [state.view, autoFocus]);
 
   /** The message you were just warned holds a secret. */
@@ -518,37 +631,36 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const terminal = Boolean(text.trim()) && sendsToTerminal(client.store.getState(), getPrefs(), 'draft', worktree.agent?.runtime);
     // Started in the mode the picker shows (Act, Plan First or Plan with Tasks).
     const mode = worktreeMode({ terminal, plan: client.store.getState().planMode.draft === true, tasks: armed });
-    // Straight to main (BLG-973): picked here, else as last time in this project.
-    const land = landsOnBase(worktree, projectId) ? { land: true } : {};
+    // Straight to main (BLG-973): picked here, else the project's When done default, else Settings'.
+    const land = thenOpts(worktree.land, client.store.getState().projects.find((p) => p.id === projectId), client.store.getState().prefs.whenDone);
     // Based on: picked here, else as last time in this project (BLG-1034).
     const base = baseOf(worktree, projectId);
     // Its own model and effort, picked on its page (unset: Settings').
-    const own = { ...(worktree.model ? { model: worktree.model } : {}), ...(worktree.effort ? { effort: worktree.effort } : {}) };
+    const own = { ...(worktree.model ? { model: worktree.model } : {}), ...(worktree.effort ? { effort: worktree.effort } : {}), ...runsWithHere() };
     // Instant or full copy (BLG-1051): only when picked here; else the project's setting, on whichever computer makes it.
     const opts = { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...own, ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}) };
     // Runs on one of your computers (BLG-788): made there, in the same project, and opened at once.
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay in the box.
-    const sent = sendToComputer(startDeps, projectId, worktree.agent?.runtime ?? myRuntime(client.store.getState().prefs), { kind: 'worktree', text, opts });
+    const sent = sendToComputer(startDeps, projectId, worktree.agent?.runtime, { kind: 'worktree', text, opts });
     if (sent === 'held') return keepWords(text);
     // Its words left the box when it was sent; its branch and name go with them.
     worktreeChoices.delete(scopedKey(machine, projectId));
     setWorktreeState({ name: '' });
     disarm();
+    forgetSent(boxKey, ui.get().buffer);
     if (sent === 'sent') return;
     // Its row and "Making…" page show at once (BLG-942), whatever the daemon is busy with; a failure takes them away again.
-    // The draft's words went with it: forgotten now, as the page changes in this same moment (no render in between to do it).
-    drafts.delete(boxKey);
-    const ahead = makeAhead(client, projectId, name || text || 'worktree', { ...(base ? { base } : {}), asked: text });
+    const ahead = makeAhead(client, projectId, name || text || 'worktree', { ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), asked: text });
     // Started in Advanced Planning: its page shows that from the start, before the daemon has made its plan.
     const comingKey = ahead && mode.tasks ? scopedKey(machine, `ws:${ahead.id}`) : undefined;
     if (comingKey) plansComing.expect(comingKey);
     // Keys pasted into this message and kept (BLG-965) are the worktree's own before it starts (held until it's made).
     const vars = heldFor(boxKey, text);
-    void api.workspaces.startWorktree(projectId, text, { ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...own, ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}), ...(ahead ? { id: ahead.id } : {}), ...(vars.length ? { vars } : {}) }).then(() => forgetHeld(boxKey), (err: unknown) => {
+    void api.workspaces.startWorktree(projectId, text, { ...takeStarters(), ...(base ? { base } : {}), ...(name ? { name } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...own, ...mode, ...land, ...(worktree.copy ? { copy: worktree.copy } : {}), ...(ahead ? { id: ahead.id } : {}), ...(vars.length ? { vars } : {}) }).then(() => forgetHeld(boxKey), (err: unknown) => {
       if (comingKey) plansComing.settle(comingKey);
       ahead?.drop();
       keepWords(text);
-      toast(client, `Couldn't create the worktree: ${errorText(err)}`, 'error');
+      makeFailed(err);
     });
   };
   /**
@@ -559,11 +671,13 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const st = client.store.getState();
     const planning = armed ? { mode: 'tasks' as const } : st.planMode.draft === true ? { mode: 'plan' as const } : {};
     const base = baseOf(worktree, projectId);
+    // The When done this box shows goes with it (the board's default would stand in otherwise).
+    const land = thenOpts(worktree.land, st.projects.find((p) => p.id === projectId), st.prefs.whenDone);
     worktreeChoices.delete(scopedKey(machine, projectId));
     setWorktreeState({ name: '' });
     disarm();
-    drafts.delete(boxKey);
-    void api.board.start(task, { claude: true, ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...planning, ...(text.trim() ? { note: text } : {}) }).catch((err: unknown) => {
+    forgetSent(boxKey, ui.get().buffer);
+    void api.board.start(task, { claude: true, ...takeStarters(), ...(base ? { base } : {}), ...(worktree.agent ? { agent: worktree.agent } : {}), ...planning, ...land, ...(text.trim() ? { note: text } : {}) }).catch((err: unknown) => {
       keepWords(text);
       setWorktree({ ...worktree, task });
       toast(client, `Couldn't start ${task}: ${errorText(err)}`, 'error');
@@ -585,32 +699,44 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const scheduled = canScheduleHere ? scheduleCommand(text) : undefined;
     if (scheduled !== undefined) return scheduleWith(scheduled);
     if (draftProject && !text.startsWith('/')) return createWorktree(draftProject, text);
+    // Runs on picked another computer: it moves there first, and this message goes to its agent there.
+    if (switching && !text.startsWith('/') && switching.send(text, keepWords)) return;
     // A new chat (in a project, outside one, or in a folder), Runs on one of your computers (BLG-788,
     // BLG-841): started there; held, never here instead, when the computer named can't take it.
     const v = client.store.getState().view;
     let pick: NewPick | undefined;
+    // Keys kept in a new chat's box (BLG-1737) are the chat's own: its first run has them.
+    const vars = v.kind === 'draft' ? heldFor(boxKey, text) : [];
+    if (vars.length) pick = { vars };
+    if (vars.length && text.startsWith('/')) forgetHeld(boxKey);
     if (v.kind === 'draft' && !text.startsWith('/')) {
       // Its agent, model and effort were this chat's alone (#686): the next new chat starts as Settings says.
       // On another computer (Runs on), they and the Plan mode go along: it starts there as it would here.
       const own = chatPicks.get(boxKey) ?? {};
-      const picked: NewPick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}) };
+      const picked: NewPick = { ...(own.agent ? { agent: own.agent } : {}), ...(own.model ? { model: own.model } : {}), ...(own.effort ? { effort: own.effort } : {}), ...runsWithHere(), ...(vars.length ? { vars } : {}) };
       const plan = client.store.getState().planMode.draft === true;
-      const sent = sendToComputer(startDeps, v.projectId, own.agent?.runtime ?? myRuntime(client.store.getState().prefs), { kind: 'chat', text, pick: { ...picked, ...(plan ? { plan } : {}) } }, v.dir || undefined);
+      // Advanced Planning: the chat starts as the plan's home (a computer on an older Beluga plans first instead).
+      const tasks = armed && canPlanTasks;
+      const sent = sendToComputer(startDeps, v.projectId, own.agent?.runtime, { kind: 'chat', text, pick: { ...picked, ...(plan || tasks ? { plan: true } : {}), ...(tasks ? { tasks } : {}) } }, v.dir || undefined);
       if (sent === 'held') return keepWords(text);
       chatPicks.delete(boxKey);
+      if (tasks) disarm();
+      forgetSent(boxKey, ui.get().buffer);
+      forgetHeld(boxKey);
       if (sent === 'sent') return;
-      pick = picked;
+      // Here: with the starter prompts left on in the box (another computer sends its own).
+      pick = { ...picked, ...takeStarters(), ...(tasks ? { tasks } : {}) };
     }
     if (to && !text.startsWith('/')) {
       ui.patch({ to: undefined });
       return actions.submit(`${recipientPrefix(to)}${text}`, urgent, pick);
     }
     // Plan with Tasks, first message: the plan is made now, and this is what Claude plans from.
-    if (armed && !text.startsWith('/')) {
+    if (armed && v.kind !== 'draft' && !text.startsWith('/')) {
       // The picker stays on Advanced Planning while the plan is made and reaches the app.
       plansComing.expect(tasksKey);
       api.plans.here(channel).then(
-        () => (disarm(), actions.submit(text, urgent)),
+        () => (disarm(), actions.submit(text, urgent, pick)),
         (err: unknown) => {
           plansComing.settle(tasksKey);
           redraw((n) => n + 1);
@@ -717,7 +843,10 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
         .saved(images)
         .then((real) => api.attachments.expand(text, channel, [...real], [...shown]))
         .then(
-        (expanded) => deliver(expanded, urgent),
+        (expanded) => {
+          noteTyped(home, typed, expanded);
+          deliver(expanded, urgent);
+        },
         (err: unknown) => {
           // Put the message and its images back so nothing is lost.
           if (!ui.get().buffer) ui.patch({ buffer: typed, cursor: typed.length });
@@ -727,6 +856,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       );
       return;
     }
+    noteTyped(home, typed, text);
     deliver(text, urgent);
   };
   // The latest Send, for one held while a paste was looked at (see useKeyPaste).
@@ -789,6 +919,12 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     const modKey = e.metaKey || e.ctrlKey;
     if (sug.onKeyDown(e)) return;
     if (att.onRefKey(e)) return;
+    // A message that starts with a time: Tab makes it a schedule, esc hides the offer (BLG-1376).
+    if (e.key === 'Tab' && !e.shiftKey && !modKey && !aside && !pending && sched.take()) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape' && !aside && !pending && sched.decline()) return;
     // Backspace in an empty side question: back to an ordinary message.
     if (aside && e.key === 'Backspace' && !buffer) {
       e.preventDefault();
@@ -802,8 +938,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
       return;
     }
     if (e.key === 'Escape') {
-      if (sched.offering) sched.keepWords();
-      else if (sched.on) sched.leave();
+      // A schedule: esc gives back the time words that are its When, or with none, leaves it.
+      if (sched.on) sched.escape();
       else if (aside) setAsideIn(undefined);
       else if (pending) ui.patch({ pending: undefined, buffer: '' });
       else if (to) ui.patch({ to: undefined });
@@ -856,10 +992,11 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
     <div className={s.wrap}>
       {att.dropTarget}
       {sug.list}
+      <FactoryAwayHere />
+      <RunsThereStrip />
       {canBtw ? <BtwCard channel={channel} /> : null}
       <QueueTray queue={queue} selfName={state.self?.name ?? ''} onEdit={(prompt) => void editQueued(prompt)} />
       {keys.card}
-      {keys.asking ? null : sched.card}
       <div
         ref={boxRef}
         style={effects ? (fireVars(prefs.maxFire) as React.CSSProperties) : undefined}
@@ -904,8 +1041,8 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
               {buildWith.builder ? `; then ${agentName(buildWith.builder)} builds it` : ''}
             </span>
             <span className={s.flex} />
-            {mode === 'tasks' && homePlan ? planBeside ? null : (
-              <button type="button" className={s.planLink} onClick={() => actions.run({ type: 'view', view: { kind: 'plan', id: homePlan.id } })}>
+            {mode === 'tasks' && livePlan ? planBeside ? null : (
+              <button type="button" className={s.planLink} onClick={() => actions.run({ type: 'view', view: { kind: 'plan', id: livePlan.id } })}>
                 Open Plan
               </button>
             ) : planHome ? null : (
@@ -914,8 +1051,12 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
               </span>
             )}
           </div>
+        ) : !pending && !aside ? (
+          sched.offer
         ) : null}
         {draftProject ? <WorktreeDraft projectId={draftProject} choice={worktree} onChange={setWorktree} /> : null}
+        {/* Starter prompts that go with a new chat's or worktree's first message (BLG-1510). */}
+        {starterPlace && !sched.on && !aside && !pending ? <StarterLine box={boxKey} place={starterPlace} command={buffer.trimStart().startsWith('/')} /> : null}
         {to ? (
           <div className={s.askChip} aria-label={`To ${recipientLabel(to)}`}>
             To {recipientLabel(to)}
@@ -947,10 +1088,16 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
             rows={1}
             value={buffer}
             disabled={readOnly}
-            placeholder={sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !homePlan?.body && !homePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : state.placeholder}
-            onChange={(e) => set(e.target.value)}
+            placeholder={sched.on ? 'What to send into this chat then…' : aside ? `Ask ${agentHere} something on the side…` : to ? `Message ${recipientLabel(to)}` : mode === 'tasks' && !livePlan?.body && !livePlan?.draft?.milestones.length ? `Describe what to build: ${agent} plans it into milestones and tasks` : switching?.pending && switching.target ? `Your next message continues this on ${switching.target.place.name}` : state.placeholder}
+            onChange={(e) => {
+              const before = buffer;
+              set(e.target.value);
+              // In a schedule, the Space typed right after a time at the start makes it the When (BLG-1267).
+              sched.typed(before, e.target.value, e.target.selectionStart);
+            }}
             onKeyDown={onKey}
             onPaste={(e) => {
+              if (joinOnPaste(e)) return;
               keys.onPaste(e);
               att.onPaste(e);
             }}
@@ -958,7 +1105,7 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
           />
           {keys.ghost}
         </div>
-        <div className={s.bar}>
+        <div className={s.bar} data-busy={queueing || compose.busy ? '' : undefined}>
           {planHome && homePlan ? (
             <ActionsDropdown
               align="start"
@@ -1004,9 +1151,9 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
           {builds && buildWith.builder ? <BuildWithChip builder={buildWith.builder} clear={buildWith.clear} /> : null}
           {!shared ? <AutopilotChip channel={channel} /> : null}
           {canRunHere && sharedWs ? <RunOnChip wsId={sharedWs.id} ownerName={state.sharedProjects.find((p) => p.owner === sharedWs.owner)?.ownerName ?? 'Their'} value={runOn} onChange={setRunOn} /> : null}
-          {!shared ? <ModelPicker channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} /> : null}
+          {shared ? null : startedWs && switching?.pending && switching.target ? <MovingModelPicker control={switching} /> : <NewWorkModelPicker runsOn={newWork ? newRunsOn.value : HERE} channel={channel} {...draftPicker} {...(newWork?.project ? { project: newWork.project } : {})} factory={factoryHere} />}
           {/* Where new work runs (BLG-786); a chat that runs somewhere already says where. Only with a computer paired. */}
-          {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : <RunsOnLabel />}
+          {shared ? null : newWork ? <RunsOnPicker {...(newWork.project ? { project: newWork.project } : {})} {...(worktree.agent?.runtime && draftProject ? { runtime: worktree.agent.runtime } : {})} {...(newWork.folder ? { folder: newWork.folder } : {})} /> : <PlaceChip ws={startedWs} switching={switching} busy={compose.busy} />}
           {burning && effortHere === 'max' ? (
             <Tip label={`Max effort: ${agentHere} thinks as hard as it can`}>
               <span className={m.tag}>
@@ -1075,9 +1222,10 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
           )}
         </div>
       </div>
-      {/* Keys are shown only when they change what Return does (Mac apps don't keep a legend up). */}
+      {/* Keys are shown only when they change what Return does (Mac apps don't keep a legend up). They fade in the box's own bottom margin, so the box never moves for them. */}
+      <AnimatePresence initial={false}>
       {(queueing && !aside && !sched.on) || draftProject ? (
-      <div className={s.legend}>
+      <motion.div className={s.legend} initial={{ opacity: 0 }} animate={{ opacity: 0.85 }} exit={{ opacity: 0 }} transition={{ duration: still ? 0 : 0.2, ease: 'easeOut' }}>
         {queueing ? (
           <>
             <Kbd>{sendKeys}</Kbd> {mainAction} ·{canSteer && shortcutKeys('composer-steer') ? (
@@ -1111,8 +1259,9 @@ export function Composer({ autoFocus = true }: { autoFocus?: boolean }) {
             <Kbd>{sendKeys}</Kbd> create the worktree · <Kbd>esc</Kbd> cancel
           </>
         )}
-      </div>
+      </motion.div>
       ) : null}
+      </AnimatePresence>
     </div>
   );
 }

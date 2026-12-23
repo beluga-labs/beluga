@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { MAX_RUN_AT_ONCE } from '../core/sentinel/model.js';
 import { SentinelDraftSchema, SentinelPatchSchema } from '../core/sentinel/schema.js';
+import { FactoryId, RunsWith } from '../shared/factory.js';
+import { SYNC_RUNS_MAX } from '../core/sentinel/sync-model.js';
 
 /**
  * Sentinel in the API (see api.ts; docs/sentinel.md §4): the Mac app's Sentinel section, and the
@@ -12,7 +14,8 @@ const chat = z.string().regex(/^[a-z0-9]{1,24}$/);
 
 export const SENTINEL_API = {
   // A new sentinel (paused until you turn it on) → the sentinel.
-  'sentinel.create': { args: z.tuple([SentinelDraftSchema]) },
+  // runsWith: on a factory, what its runs run with (BLG-1572).
+  'sentinel.create': { args: z.tuple([SentinelDraftSchema, RunsWith.optional()]) },
   // Change its name, icon, project (null: Your Mac), trigger, steps, access, limits or where it notifies → the sentinel.
   'sentinel.update': { args: z.tuple([id, SentinelPatchSchema]) },
   // Delete it (its run stops; its runs' folders go with the next prune).
@@ -39,7 +42,8 @@ export const SENTINEL_API = {
   // There: every piece is in, landed paused in that project (null: none), its sources checked there → SentinelLanding.
   'sentinel.moveLand': { args: z.tuple([z.string().uuid(), z.string().min(1).max(200).nullish(), z.string().min(1).max(80)]) },
   // Gone from here with the tiles that showed only it: the copy runs on the other computer (or, there, a copy whose move didn't finish).
-  'sentinel.moveDrop': { args: z.tuple([id]) },
+  // `toFactory`: it went to a factory: its tiles stay for its copy, and it goes from your other computers too.
+  'sentinel.moveDrop': { args: z.tuple([id, z.boolean().optional()]) },
   // A chat's schedules (BLG-399): the sentinels whose chat step wakes it (its channel, or its ref) → ChatSchedule[].
   'sentinel.forChat': { args: z.tuple([z.string().min(1).max(400)]) },
   // Its whole index (the last 200 runs), newest first, without outputs.
@@ -86,6 +90,15 @@ export const SENTINEL_API = {
   // An action cell's button (BLG-349): runs the sentinel its column names, with the row (one of the
   // metric's latest rows, checked) as its trigger's payload → the run.
   'sentinel.runRow': { args: z.tuple([id, z.string().min(1).max(80), z.string().min(1).max(80), z.record(z.string().max(80), z.union([z.string().max(100_000), z.number(), z.boolean(), z.null()]))]) },
+  // On a factory (docs/factory.md, Sentinels), for a member's own app: the sentinels it keeps a copy of (theirs, and the
+  // shared ones they follow), each with its runs' ids and stamps → SyncList (core/sentinel/sync-model.ts).
+  'sentinel.syncList': { args: z.tuple([]) },
+  // Those runs, by id → SyncRuns. A teammate's: how each went and its report, never its outputs or chats.
+  'sentinel.syncRuns': { args: z.tuple([z.array(id).max(SYNC_RUNS_MAX)]) },
+  // One of their numbers since a time → { metric, lines }.
+  'sentinel.syncMetric': { args: z.tuple([id, z.string().min(1).max(80), z.number().optional()]) },
+  // Here: take what's new from a factory you're in now, not with its next word (a sentinel was just made there).
+  'sentinel.syncNow': { args: z.tuple([FactoryId]) },
   // The Sentinel chat (docs/sentinel.md §12): a new conversation beside the others, open now → { id, channel }.
   'sentinel.chatNew': { args: z.tuple([]) },
   // Open one (the phone's Chat is the open one).

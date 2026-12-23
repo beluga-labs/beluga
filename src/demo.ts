@@ -7,12 +7,17 @@ import { seedMockContext } from './agent/mock-context.js';
 import { ATTACHMENT_SCHEME, ATTACHMENT_SHARE, formatBytes } from './core/attachments.js';
 import { DEMO_BADGES_TSX, DEMO_DOCS, DEMO_PRICE_TAG_TSX, DEMO_HERO_CSS, DEMO_HERO_TSX, DEMO_LANDING_SVG, DEMO_PAYMENTS_TS, DEMO_PLANS_JSON, DEMO_SERVER_WITH_AUTH } from './demo-docs.js';
 import { seedBobPulls, seedLandingHistory } from './demo-history.js';
+import { FLAKY_E2E_TEST, FLAKY_WEBHOOK_TESTS, historyOf } from './demo-chats.js';
 import { demoScreenshot } from './demo-image.js';
 import { demoPdf } from './demo-pdf.js';
 import { type ShellRunner, runShell } from './core/peer-run.js';
 import { DEMO_AGENTS } from './core/demo-agents.js';
 import { Session } from './core/session.js';
 import { belugaEnv } from './core/beluga-env.js';
+import { holdCopy } from './machines/copy-check.js';
+import { DEMO_BUILD_BOX } from './machines/demo.js';
+import { oneYouScene } from './machines/demo-scene.js';
+import { machinesOf } from './machines/registry.js';
 import { ShareService } from './core/shares.js';
 import { Store, initialState } from './core/store.js';
 import { type RoomKeys } from './net/crypto.js';
@@ -67,7 +72,7 @@ function writeTree(root: string, files: Record<string, string | Uint8Array>): vo
 }
 
 /** Sample folders for the demo: yours and a pretend friend's. */
-export function createDemoFolders(): { mine: string; bob: string } {
+export function createDemoFolders(): { mine: string; bob: string; home: string } {
   const base = mkdtempSync(path.join(os.tmpdir(), 'beluga-demo-'));
   const mine = path.join(base, 'landing');
   const bob = path.join(base, 'api');
@@ -75,7 +80,17 @@ export function createDemoFolders(): { mine: string; bob: string } {
   writeTree(bob, BOB_FILES);
   // What bob's Claude saved while it worked, for his shared worktree's Scratch (opened in full there, BLG-1064).
   writeTree(bob, { '.beluga/scratch/checkout-error.png': demoScreenshot() });
-  return { mine, bob };
+  // A pretend home for Files (BLG-1313): its places, never the real ones of whoever runs the demo.
+  const home = path.join(base, 'home');
+  writeTree(home, {
+    'Desktop/Key and Board/plan.md': '# Key and Board\n\nWhat we build this week.\n',
+    'Desktop/Key and Board/notes.txt': 'Keyboard layouts to try.\n',
+    'Desktop/screenshot.png': demoScreenshot(),
+    'Documents/Invoices/2026-11.pdf': '%PDF-1.4\n',
+    'Documents/Roadmap.md': '# Roadmap\n',
+    'Downloads/release-notes.md': '# Release notes\n',
+  });
+  return { mine, bob, home };
 }
 
 const FRIENDS = {
@@ -112,7 +127,8 @@ export const demoShell: ShellRunner = async (command, cwd, timeoutMs) => {
  */
 export function startDemoFriend(url: string, keys: RoomKeys, folder: string, name: keyof typeof FRIENDS = 'bob'): Session {
   const friend = FRIENDS[name];
-  const shares = new ShareService([{ name: friend.share, root: folder, writable: false }]);
+  // bob shares his folder to sync (BLG-1313): you can add to it, and keep a copy on your Mac.
+  const shares = new ShareService([{ name: friend.share, root: folder, writable: false, ...(name === 'bob' ? { sync: true } : {}) }]);
   const store = new Store(initialState('demo', 'auto'));
   const client = new PeerClient({ url, keys, profile: { name, shares: shares.infos, agent: true, ...structuredClone(DEMO_AGENTS[name]) } });
   const session = new Session({ client, store, shares, agentCwd: folder, createAgent: (bridge) => createMockBackend(bridge), runShell: demoShell });
@@ -236,20 +252,20 @@ export function startDemoGuest(url: string, keys: RoomKeys, name = 'zoe'): Sessi
 
 
 const gitIn = (cwd: string, ...args: string[]): void => {
-  execFileSync('git', ['-c', 'user.email=demo@beluga.dev', '-c', 'user.name=Beluga demo', ...args], { cwd, stdio: 'ignore' });
+  execFileSync('git', ['-c', 'user.email=demo@beluga.dev', '-c', 'user.name=Beluga demo', ...args], { windowsHide: true, cwd, stdio: 'ignore' });
 };
 
 function demoRepo(base: string, name: string, files: Record<string, string>): string {
   const origin = path.join(base, 'remotes', `${name}.git`);
   mkdirSync(path.dirname(origin), { recursive: true });
-  execFileSync('git', ['init', '--bare', '-b', 'main', origin], { stdio: 'ignore' });
+  execFileSync('git', ['init', '--bare', '-b', 'main', origin], { windowsHide: true, stdio: 'ignore' });
   const dir = path.join(base, 'Projects', name);
   writeTree(dir, files);
   gitIn(dir, 'init', '-b', 'main');
   gitIn(dir, 'add', '.');
   // Two weeks back, so the demo's history reads like a real project's.
   const start = new Date(Date.now() - 14 * 86_400_000).toISOString();
-  execFileSync('git', ['-c', 'user.email=demo@beluga.dev', '-c', 'user.name=Beluga demo', 'commit', '-q', '-m', 'Initial commit'], { cwd: dir, stdio: 'ignore', env: { ...process.env, GIT_AUTHOR_DATE: start, GIT_COMMITTER_DATE: start } });
+  execFileSync('git', ['-c', 'user.email=demo@beluga.dev', '-c', 'user.name=Beluga demo', 'commit', '-q', '-m', 'Initial commit'], { windowsHide: true, cwd: dir, stdio: 'ignore', env: { ...process.env, GIT_AUTHOR_DATE: start, GIT_COMMITTER_DATE: start } });
   gitIn(dir, 'remote', 'add', 'origin', origin);
   gitIn(dir, 'push', '-u', 'origin', 'main');
   gitIn(dir, 'remote', 'set-head', 'origin', 'main');
@@ -298,6 +314,10 @@ export async function createDemoWorkspaces(): Promise<WorkspaceManager> {
     const checkoutHooks = await mgr.createWorktree(api.id, 'checkout-events');
     writeTree(checkoutHooks.path, { 'src/webhooks.ts': '// handle each event once\nexport const MAX_RETRIES = 5;\n' });
     await mgr.createChat(api.id, 'How do deploys work?');
+    // Past work Ask finds (BLG-63), archived as done work is: how the flaky webhook retry tests were fixed.
+    const flaky = await mgr.createChat(api.id, 'Webhook tests fail on CI');
+    store.saveHistory(flaky.id, historyOf(`ws:${flaky.id}`, FLAKY_WEBHOOK_TESTS, 6));
+    await mgr.archive(flaky.id);
     // BELUGA_DEMO_SCENE=external (BLG-121): a chat an external agent started, with its label on the message.
     if (belugaEnv('DEMO_SCENE') === 'external') {
       const driven = await mgr.createWorktree(api.id, 'fix-rate-limit');
@@ -309,10 +329,42 @@ export async function createDemoWorkspaces(): Promise<WorkspaceManager> {
         line('demo-via-2', 'self', 'you', 'Find why the rate limit test fails on CI and fix it.', Date.now() - 60_000),
       ]);
     }
+    // BELUGA_DEMO_SCENE=asked (BLG-1342): a worktree your MacBook asked for, run here to watch.
+    if (belugaEnv('DEMO_SCENE') === 'asked' || oneYouScene()) {
+      const asked = await mgr.createWorktree(api.id, 'fix-login-redirect', undefined, { askedBy: { kind: 'device', id: '0123456789abcdef', name: 'MacBook Air' } });
+      store.saveHistory(asked.id, [
+        { id: 'demo-asked-1', type: 'chat', channel: `ws:${asked.id}`, from: 'self', name: 'you', text: 'After login, send people back to the page they came from.', ts: Date.now() - 90_000, byAgent: false },
+      ]);
+    }
+    // BELUGA_DEMO_SCENE=slack (BLG-1512): a worktree a mention of Beluga in Slack started, with its # mark.
+    if (belugaEnv('DEMO_SCENE') === 'slack') {
+      const fromSlack = await mgr.createWorktree(api.id, 'fix-invoice-totals');
+      mgr.setFromSlack(fromSlack.id, '#payments');
+    }
+    // BELUGA_DEMO_SCENE=threads (BLG-1688): add-auth started two threads, each saving to its own Scratch.
+    if (belugaEnv('DEMO_SCENE') === 'threads') {
+      writeTree(auth.path, { '.beluga/scratch/plan.md': '# Auth plan\n\n1. Session middleware\n2. Protect payments\n', '.beluga/scratch/routes.json': '{ "protected": ["/payments", "/refunds"] }\n' });
+      const parent = `ws:${auth.id}`;
+      const thread = (task: string, at: number) => ({ parent, parentTitle: 'add-auth', root: parent, depth: 1, task, startedAt: Date.now() - at, owed: [] });
+      const tests = await mgr.createWorktree(api.id, 'auth-tests', undefined, { thread: thread('Write tests for requireUser', 300_000) });
+      writeTree(tests.path, { '.beluga/scratch/test-run.txt': ' ✓ requireUser rejects no session\n ✓ requireUser lets a session through\n\n Tests  2 passed (2)\n', '.beluga/scratch/coverage.json': '{ "src/auth.ts": 100 }\n' });
+      const login = await mgr.createWorktree(api.id, 'login-page', undefined, { thread: thread('Build the login page', 120_000) });
+      writeTree(login.path, { '.beluga/scratch/01-login.png': demoScreenshot(), '.beluga/scratch/02-error-state.png': demoScreenshot() });
+    }
     // Worktrees Claude Code sub-agents leave behind (listed after the project's own worktrees).
     for (const id of ['a3f9c1e07b2d', 'a8b24d6e91c0']) gitIn(api.root, 'worktree', 'add', '-q', '-b', `agent-${id}`, path.join(api.root, '.claude', 'worktrees', `agent-${id}`));
   }
   if (landing) {
+    // BELUGA_DEMO_SCENE=factory: a chat with the worktree it works in, as one job on build-box.
+    if (belugaEnv('DEMO_SCENE') === 'factory') {
+      const docs = await mgr.createChat('chats', 'Tidy the landing docs');
+      await mgr.attachWorktree(docs.id, 'tidy-landing-docs', { project: landing.id });
+      store.saveHistory(docs.id, [{ id: 'demo-docs-1', type: 'chat', channel: `ws:${docs.id}`, from: 'self', name: 'you', text: 'Make a small wording fix in the landing docs.', ts: Date.now() - 90_000, byAgent: false }]);
+    }
+    // Past work Ask finds (BLG-63), archived: a flaky e2e test fixed in a chat of its own.
+    const ci = await mgr.createChat(landing.id, 'CI keeps going red');
+    store.saveHistory(ci.id, historyOf(`ws:${ci.id}`, FLAKY_E2E_TEST, 3));
+    await mgr.archive(ci.id);
     const hero = await mgr.createWorktree(landing.id, 'new-hero');
     // Uncommitted: a new hero line, a README edit, a picture and a PDF (the Changes tab shows them as themselves).
     writeTree(hero.path, {
@@ -374,6 +426,23 @@ export function seedDemoContext(store: Store, tries = 40): void {
     seedMockContext(ws.path, used);
     store.dispatch({ type: 'agent_event', owner: store.getState().selfId, requestId: `demo-context-${ws.id}`, requester: store.getState().selfId, event: 'context', text: JSON.stringify({ used, window: 200_000 }), ts: Date.now(), channel: `ws:${ws.id}` });
   }
+}
+
+/**
+ * BELUGA_DEMO_SCENE=one-you (BLG-1351): this Beluga was copied from another Mac (the copy sheet asks
+ * what it becomes), and a message to the offline build-box waits in its webhook-retries conversation.
+ */
+export function seedDemoOneYou(session: object, store: Store, tries = 40): void {
+  if (!oneYouScene()) return;
+  if (tries === 40) holdCopy(session, { copied: true, since: Date.now() - 5 * 60_000, from: 'Kayra’s iMac' }, () => undefined);
+  const api = store.getState().projects.find((p) => p.name === 'bob-api');
+  const ws = api?.workspaces.find((w) => w.name === 'webhook-retries');
+  const machines = machinesOf(session);
+  if (!ws || !machines) {
+    if (tries > 0) setTimeout(() => seedDemoOneYou(session, store, tries - 1), 250).unref();
+    return;
+  }
+  if (!machines.outbox.count(DEMO_BUILD_BOX)) machines.outbox.add(DEMO_BUILD_BOX, 'session.submit', ['Also retry when the webhook answers 503.', { channel: `ws:${ws.id}` }]);
 }
 
 /** BELUGA_DEMO_SCENE=team-plan: a teammate's plan shared with you in bob-api (read-only; its owner approves it). */

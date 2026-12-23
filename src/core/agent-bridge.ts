@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { PeerSummary, RoomBridge } from '../agent/types.js';
 import type { GatewayBridge } from '../agent/gateway-tools.js';
 import type { TaskView } from './gateway/model.js';
+import { isDevicePeer } from './gateway/devices.js';
 import { gatewayOf, needGateway } from './gateway/registry.js';
 import { networkOf } from './network.js';
 import { agentMessage, findFriend } from './agent-message.js';
@@ -12,6 +13,11 @@ import type { Session } from './session.js';
 import { type ResolvedPeer, noPeerMessage, resolvePeer, sharedOwnersOutsideRoom } from './peer-resolve.js';
 import { cannotTake } from '../net/mesh/features.js';
 import { PROJECT_DIR } from '../shared/scratch-dir.js';
+import { factoriesOf, factoryCall } from '../factory/host.js';
+import type { ItemEnding } from '../shared/factory.js';
+import { placesBridge } from '../machines/continue-on-agent.js';
+import { factoryTurnOf, runSettingsBridge } from './run-settings.js';
+import { userComputerOf } from './user-computer.js';
 
 /** Where your Claude writes reports, and how they're announced to the room. */
 export async function writeReport(session: Session, cwd: string, title: string, markdown: string): Promise<string> {
@@ -99,13 +105,31 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
     standIn: (model) => session.host.standIn(conversation(), model),
     note: (text) => session.store.dispatch({ type: 'system', channel: conversation(), text, level: 'info' }),
     getPeerFile: (name, file, saveTo, why) =>
-      session.remote.getFile(requirePeer(name, 'Use get_file with person "{name}" to get a file from their computer over the Beluga network.').peerId, file, saveTo, viaWords(why)),
+      session.remote.getFileForAgent(requirePeer(name, 'Use get_file with person "{name}" to get a file from their computer over the Beluga network.').peerId, file, saveTo, viaWords(why), conversation()),
     sendFile: async (name, file, note) => {
       const found = resolve(name);
-      if (found.room) return session.remote.sendFile(found.peerId, file, viaWords(note));
-      return sendToFriend(session, found, file, viaWords(note));
+      if (found.room) return session.remote.sendFile(found.peerId, file, viaWords(note), conversation());
+      return sendToFriend(session, found, file, viaWords(note), conversation());
     },
     gateway: gatewayBridge(session, channel),
+    factoryAdmin: {
+      admins: () => factoriesOf(session).filter((f) => f.you.role === 'admin').map((f) => ({ id: f.id, name: f.name })),
+      call: async (method, args) => factoryCall(session, method, args),
+      askVariable: (factory, project, name) => {
+        const f = factoriesOf(session).find((x) => x.id === factory);
+        const where = `${f?.name ?? 'the factory'} › ••• › Set Up…`;
+        session.store.dispatch({ type: 'system', channel: conversation(), text: `Type the value of ${name} into ${where} (its secret field). Your agent never sees it.`, level: 'info' });
+        return `Asked your user to type ${name} for project ${project} into ${where}, Beluga’s secret field. You won’t see the value; go on with the rest.`;
+      },
+    },
+    factory: {
+      list: () => factoriesOf(session),
+      ending: async (factory, item) => ((await factoryCall(session, 'factory.item.ending', [factory, item])) ?? null) as ItemEnding | null,
+    },
+    places: placesBridge(session, channel),
+    settings: runSettingsBridge(session, channel),
+    factoryTurn: () => factoryTurnOf(session, channel),
+    userComputer: () => userComputerOf(session, conversation()),
     inChannel: (c) => createRoomBridge(session, cwd, c),
   };
 }
@@ -114,20 +138,22 @@ export function createRoomBridge(session: Session, cwd: () => string, channel?: 
  * send_file to a friend outside the room (the owner of a worktree they shared with you, BLG-1246):
  * the offer goes over the Beluga network (core/friend-share). When it can't, the error says why.
  */
-async function sendToFriend(session: Session, to: ResolvedPeer, file: string, note?: string): Promise<string> {
+async function sendToFriend(session: Session, to: ResolvedPeer, file: string, note?: string, conversation?: string): Promise<string> {
   const friend = findFriend(to.peerId, session.store.getState().network.friends);
   if (!friend || !session.meshRoute) throw new Error(`${to.name} is not in this room and not your friend on the Beluga network, so a file can't reach them. Ask your user to invite them to the room.`);
   const old = cannotTake(friend.name, friend.beluga, 'share.file', friend.online);
   if (old) throw new Error(`${old} Until then, ask_person can ask their agent to get it another way.`);
   if (!friend.online) throw new Error(`${friend.name} is offline right now, and a file only goes while they're connected. Try again when they're back.`);
   try {
-    return await session.remote.sendFile(to.peerId, file, note);
+    return await session.remote.sendFile(to.peerId, file, note, conversation);
   } catch (err) {
     const text = err instanceof Error ? err.message : String(err);
     if (text === 'Not connected') throw new Error(`Couldn't reach ${friend.name} over the Beluga network just now. Try again in a moment.`);
     throw err;
   }
 }
+
+const isTransferId = (id: string): boolean => id.startsWith('x_');
 
 /** Tasks between Claudes for your Claude's tools (agent/gateway-tools.ts), through the session's gateway. */
 export function gatewayBridge(session: Session, channel?: string): GatewayBridge {
@@ -142,6 +168,7 @@ export function gatewayBridge(session: Session, channel?: string): GatewayBridge
     const target = t.kind === 'ask' ? `${t.peerName}'s agent` : `${t.peerName}'s computer`;
     const next = `Call wait_for with task "${t.id}" to wait for the answer, or end your turn saying you asked: the answer comes back into this conversation when it arrives.`;
     if (t.state === 'confirm') return `Task ${t.id}: your user is asked first ("Ask ${target}?"), because they haven't marked ${t.peerName} as trusted. ${next} (wait_for waits through their answer too.)`;
+    if (isDevicePeer(t.peerId)) return `Task ${t.id} sent to ${t.peerName}, your user's own device (it runs as them, nobody is asked). ${next}`;
     const offline = t.steps.some((s) => s.includes('offline')) ? ` ${t.peerName} is offline right now; it goes out when they're back.` : '';
     return `Task ${t.id} sent to ${target}.${offline} ${next}`;
   };
@@ -201,12 +228,18 @@ export function gatewayBridge(session: Session, channel?: string): GatewayBridge
       if (t.answerDraft) return `Your user hadn't seen task ${t.id}, so they see your answer before it goes to ${t.peerName}'s agent (they can send it, change it, or let them decide). End your turn or call wait_for: the result comes back here.`;
       return `Answer sent to ${t.peerName}'s agent for task ${t.id}. Call wait_for to wait for the result (or end your turn: it comes back here).`;
     },
+    // A transfer's id (x_…, from get_peer_file or send_file) is waited for, checked and cancelled the same way.
     waitFor: async (task, timeoutSec) => {
+      if (isTransferId(task)) {
+        await session.remote.transfers.wait(task, timeoutSec * 1000);
+        return session.remote.transfers.describe(task);
+      }
       await gw().wait(task, timeoutSec * 1000);
       return gw().describe(task);
     },
-    check: (task) => gw().describe(task),
+    check: (task) => (isTransferId(task) ? session.remote.transfers.describe(task) : gw().describe(task)),
     cancel: (task) => {
+      if (isTransferId(task)) return session.remote.transfers.cancel(task, 'agent') ? `Transfer ${task} is cancelled: its partial file is deleted, and the other side is told.` : session.remote.transfers.describe(task);
       const t = gw().cancel(task);
       return `Task ${t.id} is ${t.state === 'cancelled' ? 'cancelled' : `already ${t.state}`}.`;
     },

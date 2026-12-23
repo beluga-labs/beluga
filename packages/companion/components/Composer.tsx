@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { ArrowUp, Clock, ImagePlus, ListPlus, Navigation, Plus, Square, X } from 'lucide-react-native';
+import { ArrowUp, ChevronDown, ChevronUp, Clock, Factory, ImagePlus, Laptop, ListPlus, Navigation, Plus, Square, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, Platform, ScrollView, TextInput, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition, useAnimatedStyle, withSpring } from 'react-native-reanimated';
@@ -8,6 +8,7 @@ import { useSupports } from '../lib/hooks';
 import { pickPhoto } from '../lib/pick';
 import { color, ink, spring, tint } from '../lib/theme';
 import { appendSpoken } from '../lib/dictate';
+import { useKeyboardProgress } from '../lib/keyboard';
 import { useVoice, voiceAvailable } from '../lib/voice';
 import { type Option, Options } from './Options';
 import { InlineThing } from './render/Inline';
@@ -20,16 +21,18 @@ import type { ConvView } from '../lib/link/protocol';
 
 /** The room's agent tags (BLG-520): "@codex", "@bob:codex", each with its mark. */
 type Tag = NonNullable<ConvView['tags']>[number];
+/** The factories you're in and your computers (1.77): "@lucebox". */
+type PlaceChip = NonNullable<ConvView['places']>[number];
 
-/** As you type "@" in the room: each agent by name with its mark, one tap puts it in the words. */
-function TagChips({ tags, onPick }: { readonly tags: readonly Tag[]; readonly onPick: (tag: string) => void }) {
+/** As you type "@": in the room each agent by name with its mark, and your places; one tap puts it in the words. */
+function TagChips({ tags, onPick }: { readonly tags: readonly (Tag | PlaceChip)[]; readonly onPick: (tag: string) => void }) {
   if (!tags.length) return null;
   return (
     <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ gap: 6, paddingHorizontal: 4 }}>
         {tags.map((t) => (
           <Press key={t.tag} onPress={() => (haptic.tap(), onPick(t.tag))} accessibilityLabel={`${t.tag}: ${t.hint}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 12, borderRadius: 16, backgroundColor: tint.peach }}>
-            <AgentMarkIcon mark={agentMark(t.agent)} size={14} color={ink.peach} />
+            {'agent' in t ? <AgentMarkIcon mark={agentMark(t.agent)} size={14} color={ink.peach} /> : t.kind === 'factory' ? <Factory size={14} color={ink.peach} /> : <Laptop size={14} color={ink.peach} />}
             <T v="caption" c={ink.peach} style={{ fontWeight: '700' }}>
               {t.tag}
             </T>
@@ -58,25 +61,30 @@ export type Photo = NonNullable<Awaited<ReturnType<typeof pickPhoto>>>;
 
 /** What waits for Claude here: your messages, and messages from your other chats with their source (1.46). Steer with one now, or take it out. */
 export function QueueTray({ queue, onSteer, onRemove }: { readonly queue: readonly { id: string; text: string; waiting?: string; origin?: { ref: string; title: string; agent: string } }[]; readonly onSteer: (id: string) => void; readonly onRemove: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
   if (!queue.length) return null;
   return (
     <Animated.View entering={FadeIn.duration(240)} exiting={FadeOut.duration(160)} layout={LinearTransition.duration(180)}>
-      <Card r={20} style={{ paddingVertical: 6, paddingHorizontal: 6, gap: 2 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingTop: 4, paddingBottom: 2 }}>
+      <Card r={20} style={{ paddingVertical: 4, paddingHorizontal: 6, gap: 2 }}>
+        {/* Folded: one line, what goes next; open: each one with Steer and ×. */}
+        <Press haptics={false} onPress={() => (haptic.tap(), setOpen((o) => !o))} accessibilityLabel={`Queued, ${queue.length}. ${open ? 'Fold' : 'Open'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6 }}>
           <Clock color={color.text3} size={13} />
-          <T v="caption" style={{ fontWeight: '600', flex: 1 }}>
+          <T v="caption" style={{ fontWeight: '600' }}>
             Queued · {queue.length}
           </T>
-          <T v="caption">{queue[0]?.waiting ? 'waiting for a free agent' : 'after what your agent is doing'}</T>
-        </View>
-        {queue[0]?.waiting ? (
+          <T v="caption" numberOfLines={1} style={{ flex: 1 }}>
+            {open ? (queue[0]?.waiting ? 'waiting for a free agent' : 'after what your agent is doing') : chatMentionsAsTitles(queue[0]!.text)}
+          </T>
+          {open ? <ChevronDown color={color.text3} size={15} /> : <ChevronUp color={color.text3} size={15} />}
+        </Press>
+        {!open ? null : queue[0]?.waiting ? (
           <View style={{ marginHorizontal: 6, marginBottom: 2, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 12, backgroundColor: tint.sky }}>
             <T v="caption" c={ink.sky}>
               {queue[0].waiting}
             </T>
           </View>
         ) : null}
-        {queue.map((q, i) => (
+        {!open ? null : queue.map((q, i) => (
           <Animated.View key={q.id} entering={FadeIn.duration(220)} exiting={FadeOut.duration(140)} layout={LinearTransition.duration(180)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingVertical: 2 }}>
             <View style={{ width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: color.sunken }}>
               <T v="caption" style={{ fontSize: 11, fontWeight: '700' }}>
@@ -156,7 +164,9 @@ export function Composer({
   above,
   photos: canAttach,
   tags = [],
+  places = [],
   refill,
+  disabledAction,
 }: {
   readonly placeholder: string;
   /** Send (and, while Claude works, queue) what you wrote, with the photos you attached. */
@@ -175,8 +185,12 @@ export function Composer({
   readonly photos?: boolean;
   /** The room's agent tags (BLG-520): offered as chips while "@…" is being typed. */
   readonly tags?: readonly Tag[];
+  /** Your places (1.77): offered the same way. */
+  readonly places?: readonly PlaceChip[];
   /** Words back in the box (a steered message you took back), ahead of what you're writing; a new `key` each time. */
   readonly refill?: { readonly text: string; readonly key: number };
+  /** With `disabled`: the one action that lets you write again (Take Over), beside why. */
+  readonly disabledAction?: { readonly label: string; readonly onPress: () => void } | undefined;
 }) {
   const [text, setText] = useState('');
   useEffect(() => {
@@ -191,17 +205,30 @@ export function Composer({
   now.current = { text, pics };
   const said = useRef<(words: string) => void>(() => {});
   const voice = useVoice({ text: (words) => setText((t) => appendSpoken(t, words)), send: (words) => said.current(words) });
-  const speaking = voice.view.phase === 'listening' || voice.view.phase === 'writing';
+  const speaking = voice.view.phase === 'listening' || voice.view.phase === 'writing' || (voice.view.phase === 'getting' && voice.view.kept === true);
   const plan = composerPlan({ working: Boolean(working), hasText: text.trim().length > 0 || speaking, photos: pics.length, canSteer: Boolean(onSteer), canStop: Boolean(onStop) });
   const live = plan.tap !== 'idle';
   const btn = useAnimatedStyle(() => ({ transform: [{ scale: withSpring(live ? 1 : 0.9, spring.bouncy) }] }));
+  // With the keyboard up the home indicator is under it: the composer drops that inset and sits on the keyboard (iOS).
+  const keyboard = useKeyboardProgress();
+  const foot = useAnimatedStyle(() => ({ paddingBottom: 8 + bottom * (1 - keyboard.value) }));
   if (disabled) {
+    // Why you can't write here, and the one thing that lets you (Take Over), in one row.
     return (
-      <View style={{ paddingHorizontal: 16, paddingBottom: bottom + 10, paddingTop: 8 }}>
-        <Card r={22} style={{ padding: 14, alignItems: 'center' }}>
-          <T v="callout">{disabled}</T>
+      <Animated.View style={[{ paddingHorizontal: 10, paddingTop: 6 }, foot]}>
+        <Card r={22} style={{ paddingVertical: 10, paddingLeft: 16, paddingRight: disabledAction ? 8 : 16, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <T v="caption" style={{ flex: 1, textAlign: disabledAction ? 'left' : 'center' }}>
+            {disabled}
+          </T>
+          {disabledAction ? (
+            <Press onPress={() => (haptic.commit(), disabledAction.onPress())} accessibilityRole="button" accessibilityLabel={disabledAction.label} style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', backgroundColor: color.primary }}>
+              <T v="caption" c={color.onPrimary} style={{ fontWeight: '700' }}>
+                {disabledAction.label}
+              </T>
+            </Press>
+          ) : null}
         </Card>
-      </View>
+      </Animated.View>
     );
   }
   const send = (how: 'send' | 'steer') => {
@@ -237,7 +264,7 @@ export function Composer({
   // While Claude works, one quiet line says what the button does (no second button).
   const hint = plan.more.length ? 'Goes after what your agent is doing · hold ↑ to steer now' : working && plan.tap === 'queue' && pics.length ? 'Photos go after what your agent is doing' : undefined;
   return (
-    <View style={{ paddingHorizontal: 10, paddingBottom: bottom + 8, paddingTop: 6, gap: 6 }}>
+    <Animated.View style={[{ paddingHorizontal: 10, paddingTop: 6, gap: 6 }, foot]}>
       {above}
       {hint ? (
         <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14 }}>
@@ -247,7 +274,7 @@ export function Composer({
           </T>
         </Animated.View>
       ) : null}
-      <TagChips tags={matchTags(text, tags)} onPick={(tag) => setText((t) => withTag(t, tag))} />
+      <TagChips tags={matchTags<Tag | PlaceChip>(text, [...tags, ...places])} onPick={(tag) => setText((t) => withTag(t, tag))} />
       <Card r={24} style={{ paddingHorizontal: 4, paddingVertical: 4, gap: 2 }}>
         {voiceAvailable() ? (
           <View style={{ paddingHorizontal: 10 }}>
@@ -268,7 +295,7 @@ export function Composer({
           {recording ? (
             // While it records, the stage is the field: the blob, and the words landing where they'll stay.
             <View style={{ flex: 1, minWidth: 0, paddingLeft: 10 }}>
-              <VoiceStage voice={voice} before={text} box minHeight={fieldHeight(0)} />
+              <VoiceStage voice={voice} before={text} box minHeight={fieldHeight(0)} maxHeight={fieldHeight(Number.POSITIVE_INFINITY) - 8} />
             </View>
           ) : (
             <TextInput
@@ -356,6 +383,6 @@ export function Composer({
         ]}
       />
       <Options window visible={adding} onClose={() => setAdding(false)} title="Add" options={adds} />
-    </View>
+    </Animated.View>
   );
 }

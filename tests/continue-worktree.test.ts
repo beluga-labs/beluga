@@ -1,19 +1,18 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { gateTool } from '../src/agent/tool-gate.js';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
-import { CONTINUE_PROMPT } from '../src/core/workspace-controller.js';
-import { launchThreads } from '../src/core/threads/launch.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { TerminalManager } from '../src/terminal/index.js';
-import { WorkspaceManager } from '../src/workspaces/manager.js';
+import { CHATS_PROJECT, WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { attach, waitFor } from './helpers.js';
 
@@ -52,6 +51,9 @@ function repo(): string {
   const dir = path.join(base, 'code', 'app');
   mkdirSync(dir, { recursive: true });
   git(dir, 'init', '-b', 'main');
+  // Beluga's own commits here (a merge's squash) need a name: a CI runner's user has none.
+  git(dir, 'config', 'user.email', 't@t');
+  git(dir, 'config', 'user.name', 'T');
   writeFileSync(path.join(dir, 'README.md'), '# app\n');
   git(dir, 'add', '.');
   git(dir, 'commit', '-m', 'init');
@@ -61,7 +63,7 @@ function repo(): string {
   return dir;
 }
 
-async function solo(dir: string, script: (input: AgentRunInput) => Promise<string>) {
+async function solo(dir: string, script: (input: AgentRunInput) => Promise<string>, opts: { movedGraceMs?: number } = {}) {
   const store = new Store(initialState('test', 'ask'));
   const client = new PeerClient({ url: `ws://127.0.0.1:${hub.port}`, keys, profile: { name: 'kay', shares: [], agent: true }, reconnect: false });
   const wsStore = new WorkspaceStore(path.join(base, 'home'));
@@ -70,6 +72,7 @@ async function solo(dir: string, script: (input: AgentRunInput) => Promise<strin
   await workspaces.refresh();
   const runs: AgentRunInput[] = [];
   const session = new Session({
+    ...opts,
     client,
     store,
     shares: new ShareService([]),
@@ -113,8 +116,6 @@ describe('a chat in the main folder', () => {
       }
       return 'Answered.';
     });
-    // You picked Move on the thread offer before: it moves with no card (the offer is below).
-    kay.session.setPrefs({ threadOffer: 'move' });
     // Claude Code files the conversation under the folder it ran in.
     const claudeDir = path.join(base, 'claude');
     process.env.CLAUDE_CONFIG_DIR = claudeDir;
@@ -130,136 +131,260 @@ describe('a chat in the main folder', () => {
     expect(first.continueInWorktree).toBeTypeOf('function');
     await waitFor(() => said(kay.state, `ws:${chat.id}`).includes('Answered.'), 4000);
 
+    // You look at something else while it works.
+    kay.screen.dispatch({ type: 'view', view: { kind: 'overview' } });
     kay.session.askOwnClaude('Please make the button blue', `ws:${chat.id}`);
     await waitFor(() => kay.runs.length === 3, 8000);
-    // The same chat, now a worktree: no second conversation.
+    // The same chat, with a worktree of its own: no second conversation.
     const all = kay.workspaces.list.flatMap((p) => p.workspaces);
-    const worktree = all.find((w) => w.id === chat.id)!;
-    expect(worktree).toMatchObject({ kind: 'worktree', name: 'blue-button', base: 'origin/main', sessionId: 'session-1' });
+    const worktree = all.find((w) => w.chat === chat.id)!;
+    expect(worktree).toMatchObject({ kind: 'worktree', name: 'blue-button', base: 'origin/main' });
+    expect(all.find((w) => w.id === chat.id)).toMatchObject({ kind: 'chat', worktrees: [worktree.id], sessionId: 'session-1' });
     expect(worktree.path).not.toBe(dir);
-    expect(worktree.askOnly).toBeFalsy();
-    expect(all.filter((w) => w.kind === 'chat')).toEqual([]);
     const moved = kay.runs[2]!;
     // In the worktree: may edit, starts on the task, and resumes the very same session there.
-    expect(moved.prompt).toBe('Make the button blue');
+    expect(moved.prompt.startsWith('Make the button blue\n\n<note>')).toBe(true);
     expect(moved.place).toMatchObject({ cwd: worktree.path, autoEdit: true, resume: 'session-1', forkSession: false });
     expect(moved.place?.askOnly).toBeUndefined();
-    expect(moved.continueInWorktree).toBeUndefined();
+    // It may get another worktree, in this project or another one.
+    expect(moved.continueInWorktree).toBeTypeOf('function');
     expect(existsSync(filed(realpathSync(worktree.path)))).toBe(true);
     // Your own request: no approval card.
     expect(kay.state().approvals).toEqual([]);
     expect(kay.state().questions).toEqual([]);
-    // One conversation, start to end, and your screen stayed on it.
+    // One conversation, start to end, and your screen stayed where you were.
     const there = said(kay.state, `ws:${chat.id}`);
     expect(there).toContain('How does the button work?');
     expect(there).toContain('Please make the button blue');
     expect(there).toContain('Moving to a new worktree.');
-    expect(there.some((t) => t.startsWith('This chat is now the worktree blue-button'))).toBe(true);
-    expect(kay.screen.getState().view).toMatchObject({ kind: 'workspace', id: chat.id });
+    expect(there.some((t) => t === 'Working in app · branch blue-button')).toBe(true);
+    expect(kay.screen.getState().view).toEqual({ kind: 'overview' });
   });
+});
 
-  describe('with Agent threads off, the first change asks how (BLG-1252)', () => {
-    const stops: Array<() => void> = [];
-    afterEach(() => {
-      for (const stop of stops.splice(0)) stop();
-    });
-    const moveScript = async (input: AgentRunInput): Promise<string> => {
-      if (input.place?.askOnly && /blue/.test(input.prompt)) return `told: ${await input.continueInWorktree!('Make the button blue')}`;
+describe('a chat with no project', () => {
+  it('works in a worktree of the project it names: still the same chat, its session and its scratch files come along', { timeout: 20_000 }, async () => {
+    const dir = repo();
+    const kay = await solo(dir, async (input) => {
+      input.place?.onSession('session-2');
       return 'Answered.';
-    };
-    async function asked(kay: Awaited<ReturnType<typeof solo>>) {
-      // As the daemon does: the thread service, whose tools a run gets only with Agent threads on.
-      const stop = launchThreads(kay.session);
-      stops.push(stop);
-      const project = projectOf(kay.workspaces);
-      await kay.session.workspaces!.startChat(project.id, 'Please make the button blue');
-      await waitFor(() => kay.state().questions.length === 1, 8000);
-      const q = kay.state().questions[0]!;
-      const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
-      return { q, chat };
-    }
-
-    it('Start a thread turns threads on and starts one in the project; the chat stays a chat', { timeout: 30_000 }, async () => {
-      const kay = await solo(repo(), moveScript);
-      const { q, chat } = await asked(kay);
-      expect(q.beluga).toBe(true);
-      expect(q.question).toMatchObject({ kind: 'question', questions: [{ question: 'This chat can’t change the main folder of app. Where should the change happen?', options: [{ label: 'Start a thread' }, { label: 'Move this chat' }] }] });
-      kay.session.questions.answer(q.qid, { kind: 'answers', answers: { [q.question.kind === 'question' ? q.question.questions[0]!.question : '']: 'Start a thread' } });
-      await waitFor(() => kay.workspaces.list.flatMap((p) => p.workspaces).some((w) => w.thread?.parent === `ws:${chat.id}`), 15_000);
-      expect(kay.state().prefs.agentThreads).toBe(true);
-      const all = kay.workspaces.list.flatMap((p) => p.workspaces);
-      expect(all.find((w) => w.id === chat.id)).toMatchObject({ kind: 'chat' });
-      expect(all.find((w) => w.thread?.parent === `ws:${chat.id}`)).toMatchObject({ kind: 'worktree', thread: { task: 'Make the button blue' } });
-      await waitFor(() => said(kay.state, `ws:${chat.id}`).some((t) => t.startsWith('told: The user chose a thread')), 8000);
     });
-
-    it('Move this chat moves it as before, and is remembered: no card next time', { timeout: 30_000 }, async () => {
-      const kay = await solo(repo(), moveScript);
-      const { q, chat } = await asked(kay);
-      kay.session.questions.answer(q.qid, { kind: 'answers', answers: { x: 'Move this chat' } });
-      await waitFor(() => kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.id === chat.id)?.kind === 'worktree', 15_000);
-      expect(kay.state().prefs).toMatchObject({ agentThreads: false, threadOffer: 'move' });
-    });
-
-    it('Skip moves this time and asks again next time', { timeout: 30_000 }, async () => {
-      const kay = await solo(repo(), moveScript);
-      const { q, chat } = await asked(kay);
-      kay.session.questions.answer(q.qid, { kind: 'skip' });
-      await waitFor(() => kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.id === chat.id)?.kind === 'worktree', 15_000);
-      expect(kay.state().prefs).toMatchObject({ agentThreads: false, threadOffer: 'ask' });
-    });
-  });
-
-  it('continues in a worktree from the button, with what you asked last when no task is given', { timeout: 20_000 }, async () => {
-    const dir = repo();
-    const kay = await solo(dir, async () => 'Answered.');
-    const project = projectOf(kay.workspaces);
-    await kay.session.workspaces!.startChat(project.id, 'Where is the login code?');
+    const claudeDir = path.join(base, 'claude');
+    process.env.CLAUDE_CONFIG_DIR = claudeDir;
+    const filed = (d: string) => path.join(claudeDir, 'projects', d.replace(/[^a-zA-Z0-9]/g, '-'), 'session-2.jsonl');
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'What does app do?');
     await waitFor(() => kay.runs.length === 1, 4000);
     const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
-    const moving = kay.session.workspaces!.continueInWorktree(chat.id, async (p) => `named-${p.split(' ')[0]!.toLowerCase()}`, {});
-    // The sheet doesn't wait: Continue again while it's moving joins that move, it doesn't start another.
-    const again = kay.session.workspaces!.continueInWorktree(chat.id, async () => 'other', {});
-    const id = await moving;
-    expect(await again).toBe(id);
-    expect(id?.name).toBe('named-where');
-    await waitFor(() => kay.runs.length === 2, 4000);
-    expect(kay.runs[1]!.prompt).toBe(CONTINUE_PROMPT);
-    expect(kay.runs[1]!.place?.cwd).toBe(id!.path);
-  });
-
-  it('shows the task once when it is word-for-word what you asked last', { timeout: 20_000 }, async () => {
-    const dir = repo();
-    const kay = await solo(dir, async () => 'Answered.');
-    const project = projectOf(kay.workspaces);
-    await kay.session.workspaces!.startChat(project.id, 'Make the  login button blue');
-    await waitFor(() => kay.runs.length === 1, 4000);
-    const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
+    expect(chat.projectId).toBe(CHATS_PROJECT);
     await waitFor(() => said(kay.state, `ws:${chat.id}`).includes('Answered.'), 4000);
-    // The sheet starts with what you asked last (trimmed): the task is the same message.
-    const ws = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'blue-login', { task: 'Make the login button blue' });
+    mkdirSync(path.dirname(filed(chat.path)), { recursive: true });
+    writeFileSync(filed(chat.path), '{}\n');
+    mkdirSync(path.join(chat.path, '.beluga', 'scratch'), { recursive: true });
+    writeFileSync(path.join(chat.path, '.beluga', 'scratch', '01-shot.png'), 'png');
+
+    // Without a project, a chat with no project has nowhere to go.
+    expect(await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'nowhere', { task: 'Add a line to the README' })).toBeUndefined();
+
+    kay.screen.dispatch({ type: 'view', view: { kind: 'overview' } });
+    const wt = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'readme-line', { task: 'Add a line to the README', project: 'app' });
+    // You asked for it (Work in a Project…): it opens.
+    expect(kay.screen.getState().view).toMatchObject({ kind: 'workspace', id: chat.id });
+    expect(wt).toMatchObject({ kind: 'worktree', name: 'readme-line', projectRoot: dir, chat: chat.id });
+    // Still the same chat, with no project, now working in that worktree.
+    expect(kay.workspaces.find(chat.id)).toMatchObject({ kind: 'chat', projectId: CHATS_PROJECT, worktrees: [wt!.id] });
+    expect(existsSync(path.join(wt!.path, '.beluga', 'scratch', '01-shot.png'))).toBe(true);
     await waitFor(() => kay.runs.length === 2, 4000);
-    // Claude still starts on it, there…
-    expect(kay.runs[1]!.prompt).toBe('Make the login button blue');
-    expect(kay.runs[1]!.place?.cwd).toBe(ws!.path);
-    await waitFor(() => said(kay.state, `ws:${ws!.id}`).filter((t) => t === 'Answered.').length === 2, 4000);
-    // …but the conversation shows your message once (the one carried over).
-    const mine = kay.state().log.filter((l) => l.channel === `ws:${ws!.id}` && l.type === 'chat' && l.from === kay.state().self?.peerId);
-    expect(mine.map((l) => ('text' in l ? l.text : ''))).toEqual(['Make the  login button blue']);
+    expect(kay.runs[1]!.place).toMatchObject({ cwd: wt!.path, autoEdit: true, resume: 'session-2' });
+    expect(existsSync(filed(realpathSync(wt!.path)))).toBe(true);
+    expect(said(kay.state, `ws:${chat.id}`).some((t) => t === 'Working in app · branch readme-line')).toBe(true);
   });
 
-  it('still shows a different task as your message', { timeout: 20_000 }, async () => {
+  it('merging one of its two worktrees leaves the other working, and says so in the chat', { timeout: 30_000 }, async () => {
     const dir = repo();
     const kay = await solo(dir, async () => 'Answered.');
-    const project = projectOf(kay.workspaces);
-    await kay.session.workspaces!.startChat(project.id, 'How does login work?');
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Two changes in app');
     await waitFor(() => kay.runs.length === 1, 4000);
     const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
-    await waitFor(() => said(kay.state, `ws:${chat.id}`).includes('Answered.'), 4000);
-    const ws = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'login-fix', { task: 'Fix the login bug' });
+    const first = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'header', { task: 'Fix the header', project: 'app' });
     await waitFor(() => kay.runs.length === 2, 4000);
-    const mine = () => kay.state().log.filter((l) => l.channel === `ws:${ws!.id}` && l.type === 'chat' && l.from === kay.state().self?.peerId).map((l) => ('text' in l ? l.text : ''));
-    await waitFor(() => mine().includes('Fix the login bug'), 4000);
-    expect(mine()).toEqual(['How does login work?', 'Fix the login bug']);
+    const second = await kay.session.workspaces!.continueInWorktree(chat.id, async () => 'footer', { task: 'Fix the footer', project: 'app' });
+    await waitFor(() => kay.runs.length === 3, 4000);
+    writeFileSync(path.join(first!.path, 'header.txt'), 'header\n');
+    git(first!.path, 'add', '.');
+    git(first!.path, 'commit', '-m', 'Fix the header');
+    writeFileSync(path.join(second!.path, 'footer.txt'), 'footer\n');
+    expect((await kay.session.workspaces!.merge(first!.id))?.ok).toBe(true);
+    expect(readFileSync(path.join(dir, 'header.txt'), 'utf8')).toBe('header\n');
+    // The other one is as it was: its folder, its branch, its work not committed yet, and the chat may still change it.
+    expect(kay.workspaces.find(second!.id)).toMatchObject({ kind: 'worktree', branch: second!.branch, chat: chat.id });
+    expect(kay.workspaces.find(second!.id)?.archived).toBeFalsy();
+    expect(readFileSync(path.join(second!.path, 'footer.txt'), 'utf8')).toBe('footer\n');
+    expect(existsSync(path.join(dir, 'footer.txt'))).toBe(false);
+    const place = kay.session.workspaces!.place(`ws:${chat.id}`)!;
+    expect([place.cwd, ...(place.alsoEdit ?? [])]).toContain(second!.path);
+    // The merge's line is in the chat, where its conversation is.
+    expect(kay.state().log.some((l) => l.channel === `ws:${chat.id}` && l.type === 'system' && 'merged' in l && l.merged)).toBe(true);
+    // Archiving the merged one doesn't touch the other.
+    await kay.session.workspaces!.archive(first!.id);
+    expect(kay.session.workspaces!.place(`ws:${chat.id}`)?.cwd).toBe(second!.path);
+    expect(readFileSync(path.join(second!.path, 'footer.txt'), 'utf8')).toBe('footer\n');
+  });
+});
+
+describe('a chat with no project moves itself', () => {
+  /** Like real Claude in a chat with no project: it moves before it changes the project. */
+  const mover = (project?: string) => async (input: AgentRunInput): Promise<string> => {
+    input.place?.onSession('session-3');
+    if (input.continueInWorktree && /README/.test(input.prompt)) return `told: ${await input.continueInWorktree('Add a line to the README', project ? { project } : {})}`;
+    return 'Answered.';
+  };
+  const plainChat = async (kay: Awaited<ReturnType<typeof solo>>, first: string) => {
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, first);
+    await waitFor(() => kay.runs.length >= 1, 4000);
+    return kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
+  };
+  const worktreeOf = (kay: Awaited<ReturnType<typeof solo>>, id: string) => kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.chat === id);
+
+  it('stays a chat when you say Not now, and its agent is told', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), mover());
+    const chat = await plainChat(kay, 'Add a line to the README');
+    await waitFor(() => kay.state().questions.length === 1, 8000);
+    kay.session.questions.answer(kay.state().questions[0]!.qid, { kind: 'answers', answers: { x: 'Not now' } });
+    await waitFor(() => said(kay.state, `ws:${chat.id}`).some((t) => t.startsWith('told: The user chose not to work')), 8000);
+    expect(worktreeOf(kay, chat.id)).toBeUndefined();
+  });
+
+  it('with Move: Ask first, asks before it moves even when the project is clear', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), mover('app'));
+    kay.session.setPrefs({ moveToWorktree: 'ask' });
+    const chat = await plainChat(kay, 'Add a line to the README of app');
+    await waitFor(() => kay.state().questions.length === 1, 8000);
+    const q = kay.state().questions[0]!;
+    expect(q.question).toMatchObject({ kind: 'question', questions: [{ question: 'Work in a new worktree of app?' }] });
+    kay.session.questions.answer(q.qid, { kind: 'answers', answers: { x: 'Work there' } });
+    await waitFor(() => Boolean(worktreeOf(kay, chat.id)), 15_000);
+  });
+});
+
+/** A weaker model: it gets its worktree, and works on in the same turn. */
+describe('an agent that goes on after work_in_project', () => {
+  it.each([
+    { where: 'in the main folder', plain: false, ends: true },
+    { where: 'with no project, and never ends its turn', plain: true, ends: false },
+  ])('$where: is refused with what is true, gets one worktree, and does the work there next', { timeout: 20_000 }, async ({ plain, ends }) => {
+    const dir = repo();
+    const refused: Array<string | undefined> = [];
+    const kay = await solo(
+      dir,
+      async (input) => {
+        const cwd = input.place!.cwd;
+        if (!input.continueInWorktree || input.place?.autoEdit) {
+          writeFileSync(path.join(cwd, 'README.md'), '# app, better\n');
+          return 'Changed the README.';
+        }
+        const policy = { cwd, roots: [cwd], autoEdit: false, scope: input.scope, askOnly: Boolean(input.place?.askOnly), ...(input.place?.movesFor ? { movesFor: input.place.movesFor } : {}) };
+        const use = async (tool: string, args: Record<string, unknown>): Promise<void> => {
+          input.onEvent('tool', tool);
+          refused.push(await gateTool(tool, args, input, policy));
+        };
+        const move = (task: string) => input.continueInWorktree!(task, { project: 'app' });
+        // Two calls side by side for the same task, then a fresh one in other words.
+        await Promise.all([move('Improve the README'), move('improve the  README.')]);
+        const made = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'worktree')!;
+        await use('Edit', { file_path: path.join(made.path, 'README.md') });
+        await use('Bash', { command: `echo better > ${path.join(made.path, 'README.md')}` });
+        await use('Bash', { command: 'git status' });
+        await move('Make the change to the README file in a new worktree');
+        input.onEvent('text', 'The change was not applied.');
+        if (!ends) await new Promise<void>((_, reject) => input.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+        return 'The change was not applied. Do you want me to call work_in_project again?';
+      },
+      { movedGraceMs: 50 },
+    );
+    await kay.session.workspaces!.startChat(plain ? CHATS_PROJECT : projectOf(kay.workspaces).id, 'Improve the README of app');
+    const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
+    await waitFor(() => said(kay.state, `ws:${chat.id}`).includes('Changed the README.'), 15_000);
+    const worktrees = kay.workspaces.list.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree');
+    expect(worktrees).toHaveLength(1);
+    expect(kay.runs).toHaveLength(2);
+    expect(kay.runs[1]!.place).toMatchObject({ cwd: worktrees[0]!.path, autoEdit: true });
+    expect(readFileSync(path.join(worktrees[0]!.path, 'README.md'), 'utf8')).toBe('# app, better\n');
+    expect(readFileSync(path.join(dir, 'README.md'), 'utf8')).toBe('# app\n');
+    // Both changes refused for the true reason; looking is still fine.
+    expect(refused).toEqual([expect.stringMatching(/worktree is ready/), expect.stringMatching(/worktree is ready/), undefined]);
+    // The chat never says that it failed.
+    expect(said(kay.state, `ws:${chat.id}`).join('\n')).not.toMatch(/not applied|Stopped/);
+    expect(said(kay.state, `ws:${chat.id}`)).toContain(`The work goes on in the worktree “${worktrees[0]!.name}”.`);
+  });
+});
+
+describe('a scratch project', () => {
+  const scratchHome = () => path.join(base, 'Beluga', 'scratch');
+  beforeEach(() => {
+    process.env.BELUGA_SCRATCH_HOME = scratchHome();
+    process.env.BELUGA_PROJECTS_HOME = path.join(base, 'Projects');
+  });
+  afterEach(() => {
+    delete process.env.BELUGA_SCRATCH_HOME;
+    delete process.env.BELUGA_PROJECTS_HOME;
+  });
+  const maker = (where: { newProject?: boolean } = { newProject: true }) => async (input: AgentRunInput): Promise<string> => {
+    if (input.continueInWorktree && /tool/.test(input.prompt)) return `told: ${await input.continueInWorktree('Write a small CSV tool in TypeScript', where)}`;
+    return 'Answered.';
+  };
+
+  it('when no project fits, the agent makes one by itself: named by Beluga, set up and committed, with no question', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo(), maker());
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Make me a small CSV tool');
+    const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
+    await waitFor(() => kay.workspaces.list.some((p) => p.scratch && p.workspaces.some((w) => w.chat === chat.id)), 15_000);
+    const scratch = kay.workspaces.list.find((p) => p.scratch)!;
+    expect(scratch.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+    expect(scratch.scratch?.purpose).toBe('Write a small CSV tool in TypeScript');
+    expect(realpathSync(path.dirname(scratch.root))).toBe(realpathSync(scratchHome()));
+    expect(git(scratch.root, 'branch', '--show-current').trim()).toBe('main');
+    expect(git(scratch.root, 'log', '--oneline').trim().split('\n')).toHaveLength(1);
+    expect(readFileSync(path.join(scratch.root, '.gitignore'), 'utf8')).toMatch(/node_modules/);
+    expect(readFileSync(path.join(scratch.root, 'README.md'), 'utf8')).toMatch(/Write a small CSV tool in TypeScript/);
+    expect(kay.state().questions).toEqual([]);
+    expect(said(kay.state, `ws:${chat.id}`).some((t) => t === `Made a new project ${scratch.name} for this.`)).toBe(true);
+  });
+
+  it('kept, it moves to your projects folder and stays a project like any other; its worktrees still work', { timeout: 30_000 }, async () => {
+    const kay = await solo(repo(), maker());
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Make me a small CSV tool');
+    await waitFor(() => kay.workspaces.list.some((p) => p.scratch && p.workspaces.some((w) => w.chat && w.kind === 'worktree')), 15_000);
+    const made = kay.workspaces.list.find((p) => p.scratch)!;
+    const wt = made.workspaces.find((w) => w.chat)!;
+    const kept = await kay.session.workspaces!.keepProject(made.id);
+    expect(kept?.root).toBe(realpathSync(path.join(base, 'Projects')) + path.sep + made.name);
+    const now = kay.workspaces.list.find((p) => p.root === kept!.root)!;
+    expect(now.scratch).toBeFalsy();
+    expect(existsSync(made.root)).toBe(false);
+    // Its worktree is still its, and git still knows its way to the moved repository.
+    expect(now.workspaces.find((w) => w.id === wt.id)).toMatchObject({ chat: wt.chat });
+    expect(git(wt.path, 'status', '--porcelain')).toBeDefined();
+    expect(realpathSync(git(wt.path, 'rev-parse', '--git-common-dir').trim())).toBe(realpathSync(path.join(kept!.root, '.git')));
+    // Outward-facing, so it is only offered: no remote yet.
+    expect(kept?.offerGitHub).toBe(true);
+  });
+
+  it('kept after it was archived, it is a listed project again and its old folder leaves the hidden list', { timeout: 30_000 }, async () => {
+    const kay = await solo(repo(), maker());
+    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Make me a small CSV tool');
+    await waitFor(() => kay.workspaces.list.some((p) => p.scratch && p.workspaces.some((w) => w.chat && w.kind === 'worktree')), 15_000);
+    const made = kay.workspaces.list.find((p) => p.scratch)!;
+    // Unused for 30 days: archived (hidden).
+    kay.workspaces.setScratch(made.root, { at: 1, archivedAt: 2 });
+    kay.workspaces.hideProject(made.id);
+    await kay.workspaces.refresh();
+    expect(kay.workspaces.list.some((p) => p.id === made.id)).toBe(false);
+    const kept = await kay.session.workspaces!.keepProject(made.id);
+    expect(kept?.root).toBe(realpathSync(path.join(base, 'Projects')) + path.sep + made.name);
+    expect(kay.workspaces.list.find((p) => p.root === kept!.root)?.scratch).toBeFalsy();
+    const config = new WorkspaceStore(path.join(base, 'home')).loadConfig();
+    expect(config.hidden).not.toContain(made.root);
+    expect(config.projects).toContain(kept!.root);
+    expect(config.scratch ?? []).toEqual([]);
   });
 });

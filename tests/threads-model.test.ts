@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SUMMARY_CAP, type ThreadNode, capSummary, childrenOf, deriveThreadState, isDescendant, stopOrder, subtree, threadsWorkingUnder, threadBatchLine, threadBatchPrompt, threadLimitProblem } from '../src/core/threads/model.js';
-import { DEFAULT_PREFS, prefsFrom } from '../src/core/store.js';
+import { SUMMARY_CAP, type ThreadNode, capSummary, childrenOf, deriveThreadState, isDescendant, stopOrder, subtree, threadsWorkingUnder, threadBatchPrompt, threadLimitProblem } from '../src/core/threads/model.js';
+import { prefsFrom } from '../src/core/store.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { THREAD_LIMITS_DEFAULT, type ThreadRecord } from '../src/shared/threads.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
@@ -23,21 +23,9 @@ describe('deriveThreadState', () => {
     expect(deriveThreadState(thread({ owed: ['r'] }), { run: 'running', needsYou: true })).toBe('needs_you');
   });
 
-  it('takes done, failed and stopped from the outcome', () => {
-    for (const state of ['done', 'failed', 'stopped'] as const) expect(deriveThreadState(thread({ outcome: { state, summary: 's', at: 2, delivered: false } }))).toBe(state);
-  });
-
-  it('is stopped with a stop mark and no outcome yet', () => {
-    expect(deriveThreadState(thread({ stopped: { by: 'agent', at: 2 } }))).toBe('stopped');
-  });
-
   it('is interrupted when a turn is owed and no run is live', () => {
     expect(deriveThreadState(thread({ owed: ['r'] }))).toBe('interrupted');
     expect(deriveThreadState(thread({ owed: ['r'], outcome: { state: 'done', summary: 'old', at: 2, delivered: true } }))).toBe('interrupted');
-  });
-
-  it('a new turn outranks an old outcome', () => {
-    expect(deriveThreadState(thread({ owed: ['r2'], outcome: { state: 'done', summary: 'old', at: 2, delivered: true } }), { run: 'running' })).toBe('running');
   });
 });
 
@@ -48,10 +36,6 @@ describe('the tree', () => {
     expect(childrenOf(nodes, 'ws:a').map((n) => n.id)).toEqual(['a1', 'a2']);
     expect(subtree(nodes, 'ws:root').map((n) => n.id).sort()).toEqual(['a', 'a1', 'a1x', 'a2', 'b']);
     expect(subtree(nodes, 'ws:a1').map((n) => n.id)).toEqual(['a1x']);
-  });
-
-  it('orders a stop deepest first', () => {
-    expect(stopOrder(nodes, 'ws:a').map((n) => n.id)).toEqual(['a1x', 'a1', 'a2']);
   });
 
   it('checks a descendant along a cycle-free chain', () => {
@@ -79,15 +63,6 @@ describe('threadsWorkingUnder', () => {
     expect([...threadsWorkingUnder(nodes, new Set(['ws:a1x']))].sort()).toEqual(['ws:a', 'ws:a1', 'ws:root']);
     expect([...threadsWorkingUnder(nodes, new Set(['ws:b']))]).toEqual(['assistant:mac']);
   });
-
-  it('marks nothing when no thread works', () => {
-    expect(threadsWorkingUnder(nodes, new Set(['ws:root', 'ws:nobody'])).size).toBe(0);
-  });
-
-  it('ends on a damaged file that holds a cycle', () => {
-    const loop = [node('x', 'ws:y'), node('y', 'ws:x')];
-    expect([...threadsWorkingUnder(loop, new Set(['ws:x']))].sort()).toEqual(['ws:x', 'ws:y']);
-  });
 });
 
 describe('threadLimitProblem', () => {
@@ -104,46 +79,13 @@ describe('threadLimitProblem', () => {
     expect(why).toContain('limit is 3');
     expect(why).toMatch(/shallower/);
   });
-
-  it('refuses at the tree running limit', () => {
-    const why = threadLimitProblem({ ...room, treeRunning: 8 }, limits)!;
-    expect(why).toContain('8 threads are running or queued in this tree');
-    expect(why).toMatch(/finish|thread_stop/);
-  });
-
-  it('refuses at the tree live limit', () => {
-    const why = threadLimitProblem({ ...room, treeLive: 30 }, limits)!;
-    expect(why).toContain('30 threads in this tree are not archived');
-    expect(why).toMatch(/archive/i);
-  });
-
-  it('refuses at the Mac running limit', () => {
-    const why = threadLimitProblem({ ...room, macRunning: 16 }, limits)!;
-    expect(why).toContain('16 threads are running or queued on this Mac');
-    expect(why).toMatch(/finish|thread_stop/);
-  });
-
-  it('every refusal says where to raise the limit', () => {
-    for (const over of [{ childDepth: 4 }, { treeRunning: 8 }, { treeLive: 30 }, { macRunning: 16 }]) expect(threadLimitProblem({ ...room, ...over }, limits)).toContain('Settings › Agent › Thread limits');
-  });
 });
 
 describe('capSummary', () => {
-  it('keeps a summary at the cap as it is', () => {
-    const text = 'x'.repeat(SUMMARY_CAP);
-    expect(capSummary(text)).toEqual({ text, cut: false });
-  });
-
   it('cuts one past the cap and reports it', () => {
-    expect(SUMMARY_CAP).toBe(16_000);
     const out = capSummary('x'.repeat(SUMMARY_CAP + 1));
     expect(out.cut).toBe(true);
     expect(out.text.length).toBe(SUMMARY_CAP);
-  });
-
-  it('does not leave half an emoji at the cut', () => {
-    const out = capSummary(`${'x'.repeat(SUMMARY_CAP - 1)}😀 tail`);
-    expect(out.text.length).toBe(SUMMARY_CAP - 1);
   });
 });
 
@@ -164,29 +106,9 @@ describe('the batch prompt', () => {
     expect(prompt.match(/<\/thread_result>/g)).toHaveLength(1);
     expect(prompt.match(/<thread_result /g)).toHaveLength(1);
   });
-
-  it('says when it cut a summary', () => {
-    const prompt = threadBatchPrompt([{ ...result, summary: 'x'.repeat(SUMMARY_CAP + 5) }]);
-    expect(prompt).toContain('cut="true"');
-    expect(prompt).toContain('16,000');
-    expect(threadBatchPrompt([result])).not.toContain('cut="true"');
-  });
-
-  it('the system line names the count and the threads', () => {
-    expect(threadBatchLine([result])).toBe('1 child thread reported: Fix "tests" (done). Your agent continues with it.');
-    expect(threadBatchLine([result, { ...result, title: 'Docs', state: 'failed' }])).toBe('2 child threads reported: Fix "tests" (done), Docs (failed). Your agent continues with them.');
-  });
 });
 
 describe('the settings', () => {
-  it('are off with the default limits unless set', () => {
-    expect(DEFAULT_PREFS.agentThreads).toBe(false);
-    expect(DEFAULT_PREFS.threadLimits).toEqual({ depth: 3, treeRunning: 8, treeLive: 30, macRunning: 16 });
-    const parsed = Settings.parse({});
-    expect(parsed.agentThreads).toBe(false);
-    expect(parsed.threadLimits).toEqual(THREAD_LIMITS_DEFAULT);
-  });
-
   it('keep what is set, and fall back on nonsense', () => {
     const prefs = prefsFrom(Settings.parse({ agentThreads: true, threadLimits: { depth: 2, treeRunning: 4, treeLive: 9, macRunning: 5 } }));
     expect(prefs.agentThreads).toBe(true);

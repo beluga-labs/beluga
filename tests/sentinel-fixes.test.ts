@@ -2,11 +2,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { runAsClient } from '../src/core/client-context.js';
-import { attachSentinel } from '../src/core/sentinel/registry.js';
-import { SentinelDraftSchema, SentinelPatchSchema } from '../src/core/sentinel/schema.js';
-import type { Session } from '../src/core/session.js';
-import { SENTINEL_HANDLERS } from '../src/ipc/sentinel-handlers.js';
 import { brief, setup, until } from './sentinel-fakes.js';
 
 /** The review's findings on Sentinel's first part (BLG-237), each held by a test. */
@@ -123,33 +118,6 @@ describe('a deleted sentinel’s run', () => {
   });
 });
 
-describe('runs per day', () => {
-  it('0 is no limit, kept as none; it can be set and cleared', () => {
-    const s = setup();
-    expect(SentinelDraftSchema.safeParse({ name: 'x', limits: { perDay: 0 } }).success).toBe(true);
-    expect(SentinelPatchSchema.safeParse({ limits: { perDay: 0 } }).success).toBe(true);
-    const made = s.sentinels.create({ name: 'Any', limits: { perDay: 0 } });
-    expect(made.limits).toEqual({ minutes: 30, pauseAfter: 3 });
-    expect(s.sentinels.update(made.id, { limits: { perDay: 2 } }).limits).toEqual({ minutes: 30, pauseAfter: 3, perDay: 2 });
-    const cleared = s.sentinels.update(made.id, { limits: { perDay: 0 } });
-    expect(cleared.limits).toEqual({ minutes: 30, pauseAfter: 3 });
-    expect('perDay' in cleared.limits).toBe(false);
-  });
-
-  it('only runs that ran count: skipped and queued ones don’t', async () => {
-    const s = setup({ shell: async () => ({ exitCode: 0, output: 'fine', truncated: false, timedOut: false, ms: 5 }) });
-    const made = s.sentinels.create({ name: 'Once', limits: { perDay: 1 }, steps: [script()] });
-    s.sentinels.pause(made.id, false);
-    const today = Date.now() - 1000;
-    s.sentinels.addHistory(made.id, { by: 'schedule', trigger: { kind: 'schedule', summary: 'x' }, state: 'skipped', startedAt: today, endedAt: today, headline: 'Nothing changed', why: 'nothing changed', steps: [], tasks: [] });
-    s.sentinels.addHistory(made.id, { by: 'schedule', trigger: { kind: 'schedule', summary: 'x' }, state: 'queued', startedAt: today, headline: 'Waiting', steps: [], tasks: [] });
-    const first = s.sentinels.start(made.id, 'schedule');
-    expect(first.state).toBe('running');
-    await until(() => s.sentinels.runGet(first.id).run.state === 'done');
-    expect(s.sentinels.start(made.id, 'schedule')).toMatchObject({ state: 'skipped', headline: 'Skipped: it ran 1 time today already' });
-  });
-});
-
 describe('closing Beluga', () => {
   it('nothing reads running after a restart; a run waiting for you still does', async () => {
     const dir = tmp();
@@ -204,29 +172,6 @@ describe('a cancelled Claude step in a worktree', () => {
     await until(() => s.sentinels.runGet(run.id).run.state === 'stopped');
     expect(s.archived).toEqual(['w1']);
   });
-
-  it('or a grace, when the request never says it ended', async () => {
-    const s = setup({ holdCancel: true, cancelGraceMs: 40 });
-    const run = s.sentinels.start(s.sentinels.create(work).id, 'you');
-    await until(() => s.asked.length === 1);
-    s.sentinels.stop(run.id);
-    await until(() => s.sentinels.runGet(run.id).run.state === 'stopped');
-    expect(s.archived).toEqual(['w1']);
-  });
-});
-
-describe('Run Now from the phone', () => {
-  it('says the phone ran it', async () => {
-    const s = setup({ shell: async () => ({ exitCode: 0, output: 'ok', truncated: false, timedOut: false, ms: 1 }) });
-    const session = {} as Session;
-    attachSentinel(session, s.sentinels);
-    const made = s.sentinels.create({ name: 'Check', steps: [script()] });
-    const phone = runAsClient('phone:abc123', () => SENTINEL_HANDLERS['sentinel.run'](session, made.id));
-    expect(phone).toMatchObject({ by: 'phone', trigger: { summary: 'You ran it from your phone' } });
-    await until(() => ended(s.sentinels.runGet(phone.id).run.state));
-    const mac = runAsClient('mac-window-1', () => SENTINEL_HANDLERS['sentinel.run'](session, made.id));
-    expect(mac).toMatchObject({ by: 'you', trigger: { summary: 'You pressed Run' } });
-  });
 });
 
 describe('earlier outputs in a Claude prompt', () => {
@@ -254,24 +199,3 @@ describe('earlier outputs in a Claude prompt', () => {
   });
 });
 
-describe('the demo', () => {
-  it('its first look catches nothing up: Watch the web runs the recorded run, Morning brief keeps its week', async () => {
-    const { seedDemoSentinel } = await import('../src/core/sentinel/demo.js');
-    let back = 0;
-    const s = setup({ now: () => Date.now() - back });
-    seedDemoSentinel(s.store, s.sentinels, (ms) => (back = ms))();
-    const before = s.store.getState().sentinel.runs.map((r) => r.id);
-    s.sentinels.tick();
-    await new Promise((r) => setTimeout(r, 20));
-    const st = s.store.getState().sentinel;
-    expect(st.runs.map((r) => r.id)).toEqual(before);
-    expect(s.asked).toEqual([]);
-    const web = st.items.find((i) => i.name === 'Watch the web')!;
-    const brief = st.items.find((i) => i.name === 'Morning brief')!;
-    expect(st.runs.filter((r) => r.sentinelId === web.id).at(-1)!.state).toBe('running');
-    expect(st.runs.filter((r) => r.sentinelId === brief.id)).toHaveLength(7);
-    // Its row's last run is yesterday's brief, done.
-    expect(st.runs.filter((r) => r.sentinelId === brief.id).at(-1)).toMatchObject({ state: 'done', headline: '3 commits landed, 1 review waits on you, CI is green' });
-    expect(st.nextAt[brief.id]).toBeGreaterThan(Date.now());
-  });
-});

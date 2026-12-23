@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { branchStep } from '../src/companion/branch-steps.js';
 import { type MergeBook, merge, mergeCheckOf, resolve } from '../src/companion/merge.js';
-import { COMPANION_PROTO, MergeCheckView, type MergeView, SINCE } from '../src/companion/protocol.js';
+import { MergeCheckView, type MergeView } from '../src/companion/protocol.js';
 import { COMPANION_API } from '../src/ipc/companion-api.js';
 import type { Session } from '../src/core/session.js';
 import type { MergePreview } from '../src/workspaces/merge-preview.js';
@@ -61,11 +61,21 @@ describe('merging from the phone', () => {
     await expect(merge(session({ ok: true }).s, b, 'conv:ws:main')).rejects.toThrow(/worktree/);
   });
 
-  it('asks Claude to resolve the conflicts in that worktree', () => {
+  it('says why a merge was refused, in the PC’s words, when it throws (a Plastic merge) (B2-83)', async () => {
+    const { s } = session({ ok: true });
+    s.workspaces!.merge = async () => { throw new Error('world.bin is locked by another user\nat cm'); };
+    expect(await merge(s, book(), 'conv:ws:w1')).toMatchObject({ phase: 'blocked', why: 'It couldn’t merge: world.bin is locked by another user' });
+  });
+
+  it('says why when the agent couldn’t be asked (a Plastic task whose branch can’t be brought in), instead of "resolving"', async () => {
     const b = book();
-    const { s, ask } = session({ ok: true }, { w1: ['src/a.ts'] });
-    expect(resolve(s, b, 'conv:ws:w1')).toMatchObject({ phase: 'resolving', conflicts: ['a.ts'] });
-    expect(ask).toHaveBeenCalledWith('w1', ['src/a.ts']);
+    const { s, ask } = session({ ok: true }, { w1: ['Assets/a.prefab'] });
+    ask.mockResolvedValue('a.prefab can’t be merged as text: merge it in the Plastic client');
+    expect(await resolve(s, b, 'conv:ws:w1')).toMatchObject({ phase: 'blocked', why: expect.stringContaining('Plastic client') });
+    expect(b.seen.at(-1)?.phase).toBe('blocked');
+    expect(await branchStep(s, 'conv:ws:w1', 'merge_claude')).toMatchObject({ ok: false, message: expect.stringContaining('Plastic client') });
+    ask.mockResolvedValue(undefined);
+    expect(await branchStep(s, 'conv:ws:w1', 'merge_claude')).toMatchObject({ ok: true });
   });
 
   it('takes only a worktree’s conversation, and a draft as the phone sends it', () => {
@@ -78,34 +88,10 @@ describe('merging from the phone', () => {
     expect(COMPANION_API['companion.addTask'].args.safeParse([two]).success).toBe(true);
     expect(COMPANION_API['companion.addTask'].args.safeParse([{ ...two, more: [{ ...two.more[0], sneaky: 1 }] }]).success).toBe(false);
     expect(COMPANION_API['companion.draftTask'].args.safeParse([{ projectId: 'p1', text: 'a and b', several: true }]).success).toBe(true);
-    expect(SINCE.severalTasks).toBeLessThanOrEqual(COMPANION_PROTO.minor);
   });
 });
 
 describe('a branch’s steps from the phone', () => {
-  const steps = () => {
-    const archive = vi.fn(async () => true);
-    const mergePr = vi.fn(async () => ({ ok: false, reason: 'blocked', message: 'An approving review is required' }));
-    const fixChecks = vi.fn();
-    const s = {
-      store: { getState: () => ({ conflicts: {}, projects: [], log: [] }) },
-      workspaces: { manager: { find: (id: string) => (id === 'w1' ? { id, name: 'auth', kind: 'worktree', branch: 'beluga/auth' } : undefined) }, archive },
-      workbench: { mergePr, fixChecks },
-    } as unknown as Session;
-    return { s, archive, mergePr, fixChecks };
-  };
-
-  it('does them the Mac’s way and says how it went', async () => {
-    const { s, archive, mergePr, fixChecks } = steps();
-    expect(await branchStep(s, 'conv:ws:w1', 'archive')).toEqual({ ok: true, message: 'auth is archived: its branch and conversation are kept' });
-    expect(archive).toHaveBeenCalledWith('w1');
-    expect(await branchStep(s, 'conv:ws:w1', 'merge_auto')).toEqual({ ok: false, message: 'An approving review is required' });
-    expect(mergePr).toHaveBeenCalledWith('w1', { method: 'squash', auto: true });
-    expect(await branchStep(s, 'conv:ws:w1', 'fix_checks')).toMatchObject({ ok: true, message: expect.stringContaining('agent') });
-    expect(fixChecks).toHaveBeenCalledWith('w1');
-    await expect(branchStep(s, 'conv:ws:nope', 'archive')).rejects.toThrow(/worktree/);
-  });
-
   it('takes only the steps the phone can ask for (merging locally keeps its sheet)', () => {
     expect(COMPANION_API['companion.branchStep'].args.safeParse(['conv:ws:w1', 'continue_after_merge']).success).toBe(true);
     expect(COMPANION_API['companion.branchStep'].args.safeParse(['conv:ws:w1', 'merge']).success).toBe(false);

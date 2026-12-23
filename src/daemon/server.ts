@@ -4,6 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Session } from '../core/session.js';
+import { fittingAnswer } from '../ipc/link-limits.js';
 import { type Cap, type DaemonFrame, IPC_VERSION, encodeFrame, parseClientFrame } from '../ipc/protocol.js';
 import type { PtyProcess, TerminalManager } from '../terminal/index.js';
 import { FlowGate } from '../terminal/flow.js';
@@ -14,7 +15,15 @@ import type { MirrorStatus, PhoneTouch, VideoPiece } from '../companion/phone-co
 import type { MessageSocket } from '../net/transport.js';
 import { MACHINE_REFUSED, machineRefuses } from '../machines/coverage.js';
 import { actionForMachine, stateForMachine } from '../machines/private-state.js';
-import type { DomainState } from '../core/store.js';
+import { type DomainState, initialState } from '../core/store.js';
+import { runAsAsker } from '../core/client-context.js';
+import type { AskedBy } from '../shared/asked-by.js';
+import { factoriesOf, memberPolicyOf, onFactoryChanged } from '../factory/host.js';
+import { FactoryFeed } from '../factory/feed.js';
+import { MemberAsks, attachMemberAsks } from '../factory/ask-member.js';
+import { actionForMember, answerForMember, messageHidden, stateForMember } from '../factory/access.js';
+import { MEMBER_REFUSED } from '../factory/member-coverage.js';
+import { LOCK_REFUSED, isLockMethod } from '../shared/factory.js';
 
 export interface DaemonServerOptions {
   readonly session: Session;
@@ -49,6 +58,9 @@ interface TermStream {
 }
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+/** What a member's factory link gets as its welcome's state: nothing (it hears the factory's view as a feed, BLG-1640). */
+const NO_STATE: DomainState = initialState('');
+
 const byteLength = (raw: Buffer | ArrayBuffer | Buffer[]): number => (Array.isArray(raw) ? raw.reduce((n, b) => n + b.length, 0) : raw.byteLength);
 
 /** Who may manage external agents: the Mac app and the command line. A browser's screen may not, whatever else it may do. */
@@ -73,13 +85,22 @@ export class DaemonServer {
   private wss?: WebSocketServer;
   private seq = 0;
   private readonly offs: Array<() => void> = [];
-  private readonly capCalls = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+  private readonly capCalls = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; client: string }>();
   /** Per terminal: who may answer the program's queries (the screen that typed or resized last). */
   private readonly termOwner = new Map<string, string>();
   // Which screens show each terminal (an owner who leaves hands over to one of them).
   private readonly termViewers = new Map<string, Set<string>>();
 
-  constructor(private readonly opts: DaemonServerOptions) {}
+  /** A factory's member links that asked for its view as a feed (BLG-1640): no domain state or actions go to them. */
+  readonly feed: FactoryFeed;
+  private readonly fed = new Set<string>();
+  /** What agents here ask of the computers of the members they work for, over those same links (BLG-1701). */
+  private readonly memberAsks = new MemberAsks();
+
+  constructor(private readonly opts: DaemonServerOptions) {
+    attachMemberAsks(opts.session, this.memberAsks);
+    this.feed = new FactoryFeed({ viewFor: (asker) => runAsAsker(asker, () => factoriesOf(this.session)[0]), ...(opts.log ? { log: opts.log } : {}) });
+  }
 
   /** The frame just encoded, and its text: one going to every screen is encoded once, not once per screen (BLG-407). */
   private lastFrame?: DaemonFrame;
@@ -97,13 +118,50 @@ export class DaemonServer {
     return text;
   }
 
+  /** An answer over a link to another computer: one too big for it would close the link, so only this call fails. */
+  private fitting(client: ConnectedClient, answer: DaemonFrame): DaemonFrame {
+    return client.kind === 'machine' ? fittingAnswer(answer, this.encoded(answer), this.fed.has(client.id)) : answer;
+  }
+
   private get session(): Session {
     return this.opts.session;
   }
 
   private stateFor(client: ConnectedClient): DomainState {
     const state = this.session.store.getState();
-    return client.kind === 'machine' ? stateForMachine(state) : state;
+    if (client.kind !== 'machine') return state;
+    const peer = memberOf(client);
+    // A factory's member (BLG-1523): without other members' private items.
+    return peer === undefined ? stateForMachine(state) : stateForMember(stateForMachine(state), this.hiddenFrom(peer));
+  }
+
+  private hiddenFrom(peer: string): ReadonlySet<string> {
+    return memberPolicyOf(this.session)?.hidden(peer) ?? new Set();
+  }
+
+  /** An action to the machine screens: a member's without others' private items (a fresh snapshot in its place when it named one). */
+  private sendToMachines(action: Parameters<typeof actionForMachine>[0]): void {
+    const forMachine = actionForMachine(action);
+    for (const c of this.clients.list()) {
+      if (c.kind !== 'machine' || this.fed.has(c.id)) continue;
+      const peer = memberOf(c);
+      if (peer === undefined) {
+        this.clients.send({ t: 'action', seq: this.seq, action: forMachine }, c.id);
+        continue;
+      }
+      const theirs = actionForMember(this.session.store.getState(), forMachine, this.hiddenFrom(peer));
+      this.clients.send(theirs ? { t: 'action', seq: this.seq, action: theirs } : { t: 'snapshot', snapshot: this.stateFor(c), seq: this.seq }, c.id);
+    }
+  }
+
+  /** Something every screen hears; a factory's member not when it names another's private item. */
+  private sendToAll(intent: Extract<DaemonFrame, { t: 'intent' }>['intent']): void {
+    const text = JSON.stringify(intent);
+    for (const c of this.clients.list()) {
+      const peer = memberOf(c);
+      if (peer !== undefined && messageHidden(this.session.store.getState(), text, this.hiddenFrom(peer))) continue;
+      this.clients.send({ t: 'intent', intent }, c.id);
+    }
   }
 
   async listen(): Promise<number> {
@@ -129,13 +187,16 @@ export class DaemonServer {
       this.session.store.onAction((action) => {
         this.seq++;
         this.clients.send({ t: 'action', seq: this.seq, action }, (kind) => kind !== 'machine');
-        if (this.clients.some('machine')) this.clients.send({ t: 'action', seq: this.seq, action: actionForMachine(action) }, (kind) => kind === 'machine');
+        if (this.clients.some('machine')) this.sendToMachines(action);
+        if (this.feed.size) this.feed.changed();
       }),
+      // A factory method that changed what members see without an action (an access, a knock, a member).
+      onFactoryChanged(this.session, () => this.feed.changed()),
       this.session.intents.subscribe((intent, target) => {
         // Caused by one screen: only it hears. Otherwise everyone does.
         // A message for a screen that has since closed still reaches the others; a move doesn't.
         if (target !== undefined && this.clients.get(target)) this.clients.send({ t: 'intent', intent }, target);
-        else if (target === undefined || intent.type === 'toast') this.clients.send({ t: 'intent', intent });
+        else if (target === undefined || intent.type === 'toast') this.sendToAll(intent);
       }),
       this.clients.onChange((count) => this.clients.send({ t: 'clients', count })),
     );
@@ -144,6 +205,7 @@ export class DaemonServer {
 
   async close(reason = 'Beluga is shutting down'): Promise<void> {
     for (const off of this.offs.splice(0)) off();
+    this.feed.stop();
     for (const c of this.capCalls.values()) {
       clearTimeout(c.timer);
       c.reject(new Error('Closed'));
@@ -161,10 +223,17 @@ export class DaemonServer {
    * Ask a screen to do what only it can (copy text, open a link…): the one whose request this is,
    * else the most recently active one that can.
    */
-  callCap(cap: Cap, args: readonly unknown[], caller?: string): Promise<unknown> {
+  callCap(cap: Cap, args: readonly unknown[], caller?: string, timeoutMs?: number): Promise<unknown> {
     const client = this.clients.pick(cap, caller);
     if (!client) return Promise.reject(new Error(`No screen can ${cap} right now`));
-    return this.capOn(client, cap, args);
+    return this.capOn(client, cap, args, timeoutMs);
+  }
+
+  /** Ask the Mac app (never a browser or a phone) to do what only it can: draw a preview off screen. */
+  callMacCap(cap: Cap, args: readonly unknown[], timeoutMs?: number): Promise<unknown> {
+    const client = this.clients.pickKind(cap, 'mac');
+    if (!client) return Promise.reject(new Error(`No Beluga app can ${cap} right now`));
+    return this.capOn(client, cap, args, timeoutMs);
   }
 
   /** Show a desktop notification on one screen (the Mac app when it's there). */
@@ -173,15 +242,35 @@ export class DaemonServer {
     if (client) void this.capOn(client, 'notify', args).catch(() => undefined);
   }
 
-  private capOn(client: ConnectedClient, cap: Cap, args: readonly unknown[]): Promise<unknown> {
+  /** Show a desktop notification on the screen of one of your devices driving this computer (BLG-1341); false: none is linked. */
+  notifyDevice(device: string, args: readonly unknown[]): boolean {
+    const client = this.clients.list().find((c) => c.kind === 'machine' && c.device?.id === device && c.caps.includes('notify'));
+    if (client) void this.capOn(client, 'notify', args).catch(() => undefined);
+    return client !== undefined;
+  }
+
+  envApps(peer: string): readonly string[] {
+    return this.clients
+      .list()
+      .filter((c) => memberOf(c) === peer && c.caps.includes('offerEnv'))
+      .sort((a, b) => b.lastActive - a.lastActive)
+      .map((c) => c.id);
+  }
+
+  askEnvApp(id: string, workspaceId: string, wait: boolean, timeoutMs: number): Promise<unknown> {
+    const client = this.clients.get(id);
+    return client ? this.capOn(client, 'offerEnv', [workspaceId, wait], timeoutMs) : Promise.reject(new Error('That app is gone'));
+  }
+
+  private capOn(client: ConnectedClient, cap: Cap, args: readonly unknown[], timeoutMs?: number): Promise<unknown> {
     const id = randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.capCalls.delete(id);
         reject(new Error(`The screen didn't ${cap} in time`));
-      }, this.opts.capTimeoutMs ?? 10_000);
+      }, timeoutMs ?? this.opts.capTimeoutMs ?? 10_000);
       timer.unref?.();
-      this.capCalls.set(id, { resolve, reject, timer });
+      this.capCalls.set(id, { resolve, reject, timer, client: client.id });
       client.send({ t: 'cap_call', id, cap, args });
     });
   }
@@ -200,10 +289,10 @@ export class DaemonServer {
    * first frame, the hello, already read) becomes a screen of kind `machine`. The hello's token is
    * never read: the app's own token never leaves the app.
    */
-  adoptMachine(socket: MessageSocket, hello: string): void {
+  adoptMachine(socket: MessageSocket, hello: string, device?: AskedBy): void {
     if (!this.wss) return socket.close(1013, 'Beluga is starting');
     const ws = new LinkAsWs(socket);
-    this.accept(ws as unknown as WebSocket, 'machine');
+    this.accept(ws as unknown as WebSocket, 'machine', device);
     ws.emit('message', Buffer.from(hello), false);
   }
 
@@ -240,7 +329,8 @@ export class DaemonServer {
     ws.on('error', () => undefined);
   }
 
-  private accept(ws: WebSocket, preauthorized?: 'web' | 'machine'): void {
+  /** `device`: a machine screen's device, from its link's certificate (what it starts remembers who asked, BLG-1340). */
+  private accept(ws: WebSocket, preauthorized?: 'web' | 'machine', device?: AskedBy): void {
     let client: ConnectedClient | undefined;
     const attached = new Map<string, TermStream>();
     const send = (frame: DaemonFrame): void => {
@@ -288,7 +378,15 @@ export class DaemonServer {
         }
         // A browser from the web port is a web screen, and your app over a computer's link a machine
         // screen, whatever their hello says (neither may manage access).
-        client = this.clients.add({ kind: preauthorized ?? frame.kind, version: frame.version, ...(frame.launchDir ? { launchDir: frame.launchDir } : {}), caps: frame.caps, send });
+        client = this.clients.add({ kind: preauthorized ?? frame.kind, version: frame.version, ...(frame.launchDir ? { launchDir: frame.launchDir } : {}), ...(preauthorized === 'machine' && device ? { device } : {}), caps: frame.caps, send });
+        // A member daemon's one link to this factory (BLG-1640): the factory's view as a feed, never the domain state.
+        if (frame.feed === 'factory' && preauthorized === 'machine' && device?.kind === 'member') {
+          this.fed.add(client.id);
+          send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: NO_STATE, seq: this.seq, clients: this.clients.size });
+          this.feed.add(client.id, device, send);
+          this.memberAsks.add(client.id, device, frame.asks === 1, send, frame.computer);
+          return;
+        }
         send({ t: 'welcome', clientId: client.id, version: this.opts.version, ipc: IPC_VERSION, snapshot: this.stateFor(client), seq: this.seq, clients: this.clients.size });
         return;
       }
@@ -297,9 +395,15 @@ export class DaemonServer {
         case 'hello':
           return;
         case 'ping':
-          return send({ t: 'pong' });
+          return send(frame.id ? { t: 'pong', id: frame.id } : { t: 'pong' });
         case 'resync':
+          if (this.fed.has(me.id)) return this.feed.resync(me.id);
           return send({ t: 'snapshot', snapshot: this.stateFor(me), seq: this.seq });
+        case 'factory_resync':
+          return this.feed.resync(me.id);
+        case 'member_ack':
+        case 'member_answer':
+          return this.memberAsks.heard(me.id, frame);
         case 'attention':
           // The `beluga` command in a terminal shows no conversations: it doesn't count as looking.
           if (me.kind === 'cli') return;
@@ -307,10 +411,10 @@ export class DaemonServer {
           return this.session.attend(me.id, { ...frame.attention, front: frame.attention.front ?? frame.attention.visible.length > 0 });
         case 'call':
           this.clients.touch(me.id);
-          return void this.call(me, frame.id, frame.method, frame.args).then(send);
+          return void this.call(me, frame.id, frame.method, frame.args).then((answer) => send(this.fitting(me, answer)));
         case 'cap_result': {
           const pending = this.capCalls.get(frame.id);
-          if (!pending) return;
+          if (!pending || pending.client !== me.id) return;
           this.capCalls.delete(frame.id);
           clearTimeout(pending.timer);
           if (frame.ok) pending.resolve(frame.value);
@@ -342,6 +446,9 @@ export class DaemonServer {
             if (this.termOwner.get(frame.term) === me.id) pty.write(frame.data);
             return;
           }
+          // A member types only where they may (their own work, or let in), and never in an agent's terminal another member opened: it runs on that one's account.
+          const peer = memberOf(me);
+          if (peer !== undefined && (memberPolicyOf(this.session)?.refuses(peer, 'terminals.shell', [frame.term]) !== undefined || this.session.agentTerms?.mayType(frame.term, peer) === false)) return;
           this.termOwner.set(frame.term, me.id);
           pty.write(frame.data);
           return;
@@ -383,6 +490,16 @@ export class DaemonServer {
       clearTimeout(helloTimer);
       detachAll();
       if (!client) return;
+      this.fed.delete(client.id);
+      // What it was asked won't be answered now.
+      for (const [id, c] of this.capCalls) {
+        if (c.client !== client.id) continue;
+        this.capCalls.delete(id);
+        clearTimeout(c.timer);
+        c.reject(new Error('The screen closed'));
+      }
+      this.feed.remove(client.id);
+      this.memberAsks.remove(client.id);
       this.session.detach(client.id);
       this.clients.remove(client.id);
       for (const term of [...this.termViewers.keys()]) this.leaveTerm(term, client.id);
@@ -439,12 +556,26 @@ export class DaemonServer {
   }
 
   private async call(client: ConnectedClient, id: string, method: string, raw: readonly unknown[]): Promise<DaemonFrame> {
+    // The device lock (BLG-1581): no method about it is callable by anyone, ever.
+    if (isLockMethod(method)) return { t: 'result', id, ok: false, error: LOCK_REFUSED };
     if (!mayCall(client.kind, method)) return { t: 'result', id, ok: false, error: 'External agents are managed from the Beluga app or `beluga mcp` on the computer Beluga runs on' };
     // A browser's session can't mint, revoke or move browser sessions: a stolen cookie can't outlive its revoke.
     if (client.kind === 'web' && WEB_ADMIN.has(method)) return { t: 'result', id, ok: false, error: 'Browsers are let in and revoked from the Beluga app or `beluga web` on the computer Beluga runs on' };
     // Your app driving this computer: what src/machines/coverage.ts refuses it (BLG-776).
+    if (client.kind === 'web' && method.startsWith('voice.claude')) return { t: 'result', id, ok: false, error: 'Claude’s dictation listens on the computer Beluga runs on, not in a browser' };
     if (client.kind === 'machine' && machineRefuses(method)) return { t: 'result', id, ok: false, error: MACHINE_REFUSED };
-    return { t: 'result', id, ...(await dispatchCall(this.session, client.id, method, raw)) };
+    // A factory's member (BLG-1523): what they may do there, and on whose items.
+    const peer = memberOf(client);
+    if (peer !== undefined) {
+      const policy = memberPolicyOf(this.session);
+      const refused = policy ? policy.refuses(peer, method, Array.isArray(raw) ? raw : []) : MEMBER_REFUSED;
+      if (refused) return { t: 'result', id, ok: false, error: refused };
+    }
+    // Work it starts remembers which device asked, from the link's certificate only (BLG-1340).
+    const asker = client.kind === 'machine' ? client.device : undefined;
+    const outcome = await runAsAsker(asker, () => dispatchCall(this.session, client.id, method, raw));
+    if (peer === undefined || !outcome.ok) return { t: 'result', id, ...outcome };
+    return { t: 'result', id, ok: true, value: answerForMember(this.session.store.getState(), method, outcome.value, this.hiddenFrom(peer), Array.isArray(raw) ? raw : []) };
   }
 
   private tokenOk(token: string): boolean {
@@ -453,6 +584,9 @@ export class DaemonServer {
     return a.length === b.length && timingSafeEqual(a, b);
   }
 }
+
+/** A factory member's peer id, for a screen one of their apps drives here (BLG-1523). */
+const memberOf = (client: { readonly kind: string; readonly device?: AskedBy }): string | undefined => (client.kind === 'machine' && client.device?.kind === 'member' ? client.device.id : undefined);
 
 /**
  * A computer's link (a framed Noise stream) as the parts of a `ws` WebSocket the door uses, so

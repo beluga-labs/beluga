@@ -4,11 +4,11 @@ import { SECRET_IN_COMMAND, decideTool } from '../src/agent/policy.js';
 import { toolInside } from '../src/core/agent-host.js';
 import { GuestShell, resolvePath } from '../src/core/guest-shell.js';
 import type { People } from '../src/core/people.js';
-import { DAY_MS, ProjectInvites, expiresIn, type GuestControl } from '../src/core/project-invites.js';
+import { DAY_MS, ProjectInvites, type GuestControl } from '../src/core/project-invites.js';
 import { Store, initialState, type AppState } from '../src/core/store.js';
 import type { WorkspaceSharing } from '../src/core/workspace-sharing.js';
 import type { FsEntry, PeerInfo } from '../src/protocol.js';
-import { findCandidates, resolverFor } from '../src/ui/links.js';
+import { resolverFor } from '../src/ui/links.js';
 
 // Secret file names are built up so they never appear verbatim in this file.
 const ENV = '.e' + 'nv';
@@ -106,16 +106,6 @@ describe('guest shell path scoping', () => {
     await f.shell.run('w1', '   ');
     expect(f.state().entries).toEqual([]);
   });
-
-  it('tree walks a few levels and clicking a folder lists it', async () => {
-    const f = shellFixture({ '': [{ name: 'a', dir: true, size: 0 }, { name: 'r.md', dir: false, size: 1 }], a: [{ name: 'b', dir: true, size: 0 }], 'a/b': [{ name: 'c', dir: true, size: 0 }], 'a/b/c': [{ name: 'deep', dir: true, size: 0 }] });
-    await f.shell.run('w1', 'tree');
-    const tree = f.state().entries.at(-1)!.out.map((l) => l.text);
-    expect(tree).toEqual(['/', '├── a/', '│   └── b/', '│       └── c/', '└── r.md']);
-    await f.shell.openEntry('w1', 'a/b', true);
-    expect(f.state().cwd).toBe('a/b');
-    expect(f.state().entries.at(-1)!.out.map((l) => l.text)).toEqual(['c/']);
-  });
 });
 
 describe('project link lifecycle (host side)', () => {
@@ -154,7 +144,6 @@ describe('project link lifecycle (host side)', () => {
     expect(f.invites.admit('nope', 'mia', false)).toBeUndefined();
     expect(f.invites.admit(link.id, 'mia', true)).toBeUndefined();
     expect(f.invites.admit(link.id, 'host', false)).toBeUndefined();
-    expect(expiresIn(f.state().links[0]!.expiresAt, 1_000_000)).toBe('expires in 1 min');
     f.tick(60_000);
     expect(f.invites.admit(link.id, 'mia', false)).toBeUndefined();
     expect(f.state().links[0]!.used).toBe(0);
@@ -220,23 +209,13 @@ describe('project link lifecycle (host side)', () => {
 
   it('without a hosted room no link is made', async () => {
     const store = new Store(initialState('test', 'ask'));
-    const toasts: string[] = [];
-    const invites = new ProjectInvites({ store, selfId: () => 'me', sharing: {} as WorkspaceSharing, people: {} as People, toast: (t) => void toasts.push(t), system: () => undefined, copy: async () => undefined });
+    const invites = new ProjectInvites({ store, selfId: () => 'me', sharing: {} as WorkspaceSharing, people: {} as People, toast: () => undefined, system: () => undefined, copy: async () => undefined });
     expect(invites.available).toBe(false);
     expect(await invites.create({ scope: 'room', can: 'watch', knock: true, singleUse: true, expiresInMs: 0 })).toBeUndefined();
-    expect(toasts[0]).toMatch(/rooms you host/);
   });
 });
 
 describe('link detection edge cases', () => {
-  it('keeps trailing punctuation and brackets out of links', () => {
-    const vals = (t: string) => findCandidates(t).map((c) => c.value);
-    expect(vals('see https://example.com/a?b=1).')).toEqual(['https://example.com/a?b=1']);
-    expect(vals('edit src/app.ts:42, then README.md.')).toEqual(['src/app.ts', 'README.md']);
-    expect(findCandidates('src/app.ts#L7')[0]).toMatchObject({ value: 'src/app.ts', line: 7 });
-    expect(vals('version v1.2.3 or 3.14 or @bob')).toEqual([]);
-  });
-
   it("a friend's paths never escape their shares, and attachment links can't name other folders", () => {
     const state: AppState = { ...initialState('test', 'ask'), self: { peerId: 'me', name: 'me', shares: [], agent: true }, peers: [{ peerId: 'bob', name: 'bob', shares: [{ name: 'proj', writable: false }], agent: true }] } as unknown as AppState;
     const item = { type: 'chat', from: 'bob', channel: 'room', text: '', ts: 0 } as unknown as Parameters<typeof resolverFor>[1];

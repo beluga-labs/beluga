@@ -4,10 +4,11 @@ import type { ChatTools } from '../../agent/types.js';
 import { type AgentRef, type BodyInput, type BodyOf, CLAUDE_AGENT, type ChatOrigin } from '../../protocol.js';
 import { type ChatRef, isAddressableChannel, parseChatRef } from '../../shared/chat-ref.js';
 import { oneLine } from '../gateway/model.js';
-import type { Store } from '../store.js';
+import type { LogItem, Store } from '../store.js';
 import { peerSendAccess } from './access.js';
 import { chatMessageAsker, chatMessagePrompt, withoutSkillMentions } from './message-prompt.js';
 import { type SourceReaders, originSeenBy, originSeenByAll } from './private-title.js';
+import { handBetween } from '../handed-files.js';
 import { resolveChat } from './resolve.js';
 import { ChatSendService, type ChatSendDeps, refusalText } from './service.js';
 import { chatToolsOf } from './transcript.js';
@@ -45,6 +46,10 @@ export interface HostChatLinksDeps {
   readonly terminalDriving?: (channel: string) => boolean;
   /** Load a chat's saved conversation. */
   readonly load: (channel: string) => void;
+  /** Bring an archived chat of yours back for a message to it (service.ts). */
+  readonly restore?: ChatSendDeps['restore'];
+  /** A chat's saved conversation, read without loading it (search_chats). */
+  readonly history?: (channel: string) => readonly LogItem[] | undefined;
   /** How many messages from chats wait at this chat. */
   readonly queuedFromChats: (channel: string) => number;
   /** Put a message from another of your chats in its chat (the host's lanes). */
@@ -81,9 +86,11 @@ export class HostChatLinks {
       agentIn: (channel) => this.agentIn(channel),
       terminalDriving: (channel) => deps.terminalDriving?.(channel) ?? false,
       load: deps.load,
+      ...(deps.restore ? { restore: deps.restore } : {}),
       system: (channel, text, level) => deps.store.dispatch({ type: 'system', channel, level, text }),
       askChain: deps.askChain,
       cancelChain: deps.cancelChain,
+      handed: (text, from, to) => handBetween(deps.store.getState().projects, text, from, to, true),
     });
   }
 
@@ -116,10 +123,10 @@ export class HostChatLinks {
   }
 
   /** Other chats for this run to find, read and message (only when it `sends`); undefined when it may not. `external`: an external agent asked for it (see agentOf). */
-  toolsFor(run: { readonly from: string; readonly external: boolean; readonly channel: string; readonly chain: () => RunChain; readonly signal: AbortSignal; readonly sends: boolean }): ChatTools | undefined {
+  toolsFor(run: { readonly from: string; readonly external: boolean; readonly channel: string; readonly chain: () => RunChain; readonly signal: AbortSignal; readonly sends: boolean; readonly settle?: () => void }): ChatTools | undefined {
     if (!this.readsChats(run.from, run.external, run.channel)) return undefined;
     const chain = (): RunChain => ({ ...run.chain() });
-    const tools = chatToolsOf({ state: () => this.deps.store.getState(), requester: run.from, chain, load: this.deps.load, ...(run.sends ? { messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) } : {}) });
+    const tools = chatToolsOf({ state: () => this.deps.store.getState(), requester: run.from, here: run.channel, chain, load: this.deps.load, ...(this.deps.history ? { history: this.deps.history } : {}), ...(run.sends ? { messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) } : {}), ...(run.settle ? { settle: run.settle } : {}) });
     // The rule at the run's start holds at each call: a chat shared since then reads and sends nothing.
     const still = (): void => {
       if (!this.readsChats(run.from, run.external, run.channel)) throw new Error(NOT_ANY_MORE);
@@ -129,8 +136,11 @@ export class HostChatLinks {
       ...(tools.readsOnly ? { readsOnly: true } : {}),
       send: async (ref, text, opts) => (still(), tools.send(ref, text, opts)),
       wait: async (id, timeoutSec) => (still(), tools.wait(id, timeoutSec)),
+      // Its own chat, and only how it is sorted for you: shared or not.
+      settle: tools.settle,
       list: (opts) => (still(), tools.list(opts)),
       read: (ref, opts) => (still(), tools.read(ref, opts)),
+      search: (query, opts) => (still(), tools.search(query, opts)),
     };
   }
 

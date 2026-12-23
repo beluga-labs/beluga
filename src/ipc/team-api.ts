@@ -20,6 +20,8 @@ export const TEAM_API = {
   'team.answer': { args: z.tuple([peerId, projectId, z.boolean()]) },
   // Leave a project's team (one teammate, or everyone): your tasks stay on your board, they stop staying in step.
   'team.leave': { args: z.tuple([projectId, peerId.optional()]) },
+  // Take one teammate off a project's team, for everyone (BLG-1292): anyone on the team can; their tasks stay theirs.
+  'team.remove': { args: z.tuple([projectId, peerId]) },
   // Ask someone on a project's team who isn't your friend to be friends (BLG-510): it reaches them through the team; added only if they accept → their name.
   'team.befriend': { args: z.tuple([projectId, peerId]) },
   // A task a teammate gave you: you've seen it (it leaves your inbox; it stays yours).
@@ -38,7 +40,11 @@ export const TEAM_API = {
   // A teammate knocking on your worktree: let them in as a viewer ('view') or an editor ('contribute'), or not now ('decline').
   'team.answerKnock': { args: z.tuple([knockId, z.enum(['view', 'contribute', 'decline'])]) },
   // A teammate asks for .env keys their Mac lacks (BLG-1071), names only: Send Once, Always for This Team, or Don't Send → { sent, waiting? }.
-  'team.envDecide': { args: z.tuple([envId, z.enum(['once', 'always', 'never'])]) },
+  // Optional: only these of the keys asked go (BLG-1363); none of them is Don't Send.
+  'team.envDecide': { args: z.tuple([envId, z.enum(['once', 'always', 'never']), envRefs.optional()]) },
+  // A teammate has keys this Mac lacks (BLG-1363): ask them for these (all when none given) → { asked }, or Not Now (not offered from them again).
+  'team.envOfferAsk': { args: z.tuple([envId, envRefs.optional()]) },
+  'team.envOfferSkip': { args: z.tuple([envId]) },
   // Take Always for This Team back for a project: teammates' asks for its env wait for you again.
   'team.envForget': { args: z.tuple([projectId]) },
   // Share these keys' values with the team (BLG-1071): they become the newest version, and every teammate hears of it (names only) → { shared }.

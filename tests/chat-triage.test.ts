@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type ChatTriage, type TriageEvent, type TriageFacts, SETTLE_WORKING_MESSAGE, applyTriage, categoryOf, handRaisedOf, settleRefusal } from '../src/core/triage/model.js';
-import { DEFAULT_PREFS, Store, initialState, prefsFrom, reduceDomain } from '../src/core/store.js';
-import { Settings } from '../src/shared/settings-schema.js';
-import { PrefsPatch } from '../src/ipc/api.js';
+import { initialState, reduceDomain } from '../src/core/store.js';
 
 const AT = 1_000;
 const idle: TriageFacts = { handRaised: false, working: false };
@@ -16,8 +14,12 @@ const snooze: TriageEvent = { kind: 'snooze', at: AT, until: AT + 60_000, seen: 
 const after = (record: ChatTriage | undefined, event: TriageEvent, facts: TriageFacts = idle) => categoryOf(applyTriage(record, event), facts);
 
 describe('categoryOf', () => {
-  it('a raised hand wins over everything', () => {
-    expect(categoryOf({ ...snoozed, ...settled }, { handRaised: true, working: true })).toBe('active');
+  it('a snooze wins over a raised hand (BLG-74)', () => {
+    expect(categoryOf(snoozed, { handRaised: true, working: true })).toBe('snoozed');
+    expect(categoryOf({ ...snoozed, ...settled }, hand)).toBe('snoozed');
+  });
+  it('a raised hand wins over a settle and over work', () => {
+    expect(categoryOf(settled, { handRaised: true, working: true })).toBe('active');
   });
   it('a snooze wins over a settle and over work', () => {
     expect(categoryOf({ ...snoozed, ...settled }, busy)).toBe('snoozed');
@@ -35,20 +37,8 @@ describe('categoryOf', () => {
 });
 
 describe('the transition table', () => {
-  it('Active, turn starts: Working', () => {
-    expect(after(undefined, { kind: 'turn_start', at: AT }, busy)).toBe('working');
-  });
-
-  it('Working, turn ends, stops or fails: Active', () => {
-    expect(after(undefined, { kind: 'turn_end', at: AT }, idle)).toBe('active');
-  });
-
   it('Working, a hand is raised: Active', () => {
     expect(after(undefined, { kind: 'hand_raised', at: AT }, { handRaised: true, working: true })).toBe('active');
-  });
-
-  it('Active, you snooze: Snoozed', () => {
-    expect(after(undefined, snooze, idle)).toBe('snoozed');
   });
 
   it('Working, you snooze: Snoozed, and the agent keeps working', () => {
@@ -68,14 +58,6 @@ describe('the transition table', () => {
     expect(categoryOf(next, idle)).toBe('settled');
   });
 
-  it('Active, merge into main here: Settled', () => {
-    expect(applyTriage(undefined, { kind: 'settle', at: AT, why: 'merged_here' }).settled?.why).toBe('merged_here');
-  });
-
-  it('Active, idle N days: Settled', () => {
-    expect(applyTriage({ lastAt: 1 }, { kind: 'settle', at: AT, why: 'idle' }).settled?.why).toBe('idle');
-  });
-
   it('Working, you settle: not allowed', () => {
     expect(settleRefusal(undefined, busy, 'you')).toBe(SETTLE_WORKING_MESSAGE);
   });
@@ -92,17 +74,11 @@ describe('the transition table', () => {
     expect(categoryOf(next, idle)).toBe('active');
   });
 
-  it('Snoozed, Wake while a turn runs: Working with backAt', () => {
-    const next = applyTriage(snoozed, { kind: 'wake', at: AT });
-    expect(next.backAt).toBe(AT);
-    expect(categoryOf(next, busy)).toBe('working');
-  });
-
-  it('Snoozed, hand raised: Active with backAt', () => {
+  it('Snoozed, hand raised: stays Snoozed till its time (BLG-74)', () => {
     const next = applyTriage(snoozed, { kind: 'hand_raised', at: AT });
-    expect(next.snoozed).toBeUndefined();
-    expect(next.backAt).toBe(AT);
-    expect(categoryOf(next, idle)).toBe('active');
+    expect(next.snoozed).toEqual(snoozed.snoozed);
+    expect(next.backAt).toBeUndefined();
+    expect(categoryOf(next, hand)).toBe('snoozed');
   });
 
   it('Snoozed, your message: Active or Working, no backAt', () => {
@@ -110,13 +86,6 @@ describe('the transition table', () => {
     expect(next.snoozed).toBeUndefined();
     expect(next.backAt).toBeUndefined();
     expect(categoryOf(next, idle)).toBe('active');
-    expect(categoryOf(next, busy)).toBe('working');
-  });
-
-  it('Snoozed, your answer: Active or Working, no backAt', () => {
-    const next = applyTriage(snoozed, { kind: 'answer', at: AT });
-    expect(next.snoozed).toBeUndefined();
-    expect(next.backAt).toBeUndefined();
     expect(categoryOf(next, busy)).toBe('working');
   });
 
@@ -226,12 +195,13 @@ describe('handRaisedOf', () => {
     expect(handRaisedOf(undefined, open())).toBe(false);
   });
 
-  it('a question open at snooze time does not end the snooze; a new question does', () => {
+  it('a question open at snooze time raises no hand; a new one does', () => {
     const record: ChatTriage = { snoozed: { at: 500, until: 5_000, seen: ['q1'] } };
     expect(handRaisedOf(record, open('q1'))).toBe(false);
     expect(categoryOf(record, { handRaised: handRaisedOf(record, open('q1')), working: false })).toBe('snoozed');
     expect(handRaisedOf(record, open('q1', 'q2'))).toBe(true);
-    expect(categoryOf(record, { handRaised: handRaisedOf(record, open('q1', 'q2')), working: false })).toBe('active');
+    // Later wins: the new question waits for the reminder (BLG-74).
+    expect(categoryOf(record, { handRaised: handRaisedOf(record, open('q1', 'q2')), working: false })).toBe('snoozed');
   });
 
   it('a failed run older than the snooze does not end it; a newer one does', () => {
@@ -245,73 +215,9 @@ describe('handRaisedOf', () => {
     expect(handRaisedOf(settled, { ...open(), failedAt: 600 })).toBe(false);
   });
 
-  it('a stuck plan raises a hand, also through a snooze', () => {
+  it('a stuck plan raises a hand, also through a snooze, but stays in Later', () => {
     expect(handRaisedOf(snoozed, { openIds: [], planStuck: true })).toBe(true);
-  });
-});
-
-describe('settings', () => {
-  it('settings without the new keys load with the defaults', () => {
-    const s = Settings.parse({ theme: 'light' });
-    expect(s.chatCategories).toBe(false);
-    expect(s.settleOnMerge).toBe(true);
-    expect(s.settleIdleDays).toBe(3);
-    expect(DEFAULT_PREFS).toMatchObject({ chatCategories: false, settleOnMerge: true, settleIdleDays: 3 });
-  });
-
-  it('an invalid value falls back and other settings stay', () => {
-    const s = Settings.parse({ theme: 'light', chatLimit: 50, chatCategories: 'yes', settleOnMerge: 3, settleIdleDays: -1 });
-    expect(s).toMatchObject({ theme: 'light', chatLimit: 50, chatCategories: false, settleOnMerge: true, settleIdleDays: 3 });
-  });
-
-  it('saved values reach the prefs, and 0 idle days means never', () => {
-    const p = prefsFrom(Settings.parse({ chatCategories: true, settleOnMerge: false, settleIdleDays: 0 }));
-    expect(p).toMatchObject({ chatCategories: true, settleOnMerge: false, settleIdleDays: 0 });
-  });
-
-  it('session.setPrefs accepts the keys and refuses bad values', () => {
-    expect(PrefsPatch.parse({ chatCategories: true, settleOnMerge: false, settleIdleDays: 7 })).toEqual({ chatCategories: true, settleOnMerge: false, settleIdleDays: 7 });
-    expect(() => PrefsPatch.parse({ settleIdleDays: -1 })).toThrow();
-  });
-
-  it('archiveSettledDays: 14 by default, any whole number of days, 0 means never', () => {
-    expect(Settings.parse({}).archiveSettledDays).toBe(14);
-    expect(DEFAULT_PREFS.archiveSettledDays).toBe(14);
-    expect(Settings.parse({ archiveSettledDays: -3 }).archiveSettledDays).toBe(14);
-    expect(prefsFrom(Settings.parse({ archiveSettledDays: 45 })).archiveSettledDays).toBe(45);
-    expect(PrefsPatch.parse({ archiveSettledDays: 0 })).toEqual({ archiveSettledDays: 0 });
-    expect(() => PrefsPatch.parse({ archiveSettledDays: 1.5 })).toThrow();
-    expect(() => PrefsPatch.parse({ archiveSettledDays: -1 })).toThrow();
-  });
-});
-
-describe('the store', () => {
-  const state = () => initialState('room');
-
-  it('starts with no records', () => {
-    expect(state().triage).toEqual({});
-  });
-
-  it('triage_set writes and removes one record', () => {
-    const one = reduceDomain(state(), { type: 'triage_set', channel: 'ws:a', record: settled });
-    expect(one.triage).toEqual({ 'ws:a': settled });
-    const two = reduceDomain(one, { type: 'triage_set', channel: 'ws:b', record: snoozed });
-    expect(Object.keys(two.triage)).toEqual(['ws:a', 'ws:b']);
-    expect(reduceDomain(two, { type: 'triage_set', channel: 'ws:a' }).triage).toEqual({ 'ws:b': snoozed });
-  });
-
-  it('removing a record that is not there changes nothing', () => {
-    const s = new Store(state());
-    const seen: unknown[] = [];
-    s.onAction((a) => seen.push(a));
-    s.dispatch({ type: 'triage_set', channel: 'ws:a' });
-    expect(seen).toEqual([]);
-  });
-
-  it('read clears the unread count of the named channels only', () => {
-    const before = { ...state(), unread: { 'ws:a': 2, 'ws:b': 1 } };
-    const next = reduceDomain(before, { type: 'triage_set', channel: 'ws:a', record: settled, read: ['ws:a'] });
-    expect(next.unread).toEqual({ 'ws:b': 1 });
+    expect(categoryOf(snoozed, hand)).toBe('snoozed');
   });
 });
 

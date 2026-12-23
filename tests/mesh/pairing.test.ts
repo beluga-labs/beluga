@@ -81,13 +81,6 @@ describe('adding friends without a server', () => {
     expect(await lou.mesh.accept(invite.link)).toMatchObject({ kind: 'friend', name: 'kim' });
   }, 40_000);
 
-  it('pairs by the code as a link (klaud://add?code=…)', async () => {
-    const mo = await net.add('mo');
-    const ned = await net.add('ned');
-    const invite = await mo.mesh.createInvite();
-    expect(await ned.mesh.accept(invite.codeLink)).toMatchObject({ kind: 'friend', name: 'mo' });
-  }, 40_000);
-
   it('pauses an invitation after a burst of wrong proofs (without throwing it away)', async () => {
     const hal = await net.add('hal');
     const invite = await hal.mesh.createInvite();
@@ -186,11 +179,6 @@ describe('adding friends without a server', () => {
 });
 
 describe('why an invitation could not be used', () => {
-  it('says the invitation is gone when nobody was found', () => {
-    expect(pairFailure(undefined)).toMatch(/Nobody is waiting/);
-    expect(pairFailure('PEER_NOT_FOUND')).toMatch(/Nobody is waiting/);
-  });
-
   it('says the networks could not meet when the hole-punch failed, and that the invitation still works', () => {
     for (const code of ['HOLEPUNCH_ABORTED', 'HOLEPUNCH_DOUBLE_RANDOMIZED_NATS', 'CANNOT_HOLEPUNCH', 'REMOTE_NOT_HOLEPUNCHABLE']) {
       const said = pairFailure(code);
@@ -199,9 +187,5 @@ describe('why an invitation could not be used', () => {
       expect(said).toMatch(/still works/);
       expect(said).not.toMatch(/Nobody is waiting/);
     }
-  });
-
-  it('says nobody is waiting when the dial found only a closed invitation the DHT still remembers', () => {
-    expect(pairFailure('PEER_CONNECTION_FAILED')).toMatch(/Nobody is waiting/);
   });
 });

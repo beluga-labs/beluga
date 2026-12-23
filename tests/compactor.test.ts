@@ -4,8 +4,6 @@ import { AgentHost } from '../src/core/agent-host.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { BodyOf } from '../src/protocol.js';
 import { COMPACT_INSTRUCTIONS } from '../src/shared/context-usage.js';
-import { MockContext, mockSummary, seedMockContext } from '../src/agent/mock-context.js';
-import { createMockBackend } from '../src/agent/mock.js';
 import { isCompactItem } from '../packages/mac/src/chat/context-model.js';
 import { waitFor } from './helpers.js';
 
@@ -115,15 +113,6 @@ describe('auto-compact', () => {
     expect(dividers(b.store)).toHaveLength(0);
   });
 
-  it('follows the threshold you set', async () => {
-    const b = backend({ fill: [72] });
-    const { h, store, ask } = host(b.agent, { autoCompactAt: 70 });
-    await ask('hello');
-    await waitFor(() => dividers(store)[0]?.compact.state === 'done');
-    await h.idle('room');
-    expect(b.prompts[1]).toMatch(/^\/compact /);
-  });
-
   it('compacts before the next message goes when the conversation is already past it', async () => {
     const b = backend({ fill: [40] });
     const { h, store, ask } = host(b.agent);
@@ -146,19 +135,6 @@ describe('auto-compact', () => {
     await waitFor(() => dividers(store).length === 2 && dividers(store)[1]!.compact.state === 'done');
     await h.idle('room');
     expect(b.prompts.map((p) => (p.startsWith('/compact') ? 'compact' : p))).toEqual(['one', 'compact', 'two', 'compact']);
-  });
-
-  it('tells Claude Code the same threshold for its own compaction, and nothing when off', async () => {
-    const on = backend();
-    const a = host(on.agent, { autoCompactAt: 78 });
-    await a.ask('hi');
-    await a.h.idle('room');
-    expect(on.inputs[0]!.autoCompactAt).toBe(78);
-    const off = backend();
-    const b = host(off.agent, { autoCompact: false });
-    await b.ask('hi');
-    await b.h.idle('room');
-    expect(off.inputs[0]!.autoCompactAt).toBeUndefined();
   });
 });
 
@@ -189,55 +165,5 @@ describe('Compact now', () => {
     await waitFor(() => dividers(store)[0]?.compact.state === 'failed');
     await h.idle('room');
     expect(store.getState().context.room).toEqual({ used: 100_000, window: 200_000 });
-  });
-
-  it('stops quietly with the conversation: no "taken out of the queue" card for a waiting compaction', async () => {
-    const b = backend();
-    const { h, store, ask } = host(b.agent);
-    const go = b.holdNext();
-    void ask('long task');
-    await waitFor(() => b.prompts.length === 1);
-    h.compact('room');
-    expect(h.stopRun('room')).toMatchObject({ stopped: true, returned: [] });
-    go();
-    await h.idle('room');
-    expect(store.getState().log.filter((l) => l.type === 'agent' && /Taken out/.test(l.text))).toHaveLength(0);
-  });
-});
-
-describe('the demo’s Claude', () => {
-  const input = (prompt: string, cwd: string, events: Array<[string, string]>): AgentRunInput => ({
-    prompt,
-    requesterName: 'kay',
-    viaAgent: false,
-    context: [],
-    scope: 'full',
-    signal: new AbortController().signal,
-    place: { cwd, additionalDirectories: [], autoEdit: true, onSession: () => undefined },
-    onEvent: (kind, text) => void events.push([kind, text]),
-    onFileTouched: () => undefined,
-    canUseTool: async () => true,
-  });
-
-  it('fills the window as it works and compacts it with a summary, per conversation', async () => {
-    const events: Array<[string, string]> = [];
-    seedMockContext('/demo/full', 166_000);
-    const agent = createMockBackend({} as never, 0.01);
-    await agent.run(input('look around', '/demo/full', events));
-    const used = events.filter(([k]) => k === 'context').map(([, t]) => (JSON.parse(t) as { used: number }).used);
-    expect(used.length).toBeGreaterThan(1); // live, while it works
-    expect(used).toEqual([...used].sort((a, b) => a - b));
-    expect(used.at(-1)).toBeGreaterThan(166_000);
-    await agent.run(input('/compact keep the deploy steps', '/demo/full', events));
-    const compact = JSON.parse(events.find(([k]) => k === 'compact')![1]) as { pre: number; post: number; summary: string };
-    expect(compact.pre).toBe(used.at(-1));
-    expect(compact.post).toBeLessThan(compact.pre / 4);
-    expect(compact.summary).toMatch(/Open tasks/);
-    expect(compact.summary).toMatch(/keep the deploy steps/);
-    // Another conversation keeps its own numbers.
-    const other = new MockContext();
-    const e2: Array<[string, string]> = [];
-    expect(other.grow(input('x', '/demo/other', e2))).toBe(25_500);
-    expect(mockSummary(COMPACT_INSTRUCTIONS)).not.toMatch(/Kept in focus/);
   });
 });

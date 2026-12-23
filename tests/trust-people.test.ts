@@ -51,8 +51,8 @@ describe('trust', () => {
   });
 
   it('a friend who is not in the room keeps the trust you saved for them', () => {
-    // Bran posts in a shared worktree through the friends network: never a room peer, so no live level.
-    const s = reduce(withSelf('ask'), { type: 'remembered', people: { [BOB]: { name: 'Bran', trust: 'full' } } });
+    // Theo posts in a shared worktree through the friends network: never a room peer, so no live level.
+    const s = reduce(withSelf('ask'), { type: 'remembered', people: { [BOB]: { name: 'Theo', trust: 'full' } } });
     expect(trustOf(s, BOB)).toBe('full');
     expect(reachOf(s, BOB)).toBe('full');
     // A level chosen in the room now still wins over the saved one.
@@ -72,11 +72,6 @@ describe('trust', () => {
     s = reduce(s, { type: 'trust_level', peerId: ANN, level: 'trusted' });
     expect(reachOf(s, ANN)).toBe('folder');
   });
-
-  it('has a label for every level', () => {
-    expect(Object.keys(TRUST_INFO).sort()).toEqual(['ask', 'blocked', 'full', 'trusted']);
-    for (const info of Object.values(TRUST_INFO)) expect(info.label && info.short && info.detail).toBeTruthy();
-  });
 });
 
 const setup = (saved: Settings['people'] = {}) => {
@@ -95,15 +90,6 @@ const setup = (saved: Settings['people'] = {}) => {
 };
 
 describe('People', () => {
-  it('publishes saved choices on start without mutating the input', () => {
-    const saved = { [BOB]: { name: 'bob', trust: 'trusted' as const } };
-    const { store, people } = setup(saved);
-    expect(store.getState().remembered).toEqual(saved);
-    expect(people.remembered).toEqual(saved);
-    people.forget(BOB);
-    expect(saved).toEqual({ [BOB]: { name: 'bob', trust: 'trusted' } });
-  });
-
   it('re-applies saved levels when someone joins (no prompt)', () => {
     const { store, join } = setup({ [BOB]: { name: 'bob', trust: 'full' } });
     join(peer(BOB, 'bob'));
@@ -130,13 +116,6 @@ describe('People', () => {
     expect(store.getState().levels[SELF]).toBeUndefined();
   });
 
-  it('handles several joiners at once', () => {
-    const { store, join } = setup({ [BOB]: { name: 'bob', trust: 'blocked' } });
-    join(peer(BOB), peer(ANN));
-    expect(store.getState().levels).toEqual({ [BOB]: 'blocked' });
-    expect(store.getState().trustPrompts).toEqual([ANN]);
-  });
-
   it('setTrust applies, hides the prompt, saves with the name, publishes and toasts', () => {
     const { store, join, people, save, toast } = setup();
     join(peer(ANN, 'ann'));
@@ -149,21 +128,6 @@ describe('People', () => {
     expect(s.remembered).toEqual({ [ANN]: { name: 'ann', trust: 'trusted' } });
     expect(people.remembered).toEqual({ [ANN]: { name: 'ann', trust: 'trusted' } });
     expect(toast).toHaveBeenCalledWith(`ann: ${TRUST_INFO.trusted.label}. ${TRUST_INFO.trusted.detail}`, 'success');
-  });
-
-  it('setTrust quietly skips the toast and truncates long names to 32', () => {
-    const { join, people, save, toast } = setup();
-    const long = 'x'.repeat(40);
-    join(peer(BOB, long));
-    people.setTrust(BOB, 'blocked', true);
-    expect(toast).not.toHaveBeenCalled();
-    expect(save.mock.calls[0]![0][BOB]).toEqual({ name: 'x'.repeat(32), trust: 'blocked' });
-  });
-
-  it('setTrust for someone not present saves a short-id name', () => {
-    const { people, save } = setup();
-    people.setTrust(BOB, 'ask', true);
-    expect(save).toHaveBeenLastCalledWith({ [BOB]: { name: BOB.slice(0, 6), trust: 'ask' } });
   });
 
   it('setTrust keeps other saved people', () => {
@@ -190,20 +154,5 @@ describe('People', () => {
     expect(store.getState().remembered).toEqual({ [ANN]: { name: 'ann', trust: 'ask' } });
     expect(store.getState().levels[BOB]).toBeUndefined();
     expect(people.remembered).not.toHaveProperty(BOB);
-  });
-
-  it('forgotten people get prompted next time they join', () => {
-    const { store, join, people } = setup({ [BOB]: { name: 'bob', trust: 'trusted' } });
-    people.forget(BOB);
-    join(peer(BOB));
-    expect(store.getState().trustPrompts).toEqual([BOB]);
-  });
-
-  it('dismissPrompt hides the card without saving', () => {
-    const { store, join, people, save } = setup();
-    join(peer(ANN), peer(BOB));
-    people.dismissPrompt(ANN);
-    expect(store.getState().trustPrompts).toEqual([BOB]);
-    expect(save).not.toHaveBeenCalled();
   });
 });

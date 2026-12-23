@@ -9,6 +9,7 @@ import { agentMark } from '@beluga/shared/agent-marks.js';
 import { agentChoices, agentForChoice, choiceForAgent } from '@beluga/ui/agent-choice.js';
 import { agentEntries } from '../../chat/ModelPicker.js';
 import { Checkbox, Field, FormSheet, Popup, SourceTag, TextInput } from '../../components/FormSheet.js';
+import { useWhenDoneField } from './ProjectWhenDoneField.js';
 import { agentName, useMyAgent } from '../../lib/agent-words.js';
 import { useRuntimesIn } from '../../components/agent-options.js';
 import { useApi, useApp } from '../../lib/beluga.js';
@@ -79,6 +80,7 @@ export function ProjectSettings({ projectId, tab: first, close }: { projectId: s
   const naming = useNamingFields(project, team);
   const copy = useCopyField(project, team);
   const planDone = usePlanDoneField(project);
+  const whenDone = useWhenDoneField(project);
   const subscriptions = useSubscriptionFields(projectId);
   if (!project) return null;
 
@@ -97,11 +99,11 @@ export function ProjectSettings({ projectId, tab: first, close }: { projectId: s
   };
   // Guessed values say so (once), so you check them.
   const hint = (kind: Kind, what: string) => (!edited(kind) && scripts[kind]?.source === 'detected' ? `${what} Guessed from the project: check it.` : !edited(kind) && scripts[kind]?.source === 'claude' ? `${what} Your agent worked it out from the project: check it.` : what);
-  const changed = edited('setup') || edited('run') || naming.changed || copy.changed || planDone.changed || subscriptions.changed || team || auto !== autoSetup || agent !== agentNow || shares !== sharesNow;
+  const changed = edited('setup') || edited('run') || naming.changed || copy.changed || whenDone.changed || planDone.changed || subscriptions.changed || team || auto !== autoSetup || agent !== agentNow || shares !== sharesNow;
   // Only where there's something to leave out: a build that sends, at a level that sends.
   const offersShare = telemetry.available && Boolean(telemetry.level) && telemetry.level !== 'off';
 
-  const save = (): void => {
+  const save = async (): Promise<string | undefined> => {
     for (const kind of ['setup', 'run'] as const) {
       const value = values[kind].trim();
       // Saving for the team writes both commands into beluga.json, or the older klaud.json it has (and drops your own ones).
@@ -109,7 +111,10 @@ export function ProjectSettings({ projectId, tab: first, close }: { projectId: s
       else if (!team && edited(kind)) void api.workbench.setScript(project.id, kind, value);
     }
     naming.save(team);
-    copy.save(team);
+    // Refused (open tasks, a branch gone from the server): said in the sheet, which stays open.
+    const refused = await copy.save(team);
+    if (refused) return refused;
+    whenDone.save();
     planDone.save();
     subscriptions.save();
     if (auto !== autoSetup) void api.session.setPrefs({ autoSetup: auto });
@@ -119,6 +124,7 @@ export function ProjectSettings({ projectId, tab: first, close }: { projectId: s
       void api.session.setPrefs({ projectAgents: agent === '~' ? others : { ...others, [project.name]: agentForChoice(agent, runtimes) } });
     }
     close();
+    return undefined;
   };
 
   const general = tab === 'general';
@@ -153,7 +159,7 @@ export function ProjectSettings({ projectId, tab: first, close }: { projectId: s
       canSubmit={naming.valid && planDone.valid}
       onCancel={close}
       width={640}
-      footer={<Checkbox checked={team} onChange={setTeam} label="Save to beluga.json" detail="Everyone on the project gets its commands, naming rules and how its worktrees are made (commit the file)" />}
+      footer={<Checkbox checked={team} onChange={setTeam} label="Save to beluga.json" detail={`Everyone on the project gets its commands, naming rules and how its worktrees are made (${project?.plastic?.native ? "check the file in" : "commit the file"})`} />}
     >
       {tabs}
       <Field label="Setup" htmlFor="script-setup" hint={hint('setup', 'Runs in each new worktree, e.g. to install dependencies.')} aside={tag('setup')}>
@@ -168,6 +174,7 @@ export function ProjectSettings({ projectId, tab: first, close }: { projectId: s
       </Field>
       {subscriptions.fields}
       {copy.fields}
+      {whenDone.fields}
       {planDone.fields}
       <Field label="">
         <Checkbox checked={auto} onChange={setAuto} label="Run setup in new worktrees" detail="For every project; in its Terminal tab" />

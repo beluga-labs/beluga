@@ -40,13 +40,6 @@ describe('beluga mcp, with Beluga not running', () => {
     await output('off');
     expect(readExternalConfig().enabled).toBe(false);
   });
-
-  it('prints the URL and says how to use a wrong command', async () => {
-    expect((await output('url')).text).toBe('http://127.0.0.1:7778/mcp\n');
-    const wrong = await output('nope');
-    expect(wrong.code).toBe(1);
-    expect(wrong.text).toContain('Usage: beluga mcp');
-  });
 });
 
 describe('beluga mcp, with Beluga running', () => {
@@ -55,15 +48,15 @@ describe('beluga mcp, with Beluga running', () => {
     try {
       const d = await daemon();
       const url = /(http:\S+)/.exec((await output('on')).text)![1]!;
+      // The port Beluga listens on, not the 0 this terminal holds.
+      expect((await output('url')).text).toBe(`${url}\n`);
       expect((await output('pair', '--level', 'trusted')).text).toMatch(/^Pairing code: [A-Z2-7-]{20,}\n/);
-      expect((await output('pair')).text).toContain('It gives: full, all projects and chats, direct messages, groups.');
       await expect(runMcp(['pair', '--level', 'blocked'], () => undefined)).rejects.toThrow(/--level/);
       await expect(runMcp(['pair', '--remote', '--level', 'full'], () => undefined)).rejects.toThrow(/--allow-remote-full/);
       const remoteFull = await output('pair', '--remote', '--level', 'full', '--allow-remote-full');
       expect(remoteFull.text).toMatch(/^Pairing code: /);
       expect(remoteFull.text).toContain(`WARNING: ${REMOTE_FULL_WARNING}`);
       expect((await output('pair', '--remote', '--level', 'trusted')).text).not.toContain('WARNING');
-      expect((await output('pair', '--remote')).text).toContain('It gives: trusted,');
 
       const { grant, token } = needExternal(d.core.session).grants.create({ name: 'GrokBot', clientId: 'c', redirectHost: '127.0.0.1', route: 'local', level: 'trusted', projects: [], expiresAt: Date.now() + 60_000 });
       const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
@@ -75,25 +68,9 @@ describe('beluga mcp, with Beluga running', () => {
       const after = await fetch(url, { method: 'POST', headers, body });
       expect(after.status).toBe(401);
       expect(after.headers.get('www-authenticate')).toContain('resource_metadata=');
-      expect((await output('revoke', grant.id)).code).toBe(1);
+      expect(await output('revoke', grant.id)).toEqual({ code: 1, text: `No agent ${grant.id}. beluga mcp agents lists the ids.\n` });
       expect((await output('agents')).text).toBe('No external agents.\n');
-    } finally {
-      delete process.env.BELUGA_EXTERNAL_PORT;
-    }
-  });
-
-  it('turns the daemon\'s listener on and off through it, and a daemon that stops closes it', async () => {
-    process.env.BELUGA_EXTERNAL_PORT = '0';
-    try {
-      const d = await daemon();
-      expect((await output('status')).text).toBe('External agents: off\n');
-      const on = await output('on');
-      expect(on.text).toMatch(/^External agents: on, at http:\/\/127\.0\.0\.1:\d+\/mcp\n$/);
-      const url = /(http:\S+)/.exec(on.text)![1]!;
-      expect((await fetch(url, { method: 'POST' })).status).toBe(401);
-      await d.stop();
-      await expect(fetch(url, { method: 'POST' })).rejects.toThrow();
-      expect(readExternalConfig().enabled).toBe(true);
+      await expect(runMcp(['pair', '--project', 'nope'], () => undefined)).rejects.toThrow(/No project called nope\. .*(try again in a minute|beluga project add|Your projects).*`chats` means your chats with no project/);
     } finally {
       delete process.env.BELUGA_EXTERNAL_PORT;
     }

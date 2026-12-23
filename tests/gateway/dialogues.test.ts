@@ -6,6 +6,7 @@ import { Dialogues } from '../../src/core/dialogues/service.js';
 import type { AgentRef } from '../../src/protocol.js';
 import { type Crowd, LOSES_A_MESSAGE_ON_WINDOWS, befriend, crowd, settle } from '../mesh/helpers.js';
 import { type Node, node } from './helpers.js';
+import { MAX_AGENT_ASKS } from '../../src/core/gateway/gateway.js';
 
 /**
  * Dialogues across owners (BLG-468): kay's Claude ↔ bob's Codex. The chair is kay's; each of bob's
@@ -138,7 +139,6 @@ describe('a dialogue across owners', () => {
     kay.d.confirm(id);
     await settle(() => dialogueOf(kay, id)?.status === 'failed');
     expect(dialogueOf(kay, id)?.note).toMatch(/Turn 2 couldn't run: dlgD2's computer declined it: dlgD2 doesn't take requests from you/);
-    expect(kay.n.store.getState().log.at(-1)).toMatchObject({ type: 'system', text: expect.stringContaining('Dialogue failed after 1 turn') });
   }, 60_000);
 });
 
@@ -155,8 +155,8 @@ describe('the friend-task anti-loop limits', () => {
     expect(kay.n.gw.book.all().filter((t) => t.direction === 'sent' && t.dialogue?.id === id)).toHaveLength(5);
 
     // The same conversation's Claude asking bob on its own: its own 3, then stopped (dialogue asks don't count, nor excuse it).
-    for (let i = 0; i < 3; i++) kay.n.gw.ask({ person: bob.n.id, ask: `again ${i}`, by: 'agent', conversation: 'ws:abc' });
-    expect(() => kay.n.gw.ask({ person: bob.n.id, ask: 'again 3', by: 'agent', conversation: 'ws:abc' })).toThrow(/You already sent dlgE2 3 requests from this conversation/);
+    for (let i = 0; i < MAX_AGENT_ASKS; i++) kay.n.gw.ask({ person: bob.n.id, ask: `again ${i}`, by: 'agent', conversation: 'ws:abc' });
+    expect(() => kay.n.gw.ask({ person: bob.n.id, ask: 'again 3', by: 'agent', conversation: 'ws:abc' })).toThrow(new RegExp(`You already sent dlgE2 ${MAX_AGENT_ASKS} requests from this conversation`));
   }, 60_000);
 
   it('a dialogue is no way around them: its own cap holds at the gateway', async () => {

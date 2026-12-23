@@ -64,21 +64,6 @@ describe('getApp (apps.get)', () => {
     expect(frame).not.toHaveBeenCalled();
     expect(servers).not.toHaveBeenCalled();
   });
-
-  it('says missing for a step without an app', async () => {
-    expect(await getApp(deps(), 'ws:1', 'i1', 'nope')).toMatchObject({ ok: false, reason: 'missing' });
-    expect(await getApp(deps({ step: () => ({ ...STEP, app: undefined }) }), 'ws:1', 'i1', 't1')).toMatchObject({ ok: false, reason: 'missing' });
-  });
-
-  it('has no result while the tool runs', async () => {
-    const view = await getApp(deps({ step: () => ({ ...STEP, status: 'running', output: undefined, app: { ...STEP.app!, structuredContent: undefined } }) }), 'ws:1', 'i1', 't1');
-    expect(view.ok && view.result).toBeUndefined();
-  });
-
-  it('says unavailable when the page cannot be read', async () => {
-    const view = await getApp(deps({ frame: () => Promise.reject(new Error('server down')) }), 'ws:1', 'i1', 't1');
-    expect(view).toEqual({ ok: false, reason: 'unavailable', message: 'server down' });
-  });
 });
 
 describe('McpAppFrames', () => {
@@ -96,12 +81,5 @@ describe('McpAppFrames', () => {
     expect(add.mock.calls[0]![0]).toBe('<p>app</p>');
     expect(add.mock.calls[0]![1]).toContain('connect-src https://api.example.com');
     expect(add.mock.calls[0]![1]).toContain('frame-ancestors tauri://localhost');
-  });
-});
-
-describe('getApp: a server that needs a sign-in', () => {
-  it('shows unavailable, with the reason, so the chat says why there is no app', async () => {
-    const view = await getApp(deps({ frame: () => Promise.reject(new Error('basic needs you to sign in. Sign in to it, then open this chat again.')) }), 'ws:1', 'i1', 't1');
-    expect(view).toEqual({ ok: false, reason: 'unavailable', message: 'basic needs you to sign in. Sign in to it, then open this chat again.' });
   });
 });

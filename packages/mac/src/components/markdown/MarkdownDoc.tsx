@@ -10,7 +10,7 @@ import { openExternal } from '../../lib/system.js';
 import { CodeBlock } from './CodeBlock.js';
 import { Diagram } from './Diagram.js';
 import { MathTex } from './MathTex.js';
-import { MdImage } from './MdImage.js';
+import { MdImage, MdSource } from './MdImage.js';
 import { Outline } from './Outline.js';
 import { ALERT_KINDS, ALERT_TITLES, type AlertKind } from './md-alerts.js';
 import { REHYPE_PLUGINS, REMARK_PLUGINS, TO_HTML } from './md-pipeline.js';
@@ -27,6 +27,7 @@ import { TaskCards } from '../../tasks/TaskRef.js';
 import { prepareMath } from '@beluga/shared/render/math.js';
 import { RichBlock, useRichFence } from '../blocks/RichBlock.js';
 import m from './markdown.module.css';
+import { selectWholeOnDoubleClick } from '../../lib/select-whole.js';
 
 /**
  * The Markdown reader: GitHub-flavored Markdown (tables, task lists, footnotes, alerts, autolinks),
@@ -158,7 +159,19 @@ function makeComponents(ctx: { current: Ctx }): Components {
         {children}
       </a>
     ),
-    img: ({ src, alt, title }) => <MdImage src={typeof src === 'string' ? src : ''} alt={alt ?? ''} {...(title ? { title } : {})} doc={ctx.current.at} />,
+    img: ({ src, alt, title, width, height }) => (
+      <MdImage
+        src={typeof src === 'string' ? src : ''}
+        alt={alt ?? ''}
+        {...(title ? { title } : {})}
+        {...(width !== undefined ? { width } : {})}
+        {...(height !== undefined ? { height } : {})}
+        doc={ctx.current.at}
+      />
+    ),
+    source: ({ srcSet, media, type }) => (
+      <MdSource srcSet={typeof srcSet === 'string' ? srcSet : ''} {...(media ? { media } : {})} {...(type ? { type } : {})} doc={ctx.current.at} />
+    ),
     pre: ({ node }) => {
       const code = node?.children.find((c): c is Element => c.type === 'element' && c.tagName === 'code');
       const text = textOf(code).replace(/\n$/, '');
@@ -172,7 +185,7 @@ function makeComponents(ctx: { current: Ctx }): Components {
       return <DocFence code={text} lang={lang} />;
     },
     code: ({ className, children }) =>
-      className?.includes('math-inline') ? <MathTex tex={String(children)} display={false} /> : <InlineCode text={String(children)} fallback={<code className={m.inlineCode}>{children}</code>} />,
+      className?.includes('math-inline') ? <MathTex tex={String(children)} display={false} /> : <InlineCode text={String(children)} fallback={<code className={m.inlineCode} onDoubleClick={selectWholeOnDoubleClick}>{children}</code>} />,
     // A plain table sorts, searches and charts like a view (views/md-table.ts); one with links stays as written.
     table: ({ node, children }) => (
       <MarkdownTable

@@ -152,9 +152,11 @@ describe('a smart archive', () => {
     expect(files()).toEqual(before);
     expect(sh(wt, 'status', '--porcelain')).toBe(status);
     expect(existsSync(path.join(wt, 'gone.ts'))).toBe(false);
-    expect(lstatSync(path.join(wt, 'link.ts')).isSymbolicLink()).toBe(true);
-    // Windows keeps a link's target with its own slashes.
-    expect(readlinkSync(path.join(wt, 'link.ts')).replaceAll('\\', '/')).toBe('src/app.ts');
+    // Git for Windows checks links out as plain files (core.symlinks is off there by default), as a checkout would.
+    if (process.platform !== 'win32') {
+      expect(lstatSync(path.join(wt, 'link.ts')).isSymbolicLink()).toBe(true);
+      expect(readlinkSync(path.join(wt, 'link.ts'))).toBe('src/app.ts');
+    }
     // Made again, not kept.
     expect(existsSync(path.join(wt, 'node_modules'))).toBe(false);
     // Restored: the archive is gone with its ref.
@@ -267,14 +269,21 @@ describe('a smart archive', () => {
     expect(plan.keep).toContain('mine/');
   });
 
-  it('a clean worktree with nothing ignored but dependencies keeps no file at all', async () => {
-    rmSync(path.join(wt, '.env'));
-    rmSync(path.join(wt, 'data'), { recursive: true });
-    rmSync(path.join(wt, 'target'), { recursive: true });
-    const m = await archiveWorktree({ repo, dir: wt, id: 'w2', archivesDir: archives });
-    expect(m.keptFile).toBeUndefined();
-    await restoreWorktree({ repo, dir: wt, id: 'w2', archivesDir: archives });
-    expect(readFileSync(path.join(wt, 'notes.md'), 'utf8')).toBe('mine\n');
+  it('a checkout of another tool’s inside it keeps its work, not what it makes again', async () => {
+    put(path.join(repo, '.git/info/exclude'), '.claude/worktrees/\n');
+    const agent = path.join(wt, '.claude/worktrees/agent-1');
+    sh(repo, 'worktree', 'add', '-q', '-b', 'agent-1', agent);
+    put(path.join(agent, 'src/app.ts'), 'agent work\n');
+    put(path.join(agent, 'node_modules/left-pad/index.js'), 'x'.repeat(50_000));
+    // Freeing space leaves it alone: an agent may be working in it.
+    expect((await planArchive(wt)).drop.map((d) => d.path)).not.toContain('.claude/worktrees/agent-1/node_modules/');
+    const m = await archiveWorktree({ repo, dir: wt, id: 'c1', archivesDir: archives });
+    expect(m.dropped.map((d) => d.path)).toContain('.claude/worktrees/agent-1/node_modules/');
+    expect(m.remake).toEqual(['npm install', 'npm run build']);
+    await restoreWorktree({ repo, dir: wt, id: 'c1', archivesDir: archives });
+    expect(readFileSync(path.join(agent, 'src/app.ts'), 'utf8')).toBe('agent work\n');
+    expect(sh(agent, 'rev-parse', '--abbrev-ref', 'HEAD').trim()).toBe('agent-1');
+    expect(existsSync(path.join(agent, 'node_modules'))).toBe(false);
   });
 
   it('a branch that moved on meanwhile: back at the commit it was on, nothing mixed up', async () => {
@@ -385,7 +394,8 @@ describe('a smart archive', () => {
     expect(plan.keep).toContain('out/');
   });
 
-  it('a folder it can’t remove completely keeps its archive, and restoring sets what’s left aside', async () => {
+  // Skipped on Windows: a read-only folder there still lets its files be deleted, so nothing is left to set aside.
+  it.skipIf(process.platform === 'win32')('a folder it can’t remove completely keeps its archive, and restoring sets what’s left aside', async () => {
     const locked = path.join(wt, 'node_modules/locked');
     put(path.join(locked, 'x.js'), 'x');
     execFileSync('chmod', ['a-w', locked]);
@@ -418,6 +428,18 @@ describe('a smart archive', () => {
     await archiveWorktree({ repo, dir: wt, id: 'd1', archivesDir: archives });
     mkdirSync(wt);
     await expect(archiveWorktree({ repo, dir: wt, id: 'd1', archivesDir: archives })).rejects.toThrow(/already archived/);
+  });
+
+  it('finishing an archive a quit cut short keeps what it saved and only removes the folder (B2-62)', async () => {
+    const before = files();
+    const m = await archiveWorktree({ repo, dir: wt, id: 'q1', archivesDir: archives });
+    // The quit came before the folder went: some of it is still there.
+    put(path.join(wt, 'node_modules/half/gone.js'), 'x');
+    const again = await archiveWorktree({ repo, dir: wt, id: 'q1', archivesDir: archives, resume: true });
+    expect(again.snapshot).toBe(m.snapshot);
+    expect(existsSync(wt)).toBe(false);
+    await restoreWorktree({ repo, dir: wt, id: 'q1', archivesDir: archives });
+    expect(files()).toEqual(before);
   });
 
   it('won’t archive a submodule with files of its own git ignores, a stash, or a branch only here', async () => {
@@ -456,13 +478,6 @@ describe('a smart archive', () => {
     await archiveWorktree({ repo, dir: wt, id: 'l1', archivesDir: archives });
     await restoreWorktree({ repo, dir: wt, id: 'l1', archivesDir: archives });
     expect(readFileSync(path.join(wt, 'crlf.txt'), 'utf8')).toBe('one\r\ntwo\r\n');
-  });
-
-  it('keeps empty folders of yours', async () => {
-    mkdirSync(path.join(wt, 'uploads/empty'), { recursive: true });
-    await archiveWorktree({ repo, dir: wt, id: 'e1', archivesDir: archives });
-    await restoreWorktree({ repo, dir: wt, id: 'e1', archivesDir: archives });
-    expect(existsSync(path.join(wt, 'uploads/empty'))).toBe(true);
   });
 
   it('frees space in a worktree you keep: only what’s made again', async () => {

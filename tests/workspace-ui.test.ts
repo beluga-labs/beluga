@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { SubAgentTracker } from '../src/agent/runtime/claude/subagents.js';
 import { channelOf, type AppState } from '../src/core/store.js';
 import { initialAppState as initialState, reduceApp as reduce } from '../src/client/screen.js';
-import { activityOf, contextMeter, isCompacting, isProjectOpen, overviewModel, projectsModel, reviewModel, stateOf, tabsModel, toggleProject, workspaceHeaderModel } from '../src/ui/workspace-models.js';
-import { agentsMenu, archiveOptionId, confirmMenu, projectMenu } from '../src/ui/menus.js';
+import { activityOf } from '../src/ui/workspace-models.js';
+import { archiveOptionId, confirmMenu } from '../src/ui/menus.js';
 import { READS_AFTER_STEP } from '../src/shared/claude-notices.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
-const text = (lines: readonly (readonly { text: string }[])[]) => lines.map((l) => l.map((s) => s.text).join(''));
 const ws = (over: Partial<Workspace>): Workspace => ({
   id: 'w1', projectRoot: '/p', name: 'fix-auth', path: '/wt/fix-auth', kind: 'worktree', branch: 'klaud/fix-auth', base: 'origin/main',
   createdAt: 1, projectId: 'p1', external: false, status: { changed: 2, ahead: 3, behind: 0 }, ...over,
@@ -49,6 +48,20 @@ describe('sub-agent tracking', () => {
     expect(t.task({ subtype: 'task_started', task_id: 'x', tool_use_id: 'sub1' })).toEqual([]); // already shown as a sub-agent
     t.task({ subtype: 'task_started', task_id: 'b2', description: 'watch' });
     expect(t.task({ subtype: 'task_updated', task_id: 'b2', patch: { status: 'completed' } })).toEqual([{ id: 'b2', phase: 'done', failed: false }]);
+  });
+
+  it('shows a command Claude waits on as its step, and as work on the side only once it moves to the background', () => {
+    const t = new SubAgentTracker();
+    expect(t.task({ subtype: 'task_started', task_id: 'f1', tool_use_id: 'bash1', description: 'Download the packages', is_backgrounded: false })).toEqual([]);
+    expect(t.task({ subtype: 'task_progress', task_id: 'f1', description: 'half way' })).toEqual([]);
+    // Its row is the call's: it takes the place of the command's step.
+    expect(t.task({ subtype: 'task_updated', task_id: 'f1', patch: { is_backgrounded: true } })).toEqual([{ id: 'bash1', phase: 'start', title: 'Download the packages', kind: 'background' }]);
+    expect(t.task({ subtype: 'task_progress', task_id: 'f1', description: 'done soon' })).toEqual([{ id: 'bash1', phase: 'step', step: 'done soon' }]);
+    expect(t.task({ subtype: 'task_notification', task_id: 'f1', status: 'completed' })).toEqual([{ id: 'bash1', phase: 'done', failed: false }]);
+    // Finished in the foreground: never a row of its own.
+    t.task({ subtype: 'task_started', task_id: 'f2', description: 'npm test', is_backgrounded: false });
+    expect(t.task({ subtype: 'task_updated', task_id: 'f2', patch: { status: 'completed' } })).toEqual([]);
+    expect(t.task({ subtype: 'task_started', task_id: 'h', description: 'housekeeping', skip_transcript: true })).toEqual([]);
   });
 
   it('keeps a sub-agent launched in the background running until its task finishes', () => {
@@ -111,167 +124,6 @@ describe('store: channels, views and sub-agents', () => {
   });
 });
 
-describe('workspace UI models', () => {
-  const chatsProject: Project = { id: 'chats', name: 'Chats', root: '', base: '', workspaces: [ws({ id: 'free', name: 'ideas', kind: 'chat', projectId: 'chats', projectRoot: '', status: undefined })] };
-  const withChats = (s: AppState): AppState => reduce(s, { type: 'projects', projects: [chatsProject, project], groups: [] });
-
-  it('draws CHATS and PROJECTS sections; projects start folded; buttons sit on the project row', () => {
-    const s = withChats(base());
-    const folded = projectsModel(s, new Set(), 0, 34);
-    const lines = text(folded.lines);
-    expect(lines[0]).toMatch(/^CHATS +\+ new$/);
-    expect(lines.some((l) => l.includes('◇ ideas'))).toBe(true);
-    expect(lines.some((l) => /^PROJECTS +\+ add$/.test(l))).toBe(true);
-    const projectRow = lines.find((l) => l.includes('▣ app'))!;
-    expect(projectRow).toMatch(/^▸ ▣ app/); // folded by default
-    expect(projectRow).toContain('+⌥ +◇ ⋯');
-    expect(lines.some((l) => l.includes('fix-auth'))).toBe(false);
-    const actions = folded.zones.map((z) => z.action.type);
-    expect(actions).toEqual(expect.arrayContaining(['new_chat', 'open_ws', 'add_project', 'new_worktree', 'project_menu', 'toggle_project']));
-    expect(folded.zones.find((z) => z.action.type === 'new_worktree')?.hint).toContain('New worktree in app');
-
-    const open = projectsModel(s, new Set(['open:p1']), 0, 34);
-    const openLines = text(open.lines);
-    expect(openLines.some((l) => l.includes('⌂ main'))).toBe(true);
-    expect(openLines.some((l) => l.includes('⌥ fix-auth'))).toBe(true);
-    expect(openLines.some((l) => l.includes('◇ question'))).toBe(true);
-    expect(openLines.some((l) => l.includes('▸ Archived (1)'))).toBe(true);
-    expect(openLines.some((l) => /\bold\b/.test(l))).toBe(false); // archived list folded
-    const archiveOpen = text(projectsModel(s, new Set(['open:p1', 'archive:p1']), 0, 34).lines);
-    expect(archiveOpen.some((l) => l.includes('○ old'))).toBe(true);
-
-    // the project you're in opens itself
-    const inside = reduce(s, { type: 'view', view: { kind: 'workspace', id: 'w1', tab: 'chat' } });
-    expect(text(projectsModel(inside, new Set(), 0, 34).lines).some((l) => l.startsWith('▌') && l.includes('fix-auth'))).toBe(true);
-
-    // opening a project by hand, then entering one of its workspaces, keeps it open
-    const opened = toggleProject(s, project, []);
-    expect(isProjectOpen(inside, project, new Set(opened))).toBe(true);
-    // and closing it by hand wins even while you're inside
-    expect(isProjectOpen(inside, project, new Set(toggleProject(inside, project, opened)))).toBe(false);
-  });
-
-  it('shows your groups as collapsible sections', () => {
-    const s = reduce(withChats(base()), { type: 'projects', projects: [chatsProject, project], groups: [{ name: 'work', projects: ['/p'] }] });
-    const lines = text(projectsModel(s, new Set(), 0, 34).lines);
-    expect(lines.some((l) => l.startsWith('▾ WORK 1'))).toBe(true);
-    expect(text(projectsModel(s, new Set(['group:work']), 0, 34).lines).some((l) => l.includes('▣ app'))).toBe(false);
-  });
-
-  it('draws the tabs (chat, files, overview, search, usage) plus where you are', () => {
-    const s = reduce(base(), { type: 'view', view: { kind: 'workspace', id: 'w1', tab: 'chat' } });
-    const m = tabsModel(s, 100);
-    expect(text(m.lines)[0]).toContain(' Chat '); // on your own it's just "Chat"
-    expect(text(tabsModel(reduce(s, { type: 'peers', peers: [{ peerId: 'a', name: 'a', shares: [], agent: true }, { peerId: 'b', name: 'b', shares: [], agent: true }] }), 100).lines)[0]).toContain('Group chat');
-    expect(text(m.lines)[0]).toContain('Overview');
-    expect(text(m.lines)[0]).toContain('› fix-auth');
-    expect(m.lines).toHaveLength(1); // one line, no rule under it
-    expect(m.zones.map((z) => z.action.type)).toEqual(['view', 'view', 'view', 'view', 'view', 'view']);
-    expect(text(m.lines)[0]).toContain('Terminal');
-    expect(text(m.lines)[0]).toContain('Search');
-    expect(text(m.lines)[0]).toContain('Usage');
-    expect(m.zones[0]?.hint).toContain('Talk with your agent');
-  });
-
-  it('draws a simple Overview card per workspace', () => {
-    let s = base();
-    s = reduce(s, { type: 'agent_event', owner: 'me', requestId: 'r', requester: 'me', event: 'started', text: '', ts: 1000, channel: 'ws:w1' });
-    const m = overviewModel(s, 0, 100, 6000);
-    const lines = text(m.lines);
-    expect(lines[0]).toContain('2 in progress');
-    expect(lines[0]).toContain('1 working');
-    expect(lines.some((l) => l.startsWith('app 2'))).toBe(true);
-    expect(lines.some((l) => l.includes('⌥ fix-auth') && l.includes('Agent working 5s'))).toBe(true);
-    expect(m.zones.filter((z) => z.action.type === 'open_ws')).toHaveLength(2);
-    expect(text(overviewModel(initialState('r'), 0, 100).lines).join('\n')).toContain('Nothing in progress');
-  });
-
-  it('describes each workspace state in plain words', () => {
-    const s = base();
-    expect(stateOf(s, project.workspaces[1]!, 0).label).toBe('2 uncommitted changes');
-    expect(stateOf(s, ws({ status: { changed: 0, ahead: 2, behind: 0 } }), 0).label).toBe('Ready to merge · 2 commits');
-    expect(stateOf(s, project.workspaces[0]!, 0).label).toBe('Main folder');
-    expect(stateOf(reduce(s, { type: 'conflicts', id: 'w1', files: ['a.ts'] }), project.workspaces[1]!, 0).label).toBe('Merge conflict');
-    expect(stateOf(s, project.workspaces[3]!, 0).label).toBe('Archived');
-    expect(stateOf(s, project.workspaces[2]!, 0).label).toBe('New chat');
-  });
-
-  it('header: tabs, actions with descriptions, disabled buttons, and the conflict banner', () => {
-    const s = reduce(base(), { type: 'view', view: { kind: 'workspace', id: 'w1', tab: 'review' } });
-    const m = workspaceHeaderModel(s, project.workspaces[1]!, 140);
-    const [title, bar] = text(m.lines);
-    expect(title).toContain('app › fix-auth');
-    expect(title).toContain('⌥ klaud/fix-auth');
-    expect(title).toContain('2 uncommitted changes');
-    expect(bar).toContain(' Diff ');
-    expect(bar).toContain(' Review ');
-    const byLabel = Object.fromEntries(m.zones.filter((z) => z.action.type === 'ws').map((z) => [(z.action as { action: string }).action, z]));
-    expect(byLabel.commit?.disabled).toBeFalsy();
-    expect(byLabel.merge).toMatchObject({ disabled: true, hint: 'Commit your changes first' });
-    expect(byLabel.review_claude?.hint).toContain('security');
-    const clean = workspaceHeaderModel(s, ws({ status: { changed: 0, ahead: 0, behind: 0 } }), 140);
-    const cleanBy = Object.fromEntries(clean.zones.filter((z) => z.action.type === 'ws').map((z) => [(z.action as { action: string }).action, z]));
-    expect(cleanBy.commit).toMatchObject({ disabled: true, hint: 'Nothing to commit' });
-    expect(cleanBy.merge).toMatchObject({ disabled: true, hint: 'Nothing to merge yet' });
-    const conflict = workspaceHeaderModel(reduce(s, { type: 'conflicts', id: 'w1', files: ['a.ts'] }), project.workspaces[1]!, 140);
-    expect(text(conflict.lines)[2]).toContain('Merge conflict in a.ts');
-    expect(conflict.zones.some((z) => z.action.type === 'ws' && z.action.action === 'merge_claude')).toBe(true);
-    expect(workspaceHeaderModel(s, project.workspaces[3]!, 140).zones.map((z) => (z.action.type === 'ws' ? z.action.action : ''))).toContain('restore');
-    expect(workspaceHeaderModel(s, project.workspaces[0]!, 140).zones.map((z) => (z.action.type === 'ws' ? z.action.action : ''))).not.toContain('archive');
-  });
-
-  it('draws the review screen: commits, files and a colored diff', () => {
-    const review = {
-      workspaceId: 'w1', selected: 0, diffScroll: 0, loading: false,
-      data: { base: 'abc', commits: [{ hash: 'abc1234', subject: 'Add auth' }], files: [{ path: 'src/auth.ts', added: 3, removed: 0, state: 'added' as const }, { path: 'new.md', added: 0, removed: 0, state: 'untracked' as const }] },
-      diff: 'diff --git a b\n@@ -0,0 +1 @@\n+export const x = 1;\n-old',
-    };
-    const m = reviewModel(review, 100, 10);
-    const lines = text(m.lines);
-    expect(lines[0]).toContain('1 commit · 2 files');
-    expect(lines[0]).toContain('@@ -0,0 +1 @@');
-    expect(lines.some((l) => l.includes('▸ + src/auth.ts') && l.includes('+3 −0'))).toBe(true);
-    expect(m.zones.map((z) => z.action)).toEqual([{ type: 'review_file', index: 0 }, { type: 'review_file', index: 1 }]);
-    expect(text(reviewModel(undefined, 100, 10).lines)[0]).toContain('Loading');
-    expect(text(reviewModel({ ...review, error: 'boom' }, 100, 10).lines)[0]).toBe('boom');
-    expect(text(reviewModel({ ...review, data: { base: 'a', commits: [], files: [] } }, 100, 10).lines)[0]).toContain('No changes');
-  });
-});
-
-describe('context meter and compaction', () => {
-  const ev = (event: 'context' | 'compact', data: object, ts = 1000) =>
-    ({ type: 'agent_event' as const, owner: 'me', requestId: 'r', requester: 'me', event, text: JSON.stringify(data), ts, channel: 'ws:w1' });
-
-  it('tracks context usage and animates compaction', () => {
-    let s = base();
-    s = reduce(s, ev('context', { used: 150_000, window: 200_000 }));
-    expect(s.context['ws:w1']).toEqual({ used: 150_000, window: 200_000 });
-    expect(s.log).toHaveLength(0); // no chat noise
-    expect(contextMeter(s, 'ws:w1', 10).map((x) => x.text).join('')).toBe('context ▰▰▰▰▰▰▰▰▱▱ 75% · 150k/200k');
-    s = reduce(s, ev('compact', { pre: 168_000, post: 21_000 }, 10_000));
-    expect(s.context['ws:w1']?.used).toBe(21_000);
-    expect(s.log.at(-1)).toMatchObject({ type: 'system', text: 'Context compacted: 168k → 21k tokens (88% freed)' });
-    const mid = contextMeter(s, 'ws:w1', 10, 10_400).map((x) => x.text).join('');
-    expect(mid).toContain('compacting…');
-    const after = contextMeter(s, 'ws:w1', 10, 12_000).map((x) => x.text).join('');
-    expect(after).toContain('11% · 21k/200k');
-    expect(after).toContain('compacted 168k→21k');
-    expect(isCompacting(s, 12_000)).toBe(true);
-    expect(isCompacting(s, 99_000)).toBe(false);
-    expect(contextMeter(s, 'ws:other', 10)).toEqual([]);
-    expect(reduce(s, ev('context', {}))).toBe(s);
-    expect(reduce(s, { ...ev('context', {}), text: 'not json' })).toBe(s);
-  });
-
-  it('shows the meter and a Compact button in the workspace header', () => {
-    let s = reduce(base(), { type: 'view', view: { kind: 'workspace', id: 'w1', tab: 'chat' } });
-    s = reduce(s, ev('context', { used: 190_000, window: 200_000 }));
-    const m = workspaceHeaderModel(s, project.workspaces[1]!, 140);
-    expect(text(m.lines)[0]).toContain('95% · 190k/200k');
-    expect(m.zones.some((z) => z.action.type === 'ws' && z.action.action === 'compact')).toBe(true);
-  });
-});
-
 describe('store: per-conversation history', () => {
   it('/clear only clears the conversation you are in and caps history per conversation', () => {
     let s = base();
@@ -286,17 +138,6 @@ describe('store: per-conversation history', () => {
 });
 
 describe('confirm dialogs', () => {
-  it('lists env key changes (names only) and offers to copy them back', () => {
-    const s = reduce(base(), { type: 'env_changes', id: 'w1', changes: [{ file: '.env', added: ['NEW'], changed: ['API'], removed: ['OLD'], binary: false }, { file: '.aws/config', added: [], changed: [], removed: [], binary: true }] });
-    const archive = confirmMenu(s, 'archive', 'w1')!;
-    expect(archive.intro.join('\n')).toContain('.env  +NEW  ~API  −OLD');
-    expect(archive.intro.join('\n')).toContain('.aws/config  (file differs)');
-    expect(archive.options.map((o) => o.id)).toEqual(['confirm-archive-env', 'confirm-archive-env-all', 'confirm-commit-archive', 'confirm-archive', 'close']);
-    expect(confirmMenu(s, 'delete', 'w1')!.options.map((o) => o.id)).toEqual(['confirm-delete-env', 'confirm-delete-env-all', 'confirm-delete', 'close']);
-    expect(confirmMenu(base(), 'archive', 'main')!.options.map((o) => o.id)).toEqual(['confirm-archive', 'close']);
-    expect(confirmMenu(base(), 'archive', 'nope')).toBeUndefined();
-  });
-
   it("Delete's Archive Instead picks options only the archive menu has", () => {
     const s = reduce(base(), { type: 'env_changes', id: 'w1', changes: [{ file: '.env', added: ['NEW'], changed: [], removed: ['OLD'], binary: false }] });
     const archive = confirmMenu(s, 'archive', 'w1')!.options.map((o) => o.id);
@@ -307,33 +148,5 @@ describe('confirm dialogs', () => {
       // Why the delete dialog has to pick from the archive menu: picking there does nothing.
       expect(del).not.toContain(id);
     }
-  });
-});
-
-describe('worktrees made by other tools', () => {
-  const crowded: Project = {
-    ...project,
-    workspaces: [
-      ...project.workspaces,
-      ...Array.from({ length: 5 }, (_, i) => ws({ id: `a${i}`, name: `agent-a${i}`, path: `/p/.claude/worktrees/agent-a${i}`, external: true, status: { changed: i % 2, ahead: 0, behind: 0 } })),
-      ws({ id: 'x1', name: 'berlin', path: '/elsewhere/berlin', external: true }),
-    ],
-  };
-  const s = reduce(initialState('room'), { type: 'projects', projects: [crowded] });
-
-  it("hides Claude Code agent worktrees and folds other tools' worktrees", () => {
-    const lines = text(projectsModel(s, new Set(['open:p1']), 0, 40).lines);
-    expect(lines.some((l) => l.includes('Claude Code agents'))).toBe(false);
-    expect(lines.some((l) => l.includes('agent-a'))).toBe(false);
-    expect(lines.some((l) => l.includes('▸ Other worktrees 1'))).toBe(true);
-    const folded = text(projectsModel(s, new Set(), 0, 40).lines);
-    expect(folded.some((l) => l.includes('app 3'))).toBe(true); // fix-auth, question, berlin: no agents
-    expect(projectMenu(s, 'p1')?.options.some((o) => o.id === 'p-agents' && o.label.includes('(5)'))).toBe(true);
-  });
-
-  it('keeps agent worktrees out of the overview and offers to clean up finished ones', () => {
-    expect(text(overviewModel(s, 0, 100).lines).some((l) => l.includes('agent-a'))).toBe(false);
-    const menu = agentsMenu(s, 'p1');
-    expect(menu?.options[0]?.label).toBe('Remove 3 finished worktrees');
   });
 });

@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { convTurns } from '../src/companion/views.js';
-import { approvalTitle } from '../src/core/gateway/model.js';
-import { TaskRequest } from '../src/core/gateway/protocol.js';
 import { initialState, reduce } from '../src/core/store.js';
-import { AgentEventBody, ChatBody } from '../src/protocol.js';
+import { ChatBody } from '../src/protocol.js';
 
 const VIA = { id: 'abc123abc123', name: 'GrokBot', creationSource: 'mcp' as const };
 const FRAME = { kind: 'chat', text: 'do the thing', byAgent: false, channel: 'ws:w1', via: VIA };
@@ -39,18 +37,5 @@ describe('the via label', () => {
     const { turns } = convTurns(state, { refs: { mint: (x: string) => x } } as never, 'ws:w1');
     expect(turns[0]).toMatchObject({ who: 'you', via: 'GrokBot' });
     expect(turns[0]?.edit).toBeUndefined();
-  });
-
-  it('names the agent as the requester on a run card', () => {
-    expect(AgentEventBody.parse({ kind: 'agent_event', requestId: 'r', requester: 'ext:abc123abc123', event: 'started', channel: 'ws:w1', via: VIA }).via).toEqual(VIA);
-    const state = reduce(initialState('room', 'ask'), { type: 'agent_event', owner: 'kay', requestId: 'r', requester: 'ext:abc123abc123', event: 'started', text: '', ts: 1, channel: 'ws:w1', via: VIA });
-    expect(state.log[0]).toMatchObject({ requesterName: 'GrokBot' });
-  });
-
-  it('rides a friend request and shows on their card', () => {
-    const req = TaskRequest.parse({ t: 'task_request', id: 't_abcdefghijkl', from: 'a'.repeat(64), to: 'b'.repeat(64), ask: 'send the logs', by: 'agent', ts: 1, via: VIA });
-    expect(req.via).toEqual(VIA);
-    expect(approvalTitle({ peerName: 'kay', by: 'agent', ask: 'send the logs', via: 'GrokBot' })).toBe('kay\'s agent (via GrokBot) wants to: send the logs');
-    expect(approvalTitle({ peerName: 'kay', by: 'agent', ask: 'send the logs' })).toBe('kay\'s agent wants to: send the logs');
   });
 });

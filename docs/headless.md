@@ -5,6 +5,10 @@ Your projects, worktrees and agents live there; you use them from your phone, or
 Beluga app in any browser. The README has [the short version](../README.md#run-it-on-a-server);
 this is the rest.
 
+If your team works on this server together, make it a factory: one always-on computer that every
+member adds to their Beluga, with its own queue and its own sign-ins. Run `beluga factory setup`
+here to start. [Factories](factory.md) explains how it works, and what to share with the team.
+
 ## What it needs
 
 - **Linux or macOS**, x64 or arm64. On Linux, glibc 2.28 or later: Ubuntu 20.04, Debian 10,
@@ -92,6 +96,11 @@ beluga service install
 - **macOS**: a launchd agent, `~/Library/LaunchAgents/io.github.kayraucklnc.beluga.server.plist`.
   It starts when you log in. For a Mac mini that restarts on its own, turn on automatic login in
   System Settings › Users & Groups.
+- **The Beluga app on a computer of yours**: the app puts the same service in place by itself, so
+  Beluga keeps running when you quit the app and starts when you log in. When the app opens, it
+  joins that Beluga; when it quits, it hands its own Beluga over to the service. On your own app
+  Mac it's off until you turn it on. Settings › Your Computers › When You Quit Beluga › Keep
+  Running turns it on or off; off stops Beluga fully when you quit (BLG-1329).
 - **A container, or no systemd**: run `beluga up --foreground` as the container's command, or
   `beluga up`, which runs until the computer restarts.
 
@@ -141,7 +150,8 @@ and on your other devices as soon as they hear.
 
 If you can already `ssh` into the server, you can skip all of this: Settings › Your Computers ›
 Add a Computer… › Over SSH installs Beluga there, starts it and pairs it in one step. Everything a
-computer of yours does (Run New Work On, Runs on, .env files, ports, moving work, Always On):
+computer of yours does (Run New Work On, Runs on, .env files, ports, moving work, being on your
+friends network):
 [docs/machines.md](machines.md).
 
 ### A computer of yours, or a browser
@@ -178,7 +188,7 @@ beluga web --off         # close browser access, every way in
 Browser access stays on across restarts until `beluga web --off`.
 
 A browser has no menu bar, so the gear at the top left of the sidebar holds it: **Settings…**
-first, then Keys and Commands, Everything You Can Do… (⌘K), and the File, View and Go menus.
+first, then Keys and Commands, Find or Do Anything… (⌘K), and the File, View and Go menus.
 Settings there change the Beluga on the server, as the Mac app's do; how it looks (appearance,
 text size) is kept by each browser.
 

@@ -1,7 +1,11 @@
+import type { MentionAsk } from '../core/slack/protocol.js';
 import { z } from 'zod';
 import type { Intent } from '../core/intents.js';
 import type { Action, DomainState } from '../core/store.js';
 import { decode, encode } from '../shared/codec.js';
+import { AskAck, ComputerAnswer, type ComputerAsk } from '../shared/computer-ask.js';
+import type { FactoryEvent } from '../shared/factory-events.js';
+import type { FactoryView } from '../shared/factory.js';
 
 /**
  * How screens talk to the beluga daemon on this computer: one WebSocket on 127.0.0.1, a token
@@ -12,7 +16,9 @@ export const IPC_VERSION = 1;
 
 /** Capabilities a screen may offer: things only it can do (its clipboard, its notifications…). */
 /** `raise`: bring the window to the front (the Mac app; Open on your Mac from the phone). */
-export const CAPS = ['copyText', 'notify', 'openExternal', 'zoom', 'readClipboardImage', 'raise'] as const;
+/** `offerEnv`: a member's daemon (machines/door.ts, never its screen) says whether it has a project's .env files for a worktree on this factory: it asks its person and sends them. */
+/** `drawPreview`: draw a live preview off screen, so your agent can check it before it shows it (preview/check.ts). */
+export const CAPS = ['copyText', 'notify', 'openExternal', 'zoom', 'readClipboardImage', 'raise', 'drawPreview', 'offerEnv'] as const;
 export type Cap = (typeof CAPS)[number];
 
 /**
@@ -52,6 +58,13 @@ export const ClientFrame = z.discriminatedUnion('t', [
       .max(32)
       .default([])
       .transform((caps) => caps.filter((c): c is Cap => (CAPS as readonly string[]).includes(c))),
+    // A member daemon's one link to a factory (BLG-1640): no domain state or actions, only the
+    // factory's view of them as a snapshot and versioned change events (factory_snapshot, factory_events).
+    feed: z.literal('factory').optional(),
+    // On that link: this computer answers what the member's agents there ask of it (BLG-1701).
+    asks: z.literal(1).optional(),
+    // On that link: this computer's name, so the member's agent can name it (BLG-1748).
+    computer: z.string().max(80).optional().catch(undefined),
   }),
   z.object({ t: z.literal('call'), id, method: z.string().max(100), args: z.array(z.unknown()).max(20) }),
   z.object({
@@ -70,7 +83,13 @@ export const ClientFrame = z.discriminatedUnion('t', [
   z.object({ t: z.literal('phone_watch'), device: id, fps: z.number().int().min(1).max(30).optional(), max: z.number().int().min(240).max(2000).optional(), video: z.boolean().optional() }),
   z.object({ t: z.literal('phone_unwatch'), device: id }),
   z.object({ t: z.literal('resync') }),
-  z.object({ t: z.literal('ping') }),
+  // A factory feed's member missed a version: one fresh factory_snapshot, then events from there.
+  z.object({ t: z.literal('factory_resync') }),
+  // A member's computer on its factory link (BLG-1701): it has the request, and its answer.
+  z.object({ t: z.literal('member_ack'), id, state: AskAck }),
+  z.object({ t: z.literal('member_answer'), id, answer: ComputerAnswer }),
+  // `id` (BLG-1467): its pong says it back, so a ping lost to a dropped link can't shift the ones after it.
+  z.object({ t: z.literal('ping'), id: id.optional() }),
 ]);
 export type ClientFrame = z.input<typeof ClientFrame>;
 
@@ -93,9 +112,23 @@ export type DaemonFrame =
   // How the mirror is doing: streaming (with its route, and whether video is asked for or flowing), or stopped with a reason.
   | { readonly t: 'phone_mirror'; readonly device: string; readonly on: boolean; readonly route?: string; readonly error?: string; readonly video?: 'asking' | 'on'; readonly note?: string }
   | { readonly t: 'clients'; readonly count: number }
-  | { readonly t: 'pong' }
+  | { readonly t: 'pong'; readonly id?: string }
+  // A factory feed (BLG-1640): the member's view whole at version `v`, then batches of what changed, each `v` one more.
+  | { readonly t: 'factory_snapshot'; readonly v: number; readonly view: FactoryView }
+  | { readonly t: 'factory_events'; readonly v: number; readonly events: readonly FactoryEvent[] }
+  // On a member's factory link (BLG-1701): an agent working for them there asks their computer, or no longer does.
+  | { readonly t: 'member_ask'; readonly id: string; readonly ask: ComputerAsk | MentionAsk }
+  | { readonly t: 'member_ask_stop'; readonly id: string }
+  // The computer said it has a Slack mention: now it is that computer's to start (BLG-1783). Without this it starts nothing.
+  | { readonly t: 'member_ask_go'; readonly id: string }
   // `update` (BLG-775): which side to update when a computer and your app speak different versions.
   | { readonly t: 'bye'; readonly reason: string; readonly update?: 'computer' | 'app' };
+
+/**
+ * The `bye` reason when Beluga was stopped on purpose (`beluga stop`, a gated daemon_stop): the
+ * app quits too instead of reconnecting, which started the daemon again (#891).
+ */
+export const STOPPED_REASON = 'Beluga was stopped';
 
 /** A touch as the mirror draws it (src/companion/phone-control.ts PhoneTouch). */
 export interface PhoneTouchData {
@@ -135,6 +168,8 @@ export const DaemonInfo = z.object({
   roomKey: z.string().default('host'),
   startedAt: z.number(),
   keepAlive: z.boolean().optional(),
+  /** Run by the login service (launchd, systemd: BLG-1329): the Mac app joins it and leaves it running when it quits. */
+  service: z.boolean().optional(),
   /** Where its workspaces' records and saved conversations are (history/<id>.json): the demo's own folder, else $KLAUD_HOME. */
   workspaces: z.string().optional(),
 });

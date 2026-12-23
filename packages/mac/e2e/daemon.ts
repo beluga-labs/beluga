@@ -1,24 +1,15 @@
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { SocketClient } from '../../../src/ipc/socket-client.js';
-import { alive, stopGroups } from '../../../scripts/e2e-lock.mjs';
+import { alive, commandOf, stopGroups } from '../../../scripts/e2e-lock.mjs';
 
 // The port is checked by the lock before playwright starts (its web server is up by the time a worker starts).
 export { portProblem } from '../../../scripts/e2e-lock.mjs';
 
 /** Marks a folder as an e2e demo home: only such a folder is ever wiped. */
 export const MARK = '.klaud-e2e';
-
-/** A command line, for saying who holds a port ("node …/vite --port 14321"). */
-function commandOf(pid: number): string {
-  try {
-    return execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim().slice(0, 160);
-  } catch {
-    return '';
-  }
-}
 
 const pidIn = (file: string): number | undefined => {
   try {
@@ -48,7 +39,8 @@ export async function freshHome(home: string): Promise<string[]> {
       cleaned.push(`stopped the demo daemon pid ${pid} an earlier run left (${name})`);
     } else if (existsSync(path.join(home, name))) cleaned.push(`removed a stale ${name}`);
   }
-  rmSync(home, { recursive: true, force: true });
+  // What a killed run left (its demo folders are in home/tmp). Windows may hold a folder for a moment after its daemon exits.
+  rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   mkdirSync(home, { recursive: true });
   writeFileSync(path.join(home, MARK), 'A demo home for Beluga e2e runs: emptied at the start of each run.\n');
   return cleaned;
@@ -83,7 +75,8 @@ export interface Demo {
  * Its temp folders (the demo's projects, chats, tasks) are in its home too, so they go with it.
  */
 /** `linkMs`: a round trip added to the demo's computers' pages (BLG-792), so remote work runs at a real link's pace. */
-export async function startDemo({ home, claude, port, linkMs = 0 }: { home: string; claude: string; port: number; linkMs?: number }): Promise<Demo> {
+/** `scene`: a demo scene for this daemon (BELUGA_DEMO_SCENE), set by a spec file with test.use({ demoScene }). */
+export async function startDemo({ home, claude, port, linkMs = 0, scene }: { home: string; claude: string; port: number; linkMs?: number; scene?: string }): Promise<Demo> {
   const repo = path.resolve(import.meta.dirname, '../../..');
   for (const line of await freshHome(home)) console.log(`[e2e] ${line}`);
   rmSync(claude, { recursive: true, force: true });
@@ -110,9 +103,12 @@ export async function startDemo({ home, claude, port, linkMs = 0 }: { home: stri
     env: {
       ...process.env,
       TMPDIR: `${tmp}/`,
+      // Windows reads these two, not TMPDIR: without them every demo folder went to the user's temp folder and stayed (B2-112).
+      TEMP: tmp,
+      TMP: tmp,
       // The daemon stops when its input ends; a parent that passes this setting on would stop it at once, so it is cleared.
       BELUGA_STOP_ON_INPUT_END: '',
-      ...both({ HOME: home, CLAUDE_HOME: claude, GH: path.join(import.meta.dirname, 'fake-gh.mjs'), TAILSCALE: path.join(import.meta.dirname, 'fake-tailscale.mjs'), WEB_PORT: '0', FAKE_GH: path.join(home, 'fake-gh.json'), DEMO_PACE: process.env.E2E_DEMO_PACE ?? '0.3', ALLOW_ORIGINS: `http://localhost:${port}`, NETWORK: '', DEMO_LINK_MS: String(linkMs), EXTERNAL_PORT: '0' }),
+      ...both({ HOME: home, CLAUDE_HOME: claude, GH: path.join(import.meta.dirname, 'fake-gh.mjs'), TAILSCALE: path.join(import.meta.dirname, 'fake-tailscale.mjs'), WEB_PORT: '0', FAKE_GH: path.join(home, 'fake-gh.json'), DEMO_PACE: process.env.E2E_DEMO_PACE ?? '0.3', ALLOW_ORIGINS: `http://localhost:${port}`, NETWORK: '', DEMO_LINK_MS: String(linkMs), EXTERNAL_PORT: '0', ...(scene ? { DEMO_SCENE: scene } : {}) }),
     },
     stdio: ['ignore', out, out],
   });

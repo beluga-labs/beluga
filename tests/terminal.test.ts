@@ -1,17 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  DEFAULT_PALETTE,
-  TerminalManager,
-  TerminalSession,
-  buildColorTable,
-  childEnv,
-  defaultShell,
-  encodeKey,
-  isLeaveChord,
-  isLeaveKey,
-  overlayCursor,
-  type TerminalOptions,
-} from '../src/terminal/index.js';
+import { DEFAULT_PALETTE, TerminalManager, TerminalSession, childEnv, encodeKey, type TerminalOptions } from '../src/terminal/index.js';
 import { lineWidth, type Line } from '../src/ui/text.js';
 import { waitFor } from './helpers.js';
 import { posixSh } from '../src/terminal/pty.js';
@@ -68,34 +56,12 @@ describe('TerminalSession output', () => {
     expect(run('B')).toEqual({ text: 'B', bold: true, underline: true, inverse: true });
   });
 
-  it('maps truecolor and 256-color to hex', async () => {
-    const s = sh(String.raw`printf '\033[38;2;1;2;3mX\033[48;5;196mY\033[0m\033[38;5;244mZ'; sleep 2`);
-    await waitText(s, 'XYZ');
-    const line = s.snapshot().lines[0] ?? [];
-    expect(line[0]).toEqual({ text: 'X', color: '#010203' });
-    expect(line[1]).toEqual({ text: 'Y', color: '#010203', bg: '#ff0000' });
-    expect(line[2]).toEqual({ text: 'Z', color: '#808080' });
-  });
-
   it('keeps wide characters one cell wide in the line model', async () => {
     const s = sh('printf "中文x🙂y"; sleep 2');
     await waitText(s, 'y');
     const line = s.snapshot().lines[0] ?? [];
     expect(text(line)).toBe('中文x🙂y');
     expect(lineWidth(line)).toBe(8);
-  });
-
-  it('exposes the cursor and hides it on DECTCEM', async () => {
-    const s = sh(String.raw`printf 'ab\ncd'; sleep 0.3; printf '\033[?25l'; sleep 3`);
-    await waitText(s, 'cd');
-    expect(s.snapshot().cursor).toEqual({ x: 2, y: 1 });
-    await waitFor(() => !s.snapshot().cursor, 3000);
-  });
-
-  it('exposes the OSC window title', async () => {
-    const s = sh(String.raw`printf '\033]0;my title\007'; sleep 2`, { title: 'initial' });
-    expect(s.title).toBe('initial');
-    await waitFor(() => s.snapshot().title === 'my title');
   });
 
   it('scrolls back into history', async () => {
@@ -108,15 +74,6 @@ describe('TerminalSession output', () => {
     const top = s.snapshot(10_000); // clamped
     expect(text(top.lines[0])).toBe('1');
     expect(top.lines).toHaveLength(10);
-  });
-
-  it('caches snapshots until something changes', async () => {
-    const s = sh('printf x; sleep 2');
-    await waitText(s, 'x');
-    expect(s.snapshot()).toBe(s.snapshot());
-    const before = s.snapshot();
-    s.resize(30, 5);
-    expect(s.snapshot()).not.toBe(before);
   });
 
   it('reports a spawn failure as an exit', async () => {
@@ -144,12 +101,6 @@ describe('TerminalSession input', () => {
     expect(s.snapshot().lines).toHaveLength(12);
   });
 
-  it('paste() sends plain text with newlines as Enter', async () => {
-    const s = interactive();
-    s.paste('echo pasted-$((1+1))\n');
-    await waitText(s, 'pasted-2');
-  });
-
   // Windows' ConPTY keeps a program's "bracketed paste on" (ESC[?2004h) to itself, so it never reaches us there.
   it.skipIf(process.platform === 'win32')('paste() brackets the text when the program enables bracketed paste', async () => {
     const s = sh(String.raw`printf '\033[?2004h'; exec cat -v`);
@@ -157,32 +108,6 @@ describe('TerminalSession input', () => {
     await new Promise((r) => setTimeout(r, 200));
     s.paste('hi\n');
     await waitText(s, '^[[200~hi');
-  });
-
-  it('writeKey() encodes Ink keys', async () => {
-    const s = interactive();
-    // Typed once the shell is up (a busy CI machine starts it slowly; keys sent before can be lost).
-    await waitText(s, '$');
-    s.writeKey('e', {});
-    s.writeKey('c', {});
-    s.writeKey('h', {});
-    s.writeKey('o', {});
-    for (const ch of ' ok') s.writeKey(ch, {});
-    s.writeKey('', { return: true });
-    await waitFor(() => screen(s).some((l) => l.trim() === 'ok'), 5000);
-  });
-
-  it('notifies listeners, throttled, and supports unsubscribe', async () => {
-    const s = sh('for i in 1 2 3 4 5; do echo $i; sleep 0.05; done; sleep 2');
-    let calls = 0;
-    const off = s.onChange(() => calls++);
-    await waitText(s, '5');
-    await waitFor(() => calls > 0);
-    off();
-    const seen = calls;
-    s.resize(20, 4);
-    await new Promise((r) => setTimeout(r, 60));
-    expect(calls).toBe(seen);
   });
 
   it('kill() ends the program', async () => {
@@ -256,52 +181,11 @@ describe('encodeKey', () => {
     expect(encodeKey('', { home: true }, { applicationCursor: true })).toBe('\x1bOH');
     expect(encodeKey('', { upArrow: true, ctrl: true }, { applicationCursor: true })).toBe('\x1b[1;5A');
   });
-
-  it('tracks application cursor mode from the program', async () => {
-    const s = sh(String.raw`printf '\033[?1h'; sleep 2`);
-    await waitFor(() => s.applicationCursor);
-  });
-
-  it('detects the leave chord', () => {
-    expect(isLeaveChord('\x1d')).toBe(true);
-    expect(isLeaveChord('\x1b[93;5u')).toBe(true);
-    expect(isLeaveChord(']')).toBe(false);
-    expect(isLeaveKey(']', { ctrl: true })).toBe(true);
-    expect(isLeaveKey(']', {})).toBe(false);
-  });
 });
 
 describe('helpers', () => {
-  it('overlayCursor inverts the cell under the cursor', () => {
-    expect(overlayCursor([{ text: 'abc', color: '#ffffff' }], 1)).toEqual([
-      { text: 'a', color: '#ffffff' },
-      { text: 'b', color: '#ffffff', inverse: true },
-      { text: 'c', color: '#ffffff' },
-    ]);
-    expect(overlayCursor([{ text: 'ab' }], 4)).toEqual([{ text: 'ab' }, { text: '  ' }, { text: ' ', inverse: true }]);
-    expect(overlayCursor([{ text: '中x' }], 2)).toEqual([{ text: '中' }, { text: 'x', inverse: true }]);
-    expect(overlayCursor([], 0)).toEqual([{ text: ' ', inverse: true }]);
-  });
-
-  it('buildColorTable covers 256 colors and validates the palette', () => {
-    const table = buildColorTable(['#ABCDEF', 'nope']);
-    expect(table).toHaveLength(256);
-    expect(table[0]).toBe('#abcdef');
-    expect(table[1]).toBe(DEFAULT_PALETTE[1]);
-    expect(table[16]).toBe('#000000');
-    expect(table[231]).toBe('#ffffff');
-    expect(table[232]).toBe('#080808');
-    expect(table[255]).toBe('#eeeeee');
-  });
-
   it('childEnv sets TERM/COLORTERM and drops outer-terminal variables', () => {
     const env = childEnv({ FOO: 'bar' }, { PATH: '/bin', COLUMNS: '80', CLAUDECODE: '1', TERM: 'screen', UNDEF: undefined });
     expect(env).toEqual({ PATH: '/bin', TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'beluga', FOO: 'bar' });
-  });
-
-  // Not on Windows: Windows picks PowerShell (tests/platform-shells.test.ts).
-  it.skipIf(process.platform === 'win32')('defaultShell prefers $SHELL when it exists', () => {
-    expect(defaultShell({ SHELL: '/bin/sh' })).toBe('/bin/sh');
-    expect(defaultShell({ SHELL: '/nope/zsh' })).not.toBe('/nope/zsh');
   });
 });

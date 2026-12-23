@@ -21,6 +21,8 @@ export interface Pairing {
   readonly me?: string;
   /** The Mac's relay when it paired (kept in LinkHints from then on). */
   readonly relay?: string;
+  /** A factory locked to its company's Tailscale (BLG-1586): its tailnet door (`name:port`), the only way it is dialed. */
+  readonly tailnet?: string;
 }
 
 /** The way that worked: hyperdht (LAN, then hole-punching) or the relay. */
@@ -37,7 +39,8 @@ export interface LinkHints {
 
 /** One dial attempt, and why nothing got through (src/companion/dial.ts DialReport). */
 export interface Attempt {
-  readonly way: Way;
+  /** `lan` (1.68): the Mac's private addresses over TCP, tried beside hyperdht. */
+  readonly way: Way | 'lan';
   readonly outcome: 'ok' | 'timeout' | 'refused' | 'unreachable' | 'not-found' | 'failed' | 'skipped' | 'lost';
   readonly code?: string;
   readonly ms?: number;

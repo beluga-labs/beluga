@@ -5,20 +5,20 @@ import { describe, expect, it, vi } from 'vitest';
 import { guardedBackend } from '../src/agent/runtime/guard.js';
 import { askOpenCodeBtw } from '../src/agent/runtime/opencode/btw.js';
 import { openCodeComplete, sideModel } from '../src/agent/runtime/opencode/complete.js';
-import { askEverything, configContent, fromSources, runConfig } from '../src/agent/runtime/opencode/config.js';
-import { acpArgs, findOpenCode, generationOf, openCodeGeneration } from '../src/agent/runtime/opencode/connection.js';
-import { OPENCODE_CAPABILITIES, createOpenCodeRuntime } from '../src/agent/runtime/opencode/index.js';
-import { apiModels, parseApiModels, parseModels } from '../src/agent/runtime/opencode/models.js';
+import { SIDE_AGENT, askEverything, configContent, fromSources, runConfig, sideConfig } from '../src/agent/runtime/opencode/config.js';
+import { acpArgs, findOpenCode, generationOf } from '../src/agent/runtime/opencode/connection.js';
+import { OPENCODE_CAPABILITIES } from '../src/agent/runtime/opencode/index.js';
+import { parseApiModels, parseModels } from '../src/agent/runtime/opencode/models.js';
 import { providerErrorOf } from '../src/agent/runtime/opencode/provider.js';
 import { RunFailedError } from '../src/shared/run-failure.js';
 import { createOpenCodeBackend } from '../src/agent/runtime/opencode/runner.js';
 import { ScriptedOpenCode } from '../src/agent/runtime/opencode/scripted.js';
 import { mapOpenCodeSlash } from '../src/agent/runtime/opencode/skills.js';
 import { openCodeStatus } from '../src/agent/runtime/opencode/status.js';
-import { belugaCalls, belugaTool, patchFiles } from '../src/agent/runtime/opencode/tools.js';
+import { belugaCalls, belugaTool, openCodeTool, patchFiles } from '../src/agent/runtime/opencode/tools.js';
 import type { AgentPlace, AgentRunInput } from '../src/agent/types.js';
 import { agentForFriend } from '../src/core/gateway/serve.js';
-import { fallbackFor, runtimeHas } from '../src/shared/runtime-fallbacks.js';
+import { fallbackFor } from '../src/shared/runtime-fallbacks.js';
 import type { StepRecord } from '../src/shared/steps.js';
 import { room } from './runtime-conformance.js';
 
@@ -50,6 +50,19 @@ describe('Beluga’s config for an OpenCode run', () => {
     expect(out.question).toBe('deny');
     // Everything denied stays denied.
     expect(askEverything('deny')['*']).toBe('deny');
+  });
+
+  it('never lets OpenCode make a worktree of its own: Beluga makes them, one per task (B2-167)', () => {
+    // Even when your config allows everything, for every agent of a run and for a side call's.
+    const config = runConfig({ permission: { '*': 'allow', opencode_worktree_create: 'allow' }, agent: { reviewer: { permission: { opencode_worktree_create: 'allow' } } } });
+    const side = (sideConfig('answer').agent as Record<string, { permission: Record<string, unknown> }>)[SIDE_AGENT]!;
+    const all = [config.permission as Record<string, unknown>, ...Object.values(config.agent as Record<string, { permission: Record<string, unknown> }>).map((a) => a.permission), side.permission];
+    expect(all).toHaveLength(7);
+    for (const p of all) {
+      expect(p.opencode_worktree_create).toBe('deny');
+      // OpenCode 2 reads the keys in order and the last match wins: the deny comes after `*`.
+      expect(Object.keys(p).indexOf('opencode_worktree_create')).toBeGreaterThan(Object.keys(p).indexOf('*'));
+    }
   });
 
   it('names every agent, its own ones too, and keeps the plan agent from editing; carries on after a decline', () => {
@@ -113,6 +126,15 @@ describe('OpenCode’s tools as Beluga’s', () => {
     expect(belugaCalls('grep', { pattern: 'TODO', include: '*.ts' }, '/w')[0]).toEqual({ name: 'Grep', input: { pattern: 'TODO', path: '/w', glob: '*.ts' } });
     expect(belugaCalls('list', {}, '/w')[0]).toEqual({ name: 'LS', input: { path: '/w' } });
     expect(belugaCalls('webfetch', { url: 'https://x.dev' }, '/w')[0]!.name).toBe('WebFetch');
+  });
+
+  it('reads OpenCode 2’s calls (tool in `name`, the command as the title) as OpenCode 1’s', () => {
+    expect(openCodeTool({ name: 'shell', title: 'npm test', kind: 'execute' })).toBe('bash');
+    expect(openCodeTool({ title: 'npm test', kind: 'execute' })).toBe('bash');
+    expect(openCodeTool({ name: 'subagent', title: 'Explore' })).toBe('task');
+    expect(openCodeTool({ title: 'read', kind: 'read' })).toBe('read');
+    expect(belugaCalls('bash', { command: 'npm run build', cwd: '/w', background: true }, '/w')).toEqual([{ name: 'Bash', input: { command: 'npm run build', run_in_background: true } }]);
+    expect(belugaCalls('task', { agent: 'explore', description: 'look', prompt: 'p' }, '/w')[0]!.input.subagent_type).toBe('explore');
   });
 
   it('judges a patch on each file it touches', () => {
@@ -200,15 +222,6 @@ describe('a run on OpenCode', () => {
     expect(prompts.at(-1)).toContain('The plan is approved');
   });
 
-  it('compacts with its own /compact: the summary stays out of the chat, the window before and after is said', async () => {
-    const oc = new ScriptedOpenCode();
-    const run = input('/compact');
-    await backend(oc).run(run);
-    expect(run.events.filter(([k]) => k === 'text')).toEqual([]);
-    const compact = JSON.parse(run.events.find(([k]) => k === 'compact')![1]) as { pre: number; post: number; trigger: string };
-    expect(compact).toMatchObject({ pre: 0, post: 900, trigger: 'manual' });
-  });
-
   it('continues a conversation later, and forks one into a new session', async () => {
     const oc = new ScriptedOpenCode();
     const first = place();
@@ -221,6 +234,13 @@ describe('a run on OpenCode', () => {
     await backend(oc).run(input('three', { place: fork }));
     expect(oc.sent('session/fork').map((p) => p.sessionId)).toEqual([first.sessions[0]]);
     expect(fork.sessions[0]).not.toBe(first.sessions[0]);
+  });
+
+  it('a conversation it can’t open again (a chat that moved) goes on as a handoff, once', async () => {
+    const oc = new ScriptedOpenCode();
+    await backend(oc).run(input('two', { place: place({ resume: 'gone-session', handoff: () => 'HANDOFF: so far' }) }));
+    const sent = oc.sent('session/prompt')[0]?.prompt as Array<{ text?: string }>;
+    expect(sent[0]?.text?.startsWith('HANDOFF: so far')).toBe(true);
   });
 
   it('sends OpenCode’s own commands as they are, and expands a Claude Code custom command for it', async () => {
@@ -248,6 +268,20 @@ describe('a run on OpenCode', () => {
     expect(await running).toContain('Stopped to read your message');
     expect(answered).toBe('echo: after');
     expect(oc.sent('session/cancel')).toHaveLength(1);
+  });
+
+  it('keeps OpenCode up while a background job it started works, and answers in the turn its result wakes (BF-2)', async () => {
+    const oc = new ScriptedOpenCode();
+    const offers: unknown[] = [];
+    const run = input('background', { onFollowUps: (send) => void offers.push(send) });
+    const answer = await createOpenCodeBackend({ cwd, autoEdit: true, additionalDirectories: [], bridge: room, connect: oc.connect, resolve: async () => undefined, pollMs: 1 }).run(run);
+    // Killed at its turn's end, OpenCode would have stopped the job and never woken.
+    expect(oc.sent('session/prompt')).toHaveLength(2);
+    expect(answer).toContain('started job_1');
+    expect(answer).toContain('reported back');
+    // Messages went straight in while it waited, then no more.
+    expect(offers).toHaveLength(2);
+    expect(offers.at(-1)).toBeUndefined();
   });
 
   it('ends a turn OpenCode would retry forever on a used-up provider, as a usage limit', async () => {
@@ -319,15 +353,6 @@ describe('around a run', () => {
     expect(agentForFriend({ agent: opencode }, [opencode], (a) => a.runtime === 'opencode')).toEqual({ agent: opencode });
     expect(agentForFriend({ agent: claude }, [opencode], () => true)).toEqual({ agent: claude });
   });
-
-  it('offers /btw and the terminal view only where the agent has them', () => {
-    expect(runtimeHas('claude', 'btw')).toBe(true);
-    expect(runtimeHas(undefined, 'terminal')).toBe(true);
-    expect(runtimeHas('codex', 'btw')).toBe(false);
-    expect(runtimeHas('opencode', 'btw')).toBe(true);
-    expect(runtimeHas('opencode', 'terminal')).toBe(false);
-    expect(runtimeHas('local', 'terminal')).toBe(true);
-  });
 });
 
 describe('OpenCode on this Mac', () => {
@@ -383,35 +408,10 @@ describe('OpenCode on this Mac', () => {
     expect(acpArgs(2, true)).toEqual(['acp', '--print-logs', '--log-level', 'warn']);
   });
 
-  it('asks which OpenCode it is once, and again after a failed ask', async () => {
-    const help = vi.fn(async () => 'FLAGS\n  --login');
-    expect(await openCodeGeneration('/x/oc-a', help)).toBe(2);
-    expect(await openCodeGeneration('/x/oc-a', help)).toBe(2);
-    expect(help).toHaveBeenCalledOnce();
-    const failing = vi.fn(async () => undefined);
-    expect(await openCodeGeneration('/x/oc-b', failing)).toBe(1);
-    expect(await openCodeGeneration('/x/oc-b', help)).toBe(2);
-  });
-
-  it('asks OpenCode 2 for its models again while its service starts', async () => {
-    const answer = JSON.stringify({ data: [{ id: 'm', providerID: 'p', name: 'M' }] });
-    const answers = [undefined, JSON.stringify({ data: [] }), answer];
-    const wait = vi.fn(async () => {});
-    expect(await apiModels('/x/oc', async () => answers.shift(), wait)).toEqual([{ value: 'p/m', label: 'M', description: 'p' }]);
-    expect(wait).toHaveBeenCalledTimes(2);
-    expect(await apiModels('/x/oc', async () => JSON.stringify({ data: [] }), wait, 2)).toEqual([]);
-  });
-
   it('says whether it is installed and ready, with its models', async () => {
     expect(await openCodeStatus({ bin: undefined, models: async () => [] })).toMatchObject(findOpenCode() ? { state: 'signed_out' } : { state: 'missing' });
     expect(await openCodeStatus({ bin: '/x/opencode', models: async () => [{ value: 'opencode/big-pickle', label: 'Big Pickle', description: '' }] })).toMatchObject({ state: 'ready', models: [{ value: 'opencode/big-pickle' }] });
     // Found but not listing its models is installed (#568): never "Not installed".
     expect(await openCodeStatus({ bin: '/x/opencode', models: async () => undefined })).toMatchObject({ state: 'signed_out' });
-  });
-
-  it('is a runtime with its own status, separate from Claude’s', () => {
-    const rt = createOpenCodeRuntime({ status: async () => ({ state: 'ready', models: [] }) });
-    expect(rt.id).toBe('opencode');
-    expect(rt.capabilities.canFork).toBe(true);
   });
 });

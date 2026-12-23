@@ -6,10 +6,12 @@ import { contextPct, contextTone, formatTokenCount } from '@beluga/shared/contex
 import { speedWords } from '@beluga/shared/local-endpoints.js';
 import { unreadCount } from '@beluga/core/work-store.js';
 import { issuesOfWorkspace } from '@beluga/core/board/model.js';
+import { laterUntil } from '@beluga/core/triage/facts.js';
 import { noticeAgo, noticeLook } from '@beluga/ui/notice-models.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Button, Dot, Tip } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
+import { attemptStep } from '../lib/step-attempt.js';
 import { useApi, useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { showWorktreeFolder } from '../lib/remote-open.js';
 import { revealThereLabel } from '@beluga/machines/open.js';
@@ -28,7 +30,11 @@ import s from './Inspector.module.css';
 import { fileManager } from '../lib/os-words.js';
 import { ThreadsSection } from '../threads/ThreadsSection.js';
 import { Panel } from './inspector-parts.js';
+import { WorktreesSection } from './WorktreesSection.js';
+import { SetupField } from './SetupField.js';
+import { PlaceRunsPanel } from '../chat/PlaceRunsPanel.js';
 import { ChatSchedules, useAssistantChannel } from '../chat/ChatSchedules.js';
+import { ApprovalActions } from '../chat/ApprovalActions.js';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -39,12 +45,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** Everything waiting on you, in one place, wherever you are. */
+/** Everything waiting on you, in one place, wherever you are. What's in Later waits for its time, as on the bell (BLG-74). */
 function NeedsYou() {
-  const api = useApi();
   const actions = useActions();
-  const state = useApp((st) => ({ approvals: st.approvals, questions: st.questions, projects: st.projects, shared: st.shared }), sameFields);
-  const { approvals, questions } = state;
+  const state = useApp((st) => ({ approvals: st.approvals, questions: st.questions, projects: st.projects, shared: st.shared, triage: st.triage, plans: st.plans, board: st.board, prefs: st.prefs, sentinel: st.sentinel }), sameFields);
+  const now = (channel: string | undefined): boolean => !channel || laterUntil(state, channel) === undefined;
+  const approvals = state.approvals.filter((a) => now(a.channel));
+  const questions = state.questions.filter((q) => now(q.channel));
   if (!approvals.length && !questions.length) return null;
   const place = (channel: string): string => {
     if (channel === 'room') return 'the chat';
@@ -59,13 +66,10 @@ function NeedsYou() {
             <Dot tone="warn" />
             {a.title}
           </div>
+          {/* A factory's agent asks (BLG-1701): exactly what for, wherever it can be allowed. */}
+          {a.factory ? <code className={s.needDetail}>{a.detail}</code> : null}
           <div className={s.needActions}>
-            <Button size="small" variant="primary" onClick={() => void api.host.answerApproval('yes', a.id)}>
-              Allow
-            </Button>
-            <Button size="small" variant="quiet" onClick={() => void api.host.answerApproval('no', a.id)}>
-              Deny
-            </Button>
+            <ApprovalActions approval={a} />
           </div>
         </div>
       ))}
@@ -186,6 +190,7 @@ function WorkspaceDetails({ id }: { id: string }) {
   return (
     <>
       <ThreadsSection id={id} />
+      <WorktreesSection id={id} />
       <Panel title="This workspace">
         <Field label="State">
           <span className={s[`tone_${st.tone}`]}>{st.label}</span>
@@ -194,7 +199,7 @@ function WorkspaceDetails({ id }: { id: string }) {
         {ws.base ? <Field label="From">{ws.base}</Field> : null}
         {ws.status ? (
           <Field label="Changes">
-            {ws.status.changed} uncommitted · {ws.status.ahead} ahead{ws.status.behind ? ` · ${ws.status.behind} behind` : ''}
+            {ws.status.changed} {ws.plasticTask ? 'pending' : 'uncommitted'}{ws.status.carried ? ` · ${ws.status.carried} came along` : ''} · {ws.status.ahead} ahead{ws.status.behind ? ` · ${ws.status.behind} behind` : ''}
           </Field>
         ) : null}
         {ctx && state.contextMeter ? (
@@ -210,8 +215,9 @@ function WorkspaceDetails({ id }: { id: string }) {
         {ws.copy === 'lean' ? (
           <Field label="Copy">
             Code only · without {(ws.leftOut ?? []).join(', ')}{' '}
-            <Tip label="Bring the left-out folders in: the engine can open it then (Git LFS files are fetched)">
-              <button type="button" className={r.link} onClick={() => void api.workspaces.fillIn(ws.id).catch(() => undefined)}>
+            <Tip label={ws.plasticTask ? "Bring the art files in: the engine can open the folder then" : "Bring the left-out folders in: the engine can open it then (Git LFS files are fetched)"}>
+              {/* Busy while it downloads; a failure shows in the step-failed alert (the Mac draws no toasts). */}
+              <button type="button" className={r.link} onClick={() => void attemptStep(client, ws.id, { id: 'fill_in', label: 'Bring Them In' }, () => api.workspaces.fillIn(ws.id))}>
                 Bring Them In
               </button>
             </Tip>
@@ -222,7 +228,7 @@ function WorkspaceDetails({ id }: { id: string }) {
           </Field>
         ) : null}
         {state.disk !== undefined ? <Field label="Disk">{ws.copy && ws.copy !== 'lean' ? `${formatBytes(state.disk)} of its own` : formatBytes(state.disk)}</Field> : null}
-        {setup ? <Field label="Setup">{setup.status === 'running' ? 'Running…' : setup.status === 'done' ? 'Done' : `Failed${setup.detail ? ` (${setup.detail})` : ''}`}</Field> : null}
+        {setup ? <SetupField wsId={ws.id} run={setup} /> : null}
         {ws.handedTo ? <Field label="Handed to">{ws.handedTo}</Field> : null}
         {ws.continuedOn ? <Field label="Continued on">{ws.continuedOn}</Field> : null}
         {ws.continuedFrom ? <Field label="Continued from">{ws.continuedFrom}</Field> : null}
@@ -242,17 +248,20 @@ function WorkspaceDetails({ id }: { id: string }) {
       {pr ? (
         <Panel title={`Pull request #${pr.number}`} action={<Button size="small" variant="quiet" icon="refresh" onClick={() => void api.workbench.refreshPrs(ws.id)} />}>
           <div className={s.prTitle}>{pr.title}</div>
-          <Field label="Checks">
-            <Dot tone={pr.checks === 'passing' ? 'ok' : pr.checks === 'failing' ? 'error' : pr.checks === 'pending' ? 'warn' : 'muted'} />
-            {pr.checks}
-          </Field>
+          {/* Checks only matter while the PR is open: a merged or closed one keeps the last result GitHub had, which may be stale. */}
+          {pr.state === 'OPEN' ? (
+            <Field label="Checks">
+              <Dot tone={pr.checks === 'passing' ? 'ok' : pr.checks === 'failing' ? 'error' : pr.checks === 'pending' ? 'warn' : 'muted'} />
+              {pr.checks}
+            </Field>
+          ) : null}
           <Field label="State">{pr.state === 'OPEN' ? (pr.draft ? 'Draft' : 'Open') : pr.state === 'MERGED' ? 'Merged' : 'Closed'}</Field>
           {pr.review ? <Field label="Review">{pr.review === 'APPROVED' ? 'Approved' : pr.review === 'CHANGES_REQUESTED' ? 'Changes requested' : 'Waiting for review'}</Field> : null}
           <div className={s.buttons}>
             <Button size="small" onClick={() => void openExternal(pr.url)}>
               Open on GitHub
             </Button>
-            {pr.checks === 'failing' ? (
+            {pr.state === 'OPEN' && pr.checks === 'failing' ? (
               <Button size="small" variant="primary" onClick={() => void api.workbench.fixChecks(ws.id)}>
                 Fix checks
               </Button>
@@ -376,6 +385,7 @@ export function Inspector() {
         <NeedsYou />
         <ClaudeCodeInspector />
         {view.kind === 'workspace' ? <ChatSchedules channel={`ws:${view.id}`} /> : view.kind === 'assistant' ? <AssistantSchedules chat={view.chat} /> : null}
+        {view.kind === 'workspace' ? <PlaceRunsPanel workspaceId={view.id} /> : null}
         {view.kind === 'workspace' ? (
           <WorkspaceDetails id={view.id} />
         ) : view.kind === 'conversation' ? (

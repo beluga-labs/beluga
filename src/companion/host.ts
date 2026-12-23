@@ -26,9 +26,10 @@ import type { TerminalManager } from '../terminal/pty-host.js';
 import { TermRelay, isWorkspaceTerminal, keysOf, nextShellKey, terminalView, workspaceOf } from './terminals.js';
 import { findByName, listFolder, readPage } from './worktree-files.js';
 import { Reach, type RelayTunnel } from './reach.js';
-import { Awake } from './awake.js';
+import type { RelayRoute } from './relay.js';
+import { Awake, awakeFor } from './awake.js';
 import { computersKey, namedPhones, setPhoneRecord } from '../machines/phones.js';
-import { detectNotices } from '../core/notify.js';
+import { detectNotices, mutedNotice, remindLaterNotice } from '../core/notify.js';
 import { pathNote } from './diagnose.js';
 import {
   COMPANION_PROTO,
@@ -61,10 +62,15 @@ import type { SentinelData } from '../core/sentinel/sentinels.js';
 import { type MirrorStatus, PhoneControl, type PhoneLinkHandle, type PhoneTouch, type TunnelEnd, type TunnelSide, type VideoPiece, phoneErrorText } from './phone-control.js';
 import { type Macro, PhoneMacros } from './phone-macros.js';
 import { type SystemPort, realSystem } from '../core/gateway/device.js';
-import { chatTopic } from './needs-you.js';
+import { chatTopic, freshNeeds, pushNeeds } from './needs-you.js';
 import { type Delivery, NO_PUSH, type Nudge, type Pusher, atMac, deliver, newMessages } from './push.js';
 import { type ConvOutput, type ViewContext, channelOf, chatMessages, convTopic, convTurns, needsYou, phoneChannel, sentinelDone, viewOf } from './views.js';
-import { THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
+import { macChatTarget, THE_COMPUTER, THIS_COMPUTER, upFirst, YOUR_COMPUTER } from '../shared/assistant.js';
+import { kindHereNow } from '../machines/kind.js';
+import type { PhoneMember } from '../machines/machines.js';
+import { withPick } from '../shared/item-pick.js';
+import { answerForMember, stateForMember } from '../factory/access.js';
+import { currentAsker, runAsAsker } from '../core/client-context.js';
 
 /**
  * Your Mac's side of the phone link (docs/companion.md, "The link"). Its own DHT node listens at
@@ -95,8 +101,10 @@ export interface CompanionHostOptions {
   readonly identity: Identity;
   /** Where this install's companion address is pinned once your identity can move (BLG-796, pinCompanionSeed). */
   readonly seedFile?: string;
-  /** Why a phone can't be paired here now (your identity is on your Always On, BLG-796), or undefined. */
+  /** Why a phone can't be paired here now (this computer keeps no copy of your account's key), or undefined. */
   readonly cannotPair?: () => string | undefined;
+  /** The key a phone's certificate is signed with: your account's (BLG-1486); left out: `identity`. */
+  readonly signer?: () => Identity | undefined;
   readonly store: { getState(): DomainState; subscribe(listener: () => void): () => void; dispatch(action: { type: 'companion'; companion: CompanionSlice['companion'] }): void };
   readonly devices: DeviceBook;
   /** An API call, as a screen's goes (daemon/dispatch.ts); `clientId` is the phone's. */
@@ -117,6 +125,9 @@ export interface CompanionHostOptions {
   readonly appSteps?: (channel: string, itemId: string) => ReadonlySet<string>;
   /** Your stats' days, for an ACP agent's week on its usage card (views.ts). */
   readonly statsDays?: ViewContext['statsDays'];
+  /** One you on every device on Home (BLG-1352): copy state, account and waiting messages. */
+  readonly oneYou?: ViewContext['oneYou'];
+  readonly places?: ViewContext['places'];
   /** A phone looks at these conversations: keep their outputs fresh. */
   readonly watching?: (channels: readonly string[], linked: boolean) => void;
   readonly pusher?: Pusher;
@@ -126,6 +137,14 @@ export interface CompanionHostOptions {
   readonly dht?: { readonly bootstrap?: readonly BootstrapNode[]; readonly host?: string; /** Tests: turn away every direct connection (as a network with client isolation does). */ readonly refuseDirect?: boolean };
   /** The relay's tunnel (reach.ts): 'cloudflared' (the daemon's), a function (tests), or 'off' (the default). */
   readonly relay?: RelayTunnel;
+  /** Whether the relay's tunnel may open now (Settings › Remote access: not direct only or network only). Unset: yes. */
+  readonly relayAllowed?: () => boolean;
+  /** The LAN way (reach.ts, 1.68): a TCP port phones on the same network dial, named in the DHT record. Off by default; tests name loopback. */
+  readonly lan?: boolean | (() => readonly string[]);
+  /** A factory's device lock (BLG-1582): true while nothing outside the tailnet may come in (DHT, relay, LAN all refuse). */
+  readonly outsideClosed?: () => boolean;
+  /** The factory's tailnet door: the companion key answers there too, behind the same firewall. */
+  readonly door?: { add(route: RelayRoute): void };
   /** Keeps the Mac awake while a phone is paired and Settings says so (awake.ts); tests pass their own. */
   readonly awake?: Awake;
   readonly coalesceMs?: number;
@@ -149,8 +168,8 @@ export interface CompanionHostOptions {
   /** Your other devices (BLG-774, src/machines): apps and computers of your set come in here too. */
   readonly machines?: MachinesPort;
   /**
-   * This install runs your friends network (BLG-850): no Always On, or it's this one. A Mac that
-   * only shows your Always On's network doesn't also tell a phone that links there what comes in.
+   * This computer tells your phones what friends say (BLG-850): every computer of yours hears it, and
+   * one of them tells (BLG-1486), so a phone linked to several hears it once.
    */
   readonly tellsFriends?: () => boolean;
 }
@@ -161,15 +180,21 @@ export interface MachinesPort {
   admit(linkHex: string): DeviceCert | undefined;
   /** Keep the node running (a computer pairing, a join, devices to keep in step). */
   wanted(): boolean;
+  /** Something of yours may dial in through the relay (another computer, a pairing, a join, a factory's members). Unset: as `wanted`. */
+  relayWanted?(): boolean;
   /** A computer pairing's temporary keys (they get a relay record too). */
   keyPairs(): readonly KeyPair[];
   accept(stream: NoiseSocket, cert: DeviceCert, overRelay: boolean): void;
   /** A phone of your set with this link key, paired on another device of yours (BLG-809): it comes in as a phone. */
   phone?(linkHex: string): DeviceCert | undefined;
+  /** On a factory (BLG-1570): a member's phone, as whom its calls run and what it may do and see. */
+  member?(cert: DeviceCert): PhoneMember | undefined;
   /** The phones of your set (the relay record names them too). */
   phones?(): readonly DeviceCert[];
   /** Your computers as phones dial them (the `computers` frame), and when they change. */
   forPhones?(runtime?: string): PhoneComputer[];
+  /** This install as Run New Work On reads it: one of your computers stays awake (BLG-1325). */
+  runOnDevice?(): { readonly role: 'app' | 'computer' };
   onComputers?(listener: () => void): () => void;
   /** Where to push to a phone of your set paired elsewhere (BLG-850). */
   keepPush?(id: string, push: NonNullable<DeviceRecord['push']>): void;
@@ -190,8 +215,8 @@ const pinnedSeed = (file: string | undefined): Buffer | undefined => {
 
 /**
  * The companion address's key pair: HKDF of your identity's seed, 'companion-v1', or the seed pinned
- * in `seedFile` once your identity moved (BLG-796): the address belongs to the install, so phones and
- * computers reach it as before, and your Always On keeps its own.
+ * in `seedFile` once it was pinned (BLG-796): the address belongs to the install, so phones and
+ * computers reach it as before whatever identity.json holds.
  */
 export async function companionKeyPair(identity: Identity, seedFile?: string): Promise<KeyPair> {
   const DHTClass = (await import('hyperdht')).default;
@@ -228,6 +253,8 @@ class PhoneLink implements PhoneLinkHandle {
   adbCode?: { code: string; at: number };
   /** The computers list it was last told (computersKey), so it hears it again only when it changes. */
   computersSent?: string;
+  /** A factory member's phone (BLG-1570): its calls run as them, with their limits, and it sees what they may. */
+  readonly member?: PhoneMember;
   private reqId = 0;
   private readonly reqs = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private tunId = 0;
@@ -244,6 +271,7 @@ class PhoneLink implements PhoneLinkHandle {
     private readonly host: CompanionHost,
   ) {
     this.clientId = `phone:${deviceId(device.cert)}`;
+    this.member = host.memberOf(device.cert);
     this.terms = host.termRelay(this);
     socket.on('message', (text) => {
       this.heard = Date.now();
@@ -487,7 +515,7 @@ class PhoneLink implements PhoneLinkHandle {
   }
 
   private sendView(topic: Topic, st: TopicState): void {
-    const data = this.host.render(topic);
+    const data = this.host.render(topic, this);
     if (data === undefined) return;
     const json = JSON.stringify(data);
     const hash = createHash('sha256').update(json).digest('base64');
@@ -534,7 +562,10 @@ export class CompanionHost {
     this.awake = opts.awake ?? new Awake(opts.log ? { log: opts.log } : {});
     this.reach = new Reach({
       tunnel: opts.relay ?? 'off',
+      ...(opts.lan ? { lan: opts.lan } : {}),
       ...(opts.log ? { log: opts.log } : {}),
+      // The tunnel only while something dials through it (#891): no cloudflared on a fresh install.
+      wanted: () => this.relayWanted(),
       // The relay's URL goes in the pairing link (its QR redraws) and in each welcome.
       onChange: () => this.publish(),
       // The companion key's record names the phones still paired (a removed one learns it's removed).
@@ -547,7 +578,7 @@ export class CompanionHost {
     this.voice = opts.voice ?? sharedVoice();
     this.files = new FileServer({ refs: this.refs, thumbsDir: opts.thumbsDir, ...(opts.thumbnail ? { thumbnail: opts.thumbnail } : {}), ...(opts.documents ? { documents: opts.documents } : {}) });
     this.icons = opts.icons ?? new ProjectIcons({ dir: path.join(path.dirname(opts.thumbsDir), 'icons'), root: (id) => this.state().projects.find((p) => p.id === id)?.root, changed: () => this.refreshViews() });
-    this.ctx = { refs: this.refs, mac: { name: opts.macName(), version: opts.version }, ...(opts.outputs ? { outputs: opts.outputs } : {}), ...(opts.appSteps ? { appSteps: opts.appSteps } : {}), ...(opts.statsDays ? { statsDays: opts.statsDays } : {}), icons: (id) => this.icons.sumFor(id), merges: (id) => this.mergeState.get(id) };
+    this.ctx = { refs: this.refs, mac: { name: opts.macName(), version: opts.version }, ...(opts.outputs ? { outputs: opts.outputs } : {}), ...(opts.appSteps ? { appSteps: opts.appSteps } : {}), ...(opts.statsDays ? { statsDays: opts.statsDays } : {}), ...(opts.oneYou ? { oneYou: opts.oneYou } : {}), ...(opts.places ? { places: opts.places } : {}), icons: (id) => this.icons.sumFor(id), merges: (id) => this.mergeState.get(id) };
     this.control = new PhoneControl({
       sys: opts.system ?? realSystem,
       devices: opts.devices,
@@ -562,6 +593,7 @@ export class CompanionHost {
       // A pairing listens as soon as the node is up: not after the companion's own server or the relay.
       node: () => this.readyNode(),
       identity: opts.identity,
+      ...(opts.signer ? { signer: opts.signer } : {}),
       devices: opts.devices,
       address: () => this.address(),
       macName: () => opts.macName(),
@@ -620,10 +652,11 @@ export class CompanionHost {
     await this.shutdownNode();
   }
 
-  /** Hold the Mac awake (or let it sleep) as Settings › Phone says, while a phone is paired. */
+  /** Hold the Mac awake (or let it sleep) as Settings › Phone says, while a phone is paired; always on one of your computers. */
   private keepAwake(): void {
     if (this.stopped) return;
-    this.awake.set(this.state().prefs.keepAwake ?? 'off', this.opts.devices.size > 0);
+    const { mode, wanted } = awakeFor(this.state().prefs.keepAwake ?? 'off', { phones: this.opts.devices.size > 0, computer: this.opts.machines?.runOnDevice?.().role === 'computer' });
+    this.awake.set(mode, wanted);
   }
 
   /** The companion address (hex): where paired phones dial. */
@@ -640,8 +673,9 @@ export class CompanionHost {
     return this.opts.store.getState();
   }
 
-  macInfo(): { name: string; version: string } {
-    return { name: this.opts.macName().slice(0, 100), version: this.opts.version.slice(0, 40) };
+  macInfo(): { name: string; version: string; kind?: string } {
+    const kind = kindHereNow()?.kind;
+    return { name: this.opts.macName().slice(0, 100), version: this.opts.version.slice(0, 40), ...(kind ? { kind } : {}) };
   }
 
   logLine(line: string): void {
@@ -689,7 +723,8 @@ export class CompanionHost {
   /** Turns of a conversation (or messages of a chat) before one the phone has. */
   older(topic: string, before: string, limit?: number): unknown {
     const state = this.state();
-    if (topic.startsWith('conv:')) return convTurns(state, this.ctx, topic.slice(5), { before, ...(limit ? { limit } : { limit: VIEW_TURNS }) });
+    const asker = currentAsker();
+    if (topic.startsWith('conv:')) return convTurns(state, asker?.kind === 'member' ? { ...this.ctx, member: asker.id } : this.ctx, topic.slice(5), { before, ...(limit ? { limit } : { limit: VIEW_TURNS }) });
     if (topic.startsWith('chat:')) return chatMessages(state, this.ctx, topic.slice(5), { before, ...(limit ? { limit } : {}) });
     throw new Error('Nothing older there');
   }
@@ -759,14 +794,21 @@ export class CompanionHost {
     let channel: string;
     if ('project' in a.target) {
       const title = chatTitleFrom(a.text, 'From my phone');
-      const id = await this.must(caller, 'workspaces.newChat', [a.target.project, title]);
+      const id = await this.must(caller, 'workspaces.newChat', [a.target.project, title, null, { titleFrom: a.text }]);
       if (typeof id !== 'string') throw new Error('Couldn’t start a chat in that project');
       channel = `ws:${id}`;
     } else {
       // An older phone's Your Mac (`conv:mac:assistant`) is the chat open on the Mac once the first is deleted.
       channel = phoneChannel(this.state(), a.target.topic.slice('conv:'.length));
-      const conv = viewOf(this.state(), this.ctx, a.target.topic as Topic) as { canSend?: boolean } | undefined;
-      if (!conv?.canSend) throw new Error('You can’t write in that conversation');
+      if (macChatTarget(this.state(), channel, { newest: true }) === 'new') {
+        // Your chats are in Chats (`yourMacInChats`) and there is none yet: Ask your Mac starts one.
+        const id = await this.must(caller, 'workspaces.newChat', ['chats', chatTitleFrom(a.text, 'From my phone'), null, { titleFrom: a.text }]);
+        if (typeof id !== 'string') throw new Error('Couldn’t start a chat');
+        channel = `ws:${id}`;
+      } else {
+        const conv = viewOf(this.state(), this.ctx, a.target.topic as Topic) as { canSend?: boolean } | undefined;
+        if (!conv?.canSend) throw new Error('You can’t write in that conversation');
+      }
     }
     const text = await this.withFiles(caller, a.text, a.files, channel);
     await this.must(caller, 'session.submit', [text, { channel }]);
@@ -918,6 +960,13 @@ export class CompanionHost {
   /** A call from a phone: only what the allowlist says it may, then exactly as a screen's call. */
   async phoneCall(link: PhoneLink, method: string, args: readonly unknown[]): Promise<CallOutcome> {
     if (!phoneMay(method)) return { ok: false, error: `${method} is only on ${YOUR_COMPUTER}` };
+    // A factory member's phone (BLG-1570): the phone's limits, then the member's, and it runs as them.
+    if (link.member) {
+      const refused = link.member.refuses(method, args);
+      if (refused) return { ok: false, error: refused };
+      const out = await runAsAsker(link.member.asker, () => this.opts.call(link.clientId, method, args));
+      return out.ok ? { ok: true, value: answerForMember(this.state(), method, out.value, link.member.hidden(), args) } : out;
+    }
     // A conversation asked from the phone: tell it when its answer is done.
     if (method === 'session.submit') {
       const channel = (args[1] as { channel?: unknown } | null | undefined)?.channel;
@@ -941,9 +990,21 @@ export class CompanionHost {
     };
   }
 
-  render(topic: Topic): unknown {
-    const state = this.state();
-    let data = viewOf(state, this.ctx, topic);
+  /** A factory member's phone, when `cert` is one (BLG-1570). */
+  memberOf(cert: DeviceCert): PhoneMember | undefined {
+    return this.opts.machines?.member?.(cert);
+  }
+
+  /** Close a device's phone links at once (a factory member removed, or their phone forgotten). */
+  closeDevice(device: string, reason = 'This phone may no longer come in'): void {
+    for (const link of [...this.links]) if (link.device.cert.device === device) link.close(4010, reason);
+  }
+
+  render(topic: Topic, link?: PhoneLink): unknown {
+    // A factory member's phone sees what they may: never another member's private items.
+    const seen = link?.member ? stateForMember(this.state(), link.member.hidden()) : this.state();
+    const state = topic.startsWith('conv:ws:') ? withPick(seen, topic.slice('conv:ws:'.length), link?.member?.pick(topic.slice('conv:'.length))) : seen;
+    let data = viewOf(state, link?.member ? { ...this.ctx, member: link.member.asker.id } : this.ctx, topic);
     // A view must fit in a frame: a long conversation sends fewer turns (the rest: companion.older).
     let size = data === undefined ? 0 : Buffer.byteLength(JSON.stringify(data));
     while (size > MAX_COMPANION_FRAME - 4096 && data && typeof data === 'object' && 'turns' in data) {
@@ -999,7 +1060,7 @@ export class CompanionHost {
 
   setPush(link: PhoneLink, push: NonNullable<DeviceRecord['push']>): void {
     if (this.opts.devices.get(link.deviceId)) return this.opts.devices.update(link.deviceId, { push });
-    // A phone of your set paired elsewhere: kept by your device set here (your Always On pushes to it).
+    // A phone of your set paired elsewhere: kept by your device set here (this computer may be the one that tells it).
     this.opts.machines?.keepPush?.(link.deviceId, push);
   }
 
@@ -1059,6 +1120,8 @@ export class CompanionHost {
     this.changeTimer = setTimeout(() => {
       this.changeTimer = undefined;
       if (this.stopped) return;
+      // Remote access may have changed (Settings): the tunnel follows without a restart.
+      this.reach.refresh();
       for (const link of this.links) for (const t of link.topics.keys()) link.schedule(t);
       void this.notice();
     }, Math.min(100, this.coalesceMs));
@@ -1075,16 +1138,15 @@ export class CompanionHost {
     const state = this.state();
     const prev = this.lastState;
     this.lastState = state;
-    const items = needsYou(state);
-    // What was already waiting when the first phone was paired (or Beluga started) isn't news.
-    const seen = this.seenNeeds;
-    const fresh = seen ? items.filter((n) => !seen.has(n.id)) : [];
-    this.seenNeeds = new Set(items.map((n) => n.id));
+    // What was already waiting when the first phone was paired (or Beluga started) isn't news, nor what's in Later or muted.
+    const { fresh, seen } = freshNeeds(state, this.seenNeeds);
+    this.seenNeeds = seen;
     const nudges: Nudge[] = fresh.map((n: NeedsYou) => {
       const nudge: Nudge = { kind: 'needsYou', title: n.title.slice(0, 200), body: (n.detail ?? n.from ?? '').slice(0, 1000), ...(n.topic ? { topic: n.topic } : {}), priority: 'high', ...(n.id.startsWith('join:') ? { friends: true } : {}) };
       this.needOf.set(nudge, n.id);
       return nudge;
     });
+    // What you asked from a phone is told there when it ends, in a muted chat or one in Later too.
     for (const [channel, wasRunning] of [...this.phoneRuns]) {
       const last = [...state.log].reverse().find((l) => l.channel === channel && l.type === 'agent');
       const running = last?.type === 'agent' && !['done', 'error', 'denied', 'interrupted', 'answered'].includes(last.status);
@@ -1106,7 +1168,7 @@ export class CompanionHost {
         if (d.channel) told.add(`done:${d.channel}`);
       }
       for (const e of detectNotices(prev, state)) {
-        if ((e.kind !== 'done' && e.kind !== 'problems') || e.tag === 'test' || !e.channel || told.has(`done:${e.channel}`)) continue;
+        if ((e.kind !== 'done' && e.kind !== 'problems') || e.tag === 'test' || !e.channel || told.has(`done:${e.channel}`) || remindLaterNotice(state, e) || mutedNotice(state, e)) continue;
         const topic = convTopic(e.channel);
         nudges.push({ kind: 'done', title: e.title.slice(0, 200), body: e.body.replace(/```[\s\S]*?(```|$)/g, '(code)').slice(0, 300), ...(topic ? { topic } : {}), priority: 'normal', collapse: `done:${e.channel}`, away: true });
       }
@@ -1155,9 +1217,9 @@ export class CompanionHost {
   }
 
   /**
-   * A friends nudge isn't this install's to tell `linked` (BLG-850): your Always On runs your
-   * network, and this phone hears it there (one that links to your computers, or one this would
-   * push to). An older phone linked here still hears it from here.
+   * A friends nudge isn't this install's to tell `linked` (BLG-850, BLG-1486): another computer of
+   * yours tells your phones, and this phone hears it there (one that links to your computers, or one
+   * that would be pushed to). An older phone linked here still hears it from here.
    */
   private leavesFriends(linked: readonly PhoneLink[]): boolean {
     if (this.opts.tellsFriends?.() ?? true) return false;
@@ -1190,7 +1252,7 @@ export class CompanionHost {
     const state = this.state();
     const idle = await this.opts.idleMs?.().catch(() => undefined);
     if (atMac({ macFront: state.attention.front, ...(idle !== undefined ? { macIdleMs: idle } : {}) })) return;
-    const live = new Set(needsYou(state).map((n) => n.id));
+    const live = new Set(pushNeeds(state).map((n) => n.id));
     const still = [...this.held].filter(([need]) => live.has(need)).map(([, n]) => n);
     this.held.clear();
     done();
@@ -1256,6 +1318,8 @@ export class CompanionHost {
     const wanted = this.wanted();
     if (wanted) {
       await this.ensureNode().catch((err: unknown) => this.logLine(`could not start: ${String(err)}`));
+      // A phone or pairing that just came opens the tunnel, the last one that went closes it.
+      this.reach.refresh();
       // A pairing that just opened gets its relay record too.
       void this.reach.publish();
     } else if (this.node) {
@@ -1272,9 +1336,21 @@ export class CompanionHost {
     return this.opts.devices.size > 0 || this.pairing.isOpen || Boolean(this.opts.machines?.wanted());
   }
 
+  /**
+   * The relay's tunnel is used (#891): a phone, a pairing, or something of your set that may dial in.
+   * The app alone, with nothing paired, keeps its node (BLG-1349) but opens no tunnel.
+   */
+  private relayWanted(): boolean {
+    if (this.opts.relayAllowed && !this.opts.relayAllowed()) return false;
+    const machines = this.opts.machines;
+    return this.opts.devices.size > 0 || this.pairing.isOpen || Boolean(machines && (machines.relayWanted ? machines.relayWanted() : machines.wanted()));
+  }
+
   /** Your device set changed (a computer pairing opened, a computer joined): run or stop the node, publish again. */
   machinesChanged(): void {
     this.publish();
+    // Joined as one of your computers (or forgotten): it stays awake, or may sleep again.
+    this.keepAwake();
     void this.sync();
   }
 
@@ -1313,12 +1389,19 @@ export class CompanionHost {
       // and the apps and computers of your set (BLG-774), each by its role: a phone never passes as one.
       // and the phones of your set, paired on another device of yours (BLG-809), as phones.
       const firewall = (remote: Buffer): boolean => !this.phoneByLink(remote.toString('hex')) && !this.opts.machines?.admit(remote.toString('hex'));
-      const server = node.createServer({ firewall: this.opts.dht?.refuseDirect ? () => true : firewall }, (stream: NoiseSocket) => this.accept(stream));
+      // Locked to the tailnet (BLG-1582): every outside way turns everyone away, whatever else says.
+      const closed = (): boolean => this.opts.outsideClosed?.() ?? false;
+      const outside = (remote: Buffer): boolean => closed() || firewall(remote);
+      const server = node.createServer({ firewall: this.opts.dht?.refuseDirect ? () => true : outside }, (stream: NoiseSocket) => this.accept(stream));
       await server.listen(keyPair);
+      // The tailnet door answers at the companion key too: its own checks first, then the same firewall.
+      this.opts.door?.add({ keyPair, firewall, accept: (stream) => this.accept(stream) });
       // The same, through the relay: the companion key answers there behind the same firewall.
-      this.reach.server.add({ keyPair, firewall, accept: (stream) => this.accept(stream, true) });
-      await this.reach.start().catch((err: unknown) => this.logLine(`no relay: ${String(err)}`));
-      this.reach.publishOn(node, () => [keyPair, ...this.pairing.keyPairs(), ...(this.opts.machines?.keyPairs() ?? [])]);
+      this.reach.server.add({ keyPair, firewall: outside, accept: (stream) => this.accept(stream, true) });
+      if (!closed()) {
+        await this.reach.start().catch((err: unknown) => this.logLine(`no relay: ${String(err)}`));
+        this.reach.publishOn(node, () => [keyPair, ...this.pairing.keyPairs(), ...(this.opts.machines?.keyPairs() ?? [])]);
+      } else this.logLine('locked to the tailnet: no relay, no tunnel and no record on the network');
       this.server = server;
       return node;
     })()

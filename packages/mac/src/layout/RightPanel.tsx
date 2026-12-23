@@ -10,7 +10,7 @@ import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { IconButton, Segmented, cx } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { ViewBoundary, lazyView } from '../lib/lazy-view.js';
-import { type DockPlace, dockOpen, filesWsOf, focusFor, groupTab, planInPanel, recentTabs, resetPanelLayout, setDock, setDockOpen, setPanelTab, setPhoneTab, setPlanTab, setStarted, showPanelTab, tabPicked, tabShowing, tabsOf, usePanelRuntime, useWorkspaceTabBridge } from '../lib/panel.js';
+import { type DockPlace, dockOpen, filesWsOf, focusFor, groupTab, planInPanel, recentTabs, resetPanelLayout, setDock, setDockOpen, setPanelTab, setPhoneTab, setPlanTab, setStarted, showPanelTab, tabPicked, tabShowing, tabsOf, usePanelRuntime, useWorkspaceTabBridge, workingWsOf } from '../lib/panel.js';
 import { DEFAULT_LAYOUT, DOCK_HEAD, DRAWER_MAX, DRAWER_MIN, type DockTab, MAIN, PANEL_LABELS, PANES_DEFAULT, PLAN_CENTER_MIN, type PanelTab, SPLIT_MAX, SPLIT_MIN, centerKey, centerSlots, clampShare, homeGroup, layoutKey, panelFits, placeInCenter, rememberLayout, slotOf, slotsFor, startGroups, terminalUnderChat, usableLayout, viewsOf } from '../lib/panel-model.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { useMaking } from '../lib/making.js';
@@ -18,20 +18,25 @@ import { startedIn, useShellOwners } from '../lib/ws-shells.js';
 import { Inspector } from './Inspector.js';
 import { ChangesTab } from './panel/ChangesTab.js';
 import { FilesTab } from './panel/FilesTab.js';
+import { PICKED_TABS, WorktreePicker } from './panel/WorktreePicker.js';
 import { TerminalPane } from './panel/TerminalPane.js';
 import { HistoryTab } from './panel/HistoryTab.js';
-import { type ScratchOf, ScratchTab, useScratchNewest } from './panel/ScratchTab.js';
+import { ScratchTab } from './panel/ScratchTab.js';
+import { type ScratchOf, useScratchNewest } from './panel/use-scratch.js';
 import { BackgroundTab, useBackgroundRunning } from './panel/BackgroundTab.js';
 import { FrameContext } from './frame.js';
 import s from './panel/panel.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
 
-/** Your Mac's scratch folder (one, whichever of its chats is open). */
-const MAC_SCRATCH: ScratchOf = { assistant: true };
+/** Your Mac's scratch folder: the open chat's own (each has one). */
+const macScratch = (chat: string | undefined): ScratchOf => (chat ? { assistant: true, chat } : { assistant: true });
 
+const SourcesTab = lazyView('layout/panel/SourcesTab', () => import('./panel/SourcesTab.js').then((m) => m.SourcesTab), false);
 // The Plan tab (chatPlans, off by default): not fetched early, so nothing loads while the setting is off.
 const ChatPlanPanel = lazyView('plans/ChatPlanPanel', () => import('../plans/ChatPlanPanel.js').then((m) => m.ChatPlanPanel), false);
 const PhonePanel = lazyView('phone/PhonePanel', () => import('../phone/PhoneView.js').then((m) => m.PhonePanel), false);
+// A Linux computer's desktop (BLG-1535): noVNC loads only when the tab opens.
+const DesktopPanel = lazyView('machines/desktop/DesktopPanel', () => import('../machines/desktop/DesktopView.js').then((m) => m.DesktopPanel), false);
 
 const ICONS: Record<PanelTab, IconName> = {
   changes: 'diff',
@@ -42,6 +47,8 @@ const ICONS: Record<PanelTab, IconName> = {
   scratch: 'pulse',
   background: 'play',
   phone: 'phone',
+  desktop: 'screenShare',
+  sources: 'link',
   plan: 'flag',
 };
 const SLIDE_MS = 200;
@@ -117,9 +124,10 @@ function useBadges(): Badges {
   // Something Claude saved to Scratch since you last looked: a dot until you do.
   // (Beside Your Mac's chat, its own folder: BLG-704.)
   const mac = view.kind === 'assistant';
-  const newest = useScratchNewest(ws ? { wsId: ws.id } : mac ? MAC_SCRATCH : undefined);
+  const macChat = useApp((st) => st.assistant?.active);
+  const newest = useScratchNewest(ws ? { wsId: ws.id } : mac ? macScratch(macChat) : undefined);
   const scratchSeen = useRef(new Map<string, number>());
-  const scratchKey = ws?.id ?? (mac ? 'mac' : undefined);
+  const scratchKey = ws?.id ?? (mac ? `mac/${macChat ?? ''}` : undefined);
   const lookingScratch = scratchKey && tabShowing({ view, projects }, 'scratch', prefs);
   if (scratchKey && newest !== undefined && (lookingScratch || !scratchSeen.current.has(scratchKey))) scratchSeen.current.set(scratchKey, newest);
   const freshScratch = scratchKey && newest !== undefined ? newest > (scratchSeen.current.get(scratchKey) ?? newest) : false;
@@ -334,7 +342,12 @@ function TabBody({ api }: IDockviewPanelProps) {
   const projects = useApp((st) => st.projects);
   const tab = useTabOf(slot);
   const visible = useTabVisible(api);
-  const wsId = view.kind === 'workspace' ? view.id : undefined;
+  const onScreen = view.kind === 'workspace' ? view.id : undefined;
+  // A chat with worktrees: Changes and Files show the one picked, the rest its working folder; its Plan tab stays the chat's.
+  usePanelRuntime((r) => r.picked);
+  const picks = tab !== undefined && PICKED_TABS.has(tab);
+  const folder = useApp((st) => (view.kind === 'workspace' ? (picks ? filesWsOf(st) : workingWsOf(st)) : undefined));
+  const wsId = slot === 'plan' ? onScreen : (folder ?? onScreen);
   // On a project's page, Files is its main folder.
   const mainId = useApp((st) => (view.kind === 'project' ? filesWsOf(st) : undefined));
   const making = useMaking();
@@ -352,6 +365,7 @@ function TabBody({ api }: IDockviewPanelProps) {
   const alone = slot === 'terminal' && place === 'center' && api.group.panels.length === 1;
   return (
     <div className={s.body} data-panel-body={slot} data-panel-dock={docked} data-away={away} hidden={!showing}>
+      {showing && picks && onScreen && !making ? <WorktreePicker chatId={onScreen} /> : null}
       {showing ? <ViewSwitch views={viewsOf(tab, tabsOf({ view, projects }))} tab={tab} /> : null}
       {/* A worktree being made has no folder yet: its tabs fill in once it's there. And while the
           panel slides in, the tab waits: drawing a file's preview or a long diff then stalled the slide. */}
@@ -371,6 +385,12 @@ function TabBody({ api }: IDockviewPanelProps) {
 const putAway = (): void => setPrefs({ drawer: false });
 
 /** The tab's content. Memoized: the panel re-renders as the conversation streams; its tabs only when their own data changes. */
+/** The open Your Mac chat's Scratch: another chat opened is another folder. */
+function MacScratch() {
+  const chat = useApp((st) => st.assistant?.active);
+  return <ScratchTab key={`mac/${chat ?? ''}`} of={macScratch(chat)} />;
+}
+
 const Body = memo(function Body({ tab, wsId, projectId, mainId, sharedWs, mac, under, onClose }: { tab: PanelTab; wsId: string | undefined; projectId?: string; mainId?: string | undefined; sharedWs?: { id: string; owner: string }; mac?: boolean; under?: boolean; onClose?: () => void }) {
   switch (tab) {
     case 'changes':
@@ -386,7 +406,7 @@ const Body = memo(function Body({ tab, wsId, projectId, mainId, sharedWs, mac, u
         </div>
       );
     case 'scratch':
-      return wsId ? <ScratchTab key={wsId} of={{ wsId }} /> : sharedWs ? <ScratchTab key={sharedWs.id} of={{ wsId: sharedWs.id, owner: sharedWs.owner }} /> : mac ? <ScratchTab key="mac" of={MAC_SCRATCH} /> : null;
+      return wsId ? <ScratchTab key={wsId} of={{ wsId }} /> : sharedWs ? <ScratchTab key={sharedWs.id} of={{ wsId: sharedWs.id, owner: sharedWs.owner }} /> : mac ? <MacScratch /> : null;
     case 'background':
       return wsId ? <BackgroundTab key={wsId} wsId={wsId} /> : null;
     case 'history': {
@@ -395,6 +415,10 @@ const Body = memo(function Body({ tab, wsId, projectId, mainId, sharedWs, mac, u
     }
     case 'phone':
       return <PhonePanel />;
+    case 'desktop':
+      return <DesktopPanel />;
+    case 'sources':
+      return <SourcesTab />;
     case 'plan':
       return wsId ? <ChatPlanPanel key={wsId} channel={channelOf({ kind: 'workspace', id: wsId, tab: 'chat' })} /> : null;
   }
@@ -463,9 +487,10 @@ function useDockTabs(): { tabs: PanelTab[]; key: string; central: PanelTab[]; in
   const prefs = usePrefs();
   const view = useApp((st) => st.view);
   const projects = useApp((st) => st.projects);
+  const assistant = useApp((st) => st.assistant);
   usePanelRuntime((r) => r.phone);
   usePanelRuntime((r) => r.planChat);
-  const tabs = tabsOf({ view, projects });
+  const tabs = tabsOf({ view, projects, assistant });
   const key = layoutKey(tabs);
   // The terminal is under the chat where you keep it there, and wherever the panel has no Terminal tab (⌘J opens one all the same).
   const under = terminalUnderChat(prefs.termIn, tabs, view);

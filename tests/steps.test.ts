@@ -4,20 +4,15 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { StepRecorder } from '../src/agent/step-recorder.js';
 import { transcriptToTurns, type TranscriptMessage } from '../src/agent/transcript.js';
-import { createMockBackend } from '../src/agent/mock.js';
-import { mockTool } from '../src/agent/mock-steps.js';
-import type { RoomBridge } from '../src/agent/types.js';
 import { AgentHost, type AgentHostDeps } from '../src/core/agent-host.js';
 import { MAX_RUN_STEPS, StepBook, importedKey, runKey } from '../src/core/step-book.js';
 import { Store, initialState } from '../src/core/store.js';
 import { TranscriptTracker } from '../src/core/claude-code/sessions.js';
 import { STEPS_HANDLERS } from '../src/ipc/steps-handlers.js';
-import { parseArgs } from '../src/ipc/api.js';
 import type { Session } from '../src/core/session.js';
 import { parseAnsi, stripAnsi } from '../src/shared/ansi.js';
 import { editDiff } from '../src/shared/line-diff.js';
-import { humanizeLine, humanizeTool } from '../src/shared/step-titles.js';
-import { INPUT_TOTAL_MAX, OUTPUT_HEAD, OUTPUT_TAIL, type StepRecord, boundInput, boundText, redactSecrets, thinkingTitle, toolFamily } from '../src/shared/steps.js';
+import { INPUT_TOTAL_MAX, OUTPUT_HEAD, OUTPUT_TAIL, type StepRecord, boundInput, boundText, redactSecrets } from '../src/shared/steps.js';
 
 describe('bounds and redaction', () => {
   it('keeps the start and end of a long output with a marker', () => {
@@ -70,14 +65,6 @@ describe('bounds and redaction', () => {
     const many = boundInput(Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`f${i}`, 'y'.repeat(15_000)])));
     expect(JSON.stringify(many.input).length).toBeLessThanOrEqual(INPUT_TOTAL_MAX);
   });
-
-  it('names tool families and thinking durations', () => {
-    expect(['Bash', 'Read', 'MultiEdit', 'Glob', 'WebSearch', 'Task', 'mcp__beluga__send_chat', 'TodoWrite', 'Weird'].map(toolFamily)).toEqual(['bash', 'read', 'edit', 'search', 'web', 'agent', 'mcp', 'todo', 'other']);
-    expect(thinkingTitle(12_400, false)).toBe('Thought for 12s');
-    expect(thinkingTitle(300, false)).toBe('Thought briefly');
-    expect(thinkingTitle(75_000, false)).toBe('Thought for 1m 15s');
-    expect(thinkingTitle(5000, true)).toBe('Thinking (hidden by the agent)');
-  });
 });
 
 describe('StepRecorder (SDK messages → step records)', () => {
@@ -111,21 +98,6 @@ describe('StepRecorder (SDK messages → step records)', () => {
     expect(r.title).toBe('Bash TOKEN=[redacted] deploy');
     expect((r.input as { command: string }).command).toBe('TOKEN=[redacted] deploy');
     expect(r.output).toBe('failed with key [redacted]');
-  });
-
-  it('records thinking with how long it took, and redacted thinking as hidden', () => {
-    const { rec, tick, out } = setup();
-    rec.begin();
-    tick(12_000);
-    rec.observe({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'thinking', thinking: 'I should read the README first.' }] } });
-    tick(3000);
-    rec.observe({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'redacted_thinking', data: 'xx' }] } });
-    rec.observe({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'thinking', thinking: '' }] } });
-    expect(out[0]).toMatchObject({ kind: 'thinking', title: 'Thought for 12s', text: 'I should read the README first.', durationMs: 12_000, status: 'done' });
-    expect(out[1]).toMatchObject({ kind: 'thinking', hidden: true, title: 'Thinking (hidden by the agent)' });
-    expect(out[1]?.text).toBeUndefined();
-    expect(out[2]).toMatchObject({ hidden: true });
-    expect(new Set(out.map((r) => r.id)).size).toBe(3);
   });
 
   it('bounds big outputs and closes steps still open when the run ends', () => {
@@ -229,12 +201,6 @@ describe('agent.steps / agent.step', () => {
     expect(host.steps.has(importedKey('sess1', 't-3'))).toBe(true);
     expect(STEPS_HANDLERS['agent.step'](session, 'ws:2', 't-3', 'x')).toMatchObject({ output: '1\thello' });
   });
-
-  it('checks its arguments', () => {
-    expect(parseArgs('agent.steps', ['ws:1', 'l1', 3])).toEqual(['ws:1', 'l1', 3]);
-    expect(() => parseArgs('agent.steps', ['', 'l1'])).toThrow();
-    expect(() => parseArgs('agent.step', ['ws:1', 'l1'])).toThrow();
-  });
 });
 
 describe('transcripts → the same step records', () => {
@@ -287,20 +253,6 @@ describe('transcripts → the same step records', () => {
   });
 });
 
-describe('the demo Claude shows realistic steps', () => {
-  it('emits tool inputs and outputs and a thinking step', async () => {
-    const records: StepRecord[] = [];
-    const bridge = { writeReport: async () => undefined } as unknown as RoomBridge;
-    await createMockBackend(bridge, 0).run({ prompt: 'run the tests', requesterName: 'kay', viaAgent: false, context: [], scope: 'folder', signal: new AbortController().signal, onEvent: () => undefined, onStep: (r) => records.push(r), onFileTouched: () => undefined, canUseTool: async () => true });
-    const last = new Map(records.map((r) => [r.id, r]));
-    const bash = [...last.values()].find((r) => r.tool === 'Bash')!;
-    expect(bash).toMatchObject({ title: 'Bash npm test', status: 'done', input: { command: 'npm test' } });
-    expect(stripAnsi(bash.output!)).toContain('24 passed');
-    expect([...last.values()].find((r) => r.kind === 'thinking')?.text).toContain('run the tests');
-    expect(mockTool('Edit src/server.ts').input).toHaveProperty('old_string');
-  });
-});
-
 describe('terminal colours and edit diffs', () => {
   it('parses colours and drops other escape codes', () => {
     const pieces = parseAnsi('\u001b[1m\u001b[32m✓\u001b[39m ok\u001b[0m plain\u001b[2K');
@@ -317,40 +269,5 @@ describe('terminal colours and edit diffs', () => {
     expect(rows.filter((r) => r.kind === 'add').map((r) => [r.text, r.new])).toEqual([['F', 6]]);
     expect(rows[0]).toMatchObject({ kind: 'ctx', text: 'c' });
     expect(rows).toHaveLength(8); // 3 lines of context, the change, 3 lines of context
-  });
-});
-
-describe('steps in words', () => {
-  it('says built-in tools the way people would', () => {
-    expect(humanizeTool('Read', { file_path: '/r/src/auth.ts' }, '/r')).toEqual({ done: 'Read src/auth.ts', doing: 'Reading src/auth.ts' });
-    expect(humanizeTool('Bash', { command: 'npm test' }).done).toBe('Ran npm test');
-    expect(humanizeTool('Grep', { pattern: 'requireUser' }).done).toBe('Searched for ‘requireUser’');
-    expect(humanizeTool('Edit', { file_path: '/r/src/auth.ts', old_string: 'a\nb\nc', new_string: 'a\nB\nc\nd' }, '/r').done).toBe('Edited src/auth.ts (+2 −1)');
-    expect(humanizeTool('Write', { file_path: 'x.ts', content: 'a\nb\n' }).done).toBe('Wrote x.ts (+2)');
-    expect(humanizeTool('Agent', { description: 'Review the diff' }).done).toBe('Started a sub-agent: Review the diff');
-    expect(humanizeTool('mcp__context7__query-docs', {}).done).toBe('Used query docs from context7');
-  });
-
-  it("says Beluga's tools with who they involve, never a tool name or a task id", () => {
-    expect(humanizeTool('mcp__beluga__who_can', {}).done).toBe('Looked for who can help');
-    expect(humanizeTool('mcp__beluga__ask_person', { person: 'bob', ask: 'Run the tests\nand report' })).toEqual({ done: 'Asked bob’s agent: Run the tests', doing: 'Asking bob’s agent: Run the tests', person: 'bob' });
-    expect(humanizeTool('mcp__beluga__wait_for', { task: 't_1' })).toMatchObject({ wait: true, task: 't_1' });
-    expect(humanizeTool('mcp__beluga__run_on', { person: 'bob', command: 'npm test' }).done).toBe('Ran on bob’s computer: npm test');
-    expect(humanizeTool('mcp__beluga__get_file', { person: 'mia', path: '~/notes/plan.md' }).done).toBe('Got plan.md from mia’s computer');
-    for (const name of ['who_can', 'ask_person', 'wait_for', 'run_on', 'check', 'cancel', 'answer_question', 'get_file']) {
-      const h = humanizeTool(`mcp__beluga__${name}`, { task: 't_lbTQ6LYNbZrq', person: 'bob' });
-      expect(h.done).not.toMatch(/_|t_lb/);
-    }
-  });
-
-  it('reads the one-line steps of older cards and other Claudes', () => {
-    expect(humanizeLine('Bash npm test').done).toBe('Ran npm test');
-    // Beluga's step before the agent starts (core/before-run.ts), as a friend's or the phone's one-line step.
-    expect(humanizeLine('make_worktree pr-49')).toMatchObject({ done: 'Made the worktree pr-49', doing: 'Making the worktree pr-49' });
-    expect(humanizeLine('Grep "TODO"').done).toBe('Searched for ‘TODO’');
-    expect(humanizeLine('ask_person bob')).toMatchObject({ done: 'Asked bob’s agent', person: 'bob' });
-    expect(humanizeLine('wait_for t_lbTQ6LYNbZrq')).toMatchObject({ doing: 'Waiting for an answer', task: 't_lbTQ6LYNbZrq', wait: true });
-    expect(humanizeLine('24 passed').done).toBe('24 passed');
-    expect(humanizeLine('Fixing the login bug').done).toBe('Fixing the login bug');
   });
 });

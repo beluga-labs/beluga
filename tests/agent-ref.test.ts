@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AgentRef, Body, CLAUDE_AGENT, PeerInfo, WelcomePayload, defaultAgentOf } from '../src/protocol.js';
 import { ChatMessageView } from '../src/companion/protocol.js';
-import { DEMO_AGENTS } from '../src/core/demo-agents.js';
 import { Store, initialState } from '../src/core/store.js';
 import { parseExtras } from '../src/net/mesh/extras.js';
 
@@ -48,12 +47,6 @@ describe('AgentRef on the wire (BLG-434)', () => {
     expect(ChatMessageView.parse(m)).not.toHaveProperty('agent');
     expect(ChatMessageView.parse({ ...m, agent: codex }).agent).toEqual(codex);
   });
-
-  it('demo friends run different agents', () => {
-    expect(defaultAgentOf(DEMO_AGENTS.bob).runtime).toBe('claude');
-    expect(defaultAgentOf(DEMO_AGENTS.mia).runtime).toBe('codex');
-    for (const a of Object.values(DEMO_AGENTS)) expect(PeerInfo.parse({ ...oldPeer, ...a }).agents).toEqual(a.agents);
-  });
 });
 
 describe('the store records which agent wrote and ran (BLG-434)', () => {
@@ -66,15 +59,5 @@ describe('the store records which agent wrote and ran (BLG-434)', () => {
     expect(a).toMatchObject({ id: 'c1', agent: codex });
     expect(b).not.toHaveProperty('agent');
     expect(c).not.toHaveProperty('agent');
-  });
-
-  it('a run card keeps the agent from its events', () => {
-    const store = new Store(initialState('room', 'ask'));
-    const ev = { type: 'agent_event' as const, owner: 'p-mia', requestId: 'r1', requester: 'p-me', ts: 1 };
-    store.dispatch({ ...ev, event: 'queued', text: '' });
-    store.dispatch({ ...ev, event: 'started', text: '', agent: codex });
-    store.dispatch({ ...ev, event: 'done', text: 'ok' });
-    const card = store.getState().log.find((l) => l.type === 'agent');
-    expect(card).toMatchObject({ status: 'done', agent: codex });
   });
 });

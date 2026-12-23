@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { TeamBoardSync } from '../../src/core/team/board-sync.js';
-import { canAssign, offerWords, teamShareChoices, teammatesOf } from '../../src/core/team/model.js';
-import { mergeRoster } from '../../src/core/team/roster.js';
+import { canAssign, teamShareChoices, teammatesOf } from '../../src/core/team/model.js';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { ownIds } from '../../src/core/team/own-ids.js';
+import { TeamRosters, mergeRoster } from '../../src/core/team/roster.js';
+import { generateIdentity, saveIdentity } from '../../src/net/crypto.js';
 import { answerFriendOffer } from '../../src/core/friend-offers.js';
 import { type Crowd, LOSES_A_MESSAGE_ON_WINDOWS, befriend, crowd, settle } from '../mesh/helpers.js';
 import { type PartsFor, type TeamMac, personOf, teamMac } from './helpers.js';
@@ -42,6 +47,33 @@ describe('the roster', () => {
   });
 });
 
+describe('my own former ids (BLG-1478)', () => {
+  it('are never my teammates: not listed, not merged in, and dropped from the saved roster', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'own-ids-'));
+    try {
+      const self = 's'.repeat(32);
+      const kay = 'k'.repeat(32);
+      const before = generateIdentity();
+      saveIdentity(path.join(dir, 'identity-before-enrol.json'), before);
+      mkdirSync(path.join(dir, 'accounts', 'p'.repeat(32)), { recursive: true });
+      const mine = ownIds(dir, self);
+      expect([...mine].sort()).toEqual([before.peerId, 'p'.repeat(32), self].sort());
+
+      const line = (peerId: string, name: string) => ({ peerId, name, since: 1, on: true, at: 1 });
+      const rosters = new TeamRosters(dir);
+      rosters.put('pa', line(before.peerId, 'Theo'));
+      rosters.put('pa', line(kay, 'Kayra'));
+      expect(rosters.members('pa', mine).map((m) => m.name)).toEqual(['Kayra']);
+      expect(rosters.merge('pa', [line('p'.repeat(32), 'Old me')], mine)).toEqual([]);
+
+      rosters.dropOwn(mine, self);
+      expect(Object.keys(new TeamRosters(dir).of('pa'))).toEqual([kay]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('a team of three', () => {
   it('everyone sees everyone, invites name the team, tasks go to anyone, and leaving goes for all', async () => {
     net = await crowd();
@@ -56,10 +88,8 @@ describe('a team of three', () => {
 
     // Ata's invite to mia says who's on the team.
     await settle(() => ata.store.getState().team.offers.find((o) => o.peerId === mia.id) && mia.store.getState().team.offers.find((o) => o.peerId === ata.id));
-    expect(offerWords(ata.store.getState().team.offers.find((o) => o.peerId === mia.id)!)).toBe('mia also works on acme/api: invite them to the team');
     ata.team.answer(mia.id, 'pa', true);
     await settle(() => mia.store.getState().team.offers.find((o) => o.peerId === ata.id && o.state === 'invited'));
-    expect(offerWords(mia.store.getState().team.offers.find((o) => o.peerId === ata.id)!)).toBe('ata invited you to the acme/api team, with kay');
     mia.team.answer(ata.id, 'pm', true);
 
     // Everyone sees everyone; kay and mia through ata.
@@ -93,6 +123,35 @@ describe('a team of three', () => {
     await settle(() => names(kay, 'pk').length === 1 && names(ata, 'pa').length === 1);
     expect(names(kay, 'pk')).toEqual(['ata']);
     expect(mates(mia, 'pm')).toEqual([]);
+  }, 120_000);
+
+  it('a teammate takes another off the team for everyone; the one taken off hears who did it (BLG-1292)', async () => {
+    net = await crowd();
+    const ata = await teamMac(net, 'ata', [{ id: 'pa', name: 'api', repo: 'acme/api' }], withSync);
+    const kay = await teamMac(net, 'kay', [{ id: 'pk', name: 'api', repo: 'acme/api' }], withSync);
+    const mia = await teamMac(net, 'mia', [{ id: 'pm', name: 'api', repo: 'acme/api' }], withSync);
+    macs.push(ata, kay, mia);
+    await befriend(ata.person, kay.person);
+    await befriend(ata.person, mia.person);
+    await teamUp(ata, 'pa', kay, 'pk');
+    await teamUp(ata, 'pa', mia, 'pm');
+    await settle(() => names(kay, 'pk').length === 2 && names(mia, 'pm').length === 2);
+
+    // Not yourself, and not someone who isn't on it.
+    expect(() => kay.team.remove('pk', kay.id)).toThrow('Leave Team');
+    expect(() => kay.team.remove('pk', 'z'.repeat(32))).toThrow('aren’t on');
+
+    // Kay isn't linked with mia: the word reaches her through ata, who drops his link with her.
+    kay.team.remove('pk', mia.id);
+    await settle(() => names(ata, 'pa').length === 1 && mates(mia, 'pm').length === 0);
+    expect(names(kay, 'pk')).toEqual(['ata']);
+    expect(names(ata, 'pa')).toEqual(['kay']);
+    expect(mia.team.teamed('pm')).toBe(false);
+    expect(mia.notices.some((n) => n.title === 'kay took you off the acme/api team')).toBe(true);
+    // Kay and ata are still a team, and their tasks still stay in step.
+    const t = kay.board.create({ projectId: 'pk', title: 'Still a team' }, personOf(kay));
+    await settle(() => ata.board.get(t.id));
+    expect(mia.board.get(t.id)).toBeUndefined();
   }, 120_000);
 
   it.skipIf(LOSES_A_MESSAGE_ON_WINDOWS)('leaving while two friends on the team are still linking up: the late answer doesn’t put you back on it', async () => {

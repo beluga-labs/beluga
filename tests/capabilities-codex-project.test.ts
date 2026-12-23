@@ -56,7 +56,7 @@ async function opened(layers: (run: (mark: string) => Readonly<Record<string, un
   const signIns = new SignIns(new SignInFile(path.join(home, SIGN_IN_FILE)));
   const own = new OwnConnections({
     on: () => true, watch: () => () => undefined, folders: () => [folder], signIns,
-    sources: ownerSources({ agent: () => ({ mcpEntries: (at) => mcp.entries(at) }), vars: () => ({ PATH: process.env.PATH }), home, managed: path.join(home, 'none'), accounts: () => [], claudeSkills: async () => [], codexSkills: async () => [] }),
+    sources: ownerSources({ agent: () => ({ mcpEntries: (at) => mcp.entries(at) }), vars: () => ({ PATH: process.env.PATH }), home, managed: path.join(home, 'none'), accounts: () => [] }),
     open: mcpLinks({ vars: () => process.env, home }),
   });
   closing.push(() => own.close());

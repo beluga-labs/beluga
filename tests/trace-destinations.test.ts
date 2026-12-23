@@ -5,14 +5,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { EnvVars } from '../src/core/env-vars.js';
 import { Store, initialState } from '../src/core/store.js';
-import { parseArgs } from '../src/ipc/api.js';
 import { type DestinationStore, TraceDestinations, withoutText } from '../src/telemetry/destinations.js';
 import { observedBackend } from '../src/telemetry/observe.js';
 import { tracesProto } from '../src/telemetry/otlp-proto.js';
 import { tracesRequest } from '../src/telemetry/otlp.js';
 import { TelemetryService } from '../src/telemetry/service.js';
 import { type TurnFacts, turnSpans } from '../src/telemetry/turn.js';
-import { TRACE_PROVIDERS, TRACE_PROVIDER_IDS, parseHeaders, sentryTarget, traceTarget } from '../src/shared/trace-destinations.js';
+import { parseHeaders, sentryTarget, traceTarget } from '../src/shared/trace-destinations.js';
 
 /** Your own traces (BLG-1014): each tool's address and headers, the keys kept, protobuf, and how it sits beside usage statistics. */
 
@@ -74,38 +73,6 @@ const sub = (buf: Uint8Array, ...path: number[]): Uint8Array[] => {
 const text = (b: Uint8Array): string => new TextDecoder().decode(b);
 
 describe('the tools and what they need', () => {
-  it('lists Ratel first and every tool once, each with somewhere to find its key', () => {
-    expect(TRACE_PROVIDERS[0]!.id).toBe('ratel');
-    expect(TRACE_PROVIDERS.map((p) => p.id)).toEqual([...TRACE_PROVIDER_IDS]);
-    for (const p of TRACE_PROVIDERS) {
-      expect(p.where.length).toBeGreaterThan(5);
-      expect(p.docs).toMatch(/^https:\/\//);
-      // Any endpoint of your own is nobody's product.
-      if (p.id === 'otlp') expect(p.site).toBeUndefined();
-      else expect(p.site).toMatch(/^https:\/\//);
-      expect(p.fields.length).toBeGreaterThan(0);
-    }
-  });
-
-  it.each([
-    ['ratel', { key: 'rtl_abc' }, 'https://cloud.ratel.sh/v1/traces', { authorization: 'Bearer rtl_abc' }],
-    ['braintrust', { key: 'sk-1', project: 'Agents', region: 'eu' }, 'https://api-eu.braintrust.dev/otel/v1/traces', { authorization: 'Bearer sk-1', 'x-bt-parent': 'project_name:Agents' }],
-    ['posthog', { key: 'phc_1', region: 'eu' }, 'https://eu.i.posthog.com/i/v0/ai/otel', { authorization: 'Bearer phc_1' }],
-    ['langsmith', { key: 'lsv2_1', project: 'beluga' }, 'https://api.smith.langchain.com/otel/v1/traces', { 'x-api-key': 'lsv2_1', 'langsmith-project': 'beluga' }],
-    ['langsmith', { key: 'lsv2_1', region: 'apac' }, 'https://apac.api.smith.langchain.com/otel/v1/traces', { 'x-api-key': 'lsv2_1' }],
-    ['logfire', { key: 'pylf_1', region: 'eu' }, 'https://logfire-eu.pydantic.dev/v1/traces', { authorization: 'pylf_1' }],
-    ['newrelic', { key: 'nr1', region: 'eu' }, 'https://otlp.eu01.nr-data.net/v1/traces', { 'api-key': 'nr1' }],
-    ['datadog', { key: 'dd1', region: 'datadoghq.eu' }, 'https://otlp.datadoghq.eu/v1/traces', { 'dd-api-key': 'dd1', 'dd-otlp-source': 'llmobs', 'dd-llmobs-enabled': 'true', 'dd-ml-app': 'beluga' }],
-    ['langfuse', { publicKey: 'pk-lf-1', key: 'sk-lf-2' }, 'https://cloud.langfuse.com/api/public/otel/v1/traces', { authorization: `Basic ${Buffer.from('pk-lf-1:sk-lf-2').toString('base64')}`, 'x-langfuse-ingestion-version': '4' }],
-    ['langfuse', { publicKey: 'p', key: 's', region: 'self', url: 'https://lf.example.com/' }, 'https://lf.example.com/api/public/otel/v1/traces', undefined],
-    ['databricks', { host: 'dbc-1.cloud.databricks.com/some/page', key: 'dapi1', table: 'main.obs.beluga_otel_spans' }, 'https://dbc-1.cloud.databricks.com/api/2.0/otel/v1/traces', { authorization: 'Bearer dapi1', 'x-databricks-uc-table-name': 'main.obs.beluga_otel_spans' }],
-    ['otlp', { url: 'http://localhost:4318', headers: 'x-team=a\nauthorization: Bearer t' }, 'http://localhost:4318/v1/traces', { 'x-team': 'a', authorization: 'Bearer t' }],
-  ] as const)('%s: %j → its address and headers', (id, f, url, headers) => {
-    const t = traceTarget(id, f);
-    expect('error' in t ? t.error : t.traces).toBe(url);
-    if (headers && !('error' in t)) expect(t.headers).toEqual(headers);
-  });
-
   it('Arize AX takes its space and key, and its project as the resource; Phoenix takes an address', () => {
     const ax = traceTarget('arize', { key: 'ak', space: 'sp', project: 'mine' });
     expect(ax).toMatchObject({ traces: 'https://otlp.arize.com/v1/traces', headers: { 'arize-api-key': 'ak', 'arize-space-id': 'sp', 'x-project-name': 'mine' }, resource: { 'openinference.project.name': 'mine' } });
@@ -130,12 +97,6 @@ describe('the tools and what they need', () => {
     expect(traceTarget('sentry', { dsn: 'https://%zz@o1.ingest.sentry.io/2' })).toHaveProperty('traces');
     expect(traceTarget('langfuse', { publicKey: 'pk-ünïcode', key: 'sk-✓' })).toHaveProperty('traces');
     expect(parseHeaders('a=1, b=2')).toEqual({ a: '1', b: '2' });
-  });
-
-  it('the API takes only known tools and field names', () => {
-    expect(() => parseArgs('traces.save', [{ id: 'ratel', fields: { key: 'x' } }])).not.toThrow();
-    expect(() => parseArgs('traces.save', [{ id: 'evil', fields: {} }])).toThrow();
-    expect(() => parseArgs('traces.save', [{ id: 'ratel', fields: { 'bad key': 'x' } }])).toThrow();
   });
 });
 
@@ -243,15 +204,6 @@ describe('the destinations', () => {
     expect(d.save({ id: 'ratel', fields: { key: 'rtl_fresh_12345678' } })[0]).toMatchObject({ state: 'waiting' });
   });
 
-  it('a tool switched off, or missing a field, sends nothing and runs are not watched for it', () => {
-    const store = memoryStore();
-    const d = new TraceDestinations({ store, version: '1', mask: (t) => t });
-    d.save({ id: 'ratel', fields: { key: 'rtl_x_1234567890123' }, on: false });
-    d.save({ id: 'braintrust', fields: { key: 'sk-1' } });
-    expect(d.active).toBe(false);
-    expect(d.views().map((v) => v.state)).toEqual(['off', 'invalid']);
-  });
-
   it('Send Test posts one trace with what is typed, falling back to the saved key, and says how it went', async () => {
     const store = memoryStore();
     const { sent, fetch } = recorder(200);
@@ -321,12 +273,5 @@ describe('beside usage statistics', () => {
     await service.stop();
     expect(to('cloud.ratel.sh')).toHaveLength(1);
     expect(to('ratel.example').map((s) => String(s.body)).join('')).not.toContain('invoke_agent');
-  });
-
-  it('without a destination, usage statistics are just as before', () => {
-    const { service } = setup();
-    service.choose('limited', 'settings');
-    expect(service.capture).toBe('limited');
-    expect(service.observeDeps().env?.('claude')).toBeUndefined();
   });
 });

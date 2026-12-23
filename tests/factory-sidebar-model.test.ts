@@ -1,0 +1,178 @@
+import { describe, expect, it } from 'vitest';
+import type { MachineView } from '../src/machines/machines.js';
+import { type RemoteNode } from '../packages/mac/src/machines/remote-nesting.js';
+import type { FactoryView } from '../src/shared/factory.js';
+import { HERE, ME, MINE_ONLY, type PlaceFilter, factorySource, hereShows, placeShows } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
+import { factoryGroupsOf, ownListSources } from '../packages/mac/src/factory/sidebar/factory-groups.js';
+import { remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
+import { meOn } from '../src/shared/factory.js';
+import { factoryMachineId } from '../packages/mac/src/machines/runs-on-model.js';
+import { type PlaceFactory, buildPlaces, placeMachines } from '../src/shared/places.js';
+
+const withPlaces = (factories: readonly PlaceFactory[]): MachineView[] => placeMachines(buildPlaces({ name: 'This Mac', platform: 'macos' }, [], factories), []);
+
+/**
+ * A factory's work in the sidebar with your own (BLG-1587): which rows a filter shows, how Group By
+ * regroups them, and a factory's chats and worktrees turned into its computer's rows with their marks.
+ */
+
+const YOU = 'you0000000000000';
+const MIA = 'mia0000000000000';
+const BOX = 'b'.repeat(16);
+const FACTORY = `${BOX}${'0'.repeat(48)}`;
+const MINI = 'm'.repeat(16);
+
+const rows = [
+  { id: 'local-chat', place: HERE, person: ME },
+  { id: 'mini-wt', place: MINI, person: ME },
+  { id: 'my-factory-chat', place: FACTORY, person: ME },
+  { id: 'mia-wt', place: FACTORY, person: MIA },
+];
+const ids = (list: ReadonlyArray<{ id: string }>): string[] => list.map((r) => r.id);
+const shown = (f: PlaceFilter): string[] => ids(rows.filter((r) => placeShows(f, r)));
+
+describe('the place filter', () => {
+  it('narrows to one place', () => {
+    expect(shown({ whose: 'everyone', place: FACTORY, group: 'none' })).toEqual(['my-factory-chat', 'mia-wt']);
+    expect(shown({ whose: 'mine', place: FACTORY, group: 'none' })).toEqual(['my-factory-chat']);
+    expect(hereShows({ whose: 'mine', place: FACTORY, group: 'none' })).toBe(false);
+  });
+});
+
+const factory: Pick<FactoryView, 'id' | 'name' | 'items' | 'members'> = {
+  id: FACTORY,
+  name: 'build-box',
+  members: [
+    { peerId: YOU, name: 'Ada', role: 'admin', online: true, running: 0, queued: 0 },
+    { peerId: MIA, name: 'Mia', role: 'member', online: true, running: 0, queued: 0 },
+  ],
+  items: [
+    { item: { kind: 'chat', id: 'c-mine' }, title: 'How do deploys work?', project: 'bob-api', owned: { owner: YOU, access: 'open', letIn: [] }, running: false },
+    { item: { kind: 'worktree', id: 'w-mia' }, title: 'add-auth', project: 'bob-api', owned: { owner: MIA, access: 'claimed', letIn: [] }, running: true },
+    { item: { kind: 'worktree', id: 'w-private' }, title: 'pricing', project: 'landing', owned: { owner: MIA, access: 'private', letIn: [YOU] }, running: false },
+    { item: { kind: 'plan', id: 'p1' }, title: 'Card checkout', project: 'bob-api', owned: { owner: MIA, access: 'open', letIn: [] }, running: true },
+    { item: { kind: 'sentinel', id: 's1' }, title: 'Nightly', owned: { owner: YOU, access: 'open', letIn: [] }, running: false },
+  ],
+};
+const box = { id: BOX, name: 'build-box', platform: 'linux', version: '0.6.2', pairedAt: 0, status: 'online', skew: 'same', info: { projects: [{ name: 'bob-api', origin: 'git@github.com:team/bob-api.git' }] } } as unknown as MachineView;
+const src = {
+  machine: box,
+  live: true,
+  snapshot: {
+    projects: [{ id: 'chats', name: 'Chats', workspaces: [{ id: 'c-new', name: 'Started just now', kind: 'chat' as const }] }],
+    plans: [],
+    sentinels: [],
+    tasks: [],
+    dashboards: [],
+  },
+};
+
+describe('a factory’s chats and worktrees as its computer’s rows', () => {
+  const { source, marks } = factorySource(src, factory, YOU);
+
+  it('puts each under its project, matched by origin, and a chat started there under Chats', () => {
+    const inBob = remoteWorkIn({ name: 'bob-api-local', origin: 'https://github.com/team/bob-api' }, [source]);
+    expect(inBob.map((t) => t.item.id)).toEqual(['c-mine', 'w-mia']);
+    expect(remoteChats([source]).map((t) => t.item.id)).toEqual(['c-new']);
+  });
+
+  it('marks whose each is and who may work on it', () => {
+    expect(marks.get('c-mine')).toMatchObject({ person: ME, owner: 'You', access: 'open', place: FACTORY });
+    expect(marks.get('w-mia')).toMatchObject({ person: MIA, owner: 'Mia', access: 'claimed' });
+    expect(marks.get('w-private')).toMatchObject({ access: 'private' });
+    expect(marks.get('c-new')).toMatchObject({ person: ME });
+  });
+});
+
+describe('a member’s factory in the sidebar, with no computer of their own', () => {
+  // machines.list leaves the factory out: it is never a member's paired computer.
+  const machines = withPlaces([{ ...factory, online: true }]);
+  const kept = new Map([[factoryMachineId(factory), { snapshot: src.snapshot, at: 1 }]]);
+  const [only] = sourcesOf(machines, kept, () => true);
+
+  it('lists the chat started there and the factory’s items, marked, with and without its filter', () => {
+    const { source, marks } = factorySource(only!, factory, YOU);
+    expect(remoteChats([source]).map((t) => t.item.id)).toEqual(['c-new']);
+    expect(marks.get('c-new')).toMatchObject({ person: ME, place: FACTORY, factoryName: 'build-box' });
+    expect(remoteWorkIn({ name: 'bob-api' }, [source]).map((t) => t.item.id)).toEqual(['c-mine', 'w-mia']);
+    for (const filter of [MINE_ONLY, { ...MINE_ONLY, place: FACTORY }]) expect(placeShows(filter, marks.get('c-new')!)).toBe(true);
+  });
+});
+
+describe('the sidebar’s Factories section (BLG-1629)', () => {
+  const full = { ...factory, online: true } as unknown as FactoryView;
+  const { source, marks: byId } = factorySource(src, factory, YOU);
+  const marks = new Map([...byId].map(([id, m]) => [`${BOX}/${id}`, m]));
+  const [group] = factoryGroupsOf([full], [source], marks, factoryMachineId);
+
+  describe('project work on a factory is in both places (project-work-both-places)', () => {
+    const isFactory = (id: string): boolean => id === BOX;
+    const own = (withMine: boolean) => ownListSources([source], isFactory, withMine);
+    const bob = { name: 'bob-api-local', origin: 'https://github.com/team/bob-api' };
+
+    it('shows a chat with no project in your own Chats too when Show Factory Work With My Own is on', () => {
+      expect(remoteChats(own(true)).map((t) => t.item.id)).toEqual(['c-new']);
+      expect(remoteWorkIn(bob, own(true)).map((t) => t.item.id)).toEqual(['c-mine', 'w-mia']);
+    });
+  });
+
+});
+
+describe('a member’s factory chats stay in the sidebar once the factory lists them', () => {
+  // At first the app knows the factory only as joined (no items): the chats come from its screen, as yours.
+  const machines = withPlaces([{ ...factory, online: true }]);
+  const kept = new Map([[factoryMachineId(factory), { snapshot: { ...src.snapshot, projects: [{ id: 'chats', name: 'Chats', workspaces: [{ id: 'c-mine', name: 'How do deploys work?', kind: 'chat' as const }] }] }, at: 1 }]]);
+  const [only] = sourcesOf(machines, kept, () => true);
+  const listed = { ...factory, items: factory.items.filter((it) => it.item.id === 'c-mine').map((it) => ({ ...it, project: undefined })) };
+  const mine = (f: typeof factory, self: string | undefined): boolean => {
+    const { marks } = factorySource(only!, f, meOn({ you: { role: 'member', signIns: [], ...(f === listed ? { peerId: YOU } : {}) } }));
+    return placeShows(MINE_ONLY, marks.get('c-mine')!);
+  };
+
+  it('shows it as yours before and after the factory lists it (opening a chat asks again), even when this app’s own network id differs', () => {
+    expect(mine({ ...factory, items: [] }, undefined)).toBe(true);
+    expect(mine(listed, undefined)).toBe(true);
+    expect(mine(listed, 'other-network-id-0')).toBe(true);
+  });
+});
+
+describe('one job on a factory is one row', () => {
+  const own = { owner: YOU, access: 'open' as const, letIn: [] };
+  const item = (kind: 'chat' | 'worktree', id: string, project?: string, chat?: string): FactoryView['items'][number] => ({ item: { kind, id }, title: id, ...(project ? { project } : {}), ...(chat ? { chat } : {}), owned: own, running: false });
+  const jobs = (items: FactoryView['items'], snapshot?: typeof src.snapshot) => {
+    const f = { ...factory, items };
+    const { source, marks } = factorySource({ machine: box, live: true, ...(snapshot ? { snapshot } : {}) }, f, YOU);
+    const keyed = new Map([...marks].map(([id, m]) => [`${BOX}/${id}`, m]));
+    return { source, group: factoryGroupsOf([{ ...f, online: true } as unknown as FactoryView], [source], keyed, factoryMachineId)[0]! };
+  };
+  const tree = (nodes: readonly RemoteNode[]): unknown[] => nodes.map((n) => (n.children.length ? [n.row.item.id, ...tree(n.children)] : n.row.item.id));
+  const two = [item('chat', 'job'), item('worktree', 'w-api', 'api', 'job'), item('worktree', 'w-web', 'web', 'job'), item('worktree', 'loose', 'api')];
+
+  it('stands for its worktrees in two projects, a chip for each; a worktree with no chat keeps its row', () => {
+    const { group } = jobs(two);
+    expect(tree(group.mine)).toEqual(['job', 'loose']);
+    expect(group.mine[0]!.worksIn).toEqual(['api', 'web']);
+  });
+
+  it('a chat that isn’t in the list, or an older factory that names none, leaves the worktree its row', () => {
+    expect(tree(jobs([item('worktree', 'w', 'api', 'gone')]).group.mine)).toEqual(['w']);
+    expect(tree(jobs([item('chat', 'job'), item('worktree', 'w', 'api')]).group.mine)).toEqual(['job', 'w']);
+  });
+
+  it('an older factory’s own screen says whose a worktree is', () => {
+    const snapshot = { ...src.snapshot, projects: [{ id: 'p', name: 'api', workspaces: [{ id: 'w', name: 'w', kind: 'worktree' as const, chat: 'job', under: 'job' }] }] } as unknown as typeof src.snapshot;
+    expect(tree(jobs([item('chat', 'job'), item('worktree', 'w', 'api')], snapshot).group.mine)).toEqual(['job']);
+  });
+
+  it('another member’s job is one row too', () => {
+    const theirs = (it: FactoryView['items'][number]) => ({ ...it, owned: { ...own, owner: MIA } });
+    const { group } = jobs([theirs(item('chat', 'job')), theirs(item('worktree', 'w-api', 'api', 'job')), item('worktree', 'loose', 'api')]);
+    expect(tree(group.others)).toEqual(['job']);
+    expect(tree(group.mine)).toEqual(['loose']);
+  });
+
+  it('rows that name each other in a circle each keep their own', () => {
+    expect(tree(jobs([item('worktree', 'a', 'api', 'b'), item('worktree', 'b', 'api', 'a')]).group.mine)).toEqual(['a', 'b']);
+  });
+});
+

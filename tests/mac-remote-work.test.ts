@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { initialAppState, reduceApp } from '../src/client/screen.js';
+import type { Action, AppState } from '../src/core/store.js';
 import type { MachineView } from '../src/machines/machines.js';
-import { type RemoteSnapshot, type RemoteSource, onlyItsWork, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteTasks, remoteWorkIn, shortName, whereLine } from '../packages/mac/src/machines/remote-work.js';
-import { matchRemoteChats, sidebarResults } from '../packages/mac/src/layout/sidebar-search-model.js';
+import { type RemoteSnapshot, type RemoteSource, snapshotOf, remoteDashboards, remoteOnlyProjects, remotePlans, remoteSentinels, remoteChats, TASK_LIMIT, remoteTasks, remoteTasksIn, remoteWorkIn, tasksOf } from '../packages/mac/src/machines/remote-work.js';
 
 /**
  * Every computer in one sidebar and every list (BLG-785): each computer's worktrees and chats under
@@ -31,24 +32,105 @@ const sources: RemoteSource[] = [
 
 describe('every computer in the sidebar', () => {
   it('lists a computer’s worktrees and chats under the project of the same name, never its main folder', () => {
-    const rows = remoteWorkIn('bob-api', sources);
+    const rows = remoteWorkIn({ name: 'bob-api' }, sources);
     expect(rows.map((r) => `${r.item.name}@${r.machine.name}${r.offline ? ' (offline)' : ''}`)).toEqual(['retries@build-box', 'How do deploys work?@build-box', 'old-branch@Mac mini at home (offline)']);
   });
 
+  it('a computer’s chats outside a project go under Chats, never as a project or under one named Chats (BLG-1426)', () => {
+    const chats = { id: 'chats', name: 'Chats', workspaces: [{ id: 'c9', name: 'Plan the week', kind: 'chat' as const }] };
+    const withChats: RemoteSource[] = [{ machine: box, snapshot: { ...snap, projects: [...snap.projects, chats] }, live: true, at: NOW }];
+    expect(remoteChats(withChats).map((t) => t.item.name)).toEqual(['Plan the week']);
+    expect(remoteWorkIn({ name: 'Chats' }, withChats)).toEqual([]);
+    expect(remoteOnlyProjects([{ name: 'bob-api' }], withChats).map((t) => t.item.name)).toEqual(['scraper']);
+  });
+
   it('a computer’s projects this Mac doesn’t have show on their own', () => {
-    expect(remoteOnlyProjects(new Set(['bob-api']), sources).map((t) => `${t.item.name}@${t.machine.name}`)).toEqual(['scraper@build-box']);
+    expect(remoteOnlyProjects([{ name: 'bob-api' }], sources).map((t) => `${t.item.name}@${t.machine.name}`)).toEqual(['scraper@build-box']);
+  });
+});
+
+describe('a chat’s worktrees go to the other computers with it', () => {
+  const w = (id: string, over: object) => ({ id, name: id, path: `/x/${id}`, projectRoot: '/api', kind: 'worktree', createdAt: 1, projectId: 'api', external: false, ...over });
+  const state = (chat: object = {}, prefs: object = {}): AppState =>
+    [
+      { type: 'projects', projects: [{ id: 'chats', name: 'Chats', root: '', base: '', workspaces: [w('job', { kind: 'chat', projectId: 'chats', worktrees: ['tree'], ...chat })] }, { id: 'api', name: 'api', root: '/api', base: '', workspaces: [w('tree', { chat: 'job' }), w('task', { startedInChat: 'ws:job' })] }] },
+      { type: 'prefs', prefs: { agentThreads: false, chatCategories: false, ...prefs } },
+    ].reduce<AppState>((st, a) => reduceApp(st, a as Action), initialAppState('room'));
+  const links = (st: AppState) => Object.fromEntries(snapshotOf(st, NOW).projects.flatMap((p) => p.workspaces).map((x) => [x.id, [x.chat, x.under]]));
+
+  it('one it works in opens the chat; one it started as a task only sits under it', () => {
+    const want = { job: [undefined, undefined], tree: ['job', 'job'], task: [undefined, 'job'] };
+    expect(links(state())).toEqual(want);
+    // That computer's own categories don't flatten it here.
+    expect(links(state({}, { chatCategories: true }))).toEqual(want);
   });
 
-  it('an offline computer’s items stay and say when it was seen', () => {
-    const [, , old] = remoteWorkIn('bob-api', sources);
-    expect(whereLine(old!, NOW)).toBe('Mac mini at home · offline, seen 5 min ago');
-    expect(whereLine(remoteWorkIn('bob-api', sources)[0]!, NOW)).toBe('build-box');
+  it('a chat settled there is Settled here with its own categories off, until it has news', () => {
+    const settled = { ...state(), triage: { 'ws:job': { settled: { at: NOW, why: 'you' as const } } } };
+    const category = (st: AppState) => snapshotOf(st, NOW).projects[0]!.workspaces[0]!.place?.category;
+    expect(category(settled)).toBe('settled');
+    expect(category(reduceApp(settled, { type: 'chat', id: 'm1', from: 'mia', text: 'One more thing', ts: NOW + 1, byAgent: false, channel: 'ws:job' } as Action))).toBe('active');
   });
 
-  it('tags with a short name', () => {
-    expect(shortName('Mac mini at home')).toBe('Mac mini');
-    expect(shortName('build-box')).toBe('build-box');
-    expect(shortName('a-very-long-computer-name')).toBe('a-very-long-co');
+  it('one a thread works in stays off the list, as the thread does', () => {
+    const thread = { parent: 'ws:lead', parentTitle: 'lead', root: 'ws:lead', depth: 1, task: 't', startedAt: 1, owed: [] };
+    const st = state({ thread }, { agentThreads: true });
+    const withLead = { ...st, projects: st.projects.map((p) => (p.id === 'chats' ? { ...p, workspaces: [...p.workspaces, w('lead', { kind: 'chat', projectId: 'chats' })] } : p)) } as unknown as AppState;
+    expect(Object.keys(links(withLead)).sort()).toEqual(['lead', 'task']);
+  });
+});
+
+describe('matched by repository (BLG-1434)', () => {
+  const clone: RemoteSource[] = [
+    {
+      machine: box,
+      live: true,
+      at: NOW,
+      snapshot: {
+        ...snap,
+        projects: [
+          { id: 'p1', name: 'bob-api-2', origin: 'git@github.com:bob/api.git', workspaces: [{ id: 'w1', name: 'retries', kind: 'worktree' }] },
+          { id: 'p2', name: 'bob-api', origin: 'https://github.com/someone/else', workspaces: [{ id: 'w2', name: 'theirs', kind: 'worktree' }] },
+          { id: 'p3', name: 'notes', workspaces: [{ id: 'w3', name: 'draft', kind: 'chat' }] },
+        ],
+      },
+    },
+  ];
+  const local = { name: 'bob-api', origin: 'https://github.com/Bob/api' };
+
+  it('a clone in a folder of another name goes under the project with the same origin, not one that only shares its name', () => {
+    expect(remoteWorkIn(local, clone).map((t) => t.item.name)).toEqual(['retries']);
+    expect(remoteOnlyProjects([local], clone).map((t) => t.item.name)).toEqual(['bob-api', 'notes']);
+  });
+
+  it('without an origin on either side it goes by name', () => {
+    expect(remoteWorkIn({ name: 'notes', origin: 'git@github.com:me/notes.git' }, clone).map((t) => t.item.name)).toEqual(['draft']);
+    expect(remoteWorkIn({ name: 'bob-api-2' }, clone).map((t) => t.item.name)).toEqual(['retries']);
+  });
+
+  it('an older computer’s snapshot without origins takes them from what it says of its projects', () => {
+    const old = { ...box, info: { projects: [{ name: 'bob-api-2', origin: 'https://github.com/bob/api.git' }] } } as unknown as MachineView;
+    const src: RemoteSource[] = [{ machine: old, live: true, at: NOW, snapshot: { ...snap, projects: [{ id: 'p1', name: 'bob-api-2', workspaces: [{ id: 'w1', name: 'retries', kind: 'worktree' }] }] } }];
+    expect(remoteWorkIn(local, src).map((t) => t.item.name)).toEqual(['retries']);
+    expect(remoteOnlyProjects([local], src)).toEqual([]);
+  });
+});
+
+describe('every task on every computer (BLG-1468)', () => {
+  it('a computer sends all its tasks but the archived, keeping the newest past the limit', () => {
+    const issue = (n: number, archived = false) => ({ id: `t${n}`, key: `BOB-${n}`, title: `Task ${n}`, status: 'todo', projectId: 'p1', ...(archived ? { archivedAt: 1 } : {}) }) as unknown as Parameters<typeof tasksOf>[0][number];
+    const many = [issue(0, true), ...Array.from({ length: TASK_LIMIT + 5 }, (_, i) => issue(i + 1))];
+    const sent = tasksOf(many);
+    expect(sent).toHaveLength(TASK_LIMIT);
+    expect(sent.some((t) => t.id === 't0')).toBe(false);
+    expect(sent.at(-1)!.id).toBe(`t${TASK_LIMIT + 5}`);
+  });
+
+  it('tasks match this Mac’s project by origin, and one this Mac has itself isn’t listed twice', () => {
+    const src: RemoteSource[] = [{ machine: box, live: true, at: NOW, snapshot: { ...snap, projects: [{ id: 'p1', name: 'bob-api-2', origin: 'git@github.com:bob/api.git', workspaces: [] }], tasks: [snap.tasks[0]!, { id: 't2', key: 'BOB-10', title: 'Mine too', status: 'todo', projectId: 'p1' }] } }];
+    const local = [{ name: 'bob-api', origin: 'https://github.com/bob/api' }];
+    expect(remoteTasksIn(local, src, new Set(['t2'])).map((t) => [t.item.key, t.item.project])).toEqual([['BOB-9', 'bob-api-2']]);
+    expect(remoteTasksIn([{ name: 'bob-api' }], src)).toEqual([]);
   });
 });
 
@@ -58,25 +140,5 @@ describe('every list', () => {
     expect(remoteSentinels([sources[0]!]).map((t) => [t.item.name, t.item.project, t.item.paused])).toEqual([['Watch the web', 'scraper', true]]);
     expect(remoteTasks([sources[0]!]).map((t) => [t.item.key, t.item.project])).toEqual([['BOB-9', 'bob-api']]);
     expect(remoteDashboards([sources[0]!]).map((t) => t.item.name)).toEqual(['Signups']);
-  });
-
-  it('a demo computer is only the work it says it runs', () => {
-    const only = onlyItsWork(snap, [{ channel: 'ws:w1' }]);
-    expect(only.projects).toEqual([{ id: 'p1', name: 'bob-api', workspaces: [{ id: 'w1', name: 'retries', kind: 'worktree' }] }]);
-    expect(only.plans).toEqual([]);
-  });
-});
-
-describe('search finds chats on every computer', () => {
-  it('by name or project, tagged with the computer', () => {
-    const found = matchRemoteChats('retr', sources);
-    expect(found).toEqual([{ machine: { id: box.id, name: 'build-box' }, id: 'w1', label: 'retries', detail: 'bob-api · build-box' }]);
-    expect(matchRemoteChats('bob', sources).map((m) => m.label)).toEqual(['retries', 'How do deploys work?', 'old-branch']);
-  });
-
-  it('lists them after this Mac’s chats, and their messages after this Mac’s', () => {
-    const hit = { channel: 'ws:w1', place: 'retries', who: 'you', text: 'retry the webhook', at: 0, ts: 1 };
-    const results = sidebarResults('retry', [], { query: 'retry', hits: [] }, { chats: matchRemoteChats('retries', sources), messages: [{ machine: { id: box.id, name: 'build-box' }, id: 'w1', label: 'retries', detail: 'build-box', hit }] });
-    expect(results.map((r) => r.type)).toEqual(['remote', 'remote', 'all']);
   });
 });

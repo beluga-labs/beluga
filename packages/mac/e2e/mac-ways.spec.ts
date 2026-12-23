@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixtures.js';
-import { expectPicked } from './helpers.js';
+import { expectPicked, newWorktreeNoChat } from './helpers.js';
 
 /** The Mac ways in: Stop, the toolbar's main action, right-click menus, the new worktree form, Find. */
 
@@ -52,7 +52,7 @@ test('the toolbar puts what the workspace needs next up front, the rest one clic
   // Calm: the one thing to do next, Run, and ⋯ (no row of git icons, no terminal or ⌘K buttons).
   const tools = toolbar(page).getByRole('group', { name: 'Workspace actions' }).getByRole('button');
   expect(await tools.count()).toBeLessThanOrEqual(2);
-  await expect(toolbar(page).getByRole('button', { name: /^(Show|Hide) the terminal|^Everything you can do/ })).toHaveCount(0);
+  await expect(toolbar(page).getByRole('button', { name: /^(Show|Hide) the terminal|^Everything you can do|^Find or do anything/ })).toHaveCount(0);
   await toolbar(page).getByRole('button', { name: 'More for this workspace' }).click();
   await expect(page.getByRole('menuitem', { name: /Ask Your Agent to Review…/ })).toBeVisible();
   const archive = page.getByRole('menuitem', { name: /Archive…/ });
@@ -88,7 +88,7 @@ test('files: a tree in the panel, a preview, and a right-click menu that mention
 test('a new worktree: pick the branch, name it, Create Worktree; then one click starts Claude', async ({ page }) => {
   const project = sidebar(page).getByRole('button', { name: 'bob-api' }).first();
   await project.hover();
-  await sidebar(page).getByRole('button', { name: 'New worktree in bob-api', exact: true }).click();
+  await newWorktreeNoChat(page, 'bob-api');
   await expect(toolbar(page)).toContainText('New Worktree');
   await expect(toolbar(page)).toContainText('bob-api');
   const base = page.getByRole('combobox', { name: 'Based on' });

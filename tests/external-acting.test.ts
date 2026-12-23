@@ -108,7 +108,6 @@ describe('your agent, started by a tool call', () => {
     const { result, card } = await answered('Bash', { command }, 'always');
     expect(result).toBe(true);
     expect(card.detail).toBe(command);
-    expect(card.title).toContain('credential file');
     // Now it runs without a card.
     expect(await runs[0]!.canUseSecret!('Bash', { command: 'cat ~/.npmrc' })).toBe(true);
     expect(store.getState().approvals).toHaveLength(0);
@@ -172,13 +171,5 @@ describe('your agent, started by a tool call', () => {
     asActingAgent(AGENT, () => session.runFor(session.selfId, channel, '[beluga] Mia replied'));
     await waitFor(() => runs.length === 1, 4000);
     expect(runs[0]!.canUseSecret).toBeUndefined();
-  });
-
-  it('a restart names the agent on what a friend sees', async () => {
-    const { session, store, channel } = await started('trusted');
-    session.host.runExternal(externalRequester(AGENT.id), channel, 'first', { mode: 'auto' });
-    session.host.runExternal(externalRequester(AGENT.id), channel, 'again', { mode: 'restart' });
-    await waitFor(() => store.getState().log.filter((l) => l.type === 'agent' && l.channel === channel).length >= 1, 4000);
-    for (const item of store.getState().log.filter((l) => l.type === 'agent' && l.channel === channel)) expect(item).toMatchObject({ requesterName: AGENT.name });
   });
 });

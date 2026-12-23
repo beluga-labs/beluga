@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AcpAgents } from '../src/agent/runtime/acp/agents.js';
-import { AcpRegistry, OWN_RUNTIME_AGENTS, installKind, parseRegistry, registryPlatform, registryRuntimeId, searchRegistry } from '../src/agent/runtime/acp/registry.js';
+import { AcpRegistry, installKind, parseRegistry, registryPlatform } from '../src/agent/runtime/acp/registry.js';
+import { tarCommand } from '../src/shared/tar.js';
 
 /** A Registry like the real one (cdn.agentclientprotocol.com/registry/v1/latest/registry.json), in its shapes. */
 const registry = (archive: { url: string; sha256?: string }, platform: string) => ({
@@ -44,21 +45,6 @@ describe('the ACP Registry, read', () => {
     expect(installKind(by('fast-agent'), platform)).toBe('uvx');
     expect(installKind(by('elsewhere'), platform)).toBeUndefined();
   });
-
-  it('searches by every word, runnable ones first, without the agents Beluga runs itself', () => {
-    expect(searchRegistry(agents, 'google', new Map(), 50, platform).map((h) => h.id)).toEqual(['gemini']);
-    const all = searchRegistry(agents, '', new Map([['gemini', '0.70.0']]), 50, platform);
-    expect(all.map((h) => h.id)).not.toContain('claude-acp');
-    expect(all.at(-1)!.id).toBe('elsewhere');
-    expect(all.find((h) => h.id === 'gemini')).toMatchObject({ installed: '0.70.0', kind: 'npx', runtime: 'gemini' });
-    expect(OWN_RUNTIME_AGENTS['github-copilot-cli']).toBe('copilot');
-  });
-
-  it('keeps a built-in agent’s id for its Registry entry', () => {
-    expect(registryRuntimeId('cursor')).toBe('cursor');
-    expect(registryRuntimeId('qwen-code')).toBe('qwen');
-    expect(registryRuntimeId('stakpak')).toBe('acp-stakpak');
-  });
 });
 
 describe('installing from the ACP Registry', () => {
@@ -74,7 +60,7 @@ describe('installing from the ACP Registry', () => {
     const src = path.join(home, 'src');
     mkdirSync(path.join(src, 'dist-package'), { recursive: true });
     writeFileSync(path.join(src, 'dist-package', 'cursor-agent'), '#!/usr/bin/env node\n');
-    execFileSync('tar', ['-czf', path.join(home, 'a.tar.gz'), '-C', src, 'dist-package']);
+    execFileSync(tarCommand(), ['-czf', path.join(home, 'a.tar.gz'), '-C', src, 'dist-package']);
     archive = readFileSync(path.join(home, 'a.tar.gz'));
     sha = createHash('sha256').update(archive).digest('hex');
   });

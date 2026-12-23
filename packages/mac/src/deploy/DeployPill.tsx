@@ -53,6 +53,8 @@ interface PillProps {
   readonly projectId: string;
   readonly into: string;
   readonly fold?: DeployFold;
+  /** Ask for the deploy again (after a check is counted, or not). */
+  readonly refresh?: () => void;
 }
 
 /** The pill's width in the toolbar (Toolbar.tsx fits the bar with it), roughly. */
@@ -68,7 +70,7 @@ export function deployPillWidth(deploy: Deploy, fold: DeployFold): number {
  * big the pipeline (the job that matters most now, done/total jobs and a ring that fills), then
  * Deployed or Deploy failed. A new stage's name eases in. Clicking it opens the pipeline.
  */
-export function DeployPill({ wsId, deploy, pr, projectId, into, fold = 'none' }: PillProps) {
+export function DeployPill({ wsId, deploy, pr, projectId, into, fold = 'none', refresh = () => undefined }: PillProps) {
   const [open, setOpen] = useState(false);
   const live = deployLive(deploy);
   // Ticks while it goes, for the time left (only its words change, now and then).
@@ -112,7 +114,7 @@ export function DeployPill({ wsId, deploy, pr, projectId, into, fold = 'none' }:
       </Tip>
       <Popover.Portal>
         <Popover.Content className={d.popover} side="bottom" align="start" sideOffset={8} collisionPadding={12} aria-label="The deploy after the merge">
-          <DeployPanel wsId={wsId} deploy={deploy} pr={pr} projectId={projectId} into={into} close={() => setOpen(false)} />
+          <DeployPanel wsId={wsId} deploy={deploy} pr={pr} projectId={projectId} into={into} close={() => setOpen(false)} refresh={refresh} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

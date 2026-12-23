@@ -36,12 +36,12 @@ export interface PointRule {
 /**
  * Points for work, the same for everyone and with no limit, so a friend doing more never lowers
  * your points: it can only pass you. Set so each number gives about a third of all points across
- * a real board: 1 point per 250 prompt characters, 10 per merged pull request, 1 per 20 minutes
+ * a real board: 1 point per 250 prompt characters, 5 per merged pull request, 1 per 20 minutes
  * of agent time.
  */
 export const POINT_RULES: Readonly<Record<BoardMetric, PointRule>> = {
   chars: { per: 250, points: 1 },
-  prs: { per: 1, points: 10 },
+  prs: { per: 1, points: 5 },
   agentMs: { per: 20 * 60_000, points: 1 },
 };
 

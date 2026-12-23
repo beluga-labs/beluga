@@ -20,7 +20,7 @@ import { PROTO, type PairMessage, parsePair } from './wire.js';
 
 const MAX_PAIR_BYTES = 64 * 1024;
 
-const NOT_FOUND = 'Nobody is waiting for that invitation. Check the code, or ask for a new one (codes work for an hour, links for a day).';
+export const NOBODY_WAITING = 'Nobody is waiting for that invitation. Check the code, or ask for a new one (codes work for an hour, links for a day).';
 
 /**
  * Why using an invitation failed, from hyperdht's error code on the dial. A hole-punch only starts
@@ -34,7 +34,7 @@ export function pairFailure(code: string | undefined): string {
   if (code && /HOLEPUNCH/.test(code)) {
     return `Found whoever made that invitation, but your two networks couldn't connect directly (${code}). The invitation still works: try again from another network (a phone's hotspot), or turn off a VPN (such as Cloudflare WARP) or a firewall that blocks UDP on either side.`;
   }
-  return NOT_FOUND;
+  return NOBODY_WAITING;
 }
 
 export type PairingDecision =
@@ -69,7 +69,19 @@ export class PairingHost {
   /** Recent wrong proofs per invitation (a burst pauses it rather than throwing it away, so nobody can kill your invite). */
   private readonly failures = new Map<string, number[]>();
 
-  constructor(private readonly opts: PairingHostOptions) {}
+  /** The DHT node invitations listen on (swapped by `renew`, BLG-1594). */
+  private node: DHT;
+
+  constructor(private readonly opts: PairingHostOptions) {
+    this.node = opts.node;
+  }
+
+  /** Listen for these open invitations again on a fresh DHT node (the old one kept a network that's gone). */
+  async renew(node: DHT, records: readonly InvitationRecord[]): Promise<void> {
+    await this.close();
+    this.node = node;
+    await Promise.all(records.map((r) => this.listen(r)));
+  }
 
   async listen(record: InvitationRecord): Promise<void> {
     const DHTClass = (await import('hyperdht')).default;
@@ -79,7 +91,7 @@ export class PairingHost {
     try {
       for (const ticket of tickets) {
         const secrets = await pairingSecrets(ticket);
-        const server = this.opts.node.createServer({}, (stream: NoiseSocket) => this.serve(record.id, ticket.via, secrets.auth, stream));
+        const server = this.node.createServer({}, (stream: NoiseSocket) => this.serve(record.id, ticket.via, secrets.auth, stream));
         servers.push(server);
         await server.listen(DHTClass.keyPair(secrets.seed));
       }
@@ -206,7 +218,7 @@ export async function pairWith(node: DHT, keyPair: KeyPair, me: Profile, ticket:
     timer.unref();
     socket.once('open', () => {
       const hh = stream.handshakeHash;
-      if (!hh || !stream.remotePublicKey?.equals(target)) return settle(() => reject(new Error(NOT_FOUND)));
+      if (!hh || !stream.remotePublicKey?.equals(target)) return settle(() => reject(new Error(NOBODY_WAITING)));
       send(socket, { t: 'pair_hello', proto: PROTO, mac: pairProof(secrets.auth, 'invitee', hh, canonical(me)), profile: me });
     });
     socket.on('message', (text) => {

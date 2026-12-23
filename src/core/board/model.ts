@@ -7,6 +7,7 @@
  */
 
 import type { AgentRef } from '../../protocol.js';
+import type { RunsWith } from '../../shared/factory.js';
 import type { LabelDef } from './labels.js';
 import { agentLabel } from '../../shared/agent-label.js';
 import { knownOr } from '../../shared/known-or.js';
@@ -46,6 +47,27 @@ export const MAX_STAGES = 16;
 export const MAX_STAGE_NAME = 32;
 /** An added stage's id (a built-in stage's is its status). */
 export const STAGE_ID = /^st_[A-Za-z0-9_-]{1,30}$/;
+
+/** Why a start failed, as a code (B2-159): the start code tells only these apart. */
+export type StartFailure = 'interrupted' | 'error';
+
+/**
+ * Where a task's work runs when it isn't on this computer (BLG-1666): one of your computers or a
+ * factory you're in, its worktree there, and the model and Runs With it started with. `moving`:
+ * Move To is taking it there or bringing it back now.
+ */
+export interface IssueRunsOn {
+  /** The place's id (a computer's id, or a factory's computer id). */
+  readonly place: string;
+  readonly name: string;
+  readonly kind: 'computer' | 'factory';
+  /** Its worktree's id there (none while it is still moving there). */
+  readonly worktree?: string;
+  readonly model?: string;
+  readonly runsWith?: RunsWith;
+  readonly state: 'working' | 'moving';
+  readonly at: number;
+}
 
 /** Statuses Beluga moves tasks into by itself (starting, review, merging, canceling): a pipeline keeps a stage for each. */
 export const NEEDED_STATUSES: readonly IssueStatus[] = ['todo', 'in_progress', 'in_review', 'done', 'canceled'];
@@ -143,7 +165,7 @@ export type Actor =
       readonly agent?: AgentRef;
       /** An external agent did it, through its grant. It stays kind `claude`, so every rule that holds an agent back applies to it. */
       readonly external?: ExternalActor;
-      /** Working for a friend who asked it (BLG-701): "Kayra's Claude, for Bran". */
+      /** Working for a friend who asked it (BLG-701): "Kayra's Claude, for Theo". */
       readonly for?: { readonly id: string; readonly name: string };
     }
   | { readonly kind: 'beluga' };
@@ -256,6 +278,24 @@ export interface IssuePr {
   readonly review?: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED';
 }
 
+/**
+ * How a task's own land went (Issue.land, B2-160). reason: held for open `blockers` or `criteria`;
+ * solving or stopped on a `conflict`, the main folder's own changes (`dirty`), a main folder on
+ * another branch (`wrong_branch`), a Plastic folder behind its branch (`moved`), conflict markers
+ * still there (`unsolved`), another task's turn in the main folder (`turn`), or an `error`.
+ */
+export interface LandState {
+  readonly state: 'held' | 'solving' | 'stopped' | 'landed';
+  readonly reason?: 'blockers' | 'criteria' | 'conflict' | 'dirty' | 'wrong_branch' | 'moved' | 'unsolved' | 'turn' | 'error';
+  /** In words. */
+  readonly why?: string;
+  readonly files?: readonly string[];
+  /** How many times in a row its agent was asked to solve it (a conflict, or the main folder's own changes). The limit is one ask per kind in a row: a second conflict, or a second refusal for the main folder's own changes, stops. */
+  readonly tries?: number;
+  /** landed, a Plastic task: what the main folder did after the merge on the server, as merge_worktree's mainFolder. */
+  readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string };
+}
+
 export interface Issue {
   readonly id: string;
   /** "BOB-12": its board's prefix and the task's number on it. */
@@ -302,6 +342,13 @@ export interface Issue {
   readonly pr?: IssuePr;
   /** Its worktree went away (archived or deleted) before it was done: screens ask what's next. */
   readonly worktreeGone?: boolean;
+  /**
+   * An external start in flight (B2-155): preparing while its worktree is made, until its agent
+   * starts; failed (and why) when that went wrong. Gone once its agent started.
+   */
+  /** Its work runs on another computer or a factory (BLG-1666); none: here. */
+  readonly runsOn?: IssueRunsOn;
+  readonly starting?: { readonly state: 'preparing' | 'failed'; readonly at: number; readonly why?: string; /** A failed one: a Beluga restart cut it short, or an error (its text in why). */ readonly reason?: StartFailure };
   /** It was kept out of review: an acceptance criterion is neither ticked nor explained (see criteria.ts). */
   readonly needsChecks?: boolean;
   /**
@@ -309,6 +356,17 @@ export interface Issue {
    * nor explained (BLG-952): kept In Review, held, instead of Done; settling them makes it Done.
    */
   readonly mergedHeld?: boolean;
+  /**
+   * How its worktree's own land (Straight to main) last went (B2-160): held while a blocker or an
+   * acceptance criterion is open (B2-156), its agent solving a conflict or the main folder's own
+   * changes, stopped, or landed. Undefined: it never tried.
+   */
+  readonly land?: LandState;
+  /**
+   * Its worktree merged into main on this computer and main isn't pushed (BLG-1391): In Review, not
+   * Done, until `upstream` ("origin/main") has commit `tip`'s work (see BoardWork.checkOrigin).
+   */
+  readonly unpushed?: { readonly tip: string; readonly upstream: string };
   readonly proof: readonly Proof[];
   readonly activity: readonly Activity[];
   readonly createdAt: number;
@@ -322,6 +380,8 @@ export interface Issue {
   readonly origin: 'manual' | 'worktree' | 'claude' | 'plan' | 'sync' | 'github';
   /** The plan it's part of: the plan, its milestone and its task there (ids). */
   readonly plan?: IssuePlan;
+  /** Opened by an agent working a plan's task (B2-127): that plan, milestone and task. Outside the plan until it's added; this computer's own. */
+  readonly proposedBy?: IssuePlan;
   /** The same task in another tracker (Linear), kept in step by sync (core/board/sync). */
   readonly link?: IssueLink;
   /** The GitHub issue it's for (made from it in Issues): its pull request says "Fixes #n", so merging closes the issue. */
@@ -445,6 +505,8 @@ export interface BoardProject {
   readonly repos?: readonly string[];
   /** Its own pipeline; left out: the built-in one. Ignored while the board syncs with a tracker. */
   readonly pipeline?: readonly Stage[];
+  /** A Plastic project's finished tasks go to a Plastic code review instead of merging (left out: they merge). */
+  readonly plasticFinish?: 'review';
 }
 
 /** A board of its own (made in Tasks, covering the repos it names), not one repo's. */
@@ -579,7 +641,44 @@ export function titleFromName(name: string): string {
   return words ? words[0]!.toUpperCase() + words.slice(1) : 'Untitled task';
 }
 
-export const issueById = (board: BoardState, id: string): Issue | undefined => board.issues.find((i) => i.id === id);
+/** A board's tasks by id and by key (the first one wins, as a scan would find it). */
+interface IssueIndex {
+  readonly byId: ReadonlyMap<string, Issue>;
+  readonly byKey: ReadonlyMap<string, Issue>;
+}
+
+/**
+ * Lookups on a board’s task list (BLG-1362): a board of thousands of tasks, and a plan that looks
+ * each of its tasks up on every change, made one approval freeze the daemon for seconds. A list is
+ * never changed in place (a change makes a new one), so its index is kept with it. A list looked
+ * up only a few times is scanned: building an index costs about as much as several scans.
+ */
+const issueIndexes = new WeakMap<readonly Issue[], IssueIndex | number>();
+/** Scans of one list before it gets an index. */
+const SCANS_BEFORE_INDEX = 4;
+
+function indexOf(issues: readonly Issue[]): IssueIndex | undefined {
+  const seen = issueIndexes.get(issues) ?? 0;
+  if (typeof seen !== 'number') return seen;
+  if (seen < SCANS_BEFORE_INDEX) {
+    issueIndexes.set(issues, seen + 1);
+    return undefined;
+  }
+  const byId = new Map<string, Issue>();
+  const byKey = new Map<string, Issue>();
+  for (const i of issues) {
+    if (!byId.has(i.id)) byId.set(i.id, i);
+    if (!byKey.has(i.key)) byKey.set(i.key, i);
+  }
+  const index = { byId, byKey };
+  issueIndexes.set(issues, index);
+  return index;
+}
+
+export const issueById = (board: BoardState, id: string): Issue | undefined => {
+  const index = indexOf(board.issues);
+  return index ? index.byId.get(id) : board.issues.find((i) => i.id === id);
+};
 
 /** Whether a task answers to `key` (any case): its key now, or one it had before (renumbered, moved). */
 export const answersTo = (issue: Pick<Issue, 'key' | 'aliases'> | undefined, key: string): boolean => {
@@ -590,7 +689,9 @@ export const answersTo = (issue: Pick<Issue, 'key' | 'aliases'> | undefined, key
 /** A task by its key ("BOB-12", any case) or its id; else a key it had on another computer (its plan moved here). */
 export function findIssue(board: BoardState, ref: string): Issue | undefined {
   const k = ref.trim().toUpperCase();
-  return board.issues.find((i) => i.key === k) ?? board.issues.find((i) => i.id === ref.trim()) ?? board.issues.find((i) => i.aliases?.includes(k) && !i.movedTo);
+  const index = indexOf(board.issues);
+  const direct = index ? (index.byKey.get(k) ?? index.byId.get(ref.trim())) : (board.issues.find((i) => i.key === k) ?? board.issues.find((i) => i.id === ref.trim()));
+  return direct ?? board.issues.find((i) => i.aliases?.includes(k) && !i.movedTo);
 }
 
 /** The task a workspace (worktree) is doing, if any. */

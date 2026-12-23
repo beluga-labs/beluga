@@ -462,3 +462,29 @@
 :root[data-motion='reduce'] .jobs {
   animation: none;
 }
+
+/* ---------- A check that doesn't count: its failure doesn't fail the deploy ---------- */
+
+.stageUncounted .stageName {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.stageUncounted .stageMark {
+  opacity: 0.55;
+}
+.countToggle {
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 0.72rem;
+  text-align: left;
+  cursor: pointer;
+  transition: color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+.countToggle:hover {
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}

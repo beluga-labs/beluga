@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isNeverSent, isSecretPath } from '../shares.js';
 import { type TaskView, oneLine } from './model.js';
-import { MAX_DATA_CHARS, MAX_FILES, MAX_FILE_TOTAL, MAX_SUMMARY, MAX_TRANSFER_FILE, type ResultFile, type TaskRequest } from './protocol.js';
+import { MAX_DATA_CHARS, MAX_FILES, MAX_FILE_TOTAL, MAX_SUMMARY, type ResultFile, type TaskRequest } from './protocol.js';
 import { validate } from './schema.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 
@@ -28,14 +28,12 @@ const NEED_WORDS: Readonly<Record<string, string>> = {
 
 export { oneLine };
 
-/** How files go back to whoever asked: with the answer, never by send_file (it can't reach them, and each call asks the owner). */
-const sendBackRules = (ownerName: string): string => `They go back with your answer. Files outside the folder you work in ask ${ownerName} once before they go. Never use send_file for them: it can't reach them.`;
+/** How files go back to whoever asked: with the answer, or by send_file (outside the shared folders it asks the owner, unless they trust them fully). */
+const sendBackRules = (ownerName: string): string => `They go back with your answer. Files outside the folder you work in ask ${ownerName} once before they go. send_file works too; outside the shared folders it asks ${ownerName} first, unless they fully trust the person.`;
 
-/** What a friend's task's Claude hears when it tries send_file anyway. */
-export const SEND_FILE_IN_TASK = `send_file doesn't reach the person who asked. To give them a file, end your answer with a fenced block tagged ${RESULT_FENCE}: {"files": ["/full/path/to/file"]}. It goes back with your answer.`;
 
 /** What the friend's Claude is told (after "Request from Kayra (another Claude agent):"). */
-export function taskPrompt(req: TaskRequest, ownerName: string, where: string, extra: { tools?: readonly string[]; folders?: readonly string[] } = {}): string {
+export function taskPrompt(req: TaskRequest, ownerName: string, where: string, extra: { tools?: readonly string[]; folders?: readonly string[]; minutes?: number; worktree?: boolean } = {}): string {
   const lines = [
     `This request came to ${ownerName}'s Beluga from another person's agent (task ${req.id}). Work on it here, on ${ownerName}'s computer (${where}).`,
     'Your final answer is sent back to them only (nobody else sees it), so make it a clear, self-contained summary of what you did and found.',
@@ -43,6 +41,9 @@ export function taskPrompt(req: TaskRequest, ownerName: string, where: string, e
     extra.tools?.includes('screenshot') ? `${ownerName} lets you see the screen: the screenshot tool (mcp__beluga_task__screenshot) shows you the main display or one app's window, and each screenshot is sent back with your answer.` : '',
     extra.tools?.includes('device_info') ? `For facts about ${THIS_COMPUTER} (system version, model, memory, disk, battery, network, apps), use the device_info tool (mcp__beluga_task__device_info).` : '',
     extra.folders?.length ? `You may also read and write in these folders ${ownerName} chose: ${extra.folders.join(', ')}.` : '',
+    extra.minutes
+      ? `This run has a time limit of about ${extra.minutes} minutes. Near the end ${ownerName} is asked to give it more; without that, it is stopped and half-done work is lost. ${extra.worktree ? 'For long work (code changes, builds, a big search), start a worktree for it as told below: it has no time limit and reports back to them.' : 'For long work, do the most useful part first and keep your answer ready, so they get a result.'}`
+      : '',
     'If something is unclear and it matters, ask with AskUserQuestion: the question goes back to whoever asked (their agent answers, or them). Otherwise use your best judgment and say what you assumed.',
     '',
     '<request>',
@@ -50,7 +51,7 @@ export function taskPrompt(req: TaskRequest, ownerName: string, where: string, e
     '</request>',
   ];
   if (req.expects === 'files') {
-    lines.push('', `They want files back. End your answer with a fenced block tagged ${RESULT_FENCE} listing the full paths of the files to send:`, '```' + RESULT_FENCE, '{"files": ["/full/path/to/file"]}', '```', `At most ${MAX_FILES} files (up to ${Math.round(MAX_TRANSFER_FILE / 1024 / 1024)} MB each). ${sendBackRules(ownerName)}`);
+    lines.push('', `They want files back. End your answer with a fenced block tagged ${RESULT_FENCE} listing the full paths of the files to send:`, '```' + RESULT_FENCE, '{"files": ["/full/path/to/file"]}', '```', `At most ${MAX_FILES} files, of any size: big ones go in pieces, and the requester is asked before a big one comes. Send each file whole, never split into parts. ${sendBackRules(ownerName)}`);
   } else if (!req.expects) {
     lines.push('', `To give them a file, end your answer with a fenced block tagged ${RESULT_FENCE}: {"files": ["/full/path/to/file"]}. ${sendBackRules(ownerName)}`);
   } else {

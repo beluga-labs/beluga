@@ -52,7 +52,7 @@ describe('.env.example placeholders (BLG-925)', () => {
 });
 
 describe('applyEnvChanges with removed keys', () => {
-  it('takes removed keys out of the main file only when asked', () => {
+  it('takes removed keys out of the main file only when asked', async () => {
     const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-envback-')));
     const wt = path.join(dir, 'wt');
     const main = path.join(dir, 'main');
@@ -61,9 +61,9 @@ describe('applyEnvChanges with removed keys', () => {
     writeFileSync(path.join(wt, '.env'), 'A=2\n');
     const change = { file: '.env', added: [], changed: ['A'], removed: ['B'], binary: false };
     writeFileSync(path.join(main, '.env'), '# keep\nA=1\nB=old\n');
-    applyEnvChanges(wt, main, [change]);
+    await applyEnvChanges(wt, main, [change]);
     expect(readFileSync(path.join(main, '.env'), 'utf8')).toBe('# keep\nA=2\nB=old\n');
-    applyEnvChanges(wt, main, [change], { removed: true });
+    await applyEnvChanges(wt, main, [change], { removed: true });
     expect(readFileSync(path.join(main, '.env'), 'utf8')).toBe('# keep\nA=2\n');
   });
 });
@@ -170,7 +170,13 @@ describe('worktree variables (BLG-924)', () => {
     expect(readFileSync(path.join(wt, '.env.example'), 'utf8')).toBe('NEW_URL=https://x.example.com/…\n');
   });
 
-  it('a first look with no .env.example and no .env writes nothing', () => {
+  it('a Plastic task with no .env.example gets none made, at its start or when its .env arrives later: its check-in would add it (B2-81, B2-82)', () => {
+    const plastic = store.getState().projects.map((p) => ({ ...p, plastic: { native: true as const } }));
+    store.dispatch({ type: 'projects', projects: plastic as never });
+    writeFileSync(path.join(wt, '.env'), 'LAB_SERVER=https://example.com\n');
+    expect(env.syncWorktreeExample('w1')).toBeUndefined();
+    expect(() => readFileSync(path.join(wt, '.env.example'), 'utf8')).toThrow();
+    writeFileSync(path.join(wt, '.env'), 'LAB_SERVER=https://example.com\nPORT=3000\n');
     expect(env.syncWorktreeExample('w1')).toBeUndefined();
     expect(() => readFileSync(path.join(wt, '.env.example'), 'utf8')).toThrow();
   });
@@ -186,12 +192,5 @@ describe('worktree variables (BLG-924)', () => {
     expect(text).toBe('# needed\nPORT=\nRESEND_KEY=\nSTRIPE_KEY=sk_live_…\nOWN_TOKEN=your-own-token\n');
     expect(text).not.toContain('secret-value');
     expect(env.addToExample('p1')).toEqual([]);
-  });
-
-  it('makes a .env.example when the project has none', () => {
-    writeFileSync(path.join(root, '.env'), 'NODE_ENV=development\n');
-    expect(env.get('p1').example).toEqual({ keys: [], missing: [], unlisted: ['NODE_ENV'] });
-    expect(env.addToExample('p1')).toEqual(['NODE_ENV']);
-    expect(readFileSync(path.join(root, '.env.example'), 'utf8')).toBe('NODE_ENV=development\n');
   });
 });

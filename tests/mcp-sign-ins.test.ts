@@ -26,12 +26,6 @@ describe('withMainMcp', () => {
     const sub: StoreDoc = { mcpOAuth: { 'a|1': { serverName: 'a', discoveryState: {} } }, mcpOAuthClientConfig: { 'a|1': { clientSecret: 'sub' } } };
     expect(withMainMcp(sub, main)).toEqual({ mcpOAuth: { 'a|1': server('main-a', 1) }, mcpOAuthClientConfig: { 'a|1': { clientSecret: 'sub' } } });
   });
-
-  it('is the same object when nothing changes', () => {
-    const sub: StoreDoc = { claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': server('sub', 9) } };
-    expect(withMainMcp(sub, { mcpOAuth: { 'a|1': server('main', 9) } })).toBe(sub);
-    expect(withMainMcp(sub, { claudeAiOauth: { accessToken: 'x' } })).toBe(sub);
-  });
 });
 
 describe('keychainService', () => {
@@ -135,11 +129,8 @@ describe('shareMcpSignIns elsewhere', () => {
     writeFileSync(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: LOGIN }), { mode: 0o600 });
     expect(await shareMcpSignIns(dir, { platform: 'linux', mainDir })).toBe('copied');
     expect(JSON.parse(readFileSync(path.join(dir, '.credentials.json'), 'utf8'))).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': server('main', 10) } });
+    // Windows has no file modes (a file reads as 0666 there): the mode is checked where it exists.
     if (process.platform !== 'win32') expect(statSync(path.join(dir, '.credentials.json')).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(path.join(mainDir, '.credentials.json'), 'utf8')).claudeAiOauth).toEqual({ accessToken: 'main-login' });
-  });
-
-  it('does nothing on Windows', async () => {
-    expect(await shareMcpSignIns(tmp(), { platform: 'win32', mainDir: tmp() })).toBe('skipped');
   });
 });

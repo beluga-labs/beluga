@@ -1,17 +1,28 @@
-import { useMemo } from 'react';
+import { useChatFilter } from '../layout/ChatFilter.js';
+import { IDLE_SIGNAL, type Signal } from '../layout/attention-model.js';
+import { DotMark, LaterMark, SignalMark, nameClass, signalClass } from '../layout/signal-marks.js';
+import { type ReactNode, useMemo } from 'react';
 import type { MachineView } from '@beluga/machines/machines.js';
 import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { Row } from '../layout/sidebar-parts.js';
+import { ProjectMarks, worksInWords } from '../layout/ProjectMarks.js';
 import side from '../layout/Sidebar.module.css';
 import { makeActions, useActions } from '../lib/actions.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { machineClientOf, machineUiOf } from './pane-clients.js';
-import { useApp } from '../lib/beluga.js';
+import { useApp, useBeluga } from '../lib/beluga.js';
+import { openFactorySettings } from '../factory/settings/open-settings.js';
 import { MachineMark } from './MachineMark.js';
 import { onMachine, paneOf } from './pane-model.js';
-import { type Tagged, remoteOnlyProjects, remoteWorkIn, shortName, whereLine } from './remote-work.js';
-import { useRemoteSources } from './use-remote.js';
+import { type LocalProject, type RemoteWorkspace, type Tagged, remoteOnlyProjects, remoteChats, remoteWorkIn, shortName, whereLine } from './remote-work.js';
+import { type PlacedRow, nestRows, placedRows, rowKey } from './remote-nesting.js';
+import { RemoteTree } from './RemoteTree.js';
+import { useSidebarWork } from '../factory/sidebar/use-sidebar-work.js';
+import { AccessMark, FactoryChip, KeptMark, OwnerLead } from '../factory/sidebar/FactoryMarks.js';
+import { factoryCategory } from '../factory/sidebar/factory-inbox.js';
+import { factoryTriageItems, keepItem } from '../factory/sidebar/factory-row-actions.js';
+import { type FactoryMark, ME, factoryRowName } from '../factory/sidebar/sidebar-model.js';
 import c from './machines.module.css';
 
 /**
@@ -27,7 +38,7 @@ import c from './machines.module.css';
  */
 export function MachineChip({ machine, offline }: { machine: MachineView; offline?: boolean }) {
   return (
-    <span className={cx(c.rowTag, offline && c.rowTagOff)} title={`On ${machine.name}`} data-machine-chip={shortName(machine.name)}>
+    <span className={cx(c.rowTag, offline && c.rowTagOff)} title={`Runs on ${machine.name}: you drive it from here`} data-machine-chip={shortName(machine.name)}>
       <MachineMark machine={machine} size={13} />
     </span>
   );
@@ -42,14 +53,14 @@ function useOnPage(machine: string, id: string): boolean {
 }
 
 /**
- * A computer's worktree's right-click menu (BLG-795): Open, and Archive… and Delete… as on this
- * Mac's rows, asked and done there with its own screen. Offline, or a chat: Open only.
+ * The right-click menu of a chat or worktree there (BLG-795): Open, and Archive… and Delete… as on
+ * this computer's rows, asked and done there with its own screen. Offline: Open only.
  */
-function remoteItems(t: Tagged<{ readonly id: string; readonly kind: string }>, open: () => void): ActionItem[] {
-  const items: ActionItem[] = [{ label: 'Open', icon: 'chevronRight', onSelect: open }];
+function remoteItems(t: Tagged<{ readonly id: string; readonly kind: string }>, open: () => void, factory?: ActionItem[]): ActionItem[] {
+  const items: ActionItem[] = [{ label: 'Open', icon: 'chevronRight', onSelect: open }, ...(factory ?? [])];
   const client = machineClientOf(t.machine.id);
   const ui = machineUiOf(t.machine.id);
-  if (t.offline || t.item.kind !== 'worktree' || !client || !ui) return items;
+  if (t.offline || !client || !ui) return items;
   const run = (action: 'archive' | 'delete') => () => makeActions(client, ui).run({ type: 'ws', id: t.item.id, action });
   return [
     ...items,
@@ -58,69 +69,173 @@ function remoteItems(t: Tagged<{ readonly id: string; readonly kind: string }>, 
   ];
 }
 
-function RemoteWorkRow({ t, indent }: { t: Tagged<{ readonly id: string; readonly name: string; readonly kind: string }>; indent: number }) {
+/** What sits under a chat's row there, folded or not. */
+export interface RemoteFold {
+  readonly open: boolean;
+  readonly count: number;
+  readonly toggle: () => void;
+}
+
+/** What a row waits on there: as last seen, but nothing live (working, news, needs you) once the computer is offline. */
+export const remoteSignalOf = (t: Tagged<RemoteWorkspace>): Signal => (t.offline ? IDLE_SIGNAL : (t.item.signal ?? IDLE_SIGNAL));
+
+interface RemoteWorkRowProps {
+  readonly t: Tagged<RemoteWorkspace>;
+  readonly indent: number;
+  readonly mark?: FactoryMark | undefined;
+  /** The copy under one of your projects (its name names it, BLG-1680). */
+  readonly inProject?: string | undefined;
+  /** What it waits on, its worktrees counted in (remote-nesting.ts signalWith). */
+  readonly signal: Signal;
+  /** The projects a chat works in, as icons after its name. */
+  readonly worksIn?: readonly string[];
+  readonly fold?: RemoteFold;
+  /** The list's own buttons (the Inbox: Remind Me Later, Settle). */
+  readonly tools?: ReactNode;
+}
+
+/**
+ * A worktree or chat on another computer, drawn like a row of this Mac's (BLG-1434): a lit edge
+ * when it needs you, a count and a bold name for news, Claude's pulse while it works, else its git
+ * dot; then the computer's mark.
+ */
+export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = [], fold, tools }: RemoteWorkRowProps) {
   const actions = useActions();
   const here = useOnPage(t.machine.id, t.item.id);
-  const open = (): void => actions.run({ type: 'view', view: onMachine(t.machine.id, { kind: 'workspace', id: t.item.id, tab: 'chat' }) });
+  const git = t.item.git;
+  const quiet = signal.remindAt ? <LaterMark /> : git ? <DotMark tone={git.tone} /> : null;
+  const said = signal.tip || git?.label;
+  const open = (): void => actions.run({ type: 'view', view: onMachine(t.machine.id, { kind: 'workspace', id: t.item.chat ?? t.item.id, tab: 'chat' }) });
+  const { ui, home } = useBeluga();
+  // Yours there: put it off, settle it or keep it, as on this computer's rows. A worktree a chat works in goes with that chat.
+  const own = (m: FactoryMark): ActionItem[] => (m.person !== ME || t.item.chat ? [] : [...factoryTriageItems(home, t, factoryCategory(t.item.place, signal)), ...keepItem(home, t, m)]);
+  // The factory's settings (BLG-1588); its work is its group under Factories (BLG-1629).
+  const factory = (): ActionItem[] | undefined => mark ? [...own(mark), { label: `${mark.factoryName} Settings…`, icon: 'gear', separate: true, onSelect: () => openFactorySettings(ui, mark.factory) }] : undefined;
+  const icon = mark && mark.person !== ME ? <OwnerLead mark={mark} /> : <Icon name={t.item.kind === 'chat' ? 'chat' : 'branch'} size={13} />;
   return (
-    <ActionsContext items={() => remoteItems(t, open)}>
+    <ActionsContext items={() => remoteItems(t, open, factory())}>
       <Row
         indent={indent}
         selected={here}
-        className={cx(t.offline && c.offlineRow)}
-        aria-label={`${t.item.name} on ${t.machine.name}`}
+        className={cx(t.offline && c.offlineRow, signalClass(signal, here))}
+        aria-label={mark ? factoryRowName(t.item.name, mark, inProject) : `${t.item.name} on ${t.machine.name}`}
         data-machine-row={t.machine.id}
-        icon={<Icon name={t.item.kind === 'chat' ? 'chat' : 'branch'} size={13} />}
-        label={t.item.name}
-        detail={`${t.item.name} · ${whereLine(t)}`}
-        trailing={<MachineChip machine={t.machine} offline={t.offline} />}
+        data-factory-row={mark?.factory}
+        data-signal-row={signal.level}
+        data-kind={t.item.kind}
+        aria-expanded={fold ? fold.open : undefined}
+        icon={fold ? <FoldIcon fold={fold} name={t.item.name}>{icon}</FoldIcon> : icon}
+        onKeyDown={(e) => {
+          // ← folds its worktrees, → shows them, as on this Mac's rows.
+          if (!fold || e.target !== e.currentTarget || e.metaKey || e.ctrlKey) return;
+          if ((e.key === 'ArrowLeft' && fold.open) || (e.key === 'ArrowRight' && !fold.open)) {
+            e.preventDefault();
+            fold.toggle();
+          }
+        }}
+        label={
+          worksIn.length ? (
+            <span className={side.withChips}>
+              <span className={cx(side.chipName, nameClass(signal))}>{t.item.name}</span>
+              <ProjectMarks projects={worksIn.map((name) => ({ name }))} />
+            </span>
+          ) : (
+            <span className={nameClass(signal)}>{t.item.name}</span>
+          )
+        }
+        detail={`${t.item.name}${said ? `: ${said}` : ''} · ${mark ? `${mark.owner === 'You' ? 'Yours' : `${mark.owner}’s`} on ${mark.factoryName}` : whereLine(t)}${worksInWords(worksIn)}`}
+        trailing={
+          <>
+            {tools}
+            {fold && !fold.open ? (
+              <span className={side.agentCount} title={worktrees(fold.count)}>
+                <Icon name="branch" size={11} />
+                {fold.count}
+              </span>
+            ) : null}
+            <SignalMark signal={signal} fallback={quiet} working={t.item.kind === 'worktree' ? 'worktree' : 'claude'} />
+            {mark ? <AccessMark mark={mark} /> : null}
+            {mark ? <KeptMark mark={mark} /> : null}
+            {mark ? <FactoryChip mark={mark} offline={t.offline} /> : <MachineChip machine={t.machine} offline={t.offline} />}
+          </>
+        }
         onClick={open}
       />
     </ActionsContext>
   );
 }
 
-/** A project's worktrees and chats on your computers, under this Mac's project of the same name (`onlyHere`: folded, only the one you're on). */
-export function RemoteWorkRows({ name, indent, onlyHere = false }: { name: string; indent: number; onlyHere?: boolean }) {
-  const sources = useRemoteSources();
+const worktrees = (n: number): string => `${n} worktree${n === 1 ? '' : 's'}`;
+
+/** A row's icon with the arrow that folds what is under it. */
+function FoldIcon({ fold, name, children }: { readonly fold: RemoteFold; readonly name: string; readonly children: ReactNode }) {
+  return (
+    <span className={side.foldIcon}>
+      <button type="button" className={side.agentFold} aria-label={`${fold.open ? 'Fold' : 'Show'} the worktrees of ${name}`} title={`${fold.open ? 'Fold away' : 'Show'} ${worktrees(fold.count)}`} onClick={(e) => (e.stopPropagation(), fold.toggle())}>
+        <Icon name="chevronRight" size={9} className={cx(side.agentDisclosure, fold.open && side.agentDisclosureOpen)} />
+      </button>
+      {children}
+    </span>
+  );
+}
+
+/** A project's worktrees and chats on your computers and factories, under this Mac's project with the same origin, else name (`onlyHere`: folded, only the one you're on). */
+export function RemoteWorkRows({ project, indent, onlyHere = false, chats = false }: { project: LocalProject; indent: number; onlyHere?: boolean; chats?: boolean }) {
+  const { sources, projectSources, marks } = useSidebarWork();
   const here = useApp((st) => {
     const { machine, view } = paneOf(st.view);
     return machine && view.kind === 'workspace' ? `${machine}/${view.id}` : undefined;
   });
-  const rows = useMemo(() => remoteWorkIn(name, sources).filter((t) => !onlyHere || `${t.machine.id}/${t.item.id}` === here), [name, sources, onlyHere, here]);
+  // The chat filter can't read another computer's rows: while it's on, only the one you're in shows.
+  const filter = useChatFilter();
+  const only = onlyHere || filter.on;
+  const { name, origin } = project;
+  const nodes = useMemo(() => {
+    const inList = new Set((chats ? remoteChats(sources) : remoteWorkIn({ name, ...(origin ? { origin } : {}) }, sources)).map(rowKey));
+    const isHere = (r: PlacedRow): boolean => rowKey(r) === here || `${r.machine.id}/${r.item.chat}` === here;
+    // A chat that works in this project from outside it shows here too, with its worktrees in this project.
+    return nestRows(placedRows(projectSources), (r) => inList.has(rowKey(r)) && (!only || isHere(r)), (r) => !chats && inList.has(rowKey(r)));
+  }, [name, origin, chats, sources, projectSources, only, here]);
   return (
     <>
-      {rows.map((t) => (
-        <RemoteWorkRow key={`${t.machine.id}/${t.item.id}`} t={t} indent={indent} />
+      {nodes.map((n) => (
+        <RemoteTree key={rowKey(n.row)} node={n} indent={indent} marks={marks} inProject={chats ? undefined : name} />
       ))}
     </>
   );
 }
 
-/** Your computers' projects this Mac doesn't have: each with its computer, and its worktrees and chats. */
-export function RemoteProjects({ local }: { local: ReadonlySet<string> }) {
-  const sources = useRemoteSources();
-  const projects = useMemo(() => remoteOnlyProjects(local, sources), [local, sources]);
+/** Your computers' and factories' projects this Mac doesn't have: each with its place, and its worktrees and chats. */
+export function RemoteProjects({ local }: { local: readonly LocalProject[] }) {
+  const { sources, projectSources, marks } = useSidebarWork();
+  const projects = useMemo(() => {
+    const rows = placedRows(projectSources);
+    return remoteOnlyProjects(local, sources).map((t) => {
+      const inIt = (r: PlacedRow): boolean => r.machine.id === t.machine.id && r.item.projectId === t.item.id;
+      return { t, nodes: nestRows(rows, inIt, inIt) };
+    });
+  }, [local, sources, projectSources]);
   if (!projects.length) return null;
   return (
     <div role="group" aria-label="On your computers">
-      {projects.map((t) => (
-        <div key={`${t.machine.id}/${t.item.id}`}>
-          <Row
-            className={cx(side.projectRow, t.offline && c.offlineRow)}
-            aria-label={`${t.item.name} on ${t.machine.name}`}
-            icon={<Icon name="folder" size={13} />}
-            label={t.item.name}
-            detail={`${t.item.name} · ${whereLine(t)}`}
-            trailing={<MachineChip machine={t.machine} offline={t.offline} />}
-          />
-          {t.item.workspaces
-            .filter((w) => w.kind !== 'main')
-            .map((w) => (
-              <RemoteWorkRow key={w.id} t={{ ...t, item: w }} indent={2} />
+      {projects.map(({ t, nodes }) => {
+        const first = t.item.workspaces.map((w) => marks.get(`${t.machine.id}/${w.id}`)).find(Boolean);
+        return (
+          <div key={`${t.machine.id}/${t.item.id}`}>
+            <Row
+              className={cx(side.projectRow, t.offline && c.offlineRow)}
+              aria-label={`${t.item.name} on ${first?.factoryName ?? t.machine.name}`}
+              icon={<Icon name="folder" size={13} />}
+              label={t.item.name}
+              detail={`${t.item.name} · ${first ? first.factoryName : whereLine(t)}`}
+              trailing={first ? <FactoryChip mark={first} offline={t.offline} /> : <MachineChip machine={t.machine} offline={t.offline} />}
+            />
+            {nodes.map((n) => (
+              <RemoteTree key={rowKey(n.row)} node={n} indent={2} marks={marks} inProject={t.item.name} />
             ))}
-        </div>
-      ))}
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -1,6 +1,3 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { CODEX_TRUST_TABLE, approvalFor, codexConfinement, originOf } from '../src/agent/runtime/codex/sandbox.js';
 import { gateTool } from '../src/agent/tool-gate.js';
@@ -71,13 +68,6 @@ function fixture(level: TrustLevel | undefined, opts: { selfApproval?: 'ask' | '
 }
 
 describe('MCP Apps shown (appsShown): the runs whose apps you watch', () => {
-  it('is set on a run you sent yourself', async () => {
-    const f = fixture(undefined);
-    f.h.runFor(ME, 'ws:w1', 'work');
-    await waitFor(() => f.inputs.length > 0);
-    expect(f.inputs[0]).toMatchObject({ ownerMcp: true, appsShown: true });
-  });
-
   it('is not set on a Sentinel run: its report is what anyone reads', async () => {
     const f = fixture(undefined);
     f.owned.sentinel.mockReturnValue({ tools: {}, brief: 'watch', inRun: true });
@@ -89,16 +79,6 @@ describe('MCP Apps shown (appsShown): the runs whose apps you watch', () => {
 });
 
 describe('a run an external agent starts', () => {
-  it('counts among its running channels until it stops', async () => {
-    const f = fixture('trusted');
-    expect(f.h.externalRunChannels(EXT)).toEqual([]);
-    await f.started();
-    expect(f.h.externalRunChannels(EXT)).toEqual(['ws:w1']);
-    expect(f.h.externalRunChannels('ext:other')).toEqual([]);
-    f.h.stopExternal(EXT);
-    expect(f.h.externalRunChannels(EXT)).toEqual([]);
-  });
-
   it('at full it is your own run: your scope, secret rule, variables and tools, with the agent named beside it', async () => {
     const f = fixture('full');
     const input = await f.started();
@@ -393,9 +373,10 @@ describe('level ask needs a runtime that asks before each step', () => {
       toast: () => undefined,
       runsAgent: () => true,
       host: { externalLevel: () => level, runExternal: () => 'started', runningIn: () => false, mayRestartExternal: () => true },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => chatAgent, newChat, startWorktree, refresh: async () => undefined, manager: { find: (id: string) => ({ id }), setStartedBy: () => undefined, setAgent: () => undefined, setModel: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => chatAgent, newChat, startWorktree, refresh: async () => undefined, show: () => undefined, manager: { find: (id: string) => ({ id }), setStartedBy: () => undefined, setAgent: () => undefined, setModel: () => undefined } },
     } as unknown as Session;
-    return { control: sessionControl(session), sendChat, newChat, startWorktree };
+    // Ready whatever is installed on the computer that runs the tests.
+    return { control: sessionControl(session, { stateOf: async () => ({ state: 'ready' }) }), sendChat, newChat, startWorktree };
   };
 
   it('refuses launch and send on Codex at ask, and posts and makes nothing', async () => {
@@ -407,13 +388,6 @@ describe('level ask needs a runtime that asks before each step', () => {
     expect(p.sendChat).not.toHaveBeenCalled();
     expect(p.newChat).not.toHaveBeenCalled();
     expect(p.startWorktree).not.toHaveBeenCalled();
-  });
-
-  it.each(['trusted', 'full'] as const)('the same calls run at %s', async (level) => {
-    const p = port(level);
-    await expect(p.control.send({ by, chatId: 'c', message: 'm', mode: 'auto' })).resolves.toMatchObject({ delivery: 'started' });
-    await expect(p.control.launch({ by, projectId: 'p', message: 'm', strategy: 'root', runtime: 'codex' })).resolves.toMatchObject({ chatId: 'n' });
-    expect(p.sendChat).toHaveBeenCalledTimes(2);
   });
 
   it('Claude runs at ask, and a level lowered after a launch counts at the next send', async () => {
@@ -448,16 +422,5 @@ describe('level ask needs a runtime that asks before each step', () => {
     expect(at.runtimes.some((r) => 'confined' in r)).toBe(false);
     const full = (await caps.run({}, grant('full'))) as { runtimes: Array<{ available: boolean }> };
     expect(full.runtimes.every((r) => r.available)).toBe(true);
-  });
-
-  it('beluga_capabilities marks Codex as unavailable at ask', async () => {
-    const reads = { projects: () => [], runtimes: async () => [{ id: 'claude', ready: true, asksEachStep: true, models: [] }, { id: 'codex', ready: true, asksEachStep: false, confined: true, models: [] }] } as unknown as ChatRead;
-    const caps = readTools(reads).find((t) => t.name === 'beluga_capabilities')!;
-    const grant = (level: Grant['level']): Grant => ({ id: 'g', name: 'GrokBot', clientId: 'c', redirectHost: 'h', route: 'local', level, projects: [], chats: { dms: false, groups: false }, createdAt: 0, expiresAt: 1, lastSeen: 0 });
-    const at = (await caps.run({}, grant('ask'))) as { runtimes: Array<{ id: string; available: boolean; why?: string }> };
-    expect(at.runtimes.find((r) => r.id === 'claude')).toMatchObject({ available: true });
-    expect(at.runtimes.find((r) => r.id === 'codex')).toMatchObject({ available: false, why: expect.stringContaining('Claude') });
-    const above = (await caps.run({}, grant('trusted'))) as { runtimes: Array<{ id: string; available: boolean }> };
-    expect(above.runtimes.every((r) => r.available)).toBe(true);
   });
 });

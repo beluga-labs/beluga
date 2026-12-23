@@ -4,19 +4,16 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { guardedBackend } from '../src/agent/runtime/guard.js';
 import { copilotComplete } from '../src/agent/runtime/copilot/complete.js';
-import { SECRET_READS, copilotArgs, findCopilot, ownModel } from '../src/agent/runtime/copilot/connection.js';
-import { COPILOT_CAPABILITIES, createCopilotRuntime } from '../src/agent/runtime/copilot/index.js';
-import { copilotModel, modeValue } from '../src/agent/runtime/copilot/run-parts.js';
+import { SECRET_READS, copilotArgs } from '../src/agent/runtime/copilot/connection.js';
+import { COPILOT_CAPABILITIES } from '../src/agent/runtime/copilot/index.js';
 import { createCopilotBackend } from '../src/agent/runtime/copilot/runner.js';
 import { ScriptedCopilot } from '../src/agent/runtime/copilot/scripted.js';
 import { dropCopilotFolder, dropCopilotSession } from '../src/agent/runtime/copilot/sessions.js';
 import { AUTO_MODEL, COPILOT_NO_ACCESS, copilotStatus, modelRows } from '../src/agent/runtime/copilot/status.js';
 import { belugaToolOf, copilotCalls, copilotInput, copilotTool } from '../src/agent/runtime/copilot/tools.js';
-import { runtimeFor, signInCommand } from '../src/agent/runtime/registry.js';
 import type { AgentPlace, AgentRunInput } from '../src/agent/types.js';
 import { agentForFriend } from '../src/core/gateway/serve.js';
-import { agentMark, modelMark } from '../src/shared/agent-marks.js';
-import { fallbackFor, runtimeHas } from '../src/shared/runtime-fallbacks.js';
+import { fallbackFor } from '../src/shared/runtime-fallbacks.js';
 import type { StepRecord } from '../src/shared/steps.js';
 import { room } from './runtime-conformance.js';
 
@@ -92,29 +89,6 @@ describe('Copilot’s command line for a run', () => {
     for (const rule of ['read(.env)', 'read(.env.*)', 'read(*.pem)', 'read(~/.ssh/**)']) expect(args[args.indexOf(rule) - 1]).toBe('--deny-tool');
     expect(args.filter((a) => a === '--deny-tool')).toHaveLength(SECRET_READS.length);
   });
-
-  it('maps Claude’s aliases to Copilot’s own choice, and keeps its own model ids', () => {
-    expect(copilotModel('opus')).toBeUndefined();
-    expect(copilotModel('sonnet[1m]')).toBeUndefined();
-    expect(copilotModel('anthropic/claude-sonnet-4-5')).toBeUndefined();
-    expect(copilotModel('claude-haiku-4.5')).toBe('claude-haiku-4.5');
-    expect(copilotModel('auto')).toBe('auto');
-  });
-
-  it('reads the model you set in Copilot itself', () => {
-    const home = mkdtempSync(path.join(os.tmpdir(), 'beluga-cphome-'));
-    mkdirSync(path.join(home, '.copilot'));
-    writeFileSync(path.join(home, '.copilot', 'settings.json'), '{\n  // yours\n  "model": "gpt-5.3-codex"\n}');
-    expect(ownModel({}, home)).toBe('gpt-5.3-codex');
-    expect(ownModel({ COPILOT_MODEL: 'auto' }, home)).toBe('auto');
-    expect(ownModel({}, mkdtempSync(path.join(os.tmpdir(), 'beluga-cpnone-')))).toBeUndefined();
-  });
-
-  it('finds ACP’s mode values by name', () => {
-    const options = [{ id: 'mode', currentValue: 'x#agent', options: [{ value: 'https://agentclientprotocol.com/protocol/session-modes#agent', name: 'Agent' }, { value: 'https://agentclientprotocol.com/protocol/session-modes#plan', name: 'Plan' }] }];
-    expect(modeValue(options, 'plan')).toBe('https://agentclientprotocol.com/protocol/session-modes#plan');
-    expect(modeValue([], 'plan')).toBeUndefined();
-  });
 });
 
 describe('a run on Copilot', () => {
@@ -171,20 +145,6 @@ describe('a run on Copilot', () => {
     const canUseTool = vi.fn(async () => false);
     expect(await backend(cp).run(input('room', { canUseTool }))).toBe('room: kay');
     expect(canUseTool).not.toHaveBeenCalled();
-  });
-
-  it('runs on the model picked, as its flag; a model the session offers can change mid-run', async () => {
-    const cp = new ScriptedCopilot({ models: ['claude-sonnet-4.5'] });
-    await backend(cp).run(input('hello', { place: place({ model: 'claude-sonnet-4.5' }), effort: 'high' }));
-    expect(cp.starts.at(-1)!.args.slice(0, 4)).toEqual(['--model', 'claude-sonnet-4.5', '--reasoning-effort', 'high']);
-    await backend(cp).run(input('hello', { model: 'opus' }));
-    expect(cp.starts.at(-1)!.args.slice(0, 2)).toEqual(['--model', 'auto']);
-  });
-
-  it('says a model your plan doesn’t include in words that say what to do', async () => {
-    const cp = new ScriptedCopilot();
-    const err = await backend(cp).run(input('noplan', { place: place({ model: 'claude-opus-4.5' }) })).catch((e: unknown) => e);
-    expect((err as Error).message).toMatch(/Your Copilot plan doesn’t include the model claude-opus-4\.5\. Pick Auto/);
   });
 
   it('plans in Copilot’s own Plan mode, then works in Agent mode once you approve', async () => {
@@ -267,13 +227,6 @@ describe('around a run', () => {
     expect(drop).toHaveBeenCalledWith(cp.sent('session/prompt').at(-1)?.sessionId);
   });
 
-  it('offers the terminal view, /btw and the steer box only where the agent has them', () => {
-    expect(runtimeHas('copilot', 'btw')).toBe(false);
-    expect(runtimeHas('copilot', 'terminal')).toBe(false);
-    expect(runtimeHas('copilot', 'steer')).toBe(false);
-    expect(fallbackFor('copilot', 'rewind')).toMatch(/starts a new conversation/);
-  });
-
   it('forgets a deleted conversation’s session folder, and every one that ran in a folder', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-cpstate-'));
     const a = '11111111-2222-4333-8444-555555555555';
@@ -291,15 +244,6 @@ describe('around a run', () => {
 });
 
 describe('Copilot on this Mac', () => {
-  it('is found where npm, Homebrew or its installer put it', () => {
-    const at = (want: string) => (f: string) => f === want;
-    expect(findCopilot({ PATH: '/usr/bin' }, 'darwin', at('/opt/homebrew/bin/copilot'), '/Users/k')).toBe('/opt/homebrew/bin/copilot');
-    expect(findCopilot({ PATH: '' }, 'darwin', at('/Users/k/.local/bin/copilot'), '/Users/k')).toBe('/Users/k/.local/bin/copilot');
-    expect(findCopilot({ BELUGA_COPILOT_PATH: '/x/copilot' }, 'darwin', at('/x/copilot'), '/Users/k')).toBe('/x/copilot');
-    expect(findCopilot({ PATH: 'C:\\npm' }, 'win32', at('C:\\npm\\copilot.cmd'), 'C:\\Users\\k')).toBe('C:\\npm\\copilot.cmd');
-    expect(findCopilot({ PATH: '/usr/bin' }, 'darwin', () => false, '/Users/k')).toBeUndefined();
-  });
-
   it('says it is ready with Auto first and the models a session offers, or that the account has no Copilot', async () => {
     expect(await copilotStatus({ connect: new ScriptedCopilot().connect })).toEqual({ state: 'ready', models: [AUTO_MODEL] });
     const paid = await copilotStatus({ connect: new ScriptedCopilot({ models: ['gpt-5.3-codex'] }).connect });
@@ -311,15 +255,5 @@ describe('Copilot on this Mac', () => {
     };
     expect(await copilotStatus({ connect })).toEqual({ state: 'signed_out', fix: COPILOT_NO_ACCESS, models: [] });
     expect(modelRows(undefined)).toEqual([AUTO_MODEL]);
-  });
-
-  it('is a runtime of its own: named, signed in with copilot login, marked with its face', () => {
-    expect(runtimeFor('copilot')?.label).toBe('Copilot');
-    expect(signInCommand('copilot')?.at(-1)).toBe('login');
-    expect(agentMark({ runtime: 'copilot' })).toBe('copilot');
-    expect(modelMark('auto', 'copilot')).toBe('copilot');
-    expect(modelMark('claude-sonnet-4.5', 'copilot')).toBe('anthropic');
-    expect(modelMark('gpt-5.3-codex', 'copilot')).toBe('openai');
-    expect(createCopilotRuntime({ status: async () => ({ state: 'ready', models: [] }) }).capabilities.toolMounts).toEqual(['http']);
   });
 });

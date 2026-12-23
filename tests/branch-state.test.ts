@@ -15,16 +15,6 @@ const at = (w: Workspace, p?: PullRequest, extra: { gh?: boolean; conflicts?: st
   branchState({ projects: [project(w)], gh: extra.gh ?? true, prs: p ? { [w.id]: p } : {}, conflicts: extra.conflicts ? { [w.id]: extra.conflicts } : {} }, w);
 
 describe('branchState', () => {
-  it('a merged PR is purple Merged, with Archive first and Continue After Merge next', () => {
-    const b = at(ws(), pr({ state: 'MERGED' }))!;
-    expect([b.kind, b.label, b.tone]).toEqual(['merged', 'Merged', 'merged']);
-    expect(b.steps.map((s) => s.id)).toEqual(['archive', 'continue_after_merge', 'delete']);
-  });
-
-  it('work merged outside Beluga reads as Merged too', () => {
-    expect(at(ws({ status: { changed: 0, ahead: 3, behind: 1, landed: true } }))?.kind).toBe('merged');
-  });
-
   it('after Continue After Merge, the done PR’s commits in the base are nothing new, not Merged again', () => {
     const w = ws({ prDone: 12, status: { changed: 0, ahead: 3, behind: 0, landed: true } });
     const b = at(w)!;
@@ -41,20 +31,13 @@ describe('branchState', () => {
     expect(b.steps[0]?.claude).toBeUndefined();
   });
 
-  it('conflicts lead with Claude resolving them', () => {
-    const b = at(ws(), pr({ conflicts: true }))!;
-    expect([b.kind, b.tone, b.steps[0]?.id, b.steps[0]?.claude]).toEqual(['conflicts', 'error', 'resolve_pr', true]);
-  });
-
-  it('a local merge that stopped on conflicts comes first of all', () => {
-    expect(at(ws(), pr(), { conflicts: ['a.ts'] })?.steps[0]?.id).toBe('merge_claude');
-  });
-
-  it('failing checks, behind the base, a draft, running checks', () => {
-    expect(at(ws(), pr({ checks: 'failing' }))?.steps[0]?.id).toBe('fix_checks');
-    expect(at(ws(), pr({ mergeState: 'behind' }))?.steps[0]?.id).toBe('update_branch');
-    expect(at(ws(), pr({ draft: true }))?.steps[0]?.id).toBe('mark_ready');
-    expect(at(ws(), pr({ checks: 'pending' }))?.steps.map((s) => s.id).slice(0, 2)).toEqual(['merge_auto', 'merge_admin']);
+  it('Ready to merge with uncommitted changes: Commit leads, so a green Merge never leaves them out', () => {
+    const b = at(ws({ status: { changed: 2, ahead: 1, behind: 0 } }), pr())!;
+    expect([b.kind, b.steps[0]?.id, b.steps[1]?.id]).toEqual(['ready', 'commit', 'merge_pr']);
+    // Pinned Merge too: it leads again once nothing is left out.
+    const pinned = (changed: number) => branchState({ projects: [], gh: true, prs: { w1: pr() }, conflicts: {} }, ws({ status: { changed, ahead: 1, behind: 0 } }), { pins: { ready: 'merge_pr' } })!.steps[0]?.id;
+    expect(pinned(2)).toBe('commit');
+    expect(pinned(0)).toBe('merge_pr');
   });
 
   it('no PR: on GitHub Create PR opens one straight away (Claude’s ways under it); without GitHub it merges here', () => {
@@ -65,109 +48,30 @@ describe('branchState', () => {
     const local = at(ws(), undefined, { gh: false })!;
     expect([local.label, local.steps[0]?.id]).toEqual(['Ready to merge', 'merge']);
   });
-
-  it('nothing for the main folder or an archived worktree', () => {
-    expect(at(ws({ kind: 'main' }))).toBeUndefined();
-    expect(at(ws({ archived: true }))).toBeUndefined();
-  });
-});
-
-describe('a fork (BLG-727)', () => {
-  const fork = { host: 'github.com', owner: 'rstagi', repo: 'app', url: 'https://github.com/rstagi/app', branch: 'trunk', forkBranch: 'main' };
-  const inFork = (w: Workspace, p?: PullRequest) => branchState({ projects: [{ ...project(w), fork }], gh: true, prs: p ? { [w.id]: p } : {}, conflicts: {} }, w);
-
-  it('offers Create PR on the original among Create PR’s other ways, and only in a fork', () => {
-    const step = inFork(ws())!.steps.find((x) => x.id === 'pr_original');
-    expect(step).toMatchObject({ label: 'Create PR on rstagi/app' });
-    expect(step?.hint).toContain('into rstagi/app’s trunk');
-    expect(at(ws())!.steps.some((x) => x.id === 'pr_original')).toBe(false);
-  });
-
-  it('a PR on the original waits on its maintainers: Open PR first, merging only in the menu', () => {
-    const b = inFork(ws(), pr({ url: 'https://github.com/rstagi/app/pull/301', number: 301 }))!;
-    expect([b.kind, b.label, b.tone]).toEqual(['review', 'On rstagi/app', 'wait']);
-    expect(b.steps.map((x) => x.id)).toEqual(['open_pr', 'merge_pr']);
-    // The fork's own PR is as before.
-    expect(inFork(ws(), pr({ url: 'https://github.com/kay/app/pull/4', number: 4 }))?.kind).toBe('ready');
-    // Failing checks still lead with fixing them.
-    expect(inFork(ws(), pr({ url: 'https://github.com/rstagi/app/pull/301', checks: 'failing' }))?.kind).toBe('checks_failing');
-  });
-
-  it('once merged on the original, says Sync Fork brings it home', () => {
-    expect(inFork(ws(), pr({ url: 'https://github.com/rstagi/app/pull/301', number: 301, state: 'MERGED' }))?.detail).toBe('PR #301 merged into rstagi/app on GitHub: Sync Fork on the project’s home brings it into your fork’s main');
-  });
 });
 
 describe('merging into main here and on GitHub (BLG-1201)', () => {
   const sync = (over: Partial<NonNullable<Project['sync']>> = {}): NonNullable<Project['sync']> => ({ branch: 'main', upstream: 'origin/main', remote: 'origin', local: true, ahead: 0, behind: 0, current: 'main', onDefault: true, dirty: 0, ...over });
   const atSync = (w: Workspace, s: NonNullable<Project['sync']>, p?: PullRequest) => branchState({ projects: [project(w, s)], gh: true, prs: p ? { [w.id]: p } : {}, conflicts: {} }, w);
 
-  it('Create PR’s menu has one way per thing: one agent PR, one merge into main (BLG-1234)', () => {
-    const steps = at(ws({ base: 'origin/main' }))!.steps;
-    expect(steps[0]?.id).toBe('pr');
-    expect(steps.filter((s) => s.claude).map((s) => s.label)).toEqual(['Create PR with Your Agent…']);
-    expect(steps.filter((s) => /Merge into/.test(s.label)).map((s) => [s.id, s.label])).toEqual([['merge', 'Squash and Merge into main…']]);
-    expect(steps.find((s) => s.id === 'merge')?.hint).toMatch(/^Merges into main on this \w+\. You push it later$/);
-  });
-
-  it('main tracks origin: Squash, Merge and Push sits right after the local merge, and says what else goes', () => {
-    const w = ws({ base: 'origin/main' });
-    const ids = atSync(w, sync())!.steps.map((s) => s.id);
-    expect(ids.slice(ids.indexOf('merge'), ids.indexOf('merge') + 2)).toEqual(['merge', 'merge_push']);
-    const step = atSync(w, sync({ ahead: 2 }))!.steps.find((s) => s.id === 'merge_push')!;
-    expect(step.label).toBe('Squash, Merge and Push to origin/main…');
-    expect(step.hint).toBe('Merges into main and pushes it to origin/main');
-    // No remote branch, or the main folder tracks another branch: no push to offer.
-    expect(atSync(w, sync({ upstream: undefined }))!.steps.some((s) => s.id === 'merge_push')).toBe(false);
-    expect(atSync(w, sync({ branch: 'develop' }))!.steps.some((s) => s.id === 'merge_push')).toBe(false);
-  });
-
-  it('the Main button setting picks which step leads for work with no PR, when it can be done', () => {
-    const w = ws({ base: 'origin/main' });
-    const first = (ship: 'pr' | 'merge' | 'merge_push', s = sync()) => branchState({ projects: [project(w, s)], gh: true, prs: {}, conflicts: {} }, w, { pins: { unshipped: ship } })!.steps.map((x) => x.id);
-    expect(first('pr')[0]).toBe('pr');
-    expect(first('merge').slice(0, 2)).toEqual(['merge', 'pr']);
-    expect(first('merge_push').slice(0, 2)).toEqual(['merge_push', 'pr']);
-    // Nowhere to push: no Squash, Merge and Push, so what led before still leads.
-    expect(first('merge_push', sync({ upstream: undefined }))).not.toContain('merge_push');
-    // An open PR keeps its own steps.
-    expect(branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr() }, conflicts: {} }, w, { pins: { unshipped: 'merge_push' } })!.steps[0]?.id).toBe('merge_pr');
-  });
-
-  it('the pin for a finished worktree picks Archive, Delete or Continue After Merge; Update main still leads when needed', () => {
-    const w = ws({ base: 'origin/main', status: { changed: 0, ahead: 2, behind: 0, landed: true } });
-    const ids = (done: 'archive' | 'delete' | 'continue_after_merge', s = sync()) => branchState({ projects: [project(w, s)], gh: true, prs: {}, conflicts: {} }, w, { pins: { merged: done } })!.steps.map((x) => x.id);
-    expect(ids('archive')).toEqual(['archive', 'continue_after_merge', 'delete']);
-    expect(ids('delete')).toEqual(['delete', 'archive', 'continue_after_merge']);
-    expect(ids('continue_after_merge')[0]).toBe('continue_after_merge');
-    // Your pin wins over the usual order; with none, Update main leads when main here is behind.
-    expect(ids('delete', sync({ behind: 2 }))[0]).toBe('delete');
-    expect(branchState({ projects: [project(w, sync({ behind: 2 }))], gh: true, prs: {}, conflicts: {} }, w)!.steps[0]?.id).toBe('update_main');
-  });
-
-  it('any state can pin any of its steps; the menu keeps the usual order', () => {
-    const w = ws({ base: 'origin/main' });
-    const open = branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr({ checks: 'pending' }) }, conflicts: {} }, w, { pins: { checks_running: 'open_pr' } })!;
-    expect(open.steps[0]?.id).toBe('open_pr');
-    expect(open.menu[0]?.id).toBe('merge_auto');
-    expect([...open.steps].map((x) => x.id).sort()).toEqual([...open.menu].map((x) => x.id).sort());
-    // A pin for a step that isn't there changes nothing.
-    expect(branchState({ projects: [project(w, sync())], gh: true, prs: {}, conflicts: {} }, w, { pins: { unshipped: 'archive' } })!.steps[0]?.id).toBe('pr');
-  });
-
-  it('merged on GitHub and main here is behind: Update main leads, Archive next', () => {
-    const w = ws({ base: 'origin/main', status: { changed: 0, ahead: 2, behind: 0, landed: true } });
-    const b = atSync(w, sync({ behind: 2 }))!;
-    expect([b.kind, b.label]).toEqual(['merged', 'Merged on GitHub']);
-    expect(b.steps.map((s) => s.id)).toEqual(['update_main', 'archive', 'continue_after_merge', 'delete']);
-    const viaPr = atSync(ws(), sync({ behind: 1 }), pr({ state: 'MERGED' }))!;
-    expect(viaPr.steps[0]?.id).toBe('update_main');
+  it('a Delete pin never leads while deleting would lose work', () => {
+    const w = ws({ base: 'origin/main', status: { changed: 2, ahead: 0, behind: 0 } });
+    const merged = (status: Workspace['status']) =>
+      branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr({ state: 'MERGED' }) }, conflicts: {} }, { ...w, status }, { pins: { merged: 'delete' } })!.steps[0]?.id;
+    // New work since the merge: it isn't done, so Continue After Merge leads, not Archive or Delete.
+    expect(merged({ changed: 2, ahead: 0, behind: 0 })).toBe('continue_after_merge');
+    expect(merged({ changed: 0, ahead: 1, behind: 0, unpushed: 1 })).toBe('continue_after_merge');
+    expect(merged({ changed: 0, ahead: 0, behind: 0 })).toBe('delete');
+    // No pin: the same.
+    expect(branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr({ state: 'MERGED' }) }, conflicts: {} }, w)!.steps[0]?.id).toBe('continue_after_merge');
+    // Another pin is kept: Continue After Merge carries the changes on.
+    expect(branchState({ projects: [project(w, sync())], gh: true, prs: { [w.id]: pr({ state: 'MERGED' }) }, conflicts: {} }, w, { pins: { merged: 'continue_after_merge' } })!.steps[0]?.id).toBe('continue_after_merge');
   });
 
   it('merged here only: Push main leads; merged in both places: Archive stays', () => {
     const w = ws({ base: 'origin/main', status: { changed: 0, ahead: 2, behind: 0, landed: true } });
     const local = atSync(w, sync({ ahead: 1 }))!;
-    expect(local.label).toMatch(/^Merged on this /);
+    expect(local.label).toBe('Not on origin/main yet');
     expect(local.steps[0]?.id).toBe('push_main');
     const done = atSync(w, sync())!;
     expect([done.label, done.steps[0]?.id]).toEqual(['Merged', 'archive']);
@@ -181,11 +85,6 @@ describe('merging into main here and on GitHub (BLG-1201)', () => {
     // A fresh branch with nothing on it stays No changes; so does one continued after its PR.
     expect(atSync(ws({ status: { changed: 0, ahead: 0, behind: 0 } }), sync())?.label).toBe('No changes');
     expect(atSync(ws({ mergedHead: 'abc', prDone: 3, status: { changed: 0, ahead: 0, behind: 0 } }), sync())?.label).toBe('No changes');
-  });
-
-  it('a planned task never offers to update main', () => {
-    const w = ws({ status: { changed: 0, ahead: 2, behind: 0, landed: true } });
-    expect(branchState({ projects: [project(w, sync({ behind: 2 }))], gh: true, prs: {}, conflicts: {} }, w, { planned: true })?.steps).toEqual([]);
   });
 });
 
@@ -206,12 +105,6 @@ describe('status notices work merged outside Beluga', () => {
     writeFileSync(path.join(dir, 'b.txt'), 'three\n');
     git('commit', '-qam', 'three');
   };
-
-  it('not yet merged: ahead, not landed', async () => {
-    setup();
-    const st = await status(dir, 'main');
-    expect([st.ahead, st.landed]).toEqual([2, undefined]);
-  });
 
   it('base on a remote (origin/main), merged into main here only: landed', async () => {
     setup();

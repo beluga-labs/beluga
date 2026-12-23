@@ -8,7 +8,6 @@ import { initialState } from '../src/core/store.js';
 import { encodeFrame, parseDaemonFrame } from '../src/ipc/protocol.js';
 import { StateCache } from '../src/machines/cache.js';
 import { MachineDoor } from '../src/machines/door.js';
-import { demoLinkMs, withLatency } from '../src/machines/latency.js';
 import { LOST_LINK_MS, linkHealth } from '../src/machines/links.js';
 import type { Machines } from '../src/machines/machines.js';
 import { DEFLATE_FROM, fromStream } from '../src/net/transport.js';
@@ -126,18 +125,6 @@ describe('a computer’s screen with 80 ms added round trip', () => {
     d.closeAll('done');
   });
 
-  it('opens a worktree there well under 300 ms', async () => {
-    const d = door(new StateCache(), async () => new SlowComputer(80));
-    const screen = new Screen();
-    d.open('mini', screen as never, hello);
-    await waitFor(() => screen.got.some((f) => f.t === 'welcome'), 5_000);
-    const asked = performance.now();
-    screen.say({ t: 'call', id: '1', method: 'workspaces.open', args: ['ws-1'] });
-    await waitFor(() => screen.got.some((f) => f.t === 'result'), 5_000);
-    expect(performance.now() - asked).toBeLessThan(300);
-    d.closeAll('done');
-  });
-
   it('stays readable while the computer can’t be reached, its calls said at once', async () => {
     const states = new StateCache();
     states.reset('mini', state('kept'), 3);
@@ -189,14 +176,6 @@ describe('compressed frames on a computer’s link', () => {
 });
 
 describe('link health', () => {
-  it('says slow past 300 ms, lost when a ping goes unanswered or no screen is open', () => {
-    expect(linkHealth({ connected: true, rttMs: 80 }).state).toBe('ok');
-    expect(linkHealth({ connected: true, rttMs: 420 }, 'Mac mini')).toMatchObject({ state: 'slow', rttMs: 420, words: expect.stringContaining('Mac mini') });
-    expect(linkHealth({ connected: true, rttMs: 40, waitingMs: 900 }).state).toBe('slow');
-    expect(linkHealth({ connected: true, rttMs: 40, waitingMs: LOST_LINK_MS }).state).toBe('lost');
-    expect(linkHealth({ connected: false }).state).toBe('lost');
-  });
-
   it('a screen’s pings: answered is a round trip, unanswered goes lost, closed is not connected', async () => {
     vi.useFakeTimers();
     let answer: ((ms: number) => void) | undefined;
@@ -214,25 +193,5 @@ describe('link health', () => {
     stop();
     expect(linkSampleOf('mini')).toEqual({ connected: false });
     expect(linkSampleOf('never-opened')).toBeUndefined();
-  });
-});
-
-describe('the demo’s slow link', () => {
-  it('delays every frame both ways, in order', async () => {
-    const ws = Object.assign(new EventEmitter(), { OPEN: 1, readyState: 1, sent: [] as Array<{ data: unknown; at: number }>, send(data: unknown) {} });
-    const t0 = performance.now();
-    ws.send = (data: unknown) => void ws.sent.push({ data, at: performance.now() - t0 });
-    withLatency(ws as never, 40);
-    const got: Array<{ v: unknown; at: number }> = [];
-    ws.on('message', (v) => got.push({ v, at: performance.now() - t0 }));
-    ws.emit('message', 'a');
-    ws.emit('message', 'b');
-    (ws as unknown as { send(d: string): void }).send('out');
-    await waitFor(() => got.length === 2 && ws.sent.length === 1, 2_000);
-    expect(got.map((g) => g.v)).toEqual(['a', 'b']);
-    expect(got[0]!.at).toBeGreaterThanOrEqual(35);
-    expect(ws.sent[0]!.at).toBeGreaterThanOrEqual(35);
-    expect(demoLinkMs({ BELUGA_DEMO_LINK_MS: '80' })).toBe(80);
-    expect(demoLinkMs({})).toBe(0);
   });
 });

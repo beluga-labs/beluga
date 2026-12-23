@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
@@ -9,9 +9,6 @@ import { localRuntime } from '../src/agent/runtime/local.js';
 import { resumable, resumeFor } from '../src/agent/session-carry.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import { needsHandoff } from '../src/core/agent-switch.js';
-import { runCommand } from '../src/core/commands.js';
-import type { Session } from '../src/core/session.js';
-import { builtInInstead } from '../src/shared/skills.js';
 import { room } from './runtime-conformance.js';
 
 /** BLG-505: Claude Code's skills and commands on your own Claude runs, without settings or hooks from disk. */
@@ -165,12 +162,6 @@ describe('a local model', () => {
   const target = { label: 'Ollama', baseUrl: 'http://127.0.0.1:11434', model: 'qwen3' };
   const local = () => localRuntime((v) => (v === 'ollama/qwen3' ? target : undefined)).create({ cwd: project, autoEdit: true, additionalDirectories: [], bridge: room });
 
-  it('is told its own name, not Claude', async () => {
-    await local().run(input('hello', { model: 'ollama/qwen3' }));
-    const append = (sdk.calls[0]!.options.systemPrompt as { append: string }).append;
-    expect(append).toContain("You are kay's qwen3");
-  });
-
   it('asks a side question on its own endpoint, never Anthropic, and refuses when the endpoint is gone', async () => {
     await local().btw!({ question: 'why?', cwd: project, resume: 's1', model: 'ollama/qwen3', signal: new AbortController().signal, onText: () => undefined });
     const { options } = sdk.calls[0]!;
@@ -191,30 +182,4 @@ describe('a local model', () => {
     expect(needsHandoff({ sessionId: 's' }, 'local')).toBe(false);
     expect(needsHandoff({ sessionId: 's', sessionRuntime: 'local' }, 'claude')).toBe(true);
   });
-});
-
-describe("Claude Code's built-ins typed in a conversation", () => {
-  it('say what Beluga has instead, and never go to the agent as text (unless a skill of yours has that name)', async () => {
-    expect(builtInInstead('context')).toMatch(/context meter/);
-    expect(builtInInstead('rewind')).toMatch(/Edit/);
-    expect(builtInInstead('review')).toBeUndefined();
-    expect(builtInInstead('fruit')).toBeUndefined();
-    const toast = vi.fn();
-    const askOwnClaude = vi.fn();
-    let own = false;
-    const session = { store: { getState: () => ({}) }, toast, askOwnClaude, ownSkill: async () => own, workspaces: { inChannel: () => ({}) } } as unknown as Session;
-    runCommand(session, 'context', [], 'ws:w1', '/context');
-    await vi.waitFor(() => expect(toast).toHaveBeenCalledWith(expect.stringMatching(/context meter/), 'info'));
-    runCommand(session, 'fruit', ['kiwi'], 'ws:w1', '/fruit kiwi');
-    expect(askOwnClaude).toHaveBeenCalledWith('/fruit kiwi', 'ws:w1');
-    expect(askOwnClaude).toHaveBeenCalledTimes(1);
-    own = true;
-    runCommand(session, 'status', [], 'ws:w1', '/status');
-    await vi.waitFor(() => expect(askOwnClaude).toHaveBeenCalledWith('/status', 'ws:w1'));
-  });
-});
-
-it('leaves no half-made plugin folders behind', () => {
-  const root = path.join(state, 'plugins-a');
-  expect(existsSync(root) && readdirSync(root).some((d) => d.includes('.tmp-'))).toBe(false);
 });

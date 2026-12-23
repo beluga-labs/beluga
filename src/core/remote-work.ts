@@ -9,13 +9,18 @@ import { git } from '../workspaces/git.js';
 import { cannotTake } from '../net/mesh/features.js';
 import { belugaHome } from '../workspaces/store.js';
 import { formatBytes } from '../workspaces/disk.js';
-import { type Requester, downloadFile, fetchBytes, safeFileName, uniquePath } from './downloads.js';
+import { DEFAULT_DOWNLOAD_DIR, type Requester, fetchBytes, safeFileName } from './downloads.js';
+import { TransferRegistry } from './transfer/registry.js';
+import { RoomTransfers } from './transfer/room.js';
+import { userAskedFor } from './transfer/explicit.js';
 import type { NoticeEvent } from './notify.js';
 import { type ShareService, isSecretPath } from './shares.js';
 import { type LogItem, type Store, clean, peerName } from './store.js';
 import { trustOf } from './trust.js';
 import type { NameTask, WorkspaceController } from './workspace-controller.js';
 import type { WorkspaceSharing } from './workspace-sharing.js';
+import { changesetGuid, changesetHere } from '../workspaces/plastic-shelve.js';
+import { branchWithSpace, repOfIdentity, shareableBranch } from '../workspaces/plastic-tasks.js';
 import type { Workspace } from '../workspaces/types.js';
 import type { Intent } from './intents.js';
 import { type HandoffNoteMode, MAX_NOTE_CHARS, continuePrompt, fallbackNote, handoffNotePrompt, noteFile, saveHandoffNote } from './handoff-note.js';
@@ -33,6 +38,8 @@ export interface RemoteWorkDeps {
   readonly sharing: WorkspaceSharing;
   /** Ask the owner (you) to approve something for `peer`. */
   readonly approve: (title: string, detail: string, peer: string) => Promise<boolean>;
+  /** The same ask, telling a request nobody answered in time (`expired`) apart from a no. Unset: approve's answer. */
+  readonly approveOrExpire?: (title: string, detail: string, peer: string) => Promise<'yes' | 'no' | 'expired'>;
   /** Run your Claude with text from someone else; their trust level decides what it may do. */
   readonly runOnBehalf: (from: string, channel: string, prompt: string) => void;
   /** Run your Claude for someone else, in one of your workspaces. */
@@ -52,6 +59,10 @@ export interface RemoteWorkDeps {
   readonly waitMs?: number;
   /** How long "do you have this repository?" waits before a handoff goes ahead anyway (default 8 seconds). */
   readonly checkWaitMs?: number;
+  /** Big files coming and going (BLG-1294): the session's one list. Unset: its own, asking with `approve`. */
+  readonly transfers?: TransferRegistry;
+  /** How long get_peer_file waits for a file before it hands the agent its transfer id (default 1 minute). */
+  readonly agentWaitMs?: number;
 }
 
 type Waiter = { peer: string; resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
@@ -60,7 +71,6 @@ const OUTBOX_TTL_MS = 15 * 60_000;
 const NO_REMOTE = 'This project has no origin remote, so the other computer could not find the same repository';
 /** A handoff's branch waits longer: a friend outside the room may be offline when it's offered (BLG-341). */
 const HANDOFF_TTL_MS = 60 * 60_000;
-const AUTO_ACCEPT_BYTES = 50 * 1024 * 1024;
 const AUTO_ACCEPT_PER_10_MIN = 10;
 
 /** Files waiting to be fetched by someone. Private to you; old ones are swept, yours removed on quit. */
@@ -83,6 +93,8 @@ export async function sweepOutbox(now = Date.now()): Promise<number> {
   let removed = 0;
   for (const name of entries) {
     const dir = path.join(outboxDir(), name);
+    // A file offered with send_file / get_peer_file keeps a day, across restarts (core/transfer/room.ts).
+    if (name.endsWith('.offer.json') || entries.includes(`${name}.offer.json`)) continue;
     const stat = await fs.stat(dir).catch(() => undefined);
     if (stat && now - stat.mtimeMs > OUTBOX_TTL_MS) {
       await fs.rm(dir, { recursive: true, force: true });
@@ -117,17 +129,25 @@ export function handoffProblem(reason: HandoffReason | undefined, error: string 
   const { who, project } = what;
   switch (reason ?? legacyReason(error)) {
     case 'no_repo':
-      return `${who} doesn't have ${project || 'this repository'} on their computer. Ask them to clone ${what.remote || 'it'} and add it to Beluga, then hand it off again`;
+      return `${who} doesn't have ${project || 'this repository'} on their computer. Ask them to ${getIt(what.remote)} and add it to Beluga, then hand it off again`;
     case 'off':
       return `${who} has turned off work from friends (Settings › Workspaces › Friends may start work here)`;
     case 'bad_branch':
       return `${who}'s Beluga didn't accept this branch's name. Rename the branch, then hand it off again`;
     case 'declined':
       return `${who} said no to taking it over`;
+    case 'expired':
+      return `${who} didn't answer in time, so it stays with you. Ask them to look at Beluga, then hand it off again`;
     default:
       return `${who}'s Beluga couldn't set it up${error?.trim() ? `: ${error.trim()}` : ''}`;
   }
 }
+
+/** How someone gets a repository: a git clone, or a Plastic workspace of a Plastic project's (its identity, "plastic:<rep>"). */
+const getIt = (remote: string): string => {
+  const rep = repOfIdentity(remote);
+  return rep ? `make a Plastic workspace of ${rep}` : `clone ${remote || 'it'}`;
+};
 
 /** A branch or ref name that's safe to hand to git (never an option, no traversal). */
 export const safeRef = (name: string): boolean => /^(?!-)[\w][\w./-]{0,199}$/.test(name) && !name.includes('..') && !name.includes('//') && !name.endsWith('/') && !name.endsWith('.lock');
@@ -150,19 +170,32 @@ export class RemoteWork {
   /** Workspaces you asked friends to start, opened as soon as they're shared with you. */
   private readonly opening = new Set<string>();
   /** Handoffs you offered (hid → your workspace and who gets it). */
-  private readonly handoffs = new Map<string, { wsId: string; to: string; project: string; remote: string; share?: string }>();
+  private readonly handoffs = new Map<string, { wsId: string; to: string; project: string; remote: string; share?: string; shelve?: { readonly root: string; readonly id: number } }>();
   /** People your Claude is waiting on: files they send are saved without asking. */
   private readonly expecting = new Map<string, number>();
   private readonly received = new Map<string, number[]>();
   private readonly unsubscribe: () => void;
 
+  readonly transfers: TransferRegistry;
+  readonly files: RoomTransfers;
+
   constructor(private readonly deps: RemoteWorkDeps) {
     this.unsubscribe = deps.store.subscribe(() => this.openRequested());
-    void sweepOutbox();
+    this.transfers =
+      deps.transfers ??
+      new TransferRegistry({
+        store: deps.store,
+        dir: path.join(belugaHome(), 'transfers'),
+        askUser: (_info, title, detail, peer) => deps.approve(title, detail, peer).then((ok) => (ok ? 'yes' : 'no')),
+      });
+    this.files = new RoomTransfers({ selfId: deps.selfId, send: deps.send, request: deps.request, shares: deps.shares, transfers: this.transfers, name: (id) => this.name(id), outbox: outboxDir() });
+    void sweepOutbox().then(() => this.files.start());
   }
 
   stop(): void {
     this.unsubscribe();
+    // What's coming stays on disk, to carry on at the next start.
+    this.transfers.stop();
     for (const w of this.waiters.values()) {
       clearTimeout(w.timer);
       w.reject(new Error('Session closed'));
@@ -243,38 +276,35 @@ export class RemoteWork {
     return this.deps.approve(title, detail, from);
   }
 
+  /** As allowed(), telling a request nobody answered in time apart from a no. */
+  private async allowedOrExpired(from: string, title: string, detail: string): Promise<'yes' | 'no' | 'expired'> {
+    const level = trustOf(this.state, from);
+    if (level === 'blocked') return 'no';
+    if (level === 'full') return 'yes';
+    if (this.deps.approveOrExpire) return this.deps.approveOrExpire(title, detail, from);
+    return (await this.deps.approve(title, detail, from)) ? 'yes' : 'no';
+  }
+
   // ------------------------------------------------------------ outbox
 
-  /** Copy one file into a private, one-person share (so nothing else in its folder is exposed). */
-  private async offerFile(abs: string, to: string): Promise<{ share: string; path: string; name: string; size: number }> {
+  /** Copy one file into a private, one-person share (so nothing else in its folder is exposed). Any size (BLG-1294). */
+  private async offerFile(abs: string, to: string, conversation?: string): Promise<{ share: string; path: string; name: string; size: number; sha256: string; transferId: string }> {
     const real = await fs.realpath(abs).catch(() => abs);
     if (isSecretPath(abs) || isSecretPath(real)) throw new Error('That file holds secrets, so Beluga never sends it');
     const stat = await fs.stat(real).catch(() => undefined);
     if (!stat?.isFile()) throw new Error(`${abs} is not a file`);
-    if (stat.size > MAX_DOWNLOAD_BYTES) throw new Error(`${path.basename(abs)} is larger than ${formatBytes(MAX_DOWNLOAD_BYTES)}`);
-    const id = randomUUID().slice(0, 12);
-    const dir = path.join(outboxDir(), id);
-    const name = safeFileName(path.basename(abs));
-    await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-    mine.add(dir);
-    await fs.copyFile(real, path.join(dir, name));
-    await fs.chmod(path.join(dir, name), 0o600);
-    const share = `out-${id}`;
-    this.deps.shares.upsert({ name: share, root: dir, writable: false, private: true, allowed: [to] });
-    setTimeout(() => {
-      this.deps.shares.remove(share);
-      void fs.rm(dir, { recursive: true, force: true });
-    }, OUTBOX_TTL_MS).unref?.();
-    return { share, path: name, name, size: stat.size };
+    return this.files.offer(real, to, stat.size, conversation);
   }
 
   // --------------------------------------------------------- files: ask for one
 
   /**
    * Get a file from anywhere on a friend's computer (they approve unless they fully trust you).
-   * Saved to `saveTo` (a folder) or ~/Downloads/Beluga/<friend>/. Returns where it was saved.
+   * Saved to `saveTo` (a folder) or ~/Downloads/Beluga/<friend>/. Any size: a big one asks you first
+   * (unless your own message there asked for it, below 2 GB), and resumes after a drop.
+   * → the transfer's id, and where it lands once it's all there.
    */
-  async getFile(peerId: string, remotePath: string, saveTo?: string, why = ''): Promise<string> {
+  async startGetFile(peerId: string, remotePath: string, saveTo?: string, why = '', conversation?: string): Promise<{ id: string; done: Promise<string> }> {
     const reqId = randomUUID();
     const answer = this.wait<BodyOf<'file_request_result'>>(reqId, peerId);
     if (!this.deps.send({ kind: 'file_request', reqId, path: remotePath, why: why.slice(0, 500) }, { to: peerId })) {
@@ -284,14 +314,29 @@ export class RemoteWork {
     const res = await answer;
     if (!res.ok || !res.share || !res.path) throw new Error(res.error ?? 'They declined');
     const from = this.name(peerId);
-    if (!saveTo) return downloadFile({ owner: peerId, share: res.share, path: res.path }, from, this.deps.request, this.deps.store, this.deps.downloadDir);
-    const bytes = await fetchBytes({ owner: peerId, share: res.share, path: res.path }, this.deps.request, MAX_DOWNLOAD_BYTES);
-    const dir = expandPath(saveTo);
-    await fs.mkdir(dir, { recursive: true });
-    const target = await uniquePath(dir, safeFileName(res.name ?? res.path));
-    await fs.writeFile(target, bytes);
-    this.deps.toast(`Saved ${path.basename(target)} from ${from}`, 'success');
-    return target;
+    const name = safeFileName(res.name ?? res.path);
+    const dir = saveTo ? expandPath(saveTo) : path.join(this.deps.downloadDir ?? DEFAULT_DOWNLOAD_DIR, safeFileName(from));
+    const explicitAsk = userAskedFor(this.deps.store.getState().log, conversation, this.deps.selfId(), name);
+    const pulled = this.files.pull({ from: peerId, share: res.share, path: res.path, name, size: res.size ?? 0, ...(res.sha256 ? { sha256: res.sha256 } : {}), kind: 'get_peer_file', explicitAsk, dir, ...(conversation ? { conversation } : {}) });
+    const done = pulled.done.then((target) => {
+      this.deps.toast(`Saved ${path.basename(target)} from ${from}`, 'success');
+      return target;
+    });
+    done.catch(() => undefined);
+    return { id: pulled.id, done };
+  }
+
+  /** get_file's room twin, waited for to the end. → where it was saved. */
+  async getFile(peerId: string, remotePath: string, saveTo?: string, why = '', conversation?: string): Promise<string> {
+    return (await this.startGetFile(peerId, remotePath, saveTo, why, conversation)).done;
+  }
+
+  /** For an agent: waits a while, then hands back the transfer id to wait_for (a big file takes time, or waits for your yes). */
+  async getFileForAgent(peerId: string, remotePath: string, saveTo?: string, why = '', conversation?: string): Promise<string> {
+    const { id, done } = await this.startGetFile(peerId, remotePath, saveTo, why, conversation);
+    const outcome = await this.transfers.wait(id, this.deps.agentWaitMs ?? 60_000);
+    if (!outcome) return this.transfers.describe(id);
+    return `Saved to ${await done}`;
   }
 
   async onFileRequest(from: string, body: BodyOf<'file_request'>): Promise<void> {
@@ -316,7 +361,7 @@ export class RemoteWork {
     const stat = await fs.stat(abs).catch(() => undefined);
     if (!stat?.isFile()) return void reply({ ok: false, error: `There is no file at ${body.path}` });
     const who = this.name(from);
-    const offer = await this.offerFile(abs, from);
+    const { transferId: _id, ...offer } = await this.offerFile(abs, from);
     reply({ ok: true, ...offer });
     this.deps.toast(`Sending ${offer.name} to ${who}`, 'success');
   }
@@ -327,29 +372,36 @@ export class RemoteWork {
 
   // ---------------------------------------------------------- files: send one
 
-  /** Send a file from this computer to someone (they save it; automatically if they trust you). */
-  async sendFile(peerId: string, localPath: string, note = ''): Promise<string> {
+  /** Send a file from this computer to someone (they save it; automatically if they trust you and it isn't big). */
+  async sendFile(peerId: string, localPath: string, note = '', conversation?: string): Promise<string> {
     const trimmed = localPath.trim();
     if (!path.isAbsolute(trimmed) && !/^~[\\/]/.test(trimmed)) throw new Error(process.platform === 'win32' ? 'Use a full path (C:\\… or ~\\…)' : 'Use a full path (/… or ~/…)');
-    const offer = await this.offerFile(expandPath(trimmed), peerId);
-    if (!this.deps.send({ kind: 'file_offer', fid: randomUUID(), ...offer, note: note.slice(0, 1000) }, { to: peerId })) throw new Error('Not connected');
-    return `Offered ${offer.name} (${formatBytes(offer.size)}) to ${this.name(peerId)}. It downloads on their side.`;
+    const { transferId, ...offer } = await this.offerFile(expandPath(trimmed), peerId, conversation);
+    if (!this.deps.send({ kind: 'file_offer', fid: randomUUID(), ...offer, note: note.slice(0, 1000) }, { to: peerId })) {
+      this.transfers.cancel(transferId);
+      throw new Error('Not connected');
+    }
+    return `Offered ${offer.name} (${formatBytes(offer.size)}) to ${this.name(peerId)}, as transfer ${transferId}. It downloads on their side (a big one waits for their yes). Call wait_for with "${transferId}" to know when they have it, or cancel it.`;
   }
 
   async onFileOffer(from: string, body: BodyOf<'file_offer'>): Promise<void> {
     const who = this.name(from);
     const level = trustOf(this.state, from);
     if (level === 'blocked') return;
-    // Saved without asking only from people you trust (or are working with), and not too much at once.
-    const auto = (level === 'trusted' || level === 'full' || this.expected(from)) && body.size <= AUTO_ACCEPT_BYTES && this.withinQuota(from);
-    const ok = auto || (await this.deps.approve(`${this.who(from)} sends you a file`, `${clean(body.name)} (${formatBytes(body.size)})${body.note ? `\n${clean(body.note)}` : ''}`, from));
-    if (!ok) return;
+    // From people you trust (or are working with), up to the usual size, it just comes; anything else asks you.
+    const trusted = (level === 'trusted' || level === 'full' || this.expected(from)) && this.withinQuota(from);
+    const pulled = this.files.pull({ from, share: body.share, path: body.path, name: safeFileName(body.name), size: body.size, ...(body.sha256 ? { sha256: body.sha256 } : {}), kind: 'send_file', alwaysAsk: !trusted, dir: path.join(this.deps.downloadDir ?? DEFAULT_DOWNLOAD_DIR, safeFileName(who)) });
     try {
-      const saved = await downloadFile({ owner: from, share: body.share, path: body.path }, who, this.deps.request, this.deps.store, this.deps.downloadDir);
+      const saved = await pulled.done;
       this.deps.notify({ kind: 'people', title: `${who} sent you ${path.basename(saved)}`, body: tilde(saved) });
     } catch (err) {
-      this.deps.toast(`Couldn't get ${clean(body.name)} from ${who}: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      const text = err instanceof Error ? err.message : String(err);
+      if (!/^Declined/.test(text)) this.deps.toast(`Couldn't get ${clean(body.name)} from ${who}: ${text}`, 'error');
     }
+  }
+
+  onFileCancel(from: string, body: BodyOf<'file_cancel'>): void {
+    this.files.onCancel(from, body);
   }
 
   // ----------------------------------------------- worktrees on a friend's computer
@@ -405,7 +457,7 @@ export class RemoteWork {
     const ok = await this.allowed(from, `${this.who(from)} wants to start a worktree in ${project.name} on your computer`, `${clean(body.task)}\n\n${this.yours(true)} does it on this computer, with what ${who} is allowed to do here. You can follow along and stop it any time.`);
     if (!ok) return void reply(false, { error: 'declined' });
     const name = await this.deps.nameTask(body.task, ctl.worktreeNameRule(project.id), project.id);
-    const ws = await ctl.newWorktree(project.id, name);
+    const ws = await ctl.newWorktree(project.id, name, { quiet: true });
     if (!ws) return void reply(false, { error: "the worktree couldn't be created" });
     this.deps.sharing.invite(ws.id, from, 'contribute');
     reply(true, { wsId: ws.id });
@@ -425,61 +477,75 @@ export class RemoteWork {
     const ctl = this.deps.controller;
     const ws = ctl?.manager.find(wsId);
     const to = this.name(peerId);
-    if (!ctl || !ws || ws.kind !== 'worktree' || !ws.branch) {
-      this.deps.toast('Only worktrees can be handed off', 'warn');
-      return false;
-    }
-    const why = this.cannotHandOff(peerId);
-    if (why) {
-      this.deps.toast(why, 'warn');
-      return false;
-    }
-    const remote = await ctl.manager.remoteOf(ws.projectId);
-    if (!remote) {
-      this.deps.toast(NO_REMOTE, 'warn');
-      return false;
-    }
     const channel = `ws:${wsId}`;
+    // The desktop draws no toasts: a refusal is said in the task's chat (the toast stays for the phone and CLI).
+    const refuse = (problem: string, level: 'warn' | 'error' = 'warn'): false => {
+      this.deps.store.dispatch({ type: 'system', text: `Not handed off: ${problem.replace(/[.:]?$/, '.')}`, channel, level });
+      this.deps.toast(problem, level);
+      return false;
+    };
+    // A Plastic task with no branch of its own (pending changes, Straight to P): its pending work goes as a shelve.
+    const shelved = Boolean(ws?.plasticTask && !ws.branch && ws.base);
+    if (!ctl || !ws || ws.kind !== 'worktree' || (!ws.branch && !shelved)) return refuse('Only worktrees can be handed off');
+    const on = ws.branch ?? ws.base!;
+    const why = this.cannotHandOff(peerId) ?? (ws.plasticTask && !shareableBranch(on) ? branchWithSpace(on) : undefined);
+    if (why) return refuse(why);
+    const remote = await ctl.manager.remoteOf(ws.projectId);
+    if (!remote) return refuse(NO_REMOTE);
     const project = ctl.manager.list.find((p) => p.id === ws.projectId);
     // Before a note is written or anything is committed or sent: can they take it at all (BLG-614)?
     const checked = await this.checkHandoff(peerId, remote);
     if (checked && !checked.ok) {
-      const problem = handoffProblem(checked.reason, undefined, { who: to, project: project?.name ?? '', remote });
-      this.deps.store.dispatch({ type: 'system', text: `Not handed off: ${problem}.`, channel, level: 'warn' });
-      this.deps.toast(problem, 'warn');
-      return false;
+      return refuse(handoffProblem(checked.reason, undefined, { who: to, project: project?.name ?? '', remote }));
     }
     ctl.open(wsId);
     const note = await this.writeNote(ws, to, 'takeover');
-    try {
-      await ctl.manager.commitAll(wsId, `WIP: hand off to ${to}`);
+    let pending: BodyOf<'ws_handoff'>['pending'];
+    let shelve: { root: string; id: number } | undefined;
+    if (shelved) {
+      // Nothing is checked in or undone: only the task's own files are shelved, and its folder stays as it is.
+      try {
+        const s = await ctl.manager.shelveTask(wsId, `${ws.name} handed to ${to}`);
+        if (s.id !== undefined) shelve = { root: s.root, id: s.id };
+        pending = { on, cs: s.cs, ...(s.guid ? { guid: s.guid } : {}), ...(s.id !== undefined ? { shelve: s.id } : {}), ...(ws.landOnBase ? { straight: true as const } : {}), files: [...s.files], left: [...s.left] };
+      } catch (err) {
+        return refuse(err instanceof Error ? err.message : String(err), 'error');
+      }
+    } else try {
+      // A Plastic task's work in progress is checked in to its branch: they take it from the server, no bundle.
+      await ctl.manager.commitAll(wsId, ws.plasticTask ? `Work in progress: hand off to ${to}` : `WIP: hand off to ${to}`);
     } catch (err) {
       // A hook or signing setup refused: hand over what's committed, and say so.
-      this.deps.toast(`Couldn't commit the uncommitted changes (${err instanceof Error ? err.message.split('\n')[0] : String(err)}). Only committed work goes to ${to}`, 'warn');
+      const text = `Couldn't ${ws.plasticTask ? 'check in the changes' : 'commit the uncommitted changes'} (${err instanceof Error ? err.message.split('\n')[0] : String(err)}). Only ${ws.plasticTask ? 'checked-in' : 'committed'} work goes to ${to}`;
+      this.deps.store.dispatch({ type: 'system', text, channel, level: 'warn' });
+      this.deps.toast(text, 'warn');
     }
     const fresh = ctl.manager.find(wsId) ?? ws;
     const hid = randomUUID();
     let bundle: { share: string; path: string; size: number } | undefined;
-    if ((fresh.status?.ahead ?? 0) > 0 || (await this.hasCommits(fresh))) {
+    if (!fresh.plasticTask && ((fresh.status?.ahead ?? 0) > 0 || (await this.hasCommits(fresh)))) {
       try {
         bundle = await this.makeBundle(fresh, hid, peerId);
       } catch (err) {
-        this.deps.toast(`Couldn't pack the branch: ${err instanceof Error ? err.message : String(err)}`, 'error');
-        return false;
+        return refuse(`Couldn't pack the branch: ${err instanceof Error ? err.message : String(err)}`, 'error');
       }
     }
     const history = this.state.log
       .filter((l) => l.channel === channel && (l.type === 'chat' || (l.type === 'agent' && l.status === 'done')))
       .slice(-60)
       .map((l) => (l.type === 'chat' ? { from: l.name, text: l.text.slice(0, 8000), ts: l.ts, byAgent: l.byAgent } : { from: l.type === 'agent' ? agentLabel(l.agent, l.ownerName, false) : '', text: l.type === 'agent' ? l.text.slice(0, 8000) : '', ts: l.ts, byAgent: true }));
-    this.handoffs.set(hid, { wsId, to: peerId, project: project?.name ?? '', remote, share: bundle?.share });
+    this.handoffs.set(hid, { wsId, to: peerId, project: project?.name ?? '', remote, share: bundle?.share, ...(shelve ? { shelve } : {}) });
+    // Not answered in time: the shelve goes (a late yes then fails to apply it, and the task stays here).
+    if (shelve) setTimeout(() => this.handoffs.has(hid) && void ctl.manager.dropShelve(shelve.root, shelve.id), HANDOFF_TTL_MS).unref?.();
+    const baseGuid = ws.plasticTask ? await changesetGuid(ctl.manager.cm, ws.path, ws.plasticTask.baseCs) : undefined;
     const sent = this.deps.send(
-      { kind: 'ws_handoff', hid, ws: { name: wsWireName(ws.name), project: project?.name ?? '', branch: ws.branch, base: ws.base ?? project?.base ?? 'origin/main' }, remote, note: note.slice(0, MAX_NOTE_CHARS), history, ...(bundle ? { bundle } : {}) },
+      { kind: 'ws_handoff', hid, ws: { name: wsWireName(ws.name), project: project?.name ?? '', branch: pending ? '' : on, base: ws.base ?? project?.base ?? 'origin/main', ...(ws.plasticTask ? { baseCs: ws.plasticTask.baseCs } : {}), ...(baseGuid ? { baseGuid } : {}) }, remote, note: note.slice(0, MAX_NOTE_CHARS), history, ...(bundle ? { bundle } : {}), ...(pending ? { pending } : {}) },
       { to: peerId },
     );
     if (!sent) {
-      this.deps.toast('Not connected', 'error');
-      return false;
+      this.handoffs.delete(hid);
+      if (shelve) await ctl.manager.dropShelve(shelve.root, shelve.id);
+      return refuse(`${to} isn’t connected`, 'error');
     }
     this.deps.store.dispatch({ type: 'system', text: `Offered ${ws.name} to ${to}. Waiting for them to accept…`, channel });
     return true;
@@ -525,8 +591,9 @@ export class RemoteWork {
   async canHandOff(wsId: string, peerId: string): Promise<{ ok: boolean; why?: string }> {
     const ctl = this.deps.controller;
     const ws = ctl?.manager.find(wsId);
-    if (!ctl || !ws || ws.kind !== 'worktree' || !ws.branch) return { ok: false, why: 'Only worktrees can be handed off' };
-    const why = this.cannotHandOff(peerId);
+    if (!ctl || !ws || ws.kind !== 'worktree' || (!ws.branch && !(ws.plasticTask && ws.base))) return { ok: false, why: 'Only worktrees can be handed off' };
+    const on = ws.branch ?? ws.base!;
+    const why = this.cannotHandOff(peerId) ?? (ws.plasticTask && !shareableBranch(on) ? branchWithSpace(on) : undefined);
     if (why) return { ok: false, why };
     const remote = await ctl.manager.remoteOf(ws.projectId);
     if (!remote) return { ok: false, why: NO_REMOTE };
@@ -605,26 +672,33 @@ export class RemoteWork {
     const ctl = this.deps.controller;
     const who = this.name(from);
     if (!ctl || this.state.prefs.friendWorktrees === 'off') return void reply(false, 'off', 'they turned off work from friends');
-    if (!safeRef(body.ws.branch) || !safeRef(body.ws.base) || !/^[\w-]{1,64}$/.test(body.hid)) return void reply(false, 'bad_branch', 'that branch name is not allowed');
+    // A Plastic project's branch ("/main/beluga-x"): no git touches it, it only goes to cm.
+    const plastic = repOfIdentity(body.remote) !== undefined;
+    const okRef = plastic ? shareableBranch : safeRef;
+    // A Plastic task's pending work (a shelve) is on the branch it works on: there is no branch of its own.
+    const pending = plastic ? body.pending : undefined;
+    if (!okRef(pending?.on ?? body.ws.branch) || !okRef(body.ws.base) || !/^[\w-]{1,64}$/.test(body.hid)) return void reply(false, 'bad_branch', 'that branch name is not allowed');
     // Without the repository there's nothing to approve: say so, to you and to them, before asking.
     const project = await ctl.manager.projectForRemote(body.remote);
     if (!project) {
       const what = clean(body.ws.project) || 'that repository';
-      this.deps.notify({ kind: 'people', title: `${who} wanted to hand you ${clean(body.ws.name)}`, body: `You don't have ${what} here. Clone ${clean(body.remote)} and add it to Beluga, then ask ${who} to hand it off again` });
-      this.deps.toast(`${who} wanted to hand you ${clean(body.ws.name)}, but you don't have ${what} here. Clone ${clean(body.remote)}, then ask them again`, 'warn');
+      const howTo = getIt(clean(body.remote));
+      this.deps.notify({ kind: 'people', title: `${who} wanted to hand you ${clean(body.ws.name)}`, body: `You don't have ${what} here. ${howTo[0]!.toUpperCase()}${howTo.slice(1)} and add it to Beluga, then ask ${who} to hand it off again` });
+      this.deps.toast(`${who} wanted to hand you ${clean(body.ws.name)}, but you don't have ${what} here. ${howTo[0]!.toUpperCase()}${howTo.slice(1)}, then ask them again`, 'warn');
       return void reply(false, 'no_repo', `${this.state.self?.name ?? 'they'} don't have that repository cloned`);
     }
     const note = clean(body.note);
-    const ok = await this.allowed(
+    const ok = await this.allowedOrExpired(
       from,
       `${this.who(from)} wants to hand ${clean(body.ws.name)} (${clean(body.ws.project)}) over to you`,
-      `You get their branch, the chat so far and this handoff note, in a new worktree. ${this.yours(true)} continues it, with what ${who} is allowed to do here.\n\n${note.slice(0, 3000)}${note.length > 3000 ? `\n… (${note.length - 3000} more characters)` : ''}`,
+      `You get ${pending ? `their pending changes on ${pending.on}` : 'their branch'}, the chat so far and this handoff note, in a new ${pending ? 'task' : 'worktree'}. ${this.yours(true)} continues it, with what ${who} is allowed to do here.\n\n${note.slice(0, 3000)}${note.length > 3000 ? `\n… (${note.length - 3000} more characters)` : ''}`,
     );
-    if (!ok) return void reply(false, 'declined', 'declined');
+    if (ok !== 'yes') return void reply(false, ok === 'expired' ? 'expired' : 'declined', ok === 'expired' ? 'nobody answered' : 'declined');
     let branch: string | undefined;
     try {
-      branch = await ctl.manager.freeBranchName(project.root, body.ws.name);
-      if (body.bundle) {
+      // A Plastic task's branch is on the server, nothing to fetch: the folder made here takes it over (theirs is archived once they hear back).
+      branch = plastic ? (pending?.on ?? body.ws.branch) : await ctl.manager.freeBranchName(project.root, body.ws.name);
+      if (!plastic && body.bundle) {
         const bytes = await fetchBytes({ owner: from, share: body.bundle.share, path: body.bundle.path }, this.deps.request, MAX_DOWNLOAD_BYTES);
         const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'beluga-handoff-'));
         const tmp = path.join(tmpDir, 'branch.bundle');
@@ -634,17 +708,23 @@ export class RemoteWork {
         } finally {
           await fs.rm(tmpDir, { recursive: true, force: true });
         }
-      } else {
+      } else if (!plastic) {
         await git(project.root, ['branch', '--no-track', branch, body.ws.base]);
       }
       // Their branch is their code: your .env files and the setup script only come in if you fully trust them.
       const full = trustOf(this.state, from) === 'full';
-      const ws = await ctl.manager.createWorktreeOn(project.id, body.ws.name, branch, { handedFrom: who }, { copyEnv: full });
+      // Changesets by GUID first: a replicated server numbers them its own way.
+      const here = (cs: number, guid?: string): Promise<number> => changesetHere(ctl.manager.cm, project.root, { cs, guid });
+      const ws = pending
+        ? await ctl.manager.takePendingTask(project.id, body.ws.name, { base: pending.on, cs: await here(pending.cs, pending.guid), files: pending.files, ...(pending.shelve !== undefined ? { shelve: pending.shelve } : {}), ...(pending.straight ? { straight: true } : {}) }, { handedFrom: who }, full)
+        : await ctl.manager.createWorktreeOn(project.id, body.ws.name, branch, { handedFrom: who }, { copyEnv: full, ...(body.ws.baseCs !== undefined ? { baseCs: await here(body.ws.baseCs, body.ws.baseGuid) } : {}) });
       const channel = `ws:${ws.id}`;
       const now = Date.now();
+      const left = pending?.left.map(clean).filter(Boolean) ?? [];
       const items: LogItem[] = [
         ...body.history.map((h, i): LogItem => ({ id: `ho-${body.hid}-${i}`, type: 'system', channel, text: `(from ${who}'s chat) ${clean(h.from)}: ${clean(h.text)}`, ts: h.ts, level: 'info' })),
-        { id: `ho-${body.hid}-note`, type: 'system', channel, text: `Handed over by ${who}. Their note:\n${note}`, ts: now, level: 'info' },
+        { id: `ho-${body.hid}-note`, type: 'system', channel, text: `Handed over by ${who}${pending ? `, with their pending changes on ${pending.on} (nothing checked in)` : ''}. Their note:\n${note}`, ts: now, level: 'info' },
+        ...(left.length ? [{ id: `ho-${body.hid}-left`, type: 'system' as const, channel, text: `Stayed with ${who}: ${left.slice(0, 5).join(', ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''} (secrets and Beluga’s own files don’t travel). Ask them for what you need.`, ts: now, level: 'info' as const }] : []),
         ...(full ? [] : [{ id: `ho-${body.hid}-setup`, type: 'system' as const, channel, text: `Setup didn't run and your .env files weren't copied, because this branch came from ${who}. Look it over, then use Terminal → Run setup.`, ts: now, level: 'warn' as const }]),
       ];
       ctl.manager.saveHistory(ws.id, items);
@@ -661,8 +741,9 @@ export class RemoteWork {
       this.deps.notify({ kind: 'people', title: `You took over ${ws.name} from ${who}`, body: `${this.yours(true)} is picking it up`, channel });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      // Don't leave a half-made branch behind.
-      if (branch && !ctl.manager.list.some((p) => p.workspaces.some((w) => w.branch === branch))) await git(project.root, ['branch', '-D', branch]).catch(() => undefined);
+      // Don't leave a half-made branch behind (a Plastic one is theirs: never touched).
+      if (branch && !plastic && !ctl.manager.list.some((p) => p.workspaces.some((w) => w.branch === branch))) await git(project.root, ['branch', '-D', branch]).catch(() => undefined);
+      this.deps.notify({ kind: 'people', title: `Couldn't take over ${clean(body.ws.name)} from ${who}`, body: message.slice(0, 400) });
       this.deps.toast(`Couldn't take over ${clean(body.ws.name)}: ${message}`, 'error');
       reply(false, 'failed', message.slice(0, 400));
     }
@@ -674,6 +755,8 @@ export class RemoteWork {
     this.handoffs.delete(body.hid);
     const who = this.name(from);
     const channel = `ws:${offer.wsId}`;
+    // Applied there, or it couldn't be: the shelve of its pending work goes either way.
+    if (offer.shelve) void this.deps.controller?.manager.dropShelve(offer.shelve.root, offer.shelve.id);
     if (!body.ok) {
       const problem = handoffProblem(body.reason, clean(body.error ?? ''), { who, project: offer.project, remote: offer.remote });
       this.deps.store.dispatch({ type: 'system', text: `Not handed off: ${problem}.`, channel, level: 'warn' });
@@ -681,9 +764,20 @@ export class RemoteWork {
       if (offer.share) this.deps.shares.remove(offer.share);
       return;
     }
-    this.deps.controller?.manager.markHandedOff(offer.wsId, who);
-    void this.deps.controller?.refresh();
-    this.deps.store.dispatch({ type: 'system', text: `${who} took this over. Their agent continues on their computer; it's in Projects so you can follow along. Archive this one when you like.`, channel });
+    const ctl = this.deps.controller;
+    ctl?.manager.markHandedOff(offer.wsId, who);
+    // A Plastic task: its branch is theirs now, and only one folder may check in there (cm refuses a folder that's behind).
+    const mine = ctl?.manager.find(offer.wsId);
+    if (mine?.plasticTask) {
+      // When it can't go (something changed since the check-in), the archive says why and it stays.
+      void ctl!.archive(offer.wsId, false, { quiet: true });
+      const how = mine.branch ? 'on its Plastic branch' : 'with its pending changes';
+      const kept = mine.path === mine.projectRoot ? ' What it changed stays pending in your main folder.' : '';
+      this.deps.store.dispatch({ type: 'system', text: `${who} took this over ${how}. Their agent continues on their computer, so this ${mine.branch ? 'folder' : 'task'} is archived here; it's in Projects so you can follow along.${kept}`, channel });
+    } else {
+      void ctl?.refresh();
+      this.deps.store.dispatch({ type: 'system', text: `${who} took this over. Their agent continues on their computer; it's in Projects so you can follow along. Archive this one when you like.`, channel });
+    }
     this.deps.notify({ kind: 'people', title: `${who} took over the workspace`, body: 'Follow along in Projects', channel });
   }
 }

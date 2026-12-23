@@ -9,7 +9,9 @@ import { type BelugaInfo, type Feature, SHARE_FEATURES, cannotTake } from '../..
 import { readJson, writeJson } from '../../net/mesh/files.js';
 import { Body, type BodyInput, MAX_DOWNLOAD_BYTES, type WsRole } from '../../protocol.js';
 import { shareNameOf } from '../../shared/share-names.js';
-import type { Project } from '../../workspaces/types.js';
+import { changesetGuid, changesetHere } from '../../workspaces/plastic-shelve.js';
+import { NO_ACCESS, branchWithSpace, openOnBranch, repOfIdentity, shareableBranch } from '../../workspaces/plastic-tasks.js';
+import type { Project, Workspace } from '../../workspaces/types.js';
 import { fetchBytes } from '../downloads.js';
 import type { FriendFolder, ProjectGrant, SharedCopy, SharedFork, SharedProject } from '../friend-share-store.js';
 import { readProjectIcon } from '../project-icons.js';
@@ -24,10 +26,16 @@ import { COPY_TTL_MS, cloneFrom, cloneFromBundle, cloneUrl, copiesHome, copyTarg
 import { ShareCourier, type ShareMesh } from './courier.js';
 import { type CarryNote, type CarryPicks, CarryPicksStore, type CarryPreview, carryPreview } from './carry.js';
 import { carriedWords, leftWords } from '../../shared/fork-carry.js';
-import { type ForkHistory, fetchFork, haveOf, packFork, placeFork, unpackFork } from './fork.js';
+import { type ForkHistory, type PackInput, fetchFork, haveOf, packFork, placeFork, unpackFork } from './fork.js';
 import { SCRATCH_DIR } from '../../shared/scratch-dir.js';
 import { HISTORY_TEXT, HISTORY_TEXT_LONG, type ShareMsg, historyPageOf } from './protocol.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
+import { ATTACHMENT_SHARE } from '../attachment-share.js';
+import type { SyncStore } from '../../net/mesh/account-sync.js';
+import type { ShareLedger } from '../sync/ledger.js';
+import { OWN_CHANNEL } from '../sync/own.js';
+import { ChatKnocks, KNOCK_CHANNEL } from './chat-knock.js';
+import { RELAY_CHANNEL, ShareRelay } from './relay.js';
 import { type ForkGrant, levelOf, levelWords, mayFork } from '../../shared/share-levels.js';
 
 /**
@@ -47,6 +55,10 @@ import { type ForkGrant, levelOf, levelWords, mayFork } from '../../shared/share
  * `fork-carry.json` (what git ignores that forks of each of your worktrees bring, carry.ts).
  */
 
+/** A message from another computer of yours (net/mesh/mesh.ts `own`). */
+type OwnMessage = { readonly from: string; readonly channel: string; readonly payload: unknown };
+type SiblingChange = { readonly address: string; readonly up: boolean };
+
 /** What the service needs from the mesh node (net/mesh/mesh.ts); its mailbox comes through ShareMesh. */
 export interface FriendMesh extends Pick<ShareMesh, 'mail' | 'mailAfterMs' | 'onLeaving'> {
   readonly peerId: string;
@@ -56,10 +68,20 @@ export interface FriendMesh extends Pick<ShareMesh, 'mail' | 'mailAfterMs' | 'on
   belugaOf(peerId: string): BelugaInfo | undefined;
   sendShare(peerId: string, payload: unknown): boolean;
   offer(features: readonly Feature[], on: boolean): void;
+  /** Your computers' shared stores, kept in step by digest (BLG-1482): your shares' ledger is one. */
+  readonly account?: { add(store: SyncStore): () => void; changed(name: string, keys?: readonly string[]): void };
+  /** This computer's own address on the network, and a channel to your other computers (BLG-1482). */
+  readonly deviceAddress?: string;
+  sendOwn?(channel: string, payload: unknown, to?: string): number;
+  ownDevices?(): readonly { readonly address: string; readonly self: boolean; readonly linked: boolean }[];
   on(event: 'share', fn: (from: string, payload: unknown) => void): unknown;
   on(event: 'link', fn: (peerId: string) => void): unknown;
+  on(event: 'own', fn: (m: OwnMessage) => void): unknown;
+  on(event: 'sibling', fn: (s: SiblingChange) => void): unknown;
   off(event: 'share', fn: (from: string, payload: unknown) => void): unknown;
   off(event: 'link', fn: (peerId: string) => void): unknown;
+  off(event: 'own', fn: (m: OwnMessage) => void): unknown;
+  off(event: 'sibling', fn: (s: SiblingChange) => void): unknown;
 }
 
 type HistoryItem = { readonly from: string; readonly text: string; readonly ts: number; readonly byAgent: boolean };
@@ -69,9 +91,11 @@ interface Received extends SharedProject {
   readonly history: Readonly<Record<string, readonly HistoryItem[]>>;
   /** Worktrees whose earlier conversation hasn't all come yet. */
   readonly more?: Readonly<Record<string, boolean>>;
-  /** Shared whole (you get a copy), and where to clone it from. */
+  /** Shared whole (you get a copy), and where to clone it from (a Plastic project's: its identity, "plastic:<rep>"). */
   readonly whole?: boolean;
   readonly url?: string;
+  /** A Plastic project: the branch its main folder is on (your copy's), and whether copies leave the art out. */
+  readonly plastic?: { readonly base: string; readonly codeOnly?: true };
 }
 
 /** What one friend has of one of your projects: its last state and the worktrees whose history went. */
@@ -84,19 +108,23 @@ interface Sent {
 interface FolderGrant {
   readonly label: string;
   readonly writable: boolean;
+  readonly sync?: boolean;
   readonly peers: readonly string[];
+  /** When your account's ledger last changed it (BLG-1485): every computer of yours says the same. */
+  readonly at?: number;
 }
 
 /** Room messages that may travel over a friend's link, and only about what you share. */
-const KINDS = new Set<Body['kind']>(['chat', 'chat_react', 'agent_request', 'agent_event', 'agent_question', 'agent_answer', 'fs_list', 'fs_read', 'fs_fetch', 'fs_search', 'ws_diff', 'fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result', 'fs_changed', 'ws_roster', 'ws_leave', 'ws_handoff', 'ws_handoff_result', 'ws_handoff_check', 'ws_handoff_check_result']);
-const RESULTS = new Set<Body['kind']>(['fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result']);
+const KINDS = new Set<Body['kind']>(['chat', 'chat_react', 'agent_request', 'agent_event', 'agent_question', 'agent_answer', 'fs_list', 'fs_read', 'fs_fetch', 'fs_search', 'ws_diff', 'fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result', 'fs_changed', 'fs_tree', 'fs_tree_result', 'fs_put', 'fs_put_result', 'fs_op', 'fs_op_result', 'fs_chunks', 'fs_chunks_result', 'fs_synced', 'ws_roster', 'ws_leave', 'ws_handoff', 'ws_handoff_result', 'ws_handoff_check', 'ws_handoff_check_result', 'file_cancel']);
+const RESULTS = new Set<Body['kind']>(['fs_list_result', 'fs_read_result', 'fs_chunk', 'fs_search_result', 'ws_diff_result', 'fs_tree_result', 'fs_put_result', 'fs_op_result', 'fs_chunks_result']);
 /** A Claude's steps as they stream only go to who's linked now; these wait for an offline Mac. */
 const KEPT_EVENTS = new Set(['queued', 'awaiting_approval', 'started', 'done', 'error', 'denied', 'answered']);
 const INBOUND_KEPT = 500;
 /** How long a "do you have this repository?" before a handoff waits for its answer. */
 const CHECK_TTL_MS = 60_000;
 /** How long a file sent to a friend outside the room (send_file) may be fetched: as long as its outbox copy lives (core/remote-work.ts). */
-const FILE_TTL_MS = 15 * 60_000;
+/** A file sent to a friend: fetched in pieces for up to a day (a big one resumes after a drop, BLG-1294). */
+const FILE_TTL_MS = 24 * 60 * 60_000;
 /** A friend's worktree's conversation kept on your Mac (the pages you scrolled back to, and what's said since). */
 const HISTORY_KEPT = 2000;
 /** How long each message of a fork's conversation may be. */
@@ -140,6 +168,10 @@ export class FriendShares implements FriendSharing {
   private folders: Record<string, FolderGrant> = {};
   private received: Record<string, Received> = {};
   private friendFolders: Record<string, FriendFolder> = {};
+  /** When each friend's folder message we applied was said (owner/name → its `at`), kept after it's unshared too (BLG-1367). */
+  private folderAt: Record<string, number> = {};
+  /** The last `at` this Mac put on a folder message: each one is later than the one before. */
+  private lastFolderAt = 0;
   /** Requests that came over the network (`from:reqId`): their answers go back the same way. */
   private readonly inbound = new Set<string>();
   private readonly offs: Array<() => void> = [];
@@ -147,8 +179,12 @@ export class FriendShares implements FriendSharing {
   /** Each project's https address to clone from (null: none), looked up once (BLG-258). */
   private repos: Record<string, string | null> = {};
   private readonly lookingUp = new Set<string>();
+  /** Your Plastic projects whose tasks are code only: a friend's copy of one is too. */
+  private readonly codeOnly = new Set<string>();
   /** Bundles of your projects waiting for a friend to fetch them (share name → that friend). */
   private readonly outgoing = new Map<string, string>();
+  /** A Plastic fork's shelve of its pending work, by its share, until the friend has taken it. */
+  private readonly forkShelves = new Map<string, { readonly root: string; readonly id: number }>();
   /** Bundles of friends' projects you're fetching (share name → its owner). */
   private readonly incoming = new Map<string, string>();
   /** Worktrees you offered a friend outside your room to take over, waiting for their answer (hid → them, BLG-341). */
@@ -164,10 +200,51 @@ export class FriendShares implements FriendSharing {
   private readonly forksWaiting = new Map<string, string>();
   /** What git ignores that forks of each of your worktrees bring (BLG-1017). */
   private readonly carry: CarryPicksStore;
+  /** Friends' requests about a share kept on another computer of yours go there (BLG-1485). */
+  private relay: ShareRelay | undefined;
+  /** Friends asking to be let in to a chat whose link they have, and your own knocks. */
+  readonly knocks: ChatKnocks;
 
   constructor(private readonly opts: FriendSharesOptions) {
     this.courier = new ShareCourier(opts.mesh, path.join(opts.dir, 'share-outbox.json'), (to, m) => this.acked(to, m));
     this.carry = new CarryPicksStore(path.join(opts.dir, 'fork-carry.json'));
+    this.knocks = this.makeKnocks();
+  }
+
+  private makeKnocks(): ChatKnocks {
+    const { mesh, session, dir } = this.opts;
+    const find = (id: string): { readonly project: Project; readonly ws: Workspace } | undefined => {
+      for (const project of this.state.projects) {
+        const ws = liveWorktrees(project).find((w) => w.id === id);
+        if (ws) return { project, ws };
+      }
+      return undefined;
+    };
+    return new ChatKnocks({
+      dir,
+      isFriend: (p) => mesh.isFriend(p),
+      nameFor: (p) => mesh.nameFor(p),
+      // Blocked by name: the default for people you never set only covers your agent.
+      blocked: (p) => (this.state.levels[p] ?? this.state.remembered[p]?.trust) === 'blocked',
+      cannot: (p) => cannotTake(mesh.nameFor(p), mesh.belugaOf(p), 'share.knock', mesh.isLinked(p)),
+      send: (to, m) => void this.courier.send(to, m, { reliable: true }),
+      pass: (payload) => mesh.sendOwn?.(KNOCK_CHANNEL, payload) ?? 0,
+      chat: (id) => {
+        const at = find(id);
+        return at && { title: at.ws.name, kind: at.ws.kind === 'worktree' ? 'worktree' : 'chat' };
+      },
+      roles: (id, p) => {
+        const at = find(id);
+        const grant = at && this.grants[at.project.id]?.[p];
+        const here = this.grantedTo(id, p) ? grant?.role : undefined;
+        return { ...(here ? { here } : {}), ...(grant ? { project: grant.role } : {}) };
+      },
+      letIn: (peerId, workspaceId, role) => this.shareWithFriend({ peerId, workspaceId, role }),
+      arrived: (owner, id) => this.state.shared.some((w) => w.owner === owner && w.id === id),
+      dispatch: (action) => this.dispatch(action),
+      notify: (e) => session.notifier.notify(e),
+      intend: (intent) => session.intend(intent),
+    });
   }
 
   private get state() {
@@ -182,7 +259,10 @@ export class FriendShares implements FriendSharing {
     this.load();
     const { mesh, session, store } = this.opts;
     const onShare = (from: string, payload: unknown): void => this.onFrame(from, payload);
-    const onLink = (peerId: string): void => this.courier.flush(peerId, true);
+    const onLink = (peerId: string): void => {
+      this.resendFolders(peerId);
+      this.courier.flush(peerId, true);
+    };
     mesh.on('share', onShare);
     mesh.on('link', onLink);
     this.offs.push(() => {
@@ -200,11 +280,77 @@ export class FriendShares implements FriendSharing {
     this.offs.push(() => mesh.offer(SHARE_FEATURES, false));
     if (mesh.onLeaving) this.offs.push(mesh.onLeaving(() => this.courier.mailAll()));
     this.courier.start();
+    this.wireOwn();
+    this.knocks.start();
     this.publishGrants();
     this.publishReceived(true);
     this.publishFolders();
     this.resync();
     this.syncFolders();
+  }
+
+  /** Your account's shares: the same ledger on every computer of yours (BLG-1485). */
+  private get ledger(): ShareLedger {
+    return this.opts.session.sync.ledger;
+  }
+
+  /**
+   * Your other computers (BLG-1485): the shares' ledger kept in step with theirs, synced folders
+   * kept the same on the ones that keep them, and friends' requests passed to the one that has it.
+   */
+  private wireOwn(): void {
+    const { mesh, session } = this.opts;
+    const ledger = this.ledger;
+    if (mesh.deviceAddress) ledger.bindSelf(mesh.deviceAddress);
+    if (mesh.account) this.offs.push(mesh.account.add(ledger));
+    this.offs.push(
+      ledger.onChange((keys, remote) => {
+        // Ours go to your other computers at once; one merged from them is compared again with the rest.
+        mesh.account?.changed(ledger.name, remote ? undefined : keys);
+        this.syncFolders();
+      }),
+    );
+    const self = mesh.deviceAddress;
+    if (!self || !mesh.sendOwn) return;
+    const sendOwn = (channel: string, payload: unknown, to?: string): number => mesh.sendOwn?.(channel, payload, to) ?? 0;
+    const linked = (): string[] => (mesh.ownDevices?.() ?? []).filter((d) => !d.self && d.linked).map((d) => d.address);
+    session.sync.own.attach({ self, send: (to, payload) => sendOwn(OWN_CHANNEL, payload, to) > 0, linked });
+    this.relay = new ShareRelay({
+      ledger,
+      linked,
+      sendOwn: (payload, to) => sendOwn(RELAY_CHANNEL, payload, to),
+      placedHere: (share) => session.sync.isPlaced(share),
+      granted: (share, friend) => this.ledgerGrant(share, friend),
+      serve: (friend, body, frameId) => void session.receiveFromFriend(friend, body, frameId),
+      toFriend: (friend, body) => this.courier.send(friend, { k: 'body', b: body }, { reliable: false }),
+    });
+    const onOwn = (m: OwnMessage): void => {
+      if (m.channel === OWN_CHANNEL) void session.sync.own.receive(m.from, m.payload);
+      else if (m.channel === RELAY_CHANNEL) this.relay?.receive(m.from, m.payload);
+      else if (m.channel === KNOCK_CHANNEL) this.knocks.receivePassed(m.payload);
+    };
+    const onSibling = (s: SiblingChange): void => {
+      if (s.up) session.sync.own.siblingUp(s.address);
+    };
+    mesh.on('own', onOwn);
+    mesh.on('sibling', onSibling);
+    this.offs.push(() => {
+      mesh.off('own', onOwn);
+      mesh.off('sibling', onSibling);
+      session.sync.own.attach(undefined);
+      this.relay = undefined;
+    });
+  }
+
+  /** One of your account's shares, shared with this friend by name (any computer of yours says the same). */
+  private ledgerGrant(share: string, peerId: string): boolean {
+    const s = this.ledger.get(share);
+    return Boolean(s?.private && s.allowed.includes(peerId) && this.opts.mesh.isFriend(peerId));
+  }
+
+  /** Shared with only some people: here, or as your account's ledger has it (kept on another computer). */
+  private isPrivateShare(share: string): boolean {
+    return this.opts.session.shareService.isPrivate(share) || this.ledger.get(share)?.private === true;
   }
 
   stop(): void {
@@ -254,25 +400,55 @@ export class FriendShares implements FriendSharing {
   /**
    * Your folders shared with only some people (Share a Folder's "Only…") go to those of them who are
    * friends over the network too, so no room is needed; stop sharing (or untick them) and it goes.
+   * They're your account's (BLG-1485): every computer of yours tells the same, as the ledger has it,
+   * also of a share it doesn't keep itself, at the ledger's time for it.
    */
   private syncFolders(): void {
     const { mesh } = this.opts;
+    const ledger = this.ledger;
+    const may = (p: string): boolean => mesh.isFriend(p) && !cannotTake('', mesh.belugaOf(p), 'share.folder', mesh.isLinked(p));
     const next: Record<string, FolderGrant> = {};
+    for (const s of ledger.shares()) {
+      const peers = s.private ? s.allowed.filter(may) : [];
+      if (peers.length) next[s.id] = { label: s.label, writable: s.writable, ...(s.sync ? { sync: true } : {}), peers, at: s.at };
+    }
+    // A folder shared here outside the ledger (given when Beluga started): as before, this computer's own.
     for (const share of this.state.myShares) {
       // A one-off pack for one friend (a copy, a fork, a handoff's branch) isn't a folder you share.
-      if (this.isOutbox(share.root)) continue;
-      const peers = share.private ? (share.allowed ?? []).filter((p) => mesh.isFriend(p) && !cannotTake('', mesh.belugaOf(p), 'share.folder', mesh.isLinked(p))) : [];
-      if (peers.length) next[share.name] = { label: share.root.split(/[\\/]/).filter(Boolean).pop() ?? share.name, writable: Boolean(share.writable), peers };
+      if (ledger.has(share.name) || this.isOutbox(share.root)) continue;
+      const peers = share.private ? (share.allowed ?? []).filter(may) : [];
+      if (peers.length) next[share.name] = { label: share.root.split(/[\\/]/).filter(Boolean).pop() ?? share.name, writable: Boolean(share.writable), ...(share.sync ? { sync: true } : {}), peers };
     }
     if (JSON.stringify(next) === JSON.stringify(this.folders)) return;
-    const msg = (name: string, g: FolderGrant, active: boolean): ShareMsg => ({ k: 'folder', name, label: g.label.slice(0, 200), writable: g.writable, active });
     for (const [name, g] of Object.entries(next)) {
       const had = this.folders[name];
-      for (const p of g.peers) if (!had?.peers.includes(p) || had.label !== g.label || had.writable !== g.writable) this.courier.send(p, msg(name, g, true), { reliable: true, key: `folder:${name}` });
+      for (const p of g.peers) if (!had?.peers.includes(p) || had.label !== g.label || had.writable !== g.writable || Boolean(had.sync) !== Boolean(g.sync) || had.at !== g.at) this.sendFolder(p, name, g, true);
     }
-    for (const [name, g] of Object.entries(this.folders)) for (const p of g.peers.filter((x) => !next[name]?.peers.includes(x))) this.courier.send(p, msg(name, g, false), { reliable: true, key: `folder:${name}` });
+    for (const [name, g] of Object.entries(this.folders)) {
+      const share = ledger.all().find((s) => s.id === name);
+      // Only when the ledger took it away (the share stopped, or they were unticked), at its time for that
+      // change; not for what this computer only doesn't know now (their Beluga's features), which another may.
+      const granted = (p: string): boolean => Boolean(share && !share.gone && share.private && share.allowed.includes(p) && mesh.isFriend(p));
+      const gone = g.peers.filter((x) => !next[name]?.peers.includes(x) && !granted(x));
+      for (const p of gone) this.sendFolder(p, name, { ...g, at: share?.at }, false);
+    }
     this.folders = next;
     this.saveOwn();
+  }
+
+  /**
+   * A friend linked again: tell them how each folder you share with them stands now. A message that
+   * got lost or arrived out of order is put right this way, without waiting for a change (BLG-1367).
+   */
+  private resendFolders(peerId: string): void {
+    for (const [name, g] of Object.entries(this.folders)) if (g.peers.includes(peerId)) this.sendFolder(peerId, name, g, true);
+  }
+
+  /** `g.at`: the ledger's time for it, the same from every computer of yours; else this computer's next. */
+  private sendFolder(to: string, name: string, g: FolderGrant, active: boolean): void {
+    const at = g.at ?? (this.lastFolderAt = Math.max(Date.now(), this.lastFolderAt + 1));
+    const m: ShareMsg = { k: 'folder', name, label: g.label.slice(0, 200), writable: g.writable, ...(g.sync ? { sync: true } : {}), active, at };
+    this.courier.send(to, m, { reliable: true, key: `folder:${name}` });
   }
 
   /** The friends a project of yours is shared with. */
@@ -342,6 +518,7 @@ export class FriendShares implements FriendSharing {
           worktrees: worktrees.map((w) => ({ id: w.id, name: w.name.slice(0, 200), ...(w.branch ? { branch: w.branch.slice(0, 200) } : {}), agent: placeAgent(w, defaultAgentOf(this.state.self)) })),
           members,
           ...(!project.root ? { chats: true as const } : grant.only ? this.repoFor(project) : this.copyFor(project)),
+          ...this.plasticOf(project),
           // Whether they may fork it (BLG-1019): said every time, so "no" is never taken for an older Mac's silence.
           ...(project.root ? { forks: grant.role === 'contribute' ? (grant.fork ?? 'none') : ('none' as const) } : {}),
         };
@@ -372,17 +549,21 @@ export class FriendShares implements FriendSharing {
     return url ? { repo: url } : {};
   }
 
-  /** The project's https address (null: none), or undefined while it's looked up (the message goes again when it is). */
+  /**
+   * The project's https address, or a Plastic project's identity ("plastic:<rep>"; null: none), or
+   * undefined while it's looked up (the message goes again when it is).
+   */
   private repoOf(project: Project): string | null | undefined {
     const url = this.repos[project.id];
     if (url !== undefined) return url;
     const manager = this.opts.session.workspaces?.manager;
     if (manager && !this.lookingUp.has(project.id)) {
       this.lookingUp.add(project.id);
-      void manager
-        .remoteOf(project.id)
-        .then((remote) => {
-          this.repos = { ...this.repos, [project.id]: cloneUrl(remote) ?? null };
+      const lean = project.plastic?.native ? manager.copyChoice(project.id).then((c) => c.use === 'lean', () => false) : Promise.resolve(false);
+      void Promise.all([manager.remoteOf(project.id), lean])
+        .then(([remote, codeOnly]) => {
+          this.repos = { ...this.repos, [project.id]: (repOfIdentity(remote) ? remote : cloneUrl(remote)) ?? null };
+          if (codeOnly) this.codeOnly.add(project.id);
           this.resync();
         })
         .finally(() => this.lookingUp.delete(project.id));
@@ -390,11 +571,18 @@ export class FriendShares implements FriendSharing {
     return undefined;
   }
 
+  /** A Plastic project's part of its message: its main folder's branch, and whether copies leave the art out (as its tasks do). */
+  private plasticOf(project: Project): Pick<Extract<ShareMsg, { k: 'project' }>, 'plastic'> {
+    return project.plastic?.native && shareableBranch(project.base) ? { plastic: { base: project.base, ...(this.codeOnly.has(project.id) ? { codeOnly: true as const } : {}) } } : {};
+  }
+
   /** A friend you share a project with whole couldn't clone it: pack it and offer them the bundle. */
   private async onCopyRequest(from: string, id: string): Promise<void> {
     const grant = this.grants[id]?.[from];
     const project = this.state.projects.find((p) => p.id === id);
     if (!grant || grant.only || !project?.root) return void this.courier.send(from, { k: 'copy_failed', id, error: 'That project isn’t shared with you whole' }, { reliable: true });
+    // A Plastic project comes from its server only.
+    if (project.plastic?.native) return void this.courier.send(from, { k: 'copy_failed', id, error: `Ask ${this.state.self?.name ?? 'its owner'} for access to its Plastic repository` }, { reliable: true });
     const share = `copy-${randomBytes(8).toString('hex')}`;
     const dir = path.join(this.opts.dir, 'outbox', share);
     try {
@@ -454,6 +642,8 @@ export class FriendShares implements FriendSharing {
   /** Messages about what's shared between you and `to` go over their link (see Session.meshRoute). */
   route(to: string, body: BodyInput): boolean | undefined {
     const { mesh } = this.opts;
+    // The answer to a friend's request another computer of yours passed here goes back through it (BLG-1485).
+    if (this.relay?.answer(to, body)) return true;
     // A folder shared with a friend over the network: its own `folder` message says so (see syncFolders).
     if (body.kind === 'share_offer') return mesh.isFriend(to) && (this.folders[body.name]?.peers.includes(to) || !this.state.peers.some((p) => p.peerId === to)) ? true : undefined;
     if (body.kind === 'ws_handoff' || body.kind === 'ws_handoff_result') return this.routeHandoff(to, body);
@@ -471,6 +661,8 @@ export class FriendShares implements FriendSharing {
     const reliable = body.kind === 'chat' || body.kind === 'chat_react' || body.kind === 'agent_request' || body.kind === 'agent_question' || body.kind === 'agent_answer' || (body.kind === 'agent_event' && KEPT_EVENTS.has(body.event));
     const went = this.courier.send(to, { k: 'body', b: body }, { reliable });
     if (body.kind === 'agent_request' && !went) this.dispatch({ type: 'fshare_delivery', id: body.requestId, state: 'waiting' });
+    // A change in a folder of yours, for a friend this computer isn't linked to: another computer of yours tells them.
+    if (!went && body.kind === 'fs_changed') this.relay?.tellVia(to, body);
     return reliable ? true : went;
   }
 
@@ -556,6 +748,11 @@ export class FriendShares implements FriendSharing {
     }
     if (body.kind === 'ws_diff') return this.grantedTo(body.id, peerId) || this.receivedWs(body.id)?.owner === peerId;
     if (RESULTS.has(body.kind)) return 'reqId' in body && this.inbound.has(`${peerId}:${body.reqId}`);
+    // An image pasted in a worktree shared between you: fetched from whoever pasted it.
+    if ('share' in body && body.share === ATTACHMENT_SHARE) return this.related(peerId);
+    // A file sent between you (send_file's one-file share): its pieces and its cancel go over the link,
+    // also after a restart forgot the offer (the sender's share still lets only them in).
+    if ((body.kind === 'fs_fetch' || body.kind === 'file_cancel') && body.share.startsWith('out-') && !this.state.peers.some((p) => p.peerId === peerId)) return true;
     if ('share' in body && typeof body.share === 'string') return this.shareBetween(body.share, peerId);
     if (body.kind === 'agent_answer') return !this.state.peers.some((p) => p.peerId === peerId) && this.related(peerId);
     return false;
@@ -572,11 +769,18 @@ export class FriendShares implements FriendSharing {
 
   /** A folder (or a worktree's folder) shared between you and them over the network. */
   private shareBetween(share: string, peerId: string): boolean {
-    if (this.folders[share]?.peers.includes(peerId)) return true;
+    if (this.folders[share]?.peers.includes(peerId) || this.ledgerGrant(share, peerId)) return true;
     if (this.outgoing.get(share) === peerId || this.incoming.get(share) === peerId) return true;
     if (this.friendFolders[keyOf(peerId, share)]) return true;
     const ws = share.startsWith('ws-') ? Object.values(this.sent[peerId] ?? {}).some((s) => s.ws.some((id) => shareNameOf(id) === share)) : false;
     return ws || Object.values(this.received).some((p) => p.owner === peerId && p.worktrees.some((w) => shareNameOf(w.id) === share));
+  }
+
+  /** May they open this share over the network: one shared between you, or the images you pasted where they read them. */
+  private sharedWith(share: string, peerId: string): boolean {
+    if (share === ATTACHMENT_SHARE) return this.related(peerId) && this.opts.session.shareService.canAccess(share, peerId, this.opts.mesh.peerId);
+    if (share.startsWith('out-') && this.opts.session.shareService.canAccess(share, peerId, this.opts.mesh.peerId)) return true;
+    return this.shareBetween(share, peerId);
   }
 
   /** Is anything shared between you and them over the network (a project or a folder, either way)? */
@@ -622,6 +826,10 @@ export class FriendShares implements FriendSharing {
         return this.onBody(from, m, got.id);
       case 'folder':
         return this.onFolder(from, m);
+      case 'chat_knock':
+      case 'chat_knock_answer':
+      case 'chat_knock_cancel':
+        return this.knocks.receive(from, m);
       case 'copy_request':
         return void this.onCopyRequest(from, m.id);
       case 'copy_ready':
@@ -634,6 +842,10 @@ export class FriendShares implements FriendSharing {
         return void this.onForkReady(from, m);
       case 'fork_failed':
         if (this.receivedWs(m.ws)?.owner === from && this.state.forks[m.ws]?.state === 'asking') this.forkFailed(m.ws, clean(m.error));
+        return;
+      case 'fork_taken':
+        // Only the friend it was packed for: the shelve is applied in their fork, or couldn't be.
+        if (this.outgoing.get(m.share) === from) return void this.dropForkShelve(m.share);
         return;
     }
   }
@@ -669,20 +881,27 @@ export class FriendShares implements FriendSharing {
       author = m.as;
     }
     if (body.kind === 'agent_request' && (!mine || body.project)) return;
+    // Only about a file sent between you (the transfers check whose it is).
+    if (body.kind === 'file_cancel' && !body.share.startsWith('out-')) return;
     if (body.kind === 'agent_question' && !theirs) return;
     // A contributor's own agent answering them in your worktree (their "@claude" there) writes in it too.
     const guestAgent = body.kind === 'agent_event' && mine && !m.as && session.sharing.agentMayWrite(from, body.channel, body.requester);
     if (body.kind === 'agent_event' && !theirs && !guestAgent) return;
-    if (body.kind === 'fs_list' || body.kind === 'fs_read' || body.kind === 'fs_fetch' || body.kind === 'fs_search' || body.kind === 'ws_diff') {
+    if (body.kind === 'fs_list' || body.kind === 'fs_read' || body.kind === 'fs_fetch' || body.kind === 'fs_search' || body.kind === 'ws_diff' || body.kind === 'fs_tree' || body.kind === 'fs_put' || body.kind === 'fs_op' || body.kind === 'fs_chunks') {
       if (body.kind === 'ws_diff') {
         if (!mine) return;
-      } else if (!this.shareBetween(body.share, from) || !session.shareService.isPrivate(body.share)) {
+      } else if (!this.sharedWith(body.share, from) || !this.isPrivateShare(body.share)) {
         // Only what's shared with them by name: never a folder you share with a room.
+        return;
+      } else if (this.relay?.forward(from, body, frameId)) {
+        // Kept on another computer of yours (or answered first there): passed there (BLG-1485).
         return;
       }
       this.inbound.add(`${from}:${body.reqId}`);
       if (this.inbound.size > INBOUND_KEPT) this.inbound.delete(this.inbound.values().next().value!);
     }
+    // A friend saying they caught up (BLG-1375): only about a folder shared with them by name.
+    if (body.kind === 'fs_synced' && (!this.sharedWith(body.share, from) || !this.isPrivateShare(body.share) || this.relay?.forward(from, body, frameId))) return;
     if (RESULTS.has(body.kind) && !this.related(from)) return;
     void session.receiveFromFriend(author, body, frameId);
     // What someone says in your worktree goes on to the others in it.
@@ -732,6 +951,7 @@ export class FriendShares implements FriendSharing {
       ...(before?.copy ? { copy: before.copy } : {}),
       ...(m.copy ? { whole: true } : {}),
       ...(m.copy?.url || m.repo ? { url: (m.copy?.url ?? m.repo)! } : {}),
+      ...(m.plastic ? { plastic: m.plastic } : {}),
       ...(m.chats ? { chats: true as const } : {}),
       ...(m.forks ? { forks: m.forks } : {}),
       history: Object.fromEntries(Object.entries(before?.history ?? {}).filter(([ws]) => worktrees.some((w) => w.id === ws))),
@@ -762,6 +982,18 @@ export class FriendShares implements FriendSharing {
     if (have) return this.setCopy(owner, id, { state: 'ready', path: have.root, projectId: have.id });
     const dest = copyTarget(rec.ownerName, rec.name, this.opts.copies ?? copiesHome());
     this.setCopy(owner, id, { state: 'copying', path: dest });
+    const rep = repOfIdentity(rec.url);
+    if (rep) {
+      // A Plastic project: a workspace of yours from its server, on the branch its owner's main folder is on. No bundle from their computer.
+      const codeOnly = Boolean(rec.plastic?.codeOnly);
+      try {
+        await openOnBranch(manager.cm, { dir: dest, workspace: `beluga-copy-${path.basename(dest).replace(/[^\w.-]+/g, '-')}-${randomBytes(3).toString('hex')}`, rep, branch: rec.plastic?.base ?? '/main', codeOnly });
+      } catch (err) {
+        // shortcut: no access means no copy here (the code-only pack from their computer isn't built); build it if friends without a seat need one.
+        return this.setCopy(owner, id, { state: 'failed', error: NO_ACCESS.test(errorText(err)) ? `Ask ${rec.ownerName} for access to ${rep}` : errorText(err).slice(0, 300) });
+      }
+      return void (await this.copied(owner, id, dest, codeOnly));
+    }
     if (rec.url) {
       try {
         await cloneFrom(rec.url, dest);
@@ -794,10 +1026,12 @@ export class FriendShares implements FriendSharing {
   }
 
   /** The copy is made: into your Projects with it. */
-  private async copied(owner: string, id: string, dest: string): Promise<void> {
+  private async copied(owner: string, id: string, dest: string, codeOnly = false): Promise<void> {
     const ctl = this.opts.session.workspaces;
     const projectId = ctl?.manager.addProject(dest);
     await ctl?.refresh();
+    // A code-only copy of a Plastic project: its tasks leave the art out too.
+    if (projectId && codeOnly) ctl?.manager.setCopy(projectId, 'lean');
     this.setCopy(owner, id, { state: 'ready', path: dest, ...(projectId ? { projectId } : {}) });
     const rec = this.received[keyOf(owner, id)];
     if (rec) this.opts.session.toast(`Your copy of ${rec.name} is in ${dest.replace(/^\/Users\/[^/]+/, '~')}`, 'success');
@@ -815,6 +1049,20 @@ export class FriendShares implements FriendSharing {
     const ctl = this.opts.session.workspaces;
     const project = rec.copy?.state === 'ready' ? this.state.projects.find((p) => p.id === rec.copy?.projectId) : undefined;
     if (!ctl || !project?.root) throw new Error(`You don’t have a copy of ${rec.name} on ${THIS_COMPUTER} yet`);
+    if (project.plastic?.native) {
+      // A Plastic project: a task of yours on a new branch at their task's newest changeset (two folders can't check in to one branch).
+      if (!shared.branch || !shareableBranch(shared.branch)) throw new Error(shared.branch ? branchWithSpace(shared.branch) : 'That task has no Plastic branch');
+      const from = shared.branch;
+      let ws = project.workspaces.find((w) => w.kind === 'worktree' && !w.archived && w.plasticTask?.from === from);
+      if (!ws) {
+        // Their changeset is their code: your .env files only come in if you fully trust them (as a handoff's).
+        ws = await ctl.manager.plasticTaskFrom(project.id, shared.name, { branch: from }, {}, trustOf(this.state, owner) === 'full');
+        await ctl.refresh();
+      }
+      ctl.open(ws.id);
+      this.opts.session.submit(prompt, { channel: `ws:${ws.id}` });
+      return ws.id;
+    }
     const want = shared.branch && safeRef(shared.branch) ? shared.branch : undefined;
     let ws = want ? project.workspaces.find((w) => w.kind === 'worktree' && !w.archived && w.branch === want) : undefined;
     if (!ws) {
@@ -868,7 +1116,8 @@ export class FriendShares implements FriendSharing {
 
   private async askFork(owner: string, wsId: string, project: Project): Promise<void> {
     this.setFork(wsId, { state: 'asking' });
-    this.courier.send(owner, { k: 'fork_request', ws: wsId, have: await haveOf(project.root) }, { reliable: true });
+    // A Plastic project has no commits to leave out: its fork starts on the server.
+    this.courier.send(owner, { k: 'fork_request', ws: wsId, have: project.plastic?.native ? [] : await haveOf(project.root) }, { reliable: true });
   }
 
   /** A project forks waited for is here (they go on), or couldn't come (they fail with why). */
@@ -935,16 +1184,22 @@ export class FriendShares implements FriendSharing {
     // Only someone you let fork it (BLG-1019); secrets only with "Can fork with secrets".
     const fork = this.forkGrant(wsId, from);
     if (!fork) return fail(`${this.state.self?.name ?? 'Its owner'} hasn’t let you fork it: forking needs “Can fork” in their Share sheet`);
-    if (ws.kind !== 'worktree' || !ws.branch || ws.archived) return fail('Only a worktree can be forked');
+    // A Plastic task with no branch of its own (pending changes, Straight to P) forks from the branch it works on.
+    const branch = ws.branch ?? (ws.plasticTask ? ws.base : undefined);
+    if (ws.kind !== 'worktree' || !branch || ws.archived) return fail('Only a worktree can be forked');
+    if (ws.plasticTask && (!shareableBranch(branch) || !ws.base || !shareableBranch(ws.base))) return fail(branchWithSpace(branch));
     const id = randomBytes(8).toString('hex');
     const share = `fork-${id}`;
     const dir = path.join(this.opts.dir, 'outbox', share);
     const name = this.opts.mesh.nameFor(from);
     try {
-      const { size, meta } = await packFork({ id, dir: ws.path, name: ws.name, branch: ws.branch, ...(ws.sessionId ? { sessionId: ws.sessionId } : {}), history: this.historyOf(wsId, FORK_TEXT).slice(-HISTORY_KEPT), have, out: dir, carry: this.carry.get(wsId), secrets: fork === 'secrets' });
+      // A Plastic task: nothing is checked in for it (theirs stays as it is); the fork starts at the changeset its folder is on, its pending work a shelve.
+      const plastic = ws.plasticTask ? await this.plasticPoint(ws, `${ws.name} forked by ${name}`, share) : undefined;
+      const { size, meta } = await packFork({ id, dir: ws.path, name: ws.name, branch, ...(ws.sessionId ? { sessionId: ws.sessionId } : {}), history: this.historyOf(wsId, FORK_TEXT).slice(-HISTORY_KEPT), have, out: dir, carry: this.carry.get(wsId), secrets: fork === 'secrets', ...(plastic ? { plastic } : {}) });
       this.opts.session.shareService.upsert({ name: share, root: dir, writable: false, private: true, allowed: [from] });
       this.outgoing.set(share, from);
       setTimeout(() => {
+        void this.dropForkShelve(share);
         this.outgoing.delete(share);
         this.opts.session.shareService.remove(share);
         void fs.rm(dir, { recursive: true, force: true });
@@ -955,9 +1210,31 @@ export class FriendShares implements FriendSharing {
       const left = leftWords(meta.carried, true);
       this.dispatch({ type: 'system', channel: `ws:${wsId}`, text: `${name} forked this worktree to their computer (its commits, ${what}). This one stays as it is.${left ? ` Stayed here: ${left}. Share › What Forks Bring picks what goes.` : ''}` });
     } catch (err) {
+      void this.dropForkShelve(share);
       void fs.rm(dir, { recursive: true, force: true });
       fail(errorText(err));
     }
+  }
+
+  /**
+   * Where a Plastic task is on the server, for a friend's fork of it: its repository, the branch it
+   * began from, the changeset its folder is on (with GUIDs), and its pending work as a shelve, kept
+   * by `share` until the friend has taken it.
+   */
+  private async plasticPoint(ws: Workspace, what: string, share: string): Promise<NonNullable<PackInput['plastic']>> {
+    const manager = this.opts.session.workspaces!.manager;
+    if (!ws.plasticTask || !ws.base) throw new Error('Couldn’t read which changeset this task is on');
+    const shelved = await manager.shelveTask(ws.id, what);
+    if (shelved.id !== undefined) this.forkShelves.set(share, { root: shelved.root, id: shelved.id });
+    const baseGuid = await changesetGuid(manager.cm, ws.path, ws.plasticTask.baseCs);
+    return { rep: ws.plasticTask.rep, base: ws.base, baseCs: ws.plasticTask.baseCs, cs: shelved.cs, ...(shelved.guid ? { csGuid: shelved.guid } : {}), ...(baseGuid ? { baseGuid } : {}), ...(shelved.id !== undefined ? { shelve: shelved.id } : {}), ...(shelved.left.length ? { left: [...shelved.left] } : {}), changed: shelved.files.length };
+  }
+
+  /** A fork's shelve goes: taken, failed, or never fetched in time. */
+  private async dropForkShelve(share: string): Promise<void> {
+    const shelve = this.forkShelves.get(share);
+    this.forkShelves.delete(share);
+    if (shelve) await this.opts.session.workspaces?.manager.dropShelve(shelve.root, shelve.id);
   }
 
   /** Your fork's pack is ready on the owner's Mac: fetch it and make it your worktree. */
@@ -983,13 +1260,28 @@ export class FriendShares implements FriendSharing {
       const bytes = await fetchBytes({ owner: from, share: m.share, path: 'fork.tgz' }, (to, b) => this.opts.session.files.request(to, b), MAX_DOWNLOAD_BYTES, progress);
       const got = await unpackFork(bytes, tmp);
       const name = this.forkNames.get(m.ws) || clean(got.meta.name) || 'fork';
-      const branch = await ctl.manager.freeBranchName(project.root, name);
-      await fetchFork(project.root, got, branch);
-      made = { root: project.root, branch };
+      const session = got.meta.sessionId ? { forkFromSession: got.meta.sessionId } : {};
       // Their code: your .env files and the setup only come in if you fully trust them (as a handoff's).
       const full = trustOf(this.state, from) === 'full';
-      const ws = await ctl.manager.createWorktreeOn(project.id, name, branch, got.meta.sessionId ? { forkFromSession: got.meta.sessionId } : {}, { copyEnv: full });
-      const note = await placeFork(ws.path, got, rec.ownerName);
+      let ws: Workspace;
+      const at = got.meta.plastic;
+      if (at) {
+        // A Plastic task's fork: a task of yours on a new branch at their changeset (found by its GUID), made from the server (no commits came); their shelve is applied in it.
+        if (!project.plastic?.native || repOfIdentity(await ctl.manager.remoteOf(project.id)) !== at.rep) throw new Error(`${rec.name} on ${THIS_COMPUTER} isn’t a Plastic workspace of ${at.rep}`);
+        const here = (cs: number, guid?: string): Promise<number> => changesetHere(ctl.manager.cm, project.root, { cs, guid });
+        ws = await ctl.manager.plasticTaskFrom(project.id, name, { branch: got.meta.branch, base: at.base, baseCs: await here(at.baseCs, at.baseGuid), cs: await here(at.cs, at.csGuid) }, session, full);
+      } else {
+        const branch = await ctl.manager.freeBranchName(project.root, name);
+        await fetchFork(project.root, got, branch);
+        made = { root: project.root, branch };
+        ws = await ctl.manager.createWorktreeOn(project.id, name, branch, session, { copyEnv: full });
+      }
+      const branch = ws.branch ?? '';
+      const note = await placeFork(ws.path, got, rec.ownerName, ctl.manager.cm).catch(async (err: unknown) => {
+        // Their shelve couldn't be applied: no half-made fork stays.
+        if (at) await ctl.manager.remove(ws.id).catch(() => undefined);
+        throw err;
+      });
       ctl.manager.saveHistory(ws.id, this.forkLog(rec, m.ws, ws.id, branch, { ...got.meta, carried: note }, got.history, full));
       await ctl.refresh();
       ctl.open(ws.id);
@@ -1002,18 +1294,22 @@ export class FriendShares implements FriendSharing {
       if (made && !ctl.manager.list.some((p) => p.workspaces.some((w) => w.branch === made!.branch))) await git(made.root, ['branch', '-D', '--', made.branch]).catch(() => undefined);
       this.forkFailed(m.ws, errorText(err));
     } finally {
+      // Its owner's Beluga deletes the shelve of their pending work now: applied here, or it couldn't be.
+      // Only a Plastic fork has one. An older Beluga never answers this, so a git fork must not wait on it.
+      if ((await this.localProjectOf(rec).catch(() => undefined))?.plastic?.native) this.courier.send(from, { k: 'fork_taken', share: m.share }, { reliable: true });
       this.incoming.delete(m.share);
       await fs.rm(tmp, { recursive: true, force: true });
     }
   }
 
   /** A fork's conversation, as its owner's worktree shows it, then where it came from. */
-  private forkLog(rec: Received, theirWs: string, wsId: string, branch: string, meta: { changed: number; scratch: number; sessionId?: string | undefined; carried?: CarryNote | undefined }, history: ForkHistory, full: boolean): LogItem[] {
+  private forkLog(rec: Received, theirWs: string, wsId: string, branch: string, meta: { changed: number; scratch: number; sessionId?: string | undefined; carried?: CarryNote | undefined; plastic?: { readonly left?: readonly string[] | undefined } | undefined }, history: ForkHistory, full: boolean): LogItem[] {
     const channel = `ws:${wsId}`;
     const state = this.state;
     const theirs = rec.worktrees.find((w) => w.id === theirWs)?.name ?? 'worktree';
     const came = [meta.changed ? `${meta.changed} uncommitted ${meta.changed === 1 ? 'file' : 'files'} (still uncommitted here)` : '', meta.scratch ? `${meta.scratch} ${meta.scratch === 1 ? 'file' : 'files'} in Scratch` : '', ...carriedWords(meta.carried), 'the conversation'].filter(Boolean).join(', ');
-    const left = leftWords(meta.carried, false);
+    const stayed = meta.plastic?.left ?? [];
+    const left = [leftWords(meta.carried, false), stayed.length ? `${stayed.slice(0, 5).join(', ')}${stayed.length > 5 ? ` and ${stayed.length - 5} more` : ''} (secrets and Beluga’s own files don’t travel)` : ''].filter(Boolean).join('; ');
     const now = Date.now();
     return [
       ...history.map((h, i): LogItem => ({ id: `fk-${wsId}-${i}`, type: 'system', channel, text: `${clean(h.from)}: ${clean(h.text)}`, ts: h.ts, level: 'info', said: saidBy(state, rec.owner, h) })),
@@ -1029,6 +1325,8 @@ export class FriendShares implements FriendSharing {
 
   private forkFailed(wsId: string, error: string): void {
     this.setFork(wsId, { state: 'failed', error });
+    // The desktop draws no toasts: why it failed goes in their worktree's chat, as you see it here.
+    this.dispatch({ type: 'system', channel: `ws:${wsId}`, text: `Couldn’t fork it: ${error}`, level: 'warn' });
     this.opts.session.toast(`Couldn’t fork it: ${error}`, 'warn');
   }
 
@@ -1111,9 +1409,15 @@ export class FriendShares implements FriendSharing {
 
   private onFolder(from: string, m: Extract<ShareMsg, { k: 'folder' }>): void {
     const key = keyOf(from, m.name);
+    // Said before the one already applied (a late copy from their mailbox, a resend): it's out of date.
+    if (m.at !== undefined) {
+      // The same time again is the same state (each of their computers says it, BLG-1485): taken again, harmlessly.
+      if (m.at < (this.folderAt[key] ?? 0)) return;
+      this.folderAt = { ...this.folderAt, [key]: m.at };
+    }
     if (m.active) {
       const isNew = !this.friendFolders[key];
-      this.friendFolders = { ...this.friendFolders, [key]: { owner: from, ownerName: this.opts.mesh.nameFor(from), name: m.name, label: clean(m.label) || m.name, writable: m.writable, since: this.friendFolders[key]?.since ?? Date.now() } };
+      this.friendFolders = { ...this.friendFolders, [key]: { owner: from, ownerName: this.opts.mesh.nameFor(from), name: m.name, label: clean(m.label) || m.name, writable: m.writable, ...(m.sync ? { sync: true } : {}), since: this.friendFolders[key]?.since ?? Date.now() } };
       if (isNew) this.opts.session.toast(`${this.opts.mesh.nameFor(from)} shared the folder ${clean(m.label) || m.name} with you. It's in Files`, 'success');
     } else this.friendFolders = Object.fromEntries(Object.entries(this.friendFolders).filter(([k]) => k !== key));
     this.saveReceived();
@@ -1122,6 +1426,7 @@ export class FriendShares implements FriendSharing {
 
   /** What's said in a friend's worktree is kept with it, so it's there after a restart too. */
   private onAction(action: Action): void {
+    this.knocks.onAction(action);
     if (action.type === 'projects') return this.resync();
     if (action.type === 'my_shares') return this.syncFolders();
     const channel = action.type === 'chat' || action.type === 'agent_event' ? action.channel : undefined;
@@ -1170,12 +1475,14 @@ export class FriendShares implements FriendSharing {
       this.sent = (own.sent && typeof own.sent === 'object' ? own.sent : {}) as typeof this.sent;
       this.folders = (own.folders && typeof own.folders === 'object' ? own.folders : {}) as typeof this.folders;
     }
-    const theirs = readJson(path.join(this.opts.dir, 'shared-projects.json')) as { projects?: unknown; folders?: unknown } | undefined;
+    const theirs = readJson(path.join(this.opts.dir, 'shared-projects.json')) as { projects?: unknown; folders?: unknown; folderAt?: unknown } | undefined;
     if (theirs && typeof theirs === 'object') {
       const projects = Array.isArray(theirs.projects) ? (theirs.projects as Received[]).filter((p) => p && typeof p.owner === 'string' && typeof p.id === 'string' && Array.isArray(p.worktrees)) : [];
       this.received = Object.fromEntries(projects.map((p) => [keyOf(p.owner, p.id), { ...p, members: p.members ?? [], history: p.history ?? {} }]));
       const folders = Array.isArray(theirs.folders) ? (theirs.folders as FriendFolder[]).filter((f) => f && typeof f.owner === 'string' && typeof f.name === 'string') : [];
       this.friendFolders = Object.fromEntries(folders.map((f) => [keyOf(f.owner, f.name), f]));
+      const at = theirs.folderAt && typeof theirs.folderAt === 'object' ? Object.entries(theirs.folderAt as Record<string, unknown>) : [];
+      this.folderAt = Object.fromEntries(at.filter((e): e is [string, number] => typeof e[1] === 'number'));
     }
   }
 
@@ -1197,7 +1504,7 @@ export class FriendShares implements FriendSharing {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     try {
-      writeJson(path.join(this.opts.dir, 'shared-projects.json'), { projects: Object.values(this.received), folders: Object.values(this.friendFolders) });
+      writeJson(path.join(this.opts.dir, 'shared-projects.json'), { projects: Object.values(this.received), folders: Object.values(this.friendFolders), folderAt: this.folderAt });
     } catch {
       // Best effort.
     }

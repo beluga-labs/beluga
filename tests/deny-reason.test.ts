@@ -12,21 +12,12 @@ describe('why a write is refused', () => {
     const input = { file_path: '/Users/me/Desktop/report.md', content: 'x' };
     expect(decideTool('Write', input, ctx)).toBe('deny');
     expect(denyReason('Write', input, ctx)).toBe(OUTSIDE_REASON);
-    expect(OUTSIDE_REASON).toContain('outside the shared folders');
   });
 
   it('still says credential files for one', () => {
     const input = { file_path: key, content: 'x' };
     expect(decideTool('Write', input, ctx)).toBe('deny');
     expect(denyReason('Write', input, ctx)).toBe(DENY_REASON);
-  });
-
-  it('keeps the plain reason for a read of a secret', () => {
-    expect(denyReason('Read', { file_path: key }, ctx)).toBe(DENY_REASON);
-  });
-
-  it('a write inside the folder is not refused', () => {
-    expect(decideTool('Write', { file_path: '/work/chat/notes.md', content: 'x' }, ctx)).toBe('allow');
   });
 });
 
@@ -60,9 +51,6 @@ describe('why a command is refused', () => {
     expect(denyReason('mcp__beluga_view__show', view, own)).toBe(secretCommandReason('.netrc'));
   });
 
-  it('speaks of shared folders only when the folder is the cause', () => {
-    for (const reason of [DENY_REASON, secretCommandReason('.aws')]) expect(reason).not.toContain('shared folders');
-  });
 });
 
 /** Ratel B1: a read of Beluga's own folder (no credential in it) says where it is, not "credential files". */

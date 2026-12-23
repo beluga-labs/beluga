@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { adoptIndex, indexTotals, statUnder } from '../src/workspaces/index-stat.js';
+import { adoptIndex, statUnder } from '../src/workspaces/index-stat.js';
 
 /**
  * BLG-1051: a copy of a checkout takes its index over, made its own, so git trusts every file it
@@ -12,6 +12,14 @@ import { adoptIndex, indexTotals, statUnder } from '../src/workspaces/index-stat
  */
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, stdio: 'pipe', encoding: 'utf8' });
+/**
+ * cp -R -P -p. Windows has no cp, and there a plain copy (CopyFileW) keeps a file's time to the 100 ns
+ * already; preserveTimestamps would set it again through utimes, rounded.
+ */
+const copy = (from: string, to: string): void => {
+  if (process.platform === 'win32') cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+  else execFileSync('cp', ['-R', '-P', '-p', from, to]);
+};
 const dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -47,7 +55,7 @@ async function copyOf(root: string, hashLen: 20 | 32 = 20) {
   const indexFile = path.join(root, git(root, 'rev-parse', '--git-path', 'index').trim());
   const index = readFileSync(indexFile);
   const writtenNs = statSync(indexFile, { bigint: true }).mtimeNs;
-  for (const e of readdirSync(root).filter((n) => n !== '.git')) execFileSync('cp', ['-R', '-P', '-p', path.join(root, e), path.join(dir, e)]);
+  for (const e of readdirSync(root).filter((n) => n !== '.git')) copy(path.join(root, e), path.join(dir, e));
   const result = await adoptIndex(index, { hashLen, writtenNs, stat: statUnder(dir) });
   return { dir, result };
 }
@@ -135,22 +143,6 @@ describe('adoptIndex', () => {
     expect(runs(log)).toBe(before);
   });
 
-  it('keeps an index written without its checksum (index.skipHash) without one', async () => {
-    const { root } = repo();
-    git(root, 'config', 'index.skipHash', 'true');
-    git(root, 'update-index', '--really-refresh');
-    writeFileSync(path.join(root, 'new.txt'), 'n\n');
-    git(root, 'add', 'new.txt');
-    await settle(root);
-    // Git before 2.40 has no index.skipHash and still writes the checksum: then it stays too.
-    const unhashed = readFileSync(path.join(root, '.git', 'index')).subarray(-20).every((b) => b === 0);
-    const { dir, result } = await copyOf(root);
-    if ('cant' in result) throw new Error(result.cant);
-    expect(result.index.subarray(-20).every((b) => b === 0)).toBe(unhashed);
-    install(dir, result.index);
-    expect(git(dir, 'status', '--porcelain').trim()).toBe('A  new.txt');
-  });
-
   it('clears the main folder’s assume-unchanged marks for a new copy, so an edit there shows (a fork keeps them)', async () => {
     const { root } = repo();
     git(root, 'update-index', '--assume-unchanged', 'README.md');
@@ -162,7 +154,7 @@ describe('adoptIndex', () => {
     expect(git(kept.dir, 'ls-files', '-v', 'README.md').trim()).toBe('h README.md');
     const dir = path.join(path.dirname(root), 'cleared');
     git(root, 'worktree', 'add', '-q', '--no-checkout', '-b', 'cleared', dir, 'HEAD');
-    for (const e of readdirSync(root).filter((n) => n !== '.git')) execFileSync('cp', ['-R', '-P', '-p', path.join(root, e), path.join(dir, e)]);
+    for (const e of readdirSync(root).filter((n) => n !== '.git')) copy(path.join(root, e), path.join(dir, e));
     const cleared = await adoptIndex(readFileSync(indexFile), { hashLen: 20, writtenNs: statSync(indexFile, { bigint: true }).mtimeNs, stat: statUnder(dir), clearAssumed: true });
     if ('cant' in cleared) throw new Error(cleared.cant);
     install(dir, cleared.index);
@@ -205,14 +197,3 @@ describe('adoptIndex', () => {
   });
 });
 
-describe('indexTotals', () => {
-  it('counts the files git tracks and their size as checked out', () => {
-    const { root } = repo();
-    const totals = indexTotals(readFileSync(path.join(root, '.git', 'index')), 20);
-    const bytes = 40 * 'texture 10\n'.repeat(50).length;
-    expect(totals?.files).toBe(42);
-    // Within a few bytes per file (t0…t9 are one digit shorter).
-    expect(Math.abs((totals?.bytes ?? 0) - bytes)).toBeLessThan(1000);
-    expect(indexTotals(Buffer.from('nope'), 20)).toBeUndefined();
-  });
-});

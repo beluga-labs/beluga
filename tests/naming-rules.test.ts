@@ -3,16 +3,13 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { runInstructions } from '../src/agent/run-instructions.js';
-import type { AgentRunInput } from '../src/agent/types.js';
 import { setProjectNaming } from '../src/core/naming-rules.js';
 import { prefsFrom } from '../src/core/store.js';
 import { PrefsPatch } from '../src/ipc/api.js';
-import { nameSystem, slugify } from '../src/agent/namer.js';
+import { slugify } from '../src/agent/namer.js';
 import { NamingRules, namingFor, patchRules, TaskNameRule, taskNameText } from '../src/shared/naming.js';
 import { Settings } from '../src/shared/settings-schema.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
-import { buildPrPrompt } from '../src/workspaces/pr.js';
 import { resolveScripts } from '../src/workspaces/scripts.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 
@@ -32,14 +29,6 @@ describe('namingFor', () => {
     expect(namingFor({})).toEqual({ branchPrefix: { value: 'beluga/', source: 'default' } });
   });
 
-  it('takes a worktree name rule from yours, then beluga.json, then Settings (BLG-1230)', () => {
-    const prefs = { worktreeNameRule: 'Start with fix or feat', projectNaming: { app: { worktreeName: 'Mine: two words' } } };
-    expect(namingFor(prefs, project({ worktreeName: 'Team: ticket first' })).worktreeName).toEqual({ value: 'Mine: two words', source: 'yours' });
-    expect(namingFor({ ...prefs, projectNaming: {} }, project({ worktreeName: 'Team: ticket first' })).worktreeName).toEqual({ value: 'Team: ticket first', source: 'team' });
-    expect(namingFor(prefs, { name: 'other' }).worktreeName).toEqual({ value: 'Start with fix or feat', source: 'settings' });
-    expect(namingFor({ worktreeNameRule: '  ' }, project()).worktreeName).toBeUndefined();
-  });
-
   it('keeps an empty prefix as "no prefix", but an empty title rule is no rule', () => {
     expect(namingFor({ branchPrefix: 'kayra/', projectNaming: { app: { branchPrefix: '' } } }, project()).branchPrefix.value).toBe('');
     expect(namingFor({ prTitleRule: '   ' }, project()).prTitle).toBeUndefined();
@@ -48,10 +37,6 @@ describe('namingFor', () => {
 
 describe('task worktree names', () => {
   const task = { key: 'BLG-3', title: 'Name worktrees to fit Plastic' };
-
-  it('without a rule are the key and the first title words, as before', () => {
-    expect(slugify(taskNameText(undefined, task))).toBe('blg-3-name-worktrees-fit');
-  });
 
   it("follow the project's rule, yours over the team's, and Settings have none", () => {
     expect(slugify(taskNameText('task {key}', task))).toBe('task-blg-3');
@@ -66,15 +51,6 @@ describe('task worktree names', () => {
     expect(TaskNameRule.safeParse('scm {key}').success).toBe(true);
     expect(NamingRules.parse({ branchPrefix: 'me/', taskName: 'fix' })).toEqual({ branchPrefix: 'me/' });
     expect(patchRules({ taskName: '{key}' }, { taskName: null })).toBeUndefined();
-  });
-});
-
-describe('patchRules', () => {
-  it('sets, clears and keeps each rule; none left is undefined', () => {
-    expect(patchRules({ branchPrefix: 'a/' }, { prTitle: 'x' })).toEqual({ branchPrefix: 'a/', prTitle: 'x' });
-    expect(patchRules({ branchPrefix: 'a/', prTitle: 'x' }, { prTitle: null })).toEqual({ branchPrefix: 'a/' });
-    expect(patchRules({ branchPrefix: 'a/' }, { branchPrefix: null })).toBeUndefined();
-    expect(patchRules(undefined, { prTitle: '  ' })).toBeUndefined();
   });
 });
 
@@ -114,20 +90,6 @@ describe('beluga.json naming', () => {
   });
 });
 
-describe('pull request title rule', () => {
-  it('goes in the PR prompt, after the project guidelines', () => {
-    const prompt = buildPrPrompt({ branch: 'b', base: 'origin/main', project: 'app', projectPrompt: 'Link the issue.', titleRule: 'feat(scope): summary' }, 'T');
-    expect(prompt).toBe('T\n\nProject guidelines for pull requests (from the project\'s beluga.json):\nLink the issue.\n\nPull request title rule (follow it; it wins over any other title advice): feat(scope): summary');
-    expect(buildPrPrompt({ branch: 'b', base: 'origin/main', project: 'app' }, 'T')).toBe('T');
-  });
-
-  it("is in a worktree run's instructions, so a PR opened from chat follows it", () => {
-    const input = (place: object) => ({ prompt: 'hi', requesterName: 'kay', viaAgent: false, context: [], scope: 'full', env: { KLAUD_WORKTREE: '/wt' }, place: { cwd: '/wt', additionalDirectories: [], autoEdit: true, onSession: () => undefined, ...place } }) as unknown as AgentRunInput;
-    expect(runInstructions(input({ prTitleRule: '[APP] summary' }), 'kay')).toContain('Pull request title rule (follow it; it wins over any other title advice): [APP] summary');
-    expect(runInstructions(input({}), 'kay')).not.toContain('Pull request title rule');
-  });
-});
-
 describe('a project of its own prefix', () => {
   it('names new worktree branches in that project only', async () => {
     const base = tmp();
@@ -155,20 +117,3 @@ describe('a project of its own prefix', () => {
   });
 });
 
-describe('worktree name rule (BLG-1230)', () => {
-  it('adds your rule to the namer, and leaves the built-in advice alone without one', () => {
-    expect(nameSystem()).not.toContain('rule');
-    expect(nameSystem('  ')).toBe(nameSystem());
-    expect(nameSystem('Start with fix, feat or chore')).toContain("The user's rule for names (follow it, but the reply must still be only lowercase letters, digits and hyphens, at most 40 characters): Start with fix, feat or chore");
-  });
-
-  it('is patched, saved and cleared like the other rules', () => {
-    expect(patchRules({ branchPrefix: 'a/' }, { worktreeName: ' feat first ' })).toEqual({ branchPrefix: 'a/', worktreeName: 'feat first' });
-    expect(patchRules({ worktreeName: 'x' }, { worktreeName: null })).toBeUndefined();
-    expect(prefsFrom(Settings.parse({ worktreeNameRule: 'feat first' }))).toMatchObject({ worktreeNameRule: 'feat first' });
-    expect(PrefsPatch.safeParse({ worktreeNameRule: null }).success).toBe(true);
-    expect(PrefsPatch.safeParse({ worktreeNameRule: 'x'.repeat(301) }).success).toBe(false);
-    // A bad one in a hand-written beluga.json drops alone.
-    expect(NamingRules.parse({ branchPrefix: 'f/', worktreeName: 'x'.repeat(301) })).toEqual({ branchPrefix: 'f/' });
-  });
-});

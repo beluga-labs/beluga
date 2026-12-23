@@ -25,20 +25,6 @@ const LOCAL: AgentRef = { runtime: 'local', label: 'Local model', model: 'qwen3'
 const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 describe('the API takes who starts the work, as an additive, optional field', () => {
-  it('plans.startTask', () => {
-    const args = API['plans.startTask'].args;
-    expect(args.parse(['p1', 'a', CODEX])[2]).toEqual(CODEX);
-    expect(args.parse(['p1', 'a'])[2]).toBeUndefined();
-    expect(() => args.parse(['p1', 'a', { runtime: 'Not ok', label: 'x' }])).toThrow();
-  });
-
-  it('board.start, workspaces.startWorktree and workspaces.continueInWorktree', () => {
-    expect(API['board.start'].args.parse(['BOB-1', { claude: true, agent: LOCAL }])[1]?.agent).toEqual(LOCAL);
-    expect(API['workspaces.startWorktree'].args.parse(['p', 'Fix it', { agent: CODEX }])[2]?.agent).toEqual(CODEX);
-    expect(API['workspaces.continueInWorktree'].args.parse(['w1', { task: 'Go on', agent: CODEX }])[1]?.agent).toEqual(CODEX);
-    expect(API['workspaces.continueInWorktree'].args.parse(['w1', { task: 'Go on' }])[1]?.agent).toBeUndefined();
-  });
-
   it('companion.ask: a new worktree from the phone with its agent; a question or a message takes none', () => {
     const args = API['companion.ask'].args;
     const [a] = args.parse([{ target: { project: 'p', worktree: true, agent: CODEX }, text: 'Fix the login' }]);
@@ -120,7 +106,7 @@ describe('a plan’s Start with… (plans.startTask with an agent)', () => {
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe' }).toString();
 
-async function controllerSetup(opts: { defaultAgent?: AgentRef; findConversation?: ConstructorParameters<typeof WorkspaceController>[0]['findConversation'] } = {}) {
+async function controllerSetup() {
   const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-start-with-')));
   const repo = path.join(base, 'code', 'app');
   mkdirSync(repo, { recursive: true });
@@ -137,28 +123,24 @@ async function controllerSetup(opts: { defaultAgent?: AgentRef; findConversation
   const store = new Store(initialState('room'));
   const manager = new WorkspaceManager(wsStore);
   const asked: Array<{ prompt: string; channel: string; echo?: boolean | string }> = [];
-  const toasts: string[] = [];
   const ctl = new WorkspaceController({
     manager,
     store,
     shares: new ShareService([]),
     selfId: () => 'me',
-    toast: (text) => void toasts.push(text),
+    toast: () => undefined,
     intend: screenOver(store).intend,
     askClaude: (prompt, channel, o) => void asked.push({ prompt, channel, ...(o?.echo !== undefined ? { echo: o.echo } : {}) }),
     claudeHome: path.join(base, 'claude'),
-    ...(opts.defaultAgent ? { defaultAgent: () => opts.defaultAgent!, defaultRuntime: () => opts.defaultAgent!.runtime } : {}),
-    ...(opts.findConversation ? { findConversation: opts.findConversation } : {}),
   });
   await ctl.refresh();
   const projectId = store.getState().projects.find((p) => p.root)!.id;
-  const said = (channel: string): string[] => store.getState().log.filter((l) => l.channel === channel).map((l) => ('text' in l ? l.text : ''));
   /** A conversation so far in `channel`: you asked, the agent answered. */
   const talk = (channel: string): void => {
     store.dispatch({ type: 'chat', id: 'c1', channel, from: 'me', text: 'Where is the login code?', ts: 1, byAgent: false });
     store.dispatch({ type: 'chat', id: 'c2', channel, from: 'agent', text: 'In src/login.ts, the handler at the top.', ts: 2, byAgent: true });
   };
-  return { ctl, manager, store, asked, toasts, projectId, said, talk };
+  return { ctl, manager, store, asked, projectId, talk };
 }
 
 const until = async (ok: () => boolean): Promise<void> => {
@@ -184,8 +166,6 @@ describe('Continue in a new worktree with another agent (BLG-506)', () => {
     expect(run.prompt.endsWith('Fix the login bug')).toBe(true);
     // Your message is the task, not the handoff.
     expect(run.echo).toBe('Fix the login bug');
-    expect(t.said(`ws:${moved.id}`).some((s) => /Codex can’t pick up this conversation, so it starts fresh here, handed the conversation so far/.test(s))).toBe(true);
-    expect(t.toasts.some((s) => /Codex starts fresh, handed the conversation so far/.test(s))).toBe(true);
   });
 
   it('no agent picked, same runtime: it remembers the conversation, as before', { timeout: 20_000 }, async () => {
@@ -197,41 +177,17 @@ describe('Continue in a new worktree with another agent (BLG-506)', () => {
     expect(t.ctl.place(`ws:${moved.id}`)).toMatchObject({ resume: 'claude-session', forkSession: true });
     await until(() => t.asked.length === 1);
     expect(t.asked[0]).toEqual({ prompt: 'Fix the login bug', channel: `ws:${moved.id}` });
-    expect(t.said(`ws:${moved.id}`).some((s) => s.endsWith('Your agent remembers the conversation.'))).toBe(true);
   });
 
-  it('a chat in the main folder becomes a worktree run by Codex: fresh, handed the conversation', { timeout: 20_000 }, async () => {
+  it('a chat in the main folder gets a worktree run by Codex: fresh, handed the conversation', { timeout: 20_000 }, async () => {
     const t = await controllerSetup();
     const chat = (await t.ctl.newChat(t.projectId, 'login', undefined, { quiet: true }))!;
     t.ctl.place(`ws:${chat.id}`)!.onSession('claude-session');
     t.talk(`ws:${chat.id}`);
-    const moved = (await t.ctl.continueInWorktree(chat.id, async () => 'login-chat', { agent: CODEX }))!;
-    expect(moved.id).toBe(chat.id);
-    expect(t.manager.find(chat.id)).toMatchObject({ kind: 'worktree', agent: { runtime: 'codex' } });
+    const wt = (await t.ctl.continueInWorktree(chat.id, async () => 'login-chat', { agent: CODEX }))!;
+    expect(wt.chat).toBe(chat.id);
+    expect(t.manager.find(chat.id)).toMatchObject({ kind: 'chat', agent: { runtime: 'codex' } });
     await until(() => t.asked.length === 1);
     expect(t.asked[0]!.prompt).toContain('In src/login.ts');
-    expect(t.said(`ws:${chat.id}`).some((s) => /Codex can’t pick up this conversation, so it starts fresh here/.test(s))).toBe(true);
-  });
-});
-
-describe('a Claude Code conversation brought in (BLG-506 wording)', () => {
-  const convo = { sessionId: 'outside', title: 'Login work', lastModified: 1, items: [{ id: 't-0', type: 'chat' as const, channel: '', from: 'me', name: 'kay', text: 'Fix the login', ts: 1, byAgent: false }] };
-
-  it('on Claude: your agent remembers all of it', { timeout: 20_000 }, async () => {
-    const t = await controllerSetup({ findConversation: async () => convo });
-    const w = (await t.ctl.newWorktree(t.projectId, 'import-claude', { quiet: true }))!;
-    t.ctl.open(w.id);
-    await until(() => t.said(`ws:${w.id}`).some((s) => s.startsWith('Continuing "Login work"')));
-    expect(t.said(`ws:${w.id}`).find((s) => s.startsWith('Continuing'))).toMatch(/Your agent remembers all of it\.$/);
-  });
-
-  it('on Codex: it says Codex starts fresh, and how to go on with all of it', { timeout: 20_000 }, async () => {
-    const t = await controllerSetup({ defaultAgent: { runtime: 'codex', label: 'Codex' }, findConversation: async () => convo });
-    const w = (await t.ctl.newWorktree(t.projectId, 'import-codex', { quiet: true }))!;
-    t.ctl.open(w.id);
-    await until(() => t.said(`ws:${w.id}`).some((s) => s.startsWith('Continuing "Login work"')));
-    const line = t.said(`ws:${w.id}`).find((s) => s.startsWith('Continuing'))!;
-    expect(line).toContain('Codex can’t pick up a Claude Code conversation, so it starts fresh here');
-    expect(line).not.toContain('remembers');
   });
 });

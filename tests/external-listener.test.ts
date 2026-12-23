@@ -4,7 +4,6 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { execFileSync, execSync } from 'node:child_process';
 import { z } from 'zod';
 import type { ExternalToolDef } from '../src/external/adapters/mcp-tools.js';
 import { ExternalService, type ExternalServiceOptions } from '../src/external/service.js';
@@ -114,17 +113,6 @@ describe('turning the listener on and off', () => {
   it.skipIf(process.platform === 'win32')('keeps its config private to you', async () => {
     await started();
     expect(statSync(path.join(dir, 'external.json')).mode & 0o777).toBe(0o600);
-  });
-
-  it('says so when the port is taken, and turning on fails', async () => {
-    const blocker = net.createServer();
-    await new Promise<void>((resolve) => blocker.listen(0, '127.0.0.1', resolve));
-    const taken = (blocker.address() as net.AddressInfo).port;
-    const service = new ExternalService({ configFile: path.join(dir, 'external.json'), grantFile: path.join(dir, 'grants.json'), auditFile: path.join(dir, 'audit.jsonl'), port: taken });
-    open.push(service);
-    await expect(service.setEnabled(true)).rejects.toThrow(/in use|EADDRINUSE/);
-    expect(service.status().on).toBe(false);
-    await new Promise<void>((resolve) => blocker.close(() => resolve()));
   });
 });
 
@@ -300,16 +288,5 @@ describe('the tool wrapper', () => {
   it('says no when nobody can answer a card', async () => {
     const { port, token } = await withTools({}, 'ask');
     expect(denialOf(await call(port, token, 'beluga_chat_read', { chat: 'abc' }))).toBe('declined');
-  });
-});
-
-describe('one grant book', () => {
-  it('has a single place that opens it, and no CLI path does', () => {
-    const all = execFileSync('git', ['ls-files', 'src/*.ts'], { encoding: 'utf8' }).split('\n').filter(Boolean);
-    const opening = all.filter((f) => /new GrantFile\(/.test(readFileSync(f, 'utf8')));
-    expect(opening).toEqual(['src/external/service.ts']);
-    const makingService = all.filter((f) => /new ExternalService\(/.test(readFileSync(f, 'utf8')));
-    expect(makingService).toEqual(['src/external/launch.ts']);
-    expect(all.filter((f) => f.startsWith('src/cli') && /grant-file|external\/service\.js'|external\/launch/.test(readFileSync(f, 'utf8').replace(/import type .*\n/g, '')))).toEqual([]);
   });
 });

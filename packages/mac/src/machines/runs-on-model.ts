@@ -1,8 +1,11 @@
 // Relative, not @beluga: the root's tests and typecheck read this file too.
 import type { MachineView } from '../../../../src/machines/machines.js';
 import { placeNewWork } from '../../../../src/machines/placement.js';
-import { statusLine, whyNot } from '../../../../src/machines/words.js';
+import { OTHER_VERSION, statusLine, whyNot } from '../../../../src/machines/words.js';
 import type { NewPick } from '../../../../src/ui/submit.js';
+import type { FactoryView } from '../../../../src/shared/factory.js';
+import { factoryPlaceId } from '../../../../src/shared/places.js';
+import { factoryLine } from '../factory/join/factory-words.js';
 
 // The words themselves are the engine's (the phone's Runs on sheet says the same, BLG-810).
 export { runtimeWords, statusLine, whyNot } from '../../../../src/machines/words.js';
@@ -29,23 +32,69 @@ export interface RunsOnRow {
   readonly disabled: boolean;
   /** The computer itself, for its mark (none: This Mac or Best Available). */
   readonly machine?: MachineView;
+  /** It is a factory you're in (BLG-1530): listed under Factory, after your computers. */
+  readonly factory?: boolean;
 }
 
+/** What Runs on knows of a factory: which computer it is, its name, and its line. */
+export type RunsOnFactory = Pick<FactoryView, 'id' | 'name' | 'kind' | 'members' | 'queue' | 'online' | 'limits'>;
+
+/** The id a factory's computer goes by (its pane dials it): its place id (src/shared/places.ts). */
+export const factoryMachineId = factoryPlaceId;
+
 /** Best Available's line: what it does, and which computer it would pick now and why. */
-export function bestLine(machines: readonly MachineView[], hereName: string, runtime = 'claude'): string {
-  const p = placeNewWork(BEST, machines, { name: hereName }, { runtime });
+export function bestLine(machines: readonly MachineView[], hereName: string, runtime = 'claude', factories: readonly RunsOnFactory[] = []): string {
+  const p = placeNewWork(BEST, machines, { name: hereName }, { runtime, factories });
   return `Picks the computer with the most room. ${p.why}`;
 }
 
-/** The menu's rows: This Mac, each computer, Best Available. */
-export function runsOnRows(machines: readonly MachineView[], runtime: string, hereName: string, now = Date.now()): RunsOnRow[] {
+/**
+ * It doesn't answer now: asleep, off, or its network went (BLG-1325). It can still be picked: sending
+ * there reaches it first, and says plainly if it still doesn't answer.
+ */
+export const asleep = (m: Pick<MachineView, 'status'>): boolean => m.status !== 'online';
+
+/** A sleeping computer's line in a started worktree's Runs on (BLG-1431). */
+export const ASLEEP_LINE = 'Asleep · woken when you send';
+/** A sleeping computer in Move To ▸ (BLG-1447): picking it wakes it, then moves the work there. */
+export const ASLEEP_MOVE_LINE = 'Asleep · woken when you move it';
+
+/**
+ * Where a started worktree can switch to (BLG-1431): each of your computers but the one it's on.
+ * One that went offline is `asleep` (Send wakes it first, as new work does); one on another
+ * version is `held` with the version words, shown but not pickable. One not reached yet is tried as
+ * before, without waking.
+ */
+export interface SwitchPlace {
+  readonly machine: MachineView;
+  readonly asleep: boolean;
+  /** Why it can't be picked (none: it can). */
+  readonly held?: string;
+}
+
+export function switchPlaces(machines: readonly MachineView[], from?: string): SwitchPlace[] {
+  return machines
+    .filter((m) => m.id !== from)
+    .map((m) => (m.readOnly ? { machine: m, asleep: false, held: OTHER_VERSION } : { machine: m, asleep: m.status === 'offline' }));
+}
+
+/** The menu's rows: This Mac, each computer, each factory you're in (BLG-1530), Best Available. */
+export function runsOnRows(machines: readonly MachineView[], runtime: string, hereName: string, now = Date.now(), factories: readonly RunsOnFactory[] = []): RunsOnRow[] {
+  const factoryOf = (m: MachineView): RunsOnFactory | undefined => factories.find((f) => f.id.startsWith(m.id));
+  const row = (m: MachineView): RunsOnRow => {
+    const factory = factoryOf(m);
+    const label = factory?.name ?? m.name;
+    // A factory runs with what you pick there (Runs With), not this computer's agents: only offline holds it.
+    if (factory) return { value: m.id, label, line: factoryLine(factory), disabled: !factory.online, machine: m, factory: true };
+    const why = whyNot(m, runtime, now);
+    if (why && asleep(m)) return { value: m.id, label, line: `${why} · reached when you send`, disabled: false, machine: m };
+    return { value: m.id, label, line: why ?? statusLine(m), disabled: Boolean(why), machine: m };
+  };
   return [
     { value: HERE, label: hereName, line: 'The computer in front of you', disabled: false },
-    ...machines.map((m) => {
-      const why = whyNot(m, runtime, now);
-      return { value: m.id, label: m.name, line: why ?? statusLine(m), disabled: Boolean(why), machine: m };
-    }),
-    { value: BEST, label: 'Best Available', line: bestLine(machines, hereName, runtime), disabled: false },
+    ...machines.filter((m) => !factoryOf(m)).map(row),
+    ...machines.filter((m) => factoryOf(m)).map(row),
+    { value: BEST, label: 'Best Available', line: bestLine(machines, hereName, runtime, factories), disabled: false },
   ];
 }
 
@@ -87,6 +136,18 @@ export function holdReason(route: { readonly where: 'here' } | { readonly where:
   return undefined;
 }
 
+/**
+ * The computer Runs on names, when sending there should reach it first (BLG-1325): it didn't answer
+ * lately (asleep, off, its network gone), so the work isn't refused but waits on "Reaching …" while
+ * your app tries it again. None: it goes, or is held, as holdReason says. A folder of this Mac never
+ * goes to another computer, awake or not.
+ */
+export function reachFirst(route: { readonly where: 'here' | 'computer' }, picked: RunsOn, machines: readonly MachineView[], folder?: string): MachineView | undefined {
+  if (route.where !== 'here' || folder) return undefined;
+  const named = machines.find((m) => m.id === picked);
+  return named && asleep(named) ? named : undefined;
+}
+
 /** What a new chat's page picked for it, carried to the computer it starts on: its agent, model, effort and Plan mode. */
 export type ChatStart = NewPick & { readonly plan?: boolean };
 
@@ -96,6 +157,6 @@ export type ChatStart = NewPick & { readonly plan?: boolean };
  * picked: the same call as before, which a computer on an older Beluga takes too.
  */
 export function chatStartArgs(space: string, text: string, pick: ChatStart = {}): [string, string] | [string, string, null, ChatStart] {
-  const opts: ChatStart = { ...(pick.agent ? { agent: pick.agent } : {}), ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...(pick.plan ? { plan: true } : {}) };
+  const opts: ChatStart = { ...(pick.agent ? { agent: pick.agent } : {}), ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...(pick.plan ? { plan: true } : {}), ...(pick.tasks ? { tasks: true } : {}), ...(pick.runsWith ? { runsWith: pick.runsWith } : {}), ...(pick.vars?.length ? { vars: pick.vars } : {}) };
   return Object.keys(opts).length ? [space, text, null, opts] : [space, text];
 }

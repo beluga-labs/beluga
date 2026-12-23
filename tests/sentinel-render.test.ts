@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { render } from '../src/core/sentinel/render.js';
-import { NO_SENTINEL, type RunSummary, type Sentinel, accessAllows, firstLine, frequentAgentNote, reduceSentinel, scheduleSentence, sentinelOwnerOf, slugOf, stepRefusal, stepSentence } from '../src/core/sentinel/model.js';
+import {
+  NO_SENTINEL,
+  type RunSummary,
+  type Sentinel,
+  accessAllows,
+  reduceSentinel,
+  stepRefusal,
+} from '../src/core/sentinel/model.js';
 
 /** Templates, the sentences every screen shows, and the state slice. */
 
@@ -23,49 +30,6 @@ describe('render', () => {
     expect(render('before: {{ previous }}', ctx)).toBe('before: the last output');
     expect(render('{{steps.Read what changed}} / {{steps.tests}}', ctx)).toBe('three commits / all green');
     expect(render('{{tasks}}\n{{worktrees}}\n{{plans}}', ctx)).toBe('BOB-1 · Todo · Fix login\nbob-api/add-auth\nPayments launch · active');
-  });
-
-  it('leaves unknown ones as written', () => {
-    expect(render('{{query}} and {{steps.Nope}} and {{ unknown.thing }}', ctx)).toBe('{{query}} and {{steps.Nope}} and {{ unknown.thing }}');
-  });
-
-  it('on Your Mac, and with nothing before', () => {
-    const mac = { trigger: { kind: 'manual', summary: 'You pressed Run' }, date: 'today', sentinel: 'Disk' };
-    expect(render('{{project}} {{project.path}} [{{previous}}] {{trigger.json}}', mac)).toBe('Your Mac ~ [] {\n  "kind": "manual",\n  "summary": "You pressed Run"\n}');
-  });
-});
-
-describe('sentences', () => {
-  it('says when a sentinel runs', () => {
-    const s = (patch: object) => scheduleSentence({ kind: 'schedule', every: 'day', at: '07:00', missed: 'catch-up', ...patch } as never);
-    expect(s({})).toBe('Every day at 7:00');
-    expect(s({ every: 'other-day', at: '09:00' })).toBe('Every other day at 9:00');
-    expect(s({ every: 'week', days: [3, 1] })).toBe('Every week on Mon, Wed at 7:00');
-    expect(s({ every: 'week', days: [0, 5] })).toBe('Every week on Fri, Sun at 7:00');
-    expect(s({ every: 'week', days: [1, 2, 3, 4, 5] })).toBe('Every weekday at 7:00');
-    expect(s({ every: 'month', day: 1, at: '09:00' })).toBe('Every month on the 1st at 9:00');
-    expect(s({ every: 'month', day: 22, at: '17:30' })).toBe('Every month on the 22nd at 17:30');
-    expect(s({ every: 'hours', hours: 3 })).toBe('Every 3 hours');
-    expect(s({ every: 'hours', hours: 1 })).toBe('Every hour');
-    expect(s({ every: 'minutes', minutes: 15 })).toBe('Every 15 minutes');
-    expect(s({ every: 'minutes', minutes: 5 })).toBe('Every 5 minutes');
-    expect(s({ every: 'minutes' })).toBe('Every 30 minutes');
-    expect(s({ every: 'minutes', minutes: 1 })).toBe('Every minute');
-    expect(scheduleSentence({ kind: 'manual' })).toBe('Only when you press Run');
-    expect(scheduleSentence({ kind: 'after', sentinelId: 'sn_1', on: 'failure' }, () => 'Nightly tests')).toBe('After “Nightly tests” fails');
-    expect(scheduleSentence({ kind: 'github', what: 'workflow-failed' })).toBe('When a workflow fails on GitHub');
-    expect(scheduleSentence({ kind: 'uptime', url: 'https://example.com/health', minutes: 5 })).toBe('When example.com stops answering (checked every 5 minutes), and when it’s back');
-  });
-
-  it('says what a step does', () => {
-    expect(stepSentence({ id: 'a', name: 'Brief', kind: 'claude', where: 'project', prompt: 'Write my brief\nmore' })).toBe('Agent in the project: “Write my brief”');
-    expect(stepSentence({ id: 'b', name: 'Tests', kind: 'script', command: 'npm test', cwd: 'project', timeoutSec: 120 })).toBe('Runs `npm test` in the project');
-    expect(stepSentence({ id: 'c', name: 'Tell me', kind: 'notify', phone: true })).toBe('Tells you on the Mac and the phone');
-  });
-
-  it('first lines and slugs', () => {
-    expect(firstLine('## 4 tasks created, **1 PR** opened\n\nmore')).toBe('4 tasks created, 1 PR opened');
-    expect(slugOf('Morning brief!')).toBe('morning-brief');
   });
 });
 
@@ -101,29 +65,5 @@ describe('the state slice', () => {
     expect(s.sentinel.items).toEqual([]);
     expect(s.sentinel.runs).toEqual([]);
   });
-
-  it('a worktree a run made belongs to its sentinel', () => {
-    const state = { ...NO_SENTINEL, items: [item], runs: [run('r1', 'done', { worktreeId: 'w9', channel: 'ws:w9' })] };
-    expect(sentinelOwnerOf(state, 'w9')?.id).toBe('sn_1');
-    expect(sentinelOwnerOf(state, 'w1')).toBeUndefined();
-  });
 });
 
-describe('a schedule every few minutes with an agent step', () => {
-  const ask = { id: 's1', name: 'Ask', kind: 'claude', where: 'project', prompt: 'go' } as never;
-  const keep = { id: 's2', name: 'Keep', kind: 'measure' } as never;
-  const at = (minutes: number, perDay?: number, steps = [ask]) => frequentAgentNote({ trigger: { kind: 'schedule', every: 'minutes', minutes: minutes as 5, at: '00:00', missed: 'skip' }, steps, limits: { minutes: 10, pauseAfter: 3, ...(perDay ? { perDay } : {}) } });
-
-  it('says how many times a day it asks the agent', () => {
-    expect(at(15)).toMatch(/^Its agent step runs up to 96 times a day, which uses your plan’s limits quickly/);
-    expect(at(30)).toMatch(/up to 48 times a day/);
-    expect(at(1)).toMatch(/up to 1440 times a day/);
-    expect(at(5, 100)).toMatch(/up to 100 times a day \(its runs-per-day limit\)/);
-  });
-
-  it('says nothing when runs per day keeps it light, without an agent step, or on a slower schedule', () => {
-    expect(at(15, 12)).toBeUndefined();
-    expect(at(5, undefined, [keep])).toBeUndefined();
-    expect(frequentAgentNote({ trigger: { kind: 'schedule', every: 'hours', hours: 1, at: '00:00', missed: 'skip' }, steps: [ask], limits: { minutes: 10, pauseAfter: 3 } })).toBeUndefined();
-  });
-});

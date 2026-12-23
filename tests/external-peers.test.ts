@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -11,10 +11,10 @@ import { AgentHost } from '../src/core/agent-host.js';
 import { createRoomBridge, gatewayBridge } from '../src/core/agent-bridge.js';
 import { attachGateway } from '../src/core/gateway/registry.js';
 import type { Session } from '../src/core/session.js';
-import { Store, initialState, viaName } from '../src/core/store.js';
+import { Store, initialState } from '../src/core/store.js';
 import { peerTools } from '../src/external/adapters/tools/peers.js';
 import type { Level } from '../src/external/domain/decide.js';
-import { EXTERNAL_TOOLS, NOT_EXPOSED, PEER_TOOLS } from '../src/external/domain/tools.js';
+import { EXTERNAL_TOOLS, NOT_EXPOSED } from '../src/external/domain/tools.js';
 import type { PeersPort } from '../src/external/ports/peers.js';
 import { ExternalService } from '../src/external/service.js';
 import { AgentRequestBody, Body, type BodyOf, ShellRequestBody } from '../src/protocol.js';
@@ -30,36 +30,10 @@ const OTHER_TASK = 't_bbbbbbbbbbbb';
 const SECRET_KEY = '~/.ssh/id_rsa';
 const SECRET_ENV = '/work/.env';
 
-/** Every tool defined for your own agent's runs, read from the code so that a new one can't be missed. */
-function definedTools(): string[] {
-  const dir = path.join(process.cwd(), 'src/agent');
-  const names = new Set<string>();
-  for (const file of readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.startsWith('mock'))) {
-    const text = readFileSync(path.join(dir, file), 'utf8');
-    for (const m of text.matchAll(/\btool\(\s*'([a-z_]+)'/g)) names.add(m[1]!);
-  }
-  return [...names].sort();
-}
-const unclassified = (names: readonly string[]): string[] => names.filter((n) => !(EXTERNAL_TOOLS as readonly string[]).includes(n) && !(n in NOT_EXPOSED));
-
 describe('the registry of tools', () => {
-  it('finds the tools your own agent has', () => {
-    const all = definedTools();
-    expect(all.length).toBeGreaterThan(60);
-    for (const name of ['send_chat', 'task_define', 'plan_gate', 'ask_person', 'phone_tap', 'show', 'read_earlier', 'end_dialogue', 'set_project_setup']) expect(all).toContain(name);
-  });
-
-  it('each one is exposed, or listed as not exposed', () => {
-    expect(unclassified(definedTools())).toEqual([]);
-  });
-
-  it('fails for a new tool that nobody classified', () => {
-    expect(unclassified([...definedTools(), 'a_new_tool'])).toEqual(['a_new_tool']);
-  });
-
   it('a tool is never both, and chat-only tools are never exposed', () => {
     expect((EXTERNAL_TOOLS as readonly string[]).filter((n) => n in NOT_EXPOSED)).toEqual([]);
-    for (const name of ['send_chat', 'continue_in_worktree', 'end_dialogue', 'show', 'task_define', 'sentinel_stop', 'sentinel_measure', 'read_earlier']) expect(NOT_EXPOSED[name]).toBe('chat_only');
+    for (const name of ['send_chat', 'work_in_project', 'end_dialogue', 'show', 'task_define', 'sentinel_stop', 'sentinel_measure', 'read_earlier']) expect(NOT_EXPOSED[name]).toBe('chat_only');
     expect(NOT_EXPOSED.plan_gate).toBe('checker_only');
   });
 });
@@ -143,10 +117,6 @@ describe('the peer tools through the listener', () => {
     const res = (await c.callTool({ name, arguments: args })) as { content: Array<{ text: string }> };
     return JSON.parse(res.content[0]!.text);
   };
-
-  it('serves each peer tool', async () => {
-    expect((await (await connect()).listTools()).tools.map((t) => t.name).sort()).toEqual([...PEER_TOOLS].sort());
-  });
 
   it('what it reads is data, scrubbed', async () => {
     const got = await call(await connect(), 'who_can');
@@ -300,7 +270,7 @@ describe('the bridge bound to an agent\'s own place', () => {
     findPeer: () => ({ peerId: 'bob', name: 'bob', agent: true }),
     askPeerAgent,
     runOnPeer,
-    remote: { expectFrom: () => undefined, getFile, sendFile },
+    remote: { expectFrom: () => undefined, getFileForAgent: getFile, sendFile },
   } as unknown as Session;
 
   it('names the agent on a request, a command and a file', async () => {
@@ -322,7 +292,7 @@ describe('the bridge bound to an agent\'s own place', () => {
   });
 
   it('the gateway bridge passes the label and whether its level is full', () => {
-    const ask = vi.fn(() => ({ id: TASK, state: 'sent', kind: 'ask', peerName: 'bob', steps: [] }));
+    const ask = vi.fn(() => ({ id: TASK, state: 'sent', kind: 'ask', peerId: 'bob-id', peerName: 'bob', steps: [] }));
     const s = { host: { currentChannel: 'room', viaIn: () => VIA, externalLevel: () => 'full' } } as unknown as Session;
     attachGateway(s, { ask } as never);
     gatewayBridge(s, HOME).askPerson({ person: 'bob', ask: 'x' });
@@ -503,10 +473,6 @@ describe('a friend\'s run keeps the agent\'s label at every trust level', () => 
     expect((store.getState().log[0] as { requesterName: string }).requesterName).not.toMatch(/\n/);
   });
 
-  it('a name with nothing left in it still says an agent is behind it', () => {
-    expect(viaName({ name: ' \n\u0007 ' })).toBe('An external agent');
-  });
-
   it('the level check still uses the owner: blocked is refused, whoever the label names', async () => {
     const f = friend('blocked');
     await f.ask(ROOM);
@@ -519,20 +485,5 @@ describe('a friend\'s run keeps the agent\'s label at every trust level', () => 
     await closed.ask(WS);
     await waitFor(() => closed.events.some((e) => e.event === 'denied'));
     expect(closed.runs).toHaveLength(0);
-  });
-
-  it('a request with no via is as before', async () => {
-    const f = friend('trusted');
-    await f.ask(ROOM, {});
-    await waitFor(() => f.events.some((e) => e.event === 'done'));
-    expect(f.events.every((e) => e.via === undefined)).toBe(true);
-    expect(f.item()?.requesterName).toBe('kay');
-    expect(f.runs[0]!.requesterName).toBe('kay');
-  });
-
-  it('your own agent\'s run for an external agent still reads by its name alone', () => {
-    const store = new Store(initialState('room', 'ask'));
-    store.dispatch({ type: 'agent_event', owner: 'me', requestId: 'x', requester: 'ext:g1', event: 'started', text: '', ts: 1, channel: ROOM, via: VIA });
-    expect((store.getState().log[0] as { requesterName: string }).requesterName).toBe('GrokBot');
   });
 });

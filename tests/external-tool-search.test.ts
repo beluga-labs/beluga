@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bm25Ranking, searchWords, toolText, type SearchableTool } from '../src/external/domain/tool-search.js';
+import { bm25Ranking, toolText, type SearchableTool } from '../src/external/domain/tool-search.js';
+import { searchWords } from '../src/shared/text-search.js';
 
 const tool = (name: string, description: string, properties: Record<string, unknown> = {}): SearchableTool => ({ name, description, inputSchema: { type: 'object', properties } });
 
@@ -36,14 +37,5 @@ describe('tool search (BM25)', () => {
     expect(rank('')).toEqual([]);
     expect(rank('what is the')).toEqual([]);
     expect(rank('kubernetes')).toEqual([]);
-  });
-
-  it('breaks a tie by name, so the same query always gives the same order', () => {
-    const twins = bm25Ranking([tool('b_tool', 'Same words.'), tool('a_tool', 'Same words.')]);
-    expect(twins('same words')).toEqual(['a_tool', 'b_tool']);
-  });
-
-  it('copes with no tools', () => {
-    expect(bm25Ranking([])('anything')).toEqual([]);
   });
 });

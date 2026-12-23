@@ -101,6 +101,8 @@ export interface TaskView {
   readonly viaId?: string;
   /** Sent: the conversation your Claude asked from (its answer continues there). */
   readonly conversation?: string;
+  /** Sent from a room's chat: which room (its name). Every room's chat is the channel `room`, so this keeps the task in its own. */
+  readonly room?: string;
   /** The chat both people see its card in (BLG-208): your DM with them (`dm:<peerId>`), or the channel it was asked from. */
   readonly chat?: string;
   /** Sent: the friend's Claude's chat answer it came from (its message id): its card stays under that answer (BLG-353). */
@@ -129,6 +131,10 @@ export interface TaskView {
   readonly folder?: string;
   /** Received: how it was let in ("you trust them", "your rule", "you approved it"). */
   readonly allowedBy?: string;
+  /** Received, while you have other computers: the one it runs on, by name (BLG-1786). */
+  readonly runsOn?: string;
+  /** Another computer of yours has it (`runsOn`): it only shows here, to be answered (own-approvals.ts). */
+  readonly mirrored?: true;
   /** A file request for a secret: you're asked each time (Allow once / Decline; trust, rules and Always never cover it). */
   readonly secret?: { readonly kind: SecretKind; readonly label: string };
   /** Sent: you saw it before it left (you asked yourself, or said Ask on "Ask Alice's Claude?"). */
@@ -231,19 +237,31 @@ export const oneLine = (text: string, max = 120): string => {
 };
 
 /** The approval card's title for a request that reached you (screens find the card by it). */
-export const approvalTitle = (t: Pick<TaskView, 'peerName' | 'by' | 'ask'> & Partial<Pick<TaskView, 'kind' | 'command' | 'path' | 'summary' | 'secret' | 'via'>>): string => {
+export const approvalTitle = (t: Pick<TaskView, 'peerName' | 'by' | 'ask'> & Partial<Pick<TaskView, 'kind' | 'command' | 'path' | 'summary' | 'secret' | 'via' | 'runsOn'>>): string => {
+  const where = t.runsOn ? oneLine(t.runsOn, 60) : YOUR_COMPUTER;
+  const on = t.runsOn ? ` (on ${where})` : '';
   const who = `${t.peerName}${t.by === 'agent' ? "'s agent" : ''}${t.via ? ` (via ${oneLine(t.via)})` : ''}`;
-  if (t.kind === 'file' && t.secret) return `${who} wants ${t.secret.label}`;
-  if (t.kind === 'run' && t.command) return `${who} wants to run on ${YOUR_COMPUTER}: ${oneLine(t.command)}`;
-  if (t.kind === 'file' && t.path) return `${who} wants a file from ${YOUR_COMPUTER}: ${oneLine(t.path)}`;
-  return `${who} wants to: ${requestGist(t)}`;
+  if (t.kind === 'file' && t.secret) return `${who} wants ${t.secret.label}${on}`;
+  if (t.kind === 'run' && t.command) return `${who} wants to run on ${where}: ${oneLine(t.command)}`;
+  if (t.kind === 'file' && t.path) return `${who} wants a file from ${where}: ${oneLine(t.path)}`;
+  return `${who} wants to: ${requestGist(t)}${on}`;
 };
 
 /** The few words a request is shown by: the summary its sender chose, else the start of the ask. */
 export const requestGist = (t: Pick<TaskView, 'ask'> & Partial<Pick<TaskView, 'summary'>>, max = 120): string => oneLine(t.summary?.trim() || t.ask, max);
 
+/** The channel of a room's own chat: the same name in every room you join. */
+export const ROOM_CHANNEL = 'room';
+
+/**
+ * A task belongs to the room you are in now. Only a room-chat task can belong elsewhere: it is
+ * here when it was sent from this room. One from before tasks saved their room is in no room.
+ */
+export const inRoom = (t: Pick<TaskView, 'conversation' | 'room'>, room: string | undefined): boolean => t.conversation !== ROOM_CHANNEL || (t.room !== undefined && t.room === room);
+
 /** Tasks shown in a conversation (sent from it), oldest first. */
-export const tasksIn = (state: GatewaySlice, channel: string): readonly TaskView[] => state.gateway.tasks.filter((t) => t.direction === 'sent' && t.conversation === channel);
+export const tasksIn = (state: GatewaySlice & { readonly room?: string }, channel: string): readonly TaskView[] =>
+  state.gateway.tasks.filter((t) => t.direction === 'sent' && t.conversation === channel && inRoom(t, state.room));
 
 /** "bob's Claude", or "bob's Mac" for a command or a file. */
 export const targetLabel = (t: Pick<TaskView, 'peerName' | 'kind'>): string => (t.kind === 'ask' ? `${t.peerName}’s agent` : `${t.peerName}’s computer`);

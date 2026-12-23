@@ -12,6 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Manager};
 
+use crate::service;
 use crate::AppState;
 
 /// How long Beluga gets to start before we give up.
@@ -40,6 +41,9 @@ struct Info {
     /// Started to stay up for the Mac app (`--keep-alive`), not run by hand.
     #[serde(default, rename = "keepAlive")]
     keep_alive: bool,
+    /// Run by the login service (BLG-1329): joined, never replaced, and left running on quit.
+    #[serde(default)]
+    service: bool,
 }
 
 impl From<Info> for Endpoint {
@@ -74,8 +78,8 @@ fn home_in(set: Option<PathBuf>, user_home: &std::path::Path) -> PathBuf {
     if let Some(dir) = set {
         return dir;
     }
-    let home = user_home.join(".beluga");
-    if home.exists() {
+    let home = user_home.join(crate::channel::home_name());
+    if home.exists() || crate::channel::is_pre() {
         return home;
     }
     [".klaud", ".klaude"]
@@ -189,6 +193,22 @@ fn outdated(running: Option<&str>, keep_alive: bool, bundled: Option<&str>) -> b
     keep_alive && matches!((running, bundled), (Some(r), Some(b)) if r != b)
 }
 
+/// What a development build says instead of stopping the Beluga that runs (BLG-1304).
+const DEV_WONT_REPLACE: &str = "Another Beluga is running, and a development build won't stop it. \
+Quit Beluga first, run this build with its own BELUGA_HOME, or set BELUGA_DEV_TAKEOVER=1.";
+
+/// Whether this app may stop the running Beluga to start its own. A development build (`tauri
+/// dev` in a worktree) never does by itself: the one running is your installed Beluga, with your
+/// agents at work under it, and stopping it stops them all (BLG-1304).
+fn may_replace(dev_build: bool, takeover_allowed: bool) -> bool {
+    !dev_build || takeover_allowed
+}
+
+/// `BELUGA_DEV_TAKEOVER=1`: a development build may replace the running Beluga anyway.
+fn dev_takeover_allowed() -> bool {
+    std::env::var("BELUGA_DEV_TAKEOVER").is_ok_and(|v| v == "1")
+}
+
 /// The process that started `pid` (1 once that one is gone), if it can be told. Windows doesn't
 /// hand orphans to a first process, but there a daemon stops by itself once the app that started
 /// it is gone (its input closes: stop-on-input.ts), so none is left behind.
@@ -208,7 +228,11 @@ fn parent_of(pid: u32) -> Option<u32> {
     let parent: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
     // A Linux desktop hands orphans to your session's systemd (a "subreaper"), not to process 1.
     #[cfg(target_os = "linux")]
-    if adopted(std::fs::read_to_string(format!("/proc/{parent}/comm")).ok().as_deref()) {
+    if adopted(
+        std::fs::read_to_string(format!("/proc/{parent}/comm"))
+            .ok()
+            .as_deref(),
+    ) {
         return Some(1);
     }
     Some(parent)
@@ -392,6 +416,16 @@ fn log_file() -> Option<std::fs::File> {
         .ok()
 }
 
+/// One line from the app itself into Beluga's log (what Open the Log and Report a Problem show):
+/// a window action that failed, so it can be found later on a PC with no console (BLG-1410).
+pub fn note(line: &str) {
+    use std::io::Write;
+    eprintln!("beluga: {line}");
+    if let Some(mut f) = log_file() {
+        let _ = writeln!(f, "[app] {line}");
+    }
+}
+
 /// The end of the daemon's log written since `from` (for saying why Beluga didn't start).
 fn log_tail(from: u64) -> String {
     let read = || -> Option<String> {
@@ -444,7 +478,7 @@ const NODE_NAME: &str = if cfg!(target_os = "linux") {
 };
 
 /// The Node binary and Beluga's bundled entry inside the app, when they're there.
-fn bundled(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
+pub(crate) fn bundled(app: &AppHandle) -> Option<(PathBuf, PathBuf)> {
     let resources = app.path().resource_dir().ok()?;
     let script = resources.join("daemon").join("dist").join("cli.js");
     let node = std::env::current_exe()
@@ -459,6 +493,9 @@ async fn start(app: &AppHandle, args: &[String]) -> Result<Endpoint, String> {
     let (mut cmd, own_pid) = base_command(app)?;
     cmd.arg("daemon").arg("--keep-alive").args(args);
     cmd.env("PATH", login_path().await);
+    // The app started it, so this install has a screen: pairing joins it as one of your devices, never
+    // as a headless computer with an account of its own (src/machines/join.ts hasScreen, BLG-1401).
+    cmd.env("BELUGA_SCREEN", "1");
     // Windows has no signal to ask it to finish: it stops cleanly once its input closes, when
     // this app quits or crashes (src/daemon/stop-on-input.ts).
     if cfg!(windows) {
@@ -627,10 +664,16 @@ pub async fn ensure(app: &AppHandle, args: &[String]) -> Result<Endpoint, String
     let _one_at_a_time = state.lock.lock().await;
     if let Some(info) = running(app) {
         let bundled = bundled_version(app);
+        if info.service {
+            return join_service(info, bundled.as_deref()).await;
+        }
         let old = outdated(info.version.as_deref(), info.keep_alive, bundled.as_deref());
         let left = !old && orphaned(info.keep_alive, parent_of(info.pid));
         if !old && !left {
             return Ok(info.into());
+        }
+        if !may_replace(cfg!(debug_assertions), dev_takeover_allowed()) {
+            return Err(DEV_WONT_REPLACE.into());
         }
         // After an update, or an app that's gone: the screens reconnect to the new one by themselves.
         if left {
@@ -647,7 +690,55 @@ pub async fn ensure(app: &AppHandle, args: &[String]) -> Result<Endpoint, String
         }
         stop_running(app).await?;
     }
+    // A computer of yours (BLG-1329): its service runs the daemon, so it stays when this app quits.
+    if service::start_with_service(service::installed(), cfg!(debug_assertions))
+        && tauri::async_runtime::spawn_blocking(service::start)
+            .await
+            .unwrap_or(false)
+    {
+        if let Some(info) = wait_for_service(None).await {
+            return Ok(info.into());
+        }
+        eprintln!("beluga: the service didn't start; starting Beluga for this app");
+    }
     start(app, args).await
+}
+
+/// The service's daemon runs: join it. After this app was updated it runs the older Beluga, so the
+/// service starts it again on the new one (it runs from this app's files).
+async fn join_service(info: Info, bundled: Option<&str>) -> Result<Endpoint, String> {
+    let old = outdated(info.version.as_deref(), true, bundled);
+    if !old || cfg!(debug_assertions) || !service::installed() {
+        return Ok(info.into());
+    }
+    eprintln!(
+        "beluga: starting the service again on this app's Beluga {}",
+        bundled.unwrap_or("?")
+    );
+    let restarted = tauri::async_runtime::spawn_blocking(service::restart)
+        .await
+        .unwrap_or(false);
+    if !restarted {
+        return Ok(info.into());
+    }
+    match wait_for_service(Some(info.pid)).await {
+        Some(new) => Ok(new.into()),
+        None => {
+            Err("Beluga's service didn't start again in time. See ~/.beluga/logs/daemon.log".into())
+        }
+    }
+}
+
+/// Wait for the service's daemon to answer (a new one, not `old`).
+async fn wait_for_service(old: Option<u32>) -> Option<Info> {
+    let deadline = Instant::now() + START_TIMEOUT;
+    while Instant::now() < deadline {
+        if let Some(info) = up().filter(|i| i.service && Some(i.pid) != old) {
+            return Some(info);
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    None
 }
 
 /// Start Beluga again with these arguments (a link to a friend's room): the running one stops first.
@@ -684,12 +775,37 @@ fn check_join(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Stop the daemon this app started (one started elsewhere is left alone).
+/// Quitting the app (BLG-1329): the daemon this app started stops, as always, unless this Mac
+/// keeps running for your other devices; then the service takes over at once. The service's own
+/// daemon is left running, unless it was switched off in Settings: then it stops fully. One
+/// started by hand is left alone.
 pub fn stop(app: &AppHandle) {
-    let Some(state) = app.try_state::<AppState>() else {
-        return;
-    };
-    let Some(mut child) = locked(&state.child).take() else {
+    let child = app
+        .try_state::<AppState>()
+        .and_then(|state| locked(&state.child).take());
+    let service_runs = child.is_none() && up().is_some_and(|i| i.service);
+    match service::on_quit(
+        child.is_some(),
+        service::installed(),
+        service_runs,
+        cfg!(debug_assertions),
+    ) {
+        service::Quit::StopOwn => stop_child(child),
+        service::Quit::HandOff => {
+            stop_child(child);
+            if !service::start() {
+                eprintln!("beluga: the service didn't start; Beluga stops with this app");
+            }
+        }
+        service::Quit::StopService => {
+            service::stop();
+        }
+        service::Quit::Leave => {}
+    }
+}
+
+fn stop_child(child: Option<Child>) {
+    let Some(mut child) = child else {
         return;
     };
     ask_to_stop(&mut child);
@@ -709,6 +825,13 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_dev_build_leaves_the_running_beluga_alone() {
+        assert!(!may_replace(true, false));
+        assert!(may_replace(true, true));
+        assert!(may_replace(false, false));
     }
 
     #[test]
@@ -795,7 +918,12 @@ mod tests {
         assert_eq!(info.version.as_deref(), Some("0.4.0"));
         assert!(info.keep_alive);
         let old: Info = serde_json::from_str(r#"{"pid":42,"port":5000,"token":"t"}"#).unwrap();
-        assert!(old.version.is_none() && !old.keep_alive);
+        assert!(old.version.is_none() && !old.keep_alive && !old.service);
+        let kept: Info = serde_json::from_str(
+            r#"{"pid":42,"port":5000,"token":"t","keepAlive":true,"service":true}"#,
+        )
+        .unwrap();
+        assert!(kept.service);
     }
 
     #[test]

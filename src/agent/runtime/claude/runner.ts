@@ -7,7 +7,7 @@ import { runInstructions } from '../../run-instructions.js';
 import { SECRET_DECLINED, confineSearch, declinedReason, decideTool, denyReason, isYourRun, planFileOf } from '../../policy.js';
 import { NO_PLAN_TEXT, claudePlansDir, planText } from './plan-text.js';
 import { baseEnv } from '../../../core/peer-run.js';
-import { gateTool } from '../../tool-gate.js';
+import { gateTool, turnOverVeto } from '../../tool-gate.js';
 import { syncProbes } from '../../sync-main.js';
 import { fromRateLimitEvent, fromUsageResponse, toMs } from './usage.js';
 import { FableLimit } from './fable-limit.js';
@@ -27,8 +27,12 @@ import { claudeComplete } from './complete.js';
 import { askBtw } from './btw.js';
 import { claudeTerminal } from './terminal.js';
 import { claudeLaunch } from './launch-args.js';
-import { chromeGate, chromeOffByFlags, isChromeTool } from '../../chrome.js';
+import { CHROME_TOOL_PREFIX, chromeGate, chromeOffByFlags, isChromeTool } from '../../chrome.js';
+import type { ControlChannel } from '../../../mcp-apps/adapters/sdk-mcp-call.js';
+import { type ChromeHere, chromeHere } from './chrome-here.js';
+import { chromePicks } from './chrome-picks.js';
 import { chromeLaunch, chromeNote, withChrome } from './chrome-status.js';
+import { LIVE_VARS, LiveVars } from './live-vars.js';
 import { heldForCommands, holdSignIn, onSubscription, signInChanges, signedInWith } from './sign-in-env.js';
 import { claudeSettingsRouting } from '../subscription-home.js';
 import { settingsFor, settingsOver } from './settings-over.js';
@@ -36,6 +40,7 @@ import { ViewShelf } from '../../view-tools.js';
 import { runToolSuites } from '../../run-tools.js';
 import { sdkServers } from './sdk-mount.js';
 import { ownerMcpServers } from './owner-mcp.js';
+import { ClaudeOwnTools, claudeToolsSession } from './own-tools.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
 import { keepLines, trackedSpawn } from './claude-process.js';
@@ -48,7 +53,7 @@ import { claudeCodeReady, claudeExecutable } from '../../claude-code.js';
 import { claudeHome } from '../../../core/claude-code/launch.js';
 import { belugaHome } from '../../../core/home.js';
 import { expandCommand, mayBeCommand, skillOptions } from './skill-plugins.js';
-import { BACKGROUND_LIMIT_MS, INTERRUPT_TIMEOUT_MS, type SignInEnv } from '../types.js';
+import { BACKGROUND_LIMIT_MS, INTERRUPT_TIMEOUT_MS, SHELL_LIMIT_MS, type SignInEnv } from '../types.js';
 
 const USAGE_TIMEOUT_MS = 20_000;
 /** The working line when Opus runs for Fable (40 characters at most). */
@@ -133,12 +138,6 @@ export function withSignInHint(failure: RunFailure, launchEnv: Readonly<Record<s
   return dropped ? { ...failure, envSignIn: dropped } : failure;
 }
 
-/**
- * How long a run stays open after its last turn for a command or watch the main conversation left
- * running (no agents): long enough for the full tests or a build to end and wake Claude, short
- * enough that a server it left up doesn't hold the run for hours.
- */
-const SHELL_LIMIT_MS = 45 * 60_000;
 /**
  * Agents all done and Claude between turns for this long: end the run. Claude normally reports
  * on finished agents (and the run ends after that answer); this covers it not doing so. Not
@@ -315,6 +314,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
   const fable = new FableLimit(() => Boolean(opts.bridge.opusAtFableLimit?.()));
   // Settings' MCP list reads your saved variables as your runs do (#442).
   const mcp = opts.mcp ?? new McpConnect(claudeMcpSession(opts.claudePath, opts.signInEnv), opts.ownEnv ? { ownEnv: opts.ownEnv } : {});
+  const ownTools = new ClaudeOwnTools(claudeToolsSession(opts.claudePath, opts.signInEnv), { cwd: opts.cwd, ...(opts.ownEnv ? { ownEnv: opts.ownEnv } : {}) });
+  mcp.onSignedIn(() => ownTools.fresh());
   // Every Claude Code query running now with your servers: a sign-in that connects reaches each of them.
   const live = new Set<Query>();
   mcp.onSignedIn((name) => {
@@ -353,7 +354,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const plans = claudePlansDir(onSubscription(claudeLaunchEnv(input), signInEnv) ?? process.env);
       /** The plan file this run last wrote (planFileOf). */
       let planFile: string | undefined;
-      const policy = { cwd, plans, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), askOnly: Boolean(askOnly), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}) };
+      const policy = { cwd, plans, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), askOnly: Boolean(askOnly), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(place?.plasticTask ? { plasticTask: place.plasticTask.pending ? ('pending' as const) : true } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}), ...(place?.movesFor?.length ? { movesFor: place.movesFor } : {}) };
       // How the run ends, when it fails: Claude Code's stderr, a limit that said no, an API error.
       const stderr: string[] = [];
       const keepStderr = (data: string): void => keepLines(stderr, data, STDERR_KEEP);
@@ -394,11 +395,18 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const extraArgs = signInEnv ? others : launch.extraArgs;
       // Claude in Chrome: as usual on a run you typed; any other asks you once before it first uses it (agent/chrome.ts).
       const chrome = chromeGate(input.chrome);
+      // Its steps stay on this computer's Chrome, or the one the user picked in this conversation (chrome-here.ts, BLG-1785).
+      let here: ChromeHere | undefined;
+      const chromeOf = (session: string): ChromeHere => (here ??= chromeHere(q as Query & ControlChannel, chromePicks().of(session)));
       // Set, this replaces Claude Code's whole environment. A friend or a guest gets a scrubbed one
       // (never the daemon's tokens); your own run inherits unless it already passes variables.
       // zsh-compat.sh makes Claude Code's zsh take the bash it writes (zsh-compat.ts); the prompt says what's left.
       const baseLaunchEnv = claudeLaunchEnv(input);
-      const compat = zshCompatEnv(baseLaunchEnv ?? process.env);
+      const shellCompat = zshCompatEnv(baseLaunchEnv ?? process.env);
+      // Variables you change while this run is open reach its next command through zsh-compat.sh (live-vars.ts).
+      const vars = input.varsChange && shellCompat.CLAUDE_ENV_FILE ? new LiveVars(input.varsChange) : undefined;
+      const compat: Record<string, string> = { ...shellCompat, ...(vars ? { [LIVE_VARS]: vars.file } : {}) };
+      if (vars) input.onLiveVars?.();
       // A project's or chat's Anthropic key is for its code: Claude Code keeps its own sign-in, and with it
       // Claude in Chrome and the claude.ai connectors; its commands still get the key (sign-in-env.ts, BLG-1027).
       // A local model's endpoint key is Claude Code's own sign-in there, never held back.
@@ -419,10 +427,13 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         abortController,
         ...(input.maxTurns ? { maxTurns: input.maxTurns } : {}),
         permissionMode: launch.permissionMode,
+        // A lean run on a local endpoint leaves some of Claude Code's own tools out (agent/lean-run.ts).
+        ...(input.leaveOutTools?.length ? { disallowedTools: [...input.leaveOutTools] } : {}),
         ...(launch.allowDangerouslySkipPermissions ? { allowDangerouslySkipPermissions: true } : {}),
         ...(Object.keys(extraArgs).length ? { extraArgs } : {}),
         // Your own MCP servers first, so a name of Beluga's always means Beluga's.
-        mcpServers: { ...(input.ownerMcp && !input.guest ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
+        // A lean run on a local endpoint leaves your own MCP servers and connectors out (agent/lean-run.ts).
+        mcpServers: { ...(input.ownerMcp && !input.guest && !input.lean ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
         // The hook runs before Claude Code's own permission logic, even for commands it would
         // auto-approve, so the machine owner stays in control of every risky action.
         hooks: {
@@ -433,13 +444,18 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   if (hookInput.hook_event_name !== 'PreToolUse') return {};
                   // It runs now: until here it waited behind the calls before it (usage statistics: BLG-1029).
                   input.onToolRun?.(hookInput.tool_use_id, Date.now());
+                  if (hookInput.tool_name === 'Bash') vars?.refresh();
                   if (INTERACTIVE.has(hookInput.tool_name)) return {}; // answered in canUseTool
                   const toolInput = (hookInput.tool_input ?? {}) as Record<string, unknown>;
                   const veto = input.vetTool?.(hookInput.tool_name, toolInput);
                   if (veto) return verdict('deny', veto);
+                  const over = turnOverVeto(hookInput.tool_name, toolInput, input, policy);
+                  if (over) return verdict('deny', over);
                   if (isChromeTool(hookInput.tool_name)) {
                     const said = await chrome(hookInput.tool_name, toolInput);
                     if (said.kind === 'deny') return verdict('deny', said.reason);
+                    const astray = await chromeOf(hookInput.session_id).before(hookInput.tool_name);
+                    if (astray) return verdict('deny', astray);
                     if (said.kind === 'allow') return verdict('allow', 'Approved by the machine owner.');
                   }
                   // A directory search is narrowed so it never opens a credential file, then judged on that.
@@ -447,6 +463,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   const judged = confined ?? toolInput;
                   const decision = decideTool(hookInput.tool_name, judged, policy);
                   if (decision === 'deny') return verdict('deny', denyReason(hookInput.tool_name, judged, policy));
+                  const before = await input.beforeTool?.(hookInput.tool_name, judged);
+                  if (before) return verdict('deny', before);
                   // The plan file it writes: what the card shows when ExitPlanMode brings no plan text.
                   planFile = planFileOf(hookInput.tool_name, judged, policy) ?? planFile;
                   // A sub-agent is told where its own scratch folder is, so what it makes shows on its page.
@@ -465,6 +483,43 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               ],
             },
           ],
+          // The chat got its worktree (work_in_project): Claude Code ends the turn here, as a normal end, once
+          // the calls made side by side with it are back too. The model is not asked again.
+          PostToolUse: [
+            ...(input.turnOver
+              ? [
+                  {
+                    hooks: [
+                      async () => {
+                        const line = input.turnOver?.();
+                        return line ? { continue: false, stopReason: line } : {};
+                      },
+                    ],
+                  },
+                ]
+              : []),
+            {
+              matcher: `${CHROME_TOOL_PREFIX}.*`,
+              hooks: [
+                async (hookInput) => {
+                  if (hookInput.hook_event_name === 'PostToolUse') await chromeOf(hookInput.session_id).after(hookInput.tool_name, (hookInput.tool_input ?? {}) as Record<string, unknown>, '', false);
+                  return {};
+                },
+              ],
+            },
+          ],
+          PostToolUseFailure: [
+            {
+              matcher: `${CHROME_TOOL_PREFIX}.*`,
+              hooks: [
+                async (hookInput) => {
+                  if (hookInput.hook_event_name !== 'PostToolUseFailure') return {};
+                  const said = await chromeOf(hookInput.session_id).after(hookInput.tool_name, (hookInput.tool_input ?? {}) as Record<string, unknown>, hookInput.error, true);
+                  return said ? { hookSpecificOutput: { hookEventName: 'PostToolUseFailure', additionalContext: said } } : {};
+                },
+              ],
+            },
+          ],
           // The summary Claude keeps when it compacts, for the divider in the chat.
           PostCompact: [
             {
@@ -477,7 +532,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
             },
           ],
         },
-        systemPrompt: { type: 'preset', preset: 'claude_code', append: runInstructions(input, opts.bridge.selfName(), opts.agentOf?.(input) ?? input.place?.agent, claudeShellSetup(baseLaunchEnv ?? process.env, compat)) + chromeNote(browser, Boolean(input.chrome)) },
+        systemPrompt: { type: 'preset', preset: 'claude_code', ...(input.stablePrompt ? { excludeDynamicSections: true } : {}), append: runInstructions(input, opts.bridge.selfName(), opts.agentOf?.(input) ?? input.place?.agent, claudeShellSetup(baseLaunchEnv ?? process.env, compat)) + chromeNote(browser, Boolean(input.chrome)) },
         ...ownerSettings(input),
         ...skills,
         ...(model ? { model } : {}),
@@ -612,12 +667,22 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const armLimit = (): void => {
         if (!keptOpen || prompts.closed) return;
         clearTimeout(limit);
-        limit = setTimeout(() => turns.between && finish(), background.agents || interrupting !== undefined || turns.waiting ? BACKGROUND_LIMIT_MS : SHELL_LIMIT_MS);
+        limit = setTimeout(() => {
+          if (!turns.between) return;
+          // Closing stops what is still running in the background: say so, or its promised result just never comes (B2-161).
+          if (background.shells.length) input.onShellsStopped?.(background.shells);
+          finish();
+        }, background.agents || interrupting !== undefined || turns.waiting ? BACKGROUND_LIMIT_MS : SHELL_LIMIT_MS);
         limit.unref();
       };
       /** After an answer: end the run, or keep it open (taking follow-ups) while agents work. */
       const settle = (): void => {
-        if (interrupting === undefined && !background.busy && !turns.waiting) return finish();
+        // A turn that ended for a worktree waits for no background work: the next turn, there, is what goes on.
+        const over = input.turnOver?.() !== undefined;
+        if (interrupting === undefined && !turns.waiting && (over || !background.busy)) {
+          if (over && background.shells.length) input.onShellsStopped?.(background.shells);
+          return finish();
+        }
         const offered = keptOpen;
         keptOpen = true;
         armLimit();
@@ -887,6 +952,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       } finally {
         // Stopped, it may still be ending.
         if (over?.file) void (proc?.exited ?? Promise.resolve()).then(over.file.remove);
+        if (vars) void (proc?.exited ?? Promise.resolve()).then(() => vars.remove());
         live.delete(q);
         recorder.finish(failed || abortController.signal.aborted);
         finish();
@@ -909,6 +975,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
     mcpAppCall: (projects, server, tool, args) => mcp.appCall([opts.cwd, ...projects], server, tool, args),
     mcpAppRead: (projects, server, uri) => mcp.appRead([opts.cwd, ...projects], server, uri),
     mcpSigningIn: (name) => mcp.signingIn(name),
+    ownTools,
 
     /** Ask Claude Code which models it offers (no prompt is sent). */
     async listModels() {

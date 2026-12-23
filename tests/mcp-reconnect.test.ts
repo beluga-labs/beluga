@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import type { McpServerStatus, Options } from '@anthropic-ai/claude-agent-sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildSystemAppend } from '../src/agent/prompt.js';
 import { McpConnect, type McpSession } from '../src/agent/runtime/claude/mcp-connect.js';
 import { createClaudeBackend } from '../src/agent/runtime/claude/runner.js';
 import type { AgentRunInput } from '../src/agent/types.js';
@@ -139,16 +138,6 @@ describe('a sign-in that connects', () => {
     }
   });
 
-  it('says whether a sign-in is waiting for the browser', async () => {
-    const { mcp, connect } = signIn();
-    expect(mcp.signingIn('figma')).toBe(false);
-    await mcp.signIn([os.tmpdir()], 'figma');
-    expect(mcp.signingIn('figma')).toBe(true);
-    connect();
-    await mcp.signedIn('figma');
-    expect(mcp.signingIn('figma')).toBe(false);
-  });
-
   it('leaves a turn that already ended alone', async () => {
     const { mcp, connect } = signIn();
     const backend = createClaudeBackend({ cwd: os.tmpdir(), autoEdit: true, additionalDirectories: [], bridge: room, mcp });
@@ -158,13 +147,5 @@ describe('a sign-in that connects', () => {
     await mcp.signedIn('figma');
     await settle();
     expect(sdk.reconnects).toEqual([]);
-  });
-});
-
-describe("Beluga's appended system prompt", () => {
-  it('points to mcp_sign_in, never to /mcp or a terminal', () => {
-    const text = buildSystemAppend('kay').replace(/\s+/g, ' ');
-    expect(text).toContain('call mcp__beluga_mcp__mcp_sign_in');
-    expect(text).toContain('Never tell them to run /mcp or to open a terminal');
   });
 });

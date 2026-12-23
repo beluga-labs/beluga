@@ -153,7 +153,7 @@ export interface ArchivedActions {
 /** The archived row's menu: right-click, or its ⋯ button. */
 export function archivedItems(item: OverviewItem, act: ArchivedActions): ActionItem[] {
   return [
-    { label: 'Restore', icon: 'refresh', hint: item.ws.kind === 'worktree' ? (item.ws.archive ? 'Bring the worktree back as it was' : 'Make the worktree again from its branch') : 'Show it in the sidebar again', onSelect: () => act.restore(item) },
+    { label: 'Restore', icon: 'refresh', hint: item.ws.kind === 'worktree' && !item.ws.plasticTask?.pendingMode ? (item.ws.archive ? 'Bring the worktree back as it was' : 'Make the worktree again from its branch') : 'Show it in the sidebar again', onSelect: () => act.restore(item) },
     { label: 'Read Conversation', icon: 'eye', keys: 'Space', onSelect: () => act.read(item) },
     ...(item.project.root ? [{ label: revealLabel('Project'), icon: 'folder' as const, onSelect: () => act.finder(item) }] : []),
     { label: 'Delete Permanently…', danger: true, keys: chordLabel('Cmd+Backspace'), onSelect: () => act.remove(item) },
@@ -167,16 +167,19 @@ export function archivedItems(item: OverviewItem, act: ArchivedActions): ActionI
 export function ArchivedRow(props: RowBase & { act: ArchivedActions }) {
   const { item, act } = props;
   const w = item.ws;
-  const worktree = w.kind === 'worktree';
+  // A pending changes task has no folder or branch of its own: Restore shows its conversation again.
+  const worktree = w.kind === 'worktree' && !w.plasticTask?.pendingMode;
   const busy = act.restoring === w.id;
   // Archived smartly: everything of yours is kept, and it says what it freed.
   const smart = w.archive;
-  const kept = smart ? (smart.freedBytes ? `Freed ${formatBytes(smart.freedBytes)}` : 'Everything kept') : worktree && w.branch ? 'Branch kept' : 'Conversation kept';
-  const keptLong = smart
+  const kept = smart ? (smart.freedBytes ? `Freed ${formatBytes(smart.freedBytes)}` : 'Everything kept') : worktree && w.branch && !w.branchRemoved ? 'Branch kept' : 'Conversation kept';
+  // Nothing was on its branch (B2-58): it went with the folder, and Restore makes it again.
+  const noBranch = worktree && w.branch && w.branchRemoved ? ` Its empty branch ${w.branch} was removed. Restoring makes it again.` : '';
+  const keptLong = (smart
     ? `Everything of yours is kept: uncommitted work, new files and ignored files (${formatBytes(smart.keptBytes)} compressed). ${smart.freedBytes ? `Dependencies, builds and caches (${formatBytes(smart.freedBytes)}) were cleared; restoring makes them again${smart.remake.length ? ` (${smart.remake.join(', ')})` : ''}.` : ''}`
     : worktree && w.branch
-      ? `The folder was removed. Branch ${w.branch} and the conversation are kept.`
-      : 'The conversation is kept.';
+      ? noBranch ? 'The folder was removed. The conversation is kept.' : `The folder was removed. Branch ${w.branch} and the conversation are kept.`
+      : 'The conversation is kept.') + noBranch;
   const items = archivedItems(item, act);
   return (
     <ActionsContext items={() => (props.picked ? props.pickedItems() : items)}>

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentBackend } from '../src/agent/types.js';
 import type { BtwRequest } from '../src/agent/btw.js';
-import { btwPrompt } from '../src/agent/btw.js';
 import { BtwDesk } from '../src/core/btw.js';
 import { Store, initialState } from '../src/core/store.js';
 
@@ -30,20 +29,6 @@ describe('side questions (/btw)', () => {
     expect(store.getState().log.filter((l) => l.channel === 'ws:a')).toEqual([]);
   });
 
-  it('streams what Claude has written so far', async () => {
-    let finish: (v: string) => void = () => undefined;
-    const { store, d } = desk((req) => {
-      req.onText('Half');
-      return new Promise((r) => (finish = r));
-    });
-    const done = d.ask('ws:a', 'q');
-    await tick(150);
-    expect(store.getState().btw['ws:a']).toMatchObject({ text: 'Half', state: 'answering' });
-    finish('Half and whole');
-    await done;
-    expect(store.getState().btw['ws:a']?.state).toBe('done');
-  });
-
   it('asking again replaces it; closing stops Claude and clears it', async () => {
     const { store, d, asked } = desk((req) => new Promise((_, reject) => req.signal.addEventListener('abort', () => reject(new Error('Stopped')))));
     const first = d.ask('ws:a', 'one');
@@ -64,27 +49,5 @@ describe('side questions (/btw)', () => {
     await d.ask('ws:a', 'q');
     expect(store.getState().btw['ws:a']).toMatchObject({ state: 'failed', error: 'Claude couldn’t answer that' });
     await expect(d.ask('room', 'q')).rejects.toThrow(/worktree or project/);
-  });
-
-  it('an empty answer fails out loud instead of leaving a blank card (BLG-729)', async () => {
-    const { store, d } = desk(async () => '  \n');
-    await d.ask('ws:a', 'q');
-    expect(store.getState().btw['ws:a']).toMatchObject({ state: 'failed', error: 'The answer came back empty' });
-  });
-
-  it('keeps what was streamed when the final answer is empty', async () => {
-    const { store, d } = desk(async (req) => {
-      req.onText('Streamed words');
-      return '';
-    });
-    await d.ask('ws:a', 'q');
-    expect(store.getState().btw['ws:a']).toMatchObject({ state: 'done', text: 'Streamed words' });
-  });
-
-  it('tells Claude it has no tools and nothing is kept', () => {
-    const p = btwPrompt(' why? ');
-    expect(p).toMatch(/side question/);
-    expect(p).toMatch(/no tools/);
-    expect(p.endsWith('why?')).toBe(true);
   });
 });

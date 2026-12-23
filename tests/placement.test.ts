@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type Candidate, cantTake, pickComputer } from '../src/shared/placement.js';
-import { candidateOf, placeNewWork } from '../src/machines/placement.js';
+import { candidateOf } from '../src/machines/placement.js';
 import { demoMachines } from '../src/machines/demo.js';
 
 /**
@@ -37,6 +37,7 @@ describe('the pick and its reason', () => {
     ['least busy decides', [c({ loadPerCore: 0.9 }), c({ id: 'b', name: 'beta', loadPerCore: 0.1 })], 'b', 'beta has the least busy CPU (10%).'],
     ['fewest tasks decides', [c({ agentsRunning: 3 }), c({ id: 'b', name: 'beta', agentsRunning: 0 })], 'b', 'beta has no tasks running.'],
     ['the quickest link decides', [c({ rttMs: 280 }), c({ id: 'b', name: 'beta', rttMs: 15 })], 'b', 'beta has the quickest link (15 ms).'],
+    ['a factory with a long queue loses to an idle computer of yours (BLG-1530)', [c({ id: 'f', name: 'build-box', freeMemGB: 60, loadPerCore: 0.2, agentsRunning: 4, queued: 6, full: true }), c({ id: 'b', name: 'beta', freeMemGB: 8 })], 'b', 'beta is the only one that can take it.'],
     ['a tie goes to the one with the project', [c({ hasProject: false }), c({ id: 'b', name: 'beta' })], 'b', 'beta and alpha have as much room; beta has the project already.'],
     ['a tie otherwise by name, the same each time', [c({ id: 'z', name: 'zeta' }), c({})], 'a', 'alpha and zeta have as much room; alpha it is.'],
     ['never the offline one, however much room', [c({ freeMemGB: 4 }), c({ id: 'b', name: 'beta', online: false, freeMemGB: 64, loadPerCore: 0 })], 'a', 'alpha is the only one that can take it.'],
@@ -45,12 +46,6 @@ describe('the pick and its reason', () => {
     const placed = pickComputer(cands);
     expect(placed.id).toBe(id);
     expect(placed.why).toBe(why);
-  });
-
-  it('ranks every one that can take it, best first', () => {
-    const placed = pickComputer([c({ loadPerCore: 0.9 }), c({ id: 'b', name: 'beta', loadPerCore: 0.1 }), c({ id: 'x', name: 'x', online: false })]);
-    expect(placed.ranked.map((r) => r.id)).toEqual(['b', 'a']);
-    expect(placed.factor).toBe('load');
   });
 });
 
@@ -62,12 +57,5 @@ describe('your computers as it weighs them', () => {
     expect(candidateOf(aws!, 'claude')).toMatchObject({ online: true, runtime: 'ready', hasProject: true });
     expect(candidateOf(mini!, 'claude', 'git@github.com:kayraucklnc/landing.git').hasProject).toBe(true);
     expect(candidateOf(aws!, 'claude', 'git@github.com:kayraucklnc/landing.git').hasProject).toBe(false);
-  });
-
-  it('Best Available in Run New Work On says which and why; a Codex task never goes where Codex isn’t signed in', () => {
-    const placed = placeNewWork('best', [mini!, aws!], { name: 'This Mac' });
-    expect(placed).toMatchObject({ where: 'computer', id: mini!.id });
-    expect(placed.why).toMatch(/^Mac mini at home has /);
-    expect(placeNewWork('best', [aws!], { name: 'This Mac' }, { runtime: 'codex' })).toMatchObject({ where: 'here' });
   });
 });

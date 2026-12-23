@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { ENV_KEY, type EnvKeys, type EnvVar, MAX_ENV_VALUE, MAX_ENV_VARS, envProblems, envRecord, importEnv, mergeEnv, parseEnvText } from '../shared/env-vars.js';
 import { DEFAULT_EXAMPLE_FILE, EXAMPLE_FILES, exampleKeys, syncExample } from '../shared/env-example.js';
 import { type FoundKey, findKeys, mayHoldKey } from '../shared/key-detect.js';
-import { ENDPOINT_ID, type EndpointFormat, endpointIdFor } from '../shared/local-endpoints.js';
+import { ENDPOINT_ID, type EndpointFormat, type EndpointTools, endpointIdFor } from '../shared/local-endpoints.js';
 import { TRACE_FIELD_KEY, TRACE_FIELD_MAX, TRACE_PROVIDER_IDS, type TraceProviderId, mergeTraceFields, traceFields, traceProvider } from '../shared/trace-destinations.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { varsElsewhere } from './env-elsewhere.js';
@@ -28,6 +28,8 @@ export const Endpoint = z.object({
   models: z.array(z.string().min(1).max(40)).max(20).default([]),
   /** Unset: Anthropic's format. 'openai': runs through the translator (agent/runtime/openai-bridge.ts). */
   format: z.enum(['anthropic', 'openai']).optional(),
+  /** Unset: 'lean' (agent/lean-run.ts). 'full': every tool a run on Claude gets. */
+  tools: z.enum(['lean', 'full']).optional(),
 });
 export type Endpoint = z.infer<typeof Endpoint>;
 const MAX_ENDPOINTS = 12;
@@ -290,6 +292,14 @@ export interface EnvPlace {
   readonly dir?: string;
 }
 
+/** Where that is: the project (one with a folder), the folder, the worktree, and the chat when it's one in Chats. */
+interface EnvSpot {
+  readonly project?: Project;
+  readonly dir?: string;
+  readonly wsId?: string;
+  readonly chatId?: string;
+}
+
 export interface EnvVarsDeps {
   readonly store: Store;
   readonly file?: string;
@@ -404,20 +414,24 @@ export class EnvVars {
     };
   }
 
-  /** The workspace (and its project) by id, a worktree or a main folder's. */
-  private workspace(id: string): { project: Project; ws: Workspace } | undefined {
-    for (const project of this.projects) {
-      const ws = project.workspaces.find((w) => w.id === id);
-      if (ws) return { project, ws };
+  /**
+   * The workspace by id (a worktree, a main folder's, a chat) and what holds it. `project`: only one
+   * with a folder; a chat in Chats has none, and its variables are its own all the same.
+   */
+  private workspace(id: string): { holder: Project; project?: Project; ws: Workspace } | undefined {
+    for (const holder of this.deps.store.getState().projects) {
+      const ws = holder.workspaces.find((w) => w.id === id);
+      if (ws) return { holder, ...(holder.root ? { project: holder } : {}), ws };
     }
     return undefined;
   }
 
   /**
    * What runs in a place gets, layer by layer, later ones winning: yours, the .env files (the main
-   * folder's, then the workspace's own copy), the project's, then the worktree's (BLG-924).
+   * folder's, then the workspace's own copy), the project's, then the worktree's (BLG-924), then a
+   * chat's of Chats (`chatId`: started in a worktree's folder, it gets that one's too).
    */
-  private layers(project: Project | undefined, dir: string | undefined, wsId: string | undefined, dotenvToo: boolean): { from: string; vars: Record<string, string> }[] {
+  private layers({ project, dir, wsId, chatId }: EnvSpot, dotenvToo: boolean): { from: string; vars: Record<string, string> }[] {
     const own = project ? this.data.projects[project.root] : undefined;
     const dotenv = project && dotenvToo && loadsDotenv(own) ? { ...readDotenv(project.root), ...(dir && dir !== project.root ? readDotenv(dir) : {}) } : {};
     return [
@@ -425,6 +439,7 @@ export class EnvVars {
       { from: '.env', vars: dotenv },
       { from: project?.name ?? 'the project', vars: { ...(own?.vars ?? {}) } },
       { from: 'this worktree', vars: { ...(wsId ? this.data.worktrees[wsId]?.vars : undefined) } },
+      { from: 'this chat', vars: { ...(chatId ? this.data.worktrees[chatId]?.vars : undefined) } },
     ];
   }
 
@@ -432,9 +447,11 @@ export class EnvVars {
   worktree(id: string): WorktreeEnvScope {
     const found = this.workspace(id);
     if (!found) throw new Error('That worktree is gone');
-    const { project, ws } = found;
-    const saved = this.data.projects[project.root];
-    const below = this.layers(project, ws.path, undefined, true).slice(0, 3);
+    const { holder, ws } = found;
+    const spot = this.placeOf({ workspaceId: id });
+    const saved = spot.project ? this.data.projects[spot.project.root] : undefined;
+    // What it gets from below: everything but its own (a chat's in a worktree's folder: that worktree's too).
+    const below = this.layers(spot, true).slice(0, spot.chatId ? 4 : 3);
     // Each name once, from the layer that wins.
     const winning = new Map<string, InheritedVar>();
     for (const layer of below) for (const [key, value] of Object.entries(layer.vars)) winning.set(key, { key, value, from: layer.from });
@@ -444,8 +461,8 @@ export class EnvVars {
     const dotenvVars = readDotenv(ws.path);
     return {
       name: ws.name,
-      projectId: project.id,
-      projectName: project.name,
+      projectId: holder.id,
+      projectName: holder.name,
       vars: toRows(own),
       dotenv: loadsDotenv(saved),
       dotenvKeys: Object.keys(dotenvVars),
@@ -474,7 +491,8 @@ export class EnvVars {
   carryWorktree(id: string): number {
     const found = this.workspace(id);
     const vars = this.data.worktrees[id]?.vars ?? {};
-    if (!found || !Object.keys(vars).length) return 0;
+    // A chat in Chats has no project to carry them to: they stay its own.
+    if (!found?.project || !Object.keys(vars).length) return 0;
     const n = this.merge(found.project.id, vars);
     this.data = { ...this.data, worktrees: withWorktree(this.data.worktrees, id, { ...this.data.worktrees[id], vars: {} }) };
     this.save();
@@ -490,8 +508,9 @@ export class EnvVars {
    */
   pastedKeys(where: EnvPlace, text: string): PastedKey[] {
     if (!mayHoldKey(text)) return [];
-    const { project, dir, wsId } = this.placeOf(where);
-    const known = mergeEnv(...this.layers(project, dir, wsId, true).map((l) => l.vars));
+    const spot = this.placeOf(where);
+    const { project, dir, wsId } = spot;
+    const known = mergeEnv(...this.layers(spot, true).map((l) => l.vars));
     const example = [project?.root, dir].flatMap((d) => (d ? [readExample(d)] : [])).flatMap((f) => (f ? exampleKeys(f.text) : []));
     const elsewhere = varsElsewhere(this.data, this.projects, { projectRoot: project?.root, wsId }, readDotenv);
     return findKeys(text, { known, names: example, elsewhere, notKeys: this.data.notKeys }).map((k) => (k.why !== 'yours' && known[k.name] !== undefined && known[k.name] !== k.value ? { ...k, replaces: true } : k));
@@ -551,7 +570,7 @@ export class EnvVars {
   /** Names in a worktree's .env.example (only one it has, and unless the project switched syncing off). → the file. */
   listInExample(workspaceId: string, rows: readonly EnvVar[]): { example?: string } {
     const found = this.workspace(workspaceId);
-    if (!found || found.ws.kind !== 'worktree' || this.data.projects[found.project.root]?.exampleSync === false) return {};
+    if (!found?.project || found.ws.kind !== 'worktree' || this.data.projects[found.project.root]?.exampleSync === false) return {};
     const template = readExample(found.ws.path);
     if (!template) return {};
     const { text, added } = syncExample(template.text, rows);
@@ -623,7 +642,7 @@ export class EnvVars {
    */
   syncWorktreeExample(id: string, noteOnly = false): { file: string; added: readonly string[]; removed: readonly string[]; caughtUp?: boolean } | undefined {
     const found = this.workspace(id);
-    if (!found || found.ws.kind !== 'worktree') return undefined;
+    if (!found?.project || found.ws.kind !== 'worktree') return undefined;
     const { project, ws } = found;
     const values = readDotenv(ws.path);
     const now = Object.keys(values);
@@ -639,6 +658,12 @@ export class EnvVars {
       return undefined;
     }
     const template = readExample(ws.path);
+    // A Plastic task with no template gets none made: its agent's `cm checkin --all --private` would check in a file
+    // nobody asked for, and a pending changes task would put it in the main folder (B2-81, B2-82). One the project has is kept in step.
+    if (!template && project.plastic?.native) {
+      note();
+      return undefined;
+    }
     const has = new Set(now);
     const had = new Set(base ?? []);
     const added = now.filter((k) => !base || !had.has(k)).map((key) => ({ key, value: values[key] ?? '' }));
@@ -808,7 +833,7 @@ export class EnvVars {
    * Add or change an endpoint. `key`: undefined keeps the one it has, '' removes it. A new one
    * (no id) gets an id from its label. → its id.
    */
-  saveEndpoint(change: { readonly id?: string; readonly label: string; readonly baseUrl: string; readonly key?: string; readonly models?: readonly string[]; readonly format?: EndpointFormat }): string {
+  saveEndpoint(change: { readonly id?: string; readonly label: string; readonly baseUrl: string; readonly key?: string; readonly models?: readonly string[]; readonly format?: EndpointFormat; readonly tools?: EndpointTools }): string {
     const list = this.data.endpoints;
     const before = change.id ? list.find((e) => e.id === change.id) : undefined;
     if (change.id && !before) throw new Error('That endpoint is gone');
@@ -816,7 +841,8 @@ export class EnvVars {
     const key = change.key === undefined ? before?.key : change.key || undefined;
     const models = [...new Set((change.models ?? before?.models ?? []).map((m) => m.trim()).filter(Boolean))];
     const format = change.format ?? before?.format;
-    const parsed = Endpoint.safeParse({ id, label: change.label.trim(), baseUrl: change.baseUrl.trim().replace(/\/+$/, ''), ...(key ? { key } : {}), models, ...(format === 'openai' ? { format } : {}) });
+    const tools = change.tools ?? before?.tools;
+    const parsed = Endpoint.safeParse({ id, label: change.label.trim(), baseUrl: change.baseUrl.trim().replace(/\/+$/, ''), ...(key ? { key } : {}), models, ...(format === 'openai' ? { format } : {}), ...(tools === 'full' ? { tools } : {}) });
     if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'That endpoint doesn’t look right');
     if (!before && list.length >= MAX_ENDPOINTS) throw new Error(`Up to ${MAX_ENDPOINTS} endpoints`);
     this.data = { ...this.data, endpoints: before ? list.map((e) => (e.id === id ? parsed.data : e)) : [...list, parsed.data] };
@@ -843,11 +869,13 @@ export class EnvVars {
   }
 
   /** The project something runs in: the workspace's, the one named, or the one whose folder holds `dir`. */
-  private placeOf(where: EnvPlace): { project?: Project; dir?: string; wsId?: string } {
+  private placeOf(where: EnvPlace): EnvSpot {
     const projects = this.projects;
     if (where.workspaceId) {
       const found = this.workspace(where.workspaceId);
-      if (found) return { project: found.project, dir: found.ws.path, wsId: found.ws.id };
+      if (found?.project) return { project: found.project, dir: found.ws.path, wsId: found.ws.id };
+      // A chat in Chats: what its folder gets (it may be inside a project's), and its own.
+      if (found) return { ...this.placeOf({ dir: where.dir ?? found.ws.path }), chatId: found.ws.id };
     }
     const named = this.project(where.projectId);
     if (named) return { project: named, dir: where.dir ?? named.root, ...worktreeAt(named, where.dir) };
@@ -865,10 +893,11 @@ export class EnvVars {
    * mustn't hand Claude what it would otherwise ask you for.
    */
   envFor(where: EnvPlace = {}, opts: { readonly claude?: boolean } = {}): Record<string, string> {
-    const { project, dir, wsId } = this.placeOf(where);
+    const spot = this.placeOf(where);
+    const { project } = spot;
     const own = project ? this.data.projects[project.root] : undefined;
     const allowed = !opts.claude || own?.dotenv === true || this.data.claudeDotenv || Boolean(own?.claudeDotenv);
-    return mergeEnv(...this.layers(project, dir, wsId, allowed).map((l) => l.vars));
+    return mergeEnv(...this.layers(spot, allowed).map((l) => l.vars));
   }
 
   /**

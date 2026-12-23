@@ -22,7 +22,7 @@ export interface OwnerSourcesDeps {
 const KEEP_MS = 60_000;
 
 export function ownerSources(deps: OwnerSourcesDeps): CatalogSources {
-  const keep = keeper(deps.now ?? Date.now);
+  const keep = keeper<McpServer>(deps.now ?? Date.now);
   const codex = (at: string, fresh?: boolean): Promise<readonly McpServer[]> =>
     keep(at, async () => codexServers((await deps.agent()?.mcpEntries?.(at, 'codex')) ?? [], deps.vars(at), deps.home), fresh);
   return {

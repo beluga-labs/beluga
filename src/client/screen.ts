@@ -51,6 +51,9 @@ const clamp = (n: number, max: number): number => Math.min(Math.max(0, max), Mat
  */
 export function viewFor(view: View, domain: Pick<DomainState, 'projects'> & Partial<Pick<DomainState, 'assistant'>>): View {
   if (view.kind === 'assistant') {
+    // Moved into Chats (the `yourMacInChats` proposal): its page is the plain chat it became.
+    const moved = view.chat ? domain.assistant?.moved?.[view.chat] : undefined;
+    if (moved && domain.projects.some((p) => p.workspaces.some((w) => w.id === moved))) return { kind: 'workspace', id: moved, tab: 'chat' };
     const chats = domain.assistant?.chats ?? [];
     if (!chats.length || (view.chat && chats.some((c) => c.id === view.chat))) return view;
     return { kind: 'assistant', chat: chats.some((c) => c.id === domain.assistant?.active) ? domain.assistant!.active : chats[0]!.id };
@@ -176,6 +179,16 @@ export function attentionOf(screen: ScreenState, domain?: HolderSource): Attenti
   const threads = view.kind === 'workspace' && domain ? heldIn(domain, view.id).map((id) => `ws:${id}`) : [];
   // Overview, Search, Terminal… show no conversation: nothing is visible there, but the window is in front.
   return { shown: shown ? [shown, ...threads].slice(0, PAGE_SHOWN) : [], visible: screen.away || !shown ? [] : [shown], files: view.kind === 'files', front: !screen.away };
+}
+
+/**
+ * The same, with conversations on screen beside the page (the Mac's chats side by side): each is
+ * shown and visible too, so what's new there is seen and doesn't notify.
+ */
+export function withBeside(attention: Attention, beside: readonly string[]): Attention {
+  const more = beside.filter((c) => !attention.shown.includes(c));
+  if (!more.length) return attention;
+  return { ...attention, shown: [...attention.shown, ...more].slice(0, PAGE_SHOWN), visible: attention.front ? [...attention.visible, ...more.filter((c) => !attention.visible.includes(c))] : attention.visible };
 }
 
 /** The screen action that shows an intent from the core. */

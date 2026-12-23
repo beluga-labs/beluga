@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PhoneCalls } from '../src/companion/calls.js';
-import { PHONE } from '../src/companion/coverage.js';
 import { RefTable } from '../src/companion/files.js';
-import { COMPANION_PROTO, ConvView, SINCE, SubAgentDetailView } from '../src/companion/protocol.js';
+import { ConvView, SubAgentDetailView } from '../src/companion/protocol.js';
 import { reportOf, subAgentDetail } from '../src/companion/sub-agent.js';
 import { type ViewContext, viewOf } from '../src/companion/views.js';
 import type { CcAgent, CcSteps } from '../src/core/claude-code/model.js';
@@ -78,11 +76,7 @@ describe('sub-agents in the conversation view', () => {
 describe('companion.subAgent', () => {
   const st = state(AGENTS, EVENTS);
 
-  it('is the phone’s, typed, and new in 1.10', () => {
-    expect(PHONE['companion.subAgent']).toBe('phone');
-    expect(PhoneCalls['companion.subAgent'].result).toBe(SubAgentDetailView);
-    expect(SINCE.subAgent).toBe(10);
-    expect(COMPANION_PROTO.minor).toBeGreaterThanOrEqual(SINCE.subAgent);
+  it('takes only a conversation topic and a turn', () => {
     const args = COMPANION_API['companion.subAgent'].args;
     expect(args.safeParse(['conv:ws:w1', 'i-r1', 'call1']).success).toBe(true);
     expect(args.safeParse(['chat:dm:x', 'i-r1', 'call1']).success).toBe(false);
@@ -133,15 +127,6 @@ describe('companion.subAgent', () => {
     const done: CcSteps = { ...transcript, steps: [...transcript.steps.slice(0, 2), { ...transcript.steps[2]!, status: 'done' }, { seq: 4, ts: T0 + 29, kind: 'text', text: 'The queue drops jobs after 3 tries:\n\n```js\nmax = 3\n```' }] };
     const out = SubAgentDetailView.parse(subAgentDetail(ended, { ...src, ccSteps: () => done }, 'conv:ws:w1', 'i-r1', 'call2'));
     expect(out.result).toEqual({ text: 'The queue drops jobs after 3 tries:\n\n[[code:0]]', code: [{ lang: 'js', lines: 1 }] });
-  });
-
-  it('without details (no records, no watcher): the steps the run sent; unknown: missing', () => {
-    const throws = () => {
-      throw new Error('no watcher');
-    };
-    const out = SubAgentDetailView.parse(subAgentDetail(st, { ccSteps: throws }, 'conv:ws:w1', 'i-r1', 'call1'));
-    expect(out).toEqual({ id: 'call1', timeline: [{ tool: 'search', text: 'Searched for retry' }], count: 1 });
-    expect(subAgentDetail(st, {}, 'conv:ws:w1', 'i-r1', 'nope')).toEqual({ id: 'nope', timeline: [], missing: true });
   });
 
   it('reads a report without Claude Code’s trailer', () => {

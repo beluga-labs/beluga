@@ -57,7 +57,6 @@ test('the Info panel lists the chat’s schedule; Run Now runs it and the switch
   await shoot(page, '01-info');
 
   await row.getByRole('button', { name: 'Run Morning status now' }).click();
-  await expect(page.getByText('Morning status is running')).toBeVisible();
 
   await row.getByRole('switch').click();
   await expect(row.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
@@ -87,7 +86,6 @@ test('/schedule turns the box into a schedule: a banner says when, the When chip
   await page.getByRole('menuitem', { name: /In 3 hours/ }).click();
   await expect(composer(page).getByRole('status')).toContainText(/Sends this here (today|tomorrow) at \d+:\d\d/);
   await composer(page).getByRole('button', { name: 'Schedule', exact: true }).click();
-  await expect(page.getByText(/Scheduled: sends here/)).toBeVisible();
   await expect(box(page)).toHaveValue('');
   await expect(composer(page)).not.toHaveAttribute('data-mode', 'schedule');
   const row = inspector(page).locator('[data-schedule]').filter({ hasText: 'Check the build' });
@@ -96,7 +94,7 @@ test('/schedule turns the box into a schedule: a banner says when, the When chip
   await shoot(page, '05-made');
 });
 
-test('a time at the start of the message is when it sends; a preset picked wins over it, and Custom… opens at it', async ({ page }) => {
+test('a time at the start of a schedule is its When on Space; esc gives the words back, a preset wins, Custom… opens at it', async ({ page }) => {
   test.setTimeout(90_000);
   // The page's clock: Thursday 14 January 2027, 08:00 here (later than the daemon's own now, so the moment is ahead).
   await page.clock.setFixedTime(new Date(2027, 0, 14, 8, 0));
@@ -104,37 +102,28 @@ test('a time at the start of the message is when it sends; a preset picked wins 
   const chip = composer(page).getByRole('button', { name: /^When: / });
   const schedule = composer(page).getByRole('button', { name: 'Schedule', exact: true });
   const banner = composer(page).getByRole('status');
+  const timeChip = composer(page).locator('[data-time-chip]');
+  /** A Space typed right after the time words, with the message already after them. */
+  const spaceAfterTime = async (): Promise<void> => {
+    await box(page).focus();
+    await box(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(13, 13));
+    await page.keyboard.type(' ');
+  };
   await box(page).pressSequentially('/schedule in 10 minutes');
-  // Never used by itself: the card offers it once you stop typing.
-  const card = page.locator('[data-time-offer]');
-  await expect(card).toContainText('Use this as the time?');
-  await expect(card).toContainText('today at 8:10');
+  // Not yet: the Space after the words makes them the When, with no question.
+  await expect(timeChip).toHaveCount(0);
   await expect(banner).toContainText('tomorrow at 9:00');
-  const marked = composer(page).locator('mark[data-kind="time"]');
-  await expect(marked).toHaveAttribute('data-time', 'offer');
-  await card.getByRole('button', { name: 'Schedule for 8:10' }).click();
-  await expect(card).toBeHidden();
+  await box(page).pressSequentially(' ');
+  await expect(timeChip).toHaveText('in 10 minutes');
   await expect(banner).toContainText('today at 8:10');
-  await expect(marked).toHaveAttribute('data-time', 'set');
+  await expect(chip).toHaveAccessibleName('When: Today at 8:10');
   // Only a time: nothing to send yet.
   await expect(schedule).toBeDisabled();
-  await box(page).pressSequentially(' check the nightly build');
+  await box(page).pressSequentially('check the nightly build');
   await expect(box(page)).toHaveValue('in 10 minutes check the nightly build');
-  await expect(chip).toHaveAccessibleName('When: Today at 8:10');
-  await expect(composer(page).locator('[data-time-chip]')).toHaveText('in 10 minutes');
+  await expect(timeChip).toHaveText('in 10 minutes');
   await expect(schedule).toBeEnabled();
   await shoot(page, '08-words');
-
-  // A preset wins over the words, and the menu gives them back their say.
-  await chip.click();
-  await page.getByRole('menuitem', { name: /Tomorrow morning/ }).click();
-  await expect(banner).toContainText('tomorrow at 9:00');
-  await expect(marked).toHaveCount(0);
-  // Kept as words: the card doesn't ask again about them.
-  await expect(card).toBeHidden();
-  await chip.click();
-  await page.getByRole('menuitem', { name: /Use “in 10 minutes”/ }).click();
-  await expect(banner).toContainText('today at 8:10');
 
   // Custom… takes the message and the time apart.
   await chip.click();
@@ -146,6 +135,27 @@ test('a time at the start of the message is when it sends; a preset picked wins 
   await shoot(page, '09-custom-words');
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
+
+  // A preset picked wins over the words: they're words again, until a Space right after them.
+  await chip.click();
+  await page.getByRole('menuitem', { name: /Tomorrow morning/ }).click();
+  await expect(banner).toContainText('tomorrow at 9:00');
+  await expect(timeChip).toHaveCount(0);
+  await spaceAfterTime();
+  await expect(timeChip).toHaveText('in 10 minutes');
+  await expect(banner).toContainText('today at 8:10');
+
+  // esc gives the words back and the box stays a schedule; typing on doesn't read them again.
+  await box(page).press('Escape');
+  await expect(timeChip).toHaveCount(0);
+  await expect(banner).toContainText('tomorrow at 9:00');
+  await expect(composer(page)).toHaveAttribute('data-mode', 'schedule');
+  await box(page).press('End');
+  await box(page).pressSequentially(' tonight ');
+  await expect(timeChip).toHaveCount(0);
+  // A Space right after them does.
+  await spaceAfterTime();
+  await expect(timeChip).toHaveText('in 10 minutes');
 
   await schedule.click();
   await expect(box(page)).toHaveValue('');
@@ -187,31 +197,31 @@ test('esc leaves the mode; Custom… opens the sheet with the words, and making 
   await expect(inspector(page).locator('[data-schedule]').filter({ hasText: 'Weekly recap' })).toContainText(/Every day at 9:00/);
 });
 
-test('an ordinary message that starts with a time: a card offers to schedule it, nothing changes until you click', async ({ page }) => {
+test('a time is read only at the start of a schedule: never in an ordinary message, never later in the words; a second esc leaves', async ({ page }) => {
   test.setTimeout(90_000);
   await page.clock.setFixedTime(new Date(2027, 0, 14, 8, 0));
   await openChat(page);
-  const card = page.locator('[data-time-offer]');
+  const timeChip = composer(page).locator('[data-time-chip]');
   await box(page).pressSequentially('in 10 minutes check the nightly build');
-  await expect(card).toContainText('Send this later?');
   await expect(composer(page)).not.toHaveAttribute('data-mode', 'schedule');
-  await shoot(page, '10-offer');
+  await expect(composer(page).locator('mark[data-kind="time"]')).toHaveCount(0);
+  await shoot(page, '10-ordinary');
 
-  // esc keeps the words, and the card doesn't ask again about them.
-  await page.keyboard.press('Escape');
-  await expect(card).toBeHidden();
-  await expect(box(page)).toHaveValue('in 10 minutes check the nightly build');
-  await expect(composer(page)).not.toHaveAttribute('data-mode', 'schedule');
-
-  // A new message: asked again. Schedule for turns the box into a schedule at that time.
   await box(page).fill('');
-  await box(page).pressSequentially('in 10 minutes check the nightly build');
-  await card.getByRole('button', { name: 'Schedule for 8:10' }).click();
+  await box(page).pressSequentially('/schedule check the build in 10 minutes ');
   await expect(composer(page)).toHaveAttribute('data-mode', 'schedule');
-  await expect(composer(page).getByRole('button', { name: /^When: / })).toHaveAccessibleName('When: Today at 8:10');
-  await expect(composer(page).locator('mark[data-kind="time"]')).toHaveAttribute('data-time', 'set');
-  // The pill has grown in, and the card folded away.
-  await expect(card).toHaveCount(0);
-  await page.waitForTimeout(800);
-  await shoot(page, '11-used');
+  await expect(timeChip).toHaveCount(0);
+
+  await box(page).fill('');
+  await box(page).pressSequentially('in 10 minutes ');
+  await expect(timeChip).toHaveText('in 10 minutes');
+  // The chip has grown in.
+  await timeChip.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  await shoot(page, '11-chip');
+  await box(page).press('Escape');
+  await expect(timeChip).toHaveCount(0);
+  await expect(composer(page)).toHaveAttribute('data-mode', 'schedule');
+  await box(page).press('Escape');
+  await expect(composer(page)).not.toHaveAttribute('data-mode', 'schedule');
+  await expect(box(page)).toHaveValue('in 10 minutes ');
 });

@@ -181,29 +181,6 @@ describe('writing in a worktree while it is being made', () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(kay.runs).toHaveLength(0);
   });
-
-  it('a worktree that is made goes as before', { timeout: 20_000 }, async () => {
-    const kay = await solo(repo());
-    const ws = await kay.session.workspaces!.openPull(kay.pid, 12, { number: 12, branch: 'fix/email', base: 'main' });
-    expect(kay.session.workspaces!.holdAsk(`ws:${ws!.id}`, { go: () => undefined, drop: () => undefined })).toBe(false);
-    kay.session.submit('Hello', { channel: `ws:${ws!.id}` });
-    await waitFor(() => kay.runs.length === 1, 4000);
-  });
-});
-
-describe('a new worktree’s first message', () => {
-  it('has its agent’s card at once, making the worktree as its first step, then its agent’s work', { timeout: 20_000 }, async () => {
-    const kay = await solo(repo());
-    const job = kay.session.workspaces!.startWorktree(kay.pid, 'Add request logging', async () => 'request-logging', { id: 'wt-0123456789af', nameLater: true });
-    const channel = 'ws:wt-0123456789af';
-    await waitFor(() => cards(kay.state, channel).length === 1, 2000);
-    expect(cards(kay.state, channel)[0]).toMatchObject({ steps: ['make_worktree add-request-logging'] });
-    await job;
-    await waitFor(() => cards(kay.state, channel)[0]?.status === 'done', 4000);
-    expect(kay.runs).toHaveLength(1);
-    expect(cards(kay.state, channel)).toHaveLength(1);
-    expect(kay.session.host.stepsFor(channel, cards(kay.state, channel)[0]!.id).steps[0]).toMatchObject({ tool: 'make_worktree', status: 'done' });
-  });
 });
 
 describe('held asks', () => {

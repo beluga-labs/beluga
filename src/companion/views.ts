@@ -1,16 +1,23 @@
+import { chatProjectsOf, chatWorktreesOf, ownerChatOf } from '../ui/workspace-models.js';
+import { phoneFactories } from './factory-views.js';
 import path from 'node:path';
+import { splitStarters } from '../shared/starters.js';
 import { STILLS_DIR, STILL_SCHEME } from '../shared/preview/ref.js';
 import { SCRATCH_DIR } from '../shared/scratch-dir.js';
 import { dialogueHeader } from '../core/dialogues/view.js';
 import { agentPicker, pickedAgent } from '../shared/agent-picker.js';
 import { phoneModels } from '../shared/model-search.js';
+import { takenNames } from '../core/taken-names.js';
+import { placeTags } from '../shared/place-mentions.js';
+import { type Place, elsewhere } from '../shared/places.js';
 import { roomAgentTags } from '../shared/agent-tags.js';
 import { type Approval, type DomainState, type LogItem, type SubAgent, isRunning } from '../core/store.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
 import { waitingNote } from '../core/friend-share-people.js';
 import { criteria, tally } from '../core/board/criteria.js';
 import { OFFER_DETAIL, offerWords, waitingOn, waitingWords, workingOn, workingWords } from '../core/team/model.js';
-import { type Issue, STATUS_INFO, stageName, stageOf, stagesOf, actorName, activityText, assigneeName, boardName, boardOf, byStatus, isArchived, isEpic, isOwnBoard, isStartable, isVisiting, issueById, progressOf as boardProgress, reposOf, showsOn } from '../core/board/model.js';
+import { type Issue, STATUS_INFO, findIssue, stageName, stageOf, stagesOf, actorName, activityText, assigneeName, boardName, boardOf, byStatus, isArchived, isEpic, isOwnBoard, isStartable, isVisiting, issueById, progressOf as boardProgress, reposOf, showsOn } from '../core/board/model.js';
+import { hasPlanLabel } from '../core/board/labels.js';
 import type { CcAgent } from '../core/claude-code/model.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import { heldNews } from '../core/threads/family.js';
@@ -22,9 +29,9 @@ import { type Plan, planForHome, planPlaces, planProjects, planSubscriptionProje
 import { autopilotIn } from '../core/autopilot/model.js';
 import { verifyProgress } from '../core/plans/verify-progress.js';
 import { planOwnerOf } from '../core/plans/owner.js';
-import { branchState, notOnPr } from '../core/branch-state.js';
+import { boardOptions, branchState, notOnPr, worktreeTasks } from '../core/branch-state.js';
 import { worktreeSharedWith } from '../ui/worktree-share.js';
-import { type RunSummary, type Sentinel, type SentinelState, activeSentinelChat, chatSchedules, firstLine, isLive, isSentinelChat, lastRunOf, pausedWords, runsOf, scheduleSentence, sentinelById, sentinelChatTitle } from '../core/sentinel/model.js';
+import { type RunSummary, type Sentinel, type SentinelState, activeSentinelChat, awayWords, chatSchedules, firstLine, isLive, isSentinelChat, lastRunOf, pausedWords, runsOf, scheduleSentence, sentinelById, sentinelChatTitle } from '../core/sentinel/model.js';
 import { type Dashboard, type Tile, metricOf, outputLook, tileColumns, tileCompare, tileMetrics, tileOutput, tileStateIn, tileTitle } from '../core/sentinel/dashboard-model.js';
 import { documentMime, isDocumentKind, storageName, storageSources } from '../core/sentinel/columns.js';
 import { sentinelGraph } from '../core/sentinel/workflow.js';
@@ -34,12 +41,15 @@ import type { Workspace } from '../workspaces/types.js';
 import { type MilestoneView, type PlanView as PlanProgress, type TaskView, agentNowWords, liveFrom, planView } from '../core/plans/progress.js';
 import { taskTimes } from '../core/plans/times.js';
 import { planAgentsQuiet, taskAgentSeen } from '../core/plans/task-agent.js';
-import { triageFacts } from '../core/triage/facts.js';
-import { categoryOf, triageKey } from '../core/triage/model.js';
+import { lastLogAt, triageFacts } from '../core/triage/facts.js';
+import { categoryOf, inboxAt, triageKey } from '../core/triage/model.js';
 import { shortVersion } from '../net/mesh/features.js';
 import type { LiveClaude, MessageView, PersonView } from '../net/mesh/views.js';
+import { inInboxOrder } from '../shared/inbox-order.js';
 import { liveStepLine } from '../shared/live-step.js';
 import { type Reaction, quickReactions } from '../shared/reactions.js';
+import { askedByOf } from '../shared/asked-by.js';
+import { writerOf } from '../shared/written-by.js';
 import { chatReactions, reactableChannel } from '../core/chat-reactions.js';
 import { resumeOf } from '../core/auto-continue.js';
 import { chatPeople, claudePill, offlineNote, waitingIn, waitingLabel } from '../core/chat-people.js';
@@ -86,17 +96,22 @@ import {
 } from './protocol.js';
 import { HIDDEN_STEP, humanizeDoing, humanizeStep, plainLine, stepWords, stripCode, summaryWords } from './strip.js';
 import { withMath } from './math-svg.js';
+import { askedByOfChannel } from '../machines/attention.js';
+import { copyWords } from '../machines/copy-words.js';
 import { agentRefView, chatTopic, clip, convTopic, dashboardTopic, myId, nameOf, needsYou, planTopic, progressOf, sentinelTopic, taskTopic } from './needs-you.js';
 import { familyOf, threadFamilyOf, threadRowOf } from './thread-family.js';
 
 export { chatTopic, convTopic, dashboardTopic, planTopic, sentinelTopic, taskTopic } from './needs-you.js';
 export { needsYou };
-import { activeAssistantChannel, ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, YOUR_COMPUTER } from '../shared/assistant.js';
+import { activeAssistantChannel, ASSISTANT_CHANNEL, ASSISTANT_TITLE, assistantChatTitle, isAssistant, macChatTarget, YOUR_COMPUTER } from '../shared/assistant.js';
 import { STEERED_IN, TAKEN_BACK, type SteeredMessage, asSent, placeSteered, steeredMessages, steerWaiting } from '../shared/claude-notices.js';
 import { slotWaitDetail } from '../shared/run-slots.js';
 import type { DocKey } from './files.js';
 import { mayHaveApps } from '../shared/mcp-apps.js';
-import { oldTaskRunNotice, taskRunText } from '../shared/task-run-notice.js';
+import { TASK_RUN_WORDS, type TaskRunMark, oldTaskRunNotice, taskRunText, taskRunTone } from '../shared/task-run-notice.js';
+import type { SetupRun } from '../machines/setup-model.js';
+import { setupNeeds } from './setup-needs.js';
+import { failureText } from '../shared/run-failure.js';
 
 /** Words for a turn: code taken out (strip.ts), math typeset (math-svg.ts). */
 const proseOf = (markdown: string) => withMath(stripCode(markdown));
@@ -166,6 +181,22 @@ export interface ViewContext {
   readonly appSteps?: (channel: string, itemId: string) => ReadonlySet<string>;
   /** Your stats' days (core/stats), for an ACP agent's week on its usage card. */
   readonly statsDays?: () => StatsSnapshot['days'] | undefined;
+  /** One you on every device (BLG-1352): this Mac's copy state, account and waiting messages, as Home shows them. */
+  readonly oneYou?: () => OneYouHere;
+  /** Every place work can run (Machines.places): what "@" offers in a message box. */
+  readonly places?: () => readonly Place[];
+  /** On a factory: the member whose phone this is for (their peer id there), so their own messages are theirs. */
+  readonly member?: string;
+}
+
+/** What Home's one-you parts are made of (companion/launch.ts reads them off the session). */
+export interface OneYouHere {
+  /** Held as a copy, and where it came from. */
+  readonly copy?: { readonly from?: string };
+  readonly account?: { readonly signedIn: boolean; readonly name?: string; readonly kept: number };
+  readonly waiting?: readonly { readonly id: string; readonly computer: string; readonly text: string; readonly at: number }[];
+  /** Set Up on your computers (BLG-1408): a sign-in waiting on you, or one that stopped, goes to Needs You. */
+  readonly setups?: ReadonlyArray<{ readonly id: string; readonly run: SetupRun }>;
 }
 
 // ---- small helpers
@@ -231,6 +262,8 @@ interface Conversation {
  * are more than one; the open one is Home's Ask your Mac.
  */
 function assistantConversations(state: DomainState): Conversation[] {
+  // Your chats are in Chats (`yourMacInChats`): Your Mac is only Ask your Mac, the chat it goes to.
+  if (state.prefs.yourMacInChats) return [];
   const chats = state.assistant.chats;
   if (!chats.length) return [{ channel: ASSISTANT_CHANNEL, title: ASSISTANT_TITLE, mine: true }];
   return chats.map((c) => ({ channel: c.channel, title: chats.length > 1 ? `${ASSISTANT_TITLE} · ${assistantChatTitle(c.channel, state.log)}` : ASSISTANT_TITLE, mine: true }));
@@ -238,6 +271,11 @@ function assistantConversations(state: DomainState): Conversation[] {
 
 /** The open chat of Your Mac: Home's Ask your Mac. */
 const openAssistant = (state: DomainState): Conversation => {
+  if (state.prefs.yourMacInChats) {
+    // The plain chat Ask your Mac goes on in (none yet: an empty one, made when you ask).
+    const channel = phoneChannel(state, ASSISTANT_CHANNEL);
+    return { channel, title: ASSISTANT_TITLE, mine: true };
+  }
   const channel = activeAssistantChannel(state.assistant);
   return assistantConversations(state).find((c) => c.channel === channel) ?? { channel, title: ASSISTANT_TITLE, mine: true };
 };
@@ -249,9 +287,14 @@ function macChatSummaries(state: DomainState, waiting: ReadonlySet<string>, ctx?
 
 /**
  * The conversation a channel the phone names is: an older phone knows only `mac:assistant`, so
- * once that first chat is deleted it means the chat open on the Mac. Anything else as it is.
+ * once that first chat is deleted it means the chat open on the Mac. With `yourMacInChats` on, a
+ * channel of Your Mac's is the plain chat it moved to, else the plain chat you used last (none: it
+ * stays, and asking there starts one). Anything else as it is.
  */
 export function phoneChannel(state: DomainState, channel: string): string {
+  // Your chats moved into Chats (`yourMacInChats`): the plain chat it became, else the one you used last.
+  const target = macChatTarget(state, channel, { newest: true });
+  if (target) return target === 'new' ? channel : target;
   if (channel !== ASSISTANT_CHANNEL || !state.assistant.chats.length || state.assistant.chats.some((c) => c.channel === channel)) return channel;
   return activeAssistantChannel(state.assistant);
 }
@@ -280,6 +323,9 @@ const itemsOf = (state: DomainState, channel: string): LogItem[] => state.log.fi
 
 /** Tasks you asked of friends shown as conversations, the newest. */
 const TASKS_SHOWN = 30;
+
+/** Conversations of one project that Work carries (WorkView's limit). */
+const WORK_CHATS = 200;
 
 /** The task a `task:<id>` channel is about. */
 const taskOf = (state: DomainState, channel: string): GwTask | undefined => (channel.startsWith('task:') ? state.gateway.tasks.find((t) => t.id === channel.slice(5)) : undefined);
@@ -477,17 +523,46 @@ function editOf(state: DomainState, channel: string, text: string, prose: ProseV
   return ws && !ws.archived && (ws.kind === 'worktree' || ws.kind === 'chat') ? { ws: clip(id, 200), kind: ws.kind } : undefined;
 }
 
-function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[], cc: ReadonlyMap<string, CcAgent> = new Map(), steer?: SteeredMessage, pictures: (prose: ProseView) => ProseView = (p) => p, appSteps?: ViewContext['appSteps']): TurnView | undefined {
+/** A task-run notice's row (BLG-1422), as the Mac draws it: the task, what happened, what its agent said. */
+function taskRunView(state: DomainState, mark: TaskRunMark): NonNullable<TurnView['taskRun']> {
+  const issue = findIssue(state.board, mark.key);
+  const wsId = mark.worktree ?? issue?.worktrees.at(-1);
+  const open = wsId && state.projects.some((p) => p.workspaces.some((w) => w.id === wsId)) ? convTopic(`ws:${wsId}`) : undefined;
+  return {
+    key: clip(mark.key, 80),
+    ...(issue ? { title: clip(issue.title, 200) } : {}),
+    what: clip(TASK_RUN_WORDS[mark.outcome], 80),
+    tone: taskRunTone(mark.outcome),
+    ...(mark.said ? { said: clip(mark.said, 2000) } : {}),
+    ...(open ? { open } : {}),
+  };
+}
+
+/** A first message with starter prompts (BLG-1510): your words, then the prompts by name (the Mac opens them; the phone says which went). */
+function withStartersNamed(text: string): string {
+  const { words, starters } = splitStarters(text);
+  return starters.length ? `${words}\n\n_With ${starters.length === 1 ? 'a starter prompt' : `${starters.length} starter prompts`}: ${starters.map((x) => x.title).join(', ')}_` : text;
+}
+
+/** On a member's phone: a chat another member of the factory started. */
+function othersChat(state: DomainState, channel: string, member: string | undefined): boolean {
+  if (!member || !channel.startsWith('ws:')) return false;
+  const by = askedByOf(state.projects.flatMap((p) => p.workspaces).find((w) => w.id === channel.slice(3))?.askedBy);
+  return by?.kind === 'member' && by.id !== member;
+}
+
+function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[], cc: ReadonlyMap<string, CcAgent> = new Map(), steer?: SteeredMessage, pictures: (prose: ProseView) => ProseView = (p) => p, appSteps?: ViewContext['appSteps'], member?: string): TurnView | undefined {
   const me = myId(state);
   // A task-run notice saved as your message before BLG-1258: Beluga's line, not yours.
   const oldNotice = item.type === 'chat' ? oldTaskRunNotice(item, me) : undefined;
   if (oldNotice) return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(taskRunText(oldNotice)), ts: item.ts };
   if (item.type === 'chat') {
-    const who = item.byAgent ? 'claude' : item.from === me ? 'you' : 'friend';
-    const prose = who === 'claude' ? pictures(proseOf(item.text)) : proseOf(item.text);
+    const writer = writerOf(item, { selfId: me, member, othersChat: othersChat(state, item.channel, member) });
+    const who = item.byAgent ? 'claude' : writer.mine ? 'you' : 'friend';
+    const prose = who === 'claude' ? pictures(proseOf(item.text)) : proseOf(withStartersNamed(item.text));
     const edit = who === 'you' && !steer && !item.via && !item.fromApp ? editOf(state, item.channel, item.text, prose) : undefined;
     const reactions = reactableChannel(item.channel) ? chipsView(state, chatReactions(item), me) : undefined;
-    return { id: item.id, who, name: clip(who === 'you' ? myName(state) : item.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}) };
+    return { id: item.id, who, name: clip(who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}) };
   }
   if (item.type === 'system') {
     // Earlier lines of a shared workspace's conversation ("bob: …") read as that person's turn.
@@ -507,7 +582,8 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     }
     if (item.said) return { id: item.id, who: item.said.byAgent ? 'claude' : item.said.from === me ? 'you' : 'friend', name: clip(item.said.name, 100), prose: proseOf(item.said.text), ts: item.said.ts };
     // Info lines stay on the Mac, but a merge (and Continue After Merge's line) is news here too, and so are a plan, the questions you answered and a started task's run (BLG-1258).
-    if (item.level === 'info' && !item.merged && !item.shipped && !item.plan && !item.asked && !item.taskRun) return undefined;
+    if (item.taskRun) return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(item.text), ts: item.ts, taskRun: taskRunView(state, item.taskRun) };
+    if (item.level === 'info' && !item.merged && !item.deployed && !item.shipped && !item.plan && !item.asked) return undefined;
     return { id: item.id, who: 'system', name: 'Beluga', prose: proseOf(item.text), ts: item.ts };
   }
   if (item.type === 'shell') {
@@ -534,7 +610,8 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     who: 'claude',
     name: clip(item.owner === me || !item.owner ? agentName(item.agent) : agentLabel(item.agent, item.ownerName, false), 100),
     agent: item.agent ?? CLAUDE_AGENT,
-    prose: pictures(proseOf(item.text)),
+    // A failed turn's words without the facts the Mac keeps for Show details (shared/run-failure.ts).
+    prose: pictures(proseOf(item.status === 'error' ? failureText(item.text) : item.text)),
     ts: item.ts,
     ...(item.origin ? { origin: { ref: clip(item.origin.ref, 400), title: clip(item.origin.title, 200), agent: clip(item.origin.agent.label, 64), ...(item.origin.sentinel ? { sentinel: clip(item.origin.sentinel.name, 200) } : {}), prose: proseOf(item.prompt ?? '') } } : {}),
     ...(status ? { status } : {}),
@@ -610,7 +687,7 @@ function summaryOf(state: DomainState, conv: Conversation, waiting: ReadonlySet<
   const lastAgent = agents.at(-1);
   // A note about a steered message ("reads this after its current step") isn't the last thing said.
   const last = [...items].reverse().find((l) => (l.type === 'chat' || (l.type === 'agent' && !steerWaiting(l) && l.text !== STEERED_IN && l.text !== TAKEN_BACK)) && (l.type === 'chat' ? l.text : l.text || l.prompt));
-  const lastText = last?.type === 'chat' ? last.text : last?.type === 'agent' ? last.text || last.prompt || '' : '';
+  const lastText = last?.type === 'chat' ? splitStarters(last.text).words : last?.type === 'agent' ? last.text || last.prompt || '' : '';
   // A chat's threads have no row, here or on the Mac: what they need shows on the chat's.
   const held = conv.channel.startsWith('ws:') ? heldIn(state, conv.channel.slice(3)) : [];
   const asks = waiting.has(topic) || held.some((id) => waiting.has(`conv:ws:${id}`));
@@ -636,7 +713,40 @@ function summaryOf(state: DomainState, conv: Conversation, waiting: ReadonlySet<
     ...(fresh ? { fresh } : {}),
     ...notOnPrOf(state, conv.channel),
     ...sharedOf(state, conv.channel),
+    ...askedOf(state, conv.channel),
+    ...worksInOf(state, conv.channel),
   };
+}
+
+/** 1.76: the projects a chat works in (its worktrees'), for its chips. */
+function worksInOf(state: DomainState, channel: string): Pick<ConvSummary, 'worksIn'> {
+  const chat = channel.startsWith('ws:') ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === channel.slice(3)) : undefined;
+  const names = chat?.kind === 'chat' ? chatProjectsOf(state.projects, chat).map((p) => clip(p.name, 200)) : [];
+  return names.length ? { worksIn: names.slice(0, 20) } : {};
+}
+
+/**
+ * 1.76: a chat in each other project it works in, once: the chat's own summary (its topic and title)
+ * under that project. The phone lists it while you look at that project alone.
+ */
+function worktreeRows(state: DomainState, summaries: ReadonlyMap<string, ConvSummary>, ctx?: ViewContext): Array<{ readonly projectId: string; readonly project: string; readonly row: ConvSummary }> {
+  return state.projects.flatMap((p) => {
+    const listed = new Set([...p.workspaces.filter((w) => w.kind === 'chat').map((w) => w.id)]);
+    return p.workspaces.flatMap((w) => {
+      const chat = w.kind === 'worktree' && !w.archived ? ownerChatOf(state.projects, w) : undefined;
+      const of = chat ? summaries.get(`conv:ws:${chat.id}`) : undefined;
+      if (!chat || !of || listed.has(chat.id)) return [];
+      listed.add(chat.id);
+      const { worksIn: _w, ...rest } = of;
+      return [{ projectId: p.id, project: p.name, row: { ...rest, project: clip(p.name, 200), projectId: clip(p.id, 200), ...iconOf(ctx, p.id), worktreeOf: clip(of.title, 300) } }];
+    });
+  });
+}
+
+/** 1.69: who asked for this work, when another device of yours did (BLG-1340): it's watch-only here until Take Over Here. */
+function askedOf(state: DomainState, channel: string): { askedBy?: string } {
+  const by = askedByOfChannel(state, channel);
+  return by ? { askedBy: clip(by.name, 64) } : {};
 }
 
 /** How many people a worktree of yours is shared with (BLG-940), the Mac row's green dot. */
@@ -647,11 +757,12 @@ function sharedOf(state: DomainState, channel: string): Pick<ConvSummary, 'share
   return count ? { shared: Math.min(count, 1000) } : {};
 }
 
-/** A worktree's commits its open PR doesn't have (BLG-840), as the Mac's row chip counts them. */
+/** The commits an open PR doesn't have (BLG-840), a worktree's or those of a chat's worktrees, as the Mac's row chip counts them. */
 function notOnPrOf(state: DomainState, channel: string): Pick<ConvSummary, 'notOnPr'> {
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
   const ws = id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : undefined;
-  const gap = ws?.kind === 'worktree' && !ws.archived ? notOnPr(state.prs[ws.id], ws) : undefined;
+  const own = !ws || ws.archived ? [] : ws.kind === 'chat' ? chatWorktreesOf(state.projects, ws) : ws.kind === 'worktree' ? [ws] : [];
+  const gap = own.map((w) => notOnPr(state.prs[w.id], w)).find((g) => g !== undefined);
   return gap ? { notOnPr: { count: Math.min(gap.count, 100_000), pr: gap.number } } : {};
 }
 
@@ -678,7 +789,8 @@ const waitingTopics = (items: readonly NeedsYou[]): Set<string> => new Set(items
 // ---- the views
 
 export function homeView(state: DomainState, ctx: ViewContext): HomeView {
-  const items = needsYou(state);
+  const here = ctx.oneYou?.();
+  const items = [...copyNeed(here?.copy), ...setupNeeds(here?.setups), ...needsYou(state)].slice(0, 50);
   const waiting = waitingTopics(items);
   const convs = rowsOf(state);
   const summaries = convs.flatMap((c) => summaryOf(state, c, waiting, ctx) ?? []);
@@ -704,7 +816,40 @@ export function homeView(state: DomainState, ctx: ViewContext): HomeView {
     outputs: [],
     unread: { work, chats },
     ...(review.length ? { review: { count: review.length, ...(first ? { first: { topic: first, key: clip(review[0]!.key, 40), title: clip(plainLine(review[0]!.title, 300), 300) } } : {}) } } : {}),
+    ...oneYouOf(here),
   };
+}
+
+/**
+ * 1.69 (BLG-1352): what one you on every device adds to Home: your account (signed in or out, by
+ * name, never the file or a path) and the messages waiting for your offline computers.
+ */
+function oneYouOf(here: OneYouHere | undefined): Pick<HomeView, 'account' | 'waiting'> {
+  if (!here) return {};
+  const waiting = (here.waiting ?? []).slice(0, 50).map((w) => ({ id: clip(w.id, 64), computer: clip(w.computer, 64), text: clip(plainLine(w.text, 300), 300), at: w.at }));
+  const a = here.account;
+  return {
+    ...(a ? { account: { signedIn: a.signedIn, ...(a.signedIn && a.name ? { name: clip(a.name, 200) } : {}), kept: Math.min(a.kept, 100) } } : {}),
+    ...(waiting.length ? { waiting } : {}),
+  };
+}
+
+/** A copied Beluga (BLG-1339) asks once, as a Needs You item: Make It One of My Devices, or Start Fresh. */
+export function copyNeed(copy: { readonly from?: string } | undefined): NeedsYou[] {
+  if (!copy) return [];
+  return [
+    {
+      id: 'copy:held',
+      kind: 'copy',
+      title: clip(`This Beluga was copied from ${copy.from ?? 'another computer'}`, 500),
+      detail: copyWords(copy.from),
+      from: 'Beluga',
+      actions: [
+        { label: 'Make It One of My Devices', tone: 'main', method: 'machines.copy.makeMine', args: [] },
+        { label: 'Start Fresh', tone: 'plain', method: 'machines.copy.startFresh', args: [] },
+      ],
+    },
+  ];
 }
 
 export function workView(state: DomainState, ctx?: ViewContext): WorkView {
@@ -718,8 +863,15 @@ export function workView(state: DomainState, ctx?: ViewContext): WorkView {
     if (!s) continue;
     const key = c.projectId ?? (c.channel === 'room' ? 'room' : `shared:${c.project ?? ''}`);
     const entry = byProject.get(key) ?? { id: clip(key, 200), name: clip(c.project ?? c.title, 200), conversations: [], ...(c.projectId ? iconOf(ctx, c.projectId) : {}) };
-    entry.conversations.push({ ...s, ...threadRowOf(state, c.channel), ...triageFields(state, c.channel) });
+    entry.conversations.push({ ...s, ...threadRowOf(state, c.channel), ...triageFields(state, c.channel, s) });
     byProject.set(key, entry);
+  }
+  // A chat's worktrees, each in its own project (it opens the chat), as the Mac's sidebar lists them.
+  const listed = new Map([...byProject.values()].flatMap((p) => p.conversations.map((c) => [c.topic, c] as const)));
+  for (const w of worktreeRows(state, listed, ctx)) {
+    const entry = byProject.get(w.projectId) ?? { id: clip(w.projectId, 200), name: clip(w.project, 200), conversations: [], ...iconOf(ctx, w.projectId) };
+    entry.conversations.push(w.row);
+    byProject.set(w.projectId, entry);
   }
   // Every project of yours, even one with nothing in it yet (one just added on a server): the Ask
   // sheet starts the first worktree there. Not Chats, which is no project (BLG-675).
@@ -727,27 +879,43 @@ export function workView(state: DomainState, ctx?: ViewContext): WorkView {
     if (!p.root || byProject.has(p.id)) continue;
     byProject.set(p.id, { id: clip(p.id, 200), name: clip(p.name, 200), conversations: [], ...iconOf(ctx, p.id) });
   }
+  const inboxNewChats = inboxNewChatsOf(state);
   const lastOf = (p: { conversations: ConvSummary[] }): number => Math.max(0, ...p.conversations.map((c) => c.lastAt ?? 0));
   return {
     projects: [...byProject.values()]
-      .map((p) => ({ ...p, conversations: p.conversations.sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0)).slice(0, 200) }))
+      .map((p) => ({ ...p, conversations: carried(p.conversations, inboxNewChats) }))
       .sort((a, b) => lastOf(b) - lastOf(a))
       .slice(0, 200),
     ...(state.prefs.chatCategories ? { categories: true as const } : {}),
+    ...(inboxNewChats ? { inboxNewChats } : {}),
+    // 1.74 (BLG-1543): the factories you're in; none, and Work looks as before.
+    ...(state.factories?.length ? { factories: phoneFactories(state.factories) } : {}),
   };
 }
 
+/** The conversations of one project that Work carries, newest first. Over the limit, the ones the phone's Inbox lists first stay, however old. */
+function carried(conversations: readonly ConvSummary[], newChats: WorkView['inboxNewChats']): ConvSummary[] {
+  const newest = [...conversations].sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
+  const kept = new Set(inInboxOrder(newest, newChats).slice(0, WORK_CHATS));
+  return newest.filter((c) => kept.has(c));
+}
+
+/** What Work says of the Inbox's order: only that the chat that waited longest is first. */
+const inboxNewChatsOf = (state: DomainState): WorkView['inboxNewChats'] => (state.prefs.chatCategories && state.prefs.inboxNewChats === 'bottom' ? 'bottom' : undefined);
+
 /** A chat's category for Work: nothing while `chatCategories` is off, or for what has no category. */
-function triageFields(state: DomainState, channel: string): Pick<ConvSummary, 'category' | 'snoozedUntil' | 'settledWhy' | 'back'> {
+function triageFields(state: DomainState, channel: string, s: ConvSummary): Pick<ConvSummary, 'category' | 'snoozedUntil' | 'settledWhy' | 'back' | 'inboxAt'> {
   const key = state.prefs.chatCategories ? triageKey(state, channel) : undefined;
-  if (!key) return {};
-  const record = state.triage[key];
-  const category = categoryOf(record, triageFacts(state, key));
+  const record = key ? state.triage[key] : undefined;
+  const category = key ? categoryOf(record, triageFacts(state, key)) : undefined;
+  // What has no category comes to the Inbox with news, a question or a run, as on the Mac.
+  const waits = category ? category === 'active' : Boolean(s.unread || s.needsYou || s.status === 'working');
   return {
-    category,
+    ...(category ? { category } : {}),
     ...(category === 'snoozed' && record?.snoozed ? { snoozedUntil: record.snoozed.until } : {}),
     ...(category === 'settled' && record?.settled ? { settledWhy: record.settled.why } : {}),
     ...(record?.backAt !== undefined ? { back: true as const } : {}),
+    ...(waits && inboxNewChatsOf(state) ? { inboxAt: inboxAt(record, lastLogAt(state.log, channel) ?? 0) } : {}),
   };
 }
 
@@ -759,7 +927,7 @@ export function convTurns(state: DomainState, ctx: ViewContext, named: string, o
   const outputs = task ? [] : outputsOf(ctx, conv);
   const cc = ccAgents(state, channel);
   const pictures = (p: ProseView) => withPictures(p, ctx.refs, 'cwd' in conv ? conv.cwd : undefined);
-  const turned = task ? taskTurns(state, ctx, task) : withLateOutputs(withSteers(state, itemsOf(state, channel)).flatMap(({ item, steer }) => (turnOf(state, item, outputs, cc, steer, pictures, ctx.appSteps) ?? [])), outputs);
+  const turned = task ? taskTurns(state, ctx, task) : withLateOutputs(withSteers(state, itemsOf(state, channel)).flatMap(({ item, steer }) => (turnOf(state, item, outputs, cc, steer, pictures, ctx.appSteps, ctx.member) ?? [])), outputs);
   // A run stopped by your usage limit: when it continues on its own (1.42).
   const resume = task ? undefined : resumeOf(state, channel, Date.now());
   const all = resume ? turned.map((t) => (t.id === resume.id ? { ...t, resumesAt: resume.at } : t)) : turned;
@@ -781,13 +949,16 @@ function sentinelChatConversation(state: DomainState, channel: string): Conversa
 
 export function convView(state: DomainState, ctx: ViewContext, topic: Topic): ConvView {
   const channel = phoneChannel(state, channelOf(topic) ?? '');
-  const conv = conversations(state).find((c) => c.channel === channel) ?? sentinelChatConversation(state, channel);
+  // Ask your Mac with your chats in Chats and none yet (`yourMacInChats`): you write, and a chat starts.
+  const askYourMac: Conversation | undefined = state.prefs.yourMacInChats && isAssistant(channel) ? { channel, title: ASSISTANT_TITLE, mine: true } : undefined;
+  const conv = conversations(state).find((c) => c.channel === channel) ?? sentinelChatConversation(state, channel) ?? askYourMac;
   const { turns, more } = convTurns(state, ctx, channel);
   const real = convTopic(channel);
   // The plan it's the home of: its decisions (approve, pass a milestone) are asked here too, as on the Mac.
   const plan = planForHome(state.plans, channel);
   const planT = plan ? planTopic(plan.id) : undefined;
-  const items = needsYou(state).filter((n) => n.topic === topic || (real && n.topic === real) || (planT && n.topic === planT));
+  // Its own asks, also while it's in Later: you opened it to answer them (BLG-74).
+  const items = needsYou(state, { withLater: true }).filter((n) => n.topic === topic || (real && n.topic === real) || (planT && n.topic === planT));
   const task = taskOf(state, channel);
   const working = task ? !isFinal(task.state) : itemsOf(state, channel).some((l) => l.type === 'agent' && isRunning(l.status));
   // Everything this worktree made, newest first: what the viewer swipes through from here.
@@ -801,7 +972,8 @@ export function convView(state: DomainState, ctx: ViewContext, topic: Topic): Co
     more,
     chatLinks: true,
     needsYou: items.slice(0, 20),
-    canSend: conv?.mine ?? false,
+    ...askedOf(state, channel),
+    canSend: (conv?.mine ?? false) && !askedByOfChannel(state, channel),
     working,
     ...(conv?.projectId && conv.projectId !== 'asked' ? { projectId: clip(conv.projectId, 200), ...iconOf(ctx, conv.projectId) } : {}),
     outputs: outputs.slice(0, 100),
@@ -812,6 +984,7 @@ export function convView(state: DomainState, ctx: ViewContext, topic: Topic): Co
     ...waitingOf(state, channel),
     ...pickerOf(state, channel, conv?.mine ?? false),
     ...tagsOf(state, channel),
+    ...(conv?.mine ? placesOf(state, ctx) : {}),
     ...terminalOf(state, channel),
     ...(reactableChannel(channel) ? { quick: quickRow(state) } : {}),
     ...schedulesOf(state, channel),
@@ -845,6 +1018,12 @@ function tagsOf(state: DomainState, channel: string): Pick<ConvView, 'tags'> {
   if (channel !== 'room') return {};
   const tags = roomAgentTags(state.peers, state.selfId, state.runtimes).slice(0, 40);
   return tags.length ? { tags: tags.map((t) => ({ tag: clip(t.tag, 80), hint: clip(t.hint, 200), agent: agentRefView(t.agent) })) } : {};
+}
+
+/** The factories you're in and your computers, for "@" in your own conversation. */
+function placesOf(state: DomainState, ctx: ViewContext): Pick<ConvView, 'places'> {
+  const tags = placeTags(elsewhere(ctx.places?.() ?? []), takenNames({ selfId: state.selfId, projects: state.projects, peers: state.peers, friends: state.network.friends })).slice(0, 40);
+  return tags.length ? { places: tags.map(({ tag, place }) => ({ tag: clip(`@${tag}`, 130), hint: `${place.kind === 'factory' ? 'Factory' : 'Computer'}, ${place.online ? 'online' : 'offline'}`, kind: place.kind === 'factory' ? 'factory' : 'computer' })) } : {};
 }
 
 /** Your own worktree or chat: its agent picker, as the Mac's composer shows it (efforts stay the Mac's). */
@@ -909,7 +1088,13 @@ const base = (p: string): string => p.split(/[\\/]/).at(-1) ?? p;
 function mergeOf(state: DomainState, ctx: ViewContext, channel: string): Pick<ConvView, 'mergeable' | 'merge' | 'branch'> {
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
   const ws = id ? state.projects.flatMap((p) => p.workspaces).find((w) => w.id === id) : undefined;
-  if (!id || !ws || ws.kind !== 'worktree' || !ws.branch || ws.archived) return {};
+  // Straight to main with no branch (B2-164): its branch card (Land Now, Work on a Branch) shows, and Merge doesn't.
+  // A pending changes task (no branch either) has its card too: Put in the Main Folder, Check In… (B22-22).
+  if (!id || !ws || ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase && !ws.plasticTask?.pendingMode) || ws.archived) return {};
+  if (!ws.branch) {
+    const branch = branchViewOf(state, ws);
+    return branch ? { branch } : {};
+  }
   const conflicts = (state.conflicts[id] ?? []).slice(0, 100).map((f) => clip(base(f), 300));
   let merge = ctx.merges?.(id);
   if (merge?.phase === 'resolving') {
@@ -925,7 +1110,7 @@ function mergeOf(state: DomainState, ctx: ViewContext, channel: string): Pick<Co
 
 /** The branch's state, the Mac toolbar's own (core/branch-state.ts), in words. */
 function branchViewOf(state: DomainState, ws: Workspace): BranchView | undefined {
-  const b = branchState(state, ws, { planned: Boolean(planOwnerOf(state.plans, state.board, ws.id)), pins: state.prefs.branchPins });
+  const b = branchState(state, ws, { planned: Boolean(planOwnerOf(state.plans, state.board, ws.id)), task: worktreeTasks(state.board.issues, ws.id).length > 0, ...boardOptions(state.board, ws), pins: state.prefs.branchPins });
   if (!b) return undefined;
   const url = state.prs[ws.id]?.url;
   // Create PR with Your Agent opens a sheet on the Mac; the phone runs it at once, so no "…".
@@ -950,7 +1135,7 @@ function branchViewOf(state: DomainState, ws: Workspace): BranchView | undefined
 function queueOf(state: DomainState, channel: string): NonNullable<ConvView['queue']> {
   const me = myId(state);
   return state.log
-    .filter((l): l is AgentItem => l.type === 'agent' && l.channel === channel && l.status === 'queued' && l.owner === me && (l.requester !== undefined ? l.requester === me : l.requesterName === l.ownerName))
+    .filter((l): l is AgentItem => l.type === 'agent' && l.channel === channel && l.status === 'queued' && !l.fromBeluga && l.owner === me && (l.requester !== undefined ? l.requester === me : l.requesterName === l.ownerName))
     .slice(0, 20)
     .map((l) => ({ id: clip(l.requestId, 200), text: plainLine(l.prompt ?? '', 300) || 'A message', ...(l.slotWait ? { waiting: clip(slotWaitDetail(l.slotWait), 300) } : {}), ...(l.origin ? { origin: { ref: clip(l.origin.ref, 400), title: clip(l.origin.title, 200), agent: clip(l.origin.agent.label, 64), ...(l.origin.sentinel ? { sentinel: clip(l.origin.sentinel.name, 200) } : {}) } } : {}) }));
 }
@@ -1163,6 +1348,7 @@ function taskSummary(state: DomainState, i: Issue, listedOn?: string): TaskSumma
     ...(stage !== STATUS_INFO[i.status].label ? { stage: clip(stage, 40) } : {}),
     ...(i.private ? { private: true as const } : {}),
     ...(held ? { needsChecks: held } : {}),
+    ...(hasPlanLabel(i.labels) ? { inPlan: true as const } : {}),
     updatedAt: Math.round(i.updatedAt),
   };
 }
@@ -1242,6 +1428,8 @@ export function taskPageView(state: DomainState, id: string, ctx?: ViewContext):
       ...(a.kind === 'comment' ? { comment: true } : {}),
     })),
     ...(worktree ? { worktree: clip(worktree, 200) } : {}),
+    // Where it runs (BLG-1666): another computer or a factory, by name (no ids or paths).
+    ...(i.runsOn ? { runsOn: { name: clip(i.runsOn.name, 200), ...(i.runsOn.model ? { model: clip(i.runsOn.model, 200) } : {}), ...(i.runsOn.state === 'moving' ? { moving: true } : {}) } } : {}),
     ...(i.pr ? { pr: { number: i.pr.number, state: i.pr.state, title: clip(plainLine(i.pr.title, 300), 300), checks: i.pr.checks } } : {}),
     // On a board's own pipeline: each status's first stage, by its name (the phone moves by status).
     moves: MOVES.filter((s) => s !== i.status).map((s) => ({ status: s, label: clip(stageOf({ status: s }, stagesOf(state.board, boardOf(i))).name, 40) })),
@@ -1270,10 +1458,11 @@ function sentinelSummary(state: DomainState, s: SentinelState, sn: Sentinel): Se
     icon: clip(sn.icon, 40),
     ...(sn.projectId ? { projectId: clip(sn.projectId, 200) } : {}),
     ...(project ? { project: clip(project.name, 200) } : {}),
+    ...(sn.from ? { runsOn: clip(sn.from.name, 200), ...(sn.from.mine ? {} : { sharedBy: clip(sn.from.owner || 'A teammate', 200) }), ...(sn.from.access === 'open' ? { unlocked: true } : {}) } : {}),
     sentence: clip(scheduleSentence(sn.trigger, (id) => sentinelById(s, id)?.name), 300),
     paused: sn.paused,
     ...(pausedWords(sn) ? { pausedWhy: clip(pausedWords(sn)!, 300) } : {}),
-    ...(!sn.paused && s.troubles?.[sn.id] ? { trouble: clip(s.troubles[sn.id]!, 300) } : {}),
+    ...(sn.away ? { trouble: clip(awayWords(sn.away), 300) } : !sn.paused && s.troubles?.[sn.id] ? { trouble: clip(s.troubles[sn.id]!, 300) } : {}),
     ...(last ? { last: { state: last.state, headline: firstLine(last.headline, 300), at: Math.round(last.endedAt ?? last.startedAt) } } : {}),
     ...(next !== undefined && !sn.paused ? { nextAt: Math.round(next) } : {}),
     live: s.runs.some((r) => r.sentinelId === sn.id && isLive(r.state)),
@@ -1443,7 +1632,8 @@ function sentinelRunView(s: SentinelState, sn: Sentinel, r: RunSummary, ctx?: Vi
   const report = r.report ? ctx?.refs.output(r.report, r.endedAt !== undefined ? { ts: r.endedAt } : {}) : undefined;
   // Its Claude's conversation (the live one first): a workspace chat or Your Mac's, the ones the phone opens.
   // A chat its sentinel put away (BLG-566) isn't offered; its worktree's always is.
-  const chats = r.steps.filter((x) => x.channel && /^(ws:|mac:assistant)/.test(x.channel) && (!r.putAway || x.channel === `ws:${r.worktreeId}`));
+  // One on a factory: its chat is there, not among the conversations this computer has.
+  const chats = sn.from ? [] : r.steps.filter((x) => x.channel && /^(ws:|mac:assistant)/.test(x.channel) && (!r.putAway || x.channel === `ws:${r.worktreeId}`));
   const chat = (chats.find((x) => x.state === 'running') ?? chats.at(-1))?.channel;
   return {
     id: clip(r.id, 200),

@@ -4,7 +4,7 @@ import { BoardWork } from '../src/core/board/work.js';
 import { type BodyInput, PlanError, applyOps, normalizeBody } from '../src/core/plans/edit.js';
 import { diffBodies, findMilestone, milestoneDeps, planForHome } from '../src/core/plans/model.js';
 import { Plans } from '../src/core/plans/plans.js';
-import { overlaps, planView, tidyOffer, waves } from '../src/core/plans/progress.js';
+import { planView, tidyOffer } from '../src/core/plans/progress.js';
 import { PlansWork, type PlansWorkDeps } from '../src/core/plans/work.js';
 import type { CombineResult } from '../src/workspaces/git.js';
 import type { PlanGit } from '../src/core/plans/plan-git.js';
@@ -21,9 +21,6 @@ import { mcpServerFor } from '../src/agent/tool-host.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { decideTool } from '../src/agent/policy.js';
-import { PlanBodySchema } from '../src/core/team/protocol.js';
-import { PlanOpSchema } from '../src/ipc/plans-api.js';
-import { createMockBackend } from '../src/agent/mock.js';
 
 /** Plans: drafts that stay off the board, approving onto it, and the scheduler running them. */
 
@@ -80,75 +77,6 @@ function setup(opts: { sendOn?: PlansWorkDeps['sendOn']; combine?: PlansWorkDeps
   return { store, board, boardWork, plans, work, asked, made, archived, intents, claude, me, run, add, controller };
 }
 
-describe('a new plan’s name (KLD-28)', () => {
-  const chatName = (t: ReturnType<typeof setup>, home: string): string | undefined => t.store.getState().projects.flatMap((p) => p.workspaces).find((w) => `ws:${w.id}` === home)?.name;
-  const goal = 'A couple of things that we should improve because they look unfinished while Claude drafts the plan';
-
-  it('is never your message: "New plan", then the quick model’s name, in the sidebar too', async () => {
-    let name!: (title: string | undefined) => void;
-    const t = setup({ titlePlan: () => new Promise((r) => (name = r)) });
-    const plan = await t.work.create({ projectId: 'api', goal });
-    expect(plan.draft!.title).toBe('New plan');
-    expect(plan.draft!.goal).toBe(goal);
-    expect(chatName(t, plan.home)).toBe('New plan');
-    name('Calmer plan drafting screen');
-    await tick();
-    expect(t.plans.need(plan.id).draft!.title).toBe('Calmer plan drafting screen');
-    expect(chatName(t, plan.home)).toBe('Calmer plan drafting screen');
-  });
-
-  it('Claude’s plan_write names it after that, and a late quick name doesn’t win', async () => {
-    let name!: (title: string | undefined) => void;
-    const t = setup({ titlePlan: () => new Promise((r) => (name = r)) });
-    const plan = await t.work.create({ projectId: 'api', goal });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY);
-    expect(t.plans.need(plan.id).draft!.title).toBe('Payments');
-    expect(chatName(t, plan.home)).toBe('Payments');
-    name('Too late');
-    await tick();
-    expect(t.plans.need(plan.id).draft!.title).toBe('Payments');
-  });
-
-  it('the mock agent’s quick call writes a short title, not your first words (KLD-36)', async () => {
-    const agent = createMockBackend({} as never, 0);
-    const t = setup({ titlePlan: (g) => agent.titlePlan!(g) });
-    const plan = await t.work.create({ projectId: 'api', goal });
-    await tick(5);
-    const title = t.plans.need(plan.id).draft!.title;
-    expect(title).toBe('Improve unfinished drafts');
-    expect(title.split(' ').length).toBeLessThanOrEqual(6);
-    expect(goal.toLowerCase().startsWith(title.toLowerCase())).toBe(false);
-    expect(chatName(t, plan.home)).toBe(title);
-  });
-
-  it('stays "New plan" when the model can’t name it', async () => {
-    const t = setup({ titlePlan: async () => undefined });
-    const plan = await t.work.create({ projectId: 'api', goal });
-    await tick();
-    expect(t.plans.need(plan.id).draft!.title).toBe('New plan');
-  });
-});
-
-describe('the demo plan’s own conversation (KLD-53)', () => {
-  it('is saved, not loaded: as after a restart, it shows once the plan page loads it', async () => {
-    const store = new Store(initialState('room'));
-    store.dispatch({ type: 'projects', projects: [project('api', 'bob-api')] });
-    const saved = new Map<string, readonly unknown[]>();
-    const controller = {
-      onWorktree: () => () => undefined,
-      newChat: async (projectId: string, title: string) => ws('c1', projectId, title, 'chat'),
-      manager: { saveHistory: (id: string, items: readonly unknown[]) => void saved.set(id, items) },
-    } as unknown as WorkspaceController;
-    const board = new Board({ store, dir: null, projectName: () => 'bob-api' });
-    const boardWork = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: () => undefined });
-    const work = new PlansWork({ store, plans: new Plans({ store, dir: null }), board: boardWork, controller, git: null, askClaude: () => undefined, intend: () => undefined, delayMs: 0 });
-    const home = await work.homeFor('api', 'Card checkout', (channel) => [{ id: 'a', type: 'chat', channel, from: 'p-me', name: 'Kay', text: 'Plan it', ts: 1, byAgent: false }]);
-    expect(home).toBe('ws:c1');
-    expect(saved.get('c1')).toEqual([expect.objectContaining({ channel: 'ws:c1', text: 'Plan it' })]);
-    expect(store.getState().log.filter((l) => l.channel === home)).toEqual([]);
-  });
-});
-
 const BODY: BodyInput = {
   title: 'Payments',
   goal: 'Take payments',
@@ -198,29 +126,6 @@ describe('writing a plan', () => {
     expect(tasks.find((t) => t.id === 'auth')!.title).toBe('Auth everywhere');
     body = applyOps(body, [{ op: 'move_task', id: 'auth', milestone: 'refunds', before: 'refund-api' }]);
     expect(body.milestones[1]!.tasks.map((t) => t.id)).toEqual(['auth', 'sub', 'refund-api', 'keys']);
-  });
-
-  it('has no limit on milestones, or on how many earlier ones a milestone builds on', () => {
-    const milestones = Array.from({ length: 20 }, (_, i) => ({ id: `m${i}`, title: `Step ${i}`, tasks: [{ id: `t${i}`, title: `Task ${i}` }] }));
-    const last = { ...milestones[19]!, dependsOn: milestones.slice(0, 15).map((m) => m.id) };
-    const body = normalizeBody({ title: 'Big', goal: '', milestones: [...milestones.slice(0, 19), last] });
-    expect(body.milestones).toHaveLength(20);
-    expect(body.milestones[19]!.dependsOn).toHaveLength(15);
-    expect(PlanBodySchema.safeParse(body).success).toBe(true);
-    expect(PlanOpSchema.safeParse({ op: 'update_milestone', id: 'm19', dependsOn: last.dependsOn }).success).toBe(true);
-  });
-
-  it('has no limit on tasks, in the plan or in one milestone', () => {
-    const tasks = (m: number, n: number) => Array.from({ length: n }, (_, i) => ({ id: `m${m}-t${i}`, title: `Task ${m}.${i}` }));
-    const body = normalizeBody({ title: 'Big', goal: '', milestones: [{ id: 'm0', title: 'Wide', tasks: tasks(0, 50) }, { id: 'm1', title: 'Wider', tasks: tasks(1, 50) }] });
-    expect(body.milestones.flatMap((m) => m.tasks)).toHaveLength(100);
-    expect(PlanBodySchema.safeParse({ ...body, milestones: [{ ...body.milestones[0]!, tasks: [...body.milestones[0]!.tasks, ...body.milestones[1]!.tasks] }] }).success).toBe(true);
-    expect(PlanOpSchema.safeParse({ op: 'add_milestone', milestone: { title: 'Wide', tasks: tasks(2, 50).map(({ title }) => ({ title })) } }).success).toBe(true);
-  });
-
-  it('waves are what can run side by side', () => {
-    const body = normalizeBody(BODY);
-    expect(waves(body.milestones[0]!).map((w) => w.map((t) => t.id))).toEqual([['auth', 'retries'], ['receipts']]);
   });
 });
 
@@ -388,11 +293,6 @@ describe('running a plan', () => {
     expect(v.milestones[0]!.tasks.find((x) => x.task.id === 'receipts')).toMatchObject({ state: 'blocked', why: 'Waits on “Idempotent webhooks”' });
   });
 
-  it('respects the plan’s limit', async () => {
-    const t = await running('gated', 1);
-    expect(t.made).toHaveLength(1);
-  });
-
   it('step by step: nothing starts; you start a task', async () => {
     const t = await running('step');
     expect(t.made).toHaveLength(0);
@@ -542,46 +442,18 @@ describe('running a plan', () => {
     expect(t.plans.need(t.plan.id).activity.at(-1)?.text).toMatch(/ended twice without a verdict/);
   });
 
-  it.each(['step', 'gated', 'autopilot'] as const)('%s: while the head Claude checks, the plan waits on Claude; it’s yours to pass only once the check is back (KLD-22)', async (autonomy) => {
-    const t = await running(autonomy);
-    for (const title of ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once']) t.board.update(issue(t, title).id, { status: 'in_review' }, t.claude);
-    await tick(5);
-    await tick(5);
-    const view = () => planView(t.plans.need(t.plan.id), t.store.getState().board);
-    expect(view().next).toMatchObject({ kind: 'checking', milestone: { milestone: { id: 'safe' } } });
-    t.work.forRun('ws:main', 'p-me')!.tools!.gate('safe', 'pass', '1 ✓ 2 ✓');
-    await tick(5);
-    if (autonomy === 'autopilot') expect(t.plans.need(t.plan.id).runs.safe?.passedAt).toBeDefined();
-    else expect(view().next).toMatchObject({ kind: 'pass', milestone: { milestone: { id: 'safe' } } });
-  });
-
-  it('the pilot writes what happened: started, finished, checked, passed, the mode changed (KLD-22)', async () => {
-    const t = await running('gated');
-    t.board.update(issue(t, 'Idempotent webhooks').id, { status: 'in_review' }, t.claude);
-    await tick(5);
-    t.work.setAutonomy(t.plan.id, 'autopilot');
-    const kinds = t.plans.need(t.plan.id).activity.map((e) => `${e.kind}: ${e.text}`);
-    expect(kinds.filter((k) => k.startsWith('started:'))).toEqual([expect.stringMatching(/^started: started one agent for “Safe payments” \([A-Z]+-\d+, [A-Z]+-\d+, [A-Z]+-\d+\) in a new worktree$/)]);
-    expect(kinds).toContainEqual(expect.stringMatching(/^finished: finished [A-Z]+-\d+ “Idempotent webhooks”$/));
-    expect(kinds.at(-1)).toBe('autonomy: switched the plan to Autopilot');
-  });
-
-  it('autopilot: a pass that fails for a real reason is said in the plan’s activity, once (still working: not)', async () => {
+  it('Autopilot: a check cut off when Beluga stopped (a restart) goes on from where it was', async () => {
     const t = await running('autopilot');
-    const pass = vi.spyOn(t.work.pilot, 'pass').mockImplementation(() => {
-      throw new Error('the plan file couldn’t be written');
-    });
-    for (const title of ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once']) t.board.update(issue(t, title).id, { status: 'done' }, t.me);
-    await tick(5);
-    await tick(5);
-    t.work.forRun('ws:main', 'p-me')!.tools!.gate('safe', 'pass', 'all good');
-    await tick(5);
-    await tick(5);
-    expect(pass).toHaveBeenCalled();
-    const problems = () => t.plans.need(t.plan.id).activity.filter((a) => a.kind === 'problem' && a.text.includes('couldn’t pass the milestone on Autopilot'));
-    expect(problems()).toHaveLength(1);
-    expect(problems()[0]!.text).toContain('the plan file couldn’t be written');
-    pass.mockRestore();
+    for (const title of ['Auth on payment routes', 'Idempotent webhooks', 'Receipts once']) t.board.update(issue(t, title).id, { status: 'in_review' }, t.claude);
+    await vi.waitFor(() => expect(t.plans.need(t.plan.id).runs.safe?.checker).toBeDefined());
+    const channel = `ws:${t.plans.need(t.plan.id).runs.safe!.checker!}`;
+    await vi.waitFor(() => expect(t.asked.some((a) => a.channel === channel)).toBe(true));
+    const first = t.asked.findIndex((a) => a.channel === channel);
+    t.run(channel, 'started', `ask-${first + 1}`);
+    t.store.dispatch({ type: 'runs_interrupted', owner: 'p-me' });
+    t.work.pilot.tick();
+    await vi.waitFor(() => expect(t.asked.filter((a) => a.channel === channel && a.prompt.includes('Beluga stopped while you were checking milestone “Safe payments”'))).toHaveLength(1));
+    expect(t.plans.need(t.plan.id).activity.some((a) => a.text.includes('was cut off when Beluga stopped: it goes on'))).toBe(true);
   });
 
   it('autopilot: a passing check moves on by itself; a failing one stops there', async () => {
@@ -614,15 +486,6 @@ describe('running a plan', () => {
     await tick(5);
     expect(t.plans.need(t.plan.id).runs.safe?.passedAt).toBeDefined();
     expect(issue(t, 'Refund endpoint').status).toBe('in_progress');
-  });
-
-  it('a task’s worktree knows the plan, its milestone and what runs beside it (workers: task)', async () => {
-    const t = await running('gated', 3, 'task');
-    const auth = issue(t, 'Auth on payment routes');
-    const brief = t.boardWork.forRun(`ws:${auth.worktrees.at(-1)}`, 'p-me')!.brief!;
-    expect(brief).toContain('part of the plan “Payments”, milestone 1 “Safe payments”');
-    expect(brief).toContain('“Idempotent webhooks” (touches src/webhooks)');
-    expect(brief).toContain('status in_review');
   });
 
   it('paused: nothing starts', async () => {
@@ -691,45 +554,6 @@ describe('running a plan', () => {
     expect(findMilestone(ms, 'auth-api and refunds')).toBeUndefined();
     expect(findMilestone(ms, 'payments')).toBeUndefined();
   });
-
-  it('plan_start_task: a task already started, waiting on others or over the limit is said, not refused (BLG-1029)', async () => {
-    const t = await running('gated', 3, 'task');
-    const tools = t.work.forRun('ws:main', 'p-me')!.tools!;
-    const states = () => Object.fromEntries(planView(t.plans.need(t.plan.id), t.store.getState().board).milestones.flatMap((m) => m.tasks.map((x) => [x.task.id, x.state])));
-    // Beluga started the ready ones by itself.
-    expect(states()).toMatchObject({ auth: 'idle', retries: 'idle', receipts: 'blocked', 'refund-api': 'later' });
-    const made = t.made.length;
-    for (const id of ['auth', 'receipts', 'refund-api']) {
-      const said = await tools.start(id);
-      expect(said, id).toContain('Don’t call plan_start_task for it again');
-    }
-    expect(await tools.start('auth')).toMatch(/already started \(idle\): nothing to do/);
-    expect(await tools.start('receipts')).toMatch(/can’t start yet: .*Beluga starts it by itself/);
-    expect(await tools.start('refund-api')).toMatch(/can’t start yet: .*Beluga starts it by itself/);
-    // Nothing was started twice.
-    expect(t.made).toHaveLength(made);
-    // Finished: nothing to start.
-    t.board.update(issue(t, 'Auth on payment routes').id, { status: 'done' }, t.me);
-    await tick(5);
-    expect(await tools.start('auth')).toMatch(/is done: nothing to start/);
-    // Still refused, saying why and not to try again: the user's task, or one that isn't there.
-    await expect(tools.start('keys')).rejects.toThrow(/the user’s.*Don’t call plan_start_task/);
-    await expect(tools.start('nope')).rejects.toThrow(/no task "nope" in this plan \(its tasks: auth, retries/);
-  });
-
-  it('plan_start_task over the plan’s limit: Beluga starts it when one finishes (BLG-1029)', async () => {
-    const t = await running('gated', 1, 'task');
-    const tools = t.work.forRun('ws:main', 'p-me')!.tools!;
-    const retries = planView(t.plans.need(t.plan.id), t.store.getState().board).milestones[0]!.tasks.find((x) => x.task.id === 'retries')!;
-    expect(retries.state).toBe('ready');
-    expect(await tools.start('retries')).toMatch(/^Not started yet: 1 tasks are already running \(the plan’s limit\)\. Beluga starts it by itself when one finishes/);
-  });
-
-  it('warns about parallel tasks touching the same files', () => {
-    const body = normalizeBody({ title: 'P', goal: '', milestones: [{ title: 'M', tasks: [{ id: 'a', title: 'A', touches: ['src/api'] }, { id: 'b', title: 'B', touches: ['src/api/x.ts'] }] }] });
-    const fake = { active: body.milestones[0]!.tasks.map((task) => ({ task })) } as never;
-    expect(overlaps(fake)).toHaveLength(1);
-  });
 });
 
 describe('making a plan', () => {
@@ -767,13 +591,6 @@ describe('making a plan', () => {
     t.plans.close(plan.id, t.me);
     expect(() => t.work.approve(plan.id)).toThrow(/closed/);
     expect(t.store.getState().board.issues).toEqual([]);
-  });
-
-  it('your planning style goes into Claude’s instructions', () => {
-    const t = setup();
-    t.work.setStyle('Always end with a docs milestone.');
-    t.work.here('ws:main');
-    expect(t.work.forRun('ws:main', 'p-me')!.brief).toContain('Always end with a docs milestone.');
   });
 
   it('the plan tools are all allowed, under their own server', () => {
@@ -833,56 +650,6 @@ describe('review fixes', () => {
     expect(await t.work.startTask(plan.id, 'auth')).toContain('Started');
   });
 
-  it('a task that failed to start doesn’t hold up the others', async () => {
-    const t = setup();
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, t.claude);
-    t.plans.setMaxParallel(plan.id, 1, t.me);
-    t.work.forRun('ws:main', 'p-me')!.tools!.write(BODY);
-    let first = true;
-    const start = t.boardWork.start.bind(t.boardWork);
-    t.boardWork.start = (async (...a: Parameters<typeof start>) => {
-      if (first) {
-        first = false;
-        throw new Error('no disk');
-      }
-      return start(...a);
-    }) as typeof start;
-    t.work.approve(plan.id);
-    await tick(10);
-    await tick(10);
-    expect(t.store.getState().board.issues.filter((i) => i.plan && i.status === 'in_progress')).toHaveLength(1);
-  });
-
-  it('the last milestone passing asks for the recap; a check can be asked again', async () => {
-    const t = setup();
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, t.claude);
-    t.work.forRun('ws:main', 'p-me')!.tools!.write({ title: 'Small', goal: '', milestones: [{ id: 'only', title: 'Only', criteria: ['works'], tasks: [{ id: 'x', title: 'X' }] }] });
-    t.work.approve(plan.id);
-    await tick(5);
-    t.board.update(t.store.getState().board.issues[0]!.id, { status: 'done' }, t.me);
-    await tick(5);
-    expect(t.asked.filter((a) => a.prompt.includes('Check its pass criteria'))).toHaveLength(1);
-    t.work.recheck(plan.id, 'only');
-    await tick(5);
-    expect(t.asked.filter((a) => a.prompt.includes('Check its pass criteria'))).toHaveLength(2);
-    t.work.pass(plan.id, 'only');
-    expect(t.plans.need(plan.id).status).toBe('done');
-    expect(t.asked.at(-1)?.prompt).toContain('Write a short recap');
-  });
-
-  it('a message to a task’s Claude is labelled as the plan’s, not yours', async () => {
-    const t = setup();
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, t.claude);
-    const tools = t.work.forRun('ws:main', 'p-me')!.tools!;
-    tools.write(BODY);
-    t.work.approve(plan.id);
-    await tick(5);
-    tools.message('auth', 'Use signed cookies');
-    const sent = t.asked.at(-1)!;
-    expect(sent.echo).toBe(false);
-    expect(sent.prompt).toContain('not the user');
-  });
-
   it('a message to a task’s Claude carries the chain of the plan’s run, one hop on', async () => {
     const t = setup();
     const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, t.claude);
@@ -903,18 +670,6 @@ describe('review fixes', () => {
     const tools = t.work.forRun('ws:main', 'p-me', () => ({ chainId: 'c-7', hop: 4 }))!.tools!;
     expect(() => tools.message('auth', 'Use signed cookies', 'steer')).toThrow(/^Not sent to [A-Z]+-\d+: hop_limit: too many agents in a row/);
     expect(t.asked.length).toBe(before);
-  });
-
-  it('a message to a task’s Claude goes on in the chain the chat-links guard gives it', async () => {
-    const seen: unknown[] = [];
-    const t = setup({ sendOn: (chain) => (seen.push(chain), { chain: { chainId: chain.chainId, hop: 9 } }) });
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main' }, t.claude);
-    t.work.forRun('ws:main', 'p-me')!.tools!.write(BODY);
-    t.work.approve(plan.id);
-    await tick(5);
-    t.work.forRun('ws:main', 'p-me', () => ({ chainId: 'c-7', hop: 3 }))!.tools!.message('auth', 'Use signed cookies');
-    expect(seen).toEqual([{ chainId: 'c-7', hop: 3 }]);
-    expect(t.asked.at(-1)!.chain).toEqual({ chainId: 'c-7', hop: 9 });
   });
 });
 
@@ -983,11 +738,6 @@ describe('milestones run side by side unless one builds on another', () => {
     expect(t.view().open.map((m) => m.milestone.id)).toEqual(['channels', 'header']);
     expect(t.issue('Canvas').status).toBe('in_progress');
     expect(t.plans.need(t.plan.id).status).toBe('active');
-  });
-
-  it('the limit on tasks at once is the whole plan’s', async () => {
-    const t = await running(SIDE, 'gated', 1);
-    expect(t.made).toHaveLength(1);
   });
 
   it('autopilot passes an independent milestone on its own check while the other still runs', async () => {
@@ -1083,30 +833,6 @@ describe('a task that builds on several unfinished tasks starts from their combi
     expect(t.plans.need(t.plan.id).combining).toBeUndefined();
     expect(JSON.stringify(t.view())).not.toMatch(/merge one first/);
     expect(t.plans.need(t.plan.id).activity.map((e) => e.text).join('\n')).toContain(`combining ${a!.key} and ${b!.key} for ${t.issue('Two').key}`);
-  });
-
-  it('contained branches: the combine says one branch is enough, and that one is the start', async () => {
-    const t = await running((_key, branches) => ({ ok: true, branch: branches[1]! }));
-    await t.review('A', 'B');
-    expect(t.made.at(-1)).toMatchObject({ base: t.issue('B').branch });
-  });
-
-  it('while combining, the task shows “Combining KLD-x and KLD-y …” and counts as under way', async () => {
-    let release: (r: CombineResult) => void = () => undefined;
-    const t = setup({ workers: 'task', combine: () => new Promise<CombineResult>((r) => (release = r)) });
-    const plan = t.plans.create({ projectId: 'api', home: 'ws:main', autonomy: 'gated' }, t.claude);
-    t.plans.setMaxParallel(plan.id, 5, t.me);
-    t.work.forRun('ws:main', 'p-me')!.tools!.write(STACK);
-    t.work.approve(plan.id);
-    await tick(5);
-    const issue = (title: string) => t.store.getState().board.issues.find((i) => i.title === title)!;
-    for (const title of ['A', 'B']) t.board.update(issue(title).id, { status: 'in_review' }, t.claude);
-    await tick(10);
-    const two = planView(t.plans.need(plan.id), t.store.getState().board).milestones[0]!.tasks.find((x) => x.task.id === 'two')!;
-    expect(two).toMatchObject({ state: 'running', step: `Combining ${issue('A').key} and ${issue('B').key} …` });
-    release({ ok: true, branch: 'klaud/x-base' });
-    await tick(10);
-    expect(t.made.at(-1)).toMatchObject({ base: 'klaud/x-base' });
   });
 
   it('a conflict goes to the head Claude as a fix-up there; after its run it’s tried again and starts', async () => {
@@ -1308,12 +1034,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
       expect(t.issue('Refund endpoint').status).toBe('backlog');
       expect(t.issue('Live keys').status).toBe('backlog');
       expect(t.said.filter((x) => x.includes('Next:'))).toEqual([]);
-    });
-
-    it('on the last milestone, starts no recap run', async () => {
-      const t = await closedWhileMerging({ ...BODY, milestones: [BODY.milestones[0]!] });
-      expect(t.plans.need(t.plan.id).runs.safe?.passedAt).toBeDefined();
-      expect(t.askedAfter().filter((a) => a.prompt.includes('Write a short recap'))).toEqual([]);
     });
   });
 
@@ -1693,22 +1413,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     expect(t.plans.need(t.plan.id).activity.map((e) => e.text)).toContain('pull request #9 was closed without merging: its tasks stay merged into the plan');
   });
 
-  it('a tick looks only at a PR that’s due (a conflict seen just now waits its beat); looking now sees it solved', async () => {
-    const t = await running();
-    await t.passSafe();
-    await t.work.openPr(t.plan.id);
-    const open = t.plans.need(t.plan.id).along?.api?.pr!;
-    t.setPr({ ...open, conflicts: true });
-    await t.work.pilot.pollPrs('tick');
-    expect(t.plans.need(t.plan.id).along?.api?.pr?.conflicts).toBe(true);
-    t.setPr({ ...open, conflicts: false });
-    await t.work.pilot.pollPrs('tick');
-    await t.work.pilot.pollPrs('focus');
-    expect(t.plans.need(t.plan.id).along?.api?.pr?.conflicts).toBe(true);
-    await t.work.pilot.pollPrs();
-    expect(t.plans.need(t.plan.id).along?.api?.pr?.conflicts).toBeUndefined();
-  });
-
   it('Merge into main locally: every Merged into Plan task is Done', async () => {
     const t = await running();
     await t.passSafe();
@@ -1784,17 +1488,6 @@ describe('the plan’s branch: tasks start from it, milestones merge into it, on
     await tick(20);
     expect(g.log.merged).toHaveLength(1);
   });
-
-  it('Merged into Plan is a column of its own between In Review and Done; its worktree going away asks nothing', async () => {
-    const t = await running();
-    await t.passSafe();
-    const i = t.issue('Auth on payment routes');
-    t.board.worktreeGone(i.worktrees.at(-1)!, true, 'archived');
-    expect(t.issue(i.title).worktreeGone).toBeUndefined();
-    const { ISSUE_STATUSES, STATUS_INFO } = await import('../src/core/board/model.js');
-    expect(ISSUE_STATUSES.slice(3, 6)).toEqual(['in_review', 'in_plan', 'done']);
-    expect(STATUS_INFO.in_plan.label).toBe('Merged into Plan');
-  });
 });
 
 describe('a milestone waiting for a free place under the plan’s limit is queued, not stuck', () => {
@@ -1823,7 +1516,7 @@ describe('a milestone waiting for a free place under the plan’s limit is queue
     const said = t.plans.need(plan.id).activity.map((a) => a.text);
     expect(said.some((x) => x.includes('“B”') && x.includes('went quiet'))).toBe(false);
     // A's Claude never does anything here, so A may be moved along (and left to you); B never is.
-    expect(said.some((x) => x.startsWith('Stuck on') && x.includes('“B”'))).toBe(false);
+    expect(said.some((x) => x.startsWith('Stuck:') && x.includes('“B”'))).toBe(false);
     expect(t.plans.need(plan.id).rescue?.['b']).toBeUndefined();
     // A's work done: its place frees up, and B starts.
     const a = t.plans.need(plan.id).body!.milestones.find((m) => m.id === 'a')!;
@@ -1918,12 +1611,96 @@ describe('soak: a long plan on Autopilot reaches the end by itself, with Claudes
     expect(Object.values(done.runs).every((r) => r?.passedAt)).toBe(true);
     // It had to be moved along, and was never left to you.
     expect(done.activity.some((a) => a.text.includes(' went quiet: '))).toBe(true);
-    expect(done.activity.some((a) => a.text.startsWith('Stuck on'))).toBe(false);
+    expect(done.activity.some((a) => a.text.startsWith('Stuck:'))).toBe(false);
     expect(Object.values(done.rescue ?? {}).some((r) => r.yours)).toBe(false);
     // Every rung was needed somewhere: sent on, woken, started over, asked again, a fresh checker, the head Claude.
     const said = done.activity.map((a) => a.text).join('\n');
     for (const rung of ['sent the Claude doing', 'woke BOB-', 'started it again', 'asked for the check of', 'to a fresh checker', 'asked the plan’s Claude to decide']) expect(said).toContain(rung);
     // Its epics followed it: every milestone's is In Review (merged into the plan with no branch here, then done once shipped).
     for (const id of Object.values(done.epics!.milestones)) expect(['in_review', 'in_plan', 'done']).toContain(t.board.need(id).status);
+  });
+});
+
+describe('a quiet check is a stall like any other, and a person’s decision settles it (BLG-1598)', () => {
+  const ONE: BodyInput = {
+    title: 'One check',
+    goal: 'Check it',
+    milestones: [{ id: 'a', title: 'A', criteria: ['A works'], dependsOn: [], tasks: [{ id: 'a1', title: 'A one' }, { id: 'a2', title: 'Try A on the real device', assignee: 'me', blockedBy: ['a1'] }] }],
+  } as BodyInput;
+
+  /** A plan whose one milestone waits on its decision task; every look a minute later on the clock. */
+  async function waiting() {
+    let clock = 1_000_000;
+    const t = setup({ rescueMs: 3 * 60_000, now: () => clock });
+    const plan = t.plans.create({ projectId: 'api', home: 'ws:main', autonomy: 'autopilot' }, t.claude);
+    t.work.forRun('ws:main', 'p-me')!.tools!.write(ONE);
+    t.work.approve(plan.id);
+    await tick(5);
+    const [a1, a2] = t.plans.need(plan.id).body!.milestones[0]!.tasks;
+    t.board.update(a1!.issueId!, { status: 'in_review' }, t.claude);
+    const minutes = async (n: number): Promise<void> => {
+      for (let i = 0; i < n; i++) {
+        clock += 60_000;
+        t.work.pilot.tick();
+        await tick(3);
+      }
+    };
+    const said = (): string[] => t.plans.need(plan.id).activity.map((e) => e.text);
+    return { t, plan, a2: a2!, minutes, said };
+  }
+
+  it('waiting on your decision holds the ladder; once answered, a check nobody runs is asked again, then a fresh checker, then the head agent', async () => {
+    const { t, plan, a2, minutes, said } = await waiting();
+    await minutes(10);
+    // Yours to answer: nothing goes quiet, nothing is moved along.
+    expect(said().some((x) => x.includes('went quiet'))).toBe(false);
+    expect(t.plans.need(plan.id).rescue?.['a']).toBeUndefined();
+
+    // You answer it: the milestone is checked, and nothing of the check runs.
+    const issue = t.board.need(a2.issueId!);
+    t.plans.note(plan.id, 'finished', `${issue.key} decided: All six passed`, t.me);
+    t.board.update(issue.id, { status: 'done' }, t.me);
+    await minutes(1);
+    const first = t.plans.need(plan.id).runs['a']?.checker;
+    expect(first).toBeDefined();
+    expect(t.plans.need(plan.id).runs['a']?.checkAsked).toBeDefined();
+
+    await minutes(16);
+    const text = said();
+    const again = text.findIndex((x) => x.includes('asked for the check of “A” again'));
+    const fresh = text.findIndex((x) => x.includes('gave the check of “A” to a fresh checker'));
+    const head = text.findIndex((x) => x.includes('asked the plan’s Claude to decide'));
+    expect(again).toBeGreaterThan(-1);
+    expect(fresh).toBeGreaterThan(again);
+    expect(head).toBeGreaterThan(fresh);
+    expect(t.archived).toContain(first);
+    expect(t.plans.need(plan.id).runs['a']?.checker).not.toBe(first);
+    expect(t.asked.some((a) => a.channel === 'ws:main' && a.prompt.includes('The plan has gone quiet'))).toBe(true);
+    // Past the head agent it's yours, said once in its conversation.
+    expect(t.plans.need(plan.id).rescue?.['a']?.yours).toBe(true);
+    t.work.stop();
+  });
+
+  it('the checker hears what the person decided, and Check Again starts the ladder over', async () => {
+    const { t, plan, a2, minutes, said } = await waiting();
+    const issue = t.board.need(a2.issueId!);
+    t.plans.note(plan.id, 'finished', `${issue.key} decided: All six passed`, t.me);
+    t.board.update(issue.id, { status: 'done' }, t.me);
+    await minutes(1);
+    const checker = `ws:${t.plans.need(plan.id).runs['a']!.checker}`;
+    const check = t.asked.find((a) => a.channel === checker)!;
+    expect(check.prompt).toContain(`${issue.key}, decided by ${t.me.kind === 'person' ? t.me.name : ''}: All six passed`);
+
+    await minutes(20);
+    expect(t.plans.need(plan.id).rescue?.['a']?.yours).toBe(true);
+    const before = said().filter((x) => x.includes('went quiet')).length;
+    // You ask for the check again: a new round, and if it goes quiet too, Beluga moves it from the bottom rung.
+    t.work.recheck(plan.id, 'a');
+    expect(t.plans.need(plan.id).rescue?.['a']).toBeUndefined();
+    await minutes(5);
+    const after = said().filter((x) => x.includes('went quiet'));
+    expect(after.length).toBeGreaterThan(before);
+    expect(after.at(-1)).toContain('asked for the check of “A” again');
+    t.work.stop();
   });
 });

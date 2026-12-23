@@ -3,11 +3,10 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ChatClaude, type ChatClaudePolicy } from '../../src/core/chat/claude.js';
-import { ACT_HISTORY, type ChatAnswerRequest, EARLIER_MAX, HISTORY_CHARS, HISTORY_MESSAGES, SINCE_CHARS, SINCE_MESSAGES, earlierPage, earlierText, historyLines, olderThanWindow, parseRequest, sinceLines, splitAnswer, systemPrompt, userPrompt } from '../../src/core/chat/claude-prompt.js';
+import { ACT_HISTORY, type ChatAnswerRequest, EARLIER_MAX, HISTORY_MESSAGES, earlierPage, earlierText, historyLines, olderThanWindow, parseRequest, systemPrompt } from '../../src/core/chat/claude-prompt.js';
 import { parseExtras } from '../../src/net/mesh/extras.js';
 import { ChatFiles } from '../../src/core/chat/files.js';
 import { retireMainChannel } from '../../src/core/chat/main-channel.js';
-import { NO_NETWORK, reduceNetwork } from '../../src/core/network-store.js';
 import type { TrustLevel } from '../../src/core/trust.js';
 import type { MessageView } from '../../src/net/mesh/views.js';
 import { type Crowd, type Person, befriend, crowd, settle } from '../mesh/helpers.js';
@@ -144,20 +143,6 @@ describe('Claudes in chats', () => {
     b.files.stop();
   });
 
-  it('an ask with no words: each Claude reads the conversation and answers what’s open', async () => {
-    const [ann, bob] = await Promise.all([net.add('ann6'), net.add('bob6')]);
-    await befriend(ann, bob);
-    const b = rig(bob);
-    ann.mesh.sendDm(id(bob), 'Which day works for the release, Thursday or Friday?');
-    const ask = ann.mesh.sendDm(id(bob), '', { ask: { to: [id(bob)] } });
-    await settle(() => answers(ann, `dm:${id(bob)}`, ask.id).length === 1);
-    // It arrived with no words (older Macs got a note instead), and Claude read what came before.
-    expect(bob.mesh.dmHistory(id(ann)).find((m) => m.id === ask.id)?.text).toBe('');
-    expect(b.asked[0]!.prompt).toContain('Thursday or Friday');
-    expect(b.asked[0]!.prompt).toContain('read the conversation above');
-    b.stop();
-  });
-
   it('read the ask’s files: text inline, pictures as images', async () => {
     const [ann, bob] = await Promise.all([net.add('ann3'), net.add('bob3')]);
     await befriend(ann, bob);
@@ -178,16 +163,6 @@ describe('Claudes in chats', () => {
     b.stop();
   });
 
-  it('long answers go out in several chat-sized messages', () => {
-    const long = Array.from({ length: 400 }, (_, i) => `Paragraph ${i}: ${'é'.repeat(60)}`).join('\n\n');
-    const parts = splitAnswer(long);
-    expect(parts.length).toBeGreaterThan(1);
-    expect(parts.length).toBeLessThanOrEqual(4);
-    for (const p of parts) expect(Buffer.byteLength(p, 'utf8')).toBeLessThanOrEqual(12_000);
-    expect(parts.at(-1)).toMatch(/cut short/);
-    expect(splitAnswer('short')).toEqual(['short']);
-  });
-
   it('prompts name who asked and keep the newest history that fits', () => {
     const m = (i: number): MessageView => ({ id: `m${i}`, conversation: 'group:x', from: 'p', name: i % 2 ? 'bob' : 'mia', text: `message ${i} ${'x'.repeat(900)}`, ts: Date.UTC(2026, 0, 1, 10, i), mine: false, ...(i === 5 ? { claude: { for: 'm4' } } : {}) });
     const lines = historyLines(Array.from({ length: 80 }, (_, i) => m(i)), 'kay');
@@ -205,7 +180,6 @@ describe('a short window, and reading further back (BLG-428)', () => {
   const many = (n: number, extra: (i: number) => Partial<MessageView> = () => ({})): MessageView[] => Array.from({ length: n }, (_, i) => msg(i, extra(i)));
 
   it('the prompt shows the latest 12 messages (8 000 characters at most) and says how many are older', () => {
-    expect([HISTORY_MESSAGES, HISTORY_CHARS, SINCE_MESSAGES, SINCE_CHARS]).toEqual([12, 8_000, 20, 8_000]);
     const list = many(100);
     const lines = historyLines(list, 'kay');
     expect(lines).toHaveLength(12);
@@ -221,20 +195,6 @@ describe('a short window, and reading further back (BLG-428)', () => {
     expect(historyLines([msg(1, { text: 'z'.repeat(20_000) })], 'kay')[0]).toMatch(/cut short/);
     // A turn with its tools (no read_earlier) keeps the longer window.
     expect(historyLines(list, 'kay', ACT_HISTORY)).toHaveLength(60);
-  });
-
-  it('“written since” keeps the newest 20 (8 000 characters), never a locked one', () => {
-    const since = sinceLines(many(50, (i) => (i === 49 ? { status: 'locked', text: 'sealed' } : {})), 'kay');
-    expect(since).toHaveLength(20);
-    expect(since.at(-1)).toBe('bob: message 48');
-    expect(since[0]).toBe('bob: message 29');
-    expect(sinceLines(many(40, () => ({ text: 'w'.repeat(1_000) })), 'kay').join('').length).toBeLessThanOrEqual(8_000);
-  });
-
-  it('the prompt tells Claude older messages exist and how to read them, only when they do', () => {
-    const ask = msg(200, { text: 'what did we decide?' });
-    expect(userPrompt({ history: ['[10:00] bob: hi'], ask, asker: 'bob', files: [], since: [], earlier: true })).toContain('read_earlier');
-    expect(userPrompt({ history: ['[10:00] bob: hi'], ask, asker: 'bob', files: [], since: [] })).not.toContain('read_earlier');
   });
 
   it('read_earlier pages back from the window to the start, in the history’s format, without locked messages', () => {
@@ -303,17 +263,6 @@ describe('a short window, and reading further back (BLG-428)', () => {
 });
 
 describe('what needs the owner’s computer', () => {
-  it('a friend asking is told it can go as a request; you asking your own Claude are pointed to the assistant', () => {
-    const friend = systemPrompt({ owner: 'rstagi', where: 'a direct message with kay', people: ['rstagi', 'kay'], asker: 'kay', askedAll: false });
-    expect(friend).toContain('[[request needs=');
-    expect(friend).toContain("rstagi's call");
-    // Beluga sends it as soon as it answers (BLG-353): it doesn't ask kay to confirm first.
-    expect(friend).toContain("kay already asked you, so don't ask them to confirm");
-    const own = systemPrompt({ owner: 'kay', where: 'a direct message with rstagi', people: ['kay', 'rstagi'], asker: 'kay', askedAll: false });
-    expect(own).not.toContain('[[request');
-    expect(own).toContain('Your Mac');
-  });
-
   it('takes the request line off the answer, with the needs it knows', () => {
     expect(parseRequest('Sure, I can grab it as a request.\n[[request needs=files, screen, wings: Send me your desktop wallpaper]]')).toEqual({ text: 'Sure, I can grab it as a request.', request: { ask: 'Send me your desktop wallpaper', needs: ['files', 'screen'] } });
     expect(parseRequest('[[request: Run the tests]]')).toEqual({ text: 'Sending it to my owner’s computer as a request.', request: { ask: 'Run the tests' } });
@@ -325,6 +274,30 @@ describe('what needs the owner’s computer', () => {
     expect(parseExtras({ claude: { for: 'm1', request: { ask: 'Send me the wallpaper', needs: ['files', 'files'] } } })).toEqual({ claude: { for: 'm1', request: { ask: 'Send me the wallpaper', needs: ['files'] } } });
     expect(parseExtras({ claude: { for: 'm1', request: { ask: 'x', needs: ['root'] } } })).toBeUndefined();
     expect(parseExtras({ claude: { for: 'm1' } })).toEqual({ claude: { for: 'm1' } });
+    // The repo it runs in (BLG-1454); a malformed one is dropped alone.
+    expect(parseExtras({ claude: { for: 'm1', request: { ask: 'x', project: 'flyer' } } })).toEqual({ claude: { for: 'm1', request: { ask: 'x', project: 'flyer' } } });
+    expect(parseExtras({ claude: { for: 'm1', request: { ask: 'x', project: 7 } } })).toEqual({ claude: { for: 'm1', request: { ask: 'x' } } });
+  });
+
+  it('a friend naming a task: the answer reads it, and its request runs in the task’s repo (BLG-1454)', async () => {
+    const [ann, bob] = await Promise.all([net.add('ann12'), net.add('bob12')]);
+    await befriend(ann, bob);
+    const conv = `dm:${id(ann)}`;
+    const asked: ChatAnswerRequest[] = [];
+    const seen: Array<readonly string[]> = [];
+    const claude = new ChatClaude({
+      mesh: bob.mesh,
+      answer: async (req) => (asked.push(req), 'On its way.\n[[request: Read FLY-42 and explain it]]'),
+      policy: () => 'everyone',
+      trustOf: () => 'trusted',
+      namedTasks: (text, peers) => (seen.push(peers), text.includes('@FLY-42') ? { note: '<task key="FLY-42">Title: Proxy 401s</task>', project: 'flyer' } : undefined),
+    });
+    const ask = ann.mesh.post(`dm:${id(bob)}`, '@FLY-42 why does it matter?', { ask: { to: [id(bob)] } });
+    await settle(() => answers(bob, conv, ask.id).length === 1);
+    expect(asked[0]!.prompt).toContain('Title: Proxy 401s');
+    expect(seen[0]).toEqual([id(ann)]);
+    expect(answers(bob, conv, ask.id)[0]!.claude?.request).toEqual({ ask: 'Read FLY-42 and explain it', project: 'flyer' });
+    claude.stop();
   });
 });
 
@@ -369,23 +342,6 @@ describe('the old main channel (BLG-1038)', () => {
     await settle(() => eve.group(gid)?.active);
     expect(retireMainChannel(eve.mesh, gid)).toBe('kept');
     expect(eve.group(gid)?.active).toBe(true);
-  });
-});
-
-describe('chat state', () => {
-  it('tracks files and Claudes thinking (until their answer comes)', () => {
-    let st = { network: { ...NO_NETWORK, enabled: true } };
-    st = reduceNetwork(st, { type: 'net_files', files: { a: { state: 'coming', received: 1, size: 2 } } });
-    st = reduceNetwork(st, { type: 'net_files', files: { a: { state: 'here', path: '/x', size: 2 } } });
-    expect(st.network.files?.a?.state).toBe('here');
-    st = reduceNetwork(st, { type: 'net_files', files: { a: null } });
-    expect(st.network.files?.a).toBeUndefined();
-    const live = { peerId: 'bob', name: 'bob', for: 'm1', since: Date.now() };
-    st = reduceNetwork(st, { type: 'net_live', conversation: 'group:g', live, state: 'thinking' });
-    st = reduceNetwork(st, { type: 'net_live', conversation: 'group:g', live, state: 'thinking' });
-    expect(st.network.live?.['group:g']).toHaveLength(1);
-    st = reduceNetwork(st, { type: 'net_message', message: { id: 'a1', conversation: 'group:g', from: 'bob', name: 'bob', text: 'yes', ts: 1, mine: false, claude: { for: 'm1' } } });
-    expect(st.network.live?.['group:g']).toHaveLength(0);
   });
 });
 

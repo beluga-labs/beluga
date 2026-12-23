@@ -1,3 +1,4 @@
+import { shortBranch } from '@beluga/shared/branch-label.js';
 import { NewLabelSheet } from '../../tasks/NewLabelSheet.js';
 import { ProjectContextSheet } from '../../tasks/ProjectContextSheet.js';
 import { PipelineSheet } from '../../tasks/PipelineSheet.js';
@@ -19,12 +20,14 @@ import { canRunOn } from '@beluga/core/trust.js';
 import { menuSpec } from '@beluga/ui/menus.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { Alert } from '../../components/Alert.js';
-import { Field, FormSheet, Popup, TextInput } from '../../components/FormSheet.js';
+import { Button } from '../../components/ui.js';
+import { Field, FormSheet, Popup, TextArea, TextInput } from '../../components/FormSheet.js';
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga, useMachine } from '../../lib/beluga.js';
 import { type NativeSheet, closeSheet, openSheet, useSheet } from '../../lib/sheets.js';
+import { useSlackOffer } from '../../lib/slack-offer.js';
+import { attemptStep } from '../../lib/step-attempt.js';
 import { RemoteWorktreeForm } from './RemoteWorktreeSheet.js';
-import { TemplateEditorSheet } from './TemplatesSheet.js';
 import { ContinueSheet } from './ContinueSheet.js';
 import { ForkToMacSheet } from './ForkToMacSheet.js';
 import { ForkCarrySheet } from './ForkCarrySheet.js';
@@ -34,7 +37,11 @@ import { DeleteProjectAlert } from './DeleteProjectAlert.js';
 import { WorkConfirm } from './WorkConfirm.js';
 import { useFamilyNotice } from './FamilyNotice.js';
 import { GitTroubleSheet } from './GitTroubleSheet.js';
+import { SurfaceCheckAlert } from './SurfaceCheckAlert.js';
+import { StepFailedAlert } from './StepFailedAlert.js';
+import { PickAgentAlert } from './PickAgentAlert.js';
 import { DevDriveSheet } from './DevDriveSheet.js';
+import { TeamEnvPickSheet } from './TeamEnvPickSheet.js';
 
 /** The folder and branch name Beluga makes from a name (as the core's `slug` does). */
 const slug = (name: string): string =>
@@ -56,7 +63,12 @@ function ForkSheet({ wsId, close }: { wsId: string; close: () => void }) {
     <FormSheet
       title={`Fork “${ws.name}”`}
       icon="branch"
-      intro="A new worktree that starts exactly where this one is: its commits, uncommitted changes, Scratch and conversation, so you can try another direction. This one stays as it is."
+      intro={
+        // A pending changes task's fork works in the same main folder: only the conversation goes with it.
+        ws.plasticTask?.pendingMode
+          ? 'A new task in your main folder with this conversation, so you can try another direction. The files stay with this one.'
+          : `A new worktree that starts exactly where this one is: its ${ws.plasticTask ? 'changesets, pending changes' : 'commits, uncommitted changes'}, Scratch and conversation, so you can try another direction. This one stays as it is.`
+      }
       submitLabel="Fork"
       canSubmit={Boolean(slug(name)) && !taken}
       onSubmit={() => {
@@ -66,7 +78,7 @@ function ForkSheet({ wsId, close }: { wsId: string; close: () => void }) {
       onCancel={close}
       width={500}
     >
-      <Field label="Name" htmlFor="fork-name" error={taken ? 'A workspace in this project has this name.' : undefined} hint={slug(name) ? <>Branch <code>beluga/{slug(name)}</code></> : undefined}>
+      <Field label="Name" htmlFor="fork-name" error={taken ? 'A workspace in this project has this name.' : undefined} hint={slug(name) && !ws.plasticTask ? <>Branch <code>beluga/{slug(name)}</code></> : undefined}>
         <TextInput id="fork-name" value={name} onChange={setName} maxLength={120} invalid={taken} />
       </Field>
     </FormSheet>
@@ -185,8 +197,6 @@ export function NativeSheets() {
       return <ForkCarrySheet key={sheet.wsId} wsId={sheet.wsId} close={close} />;
     case 'peer_run':
       return <PeerRunSheet key={sheet.peerId ?? ''} {...(sheet.peerId ? { peerId: sheet.peerId } : {})} close={close} />;
-    case 'template':
-      return <TemplateEditorSheet close={close} />;
     case 'remote':
       return <RemoteWorktreeForm key={sheet.peerId} peerId={sheet.peerId} {...(sheet.project ? { project: sheet.project } : {})} close={close} />;
     case 'confirm_option':
@@ -200,7 +210,7 @@ export function NativeSheets() {
     case 'delete_project':
       return <DeleteProjectAlert key={sheet.projectId} projectId={sheet.projectId} close={close} />;
     case 'import_conversation':
-      return <ImportConversationSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
+      return <ImportConversationSheet key={sheet.projectId ?? 'any'} {...(sheet.projectId ? { projectId: sheet.projectId } : {})} close={close} />;
     case 'share_project':
       return <ShareProjectSheet key={sheet.projectId} projectId={sheet.projectId} close={close} />;
     case 'new_task':
@@ -217,6 +227,8 @@ export function NativeSheets() {
       return <PipelineSheet key={sheet.boardId} boardId={sheet.boardId} close={close} />;
     case 'project_env':
       return <EnvironmentSheet key={sheet.projectId} projectId={sheet.projectId} {...(sheet.tab ? { tab: sheet.tab } : {})} close={close} />;
+    case 'team_env_pick':
+      return <TeamEnvPickSheet key={sheet.id} mode={sheet.mode} id={sheet.id} close={close} />;
     case 'worktree_env':
       return <WorktreeEnvSheet key={sheet.workspaceId} workspaceId={sheet.workspaceId} close={close} />;
     case 'new_plan':
@@ -233,6 +245,8 @@ export function NativeSheets() {
       return <DocumentSheet key={`${sheet.source}:${sheet.name}`} source={sheet.source} sentinelId={sheet.sentinelId} metric={sheet.metric} column={sheet.column} name={sheet.name} close={close} />;
     case 'plan_style':
       return <PlanStyleSheet close={close} />;
+    case 'checkin_pending':
+      return <CheckInPendingSheet key={sheet.wsId} wsId={sheet.wsId} into={sheet.into} close={close} />;
     case 'plan_send_back':
       return <SendBackSheet planId={sheet.planId} milestone={sheet.milestone} close={close} />;
     case 'plan_mode':
@@ -241,6 +255,12 @@ export function NativeSheets() {
       return <PlanSettingsSheet key={sheet.planId} planId={sheet.planId} close={close} />;
     case 'git_trouble':
       return <GitTroubleSheet key={`${sheet.wsId}:${sheet.trouble.kind}`} wsId={sheet.wsId} trouble={sheet.trouble} retry={sheet.retry} close={close} />;
+    case 'surface_check':
+      return <SurfaceCheckAlert key={sheet.path} path={sheet.path} close={close} />;
+    case 'step_failed':
+      return <StepFailedAlert key={`${sheet.wsId}:${sheet.step}`} sheet={sheet} close={close} />;
+    case 'pick_agent':
+      return <PickAgentAlert key={`${sheet.place}:${sheet.missing}`} sheet={sheet} close={close} />;
     case 'share_copy':
       return <ShareCopyAlert sheet={sheet} close={close} />;
     case 'confirm':
@@ -252,24 +272,33 @@ const NO_CHATS: readonly string[] = [];
 /** "Are you sure?" for anything; about chats, with what goes with them. */
 function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'confirm' }>; close: () => void }) {
   const family = useFamilyNotice(sheet.family?.ids ?? NO_CHATS, sheet.family?.action ?? 'archive', sheet.family?.own ?? false);
+  const slack = useSlackOffer(sheet.slack?.ids ?? NO_CHATS, 'merge');
   return (
     <Alert
       title={sheet.title}
       message={sheet.message}
-      tone={sheet.destructive ? 'danger' : 'caution'}
+      {...(sheet.icon ? { icon: sheet.icon } : {})}
+      tone={sheet.destructive ? 'danger' : sheet.icon ? 'info' : 'caution'}
       confirm={{
         label: family.loses ? `${sheet.confirm} Anyway` : sheet.confirm,
         destructive: sheet.destructive ?? false,
         disabled: !family.checked,
         onClick: () => {
           close();
+          family.answer();
+          slack.answer();
           sheet.run(family.told);
         },
       }}
-      {...(sheet.cancel ? { cancel: sheet.cancel } : {})}
+      {...(sheet.cancel !== undefined ? { cancel: sheet.cancel } : {})}
       onCancel={close}
     >
-      {family.box}
+      {family.box || slack.box ? (
+        <>
+          {family.box}
+          {slack.box}
+        </>
+      ) : null}
     </Alert>
   );
 }
@@ -278,6 +307,63 @@ function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'c
  * Their agent can't read your chat: a copy of its messages can go with yours, only if you say so.
  * Cancel keeps the words in the box; Send Without It sends them alone.
  */
+/** Check in, from the main folder, the files a pending-changes task put there: only the comment is asked. */
+function CheckInPendingSheet({ wsId, into, close }: { wsId: string; into: string; close: () => void }) {
+  const api = useApi();
+  const { client } = useBeluga();
+  const name = useApp((st) => findWorkspace(st.projects, wsId)?.name ?? '');
+  const pending = useApp((st) => findWorkspace(st.projects, wsId)?.status?.pendingMode);
+  // B22-111: your own text from last time, else its agent's message, else the task's name. An agent's newer message is one press away.
+  const draft = useApp((st) => findWorkspace(st.projects, wsId)?.checkinDraft);
+  const [start] = useState(draft?.mine ?? draft?.agent ?? name);
+  const [comment, setComment] = useState(start);
+  const agents = draft?.newer && draft.agent && comment.trim() !== draft.agent ? draft.agent : undefined;
+  // What you typed stays with the task until it is checked in.
+  const keep = (): Promise<unknown> => (comment.trim() !== start.trim() ? api.workspaces.setCheckInDraft(wsId, comment) : Promise.resolve());
+  const count = pending?.inMain ? `the ${pending.inMain === 1 ? 'file' : `${pending.inMain} files`}` : 'the files';
+  const mixed = pending?.withOwner ?? [];
+  const named = mixed.slice(0, 3).map((rel) => rel.split('/').pop()).join(', ') + (mixed.length > 3 ? ` and ${mixed.length - 3} more` : '');
+  // Plastic checks in a whole file: your own edits in one the task changed (before or during its turn) go with it.
+  const yours = mixed.length ? ` ${named} also ${mixed.length === 1 ? 'has' : 'have'} your own edits: they are checked in too.` : '';
+  // The main folder is on an older changeset, not its branch (B22-58): as cm asks, the branch's newest is merged in first.
+  const head = useApp((st) => st.projects.find((p) => p.workspaces.some((w) => w.id === wsId))?.plastic);
+  const pinned = Boolean(head && !head.branch && head.atHead === false);
+  const short = shortBranch(into);
+  return (
+    <FormSheet
+      title={`Check In to ${short}`}
+      icon="commit"
+      intro={`${pinned ? `Your main folder is on cs:${head?.changeset}, an older changeset of ${into}. The newest ${into} is merged in first (your pending changes are kept), then ` : ''}${pinned ? 'it checks' : 'Checks'} in ${count} this task put in your main folder. Your other pending changes stay pending.${yours}`}
+      submitLabel={pinned ? `Merge the Newest ${short} In, Then Check In` : 'Check In'}
+      canSubmit={Boolean(comment.trim())}
+      onCancel={() => {
+        void keep();
+        close();
+      }}
+      onSubmit={() => {
+        close();
+        // The check-in takes cm a while: the branch control says Working… until it shows Checked in. One that didn't go opens the alert (the Mac shows no toasts).
+        void attemptStep(client, wsId, { id: 'checkin_pending', label: 'Check In…' }, () => keep().then(() => api.workspaces.checkInPending(wsId, comment.trim(), pinned || undefined)));
+      }}
+    >
+      <Field
+        label="Comment"
+        htmlFor="checkin-comment"
+        aside={
+          agents ? (
+            <Button size="small" variant="quiet" icon="sparkles" onClick={() => setComment(agents)}>
+              Use the Agent’s Message
+            </Button>
+          ) : undefined
+        }
+      >
+        {/* Plastic keeps a comment's line breaks. */}
+        <TextArea id="checkin-comment" value={comment} onChange={setComment} maxLength={2000} rows={3} data-autofocus />
+      </Field>
+    </FormSheet>
+  );
+}
+
 function ShareCopyAlert({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'share_copy' }>; close: () => void }) {
   const named = sheet.titles.map((t) => `“${t}”`).join(', ');
   const one = sheet.titles.length === 1;

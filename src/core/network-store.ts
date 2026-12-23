@@ -48,8 +48,8 @@ export type NetworkAction =
   | { type: 'net_missed_calls'; missed: Readonly<Record<string, readonly MissedCallView[]>> }
   /** The network stopped. */
   | { type: 'net_off' }
-  /** Your Always On's network as it is now, whole (BLG-797: this install shows it through the link). */
-  | { type: 'net_mirror'; network: NetworkState };
+  /** It is turned on and didn't start: why (it tries again by itself). */
+  | { type: 'net_down'; why: string };
 
 /** Friend requests kept at once (both ways). */
 export const MAX_OFFERS = 40;
@@ -82,8 +82,6 @@ function withReactions(m: MessageView, reactions: readonly Reaction[]): MessageV
 
 export function reduceNetwork(state: NetworkSlice, action: NetworkAction): NetworkSlice {
   switch (action.type) {
-    case 'net_mirror':
-      return { network: action.network };
     case 'net_summary': {
       const { files, live, calls, callNotes, missedCalls } = state.network;
       // A friend request is over once you're friends (either side may have used it).
@@ -146,11 +144,12 @@ export function reduceNetwork(state: NetworkSlice, action: NetworkAction): Netwo
     }
     case 'net_messages':
       return { network: { ...state.network, messages: { ...state.network.messages, ...Object.fromEntries(Object.entries(action.messages).map(([k, v]) => [k, v.slice(-KEEP_MESSAGES)])) } } };
+    case 'net_down':
     case 'net_off': {
       // Friend requests came through the room: they're still there when the network comes back on.
       // So are the calls you missed (the room's too): they're kept on disk, not by the network.
       const { offers, missedCalls } = state.network;
-      return { network: { ...NO_NETWORK, ...(offers?.length ? { offers } : {}), ...(missedCalls ? { missedCalls } : {}) } };
+      return { network: { ...NO_NETWORK, ...(offers?.length ? { offers } : {}), ...(missedCalls ? { missedCalls } : {}), ...(action.type === 'net_down' ? { down: action.why } : {}) } };
     }
     default:
       return state;

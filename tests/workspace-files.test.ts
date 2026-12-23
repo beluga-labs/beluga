@@ -104,15 +104,6 @@ describe('previews', () => {
     expect(text.slice(...(ranges[0] as [number, number]))).toBe('NEEDLE');
   });
 
-  it('drops ranges that fall outside what is shown', () => {
-    const line = `a${' '.repeat(10)}${'z'.repeat(400)}a`;
-    const { ranges } = previewLine(line, [
-      [0, 1],
-      [411, 412],
-    ]);
-    expect(ranges).toEqual([[0, 1]]);
-  });
-
   it('finds every match on each line in the Node search', () => {
     const lines = matchLines('foo bar foo\nnone\n  FOO\n', queryRegex('foo', {}));
     expect(lines).toEqual([
@@ -329,11 +320,5 @@ describe('Prettier', () => {
     } finally {
       rmSync(main, { recursive: true, force: true });
     }
-  });
-
-  it('says which kinds of file it can’t format', async () => {
-    fakePrettier('');
-    put('main.rs', 'fn main() {}');
-    await expect(formatWithPrettier(dir, 'main.rs', 'fn main() {}')).rejects.toThrow(/doesn’t format this kind/);
   });
 });

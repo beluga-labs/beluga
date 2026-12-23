@@ -1,19 +1,26 @@
+import { shortBranch } from '../shared/branch-label.js';
+import { WHEN_DONE_DEFAULT, type WhenDonePick } from '../shared/when-done.js';
 import type { AgentEventKind, AgentRef, ChatOrigin, FsEntry, MessageVia, PeerInfo } from '../protocol.js';
 import { agentName } from '../shared/agent-label.js';
-import { type TaskRunMark, cleanTaskRunMark } from '../shared/task-run-notice.js';
+import { TASK_RUN_ID, type TaskRunMark, cleanTaskRunMark } from '../shared/task-run-notice.js';
 import { isExternalRequester } from './trust.js';
 import { type AssistantChats, NO_ASSISTANT_CHATS, activeAssistantChannel, assistantChannel } from '../shared/assistant.js';
+import { STEERED_IN } from '../shared/claude-notices.js';
 import type { ConnectionStatus } from '../net/peer-client.js';
 import type { Effort, NotifySettings, Settings, ThemeName, TrustLevel } from './settings.js';
 import type { BranchPins } from './branch-state.js';
 import { ARCHIVE_SETTLED_DAYS_DEFAULT, BRANCH_PREFIX_DEFAULT, NotifySettings as NotifySchema, SETTLE_IDLE_DAYS_DEFAULT } from '../shared/settings-schema.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
+import { type MergeHowMethod, mergedHowText } from '../shared/merge-how.js';
 import type { NamingRules } from '../shared/naming.js';
 import { AUTOPILOT_WAIT_DEFAULT } from '../shared/autopilot-wait.js';
 import type { Review } from '../workspaces/git.js';
 import type { Project, ProjectGroup } from '../workspaces/types.js';
 import type { EnvChange } from '../workspaces/env.js';
 import type { EnvSendAsk } from '../shared/env-send.js';
+import type { PlaceRun, PlaceRunsSlice } from '../shared/place-runs.js';
+import type { AppUpdateAsk } from '../machines/app-update.js';
+import type { RanOn } from '../shared/factory.js';
 import type { PortForward, PortShare } from '../shared/forwards.js';
 import type { Bitmap } from '../image/bitmap.js';
 import { type CollabAction, type CollabState, initialCollab, reduceCollab } from './collab-store.js';
@@ -21,11 +28,13 @@ import { type SearchState, type WorkAction, type WorkState, initialWork, reduceW
 import { type NetworkAction, type NetworkSlice, initialNetwork, reduceNetwork } from './network-store.js';
 import { type RevenueCatAction, type RevenueCatSlice, initialRevenueCat, reduceRevenueCat } from './revenuecat-store.js';
 import { type EarningsAction, type EarningsSlice, initialEarnings, reduceEarnings } from './earnings-store.js';
+import { type SlackAction, type SlackSlice, initialSlack, reduceSlack } from './slack/model.js';
 import { type SupportAction, type SupportSlice, initialSupport } from './support-store.js';
 import { type TelemetryAction, type TelemetrySlice, initialTelemetry } from './telemetry-store.js';
 import { type ClaudeCodeAction, type ClaudeCodeSlice, initialClaudeCode, reduceClaudeCode } from './claude-code/model.js';
 import { type GatewayAction, type GatewaySlice, initialGateway, reduceGateway } from './gateway/model.js';
 import { type FriendShareAction, type FriendShareSlice, initialFriendShare, reduceFriendShare } from './friend-share-store.js';
+import { type SyncAction, type SyncSlice, initialSync, reduceSync } from './sync/sync-store.js';
 import { type BoardAction, type BoardSlice, initialBoard, reduceBoard } from './board/model.js';
 import { FIRST_SENTINEL_CHAT, type SentinelAction, type SentinelSlice, initialSentinel, reduceSentinel, sentinelChatChannel } from './sentinel/model.js';
 import { type PlansAction, type PlansSlice, initialPlans, isPlanHome, reducePlans } from './plans/model.js';
@@ -42,6 +51,8 @@ import { type ChatTriage, triageKey } from './triage/model.js';
 import type { CompanionSlice } from '../companion/protocol.js';
 import type { AskedMark } from '../shared/question-group.js';
 import type { ReactionEvent } from '../shared/reactions.js';
+import type { WrittenBy } from '../shared/written-by.js';
+import { INBOX_NEW_CHATS_DEFAULT, type InboxNewChats } from '../shared/inbox-order.js';
 import { WRITING_STYLE_DEFAULT } from '../shared/writing-style.js';
 import { type ChatReactAction, reactOnLog } from './chat-reactions.js';
 
@@ -70,6 +81,16 @@ export type AgentItemStatus = AgentEventKind | 'interrupted';
 export const isRunning = (status: AgentItemStatus): boolean =>
   status === 'started' || status === 'text' || status === 'tool' || status === 'sub' || status === 'awaiting_approval' || status === 'queued';
 
+/**
+ * Whether a card's end (done or error, already in `log`) means the agent in `channel` stopped work.
+ * Not when a message steered in was only read by the turn that runs (STEERED_IN), nor while another
+ * card there still runs: that run's own end says it then. Reports of "finished" wait for this.
+ */
+export function workEnded(log: readonly LogItem[], channel: string, requestId: string, text: string): boolean {
+  if (text === STEERED_IN) return false;
+  return !log.some((l) => l.type === 'agent' && l.channel === channel && l.requestId !== requestId && isRunning(l.status));
+}
+
 /** A card that says it's running but has no live run behind it any more: interrupted, its sub-agents done. */
 export function settleRun(item: LogItem): LogItem {
   if (item.type !== 'agent' || !isRunning(item.status)) return item;
@@ -90,6 +111,8 @@ export type LogItem =
       readonly agent?: AgentRef;
       /** An external agent sent it through its owner's Beluga: the words aren't the sender's. */
       readonly via?: MessageVia;
+      /** On a factory: the member who wrote it (`from` is the factory's own id). Left out: from before it was kept, or nobody's own words. */
+      readonly by?: WrittenBy;
       /** The request this message is to your Claude (its card's requestId): how its card's state shows on it (a steer Claude hasn't read yet). */
       readonly request?: string;
       /** Sent to steer the turn your Claude is on (⌥↩): sent but not read until Claude reads it (see shared/claude-notices.ts steeredMessages). */
@@ -103,7 +126,7 @@ export type LogItem =
       /** Emoji reactions on it (BLG-702): each person's latest change per emoji (core/chat-reactions.ts draws the chips). */
       readonly reacts?: readonly ReactionEvent[];
     }
-  | { readonly id: string; readonly type: 'system'; readonly channel: string; readonly text: string; readonly ts: number; readonly level: 'info' | 'warn' | 'error'; readonly said?: SaidBy; readonly compact?: CompactMark; readonly shipped?: ShippedMark; readonly merged?: MergedMark; readonly plan?: PlanMark; readonly asked?: AskedMark; readonly dialogue?: DialogueMark; readonly taskRun?: TaskRunMark }
+  | { readonly id: string; readonly type: 'system'; readonly channel: string; readonly text: string; readonly ts: number; readonly level: 'info' | 'warn' | 'error'; readonly said?: SaidBy; readonly compact?: CompactMark; readonly shipped?: ShippedMark; readonly merged?: MergedMark; readonly deployed?: DeployedMark; readonly plan?: PlanMark; readonly asked?: AskedMark; readonly dialogue?: DialogueMark; readonly taskRun?: TaskRunMark }
   | {
       readonly id: string;
       readonly type: 'agent';
@@ -117,12 +140,16 @@ export type LogItem =
       readonly requester?: string;
       /** The agent doing the run (left out: Claude, from before agents were named). */
       readonly agent?: AgentRef;
+      /** On a factory: whose turn it was, and the account and model it ran on (BLG-1766). */
+      readonly ran?: RanOn;
       /** What was asked, once known (sent with the "queued" event, for the queue). */
       readonly prompt?: string;
       /** BLG-149: an agent in another chat asked, not a person. The chat shows `prompt` as a card with this source. */
       readonly origin?: ChatOrigin;
       /** Queued only because your Claude works in as many other conversations as it may at once. */
       readonly slotWait?: SlotWait;
+      /** BLG-1422: Beluga asked (a task-run notice, drawn as its own row): never in your queue, never your message. */
+      readonly fromBeluga?: true;
       /** When it left the queue (it waited its turn): where the chat draws it and the message it answers (see shared/claude-notices.ts asSent). */
       readonly queuedUntil?: number;
       readonly status: AgentItemStatus;
@@ -183,10 +210,52 @@ export interface MergedMark {
   readonly into: string;
   readonly number?: number;
   readonly url?: string;
+  /** How the PR merged, when GitHub said (BLG-1451): a rebase or squash writes new commits, so the hashes on `into` differ. */
+  readonly method?: MergeHowMethod;
+  /** How many of the PR's commits went in. */
+  readonly commits?: number;
+  /** Push main took an already merged worktree to `into`: the Mac adds it to the merged line above, not a line of its own. */
+  readonly pushed?: true;
 }
 
 /** A merged divider's words, where it's drawn as plain text (the phone, a log). */
-export const mergedText = (m: MergedMark): string => `Above this line was merged into ${m.into}${m.number !== undefined ? ` in PR #${m.number}` : ''}.`;
+export const mergedText = (m: MergedMark): string => {
+  const how = mergedHowText(m);
+  return `Above this line was merged into ${shortBranch(m.into)}${m.number !== undefined ? ` in PR #${m.number}` : ''}${how ? ` (${how})` : ''}.`;
+};
+
+/**
+ * How the deploy after a worktree's merge ended, said in its chat (core/ci/after-deploy.ts): drawn as
+ * a card on the Mac (what failed, Fix Deploy), its text elsewhere.
+ */
+export interface DeployedMark {
+  readonly number: number;
+  readonly url?: string;
+  readonly into: string;
+  readonly phase: 'deployed' | 'failed' | 'cancelled' | 'missing';
+  /** Something in it deploys; else it's the checks on `into`. */
+  readonly deploys: boolean;
+  /** What failed (counted stages only), by name. */
+  readonly failed?: readonly string[];
+  /** Where to see it: the first failed stage, or the live site once deployed. */
+  readonly link?: string;
+  /** What you asked for once it passed. */
+  readonly then?: 'archive' | 'delete';
+  /** Delete was asked, but it was archived instead: what deleting it would have lost. */
+  readonly kept?: string;
+}
+
+/** A deploy line's words, where it's drawn as plain text (the phone, a log). */
+export function deployedText(m: DeployedMark): string {
+  const what = m.deploys ? 'The deploy' : `The checks on ${m.into}`;
+  const after = `after PR #${m.number}`;
+  const then = m.then === 'delete' ? 'deleted' : 'archived';
+  if (m.phase === 'deployed') return `${what} ${after} passed${m.then ? `, so this worktree is ${then}` : ''}${m.kept ? ` instead of deleted: ${m.kept}` : ''}.`;
+  const kept = m.then ? ` This worktree stays, so it isn’t ${then}.` : '';
+  if (m.phase === 'missing') return `Nothing ran on ${m.into} ${after}, so there was no deploy to wait for.${kept}`;
+  if (m.phase === 'cancelled') return `${what} ${after} was cancelled.${kept}`;
+  return `${what} ${after} failed${m.failed?.length ? `: ${m.failed.join(', ')}` : ''}.${kept}`;
+}
 
 /**
  * An agent's plan, as it was answered (core/questions.ts): kept in the chat so you can read back
@@ -249,8 +318,9 @@ export interface Approval {
   /**
    * 'secret': your own Claude wants a .env file (answers: once, always for `project`, always).
    * 'chain': agents in your chats hit a limit on messages to each other (yes: Continue; no: Stop).
+   * 'transfer': a big file wants to come to you (BLG-1294); its card's button names the size ("Transmit 71 MB file").
    */
-  readonly kind: 'request' | 'tool' | 'secret' | 'chain';
+  readonly kind: 'request' | 'tool' | 'secret' | 'chain' | 'transfer';
   readonly title: string;
   readonly detail: string;
   /** In plain words, what saying yes means (a secret: what the file is, what your agent would see); shown above `detail`. */
@@ -270,6 +340,16 @@ export interface Approval {
   readonly asker?: string;
   /** The conversation it holds up (a workspace "ws:<id>", Your Mac "mac:assistant:<id>", a friends' chat "dm:<peerId>" / "group:<id>", the Sentinel chat…): the sidebar marks it as needing you, the chat shows it, and Review in Beluga opens it. */
   readonly channel?: string;
+  /** A 'transfer': the file, its size and tier, where it lands and the disk after. */
+  readonly transfer?: TransferAsk;
+  /** The buttons' own words, for a yes or no that isn't a permission (Send / No for a Slack summary). No Always is offered. */
+  readonly words?: { readonly yes: string; readonly no: string };
+  /** An agent on a factory asks for something of this computer (machines/factory-asks.ts): the factory, and its chat there, whose page shows the card too. */
+  readonly factory?: { readonly id: string; readonly chat: string };
+  /** That agent's command: Allow for this message (answer `message`) covers its other commands in the project for that message. */
+  readonly message?: boolean;
+  /** Another computer of yours asks (core/gateway/own-approvals.ts): its card's id there. Your phone hears it from that one. */
+  readonly mirror?: string;
 }
 
 export interface Location {
@@ -337,7 +417,7 @@ export interface Toast {
   readonly level: 'info' | 'success' | 'warn' | 'error';
 }
 
-export type Overlay = 'help' | 'settings' | 'welcome' | 'clear' | 'model' | 'inbox' | 'templates' | 'handoff' | 'add_friend';
+export type Overlay = 'help' | 'settings' | 'welcome' | 'clear' | 'model' | 'inbox' | 'handoff' | 'add_friend';
 
 /** Preferences mirrored from ~/.beluga/settings.json (every key here is a settings key). */
 export interface Prefs {
@@ -346,6 +426,14 @@ export interface Prefs {
   readonly tunnel: Settings['tunnel'];
   /** Keep the Mac awake while a phone is paired (companion/awake.ts). */
   readonly keepAwake: Settings['keepAwake'];
+  /** Keep the computer awake while an agent works (core/awake-while-working.ts). */
+  readonly awakeWhileWorking: boolean;
+  /** Let My Other Devices Run Work Here (BLG-1338): this device's own say, never synced. */
+  readonly othersRunHere: boolean;
+  /** Your Devices Keep the Same .env Files and Variables (BLG-1418): synced, on by default. */
+  readonly sameEnvOnDevices: boolean;
+  /** Computers without the app you let on your friends network too (Be Me While My Devices Sleep, BLG-1440/1486), by device id: synced. */
+  readonly standbyComputers: readonly string[];
   /** Run New Work On (BLG-780): `here`, `best`, or one of your computers by id (src/machines/placement.ts). */
   readonly runOn: Settings['runOn'];
   /** Low Power mode: when Beluga saves power (core/power-saver.ts). */
@@ -363,14 +451,22 @@ export interface Prefs {
   /** Per-project defaults over `defaultAgent`, by project name. */
   readonly projectAgents?: Readonly<Record<string, AgentRef>>;
   readonly autoSetup: boolean;
+  /** Run the Claude Code on PATH, once it checks out, instead of the managed download (agent/claude-code-path.ts, #891). */
+  readonly claudeFromPath: boolean;
   /** What new worktrees' branches start with (`beluga/`; empty: none). */
   readonly branchPrefix: string;
   /** How pull request titles are written, for projects without a rule of their own (shared/naming.ts). */
   readonly prTitleRule?: string;
   /** How a new worktree is named from its first message, for projects without a rule of their own. */
   readonly worktreeNameRule?: string;
-  /** Your naming rules per project (by project name), over the two above and the project's beluga.json. */
+  /** A small model names a new chat from its first message (core/workspace-controller.ts) and its agent may rename it; off: the name is that message's start. */
+  readonly nameChats: boolean;
+  /** Who names chats (unset: Haiku, or the small model of your default agent). */
+  readonly chatNameAgent?: AgentRef;
+  /** Your naming rules per project (by project name), over the rules above and the project's beluga.json. */
   readonly projectNaming?: Readonly<Record<string, NamingRules>>;
+  /** Checks after a merge whose failure doesn't fail the deploy, per project (by project name; core/ci/deploy.ts checkKey). */
+  readonly uncountedChecks?: Readonly<Record<string, readonly string[]>>;
   readonly contextMeter: boolean;
   /** Compact a conversation on its own when its context passes `autoCompactAt` percent. */
   readonly autoCompact: boolean;
@@ -394,12 +490,18 @@ export interface Prefs {
   readonly chatLimit: number;
   /** Your agents may start child threads (core/threads): off means your runs have no thread tools. */
   readonly agentThreads: boolean;
-  /** With threads off: 'ask' offers a thread the next time a main folder's chat needs a change; 'move' moves the chat as before (core/thread-offer.ts). */
-  readonly threadOffer: import('./thread-offer.js').ThreadOffer;
+  /** A chat that needs to change files moves itself into a worktree: 'auto' at once, 'ask' asks you first (core/move-question.ts). */
+  readonly moveToWorktree: 'auto' | 'ask';
+  /** Where new worktrees' work goes when no pick comes with one and their project has none (shared/when-done.ts). */
+  readonly whenDone: WhenDonePick;
   /** How far those threads go (see shared/threads.ts). */
   readonly threadLimits: ThreadLimits;
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
   readonly chatCategories: boolean;
+  /** A proposal (core/assistant): every chat with no project can use this computer's tools, and Your Mac's chats move into Chats. */
+  readonly yourMacInChats: boolean;
+  /** Where a chat that newly comes to the Inbox goes, with the categories on (shared/inbox-order.ts). */
+  readonly inboxNewChats: InboxNewChats;
   /** A merged PR settles its chat. */
   readonly settleOnMerge: boolean;
   /** Days without activity before a chat settles; 0: never. */
@@ -418,6 +520,10 @@ export interface Prefs {
   readonly branchPins: BranchPins;
   /** Minutes work on Autopilot waits for your answer before your agent carries on without it; 0: until you answer (BLG-998). */
   readonly autopilotWait: number;
+  /** Your own instructions for Full Autopilot's stand-in (core/autopilot): what it favours when it answers for you. Unset: none. */
+  readonly standInNote?: string;
+  /** How you plan (BLG-1366): what every new plan starts from (shared/plan-defaults.ts planDefaultsOf). Unset: the built-in defaults. */
+  readonly planDefaults?: import('../shared/plan-defaults.js').PlanDefaults;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
   readonly scratchFolder: boolean;
   /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines; off, they scroll sideways. Kept per computer. */
@@ -426,6 +532,8 @@ export interface Prefs {
   readonly chatPlans: boolean;
   /** How your agents write their prose (shared/writing-style.ts): what each run is told. */
   readonly writingStyle: Settings['writingStyle'];
+  /** Starter prompts (shared/starters.ts): what goes with the first message of each new chat or worktree. */
+  readonly starters: Settings['starters'];
   /** Experimental features that are on (shared/experiments.ts), off until you turn each on. */
   readonly experiments: readonly string[];
   readonly subagents: Settings['subagents'];
@@ -456,12 +564,38 @@ export interface Prefs {
 export interface Transfer {
   readonly id: string;
   readonly name: string;
+  /** The other person's name (who sends it, or who it goes to when `direction` is 'out'). */
   readonly from: string;
   readonly received: number;
   readonly total: number;
-  readonly status: 'active' | 'done' | 'failed';
+  /** asking: you're asked first; waiting: the other side stopped answering, it carries on when they're back. */
+  readonly status: 'asking' | 'active' | 'waiting' | 'done' | 'failed' | 'cancelled';
   readonly savedTo?: string;
   readonly error?: string;
+  /** 'in' (unset): coming to you; 'out': going from you. */
+  readonly direction?: 'in' | 'out';
+  /** Their peer id. */
+  readonly peer?: string;
+  /** Speed now, and the time left at that speed. */
+  readonly bytesPerSec?: number;
+  readonly etaSec?: number;
+  /** When it started (for its place in the list). */
+  readonly startedAt?: number;
+}
+
+/** A big file's prompt (BLG-1294): what the Transmit card shows. */
+export interface TransferAsk {
+  readonly name: string;
+  readonly size: number;
+  /** Files in it (a friend's result can carry several: one prompt for all). */
+  readonly files: number;
+  readonly tier: 'ask' | 'strong' | 'huge';
+  readonly peerName: string;
+  /** The folder it lands in. */
+  readonly dest: string;
+  readonly free: number;
+  readonly freeAfter: number;
+  readonly etaSec: number;
 }
 
 /** What the main area shows. */
@@ -519,8 +653,11 @@ export type View =
   | { readonly kind: 'sentinel_run'; readonly runId: string }
   /** Sentinel › Dashboard (docs/sentinel.md §10): your dashboards, one open (none: the first). */
   | { readonly kind: 'dashboard'; readonly id?: string }
-  /** The Sentinel chat (docs/sentinel.md §12), one of its conversations (none: the first), docked beside Sentinel's page, or beside a sentinel's own page (`about`, its id) when you asked from there. */
-  | { readonly kind: 'sentinel_chat'; readonly chat?: string; readonly about?: string }
+  /** The Sentinel chat (docs/sentinel.md §12), one of its conversations (none: the first), docked beside Sentinel's page, or beside a sentinel's own page (`about`, its id) when you asked from there, or beside a dashboard (`board`, its id; '' the first). */
+  | { readonly kind: 'sentinel_chat'; readonly chat?: string; readonly about?: string; readonly board?: string }
+  /** A factory's page (BLG-1528, Mac app): its Chats, Plans, Sentinels, Queue, Files and People (`tab`; none: Chats). */
+  /** Work › Queue (BLG-1588): what runs and waits on a factory you're in (none: the first). */
+  | { readonly kind: 'queue'; readonly factory?: string }
   /**
    * A page on one of your computers (BLG-784, Mac app): the app draws `view` itself, with that
    * computer's state and calls (its screen over /machine/<id>). Only this window's screen has it;
@@ -614,13 +751,24 @@ export interface MyShare {
   readonly allowed?: readonly string[];
   /** Your Claude may edit files there (when friends ask it). */
   readonly writable?: boolean;
+  /** A synced folder: the people who see it may add, change and remove files (BLG-1313). */
+  readonly sync?: boolean;
+}
+
+/** Why a Plastic main folder didn't take a merged task's work by itself (B2-146). */
+export interface MainStuck {
+  readonly project: string;
+  /** The task whose merge it was. */
+  readonly task: string;
+  readonly why: string;
+  readonly at: number;
 }
 
 /**
  * Everything Beluga knows that isn't about a screen: the room, people, projects, conversations,
  * approvals… The core (the daemon) owns it and every client sees the same.
  */
-export interface DomainState extends CollabState, WorkState, NetworkSlice, EarningsSlice, RevenueCatSlice, SupportSlice, TelemetrySlice, ClaudeCodeSlice, GatewaySlice, BoardSlice, SentinelSlice, PlansSlice, DialoguesSlice, CompanionSlice, FriendShareSlice, TeamSlice {
+export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, NetworkSlice, EarningsSlice, RevenueCatSlice, SupportSlice, TelemetrySlice, ClaudeCodeSlice, GatewaySlice, BoardSlice, SentinelSlice, PlansSlice, DialoguesSlice, CompanionSlice, FriendShareSlice, TeamSlice, SyncSlice, SlackSlice {
   readonly room: string;
   readonly projects: readonly Project[];
   /** The first scan of the projects is done: a workspace that isn't in `projects` now is really gone. */
@@ -632,6 +780,8 @@ export interface DomainState extends CollabState, WorkState, NetworkSlice, Earni
   readonly hiddenProjects: readonly string[];
   /** Needs-you items you dismissed without answering, by id (core/dismissed-needs.ts). */
   readonly dismissedNeeds: readonly string[];
+  /** A Plastic main folder that couldn't take a merged task's work by itself (B2-146), by project id: a NeedsYou item until it updates. */
+  readonly mainStuck: Readonly<Record<string, MainStuck>>;
   /** Files with merge conflicts from the last merge attempt, per workspace. */
   readonly conflicts: Readonly<Record<string, readonly string[]>>;
   readonly review?: ReviewDomain;
@@ -650,6 +800,8 @@ export interface DomainState extends CollabState, WorkState, NetworkSlice, Earni
   readonly envAsks: Readonly<Record<string, readonly EnvChange[]>>;
   /** Worktrees made on your computers whose project lacks .env files this Mac has: send them? Names only, never on the phone (BLG-800). */
   readonly envSends: readonly EnvSendAsk[];
+  /** Your other device asked this one's app to update (BLG-1433, machines/app-update.ts): the window runs its updater. */
+  readonly appUpdateAsk?: AppUpdateAsk;
   /** Your computers' dev servers open on this Mac at localhost (BLG-802). */
   readonly forwards: readonly PortForward[];
   /** Ports of this Mac shared with worktrees on your computers, and which worktrees are on which computer (BLG-804). */
@@ -747,13 +899,13 @@ export type Action =
   | { type: 'hosting'; hosting: Hosting }
   | { type: 'welcome'; self: PeerInfo }
   | { type: 'peers'; peers: readonly PeerInfo[] }
-  | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string }
+  | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string; by?: WrittenBy }
   | ChatReactAction
   /** `id`/`ts` are stamped before reducing (see stampAction). */
-  | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
+  | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; deployed?: DeployedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
   | { type: 'shell'; item: ShellItem }
   /** `itemId` (stamped before reducing) names the chat item a new run creates. */
-  | { type: 'agent_event'; owner: string; requestId: string; requester: string; event: AgentEventKind; text: string; ts: number; channel?: string; itemId?: string; slotWait?: SlotWait; agent?: AgentRef; via?: MessageVia; fromChat?: { origin: ChatOrigin; text: string } }
+  | { type: 'agent_event'; owner: string; requestId: string; requester: string; event: AgentEventKind; text: string; ts: number; channel?: string; itemId?: string; slotWait?: SlotWait; agent?: AgentRef; via?: MessageVia; fromChat?: { origin: ChatOrigin; text: string }; ran?: RanOn }
   /** One owner's waiting requests in a conversation, in their new order (see orderQueued). */
   | { type: 'queue_order'; owner: string; ids: readonly string[] }
   | { type: 'projects'; projects: readonly Project[]; groups?: readonly ProjectGroup[]; order?: readonly string[]; hidden?: readonly string[] }
@@ -767,6 +919,8 @@ export type Action =
   | { type: 'env_changes'; id: string; changes: readonly EnvChange[] }
   | { type: 'env_asks'; asks: Readonly<Record<string, readonly EnvChange[]>> }
   | { type: 'env_sends'; asks: readonly EnvSendAsk[] }
+  | { type: 'place_runs'; runs: readonly PlaceRun[] }
+  | { type: 'app_update_ask'; ask: AppUpdateAsk | undefined }
   | { type: 'forwards'; forwards: readonly PortForward[] }
   | { type: 'port_shares'; shares: readonly PortShare[]; onComputers: Readonly<Record<string, string>> }
   | { type: 'approval_add'; approval: Approval }
@@ -808,16 +962,20 @@ export type Action =
   | { type: 'assistant_chats'; assistant: AssistantChats }
   /** The needs-you items you dismissed (all of them: on start, and after a Dismiss). */
   | { type: 'needs_dismissed'; ids: readonly string[] }
+  | { type: 'task_run_dismiss'; channel: string; id: string }
+  | { type: 'main_stuck'; projectId: string; stuck?: MainStuck }
   /** One chat's category record changed (none: removed). `read`: the conversations whose unread count clears too (you settled it). */
   | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[] }
   | CollabAction
   | WorkAction
   | NetworkAction
   | EarningsAction
+  | SlackAction
   | RevenueCatAction
   | ClaudeCodeAction
   | GatewayAction
   | FriendShareAction
+  | SyncAction
   | BoardAction
   | SentinelAction
   | PlansAction
@@ -847,13 +1005,19 @@ export const DEFAULT_PREFS: Prefs = {
   mouse: true,
   tunnel: 'auto',
   keepAwake: 'off',
+  awakeWhileWorking: true,
+  othersRunHere: true,
+  sameEnvOnDevices: true,
+  standbyComputers: [],
   runOn: 'here',
   lowPower: 'off',
   selfApproval: 'never',
   notify: NotifySchema.parse({}),
   startMode: 'act',
   autoSetup: true,
+  claudeFromPath: false,
   branchPrefix: BRANCH_PREFIX_DEFAULT,
+  nameChats: true,
   contextMeter: true,
   autoCompact: false,
   autoCompactAt: AUTO_COMPACT_DEFAULT,
@@ -867,10 +1031,13 @@ export const DEFAULT_PREFS: Prefs = {
   parallelRuns: PARALLEL_RUNS_DEFAULT,
   heavyWork: HEAVY_WORK_DEFAULT,
   chatLimit: CHAT_LIMIT_DEFAULT,
-  agentThreads: false,
-  threadOffer: 'ask',
+  agentThreads: true,
+  moveToWorktree: 'auto',
+  whenDone: WHEN_DONE_DEFAULT,
   threadLimits: THREAD_LIMITS_DEFAULT,
   chatCategories: false,
+  yourMacInChats: false,
+  inboxNewChats: INBOX_NEW_CHATS_DEFAULT,
   settleOnMerge: true,
   settleIdleDays: SETTLE_IDLE_DAYS_DEFAULT,
   archiveSettledDays: ARCHIVE_SETTLED_DAYS_DEFAULT,
@@ -884,6 +1051,7 @@ export const DEFAULT_PREFS: Prefs = {
   panelWrap: true,
   chatPlans: false,
   writingStyle: WRITING_STYLE_DEFAULT,
+  starters: [],
   experiments: [],
   subagents: 'full',
   hiddenButtons: [],
@@ -901,7 +1069,7 @@ export const DEFAULT_PREFS: Prefs = {
 
 /** The preference fields out of saved settings. */
 export function prefsFrom(settings: Partial<Settings>): Prefs {
-  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'projectNaming', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
+  const picked = Object.fromEntries(Object.keys(DEFAULT_PREFS).concat(['model', 'effort', 'defaultAgent', 'projectAgents', 'prTitleRule', 'worktreeNameRule', 'chatNameAgent', 'projectNaming', 'uncountedChecks', 'shell', 'earningsCurrency']).filter((k) => settings[k as keyof Settings] !== undefined).map((k) => [k, settings[k as keyof Settings]]));
   return { ...DEFAULT_PREFS, ...picked };
 }
 
@@ -913,6 +1081,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     projectOrder: [],
     hiddenProjects: [],
     dismissedNeeds: [],
+    mainStuck: {},
     conflicts: {},
     unread: {},
     seenShares: [],
@@ -949,12 +1118,14 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     ...initialWork,
     ...initialNetwork,
     ...initialEarnings,
+    ...initialSlack,
     ...initialRevenueCat,
     ...initialSupport,
     ...initialTelemetry,
     ...initialClaudeCode,
     ...initialGateway,
     ...initialFriendShare,
+    ...initialSync,
     ...initialBoard,
     ...initialSentinel,
     ...initialPlans,
@@ -1086,6 +1257,8 @@ function reduceAgent(state: DomainState, raw: Extract<Action, { type: 'agent_eve
     subagents: [],
     channel: a.channel ?? 'room',
     ts: a.ts,
+    // A task-run notice's turn (Session.noticeToOwnClaude posts its row first, under the request's id).
+    ...(state.log.some((l) => l.type === 'system' && l.id === `${TASK_RUN_ID}${a.requestId}`) ? { fromBeluga: true as const } : {}),
   };
   // A new step starts with no count; a count says how far the step it's on has got.
   // Waiting for a free Claude lasts until anything else is said about it (it starts, goes back in line, is dropped).
@@ -1130,6 +1303,7 @@ function reduceAgent(state: DomainState, raw: Extract<Action, { type: 'agent_eve
     ...(existing?.status === 'queued' && a.event !== 'queued' ? { queuedUntil: a.ts } : {}),
     // Any event may name the agent (the first one an older card saw may not have).
     ...(a.agent ? { agent: a.agent } : {}),
+    ...(a.ran ? { ran: a.ran } : {}),
     ...(a.fromChat ? { origin: a.fromChat.origin, prompt: clean(a.fromChat.text) } : {}),
   } satisfies LogItem;
   const log = existing ? state.log.map((l, i) => (i === idx ? updated : l)) : appendLog(state.log, updated);
@@ -1241,12 +1415,13 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
           type: 'chat',
           channel: action.channel ?? 'room',
           from: action.from,
-          name: peerName(state, action.from) + (action.byAgent ? `'s ${agentName(action.agent)}` : ''),
+          name: (action.by ? clean(action.by.name) : peerName(state, action.from)) + (action.byAgent ? `'s ${agentName(action.agent)}` : ''),
           text: clean(action.text),
           ts: action.ts,
           byAgent: action.byAgent,
           ...(action.byAgent && action.agent ? { agent: action.agent } : {}),
           ...(action.via ? { via: action.via } : {}),
+          ...(action.by ? { by: { id: action.by.id, name: clean(action.by.name) } } : {}),
           ...(action.request ? { request: action.request } : {}),
           ...(action.steer ? { steer: true as const } : {}),
           ...(action.queued ? { queued: true as const } : {}),
@@ -1258,11 +1433,12 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const log = reactOnLog(state.log, action);
       return log === state.log ? state : { ...state, log };
     }
-    case 'system':
-      return {
-        ...state,
-        log: appendLog(state.log, { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}), ...taskRunOf(action.taskRun) }),
-      };
+    case 'system': {
+      const item: LogItem = { id: action.id ?? '', type: 'system', channel: action.channel ?? 'room', text: clean(action.text), ts: action.ts ?? 0, level: action.level ?? 'info', ...(action.said ? { said: action.said } : {}), ...(action.shipped ? { shipped: action.shipped } : {}), ...(action.merged ? { merged: action.merged } : {}), ...(action.deployed ? { deployed: action.deployed } : {}), ...(action.plan ? { plan: { ...action.plan, plan: clean(action.plan.plan), ...(action.plan.feedback ? { feedback: clean(action.plan.feedback) } : {}) } } : {}), ...(action.asked ? { asked: { questions: action.asked.questions.map((q) => ({ question: clean(q.question), ...(q.header ? { header: clean(q.header) } : {}), ...(q.answer !== undefined ? { answer: clean(q.answer) } : {}) })) } } : {}), ...(action.dialogue ? { dialogue: action.dialogue } : {}), ...taskRunOf(action.taskRun) };
+      // A line said again with its id (a connection line that changes, see Session.wire) takes its old place.
+      const at = item.id ? state.log.findIndex((l) => l.id === item.id && l.type === 'system' && l.channel === item.channel) : -1;
+      return { ...state, log: at >= 0 ? state.log.map((l, i) => (i === at ? item : l)) : appendLog(state.log, item) };
+    }
     case 'conflicts': {
       const { [action.id]: _old, ...rest } = state.conflicts;
       return { ...state, conflicts: action.files.length ? { ...rest, [action.id]: action.files } : rest };
@@ -1285,8 +1461,14 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return { ...state, envChanges: { ...state.envChanges, [action.id]: action.changes } };
     case 'env_asks':
       return { ...state, envAsks: action.asks };
+    case 'place_runs':
+      return { ...state, placeRuns: action.runs };
     case 'env_sends':
       return { ...state, envSends: action.asks };
+    case 'app_update_ask': {
+      const { appUpdateAsk: _gone, ...rest } = state;
+      return action.ask ? { ...rest, appUpdateAsk: action.ask } : rest;
+    }
     case 'forwards':
       return { ...state, forwards: action.forwards };
     case 'port_shares':
@@ -1429,6 +1611,9 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return next.browser.at ? next : { ...next, browser: { ...next.browser, rows: rootRows(next) } };
     }
     case 'notice_add':
+    case 'askers':
+    case 'factories':
+    case 'away_threads':
     case 'notice_read':
     case 'notice_unread':
     case 'notice_clear':
@@ -1441,7 +1626,6 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'pr':
     case 'setup':
     case 'search':
-    case 'templates':
     case 'terminal':
     case 'terminal_exit':
     case 'terminal_name':
@@ -1469,7 +1653,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'net_call_notes':
     case 'net_missed_calls':
     case 'net_off':
-    case 'net_mirror':
+    case 'net_down':
       return { ...state, ...reduceNetwork(state, action) };
     case 'support':
       return { ...state, support: action.support };
@@ -1479,6 +1663,16 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return { ...state, assistant: action.assistant };
     case 'needs_dismissed':
       return { ...state, dismissedNeeds: action.ids };
+    case 'task_run_dismiss': {
+      // BLG-1422: only a task-run notice's row goes; its turn and the task stay as they are.
+      const log = state.log.filter((l) => !(l.id === action.id && l.channel === action.channel && l.type === 'system' && l.taskRun));
+      return log.length === state.log.length ? state : { ...state, log };
+    }
+    case 'main_stuck': {
+      if (!action.stuck && !state.mainStuck[action.projectId]) return state;
+      const { [action.projectId]: _gone, ...rest } = state.mainStuck;
+      return { ...state, mainStuck: action.stuck ? { ...rest, [action.projectId]: action.stuck } : rest };
+    }
     case 'triage_set':
       return reduceTriage(state, action);
     case 'btw': {
@@ -1488,6 +1682,9 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'earnings':
     case 'fx_rates':
       return { ...state, ...reduceEarnings(state, action) };
+    case 'slack':
+    case 'slack_mention':
+      return { ...state, ...reduceSlack(state, action) };
     case 'revenuecat':
       return { ...state, ...reduceRevenueCat(state, action) };
     case 'claude_code':
@@ -1510,8 +1707,13 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const next = { ...state, ...reduceFriendShare(state, action) };
       return next.browser.at ? next : { ...next, browser: { ...next.browser, rows: rootRows(next) } };
     }
+    case 'sync_links':
+    case 'sync_events':
+    case 'sync_peer_seen':
+      return { ...state, ...reduceSync(state, action) };
     case 'fshare_projects':
     case 'fshare_grants':
+    case 'fshare_knocks':
     case 'fshare_delivery':
     case 'fshare_fork':
       return { ...state, ...reduceFriendShare(state, action) };
@@ -1587,6 +1789,9 @@ export class Store {
   private state: DomainState;
   private readonly listeners = new Set<() => void>();
   private readonly actionListeners = new Set<(action: Action) => void>();
+  /** Inside batch(): how deep, and whether the state changed (its listeners are told once, at the end). */
+  private batching = 0;
+  private changedInBatch = false;
 
   constructor(initial: DomainState) {
     this.state = initial;
@@ -1600,8 +1805,32 @@ export class Store {
     if (next === this.state) return;
     this.state = next;
     for (const l of this.actionListeners) l(action);
-    for (const l of this.listeners) l();
+    if (this.batching) this.changedInBatch = true;
+    else this.tell();
   };
+
+  /**
+   * Run `fn`, a burst of changes (a plan's tasks going on the board), and tell `subscribe`'s
+   * listeners once at the end rather than after each change (BLG-1362): each of them looks over the
+   * whole state, and a burst of a hundred changes made them freeze the daemon for seconds. Every
+   * action still goes to `onAction` as it happens (screens replay each one).
+   */
+  batch = <T>(fn: () => T): T => {
+    this.batching++;
+    try {
+      return fn();
+    } finally {
+      this.batching--;
+      if (!this.batching && this.changedInBatch) {
+        this.changedInBatch = false;
+        this.tell();
+      }
+    }
+  };
+
+  private tell(): void {
+    for (const l of this.listeners) l();
+  }
 
   /** Every action that changed the state, stamped, in order (the daemon streams these to clients). */
   onAction = (listener: (action: Action) => void): (() => void) => {

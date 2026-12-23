@@ -172,12 +172,26 @@ button.head:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin-left: auto;
+  /* A comfortable target; the negative margins keep the head as short as its words. */
+  min-height: 22px;
+  margin: -3px 0 -3px auto;
+  padding: 0 7px;
+  border-radius: 5px;
   color: var(--text-3);
   font-size: 0.95em;
 }
 .copy:hover {
+  background: var(--bg-hover);
   color: var(--text);
+}
+.copy:active {
+  opacity: 0.7;
+}
+.copy.copyDone {
+  color: var(--ok);
+}
+.copy.copyFailed {
+  color: var(--error);
 }
 .command,
 .term,
@@ -633,9 +647,11 @@ button.head:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
   margin-left: auto;
   padding: 0 7px;
   height: 18px;
+  white-space: nowrap;
   border-radius: 9px;
   color: var(--text-3);
   font-size: 0.8rem;
@@ -649,6 +665,8 @@ button.head:focus-visible {
 /* A finished answer's steps fold away (the height, then nothing) and open again from Show Steps. */
 .folding {
   display: grid;
+  /* Never wider than the chat: an auto column grows to its longest row, past a narrow pane's edge. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
   transition:
     grid-template-rows calc(var(--dur) * 2) ease,
@@ -693,3 +711,64 @@ button.head:focus-visible {
 .remark :is(h1, h2, h3, h4) {
   font-size: 1em;
 }
+
+/* A running command Beluga has timed before (BLG-1378): the row itself fills as it goes, its leading
+   edge a firmer line, with the time left beside the clock. Past the usual time it stays full and turns
+   a soft amber: still going, just slower than usual. The width moves once a second with the clock;
+   the transition makes that one smooth glide (no animation runs between ticks). */
+.rowEta .head {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.etaFill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: -1;
+  border-radius: 6px 0 0 6px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--claude) 5%, transparent), color-mix(in srgb, var(--claude) 13%, transparent));
+  box-shadow: inset -1.5px 0 0 color-mix(in srgb, var(--claude) 42%, transparent);
+  transition:
+    width 1s linear,
+    background-color 0.4s ease;
+  pointer-events: none;
+}
+.etaOver {
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 9%, transparent);
+  box-shadow: none;
+}
+.etaWords {
+  color: color-mix(in srgb, var(--claude) 65%, var(--text-3));
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.etaWordsOver {
+  color: color-mix(in srgb, var(--warn) 80%, var(--text-3));
+}
+@media (prefers-reduced-motion: reduce) {
+  .etaFill {
+    transition: none;
+  }
+}
+
+/* The turn's now row: how long the whole turn has run, after the step's own time ("58s of 7m47s"). */
+.turnTime {
+  color: var(--text-3);
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Background work, still going: separate work on the side, not what the turn is doing now. No
+   Claude tint; an outline that says "apart" and a grey live dot (no words needed). */
+.side[data-running] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+.side[data-running] [class*='subTitle'] {
+  color: var(--text-2);
+  font-weight: 450;
+}
+

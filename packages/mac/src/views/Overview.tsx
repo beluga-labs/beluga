@@ -25,6 +25,7 @@ import { useOverviewPrefs } from './overview/use-overview-prefs.js';
 import s from './overview.module.css';
 import { chordLabel, primaryKey } from '../lib/shortcuts-model.js';
 import { openFolderThere } from '../lib/remote-open.js';
+import { attemptStep } from '../lib/step-attempt.js';
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const sameRows = (a: readonly OverviewItem[], b: readonly OverviewItem[]): boolean => sameDeep(a, b, 3);
@@ -110,10 +111,8 @@ export function OverviewView() {
       setPeek(undefined);
       setRestoring(item.ws.id);
       // The core opens it once it's back (and says so if it couldn't).
-      api.workspaces
-        .restore(item.ws.id)
-        .catch((err: unknown) => toast(client, `Couldn’t restore ${item.ws.name}: ${errorText(err)}`, 'error'))
-        .finally(() => setRestoring(undefined));
+      // A restore that didn't go says why in the step-failed alert (the Mac draws no toasts).
+      void attemptStep(client, item.ws.id, { id: 'restore', label: 'Restore' }, () => api.workspaces.restore(item.ws.id)).finally(() => setRestoring(undefined));
     },
     read: (item) => setPeek(item.ws.id),
     finder: (item) => void openFolderThere(client, item.project.root).catch((err: unknown) => toast(client, `Couldn’t open the folder: ${errorText(err)}`, 'error')),
@@ -280,8 +279,9 @@ function Group({ group, filter, current, onSelect, onOpen, act, picking }: { gro
       {name}
       <span className={s.count}>{active.length + archived.length}</span>
       <span className={s.groupActions}>
-        <Button size="small" variant="quiet" icon={p.root ? 'branch' : 'plus'} onClick={() => actions.run(p.root ? { type: 'new_worktree', projectId: p.id } : { type: 'new_chat', projectId: 'chats' })}>
-          {p.root ? 'New Worktree' : 'New Chat'}
+        {/* A chat is how work starts: its agent gets a worktree itself when it changes files. */}
+        <Button size="small" variant="quiet" icon="chat" onClick={() => actions.run({ type: 'new_chat', projectId: p.root ? p.id : 'chats' })}>
+          New Chat
         </Button>
       </span>
     </h2>
@@ -357,12 +357,12 @@ function NothingYet() {
     <Empty
       icon="grid"
       title="No workspaces yet"
-      detail={project ? `Start a worktree in ${project.name}: its own branch, with your agent on your task.` : 'Add your projects, then give your agent a task in a worktree of its own.'}
+      detail={project ? `Start a chat in ${project.name}: your agent reads it, and gets a worktree of its own when it changes files.` : 'Add your projects, then start a chat: your agent gets a worktree of its own when it changes files.'}
       action={
         <EmptyActions>
           {project ? (
-            <Button size="small" variant="primary" icon="branch" onClick={() => actions.run({ type: 'new_worktree', projectId: project.id })}>
-              New Worktree
+            <Button size="small" variant="primary" icon="chat" onClick={() => actions.run({ type: 'new_chat', projectId: project.id })}>
+              New Chat in {project.name}
             </Button>
           ) : (
             <Button size="small" variant="primary" icon="plus" onClick={() => actions.run({ type: 'add_project' })}>

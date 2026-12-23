@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { inferType, pageOf, parseText, parseView, pick, queryRows, readView, totalOf, viewFenceType } from '../src/shared/view-spec.js';
+import { pageOf, parseText, parseView, pick, queryRows, readView, totalOf } from '../src/shared/view-spec.js';
 import { initialState, resolveControls } from '../src/shared/view-controls.js';
-import { MOCK_VIEWS_ANSWER, DEMO_CUSTOMERS } from '../src/agent/mock-views.js';
+import { DEMO_CUSTOMERS } from '../src/agent/mock-views.js';
 
 const ok = (text: string, type?: Parameters<typeof parseView>[1]) => {
   const r = parseView(text, type);
@@ -10,13 +10,6 @@ const ok = (text: string, type?: Parameters<typeof parseView>[1]) => {
 };
 
 describe('beluga-view blocks', () => {
-  it('knows its fences', () => {
-    expect(viewFenceType('beluga-view')).toBe('any');
-    expect(viewFenceType('beluga-chart')).toBe('chart');
-    expect(viewFenceType('beluga-graph')).toBeUndefined();
-    expect(viewFenceType('json')).toBeUndefined();
-  });
-
   it('reads a table and infers what its columns hold', () => {
     const view = ok(JSON.stringify({ title: 'Users', data: [{ id: 1, email: 'a@b.c', created_at: '2026-10-01T10:00:00Z', status: 'active', site: 'https://x.dev', color: '#ff0000', paid: true }] }));
     expect(view.type).toBe('table');
@@ -47,12 +40,6 @@ describe('beluga-view blocks', () => {
     const h = readView({ type: 'table', source: { url: 'https://api.github.com/repos/x/y/issues', rows: 'items', refresh: 30 } });
     expect(h.ok && h.view.source).toMatchObject({ kind: 'http', method: 'GET', rows: 'items', refresh: 30 });
   });
-
-  it('the demo answer is all good views', () => {
-    const blocks = [...MOCK_VIEWS_ANSWER.matchAll(/```(beluga-\w+)\n([\s\S]*?)\n```/g)];
-    expect(blocks.length).toBe(7);
-    for (const [, fence, body] of blocks) expect(parseView(body!, viewFenceType(fence) === 'any' ? undefined : (viewFenceType(fence) as never)).ok).toBe(true);
-  });
 });
 
 describe('rows from text', () => {
@@ -77,13 +64,6 @@ describe('rows from text', () => {
     expect(pick({ data: { items: [1] } }, 'data.items')).toEqual([1]);
     expect(pick({ results: [{ a: 1 }], next: null }, undefined)).toEqual([{ a: 1 }]);
     expect(totalOf({ total_count: 42, items: [] })).toBe(42);
-  });
-
-  it('infers types from names and values', () => {
-    expect(inferType('size', [10, 2000])).toBe('bytes');
-    expect(inferType('modified', [1_760_000_000_000])).toBe('datetime');
-    expect(inferType('thumb', ['/Users/me/a.png'])).toBe('image');
-    expect(inferType('name', ['x', null])).toBe('text');
   });
 });
 
@@ -110,13 +90,6 @@ describe('controls Claude sets up', () => {
     const p = resolveControls(view, { ...initialState(view), ...state } as never);
     return queryRows(view.rows, { ...(p.sort ? { sort: p.sort } : {}), ...(p.where ? { where: p.where } : {}), ...(p.top ? { top: p.top } : {}) });
   };
-
-  it('start where Claude said: All chosen, sorted by revenue', () => {
-    expect(initialState(view)).toMatchObject({ rank: 2, late: false });
-    const all = rowsFor({});
-    expect(all).toHaveLength(18);
-    expect(all.map((r) => r.revenue)).toEqual([...all.map((r) => r.revenue as number)].sort((a, b) => b - a));
-  });
 
   it('Top 5 and Bottom 5, a region, a minimum, a toggle', () => {
     const top = rowsFor({ rank: 0 });

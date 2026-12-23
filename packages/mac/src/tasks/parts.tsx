@@ -2,7 +2,7 @@ import { activityOf } from '@beluga/ui/workspace-models.js';
 import { liveFrom } from '@beluga/core/plans/progress.js';
 import { planEpicOf, planTitle } from '@beluga/core/plans/model.js';
 import { pulseOf, pulseWords } from '@beluga/core/plans/watchdog.js';
-import { type Issue, PRIORITIES, PRIORITY_INFO, PROVIDER_INFO, STATUS_INFO, boardOf, childrenOf, stageOf, stagesOf, isArchived, isOpen, isStartable, issueById, openBlockers, progressOf, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
+import { type Issue, PRIORITIES, PRIORITY_INFO, PROVIDER_INFO, STATUS_INFO, boardOf, stageOf, stagesOf, isArchived, isOpen, isStartable, worktreeDoing, worktreeOf } from '@beluga/core/board/model.js';
 import type { ActionItem } from '../components/SpecMenu.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Dot, IconButton, Tip, cx } from '../components/ui.js';
@@ -16,6 +16,7 @@ import { WaitingLine } from '../plans/WaitingLine.js';
 import { LabelChip, PrChip } from './marks.js';
 import { doneCount, dueText, onIt, onItTip, onItWords, toggleOpened } from './tasks-model.js';
 import { OnBoardChip, RepoChip, useSeveralRepos, useVisitingFrom } from './boards.js';
+import { blockersOf, doneOf, issueAt, kidsOf } from './board-index.js';
 import type { AppState, LogItem } from '@beluga/core/store.js';
 import { revealSubTasks, setTasksPrefs, tuckSubTasks, useTaskActions, useTasksPrefs } from './use-tasks.js';
 import { teammatesOf, workingOn } from '@beluga/core/team/model.js';
@@ -24,7 +25,9 @@ import { askAboutTask } from '../network/chat-model.js';
 import { draftIn } from '../network/NetComposer.js';
 import { IssueMark } from '../issues/task-bits.js';
 import { useStartWithIn } from '../components/agent-options.js';
-import { type StartMode, canPlanTasks, startModes } from './use-task-start.js';
+import { type StartMode, canPlanTasks, startModes, startOptsOn } from './use-task-start.js';
+import { usePlaces } from '../machines/places.js';
+import { moveTargets, startPlace } from './task-place-model.js';
 import { useMyAgent } from '../lib/agent-words.js';
 import { agentName } from '@beluga/shared/agent-label.js';
 import type { AgentRef } from '@beluga/protocol.js';
@@ -47,19 +50,19 @@ function liveOf(log: readonly LogItem[]): ReturnType<typeof liveFrom> {
  */
 export function IssueMeta({ issue, compact, labels = true, labelIcons = false, progress: ring = true, presence = true }: { issue: Issue; compact?: boolean; labels?: boolean; labelIcons?: boolean; progress?: boolean; presence?: boolean }) {
   // Only what this issue shows, as plain values: a change elsewhere on the board doesn't render every card again.
-  const done = useApp((s) => progressOf(s.board, issue).done);
-  const total = useApp((s) => progressOf(s.board, issue).total);
+  const done = useApp((s) => doneOf(s.board, issue).done);
+  const total = useApp((s) => doneOf(s.board, issue).total);
   const progress = { done, total };
   // On a board of several repos: which one it runs in.
   const several = useSeveralRepos(issue);
   // On a repo's board from another board: which one it lives on.
   const from = useVisitingFrom(issue);
   // The epic it's part of (its parent).
-  const epicKey = useApp((s) => (issue.parent ? issueById(s.board, issue.parent)?.key : undefined));
-  const epicTitle = useApp((s) => (issue.parent ? issueById(s.board, issue.parent)?.title : undefined));
-  const blocked = useApp((s) => openBlockers(s.board, issue).length);
-  const waitsOn = useApp((s) => openBlockers(s.board, issue).map((b) => `${b.key} ${b.title}`).join(', '));
-  const blockedBy = useApp((s) => openBlockers(s.board, issue).map((b) => b.key).join(', '));
+  const epicKey = useApp((s) => (issue.parent ? issueAt(s.board, issue.parent)?.key : undefined));
+  const epicTitle = useApp((s) => (issue.parent ? issueAt(s.board, issue.parent)?.title : undefined));
+  const blocked = useApp((s) => blockersOf(s.board, issue).length);
+  const waitsOn = useApp((s) => blockersOf(s.board, issue).map((b) => `${b.key} ${b.title}`).join(', '));
+  const blockedBy = useApp((s) => blockersOf(s.board, issue).map((b) => b.key).join(', '));
   const last = worktreeOf(issue);
   const worktree = useApp((s) => (last && s.projects.some((p) => p.workspaces.some((w) => w.id === last && !w.archived)) ? last : undefined));
   const running = useApp((s) => (worktree ? activityOf(s.log, `ws:${worktree}`).running : false));
@@ -209,9 +212,9 @@ export function OnItLine({ issue, self }: { issue: Issue; self: { readonly id: s
 
 /** An epic's sub-tasks done, as a bar across its card (canceled ones left out). */
 export function EpicBar({ issue }: { issue: Issue }) {
-  const done = useApp((s) => progressOf(s.board, issue).done);
-  const total = useApp((s) => progressOf(s.board, issue).total);
-  const all = useApp((s) => childrenOf(s.board, issue).length);
+  const done = useApp((s) => doneOf(s.board, issue).done);
+  const total = useApp((s) => doneOf(s.board, issue).total);
+  const all = useApp((s) => kidsOf(s.board, issue).length);
   const words = total ? `${done} of ${total} done` : `${all} sub-task${all === 1 ? '' : 's'}, all canceled`;
   return (
     <span className={t.epicBar} role="img" aria-label={`Sub-tasks: ${words}`}>
@@ -232,7 +235,7 @@ export function EpicBar({ issue }: { issue: Issue }) {
 export function TuckButton({ issue }: { issue: Issue }) {
   const opened = useTasksPrefs().opened;
   const away = !opened.includes(issue.id);
-  const n = useApp((s) => childrenOf(s.board, issue).length);
+  const n = useApp((s) => kidsOf(s.board, issue).length);
   const label = away ? `Show its ${n} sub-task${n === 1 ? '' : 's'}` : 'Tuck its sub-tasks under it';
   // A press here isn't the card's: no drag, no opening the task.
   const stop = (e: { stopPropagation: () => void }): void => e.stopPropagation();
@@ -308,7 +311,16 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
   /** Its own agent, else its plan's (BLG-497); none: yours. */
   const ownAgent = (issue: Issue): AgentRef | undefined => issue.agent ?? (issue.plan ? plans.find((p) => p.id === issue.plan!.id)?.agent : undefined);
   const plansOn = useApp((s) => s.plans.enabled);
-  const startIt = (issue: Issue, agent: AgentRef | undefined, mode?: StartMode): void => void act(() => api.start(issue.id, { claude: true, ...(agent ? { agent } : {}), ...(mode ? { mode } : {}) }));
+  // Start runs it where Run New Work On says (BLG-1666), with your Runs With pick on a factory.
+  const places = usePlaces();
+  const runOn = useApp((s) => s.prefs.runOn);
+  const startIt = (issue: Issue, agent: AgentRef | undefined, mode?: StartMode): void => void act(() => api.start(issue.id, { claude: true, ...(agent ? { agent } : {}), ...(mode ? { mode } : {}), ...startOptsOn(startPlace(runOn, places)) }));
+  /** Move To ▸ (BLG-1666): its worktree to This Mac, a computer or a factory, with Continue On's move. */
+  const moveToMenu = (issue: Issue, hasWorktreeHere: boolean): ActionItem[] => {
+    const to = moveTargets(issue, hasWorktreeHere, places);
+    if (!to.length) return [];
+    return [{ label: 'Move To', icon: 'arrowRight', submenu: to.map((p) => ({ label: p.name, icon: p.kind === 'factory' ? ('factory' as const) : ('laptop' as const), onSelect: () => void act(() => api.moveTo(issue.id, p.id === 'here' ? 'here' : p.id), `Moving ${issue.key} to ${p.name}`) })), onSelect: () => undefined }];
+  };
   /** Start with ▸ (BLG-506): every agent and model, this start only; "your agent" over its own is yours by name. */
   const startWithMenu = (issue: Issue): ActionItem => {
     const own = ownAgent(issue);
@@ -382,6 +394,7 @@ export function useIssueMenu(): (issue: Issue) => ActionItem[] {
               { label: 'Start Worktree Only', icon: 'branch' as const, hint: 'Without the agent', disabled: Boolean(issue.drafting), onSelect: () => void act(() => api.start(issue.id, {})) },
             ]
           : []),
+      ...moveToMenu(issue, Boolean(worktree)),
       // Finished (or canceled) work starts again only deliberately: back to Ready, then Start.
       ...(startable ? [] : [{ label: 'Reopen the Task', icon: 'refresh' as const, onSelect: () => void act(() => api.update(issue.id, { status: 'todo' }), `Reopened ${issue.key}`) }]),
       ...askIn(issue),

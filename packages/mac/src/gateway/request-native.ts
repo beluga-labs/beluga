@@ -7,7 +7,7 @@ import { dndActive } from '@beluga/shared/quiet.js';
 import { planOfChannel } from '@beluga/core/notify.js';
 import { NOTIFICATION_TAP, macNoticeTarget } from '../lib/notices.js';
 import { popupPublisher } from './popup-bridge.js';
-import { type PopupItem, type PopupNeed, isNeedId, isPreviewId, popupNeeds, popupRequests, previewItems } from './popup-model.js';
+import { type PopupItem, type PopupNeed, isNeedId, isPreviewId, popupRequests, previewItems, unseenNeeds } from './popup-model.js';
 import { REQUEST_NOTIFICATION, type RequestAction, outsideStep, parseRequestMenuId, trayRequests } from './request-actions.js';
 import { t as translate } from '../i18n/index.js';
 
@@ -63,6 +63,8 @@ export async function runRequestAction(client: SocketClient, action: RequestActi
   const say = (text: string, level: 'info' | 'success' | 'error' = 'info'): void => void client.store.dispatch({ type: 'toast', text, level });
   const step = outsideStep(action, known, task);
   if (step.kind === 'gone') return say('That request was already answered');
+  // A big file over 2 GB (BLG-1294): sent only from its card, with the size typed. A notification's yes opens it.
+  if (step.kind === 'answer' && step.answer !== 'no' && known?.transfer && known.transfer.tier !== 'ask') return openWhere(client, known.channel);
   if (step.kind === 'review') {
     if (step.task) openRequest(step.task);
     // Your own Claude's approval: the conversation it holds up, where its card is.
@@ -159,16 +161,17 @@ export function useRequestPopup(client: SocketClient): void {
     let last = '';
     let seen: readonly unknown[] = [];
     let wasPreview: typeof preview;
+    const seenNeeds = new Set<string>();
     const update = (): void => {
       const st = client.store.getState();
       // Claude streams all the time: only what the card is made of counts.
-      const parts = [st.approvals, st.questions, st.plans, st.board, st.prefs, st.attention, st.view, st.network.self, st.gateway.tasks, st.projects];
+      const parts = [st.approvals, st.questions, st.plans, st.board, st.prefs, st.attention, st.view, st.network.self, st.gateway.tasks, st.projects, st.triage];
       if (wasPreview === preview && parts.length === seen.length && parts.every((p, i) => p === seen[i])) return;
       seen = parts;
       wasPreview = preview;
       const quiet = quietNow(st);
       const requests = popupRequests(st.approvals, st.gateway.tasks, quiet);
-      const needs = popupNeeds(st, { quiet, showing: showingNow(st) });
+      const needs = unseenNeeds(st, { quiet, showing: showingNow(st) }, seenNeeds);
       shownNeeds.clear();
       for (const n of needs) shownNeeds.set(n.approval, n);
       const items: readonly PopupItem[] = [...(preview?.items ?? []), ...requests, ...needs];

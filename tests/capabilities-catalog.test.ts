@@ -89,9 +89,9 @@ describe('what your agents have', () => {
     const { servers } = await listed(home, () => [{ name: 'tickets', config: { url: 'https://linear/mcp' } }, { name: 'notes', config: { url: 'https://notes.example/mcp' } }, { name: 'both', config: { command: 'both', disabled_tools: ['shared'], enabled: false } }, { name: 'mine', config: { command: 'mine' } }]);
     expect(servers.map((s) => [s.name, s.server.denied, s.server.except])).toEqual([
       ['both', undefined, ['both-tool', 'shared']],
-      ['linear', true, []],
       ['mine', undefined, []],
       ['notes', true, []],
+      ['tickets', true, []],
     ]);
   });
 

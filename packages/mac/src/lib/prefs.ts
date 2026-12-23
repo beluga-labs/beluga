@@ -1,3 +1,4 @@
+import { type ChatFilter, NO_FILTER, filterOf } from '../layout/filter-prefs.js';
 import { useSyncExternalStore } from 'react';
 import { onPowerSaving, powerSaving } from './power.js';
 import { DEFAULT_FIRE, type FireLook, fireLookOf } from '../chat/fire-look.js';
@@ -9,6 +10,7 @@ import { type ThemeBase, allThemesCss, isSolid, themeFor, themeIdOf, themePatch 
 import { DEFAULT_LAYOUT, DRAWER_DEFAULT, SIDE_DEFAULT, PANEL_DEFAULT, PANEL_TABS, PANES_DEFAULT, type PanelLayout, type PanelTab, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SPLIT_DEFAULT, type CenterTabs, type DockTab, type ShownTabs, type TerminalPlace, migratePrefs, normalizeLayout, usableLayout } from './panel-model.js';
 import type { DuringTurnAction } from '../chat/send-action.js';
 import { type RowColors, rowColorsOf } from './row-colors.js';
+import { type SidebarMode, sidebarModeOf } from '../layout/sidebar-mode.js';
 
 /**
  * How this window looks and behaves: kept on this Mac only (Beluga's shared settings, like the
@@ -59,19 +61,37 @@ export interface UiPrefs {
   readonly panelSplitSide: number;
   readonly sidebar: boolean;
   readonly sidebarWidth: number;
+  /** What the sidebar lists: the tile you picked in its bar of places (layout/places-model.ts). */
+  readonly sidebarMode: SidebarMode;
   /** Sidebar sections you've folded. */
   readonly folded: readonly string[];
   /** Your folds from before Sidebar categories went on: turning it off gives them back. */
   readonly foldedBeforeCategories: readonly string[];
   /** Projects you unfolded in the sidebar (by id): the rest start folded. */
   readonly openProjects: readonly string[];
+  /** Sentinels whose runs you opened in Sentinel's sidebar (by id): the rest show only their own row. */
+  readonly openSentinels: readonly string[];
   /** The sidebar's Unread section: conversations that finished or need you, at the top (only while there are some). */
   readonly unreadSection: boolean;
+  /** Your factory chats and worktrees also in Chats and Projects (BLG-1629): off, they're only under Factories. */
+  readonly factoryWorkWithMine: boolean;
+  /** Rows in Inbox, Working, Later and Settled: one line (the second in the tooltip), or two lines with what happened last (BLG-1361). */
+  readonly categoryRows: 'one' | 'two';
+  /** The sidebar's chat filter (layout/chat-filter.ts): on this Mac only. */
+  readonly chatFilter: ChatFilter;
   /** Enter sends and Shift+Enter makes a new line, or the other way round with ⌘Enter. */
   readonly sendWith: 'enter' | 'cmd-enter';
+  /** Chats side by side (BLG-1498): each pane's header takes a faint tint of its project's colour. */
+  readonly splitTint: boolean;
+  /** Chats side by side: the panes without the focus, as they are, a little greyed, or greyed. */
+  readonly splitDim: 'off' | 'subtle' | 'more';
+  /** Chats side by side: the panes' headers, slim or roomier. */
+  readonly splitHeader: 'compact' | 'roomy';
   /** The main send action during a running turn. */
   readonly sendDuringTurn: DuringTurnAction;
   readonly timestamps: boolean;
+  /** Where a file clicked in the chat opens: Beluga's own viewer, or the app your computer opens it with. */
+  readonly chatFiles: 'viewer' | 'app';
   /** A finished answer's steps: folded away once Claude answers (one click shows them), or left showing. */
   readonly doneSteps: 'fold' | 'show';
   readonly reduceMotion: boolean;
@@ -130,6 +150,8 @@ export interface UiPrefs {
   readonly phoneScreen: boolean;
   /** How Scratch lists its files: newest first, or pictures, videos, PDFs and web pages first (BLG-111). */
   readonly scratchSort: 'newest' | 'viewable';
+  /** A chat with threads opens Scratch on All: its own files and its threads', in one list (BLG-1688). */
+  readonly scratchAll: boolean;
   /** The icon you picked for each sidebar group (by name; unset: a folder). */
   readonly groupIcons: Readonly<Record<string, string>>;
   /** Colours you gave projects, chats and worktrees in the sidebar (lib/row-colors.ts; none: everything plain). */
@@ -140,8 +162,10 @@ export interface UiPrefs {
   readonly maxFire: FireLook;
   /** The menu-bar whale: what its number counts and when it spouts (Settings › Menu Bar). */
   readonly menuBar: MenuBarLook;
-  /** Settings › Voice (BLG-146): the model that writes down what you say ('suggested': Beluga picks for the language). */
-  readonly voiceModel: 'suggested' | 'whisper-turbo' | 'parakeet';
+  /** Settings › Voice (BLG-146): what writes down what you say ('suggested': Claude when it can, else the model for the language). */
+  readonly voiceModel: 'suggested' | 'claude' | 'whisper-turbo' | 'parakeet';
+  /** You were told once that Claude writes it down, so what you say goes to Anthropic. */
+  readonly voiceClaudeTold: boolean;
   /** The language you speak ('auto': the model tells). */
   readonly voiceLanguage: string;
   /** The talk shortcut, as an accelerator ('Alt+Space'; '' : none). */
@@ -150,6 +174,12 @@ export interface UiPrefs {
   readonly voiceSend: boolean;
   /** The shortcut works from any app: Beluga comes forward and listens. */
   readonly voiceAnyApp: boolean;
+  /** From any app, the words go where you're typing (the voice pill), instead of bringing Beluga forward. */
+  readonly voicePill: boolean;
+  /** Your last words glide by in the voice pill. */
+  readonly voicePillWords: boolean;
+  /** How many times the pill has said how to end it (it stops after a few). */
+  readonly voicePillHints: number;
   /** The microphone dictation listens to (a device id; '' : the one macOS uses). Calls pick their own. */
   readonly voiceMic: string;
   /** Settings › Keyboard (BLG-289): the shortcuts you gave other keys (the rest keep theirs). */
@@ -204,14 +234,23 @@ export const DEFAULT_PREFS: UiPrefs = {
   panelSplit: SPLIT_DEFAULT,
   panelSplitSide: SIDE_DEFAULT,
   sidebar: true,
+  sidebarMode: 'chats',
   sidebarWidth: SIDEBAR_DEFAULT,
   folded: [],
   foldedBeforeCategories: [],
   openProjects: [],
+  openSentinels: [],
   unreadSection: true,
+  factoryWorkWithMine: false,
+  categoryRows: 'one',
+  chatFilter: NO_FILTER,
   sendWith: 'enter',
+  splitTint: true,
+  splitDim: 'subtle',
+  splitHeader: 'compact',
   sendDuringTurn: 'queue',
   timestamps: true,
+  chatFiles: 'viewer',
   doneSteps: 'fold',
   reduceMotion: false,
   reduceTransparency: false,
@@ -242,16 +281,21 @@ export const DEFAULT_PREFS: UiPrefs = {
   scratchTab: true,
   phoneScreen: false,
   scratchSort: 'newest',
+  scratchAll: false,
   groupIcons: {},
   rowColors: {},
   planTaskChats: [],
   maxFire: DEFAULT_FIRE,
   menuBar: DEFAULT_MENU_BAR,
   voiceModel: 'suggested',
+  voiceClaudeTold: false,
   voiceLanguage: 'auto',
   voiceShortcut: 'Alt+Space',
   voiceSend: false,
   voiceAnyApp: false,
+  voicePill: false,
+  voicePillWords: true,
+  voicePillHints: 0,
   voiceMic: '',
   shortcuts: {},
 };
@@ -289,7 +333,7 @@ function load(): UiPrefs {
   try {
     // Older versions docked the terminal beside or under the chat: see migratePrefs.
     const saved = { ...DEFAULT_PREFS, ...(migratePrefs(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>) as Partial<UiPrefs>) };
-    return { ...saved, sendDuringTurn: saved.sendDuringTurn === 'steer' ? 'steer' : 'queue', panelLayout: normalizeLayout(saved.panelLayout), panelShown: shownOf(saved.panelShown), dockLayouts: layoutsOf(saved.dockLayouts), centerTabs: centerOf(saved.centerTabs), sidebarWidth: widthOf(saved.sidebarWidth), maxFire: fireLookOf(saved.maxFire), menuBar: menuBarLookOf(saved.menuBar), termTheme: themeOf(saved.termTheme), shortcuts: overridesOf(saved.shortcuts), convoModes: saved.convoModes && typeof saved.convoModes === 'object' ? saved.convoModes : {}, chatWidth: chatWidthOf(saved), convoDefault: saved.convoDefaultPicked === true && isConvoMode(saved.convoDefault) ? saved.convoDefault : 'terminal', bothChat: clampBoth(saved.bothChat), termKeys: termKeysOf(saved.termKeys), termKeysFirst: saved.termKeysFirst !== false, termView: saved.termView === true, termAutoStart: saved.termAutoStart === true, lightTheme: themeIdOf(saved.lightTheme, 'light'), darkTheme: themeIdOf(saved.darkTheme, 'dark'), accent: saved.accent in ACCENTS ? saved.accent : 'system', look: saved.look === 'macos' ? 'macos' : 'beluga', planPanelWidth: typeof saved.planPanelWidth === 'number' && Number.isFinite(saved.planPanelWidth) ? saved.planPanelWidth : undefined, planDockOpen: typeof saved.planDockOpen === 'boolean' ? saved.planDockOpen : undefined };
+    return { ...saved, sendDuringTurn: saved.sendDuringTurn === 'steer' ? 'steer' : 'queue', panelLayout: normalizeLayout(saved.panelLayout), panelShown: shownOf(saved.panelShown), dockLayouts: layoutsOf(saved.dockLayouts), centerTabs: centerOf(saved.centerTabs), sidebarWidth: widthOf(saved.sidebarWidth), sidebarMode: sidebarModeOf(saved.sidebarMode), chatFilter: filterOf(saved.chatFilter), maxFire: fireLookOf(saved.maxFire), menuBar: menuBarLookOf(saved.menuBar), termTheme: themeOf(saved.termTheme), shortcuts: overridesOf(saved.shortcuts), convoModes: saved.convoModes && typeof saved.convoModes === 'object' ? saved.convoModes : {}, chatWidth: chatWidthOf(saved), convoDefault: saved.convoDefaultPicked === true && isConvoMode(saved.convoDefault) ? saved.convoDefault : 'terminal', bothChat: clampBoth(saved.bothChat), termKeys: termKeysOf(saved.termKeys), termKeysFirst: saved.termKeysFirst !== false, termView: saved.termView === true, termAutoStart: saved.termAutoStart === true, chatFiles: saved.chatFiles === 'app' ? 'app' : 'viewer', lightTheme: themeIdOf(saved.lightTheme, 'light'), darkTheme: themeIdOf(saved.darkTheme, 'dark'), accent: saved.accent in ACCENTS ? saved.accent : 'system', look: saved.look === 'macos' ? 'macos' : 'beluga', planPanelWidth: typeof saved.planPanelWidth === 'number' && Number.isFinite(saved.planPanelWidth) ? saved.planPanelWidth : undefined, planDockOpen: typeof saved.planDockOpen === 'boolean' ? saved.planDockOpen : undefined, splitTint: saved.splitTint !== false, splitDim: saved.splitDim === 'off' || saved.splitDim === 'more' ? saved.splitDim : 'subtle', splitHeader: saved.splitHeader === 'roomy' ? 'roomy' : 'compact' };
   } catch {
     return DEFAULT_PREFS;
   }

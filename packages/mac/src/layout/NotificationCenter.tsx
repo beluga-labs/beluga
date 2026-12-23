@@ -7,7 +7,8 @@ import type { View } from '@beluga/core/store.js';
 import type { Method } from '@beluga/ipc/api.js';
 import type { Notice } from '@beluga/core/work-store.js';
 import { dndActive, dndLabel } from '@beluga/shared/quiet.js';
-import { type NoticeFilter, type NoticeLook, NOTICE_FILTERS, filterNotices, foldPlanNotices, groupNotices, noticeAgo, noticeLook } from '@beluga/ui/notice-models.js';
+import { type NoticeFilter, type NoticeLook, NOTICE_FILTERS, filterNotices, foldPlanNotices, groupNotices, noticeAgo, noticeLook, noticeSetting } from '@beluga/ui/notice-models.js';
+import { notifyKindLabel } from '../dialogs/NotificationSettings.js';
 import { planTitle } from '@beluga/core/plans/model.js';
 import { Icon, type IconName } from '../components/Icon.js';
 import { Button, Empty as EmptyState, IconButton, Tip, cx } from '../components/ui.js';
@@ -17,6 +18,7 @@ import { copyText } from '../lib/copy.js';
 import { brandNotice } from '../lib/brand.js';
 import { MachineProvider, toast, useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { macNoticeTarget, openNoticeTarget } from '../lib/notices.js';
+import { openSheet } from '../lib/sheets.js';
 import { sameFields } from '../lib/stable.js';
 import { PartBoundary } from '../lib/part-boundary.js';
 import { type Waiting, type WaitingAction, bellCount, isCovered, noticeNeedView, sameWaiting, waitingList } from './waiting-model.js';
@@ -69,12 +71,18 @@ function useNow(): number {
 
 function Row({ n, now, onOpen }: { n: Notice; now: number; onOpen: (n: Notice) => void }) {
   const api = useApi();
+  const { ui } = useBeluga();
   const { look, tone } = noticeLook(n);
   const shown = brandNotice(n);
+  // The switch in Settings › Notifications that stops this kind (none: no link).
+  const setting = noticeSetting(n);
+  const settingLabel = setting ? notifyKindLabel(setting) : undefined;
+  const turnOff = settingLabel ? (): void => ui.patch({ notices: false, settings: 'notifications', settingAt: settingLabel }) : undefined;
   const items: ActionItem[] = [
     { label: 'Open', onSelect: () => onOpen(n) },
     { label: n.read ? 'Mark as Unread' : 'Mark as Read', onSelect: () => void (n.read ? api.inbox.unread(n.id) : api.inbox.read({ id: n.id })) },
     { label: 'Copy', icon: 'copy', separate: true, onSelect: () => void copyText(n.body ? `${n.title}\n${n.body}` : n.title) },
+    ...(turnOff ? [{ label: 'Turn Off Notifications Like This…', separate: true, onSelect: turnOff }] : []),
     { label: 'Clear', danger: true, onSelect: () => void api.inbox.clear({ id: n.id }) },
   ];
   return (
@@ -96,6 +104,13 @@ function Row({ n, now, onOpen }: { n: Notice; now: number; onOpen: (n: Notice) =
             <span className={cx(s.readDot, !n.read && s.readDotOn)} />
           </button>
         </Tip>
+        {turnOff ? (
+          <Tip label={`Turn off: ${settingLabel}`}>
+            <button type="button" className={s.rowAction} aria-label={`Turn off notifications like this: ${settingLabel}`} onClick={turnOff}>
+              <Icon name="gear" size={11} />
+            </button>
+          </Tip>
+        ) : null}
         <Tip label="Clear">
           <button type="button" className={s.rowAction} aria-label="Clear" onClick={() => void api.inbox.clear({ id: n.id })}>
             <Icon name="x" size={11} />
@@ -176,24 +191,37 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
       },
     );
   };
+  // Answered in a sheet that shows all of it (a teammate's ask for env keys: every name, to tick). Here only: one of your computers' opens its page.
+  const sheet = on ? undefined : w.sheet;
   const open = (): void => {
+    if (sheet) openSheet(sheet);
+    else if (w.view) (on?.open ?? go)(w.view);
+    else return;
+    close();
+  };
+  const goTo = (): void => {
     if (!w.view) return;
     (on?.open ?? go)(w.view);
     close();
   };
+  // With a sheet, the row's main answer is to look first; its way to say no stays beside it.
+  const no = w.surface.find((a) => a.tone === 'danger');
+  const surface = sheet ? (no ? [no] : []) : w.surface;
+  const more = sheet ? [...w.surface, ...w.more].filter((a) => a !== no) : w.more;
   const meta = [...new Set([item.from ?? '', w.place ?? '', on?.name ?? ''])].filter(Boolean).join(' · ');
   const items: ActionItem[] = [
-    ...(w.view ? [{ label: w.place ? `Open in ${w.place}` : 'Open', onSelect: open }] : []),
-    ...[...w.surface, ...w.more].map((a, i) => ({ label: a.label, ...(a.tone === 'danger' ? { danger: true } : {}), ...(i === 0 ? { separate: true } : {}), onSelect: () => answer(a) })),
+    ...(sheet ? [{ label: 'Review…', onSelect: open }] : []),
+    ...(w.view ? [{ label: w.place ? `Open in ${w.place}` : 'Open', onSelect: goTo }] : []),
+    ...[...surface, ...more].map((a, i) => ({ label: a.label, ...(a.tone === 'danger' ? { danger: true } : {}), ...(i === 0 ? { separate: true } : {}), onSelect: () => answer(a) })),
     // Off every list (here and the phone) without answering it (BLG-359).
     { label: 'Dismiss', separate: true, onSelect: () => void api.needs.dismiss(item.id) },
   ];
   // A question that takes words or several picks is answered where it was asked.
-  const typed = !w.surface.length;
+  const typed = !sheet && !w.surface.length;
   return (
     <ActionsContext items={items}>
       <li className={cx(s.row, s.unread, s.waiting)} data-need={item.id}>
-        <button type="button" className={s.rowMain} onClick={open} disabled={!w.view} aria-label={`${item.title}${w.place ? `, in ${w.place}` : ''}`}>
+        <button type="button" className={s.rowMain} onClick={open} disabled={!w.view && !sheet} aria-label={`${item.title}${w.place ? `, in ${w.place}` : ''}`}>
           <span className={cx(s.tile, s.tone_warn)}>
             <Icon name={waitingIcon(w)} size={14} />
           </span>
@@ -209,11 +237,18 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
               Answer
             </Button>
           ) : (
-            w.surface.map((a) => (
-              <Button key={a.label} size="small" variant={a.tone === 'main' ? 'primary' : 'plain'} disabled={busy} onClick={() => answer(a)}>
-                {a.label}
-              </Button>
-            ))
+            <>
+              {sheet ? (
+                <Button size="small" variant="primary" onClick={open}>
+                  Review
+                </Button>
+              ) : null}
+              {surface.map((a) => (
+                <Button key={a.label} size="small" variant={a.tone === 'main' ? 'primary' : 'plain'} disabled={busy} onClick={() => answer(a)}>
+                  {a.label}
+                </Button>
+              ))}
+            </>
           )}
         </span>
       </li>

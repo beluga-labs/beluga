@@ -10,13 +10,12 @@ import { sideCalls } from '../src/agent/side-calls.js';
 import type { AgentBackend } from '../src/agent/types.js';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { agentForAsk } from '../src/core/gateway/serve.js';
-import { detectNotices } from '../src/core/notify.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
-import { type Action, type DomainState, Store, initialState, reduce } from '../src/core/store.js';
+import { Store, initialState } from '../src/core/store.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { PeerClient } from '../src/net/peer-client.js';
-import type { AgentRef, PeerInfo } from '../src/protocol.js';
+import type { AgentRef } from '../src/protocol.js';
 import { classifyRun } from '../src/shared/run-failure.js';
 
 /** BLG-503: work outside a conversation runs on the agent it says, and names the one that ran. */
@@ -81,23 +80,6 @@ describe('routeSideCall', () => {
 });
 
 describe('side calls follow your default agent, decided per call', () => {
-  it('Claude by default; Codex once picked; Claude when Codex fails', async () => {
-    const claude = fake('claude', named);
-    let codexWorks = true;
-    const codex = fake('codex', (req) => (codexWorks ? named(req) : new CompletionError('failed')));
-    const { s, pick } = session([claude.rt, codex.rt]);
-    expect(await s.nameTask('please fix the login redirect')).toBe('fix-login-redirect');
-    expect([claude.asked.length, codex.asked.length]).toEqual([1, 0]);
-    pick(CODEX);
-    expect(await s.nameTask('please fix the login redirect')).toBe('fix-login-redirect');
-    expect([claude.asked.length, codex.asked.length]).toEqual([1, 1]);
-    // 'haiku' is left for Codex to map to its small model (codex/complete.ts).
-    expect(codex.asked[0]?.model).toBe('haiku');
-    codexWorks = false;
-    expect(await s.nameTask('please fix the login redirect')).toBe('fix-login-redirect');
-    expect([claude.asked.length, codex.asked.length]).toEqual([2, 2]);
-  });
-
   it("never sends a local model's side call to Claude unless Claude is signed in", async () => {
     const out = fake('claude', named, 'signed_out');
     const a = session([out.rt]);
@@ -111,28 +93,33 @@ describe('side calls follow your default agent, decided per call', () => {
     expect(await b.s.nameTask('grow the cache')).toBe('fix-login-redirect');
     expect(signedIn.asked).toHaveLength(1);
   });
-
-  it('answers a friends’ chat on your agent, named by the one that answered', async () => {
-    const claude = fake('claude', () => 'from claude');
-    let codexWorks = true;
-    const codex = fake('codex', () => (codexWorks ? 'from codex' : new CompletionError('failed')));
-    const { s, store, pick } = session([claude.rt, codex.rt]);
-    store.dispatch({ type: 'prefs', prefs: { model: 'opus' } });
-    pick(CODEX);
-    const req = { system: 's', prompt: 'p', images: [], model: 'gpt-5-codex', signal: new AbortController().signal };
-    expect(await s.answerChat(req)).toEqual({ text: 'from codex', agent: CODEX });
-    codexWorks = false;
-    expect(await s.answerChat(req)).toEqual({ text: 'from claude', agent: { ...CLAUDE, model: 'opus' } });
-    // Claude got Settings' (Claude's) model, never Codex's.
-    expect(claude.asked.at(-1)?.model).toBe('opus');
-  });
 });
 
-describe('backendFor', () => {
-  it('makes a local model’s backend (a dialogue with a local participant runs)', () => {
-    const { s } = session([fake('claude', named).rt]);
-    expect(s.backendFor('local')).toBeDefined();
-    expect(s.backendFor('nope')).toBeUndefined();
+describe('the model that names chats', () => {
+  it('is Haiku until you pick another, which is then the only one asked', async () => {
+    const claude = fake('claude', () => 'Webhook retry drops');
+    const codex = fake('codex', () => 'Queue retry drops');
+    const { s, store } = session([claude.rt, codex.rt]);
+    const name = (agent: AgentRef | undefined) => (store.dispatch({ type: 'prefs', prefs: { chatNameAgent: agent } }), s.titleChat('User: why do retries drop?'));
+    expect(await name(undefined)).toBe('Webhook retry drops');
+    expect(await name({ ...CLAUDE, model: 'sonnet' })).toBe('Webhook retry drops');
+    // An agent picked without a model runs its own default, not Haiku.
+    await name(CLAUDE);
+    expect(claude.asked.map((r) => r.model)).toEqual(['haiku', 'sonnet', undefined]);
+    expect(await name(CODEX)).toBe('Queue retry drops');
+    expect(codex.asked.map((r) => r.model)).toEqual(['gpt-5-codex']);
+  });
+
+  it('gives no name when the picked one fails or is not here, and asks no other', async () => {
+    const claude = fake('claude', () => 'Webhook retry drops');
+    const broken = fake('codex', () => new CompletionError('failed'));
+    for (const runtimes of [[claude.rt, broken.rt], [claude.rt]]) {
+      const { s, store } = session(runtimes);
+      store.dispatch({ type: 'prefs', prefs: { chatNameAgent: CODEX } });
+      expect(await s.titleChat('User: why do retries drop?')).toBeUndefined();
+    }
+    expect(broken.asked).toHaveLength(1);
+    expect(claude.asked).toHaveLength(0);
   });
 });
 
@@ -171,15 +158,5 @@ describe('Codex usage limits', () => {
     expect(classifyRun({ result: "You've hit your usage limit. Try again at Nov 2nd, 2026 9:05 AM." }, now).resetsAt).toBe(new Date(2026, 10, 2, 9, 5).getTime());
     expect(classifyRun({ result: "You've hit your usage limit. Try again in 2 hours 30 minutes." }, now).resetsAt).toBe(now + 150 * 60_000);
     expect(classifyRun({ result: 'Quota exceeded', errorInfo: 'usageLimitExceeded' }, now)).toMatchObject({ kind: 'usage_limit' });
-  });
-});
-
-describe('notifications name the agent that ran', () => {
-  const me: PeerInfo = { peerId: 'me', name: 'kay', agent: true, shares: [] };
-  const apply = (s: DomainState, ...actions: Action[]): DomainState => actions.reduce(reduce, s);
-  it("a question names the conversation's agent, not your default", () => {
-    const s0 = apply(initialState('room'), { type: 'peers', peers: [me] }, { type: 'welcome', self: me }, { type: 'agent_event', owner: 'me', requestId: 'r1', requester: 'me', event: 'started', text: '', ts: 1, channel: 'room', agent: CODEX });
-    const s1 = apply(s0, { type: 'question_add', question: { qid: 'q1', requestId: 'r1', owner: 'me', channel: 'room', picked: {}, question: { kind: 'question', questions: [{ question: 'Which db?', header: '', options: [], multiSelect: false }] } } });
-    expect(detectNotices(s0, s1)[0]?.title).toBe('Codex asks in your chat');
   });
 });

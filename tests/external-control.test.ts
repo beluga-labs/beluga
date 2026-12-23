@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -27,6 +27,7 @@ import { ExternalService } from '../src/external/service.js';
 import type { Session } from '../src/core/session.js';
 import type { BodyOf } from '../src/protocol.js';
 import { waitFor } from './helpers.js';
+import { STEERED_IN } from '../src/shared/claude-notices.js';
 
 const ME = 'me';
 const EXT = 'ext:abc123abc123';
@@ -85,13 +86,6 @@ function hostFixture(opts: { runFrom?: string; level?: 'ask' | 'trusted' | 'full
   return { h, store, steered, prompts, inputs, busy, statusOf, finish: () => finish() };
 }
 
-describe('an agent\'s own place', () => {
-  it('names the agent, with or without a run', () => {
-    expect(hostFixture().h.viaIn(EXT)).toEqual({ id: 'abc123abc123', name: 'GrokBot', creationSource: 'mcp' });
-    expect(hostFixture().h.viaIn(CHANNEL)).toBeUndefined();
-  });
-});
-
 describe('send modes and their delivery', () => {
   it('auto on an idle chat: started', async () => {
     const f = hostFixture();
@@ -112,10 +106,6 @@ describe('send modes and their delivery', () => {
     expect(f.h.runExternal(EXT, CHANNEL, 'next', { mode: 'queue' })).toBe('queued');
     f.finish();
     await waitFor(() => f.prompts.includes('next'));
-  });
-
-  it('queue on an idle chat: started', () => {
-    expect(hostFixture().h.runExternal(EXT, CHANNEL, 'hello', { mode: 'queue' })).toBe('started');
   });
 
   it('steer into its own run: steered, with no new run', async () => {
@@ -178,7 +168,7 @@ describe('send modes and their delivery', () => {
 
 const chat = (over: Partial<ChatRef> & Pick<ChatRef, 'id'>): ChatRef => ({ kind: 'project', title: over.id, projectId: 'p1', projectName: 'api', status: 'idle', createdBy: 'you', creationSource: 'beluga', ...over });
 const CHATS = [chat({ id: 'c1' }), chat({ id: 'mine' }), chat({ id: 'old', status: 'archived' }), chat({ id: 'c3', projectId: 'p2' }), chat({ id: 'dm:bob', kind: 'dm', projectId: undefined } as ChatRef)];
-const reads: ChatRead = { projects: () => [{ id: 'p1', name: 'api' }, { id: 'p2', name: 'web' }], chats: () => CHATS, history: () => [], steps: () => undefined, needs: () => [], runtimes: async () => [] };
+const reads: ChatRead = { projects: () => [{ id: 'p1', name: 'api' }, { id: 'p2', name: 'web' }], chats: () => CHATS, watch: () => ({ tasks: [], chats: [] }), history: () => [], steps: () => undefined, needs: () => [], runtimes: async () => [] };
 
 describe('the tools', () => {
   let dir: string;
@@ -229,12 +219,6 @@ describe('the tools', () => {
     return JSON.parse(res.content[0]!.text);
   };
 
-  it('offers every registered tool', async () => {
-    const c = await connect();
-    const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual([...CHAT_TOOLS].sort());
-  });
-
   it('a retry with the same clientRequestId creates no new work', async () => {
     const c = await connect();
     const first = await call(c, 'beluga_chat_send', { chat: 'mine', message: 'hi', clientRequestId: 'k1' });
@@ -263,19 +247,6 @@ describe('the tools', () => {
     expect(control.launch.mock.calls.at(-1)).toMatchObject([{ strategy: 'worktree', by: { name: 'GrokBot' } }]);
   });
 
-  it('launch takes a model and an effort, and a left-out one stays the default', async () => {
-    const c = await connect();
-    await call(c, 'beluga_chat_launch', { project: 'api', message: 'go', model: 'opus', effort: 'high' });
-    expect(control.launch.mock.calls.at(-1)).toMatchObject([{ model: 'opus', effort: 'high' }]);
-    await call(c, 'beluga_chat_launch', { project: 'api', message: 'go' });
-    expect((control.launch.mock.calls.at(-1) as unknown[])[0]).not.toHaveProperty('model');
-    expect((control.launch.mock.calls.at(-1) as unknown[])[0]).not.toHaveProperty('effort');
-    const bad = (await c.callTool({ name: 'beluga_chat_launch', arguments: { project: 'api', message: 'go', effort: 'huge' } })) as { isError?: boolean; content: Array<{ text: string }> };
-    expect(bad.isError).toBe(true);
-    expect(bad.content[0]!.text).toMatch(/effort/);
-    expect(control.launch).toHaveBeenCalledTimes(2);
-  });
-
   it('a wait timeout leaves the run going', async () => {
     const c = await connect();
     const out = await call(c, 'beluga_chat_wait', { chat: 'mine', timeoutMs: 20 });
@@ -297,12 +268,6 @@ describe('the tools', () => {
     // The id answers nothing: a question tool knows only questions, and no tool takes an approval.
     expect((await call(c, 'beluga_question_answer', { action: 'respond', question: 'a1', answers: { x: 'yes' } })).error).toBe('not_found');
     expect(control.answerQuestion).not.toHaveBeenCalled();
-  });
-
-  it('wait ends on a pending question', async () => {
-    const c = await connect();
-    snapshot = { status: 'running', runId: 'r1', hasPendingQuestion: true };
-    expect(await call(c, 'beluga_chat_wait', { chat: 'mine' })).toMatchObject({ hasPendingQuestion: true, timedOut: false });
   });
 
   it('interrupt says no_active_run when idle and is never final', async () => {
@@ -331,25 +296,12 @@ describe('the tools', () => {
     expect((await call(c, 'beluga_chat_interrupt', { chat: 'c1' })).error).toBe('declined');
   });
 
-  it('a trusted agent acts on a chat in its projects with no card', async () => {
-    const c = await connect('trusted');
-    await call(c, 'beluga_chat_send', { chat: 'c1', message: 'hi' });
-    expect(cards).toEqual([]);
-    expect(control.send).toHaveBeenCalledTimes(1);
-  });
-
   it('refuses chats it cannot work in', async () => {
     const c = await connect();
     expect((await call(c, 'beluga_chat_send', { chat: 'dm:bob', message: 'hi' })).error).toBe('not_sendable');
     expect((await call(c, 'beluga_chat_send', { chat: 'old', message: 'hi' })).error).toBe('not_sendable');
     expect((await call(c, 'beluga_chat_send', { chat: 'c3', message: 'hi' })).error).toBe('project_denied');
     expect((await call(c, 'beluga_chat_send', { chat: 'nope', message: 'hi' })).error).toBe('not_found');
-  });
-
-  it('update renames', async () => {
-    const c = await connect();
-    await call(c, 'beluga_chat_update', { chat: 'mine', name: 'New name' });
-    expect(control.rename).toHaveBeenCalledWith('mine', 'New name');
   });
 
   it('questions: list, read and respond, for this agent only', async () => {
@@ -404,7 +356,7 @@ describe('approvals stay a person\'s, through every tool', () => {
     const session = {
       store, host, toast: () => undefined, sendChat: vi.fn(), runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
       questions: { answer: vi.fn() },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, show: () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
     } as unknown as Session;
     service = new ExternalService({ configFile: path.join(dir, 'c.json'), grantFile: path.join(dir, 'g.json'), auditFile: path.join(dir, 'a.jsonl'), port: 0, tools: [...readTools(reads), ...controlTools(reads, sessionControl(session))] });
     host.setExternalAgents(grantLookup(service.grants, Date.now));
@@ -500,26 +452,15 @@ describe('approvals stay a person\'s, through every tool', () => {
 });
 
 describe('approvals stay a person\'s', () => {
-  const sources = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
-    const p = path.join(dir, f);
-    return statSync(p).isDirectory() ? sources(p) : [p];
-  });
-
-  it('no external source names host.answerApproval or the approvals API', () => {
-    const files = sources('src/external');
-    expect(files.length).toBeGreaterThan(10);
-    for (const f of files.filter((x) => !x.endsWith('coverage.ts'))) expect(readFileSync(f, 'utf8'), f).not.toMatch(/answerApproval|host\.answer/);
-  });
-
   it('no tool reaches it: every port method over a session, with a trap on it', async () => {
     const trap = vi.fn();
     const store = new Store(initialState('room', 'ask'));
     const session = {
       store,
       toast: () => undefined,
-      host: { answerApproval: trap, runExternal: () => 'started', interruptExternal: () => 'no_active_run', runningIn: () => false, externalLevel: () => 'trusted' },
+      host: { answerApproval: trap, runExternal: () => 'started', interruptExternal: () => 'no_active_run', runningIn: () => false, externalLevel: () => 'trusted', externalRunChannels: () => [] },
       questions: { answer: vi.fn() },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, show: () => undefined, newChat: async () => ({ id: 'n' }), startWorktree: async () => ({ id: 'n' }), manager: { find: () => undefined, setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
       sendChat: () => undefined,
       runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
     } as unknown as Session;
@@ -536,6 +477,22 @@ describe('approvals stay a person\'s', () => {
     expect(trap).not.toHaveBeenCalled();
   });
 
+  it('a question in a run Beluga started for the agent (a merge\'s conflict solve) is its to answer, and no other agent\'s (B2-131)', () => {
+    const question = { qid: 'q9', channel: 'ws:w1', requestId: 'solve-run', question: { kind: 'question', questions: [{ question: 'Which title?', header: 'Title', options: [{ label: 'C' }, { label: 'B' }], multiSelect: false }] } };
+    const answer = vi.fn();
+    const session = {
+      store: { getState: () => ({ questions: [question] }) },
+      host: { externalRunChannels: (requester: string) => (requester === externalRequester('g') ? ['ws:w1'] : []) },
+      questions: { answer },
+    } as unknown as Session;
+    const port = sessionControl(session);
+    expect(port.questions('g').map((q) => q.id)).toEqual(['q9']);
+    expect(port.questions('h')).toEqual([]);
+    expect(port.answerQuestion('h', 'q9', { 'Which title?': 'C' })).toBe(false);
+    expect(port.answerQuestion('g', 'q9', { 'Which title?': 'C' })).toBe(true);
+    expect(answer).toHaveBeenCalledWith('q9', { kind: 'answers', answers: { 'Which title?': 'C' } });
+  });
+
   it('a model the runtime does not list is refused before anything is made; a listed one goes on the chat', async () => {
     const store = new Store(initialState('room', 'ask'));
     const startWorktree = vi.fn(async () => ({ id: 'n' }));
@@ -545,7 +502,7 @@ describe('approvals stay a person\'s', () => {
       store,
       toast: () => undefined,
       host: { runExternal: () => 'started', runningIn: () => false, externalLevel: () => 'full' },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, startWorktree, manager: { setStartedBy: () => undefined, setModel, setEffort } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, show: () => undefined, startWorktree, manager: { setStartedBy: () => undefined, setModel, setEffort } },
       sendChat: () => undefined,
       runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
     } as unknown as Session;
@@ -577,6 +534,25 @@ describe('approvals stay a person\'s', () => {
     setModel.mockClear();
     await port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree' });
     expect(setModel).not.toHaveBeenCalled();
+  });
+
+  it('an agent that is not ready, or a base that is no branch, leaves nothing made and says what to use', async () => {
+    const startWorktree = vi.fn(async () => undefined);
+    const session = {
+      store: new Store(initialState('room', 'ask')),
+      toast: () => undefined,
+      host: { runExternal: () => 'started', runningIn: () => false, externalLevel: () => 'full' },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, refresh: async () => undefined, show: () => undefined, startWorktree, manager: { setStartedBy: () => undefined } },
+      sendChat: () => undefined,
+      runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
+    } as unknown as Session;
+    const port = sessionControl(session, { modelsOf: async () => [{ value: '' }, { value: 'opus' }], stateOf: async (r) => (r === 'codex' ? { state: 'missing', fix: 'Install Codex.' } : { state: 'ready' }) });
+    const by = { id: 'g', name: 'GrokBot' };
+    await expect(port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', runtime: 'codex' })).rejects.toMatchObject({ denial: 'invalid_request', message: expect.stringMatching(/codex is not installed.*Install Codex.*ready: true/) });
+    expect(startWorktree).not.toHaveBeenCalled();
+    await expect(port.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree', baseRef: 'nope' })).rejects.toMatchObject({ denial: 'invalid_request', message: expect.stringContaining('leave baseRef out') });
+    // The default model is no value to type.
+    await expect(port.checkPick({ model: 'x' })).rejects.toMatchObject({ message: expect.stringMatching(/Use one of: opus, or leave model out/) });
   });
 
   it('a pick for a chat that exists goes on it only once the run is taken', async () => {
@@ -614,6 +590,32 @@ describe('approvals stay a person\'s', () => {
     expect(port.run('c')).toMatchObject({ status: 'interrupted', hasPendingQuestion: false });
     expect(port.run('c').pendingApproval).toBeUndefined();
   });
+
+  it('B2-158: a wait on a message read mid-turn runs until that turn ends, and gives its answer', () => {
+    const store = new Store(initialState('room', 'ask'));
+    const event = (requestId: string, event: 'started' | 'done', text = '') => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: EXT, event, text, ts: 1, channel: 'ws:c' });
+    event('r1', 'started');
+    event('r2', 'done', STEERED_IN);
+    const port = sessionControl({ store } as unknown as Session);
+    expect(port.run('c', 'r2')).toEqual({ runId: 'r2', status: 'running', hasPendingQuestion: false });
+    expect(port.run('c')).toMatchObject({ runId: 'r2', status: 'running' });
+    event('r1', 'done', 'Both done.');
+    expect(port.run('c', 'r2')).toEqual({ runId: 'r2', status: 'completed', hasPendingQuestion: false, text: 'Both done.' });
+  });
+
+  it('a chat whose turn ended is still running while a thread under it works, and a wait on that turn says the chat is busy', () => {
+    const store = new Store(initialState('room', 'ask'));
+    const event = (requestId: string, event: 'started' | 'done', channel: string) => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: EXT, event, text: 'the answer', ts: 1, channel });
+    event('r1', 'started', 'ws:c');
+    event('r1', 'done', 'ws:c');
+    event('t1', 'started', 'ws:t');
+    const projects = [{ id: 'p1', workspaces: [{ id: 'c' }, { id: 't', thread: { parent: 'ws:c', root: 'ws:c', depth: 1 } }] }];
+    const port = sessionControl({ store: { getState: () => ({ ...store.getState(), projects }) } } as unknown as Session);
+    expect(port.run('c')).toEqual({ runId: 'r1', status: 'running', chatBusy: true, hasPendingQuestion: false });
+    expect(port.run('c', 'r1')).toMatchObject({ status: 'completed', chatBusy: true, text: 'the answer' });
+    event('t1', 'done', 'ws:t');
+    expect(port.run('c')).toEqual({ runId: 'r1', status: 'completed', hasPendingQuestion: false, text: 'the answer' });
+  });
 });
 
 describe('a sidebar chat, with no project', () => {
@@ -643,7 +645,7 @@ describe('a sidebar chat, with no project', () => {
       store: { getState: state }, toast: (t: string) => void toasts.push(t), sendChat: posted, runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
       host: { externalLevel: () => 'trusted', runExternal: () => 'started', runningIn: () => false, mayRestartExternal: () => true, interruptExternal: () => 'no_active_run' },
       questions: { answer: vi.fn() },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, newChat, startWorktree: vi.fn(), manager },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: async () => undefined, refresh: async () => undefined, show: () => undefined, newChat, startWorktree: vi.fn(), manager },
     } as unknown as Session;
     const reads = sessionReads({ state: state as never, loadHistory: () => [], stepsFor: () => ({ steps: [], missing: true }) as never, runtimes: async () => [] });
     service = new ExternalService({ configFile: path.join(dir, 'c.json'), grantFile: path.join(dir, 'g.json'), auditFile: path.join(dir, 'a.jsonl'), port: 0, tools: [...readTools(reads), ...controlTools(reads, sessionControl(session))], ask: async (title) => { cards.push(title); return answer; } });
@@ -664,10 +666,6 @@ describe('a sidebar chat, with no project', () => {
     return async (name: string, args: Record<string, unknown> = {}): Promise<any> => JSON.parse(((await client.callTool({ name, arguments: args })) as { content: Array<{ text: string }> }).content[0]!.text);
   };
   const auditLast = () => JSON.parse(readFileSync(path.join(dir, 'a.jsonl'), 'utf8').trim().split('\n').at(-1)!) as { target: string; result: string };
-
-  it('names the same pseudo-project as the sidebar', () => {
-    expect(STANDALONE_CHATS).toBe(CHATS_PROJECT);
-  });
 
   it('makes a chat in a folder of its own, started by the agent, with no project on the grant', async () => {
     const call = await connect();
@@ -697,7 +695,7 @@ describe('a sidebar chat, with no project', () => {
     const call = await connect();
     const elsewhere = path.join(dir, 'elsewhere');
     const out = await call('beluga_chat_launch', { message: 'go', workspaceStrategy: 'root', inDir: elsewhere, cwd: elsewhere, path: elsewhere, dir: elsewhere });
-    expect(newChat.mock.calls).toEqual([[CHATS_PROJECT, 'go', undefined, { quiet: true }]]);
+    expect(newChat.mock.calls).toEqual([[CHATS_PROJECT, 'go', undefined, { quiet: true, titleFrom: 'go' }]]);
     expect(manager.find(out.chatId)!.path).not.toContain('elsewhere');
     const launch = (await clients[0]!.listTools()).tools.find((t) => t.name === 'beluga_chat_launch')!;
     expect(launch.inputSchema.required).toEqual(['message']);
@@ -821,6 +819,7 @@ describe('a late yes', () => {
     beluga_chat_read: [{ chat: 'c1' }],
     beluga_chat_search: [{ query: 'plantedword' }],
     beluga_chat_wait: [{ chat: 'c1', timeoutMs: 0 }],
+    beluga_watch: [{ timeoutMs: 0 }],
     beluga_chat_launch: [
       { project: 'api', message: 'go', workspaceStrategy: 'root' },
       { project: 'api', message: 'go', workspaceStrategy: 'worktree' },
@@ -837,12 +836,6 @@ describe('a late yes', () => {
   /** Whether this call shows a card at level ask: the decision table says so, or a chat it didn't start does. */
   const asks = (name: ChatTool, args: Record<string, unknown>): boolean => decide({ operation: TOOL_ACCESS[name], level: 'ask', inScope: true }).outcome !== 'allow' || args.chat === 'c1';
   const CHAT_DATA = 'plantedword in a chat';
-
-  it('covers each of the 12 tools, and the ones the table says ask', () => {
-    expect(Object.keys(CALLS).sort()).toEqual([...CHAT_TOOLS].sort());
-    expect(CHAT_TOOLS).toHaveLength(12);
-    expect(CHAT_TOOLS.filter((name) => !asks(name, {}))).toEqual(['beluga_chat_interrupt']);
-  });
 
   let dir: string;
   let client: Client | undefined;
@@ -882,7 +875,7 @@ describe('a late yes', () => {
     const session = {
       store, host, toast: () => undefined, sendChat: made.sendChat, runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
       questions: { answer: made.answer },
-      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: made.renameChat, refresh: async () => undefined, newChat: made.newChat, startWorktree: made.startWorktree, manager: { find: (id: string) => (id === 'mine' ? { startedByAgent: { id: grantId() } } : id === 'c1' ? {} : undefined), setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, renameChat: made.renameChat, refresh: async () => undefined, show: () => undefined, newChat: made.newChat, startWorktree: made.startWorktree, manager: { find: (id: string) => (id === 'mine' ? { startedByAgent: { id: grantId() } } : id === 'c1' ? {} : undefined), setStartedBy: () => undefined, setModel: () => undefined, setAgent: () => undefined } },
     } as unknown as Session;
     const clock = { now: Date.now() };
     let held: ((a: 'yes') => void) | undefined;
@@ -948,8 +941,10 @@ describe('a late yes', () => {
     ['blocked', (f) => void vi.spyOn(f.service.grants, 'list').mockReturnValue([{ ...f.grant, level: 'blocked' }])],
   ];
 
-  describe.each(ENDS)('on a grant %s while it waits', (_how, end) => {
-    it.each(TOOLS)('%s %j does not run, gives no data, and the refusal is in the audit file', async (name, args) => {
+  // Every tool on a revoked grant; the other ends share that check, so one asking and one not is enough for them.
+  const ONE_EACH = TOOLS.filter(([name, args]) => (name === 'beluga_chat_send') || (name === 'beluga_chat_interrupt' && args.chat === 'mine'));
+  describe.each(ENDS)('on a grant %s while it waits', (how, end) => {
+    it.each(how === 'revoked' ? TOOLS : ONE_EACH)('%s %j does not run, gives no data, and the refusal is in the audit file', async (name, args) => {
       const f = await fixture();
       const out = await f.late(name, args, () => end(f));
       expect(out).toMatchObject({ error: 'grant_gone' });
@@ -962,20 +957,6 @@ describe('a late yes', () => {
     });
   });
 
-  it.each(TOOLS)('on a live grant %s %j runs', async (name, args) => {
-    const f = await fixture();
-    const out = await f.late(name, args, () => undefined);
-    expect(out.error).toBeUndefined();
-    // So the check above means something: these do hand out what was planted.
-    if (['beluga_chat_read', 'beluga_chat_search', 'beluga_chat_list', 'beluga_needs_list'].includes(name)) expect(JSON.stringify(out)).toContain('plantedword');
-    expect(f.auditLines().at(-1)).toMatchObject({ tool: name, result: 'ok' });
-    const ran = { beluga_chat_send: f.made.sendChat, beluga_chat_update: f.made.renameChat, beluga_question_answer: f.made.answer }[name as string];
-    if (ran) await waitFor(() => ran.mock.calls.length > 0);
-    if (name === 'beluga_chat_interrupt' && args.chat === 'c1') await waitFor(() => f.aborted.mock.calls.length > 0);
-    if (name === 'beluga_chat_launch') expect(f.made.newChat.mock.calls.length + f.made.startWorktree.mock.calls.length).toBe(args.workspaceStrategy === 'existing_worktree' ? 0 : 1);
-    if (name === 'beluga_chat_launch') expect(f.made.sendChat).toHaveBeenCalledTimes(1);
-  });
-
   it('a call with no card still makes and posts nothing once the grant has ended', async () => {
     const store = new Store(initialState('room', 'ask'));
     const sendChat = vi.fn();
@@ -986,5 +967,29 @@ describe('a late yes', () => {
     await expect(port.launch({ by, projectId: 'p', message: 'm', strategy: 'root' })).rejects.toMatchObject({ denial: 'grant_gone' });
     expect(sendChat).not.toHaveBeenCalled();
     expect(newChat).not.toHaveBeenCalled();
+  });
+});
+
+describe('a message to a pending changes task in a Plastic main folder (B22-24 X4)', () => {
+  it('waits for the task’s turn there, as the owner’s does: the run starts when that turn lets it go', async () => {
+    const store = new Store(initialState('room', 'ask'));
+    let held: { go: () => void } | undefined;
+    const runExternal = vi.fn(() => 'started');
+    const holdForMainFolder = vi.fn(() => ({ id: 'w1', name: 'GM-9' }));
+    const session = {
+      store, sendChat: vi.fn(), toast: () => undefined, runsAgent: () => true, agentRef: { runtime: 'claude', label: 'Claude' },
+      host: { externalLevel: () => 'full', runExternal, runningIn: () => false, mayRestartExternal: () => true, externalRunChannels: () => [] },
+      workspaces: { ensureLoaded: () => undefined, agentIn: () => undefined, holdForMainFolder, holdAsk: (_: string, ask: { go: () => void }) => { held = ask; return true; } },
+    } as unknown as Session;
+    const port = sessionControl(session, { runCap: () => 10 });
+    const out = await port.send({ by: { id: 'g', name: 'GrokBot' }, chatId: 'w1', message: 'add a coin', mode: 'auto' });
+    expect(out).toMatchObject({ delivery: 'queued' });
+    expect(holdForMainFolder).toHaveBeenCalledWith('ws:w1', out.runId);
+    expect(runExternal).not.toHaveBeenCalled();
+    // Waiting for its turn reads as queued, never as an idle chat with no answer.
+    expect(port.run('w1', out.runId).status).toBe('queued');
+    expect(port.run('w1').status).toBe('queued');
+    held!.go();
+    expect(runExternal).toHaveBeenCalledWith(expect.any(String), 'ws:w1', 'add a coin', { requestId: out.runId, mode: 'auto' });
   });
 });

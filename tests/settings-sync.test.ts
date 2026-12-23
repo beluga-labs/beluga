@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -114,6 +114,19 @@ function exchange(from: Device, to: Device): void {
   from.sync.merge(peerOf(to), answer, holderFrom);
 }
 
+it('a setting a newer Beluga just learned does not win over your choice on another device', () => {
+  const mac = device('aaaa000000000001', 'MacBook', 'app');
+  const box = device('bbbb000000000002', 'build-box', 'computer');
+  mac.set({ nameChats: false });
+  // The box updates later: its ledger was written before the setting was there.
+  const ledger = JSON.parse(readFileSync(box.file, 'utf8')) as { base: Record<string, string> };
+  delete ledger.base.nameChats;
+  writeFileSync(box.file, JSON.stringify(ledger));
+  box.restart();
+  exchange(box, mac);
+  expect([mac.prefs.nameChats, box.prefs.nameChats]).toEqual([false, false]);
+});
+
 describe('which settings sync', () => {
   it('every setting is either yours (syncs) or the computer’s own (never syncs)', () => {
     const all = Object.keys(Settings.shape).sort();
@@ -164,14 +177,16 @@ describe('a change follows you', () => {
     const mini = device('cccc000000000003', 'mini', 'computer');
     exchange(mac, box);
     exchange(mac, mini);
-    box.set({ notify: { ...box.prefs.notify, done: false }, runOn: 'best' });
+    box.set({ notify: { ...box.prefs.notify, done: false }, effort: 'low', runOn: 'best' });
     // The computer dials its app.
     exchange(box, mac);
-    expect(mac.prefs.runOn).toBe('best');
+    expect(mac.prefs.effort).toBe('low');
+    // Where new work starts stays each device's own (BLG-1426).
+    expect(mac.prefs.runOn).not.toBe('best');
     expect(mac.prefs.notify.done).toBe(false);
     // The app passes it on to its other computers.
     exchange(mac, mini);
-    expect(mini.prefs.runOn).toBe('best');
+    expect(mini.prefs.effort).toBe('low');
     expect(mini.prefs.notify.done).toBe(false);
   });
 

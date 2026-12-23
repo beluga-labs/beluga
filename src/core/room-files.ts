@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { type BodyInput, type BodyOf, CHUNK_BYTES, type FsEntry, MAX_FILE_BYTES } from '../protocol.js';
@@ -17,6 +18,8 @@ export interface RoomFilesDeps {
   readonly toast: (text: string, level?: 'info' | 'success' | 'warn' | 'error') => void;
   readonly system: (text: string, level?: 'info' | 'warn' | 'error') => void;
   readonly requestTimeoutMs?: number;
+  /** Someone took a piece of one of your files (progress on your side of a big transfer, BLG-1294). */
+  readonly served?: (from: string, share: string, path: string, upTo: number, total: number) => void;
   readonly downloadDir?: string;
 }
 
@@ -219,9 +222,10 @@ export class RoomFiles {
     // A picture, PDF or video shown is watched like a text file read (fs_read): written again, it's read again.
     if (body.offset === 0) this.deps.shares.watchFile(body.share, body.path);
     try {
-      const { data, total } = await this.deps.shares.readChunk(body.share, body.path, body.offset, CHUNK_BYTES, from === this.selfId);
+      const { data, total } = await this.deps.shares.readChunk(body.share, body.path, body.offset, body.length ?? CHUNK_BYTES, from === this.selfId);
       if (body.offset === 0 && from !== this.selfId) this.system(`${peerName(this.store.getState(), from)} is downloading ${body.share}/${body.path}`);
-      this.send({ kind: 'fs_chunk', reqId: body.reqId, ok: true, data: data.toString('base64'), offset: body.offset, total }, { to: from });
+      this.send({ kind: 'fs_chunk', reqId: body.reqId, ok: true, data: data.toString('base64'), offset: body.offset, total, sha: createHash('sha256').update(data).digest('hex') }, { to: from });
+      if (from !== this.selfId) this.deps.served?.(from, body.share, body.path, body.offset + data.length, total);
     } catch (err) {
       this.send({ kind: 'fs_chunk', reqId: body.reqId, ok: false, error: errorText(err) }, { to: from });
     }

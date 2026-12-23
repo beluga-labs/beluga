@@ -27,18 +27,4 @@ describe('a look one at a time', () => {
     look();
     expect(asked).toBe(3);
   });
-
-  it('a beat that didn’t ask (the window can’t be seen) doesn’t hold the next one', () => {
-    let shown = false;
-    let asked = 0;
-    const look = oneAtATime(() => {
-      if (!shown) return;
-      asked += 1;
-      return new Promise(() => undefined);
-    });
-    look();
-    shown = true;
-    look();
-    expect(asked).toBe(1);
-  });
 });

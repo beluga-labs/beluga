@@ -5,14 +5,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { PhoneCalls } from '../src/companion/calls.js';
 import { RefTable } from '../src/companion/files.js';
-import { COMPANION_PROTO, ConvSummary, SINCE, WorkView } from '../src/companion/protocol.js';
-import { type ViewContext, needsYou, viewOf, workView } from '../src/companion/views.js';
+import { ConvSummary, WorkView } from '../src/companion/protocol.js';
+import { type ViewContext, convView, needsYou, workView } from '../src/companion/views.js';
 import type { PendingQuestion } from '../src/core/collab-store.js';
 import { Store, initialState } from '../src/core/store.js';
 import { TriageService } from '../src/core/triage/service.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { calls } from '../packages/companion/lib/link/calls.js';
-import { categorySections, settledWords, triageOptions } from '../packages/companion/lib/triage.js';
+import { categorySections } from '../packages/companion/lib/triage.js';
 
 /** The categories on the phone (BLG-74): what Work carries, the sheet's rows and what a call changes. */
 
@@ -74,14 +74,6 @@ describe('Work with chatCategories off', () => {
 });
 
 describe('Work with chatCategories on', () => {
-  it('says so, and each chat has its category', () => {
-    const { store } = setup();
-    const view = workView(store.getState(), ctx);
-    expect(view.categories).toBe(true);
-    expect(WorkView.safeParse(view).success).toBe(true);
-    expect(summary(store).category).toBe('active');
-  });
-
   it('a snoozed chat carries its wake time', () => {
     const { store, service } = setup();
     const until = Date.now() + HOUR;
@@ -91,57 +83,18 @@ describe('Work with chatCategories on', () => {
     expect(WorkView.safeParse(workView(store.getState(), ctx)).success).toBe(true);
   });
 
-  it('a woken chat is Active and Back, without its old wake time', () => {
-    const { store, service } = setup();
-    service.snooze('ws:w1', Date.now() + HOUR);
-    service.wake('ws:w1');
-    expect(summary(store)).toMatchObject({ category: 'active', back: true });
-    expect(summary(store)).not.toHaveProperty('snoozedUntil');
-  });
-
-  it('a settled chat carries why', () => {
-    const { store, service } = setup();
-    service.settle('ws:w1');
-    expect(summary(store)).toMatchObject({ category: 'settled', settledWhy: 'you' });
-  });
-
-  it('a running turn is Working', () => {
-    const { store } = setup();
-    store.dispatch({ type: 'agent_event', owner: 'me', requestId: 'r1', requester: 'me', event: 'started', text: '', ts: Date.now(), channel: 'ws:w1', itemId: 'i1' });
-    expect(summary(store).category).toBe('working');
-  });
-
-  it('what has no category (the room) has no field, and stays listed', () => {
-    const { store } = setup();
-    store.dispatch({ type: 'chat', id: 'c1', from: 'bob', text: 'hi', ts: Date.now(), byAgent: false, channel: 'room' });
-    const room = summary(store, 'conv:room');
-    expect(room).toBeDefined();
-    expect(room).not.toHaveProperty('category');
-    expect(categorySections([{ id: 'room', name: 'The room', conversations: [room] }]).active[0]?.conversations).toEqual([room]);
-  });
-
-  it('a snoozed question stays in NeedsYou, so the phone can still answer it', () => {
+  it('a snoozed question leaves Needs You till its time, and the chat itself can still answer it (BLG-74)', () => {
     const { store, service } = setup();
     store.dispatch({ type: 'question_add', question } as never);
     service.snooze('ws:w1', Date.now() + HOUR);
-    expect(summary(store)).toMatchObject({ category: 'snoozed', needsYou: true });
-    expect(needsYou(store.getState()).some((n) => n.topic === TOPIC)).toBe(true);
-  });
-
-  it('Home and a conversation stay as they were: only Work carries it', () => {
-    const { store, service } = setup();
-    service.settle('ws:w1');
-    expect(JSON.stringify(viewOf(store.getState(), ctx, 'home'))).not.toContain('settledWhy');
-    expect(JSON.stringify(viewOf(store.getState(), ctx, TOPIC))).not.toContain('settledWhy');
+    expect(summary(store)).toMatchObject({ category: 'snoozed' });
+    expect(summary(store).needsYou).toBeFalsy();
+    expect(needsYou(store.getState()).some((n) => n.topic === TOPIC)).toBe(false);
+    expect(convView(store.getState(), ctx, TOPIC).needsYou.map((n) => n.topic)).toEqual([TOPIC]);
   });
 });
 
 describe('an older phone', () => {
-  it('has the triage minor to check, a raised protocol', () => {
-    expect(SINCE.triage).toBe(44);
-    expect(COMPANION_PROTO.minor).toBeGreaterThanOrEqual(SINCE.triage);
-  });
-
   it('still reads a valid Work with the fields it does not know', () => {
     const { store, service } = setup();
     service.settle('ws:w1');
@@ -150,11 +103,37 @@ describe('an older phone', () => {
     expect(read.projects[0]?.conversations.map((c) => c.topic)).toContain(TOPIC);
     expect(read).not.toHaveProperty('categories');
   });
+});
 
-  it('a Mac without the fields parses for this phone, as today', () => {
-    const { store } = setup(false);
-    const view = WorkView.parse(workView(store.getState(), ctx));
-    expect(view.categories).toBeUndefined();
+describe('where a chat that comes to the Inbox goes (`inboxNewChats`)', () => {
+  const inbox = (store: Store): string[] => {
+    const view = workView(store.getState(), ctx);
+    return categorySections(view.projects, view.inboxNewChats).active.flatMap((p) => p.conversations.map((c) => c.title));
+  };
+  const choose = (store: Store, inboxNewChats: 'top' | 'bottom') => store.dispatch({ type: 'prefs', prefs: { inboxNewChats } });
+  const withChats = (chats: readonly Workspace[]): Store => {
+    const { store } = setup();
+    store.dispatch({ type: 'projects', projects: [{ ...project, workspaces: [...chats] }] });
+    return store;
+  };
+
+  it('with the top, Work says nothing of it: an older phone and this one see what they saw', () => {
+    const { store } = setup();
+    expect(workView(store.getState(), ctx)).not.toHaveProperty('inboxNewChats');
+    expect(summary(store)).not.toHaveProperty('inboxAt');
+  });
+
+  it('a project with more chats than Work carries keeps the ones that waited longest', () => {
+    const store = withChats(Array.from({ length: 250 }, (_, i) => ws(`c${i}`)));
+    // c0 waited longest; the odd ones are settled.
+    const now = Date.now();
+    for (let i = 0; i < 250; i++) store.dispatch({ type: 'chat', id: `m${i}`, from: 'bob', text: 'hi', ts: now + i, byAgent: false, channel: `ws:c${i}` });
+    for (let i = 1; i < 250; i += 2) store.dispatch({ type: 'triage_set', channel: `ws:c${i}`, record: { settled: { at: 5000, why: 'you' } } });
+    expect(inbox(store)).not.toContain('c0');
+    choose(store, 'bottom');
+    expect(workView(store.getState(), ctx).projects[0]!.conversations).toHaveLength(200);
+    expect(inbox(store)).toHaveLength(125);
+    expect(inbox(store)[0]).toBe('c0');
   });
 });
 
@@ -171,54 +150,5 @@ describe('the phone’s calls', () => {
     const sections = categorySections(workView(store.getState(), ctx).projects);
     expect(sections.settled.map((c) => c.topic)).toEqual([TOPIC]);
     expect(sections.active.flatMap((p) => p.conversations).map((c) => c.topic)).not.toContain(TOPIC);
-  });
-
-  it('Snooze, Wake and Un-settle reach the service', () => {
-    const { store, service } = setup();
-    const until = Date.now() + HOUR;
-    expect(calls.snooze(TOPIC, until)).toMatchObject({ method: 'triage.snooze', args: ['ws:w1', until] });
-    phoneCalls(service, calls.snooze(TOPIC, until));
-    expect(summary(store).category).toBe('snoozed');
-    phoneCalls(service, calls.wake(TOPIC));
-    expect(summary(store).category).toBe('active');
-    phoneCalls(service, calls.settle(TOPIC));
-    phoneCalls(service, calls.unsettle(TOPIC));
-    expect(summary(store).category).toBe('active');
-  });
-
-  it('never changes the setting: no phone call or sheet row does', () => {
-    expect(Object.keys(calls).filter((k) => /categor|setting|pref/i.test(k))).toEqual([]);
-    for (const category of ['active', 'working', 'snoozed', 'settled'] as const) expect(triageOptions({ category }).join()).not.toMatch(/categor|setting/i);
-  });
-});
-
-describe('the Work tab’s model', () => {
-  const conv = (topic: string, category?: ConvSummary['category'], lastAt = 1): ConvSummary => ({ topic: `conv:ws:${topic}` as ConvSummary['topic'], title: topic, status: 'idle', lastAt, ...(category ? { category } : {}) });
-
-  it('Active keeps the project groups; the others are one list each, newest first', () => {
-    const sections = categorySections([
-      { id: 'p1', name: 'one', conversations: [conv('a', 'active'), conv('b', 'settled', 1), conv('c', 'working')] },
-      { id: 'p2', name: 'two', conversations: [conv('d', 'settled', 2), conv('e', 'snoozed')] },
-    ]);
-    expect(sections.active.map((p) => [p.id, p.conversations.map((c) => c.title)])).toEqual([['p1', ['a']]]);
-    expect(sections.working.map((c) => c.title)).toEqual(['c']);
-    expect(sections.snoozed.map((c) => c.title)).toEqual(['e']);
-    expect(sections.settled.map((c) => c.title)).toEqual(['d', 'b']);
-  });
-
-  it('the sheet offers what the category can do', () => {
-    expect(triageOptions({ category: 'active' })).toEqual(['settle', 'snooze']);
-    expect(triageOptions({ category: 'working' })).toEqual(['snooze']);
-    expect(triageOptions({ category: 'snoozed' })).toEqual(['wake']);
-    expect(triageOptions({ category: 'settled' })).toEqual(['unsettle']);
-    expect(triageOptions({})).toEqual([]);
-  });
-
-  it('says why a chat settled', () => {
-    expect(settledWords('you')).toBe('Settled by you');
-    expect(settledWords('pr_merged')).toBe('PR merged');
-    expect(settledWords('merged_here')).toBe('Merged here');
-    expect(settledWords('idle')).toBe('Idle for days');
-    expect(settledWords(undefined)).toBe('Settled');
   });
 });

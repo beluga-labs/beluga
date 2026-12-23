@@ -4,10 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { canClone } from '../src/workspaces/clone-tree.js';
-import { folderSize, ownSize } from '../src/workspaces/disk.js';
 import { addInstantWorktree } from '../src/workspaces/instant-worktree.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
-import { sameLockfiles } from '../src/workspaces/scripts.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 
 /**
@@ -58,6 +56,12 @@ beforeEach(async () => {
   // A Python venv runs (and installs into) the folder it was made in: it's made again, never copied.
   write('.venv/pyvenv.cfg', 'home = /usr/bin\n');
   write('.venv/bin/pip', `#!${root}/.venv/bin/python3\n`);
+  // Other tools' worktrees, kept out of git (Claude Code's sub-agents, another tool's .worktrees): other checkouts, never copied.
+  for (const rel of ['.claude/worktrees/agent-1', '.worktrees/feature']) {
+    write(`${rel}/.git`, `gitdir: ${root}/.git/worktrees/${path.basename(rel)}\n`);
+    write(`${rel}/node_modules/big.js`, 'x\n');
+  }
+  writeFileSync(path.join(root, '.git', 'info', 'exclude'), '.claude/worktrees/\n.worktrees/\n');
   await new Promise((r) => setTimeout(r, 1100));
   git(root, 'status', '--porcelain');
   const store = new WorkspaceStore(path.join(base, 'home'));
@@ -87,6 +91,8 @@ describe.skipIf(!clones)('instant copies', () => {
     expect(existsSync(path.join(ws.path, 'Logs'))).toBe(false);
     expect(existsSync(path.join(ws.path, 'build'))).toBe(false);
     expect(existsSync(path.join(ws.path, '.venv'))).toBe(false);
+    expect(existsSync(path.join(ws.path, '.claude', 'worktrees', 'agent-1'))).toBe(false);
+    expect(existsSync(path.join(ws.path, '.worktrees', 'feature'))).toBe(false);
     expect(readFileSync(path.join(ws.path, 'Assets', 'Player.cs'), 'utf8')).toBe('class Player {}\n');
     expect(existsSync(path.join(ws.path, 'Assets', 'Untracked.cs'))).toBe(false);
     expect(git(ws.path, 'status', '--porcelain')).toBe('');
@@ -118,20 +124,6 @@ describe.skipIf(!clones)('instant copies', () => {
     expect(files(ws.path)).toContain('./Library/keep.txt');
     expect(files(ws.path)).toContain('./.env');
     expect(existsSync(path.join(ws.path, 'Library', 'ArtifactDB'))).toBe(false);
-  });
-
-  it('counts only its own space: next to nothing at first, then what is written in it (BLG-1058)', async () => {
-    mgr.setCopy(project().id, 'cached');
-    write('Library/Big.bin', Buffer.alloc(4 * 1024 * 1024, 7) as unknown as string);
-    const ws = await mgr.createWorktree(project().id, 'measured', 'main');
-    expect(ws.copy).toBe('cached');
-    expect(ws.copiedAt).toBeGreaterThan(0);
-    const whole = (await folderSize(ws.path))!;
-    const own = (await ownSize(ws.path, ws.copiedAt!))!;
-    expect(whole).toBeGreaterThan(4 * 1024 * 1024);
-    expect(own).toBeLessThan(256 * 1024);
-    writeFileSync(path.join(ws.path, 'Library', 'New.bin'), Buffer.alloc(2 * 1024 * 1024, 1));
-    expect((await ownSize(ws.path, ws.copiedAt!))!).toBeGreaterThanOrEqual(2 * 1024 * 1024);
   });
 
   it('starts from its base when the main folder is on something else', async () => {
@@ -247,17 +239,3 @@ describe('copy choice', () => {
   });
 });
 
-describe('sameLockfiles', () => {
-  it('says whether an instant copy needs its setup run', () => {
-    const a = path.join(base, 'a');
-    const b = path.join(base, 'b');
-    for (const d of [a, b]) mkdirSync(path.join(d, 'packages', 'web'), { recursive: true });
-    writeFileSync(path.join(a, 'package-lock.json'), '1');
-    writeFileSync(path.join(b, 'package-lock.json'), '1');
-    writeFileSync(path.join(a, 'packages', 'web', 'yarn.lock'), 'x');
-    writeFileSync(path.join(b, 'packages', 'web', 'yarn.lock'), 'x');
-    expect(sameLockfiles(a, b)).toBe(true);
-    writeFileSync(path.join(b, 'packages', 'web', 'yarn.lock'), 'y');
-    expect(sameLockfiles(a, b)).toBe(false);
-  });
-});

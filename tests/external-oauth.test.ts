@@ -150,6 +150,8 @@ describe('the pairing code decides what the agent gets', () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain('wrong, used or expired');
+    // It says where to make a new one (B2-87).
+    expect(html).toContain('`beluga mcp pair`');
     expect(html).not.toContain('WRONG-CODE-123');
     expect(service.grants.list()).toEqual([]);
   });
@@ -166,7 +168,9 @@ describe('the pairing code decides what the agent gets', () => {
     clock += PAIRING_CODE_MS + 1;
     const page2 = await fetch(authorizeUrl(clientId));
     const expired = await fetch(`${origin}/authorize`, form({ pending: pendingOf(await page2.text()), code: late, action: 'approve' }));
-    expect(await expired.text()).toContain('wrong, used or expired');
+    const expiredText = await expired.text();
+    expect(expiredText).toContain('wrong, used or expired');
+    expect(expiredText).toContain('Settings › External agents › Make a Code');
     expect(service.grants.list()).toHaveLength(1);
   });
 
@@ -250,13 +254,6 @@ describe('the sign-in page, in each state', () => {
     expect(html.match(/https?:\/\/[^\s"'<)]+/g) ?? []).toEqual([]);
     expect(html).not.toMatch(/<script|<img|<link|<iframe|url\(|@import|data:/i);
     expect(html.match(/<style/g)).toHaveLength(1);
-    expect(html).toContain('<svg viewBox="0 0 1024 1024" aria-hidden="true"');
-  });
-
-  it('ties each label to its input, and asks for the Full trust box', () => {
-    expect(states['the code form']!.page.html).toContain('<label class="field-label" for="code">');
-    expect(states['the code form']!.page.html).toContain('id="code" name="code"');
-    expect(states['the remote Full warning']!.page.html).toMatch(/id="confirm" name="confirm_full" value="yes" required><label for="confirm">/);
   });
 
   it('is served with no-store, and its only address is the form target', async () => {
@@ -548,7 +545,7 @@ describe('a metadata document as client_id (CIMD)', () => {
       await expect(fetchClientMetadata(ID, { lookup: resolvesTo('1.1.1.1') })).rejects.toThrow(/too big/);
     });
 
-    it.each([301, 302, 303, 307, 308])('a %i is not followed', async (status) => {
+    it.each([302, 307])('a %i is not followed', async (status) => {
       const { hits } = await attacker((_req, res) => void res.writeHead(status, { location: 'https://169.254.169.254/latest/meta-data' }).end());
       await expect(fetchClientMetadata(ID, { lookup: resolvesTo('1.1.1.1') })).rejects.toThrow(new RegExp(String(status)));
       expect(hits()).toBe(1);

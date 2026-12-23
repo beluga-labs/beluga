@@ -1,12 +1,14 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { Review } from '@beluga/workspaces/git.js';
 import { parseDiff } from '@beluga/shared/diff-lines.js';
-import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { extraWhy } from '@beluga/shared/copy-choice.js';
+import { findWorkspace, nameAmongWorktrees } from '@beluga/ui/workspace-models.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsContext, ActionsDropdown } from '../../components/SpecMenu.js';
-import { Button, Empty, IconButton, Segmented, Tip, cx } from '../../components/ui.js';
+import { Button, Empty, IconButton, Segmented, Tip, cx, greyed } from '../../components/ui.js';
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga } from '../../lib/beluga.js';
+import { useOwnerReadWhy } from '../../factory/item/use-factory-item.js';
 import { useMyAgentName } from '../../lib/agent-words.js';
 import { focusFor, openFocus, showPanelTab, forgetChangeAsk, peekChangeAsk, usePanelRuntime } from '../../lib/panel.js';
 import { dirOf, groupByFolder, shownOrder } from '../../lib/changes-model.js';
@@ -47,26 +49,35 @@ function useChanges(wsId: string): { data: Review | undefined; loading: boolean;
   const review = useApp((st) => st.review);
   const status = useApp((st) => {
     const ws = findWorkspace(st.projects, wsId);
-    return ws?.status ? `${ws.status.changed}:${ws.status.ahead}:${ws.status.behind}` : '';
+    // A pending changes task's files are read after its turn's card is done (B22-48): reload when they are, even if the count stays.
+    const own = ws?.plasticTask?.pendingMode ? JSON.stringify(ws.plasticTask.pendingMode.laid) : '';
+    // A Plastic server that answers again reloads the list, even with the same counts (B22-50).
+    return ws?.status ? `${ws.status.changed}:${ws.status.ahead}:${ws.status.behind}:${own}:${ws.status.offline ?? ''}` : '';
   });
   const turn = useLastTurn(wsId);
+  const notYours = useOwnerReadWhy('workspaces.review', wsId);
   const reload = (): void => void api.workspaces.review(wsId);
-  useEffect(reload, [wsId, status, turn]);
+  useEffect(() => {
+    if (!notYours) reload();
+  }, [wsId, status, turn, notYours]);
   const last = useRef<Review | undefined>(undefined);
   const mine = review?.workspaceId === wsId ? review : undefined;
   if (mine?.data) last.current = mine.data;
-  return { data: mine?.data ?? last.current, loading: !!mine?.loading, error: mine?.error, reload };
+  return { data: mine?.data ?? last.current, loading: !!mine?.loading, error: notYours ?? mine?.error, reload };
 }
 
-function Summary({ data, loading, grouped, onReload }: { data: Review; loading: boolean; grouped: boolean; onReload: () => void }) {
-  const totals = data.files.reduce((t, f) => ({ add: t.add + f.added, del: t.del + f.removed }), { add: 0, del: 0 });
+function Summary({ data, loading, grouped, plastic, onReload }: { data: Review; loading: boolean; grouped: boolean; plastic: boolean; onReload: () => void }) {
+  // Files that came along and are still as they came aren't its work (B22-13): counted apart, not in its numbers.
+  const own = data.files.filter((f) => f.carried !== 'local');
+  const came = data.files.length - own.length;
+  const totals = own.reduce((t, f) => ({ add: t.add + f.added, del: t.del + f.removed }), { add: 0, del: 0 });
   const commitItems = useCommitItems();
   const [showCommits, setShowCommits] = useState(false);
   return (
     <div className={s.summary}>
       <div className={s.summaryRow}>
         <span className={s.summaryTitle}>
-          {data.files.length} file{data.files.length === 1 ? '' : 's'} changed
+          {own.length} file{own.length === 1 ? '' : 's'} changed{came ? ` · ${came} came along` : ''}
         </span>
         <span className={d.add}>+{totals.add}</span>
         <span className={d.del}>−{totals.del}</span>
@@ -81,10 +92,11 @@ function Summary({ data, loading, grouped, onReload }: { data: Review; loading: 
         {data.commits.length ? (
           <button type="button" className={s.disclose} aria-expanded={showCommits} onClick={() => setShowCommits(!showCommits)}>
             <Icon name={showCommits ? 'chevronDown' : 'chevronRight'} size={9} />
-            {data.commits.length} commit{data.commits.length === 1 ? '' : 's'} ahead
+            {data.commits.length} {plastic ? 'changeset' : 'commit'}{data.commits.length === 1 ? '' : 's'} ahead
           </button>
         ) : null}
       </div>
+      {data.note ? <div className={s.dim}>{data.note}</div> : null}
       {showCommits ? (
         <div className={s.commits}>
           {data.commits.slice(0, 20).map((c) => (
@@ -115,6 +127,10 @@ function Actions({ wsId }: { wsId: string }) {
   const opening = useWsBusy(wsId);
   const ws = useApp((st) => findWorkspace(st.projects, wsId));
   const pr = useApp((st) => st.prs[wsId]);
+  // A project kept on Plastic has no pull requests: Create PR stays, greyed, and says why. Its branch control merges or asks for a Plastic review.
+  const noPr = useApp((st) => extraWhy(ws && st.projects.find((x) => x.id === ws.projectId), 'pr'));
+  // Its chat works in others too: Commit says which one it is for.
+  const among = useApp((st) => ws && nameAmongWorktrees(st.projects, ws));
   if (!ws) return null;
   const changed = ws.status?.changed ?? 0;
   const ahead = ws.status?.ahead ?? 0;
@@ -123,17 +139,24 @@ function Actions({ wsId }: { wsId: string }) {
   const quick = (draft = false): void => void whileBusy(wsId, async () => showGitTrouble(wsId, await api.workbench.quickPr(wsId, draft ? { draft: true } : {}), draft ? 'pr_draft' : 'pr'));
   return (
     <div className={s.actions}>
-      {worktree && changed ? (
-        <Tip label={`Commit ${changed} changed file${changed === 1 ? '' : 's'}`} keys={shortcutKeys('ws-commit')}>
+      {/* A pending changes task checks nothing in from its own folder: its branch control has Check In… from the main folder. */}
+      {worktree && changed && !ws.plasticTask?.pendingMode ? (
+        <Tip label={`${ws.plasticTask ? 'Check in' : 'Commit'} ${changed} changed file${changed === 1 ? '' : 's'}${among ? ` in ${among}` : ''}`} keys={shortcutKeys('ws-commit')}>
           <Button size="small" variant="primary" icon="check" onClick={() => run('commit')}>
-            Commit
+            {ws.plasticTask ? 'Check In' : 'Commit'}
           </Button>
         </Tip>
       ) : null}
-      {worktree && pr ? (
+      {ws.plasticTask ? null : worktree && pr ? (
         <Tip label="Open it, fix checks, or update it" keys={shortcutKeys('ws-pr')}>
           <Button size="small" icon="pr" onClick={() => run('pr')}>
             {`PR #${pr.number}`}
+          </Button>
+        </Tip>
+      ) : worktree && noPr && (ahead || changed) ? (
+        <Tip label={noPr}>
+          <Button size="small" icon="pr" className={greyed} aria-disabled aria-label={`Create PR: ${noPr}`}>
+            Create PR
           </Button>
         </Tip>
       ) : worktree && (ahead || changed) ? (
@@ -196,7 +219,7 @@ function FileDiff({ wsId, path, onClose }: { wsId: string; path: string; onClose
   const { client } = useBeluga();
   const prefs = usePrefs();
   const review = useApp((st) => st.review);
-  const at = useChangeLocation(path);
+  const at = useChangeLocation(path, wsId);
   const file = review?.data?.files[review.selected];
   const current = file?.path === path ? review?.diff : undefined;
   // Keep showing the last diff of this file while it reloads.
@@ -265,6 +288,7 @@ function FileDiff({ wsId, path, onClose }: { wsId: string; path: string; onClose
 const openFiles = new Map<string, string>();
 
 export function ChangesTab({ wsId }: { wsId: string }) {
+  const plastic = useApp((st) => !!findWorkspace(st.projects, wsId)?.plasticTask);
   const api = useApi();
   const { client } = useBeluga();
   const prefs = usePrefs();
@@ -316,7 +340,7 @@ export function ChangesTab({ wsId }: { wsId: string }) {
   // Changed files shown as themselves: the one under the pointer, and the next one after a pick, are read ahead (BLG-791).
   const asFiles = prefs.changeLook === 'file';
   const ahead = (path: string | undefined): void => {
-    const where = asFiles && path ? changeLocation(client.store.getState(), path) : undefined;
+    const where = asFiles && path ? changeLocation(client.store.getState(), path, wsId) : undefined;
     if (where) readAhead(api, where);
   };
   const show = (i: number): void => {
@@ -387,13 +411,14 @@ export function ChangesTab({ wsId }: { wsId: string }) {
           {...aheadOnHover(api, () => {
             // Shown as its diff: the diff is worked out ahead instead (BLG-853).
             if (!asFiles && !onlyAsFile(f.path) && !on) readDiffAhead(api, wsId, f.path, i, data);
-            return asFiles && canShowFile(f) ? changeLocation(client.store.getState(), f.path) : undefined;
+            return asFiles && canShowFile(f) ? changeLocation(client.store.getState(), f.path, wsId) : undefined;
           })}
           onClick={() => show(i)} onDoubleClick={() => (show(i), openFocus('diff', wsId))}>
           <span className={cx(d.letter, st.tone)}>{st.letter}</span>
           <span className={s.rowName}>
             {name}
             {dir ? <span className={s.rowDir}>{dir}</span> : null}
+            {f.carried ? <span className={s.rowDir}>{f.carried === 'local' ? 'came along' : 'came along, taken'}</span> : null}
           </span>
           <span className={s.rowCounts}>
             {f.added ? <span className={d.add}>+{f.added}</span> : null}
@@ -408,7 +433,7 @@ export function ChangesTab({ wsId }: { wsId: string }) {
   return (
     <div ref={split.ref} className={cx(s.stack, split.side && s.stackSide)}>
       <div className={s.top} style={split.listStyle}>
-        <Summary data={data} loading={loading} grouped={grouped} onReload={reload} />
+        <Summary data={data} loading={loading} grouped={grouped} plastic={plastic} onReload={reload} />
         <div ref={listRef} className={s.list} role="listbox" aria-label="Changed files" tabIndex={0} onKeyDown={onKey}>
           {grouped
             ? groups.map((g) => {

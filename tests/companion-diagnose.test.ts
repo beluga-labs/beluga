@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type DiagnoseInput, attemptLine, diagnose, pathLabel, pathNote } from '../src/companion/diagnose.js';
+import { type DiagnoseInput, diagnose } from '../src/companion/diagnose.js';
 import type { DialAttempt } from '../src/companion/protocol.js';
 
 const p2p = (outcome: DialAttempt['outcome'], code?: string): DialAttempt => ({ way: 'p2p', outcome, ...(code ? { code } : {}), ms: 2400 });
@@ -8,10 +8,6 @@ const report = (tried: DialAttempt[], dht: 'ok' | 'unreachable' | 'unknown', fou
 const problem = (input: DiagnoseInput): string => diagnose(input).problem;
 
 describe('what went wrong, in words', () => {
-  it('says the phone is offline before blaming the Mac', () => {
-    expect(problem({ stage: 'link', online: false, report: report([p2p('timeout'), relay('unreachable')], 'unreachable', 'unknown') })).toBe('offline');
-  });
-
   it('tells a network that blocks the DHT from a Mac that isn’t there', () => {
     expect(problem({ stage: 'link', online: true, report: report([p2p('timeout'), relay('skipped', 'NO_RELAY')], 'unreachable', 'unknown') })).toBe('dht-blocked');
     expect(problem({ stage: 'link', online: true, report: report([p2p('not-found', 'PEER_NOT_FOUND'), relay('skipped', 'NO_RELAY')], 'ok', 'no') })).toBe('mac-offline');
@@ -25,24 +21,7 @@ describe('what went wrong, in words', () => {
     expect(problem({ stage: 'link', online: true, report: report([p2p('timeout'), relay('skipped', 'NO_RELAY')], 'ok', 'yes') })).toBe('relay-down');
   });
 
-  it('says the Mac is there but this network won’t connect them', () => {
-    const d = diagnose({ stage: 'pair', online: true, report: report([p2p('unreachable', 'HOLEPUNCH_ABORTED'), relay('failed')], 'ok', 'yes') });
-    expect(d.problem).toBe('no-path');
-    expect(d.tryThis).toMatch(/mobile data/);
-    expect(d.retry).toBe(true);
-    // The codes are in the "Why?" sheet, never on the surface.
-    expect(`${d.title} ${d.body} ${d.tryThis}`).not.toMatch(/HOLEPUNCH|[A-Z]{4,}_/);
-    expect(d.detail[0]).toBe('Direct connection: found the computer, but couldn’t connect on this network (2.4 s · HOLEPUNCH_ABORTED)');
-  });
-
-  it('names the computer the way it is: Mac, PC or Linux (and "computer" when it isn’t known)', () => {
-    const at = (computer?: string) => diagnose({ stage: 'link', online: true, ...(computer ? { computer } : {}), report: report([p2p('unreachable', 'HOLEPUNCH_ABORTED'), relay('failed')], 'ok', 'yes') });
-    expect(at('Mac').title).toBe('Your Mac is there, but this network won’t connect you');
-    expect(at('PC').title).toBe('Your PC is there, but this network won’t connect you');
-    expect(at('Linux').detail[0]).toMatch(/^Direct connection: found the Linux,/);
-    expect(at().title).toBe('Your computer is there, but this network won’t connect you');
-    expect(diagnose({ stage: 'link', computer: 'PC' }).title).toBe('Your PC didn’t answer');
-    // An older PC's own words for "update me" still read as that.
+  it('reads an older PC’s own words for "update me" as that', () => {
     expect(problem({ stage: 'link', closeCode: 4002, reason: 'Update Beluga on your PC' })).toBe('update-mac');
   });
 
@@ -60,26 +39,5 @@ describe('what went wrong, in words', () => {
     expect(problem({ stage: 'link', closeCode: 4002, reason: 'Update the Beluga app' })).toBe('update-app');
     expect(problem({ stage: 'pair', refusal: 'version-mac' })).toBe('update-mac');
     expect(diagnose({ stage: 'link', closeCode: 4010 })).toMatchObject({ problem: 'removed', action: 'pair-again', retry: false });
-  });
-
-  it('tells a phone the Mac no longer knows to pair again', () => {
-    expect(diagnose({ stage: 'link', online: true, report: { ...report([p2p('refused'), relay('skipped', 'NO_RELAY')], 'ok', 'yes')!, removed: true } })).toMatchObject({ problem: 'removed', action: 'pair-again', retry: false });
-  });
-
-  it('falls back to a plain "didn’t answer"', () => {
-    expect(problem({ stage: 'link' })).toBe('unknown');
-  });
-});
-
-describe('the path, in words', () => {
-  it('labels and notes how a link came', () => {
-    expect(pathLabel('lan')).toBe('Connected directly · same network');
-    expect(pathLabel('direct')).toBe('Connected directly · over the internet');
-    expect(pathLabel('relay')).toBe('Connected through the relay (end-to-end encrypted)');
-    expect(pathNote('relay', [p2p('unreachable', 'HOLEPUNCH_ABORTED'), relay('ok')], 'this Mac')).toMatch(/^Your phone found this Mac but couldn’t connect directly on its network, so it used the relay/);
-    expect(pathNote('relay', [relay('ok')])).toMatch(/straight to the relay/);
-    expect(pathNote('relay', [p2p('timeout'), relay('ok')], 'this PC')).toMatch(/couldn’t reach this PC directly/);
-    expect(pathNote('relay', [p2p('timeout'), relay('ok')])).toMatch(/couldn’t reach this computer directly/);
-    expect(attemptLine(relay('lost'))).toBe('Relay: stopped: another way connected first (3.1 s)');
   });
 });

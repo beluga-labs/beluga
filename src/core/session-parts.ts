@@ -1,3 +1,4 @@
+import { TransferRegistry } from './transfer/registry.js';
 import { execFile } from 'node:child_process';
 import { removeSubscriptionHome, shareSignIns, subscriptionEnv } from '../agent/runtime/subscription-home.js';
 import { onSignIn } from '../agent/runtime/routing-env.js';
@@ -9,6 +10,9 @@ import { runtimeChoices } from '../shared/agent-runtimes.js';
 import type { SessionOptions, Session } from './session.js';
 import { appContextsOf } from '../mcp-apps/contexts.js';
 import { threadsOf } from './threads/launch.js';
+import { selfControlFor } from './chat-links/self-control.js';
+import { memberPolicyOf } from '../factory/host.js';
+import { needTriage } from './triage/launch.js';
 import type { ModelChoice } from './work-store.js';
 import { WorkspaceController } from './workspace-controller.js';
 import { Notifier } from './notify.js';
@@ -20,6 +24,7 @@ import { People } from './people.js';
 import { RoomFiles } from './room-files.js';
 import { AgentHost } from './agent-host.js';
 import { StepBook } from './step-book.js';
+import { CommandTimes } from './command-times.js';
 import { RemoteWork } from './remote-work.js';
 import { PeerRun } from './peer-run.js';
 import { ProjectInvites } from './project-invites.js';
@@ -27,7 +32,7 @@ import { GuestShell } from './guest-shell.js';
 import { SharedDiff } from './shared-diff.js';
 import { EnvVars } from './env-vars.js';
 import { LocalEndpoints } from './local-endpoints.js';
-import { LOCAL_RUNTIME, localModels, localWhy } from '../shared/local-endpoints.js';
+import { LOCAL_AGENTS, LOCAL_RUNTIME, localAgentModels, localModels, localWhy, namedLocal } from '../shared/local-endpoints.js';
 import { useViewEnv } from './views/sources.js';
 import { boardOf } from './board/registry.js';
 import { sentinelOf } from './sentinel/registry.js';
@@ -46,6 +51,7 @@ import { ATTACHMENT_SHARE, roomAttachmentsDir } from './attachments.js';
 import path from 'node:path';
 import { peerName } from './store.js';
 import { autopilotWaitMs } from './autopilot/wait.js';
+import { computerName } from './computer-name.js';
 
 /** Everything a session is made of, wired to each other and to the session. */
 export interface SessionParts {
@@ -80,7 +86,10 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
     runtimeChoices((id) => {
       if (id === (opts.runtime?.agent ?? 'claude')) return session.backend ? {} : undefined;
       if (id === LOCAL_RUNTIME) return opts.runtime?.runtimes('claude') && !localWhy(local.choices()) ? { models: localModels(local.choices()) } : undefined;
-      return opts.runtime?.runtimes(id) || opts.alsoRuntimes?.some((r) => r.id === id) ? {} : undefined;
+      if (!(opts.runtime?.runtimes(id) || opts.alsoRuntimes?.some((r) => r.id === id))) return undefined;
+      // Codex and OpenCode list the local endpoints' models too (BLG-1533), kept beside their own (withRuntimeStatus).
+      const locals = LOCAL_AGENTS.includes(id) ? localAgentModels(local.choices()) : [];
+      return locals.length ? { models: locals } : {};
     }, opts.runtime?.extra?.());
   // Listed again with what each runtime last said about itself (BLG-507: a local endpoint answering never wipes Codex's sign-in state and models).
   const local = new LocalEndpoints({ endpoints: () => env.endpoints(), onChange: () => (workbench ? workbench.runtimesChanged() : opts.store.dispatch({ type: 'runtimes', runtimes: listRuntimes() })) });
@@ -112,7 +121,14 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
   });
   // Database views find the project's connection string (its variables, its .env).
   useViewEnv({ database: (dir) => env.viewEnv(dir), commands: (dir) => env.envFor({ dir }) });
-    const notifier = new Notifier({ store: opts.store, desktop: (n) => opts.desktopNotify?.(n), toast: (text, level) => session.toast(text, level) });
+    const notifier = new Notifier({
+      store: opts.store,
+      desktop: (n) => opts.desktopNotify?.(n),
+      toast: (text, level) => session.toast(text, level),
+      // Work another device asked for rings there (BLG-1341), and its notices say where it runs.
+      ...(opts.deviceNotify ? { toDevice: opts.deviceNotify, hereName: computerName } : {}),
+      ...(opts.adminsNotify ? { toAdmins: opts.adminsNotify } : {}),
+    });
     if (opts.workspaces) {
       workspaces = new WorkspaceController({
         manager: opts.workspaces,
@@ -123,8 +139,11 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         defaultRuntime: () => opts.runtime?.agent ?? 'claude',
         defaultAgent: (project) => session.agentFor(project),
         toast: (text, level) => session.toast(text, level),
+        // A kept scratch project moved: its notes on the board go with it.
+        onProjectMoved: (from, to) => boardOf(session)?.projectMoved(from, to),
         intend: (intent) => session.intend(intent),
         askClaude: (prompt, channel, o) => (o?.terminal ? session.startInTerminal(prompt, channel, o.shown) : session.askOwnClaude(prompt, channel, false, o?.echo ?? true, o?.shown)),
+        noticeClaude: (prompt, channel, line) => void session.noticeToOwnClaude(prompt, channel, line),
         showAsk: (prompt, channel) => session.showAsk(prompt, channel),
         beforeRun: (channel, requestId, prompt, step) => session.host.beforeRuns.start(channel, requestId, prompt, step),
         planHere: (channel) => void needPlans(session).here(channel),
@@ -205,7 +224,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         findPr: opts.findPr,
         hasGh: opts.hasGh,
         envFor: (where) => env.envFor(where),
-        fixSetup: (dir, failed, output) => session.fixSetup(dir, failed, output),
+        fixSetup: (dir, failed, output, system) => session.fixSetup(dir, failed, output, system),
         fixRun: (dir, failed, output) => session.fixRun(dir, failed, output),
         workOutScripts: (dir, want) => (session.worksOutScripts ? session.workOutScripts(dir, want) : undefined),
         hasClaude: () => session.hasAgent,
@@ -247,6 +266,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       system: (text, level) => session.system(text, level),
       requestTimeoutMs: opts.requestTimeoutMs,
       downloadDir: opts.downloadDir,
+      served: (from, share, p, upTo, total) => remote.files.served(from, share, p, upTo, total),
     });
     const host = new AgentHost({
       store: opts.store,
@@ -254,8 +274,10 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       send: (body, o) => session.send(body, o),
       agent: () => session.backend,
       ...(opts.openPage ? { openPage: opts.openPage } : opts.open ? { openPage: async (url: string) => opts.open?.(url) } : {}),
+      ...(opts.drawPreview ? { drawPreview: opts.drawPreview } : {}),
       runsAs: (channel, agent) => subscriptions.runsAs(channel, agent),
-      agentRef: (channel) => (channel ? workspaces?.agentOf(channel, session.agentRef) : undefined) ?? session.agentRef,
+      // A local model is said by where it lives and its name ("Lucebox · Qwen3.8 Flash Next"), never as Claude.
+      agentRef: (channel) => namedLocal((channel ? workspaces?.agentOf(channel, session.agentRef) : undefined) ?? session.agentRef, local.choices()),
       // A room ask that names one of your agents (BLG-520): the ones your card lists, and whether each runs here.
       agents: () => opts.client.currentProfile.agents ?? [],
       runsAgent: (agent) => session.runsAgent(agent),
@@ -268,6 +290,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       toast: (text, level) => session.toast(text, level),
       system: (text, level) => session.system(text, level),
       approvalTimeoutMs: () => session.approvalTimeoutMs,
+      ...(opts.movedGraceMs !== undefined ? { movedGraceMs: opts.movedGraceMs } : {}),
       refreshUsage: () => session.refreshUsage(),
       canEditIn: (peerId, channel) => invites.canEditIn(peerId, channel),
       // Claude's gh works on origin's repository, as Beluga does: a fork's own, not the original (yours win when set).
@@ -276,17 +299,28 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       stopTests: (dir) => stopTestProcesses(dir),
       nameTask: (prompt, rule, project) => session.nameTask(prompt, rule, project),
       steps: new StepBook(opts.stepsDir),
+      commandTimes: new CommandTimes(opts.commandTimesFile ? { file: opts.commandTimesFile } : {}),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
-      sentinel: (channel, from) => sentinelOf(session)?.forRun(channel, from),
+      sentinel: (channel, from, member) => sentinelOf(session)?.forRun(channel, from, member),
+      shareFolders: () => ({
+        myShares: () => session.myShares,
+        shareFolder: (dir, writable, only, o) => session.shareFolder(dir, writable, only, o.sync ? { sync: true } : {}),
+        unshareFolder: (name) => session.unshareFolder(name),
+        people: () => {
+          const st = opts.store.getState();
+          return [...st.peers, ...st.network.friends].filter((p) => p.peerId !== session.selfId).map((p) => ({ peerId: p.peerId, name: p.name }));
+        },
+      }),
       sentinelChat: (channel, from) => sentinelOf(session)?.chatPlace(channel, from),
-      confirmTool: (toolName, input) => sentinelOf(session)?.confirmWords(toolName, input),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
       threads: (channel) => threadsOf(session)?.forRun(channel),
-      threadChoice: (way) => session.setPrefs(way === 'thread' ? { agentThreads: true } : { threadOffer: 'move' }),
+      ...selfControlParts(session, workspaces),
+      settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
       appContext: (channel) => appContextsOf(session).take(channel),
       // "Your Mac"'s chats, and your own asks in friends' chats (BLG-207): both work in its folder.
       assistant: (channel, from) => assistantOf(session)?.forRun(channel, from) ?? assistantOf(session)?.forChat(channel, from),
+      plainChatMac: (channel, from) => assistantOf(session)?.forPlainChat(channel, from),
       // Your "@claude" in a worktree a friend shared with you: your agent, here, reading theirs (core/shared-guest).
       guestRun: (channel, from) => {
         const ws = from === session.selfId ? sharing.sharedFor(channel) : undefined;
@@ -327,8 +361,16 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
             saving: () => opts.store.getState().powerSaving,
           })
         : undefined;
+    // Big files on every path (BLG-1294): one list, one prompt (its own card), resumable.
+    const transfers = new TransferRegistry({
+      store: opts.store,
+      dir: path.join(belugaHome(), 'transfers'),
+      askUser: (info, title, detail, peer, conversation, signal) => host.askTransfer(info, title, detail, peer, conversation ?? 'room', signal),
+      ended: (channel, text) => opts.store.dispatch({ type: 'system', channel, text, level: 'info' }),
+    });
     const remote = new RemoteWork({
       store: opts.store,
+      transfers,
       selfId: () => session.selfId,
       send: (body, o) => session.send(body, o),
       request: (to, b) => files.request(to, b),
@@ -336,6 +378,10 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       controller: workspaces,
       sharing,
       approve: (title, detail, peer) => session.ask('request', title, detail, peer).then((a) => a !== 'no'),
+      approveOrExpire: (title, detail, peer) => {
+        let expired = false;
+        return session.host.ask('request', title, detail, peer, 'room', { onExpired: () => (expired = true) }).then((a) => (a !== 'no' ? 'yes' : expired ? 'expired' : 'no'));
+      },
       runOnBehalf: (from, channel, prompt) => session.runOnBehalf(from, channel, prompt),
       runFor: (from, channel, prompt, plan) => session.runFor(from, channel, prompt, plan),
       askAndWait: (prompt, channel, timeoutMs) => session.askAndWait(prompt, channel, timeoutMs),
@@ -385,5 +431,33 @@ const SIGN_OUT_MS = 30_000;
 const runsWell = (command: readonly string[] | undefined, env: Readonly<Record<string, string>>): Promise<boolean> =>
   new Promise((resolve) => {
     if (!command) return resolve(false);
-    execFile(command[0]!, command.slice(1), { env, timeout: SIGN_OUT_MS, shell: /\.(cmd|bat)$/i.test(command[0]!) }, (err) => resolve(!err));
+    execFile(command[0]!, command.slice(1), { windowsHide: true, env, timeout: SIGN_OUT_MS, shell: /\.(cmd|bat)$/i.test(command[0]!) }, (err) => resolve(!err));
   });
+
+/** Beluga controls itself: your own agent merges, sets Full Autopilot, puts chats away and restores a chat it messages, as you do in the app. */
+function selfControlParts(session: Session, ctl: WorkspaceController | undefined): Pick<ConstructorParameters<typeof AgentHost>[0], 'selfControl' | 'restoreChat'> {
+  if (!ctl) return {};
+  return {
+    selfControl: (channel) =>
+      selfControlFor(channel, {
+        state: () => session.store.getState(),
+        selfId: () => session.selfId,
+        // Asked in the chat that ordered it, before anything happens (core/slack/endings.ts).
+        merge: async (id, o) => (await ctl.askEndSummary(id, 'merge', channel), ctl.merge(id, o)),
+        setAutopilot: (c, on) => session.setAutopilot(c, on),
+        rename: (id, name) => ctl.renameByAgent(id, name),
+        archive: async (id) => (await ctl.askEndSummary(id, 'archive', channel), ctl.archive(id)),
+        restore: (id, failed) => ctl.restore(id, failed, { stay: true }),
+        remove: async (id, told) => (await ctl.askEndSummary(id, 'delete', channel), ctl.remove(id, { told })),
+        deleteLoss: (id) => ctl.deleteLoss(id),
+        refuses: (method, id) => {
+          const policy = memberPolicyOf(session);
+          if (!policy) return undefined;
+          // A factory holds several members' chats: the member whose message this run answers decides, by the app's own rule.
+          const run = session.host.memberRun(channel);
+          return run ? policy.refuses(run.member, method, [id]) : 'On a factory, only a turn that one member started can rename, archive, restore or delete chats.';
+        },
+      }),
+    restoreChat: (id) => ctl.restoreForMessage(id),
+  };
+}

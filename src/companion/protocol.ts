@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 66 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 83 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -177,8 +177,43 @@ export const COMPANION_PROTO = { major: 1, minor: 66 } as const;
  * 1.66: a plan has no project of its own: in one across projects every task says where it runs, and a
  * draft's task with no project yet says that (`PlanTaskView.noProject`). An older Mac leaves it out; an
  * older phone drops it, and the Mac still says no when you approve such a draft.
+ * 1.67: the Inbox with the chat that waited longest first (`WorkView.inboxNewChats`, `ConvSummary.inboxAt`), only while
+ * `inboxNewChats` is `bottom`. An older Mac sends neither; an older phone drops them: newest first, as before.
+ * 1.68: the LAN way. The Mac's DHT record names its private IPv4 addresses and a TCP port
+ * (`RelayRecord.lan`), and the phone dials them beside hyperdht (`DialAttempt.way` `lan`), with the
+ * same Noise inside. An older phone ignores the field; a hello never names the `lan` way, since an
+ * older Mac refuses a hello with a way it doesn't know.
+ * 1.71 (BLG-1432): `machines.outbox.add`: New Task on a computer the phone can't reach waits in your
+ * Mac's outbox and goes when the computer is back (it shows in `HomeView.waiting`). An older Mac
+ * refuses the method, and the phone says the computer is away, as before.
+ * 1.72 (BLG-1442): `machines.look` from the phone: rename one of your computers, or pick its icon, from
+ * its section in Work. An older Mac refuses the method, and the phone offers no Rename.
+ * 1.73 (B2-169): `TaskSummary.inPlan`: a task a plan made says In Plan. An older Mac leaves it out; an older phone drops it.
+ * 1.74 (BLG-1543): `WorkView.factories`: the factories you're in, under Work (members, items, queue, Runs With),
+ * their knocks, join requests, news, parked questions and health as Needs You items, and `factory.takeOver`
+ * (Continue Here With…) and `factory.unattended.set` from the phone. An older Mac sends no factory; an older phone drops it.
+ * 1.75 (BLG-1589): `FactoryRunsWithView.group` and `.why`: Runs With in the model selector's account groups (Claude · Mine,
+ * Claude · build-box’s Claude Max, On build-box), one that can't run greyed with why. An older Mac sends neither; an older phone drops them.
+ * 1.76: `ConvSummary.worksIn` and `.worktreeOf`: a chat that works in worktrees, and each of them in its project. An older
+ * phone drops them: it lists the chat as before.
+ * 1.77 (BLG-1705): `ConvView.places`: the factories you're in and your computers, as "@" names them in the message box.
+ * An older Mac sends none; an older phone drops them.
+ * 1.78: `FactoryItemView.chat` and `.worktreeOf`: a worktree on a factory that a chat works in opens that chat. An older
+ * phone drops them.
+ * 1.80: `BranchView.threads` counts the worktrees a chat works in, which go with it, and says how many they are
+ * (`worktrees`). An older phone calls them threads.
+ * 1.81 (B22-90): `plans.mergeLocal` from a Needs You card: a Plastic plan's final merge keeps a side of its binary files.
+ * An older Mac never makes that card.
+ * 1.83: `SentinelSummary.runsOn`, `sharedBy` and `unlocked`: a sentinel on a factory you're in, copied to your computer. An older Mac
+ * sends neither (it has none), and an older phone shows it as one of yours: Run and Pause of a shared one are refused in words.
+ *
+ * 1.82: `PhoneFactoryView.away`: why a factory can't be reached (Tailscale off on your computer, …). An older Mac sends
+ * none and the phone says offline; an older phone drops it.
+ * 1.83: a link to a friend's chat offers to knock (`chats.resolve`'s `knock`, `chats.knock`, `chats.cancelKnock`), and a
+ * friend at your chat's door is a Needs You item (`chats.answerKnock`). An older Mac offers none; an older phone says
+ * whose computer the chat is on, and shows the item as a plain card.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
@@ -372,6 +407,10 @@ export const NeedsYou = z.object({
    * The last of `steps` is this item as it stands; the others are the questions you can go back to.
    */
   group: z.object({ of: z.number().int().min(2), steps: z.array(NeedStep).min(1).max(5) }).optional(),
+  /** 1.70 (BLG-1408): a page to open on this phone (a sign-in for one of your computers), and the code to give it. An older phone shows the detail, which says both. */
+  link: z.object({ url: z.string().url().max(2000), label: z.string().max(40), code: z.string().max(40).optional() }).optional(),
+  /** 1.79 (BLG-1703): the detail is exactly what a yes lets happen: a yes is given where all of it shows. */
+  readFirst: z.boolean().optional(),
 });
 export type NeedsYou = z.infer<typeof NeedsYou>;
 
@@ -552,6 +591,22 @@ export const TurnView = z.object({
       canContinue: z.boolean(),
     })
     .optional(),
+  /**
+   * 1.x (BLG-1422): a task this chat started ended its run or asks something: Beluga's row, never
+   * your message. The task (its key, and title when the board has it), what happened, its tone,
+   * what its agent said (the row shows the first line, a tap shows the rest) and its worktree's
+   * conversation. Dismiss: session.dismissTaskRun with the conversation's channel and this turn's id.
+   */
+  taskRun: z
+    .object({
+      key: z.string().max(80),
+      title: z.string().max(200).optional(),
+      what: z.string().max(80),
+      tone: z.enum(['ok', 'warn', 'error', 'muted']),
+      said: z.string().max(2000).optional(),
+      open: Topic.optional(),
+    })
+    .optional(),
 });
 export type TurnView = z.infer<typeof TurnView>;
 
@@ -578,6 +633,8 @@ export const ConvSummary = z.object({
   settledWhy: z.enum(['you', 'pr_merged', 'merged_here', 'idle']).optional(),
   /** 1.44: a snooze ended, and it shows Back until you open it. */
   back: z.literal(true).optional(),
+  /** 1.67: with `WorkView.inboxNewChats`: when this chat came to the Inbox, or last had news there. None: it's in another list, or nothing in it waits for you. */
+  inboxAt: ts.optional(),
   /** 1.46 (BLG-840): commits in its worktree that its open PR doesn't have, the Mac row's ↑N chip: merging now would leave them out. */
   notOnPr: z.object({ count: z.number().int().min(1).max(100_000), pr: z.number().int().positive() }).optional(),
   /** 1.47, with threads on: the agent this chat runs, for its mark. */
@@ -586,8 +643,37 @@ export const ConvSummary = z.object({
   parent: Topic.optional(),
   /** 1.55 (BLG-940): a worktree of yours shared with this many people (friends, or your room), the Mac row's green dot. */
   shared: z.number().int().min(1).max(1000).optional(),
+  /**
+   * 1.69 (BLG-1352): another device of yours asked for this work (its name). It's watch-only here:
+   * its questions and approvals go to that device, until Take Over Here (`workspaces.takeOver`).
+   */
+  askedBy: z.string().max(64).optional(),
+  /** 1.76: a chat that works in worktrees: the projects they are in, for its chips. */
+  worksIn: z.array(z.string().max(200)).max(20).optional(),
+  /** 1.76: a chat listed once more, in another project it works in: that chat's title. Its topic is the chat's. (Up to 3.15 such a row had the worktree's name.) */
+  worktreeOf: z.string().max(300).optional(),
 });
 export type ConvSummary = z.infer<typeof ConvSummary>;
+
+/** 1.69 (BLG-1352): a message you sent one of your computers while it was offline: it sends itself when it's back, or Cancel (`machines.outbox.cancel`). */
+export const WaitingView = z.object({
+  id: z.string().max(64),
+  /** The computer it waits for, by name. */
+  computer: z.string().max(64),
+  text: z.string().max(300),
+  at: ts,
+});
+export type WaitingView = z.infer<typeof WaitingView>;
+
+/** 1.69 (BLG-1352): your account on this Mac, in words only: never the account file, its passphrase or a path. */
+export const PhoneAccount = z.object({
+  signedIn: z.boolean(),
+  /** The account signed in, by name. */
+  name: z.string().max(200).optional(),
+  /** How many accounts this Mac keeps. */
+  kept: z.number().int().min(0).max(100),
+});
+export type PhoneAccount = z.infer<typeof PhoneAccount>;
 
 // ---- views, one per topic
 
@@ -612,13 +698,94 @@ export const HomeView = z.object({
   macChats: z.array(ConvSummary).max(40).optional(),
   /** 1.3: tasks waiting for your review (Home links to them). */
   review: z.object({ count: z.number().int().min(0), first: z.object({ topic: Topic, key: z.string().max(40), title: z.string().max(300) }).optional() }).optional(),
+  /** 1.69 (BLG-1352): your account on this Mac; signed out, the phone says so. Left out by an older Mac. */
+  account: PhoneAccount.optional(),
+  /** 1.69: messages waiting for your offline computers, oldest first. */
+  waiting: z.array(WaitingView).max(50).optional(),
 });
 export type HomeView = z.infer<typeof HomeView>;
+
+/**
+ * 1.74 (BLG-1543): a factory you're in, as your phone shows it under Work. Names, never peer ids or
+ * paths; others' Private items are never in it; no admin settings (the phone has none: coverage `mac`).
+ */
+const FactoryRunsWithView = z.object({
+  /** "My Claude", "Team Claude", "qwen3 on build-box". */
+  label: z.string().max(120),
+  /** The RunsWith the factory takes (src/shared/factory.ts), as it is. */
+  value: z.object({ kind: z.enum(['mine', 'factory', 'local']) }).passthrough(),
+  /** 1.75: the model selector's group it sits in ("Claude · Mine", "On build-box"). */
+  group: z.string().max(120).optional(),
+  /** 1.75: why it can't run there now (greyed with this). */
+  why: z.string().max(200).optional(),
+});
+export type FactoryRunsWithView = z.infer<typeof FactoryRunsWithView>;
+export const FactoryItemView = z.object({
+  kind: z.enum(['chat', 'worktree', 'plan', 'sentinel', 'task']),
+  id,
+  title: z.string().max(200),
+  project: z.string().max(200).optional(),
+  /** Whose it is, by name; `mine`: yours. */
+  owner: z.string().max(120),
+  mine: z.boolean(),
+  access: z.enum(['open', 'claimed', 'private']),
+  /** Someone else's Claimed item you weren't let in to: you watch it, and Knock on the Mac. */
+  readOnly: z.boolean(),
+  running: z.boolean(),
+  /** 1.78: a worktree a chat works in: that chat's id, which it opens, and its title. */
+  chat: id.optional(),
+  worktreeOf: z.string().max(200).optional(),
+  unattended: z.boolean().optional(),
+  /** How its last unattended run ended, until someone takes it over. */
+  ended: z.object({ state: z.enum(['done', 'stuck', 'waiting', 'failed']), why: z.string().max(400).optional(), pr: z.string().max(400).optional() }).optional(),
+});
+export type FactoryItemView = z.infer<typeof FactoryItemView>;
+export const FactoryQueueView = z.object({
+  id: z.string().max(64),
+  what: z.string().max(400),
+  owner: z.string().max(120),
+  mine: z.boolean(),
+  /** `waiting` is Waiting for you (a parked question). */
+  state: z.enum(['queued', 'running', 'done', 'failed', 'stuck', 'waiting']),
+  position: z.number().int().min(0),
+  at: ts,
+  why: z.string().max(400).optional(),
+  /** What it runs with, in words. */
+  runsWith: z.string().max(120),
+  unattended: z.boolean().optional(),
+  pr: z.string().max(400).optional(),
+});
+export type FactoryQueueView = z.infer<typeof FactoryQueueView>;
+export const PhoneFactoryView = z.object({
+  id: z.string().regex(/^[0-9a-f]{64}$/),
+  name: z.string().max(80),
+  /** What kind of computer ("Ubuntu 24.04"), and its icon as kept there. */
+  kind: z.string().max(80),
+  icon: z.string().max(40),
+  online: z.boolean(),
+  admin: z.boolean(),
+  members: z.array(z.object({ name: z.string().max(120), online: z.boolean(), admin: z.boolean(), you: z.boolean().optional() })).max(100),
+  items: z.array(FactoryItemView).max(200),
+  queue: z.array(FactoryQueueView).max(100),
+  /** New Task › Runs on it › Runs With: your own sign-ins there, its runners, its local models. */
+  runsWith: z.array(FactoryRunsWithView).max(16),
+  /** Its health in one line (BLG-1639: every member, well or not; older Macs: admins, only when it isn't fine). */
+  health: z.object({ level: z.enum(['ok', 'warn', 'bad']), line: z.string().max(400) }).optional(),
+  /** The device lock in one line, read-only (BLG-1583); left out: not locked. */
+  lock: z.string().max(400).optional(),
+  /** 1.82: why it can't be reached, in two or three words and in a sentence or two. */
+  away: z.object({ label: z.string().max(40), line: z.string().max(400) }).optional(),
+});
+export type PhoneFactoryView = z.infer<typeof PhoneFactoryView>;
 
 export const WorkView = z.object({
   projects: z.array(z.object({ id, name: z.string().max(200), conversations: z.array(ConvSummary).max(200), /** 1.3: its icon's checksum (companion.icon). */ icon: z.string().regex(/^[0-9a-f]{16,64}$/).optional() })).max(200),
   /** 1.44: `chatCategories` is on: the phone sorts by `ConvSummary.category`. */
   categories: z.literal(true).optional(),
+  /** 1.67: new chats go to the Inbox's bottom: the phone lists the smallest `ConvSummary.inboxAt` first (shared/inbox-order.ts). Left out: newest first. */
+  inboxNewChats: z.literal('bottom').optional(),
+  /** 1.74 (BLG-1543): the factories you're in. Left out: none (a Beluga in no factory looks as before). */
+  factories: z.array(PhoneFactoryView).max(8).optional(),
 });
 export type WorkView = z.infer<typeof WorkView>;
 
@@ -637,9 +804,10 @@ export type MergeView = z.infer<typeof MergeView>;
  * PR (the phone's browser). Since BLG-753 also Push (an open PR's commits not pushed yet) and Re-run
  * Failed Checks, added at the end (an older Mac never offers them); since BLG-948 Open Your Own PR
  * (a fork's pull request that can't be pushed to); since BLG-973 Straight to main's Land Now, on and off;
- * since BLG-985 Push main (what Straight to main committed, to origin).
+ * since BLG-985 Push main (what Straight to main committed, to origin); Request (or Update) Plastic Review,
+ * a Plastic project's pull request; Check In, for a Plastic task in pending changes mode (its files in the main folder).
  */
-export const PHONE_BRANCH_STEPS = ['merge_pr', 'merge_auto', 'merge_admin', 'cancel_auto', 'update_branch', 'mark_ready', 'resolve_pr', 'fix_checks', 'merge_claude', 'review_claude', 'commit', 'pr', 'pr_claude', 'pr_draft', 'pr_original', 'continue_after_merge', 'archive', 'delete', 'push', 'rerun_checks', 'pr_own', 'land', 'land_on', 'land_off', 'push_main', 'update_main'] as const;
+export const PHONE_BRANCH_STEPS = ['merge_pr', 'merge_auto', 'merge_admin', 'cancel_auto', 'update_branch', 'mark_ready', 'resolve_pr', 'fix_checks', 'merge_claude', 'review_claude', 'commit', 'pr', 'pr_claude', 'pr_draft', 'pr_original', 'continue_after_merge', 'archive', 'delete', 'push', 'rerun_checks', 'pr_own', 'land', 'land_on', 'land_off', 'push_main', 'plastic_review', 'finish', 'update_main', 'checkin_pending'] as const;
 export type PhoneBranchStep = (typeof PHONE_BRANCH_STEPS)[number];
 
 /** 1.8: one of a branch's steps (core/branch-state.ts BranchStep). */
@@ -656,7 +824,7 @@ export type BranchStepView = z.infer<typeof BranchStepView>;
 
 /** 1.6: where a worktree's branch stands, as the Mac's toolbar shows it (core/branch-state.ts), and its next step in words. */
 /** How many threads a step would touch, and how many of them work now (for the question's words). */
-export const ThreadCountView = z.object({ count: z.number().int().min(0), running: z.number().int().min(0) });
+export const ThreadCountView = z.object({ count: z.number().int().min(0), running: z.number().int().min(0), /** 1.80: how many of `count` are worktrees the chat works in, not threads. */ worktrees: z.number().int().min(0).optional() });
 export type ThreadCountView = z.infer<typeof ThreadCountView>;
 
 export const BranchView = z.object({
@@ -749,6 +917,8 @@ export const ConvView = z.object({
   /** 1.51: the Mac has chat links (always on a Mac newer than 3.3.0): each "@Title (chat: …)" of yours is a chip. Without it, the phone shows "@Title". */
   chatLinks: z.literal(true).optional(),
   needsYou: z.array(NeedsYou).max(20),
+  /** 1.69 (BLG-1352): another device of yours asked for this work (its name): watch it here, or Take Over Here (`workspaces.takeOver`); `canSend` is false until then. */
+  askedBy: z.string().max(64).optional(),
   /** You may write here (it's yours, or shared with you to work in). */
   canSend: z.boolean(),
   working: z.boolean(),
@@ -789,6 +959,8 @@ export const ConvView = z.object({
    * agent by name with its mark ("@codex" yours, "@bob:codex" bob's). An older Mac leaves it out.
    */
   tags: z.array(z.object({ tag: z.string().max(80), hint: z.string().max(200), agent: AgentRefView })).max(40).optional(),
+  /** 1.77: the places "@" can name in your own conversation (shared/place-mentions.ts): the tag, and what it is in words. */
+  places: z.array(z.object({ tag: z.string().max(130), hint: z.string().max(200), kind: z.enum(['factory', 'computer']) })).max(40).optional(),
   /** 1.36: the agent's own terminal on the Mac drives this conversation (its agent's name): messages wait for Take Over. */
   terminal: z.object({ label: z.string().max(80) }).optional(),
   /** 1.41 (BLG-702): your quick reactions, for a reactable turn's long-press (the room's or a workspace's chat). */
@@ -934,6 +1106,8 @@ export const TaskSummary = z.object({
    * ticked nor explained, so it stays out of review; `merged`: its work merged, so it stays out of Done.
    */
   needsChecks: z.object({ open: z.number().int().min(1), merged: z.literal(true).optional() }).optional(),
+  /** 1.73 (B2-169): a plan made it (the board's In Plan label, Beluga's own): shown, never changed. */
+  inPlan: z.literal(true).optional(),
   updatedAt: ts,
 });
 export type TaskSummary = z.infer<typeof TaskSummary>;
@@ -980,6 +1154,8 @@ export const TaskPageView = TaskSummary.extend({
    */
   agent: AgentRefView.optional(),
   agents: AgentPickerView.optional(),
+  /** BLG-1666: its work runs on another computer or a factory (its name, the model, moving now); none: here. An older Mac leaves it out. */
+  runsOn: z.object({ name: z.string().max(200), model: z.string().max(200).optional(), moving: z.boolean().optional() }).optional(),
 });
 export type TaskPageView = z.infer<typeof TaskPageView>;
 
@@ -1007,6 +1183,11 @@ export const SentinelSummary = z.object({
   last: z.object({ state: SentinelRunState, headline: z.string().max(300), at: ts }).optional(),
   nextAt: ts.optional(),
   live: z.boolean(),
+  /** 1.83: the factory it lives and runs on, by name (none: your computer). */
+  runsOn: z.string().max(200).optional(),
+  /** 1.83: a teammate's you follow, by their name: to read, and to run or pause only when they unlocked it (`unlocked`). */
+  sharedBy: z.string().max(200).optional(),
+  unlocked: z.boolean().optional(),
 });
 export type SentinelSummary = z.infer<typeof SentinelSummary>;
 
@@ -1532,9 +1713,9 @@ const tunB64 = z.string().max(Math.ceil(TUN_PIECE / 3) * 4 + 4);
 export const LinkPath = z.enum(['lan', 'direct', 'relay']);
 export type LinkPath = z.infer<typeof LinkPath>;
 
-/** One way the phone tried (`p2p`: hyperdht, LAN first then hole-punching; `relay`: the tunnel). */
+/** One way the phone tried (`p2p`: hyperdht, LAN first then hole-punching; `relay`: the tunnel; `lan`, 1.68: the Mac's private addresses over TCP). */
 export const DialAttempt = z.object({
-  way: z.enum(['p2p', 'relay']),
+  way: z.enum(['p2p', 'relay', 'lan']),
   outcome: z.enum(['ok', 'timeout', 'refused', 'unreachable', 'not-found', 'failed', 'skipped', 'lost']),
   /** `lost`: still trying when another way connected (it was dropped). `code`: hyperdht's error code (HOLEPUNCH_ABORTED, PEER_NOT_FOUND…), or the relay's close code. */
   code: z.string().max(60).optional(),
@@ -1554,7 +1735,10 @@ export const relayUrlFor = (base: string, keyHex: string): string => `${base.rep
  */
 // `phones` (BLG-126, under the companion key only): the first 16 hex of each paired phone's link key, so
 // a phone the Mac no longer knows hears it (and is told to pair again) instead of "Mac offline" forever.
-export const RelayRecord = z.object({ v: z.literal(1), relay: RelayUrl.optional(), at: ts, phones: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(8).optional() });
+// `lan` (1.68): the Mac's private IPv4 addresses with its LAN port (`172.20.10.3:52011`), so a phone on
+// the same network dials them even when hyperdht won't (another public IP: an iPhone's hotspot).
+export const LanAddress = z.string().regex(/^\d{1,3}(\.\d{1,3}){3}:\d{1,5}$/);
+export const RelayRecord = z.object({ v: z.literal(1), relay: RelayUrl.optional(), at: ts, phones: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(8).optional(), lan: z.array(LanAddress).max(4).optional() });
 export type RelayRecord = z.infer<typeof RelayRecord>;
 
 /**
@@ -1575,11 +1759,25 @@ export const PhoneComputer = z.object({
   relays: z.array(RelayUrl).max(4),
   /** When your Mac last heard from it. */
   lastSeen: ts.optional(),
-  /** It's your Always On (BLG-796). */
+  /** BLG-1570: a factory you're in (your team's), not a computer of yours. Additive: an older phone lists it as a computer. */
+  factory: z.literal(true).optional(),
+  /** BLG-1586: a factory locked to its company's Tailscale: its tailnet door (`name:port`), the only way the phone dials it. */
+  tailnet: z.string().regex(/^[A-Za-z0-9.-]{1,253}:\d{1,5}$/).optional(),
+  /**
+   * BLG-796: older phones reach your friends here while your Mac is away. Since BLG-1486 every computer
+   * of yours with the app runs your friends network; this names the one that tells your phones.
+   */
   alwaysOn: z.boolean().optional(),
+  /** BLG-1440: a computer without the app that is on your friends network too (BLG-1486). */
+  standsIn: z.literal(true).optional(),
+  /** 1.69 (BLG-1352): another Mac or PC of yours with the app (a peer): it drives your other devices and is driven by them. */
+  peer: z.literal(true).optional(),
   /** As the Mac's Runs on menu says it (src/machines/words.ts): what it has free, and why it can't take new work now. */
   line: z.string().max(200).optional(),
   why: z.string().max(200).optional(),
+  /** 1.70 (BLG-1408): what Set Up would do there ("gh and Claude"), and how a Set Up going there is now. */
+  notReady: z.string().max(100).optional(),
+  setup: z.string().max(300).optional(),
 });
 export type PhoneComputer = z.infer<typeof PhoneComputer>;
 /** Computers one Mac tells a phone about (a device set holds at most MAX_SET_DEVICES). */
@@ -1648,7 +1846,8 @@ export const MacFrame = z.discriminatedUnion('t', [
     v: z.object({ major: z.number().int(), minor: z.number().int() }),
     /** The oldest phone protocol this Mac still answers. */
     min: z.object({ major: z.number().int(), minor: z.number().int() }),
-    mac: z.object({ name: z.string().max(100), version: z.string().max(40) }),
+    /** `kind` (additive, BLG-1441): what the Mac is (src/machines/kind.ts: macbook, imac, mac-mini…), so the phone draws This Mac as it is. A plain string, so a newer kind reaches an older phone as unknown. */
+    mac: z.object({ name: z.string().max(100), version: z.string().max(40), kind: z.string().max(32).optional() }),
     me: z.object({ name: z.string().max(64), peerId: id }),
     /** The Mac's relay now (the phone keeps it for next time). */
     relay: RelayUrl.optional(),
@@ -1739,8 +1938,15 @@ export const DeviceCert = z.object({
   /** Additive (BLG-774): left out on a phone's, so the certificates phones hold still verify. */
   role: z.enum(DEVICE_ROLES).optional(),
   issuedAt: ts,
-  /** Your identity's signature over the canonical JSON of the rest ('beluga-device-v1'). */
+  /** Your identity's signature over the canonical JSON of the rest ('beluga-device-v1'), never over `peer` or `peerSig`. */
   sig: z.string().max(200),
+  /**
+   * Additive (BLG-1334): a peer is an app that may also be driven by your other apps and peers. Its
+   * base role is `app`, and its own signature (`peerSig`, 'beluga-peer-v1' over `sig`) sits beside
+   * the certificate's, so an older install drops both and reads a plain app that still verifies.
+   */
+  peer: z.literal(true).optional(),
+  peerSig: z.string().max(200).optional(),
 });
 export type DeviceCert = z.infer<typeof DeviceCert>;
 
@@ -1780,6 +1986,9 @@ export type DeviceRoster = z.infer<typeof DeviceRoster>;
  *   (you click Join on the app)
  *   app      → mp_ok {cert (role computer), roster}
  *   computer → mp_done                                                              or mp_refused either way
+ * An install with a screen (the app, BLG-1336) says `screen` in mp_keys: it's signed in as a peer
+ * (role app, `peer`), and mp_ok also carries your identity as its standby copy (`standby`, PEM),
+ * covered by the pairing's proof. A headless one is added as a computer, as before.
  */
 export const MachinePair = z.discriminatedUnion('t', [
   /** `address` and `relay`: where the computer reaches the app back (to tell it what it forgot). */
@@ -1800,8 +2009,10 @@ export const MachinePair = z.discriminatedUnion('t', [
     /** The handshake hash signed with its device key and with its link key. */
     deviceSig: z.string().max(200),
     linkSig: z.string().max(200),
+    /** Additive (BLG-1336): this install runs the app (a Mac or PC you sit at), so it joins as a peer. */
+    screen: z.literal(true).optional(),
   }),
-  z.object({ t: z.literal('mp_ok'), mac: z.string().max(100), cert: DeviceCert, roster: DeviceRoster }),
+  z.object({ t: z.literal('mp_ok'), mac: z.string().max(100), cert: DeviceCert, roster: DeviceRoster, standby: z.string().max(4000).optional() }),
   z.object({ t: z.literal('mp_done') }),
   z.object({ t: z.literal('mp_refused'), reason: z.string().max(200), why: z.enum(['expired', 'cancelled', 'unverified', 'tries', 'busy', 'owned', 'version', 'declined']).optional() }),
 ]);
@@ -1809,7 +2020,19 @@ export type MachinePair = z.infer<typeof MachinePair>;
 export const parseMachinePair = (raw: string): MachinePair | undefined => parse(MachinePair, raw);
 
 /** What devices of yours tell each other to stay one set (BLG-774; carried by the links of BLG-775). */
-export const DeviceSetSync = z.object({ t: z.literal('devset'), roster: DeviceRoster.optional(), forgotten: z.array(Forget).max(MAX_FORGOTTEN) });
+/** Where a peer of yours is dialed (BLG-1335): its companion address and relays, so the device it syncs with can list it, and its device key (said when it introduces itself). */
+export const DeviceReach = z.object({
+  address: hex64,
+  relays: z.array(RelayUrl).max(4).default([]),
+  device: hex64.optional(),
+  /** It doesn't run work from your other devices now (Let My Other Devices Run Work Here is off, BLG-1338). */
+  closed: z.literal(true).optional(),
+  /** It runs your friends network now (BLG-1337): the others show it through this one. */
+  holds: z.literal(true).optional(),
+});
+export type DeviceReach = z.infer<typeof DeviceReach>;
+/** `reach` (additive, BLG-1335): said by a peer; an older install drops it, and one this side can't read is left out. */
+export const DeviceSetSync = z.object({ t: z.literal('devset'), roster: DeviceRoster.optional(), forgotten: z.array(Forget).max(MAX_FORGOTTEN), reach: DeviceReach.optional().catch(undefined) });
 export type DeviceSetSync = z.infer<typeof DeviceSetSync>;
 
 /**

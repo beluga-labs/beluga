@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXTERNAL_ACCESS, type ExternalAccess } from '../src/external/coverage.js';
+import { EXTERNAL_ACCESS, type ExternalAccess, REFUSAL_KIND } from '../src/external/coverage.js';
 import { type Method, METHODS } from '../src/ipc/api.js';
 
 const entries = Object.entries(EXTERNAL_ACCESS) as ReadonlyArray<readonly [Method, ExternalAccess]>;
@@ -9,29 +9,105 @@ const named = (access: ExternalAccess): Method[] => entries.filter(([, a]) => a 
 /** Methods that look like screen work but change what Beluga keeps, or read data. Kept short, by hand. */
 const NEVER_UI_ONLY: readonly Method[] = ['session.clearChat', 'session.setPrefs', 'session.rename', 'workspaces.remove', 'workspaces.setGroup', 'workspaces.hideProject', 'workspaces.commit', 'files.save', 'files.read', 'diff.load', 'board.move', 'plans.approve', 'people.setTrust', 'network.messages.delete'];
 
+/** What has no meaning without a window or the phone's screen (decision mcp-parity): judged by hand, one by one. */
+const WINDOW_ONLY: readonly Method[] = [
+  'session.copyInvite',
+  'session.copyLastAnswer',
+  'session.copyText',
+  'session.zoom',
+  'session.follow',
+  'session.testNotification',
+  'questions.pick',
+  'invites.copyLink',
+  'diff.select',
+  'shell.openEntry',
+  'files.browseTo',
+  'files.enter',
+  'files.up',
+  'files.open',
+  'files.openSpec',
+  'files.closeViewer',
+  'files.localImage',
+  'files.readImage',
+  'workspaces.open',
+  'workspaces.openInFinder',
+  'workspaces.showConversation',
+  'workspaces.selectFile',
+  'workbench.openPr',
+  'workbench.openHit',
+  'attachments.add',
+  'attachments.addFile',
+  'attachments.addText',
+  'attachments.reattach',
+  'attachments.expand',
+  'attachments.open',
+  'local.openFolder',
+  'network.files.open',
+  'network.files.reveal',
+  'sentinel.documentOpen',
+  'sentinel.storageOpen',
+  'sentinel.runFileOpen',
+  'sentinel.dataReveal',
+  'plans.showConflict',
+  'companion.openOnMac',
+  'issues.openPull',
+  'agentTerm.visual',
+  'projects.openDevDrive',
+  'workspaces.diffAhead',
+  'workspaces.fixFailedStep',
+  'session.dismissTaskRun',
+  'machines.here',
+];
+
+/** Actions a tool should reach and does not yet: each waits on its proposed task. Nothing joins this list. */
+const NOT_YET: readonly Method[] = [
+  'machines.download.fetch',
+  'machines.download.piece',
+  'machines.outbox',
+  'machines.outbox.cancel',
+  'machines.reach',
+  'machines.ready.start',
+  'machines.ready.status',
+  'machines.upload.check',
+  'machines.upload.put',
+  'machines.upload.send',
+  'plans.moveCheck',
+  'plans.moveChunk',
+  'plans.moveDone',
+  'plans.moveLand',
+  'plans.movePack',
+  'plans.moveReceive',
+  'plans.moveUndo',
+  'sentinel.moveCheck',
+  'sentinel.moveChunk',
+  'sentinel.moveDrop',
+  'sentinel.moveLand',
+  'sentinel.movePack',
+  'sentinel.moveReceive',
+  'workspaces.copyPack', 'workspaces.moveCheck',
+  'workspaces.moveChunk',
+  'workspaces.moveDone',
+  'workspaces.moveLand',
+  'workspaces.movePack',
+  'workspaces.moveReceive',
+  'workspaces.moveUndo',
+];
+
 describe('the external classification table', () => {
-  it('decides each API method, and nothing else', () => {
-    expect([...METHODS].sort()).toEqual(entries.map(([m]) => m).sort());
+  it('refuses only for a kind decision mcp-parity allows, and keeps ui_only to what needs a window (B2-94)', () => {
+    for (const [method, reason] of refusals) expect(REFUSAL_KIND.get(reason), `${method}: ${reason}`).toBeDefined();
+    expect(refusals.filter(([, r]) => REFUSAL_KIND.get(r) === 'not_yet').map(([m]) => m).sort()).toEqual([...NOT_YET].sort());
+    expect(named('ui_only').sort()).toEqual([...WINDOW_ONLY].sort());
   });
 
-  it('gives each refused method a reason of one line', () => {
-    expect(refusals.length).toBeGreaterThan(0);
-    for (const [method, reason] of refusals) {
-      expect(reason.trim(), method).not.toBe('');
-      expect(reason, method).not.toMatch(/\n/);
-      expect(reason.length, method).toBeLessThanOrEqual(120);
-    }
+  it('decides each API method, and nothing else', () => {
+    expect([...METHODS].sort()).toEqual(entries.map(([m]) => m).sort());
   });
 
   it('keeps a method that changes state or reads data out of ui_only', () => {
     const uiOnly = named('ui_only');
     expect(uiOnly.length).toBeGreaterThan(0);
     expect(NEVER_UI_ONLY.filter((m) => uiOnly.includes(m))).toEqual([]);
-  });
-
-  it('leaves no method without a final answer', () => {
-    const answers = new Set(entries.map(([, a]) => (typeof a === 'object' ? 'refused' : a)));
-    expect([...answers].sort()).toEqual(['covered', 'gated', 'refused', 'ui_only']);
   });
 
   it('refuses what no answer opens: approvals, grants, secret values, a browser session', () => {

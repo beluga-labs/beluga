@@ -70,7 +70,6 @@ export function settingsMenu(state: AppState, section?: SettingsSection, extra: 
           { id: 'set-self-approval', label: 'My agent asks before commands', hint: `${p.selfApproval === 'ask' ? 'Yes (safer)' : 'No, it just works (secrets stay blocked)'}${sw}` },
           { id: 'set-pr-prompt', label: 'Pull request instructions', hint: `${extra.prCustom ? 'Customized' : 'Built-in'}  ·  Enter to edit in your editor` },
           ...(extra.prCustom ? [{ id: 'set-pr-reset', label: 'Reset pull request instructions', hint: 'back to the built-in ones' }] : []),
-          { id: 'set-templates', label: 'Templates…', hint: `${state.templates.length} ways to start a task` },
           back,
         ],
       };
@@ -100,6 +99,7 @@ export function settingsMenu(state: AppState, section?: SettingsSection, extra: 
         intro: ['New worktrees, scripts, the terminal and the top bar.', ''],
         options: [
           { id: 'w-setup', label: 'Run setup in new worktrees', hint: `${onOff(p.autoSetup)}  ·  e.g. npm install (set per project in its ⋯ menu)` },
+          { id: 'w-when-done', label: 'When done', hint: `${p.whenDone === 'land' ? 'Straight to main' : 'On its branch'}  ·  where new worktrees' work goes (a project can set its own)${sw}` },
           { id: 'w-friend', label: 'Friends may start work here', hint: `${p.friendWorktrees === 'ask' ? 'Yes, I approve each one' : 'No'}  ·  worktrees and handoffs from friends` },
           { id: 'sec:terminal', label: 'Terminal ›', hint: `${shellLabel(state)}${p.shellLogin ? '' : ' · not a login shell'}${p.shellArgs.length ? ` · ${joinArgs(p.shellArgs)}` : ''}` },
           { id: 'sec:env', label: 'Environment variables ›', hint: envHint(state) },
@@ -191,7 +191,7 @@ export function settingsMenu(state: AppState, section?: SettingsSection, extra: 
           { id: 'set-theme', label: 'Color theme', hint: `${THEME_LABELS[p.theme]}${sw}` },
           { id: 'sec:people', label: 'People & permissions ›', hint: `new people: ${TRUST_INFO[defaultTrust(state)].short}${others ? ` · ${others} here` : ''}` },
           { id: 'sec:notify', label: 'Notifications ›', hint: dndActive(n) ? `Do Not Disturb ${dndLabel(n)}` : n.desktop ? `desktop on${soundOn(n) ? ' · sound' : ''}` : 'desktop off · inbox only' },
-          { id: 'sec:claude', label: 'Agent ›', hint: `${modelLabel(state, p.model)} · PR instructions · templates` },
+          { id: 'sec:claude', label: 'Agent ›', hint: `${modelLabel(state, p.model)} · PR instructions` },
           { id: 'sec:workspaces', label: 'Workspaces ›', hint: `setup ${p.autoSetup ? 'on' : 'off'} · terminal · environment · top bar` },
           { id: 'sec:display', label: 'Display ›', hint: 'mouse, text size, context meter, sub-agents' },
           { id: 'close', label: 'Done', hint: 'Esc' },

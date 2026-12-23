@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { deviceId } from '../companion/devices.js';
 import { DeviceCert, RelayUrl } from '../companion/protocol.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
+import { WakeNic } from './wake.js';
 
 /**
  * The computers this app drives (BLG-774), in ~/.beluga/machines.json (0600): each one's
@@ -21,8 +22,20 @@ export const MachineRecord = z.object({
   version: z.string().max(40).optional(),
   pairedAt: z.number().int().min(0),
   lastSeen: z.number().int().min(0).optional(),
+  /** It doesn't know this install yet (BLG-1335): the next sync dials it with your identity's introduction key. */
+  introduce: z.literal(true).optional(),
   /** The ssh host it was added over (Add Over SSH, BLG-781): your editor opens its folders over Remote-SSH (BLG-794). */
   ssh: z.string().min(1).max(255).optional(),
+  /** A factory's admin: who they last signed in as over ssh to repair it (factory-repair.ts). */
+  repairSsh: z.string().min(1).max(255).optional(),
+  /** Its network interfaces as it last said (BLG-1332): to wake it from the same network while it sleeps. */
+  wake: z.array(WakeNic).max(8).optional(),
+  /** A factory you're a member of (BLG-1522), not a computer of yours: it hears only your device roster. */
+  kind: z.literal('factory').optional(),
+  /** Your role there, as it said when you joined. */
+  role: z.enum(['admin', 'member']).optional(),
+  /** A factory locked to its company's Tailscale (BLG-1582): its door's Tailscale name and port; the app dials only there. */
+  tailnet: z.string().min(3).max(300).optional(),
 });
 export type MachineRecord = z.infer<typeof MachineRecord>;
 
@@ -47,7 +60,7 @@ export class MachineBook {
     return record;
   }
 
-  update(id: string, patch: Partial<Pick<MachineRecord, 'name' | 'icon' | 'version' | 'lastSeen' | 'relays' | 'address' | 'ssh'>>): void {
+  update(id: string, patch: Partial<Pick<MachineRecord, 'name' | 'icon' | 'version' | 'lastSeen' | 'relays' | 'address' | 'ssh' | 'wake' | 'introduce' | 'tailnet' | 'repairSsh'>>): void {
     const current = this.get(id);
     if (current) this.save(this.list.map((r) => (r === current ? { ...r, ...patch } : r)));
   }

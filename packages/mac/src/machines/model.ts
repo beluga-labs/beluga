@@ -2,7 +2,7 @@
 import type { MachineKind } from '../../../../src/machines/kind.js';
 import type { MachineView } from '../../../../src/machines/machines.js';
 import type { MachineIcon } from '../../../../src/shared/settings-schema.js';
-import { DISTRO_WORDS, KIND_WORDS } from '../../../../src/machines/words.js';
+import { DISTRO_WORDS, KIND_WORDS, whatItIs } from '../../../../src/machines/words.js';
 import type { LinuxDistro } from '../../../../src/machines/kind.js';
 // Which mark a computer shows is shared with the phone (src/machines/look.ts).
 export { type Brand, machineLook } from '../../../../src/machines/look.js';
@@ -32,7 +32,9 @@ export const ICON_CHOICES: ReadonlyArray<{ readonly value: MachineIcon; readonly
 
 
 /** "AWS · eu-west-1", "Mac mini", or the platform when the kind isn't known yet. */
-export function kindLine(m: Pick<MachineView, 'kind' | 'region' | 'platform'> & { readonly distro?: LinuxDistro; readonly distroVersion?: string }): string {
+export function kindLine(m: Pick<MachineView, 'kind' | 'region' | 'platform' | 'peer'> & { readonly distro?: LinuxDistro; readonly distroVersion?: string }): string {
+  // Another Mac or PC of yours with the app (BLG-1338): said as what it is to you.
+  if (m.peer) return whatItIs(m);
   // A plain Linux box says which one: "Ubuntu 24.04".
   if (m.distro && (!m.kind || m.kind === 'linux' || m.kind === 'wsl')) return [DISTRO_WORDS[m.distro], m.distroVersion].filter(Boolean).join(' ') + (m.kind === 'wsl' ? ' · WSL' : '');
   const kind = m.kind ? KIND_WORDS[m.kind] : m.platform === 'macos' ? 'Mac' : m.platform === 'windows' ? 'Windows' : 'Linux';
@@ -42,16 +44,17 @@ export function kindLine(m: Pick<MachineView, 'kind' | 'region' | 'platform'> & 
 /** One line of what it has free, or how it is when it isn't online. */
 export function loadLine(m: Pick<MachineView, 'status' | 'info' | 'rttMs' | 'note' | 'lastSeen'>, now = Date.now()): string {
   if (m.note) return m.note;
-  if (m.status !== 'online') return m.status === 'offline' ? `Offline${m.lastSeen ? ` · seen ${ago(now - m.lastSeen)} ago` : ''}` : 'Looking for it…';
+  if (m.status !== 'online') return m.status === 'offline' ? `Offline${m.lastSeen ? ` · seen ${seenAgo(now - m.lastSeen)}` : ''}` : 'Looking for it…';
   const i = m.info;
   if (!i) return 'Online';
   const parts = [`${Math.round(i.loadPerCore * 100)}% busy`, `${i.memory.freeGB} GB free`, ...(i.disk ? [`${Math.round(i.disk.freeGB)} GB disk`] : []), ...(i.agentsRunning ? [`${i.agentsRunning} working`] : []), ...(m.rttMs !== undefined ? [`${m.rttMs} ms`] : [])];
   return parts.join(' · ');
 }
 
-const ago = (ms: number): string => {
+/** How long ago a computer was seen: "just now", "5 min ago", "3 h ago", "2 d ago" (never "just now ago"). */
+export const seenAgo = (ms: number): string => {
   const min = Math.round(ms / 60_000);
-  return min < 1 ? 'just now' : min < 60 ? `${min} min` : min < 60 * 24 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`;
+  return min < 1 ? 'just now' : `${min < 60 ? `${min} min` : min < 60 * 24 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`} ago`;
 };
 
 /** One item of a computer's health strip: ready, or not with its fix. */

@@ -1,6 +1,7 @@
 import type { AgentRef } from '../../protocol.js';
 import type { Actor, IssuePr, Priority } from '../board/model.js';
 import { knownOr } from '../../shared/known-or.js';
+import type { AskedBy } from '../../shared/asked-by.js';
 
 /**
  * Plans: a goal cut into milestones, each with tasks and the criteria that say it's passed.
@@ -106,6 +107,16 @@ export interface PlanMilestone {
    * from its tasks' blockers in other milestones; empty, it runs alongside from the start.
    */
   readonly dependsOn?: readonly string[];
+  /**
+   * Its own builder (BLG-1558): the agent and model its one worktree starts on, the same shape as
+   * the plan's builder (`Plan.agent`; effort is left to Settings). None: the plan's builder.
+   */
+  readonly agent?: AgentRef;
+  /**
+   * Where it's built (BLG-1559): `here` (none: the same), another computer's or a factory's id, or
+   * `best` (picked at launch). The plan itself (its page, pilot, branch, checks) stays where it is.
+   */
+  readonly runsOn?: string;
 }
 
 /**
@@ -169,6 +180,10 @@ export interface GateCheck {
   readonly by: Actor;
   readonly verdict: 'pass' | 'fail';
   readonly notes: string;
+  /** The commit it checked (the checker says, with plan_gate): a re-check runs only what changed since. */
+  readonly commit?: string;
+  /** Its temporary worktree, kept after a failed check: a re-check reuses it and its installed packages. */
+  readonly worktree?: string;
 }
 
 /** How a milestone is going (by milestone id). */
@@ -177,6 +192,8 @@ export interface MilestoneRun {
   readonly passedBy?: Actor;
   /** Claude's latest check of its criteria. */
   readonly check?: GateCheck;
+  /** The check of the round before (work came back after it): the next check starts from what it found. */
+  readonly earlier?: GateCheck;
   /** When the head Claude was asked to check it (asked once per round). */
   readonly checkAsked?: number;
   /** The one Claude doing its tasks, in one worktree (see pilot.ts). */
@@ -195,6 +212,37 @@ export interface MilestoneRun {
   readonly resumeFrom?: string;
   /** The same, for each repo the milestone was at work in (by project id). */
   readonly resumeIn?: Readonly<Record<string, string>>;
+  /** Built on another computer (BLG-1559): where, and how far (see remote-milestone.ts). */
+  readonly away?: MilestoneAway;
+}
+
+/**
+ * A milestone built on another computer or a factory (BLG-1559). `waiting`: that computer is
+ * offline (the rest of the plan goes on); `working`: its worktree and agent are there; `home`: its
+ * work came back as a worktree here, checked and merged as a local one's. `refused`: it can't come
+ * home as it is (file names that differ only by case), said in `refused`.
+ */
+export interface MilestoneAway {
+  /** The computer's (or factory's) id, and its name. */
+  readonly place: string;
+  readonly name: string;
+  readonly state: 'waiting' | 'working' | 'home' | 'refused';
+  /** Its worktree there, and the branch it works on (the name a local milestone's would have). */
+  readonly worktree?: string;
+  readonly branch?: string;
+  readonly at: number;
+  /** Its agent there was seen at work: once it isn't any more, its work comes home. */
+  readonly ran?: boolean;
+  /** That computer couldn't be reached on the last try (it waits; nothing there is lost). */
+  readonly offline?: boolean;
+  /** Its worktree here, once home. */
+  readonly home?: string;
+  /** Files that changed only in form there (line endings, a lockfile rewritten): listed at the check, never merged silently. */
+  readonly formOnly?: readonly string[];
+  /** Why it can't come home as it is. */
+  readonly refused?: string;
+  /** Its worktree there was archived, after the merge here. */
+  readonly archived?: boolean;
 }
 
 /** Where a plan went, or came from, when it moved between your computers (BLG-806). */
@@ -221,6 +269,8 @@ export interface MilestoneAgent {
   readonly tasks: readonly string[];
   /** Its worktrees in the milestone's other repos (BLG-1184): the same agent works in them too. */
   readonly along?: readonly MilestoneAlong[];
+  /** Worktrees being made in other repos, by repo: the id each gets (BLG-1715). A try after a failure or a restart takes that one. */
+  readonly making?: Readonly<Record<string, string>>;
 }
 
 /** A milestone's worktree in another repo than its agent's own one (BLG-1184). */
@@ -283,7 +333,21 @@ export interface PlanMainMerge {
     readonly files: readonly string[];
     /** Claude was asked and it's still there: it waits for you. */
     readonly stuck?: boolean;
+    /** Plastic: files that aren't text, changed on the plan's branch and on `main`: it waits for you to keep a side of each (B22-61). */
+    readonly binary?: readonly PlanMainBinarySides[];
   };
+  /** A Plastic plan's final merge into `main` conflicted: once `main` is in, the plan merges into it by itself (B22-61). */
+  readonly then?: 'merge';
+  /** The side kept of each file that isn't text. */
+  readonly keep?: Readonly<Record<string, PlanMainKeepSide>>;
+}
+
+export type PlanMainKeepSide = 'plan' | 'main';
+/** A file that isn't text both the plan's branch and the branch it merges into changed: each side's size and time. */
+export interface PlanMainBinarySides {
+  readonly file: string;
+  readonly plan: { readonly size?: number; readonly at?: number };
+  readonly main: { readonly size?: number; readonly at?: number };
 }
 
 /** The plan's pull request as GitHub last showed it: what stands in the way of merging it too. */
@@ -317,7 +381,21 @@ export interface PlanMerge {
     readonly files: readonly string[];
     /** Claude was asked and it's still there: it waits for you. */
     readonly stuck?: boolean;
+    /** In a Plastic workspace (Beluga checks the fix in), not a git worktree. */
+    readonly plastic?: true;
+    /** Plastic: files that aren't text, changed in the task and on the plan's branch: it waits for you to keep a side of each (B22-60). */
+    readonly binary?: readonly PlanBinarySides[];
   };
+  /** The side kept of each file that isn't text (passed with them, B22-60). */
+  readonly keep?: Readonly<Record<string, PlanKeepSide>>;
+}
+
+export type PlanKeepSide = 'task' | 'plan';
+/** A file that isn't text both a task and the plan's branch changed: each side's size and time. */
+export interface PlanBinarySides {
+  readonly file: string;
+  readonly task: { readonly size?: number; readonly at?: number };
+  readonly plan: { readonly size?: number; readonly at?: number };
 }
 
 /**
@@ -334,6 +412,8 @@ export interface TaskWatch {
   readonly wokeAt?: number;
   /** It stalled again soon after a wake: it waits for you (Resume, or Open Chat). */
   readonly needsYou?: boolean;
+  /** You cleared the plan's requests (BLG-75) while it waited on this run: it isn't raised again for it. */
+  readonly cleared?: boolean;
   /** It stopped on the answer to its own question (often "Not now"): it waits for you from the first stop, never woken (see watchdog.ts). */
   readonly answered?: boolean;
   /** What it said last when it came to wait for you (often what it needs from you), clipped. */
@@ -344,6 +424,8 @@ export interface TaskWatch {
   readonly limitUntil?: number;
   /** The run it was resumed from after the limit reset (so it's resumed once). */
   readonly resumed?: string;
+  /** Times in a row Beluga stopped while it ran (a restart, a crash of the computer): see watchdog.ts. */
+  readonly cutOff?: number;
 }
 
 /** The plan reached main: through its pull request, or merged here. */
@@ -358,7 +440,7 @@ export interface PlanShipped {
  * `gate`: Claude was asked to check a milestone, `checked`: its check passed (`failed`: it didn't);
  * `merged`: a milestone's work went into the plan's branch; `autonomy`: the run mode changed.
  */
-export type PlanEventKind = 'created' | 'drafted' | 'approved' | 'changed' | 'started' | 'finished' | 'gate' | 'checked' | 'merged' | 'passed' | 'failed' | 'autonomy' | 'paused' | 'resumed' | 'done' | 'closed' | 'note' | 'problem' | 'ran';
+export type PlanEventKind = 'created' | 'drafted' | 'approved' | 'changed' | 'started' | 'finished' | 'gate' | 'checked' | 'merged' | 'passed' | 'failed' | 'autonomy' | 'paused' | 'resumed' | 'done' | 'closed' | 'archived' | 'restored' | 'cleared' | 'note' | 'problem' | 'ran';
 
 /** 'ran': the project's own last step ran (beluga.json "planDone"). */
 export interface PlanEvent {
@@ -380,6 +462,8 @@ export interface Plan {
    * project is given. A suggestion only: the plan's repos are the repos of its tasks (planProjects).
    */
   readonly defaultProject?: string;
+  /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it. */
+  readonly askedBy?: AskedBy;
   /** Kept the way this Beluga keeps it, each repo's state in `along` (see legacy.ts for how older ones did). */
   readonly perRepo?: true;
   /** The board its tasks and epics are on, chosen when it's first approved: they stay together there when it gains a repo. */
@@ -443,6 +527,14 @@ export interface Plan {
   /** Closed in its chat (`plan_close`, or Close on a screen): kept, read-only, never run again. Its chat can open a new one. */
   readonly closedAt?: number;
   readonly closedBy?: Actor;
+  /**
+   * Archived (BLG-75): off the sidebar, the Inbox and search, paused, never asking for you; Restore
+   * brings it back. Its conversations stay folded into it. `archivePaused`: archiving paused it, so
+   * Restore resumes it.
+   */
+  readonly archivedAt?: number;
+  readonly archivedBy?: Actor;
+  readonly archivePaused?: boolean;
 }
 
 /**
@@ -464,6 +556,44 @@ export interface PlanRescue {
   readonly tried: readonly string[];
   /** Left to you: nothing more is tried until something moves. */
   readonly yours?: boolean;
+}
+
+/**
+ * What people decided in the plan's decision tasks (decisions.ts records "KEY decided: …" by the
+ * person who answered), oldest first: a checker is told them, so it never fails what a person settled.
+ */
+export function personDecisions(plan: Pick<Plan, 'activity'>): ReadonlyArray<{ readonly task: string; readonly text: string; readonly by: string; readonly at: number }> {
+  return plan.activity.flatMap((e) => {
+    if (e.kind !== 'finished' || e.by.kind !== 'person') return [];
+    const m = /^(\S+) decided: ([\s\S]+)$/.exec(e.text);
+    return m ? [{ task: m[1]!, text: m[2]!.trim(), by: e.by.name, at: e.at }] : [];
+  });
+}
+
+/**
+ * What a plan left to you after its rescue ladder, in one line (BLG-1598): the same words on its page,
+ * its sidebar row, and its NeedsYou card on the Mac and the phone. Undefined: nothing is left to you.
+ */
+export function stuckLine(plan: Pick<Plan, 'rescue' | 'body'>): { readonly milestone?: string; readonly what: string; readonly text: string; readonly todo: string } | undefined {
+  const given = Object.entries(plan.rescue ?? {}).find(([, r]) => r.yours);
+  if (!given) return undefined;
+  const [id, r] = given;
+  const title = plan.body?.milestones.find((m) => m.id === id)?.title;
+  const line = (what: string, todo: string, milestone?: string) => ({ ...(milestone ? { milestone } : {}), what, text: `Stuck: ${what}`, todo });
+  if (!title) return line('Beluga couldn’t move the plan on', 'Open the plan’s conversation');
+  const yours = 'Open the plan’s conversation, or Pass Anyway';
+  switch (r.kind) {
+    case 'checking':
+      return line(`nobody is checking “${title}”`, 'Check Again, or Pass Anyway', id);
+    case 'merging':
+      return line(`merging “${title}” stopped`, yours, id);
+    case 'failed':
+      return line(`nobody is fixing “${title}”`, yours, id);
+    case 'stalled':
+      return line(`the work of “${title}” keeps stopping`, yours, id);
+    default:
+      return line(`nothing of “${title}” is running`, yours, id);
+  }
 }
 
 /** A plan's epics on the board (task ids): the plan's own, and each milestone's (by milestone id). */
@@ -488,7 +618,10 @@ export const KEEP_PLAN_ACTIVITY = 200;
 /** A line in the plan's feed (`Plans.note`), at most: what's longer is cut. */
 export const NOTE_MAX = 300;
 export const DEFAULT_PARALLEL = 3;
-export const MAX_PARALLEL = 8;
+/** The most milestones (or tasks) a plan may run at once (BLG-1366). Above PARALLEL_WARN_ABOVE, every picker warns. */
+export const MAX_PARALLEL = 32;
+/** More than this at once and the pickers say it may slow or freeze the computer (shared/plan-defaults.ts parallelWarning). */
+export const PARALLEL_WARN_ABOVE = 8;
 
 export const NO_PLANS: PlansState = { enabled: false, plans: [], style: '' };
 export const initialPlans: PlansSlice = { plans: NO_PLANS };
@@ -652,6 +785,20 @@ export function roleAgent(plan: Pick<Plan, 'agent' | 'planner' | 'checker'>, rol
   if (role === 'planner') return plan.planner ?? plan.agent;
   if (role === 'checker') return plan.checker ?? plan.agent;
   return plan.agent;
+}
+
+/**
+ * Who builds a milestone (BLG-1558): its own builder, else the plan's (`Plan.agent`); none: your
+ * default. A task's own agent still wins for a task started on its own (see PlanPilot.start).
+ */
+export function milestoneAgent(plan: Pick<Plan, 'agent' | 'body' | 'draft'>, milestone: string | PlanMilestone | undefined): AgentRef | undefined {
+  const m = typeof milestone === 'string' ? (plan.body ?? plan.draft)?.milestones.find((x) => x.id === milestone) : milestone;
+  return m?.agent ?? plan.agent;
+}
+
+/** The milestone a plan task is in (its id); none: it isn't in the plan. */
+export function milestoneOfTask(body: PlanBody | undefined, taskId: string): PlanMilestone | undefined {
+  return body?.milestones.find((m) => m.tasks.some((t) => t.id === taskId));
 }
 
 /**

@@ -4,7 +4,6 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EnvVars } from '../src/core/env-vars.js';
 import { Store, initialState } from '../src/core/store.js';
-import { buildChatVarsAppend } from '../src/agent/prompt.js';
 import type { Project } from '../src/workspaces/types.js';
 
 // Keys pasted into a chat, kept as its own variables (BLG-965).
@@ -87,12 +86,23 @@ describe('keys pasted into a chat', () => {
     expect(() => env.keepPasted({ projectId: 'gone' }, [{ key: 'A', value: 'b' }])).toThrow('That project is gone');
   });
 
-  it('a new chat in Chats (no folder, so no project): yours everywhere', () => {
-    const chats: Project = { id: 'chats', name: 'Chats', root: '', base: '', workspaces: [] };
+  it('a chat in Chats that is there already: its own variables, for its runs only', () => {
+    const at = path.join(dir, 'chat-1');
+    mkdirSync(at);
+    const chat = (id: string, where: string) => ({ id, projectId: 'chats', path: where, name: id, kind: 'chat', projectRoot: '' }) as never;
+    // The second was started in a worktree's folder: it still gets what that folder gets.
+    const chats: Project = { id: 'chats', name: 'Chats', root: '', base: '', workspaces: [chat('chat-1', at), chat('chat-2', wt)] };
     store.dispatch({ type: 'projects', projects: [chats, ...store.getState().projects] });
-    env.keepPasted({ projectId: 'chats' }, [{ key: 'AW_API_KEY', value: OPENAI }]);
-    expect(env.get().vars).toEqual([{ key: 'AW_API_KEY', value: OPENAI }]);
-    expect(env.envFor({ projectId: 'p1' }, { claude: true }).AW_API_KEY).toBe(OPENAI);
+    env.setWorktree('w1', [{ key: 'FROM_WT', value: 'kept' }]);
+    for (const id of ['chat-1', 'chat-2']) expect(env.keepPasted({ workspaceId: id }, [{ key: 'OPENAI_API_KEY', value: OPENAI }])).toEqual({});
+    expect(env.envFor({ workspaceId: 'chat-1', dir: at }, { claude: true })).toEqual({ OPENAI_API_KEY: OPENAI });
+    expect(env.envFor({ workspaceId: 'chat-2', dir: wt }, { claude: true })).toEqual({ OPENAI_API_KEY: OPENAI, FROM_WT: 'kept' });
+    expect(env.worktree('chat-1').vars).toEqual([{ key: 'OPENAI_API_KEY', value: OPENAI }]);
+    expect(env.pastedKeys({ workspaceId: 'chat-1' }, OPENAI)).toMatchObject([{ name: 'OPENAI_API_KEY', why: 'yours' }]);
+    // Nobody else's: not yours everywhere, not the project's. With no project, there's nowhere to carry it.
+    expect(env.envFor({ projectId: 'p1' }, { claude: true })).toEqual({});
+    expect(env.carryWorktree('chat-1')).toBe(0);
+    expect(env.worktree('chat-1').vars).toHaveLength(1);
   });
 
   it('a worktree being made gets them before it exists, and loses them if it isn’t made', () => {
@@ -106,13 +116,6 @@ describe('keys pasted into a chat', () => {
     expect(env.worktree('w1').vars).toEqual([]);
   });
 
-  it('Claude is told their names, never their values', () => {
-    const brief = buildChatVarsAppend(['OPENAI_API_KEY']);
-    expect(brief).toContain('$OPENAI_API_KEY');
-    expect(brief).toContain('Never print');
-    expect(buildChatVarsAppend([])).toBe('');
-  });
-
   // BLG-977: a key with no format we know.
   const RATEL = fake('rtl_', 'k6RdVk9lLghguXqcpxATMBfV00FPbQPV');
   const RATEL_KEPT = fake('rtl_', 'Q3wE8rT1yU6iO9pA2sD5fG7hJ4kL0zXc');
@@ -124,10 +127,6 @@ describe('keys pasted into a chat', () => {
     store.dispatch({ type: 'projects', projects: [...store.getState().projects, ratel] });
     env.set('p2', [{ key: 'RATEL_API_KEY', value: RATEL_KEPT }]);
   };
-
-  it('alone, a key nobody lists is maybe one, named after its prefix', () => {
-    expect(env.pastedKeys({ workspaceId: 'w1' }, RATEL)).toMatchObject([{ value: RATEL, name: 'RTL_API_KEY', why: 'maybe' }]);
-  });
 
   it('shaped like a key another project keeps: that key’s name, and where it is', () => {
     withRatel();

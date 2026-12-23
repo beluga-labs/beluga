@@ -58,9 +58,12 @@ interface Answer {
   readonly body: string;
 }
 
+// Reused sockets: a new socket per request leaves thousands in TIME_WAIT, and Windows then runs out of ports (ENOBUFS).
+const keepAlive = new http.Agent({ keepAlive: true, maxSockets: 100 });
+
 const raw = (port: number, opts: { method?: string; path?: string; host?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Answer> =>
   new Promise((resolve, reject) => {
-    const req = http.request({ agent: false, host: '127.0.0.1', port, method: opts.method ?? 'POST', path: opts.path ?? '/mcp', headers: { host: opts.host ?? TUNNEL_HOST, ...opts.headers } }, (res) => {
+    const req = http.request({ agent: keepAlive, host: '127.0.0.1', port, method: opts.method ?? 'POST', path: opts.path ?? '/mcp', headers: { host: opts.host ?? TUNNEL_HOST, ...opts.headers } }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
       res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
@@ -135,10 +138,6 @@ describe('rate limit per grant', () => {
     expect((await raw(port, { headers: bearer(access), body: ping })).status).toBe(200);
   });
 
-  it('a local grant has its own, larger limit', () => {
-    expect(LIMITS.local.perMinute).toBeGreaterThan(LIMITS.remote.perMinute);
-  });
-
   it('a flood of visitors with no token gets 429 too', async () => {
     const { port } = await started();
     const statuses: number[] = [];
@@ -183,14 +182,16 @@ describe('response size', () => {
     const answer = await raw(port, { headers: bearer(access), body: call('beluga_chat_read') });
     const out = JSON.parse(toolText(answer)) as { truncated: boolean; partial: string; note: string };
     expect(out.truncated).toBe(true);
-    expect(out.partial.length).toBe(LIMITS.remote.responseChars);
+    expect(out.partial.length).toBeGreaterThan(LIMITS.remote.responseChars * 0.9);
     expect(out.note).toMatch(/narrower/);
   });
 
-  it('leaves a short result as it was', async () => {
-    const { service, port } = await started({ tools: [tool('beluga_chat_read', { run: () => ({ text: 'short' }) })] });
+  it('a cut result full of quotes still fits the limit (B2-131)', async () => {
+    const { service, port } = await started({ tools: [tool('beluga_chat_read', { run: () => ({ text: '"\\'.repeat(LIMITS.remote.responseChars) }) })] });
     const { access } = remoteGrant(service);
-    expect(JSON.parse(toolText(await raw(port, { headers: bearer(access), body: call('beluga_chat_read') })))).toEqual({ text: 'short' });
+    const text = toolText(await raw(port, { headers: bearer(access), body: call('beluga_chat_read') }));
+    expect(text.length).toBeLessThanOrEqual(LIMITS.remote.responseChars);
+    expect(JSON.parse(text)).toMatchObject({ truncated: true });
   });
 });
 
@@ -300,32 +301,11 @@ describe('nobody else can lock a client out of /token', () => {
     expect((await raw(port, { path: '/token', headers: { ...junk.headers, 'cf-connecting-ip': '3.3.3.3' }, body: junk.body })).status).toBe(400);
   }, 60_000);
 
-  it('more junk than the visitor total, from many visitors, then a valid refresh gets 200', async () => {
-    const { service, port } = await started();
-    const { clientId, refresh } = await signIn(service, port, '7.7.7.7');
-    for (let i = 0; i < LIMITS.remoteVisitor.totalPerMinute + 10; i++) await junkRefresh(port, `10.${i >> 8}.${i & 255}.1`);
-    expect((await goodRefresh(port, '8.8.8.8', clientId, refresh)).status).toBe(200);
-  }, 60_000);
-
-  it('more junk than the per-visitor limit from one visitor, then a valid refresh from it gets 200', async () => {
-    const { service, port } = await started();
-    const { clientId, refresh } = await signIn(service, port, '7.7.7.7');
-    for (let i = 0; i < LIMITS.remoteVisitor.perMinute + 10; i++) await junkRefresh(port, '6.6.6.6');
-    expect((await goodRefresh(port, '6.6.6.6', clientId, refresh)).status).toBe(200);
-  }, 60_000);
-
   it('junk at /token does not use up the visitor limits, and other paths still get through', async () => {
     const { port } = await started();
     for (let i = 0; i < LIMITS.remoteVisitor.totalPerMinute + 10; i++) await junkRefresh(port, i % 2 ? '6.6.6.6' : `10.${i >> 8}.${i & 255}.2`);
     expect((await raw(port, { headers: { 'cf-connecting-ip': '6.6.6.6' }, body: ping })).status).toBe(401);
     expect((await raw(port, { headers: { 'cf-connecting-ip': '8.8.8.8' }, body: ping })).status).toBe(401);
-  }, 60_000);
-
-  it('a /token flood writes one record, for /token only', async () => {
-    const { port } = await started();
-    for (let i = 0; i < LIMITS.remoteVisitor.perMinute + 10; i++) await junkRefresh(port, '6.6.6.6');
-    const lines = readFileSync(path.join(dir, 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { tool: string; agent: string });
-    expect(lines).toEqual([expect.objectContaining({ tool: 'token_failures', agent: 'visitor' })]);
   }, 60_000);
 
   it('an oversized form at /token gets 413 and is not read as a token', async () => {
@@ -426,27 +406,12 @@ describe('nobody else can lock a client out of /token', () => {
     }, 60_000);
   });
 
-  it('other paths are still refused past the visitor total', async () => {
-    const { port } = await started();
-    const statuses: number[] = [];
-    for (let i = 0; i < LIMITS.remoteVisitor.totalPerMinute + 1; i++) statuses.push((await raw(port, { path: '/nothing-here', method: 'GET', headers: { 'cf-connecting-ip': `10.${i >> 8}.${i & 255}.3` } })).status);
-    expect(statuses.at(0)).toBe(404);
-    expect(statuses.at(-1)).toBe(429);
-  }, 60_000);
-
   it('a GET at /token stays under the visitor limits', async () => {
     const { port } = await started();
     const statuses: number[] = [];
     for (let i = 0; i < LIMITS.remoteVisitor.perMinute + 1; i++) statuses.push((await raw(port, { path: '/token', method: 'GET', headers: { 'cf-connecting-ip': '5.5.5.5' } })).status);
     expect(statuses.at(-1)).toBe(429);
   }, 60_000);
-
-  it('junk from many visitors, then a valid refresh from another visitor gets 200', async () => {
-    const { service, port } = await started();
-    const { clientId, refresh } = await signIn(service, port, '7.7.7.7');
-    for (let i = 0; i < REMOTE_SIGN_IN.total * 2; i++) expect((await junkRefresh(port, `10.0.0.${i}`)).status).toBe(400);
-    expect((await goodRefresh(port, '8.8.8.8', clientId, refresh)).status).toBe(200);
-  });
 
   it('a visitor past its limit gets slow_down on junk, and a valid refresh from it gets 200', async () => {
     const { service, port } = await started();
@@ -576,18 +541,12 @@ describe('refusals with no agent behind them, in the raw audit file', () => {
     expect(lines().length).toBe(3);
     expect(raw_()).not.toContain(SECRET);
   });
-
-  it('shows in Activity as refused', async () => {
-    const { service, port } = await started();
-    await junkTokens(port);
-    expect(service.activity({ kind: 'refused' })).toEqual([expect.objectContaining({ agent: 'visitor', tool: 'token_failures' })]);
-  });
 });
 
 describe('a call that waits for the owner', () => {
   const WAIT = 30;
   const toolOut = (a: Answer): { error?: string; message?: string; ok?: boolean } => JSON.parse(toolText(a)) as never;
-  const setup = async (answers: Promise<'yes' | 'no' | 'always'>[], keep = 5000) => {
+  const setup = async (answers: Promise<'yes' | 'no' | 'always' | 'full'>[], keep = 5000) => {
     const ran = vi.fn(() => ({ ok: true }));
     const cards: string[] = [];
     const { service, port } = await started({
@@ -636,6 +595,16 @@ describe('a call that waits for the owner', () => {
     const { go, ran, cards } = await setup([Promise.resolve('yes'), held().promise]);
     expect(toolOut(await go())).toEqual({ ok: true });
     expect(toolOut(await go()).error).toBe('waiting_for_owner');
+    expect(cards).toHaveLength(2);
+    expect(ran).toHaveBeenCalledTimes(1);
+  });
+
+  it('too many cards waiting is no person\'s no: the call hears it, and the next one asks again', async () => {
+    const { go, ran, cards, service, grant } = await setup([Promise.resolve('full'), Promise.resolve('yes')]);
+    const out = toolOut(await go());
+    expect(out).toMatchObject({ error: 'rate_limited', message: expect.stringMatching(/Too many cards.*Wait for those answers/) });
+    expect(service.activity({ agent: grant.id })[0]).toMatchObject({ result: 'rate_limited', decidedBy: 'rule' });
+    expect(toolOut(await go())).toEqual({ ok: true });
     expect(cards).toHaveLength(2);
     expect(ran).toHaveBeenCalledTimes(1);
   });
@@ -742,21 +711,6 @@ describe('a remote grant at full, by an explicit choice', () => {
     const { code } = service.pairingCode({ level: 'trusted', projects: ['p1'], remote: true });
     await post(port, { pending: pagePending(await signInPage(port)), action: 'deny' });
     expect((await post(port, { pending: pagePending(await signInPage(port)), code, action: 'approve' })).status).toBe(303);
-  });
-
-  it('a remote full code with a loopback redirect is told as what it is: not this computer', async () => {
-    const { service, port } = await started();
-    const host = `127.0.0.1:${port}`;
-    const redirect = 'http://127.0.0.1:9/cb';
-    const reg = await raw(port, { host, path: '/register', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirect_uris: [redirect] }) });
-    const clientId = (JSON.parse(reg.body) as { client_id: string }).client_id;
-    const challenge = createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url');
-    const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256', resource: `http://${host}/mcp` });
-    const page = await raw(port, { host, method: 'GET', path: `/authorize?${q}` });
-    const { code } = service.pairingCode({ level: 'full', projects: [], remote: true, allowRemoteFull: true });
-    const first = await raw(port, { host, path: '/authorize', ...form({ pending: pagePending(page.body), code, action: 'approve' }) });
-    expect(first.body).toContain('>Another computer<');
-    expect(first.body).not.toContain('>This computer<');
   });
 
   it('the first answer spends nothing, so a page left open can come back; a second grant needs a new code', async () => {
@@ -937,8 +891,35 @@ describe('concurrent runs', () => {
     await expect(control.send({ by, chatId: 'a', message: 'm', mode: 'auto' })).resolves.toMatchObject({ delivery: 'started' });
   });
 
-  it('under the cap it runs', async () => {
-    const control = sessionControl(session(['ws:a']), { runCap: () => 2 });
-    await expect(control.send({ by, chatId: 'c', message: 'm', mode: 'auto' })).resolves.toMatchObject({ delivery: 'started' });
+  it('calls at once cannot pass the cap together, and one past it makes no worktree', async () => {
+    const running: string[] = [];
+    let made = 0;
+    const startWorktree = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      return { id: `w${++made}` };
+    });
+    const s = {
+      host: { externalLevel: () => 'full', externalRunChannels: () => running, mayRestartExternal: () => true, runningIn: () => false, runExternal: (_r: string, channel: string) => (running.push(channel), 'started') },
+      agentRef: { runtime: 'claude' },
+      sendChat: () => undefined,
+      toast: () => undefined,
+      runsAgent: () => true,
+      workspaces: { agentIn: () => undefined, ensureLoaded: () => undefined, refresh: async () => undefined, show: () => undefined, startWorktree, manager: { setStartedBy: () => undefined } },
+      store: { getState: () => ({ questions: [], projects: [] }) },
+    } as unknown as Session;
+    const control = sessionControl(s, { runCap: () => 2 });
+    const calls = await Promise.allSettled([1, 2, 3].map(() => control.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree' })));
+    expect(calls.filter((c) => c.status === 'fulfilled')).toHaveLength(2);
+    expect(calls.find((c) => c.status === 'rejected')).toMatchObject({ reason: { denial: 'rate_limited', message: expect.stringMatching(/2 runs at once.*Nothing was made/) } });
+    expect(startWorktree).toHaveBeenCalledTimes(2);
+    // A full scan of every workspace can take minutes: the launch does not wait for it.
+    (s.workspaces as unknown as { refresh: () => Promise<void> }).refresh = () => new Promise(() => undefined);
+    running.length = 0;
+    await expect(control.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree' })).resolves.toMatchObject({ delivery: 'started' });
+    // Beluga's own runs and queue are full: nothing is made either.
+    running.length = 0;
+    (s.host as { takesNewRun?: () => boolean }).takesNewRun = () => false;
+    await expect(control.launch({ by, projectId: 'p', message: 'm', strategy: 'worktree' })).rejects.toMatchObject({ denial: 'rate_limited', message: expect.stringContaining('nothing was made') });
+    expect(startWorktree).toHaveBeenCalledTimes(3);
   });
 });

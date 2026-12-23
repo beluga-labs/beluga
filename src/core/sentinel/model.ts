@@ -7,6 +7,8 @@ import type { Dashboard } from './dashboard-model.js';
 import { ASSISTANT_TITLE, THE_COMPUTER } from '../../shared/assistant.js';
 import { chatMentionsAsTitles } from '../../shared/chat-ref.js';
 import { knownOr } from '../../shared/known-or.js';
+import type { AskedBy } from '../../shared/asked-by.js';
+import type { RunsWith } from '../../shared/factory.js';
 
 /**
  * Sentinel (docs/sentinel.md): watchers that run on a schedule, by hand, or when something
@@ -16,7 +18,7 @@ import { knownOr } from '../../shared/known-or.js';
 
 // ---------------------------------------------------------------- triggers
 
-export const TRIGGER_KINDS = ['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook'] as const;
+export const TRIGGER_KINDS = ['schedule', 'once', 'manual', 'after', 'beluga', 'github', 'stripe', 'uptime', 'sentry', 'webhook', 'plastic'] as const;
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
 export const SCHEDULE_EVERY = ['minutes', 'hours', 'day', 'other-day', 'week', 'month'] as const;
@@ -113,20 +115,60 @@ export interface WebhookTrigger {
   readonly signature?: 'github' | 'stripe';
 }
 
-export type Trigger = ScheduleTrigger | OnceTrigger | ManualTrigger | AfterTrigger | BelugaTrigger | GitHubTrigger | StripeTrigger | UptimeTrigger | SentryTrigger | WebhookTrigger;
+/** A new changeset on a Plastic branch (the project's own when none), polled with cm every `minutes` (2 by default). */
+export interface PlasticTrigger {
+  readonly kind: 'plastic';
+  readonly branch?: string;
+  readonly minutes?: number;
+  /** Leave out the changesets Beluga made itself (a task's check-in, a merge it ran). Unset: they fire, as before this choice existed. */
+  readonly skipOwn?: boolean;
+}
+
+export type Trigger = ScheduleTrigger | OnceTrigger | ManualTrigger | AfterTrigger | BelugaTrigger | GitHubTrigger | StripeTrigger | UptimeTrigger | SentryTrigger | WebhookTrigger | PlasticTrigger;
 
 // ---------------------------------------------------------------- steps
 
 export const STEP_KINDS = ['claude', 'script', 'notify', 'http', 'pr', 'merge', 'message', 'chat', 'friend', 'trigger', 'measure'] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
+/** A project a step works in, as any computer finds it: by its origin, else its name (an id is one computer's own). */
+export interface StepProject {
+  readonly name: string;
+  readonly origin?: string;
+}
+
 interface StepBase {
   readonly id: string;
   /** What the window shows ("Read what changed"); `{{steps.<name>}}` finds its output by it. */
   readonly name: string;
+  /** The project it works in, when that isn't the sentinel's own: one run can work in several. */
+  readonly in?: StepProject;
+}
+
+/** What a run made in one project: a worktree, and the pull request from it. */
+export interface RunWork {
+  readonly projectId: string;
+  readonly worktreeId: string;
+  readonly pr?: Run['pr'];
+  readonly prHead?: string;
 }
 
 export type ClaudeWhere = 'project' | 'worktree' | 'mac';
+
+/** A model that may do a step: an agent and its model here; on a factory, the account or local model there (`runsWith`). */
+export interface ModelChoice {
+  readonly runtime?: string;
+  readonly model?: string;
+  readonly effort?: string;
+  /** On a factory: its owner's own sign-in there, one of the factory's own, or a local model on it. */
+  readonly runsWith?: RunsWith;
+}
+
+/** A model a step could not use, and why. */
+export interface TriedModel {
+  readonly label: string;
+  readonly why: string;
+}
 
 export interface ClaudeStep extends StepBase {
   readonly kind: 'claude';
@@ -137,10 +179,14 @@ export interface ClaudeStep extends StepBase {
   /** Its model ('' or none: the agent's own default); a model without a runtime is Claude's (older steps). */
   readonly model?: string;
   readonly effort?: string;
+  /** On a factory: what it runs with there (none: the sentinel's own pick there, else its owner's default). */
+  readonly runsWith?: RunsWith;
+  /** Tried in order when the one above can't run (fallback.ts). */
+  readonly fallbacks?: readonly ModelChoice[];
 }
 
 /** The agent a step asked for (BLG-497); undefined: your default agent. */
-export function stepAgent(step: Pick<ClaudeStep, 'runtime' | 'model'>): AgentRef | undefined {
+export function stepAgent(step: Pick<ModelChoice, 'runtime' | 'model'>): AgentRef | undefined {
   if (!step.runtime && !step.model) return undefined;
   const runtime = step.runtime ?? 'claude';
   const label = KNOWN_RUNTIMES.find((r) => r.id === runtime)?.label ?? runtime;
@@ -357,6 +403,27 @@ export function keepsChat(keep: KeepChats, run: Pick<Run, 'id' | 'state'>, lates
 }
 export const TIME_LIMITS = [10, 30, 60, 120] as const;
 
+/** The factory a copied sentinel is on, and whose it is there. */
+/** Who may do what with a sentinel on a factory: its owner's choice. */
+export type SentinelAccess = 'private' | 'claimed' | 'open';
+
+export interface SentinelFrom {
+  /** The factory's id and name. */
+  readonly factory: string;
+  readonly name: string;
+  /** Yours. Else a teammate shared it, and you follow it. */
+  readonly mine: boolean;
+  /** You may change it and run it: it's yours, or its owner unlocked it. */
+  readonly edit: boolean;
+  readonly owner: string;
+  /** `private`: only its owner sees it. `claimed`: the team may follow it. `open`: unlocked, the team may change it too. */
+  readonly access: SentinelAccess;
+  /** Its project's name there. */
+  readonly project?: string;
+  /** What its steps with no model of their own run with there. */
+  readonly runsWith?: RunsWith;
+}
+
 export interface Sentinel {
   readonly id: string;
   readonly name: string;
@@ -364,6 +431,23 @@ export interface Sentinel {
   readonly icon: string;
   /** The project it works in; none: Your Mac. */
   readonly projectId?: string;
+  /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it. */
+  readonly askedBy?: AskedBy;
+  /**
+   * On a factory: it runs on the factory's own accounts, never its owner's (docs/factory.md, Lock and
+   * unlock). Set when it's unlocked, as anyone there may then have written what it does; it stays when
+   * it's locked again, until its owner has looked and takes it back to their own (SentinelPatch.accounts).
+   */
+  readonly team?: true;
+  /** On a factory: who changed it last. */
+  readonly changedBy?: { readonly id: string; readonly name: string };
+  /**
+   * Kept in step from another computer of yours (BLG-1499), and its project isn't on this one: it
+   * shows here but never runs here. Found by origin, else by name, once the project is added.
+   */
+  readonly away?: { readonly name: string; readonly origin?: string };
+  /** It lives and runs on a factory you're in (factory/sentinel-mirror.ts): this is this computer's copy of it. */
+  readonly from?: SentinelFrom;
   readonly trigger: Trigger;
   readonly steps: readonly Step[];
   readonly access: Access;
@@ -423,7 +507,12 @@ export interface SentinelDraft {
 }
 
 /** sentinel.update: what changes (projectId null: Your Mac). */
-export type SentinelPatch = Partial<Omit<SentinelDraft, 'recipe'>>;
+export type SentinelPatch = Partial<Omit<SentinelDraft, 'recipe'>> & {
+  /** The `updatedAt` this change was made from: someone else's change since then refuses it, instead of being lost. */
+  readonly base?: number;
+  /** Its owner takes it back to their own sign-ins, once it's locked. */
+  readonly accounts?: 'owner';
+};
 
 export interface Recipe {
   readonly id: string;
@@ -455,6 +544,10 @@ export interface StepRun {
   /** A Claude step's conversation. */
   readonly channel?: string;
   readonly why?: string;
+  /** The model that did it, by name ("Qwen3 Coder on lucebox"), when Beluga knows it. */
+  readonly ranWith?: string;
+  /** The models before it that could not. */
+  readonly tried?: readonly TriedModel[];
 }
 
 export interface RunTrigger {
@@ -477,14 +570,19 @@ export interface Run {
   readonly steps: readonly StepRun[];
   /** The last Claude step's conversation. */
   readonly channel?: string;
-  /** The worktree a Claude step made (later steps share it). */
+  /** The worktree a Claude step made last (later steps in its project share it). */
   readonly worktreeId?: string;
-  readonly pr?: { readonly number: number; readonly url: string };
+  /** Every worktree it made, one a project at most, in the order it made them; `worktreeId` and `pr` are the last one it worked on. */
+  readonly works?: readonly RunWork[];
+  /** Its pull request, or a Plastic review (`label` "review 22", `on` "Plastic"; see runner.ts PrRef). */
+  readonly pr?: { readonly number: number; readonly url: string; readonly label?: string; readonly on?: string };
   /** The pull request's head commit its checks passed on and Claude reviewed: the merge is pinned to it. */
   readonly prHead?: string;
   /** When it went needs-you (the 24 hours count from here). */
   readonly waitingSince?: number;
   /** Keys of the tasks it made. */
+  /** It ran on the factory's accounts (Sentinel.team): the team may read all of it while it's unlocked. */
+  readonly team?: true;
   readonly tasks: readonly string[];
   /** Where report.md is (none in memory-only runs: sentinel.runGet still has its text). */
   readonly report?: string;
@@ -902,7 +1000,7 @@ export function sentinelOwnerOf(state: SentinelState, workspaceId: string): Sent
   const channel = `ws:${workspaceId}`;
   for (let i = state.runs.length - 1; i >= 0; i--) {
     const r = state.runs[i]!;
-    if (r.worktreeId === workspaceId || r.channel === channel || r.steps.some((s) => s.channel === channel)) return sentinelById(state, r.sentinelId);
+    if (r.worktreeId === workspaceId || r.works?.some((w) => w.worktreeId === workspaceId) || r.channel === channel || r.steps.some((s) => s.channel === channel)) return sentinelById(state, r.sentinelId);
   }
   return undefined;
 }
@@ -938,6 +1036,7 @@ export function sentinelChannels(state: SentinelState): ReadonlyMap<string, Sent
     add(r.channel);
     for (const s of r.steps) add(s.channel);
     if (r.worktreeId) add(`ws:${r.worktreeId}`);
+    for (const w of r.works ?? []) add(`ws:${w.worktreeId}`);
   }
   // The chat where your Claude changes it (sentinel.ask): the sentinel's page shows it.
   for (const [id, ask] of Object.entries(state.asks ?? {})) {
@@ -973,6 +1072,7 @@ export const TRIGGER_INFO: Readonly<Record<TriggerKind, { readonly label: string
   uptime: { label: 'When a site stops answering', phase: 3 },
   sentry: { label: 'When Sentry sees something', phase: 3 },
   webhook: { label: 'When something posts to its URL', phase: 3 },
+  plastic: { label: 'When someone checks in on Plastic', phase: 3 },
 }, (v) => ({ label: v, phase: 3 }));
 
 export const STEP_INFO: Readonly<Record<StepKind, { readonly label: string; readonly hint: string; readonly needs: Access; readonly phase: 1 | 2 | 3 | 5 }>> = knownOr({
@@ -1007,6 +1107,9 @@ export const accessRank = (a: Access): number => RANK[a];
 export const CLAUDE_CHANGED = 'claude-changed';
 
 /** Why a sentinel is paused, in words (none: you paused it, or it's new). */
+/** Why a sentinel kept in step from another computer of yours doesn't run here (BLG-1499). */
+export const awayWords = (away: { readonly name: string }): string => `Its project ${away.name} isn’t on ${THE_COMPUTER}: your other computers run it`;
+
 export function pausedWords(s: Pick<Sentinel, 'paused' | 'pausedWhy'>): string | undefined {
   if (!s.paused || !s.pausedWhy) return undefined;
   return s.pausedWhy === CLAUDE_CHANGED ? 'Your agent changed what it can do' : s.pausedWhy;
@@ -1032,7 +1135,9 @@ const stable = (v: unknown): string =>
   Array.isArray(v) ? `[${v.map(stable).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().filter((k) => (v as Record<string, unknown>)[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v);
 
 /** Who or what a step reaches (a chat, a friend, another sentinel; the sentinels its table's action buttons run). */
-const stepTargets = (st: Step): string[] =>
+const stepTargets = (st: Step): string[] => [...(st.in ? [`project:${st.in.origin ?? st.in.name}`] : []), ...reaches(st)];
+
+const reaches = (st: Step): string[] =>
   st.kind === 'message'
     ? [`message:${st.to}`]
     : st.kind === 'chat'
@@ -1070,6 +1175,8 @@ const triggerTarget = (t: Trigger): string => {
       return stable({ k: t.kind, org: t.org, project: t.project, what: t.what });
     case 'webhook':
       return stable({ k: t.kind, signature: t.signature });
+    case 'plastic':
+      return stable({ k: t.kind, branch: t.branch?.trim() || undefined });
   }
 };
 
@@ -1262,6 +1369,8 @@ export function scheduleSentence(trigger: Trigger, nameOf: (id: string) => strin
       return `When ${WORDS[trigger.what] ?? trigger.what}${trigger.org && trigger.project ? ` in ${trigger.org}/${trigger.project}` : ''}`;
     case 'webhook':
       return trigger.signature === 'github' ? 'When GitHub posts to its URL' : trigger.signature === 'stripe' ? 'When Stripe posts to its URL' : 'When something posts to its URL';
+    case 'plastic':
+      return `When someone checks in to ${trigger.branch?.trim() ? `Plastic ${trigger.branch.trim()}` : 'the project’s Plastic branch'}`;
   }
 }
 

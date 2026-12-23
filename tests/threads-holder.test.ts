@@ -52,16 +52,21 @@ describe('whose row stands for a thread', () => {
     expect(holders({ ...off, prefs: { ...off.prefs, agentThreads: false } })).toEqual({});
   });
 
-  it('a kept thread stands for the threads under it', () => {
-    const s = state([ws('top'), ws('kept', { ...inApp, thread: thread('top', { parentGone: true }) }), ws('under', { ...inApp, thread: thread('kept') })]);
-    expect(holders(s)).toEqual({ under: 'kept' });
-  });
-
   it('a worktree made by hand in a chat’s folder is the chat’s, with threads off too, until the chat is archived', () => {
     const hand = ws('hand', { ...inApp, external: true, inChat: 'top' });
     const s = state([ws('top'), hand]);
     expect(holders({ ...s, prefs: { ...s.prefs, agentThreads: false } })).toEqual({ hand: 'top' });
     expect(holders(state([ws('top', { archived: true }), hand]))).toEqual({});
+  });
+
+  it('a worktree a plan’s checker made by hand is held by that checker, and the checker’s threads keep their rows (BLG-1377)', () => {
+    const plan = { id: 'p1', home: 'ws:home', status: 'running', runs: { m1: { checker: 'chk' } }, activity: [], createdAt: 0 } as never;
+    const list = [ws('home'), ws('chk'), ws('hand', { ...inApp, external: true, inChat: 'chk' }), ws('kid', { ...inApp, thread: thread('chk') })];
+    const s = state(list);
+    const withPlan = { ...s, plans: { ...s.plans, plans: [plan] } };
+    expect(holders(withPlan)).toEqual({ hand: 'chk' });
+    // No plan: the chat holds both, as before.
+    expect(holders(s)).toEqual({ hand: 'chk', kid: 'chk' });
   });
 });
 
@@ -109,5 +114,7 @@ describe('a chat’s category speaks for its threads', () => {
     expect(autoArchive(state(list, { triage }), 8 * DAY)).toEqual(['top']);
     expect(autoArchive(state(list, { triage, log: [run('ws:kid')] }), 8 * DAY)).toEqual([]);
     expect(autoArchive(state(list, { triage, questions: [question('ws:kid')] }), 8 * DAY)).toEqual([]);
+    // You asked to keep it.
+    expect(autoArchive(state(list.map((w) => (w.id === 'top' ? { ...w, stay: { at: 1 } } : w)), { triage }), 8 * DAY)).toEqual([]);
   });
 });

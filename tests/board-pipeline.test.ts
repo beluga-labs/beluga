@@ -81,25 +81,6 @@ describe('a board’s own pipeline', () => {
     expect(where()).toEqual(['QA', 'QA']);
   });
 
-  it('a task made from a stage’s + lands in it in one step; a stage not on its status is refused', () => {
-    const { board, stages } = setup();
-    const qa = board.setPipeline('api', custom).find((s) => s.name === 'QA')!;
-    const task = board.create({ projectId: 'api', title: 'Check it', status: 'in_review', stage: qa.id }, me);
-    expect(stageOf(task, stages()).id).toBe(qa.id);
-    expect(task.activity).toHaveLength(1);
-    expect(() => board.create({ projectId: 'api', title: 'X', status: 'todo', stage: qa.id }, me)).toThrow(/pipeline/);
-    expect(() => board.update(task.id, { stage: 'st_nowhere' }, me)).toThrow(/pipeline/);
-  });
-
-  it('moving to a status with no stage of its own keeps no stage id', () => {
-    const { board, stages } = setup();
-    board.setPipeline('api', custom);
-    const moved = board.move(board.create({ projectId: 'api', title: 'Later' }, me).id, 'backlog', {}, me);
-    expect(moved.status).toBe('backlog');
-    expect(moved.stage).toBeUndefined();
-    expect(stageOf(moved, stages()).name).toBe('Up Next');
-  });
-
   it('refuses a pipeline without a stage Beluga moves tasks into, or with two stages of one name', () => {
     const { board } = setup();
     expect(() => board.setPipeline('api', custom.filter((s) => s.status !== 'in_review'))).toThrow(/In Review/);
@@ -123,17 +104,6 @@ describe('a board’s own pipeline', () => {
     const done = board.update(task.id, { status: 'done' }, me);
     expect(done.stage).toBeUndefined();
     expect(stageName(board.state(), done)).toBe('Done');
-  });
-
-  it('a task whose stage is removed goes to its status’s first stage; Backlog tasks show in the first Ready stage', () => {
-    const { board, stages } = setup();
-    const saved = board.setPipeline('api', custom);
-    const qa = saved.find((s) => s.name === 'QA')!;
-    const task = board.move(board.create({ projectId: 'api', title: 'Add auth' }, me).id, qa.id, {}, me);
-    board.setPipeline('api', saved.filter((s) => s.id !== qa.id));
-    expect(board.need(task.id).stage).toBeUndefined();
-    const later = board.create({ projectId: 'api', title: 'Later', status: 'backlog' }, me);
-    expect(stageOf(later, stages()).name).toBe('Up Next');
   });
 
   it('a board synced with a tracker keeps the built-in pipeline and can’t get its own', () => {

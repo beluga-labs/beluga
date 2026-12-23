@@ -1,13 +1,16 @@
 import * as Popover from '@radix-ui/react-popover';
-import { type ReactNode, useRef } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AppState } from '@beluga/core/store.js';
-import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { findWorkspace, nameAmongWorktrees } from '@beluga/ui/workspace-models.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
+import type { BinarySides, KeepSides } from '@beluga/workspaces/plastic-tasks.js';
+import { formatBytes } from '@beluga/shared/format.js';
 import { Alert } from '../../components/Alert.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
 import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import type { AskedWork } from '../../lib/work-confirm.js';
+import { attemptStep } from '../../lib/step-attempt.js';
 import { MergeReview } from './MergeReview.js';
 import s from './work-confirm.module.css';
 import { primaryKey } from '../../lib/shortcuts-model.js';
@@ -33,6 +36,10 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
   const branch = ws.branch ?? ws.name;
   const changed = ws.status?.changed ?? 0;
   const ahead = ws.status?.ahead ?? 0;
+  // A Plastic task checks in and merges on Plastic: no commit, nothing to push.
+  const plastic = !!ws.plasticTask;
+  // Its chat works in several worktrees: which one a commit is for leads.
+  const among = nameAmongWorktrees(state.projects, ws);
   switch (action) {
     case 'review_claude':
       return {
@@ -48,13 +55,17 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
       };
     case 'commit':
       return {
-        title: 'Commit all changes?',
-        message: (
+        title: `${plastic ? 'Check in' : 'Commit'} all changes${among ? ` in ${among}` : ''}?`,
+        message: plastic ? (
+          <p>
+            Checks in {plural(changed, 'changed file')} on <strong>{branch}</strong> with the comment “Work from Beluga”.
+          </p>
+        ) : (
           <p>
             Commits {plural(changed, 'changed file')} on <strong>{branch}</strong> with the message “Work from Beluga”. Nothing is pushed.
           </p>
         ),
-        confirm: 'Commit',
+        confirm: plastic ? 'Check In' : 'Commit',
         icon: 'commit',
       };
     case 'merge':
@@ -62,7 +73,9 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
         title: `Merge into ${project?.name ?? 'the project'}’s main folder?`,
         message: (
           <p>
-            Merges {plural(ahead, 'commit')} from <strong>{branch}</strong> into the main folder, so its files change. Nothing is pushed.
+            {plastic
+              ? <>Merges {plural(ahead, 'changeset')} from <strong>{branch}</strong> on Plastic, then updates the main folder, so its files change.</>
+              : <>Merges {plural(ahead, 'commit')} from <strong>{branch}</strong> into the main folder, so its files change. Nothing is pushed.</>}
           </p>
         ),
         confirm: 'Merge',
@@ -82,9 +95,26 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
       };
     case 'merge_claude': {
       const files = state.conflicts[ws.id]?.length ?? 0;
+      // A pending changes task has no branch and no merge: its folder comes up to the branch, and nothing is checked in.
+      if (ws.plasticTask?.pendingMode)
+        return {
+          title: 'Bring the newest changes into this task?',
+          message:
+            ws.path === ws.projectRoot ? (
+              <p>Your main folder gets the newest {ws.base ?? 'branch'}, with the side you pick of each file. Nothing is checked in.</p>
+            ) : (
+              <p>This task’s folder gets the newest {ws.base ?? 'branch'} and keeps its work. Then its work goes to your main folder as pending changes.</p>
+            ),
+          confirm: 'Solve Conflict',
+          icon: 'merge',
+        };
       return {
         title: 'Ask your agent to solve the conflict?',
-        message: <p>Your agent merges {branch} into the main folder, resolves the conflict{files ? ` in ${plural(files, 'file')}` : ''} keeping both sides’ intent, runs the tests and commits the merge.</p>,
+        message: plastic ? (
+          <p>Beluga brings the newest changes into {branch}. Your agent resolves the conflict{files ? ` in ${plural(files, 'file')}` : ''} keeping both sides’ intent, runs the tests and checks in. Then the merge follows.</p>
+        ) : (
+          <p>Your agent merges {branch} into the main folder, resolves the conflict{files ? ` in ${plural(files, 'file')}` : ''} keeping both sides’ intent, runs the tests and commits the merge.</p>
+        ),
         confirm: 'Solve Conflict',
         icon: 'merge',
       };
@@ -122,14 +152,14 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
     case 'investigate_deploy': {
       const pr = state.prs[ws.id];
       return {
-        title: 'Ask your agent to investigate the deploy?',
+        title: 'Ask your agent to fix the deploy?',
         message: (
           <>
             <p>The deploy after {pr ? `pull request #${pr.number}` : 'the merge'} failed. Your agent reads the failed logs, works out whether the code or a setting caused it, and fixes the code on <strong>{branch}</strong> with a new pull request.</p>
             <p className={s.quiet}>It never pushes to the main branch. If a secret, a setting or the hosting service is at fault, it says what to change instead.</p>
           </>
         ),
-        confirm: 'Investigate',
+        confirm: 'Fix Deploy',
         icon: 'wand',
       };
     }
@@ -151,19 +181,23 @@ export function wordsFor(state: AppState, ws: Workspace, action: AskedWork): Wor
 }
 
 /** Do it (the confirmation was the asking). */
-export function startWork(api: ReturnType<typeof useApi>, client: ReturnType<typeof useBeluga>['client'], wsId: string, action: AskedWork): void {
+export function startWork(api: ReturnType<typeof useApi>, client: ReturnType<typeof useBeluga>['client'], wsId: string, action: AskedWork, keep?: KeepSides): void {
   const w = api.workspaces;
   switch (action) {
     case 'review_claude':
       return void w.askClaudeToReview(wsId);
     case 'commit':
-      return void w.commit(wsId);
+      // A failure shows in the step-failed alert (the Mac draws no toasts).
+      return void attemptStep(client, wsId, { id: 'commit', label: findWorkspace(client.store.getState().projects, wsId)?.plasticTask ? 'Check In' : 'Commit' }, () => w.commit(wsId));
     case 'merge':
-      return void w.merge(wsId);
+      return void attemptStep(client, wsId, { id: 'merge', label: 'Merge' }, () => w.merge(wsId));
     case 'merge_push':
-      return void w.merge(wsId, { push: true });
+      return void attemptStep(client, wsId, { id: 'merge_push', label: 'Merge and Push' }, () => w.merge(wsId, { push: true }));
     case 'merge_claude':
-      return void w.askClaudeToMerge(wsId);
+      // Why it couldn't be asked (a clash Beluga can't settle, a turn running) shows in the step-failed alert.
+      return void attemptStep(client, wsId, { id: 'merge_claude', label: 'Solve Conflict' }, () =>
+        (keep && Object.keys(keep).length ? w.askClaudeToMerge(wsId, keep) : w.askClaudeToMerge(wsId)).then((why) => (why ? { ok: false, message: why } : undefined)),
+      );
     case 'compact':
       return void w.compact(wsId);
     case 'fix_checks':
@@ -189,22 +223,76 @@ function toolbarButton(wsId: string, action: AskedWork): HTMLElement | null {
   return find(action) ?? find('more');
 }
 
+/** One side of a file that isn't text: how big it is and when it was changed. */
+export const sideWords = (side: BinarySides['task']): string =>
+  [side.path !== undefined ? `moved to ${side.path}` : '', side.size !== undefined ? formatBytes(side.size) : '', side.at !== undefined ? new Date(side.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''].filter(Boolean).join(' · ');
+
+/**
+ * A Plastic task's files that aren't text and changed on both sides (B2-108): nobody can merge them,
+ * so each shows both sides and two buttons, and the conflict is solved once every one has a side.
+ */
+export function BinaryPicks({ sides, keep, pick, labels = ['Keep the task’s', 'Keep the branch’s'] }: { sides: readonly BinarySides[]; keep: KeepSides; pick: (file: string, side: 'task' | 'branch') => void; labels?: readonly [string, string] }) {
+  return (
+    <div className={s.picks}>
+      <p>{sides.length === 1 ? 'One file can’t be merged. Pick which one to keep:' : `${sides.length} files can’t be merged. Pick which one to keep for each:`}</p>
+      {sides.map((f) => (
+        <div key={f.file} className={s.pick} role="group" aria-label={f.file}>
+          <span className={s.pickFile} title={f.file}>{f.file}</span>
+          <div className={s.pickSides}>
+            <Button size="small" variant={keep[f.file] === 'task' ? 'primary' : 'plain'} aria-pressed={keep[f.file] === 'task'} onClick={() => pick(f.file, 'task')}>{labels[0]}</Button>
+            <span className={s.quiet}>{sideWords(f.task)}</span>
+          </div>
+          <div className={s.pickSides}>
+            <Button size="small" variant={keep[f.file] === 'branch' ? 'primary' : 'plain'} aria-pressed={keep[f.file] === 'branch'} onClick={() => pick(f.file, 'branch')}>{labels[1]}</Button>
+            <span className={s.quiet}>{sideWords(f.branch)}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
 export function WorkConfirm({ wsId, action, close }: { wsId: string; action: AskedWork; close: () => void }) {
   const api = useApi();
   const { client } = useBeluga();
   const state = useApp((st) => st);
   const ws = findWorkspace(state.projects, wsId);
   const start = useRef<HTMLButtonElement>(null);
+  // A Plastic task's conflict: the files that aren't text are asked about first (undefined: still reading).
+  const picks = action === 'merge_claude' && Boolean(ws?.plasticTask);
+  const [sides, setSides] = useState<readonly BinarySides[]>();
+  // The read failed: its reason shows, and Solve Conflict waits (it would go as if no file were binary).
+  const [unread, setUnread] = useState<string>();
+  const [keep, setKeep] = useState<Record<string, 'task' | 'branch'>>({});
+  useEffect(() => {
+    if (!picks) return;
+    let on = true;
+    api.workspaces.binarySides(wsId).then(
+      (found) => on && setSides(found ?? []),
+      (err: unknown) => on && setUnread(errorText(err)),
+    );
+    return () => void (on = false);
+  }, [api, picks, wsId]);
   if (!ws) return null;
   // Merging gets a closer look: where it goes, what comes along, and what would stop it.
   if (action === 'merge' || action === 'merge_push') return <MergeReview ws={ws} anchor={toolbarButton(ws.id, action)} close={close} push={action === 'merge_push'} />;
-  const words = wordsFor(state, ws, action);
+  const base = wordsFor(state, ws, action);
+  const waiting = picks && (!sides || sides.some((f) => !keep[f.file]));
+  const words: Words =
+    picks && unread
+      ? { ...base, message: <>{base.message}<p role="alert">{unread}</p></> }
+      : picks && sides?.length
+      ? { ...base, message: <>{base.message}<BinaryPicks sides={sides} keep={keep} pick={(file, side) => setKeep((was) => ({ ...was, [file]: side }))} /></> }
+      : base;
   const go = (): void => {
+    if (waiting) return;
     close();
-    startWork(api, client, ws.id, action);
+    startWork(api, client, ws.id, action, keep);
   };
   const anchor = toolbarButton(ws.id, action);
-  if (!anchor) return <Alert icon={words.icon} tone="info" title={words.title} message={words.message} confirm={{ label: words.confirm, onClick: go }} onCancel={close} />;
+  if (!anchor) return <Alert icon={words.icon} tone="info" title={words.title} message={words.message} confirm={{ label: words.confirm, onClick: go, disabled: waiting }} onCancel={close} />;
   return (
     <Popover.Root open onOpenChange={(open) => (open ? undefined : close())}>
       <Popover.Anchor virtualRef={{ current: anchor }} />
@@ -239,7 +327,7 @@ export function WorkConfirm({ wsId, action, close }: { wsId: string; action: Ask
             <Button onClick={close}>
               Cancel
             </Button>
-            <Button ref={start} variant="primary" onClick={go}>
+            <Button ref={start} variant="primary" onClick={go} disabled={waiting}>
               {words.confirm}
             </Button>
           </div>

@@ -27,6 +27,7 @@ import { demoRows } from './render-demo';
 import type { ViewQuery } from '../../render';
 import { DEMO_IMAGES } from './images.generated';
 import { DemoShell, demoAttach, demoFind, demoFolder, demoRead } from './worktree';
+import { DEMO_FACTORY_CHAT, DEMO_FACTORY_ID, demoFactoryNeeds, demoPhoneFactory } from './factory';
 import { makeSentinels, runOf, sentinelNeeds, sentinelOf, sentinelPage, sentinelsView } from './sentinel';
 import { dashboardSentinels, dashboardView, widgetsView } from './dashboard';
 import { questionSteps } from '../../../../../src/companion/question-steps';
@@ -63,6 +64,7 @@ export class DemoTransport implements Transport {
   private demoParakeet: number | undefined;
   /** Which line of DEMO_SPOKEN the next phrase spoken to the demo Mac writes down as. */
   private demoSpoken = 0;
+  private joinAsks = 0;
   private readonly frames = new Emitter<[MacFrame]>();
   private readonly phases = new Emitter<[LinkPhase, string?]>();
   private open_ = false;
@@ -220,7 +222,16 @@ export class DemoTransport implements Transport {
     const w = this.world;
     if (topic === 'home') return this.home();
     // Your Mac isn't a project: Home and the Ask sheet have it (1.5).
-    if (topic === 'work') return { projects: w.projects.map((p) => ({ id: p.id, name: p.name, conversations: p.convs.map((t) => ({ ...this.summary(w.convs.get(t)!), ...this.triageOf(w.convs.get(t)!) })), ...(w.icons[p.id] ? { icon: w.icons[p.id]!.sum } : {}) })), categories: true };
+    if (topic === 'work') {
+      const row = (t: string): ConvSummary => ({ ...this.summary(w.convs.get(t)!), ...this.triageOf(w.convs.get(t)!), ...(w.worksIn[t] ? { worksIn: [...w.worksIn[t]!] } : {}) });
+      // A chat's worktree in its project (1.76): the chat's own row, once more.
+      const worktrees = (id: string): ConvSummary[] =>
+        w.worktreeRows.filter((r) => r.projectId === id).map((r) => {
+          const { worksIn: _w, ...of } = row(r.of);
+          return { ...of, project: w.projects.find((p) => p.id === id)?.name ?? id, projectId: id, worktreeOf: of.title };
+        });
+      return { projects: w.projects.map((p) => ({ id: p.id, name: p.name, conversations: [...p.convs.map(row), ...worktrees(p.id)], ...(w.icons[p.id] ? { icon: w.icons[p.id]!.sum } : {}) })), categories: true, factories: [demoPhoneFactory(Date.now())] };
+    }
     if (topic === 'tasks') return this.tasks();
     if (topic.startsWith('task:')) return w.tasks.find((t) => t.topic === topic);
     if (topic === 'sentinels') return sentinelsView(this.sentinels);
@@ -431,6 +442,26 @@ export class DemoTransport implements Transport {
         w.triage.delete(`conv:${str(0)}`);
         this.touch('work');
         return ok();
+      // ---- the factory (BLG-1543): its knock and join request answered, your item's Unattended and Take Over
+      case 'factory.knock.answer':
+      case 'factory.requests.approve':
+      case 'factory.requests.decline':
+        this.resolve(item);
+        this.touch('home', 'work');
+        return ok();
+      case 'factory.unattended.set':
+      case 'factory.takeOver':
+        return ok();
+      // ---- Join a Factory on the phone (BLG-1682): an invite that waits for the admin twice, then you're in;
+      // Start Something There opens your chat on build-box.
+      case 'factory.join': {
+        const code = str(0).replace(/[\s-]/g, '').toUpperCase();
+        if (code !== 'BUILDBOX2468' && code !== 'BUILDBOXWAIT') return ok({ ok: false, error: 'That code doesn’t open a factory. Check it with whoever sent it.' });
+        if (code === 'BUILDBOXWAIT' && ++this.joinAsks < 3) return ok({ ok: false, error: 'You asked to join build-box. An admin there lets you in; then join again with the same link.' });
+        return ok({ ok: true, factory: { id: DEMO_FACTORY_ID, name: 'build-box', online: true, models: ['Claude, on build-box’s Claude Max', 'qwen3-coder:30b, a local model'], account: 'Work you start there runs with your own sign-in there (Claude).', ready: true } });
+      }
+      case 'factory.startChat':
+        return ok({ topic: `ws:${DEMO_FACTORY_CHAT}` });
       // ---- what needs you (the calls views.ts puts on the buttons)
       case 'needs.dismiss':
         this.resolve(this.world.needs.find((n) => n.id === str(0)));
@@ -648,6 +679,15 @@ export class DemoTransport implements Transport {
           chat.messages =
             method === 'network.clear' ? [] : method === 'network.messages.delete' ? chat.messages.filter((m) => m.id !== str(1)) : chat.messages.map((m) => (m.id === str(1) ? { ...m, text: str(2), edited: Date.now() } : m));
           this.touch(topic, 'chats');
+        }
+        return ok();
+      }
+      // BLG-1422: a task-run notice's row leaves the chat; nothing else changes.
+      case 'session.dismissTaskRun': {
+        const c = w.convs.get(`conv:${str(0)}` as Topic);
+        if (c) {
+          c.turns = c.turns.filter((t) => !(t.id === str(1) && t.taskRun));
+          this.touch(`conv:${str(0)}` as Topic);
         }
         return ok();
       }
@@ -1129,7 +1169,8 @@ export class DemoTransport implements Transport {
 
   private seedSentinels() {
     const d = makeSentinels();
-    this.world.needs = [...this.world.needs, ...sentinelNeeds(d)];
+    // build-box, the team's factory (BLG-1543): a knock and a join request wait on you there.
+    this.world.needs = [...this.world.needs, ...sentinelNeeds(d), ...demoFactoryNeeds(Date.now())];
     return d;
   }
 

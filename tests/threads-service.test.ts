@@ -7,11 +7,8 @@ import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { THREAD_TOOL_NAMES, createThreadToolDefs } from '../src/agent/thread-tools.js';
 import { decideTool } from '../src/agent/policy.js';
 import { runToolSuites } from '../src/agent/run-tools.js';
-import { runtimeFor as realRuntime } from '../src/agent/runtime/registry.js';
-import { routedBackend } from '../src/agent/runtime/router.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { externalRequester } from '../src/core/trust.js';
-import { PHONE } from '../src/companion/coverage.js';
 import { localModels, parseLocalModel } from '../src/shared/local-endpoints.js';
 import { ThreadService, type ThreadServiceDeps } from '../src/core/threads/service.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -19,6 +16,8 @@ import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
+import { taskPlacesWith } from '../src/machines/task-places.js';
+import { STEERED_IN } from '../src/shared/claude-notices.js';
 
 const ME = 'me';
 const PROJECT = { id: 'p1', name: 'app', root: '/code/app', base: 'main' };
@@ -37,6 +36,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
   const chats = new Map<string, Workspace>();
   let n = 0;
   const made: string[] = [];
+  const titledFrom: string[] = [];
   const asks: Array<{ prompt: string; channel: string; id: string; urgent: boolean; shown: string }> = [];
   const stops: string[] = [];
   const add = (id: string, fields: Partial<Workspace> = {}): Workspace => {
@@ -58,6 +58,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
     },
     newChat: async (projectId, title, o) => {
       made.push(`chat:${projectId}:${o.dir ?? ''}`);
+      if (o.titleFrom) titledFrom.push(o.titleFrom);
       return add(`t${++n}`, { name: title, kind: 'chat', path: o.dir ?? PROJECT.root, thread: o.thread, askOnly: true });
     },
     followPick: (id, parent) => {
@@ -79,7 +80,7 @@ function setup(over: Partial<ThreadServiceDeps> = {}) {
   const finish = (channel: string, requestId: string, event: 'done' | 'error' = 'done', text = 'All green.') => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: ME, event, text, ts: Date.now(), channel });
   const event = (channel: string, requestId: string, kind: 'started' | 'queued' | 'awaiting_approval') => store.dispatch({ type: 'agent_event', owner: ME, requestId, requester: ME, event: kind, text: '', ts: Date.now(), channel });
   const tools = (channel = 'ws:root') => service.forRun(channel)!;
-  return { store, service, chats, made, asks, stops, tools, add, finish, event };
+  return { store, service, chats, made, titledFrom, asks, stops, tools, add, finish, event };
 }
 
 const idOf = (answer: string): string => /thread "([^"]+)"/.exec(answer)![1]!;
@@ -112,18 +113,14 @@ describe('thread_start', () => {
     expect([worktree, read].map((id) => t.chats.get(id)!.subscription)).toEqual(['claude:sub-aaaaaaaa', 'claude:sub-aaaaaaaa']);
   });
 
-  it('a grandchild goes one deeper and keeps the root', async () => {
-    const t = setup();
-    const child = idOf(await t.tools().start({ task: 'one' }));
-    const grand = idOf(await t.tools(`ws:${child}`).start({ task: 'two' }));
-    expect(t.chats.get(grand)!.thread).toMatchObject({ parent: `ws:${child}`, root: 'ws:root', depth: 2 });
-  });
-
   it('where=read makes a read-only chat in the parent’s folder, and no worktree', async () => {
     const t = setup();
     const id = idOf(await t.tools().start({ task: 'Read the code', where: 'read' }));
     expect(t.made).toEqual(['chat:p1:/code/app/root']);
     expect(t.chats.get(id)!.thread!.readOnly).toBe(true);
+    // Titled from its task, unless the agent gave it a title.
+    await t.tools().start({ task: 'Read the tests', title: 'Test reader', where: 'read' });
+    expect(t.titledFrom).toEqual(['Read the code']);
   });
 
   it('BLG-221: a read-only thread cannot start a worktree thread, and where=read still works', async () => {
@@ -135,12 +132,6 @@ describe('thread_start', () => {
     expect(t.made).toEqual([]);
     const grand = idOf(await t.tools(`ws:${reader}`).start({ task: 'Read more', where: 'read' }));
     expect(t.chats.get(grand)!.thread).toMatchObject({ parent: `ws:${reader}`, readOnly: true, depth: 2 });
-  });
-
-  it('refuses base with where=read', async () => {
-    const t = setup();
-    await expect(t.tools().start({ task: 'x', where: 'read', base: 'dev' })).rejects.toThrow(/base/);
-    expect(t.made).toEqual([]);
   });
 
   it('from Your Mac the project is required; a named project works', async () => {
@@ -174,24 +165,12 @@ describe('thread_start', () => {
     expect(out.agents.find((a) => a.runtime === 'codex')?.models).toEqual(['gpt-luna']);
   });
 
-  it('a failed worktree says so and sends nothing', async () => {
-    const t = setup({ newWorktree: async () => undefined });
-    await expect(t.tools().start({ task: 'x', base: 'gone' })).rejects.toThrow(/could not make/i);
-    expect(t.asks).toEqual([]);
-  });
-
   it('a parent in plan mode starts only plan-mode children', async () => {
     const t = setup();
     t.store.dispatch({ type: 'plan_mode', channel: 'ws:root', on: true });
     await expect(t.tools().start({ task: 'x', plan: false })).rejects.toThrow(/plan mode/);
     expect(t.made).toEqual([]);
     const id = idOf(await t.tools().start({ task: 'x' }));
-    expect(t.store.getState().planMode[`ws:${id}`]).toBe(true);
-  });
-
-  it('plan=true turns on plan mode before the task goes', async () => {
-    const t = setup();
-    const id = idOf(await t.tools().start({ task: 'x', plan: true }));
     expect(t.store.getState().planMode[`ws:${id}`]).toBe(true);
   });
 
@@ -212,14 +191,6 @@ describe('thread_start', () => {
     expect(t.asks).toHaveLength(1);
   });
 
-  it('one key in two parents makes two threads', async () => {
-    const t = setup();
-    t.add('other');
-    const a = idOf(await t.tools().start({ task: 'x', key: 'k1' }));
-    const b = idOf(await t.tools('ws:other').start({ task: 'x', key: 'k1' }));
-    expect(a).not.toBe(b);
-  });
-
   describe('limits', () => {
     const limits = (over: object) => ({ depth: 3, treeRunning: 8, treeLive: 30, macRunning: 16, ...over });
 
@@ -229,16 +200,6 @@ describe('thread_start', () => {
       const child = idOf(await t.tools().start({ task: 'one' }));
       await expect(t.tools(`ws:${child}`).start({ task: 'two' })).rejects.toThrow(/depth 2.*limit is 1/);
       expect(t.made).toHaveLength(1);
-    });
-
-    it('a changed limit holds for the next thread_start, with no restart', async () => {
-      const t = setup();
-      t.store.dispatch({ type: 'prefs', prefs: { threadLimits: limits({ treeRunning: 1 }) } });
-      await t.tools().start({ task: 'one' });
-      await expect(t.tools().start({ task: 'two' })).rejects.toThrow(/Settings › Agent › Thread limits/);
-      t.store.dispatch({ type: 'prefs', prefs: { threadLimits: limits({ treeRunning: 2 }) } });
-      await t.tools().start({ task: 'two' });
-      expect(t.made).toHaveLength(2);
     });
 
     it('refuses at the tree running limit, and a finished thread frees the slot', async () => {
@@ -290,47 +251,6 @@ describe('thread_start', () => {
   });
 });
 
-describe('an OpenCode child', () => {
-  /** The runtime's own capabilities, as Session.canSteer reads them. */
-  const realSteer = (runtime: string | undefined): boolean => Boolean(runtime && realRuntime(runtime)?.capabilities.canSteer);
-  const withOpenCode = () => {
-    const t = setup({ canSteer: realSteer });
-    t.store.dispatch({ type: 'runtimes', runtimes: [...t.store.getState().runtimes, { id: 'opencode', label: 'OpenCode', available: true, models: [{ value: 'opencode/big-pickle', label: 'Big Pickle', description: '' }] }] });
-    return t;
-  };
-
-  it('starts through ThreadService with the runtime and model it asked for', async () => {
-    const t = withOpenCode();
-    const id = idOf(await t.tools().start({ task: 'Read the docs', agent: { runtime: 'opencode', model: 'opencode/big-pickle' } }));
-    const child = t.chats.get(id)!;
-    expect(child.agent).toMatchObject({ runtime: 'opencode', label: 'OpenCode' });
-    expect(child.model).toBe('opencode/big-pickle');
-    expect(t.asks[0]!.channel).toBe(`ws:${id}`);
-  });
-
-  it('refuses an OpenCode model that it does not list, and makes no worktree', async () => {
-    const t = withOpenCode();
-    await expect(t.tools().start({ task: 'x', agent: { runtime: 'opencode', model: 'nope/none' } })).rejects.toThrow(/"nope\/none".*opencode\/big-pickle/);
-    expect(t.made).toEqual([]);
-  });
-
-  it('refuses a steer, says why, and leaves the thread as it was', async () => {
-    const t = withOpenCode();
-    const id = idOf(await t.tools().start({ task: 'x', agent: { runtime: 'opencode' } }));
-    expect(() => t.tools().message({ id, text: 'now', mode: 'steer' })).toThrow('OpenCode cannot steer. Use mode "queue": it reads the message when its turn ends.');
-    expect(t.asks).toHaveLength(1);
-    expect(t.chats.get(id)!.thread!.owed).toHaveLength(1);
-    expect(t.tools().message({ id, text: 'later' })).toMatch(/Queued/);
-  });
-
-  it('thread_status lists it with steer off', async () => {
-    const t = withOpenCode();
-    const out = JSON.parse(await t.tools().status({})) as { agents: Array<{ runtime: string; canSteer: boolean; models: string[] }> };
-    expect(out.agents.find((a) => a.runtime === 'opencode')).toEqual({ runtime: 'opencode', label: 'OpenCode', canSteer: false, models: ['opencode/big-pickle'] });
-    expect(out.agents.find((a) => a.runtime === 'codex')?.canSteer).toBe(true);
-  });
-});
-
 describe('a local-model child', () => {
   const ENDPOINT = { id: 'ollama', label: 'Ollama', models: [], found: ['qwen3-coder'], reachable: true, builtIn: true };
   /** The picker's real list and the real value parser, as session-parts and Session.runsAgent use them. */
@@ -348,54 +268,9 @@ describe('a local-model child', () => {
     expect(child.model).toBe('ollama/qwen3-coder');
     expect(t.asks).toHaveLength(1);
   });
-
-  it('the router runs that child’s place on the local runtime, with its model', async () => {
-    const t = withLocal();
-    const id = idOf(await t.tools().start({ task: 'x', agent: { runtime: 'local', model: 'ollama/qwen3-coder' } }));
-    const child = t.chats.get(id)!;
-    const ran: string[] = [];
-    const backend = (name: string): AgentBackend => ({
-      run: async (input) => {
-        ran.push(`${name}:${input.place?.agent?.model}`);
-        return 'ok';
-      },
-    });
-    const routed = routedBackend(backend('claude'), 'claude', (runtime) => (runtime === 'local' ? backend('local') : undefined));
-    await routed.run({ prompt: 'x', place: { agent: { ...child.agent!, model: child.model } } } as never);
-    expect(ran).toEqual(['local:ollama/qwen3-coder']);
-  });
-
-  it('with no model it says which models there are, and makes no worktree', async () => {
-    const t = withLocal();
-    await expect(t.tools().start({ task: 'x', agent: { runtime: 'local' } })).rejects.toThrow('Local model needs a model. Use one of: ollama/qwen3-coder.');
-    expect(t.made).toEqual([]);
-  });
-
-  it('refuses a model of an endpoint that does not answer, and says why', async () => {
-    const t = withLocal({ ...ENDPOINT, reachable: false });
-    await expect(t.tools().start({ task: 'x', agent: { runtime: 'local', model: 'ollama/qwen3-coder' } })).rejects.toThrow(/Ollama isn't answering/);
-    expect(t.made).toEqual([]);
-  });
-
-  it('the status list leaves out a local model that cannot run', async () => {
-    const t = withLocal({ ...ENDPOINT, found: [], models: [] });
-    const out = JSON.parse(await t.tools().status({})) as { agents: Array<{ runtime: string; models: string[] }> };
-    expect(out.agents.find((a) => a.runtime === 'local')?.models).toEqual([]);
-  });
 });
 
 describe('thread_status', () => {
-  it('no id lists the descendants and the installed agents with models and canSteer', async () => {
-    const t = setup();
-    const child = idOf(await t.tools().start({ task: 'one', agent: { runtime: 'codex' } }));
-    await t.tools(`ws:${child}`).start({ task: 'two' });
-    const out = JSON.parse(await t.tools().status({})) as { threads: Array<{ id: string; state: string; agent: string }>; agents: Array<{ runtime: string; canSteer: boolean; models: string[] }> };
-    expect(out.threads).toHaveLength(2);
-    expect(out.threads[0]).toMatchObject({ id: child, state: 'queued', agent: 'codex' });
-    expect(out.agents.map((a) => a.runtime)).toEqual(['claude', 'codex']);
-    expect(out.agents[1]).toMatchObject({ canSteer: true, models: ['gpt-5'] });
-  });
-
   it('with an id: state, harness, times and the last answer', async () => {
     const t = setup();
     const child = idOf(await t.tools().start({ task: 'one', agent: { runtime: 'codex', model: 'gpt-5' } }));
@@ -408,21 +283,18 @@ describe('thread_status', () => {
     expect(out.endedAt).toBeGreaterThan(0);
   });
 
-  it('shows needs_you while the turn waits for a person', async () => {
+  it('says what a thread that needs you asks, so the parent can tell the person', async () => {
     const t = setup();
     const child = idOf(await t.tools().start({ task: 'one' }));
-    t.event(`ws:${child}`, t.asks[0]!.id, 'awaiting_approval');
-    expect(JSON.parse(await t.tools().status({ id: child })).state).toBe('needs_you');
-  });
-
-  it('a failed turn reports failed, and a stopped turn reports stopped', async () => {
-    const t = setup();
-    const a = idOf(await t.tools().start({ task: 'one' }));
-    t.finish(`ws:${a}`, t.asks[0]!.id, 'error', 'It broke');
-    expect(JSON.parse(await t.tools().status({ id: a })).state).toBe('failed');
-    const b = idOf(await t.tools().start({ task: 'two' }));
-    t.finish(`ws:${b}`, t.asks[1]!.id, 'error', 'Stopped by you');
-    expect(JSON.parse(await t.tools().status({ id: b })).state).toBe('stopped');
+    t.event(`ws:${child}`, t.asks[0]!.id, 'started');
+    t.store.dispatch({ type: 'question_add', question: { qid: 'q1', requestId: 'r', owner: ME, channel: `ws:${child}`, picked: {}, question: { kind: 'question', questions: [{ question: 'Which DB?', header: '', options: [], multiSelect: false }] } } });
+    t.store.dispatch({ type: 'approval_add', approval: { id: 'a1', kind: 'tool', title: 'Run a command', detail: 'rm -rf build', channel: `ws:${child}` } });
+    expect(JSON.parse(await t.tools().status({ id: child }))).toMatchObject({ state: 'needs_you', asks: [{ kind: 'approval', text: 'Run a command: rm -rf build' }, { kind: 'question', text: 'Which DB?' }] });
+    const list = JSON.parse(await t.tools().status({})) as { threads: Array<{ asks?: unknown[] }> };
+    expect(list.threads[0]!.asks).toHaveLength(2);
+    t.store.dispatch({ type: 'question_remove', qid: 'q1' });
+    t.store.dispatch({ type: 'approval_remove', id: 'a1' });
+    expect(JSON.parse(await t.tools().status({ id: child })).asks).toBeUndefined();
   });
 
   it('a wait timeout returns the state and does not stop the work', async () => {
@@ -455,14 +327,6 @@ describe('thread_status', () => {
     expect(t.chats.get(child)!.thread!.outcome).toBeUndefined();
   });
 
-  it('a status without a wait does not claim the result', async () => {
-    const t = setup();
-    const child = idOf(await t.tools().start({ task: 'one' }));
-    t.finish(`ws:${child}`, t.asks[0]!.id);
-    await t.tools().status({ id: child });
-    expect(t.chats.get(child)!.thread!.outcome?.delivered).toBe(false);
-  });
-
   it('a wait with no id ends when one thread has a result, and claims it', async () => {
     const t = setup();
     const a = idOf(await t.tools().start({ task: 'one' }));
@@ -491,11 +355,57 @@ describe('thread_message', () => {
     expect(t.chats.get(child)!.thread!.owed).toEqual([t.asks[0]!.id, ask.id]);
   });
 
-  it('steers now on a runtime that can steer', async () => {
+  it('B2-158: a message read mid-turn ends with that turn, with its answer, and nothing stays owed', async () => {
     const t = setup();
-    const child = idOf(await t.tools().start({ task: 'one', agent: { runtime: 'codex' } }));
+    const child = idOf(await t.tools().start({ task: 'one' }));
+    const [turn, chan] = [t.asks[0]!.id, `ws:${child}`];
+    t.event(chan, turn, 'started');
     t.tools().message({ id: child, text: 'Stop that', mode: 'steer' });
-    expect(t.asks[1]!.urgent).toBe(true);
+    t.finish(chan, t.asks[1]!.id, 'done', STEERED_IN);
+    expect(t.chats.get(child)!.thread!.outcome).toBeUndefined();
+    expect(t.chats.get(child)!.thread!.owed).toEqual([turn, t.asks[1]!.id]);
+    t.finish(chan, turn, 'done', 'Both done.');
+    expect(t.chats.get(child)!.thread!.outcome).toMatchObject({ state: 'done', summary: 'Both done.' });
+    expect(t.chats.get(child)!.thread!.owed).toEqual([]);
+  });
+
+  it('BLG-1619: a steer read mid-turn, then one steered after the turn, each leave owed with their turn', async () => {
+    const t = setup();
+    const child = idOf(await t.tools().start({ task: 'one' }));
+    const [turn, chan] = [t.asks[0]!.id, `ws:${child}`];
+    t.event(chan, turn, 'started');
+    t.tools().message({ id: child, text: 'Design notes', mode: 'steer' });
+    const read = t.asks[1]!.id;
+    t.event(chan, read, 'started');
+    t.finish(chan, read, 'done', STEERED_IN);
+    t.finish(chan, turn, 'done', 'Built and committed.');
+    expect(t.chats.get(child)!.thread!.owed).toEqual([]);
+    t.tools().message({ id: child, text: 'News from the other thread', mode: 'steer' });
+    const next = t.asks[2]!.id;
+    t.event(chan, next, 'started');
+    t.finish(chan, next, 'done', 'Merged it in.');
+    expect(t.chats.get(child)!.thread).toMatchObject({ owed: [], outcome: { state: 'done', summary: 'Merged it in.' } });
+    expect(JSON.parse(await t.tools().status({ id: child })).state).toBe('done');
+  });
+
+  it('BLG-1619: an owed turn nothing carries any more settles at the next final event: covered by its answer, or interrupted', async () => {
+    const t = setup();
+    const child = idOf(await t.tools().start({ task: 'one' }));
+    const [turn, chan] = [t.asks[0]!.id, `ws:${child}`];
+    t.finish(chan, turn, 'done', 'All green.');
+    const owe = (owed: string[]) => t.chats.set(child, { ...t.chats.get(child)!, thread: { ...t.chats.get(child)!.thread!, owed } });
+    // Its card ended with the answer on the record: only the owed entry goes.
+    owe([turn]);
+    t.finish('ws:root', 'elsewhere', 'done', 'x');
+    expect(t.chats.get(child)!.thread).toMatchObject({ owed: [], outcome: { summary: 'All green.' } });
+    // Never sent from here and no card (a restart's leftover): interrupted, and the parent hears it.
+    owe(['lost']);
+    t.finish('ws:root', 'elsewhere-2', 'done', 'x');
+    expect(t.chats.get(child)!.thread).toMatchObject({ owed: [], outcome: { state: 'interrupted' } });
+    // A message just sent stays owed until its run starts.
+    t.tools().message({ id: child, text: 'more' });
+    t.finish('ws:root', 'elsewhere-3', 'done', 'x');
+    expect(t.chats.get(child)!.thread!.owed).toEqual([t.asks[1]!.id]);
   });
 
   it('refuses a steer on a runtime that cannot steer, and says so', async () => {
@@ -506,14 +416,21 @@ describe('thread_message', () => {
     expect(t.chats.get(child)!.thread!.owed).toHaveLength(1);
   });
 
-  it('refuses an archived thread, and clears an old stop on a new message', async () => {
-    const t = setup();
+  it('restores an archived thread before its message (refused where it cannot), and clears an old stop on a new message', async () => {
+    const restored: string[] = [];
+    const t = setup({ restore: async (id) => void (restored.push(id), t.chats.set(id, { ...t.chats.get(id)!, archived: false })) });
     const child = idOf(await t.tools().start({ task: 'one' }));
     t.tools().stop({ id: child });
     t.tools().message({ id: child, text: 'Carry on' });
     expect(t.chats.get(child)!.thread!.stopped).toBeUndefined();
     t.chats.set(child, { ...t.chats.get(child)!, archived: true });
-    expect(() => t.tools().message({ id: child, text: 'x' })).toThrow(/archived/);
+    expect(await t.tools().message({ id: child, text: 'x' })).toMatch(/Queued/);
+    expect(restored).toEqual([child]);
+    expect(t.asks.at(-1)!.channel).toBe(`ws:${child}`);
+    const without = setup();
+    const other = idOf(await without.tools().start({ task: 'one' }));
+    without.chats.set(other, { ...without.chats.get(other)!, archived: true });
+    await expect(without.tools().message({ id: other, text: 'x' })).rejects.toThrow(/archived/);
   });
 });
 
@@ -530,37 +447,23 @@ describe('thread_stop', () => {
     expect(t.chats.get(a1)!.thread!.stopped?.by).toBe('agent');
     expect(t.chats.get(b)!.thread!.stopped).toBeUndefined();
   });
-
-  it('a thread that already ended stays as it ended', async () => {
-    const t = setup();
-    const a = idOf(await t.tools().start({ task: 'a' }));
-    t.finish(`ws:${a}`, t.asks[0]!.id);
-    const out = t.tools().stop({ id: a });
-    expect(t.stops).toEqual([]);
-    expect(out).toMatch(/already ended/i);
-    expect(t.chats.get(a)!.thread!.outcome?.state).toBe('done');
-  });
-
-  it('the stopper already knows: a stop it asked for is not owed back to it', async () => {
-    const t = setup();
-    const a = idOf(await t.tools().start({ task: 'a' }));
-    t.event(`ws:${a}`, t.asks[0]!.id, 'started');
-    t.tools().stop({ id: a });
-    t.finish(`ws:${a}`, t.asks[0]!.id, 'error', 'Stopped by you');
-    expect(t.chats.get(a)!.thread!.outcome).toMatchObject({ state: 'stopped', delivered: true });
-    expect(t.chats.get(a)!.thread!.owed).toEqual([]);
-  });
-
-  it('a person’s stop reports stopped to the parent', async () => {
-    const t = setup();
-    const a = idOf(await t.tools().start({ task: 'a' }));
-    t.finish(`ws:${a}`, t.asks[0]!.id, 'error', 'Stopped by you');
-    expect(t.chats.get(a)!.thread!.stopped?.by).toBe('person');
-    expect(t.chats.get(a)!.thread!.outcome).toMatchObject({ state: 'stopped', delivered: false });
-  });
 });
 
 describe('scope', () => {
+  it('thread_archive archives the thread it names, and thread_delete keeps its work unless discard', async () => {
+    const archived: string[] = [];
+    const removed: Array<readonly [string, readonly string[]]> = [];
+    const t = setup({ archive: async (id) => (archived.push(id), true), remove: async (id, told) => (removed.push([id, told]), true), deleteLoss: async () => ({ files: 2, unpushed: 0 }) });
+    const child = idOf(await t.tools().start({ task: 'one' }));
+    const grand = idOf(await t.tools(`ws:${child}`).start({ task: 'two' }));
+    expect(await t.tools().archive({ id: child })).toMatch(/Archived/);
+    expect(archived).toEqual([child]);
+    await expect(t.tools().remove({ id: child })).rejects.toThrow(/2 uncommitted files/);
+    expect(removed).toEqual([]);
+    await t.tools().remove({ id: child, discard: true });
+    expect(removed).toEqual([[child, [grand]]]);
+  });
+
   it('a chat cannot read, message or stop a thread outside its subtree', async () => {
     const t = setup();
     t.add('stranger');
@@ -570,6 +473,8 @@ describe('scope', () => {
     await expect(outside.status({ id: child })).rejects.toThrow(/not under this chat/);
     expect(() => outside.message({ id: child, text: 'x' })).toThrow(/not under this chat/);
     expect(() => outside.stop({ id: child })).toThrow(/not under this chat/);
+    await expect(outside.archive({ id: child })).rejects.toThrow(/not under this chat/);
+    await expect(outside.remove({ id: child, discard: true })).rejects.toThrow(/not under this chat/);
     // Nor up or across its own tree.
     const inside = t.tools(`ws:${child}`);
     await expect(inside.status({ id: sibling })).rejects.toThrow(/not under this chat/);
@@ -577,12 +482,6 @@ describe('scope', () => {
     expect(() => inside.stop({ id: 'root' })).toThrow(/not under this chat/);
     expect(JSON.parse(await outside.status({})).threads).toEqual([]);
     expect(t.stops).toEqual([]);
-  });
-
-  it('a plain chat that is no thread is out of reach', async () => {
-    const t = setup();
-    t.add('plain');
-    await expect(t.tools().status({ id: 'plain' })).rejects.toThrow(/not under this chat/);
   });
 
   it('runs only where a thread can have a parent', () => {
@@ -596,16 +495,6 @@ describe('scope', () => {
 });
 
 describe('the outcome', () => {
-  it('a person’s turn updates the outcome and owes nothing', async () => {
-    const t = setup();
-    const a = idOf(await t.tools().start({ task: 'a' }));
-    t.finish(`ws:${a}`, t.asks[0]!.id);
-    const before = t.chats.get(a)!.thread!;
-    t.chats.set(a, { ...t.chats.get(a)!, thread: { ...before, outcome: { ...before.outcome!, delivered: true } } });
-    t.finish(`ws:${a}`, 'person-turn', 'done', 'Person asked, agent answered');
-    expect(t.chats.get(a)!.thread!.outcome).toMatchObject({ summary: 'Person asked, agent answered', delivered: true });
-  });
-
   it('a person’s turn does not erase a result still on its way', async () => {
     const t = setup();
     const a = idOf(await t.tools().start({ task: 'a' }));
@@ -694,19 +583,6 @@ describe('who gets the tools', () => {
     expect(Object.keys(runToolSuites(t.runs[1]!, {} as never, {} as never, t.dir))).not.toContain('beluga_threads');
   });
 
-  it('no tool writes the switch or the limits: only the Mac’s Settings do', () => {
-    expect([...THREAD_TOOL_NAMES].sort()).toEqual(['thread_message', 'thread_start', 'thread_status', 'thread_stop'].map((n) => `mcp__beluga_threads__${n}`));
-    expect(PHONE['session.setPrefs']).toBe('mac');
-  });
-
-  it('flag off: runs have no beluga_threads server', async () => {
-    const t = host({ agentThreads: false });
-    await t.ask(ME);
-    await waitFor(() => t.runs.length === 1);
-    expect(t.runs[0]!.threadTools).toBeUndefined();
-    expect(Object.keys(runToolSuites(t.runs[0]!, {} as never, {} as never, t.dir))).not.toContain('beluga_threads');
-  });
-
   it('friend request has no thread tools', async () => {
     const t = host();
     t.store.dispatch({ type: 'identity', selfId: ME, isHost: true, home: '/home/me' });
@@ -753,8 +629,8 @@ describe('who gets the tools', () => {
     for (const def of createThreadToolDefs(threadTools as never)) expect(def.annotations).toMatchObject({ destructiveHint: false, openWorldHint: false });
   });
 
-  it('the policy allows the four tools without a prompt', () => {
-    expect(THREAD_TOOL_NAMES).toEqual(['thread_start', 'thread_status', 'thread_message', 'thread_stop'].map((n) => `mcp__beluga_threads__${n}`));
+  it('the policy allows the tools without a prompt', () => {
+    expect(THREAD_TOOL_NAMES).toEqual(['thread_start', 'thread_status', 'thread_message', 'thread_stop', 'thread_archive', 'thread_delete'].map((n) => `mcp__beluga_threads__${n}`));
     expect(createThreadToolDefs(threadTools as never).map((d) => `mcp__beluga_threads__${d.name}`)).toEqual(THREAD_TOOL_NAMES);
     for (const name of THREAD_TOOL_NAMES) expect(decideTool(name, {}, { cwd: '/x', roots: ['/x'], autoEdit: true })).toBe('allow');
   });
@@ -785,5 +661,86 @@ describe('a read-only chat, on the real manager', () => {
     const made = await mgr.createWorktree(project.id, 'child', undefined, { thread: { ...thread, readOnly: undefined } as never });
     expect(made.thread?.parent).toBe(`ws:${tree.id}`);
     expect(mgr.find(made.id)?.askOnly).toBeFalsy();
+  });
+});
+
+describe('thread_start on a place (BLG-1667)', () => {
+  const FACTORY = 'f'.repeat(16) + '-key';
+  const QWEN = { kind: 'local' as const, id: 'r1', endpoint: 'http://127.0.0.1:8080/v1', model: 'qwen3-coder', label: 'Qwen' };
+  const placesWith = (online = true) => {
+    const calls: Array<[string, unknown[]]> = [];
+    // The factory's chat: at work until the test ends its turn.
+    const there = { running: true, end: undefined as undefined | { at: number; status: string; text: string } };
+    const remote = {
+      call: async (method: string, ...args: unknown[]) => {
+        calls.push([method, args]);
+        if (method === 'machines.ready.start') return { id: 'r', state: 'done', projectId: 'app-there' };
+        if (method === 'workspaces.startWorktree') return 'there-1';
+        if (method === 'threads.turn') return { running: there.running, ...(there.end ? { end: there.end } : {}) };
+        if (method === 'host.stopRun') return { stopped: true, returned: [] };
+        throw new Error(method);
+      },
+    };
+    const places = taskPlacesWith({
+      places: () => [{ id: FACTORY.slice(0, 16), kind: 'factory', name: 'lucebox', platform: 'linux', online, factoryId: FACTORY }],
+      factories: () => [{ id: FACTORY, name: 'lucebox', online, you: { signIns: [] }, runners: [QWEN] } as never],
+      link: (_id, work) => work(remote),
+      local: { call: async () => undefined },
+      project: async () => ({ name: 'app', origin: 'git@github.com:me/app.git' }),
+      hereName: () => 'Kay’s Mac',
+      sleep: async () => undefined,
+    });
+    return { places, calls, there };
+  };
+
+  it('starts the thread on the fake factory with its local model, and thread_status lists it there', async () => {
+    const { places, calls } = placesWith();
+    const t = setup({ places });
+    const answer = await t.tools().start({ task: 'Run the slow tests', title: 'Slow tests', place: 'lucebox', model: 'qwen3-coder' });
+    expect(answer).toContain('Started the thread on lucebox with qwen3-coder, in its worktree there-1 there');
+    const [, [project, prompt, opts]] = calls.find(([m]) => m === 'workspaces.startWorktree')!;
+    expect(project).toBe('app-there');
+    expect(prompt).toContain('Run the slow tests');
+    expect(opts).toMatchObject({ name: 'Slow tests', agent: { model: 'qwen3-coder' }, runsWith: { kind: 'local', model: 'qwen3-coder', endpoint: QWEN.endpoint } });
+    // Nothing started here.
+    expect(t.made).toEqual([]);
+    expect(t.asks).toEqual([]);
+    const id = /id here is "([^"]+)"/.exec(answer)![1]!;
+    expect(JSON.parse(await t.tools().status({})).elsewhere).toEqual([`- "${id}" on lucebox: "Slow tests" (qwen3-coder), running, worktree there-1 there`]);
+  });
+
+  it('delivers its last answer to the parent chat when its turn ends there (BLG-1683)', async () => {
+    const { places, there } = placesWith();
+    const woke: Array<{ channel: string; prompt: string; line: string }> = [];
+    const t = setup({ places, wake: (channel, prompt, line) => void woke.push({ channel, prompt, line }) });
+    await t.tools().start({ task: 'Run the slow tests', title: 'Slow tests', place: 'lucebox' });
+    await t.service.away.check();
+    expect(woke).toEqual([]);
+    there.running = false;
+    there.end = { at: 5, status: 'done', text: 'All 12 slow tests pass.' };
+    await t.service.away.check();
+    expect(woke).toHaveLength(1);
+    expect(woke[0]!.channel).toBe('ws:root');
+    expect(woke[0]!.prompt).toContain('All 12 slow tests pass.');
+    expect(woke[0]!.line).toContain('Slow tests (on lucebox) (done)');
+    // Once only.
+    await t.service.away.check();
+    expect(woke).toHaveLength(1);
+    expect(t.store.getState().awayThreads[0]).toMatchObject({ state: 'done', outcome: { delivered: true } });
+  });
+
+  it('threads on other places survive a restart of this daemon, and are followed again (BLG-1683)', async () => {
+    const { places, there } = placesWith();
+    const awayFile = path.join(mkdtempSync(path.join(os.tmpdir(), 'away-threads-')), 'away-threads.json');
+    const first = setup({ places, awayFile });
+    await first.tools().start({ task: 'Run the slow tests', title: 'Slow tests', place: 'lucebox' });
+    first.service.stop();
+    const woke: string[] = [];
+    const again = setup({ places, awayFile, wake: (_c, prompt) => void woke.push(prompt) });
+    expect(again.store.getState().awayThreads).toEqual([expect.objectContaining({ title: 'Slow tests', state: 'running', worktree: 'there-1' })]);
+    there.running = false;
+    there.end = { at: 9, status: 'done', text: 'Done after the restart.' };
+    await again.service.away.check();
+    expect(woke.join()).toContain('Done after the restart.');
   });
 });

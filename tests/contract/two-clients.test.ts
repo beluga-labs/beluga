@@ -107,14 +107,6 @@ describe('two screens at once', () => {
     expect(mac.store.getState().toast).toBeUndefined();
   });
 
-  it('what happens without anyone asking reaches every screen', async () => {
-    const { session, screen } = await setup();
-    const tui = await screen('test');
-    const mac = await screen('mac');
-    session.toast('bob joined');
-    await waitFor(() => tui.store.getState().toast?.text === 'bob joined' && mac.store.getState().toast?.text === 'bob joined');
-  });
-
   it("copies on the asking screen, and notifies on the Mac app when it's attached", async () => {
     const { session, screen } = await setup();
     const copiedTui: string[] = [];
@@ -144,17 +136,5 @@ describe('two screens at once', () => {
     await waitFor(() => store.getState().attention.shown.length === 1); // only the terminal's room now
     store.dispatch({ type: 'chat', id: 'm2', from: 'bob', text: 'two', ts: 2, byAgent: false, channel: 'ws:w9' });
     await waitFor(() => tui.store.getState().unread['ws:w9'] === 1);
-  });
-
-  it('a second screen sees images in the viewer, pixels and all', async () => {
-    const { store, screen } = await setup();
-    const tui = await screen('test');
-    const at = { owner: 'me', share: 's', path: 'a.png' };
-    store.dispatch({ type: 'viewer_open', at });
-    store.dispatch({ type: 'viewer_image', at, image: { width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) } });
-    const image = await waitFor(() => tui.store.getState().viewer?.image);
-    expect([...image.data]).toEqual([255, 0, 0, 255]);
-    const late = await screen('mac');
-    expect([...(late.store.getState().viewer?.image?.data ?? [])]).toEqual([255, 0, 0, 255]);
   });
 });

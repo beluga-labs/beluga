@@ -6,23 +6,20 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { actingVia, asActingAgent } from '../src/core/acting-agent.js';
 import { Board } from '../src/core/board/board.js';
-import { actorName } from '../src/core/board/model.js';
+import { type LandState, actorName } from '../src/core/board/model.js';
 import { attachBoard } from '../src/core/board/registry.js';
 import { BoardWork } from '../src/core/board/work.js';
-import { placeName } from '../src/core/notify.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { attachPlans } from '../src/core/plans/registry.js';
 import { PlansWork } from '../src/core/plans/work.js';
 import { attachSentinel } from '../src/core/sentinel/registry.js';
 import { Sentinels } from '../src/core/sentinel/sentinels.js';
 import type { Session } from '../src/core/session.js';
-import { type DomainState, Store, initialState } from '../src/core/store.js';
+import { Store, initialState } from '../src/core/store.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import { sessionState } from '../src/external/adapters/session-state.js';
-import { ALL_METHOD_ROWS, methodTools } from '../src/external/adapters/tools/method-rows.js';
 import { stateTools } from '../src/external/adapters/tools/state.js';
 import type { Level } from '../src/external/domain/decide.js';
-import { STATE_TOOLS, TOOL_ACCESS } from '../src/external/domain/tools.js';
 import type { ChatControl } from '../src/external/ports/chat-control.js';
 import { ExternalService } from '../src/external/service.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -129,13 +126,6 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
     return plans.approve(made.id);
   };
 
-  it('every state tool is served, each with the class the registry gives it', async () => {
-    const c = await connect();
-    expect((await c.listTools()).tools.map((t) => t.name).sort()).toEqual([...STATE_TOOLS].sort());
-    expect(TOOL_ACCESS.sentinel_remove).toBe('destructive');
-    expect(TOOL_ACCESS.dashboard_remove).toBe('destructive');
-  });
-
   describe('tasks', () => {
     it('a task an agent changes shows the agent in its activity, not your Claude', async () => {
       const issue = board.create({ projectId: 'api', title: 'Fix it', status: 'todo' }, me());
@@ -154,12 +144,6 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
 
     it('a client that names itself "You" still does not read as you', async () => {
       expect(actorName({ kind: 'claude', owner: 'p-me', ownerName: 'Kay', external: { id: 'g', name: 'You' } }, 'p-me')).toBe('You (agent)');
-    });
-
-    it('needs an explicit task: there is no "this conversation"', async () => {
-      const c = await connect();
-      const res = await c.callTool({ name: 'task_get', arguments: {} });
-      expect(res.isError).toBe(true);
     });
 
     it('a task in another project is refused, and lists leave it out; so do private tasks', async () => {
@@ -211,6 +195,72 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       expect(got.result.text).not.toContain('abc123');
     });
 
+    it('task_get gives blockers and criteria as fields, beside the same text', async () => {
+      const done = board.create({ projectId: 'api', title: 'Done first', status: 'done' }, me());
+      const theirs = board.create({ projectId: 'other', title: 'Theirs', status: 'todo', brief: { goal: 'THEIR-SECRET-PLAN' } }, me());
+      const secret = board.create({ projectId: 'api', title: 'Just for me', status: 'todo', private: true }, me());
+      const issue = board.create({ projectId: 'api', title: 'Fix it', status: 'todo', brief: { acceptance: '- [x] One\n- [ ] Two — deferred: later\n- [ ] Three' } }, me());
+      for (const b of [done, theirs, secret]) board.relate(issue.key, 'blocked_by', b.key, true, me());
+      const c = await connect();
+      const got = await call(c, 'task_get', { key: issue.key });
+      expect(got.result.text).toContain('Fix it');
+      expect(got.blockedBy).toEqual([{ key: done.key, status: 'done', open: false }, { key: theirs.key, status: 'todo', open: true }]);
+      expect(got.criteria).toEqual([
+        { text: { untrusted: true, text: 'One', truncated: false }, state: 'done' },
+        { text: { untrusted: true, text: 'Two', truncated: false }, state: 'deferred', reason: { untrusted: true, text: 'later', truncated: false } },
+        { text: { untrusted: true, text: 'Three', truncated: false }, state: 'open' },
+      ]);
+      // A blocker outside the grant's projects: its key and status, never its brief.
+      expect(JSON.stringify(got)).not.toContain('THEIR-SECRET-PLAN');
+      const none = board.create({ projectId: 'api', title: 'Bare', status: 'todo' }, me());
+      expect(await call(c, 'task_get', { key: none.key })).toMatchObject({ blockedBy: [], criteria: [] });
+      // How its own land went (B2-160), as a field: words and file names marked as data.
+      const data = (text: string) => ({ untrusted: true, text, truncated: false });
+      board.setLand(issue.key, { state: 'held', reason: 'blockers', why: `it waits on ${theirs.key} (Todo)` });
+      expect(await call(c, 'task_get', { key: issue.key })).toMatchObject({ land: { state: 'held', reason: 'blockers', why: data(`it waits on ${theirs.key} (Todo)`) } });
+      const lands: LandState[] = [
+        { state: 'solving', reason: 'conflict', files: ['a.ts'] },
+        { state: 'stopped', reason: 'conflict', why: 'gave up', files: ['a.ts'] },
+        { state: 'stopped', reason: 'dirty', why: 'your own changes', files: ['b.ts'] },
+        { state: 'landed' },
+      ];
+      board.setLand(issue.key, { state: 'landed', mainFolder: { kind: 'skipped', message: 'stays' } });
+      expect((await call(c, 'task_get', { key: issue.key })).land).toEqual({ state: 'landed', mainFolder: { kind: 'skipped', message: data('stays') } });
+      board.setLand(issue.key, { state: 'stopped', reason: 'conflict', tries: 1 });
+      expect((await call(c, 'task_get', { key: issue.key })).land).toEqual({ state: 'stopped', reason: 'conflict', tries: 1 });
+      for (const land of lands) {
+        board.setLand(issue.key, land);
+        const got = (await call(c, 'task_get', { key: issue.key })).land;
+        expect(got).toEqual({ state: land.state, ...(land.reason ? { reason: land.reason } : {}), ...(land.why ? { why: data(land.why) } : {}), ...(land.files ? { files: land.files.map(data) } : {}) });
+      }
+    });
+
+    it('task_get gives the start state and the worktree chat as fields, only while they apply (B2-159)', async () => {
+      const issue = board.create({ projectId: 'api', title: 'Start me', status: 'todo' }, me());
+      const c = await connect();
+      const get = () => call(c, 'task_get', { key: issue.key });
+      const bare = await get();
+      expect(bare.start).toBeUndefined();
+      expect(bare.chat).toBeUndefined();
+      board.startPreparing(issue.key);
+      expect(await get()).toMatchObject({ start: { state: 'preparing' } });
+      expect((await get()).chat).toBeUndefined();
+      board.startSettled(issue.key, 'no disk left');
+      expect((await get()).start).toEqual({ state: 'failed', reason: 'error', why: { untrusted: true, text: 'no disk left', truncated: false } });
+      board.startPreparing(issue.key);
+      board.linkWorktree(issue.key, 'w1', { name: 'w1' }, me());
+      board.startSettled(issue.key);
+      const started = await get();
+      expect(started.start).toBeUndefined();
+      expect(started.chat).toBe('w1');
+      // Whenever its worktree is there and not archived, also while a later start fails; never once archived.
+      board.startPreparing(issue.key);
+      board.startSettled(issue.key, 'again');
+      expect(await get()).toMatchObject({ start: { state: 'failed', reason: 'error' }, chat: 'w1' });
+      store.dispatch({ type: 'projects', projects: store.getState().projects.map((p) => ({ ...p, workspaces: p.workspaces.map((w) => ({ ...w, archived: true })) })) });
+      expect((await get()).chat).toBeUndefined();
+    });
+
     it('at trusted a write asks and a read does not', async () => {
       const issue = board.create({ projectId: 'api', title: 'Fix it', status: 'todo' }, me());
       const c = await connect('trusted');
@@ -234,14 +284,6 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       expect((await call(c, 'sentinel_run', { id })).result?.text ?? '').not.toContain('Started');
       expect(sentinels.get(id)?.paused).toBe(true);
       for (const tool of (await c.listTools()).tools.filter((t) => t.name.startsWith('sentinel_'))) expect(Object.keys(tool.inputSchema.properties ?? {})).not.toContain('paused');
-    });
-
-    it('sentinel_pause pauses one that is on', async () => {
-      const c = await connect();
-      const id = await madeSentinel(c);
-      sentinels.pause(id, false);
-      await call(c, 'sentinel_pause', { id });
-      expect(sentinels.get(id)?.paused).toBe(true);
     });
 
     it.each(['ask', 'trusted', 'full'] as const)('at %s, sentinel_remove and dashboard_remove ask once, with no Always', async (level) => {
@@ -339,17 +381,6 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       expect(plans.plans.need(made.id).body).toBeUndefined();
     });
 
-    it('plan_pause pauses, as the agent, and only a person resumes', async () => {
-      const plan = await activePlan();
-      const c = await connect();
-      await call(c, 'plan_pause', { plan: plan.id, paused: true });
-      const paused = plans.plans.need(plan.id);
-      expect(paused.paused).toBe(true);
-      expect(actorName(paused.activity.at(-1)!.by, 'p-me')).toBe('GrokBot (agent)');
-      expect(await call(c, 'plan_pause', { plan: plan.id, paused: false })).toMatchObject({ error: 'needs_person' });
-      expect(plans.plans.need(plan.id).paused).toBe(true);
-    });
-
     it('it starts nothing on a paused plan: it counts as an agent, not as you', async () => {
       const plan = await activePlan();
       plans.setPaused(plan.id, true);
@@ -405,12 +436,6 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       });
     });
 
-    it('a project goes by its id too, as beluga_project_list gives it', async () => {
-      const c = await connect('full');
-      expect(await call(c, 'sentinel_create', { name: 'By id', project: 'api', trigger: TRIGGER, steps: STEPS })).not.toHaveProperty('error');
-      expect(await call(c, 'task_create', { project: 'api', title: 'By id' })).not.toHaveProperty('error');
-    });
-
     it('a sentinel card shows the sources and steps a person approves, and has no Always below full', async () => {
       const c = await connect('trusted');
       await c.callTool({ name: 'sentinel_create', arguments: { name: 'W', project: 'bob-api', trigger: TRIGGER, steps: [{ ...STEPS[0], title: 'secret_marker' }] } });
@@ -426,14 +451,6 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       const low = await connect('trusted');
       await low.callTool({ name: 'sentinel_update', arguments: { id, steps: [{ ...STEPS[0], title: 'other_marker' }] } });
       expect(cards.at(-1)).toMatchObject({ once: true, detail: expect.stringContaining('other_marker') });
-    });
-
-    it('plan_set_paused only pauses: only a person resumes', async () => {
-      const plan = await activePlan();
-      const tool = methodTools(ALL_METHOD_ROWS, { projects: () => [], chats: () => [] } as never, { call: async () => undefined, projectsOf: () => ["api"], family: () => [], chatsOf: () => [] } as never, () => undefined).find((t) => t.name === 'plan_set_paused')!;
-      const grant = service.grants.create({ name: 'A', clientId: 'c', redirectHost: 'x', route: 'local', level: 'full', projects: 'all', expiresAt: Date.now() + 1000 }).grant;
-      expect(tool.resolve({ plan: plan.id, paused: false }, grant)).toMatchObject({ denial: 'needs_person' });
-      expect(tool.resolve({ plan: plan.id, paused: true }, grant)).toMatchObject({ inScope: true });
     });
 
     it('a message to a task runs as the agent through the chat port, never as your agent', async () => {
@@ -468,9 +485,5 @@ describe('the board, sentinel, dashboard and plan tools for an external agent', 
       expect(await call(c, 'plan_write', { plan: across.id, title: 'Both', goal: 'g', milestones: [{ title: 'One', criteria: ['c'], tasks: [{ title: 'B', project: 'other' }] }] })).toHaveProperty('error');
       expect(plans.plans.need(across.id).draft?.milestones[0]?.tasks.map((t) => t.project)).toEqual(['api', 'api']);
     });
-  });
-
-  it('a card with no chat has a name for the agent\'s own place', () => {
-    expect(placeName({ peers: [] } as unknown as DomainState, 'ext:abc')).toBe('an external agent');
   });
 });

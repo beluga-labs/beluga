@@ -29,6 +29,8 @@ const relPath = z.string().max(4096);
 export const ShareInfo = z.object({
   name: z.string().regex(/^[\w.-]{1,64}$/),
   writable: z.boolean(),
+  /** A synced folder: the people it's shared with may add, change and remove files (BLG-1313). An older Mac drops it. */
+  sync: z.boolean().optional(),
 });
 export type ShareInfo = z.infer<typeof ShareInfo>;
 
@@ -263,7 +265,7 @@ export const AgentEventBody = z.object({
   text: z.string().max(MAX_TEXT).default(''),
   channel: Channel,
   /** With `queued`: it waits because its Claude works in as many conversations as it may at once (see shared/run-slots.ts). */
-  slotWait: z.object({ running: z.number().int().min(0).max(1000), limit: z.number().int().min(0).max(1000) }).optional(),
+  slotWait: z.object({ running: z.number().int().min(0).max(1000), limit: z.number().int().min(0).max(1000), why: z.string().max(200).optional() }).optional(),
   /** The agent doing the run (an older Mac leaves it out: Claude). */
   agent: AgentRef.optional(),
   /** BLG-520: the request named another agent, which doesn't run there: why `agent` answers instead (in words). */
@@ -272,6 +274,8 @@ export const AgentEventBody = z.object({
   fromChat: z.object({ origin: ChatOrigin, text: z.string().max(MAX_TEXT) }).optional().catch(undefined),
   /** The run is an external agent's: its requester shows as this name. */
   via: MessageVia.optional(),
+  /** On a factory (BLG-1766): whose turn it ran as, and on which account and model (shared/factory.ts RanOn). An older one drops it. */
+  ran: z.object({ by: z.string().max(200), account: z.enum(['mine', 'factory', 'local']), model: z.string().max(200).optional() }).optional().catch(undefined),
 });
 
 export const FsListBody = z.object({
@@ -322,6 +326,8 @@ export const FsFetchBody = z.object({
   share: shortStr,
   path: relPath,
   offset: z.number().int().min(0),
+  /** At most this many bytes (BLG-1373; a host that says `range` in its tree caps). Unset: a whole piece. */
+  length: z.number().int().min(1).max(CHUNK_BYTES).optional(),
 });
 
 export const FsChunkBody = z.object({
@@ -332,8 +338,108 @@ export const FsChunkBody = z.object({
   data: z.string().max(Math.ceil((CHUNK_BYTES * 4) / 3) + 8).optional(),
   offset: z.number().int().min(0).optional(),
   total: z.number().int().min(0).optional(),
+  /** SHA-256 of this piece (BLG-1294): a damaged piece is asked for again. */
+  sha: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   error: z.string().optional(),
 });
+
+// ---- Synced folders (BLG-1313): the whole tree at once, and writing into a folder shared to sync ----
+
+/** Most files one tree listing carries (a bigger folder syncs what fits, and says so). */
+export const MAX_TREE_ENTRIES = 10_000;
+
+/** A file's content id (BLG-1373): the first 128 bits of its SHA-256, as hex. */
+const contentId = z.string().regex(/^[0-9a-f]{32}$/);
+
+/**
+ * What a sync host can do beyond whole files (BLG-1373), said in its tree so a friend never sends what
+ * it would drop: `hash` (content ids in the tree), `range` (fs_fetch `length`), `chunks` (fs_chunks,
+ * and fs_put pieces copied from the file already there), `copy` (fs_op copy), `digest` (an unchanged
+ * tree answered as `same`).
+ */
+export const SYNC_CAPS = ['hash', 'range', 'chunks', 'copy', 'digest'] as const;
+export type SyncCap = (typeof SYNC_CAPS)[number];
+
+/**
+ * Every file and folder under a share, with sizes and times. `sync`: you keep it in step with a folder of
+ * yours. `hashes`: with each file's content id. `known`: the digest of the tree you have; the same: `same`.
+ */
+export const FsTreeBody = z.object({ kind: z.literal('fs_tree'), reqId: shortStr, share: shortStr, sync: z.boolean().optional(), hashes: z.boolean().optional(), known: contentId.optional() });
+export const FsTreeEntry = z.object({ path: relPath, dir: z.boolean(), size: z.number().int().min(0), mtime: z.number().int().min(0), hash: contentId.optional() });
+export type FsTreeEntry = z.infer<typeof FsTreeEntry>;
+export const FsTreeResultBody = z.object({
+  kind: z.literal('fs_tree_result'),
+  reqId: shortStr,
+  ok: z.boolean(),
+  entries: z.array(FsTreeEntry).max(MAX_TREE_ENTRIES).optional(),
+  truncated: z.boolean().optional(),
+  caps: z.array(z.string().max(32)).max(16).optional(),
+  /** This tree's digest, to send back as `known`. */
+  digest: contentId.optional(),
+  /** The tree is the one you said you have (`known`): no entries. */
+  same: z.boolean().optional(),
+  error: z.string().max(500).optional(),
+});
+
+/** A friend's Mac caught up with a synced folder (BLG-1375): its copy's digest, the same as yours when it has your latest. */
+export const FsSyncedBody = z.object({ kind: z.literal('fs_synced'), share: shortStr, digest: contentId });
+
+/** Most chunks one fs_chunks answer lists (a bigger file is asked for page by page, `start`). */
+export const MAX_CHUNKS_PAGE = 2048;
+
+/** A file in a synced folder cut into content-defined chunks (BLG-1373): what a friend already has isn't sent. */
+export const FsChunksBody = z.object({ kind: z.literal('fs_chunks'), reqId: shortStr, share: shortStr, path: relPath, start: z.number().int().min(0).optional() });
+export const FsChunkRef = z.object({ o: z.number().int().min(0), l: z.number().int().min(1).max(CHUNK_BYTES), h: contentId });
+export type FsChunkRef = z.infer<typeof FsChunkRef>;
+export const FsChunksResultBody = z.object({
+  kind: z.literal('fs_chunks_result'),
+  reqId: shortStr,
+  ok: z.boolean(),
+  size: z.number().int().min(0).optional(),
+  mtime: z.number().int().min(0).optional(),
+  hash: contentId.optional(),
+  chunks: z.array(FsChunkRef).max(MAX_CHUNKS_PAGE).optional(),
+  /** Where the next page starts; unset on the last one. */
+  next: z.number().int().min(0).optional(),
+  error: z.string().max(500).optional(),
+});
+
+/** One piece of a file written into a synced folder; the last piece puts it in place. */
+export const FsPutBody = z.object({
+  kind: z.literal('fs_put'),
+  reqId: shortStr,
+  share: shortStr,
+  path: relPath,
+  /** Same for every piece of one file. */
+  upload: shortStr,
+  offset: z.number().int().min(0),
+  total: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  data: z.string().max(Math.ceil((CHUNK_BYTES * 4) / 3) + 8),
+  sha: z.string().regex(/^[0-9a-f]{64}$/),
+  /**
+   * This piece is bytes the file there already has (BLG-1373, host cap `chunks`): `length` bytes from
+   * `from` in it, `data` empty. `sha` is still theirs, checked before they're used.
+   */
+  copy: z.object({ from: z.number().int().min(0), length: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER) }).optional(),
+  /** The last piece: the whole file's content id, checked before it's put in place. */
+  hash: contentId.optional(),
+});
+export const FsPutResultBody = z.object({
+  kind: z.literal('fs_put_result'),
+  reqId: shortStr,
+  ok: z.boolean(),
+  /** Once the last piece is in: the file as it is now. */
+  size: z.number().int().min(0).optional(),
+  mtime: z.number().int().min(0).optional(),
+  error: z.string().max(500).optional(),
+});
+
+/**
+ * Make a folder, move a file or folder to the Trash, or (host cap `copy`, BLG-1373) make `path` a copy of
+ * `from`, a file already in the synced folder, if its content id is still `hash`.
+ */
+export const FsOpBody = z.object({ kind: z.literal('fs_op'), reqId: shortStr, share: shortStr, path: relPath, op: z.enum(['mkdir', 'delete', 'copy']), from: relPath.optional(), hash: contentId.optional() });
+export const FsOpResultBody = z.object({ kind: z.literal('fs_op_result'), reqId: shortStr, ok: z.boolean(), mtime: z.number().int().min(0).optional(), size: z.number().int().min(0).optional(), error: z.string().max(500).optional() });
 
 export const ReportBody = z.object({
   kind: z.literal('report'),
@@ -414,7 +520,7 @@ export const WsRosterBody = z.object({
 export const WsLeaveBody = z.object({ kind: z.literal('ws_leave'), id: z.string().regex(/^[\w:.-]{1,80}$/) });
 
 /** A folder shared with only you (or no longer). Folders shared with everyone are in the profile instead. */
-export const ShareOfferBody = z.object({ kind: z.literal('share_offer'), name: z.string().regex(/^[\w.-]{1,64}$/), writable: z.boolean(), active: z.boolean() });
+export const ShareOfferBody = z.object({ kind: z.literal('share_offer'), name: z.string().regex(/^[\w.-]{1,64}$/), writable: z.boolean(), active: z.boolean(), sync: z.boolean().optional() });
 
 // ---- Working on each other's computers ----
 
@@ -425,11 +531,21 @@ const historyItems = z.array(z.object({ from: shortStr, text: z.string().max(800
 export const WsRequestBody = z.object({ kind: z.literal('ws_request'), reqId: shortStr, project: z.string().min(1).max(80), task: z.string().min(1).max(MAX_TEXT), plan: z.boolean().default(false) });
 export const WsRequestResultBody = z.object({ kind: z.literal('ws_request_result'), reqId: shortStr, ok: z.boolean(), wsId: wsIdStr.optional(), error: z.string().max(500).optional() });
 
+/** A Plastic changeset's GUID: the same on every replica of its repository, where its number is not. */
+const csGuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+
 /** Hand a workspace to someone: its branch (as a git bundle you download), a handoff note and the recent chat. */
 export const WsHandoffBody = z.object({
   kind: z.literal('ws_handoff'),
   hid: shortStr,
-  ws: z.object({ name: z.string().max(WS_NAME_MAX), project: z.string().max(80), branch: z.string().max(200), base: z.string().max(200) }),
+  /** `baseCs`: a Plastic task's, the changeset of `base` it began at (for "behind"), and its GUID. A task with `pending` sends no `branch` (''), so an older Beluga refuses it. */
+  ws: z.object({ name: z.string().max(WS_NAME_MAX), project: z.string().max(80), branch: z.string().max(200), base: z.string().max(200), baseCs: z.number().int().min(0).optional(), baseGuid: csGuid.optional() }),
+  /**
+   * A Plastic task with no branch of its own (pending changes; `straight`: Straight to `on`): its
+   * pending work is shelve `shelve` on the Plastic server (none: it had none), made at changeset `cs`
+   * of `on`; `files` what it holds, `left` what stayed with the sender (secrets, `.beluga`).
+   */
+  pending: z.object({ on: z.string().max(200), cs: z.number().int().min(0), guid: csGuid.optional(), shelve: z.number().int().min(1).optional(), straight: z.literal(true).optional(), files: z.array(z.object({ path: z.string().min(1).max(1000), gone: z.boolean() })).max(100_000), left: z.array(z.string().max(1000)).max(1000) }).optional(),
   /** The project's origin URL, to find the same repository on the other computer. */
   remote: z.string().max(500),
   note: z.string().max(MAX_TEXT),
@@ -441,7 +557,8 @@ export const WsHandoffBody = z.object({
  * they said no, they turned off work from friends, they don't have the repository, the branch name
  * isn't allowed here, or getting the branch failed. Unknown codes from a newer Beluga read as `failed`.
  */
-export const HandoffReason = z.enum(['declined', 'off', 'no_repo', 'bad_branch', 'failed']).catch('failed');
+// expired: nobody answered the request in time, which is not a no (BLG-1227).
+export const HandoffReason = z.enum(['declined', 'off', 'no_repo', 'bad_branch', 'failed', 'expired']).catch('failed');
 export type HandoffReason = z.infer<typeof HandoffReason>;
 export const WsHandoffResultBody = z.object({ kind: z.literal('ws_handoff_result'), hid: shortStr, ok: z.boolean(), error: z.string().max(500).optional(), reason: HandoffReason.optional() });
 
@@ -459,6 +576,8 @@ export const FileRequestResultBody = z.object({
   path: relPath.optional(),
   name: z.string().max(255).optional(),
   size: z.number().int().min(0).optional(),
+  /** The whole file's SHA-256: it gets its name only once it matches (BLG-1294). */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   error: z.string().max(500).optional(),
 });
 /** "Here's a file for you": the recipient downloads it (automatically if they trust you). */
@@ -470,6 +589,19 @@ export const FileOfferBody = z.object({
   share: z.string().regex(/^[\w.-]{1,64}$/),
   path: relPath,
   note: z.string().max(1000).default(''),
+  /** The whole file's SHA-256 (BLG-1294). */
+  sha256: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+});
+/**
+ * A file going between you is off (BLG-1294): the receiver cancelled or declined it (its sender stops
+ * offering it), or the sender cancelled it (the receiver stops and drops its partial file).
+ */
+export const FileCancelBody = z.object({
+  kind: z.literal('file_cancel'),
+  share: z.string().regex(/^[\w.-]{1,64}$/),
+  path: relPath,
+  by: z.enum(['receiver', 'sender']),
+  reason: z.enum(['cancelled', 'declined', 'failed']).default('cancelled'),
 });
 
 // ---- Running a command on someone's computer (through their Beluga) ----
@@ -578,6 +710,7 @@ export const Body = z.discriminatedUnion('kind', [
   FileRequestBody,
   FileRequestResultBody,
   FileOfferBody,
+  FileCancelBody,
   RoomClearedBody,
   GatewayBody,
   CallBody,
@@ -600,6 +733,15 @@ export const Body = z.discriminatedUnion('kind', [
   FsChangedBody,
   FsFetchBody,
   FsChunkBody,
+  FsTreeBody,
+  FsTreeResultBody,
+  FsPutBody,
+  FsPutResultBody,
+  FsOpBody,
+  FsOpResultBody,
+  FsChunksBody,
+  FsChunksResultBody,
+  FsSyncedBody,
   ReportBody,
 ]);
 export type Body = z.infer<typeof Body>;

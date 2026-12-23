@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ChevronRight, Eye, Laptop, MessagesSquare, Settings, Workflow } from 'lucide-react-native';
+import { ChevronRight, Clock, Eye, Laptop, LogIn, MessagesSquare, Settings, Workflow } from 'lucide-react-native';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated, { LinearTransition, FadeIn } from 'react-native-reanimated';
@@ -14,9 +14,11 @@ import { AwayBand, Screen, StatusShade, useScrolled } from '../../components/Scr
 import { UpdatePill, UpdateSheet } from '../../components/Update';
 import { UsageCard, UsageSheet } from '../../components/Usage';
 import { Card, IconBadge, Pill, Press, Section, StatusDot, T } from '../../components/ui';
-import { useLink, useSupports, useView, useAllNeeds, useComputerWords } from '../../lib/hooks';
+import { useLink, useSupports, useView, useAllHomes, useAllNeeds, useComputerWords, useComputers } from '../../lib/hooks';
 import type { ConvSummary, HomeView, PlansView } from '../../lib/link/protocol';
+import { calls } from '../../lib/link/calls';
 import { displayName } from '../../lib/names';
+import { store } from '../../lib/store';
 import { color, TAB_BAR_H } from '../../lib/theme';
 
 /**
@@ -36,6 +38,10 @@ export default function Home() {
   const sentinelOn = useSupports('sentinel');
   const h = home?.data;
   const needs = useAllNeeds(h?.needsYou);
+  // Your other computers' running work and waiting messages beside your Mac's (BLG-1432).
+  const elsewhere = useAllHomes(h?.waiting);
+  const names = new Map(useComputers().map((c) => [c.computer.id, c.computer.name]));
+  const working = (h?.running.filter((r) => r.status === 'working').length ?? 0) + elsewhere.running.filter((r) => r.c.status === 'working').length;
   const running = plans?.data.plans.filter((p) => p.state === 'running') ?? [];
   const linked = link.phase === 'open';
   const asleep = link.phase === 'asleep';
@@ -72,7 +78,7 @@ export default function Home() {
             </T>
             <T v="callout" style={{ marginTop: 4 }}>
               {needs.length ? `${needs.length} ${needs.length === 1 ? 'thing needs' : 'things need'} you` : 'Nothing needs you'}
-              {h?.running.length ? ` · ${h.running.filter((r) => r.status === 'working').length} working` : ''}
+              {h?.running.length || elsewhere.running.length ? ` · ${working} working` : ''}
             </T>
           </Animated.View>
           <UpdatePill onPress={() => setUpdateOpen(true)} />
@@ -88,6 +94,7 @@ export default function Home() {
           </Card>
         ) : (
           <>
+            {h.account && !h.account.signedIn ? <SignedOut mac={h.mac.name} /> : null}
             {h.assistant ? <AskYourMac c={h.assistant} chats={h.macChats?.length ?? 0} onChats={() => setChatsOpen(true)} /> : null}
 
             <Section
@@ -106,7 +113,30 @@ export default function Home() {
               <NeedsStack items={needs} />
             </Section>
 
-            {h.running.length || running.length ? (
+            {elsewhere.waiting.length ? (
+              <Section title="Waiting to send">
+                <View style={{ gap: 10 }}>
+                  {elsewhere.waiting.map((m) => (
+                    <Card key={m.id} style={{ marginHorizontal: 16, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      <IconBadge Icon={Clock} tone="plain" />
+                      <View style={{ flex: 1 }}>
+                        <T v="heading" numberOfLines={2}>
+                          {m.text}
+                        </T>
+                        <T v="caption" numberOfLines={2}>{m.on ? `Waiting on ${names.get(m.on) ?? 'that computer'} for ${m.computer} · sends when it’s back` : `Waiting for ${m.computer} · sends when it’s back`}</T>
+                      </View>
+                      <Press onPress={() => void store.call(calls.cancelWaiting(m.id), { queue: false, ...(m.on ? { on: m.on } : {}) }).catch((e: Error) => store.toast({ text: e.message, tone: 'error' }))} accessibilityRole="button" accessibilityLabel={`Cancel: ${m.text}`} hitSlop={8} style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, backgroundColor: color.sunken }}>
+                        <T v="caption" style={{ fontWeight: '600' }}>
+                          Cancel
+                        </T>
+                      </Press>
+                    </Card>
+                  ))}
+                </View>
+              </Section>
+            ) : null}
+
+            {h.running.length || running.length || elsewhere.running.length ? (
               <Section title="Running">
                 <Animated.View layout={LinearTransition.duration(180)} style={{ gap: 10 }}>
                   {running.map((p) => (
@@ -127,6 +157,9 @@ export default function Home() {
                   ))}
                   {h.running.map((c) => (
                     <ConvCard key={c.topic} c={c} />
+                  ))}
+                  {elsewhere.running.map((r) => (
+                    <ConvCard key={`${r.on.id}|${r.c.topic}`} c={r.c} on={r.on} />
                   ))}
                 </Animated.View>
               </Section>
@@ -209,5 +242,20 @@ function AskYourMac({ c, chats, onChats }: { readonly c: ConvSummary; readonly c
         )}
       </Card>
     </Press>
+  );
+}
+
+/** 1.69 (BLG-1352): your Mac is signed out of your account: nothing of it runs there until you sign in on the Mac. */
+function SignedOut({ mac }: { readonly mac: string }) {
+  return (
+    <Card style={{ marginHorizontal: 16, marginTop: 18, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <IconBadge Icon={LogIn} tone="plain" />
+      <View style={{ flex: 1 }}>
+        <T v="heading">{`${mac} is signed out`}</T>
+        <T v="caption" style={{ marginTop: 2 }}>
+          Your friends, chats and devices are kept there. Sign in on your computer, in Settings › Account.
+        </T>
+      </View>
+    </Card>
   );
 }

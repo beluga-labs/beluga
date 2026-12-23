@@ -18,6 +18,7 @@ import { imageSource, keepWindowsPaths, localImage, messageImages, sharedImage }
 import { useActions } from '../lib/actions.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { copyText } from '../lib/copy.js';
+import { useCopied } from '../components/markdown/CodeBlock.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { MentionPill } from './Mention.js';
 import { KEY_LINK, knownKeyNames, linkKeyRefs } from './key-refs.js';
@@ -37,6 +38,7 @@ import { prepareMath, splitInlineMath } from '@beluga/shared/render/math.js';
 import { MathTex } from '../components/markdown/MathTex.js';
 import { Diagram } from '../components/markdown/Diagram.js';
 import { hastText } from '../components/markdown/hast-text.js';
+import { cellWrap } from '../components/markdown/table-cell.js';
 import { GITHUB_REHYPE, TO_HTML } from '../components/markdown/md-pipeline.js';
 import { RichBlock, useRichFence } from '../components/blocks/RichBlock.js';
 import { loadHighlighter } from '../lib/highlight.js';
@@ -46,23 +48,42 @@ import { CODE_FENCE } from '@beluga/shared/code-ref.js';
 import { CodeRefBlock } from '../components/code/CodeRefBlock.js';
 import { PR_COMMENTS_FENCE } from '@beluga/shared/pr-comments-ref.js';
 import { PrCommentsBlock } from '../pr/PrCommentsBlock.js';
-import { PREVIEW_FENCE } from '@beluga/shared/preview/ref.js';
+import { PREVIEW_FENCE, parsePreviewRef } from '@beluga/shared/preview/ref.js';
 import { PreviewNotice, usePreviewHere } from '../components/preview/PreviewNotice.js';
 import { linkPaths, parsePathHref } from '@beluga/shared/render/path-refs.js';
 import { PathLink } from './PathLink.js';
 import s from './chat.module.css';
 import { thisComputer } from '../lib/os-words.js';
+import { selectWholeOnDoubleClick } from '../lib/select-whole.js';
 
+
+/**
+ * Blocks already colored, the latest ones. A chat draws only the rows near the view, so a block
+ * you scroll back to is drawn anew: with its colors at once, not plain first and colored after.
+ */
+const COLORED_KEPT = 200;
+const colored = new Map<string, string>();
+const colorKey = (code: string, lang: string): string => `${lang}\n${code}`;
+function keepColored(key: string, html: string): void {
+  colored.set(key, html);
+  const oldest = colored.size > COLORED_KEPT ? colored.keys().next().value : undefined;
+  if (oldest !== undefined) colored.delete(oldest);
+}
 
 /** A code block in a message: Copy, and Run for shell commands (`onRun`: your own and your own Claude's only). */
 function Code({ code, lang, onRun }: { code: string; lang?: string; onRun?: ((command: string) => void) | undefined }) {
-  const [html, setHtml] = useState<string | undefined>();
+  const [html, setHtml] = useState<string | undefined>(() => (lang ? colored.get(colorKey(code, lang)) : undefined));
   useEffect(() => {
     if (!lang) return;
+    const known = colored.get(colorKey(code, lang));
+    if (known) return setHtml(known);
     let alive = true;
     void loadHighlighter().then(async (h) => {
       const id = await h.language(lang);
-      if (alive && id) setHtml(h.codeToHtml(code, id));
+      if (!alive || !id) return;
+      const next = h.codeToHtml(code, id);
+      keepColored(colorKey(code, lang), next);
+      setHtml(next);
     });
     return () => {
       alive = false;
@@ -71,6 +92,7 @@ function Code({ code, lang, onRun }: { code: string; lang?: string; onRun?: ((co
   const { client, ui } = useBeluga();
   const say = (text: string): void => client.store.dispatch({ type: 'toast', text, level: 'success' });
   const copy = (text: string, what: string): void => void copyText(text).then(() => say(`Copied ${what}`));
+  const [copied, copyNow, failed] = useCopied();
   const fence = `\`\`\`${lang ?? ''}\n${code}\n\`\`\``;
   const command = useMemo(() => (onRun ? runnableCommand(lang, code) : undefined), [onRun, lang, code]);
   const items: ActionItem[] = [
@@ -89,8 +111,8 @@ function Code({ code, lang, onRun }: { code: string; lang?: string; onRun?: ((co
               Run
             </button>
           ) : null}
-          <button type="button" className={s.copyCode} onClick={() => copy(code, 'the code')} aria-label="Copy code">
-            Copy
+          <button type="button" className={s.copyCode} onClick={() => copyNow(code)} aria-label={copied ? 'Copied' : failed ? 'Couldn’t copy' : 'Copy code'}>
+            {copied ? 'Copied' : failed ? 'Couldn’t copy' : 'Copy'}
           </button>
         </div>
         {/* eslint-disable-next-line react/no-danger */}
@@ -181,7 +203,8 @@ const PreviewBlock = lazy(() => import('../components/preview/PreviewBlock.js').
 function MessagePreview({ code, local }: { code: string; local: boolean }) {
   const live = useContext(LiveText);
   // Off (or a friend's, or no worktree here): a small card, and nothing of the previews loads.
-  if (!usePreviewHere(local).draws) return <PreviewNotice code={code} local={local} />;
+  const ref = useMemo(() => parsePreviewRef(code), [code]);
+  if (!usePreviewHere(local, ref).draws) return <PreviewNotice code={code} local={local} />;
   return (
     <Suspense fallback={null}>
       <PreviewBlock code={code} live={live} local={local} />
@@ -347,7 +370,7 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
       const image = parseAttachmentHref(href);
       if (image) {
         const label = /image \d+/.exec(String(children))?.[0] ?? 'image';
-        return <ImageChip href={href} label={label} title={`Open ${label}`} onClick={(e) => (e.preventDefault(), openLightbox([{ href, ...image, label }]))} />;
+        return <ImageChip href={href} label={label} title={`Open ${label}`} onClick={(e) => (e.preventDefault(), openLightbox([{ href, ...image, label }], 0, client))} />;
       }
       // A file or folder named in the words (shared/render/path-refs.ts): opens it, right-click for more.
       const path = parsePathHref(href);
@@ -381,7 +404,7 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
       if (className?.includes('math-inline')) return <MathTex tex={code} display={false} />;
       if (className?.includes('math-display')) return <MathTex tex={code} display />;
       // Inline code that stands for something (a color, a status, keys…) is drawn as it (views/inline-model.ts).
-      if (!className && !code.includes('\n')) return <InlineCode text={code} fallback={<code className={s.inlineCode}>{children}</code>} />;
+      if (!className && !code.includes('\n')) return <InlineCode text={code} fallback={<code className={s.inlineCode} onDoubleClick={selectWholeOnDoubleClick}>{children}</code>} />;
       // A diagram Claude drew (docs/graphs.md): only data, drawn with the window's own pieces.
       if (isGraphFence(lang)) return <MessageGraph code={code} localImages={localImages} />;
       // Board tasks Claude shows (shared/task-refs.ts): live cards that open the task.
@@ -399,6 +422,9 @@ export const Markdown = memo(function Markdown({ text, paths = false, localImage
       return <MessageFence code={code} lang={lang} localImages={localImages} />;
     },
     pre: ({ children }) => <>{children}</>,
+    // A cell wraps between words only; prose keeps a readable width, a very long token may break (table-cell.ts).
+    th: ({ node, ...props }) => <th {...props} data-wrap={cellWrap(hastText(node))} />,
+    td: ({ node, ...props }) => <td {...props} data-wrap={cellWrap(hastText(node))} />,
     // A plain table (the kind Claude Code prints) sorts, searches and charts like a view; one with links stays as written.
     table: ({ node, children }) => (
       <MarkdownTable

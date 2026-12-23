@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type CodexConnect, findCodex, spawnAppServer } from '../src/agent/runtime/codex/app-server.js';
 import { codexComplete } from '../src/agent/runtime/codex/complete.js';
-import { CODEX_TRUST_TABLE, PROFILE, codexConfinement, originOf, readsUndeniable, sideCallConfinement, trustRow, trustTableMarkdown, withoutReadDenials } from '../src/agent/runtime/codex/sandbox.js';
+import { PROFILE, codexConfinement, originOf, readsUndeniable, sideCallConfinement, trustRow, withoutReadDenials } from '../src/agent/runtime/codex/sandbox.js';
 
 /** A JSON value as TOML (inline tables), for `codex -c key=value`. */
 function toml(value: unknown): string {
@@ -39,13 +39,6 @@ describe('the Codex trust table', () => {
     expect(trustRow('guest', 'full').sandbox).toBe('refused');
   });
 
-  it('is the table docs/security.md shows', () => {
-    const doc = readFileSync(path.resolve(__dirname, '../docs/security.md'), 'utf8');
-    const table = /<!-- codex-trust-table -->\n([\s\S]*?)\n<!-- \/codex-trust-table -->/.exec(doc)?.[1];
-    expect(table).toBe(trustTableMarkdown());
-    expect(CODEX_TRUST_TABLE.length).toBe(table!.split('\n').length - 2);
-  });
-
   it('a main folder is read only, a fix-up worktree in it still writable', () => {
     const c = codexConfinement('own', 'full', { cwd: '/p/main', folders: ['/p/fix'], writable: ['/p/fix'], home: '/h', belugaHome: '/h/.beluga' });
     const profile = c.config[`permissions.${PROFILE}`] as { extends: string; filesystem: Record<string, string> };
@@ -53,6 +46,16 @@ describe('the Codex trust table', () => {
     // Keyed by the platform's own paths (D:\p\main on Windows), as Codex there reads them.
     const main = path.resolve('/p/main');
     expect(profile.filesystem).toMatchObject({ [main]: 'read', [path.resolve('/p/fix')]: 'write', '/h/.beluga': 'deny', [path.join('/h', '.ssh')]: 'deny', [`${main}/**/.env*`]: 'deny' });
+  });
+
+  it('your own run reads what was handed over, nothing else of Beluga’s; a friend’s reads none of it', () => {
+    const belugaHome = mkdtempSync(path.join(os.tmpdir(), 'beluga-handed-'));
+    const kept = path.join(belugaHome, 'proof');
+    mkdirSync(kept);
+    const rules = (handed: boolean): Record<string, string> => (codexConfinement(handed ? 'own' : 'friend', 'full', { cwd: '/p/w', folders: [], writable: [], home: '/h', belugaHome, handed }).config[`permissions.${PROFILE}`] as { filesystem: Record<string, string> }).filesystem;
+    expect(rules(true)).toMatchObject({ [belugaHome]: 'deny', [kept]: 'read', [`${kept}/**/.env*`]: 'deny' });
+    expect(rules(false)[kept]).toBeUndefined();
+    rmSync(belugaHome, { recursive: true });
   });
 
   it.skipIf(process.platform !== 'linux')('starts with system-tool reads and explicit shared folders, keeping credentials inside them blocked', () => {

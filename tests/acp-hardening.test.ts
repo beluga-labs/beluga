@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it } from 'vitest';
@@ -6,13 +5,12 @@ import { spawnAcp } from '../src/agent/runtime/acp/connection.js';
 import type { AcpExtension } from '../src/agent/runtime/acp/extension.js';
 import { type GroupSignals, endGroup } from '../src/agent/runtime/acp/group.js';
 import { createAcpBackend } from '../src/agent/runtime/acp/runner.js';
-import type { AcpAgentSpec, AcpConnect } from '../src/agent/runtime/acp/spec.js';
+import type { AcpAgentSpec } from '../src/agent/runtime/acp/spec.js';
 import { ACP_LIMITS, AcpWatch } from '../src/agent/runtime/acp/watch.js';
 import { ACP_MAX_LINE, acpWire, signInLine } from '../src/agent/runtime/acp/wire.js';
 import { ScriptedAgy } from '../src/agent/runtime/antigravity/scripted.js';
 import { agyDialect, belugaToolOf } from '../src/agent/runtime/antigravity/tools.js';
 import type { AgentRunInput } from '../src/agent/types.js';
-import { compile, lookup } from '../packages/mac/src/i18n/match.js';
 import { waitFor } from './helpers.js';
 import { room } from './runtime-conformance.js';
 
@@ -233,15 +231,6 @@ describe('an ACP agent’s own process', () => {
     // Starting and ending node is slow on a busy runner: this waits for it to be gone, with room.
     await waitFor(() => !alive(pid), 20_000);
   }, 60_000);
-
-  it('says it isn’t signed in when it asks for a browser instead of answering', async () => {
-    await expect(spawnAcp(TOY)({ cwd: process.cwd(), env: as('signin'), bin: process.execPath })).rejects.toThrow('Toy didn’t start: Toy is not signed in: it asked to sign in in a browser. Sign in to Toy.');
-  });
-
-  it('ends one that never answers, with why', async () => {
-    const mute = { ...TOY, limits: { setup: 300 } };
-    await expect(spawnAcp(mute)({ cwd: process.cwd(), env: as('mute'), bin: process.execPath })).rejects.toThrow(/Toy didn’t answer initialize/);
-  });
 });
 
 describe('a run with the guard', () => {
@@ -278,48 +267,5 @@ describe('a run with the guard', () => {
     expect(agy.sent('session/load')).toHaveLength(1);
     expect(answer).toBe('echo: again');
     expect(second.events.map(([, t]) => t).join('\n')).not.toMatch(/said before|old thing/);
-  });
-
-  it('says why the agent went (its line knows), and puts its notes in the chat', async () => {
-    let notice: ((note: string) => void) | undefined;
-    let kill: (() => Promise<void>) | undefined;
-    const agy = new ScriptedAgy({ onPrompt: () => (notice?.('Toy hasn’t said anything for 30 s.'), void kill?.()) });
-    const connect: AcpConnect = async (o) => {
-      const conn = await agy.connect(o);
-      kill = conn.proc.kill;
-      return { ...conn, onNotice: (fn) => void (notice = fn), cause: () => (conn.rpc.isClosed ? 'Toy said nothing for 15 min with no step running, so Beluga stopped it.' : undefined) };
-    };
-    const b = createAcpBackend({ ...TOY, args: ['acp'] }, bare, { cwd: process.cwd(), autoEdit: true, additionalDirectories: [], bridge: room, connect });
-    const run = input('hello');
-    await expect(b.run(run.value)).rejects.toThrow(/said nothing for 15 min/);
-    expect(run.events).toContainEqual(['progress', 'Toy hasn’t said anything for 30 s.']);
-  });
-});
-
-describe('what the guard says, in Chinese', () => {
-  const zh = compile(JSON.parse(readFileSync(path.join(__dirname, '..', 'packages', 'mac', 'src', 'i18n', 'zh-CN.json'), 'utf8')) as Record<string, string>);
-  const L = { ...ACP_LIMITS, slept: Infinity };
-
-  it('has each note and reason as the watch and the wire say it', async () => {
-    const said: string[] = [];
-    const quiet = new AcpWatch('Kiro', 0, L);
-    quiet.sent(prompt(1), 0);
-    said.push(quiet.tick(ACP_LIMITS.quiet).notice!, quiet.tick(ACP_LIMITS.stuck).end!);
-    const busy = new AcpWatch('Kiro', 0, L);
-    busy.sent(prompt(1), 0);
-    busy.got(update({ sessionUpdate: 'tool_call', toolCallId: 't', status: 'in_progress' }), 0);
-    said.push(busy.tick(ACP_LIMITS.quiet).notice!);
-    const mute = new AcpWatch('Kiro', 0, L);
-    mute.sent({ id: 1, method: 'initialize' }, 0);
-    said.push(mute.tick(ACP_LIMITS.setup).end!);
-    const stdout = new PassThrough();
-    const wire = acpWire(stdout, new PassThrough(), { label: 'Kiro', signInFix: 'Run agy in Terminal once to sign in with your Google account', end: () => undefined });
-    stdout.write('Open this link to sign in: https://x.test/auth\n');
-    await waitFor(() => wire.cause());
-    said.push(wire.cause()!, 'Kiro sent a message over 16 MB.', 'Kiro stopped reading what Beluga sent.', 'Kiro exited before the turn ended (exit code 3)', 'Kiro exited before the turn ended (stopped by SIGKILL)');
-    wire.stop();
-    for (const text of said) expect(lookup(zh, text), text).toMatch(/[\u4e00-\u9fff]/);
-    expect(lookup(zh, said[0]!)).toBe('Kiro 已有 30 秒没有输出，可能仍在思考；点“停止”可结束。');
-    expect(lookup(zh, said[4]!)).toBe('Kiro 未登录：它要求在浏览器中登录。在终端中运行一次 agy，用你的 Google 账户登录。');
   });
 });

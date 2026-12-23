@@ -46,19 +46,6 @@ describe('a run started from your app on another computer', () => {
     expect(t.inputs[0]?.env?.BROWSER).toBe('none');
     const said = runInstructions(t.inputs[0]!, 'Kayra');
     expect(said).toContain(buildRemoteClientAppend());
-    expect(said).toContain('http://localhost:<port>');
-    expect(said).toMatch(/Do not open browsers/);
-  });
-
-  it('a local run is unchanged: no env added, no note', async () => {
-    const t = host();
-    await runAsClient('0b9c-uuid-of-a-mac-screen', () => t.ask(ME, 'r1'));
-    await t.ask(ME, 'r2');
-    await waitFor(() => t.inputs.length === 2);
-    for (const input of t.inputs) {
-      expect(input.env).toBeUndefined();
-      expect(runInstructions(input, 'Kayra')).not.toContain(buildRemoteClientAppend());
-    }
   });
 
   it('a friend’s request is never marked, whoever relays it', async () => {

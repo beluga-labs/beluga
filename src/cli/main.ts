@@ -65,13 +65,65 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
     case 'pair':
       if (cmd.flags.json === true && cmd.flags.computer !== true) throw new UsageError('--json goes with --computer.', 'pair');
       return cmd.flags.computer === true ? pairComputerHere(io, cmd.flags.json === true) : pairHere(io);
+    case 'account': {
+      const [sub = 'list', ...rest] = cmd.positionals;
+      const accounts = await import('./account.js');
+      const secret = (question: string): Promise<string> => withCtrlC(async (ctrlC) => (await import('./prompt.js')).readLine(question, { hidden: true, signal: ctrlC.signal }));
+      const file = typeof cmd.flags.file === 'string' ? cmd.flags.file : undefined;
+      if (sub === 'list') return attached(io, (client) => accounts.listAccounts(accounts.accountLinkOf(client), io));
+      if (sub === 'save') return attached(io, (client) => accounts.saveAccount(accounts.accountLinkOf(client), rest.join(' ') || undefined, { passphrase: cmd.flags.passphrase === true, secret }, io));
+      if (sub === 'sign-in') return attached(io, (client) => accounts.signIn(accounts.accountLinkOf(client), file ? { file } : { name: rest.join(' ') }, { secret }, io));
+      if (sub === 'sign-out') return attached(io, (client) => accounts.signOut(accounts.accountLinkOf(client), io));
+      if (sub === 'switch') return attached(io, (client) => accounts.switchAccount(accounts.accountLinkOf(client), rest.join(' ') || undefined, io));
+      throw new UsageError(`\`beluga account\` can list, save, sign-in, sign-out or switch; there's no \`${sub}\`.`, 'account');
+    }
     case 'computers': {
       const [sub = 'list', ...rest] = cmd.positionals;
-      const { addComputer, computersLinkOf, forgetDevice, listComputers } = await import('./computers.js');
+      const { addComputer, chooseCopy, computersLinkOf, forgetDevice, listComputers } = await import('./computers.js');
       if (sub === 'list') return attached(io, (client) => listComputers(computersLinkOf(client), io));
+      if (sub === 'make-mine' || sub === 'start-fresh') return attached(io, (client) => chooseCopy(computersLinkOf(client), sub, io));
       if (sub === 'forget') return attached(io, (client) => forgetDevice(computersLinkOf(client), rest.join(' ') || undefined, io));
       if (sub === 'add') return withCtrlC((ctrlC) => attached(io, (client) => addComputer(computersLinkOf(client), rest.join(' ') || undefined, io, { ask: asker(ctrlC), signal: ctrlC.signal })));
-      throw new UsageError(`\`beluga computers\` lists them, adds one or forgets one; there's no \`${sub}\`.`, 'computers');
+      throw new UsageError(`\`beluga computers\` lists them, adds one or forgets one (a copy: make-mine or start-fresh); there's no \`${sub}\`.`, 'computers');
+    }
+    case 'factory': {
+      const [sub = 'status', ...rest] = cmd.positionals;
+      // The drop's own process (BLG-1565): before anything else of the factory loads.
+      if (sub === 'drop') return (await import('./factory-drop.js')).factoryDrop(rest[0]).then(() => new Promise<never>(() => undefined));
+      // The device lock (BLG-1581): the administrator's own command, never through the daemon.
+      if (sub === 'lock' || sub === 'unlock') {
+        const l = await import('./factory-lock.js');
+        if (sub === 'unlock') return l.factoryUnlock(io);
+        if (rest[0] === 'status') return cmd.flags.json === true ? l.factoryLockStatusJson(io) : l.factoryLockStatus(io);
+        if (rest[0] === 'check') return l.factoryLockCheck(io, undefined, cmd.flags.json === true);
+        if (rest[0] === 'harden') return withCtrlC((ctrlC) => l.factoryLockHarden(io, asker(ctrlC), undefined, undefined, cmd.flags.yes === true));
+        const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+        return l.factoryLock({ tailscale: cmd.flags.tailscale === true, ...(str(cmd.flags.domain) ? { domain: str(cmd.flags.domain)! } : {}), ...(str(cmd.flags.tailnet) ? { tailnet: str(cmd.flags.tailnet)! } : {}), ...(cmd.flags.anyway === true ? { anyway: true } : {}), ...(str(cmd.flags.grace) ? { grace: str(cmd.flags.grace)! } : {}) }, io);
+      }
+      const f = await import('./factory.js');
+      if (sub === 'setup') {
+        const name = typeof cmd.flags.name === 'string' ? cmd.flags.name : undefined;
+        // As root on Linux: make (or pick) the service user, then run the rest as it (BLG-1650).
+        if (process.platform === 'linux' && process.getuid?.() === 0 && cmd.flags.json !== true) {
+          const r = await import('./factory-setup.js');
+          const s = await import('./service.js');
+          const { belugaHome } = await import('../core/home.js');
+          const ports = r.realRootPorts(s.exec, (await import('node:path')).basename(belugaHome()), s.systemUnit, s.SYSTEM_UNIT_PATH, belugaEnv('SERVER_ROOT'), { unitName: s.SYSTEMD_UNIT, binName: (await import('../core/channel.js')).belugaChannel() === 'pre' ? 'beluga-pre' : 'beluga' });
+          return r.rootSetup({ user: typeof cmd.flags.user === 'string' ? cmd.flags.user : 'beluga', ...(name ? { name } : {}) }, io, ports);
+        }
+        const { withDaemon } = await import('./attach.js');
+        return withCtrlC((ctrlC) =>
+          f.setupFactory({ ...(name ? { name } : {}), ...(cmd.flags.json === true ? { json: true } : {}), ...(typeof cmd.flags.until === 'string' ? { until: cmd.flags.until } : {}), ask: asker(ctrlC) }, io, { withLink: (use) => withDaemon((client) => use(f.factoryLinkOf(client))) }),
+        );
+      }
+      if (sub === 'backup') return f.factoryBackup(rest.join(' ') || undefined, io);
+      if (sub === 'restore') return f.factoryRestore(rest.join(' ') || undefined, cmd.flags.replace === true, io);
+      if (sub === 'status') return attached(io, (client) => f.factoryStatus(f.factoryLinkOf(client), io));
+      if (sub === 'invite') return attached(io, (client) => f.factoryInvite(f.factoryLinkOf(client), io));
+      if (sub === 'members') return attached(io, (client) => f.factoryMembers(f.factoryLinkOf(client), io));
+      if (sub === 'remove') return attached(io, (client) => f.factoryChange(f.factoryLinkOf(client), rest.join(' ') || undefined, undefined, io));
+      if (sub === 'role') return attached(io, (client) => f.factoryChange(f.factoryLinkOf(client), rest.slice(0, -1).join(' ') || undefined, rest.at(-1), io));
+      throw new UsageError(`\`beluga factory\` can setup, status, invite, members, remove, role, backup, restore, lock or unlock; there's no \`${sub}\`.`, 'factory');
     }
     case 'phones': {
       const [sub, ...rest] = cmd.positionals;
@@ -91,6 +143,11 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
     case 'chat': {
       const { runChat } = await import('./chat.js');
       return (await runChat(cmd.positionals)) as Exit;
+    }
+    case 'ssh-proxy': {
+      // ssh's ProxyCommand for <name>.beluga (BLG-1531): stdin and stdout are ssh's, so it ends the process itself.
+      const { sshProxy } = await import('./ssh-proxy.js');
+      process.exit(await sshProxy(cmd.positionals[0]));
     }
     case 'mcp-serve': {
       // Started by an agent's runtime with its run's token, never by hand (agent/tool-host.ts).

@@ -1,8 +1,12 @@
 # Beluga
 
-The engine (`src/`, the daemon) and its two screens: the Mac app (`packages/mac`) and the phone
+The engine (`src/`, the daemon) and its two screens: the desktop app (`packages/mac`) and the phone
 companion (`packages/companion`). Both screens drive the same core through `src/ipc/api.ts`.
 How it fits together: `docs/how-it-works.md`.
+
+**Beluga is cross-platform.** The daemon and the desktop app run on macOS, Windows and Linux. The
+folder is called `packages/mac` and older notes say "the Mac app" for history only: never assume
+the user has a Mac. See "Name the computer it runs on" below.
 
 ## Keep the phone in step with the Mac
 
@@ -46,6 +50,25 @@ daemon or the Mac app, check the phone too, in the same change:
 - The core stays free of UI code (`tests/boundaries.test.ts`); what the screens import stays
   browser-safe (`tests/browser-safe.test.ts`), and `src/companion/protocol.ts` too: zod only.
 
+## Name the computer it runs on
+
+Any text a person reads (a screen, a toast, an error, a notification, an Allow card, a Slack reply,
+the phone) names their computer with the platform words, never "this Mac", "your Mac", "both Macs"
+or "Finder":
+
+- In the desktop app: `thisComputer()`, `yourComputer()`, `computerTitle()`, `fileManager()`,
+  `revealLabel()`, `systemSettingsName()` and the rest of `packages/mac/src/lib/os-words.ts`.
+- In the daemon: `THIS_COMPUTER`, `YOUR_COMPUTER`, `THE_COMPUTER`, `FILE_MANAGER` from
+  `src/shared/assistant.ts`.
+- On the phone, and for a friend's or another computer whose kind you don't know: "your computer",
+  "their computer", "while you're both online". "Your Mac or PC" is fine too.
+- Text truly about a Mac only (its permissions, AppleScript, launchd, the desktop widgets): put
+  `// computer-wording: mac` on the line or the line above. A whole Mac-only file goes in
+  `EXEMPT_FILES` in `scripts/check-computer-wording.mjs`.
+
+`npm run check:wording` checks the lines your branch adds (CI runs it on every PR);
+`node scripts/check-computer-wording.mjs --all` lists the older lines that still say Mac.
+
 ## Releasing the phone app
 
 - Build the APKs only with `npm run apk` in `packages/companion`. It signs both with Beluga's own key (`~/.beluga-release/`, password in the Keychain), checks them against `signing.json`, and writes `dist/Beluga-<version>.apk` and `dist/Beluga-Link.apk`. Attach both to the release under exactly those names: phones update themselves from `releases/latest` by looking for `Beluga-<version>.apk`.
@@ -56,14 +79,33 @@ daemon or the Mac app, check the phone too, in the same change:
 ## Which tests to write
 
 The suite is big and every test is paid on every run. Write the test that would catch a real
-break, not one for every change:
+break, not one for every change. This section wins over any general rule to write tests first,
+to reach a coverage number or to use a TDD agent: those don't apply in this repo.
 
+**Most changes get no new test.** A change of colour, size, spacing, icon, copy, label, layout,
+order or a constant gets none. A new screen or a UI tweak gets none: you check it by hand (the
+demo, a screenshot) and say so. Before you add a test, answer "what plausible bug would make this
+fail?" If the answer is "someone changes it on purpose", don't add it.
+
+**Tests are for logic that can break quietly:** parsing, trust and permission checks, crypto,
+the phone and network protocols (and older versions of them), migrations, git and worktree work
+that can lose changes, sync and merge rules, money, secrets. A bug fix in that logic gets one
+test that fails without the fix.
+
+- **One test, not five.** Cover the rule with one or two cases. Add a case to a test that is
+  there before you add a new test or a new file.
 - **Test the rule, not the story.** A fix gets a test where the logic lives (a function, on fixed
   inputs), not a new end-to-end run of the feature. A test that builds a demo Mac
   (`createDemoWorkspaces`, about 3 s each) or a testnet is for a feature's main path, once: add
   your case to that test, or test the piece underneath.
-- **No test of wording or layout.** Don't assert a label's text, a source file's contents or the
-  order lines land in. Those change on purpose and fail for nothing.
+- **No test of wording, styling or source text.** Don't assert a label's text, a colour, a class
+  name, a source file's contents (reading a `.ts`, `.tsx`, `.css` or doc and matching a string)
+  or the order lines land in. Those change on purpose and fail for nothing. The only source-text
+  checks are the architecture guards (`boundaries`, `browser-safe`, `parity`, `companion-coverage`).
+- **No test that restates the code:** a constant equals its value, a mock was called with what
+  the test just gave it, a list of options matches the list.
+- **No test per ticket.** A test named after a task (`BLG-123 shows X`) that only pins that one
+  tweak is a wording test.
 - **No test of what Node, git or the OS already do** (a child inherits its niceness, a file is
   written).
 - **Under a second each,** unless it's a feature's main path. A slow test you'd write anyway:
@@ -101,13 +143,18 @@ longer timeout alone only makes it fail less often.
 
 ## Checks
 
-`npm run typecheck`, `npx vitest run`, and in `packages/companion`: `npm run typecheck`.
+`npm run typecheck`, `npm run check:wording`, `npx vitest run`, and in `packages/companion`:
+`npm run typecheck`.
 
 The e2e is the Mac app's: `npm run e2e` in `packages/mac` (Playwright against the demo). One e2e runs
 at a time on this Mac (it waits, saying whose run it waits for), with its own port and demo home, and
 stops everything it started when it ends.
 
-Run the whole `npx vitest run` after your last change, before you commit. When every test passes on
+Before you commit, run `npm run typecheck` and the test files for what you changed
+(`npx vitest run tests/<area>*`). Run the whole `npx vitest run` only when you change shared code
+many parts use (the store, the session, the protocol, the IPC), how the tests run, or before a
+release. A UI-only change needs the typecheck and no test run. Add a Playwright spec only for a
+new main flow, never for a single control or a style. When every test passes on
 a Mac it ends with a `Tested-on: macOS <tree>` line. Put that line, as it is, at the end of the
 commit message, and commit every file it tested (nothing changed since the run). When CI runs macOS
 on a PR (one that changes how the tests run), it skips it for that commit (`scripts/local-pass.mjs`). No line

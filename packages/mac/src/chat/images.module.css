@@ -86,9 +86,30 @@
   width: 240px;
   height: 64px;
   color: var(--text-3);
+  padding: 0 12px;
   font-size: 0.9rem;
   cursor: default;
 }
+.failedWords {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+/* The path it looked for: small, one line, its end kept (the file name is what tells). */
+.failedPath {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* Cut at its start, not its end; the <bdi> inside keeps the path itself left to right. */
+  direction: rtl;
+  text-align: left;
+  opacity: 0.8;
+}
+
 .tile.failed {
   width: 100%;
   height: auto;
@@ -208,6 +229,19 @@
   padding: 14px 18px;
   background: var(--bg-raised);
   color: var(--text-2);
+}
+.originalGone {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 8px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--text-2);
+  font-size: 0.88rem;
+  cursor: default;
 }
 .hint {
   align-self: center;

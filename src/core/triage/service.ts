@@ -3,13 +3,15 @@ import { z } from 'zod';
 import { writeJson } from '../../workspaces/store.js';
 import { type NoticeEvent, mentionOf, placeName } from '../notify.js';
 import { planById, planPrs, planTitle } from '../plans/model.js';
+import type { Sorting } from '../../shared/sorting.js';
 import type { Action, DomainState, LogItem, Store } from '../store.js';
 import { rowHolders } from '../threads/holder.js';
 import type { WorktreeEvent } from '../workspace-controller.js';
 import { autoArchive } from './auto-archive.js';
 import { autoSettle } from './auto-settle.js';
-import { channelsOf, handSourceOf, lastLogAt, triageFacts } from './facts.js';
+import { channelsOf, handSourceOf, lastLogAt, muteKeys, triageFacts } from './facts.js';
 import { type ChatTriage, type TriageEvent, applyTriage, handRaisedOf, settleRefusal, triageKey } from './model.js';
+import { type AskingRun, askRefusal, askedAfter, canSettleNow } from './settle-asked.js';
 
 /**
  * Runs each chat's category in the daemon: saves the records, serves triage.*, reacts to messages
@@ -17,7 +19,16 @@ import { type ChatTriage, type TriageEvent, applyTriage, handRaisedOf, settleRef
  * `chatCategories` off too: a chat put off till later is watched, reminded and saved either way.
  * Everything else (settling, by you or by itself) is off with the setting: no change, and no file
  * or timer unless something is put off. What was saved stays, so turning it on again restores it.
+ * On a factory the setting is each member's own (`members`): the records are always kept there, and
+ * a chat settles or archives by itself only as its owner chose.
  */
+
+export interface MemberSorting {
+  /** The member whose chat (or plan's home) this is; undefined: nobody's yet. */
+  readonly ownerOf: (channel: string) => string | undefined;
+  /** What settles and archives by itself for the owner of this chat (or plan's home). */
+  readonly sortingOf: (channel: string) => Sorting;
+}
 
 export interface TriageServiceDeps {
   readonly store: Store;
@@ -34,6 +45,8 @@ export interface TriageServiceDeps {
   /** Archive a workspace quietly (a chat settled for `archiveSettledDays`); true when it did. */
   readonly archive?: (workspaceId: string) => Promise<boolean>;
   readonly now?: () => number;
+  /** A factory: whose each chat is, and how that member sorts theirs. */
+  readonly members?: MemberSorting;
 }
 
 const TICK_MAX_MS = 30_000;
@@ -52,6 +65,7 @@ const Record_ = z.object({
   lastAt: z.number().optional(),
   mergedHere: z.literal(true).optional(),
   shared: z.literal(true).optional(),
+  muted: z.object({ at: z.number() }).optional(),
 });
 
 export class TriageService {
@@ -70,6 +84,8 @@ export class TriageService {
   private readonly carried = new Set<string>();
   /** Workspaces archived by themselves since the daemon started: each is tried once, so a refused archive doesn't repeat each minute. */
   private readonly archiving = new Set<string>();
+  /** Chats whose agent asked to settle them when its run ends, by record. Never saved (see settle-asked.ts). */
+  private readonly asked = new Map<string, AskingRun>();
 
   constructor(private readonly deps: TriageServiceDeps) {
     for (const [key, record] of Object.entries(this.load())) deps.store.dispatch({ type: 'triage_set', channel: key, record });
@@ -77,7 +93,7 @@ export class TriageService {
     this.saved = this.prev.triage;
     this.offs.push(deps.store.onAction((action) => this.onAction(action)));
     if (deps.onWorktree) this.offs.push(deps.onWorktree((event) => this.onWorktree(event)));
-    if (this.prev.prefs.chatCategories) this.enable();
+    if (this.wanted(this.prev)) this.enable();
     else this.watchLater();
     this.saveSoon();
   }
@@ -96,8 +112,18 @@ export class TriageService {
     this.apply(key, { kind: 'settle', at: this.now(), why: 'you' }, channelsOf(state, key));
   }
 
+  /** The chat's own agent asks, in the middle of its run: the chat settles when that run ends well. Throws why it can't. */
+  settleAfterRun(channel: string, by: AskingRun): void {
+    const key = this.keyOf(channel);
+    const refusal = askRefusal(this.state(), key, channel, by);
+    if (refusal) throw new Error(refusal);
+    this.asked.set(key, by);
+  }
+
   unsettle(channel: string): void {
-    this.apply(this.keyOf(channel), { kind: 'unsettle' });
+    const key = this.keyOf(channel);
+    this.asked.delete(key);
+    this.apply(key, { kind: 'unsettle' });
   }
 
   /** Remind Me Later: quiet until then, and a reminder then. With the categories on or off. */
@@ -105,6 +131,7 @@ export class TriageService {
     const key = this.keyOf(channel, 'any');
     const at = this.now();
     if (until <= at) throw new Error('Pick a time in the future.');
+    this.asked.delete(key);
     this.apply(key, { kind: 'snooze', at, until, seen: handSourceOf(this.state(), key).openIds });
     this.arm();
   }
@@ -112,6 +139,24 @@ export class TriageService {
   /** Show Again Now: the snooze ends early, with no reminder. */
   wake(channel: string): void {
     this.apply(this.keyOf(channel, 'any'), { kind: 'wake', at: this.now() });
+  }
+
+  /** Mute (BLG-76): the chat's asks leave the card above the box and go quiet everywhere, until unmute. With the categories on or off. */
+  mute(channel: string): void {
+    for (const key of this.keysToMute(channel)) this.apply(key, { kind: 'mute', at: this.now() });
+  }
+
+  unmute(channel: string): void {
+    const keys = this.keysToMute(channel);
+    // Its chat's finished plans keep a record of their own: a mute left there would hush their tasks, with nowhere to end it.
+    const plans = this.state().plans.plans.filter((p) => keys.includes(p.home)).map((p) => `plan:${p.id}`);
+    for (const key of new Set([...keys, ...plans])) this.apply(key, { kind: 'unmute' });
+  }
+
+  private keysToMute(channel: string): readonly string[] {
+    const keys = muteKeys(this.state(), channel);
+    if (!keys.length) throw new Error("This conversation can't be muted. Turn off the card above the message box in Settings › Notifications.");
+    return keys;
   }
 
   setAutoSettle(channel: string, on: boolean): void {
@@ -132,7 +177,7 @@ export class TriageService {
     const prev = this.prev;
     const next = this.state();
     this.prev = next;
-    if (next.prefs.chatCategories !== this.on) {
+    if (this.wanted(next) !== this.on) {
       if (this.on) this.disable();
       else this.enable();
     } else this.react(action, prev);
@@ -145,6 +190,7 @@ export class TriageService {
         return this.onChat(action);
       case 'agent_event':
         this.onRun(action, prev);
+        this.settleAsked(action);
         if (FINAL.has(action.event)) this.settleWhatCan();
         return;
       case 'pr':
@@ -188,7 +234,7 @@ export class TriageService {
     } else if (event.kind === 'merged') {
       // A thread's merge is a step of its chat's work: the chat settles on its own.
       if (rowHolders(this.state()).has(event.id)) return;
-      this.applyIn(`ws:${event.id}`, { kind: 'merged_here' });
+      if (this.sortingOf(`ws:${event.id}`).chatCategories) this.applyIn(`ws:${event.id}`, { kind: 'merged_here' });
       this.settleWhatCan();
     } else return;
     this.saveSoon();
@@ -199,7 +245,7 @@ export class TriageService {
     if (!this.on) return;
     const now = this.now();
     this.lastAuto = now;
-    for (const { key, why, pr } of autoSettle(this.state(), now)) this.apply(key, { kind: 'settle', at: now, why, ...(pr !== undefined ? { pr } : {}) });
+    for (const { key, why, pr } of autoSettle(this.state(), now, this.sortingOf)) this.apply(key, { kind: 'settle', at: now, why, ...(pr !== undefined ? { pr } : {}) });
     this.archiveWhatCan(now);
   }
 
@@ -207,7 +253,7 @@ export class TriageService {
   private archiveWhatCan(now: number): void {
     const archive = this.deps.archive;
     if (!archive) return;
-    for (const id of autoArchive(this.state(), now)) {
+    for (const id of autoArchive(this.state(), now, this.sortingOf)) {
       if (this.archiving.has(id)) continue;
       this.archiving.add(id);
       void archive(id).catch(() => false);
@@ -220,10 +266,12 @@ export class TriageService {
     // An old message arriving again (a friend coming back) isn't news.
     if (!key || !this.heard(key) || action.ts < (state.triage[key]?.lastAt ?? 0)) return;
     const self = state.self;
-    const mine = action.from === (self?.peerId ?? state.selfId);
+    // On a factory every message is from the factory: who wrote it is beside it, and only the chat's owner's is "yours".
+    const mine = this.deps.members && action.by ? action.by.id === this.deps.members.ownerOf(this.homeOf(key)) : action.from === (self?.peerId ?? state.selfId);
     const at = action.ts;
     if (action.byAgent) return this.apply(key, { kind: 'agent_text', at });
     if (mine && this.unprompted) return;
+    this.asked.delete(key);
     if (mine) return this.apply(key, { kind: 'own_message', at });
     this.apply(key, { kind: self && mentionOf(self.name).test(action.text) ? 'mention' : 'person_message', at });
   }
@@ -253,14 +301,26 @@ export class TriageService {
     this.handCheck(action.channel, prev);
   }
 
-  /** A hand went up just now: it ends a snooze or a settle (what was already up doesn't). */
+  /** The settle its agent asked for happens when that run ends. Not marked as read: its final answer is news. */
+  private settleAsked(action: Extract<Action, { type: 'agent_event' }>): void {
+    const state = this.state();
+    const key = action.channel && triageKey(state, action.channel);
+    const by = key ? this.asked.get(key) : undefined;
+    if (!key || !by) return;
+    const then = askedAfter(by, action.requestId, action.event);
+    if (then === 'keep') return;
+    this.asked.delete(key);
+    if (then === 'end' && canSettleNow(state, key)) this.apply(key, { kind: 'settle', at: this.now(), why: 'you' });
+  }
+
+  /** A hand went up just now: it ends a settle (what was already up doesn't). A snooze waits for its time (BLG-74). */
   private handCheck(channel: string | undefined, prev: DomainState): void {
     if (!channel) return;
     const state = this.state();
     const key = triageKey(state, channel);
     if (!key) return;
     const record = state.triage[key];
-    if (!record?.snoozed && !(this.on && record?.settled)) return;
+    if (record?.snoozed || !(this.on && record?.settled)) return;
     if (handRaisedOf(record, handSourceOf(state, key)) && !handRaisedOf(record, handSourceOf(prev, key))) this.apply(key, { kind: 'hand_raised', at: this.now() });
   }
 
@@ -279,6 +339,7 @@ export class TriageService {
    */
   private disable(): void {
     this.on = false;
+    this.asked.clear();
     for (const [key, record] of Object.entries(this.state().triage)) {
       if (record.lastAt === undefined) continue;
       const { lastAt: _stale, ...rest } = record;
@@ -293,6 +354,23 @@ export class TriageService {
     this.carryOver();
     this.wakeEnded();
     this.arm();
+  }
+
+  /** The categories are on here. Always on a factory: whether they sort is each member's own choice. */
+  private wanted(state: DomainState): boolean {
+    return this.deps.members !== undefined || state.prefs.chatCategories;
+  }
+
+  /** What settles and archives by itself for a record: yours here, on a factory its owner's. */
+  private readonly sortingOf = (key: string): Sorting => {
+    const { members } = this.deps;
+    if (!members) return this.state().prefs;
+    return members.sortingOf(this.homeOf(key));
+  };
+
+  /** The conversation a record is for: a plan's is its home. */
+  private homeOf(key: string): string {
+    return (key.startsWith('plan:') ? planById(this.state().plans, key.slice(5))?.home : undefined) ?? key;
   }
 
   /** What reaches a chat's record while the categories are off: only what ends its snooze, or keeps it. */

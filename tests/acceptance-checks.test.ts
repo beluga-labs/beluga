@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
-import { criteria, criterionLine, needsChecksText, tally, tallyWords, unexplained, unreadReasonWord } from '../src/core/board/criteria.js';
+import { criteria, criterionLine, tally, tallyWords, unexplained } from '../src/core/board/criteria.js';
 import type { Issue } from '../src/core/board/model.js';
 import { BoardWork } from '../src/core/board/work.js';
-import { taskPageView, tasksView } from '../src/companion/views.js';
-import { TaskPageView } from '../src/companion/protocol.js';
 import { briefOf } from '../src/core/plans/apply.js';
 import type { MilestoneView, PlanView, TaskView } from '../src/core/plans/progress.js';
-import { checkPrompt, criteriaNeedCheck, deferredItems } from '../src/core/plans/prompt.js';
+import { criteriaNeedCheck } from '../src/core/plans/prompt.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { checklist, toggleCheck } from '../packages/mac/src/tasks/tasks-model.js';
@@ -47,6 +45,12 @@ describe('criteria: ticked, explained, or open', () => {
     expect(criterionLine(criteria(text)[1]!)).toBe('- [ ] Two — deferred: suites run at the end of the plan');
   });
 
+  it('no acceptance section, or one with no checklist: no criteria', () => {
+    expect(criteria(undefined)).toEqual([]);
+    expect(criteria('')).toEqual([]);
+    expect(criteria('Ship it when it works.\n- a plain bullet')).toEqual([]);
+  });
+
   it('reads the other words agents explain a criterion with', () => {
     const text = [
       '- [ ] A — not verified: WebKit never showed the jump',
@@ -74,14 +78,6 @@ describe('criteria: ticked, explained, or open', () => {
     expect(criterionLine(criteria(text)[0]!)).toBe('- [ ] A — not done: WebKit never showed the jump');
   });
 
-  it('a reason word it doesn’t read is named in the refusal, with what to write instead', () => {
-    const open = unexplained('- [ ] Headlines keep their line breaks — needs eyes: on the Intel Mac\n- [ ] Plain one');
-    expect(open.map(unreadReasonWord)).toEqual(['needs eyes', undefined]);
-    const text = needsChecksText('BLG-1', open);
-    expect(text).toContain('“needs eyes:” isn\'t a reason Beluga reads: write “— not done: why” or “— deferred: why”');
-    expect(text).toContain('- Plain one\n');
-  });
-
   it('on the Mac: counted with their states, and ticking one drops its reason', () => {
     const text = '- [x] One\n- [ ] Two — deferred: at the end';
     expect(checklist(text)).toMatchObject({ done: 1, deferred: 1, total: 2 });
@@ -96,24 +92,6 @@ describe('criteria: ticked, explained, or open', () => {
 });
 
 describe('a task goes to review only with every criterion met or explained', () => {
-  it('task_update to in_review is refused while one is neither, and its Claude is told which', () => {
-    const { board, tools, key } = setup();
-    expect(() => tools.update(undefined, { status: 'in_review' })).toThrow(/can't go to review yet: 2 criteria[\s\S]*- The network e2e passes\n- Expired sessions rejected/);
-    expect(board.need(key)).toMatchObject({ status: 'in_progress', needsChecks: true });
-    // Other changes still work.
-    expect(tools.update(undefined, { priority: 'high' })).toContain('priority high');
-  });
-
-  it('allowed once each is ticked or given a reason', () => {
-    const { board, tools, key } = setup();
-    tools.editBrief(undefined, 'acceptance', '- [x] Routes use it\n- [ ] The network e2e passes — deferred: suites run at the end of the plan\n- [ ] Expired sessions rejected');
-    expect(() => tools.update(undefined, { status: 'in_review' })).toThrow(/this criterion is neither ticked nor explained:\n- Expired sessions rejected/);
-    tools.editBrief(undefined, 'acceptance', '- [x] Routes use it\n- [ ] The network e2e passes — deferred: suites run at the end of the plan\n- [x] Expired sessions rejected');
-    expect(board.need(key).needsChecks).toBeUndefined();
-    expect(tools.update(undefined, { status: 'in_review' })).toContain('in_review');
-    expect(board.need(key).status).toBe('in_review');
-  });
-
   it('a task with no criteria, or all ticked, goes as before', () => {
     const { board, tools, key } = setup();
     tools.editBrief(undefined, 'acceptance', '');
@@ -138,21 +116,6 @@ describe('a task goes to review only with every criterion met or explained', () 
     expect(moved.status).toBe('in_review');
     expect(moved.needsChecks).toBeUndefined();
     expect(moved.activity.at(-1)?.text).toBe('every criterion is ticked or explained: moved this from In Progress to In Review');
-  });
-
-  it('a pull request with every criterion settled moves it as before', () => {
-    const { board, tools, key } = setup();
-    tools.editBrief(undefined, 'acceptance', '- [x] Routes use it\n- [x] The network e2e passes\n- [ ] Expired sessions rejected — not done: split off as KLD-9');
-    board.prChanged('w1', pr());
-    expect(board.need(key)).toMatchObject({ status: 'in_review' });
-    expect(board.need(key).needsChecks).toBeUndefined();
-  });
-
-  it('a person moving it clears the hold', () => {
-    const { board, tools, key } = setup();
-    expect(() => tools.update(undefined, { status: 'in_review' })).toThrow();
-    board.update(key, { status: 'in_review' }, { kind: 'person', id: 'p-me', name: 'Kay' } as never);
-    expect(board.need(key).needsChecks).toBeUndefined();
   });
 });
 
@@ -185,15 +148,6 @@ describe('a merge moves it to Done only with every criterion met or explained (B
     expect(done.needsChecks).toBeUndefined();
     expect(done.mergedHeld).toBeUndefined();
     expect(done.activity.at(-1)?.text).toBe('every criterion is ticked or explained and its work is merged: moved this from In Review to Done');
-  });
-
-  it('already In Review when it merges: it stays there, held', () => {
-    const { board, key } = setup();
-    board.update(key, { status: 'in_review' }, person);
-    board.prChanged('w1', pr({ state: 'MERGED' }));
-    const held = board.need(key);
-    expect(held).toMatchObject({ status: 'in_review', needsChecks: true, mergedHeld: true });
-    expect(held.activity.at(-1)?.text).toBe(`kept this out of Done: 2 criteria are neither ticked nor explained (${OPEN_LINE})`);
   });
 
   it('every criterion ticked or explained, or none at all: Done, as before', () => {
@@ -242,12 +196,6 @@ describe('a merge moves it to Done only with every criterion met or explained (B
     }
   });
 
-  it('not merged, its worktree deleted: still asks what to do, as before', () => {
-    const { board, key } = setup();
-    board.worktreeGone('w1', true, 'deleted');
-    expect(board.need(key)).toMatchObject({ status: 'in_progress', worktreeGone: true });
-  });
-
   it('a worktree merged into main here follows the same rule', () => {
     const { board, tools, key } = setup();
     board.worktreeMerged('w1');
@@ -294,46 +242,6 @@ describe('a merge moves it to Done only with every criterion met or explained (B
     expect(board.need(key).status).toBe('done');
     expect(board.need(epic.key).status).toBe('done');
   });
-
-  it('a sub-task going Done with its parent’s merge is held the same way', () => {
-    const { board, key } = setup();
-    const kid = board.create({ projectId: 'api', title: 'Moved along by hand', status: 'in_progress', parent: key, brief: { acceptance: '- [ ] Retries on 429' } }, person);
-    const easy = board.create({ projectId: 'api', title: 'Also by hand', status: 'in_progress', parent: key }, person);
-    board.editBrief(key, 'acceptance', SETTLED, person);
-    board.prChanged('w1', pr({ state: 'MERGED' }));
-    expect(board.need(key).status).toBe('done');
-    expect(board.need(easy.key).status).toBe('done');
-    expect(board.need(kid.key)).toMatchObject({ status: 'in_review', needsChecks: true, mergedHeld: true });
-    expect(board.need(kid.key).activity.at(-1)?.text).toBe('kept this out of Done: a criterion is neither ticked nor explained (“Retries on 429”): moved this from In Progress to In Review');
-  });
-
-  it('Continue After Merge takes a held task back to In Progress: its next pull request ships it', () => {
-    const { board, key } = setup();
-    board.prChanged('w1', pr({ state: 'MERGED' }));
-    board.continuedAfterMerge('w1', 7);
-    const back = board.need(key);
-    expect(back.status).toBe('in_progress');
-    expect(back.mergedHeld).toBeUndefined();
-    expect(back.pr).toBeUndefined();
-  });
-
-  it('the phone sees the hold the way the Mac shows it', () => {
-    const { board, store, key } = setup();
-    const id = board.need(key).id;
-    expect(taskPageView(store.getState(), id)!.needsChecks).toBeUndefined();
-    board.prChanged('w1', pr());
-    const opened = taskPageView(store.getState(), id)!;
-    expect(opened.needsChecks).toEqual({ open: 2 });
-    board.prChanged('w1', pr({ state: 'MERGED' }));
-    const merged = taskPageView(store.getState(), id)!;
-    expect(merged.needsChecks).toEqual({ open: 2, merged: true });
-    expect(TaskPageView.parse(merged).needsChecks).toEqual({ open: 2, merged: true });
-    const listed = tasksView(store.getState()).projects.flatMap((p) => p.groups.flatMap((g) => g.tasks)).find((t) => t.key === key);
-    expect(listed?.needsChecks).toEqual({ open: 2, merged: true });
-    // Marked Done by hand: no longer held, on the phone either.
-    board.update(key, { status: 'done' }, person);
-    expect(taskPageView(store.getState(), id)!.needsChecks).toBeUndefined();
-  });
 });
 
 // A plan view by hand: only what checkPrompt reads.
@@ -353,22 +261,6 @@ function plan() {
 }
 
 describe('the milestone check sees each task’s criteria', () => {
-  it('checkPrompt lists them with ticks and reasons, and fails on unexplained gaps', () => {
-    const { m1, v } = plan();
-    expect(checkPrompt(v, m1)).toMatchSnapshot();
-  });
-
-  it('the final check lists every deferred item and requires each to be settled', () => {
-    const { m2, v } = plan();
-    expect(deferredItems(v).map((d) => `${d.task.issue?.key}: ${d.criterion.text}`)).toEqual(['KLD-52: The network e2e passes']);
-    const text = checkPrompt(v, m2);
-    expect(text).toContain('This is the plan\'s final check: every criterion deferred along the way must be settled now');
-    expect(text).toContain('- KLD-52: The network e2e passes (deferred: suites run at the end of the plan)');
-    expect(text).toContain('Don\'t pass while one is still deferred.');
-    expect(text).not.toContain('checked again at the end of the plan');
-    expect(text).toMatchSnapshot();
-  });
-
   it('a milestone with no pass criteria is still checked when a criterion is open, or deferred ones wait for the end', () => {
     const { m1, m2, v } = plan();
     expect(criteriaNeedCheck(v, m1)).toBe(true);

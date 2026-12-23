@@ -1,4 +1,5 @@
 import { planById, planPrs } from '../plans/model.js';
+import type { Sorting } from '../../shared/sorting.js';
 import type { DomainState } from '../store.js';
 import { channelsOf, handSourceOf, triageFacts } from './facts.js';
 import { type SettleWhy, triageKey } from './model.js';
@@ -17,11 +18,14 @@ export interface AutoSettled {
 
 const DAY_MS = 86_400_000;
 
-export function autoSettle(state: DomainState, now: number): readonly AutoSettled[] {
-  if (!state.prefs.chatCategories) return [];
+/** `sortingOf`: how the person a record is for sorts (a factory's members each have their own); left out: yours. */
+export function autoSettle(state: DomainState, now: number, sortingOf: (key: string) => Sorting = () => state.prefs): readonly AutoSettled[] {
   const out = new Map<string, AutoSettled>();
-  if (state.prefs.settleOnMerge) for (const settled of [...mergedHere(state), ...mergedPrs(state), ...mergedPlanPrs(state)]) out.set(settled.key, settled);
-  if (state.prefs.settleIdleDays > 0) for (const key of idleChats(state, now)) if (!out.has(key)) out.set(key, { key, why: 'idle' });
+  for (const settled of [...mergedHere(state), ...mergedPrs(state), ...mergedPlanPrs(state), ...doneChats(state)]) {
+    const s = sortingOf(settled.key);
+    if (s.chatCategories && s.settleOnMerge) out.set(settled.key, settled);
+  }
+  for (const key of idleChats(state, now, sortingOf)) if (!out.has(key)) out.set(key, { key, why: 'idle' });
   return [...out.values()];
 }
 
@@ -54,6 +58,25 @@ function mergedPrs(state: DomainState): readonly AutoSettled[] {
   return out;
 }
 
+/**
+ * A chat that works in worktrees settles once each of them is merged (its PR) or archived, and at
+ * least one PR merged: the newest one is the one it settled on.
+ */
+function doneChats(state: DomainState): readonly AutoSettled[] {
+  const all = state.projects.flatMap((p) => p.workspaces);
+  const out: AutoSettled[] = [];
+  for (const chat of all) {
+    if (chat.kind !== 'chat' || !chat.worktrees?.length) continue;
+    const mine = all.filter((w) => w.chat === chat.id);
+    const merged = mine.map((w) => state.prs[w.id]).filter((pr) => pr?.state === 'MERGED');
+    if (!merged.length || !mine.every((w) => w.archived || state.prs[w.id]?.state === 'MERGED')) continue;
+    const pr = Math.max(...merged.map((p) => p!.number));
+    const key = `ws:${chat.id}`;
+    if (triageKey(state, key) === key && mergeSettles(state, key, pr)) out.push({ key, why: 'pr_merged', pr });
+  }
+  return out;
+}
+
 /** A plan's row settles on merge only from the plan's own PRs (branch into main): once it's in main in every repo. */
 function mergedPlanPrs(state: DomainState): readonly AutoSettled[] {
   const out: AutoSettled[] = [];
@@ -68,12 +91,12 @@ function mergedPlanPrs(state: DomainState): readonly AutoSettled[] {
 const mergeSettles = (state: DomainState, key: string, pr: number): boolean => state.triage[key]?.settledPr !== pr && freeToMerge(state, key);
 
 /** An open PR stops this: it can wait days for review, and its merge settles the chat later. A chat put off till later waits for its reminder. */
-function idleChats(state: DomainState, now: number): readonly string[] {
-  const limit = state.prefs.settleIdleDays * DAY_MS;
+function idleChats(state: DomainState, now: number, sortingOf: (key: string) => Sorting): readonly string[] {
   return Object.entries(state.triage)
     .filter(([key, record]) => {
-      if (record.lastAt === undefined || now - record.lastAt <= limit) return false;
-      if (record.settled || record.snoozed || record.holdIdle) return false;
+      if (record.lastAt === undefined || record.settled || record.snoozed || record.holdIdle) return false;
+      const s = sortingOf(key);
+      if (!s.chatCategories || s.settleIdleDays <= 0 || now - record.lastAt <= s.settleIdleDays * DAY_MS) return false;
       return !hasUnread(state, key) && !hasOpenPr(state, key) && free(state, key);
     })
     .map(([key]) => key);

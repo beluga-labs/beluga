@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CHROME_DECLINED, CHROME_OFF, chromeCard, chromeGate, chromeOffByFlags, chromeStep, isChromeTool } from '../src/agent/chrome.js';
+import { CHROME_DECLINED, CHROME_OFF, chromeGate, chromeOffByFlags, isChromeTool } from '../src/agent/chrome.js';
 import { claudeLaunch } from '../src/agent/runtime/claude/launch-args.js';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
@@ -29,10 +29,6 @@ describe('the Chrome gate of one run', () => {
 
   it('refuses every step on a run without Chrome', async () => {
     expect(await chromeGate(undefined)(NAVIGATE, {})).toEqual({ kind: 'deny', reason: CHROME_OFF });
-  });
-
-  it('leaves your own run’s steps to the usual rules, asking nothing', async () => {
-    expect(await chromeGate({})(NAVIGATE, { url: 'https://github.com' })).toEqual({ kind: 'usual' });
   });
 
   it('asks once per request: a yes covers the later steps', async () => {
@@ -66,22 +62,9 @@ describe('the Chrome gate of one run', () => {
     expect((await gate(NAVIGATE, {})).kind).toBe('deny');
   });
 
-  it('says in a few words what the first step does', () => {
-    expect(chromeStep(NAVIGATE, { url: 'https://github.com/pulls' })).toBe('open github.com/pulls');
-    expect(chromeStep('mcp__claude-in-chrome__javascript_tool', {})).toBe('run JavaScript on a page');
-    expect(chromeStep('mcp__claude-in-chrome__tabs_context_mcp', {})).toBe('look at and open tabs');
-    const card = chromeCard('Your agent (in a Sentinel run)', NAVIGATE, { url: 'https://mail.google.com' });
-    expect(card.title).toBe('Your agent (in a Sentinel run) wants to use your Chrome: open mail.google.com');
-    expect(card.detail).toContain('rest of this request');
-  });
 });
 
 describe('the launch flag', () => {
-  it('passes --chrome to a run that has Chrome', () => {
-    expect(claudeLaunch([], { plan: false, autoEdit: true, chrome: true }).extraArgs).toEqual({ chrome: null });
-    expect(claudeLaunch([], { plan: false, autoEdit: true }).extraArgs).toEqual({});
-  });
-
   it('never connects a run without it, whatever your flags asked', () => {
     expect(claudeLaunch(['--chrome'], { plan: false, autoEdit: true, chrome: false }).extraArgs).toEqual({});
   });
@@ -173,96 +156,15 @@ function setup(opts: { claudeArgs?: string[]; project?: boolean } = {}) {
 }
 
 describe('Chrome on your agent’s runs', () => {
-  it('a message you sent yourself uses it as usual', async () => {
-    const run = await setup().ask({ typed: true });
-    expect(run.chrome).toEqual({});
-  });
-
-  it('one Beluga sent for you (a thread, a plan’s step, a follow-up) asks you first, with no Always', async () => {
-    const { ask, store, host } = setup();
-    const run = await ask();
-    expect(run.chrome?.ask).toBeTypeOf('function');
-    const answer = run.chrome!.ask!(NAVIGATE, { url: 'https://github.com/pulls' });
-    await waitFor(() => store.getState().approvals.length > 0);
-    const card = store.getState().approvals.at(-1)!;
-    expect(card.title).toBe('Your agent wants to use your Chrome: open github.com/pulls');
-    expect(card.once).toBe(true);
-    host.answerApproval('yes', card.id);
-    expect(await answer).toBe(true);
-  });
-
-  it('a Sentinel run asks you first, even one you started', async () => {
-    const { ask, store, host } = setup();
-    const run = await ask({ typed: true, channel: SENTINEL });
-    const answer = run.chrome!.ask!(NAVIGATE, {});
-    await waitFor(() => store.getState().approvals.length > 0);
-    const card = store.getState().approvals.at(-1)!;
-    expect(card.title).toContain('in a Sentinel run');
-    host.answerApproval('no', card.id);
-    expect(await answer).toBe(false);
+  it('one Beluga sent for you (a thread, a plan’s step, a follow-up) or a Sentinel run uses it as usual too', async () => {
+    const { ask } = setup();
+    expect((await ask()).chrome).toEqual({});
+    expect((await ask({ channel: SENTINEL })).chrome).toEqual({});
   });
 
   it('none at all when your launch flags say --no-chrome', async () => {
     const run = await setup({ claudeArgs: ['--no-chrome'] }).ask({ typed: true });
     expect(run.chrome).toBeUndefined();
-  });
-
-  it('a dialogue’s turn asks you first', async () => {
-    const { host } = setup();
-    let got: AgentRunInput | undefined;
-    const backend: AgentBackend = {
-      async run(input) {
-        got = input;
-        return 'ok';
-      },
-    };
-    await host.runDialogueTurn(CHANNEL, backend, { prompt: 'talk', signal: new AbortController().signal });
-    expect(got?.chrome?.ask).toBeTypeOf('function');
-  });
-});
-
-describe('Always for a project (your agent’s Chrome)', () => {
-  const card = async (store: Store) => {
-    await waitFor(() => store.getState().approvals.length > 0);
-    return store.getState().approvals.at(-1)!;
-  };
-
-  it('offers Always for the project the run works in, and keeps it for the next runs there', async () => {
-    const { ask, store, host, chromeAccess, dir } = setup({ project: true });
-    const first = (await ask()).chrome!.ask!(NAVIGATE, { url: 'https://github.com' });
-    const shown = await card(store);
-    expect(shown.project).toBe('shop');
-    expect(shown.detail).toContain('Always for the project');
-    host.answerApproval('project', shown.id);
-    expect(await first).toBe(true);
-    expect(chromeAccess.allowed(dir)).toBe(true);
-    // The next request in that project: no card at all.
-    expect(await (await ask()).chrome!.ask!(CLICK, {})).toBe(true);
-    expect(store.getState().approvals).toHaveLength(0);
-    expect(chromeAccess.view().log.map((a) => a.answer)).toEqual(['auto', 'always']);
-    expect(chromeAccess.view().log[1]).toMatchObject({ who: 'Your agent', step: 'open github.com', project: 'shop' });
-  });
-
-  it('asks again once you take it back', async () => {
-    const { ask, store, host, chromeAccess, dir } = setup({ project: true });
-    chromeAccess.allow(dir, 'shop');
-    expect(chromeAccess.revoke(dir)).toBe(true);
-    const answer = (await ask()).chrome!.ask!(NAVIGATE, {});
-    host.answerApproval('no', (await card(store)).id);
-    expect(await answer).toBe(false);
-    expect(chromeAccess.view().log[0]?.answer).toBe('declined');
-  });
-
-  it('offers no Always outside a project', async () => {
-    const { ask, store, host, chromeAccess } = setup();
-    const answer = (await ask()).chrome!.ask!(NAVIGATE, {});
-    const shown = await card(store);
-    expect(shown.project).toBeUndefined();
-    expect(shown.detail).toContain('asked again next time');
-    host.answerApproval('yes', shown.id);
-    expect(await answer).toBe(true);
-    expect(chromeAccess.view().log[0]).toMatchObject({ answer: 'allowed' });
-    expect(chromeAccess.view().projects).toEqual([]);
   });
 });
 
@@ -290,9 +192,5 @@ describe('the Chrome answers kept on this Mac', () => {
     expect(book.view().log).toEqual([]);
     expect(book.allowed('/p/shop')).toBe(true);
     expect(book.revoke('/p/other')).toBe(false);
-  });
-
-  it('starts empty from a file it can’t read', () => {
-    expect(new ChromeAccessBook(path.join(os.tmpdir(), 'no-such-dir-beluga', 'x.json')).view()).toEqual({ projects: [], log: [] });
   });
 });

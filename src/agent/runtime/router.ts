@@ -1,4 +1,5 @@
 import { sideCalls } from '../side-calls.js';
+import type { OwnTools } from '../own-tools.js';
 import type { AgentBackend, AgentRunInput, CallFor, TerminalSink } from '../types.js';
 import type { Complete, RuntimeId } from './types.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
@@ -7,7 +8,7 @@ import { THIS_COMPUTER } from '../../shared/assistant.js';
 const RUNTIME_LABELS: Readonly<Record<string, string>> = { codex: 'Codex', opencode: 'OpenCode', copilot: 'Copilot', antigravity: 'Antigravity' };
 
 /** The side calls a backend may offer (agent/side-calls.ts). */
-export type SideCallBackend = Pick<AgentBackend, 'nameTask' | 'titlePlan' | 'titleChat' | 'answerChat' | 'fixSetup' | 'fixRun' | 'workOutScripts' | 'draftTask' | 'describeProject' | 'reviewPr' | 'standIn'>;
+export type SideCallBackend = Pick<AgentBackend, 'nameTask' | 'titlePlan' | 'titleChat' | 'answerChat' | 'fixSetup' | 'fixRun' | 'workOutScripts' | 'draftTask' | 'describeProject' | 'reviewPr' | 'standIn' | 'slackSummary'>;
 
 /**
  * Where a side call goes (BLG-503): `own`, your default agent's runtime's one-shot call (Codex's),
@@ -64,6 +65,9 @@ export function routedBackend(fallback: AgentBackend, fallbackRuntime: RuntimeId
     const claude = pick('claude');
     return claude?.[method] ? use(claude) : Promise.reject(new Error('Claude Code isn’t running here.'));
   };
+  const noClaude = (): never => {
+    throw new Error('Claude Code isn’t running here.');
+  };
   return Object.assign(Object.create(fallback) as AgentBackend, {
     run: (input: AgentRunInput) => {
       const id = input.place?.agent?.runtime ?? fallbackRuntime;
@@ -101,6 +105,11 @@ export function routedBackend(fallback: AgentBackend, fallbackRuntime: RuntimeId
     mcpAppTools: (projects: readonly string[], server: string) => claudeOnly('mcpAppTools', (c) => c.mcpAppTools!(projects, server)),
     mcpAppCall: (projects: readonly string[], server: string, tool: string, args: Readonly<Record<string, unknown>>) => claudeOnly('mcpAppCall', (c) => c.mcpAppCall!(projects, server, tool, args)),
     mcpAppRead: (projects: readonly string[], server: string, uri: string) => claudeOnly('mcpAppRead', (c) => c.mcpAppRead!(projects, server, uri)),
+    // Your MCP servers' tools for a factory's agent (BLG-1703): through Claude Code too, whatever your default agent.
+    ownTools: {
+      list: (projects, chrome, retry) => (pick('claude')?.ownTools ?? noClaude()).list(projects, chrome, retry),
+      call: (projects, chrome, tool, input, signal) => (pick('claude')?.ownTools ?? noClaude()).call(projects, chrome, tool, input, signal),
+    } satisfies OwnTools,
     // A call made for a chat or a project is on its subscription, where your default agent's provider has several.
     forCall: (at: CallFor) => fallback.forCall?.(at) ?? fallback,
     mcpSigningIn: (name: string, runtime?: RuntimeId) => pick(runtime ?? fallbackRuntime)?.mcpSigningIn?.(name) ?? false,

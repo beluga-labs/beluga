@@ -77,6 +77,29 @@ export function spokenTime(text: string, now: number): SpokenTime | undefined {
   return { moment, at, phrase, span: { start, end: start + phrase.length }, message: after.replace(BETWEEN, '') };
 }
 
+/**
+ * The time words that end right before `at` (where a Space was typed), when the message starts with
+ * them: only marks ("friday,") may come between them and `at`. None when the words go on past them.
+ */
+export function phraseBefore(text: string, at: number, now: number): string | undefined {
+  const head = text.slice(0, at);
+  const time = spokenTime(head, now);
+  if (!time || !/^[,:;.!–—-]*$/.test(head.slice(time.span.end))) return undefined;
+  return heldPhrase(text, time.phrase, now) ? time.phrase : undefined;
+}
+
+/** The time `phrase` says while `text` still starts with it, and the message after it; none once its words changed. */
+export function heldPhrase(text: string, phrase: string, now: number): SpokenTime | undefined {
+  const start = text.length - text.trimStart().length;
+  const end = start + phrase.length;
+  const after = text.slice(end);
+  if (text.slice(start, end) !== phrase || !ENDS.test(after)) return undefined;
+  // A day by its name is a time only with its mark ("friday, …").
+  const time = spokenTime(phrase + (/^[,:;–—-]/.exec(after)?.[0] ?? ''), now);
+  if (time?.phrase !== phrase) return undefined;
+  return { ...time, span: { start, end }, message: after.replace(BETWEEN, '') };
+}
+
 /** The time chrono reads at the very start of `head`. */
 function timePhrase(head: string, now: number): { readonly phrase: string; readonly time: ParsedResult } | undefined {
   const time = casual.parse(head, new Date(now), { forwardDate: true })[0];

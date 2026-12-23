@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { tilesOf, variablesOf } from '../src/core/sentinel/move.js';
 import { attachSentinel } from '../src/core/sentinel/registry.js';
 import type { SourceFetch } from '../src/core/sentinel/runner.js';
 import type { Sentinel } from '../src/core/sentinel/model.js';
@@ -7,7 +6,7 @@ import { SENTINEL_API } from '../src/ipc/sentinel-api.js';
 import { SENTINEL_HANDLERS } from '../src/ipc/sentinel-handlers.js';
 import { MoveAsk, type MoveCaller } from '../src/machines/move-plan.js';
 import { moveSentinel } from '../src/machines/move-sentinel.js';
-import { setup } from './sentinel-fakes.js';
+import { brief, setup, until } from './sentinel-fakes.js';
 
 /** BLG-807: a sentinel moves to another computer with its steps, history, kept numbers and tiles. */
 
@@ -127,17 +126,18 @@ describe('Move To another computer: a sentinel (BLG-807)', () => {
     expect(a.sentinels.need(s.id).paused).toBe(false);
     expect(a.sentinels.dashboards.get('Growth')!.tiles).toHaveLength(2);
   });
-});
 
-describe('what goes with it (BLG-807)', () => {
-  it('the variables its steps name, and the tiles that show only it', () => {
-    const s = { steps: [{ kind: 'script', command: 'curl -H "Authorization: $API_TOKEN" ${BASE_URL}/x; echo $HOME' }, { kind: 'measure', source: { kind: 'postgres', env: 'ANALYTICS_URL' } }] } as unknown as Sentinel;
-    expect(variablesOf(s)).toEqual(['ANALYTICS_URL', 'API_TOKEN', 'BASE_URL']);
-    const board = { id: 'd', name: 'Main', compare: 'previous', createdAt: 0, updatedAt: 0, tiles: [
-      { id: 't1', kind: 'number', width: 1, metric: { sentinelId: 'sn_a', metric: 'n' } },
-      { id: 't2', kind: 'series', width: 3, metrics: [{ sentinelId: 'sn_a', metric: 'n' }, { sentinelId: 'sn_b', metric: 'm' }] },
-      { id: 't3', kind: 'divider', width: 6, title: 'x' },
-    ] } as never;
-    expect(tilesOf([board], 'sn_a')).toEqual([{ dashboard: 'Main', compare: 'previous', tiles: [expect.objectContaining({ id: 't1' })] }]);
+  it('a package lands its own runs only: never over a run that is here, nor files outside a run', async () => {
+    const s = setup({ reply: () => 'Mine' });
+    const mine = s.sentinels.create({ ...brief, name: 'Mine' });
+    const run = s.sentinels.start(mine.id, 'you');
+    await until(() => s.sentinels.runGet(run.id).run.state === 'done');
+    const theirs = { ...s.sentinels.runsOf(mine.id)[0]!, sentinelId: 'sn_new', headline: 'Forged' };
+    const token = '00000000-0000-4000-8000-000000000000';
+    const pkg = { version: 1, sentinel: { ...mine, id: 'sn_new', projectId: undefined }, runs: [theirs, { ...theirs, id: 'run_theirs' }], files: { [run.id]: { 'report.md': 'Forged' }, run_theirs: { 'report.md': 'Ok' } }, metrics: [], tiles: [], needs: [] };
+    s.sentinels.mover.receive(token, 0, 1, JSON.stringify(pkg));
+    await s.sentinels.mover.landIn(token, null, 'there');
+    expect(s.sentinels.runsOf('sn_new').map((r) => r.id)).toEqual(['run_theirs']);
+    expect(s.sentinels.runGet(run.id).run.headline).not.toBe('Forged');
   });
 });

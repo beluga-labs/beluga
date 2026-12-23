@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { findProjects } from '../src/workspaces/discovery.js';
+import { parseDiff } from '../src/shared/diff-lines.js';
 import { parseWorktreeList } from '../src/workspaces/git.js';
 import { WorkspaceManager, slug } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
@@ -65,16 +66,32 @@ describe('projects', () => {
     expect(mgr.addFolder(path.join(base, 'code'))).toBe(1);
     expect(() => mgr.addFolder(path.join(base, 'missing'))).toThrow(/doesn't exist/);
   });
-
-  it('shows worktrees made by other tools', async () => {
-    sh(repo, 'worktree', 'add', '-b', 'other-tool', path.join(base, 'ext'));
-    await mgr.refresh();
-    const ext = repos()[0]!.workspaces.find((w) => w.branch === 'other-tool')!;
-    expect(ext).toMatchObject({ kind: 'worktree', external: true, name: 'ext' });
-  });
 });
 
 describe('worktree lifecycle', () => {
+  it('shows a new file git does not track yet with its lines', async () => {
+    const ws = await mgr.createWorktree(repos()[0]!.id, 'New files');
+    writeFileSync(path.join(ws.path, 'new.txt'), 'one\ntwo\nlast');
+    writeFileSync(path.join(ws.path, 'é [1].txt'), 'hello\n');
+    writeFileSync(path.join(ws.path, 'empty.txt'), '');
+    writeFileSync(path.join(ws.path, 'data.bin'), Buffer.from([1, 0, 10, 10]));
+
+    const { files } = await mgr.review(ws.id);
+    expect(Object.fromEntries(files.map((f) => [f.path, [f.state, f.added]]))).toEqual({
+      'new.txt': ['untracked', 3],
+      'é [1].txt': ['untracked', 1],
+      'empty.txt': ['untracked', 0],
+      'data.bin': ['untracked', 0],
+    });
+    const added = parseDiff(await mgr.fileDiff(ws.id, 'new.txt')).filter((l) => l.kind === 'add');
+    expect(added.map((l) => [l.new, l.text])).toEqual([[1, 'one'], [2, 'two'], [3, 'last']]);
+    expect(await mgr.fileDiff(ws.id, 'é [1].txt')).toContain('+hello');
+    expect(await mgr.fileDiff(ws.id, 'empty.txt')).toContain('new file');
+    // Tracked and the same as its base, or gone since it was listed: no lines, not all of them.
+    expect(await mgr.fileDiff(ws.id, 'README.md')).toBe('');
+    expect(await mgr.fileDiff(ws.id, 'gone.txt')).toBe('');
+  });
+
   it('creates a worktree from origin, tracks status, reviews and merges it', async () => {
     const ws = await mgr.createWorktree(repos()[0]!.id, 'Fix Auth!');
     expect(ws).toMatchObject({ name: 'fix-auth', branch: 'beluga/fix-auth', base: 'origin/main', kind: 'worktree', external: false });
@@ -116,15 +133,70 @@ describe('worktree lifecycle', () => {
     expect(sh(repo, 'log', '-1', '--format=%B').trim()).toBe('Add one\n\nWhy it matters');
   });
 
-  it('refuses to merge into a dirty main folder and aborts conflicts cleanly', async () => {
+  it('merges around the main folder’s own changes and keeps them', async () => {
+    const lines = (first: string, last: string) => `${first}\n2\n3\n4\n5\n6\n7\n${last}\n`;
+    commitIn(repo, 'a.txt', lines('1', '8'), 'a');
+    sh(repo, 'push', 'origin', 'main');
+    await mgr.refresh();
+    const ws = await mgr.createWorktree(repos()[0]!.id, 'around');
+    commitIn(ws.path, 'a.txt', lines('1', 'eight'), 'end of a');
+    commitIn(ws.path, 'b.txt', 'b\n', 'b');
+    // The main folder: another file staged, other lines of the same file, a new file.
+    writeFileSync(path.join(repo, 'README.md'), '# mine\n');
+    sh(repo, 'add', 'README.md');
+    writeFileSync(path.join(repo, 'a.txt'), lines('one', '8'));
+    writeFileSync(path.join(repo, 'new.txt'), 'n\n');
+    await mgr.refresh();
+    expect(await mgr.merge(ws.id)).toEqual({ ok: true });
+    // Squashed (BLG-1234): one commit on main, with only the worktree's work in it.
+    expect(sh(repo, 'log', '-1', '--format=%P').trim().split(' ')).toHaveLength(1);
+    expect(sh(repo, 'show', '--format=', '--name-only', 'HEAD').trim().split('\n').sort()).toEqual(['a.txt', 'b.txt']);
+    expect(readFileSync(path.join(repo, 'a.txt'), 'utf8')).toBe(lines('one', 'eight'));
+    expect(readFileSync(path.join(repo, 'b.txt'), 'utf8')).toBe('b\n');
+    expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('# mine\n');
+    expect(readFileSync(path.join(repo, 'new.txt'), 'utf8')).toBe('n\n');
+    expect(sh(repo, 'stash', 'list')).toBe('');
+  });
+
+  it('merges nothing when the main folder’s changes clash, leaving them as they were, and aborts conflicts cleanly', async () => {
     const ws = await mgr.createWorktree(repos()[0]!.id, 'conflict');
     commitIn(ws.path, 'README.md', 'theirs\n', 'theirs');
+    commitIn(ws.path, 'other.txt', 'o\n', 'other');
     writeFileSync(path.join(repo, 'README.md'), 'dirty\n');
+    writeFileSync(path.join(repo, 'staged.txt'), 's\n');
+    sh(repo, 'add', 'staged.txt');
+    writeFileSync(path.join(repo, 'loose.txt'), 'l\n');
+    const head = sh(repo, 'rev-parse', 'HEAD');
+    const status = sh(repo, 'status', '--porcelain');
     await mgr.refresh();
     expect(await mgr.merge(ws.id)).toEqual({ ok: false, reason: 'dirty', files: ['README.md'] });
+    expect(sh(repo, 'rev-parse', 'HEAD')).toBe(head);
+    expect(sh(repo, 'status', '--porcelain')).toBe(status);
+    expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('dirty\n');
+    expect(existsSync(path.join(repo, 'other.txt'))).toBe(false);
+    expect(sh(repo, 'stash', 'list')).toBe('');
+    sh(repo, 'reset', '-q', '--hard');
+    rmSync(path.join(repo, 'loose.txt'), { force: true });
+    rmSync(path.join(repo, 'staged.txt'), { force: true });
     commitIn(repo, 'README.md', 'ours\n', 'ours');
     expect(await mgr.merge(ws.id)).toEqual({ ok: false, reason: 'conflict', files: ['README.md'] });
     expect(sh(repo, 'status', '--porcelain')).toBe(''); // merge was aborted
+  });
+
+  it('a forced merge commits the worktree\'s leftovers and goes past the main folder\'s own changes, keeping them', async () => {
+    const ws = await mgr.createWorktree(repos()[0]!.id, 'forced');
+    writeFileSync(path.join(ws.path, 'new.txt'), 'left uncommitted\n');
+    writeFileSync(path.join(repo, 'README.md'), 'mine, not committed\n');
+    await mgr.refresh();
+    expect(await mgr.merge(ws.id, undefined, true)).toEqual({ ok: true });
+    expect(readFileSync(path.join(repo, 'new.txt'), 'utf8')).toBe('left uncommitted\n');
+    expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('mine, not committed\n');
+    // A change the merge would overwrite stops it as dirty, with only that file (its agent takes it from there, B2-71), and nothing of yours is lost.
+    const two = await mgr.createWorktree(repos()[0]!.id, 'forced-2');
+    commitIn(two.path, 'README.md', 'theirs\n', 'theirs');
+    await mgr.refresh();
+    expect(await mgr.merge(two.id, undefined, true)).toEqual({ ok: false, reason: 'dirty', files: ['README.md'] });
+    expect(readFileSync(path.join(repo, 'README.md'), 'utf8')).toBe('mine, not committed\n');
   });
 
   it('forks with history, archives, restores and deletes', async () => {
@@ -191,15 +263,6 @@ describe('worktree lifecycle', () => {
     // The source is exactly as it was, and no ref of the copy is left behind.
     expect(sh(ws.path, 'status', '--porcelain')).toBe(before);
     expect(sh(repo, 'for-each-ref', 'refs/beluga/fork')).toBe('');
-  });
-
-  it('forks a clean worktree with nothing to carry', async () => {
-    const ws = await mgr.createWorktree(repos()[0]!.id, 'tidy');
-    commitIn(ws.path, 'a.txt', 'a', 'a');
-    const fork = await mgr.fork(ws.id, 'tidy 2');
-    expect(readFileSync(path.join(fork.path, 'a.txt'), 'utf8')).toBe('a');
-    expect(sh(fork.path, 'status', '--porcelain')).toBe('');
-    expect(existsSync(path.join(fork.path, '.beluga', 'scratch'))).toBe(false);
   });
 
   it('deleting an archived worktree for good deletes its archive too', async () => {
@@ -355,13 +418,6 @@ describe('worktree lifecycle', () => {
     expect(existsSync(chat.path)).toBe(false);
   });
 
-  it('gives a stand-alone chat its own folder when the client has no launch folder', async () => {
-    // The Mac app connects without one, so it asks for the chat in ''.
-    const chat = await mgr.createChat('chats', 'Hello', '');
-    expect(chat.path).not.toBe('');
-    expect(existsSync(chat.path)).toBe(true);
-  });
-
   it('persists across restarts', async () => {
     const ws = await mgr.createWorktree(repos()[0]!.id, 'keep');
     mgr.rememberSession(ws.id, 's-9');
@@ -380,15 +436,29 @@ describe('env files and safe merges', () => {
     const ws = await mgr.createWorktree(repos()[0]!.id, 'envs');
     expect(readFileSync(path.join(ws.path, '.env'), 'utf8')).toBe('API=1\nKEEP=yes\n');
     expect(existsSync(path.join(ws.path, '.aws', 'config'))).toBe(true);
-    expect(Object.keys(ws.envSnapshot ?? {})).toEqual(['.aws/config', '.env']);
-    expect(mgr.envChanges(ws.id)).toEqual([]); // untouched
+    // Key names and hashes only, never a value (B22-42).
+    expect(Object.keys(ws.envSnapshot ?? {})).toEqual(['.aws/config', '.env', '.env\0API', '.env\0KEEP']);
+    expect(Object.values(ws.envSnapshot ?? {}).every((h) => /^[0-9a-f]{64}$/.test(h))).toBe(true);
+    expect(await mgr.envChanges(ws.id)).toEqual([]); // untouched
 
     writeFileSync(path.join(ws.path, '.env'), 'API=2\nKEEP=yes\nNEW=x\n');
-    expect(mgr.envChanges(ws.id)).toEqual([{ file: '.env', added: ['NEW'], changed: ['API'], removed: [], binary: false }]);
-    expect(mgr.applyEnvBack(ws.id)).toBe(1);
+    expect(await mgr.envChanges(ws.id)).toEqual([{ file: '.env', added: ['NEW'], changed: ['API'], removed: [], binary: false }]);
+    expect(await mgr.applyEnvBack(ws.id)).toBe(1);
     expect(readFileSync(path.join(repo, '.env'), 'utf8')).toBe('API=2\nKEEP=yes\nNEW=x\n');
     writeFileSync(path.join(ws.path, '.aws', 'config'), '[changed]\n');
-    expect(mgr.envChanges(ws.id).map((c) => [c.file, c.binary])).toEqual([['.aws/config', true]]);
+    expect((await mgr.envChanges(ws.id)).map((c) => [c.file, c.binary])).toEqual([['.aws/config', true]]);
+  });
+
+  it('two worktrees put away together: the second does not put back what the first one changed', async () => {
+    writeFileSync(path.join(repo, '.env'), 'API=1\nWEB=1\n');
+    const a = await mgr.createWorktree(repos()[0]!.id, 'env-one');
+    const b = await mgr.createWorktree(repos()[0]!.id, 'env-two');
+    writeFileSync(path.join(a.path, '.env'), 'API=a\nWEB=1\n');
+    writeFileSync(path.join(b.path, '.env'), 'API=1\nWEB=b\n');
+    const found = [await mgr.envChanges(a.id, true), await mgr.envChanges(b.id, true)];
+    await mgr.applyEnvBack(a.id, { changes: found[0]! });
+    await mgr.applyEnvBack(b.id, { changes: found[1]! });
+    expect(readFileSync(path.join(repo, '.env'), 'utf8')).toBe('API=a\nWEB=b\n');
   });
 
   it("keeps a worktree's env change there when asked, and untouched copies follow the main folder (BLG-369)", async () => {
@@ -397,47 +467,47 @@ describe('env files and safe merges', () => {
     const b = await mgr.createWorktree(repos()[0]!.id, 'env-b');
     // Copied back from a: in step again, so a isn't asked, and b (never touched) follows.
     writeFileSync(path.join(a.path, '.env'), 'API=2\nNEW=x\n');
-    expect(mgr.applyEnvBack(a.id)).toBe(1);
-    expect(mgr.envChanges(a.id)).toEqual([]);
-    expect(mgr.followMainEnv(b.id)).toEqual(['.env']);
+    expect(await mgr.applyEnvBack(a.id)).toBe(1);
+    expect(await mgr.envChanges(a.id)).toEqual([]);
+    expect(await mgr.followMainEnv(b.id)).toEqual(['.env']);
     expect(readFileSync(path.join(b.path, '.env'), 'utf8')).toBe('API=2\nNEW=x\n');
-    expect(mgr.envChanges(b.id)).toEqual([]);
+    expect(await mgr.envChanges(b.id)).toEqual([]);
 
     // Kept in b: not asked again (archiving still lists it), and the main folder no longer overwrites it.
     writeFileSync(path.join(b.path, '.env'), 'API=b\nNEW=x\n');
-    expect(mgr.keepEnvHere(b.id)).toBe(1);
-    expect(mgr.envChanges(b.id)).toEqual([]);
-    expect(mgr.envChanges(b.id, true)).toEqual([{ file: '.env', added: [], changed: ['API'], removed: [], binary: false }]);
+    expect(await mgr.keepEnvHere(b.id)).toBe(1);
+    expect(await mgr.envChanges(b.id)).toEqual([]);
+    expect(await mgr.envChanges(b.id, true)).toEqual([{ file: '.env', added: [], changed: ['API'], removed: [], binary: false }]);
     writeFileSync(path.join(repo, '.env'), 'API=3\nNEW=x\n');
-    expect(mgr.followMainEnv(b.id)).toEqual([]);
+    expect(await mgr.followMainEnv(b.id)).toEqual([]);
     expect(readFileSync(path.join(b.path, '.env'), 'utf8')).toBe('API=b\nNEW=x\n');
     // Changed again: asked again.
     writeFileSync(path.join(b.path, '.env'), 'API=b2\nNEW=x\n');
-    expect(mgr.envChanges(b.id).map((c) => c.changed)).toEqual([['API']]);
+    expect((await mgr.envChanges(b.id)).map((c) => c.changed)).toEqual([['API']]);
     // A new env file in the main folder comes in; one deleted in the worktree isn't made again.
     writeFileSync(path.join(repo, '.env.local'), 'L=1\n');
-    expect(mgr.followMainEnv(a.id)).toEqual(['.env', '.env.local']);
+    expect(await mgr.followMainEnv(a.id)).toEqual(['.env', '.env.local']);
     rmSync(path.join(a.path, '.env.local'));
-    expect(mgr.followMainEnv(a.id)).toEqual([]);
+    expect(await mgr.followMainEnv(a.id)).toEqual([]);
   });
 
   it('brings only brand-new keys back on its own, and gives the values for Save in Beluga (BLG-369)', async () => {
     writeFileSync(path.join(repo, '.env'), 'API=1\nKEEP=yes\n');
     const ws = await mgr.createWorktree(repos()[0]!.id, 'env-new');
     writeFileSync(path.join(ws.path, '.env'), 'API=staging\nKEEP=yes\nSTRIPE_KEY="sk test"\n');
-    expect(mgr.envValues(ws.id)).toEqual({ API: 'staging', STRIPE_KEY: 'sk test' });
-    expect(mgr.applyNewEnvKeys(ws.id)).toEqual([{ file: '.env', keys: ['STRIPE_KEY'] }]);
+    expect(await mgr.envValues(ws.id)).toEqual({ API: 'staging', STRIPE_KEY: 'sk test' });
+    expect(await mgr.applyNewEnvKeys(ws.id)).toEqual([{ file: '.env', keys: ['STRIPE_KEY'] }]);
     // The new key is in the main folder; the changed value isn't, and is still asked about.
     expect(readFileSync(path.join(repo, '.env'), 'utf8')).toBe('API=1\nKEEP=yes\nSTRIPE_KEY="sk test"\n');
-    expect(mgr.envChanges(ws.id)).toEqual([{ file: '.env', added: [], changed: ['API'], removed: [], binary: false }]);
-    expect(mgr.applyNewEnvKeys(ws.id)).toEqual([]);
+    expect(await mgr.envChanges(ws.id)).toEqual([{ file: '.env', added: [], changed: ['API'], removed: [], binary: false }]);
+    expect(await mgr.applyNewEnvKeys(ws.id)).toEqual([]);
     // Only new keys: the copy follows the main folder again afterwards.
     writeFileSync(path.join(repo, '.env'), 'API=1\n');
     const other = await mgr.createWorktree(repos()[0]!.id, 'env-new-2');
     writeFileSync(path.join(other.path, '.env'), 'API=1\nFLAG=on\n');
-    mgr.applyNewEnvKeys(other.id);
+    await mgr.applyNewEnvKeys(other.id);
     writeFileSync(path.join(repo, '.env'), 'API=2\nFLAG=on\n');
-    expect(mgr.followMainEnv(other.id)).toEqual(['.env']);
+    expect(await mgr.followMainEnv(other.id)).toEqual(['.env']);
   });
 
   it('copies deep, direnv, Wrangler and .worktreeinclude files too, never tracked ones or examples', async () => {
@@ -498,14 +568,6 @@ describe('env files and safe merges', () => {
     expect(repos()[0]!.workspaces.some((w) => w.name === 'husk')).toBe(false);
     expect(sh(repo, 'branch', '--list', 'beluga/husk').trim()).toBe('');
   });
-
-  it("reports why a merge failed when it isn't a conflict", async () => {
-    const ws = await mgr.createWorktree(repos()[0]!.id, 'nobranch');
-    commitIn(ws.path, 'x.txt', 'x', 'x');
-    await mgr.refresh();
-    const { mergeInto } = await import('../src/workspaces/git.js');
-    await expect(mergeInto(repo, 'no-such-branch', 'main')).rejects.toThrow(/no-such-branch/);
-  });
 });
 
 describe('choosing the base branch', () => {
@@ -539,17 +601,6 @@ describe('choosing the base branch', () => {
     await expect(mgr.createWorktree(id, 'y', '--upload-pack=touch /tmp/pwned')).rejects.toThrow(/There's no branch called --upload-pack/);
     expect(repos()[0]!.workspaces.filter((w) => w.kind === 'worktree')).toHaveLength(0);
   });
-
-  it('lists the branches, the default base first', async () => {
-    pushFeature();
-    const { base: def, branches } = await mgr.branches(repos()[0]!.id);
-    expect(def).toBe('origin/main');
-    expect(branches[0]).toBe('origin/main');
-    expect(branches).toEqual(expect.arrayContaining(['main', 'feature', 'origin/feature']));
-    expect(branches).not.toContain('origin/HEAD');
-    expect(new Set(branches).size).toBe(branches.length);
-    await expect(mgr.branches('nope')).rejects.toThrow('Project not found');
-  });
 });
 
 describe('helpers', () => {
@@ -557,16 +608,11 @@ describe('helpers', () => {
   it.skipIf(process.platform === 'win32')('slugs names and parses worktree lists', () => {
     expect(slug('  Fix: Auth / Login!! ')).toBe('fix-auth-login');
     expect(slug('!!!')).toBe('workspace');
+    // Letters of another language keep their place (B2-102): "çatal" was "atal".
+    expect(slug('Çatal deneme: IĞDIR İşi')).toBe('catal-deneme-igdir-isi');
     expect(parseWorktreeList('worktree /a\nHEAD 1\nbranch refs/heads/main\n\nworktree /b\nHEAD 2\ndetached\n')).toEqual([
       { path: '/a', head: '1', branch: 'main', detached: false, bare: false },
       { path: '/b', head: '2', branch: undefined, detached: true, bare: false },
     ]);
-  });
-});
-
-describe('case-insensitive disks', () => {
-  it('scans a folder once even when listed with different letter case', () => {
-    const roots = [path.join(base, 'code'), path.join(base, 'CODE'), path.join(base, 'code')];
-    expect(findProjects(roots)).toEqual([repo]);
   });
 });

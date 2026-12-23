@@ -122,7 +122,7 @@ function bashOf(command: string): { input: Record<string, unknown>; output: stri
 const unquote = (s: string): string => s.replace(/^"(.*)"$/, '$1');
 
 /** Beluga's tools in the demo's lines: which input the line's words are. */
-const KLAUD_ARG: Readonly<Record<string, string>> = { ask_person: 'person', wait_for: 'task', run_on_peer: 'command', write_report: 'title', continue_in_worktree: 'task' };
+const KLAUD_ARG: Readonly<Record<string, string>> = { ask_person: 'person', wait_for: 'task', run_on_peer: 'command', write_report: 'title', continue_in_worktree: 'task', work_in_project: 'task' };
 const KLAUD_OUT: Readonly<Record<string, (arg: string) => string>> = {
   who_can: () => JSON.stringify([{ name: 'bob', status: 'online', offers: ['project', 'shell'] }, { name: 'mia', status: 'away', offers: ['project'] }], null, 2),
   ask_person: (who) => `Task t_demo sent to ${who}'s Claude. Call wait_for to get the answer.`,
@@ -212,8 +212,10 @@ export class MockStepper {
   step(line: string, parent?: string, more: Record<string, unknown> = {}): void {
     if (!this.thought && !parent) this.think();
     this.close(parent ?? '');
+    // `$tool` and `$output` in a line's extra input name the real call and what came back (an Ask chat's chat reads).
+    const { $tool, $output, ...extra } = more;
     const made = mockTool(line);
-    const t = { ...made, input: { ...made.input, ...more } };
+    const t = { ...made, ...(typeof $tool === 'string' ? { tool: $tool } : {}), ...(typeof $output === 'string' ? { output: $output } : {}), input: typeof $tool === 'string' ? extra : { ...made.input, ...extra } };
     const id = `toolu_demo_${++this.n}`;
     const record: StepRecord = { id, kind: 'tool', tool: t.tool, title: line, ...wordsOf(t.tool, t.input, '/Users/kay/demo-api'), status: 'running', startedAt: Date.now(), input: t.input, ...(parent ? { parent } : {}) };
     this.open.set(parent ?? '', record);

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ClientKind } from '../ipc/client.js';
 import type { Cap, DaemonFrame } from '../ipc/protocol.js';
+import type { AskedBy } from '../shared/asked-by.js';
 
 /** One screen attached to the daemon. */
 export interface ConnectedClient {
@@ -9,6 +10,8 @@ export interface ConnectedClient {
   readonly version: string;
   readonly launchDir?: string;
   readonly caps: readonly Cap[];
+  /** A machine screen: the device of yours driving this computer, from its link's certificate (BLG-1340). */
+  readonly device?: AskedBy;
   readonly send: (frame: DaemonFrame) => void;
   /** When it last asked for something (capabilities without a caller go to the most recent). */
   lastActive: number;
@@ -54,6 +57,13 @@ export class ClientRegistry {
     if (own?.caps.includes(cap)) return own;
     return this.list()
       .filter((c) => c.caps.includes(cap))
+      .sort((a, b) => b.lastActive - a.lastActive)[0];
+  }
+
+  /** The most recently active screen of `kind` that can do `cap` (only the Mac app draws a preview, say). */
+  pickKind(cap: Cap, kind: ClientKind): ConnectedClient | undefined {
+    return this.list()
+      .filter((c) => c.kind === kind && c.caps.includes(cap))
       .sort((a, b) => b.lastActive - a.lastActive)[0];
   }
 

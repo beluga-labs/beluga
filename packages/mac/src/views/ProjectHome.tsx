@@ -1,6 +1,9 @@
+import { noteTyped } from '../lib/note-typed.js';
+import { joinOnPaste } from '../factory/join/join-sheet.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PullRequest } from "@beluga/core/work-store.js";
 import { describePr } from "@beluga/shared/format.js";
+import { extraWhy } from "@beluga/shared/copy-choice.js";
 import { isPlanOwned } from "@beluga/core/plans/owner.js";
 import { activityOf, stateOf } from "@beluga/ui/workspace-models.js";
 import type { Project, Workspace } from "@beluga/workspaces/types.js";
@@ -8,7 +11,6 @@ import {
   AUTONOMIES,
   AUTONOMY_INFO,
   type Autonomy,
-  DEFAULT_AUTONOMY,
   type Plan,
 } from "@beluga/core/plans/model.js";
 import { EarningsPill } from "../components/EarningsPill.js";
@@ -17,18 +19,15 @@ import { ProjectIcon } from "../components/ProjectIcon.js";
 import { Select } from "../components/Select.js";
 import { Button, Dot, Empty, IconButton, Segmented, Tip, cx } from "../components/ui.js";
 import { useActions } from "../lib/actions.js";
-import { toast, useApi, useApp, useBeluga } from "../lib/beluga.js";
-import { makeAhead } from "../lib/make-ahead.js";
+import { toast, useApi, useApp, useBeluga, useMachine } from "../lib/beluga.js";
 import { useMyAgentName } from "../lib/agent-words.js";
-import { RunsOnPicker } from "../chat/RunsOn.js";
+import { RunsOnPicker, useRunsOn } from "../chat/RunsOn.js";
+import type { DraftPick } from "../chat/ModelPicker.js";
+import { NewWorkModelPicker } from "../chat/MovingModelPicker.js";
 import { type WorkToStart, sendToComputer, useStartDeps } from "../machines/start-there.js";
-import { myRuntime } from "../chat/ModelPicker.js";
-import { useStartWith } from "../components/agent-options.js";
-import { SplitButton } from "../components/SplitButton.js";
-import type { AgentRef } from "@beluga/protocol.js";
+import { scopedKey } from "../machines/pane-model.js";
 import { sameDeep } from "../lib/stable.js";
-import { getPrefs, usePrefs } from "../lib/prefs.js";
-import { sendsToTerminal } from "../lib/convo-mode.js";
+import { usePrefs } from "../lib/prefs.js";
 import { chordLabel } from "../lib/shortcuts-model.js";
 import {
   type OverviewFilter,
@@ -44,15 +43,11 @@ import {
 import { type Issue, STATUS_INFO } from "@beluga/core/board/model.js";
 import { StatusIcon } from "../tasks/marks.js";
 import { useTaskActions } from "../tasks/use-tasks.js";
-import { ThenField, branchOptions } from "../chat/WorktreeDraft.js";
-import { CopyField, useCopyChoice } from "../chat/CopyField.js";
-import { TurnsNote } from "../chat/TurnsNote.js";
 import { useAskDevDriveOnce } from "../chat/dev-drive-ask.js";
-import type { CopyKind } from "@beluga/shared/worktree-copy.js";
-import { liveBaseChoice, pruneBaseChoice, rememberBase } from "../chat/base-choice.js";
-import { landChoice } from "../chat/land-choice.js";
 import { useBoxSuggestions } from "../chat/BoxSuggestions.js";
 import { useAttachments } from "../chat/use-attachments.js";
+import { useKeyPaste } from "../chat/KeyPasteCard.js";
+import { forgetHeld, heldFor } from "../chat/key-paste-model.js";
 import { MentionHighlighter } from "../chat/MentionHighlighter.js";
 import { DictationStrip, MicButton } from "../chat/Dictation.js";
 import { useDictationTarget } from "../lib/dictation.js";
@@ -75,17 +70,19 @@ import { outsideOf } from "../layout/outside-model.js";
 import { openSheet } from "../lib/sheets.js";
 import { TonePill } from "../plans/marks.js";
 import { planStatus, plansOf, titleOf } from "../plans/plans-model.js";
+import { usePlanDefaults, useRememberPlanDefaults } from "../plans/use-plan-defaults.js";
 import { usePlanActions, usePlanView, usePlans } from "../plans/use-plans.js";
 import c from "../chat/composer.module.css";
 import d from "../chat/draft.module.css";
 import s from "./project-home.module.css";
 import a from "../lib/arrive.module.css";
 import { TeamOffers } from "../team/Team.js";
+import { useRunsWithHere } from "../factory/item/use-factory-item.js";
 
 /**
  * A project's home: what you see when you click a project. Its main folder is never worked in,
- * so the big box starts work in a new worktree (or just asks a question about the project, or
- * plans big work with Claude), and below are its plans, worktrees, the questions asked in main,
+ * so the big box starts a chat (its agent gets a worktree itself when it changes files) or plans
+ * big work with Claude, and below are its plans, worktrees, the questions asked in main,
  * the latest of its tasks and GitHub issues (each with the way to all of them), what was put away,
  * and (with Stripe connected) a folded row of how it's earning.
  */
@@ -202,7 +199,7 @@ function Header({ model }: { model: HomeModel }) {
           </button>
           <EarningsPill key={project.id} root={project.root} projectId={project.id} />
           {project.root ? <EnvPill projectId={project.id} root={project.root} /> : null}
-          <GitHubRow projectId={project.id} />
+          <GitHubRow projectId={project.id} why={extraWhy(project, "github")} />
         </div>
       </div>
       {/* Its settings (General, Environment, Worktrees), in one sheet (BLG-926). */}
@@ -218,58 +215,35 @@ function Header({ model }: { model: HomeModel }) {
   );
 }
 
-type Mode = "worktree" | "ask" | "plan";
-
-/** The branches a new worktree can start from (the default first). */
-function useBranches(
-  projectId: string,
-): { base: string; branches: readonly string[] } | undefined {
-  const api = useApi();
-  const [branches, setBranches] = useState<{
-    base: string;
-    branches: readonly string[];
-  }>();
-  useEffect(() => {
-    let alive = true;
-    setBranches(undefined);
-    api.workspaces.branches(projectId).then(
-      (b) => alive && b && setBranches(b),
-      () => undefined,
-    );
-    return () => {
-      alive = false;
-    };
-  }, [projectId]);
-  return branches;
-}
+type Mode = "ask" | "plan";
 
 const errorText = (err: unknown): string =>
   err instanceof Error ? err.message : String(err);
 
 /**
- * "What do you want to do in <project>?": New Worktree (the default: Return makes a worktree
- * from the latest origin, named after the task, and Claude starts there), Just Ask (a
- * questions-only chat in the main folder) or New Plan (the text is the goal: the plan's chat
- * opens and Claude starts planning; with no text, the New Plan sheet).
+ * "What do you want to do in <project>?": New Chat (the default: a chat that reads the project, and
+ * gets a worktree of its own when it needs to change files: its agent decides) or New Plan (the text
+ * is the goal: the plan's chat opens and Claude starts planning; with no text, the New Plan sheet).
+ * A worktree with no chat is in the project's ••• menu and the palette, for the rare case.
  */
 function HomeComposer({ project }: { project: Project }) {
   const agent = useMyAgentName();
   const api = useApi();
   const actions = useActions();
-  const { client } = useBeluga();
+  const { client, home } = useBeluga();
   const prefs = usePrefs();
-  const [mode, setMode] = useState<Mode>("worktree");
+  const [mode, setMode] = useState<Mode>("ask");
   const [text, setText] = useState("");
-  const [base, setBase] = useState<string>();
-  const [name, setName] = useState("");
-  // Then (BLG-973): unset, as last time in this project.
-  const [land, setLand] = useState<boolean>();
-  const [copy, setCopy] = useState<CopyKind>();
   const [busy, setBusy] = useState(false);
-  const [autonomy, setAutonomy] = useState<Autonomy>(DEFAULT_AUTONOMY);
+  // The agent, model and effort for this one alone (unset: Settings'), as on a new chat's page.
+  const [pick, setPick] = useState<DraftPick>({});
+  const runsOn = useRunsOn(project.id);
+  // How you plan (BLG-1366): a plan from here starts as your last one did, and what you pick is how the next starts.
+  const planDefaults = usePlanDefaults();
+  const rememberPlan = useRememberPlanDefaults();
+  const [autonomy, setAutonomy] = useState<Autonomy>(planDefaults.autonomy);
   const plans = usePlanActions();
   const plansOn = usePlans().enabled;
-  const branches = useBranches(project.id);
   const ref = useRef<HTMLTextAreaElement>(null);
   const words = useRef(text);
   words.current = text;
@@ -288,12 +262,9 @@ function HomeComposer({ project }: { project: Project }) {
   });
   useEffect(() => {
     setText("");
-    setName("");
-    setBase(undefined);
-    setLand(undefined);
-    setCopy(undefined);
-    setMode("worktree");
-    setAutonomy(DEFAULT_AUTONOMY);
+    setPick({});
+    setMode("ask");
+    setAutonomy(planDefaults.autonomy);
     ref.current?.focus();
   }, [project.id]);
   useLayoutEffect(() => {
@@ -302,55 +273,50 @@ function HomeComposer({ project }: { project: Project }) {
     el.style.height = "0px";
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 60), 10 * 20 + 20)}px`;
   }, [text]);
-  const worktree = mode === "worktree";
   const plan = mode === "plan";
-  // Its tasks take turns in the main folder (BLG-1068): no worktree is made, the box says so.
-  const turns = useCopyChoice(project.id)?.turns === true;
+  // A key pasted or picked here stays out of the words (BLG-1737): the new chat's own, or for a plan its project's (every worktree of it needs it).
+  const keyBox = scopedKey(useMachine(), `home:${project.id}`);
+  const sendRef = useRef<() => void>(() => undefined);
+  const keys = useKeyPaste({
+    target: plan ? { kind: "project", projectId: project.id, projectName: project.name } : { kind: "draft", projectId: project.id, chat: true },
+    box: keyBox,
+    agent,
+    text: () => words.current,
+    setText: (next) => {
+      words.current = next;
+      setText(next);
+    },
+    input: ref,
+    resend: () => sendRef.current(),
+    inputClass: s.input ?? "",
+  });
   const task = text.trim();
   // A plan with no goal yet opens the sheet, so the button is always ready.
-  const ready = worktree
-    ? Boolean(task || name.trim() || att.images.length || att.files.length)
-    : plan || Boolean(task || att.images.length || att.files.length);
-  // Based on: picked here, else as last time in this project (BLG-1034), else its default.
-  const fallback = branches?.base ?? project.base;
-  const picked = base ?? liveBaseChoice(project.id, branches?.branches);
-  const chosen = picked ?? fallback;
-  useEffect(() => {
-    if (branches) pruneBaseChoice(project.id, branches.branches);
-  }, [project.id, branches]);
-  const options = branches?.branches.length
-    ? branches.branches
-    : chosen
-      ? [chosen]
-      : [];
+  const ready = plan || Boolean(task || att.images.length || att.files.length);
   const sendKeys = prefs.sendWith === "enter" ? "↩" : chordLabel('Cmd+Enter');
-  // "@src/…" offers the main folder's files (the new worktree starts with the same ones), "/" the commands.
+  // "@src/…" offers the main folder's files, "/" the commands.
   const mainId = project.workspaces.find((w) => w.kind === "main")?.id;
   const box = useBoxSuggestions({ text, setText, filesOf: mainId, skillsIn: project.root || undefined });
-  // Create Worktree's ▾ (BLG-506): the same worktree, worked by another agent.
-  const startWith = useStartWith(project.id);
   const startDeps = useStartDeps();
+  const runsWithHere = useRunsWithHere();
 
-  /** `agent`: who works the new worktree (Start with…); none: your default. */
-  const send = async (agent?: AgentRef): Promise<void> => {
+  const send = async (): Promise<void> => {
+    // A key card is asking: Send keeps the key first, so it never goes by accident.
+    if (keys.asking) return keys.keep();
+    // What the picker chose here (unset: your default).
+    const agent = pick.agent;
+    const own = { ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...runsWithHere() };
     if (task.startsWith("/")) {
       setText("");
       actions.submit(task);
       return;
     }
     if (!ready || busy) {
-      if (!ready)
-        toast(
-          client,
-          worktree
-            ? "Describe the task, or give the worktree a name"
-            : "Type your question first",
-          "info",
-        );
+      if (!ready) toast(client, "Type your question first", "info");
       return;
     }
     // A long paste still being kept as a file (BLG-988): this goes once it is.
-    if (att.whenSaved(() => void send(agent))) return;
+    if (att.whenSaved(() => void send())) return;
     if (plan && !task && !att.images.length && !att.files.length) {
       openSheet({ kind: "new_plan", projectId: project.id });
       return;
@@ -372,64 +338,53 @@ function HomeComposer({ project }: { project: Project }) {
         return;
       }
     }
-    // Runs on one of your computers (BLG-788): the plan, worktree or chat is made there and opens at once.
-    const named = name.trim();
-    const straight = !turns && (land ?? landChoice(project.id)) ? { land: true } : {};
+    noteTyped(home, typed, message);
+    // Runs on one of your computers (BLG-788): the plan or chat is made there and opens at once.
+    const vars = heldFor(keyBox, message);
+    // Kept while this was a chat, sent as a plan: its worktrees get them from the project.
+    if (plan && vars.length) {
+      try {
+        await api.env.keepPasted({ projectId: project.id }, vars);
+        toast(client, `Kept ${vars.map((v) => v.key).join(", ")} with ${project.name}’s variables, for every worktree of the plan`, "info");
+      } catch (err) {
+        putBack();
+        toast(client, `Couldn’t keep the keys: ${errorText(err)}`, "error");
+        return;
+      }
+    }
     const there: WorkToStart = plan
       ? { kind: "plan", input: { goal: message, autonomy } }
-      : worktree
-        ? { kind: "worktree", text: message, opts: { ...(picked ? { base: picked } : {}), ...(named ? { name: named } : {}), ...(agent ? { agent } : {}), ...straight, ...(copy ? { copy } : {}) } }
-        : { kind: "chat", text: message };
-    const sent = sendToComputer(startDeps, project.id, agent?.runtime ?? myRuntime(client.store.getState().prefs), there);
+      : { kind: "chat", text: message, pick: { ...(agent ? { agent } : {}), ...own, ...(vars.length ? { vars } : {}) } };
+    const sent = sendToComputer(startDeps, project.id, agent?.runtime, there);
     // Held (the computer Runs on names can't take it now): nothing starts, the words stay.
     if (sent === "held") return putBack();
+    if (plan) rememberPlan({ autonomy });
     if (sent === "sent") {
+      forgetHeld(keyBox);
       setText("");
-      setName("");
       return;
     }
     if (plan) {
       // The plan's page and chat open on their own; Claude starts planning from the text.
       setBusy(true);
       const made = await plans.act(() =>
-        plans.api.create({ projectId: project.id, goal: message, autonomy }),
+        plans.api.create({ projectId: project.id, goal: message, autonomy, ...runsWithHere() }),
       );
       setBusy(false);
-      if (made) setText("");
-      else putBack();
-      return;
-    }
-    if (worktree) {
-      // The worktree is made in the background, its row and "Making…" page there at once (BLG-942): you can go on right away.
-      setText("");
-      setName("");
-      const ahead = makeAhead(client, project.id, named || message || "worktree", { ...(picked ? { base: picked } : {}), asked: message });
-      void api.workspaces
-        .startWorktree(project.id, message, {
-          ...(picked ? { base: picked } : {}),
-          ...(named ? { name: named } : {}),
-          ...(agent ? { agent } : {}),
-          ...straight,
-          ...(copy ? { copy } : {}),
-          // Seen as its terminal (Settings › Terminal): the terminal opens on this message (BLG-553).
-          ...(message.trim() && sendsToTerminal(client.store.getState(), getPrefs(), "draft", agent?.runtime) ? { terminal: true } : {}),
-          ...(ahead ? { id: ahead.id } : {}),
-        })
-        .catch((err: unknown) => {
-          ahead?.drop();
-          toast(
-            client,
-            `Couldn’t create the worktree: ${errorText(err)}`,
-            "error",
-          );
-        });
+      if (made) {
+        forgetHeld(keyBox);
+        setText("");
+      } else putBack();
       return;
     }
     setBusy(true);
     try {
-      await api.workspaces.startChat(project.id, message);
+      const chatPick = { ...(agent ? { agent } : {}), ...own, ...(vars.length ? { vars } : {}) };
+      await (Object.keys(chatPick).length
+        ? api.workspaces.startChat(project.id, message, null, chatPick)
+        : api.workspaces.startChat(project.id, message));
+      forgetHeld(keyBox);
       setText("");
-      setName("");
     } catch (err) {
       putBack();
       toast(client, `Couldn’t start the chat: ${errorText(err)}`, "error");
@@ -437,10 +392,12 @@ function HomeComposer({ project }: { project: Project }) {
       setBusy(false);
     }
   };
+  sendRef.current = () => void send();
   // Speaking instead of typing (Settings › Voice), as in every chat's box.
   useDictationTarget(ref, () => void send(), `new-chat:${project.id}`);
   const onKey = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (keys.onKey(e)) return;
     if (box.onKey(e)) return;
     if (att.onRefKey(e)) return;
     if (e.key !== "Enter") return;
@@ -451,17 +408,15 @@ function HomeComposer({ project }: { project: Project }) {
     void send();
   };
 
-  // The send button (Create Worktree, Plan with…, Ask).
+  // The send button (Start Chat, Plan with…).
   const createButton = (
     <Tip
       label={
-        worktree
-          ? "Make the branch and folder, then your agent starts on the task"
-          : plan
-            ? task
-              ? "Your agent reads the code and drafts milestones and tasks with you"
-              : "Write the goal in the New Plan sheet"
-            : "Start a questions-only chat in the main folder"
+        plan
+          ? task
+            ? "Your agent reads the code and drafts milestones and tasks with you"
+            : "Write the goal in the New Plan sheet"
+          : "Start a chat: it reads the project, and gets a worktree of its own when it needs to change files"
       }
       keys={sendKeys}
     >
@@ -471,11 +426,8 @@ function HomeComposer({ project }: { project: Project }) {
         aria-disabled={!ready || busy}
         onClick={() => void send()}
       >
-        <Icon
-          name={worktree ? "branch" : plan ? "flag" : "chat"}
-          size={12}
-        />
-        {worktree ? (turns ? "Start Task" : "Create Worktree") : plan ? `Plan with ${agent}` : "Ask"}
+        <Icon name={plan ? "flag" : "chat"} size={12} />
+        {plan ? `Plan with ${agent}` : "Start Chat"}
         <span className={d.createKey}>{sendKeys}</span>
       </button>
     </Tip>
@@ -495,16 +447,10 @@ function HomeComposer({ project }: { project: Project }) {
           }}
           options={[
             {
-              value: "worktree",
-              label: turns ? "New Task" : "New Worktree",
-              icon: "branch",
-              hint: turns ? "Your agent works on its own branch, taking its turn in the main folder" : "Your agent works on its own branch and folder, made from the latest origin",
-            },
-            {
               value: "ask",
-              label: "Just Ask",
+              label: "New Chat",
               icon: "chat",
-              hint: "A question about the project: your agent reads the main folder and changes nothing",
+              hint: "Your agent reads the project and answers. When it needs to change files, this chat gets a worktree of its own",
             },
             // Plans run in the Beluga app only.
             ...(plansOn
@@ -520,6 +466,7 @@ function HomeComposer({ project }: { project: Project }) {
           ]}
         />
       </div>
+      {keys.card}
       <div
         className={cx(s.box, busy && s.busy, att.dropping && c.dropping)}
         {...att.dropProps}
@@ -530,8 +477,11 @@ function HomeComposer({ project }: { project: Project }) {
         ) : null}
         <DictationStrip box={ref} />
         <div className={c.inputWrap}>
+          {keys.marks}
           <MentionHighlighter
             text={text}
+            keys={keys.names}
+            entering={keys.entering}
             input={ref}
             className={s.input ?? ""}
             commands={box.commands}
@@ -539,87 +489,36 @@ function HomeComposer({ project }: { project: Project }) {
           <textarea
             ref={ref}
             className={`${s.input} ${c.overHighlight} selectable`}
-            aria-label={
-              worktree
-                ? "Task for the new worktree"
-                : plan
-                  ? `Goal for a plan in ${project.name}`
-                  : `Question about ${project.name}`
-            }
+            aria-label={plan ? `Goal for a plan in ${project.name}` : `Question about ${project.name}`}
             placeholder={
-              worktree
-                ? "Describe a task: “Add a health check endpoint with a test”"
-                : plan
-                  ? "What should be built, and what done looks like: “Let customers pay by card, with refunds from the admin”"
-                  : `Ask about ${project.name}…`
+              plan
+                ? "What should be built, and what done looks like: “Let customers pay by card, with refunds from the admin”"
+                : `Ask about ${project.name}, or say what to change…`
             }
             value={text}
             rows={3}
             onChange={(e) => setText(e.target.value)}
-            onPaste={att.onPaste}
+            onPaste={(e) => {
+              if (joinOnPaste(e)) return;
+              keys.onPaste(e);
+              att.onPaste(e);
+            }}
             onKeyDown={onKey}
             spellCheck
           />
+          {keys.ghost}
         </div>
         <div className={s.bar}>
-          {worktree ? (
-            <>
-              <label className={d.field}>
-                <span className={d.fieldLabel}>Based on</span>
-                <Tip label="The branch the new one starts from (origin branches are fetched first, so it's the latest)">
-                  <Select
-                    className={d.select}
-                    size="small"
-                    mono
-                    label="Based on"
-                    value={chosen}
-                    onChange={(b) => {
-                      rememberBase(project.id, b, fallback);
-                      setBase(b);
-                    }}
-                    options={branchOptions(options, branches?.base)}
-                    searchPlaceholder="Find a branch"
-                  />
-                </Tip>
-              </label>
-              <label className={d.field}>
-                <span className={d.fieldLabel}>Name</span>
-                <input
-                  className={`${d.name} ${s.nameInput} selectable`}
-                  aria-label="Worktree name"
-                  placeholder="from the task"
-                  value={name}
-                  maxLength={60}
-                  spellCheck={false}
-                  onChange={(e) => setName(e.target.value)}
-                  onKeyDown={(e) =>
-                    e.key === "Enter" && (e.preventDefault(), void send())
-                  }
-                />
-              </label>
-              {turns ? (
-                <TurnsNote projectId={project.id} />
-              ) : (
-                <>
-                  <ThenField projectId={project.id} base={chosen} land={land} onChange={setLand} />
-                  <CopyField projectId={project.id} copy={copy} onChange={setCopy} />
-                </>
-              )}
-            </>
-          ) : plan ? (
+          {plan ? (
             <span className={s.note}>
               <Icon name="flag" size={12} />
               Nothing reaches the board until you approve the plan.
             </span>
-          ) : (
-            <span className={s.note}>
-              <Icon name="eye" size={12} />
-              Questions only: your agent reads the main folder and won’t change
-              anything.
-            </span>
-          )}
-          {/* Where it runs (BLG-786): a worktree, a question or a plan alike. Only with a computer paired. */}
+          ) : null}
+          {/* Where it runs (BLG-786): a chat or a plan alike. Only with a computer paired. */}
           <RunsOnPicker project={project.id} />
+          {/* Who works it, and how hard it thinks (a plan is drafted by your default agent). */}
+          {plan ? null : <NewWorkModelPicker runsOn={runsOn.value} channel="draft" draft={pick} onDraft={setPick} agents project={project.id} scope="for this chat" compact />}
           <span className={s.flex} />
           {/* The actions keep together, on the right, when the bar takes two rows (#527). */}
           <div className={s.actions}>
@@ -640,15 +539,9 @@ function HomeComposer({ project }: { project: Project }) {
                 />
               </label>
             ) : null}
+            {keys.button}
             <MicButton box={ref} />
-            {worktree ? (
-              // Create Worktree, and its ▾: the same worktree worked by another agent (BLG-506).
-              <SplitButton label="Create with another agent" caretClassName={cx(d.create, ready && d.createReady)} items={startWith(undefined, (a) => void send(a))}>
-                {createButton}
-              </SplitButton>
-            ) : (
-              createButton
-            )}
+            {createButton}
           </div>
         </div>
       </div>
@@ -691,8 +584,7 @@ function Lists({ model }: { model: HomeModel }) {
           worktrees.map((w) => <Row key={w.id} ws={w} />)
         ) : (
           <p className={s.none}>
-            No worktrees yet. Describe a task above and your agent starts one from
-            the latest origin.
+            No worktrees yet. Start a chat above: your agent gets a worktree of its own when it changes files.
           </p>
         )}
       </Section>
