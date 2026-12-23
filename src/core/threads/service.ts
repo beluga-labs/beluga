@@ -57,7 +57,8 @@ export interface ThreadServiceDeps {
   /** Whether a runtime takes a message into a running turn (undefined: your default agent's). */
   readonly canSteer: (runtime: string | undefined) => boolean;
   /** Run a parent with its batch of results. The chat shows `line` first. */
-  readonly wake: (channel: string, prompt: string, line: string, requestId: string) => void;
+  /** `yours`: each thread it tells of was your own run's, all along; else the turn it starts isn't your own word. */
+  readonly wake: (channel: string, prompt: string, line: string, requestId: string, yours: boolean) => void;
   /** Whether a Your Mac chat still exists. */
   readonly hasMacChat: (channel: string) => boolean;
   /** A person's agent terminal has this chat: a run there is refused until it closes. */
@@ -107,12 +108,16 @@ export class ThreadService {
   readonly away: AwayFollower;
 
   constructor(private readonly deps: ThreadServiceDeps) {
+    const wake: ThreadServiceDeps['wake'] = (parent, prompt, line, requestId, yours) => {
+      if (!yours) deps.notYours?.(requestId);
+      deps.wake(parent, prompt, line, requestId, yours);
+    };
     this.away = new AwayFollower({
       store: deps.store,
       ...(deps.places ? { places: deps.places } : {}),
       ...(deps.awayFile ? { file: deps.awayFile } : {}),
       busy: (parent) => this.liveMap().has(parent),
-      wake: deps.wake,
+      wake,
       ...(deps.awayPollMs !== undefined ? { pollMs: deps.awayPollMs } : {}),
     });
     this.delivery = new ThreadDelivery({
@@ -126,7 +131,8 @@ export class ThreadService {
       },
       setThread: deps.setThread,
       owe: (parent, requestId) => this.owe(parent, requestId),
-      wake: deps.wake,
+      yours: (n) => n.thread.yours === true && !deps.find(n.id)?.notYours,
+      wake,
       ...(deps.carry ? { carry: (n: ThreadNode) => this.carryOf(n) } : {}),
       ...(deps.wakeMs !== undefined ? { wakeMs: deps.wakeMs } : {}),
     });
@@ -248,7 +254,7 @@ export class ThreadService {
       const agent = input.agent || model ? ({ ...base, ...(model ? { model } : {}) } as AgentRef) : undefined;
       const title = input.title?.trim() || input.task.replace(/\s+/g, ' ').trim().slice(0, 60);
       const t = await startAwayThread(this.deps.places!, there, { parent, task: input.task, projectId: where.projectId, title, prompt: threadTaskPrompt(from.title, input.task), ...(agent ? { agent } : {}), readOnly: where.kind === 'read' });
-      this.away.add(t);
+      this.away.add({ ...t, ...(yours ? { yours: true as const } : {}) });
       return awayStartedWords(t);
     }
     // `model` alone: your default agent with that model.

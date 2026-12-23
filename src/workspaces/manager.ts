@@ -2591,6 +2591,12 @@ export class WorkspaceManager {
     this.patchRecord(id, { thread });
   }
 
+  /** Keep whether a conversation's last run was your own word (see WorkspaceRecord.notYours); written only when it changed. */
+  noteOwnWord(id: string, own: boolean): void {
+    const rec = this.records.find((r) => r.id === id);
+    if (rec && Boolean(rec.notYours) === own) this.patchRecord(id, { notYours: own ? undefined : true });
+  }
+
   /** Pick the thinking effort for one workspace's conversation (null: Auto here; undefined: Settings'). */
   setEffort(id: string, effort: Effort | null | undefined): void {
     this.require(id);

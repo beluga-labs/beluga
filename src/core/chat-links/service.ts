@@ -105,6 +105,8 @@ interface SentMessage {
  * What a refusal that ends the chain tells the agent (BLG-1029: agents retried these): plainly, that
  * nothing went, that retrying never helps, and to stop. Never a time to try again.
  */
+/** How the chain of a job from another device of yours begins (deliverFromDevice). */
+export const DEVICE_CHAIN = 'device:';
 const STOP = 'Not sent, and a retry is refused too: do not send it again, with this tool or another way, and end your turn now. Your user has been told.';
 /** Refusals that end the chain: no "try again after". */
 const ENDS_CHAIN: ReadonlySet<SendRefusal> = new Set(['hop_limit', 'chain_limit', 'target_rate', 'chain_stopped']);
@@ -301,7 +303,7 @@ export class ChatSendService {
     const self = this.deps.selfId();
     const { chat, remote, target } = this.targetOf(state, self, `${self}/${delivery.channel}`);
     if (remote) throw refused('not_yours');
-    const source = `device:${delivery.from.id}`;
+    const source = `${DEVICE_CHAIN}${delivery.from.id}`;
     const chainId = `${source}:${delivery.requestId}`;
     const asked = randomUUID();
     const ask = { requestId: chainId, messageId: asked, source, target, chainId, hop: 0, queued: this.deps.queuedFromChats(target), now: this.now() };

@@ -856,6 +856,12 @@ export class WorkspaceController {
     this.publish();
   }
 
+  /** Keep whether a conversation's last run was your own word (WorkspaceRecord.notYours). */
+  noteOwnWord(channel: string, own: boolean): void {
+    const id = workspaceIdOf(channel);
+    if (id) this.deps.manager.noteOwnWord(id, own);
+  }
+
   /** A chat's thread record (core/threads): saved at once, and on every screen at once. */
   setThread(id: string, thread: ThreadRecord): void {
     this.deps.manager.setThread(id, thread);

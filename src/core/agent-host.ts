@@ -58,7 +58,7 @@ import { planForHome } from './plans/model.js';
 import { findIssue } from './board/model.js';
 import { explainTaskMentions } from '../shared/task-refs.js';
 import { HostChatLinks, type RunChain } from './chat-links/host.js';
-import type { ChatSendService, Delivered } from './chat-links/service.js';
+import { type ChatSendService, DEVICE_CHAIN, type Delivered } from './chat-links/service.js';
 import { explainWorktreeRefs } from '../shared/worktree-refs.js';
 import { ASSISTANT_TITLE, isAssistant, YOUR_COMPUTER } from '../shared/assistant.js';
 import { type SlotWait, clampParallelRuns } from '../shared/run-slots.js';
@@ -305,6 +305,8 @@ interface Lane {
   runFrom?: string;
   /** The current run works freely in a main folder (main-folder.ts): only a message that may do so too joins it (see gainsFreedom). */
   runFree?: boolean;
+  /** The current run began by making a plan: what it sends on is guarded as it is. */
+  runPlan?: boolean;
   /** Whether the last run here was your own word, all of it (see ownWord). Kept after it ends: what Beluga sends on by itself (a thread's result, a run that goes on) is what that run was. */
   own?: boolean;
   /** On a factory: the member whose own message the current run answers, and nobody else's (see memberRun). */
@@ -1613,7 +1615,7 @@ export class AgentHost {
       if (lane.chain) {
         const next = this.links.chainOf(body);
         Object.assign(lane.chain, body.origin ? { ...next, hop: Math.max(lane.chain.hop, next.hop) } : next);
-        if (!lane.own) keepLast(this.otherChains, lane.chain.chainId);
+        if (!lane.own || lane.runPlan) keepLast(this.otherChains, lane.chain.chainId);
       }
       if (lane.turn) lane.turn.id = body.requestId;
       openTurns?.set(body.requestId, (reason) => emit('error', reason));
@@ -2178,7 +2180,9 @@ export class AgentHost {
       // Whether this run is your own word: then it works freely in a main folder, when you set it so.
       const readsOnly = Boolean(plans?.checker || sentinel?.inRun || sentinel?.readsOnly);
       lane.own = !readsOnly && this.ownWord(lane, from, body);
-      if (!lane.own) keepLast(this.otherChains, chain.chainId);
+      lane.runPlan = body.plan;
+      if (!lane.own || body.plan) keepLast(this.otherChains, chain.chainId);
+      this.deps.workspaces?.noteOwnWord?.(body.channel, lane.own);
       const freed = place && !planHome && lane.own && !body.plan && this.mainFoldersFree() ? freeInMainFolder(place) : place;
       lane.runFree = Boolean(freed?.mainFolder);
       // A workspace gets its scratch folder (not a main folder where nothing may change).
@@ -2507,11 +2511,13 @@ export class AgentHost {
   private ownWord(lane: Lane, from: string, body: BodyOf<'agent_request'>): boolean {
     if (from !== this.selfId || this.agentOf(from, body) || body.origin?.sentinel || this.otherRequests.has(body.requestId)) return false;
     const chain = body.origin?.chainId ?? body.chain?.chainId;
-    if (chain) return !this.otherChains.has(chain);
+    // Another device's agent sent it: which kind of run asked there isn't known here.
+    if (chain) return !this.otherChains.has(chain) && !chain.startsWith(DEVICE_CHAIN);
     if (this.yourRequests.has(body.requestId)) return true;
     if (lane.own !== undefined) return lane.own;
-    const thread = this.deps.workspaces?.inChannel?.(body.channel)?.thread;
-    return !thread || thread.yours === true;
+    // Its first run since Beluga started: as its record says.
+    const ws = this.deps.workspaces?.inChannel?.(body.channel);
+    return !ws?.notYours && (!ws?.thread || ws.thread.yours === true);
   }
 
   /** A run that isn't your own word sent this to a thread (core/threads). */
@@ -2649,6 +2655,7 @@ export class AgentHost {
     if (lane.own && !this.ownWord(lane, from, body)) {
       lane.own = false;
       if (lane.chain) keepLast(this.otherChains, lane.chain.chainId);
+      this.deps.workspaces?.noteOwnWord?.(body.channel, false);
     }
   }
 

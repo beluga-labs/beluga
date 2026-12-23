@@ -14,6 +14,7 @@ interface Wake {
   readonly prompt: string;
   readonly line: string;
   readonly requestId: string;
+  readonly yours: boolean;
   /** What the record said when the run began. */
   readonly saved: readonly boolean[];
 }
@@ -45,16 +46,16 @@ function setup(chats = new Map<string, Workspace>(), store = freshStore(), over:
     stopRun: () => undefined,
     runsAgent: () => true,
     canSteer: () => true,
-    wake: (channel, prompt, line, requestId) => void wakes.push({ channel, prompt, line, requestId, saved: [...chats.values()].flatMap((w) => (w.thread?.outcome ? [w.thread.outcome.delivered] : [])) }),
+    wake: (channel, prompt, line, requestId, yours) => void wakes.push({ channel, prompt, line, requestId, yours, saved: [...chats.values()].flatMap((w) => (w.thread?.outcome ? [w.thread.outcome.delivered] : [])) }),
     wakeMs: WAKE_MS,
     hasMacChat: () => true,
     terminalDriving: (channel) => driven.has(channel),
     ...over,
   };
   const service = new ThreadService(deps);
-  const tools = (channel = 'ws:root') => service.forRun(channel)!;
-  const start = async (task: string, channel = 'ws:root'): Promise<{ id: string; channel: string; request: string }> => {
-    const answer = await tools(channel).start({ task, title: task });
+  const tools = (channel = 'ws:root', yours = false) => service.forRun(channel, () => yours)!;
+  const start = async (task: string, channel = 'ws:root', yours = false): Promise<{ id: string; channel: string; request: string }> => {
+    const answer = await tools(channel, yours).start({ task, title: task });
     const id = /thread "([^"]+)"/.exec(answer)![1]!;
     return { id, channel: `ws:${id}`, request: asks.at(-1)!.id };
   };
@@ -92,6 +93,16 @@ describe('one wake for close results', () => {
     expect(t.wakes[0]!.channel).toBe('ws:root');
     expect(t.wakes[0]!.prompt.match(/<thread_result /g)).toHaveLength(3);
     expect(t.wakes[0]!.prompt).toContain(`Result of ${kids[1]!.channel}`);
+  });
+
+  it('the turn that results start is your own word only when each thread was (core/main-folder.ts)', async () => {
+    for (const [other, yours] of [[true, true], [false, false]] as const) {
+      const t = setup();
+      const kids = [await t.start('a', 'ws:root', true), await t.start('b', 'ws:root', other)];
+      for (const k of kids) t.finish(k.channel, k.request);
+      await waitFor(() => t.wakes.length > 0);
+      expect(t.wakes[0]!.yours).toBe(yours);
+    }
   });
 
   it('a failed turn and a stopped turn report their state', async () => {

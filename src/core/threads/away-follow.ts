@@ -32,6 +32,7 @@ const Saved = z.array(
       startedAt: z.number(),
       state: z.enum(['running', 'done', 'failed', 'stopped', 'interrupted']),
       outcome: z.object({ summary: z.string(), at: z.number(), delivered: z.boolean() }).optional(),
+      yours: z.literal(true).optional().catch(undefined),
       stopped: z.object({ by: z.enum(['person', 'agent']), at: z.number() }).optional(),
     })
     .passthrough(),
@@ -44,7 +45,7 @@ export interface AwayFollowDeps {
   readonly file?: string;
   /** The parent chat is at work now: its results wait. */
   readonly busy: (parent: string) => boolean;
-  readonly wake: (parent: string, prompt: string, line: string, requestId: string) => void;
+  readonly wake: (parent: string, prompt: string, line: string, requestId: string, yours: boolean) => void;
   readonly pollMs?: number;
   readonly now?: () => number;
 }
@@ -148,7 +149,7 @@ export class AwayFollower {
       const results = mine.map((t) => ({ id: t.id, title: `${t.title} (on ${t.placeName})`, agent: t.agent ?? 'default agent', state: t.state as Exclude<AwayThread['state'], 'running'>, summary: t.outcome!.summary }));
       this.list = this.list.map((t) => (mine.includes(t) ? { ...t, outcome: { ...t.outcome!, delivered: true } } : t));
       this.save();
-      this.deps.wake(parent, threadBatchPrompt(results), threadBatchLine(results), randomUUID());
+      this.deps.wake(parent, threadBatchPrompt(results), threadBatchLine(results), randomUUID(), mine.every((t) => t.yours));
     }
     // A person's Stop: nothing wakes the parent; the record says it ended.
     for (const t of this.list.filter((x) => x.stopped?.by === 'person' && x.state !== 'running' && x.outcome && !x.outcome.delivered)) this.set(t.id, { outcome: { ...t.outcome!, delivered: true } });

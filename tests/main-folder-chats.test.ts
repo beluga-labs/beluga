@@ -27,9 +27,11 @@ interface Opts {
   readonly freely?: boolean;
   readonly place?: Partial<AgentPlace>;
   readonly deps?: Partial<AgentHostDeps>;
+  /** The chat's record, as an earlier Beluga left it. */
+  readonly known?: { notYours?: boolean };
 }
 
-function setup({ freely = true, place = {}, deps = {} }: Opts = {}) {
+function setup({ freely = true, place = {}, deps = {}, known = {} }: Opts = {}) {
   const cwd = mkdtempSync(path.join(os.tmpdir(), 'beluga-main-folder-'));
   const other = mkdtempSync(path.join(os.tmpdir(), 'beluga-main-other-'));
   const runs: AgentRunInput[] = [];
@@ -39,6 +41,7 @@ function setup({ freely = true, place = {}, deps = {} }: Opts = {}) {
       return 'done';
     },
   };
+  const record: { notYours?: boolean } = known;
   const store = new Store(initialState('room', 'auto', { ...(freely ? { mainFolderChats: 'free' as const } : {}) }));
   const host = new AgentHost({
     store,
@@ -49,7 +52,7 @@ function setup({ freely = true, place = {}, deps = {} }: Opts = {}) {
     sharing: { recipients: () => [], sharedFor: () => undefined, canPost: () => true } as never,
     people: {} as never,
     questions: { track: () => undefined, ask: async () => ({ kind: 'skip' }), cancelAll: () => undefined, cancelChannel: () => undefined } as never,
-    workspaces: { place: () => ({ cwd, additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: 'app' }, movesFor: [cwd, other], ...place }), refreshWorkspace: async () => undefined, inChannel: () => undefined, agentIn: () => undefined, manager: { list: [] } } as never,
+    workspaces: { noteOwnWord: (_c: string, own: boolean) => void (record.notYours = !own), place: () => ({ cwd, additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: 'app' }, movesFor: [cwd, other], ...place }), refreshWorkspace: async () => undefined, inChannel: () => record, agentIn: () => undefined, manager: { list: [] } } as never,
     toast: () => undefined,
     system: () => undefined,
     approvalTimeoutMs: () => 60_000,
@@ -65,7 +68,7 @@ function setup({ freely = true, place = {}, deps = {} }: Opts = {}) {
     void host.onAgentRequest(from, { kind: 'agent_request', requestId: 'r1', prompt: 'hello', viaAgent: false, channel: CHAT, urgent: false, plan: false, ...more });
     return first();
   };
-  return { cwd, other, host, store, first, ask };
+  return { cwd, other, host, store, record, first, ask };
 }
 
 /** A step of that run, judged as every runner judges it (the policy they make from its place). */
@@ -208,5 +211,21 @@ describe('chats in a main folder', () => {
     await t.host.onAgentRequest(ME, { kind: 'agent_request', requestId: 'on', prompt: 'on', viaAgent: false, channel: 'ws:next', urgent: false, plan: false, origin: { ...FROM_CHAT, messageId: 'on' } });
     await waitFor(() => runs.length === 7);
     expect(runs[6]!.place!.askOnly).toBeDefined();
+    // After a restart, what Beluga sends on there is still what the last run was.
+    const { record } = t;
+    expect(record.notYours).toBe(true);
+    expect(refused(await setup({ known: record }).ask())).toBe(true);
+  });
+
+  it('what a plan being made sends to another chat, and a job from another device, stay questions only', async () => {
+    const runs: AgentRunInput[] = [];
+    const agent: AgentBackend = { run: async (input) => (runs.push(input), 'done') };
+    const t = setup({ deps: { agent: () => agent } });
+    const send = (requestId: string, channel: string, chainId: string, plan = false) => t.host.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt: requestId, viaAgent: false, channel, urgent: false, plan, origin: { ...FROM_CHAT, chainId, messageId: requestId } });
+    await send('plan', 'ws:planning', 'p1', true);
+    await send('sent on', CHAT, 'p1');
+    await send('job', 'ws:job', 'device:other:r1');
+    await waitFor(() => runs.length === 3);
+    expect(runs.every((r) => r.place!.askOnly)).toBe(true);
   });
 });

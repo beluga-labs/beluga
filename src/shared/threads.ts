@@ -187,4 +187,6 @@ export interface AwayThread {
   readonly state: 'running' | ThreadEnd;
   readonly outcome?: { readonly summary: string; readonly at: number; readonly delivered: boolean };
   readonly stopped?: { readonly by: 'person' | 'agent'; readonly at: number };
+  /** Your own run started it (see ThreadRecord.yours). */
+  readonly yours?: true;
 }
