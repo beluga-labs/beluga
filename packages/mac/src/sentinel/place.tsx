@@ -20,7 +20,7 @@ import s from './sentinel.module.css';
 export const useItsFactory = (item: Pick<Sentinel, 'from'> | undefined): FactoryView | undefined => useFactories().find((f) => f.id === item?.from?.factory);
 
 /** Its place on a row and in its page's header: the factory's mark and name. Nothing for one that runs here. */
-export function PlaceTag({ item }: { item: Pick<Sentinel, 'from'> }) {
+export function PlaceTag({ item, lock = true }: { item: Pick<Sentinel, 'from'>; lock?: boolean }) {
   const factory = useItsFactory(item);
   if (!item.from) return null;
   const { name, mine, owner } = item.from;
@@ -30,7 +30,7 @@ export function PlaceTag({ item }: { item: Pick<Sentinel, 'from'> }) {
       <Icon name="factory" size={11} />
       {name}
       {mine ? null : ` · ${owner}`}
-      {item.from.access === 'open' ? <Icon name="lockOpen" size={10} /> : null}
+      {lock && item.from.access === 'open' ? <Icon name="lockOpen" size={10} /> : null}
     </span>
   );
 }

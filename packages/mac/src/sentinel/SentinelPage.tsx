@@ -165,7 +165,7 @@ function Header({ item, save }: { item: Sentinel; save: (patch: SentinelPatch) =
       </div>
       <div className={s.headActions}>
         {/* Where it runs (BLG-786): the computer it was made on. Only with a computer paired. */}
-        {item.from ? <><PlaceTag item={item} /><LockButton item={item} /></> : <RunsOnLabel tip="It runs on the computer it was made on until you move it." />}
+        {item.from ? <><PlaceTag item={item} lock={false} /><LockButton item={item} /></> : <RunsOnLabel tip="It runs on the computer it was made on until you move it." />}
         {theirs ? null : (<>
         <Tip label={item.paused ? 'Once now, even though it’s paused' : 'Once now, whatever its schedule'}>
           <Button size="small" icon="play" variant={item.paused ? 'plain' : 'primary'} onClick={() => void a.runNow(item)}>

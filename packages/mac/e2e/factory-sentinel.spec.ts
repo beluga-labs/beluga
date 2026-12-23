@@ -87,12 +87,12 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   await ask.getByRole('button', { name: 'Unlock', exact: true }).click();
   await expect(main(page).getByRole('button', { name: 'Unlocked', exact: true })).toBeVisible();
   await expect(main(page).getByRole('combobox', { name: 'Who sees it' })).toContainText('My team');
-  await expect(steps.locator('[data-step]').filter({ hasText: 'Write the brief' })).toContainText('build-box’s Claude Max');
+  await expect(steps.locator('[data-step]').nth(3)).toContainText('build-box’s Claude Max');
   await shoot(page, 'unlocked');
   await main(page).getByRole('button', { name: 'Unlocked', exact: true }).click();
   await main(page).getByTestId('sentinel-team-accounts').getByRole('button', { name: 'Use My Accounts' }).click();
   await expect(main(page).getByTestId('sentinel-team-accounts')).toHaveCount(0);
-  await expect(steps.locator('[data-step]').filter({ hasText: 'Write the brief' })).toContainText('Your Claude');
+  await expect(steps.locator('[data-step]').nth(3)).toContainText('Your Claude');
 
   // The night its local model was down.
   await main(page).getByRole('region', { name: 'History' }).getByText('checkout.spec.ts was slow again').click();
