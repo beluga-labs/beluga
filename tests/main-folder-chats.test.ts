@@ -4,12 +4,11 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decideTool, isYourRun } from '../src/agent/policy.js';
 import { runToolSuites } from '../src/agent/run-tools.js';
-import type { AgentBackend, AgentPlace, AgentRunInput } from '../src/agent/types.js';
+import type { AgentBackend, AgentPlace, AgentRunInput, FollowUp, Steer } from '../src/agent/types.js';
 import { ViewShelf } from '../src/agent/view-tools.js';
 import { AgentHost, type AgentHostDeps } from '../src/core/agent-host.js';
-import { runAsAsker } from '../src/core/client-context.js';
 import { Store, initialState } from '../src/core/store.js';
-import type { BodyOf } from '../src/protocol.js';
+import { type BodyOf, CLAUDE_AGENT } from '../src/protocol.js';
 import { waitFor } from './helpers.js';
 
 /** Settings › Agent › Chats in a main folder: "Work freely" lifts the questions-only rule of your own runs there, and of nothing else. */
@@ -18,6 +17,8 @@ const ME = 'me';
 const FRIEND = 'friend';
 const EXT = 'ext:abc123abc123';
 const CHAT = 'ws:chat';
+const FROM_CHAT = { ref: 'me/ws:other', title: 'Other', agent: CLAUDE_AGENT, chainId: 'c1', hop: 1, messageId: 'm1' };
+const FROM_SENTINEL = { ...FROM_CHAT, sentinel: { id: 's1', name: 'Watch' } };
 
 /** What the audit found refused: none changes a file of the project in a way a normal chat may not. */
 const COMMANDS = ['git fetch origin', 'gh pr view 12', 'curl -sI https://example.com', 'ls | xargs -n1 echo', 'for f in a b; do echo $f; done', 'echo "a > b"', 'claude mcp get granola'];
@@ -38,8 +39,9 @@ function setup({ freely = true, place = {}, deps = {} }: Opts = {}) {
       return 'done';
     },
   };
+  const store = new Store(initialState('room', 'auto', { ...(freely ? { mainFolderChats: 'free' as const } : {}) }));
   const host = new AgentHost({
-    store: new Store(initialState('room', 'auto', { ...(freely ? { mainFolderChats: 'free' as const } : {}) })),
+    store,
     selfId: () => ME,
     send: () => true,
     agent: () => agent,
@@ -63,7 +65,7 @@ function setup({ freely = true, place = {}, deps = {} }: Opts = {}) {
     void host.onAgentRequest(from, { kind: 'agent_request', requestId: 'r1', prompt: 'hello', viaAgent: false, channel: CHAT, urgent: false, plan: false, ...more });
     return first();
   };
-  return { cwd, other, host, first, ask };
+  return { cwd, other, host, store, first, ask };
 }
 
 /** A step of that run, judged as every runner judges it (the policy they make from its place). */
@@ -106,20 +108,64 @@ describe('chats in a main folder', () => {
     const ext = setup();
     ext.host.runExternal(EXT, CHAT, 'hello');
     expect(refused(await ext.first())).toBe(true);
-    // On a factory every member's message has the factory's own id: the member is told by who asked.
+    // On a factory every member's request has the factory's own id: nobody's run is free there.
     const factory = setup();
-    runAsAsker({ kind: 'member', id: 'bob', name: 'Bob' } as never, () => factory.host.markYours('r1'));
+    factory.host.attachTurns(() => undefined);
     expect(refused(await factory.ask())).toBe(true);
   });
 
-  it('Work freely never reaches a run made to only read: a read-only thread, a plan being made, a plan’s checker, a sentinel’s step or prompt, updating main', async () => {
+  it('Work freely never reaches a run made to only read: a read-only thread, a folder tasks take turns in, a plan being made, a plan’s checker, a sentinel’s step or prompt, updating main', async () => {
     expect(refused(await setup({ place: { askOnly: { project: 'app', stays: true } } }).ask())).toBe(true);
+    expect(refused(await setup({ place: { askOnly: { project: 'app', shared: true } } }).ask())).toBe(true);
     expect(refused(await setup().ask(ME, { plan: true }))).toBe(true);
     expect(refused(await setup({ deps: { plans: () => ({ tools: {} as never, checker: true, opener: true }) } }).ask())).toBe(true);
     expect(refused(await setup({ deps: { sentinel: () => ({ tools: {} as never, brief: '', inRun: true }) } }).ask())).toBe(true);
     expect(refused(await setup({ deps: { sentinel: () => ({ tools: {} as never, brief: '', inRun: false, readsOnly: true }) } }).ask())).toBe(true);
-    const origin = { ref: 'me/sentinel:s1', title: 'Watch', agent: { runtime: 'claude', label: 'Sentinel' }, chainId: 'c1', hop: 1, messageId: 'm1', sentinel: { id: 's1', name: 'Watch' } };
-    expect(refused(await setup().ask(ME, { origin } as never))).toBe(true);
+    expect(refused(await setup().ask(ME, { origin: FROM_SENTINEL }))).toBe(true);
     expect((await setup({ place: { syncMain: { branch: 'main', upstream: 'origin/main' } } }).ask()).place!.askOnly).toBeDefined();
+  });
+
+  it('a message that may not work freely never joins a run that does: it waits for a run of its own', async () => {
+    const joined: string[] = [];
+    const runs: AgentRunInput[] = [];
+    // A run held open (its background agents work): it takes steers and follow-ups.
+    const agent: AgentBackend = {
+      run: (input) => {
+        runs.push(input);
+        input.onSteer?.(Object.assign((f: FollowUp) => (joined.push(f.prompt), true), { status: () => ({ between: true, lastEventAt: Date.now() }) }) as unknown as Steer);
+        input.onFollowUps?.((f) => (joined.push(f.prompt), true));
+        return new Promise<string>((_, reject) => input.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+      },
+    };
+    const t = setup({ deps: { agent: () => agent } });
+    const send = (requestId: string, more: Partial<BodyOf<'agent_request'>> = {}) => t.host.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt: requestId, viaAgent: false, channel: CHAT, urgent: false, plan: false, ...more });
+    void send('mine');
+    await waitFor(() => runs.length === 1);
+    expect(runs[0]!.place!.askOnly).toBeUndefined();
+    await send('sentinel', { origin: FROM_SENTINEL });
+    await send('urgent sentinel', { origin: FROM_SENTINEL, urgent: true });
+    t.host.runExternal(EXT, CHAT, 'external', { requestId: 'e1' });
+    t.host.promote('e1');
+    t.host.sendNext('e1');
+    expect(joined).toEqual([]);
+    expect(runs[0]!.signal.aborted).toBe(false);
+    // Yours still does, until you set Questions only.
+    await send('mine too');
+    expect(joined).toEqual(['mine too']);
+    t.store.dispatch({ type: 'prefs', prefs: { mainFolderChats: 'questions' } });
+    await send('after');
+    expect(joined).toEqual(['mine too']);
+  });
+
+  it('what a sentinel’s run sends to another chat stays questions only there', async () => {
+    const runs: AgentRunInput[] = [];
+    const agent: AgentBackend = { run: async (input) => (runs.push(input), 'done') };
+    const t = setup({ deps: { agent: () => agent, sentinel: (channel) => ({ tools: {} as never, brief: '', inRun: channel === 'ws:watch' }) } });
+    const send = (requestId: string, channel: string, chainId: string) => t.host.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt: requestId, viaAgent: false, channel, urgent: false, plan: false, origin: { ...FROM_CHAT, chainId, messageId: requestId } });
+    await send('step', 'ws:watch', 'c1');
+    await send('sent on', CHAT, 'c1');
+    await send('from your own chat', CHAT, 'c2');
+    await waitFor(() => runs.length === 3);
+    expect(runs.map((r) => Boolean(r.place!.askOnly))).toEqual([true, true, false]);
   });
 });

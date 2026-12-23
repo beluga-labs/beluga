@@ -300,6 +300,8 @@ interface Lane {
   cutStep?: string;
   /** Who started the current run. */
   runFrom?: string;
+  /** The current run works freely in a main folder (main-folder.ts): only a message that may do so too joins it (see gainsFreedom). */
+  runFree?: boolean;
   /** On a factory: the member whose own message the current run answers, and nobody else's (see memberRun). */
   runMember?: string;
   /** On a factory: whose account the current run (or the last one) is on, whoever joined it since ('' the factory's own). */
@@ -504,6 +506,8 @@ export class AgentHost {
   private readonly remoteRequests = new Set<string>();
   /** On a factory: the member whose own message a request is (see markYours), or whose turn it goes on with. */
   private readonly requestMembers = new Map<string, string>();
+  /** Chains a sentinel's run began or went on with: what it sends to other chats is still its own (see mayWorkFreely). */
+  private readonly sentinelChains = new Set<string>();
   /** Members' names by their id, as their link's certificate gave them. */
   private readonly memberNames = new Map<string, string>();
   /** Each run's working folder, by request: a picture its answer names by a wrong path is looked for there (BLG-1299). */
@@ -1085,7 +1089,7 @@ export class AgentHost {
       return;
     }
     const { from, body } = item;
-    if (this.othersTurn(lane, body.requestId)) {
+    if (this.othersTurn(lane, body.requestId) || this.gainsFreedom(lane, from, body)) {
       lane.waiting.unshift(item);
       return this.emitAgent(body.requestId, from, 'queued', body.prompt, body.channel);
     }
@@ -1560,7 +1564,7 @@ export class AgentHost {
 
   private sendFollowUp(lane: Lane, from: string, body: BodyOf<'agent_request'>): boolean {
     // Another member's message gets a turn of its own, on their own account (BLG-1766).
-    if (this.othersTurn(lane, body.requestId)) return false;
+    if (this.othersTurn(lane, body.requestId) || this.gainsFreedom(lane, from, body)) return false;
     // A request for one of your projects runs in that project's folder, so it never joins a run elsewhere.
     if (!lane.followUps || lane.runFrom !== from || lane.runAgent !== this.agentOf(from, body) || body.plan || body.project || this.missesPlanTools(lane, from, body.channel) || this.missesKeys(lane, from, body.channel)) return false;
     // Claude went on working (a background job reported back): it isn't between turns, so the
@@ -1595,6 +1599,7 @@ export class AgentHost {
       // A person's message starts a new chain; a chat's message never lowers the hop of the run.
       if (lane.chain) {
         const next = this.links.chainOf(body);
+        if (this.sentinelChains.has(lane.chain.chainId)) this.noteSentinelChain(next.chainId);
         Object.assign(lane.chain, body.origin ? { ...next, hop: Math.max(lane.chain.hop, next.hop) } : next);
       }
       if (lane.turn) lane.turn.id = body.requestId;
@@ -1667,7 +1672,7 @@ export class AgentHost {
    * read yet: the chat shows that on your message, with Send now), and says so once Claude read it.
    */
   private steerIn(lane: Lane, item: Waiting, steer: Steer): boolean {
-    if (this.othersTurn(lane, item.body.requestId)) return false;
+    if (this.othersTurn(lane, item.body.requestId) || this.gainsFreedom(lane, item.from, item.body)) return false;
     const followUp = this.followUp(lane, item);
     if (!steer(followUp)) return false;
     this.joinsRun(lane, item.body.requestId);
@@ -2247,8 +2252,10 @@ export class AgentHost {
       // The plan's head Claude orchestrates: it may change things where it runs (your approvals and
       // Beluga's secrets rules still apply), not only read like other main-folder chats: a change request
       // there gives the chat a worktree of its own (work_in_project).
-      // Your own run in a main folder works freely when you set it so: not one that only reads, nor one a sentinel sent (nobody is there).
-      const freed = place && !planHome && this.worksFreely({ from, external, member: this.requestMembers.get(body.requestId), readsOnly: Boolean(body.plan || body.origin?.sentinel || plans?.checker || sentinel?.inRun || sentinel?.readsOnly) }) ? freeInMainFolder(place) : place;
+      // Your own run in a main folder works freely when you set it so. What a sentinel's run sends on, however far, never does.
+      if (sentinel?.inRun) this.noteSentinelChain(chain.chainId);
+      const freed = place && !planHome && !plans?.checker && !sentinel?.inRun && !sentinel?.readsOnly && this.mayWorkFreely(from, body) ? freeInMainFolder(place) : place;
+      lane.runFree = Boolean(freed?.mainFolder);
       const runPlace = onLocal(planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : freed, localRun);
       // An Ask chat (BLG-63) only reads chats: readChatsOnly keeps that of the run, and nothing else.
       const scoped = mac?.ask ? readChatsOnly : (run: AgentRunInput): AgentRunInput => run;
@@ -2436,6 +2443,7 @@ export class AgentHost {
         lane.steer = undefined;
         lane.runFrom = undefined;
         lane.runMember = undefined;
+        lane.runFree = undefined;
         lane.runPlanTools = undefined;
         lane.runKeys = undefined;
         lane.liveVars = undefined;
@@ -2471,9 +2479,25 @@ export class AgentHost {
     return brief ? { writingBrief: brief } : {};
   }
 
-  /** Whether a run may work freely in a main folder: you turned it on, you asked (no friend, external agent or factory member), and the run isn't one made to only read. */
-  private worksFreely(run: { readonly from: string; readonly external?: string | undefined; readonly member: string | undefined; readonly readsOnly: boolean }): boolean {
-    return this.store.getState().prefs.mainFolderChats === 'free' && run.from === this.selfId && !run.external && !run.member && !run.readsOnly;
+  /** You let your own runs work freely in main folders. Never on a factory: its members' runs all have its own id, and its main folders are everyone's. */
+  private mainFoldersFree(): boolean {
+    return this.store.getState().prefs.mainFolderChats === 'free' && !this.factoryQueue && !this.nextTurn;
+  }
+
+  /** Whether this request is one of yours that may: not a friend's, an external agent's or a sentinel's (nor what its run sent on), nor a plan being made. */
+  private mayWorkFreely(from: string, body: BodyOf<'agent_request'>): boolean {
+    const chain = body.origin?.chainId ?? body.chain?.chainId;
+    return this.mainFoldersFree() && from === this.selfId && !this.agentOf(from, body) && !body.plan && !body.origin?.sentinel && !(chain && this.sentinelChains.has(chain));
+  }
+
+  private noteSentinelChain(chainId: string): void {
+    this.sentinelChains.add(chainId);
+    if (this.sentinelChains.size > 500) this.sentinelChains.delete(this.sentinelChains.values().next().value!);
+  }
+
+  /** A message that may not work freely never joins a run that does: it would get what that run may do. It waits for a run of its own. */
+  private gainsFreedom(lane: Lane, from: string, body: BodyOf<'agent_request'>): boolean {
+    return Boolean(lane.current && lane.runFree && !this.mayWorkFreely(from, body));
   }
 
   /**
@@ -2487,10 +2511,9 @@ export class AgentHost {
     if (this.runningIn(channel)) throw new Error(TERM_BUSY);
     const guarded = this.turnFor(channel, () => this.deps.workspaces?.place(channel));
     if (!guarded) throw new Error('That conversation is archived or its folder is gone.');
-    const by = currentAsker();
     const sentinel = this.deps.sentinel?.(channel, this.selfId);
-    const readsOnly = Boolean(this.deps.plans?.(channel, this.selfId)?.checker || sentinel?.inRun || sentinel?.readsOnly);
-    const place = this.worksFreely({ from: this.selfId, member: by?.kind === 'member' ? by.id : undefined, readsOnly }) ? freeInMainFolder(guarded) : guarded;
+    const readsOnly = this.deps.plans?.(channel, this.selfId)?.checker || sentinel?.inRun || sentinel?.readsOnly;
+    const place = !readsOnly && this.mainFoldersFree() ? freeInMainFolder(guarded) : guarded;
     const requesterName = peerName(this.store.getState(), this.selfId);
     const worktree = place.autoEdit && !place.askOnly ? place.cwd : undefined;
     const tag: Record<string, string> = worktree ? belugaEnvBoth('WORKTREE', worktree) : {};

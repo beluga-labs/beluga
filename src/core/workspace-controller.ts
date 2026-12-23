@@ -1325,7 +1325,7 @@ export class WorkspaceController {
       autoEdit: at.kind === 'worktree' || ws.turnAt === 'holding',
       ...(ws.turn && ws.turnAt === 'holding' ? { turn: { branch: ws.turn.branch } } : {}),
       // A project's main folder is questions only: work happens in worktrees (a chat's own, once it has one).
-      ...(ws.askOnly && at === ws ? { askOnly: { project: this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path))?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true } : {}) } } : {}),
+      ...(ws.askOnly && at === ws ? { askOnly: this.askOnlyOf(ws) } : {}),
       // A chat changes no project's main folder: it works in worktrees, which it gets itself (work_in_project).
       ...(this.attaches(ws) ? { movesFor: this.deps.manager.list.filter((p) => p.root && p.id !== CHATS_PROJECT).map((p) => p.root) } : {}),
       // Only a session its own runtime made: another runtime's id is never fed to this one.
@@ -1353,6 +1353,13 @@ export class WorkspaceController {
       // A plan's conversation, wherever it is (a main folder, a worktree, a chat in no project).
       ...(this.fixups.has(ws.id) ? { fixup: this.fixups.get(ws.id)! } : {}),
     };
+  }
+
+  /** A main folder's questions-only place: whose folder it is, whether the chat is a read-only thread, and whether tasks work in that folder too. */
+  private askOnlyOf(ws: Workspace): NonNullable<AgentPlace['askOnly']> {
+    const project = this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path));
+    const shared = project && (project.plastic?.native || this.deps.manager.takesTurns(project.id) || project.workspaces.some((w) => w.turn && !w.archived));
+    return { project: project?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true } : {}), ...(shared ? { shared: true } : {}) };
   }
 
   /** A worktree forked from a friend's (BLG-1017): what came with it and what stayed with them, for its agent. */

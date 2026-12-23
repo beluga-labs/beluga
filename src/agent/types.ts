@@ -645,7 +645,8 @@ export interface AgentPlace {
   readonly effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   /** A project's main folder: questions only, nothing may change (see policy.ts). */
   /** `stays`: a read-only thread (core/threads) stays read-only: it cannot move itself into a worktree. */
-  readonly askOnly?: { readonly project: string; readonly stays?: boolean };
+  /** `shared`: tasks work in this main folder too, in turns, so no chat ever changes it beside them (core/main-folder.ts). */
+  readonly askOnly?: { readonly project: string; readonly stays?: boolean; readonly shared?: boolean };
   /** A main folder where this run works freely, in place of askOnly (Settings › Agent › Chats in a main folder; see core/main-folder.ts). */
   readonly mainFolder?: { readonly project: string };
   /**
