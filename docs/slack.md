@@ -66,7 +66,9 @@ there. You don't need to set anything:
 - **Or set it once.** **Settings › Slack › Where mentions go › Run mentions on**: My computers (the
   default), a factory, or Ask me. With Ask me, the bot shows you two buttons that only you see. No
   click in 10 minutes and it runs on your computer.
-- **When your computers are off**, the factory runs your mention by itself.
+- **When your computers can't be reached** (off, asleep, or their friends network down), the factory
+  runs your mention by itself after 2½ minutes. The mention gets 👀 at once, and the bot tells you,
+  in a message only you see, where it will start.
 
 The bot's reply says where it runs ("On it for Mia, on build-box (3rd in the queue)"). A reply that
 runs on your computer has a **Run on build-box instead** button. Work on the factory has no button in
@@ -94,7 +96,9 @@ of your computers is on.
   only, over the door (`factory.slack.take`). It makes no chat and keeps nothing.
 - **None is on**: a listener leaves the mention in your DM with the bot as before. When the
   listener is the factory and you are a member, it waits 2½ minutes for one of your computers to
-  take it from that mailbox, then takes it itself and marks the waiting copy taken.
+  take it from that mailbox, then takes it itself and marks the waiting copy taken. When another
+  listener heard it, the factory finds it too: every 2 minutes it looks in the mailboxes of members
+  whose Slack account their own Beluga told it (BLG-1774).
 - **The factory never trusts what brought the mention.** It reads it from Slack and checks the
   author is the member's linked Slack user (the link record names that member's Beluga), that it
   mentions the bot, and that it is at most 3 days old. A handed-over mention must also come from
@@ -155,7 +159,8 @@ A listener passes a mention to the Beluga it is for as Slack ids only (team, cha
 user), over the friends network. When that Beluga isn't a friend or isn't online, the mention waits
 in the person's DM with the bot as a message (`beluga_wait`). One computer of theirs (the one
 work from elsewhere goes to) looks in that DM every 2 minutes, and when the network comes up. It
-marks each mention taken (`beluga_took`) and starts it.
+marks each mention taken (`beluga_took`) and starts it. This needs Slack only: a computer whose friends
+network isn't running still looks, and starts your mentions (BLG-1774).
 
 ### What happens on your computer
 
@@ -188,7 +193,10 @@ The Beluga a mention is for never trusts the frame that brought it (`work.ts`):
 The agent sees what the thread holds, not only its words:
 
 - **The post and every reply**, with mentions, channels and links as plain text. Posts from other
-  apps (an alert the thread is about) stay in; only Beluga's own replies are left out.
+  apps (an alert the thread is about) stay in, with the text and links of their Slack blocks: an
+  alert's `text` is often only its title. A new chat also gets Beluga's earlier answers in the
+  thread, marked as another agent's; its "On it" replies are left out, and so is everything the
+  bot said when the mention goes to the chat that said it.
 - **Shared, forwarded and unfurled messages**: their author, title, text and link.
 - **Images** (PNG, JPEG, GIF, WebP; up to 8): saved in `~/.beluga/attachments` and linked, so the
   agent gets the pictures, as with an image you paste. An image too big for the agent uses Slack's
@@ -266,7 +274,7 @@ work; the thread hears only what matters:
 6. **On a factory**, nobody there can decide for you, so the thread hears the first summary,
    and no question or merge line at the end. A later mention that asks for a reply in words gets one,
    as on your computer. When the factory took the mention because your
-   computers were off, its "On it" reply says so.
+   computers couldn't be reached, its "On it" reply says so.
 
 Everyone in the channel reads the thread, and a thread can try to make an agent repeat something
 secret. An answer that holds a key (`shared/key-detect.ts`) is never posted: the reply says only

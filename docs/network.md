@@ -107,7 +107,8 @@ tick), a change of the network interfaces' addresses, and nobody linked. After a
 redials everyone at once; if still nobody is linked 45 s later, it swaps in a fresh node (`Mesh.renewNode`:
 links, the door, invitations and move beacons listen again on it; the network service, agents and chats
 carry on). Nobody linked for 3 minutes renews too, then twice as long each time, up to every 30 minutes.
-A Mac with a link is never renewed. Meanwhile the summary's `self.reach` (`reconnecting`, `unreachable`)
+A Mac with a link over the node is never renewed. A link over a factory's tailnet door doesn't use the node,
+so it doesn't count, and a renewal keeps it with the friends relayed through it (BLG-1773). Meanwhile the summary's `self.reach` (`reconnecting`, `unreachable`)
 puts "Reconnecting…" or "Not connected · retrying" in the sidebar in place of your status.
 
 **Each person's share of your Mac's time** (`inbound-budget.ts`, BLG-942). The link limits count frames
@@ -165,6 +166,22 @@ another member of it, before any shared friend. It is on the network as a relay 
 - Limits are higher than a friend's Mac: 64 tunnels per link and 512 in all.
 - Calls need no change: the call bridge rides the friends' link (Calls, below), so a call between
   two members whose link goes through the factory works the same.
+
+**Which path a link takes.** Each dial tries them in this order, and a lost link starts again at the top:
+
+1. Direct over the DHT: the same Wi-Fi, or a hole punched through both routers.
+2. A tunnel through a factory you're both in. A factory locked to a tailnet is reached at its tailnet door.
+3. A tunnel through someone linked directly to both of you: a shared group first, then any friend.
+
+A relayed link tries a direct one every minute, and moves to it without going offline. So two people on
+phone hotspots or strict networks need one thing they share: a factory, or a friend who is online.
+
+**Not built: friends straight over a shared tailnet.** Two friends on one tailnet, with no factory and no
+mutual friend online, link only when the direct dial works. It would need a door on each computer's tailnet
+address, as a factory has (`src/factory/lock-door.ts`): (1) an opt-in listener on the Tailscale address
+only, that takes a known friend's device key before the same Noise handshake; (2) that address in the
+account's signed device list, sent to friends only; (3) `Endpoint.tailnet` for friends, tried first. The
+open question is the new listening port: anyone on the tailnet could knock on it, though not get in.
 
 ## Groups
 

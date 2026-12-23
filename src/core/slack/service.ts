@@ -11,7 +11,7 @@ import { SlackSocket, type SocketLike, type SocketState } from './socket.js';
 import { SlackError, SlackWeb } from './web.js';
 import { type Outcome, type WorkPorts, esc, projectFor, startHere, threadHome, threadKey, verify } from './work.js';
 import { plainText, withoutMention } from './brief.js';
-import { FactoryMentions, type FactorySlackHere } from './factory-mentions.js';
+import { FACTORY_GRACE_MS, FactoryMentions, type FactorySlackHere } from './factory-mentions.js';
 import { type PlaceToken, claimOf, factoryOfToken, factoryToken, moveAskOf, moveButton, withButtons } from './move.js';
 import { type RunOn, type ThreadPlace, type Where, type WhereComputer, type WhereFactory, lastFactory, whereMention } from './where.js';
 
@@ -547,12 +547,18 @@ export class SlackService {
     if (!roster) return;
     const peer = await roster.peerOf(m.user);
     if (!peer) return this.greet(m);
+    // Yours, heard here while the friends network is down (BLG-1774): it needs no network to start.
+    if (!net && m.user === this.saved.me?.user) return this.take(m, undefined, moved);
     if (net && peer === net.peerId) return this.take(m, undefined, moved);
     if (net?.isFriend(peer) && net.send(peer, { k: 'mention', m, ...(moved ? { moved } : {}) })) return;
     // Not reachable from here now: it waits in their mailbox in Slack. On a factory, a member's waits only a while (factory-mentions.ts).
     const link = await this.web?.permalink(m.channel, m.ts);
     await roster.wait(m, link);
-    await this.factory?.heardOffline(m, peer);
+    // The thread shows at once that it was heard, and its author is told where it goes (BLG-1774).
+    void this.reactions.set({ channel: m.channel, ts: m.ts }, 'heard');
+    const here = await this.factory?.heardOffline(m, peer);
+    const next = here ? `It starts there when one is back, or on ${esc(this.deps.factoryHere?.name() ?? 'the factory')} in about ${Math.ceil(FACTORY_GRACE_MS / 60_000)} minutes.` : 'It starts there when one is back.';
+    await this.web?.postEphemeral(m.channel, m.user, `I can’t reach your computers right now. ${next}`, m.thread ? { thread: m.thread } : {}).catch(() => undefined);
   }
 
   /**
@@ -920,7 +926,10 @@ export class SlackService {
   private async checkMailbox(): Promise<void> {
     const net = this.deps.net();
     const { me } = this.saved;
-    if (this.stopped || !net || !me || !this.roster || net.pick() !== net.address) return;
+    if (this.stopped || !this.roster) return;
+    if (this.factory) return this.factory.sweep().catch((e) => this.log(`mailbox: ${String(e)}`));
+    // With the friends network down, this computer looks for itself: Slack is all it needs (BLG-1774).
+    if (!me || (net && net.pick() !== net.address)) return;
     try {
       for (const w of await this.roster.waiting(me.user)) {
         // Marked taken only once it's started (or passed to the computer of yours that starts it).

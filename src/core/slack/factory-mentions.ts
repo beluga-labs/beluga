@@ -66,8 +66,8 @@ export const FACTORY_GRACE_MS = 150_000;
 
 export type FactoryTake = 'started' | 'followed' | 'refused' | 'waiting' | 'not-member' | 'already' | 'ignored';
 
-/** The started reply's last words when the factory took a mention because the author's computers were off. */
-export const OFF_NOTE = 'Your computers were off, so it runs here. The first summary comes here. After that, follow it in Beluga, or mention me and ask me to reply here.';
+/** The started reply's last words when the factory took a mention because the author's computers couldn't be reached (off, or their network down: the factory can't tell). */
+export const OFF_NOTE = 'I couldn’t reach your computers, so it runs here. The first summary comes here. After that, follow it in Beluga, or mention me and ask me to reply here.';
 
 export class FactoryMentions {
   constructor(private readonly p: FactoryMentionPorts) {}
@@ -108,6 +108,27 @@ export class FactoryMentions {
     return true;
   }
 
+  /**
+   * Members' mailboxes: a mention another listener heard waits there too, and nobody else would take it
+   * while its author's computers can't be reached (BLG-1774). Only members whose Slack account their
+   * own Beluga told this factory.
+   */
+  async sweep(): Promise<void> {
+    const roster = this.p.roster();
+    if (!roster) return;
+    for (const [user, peer] of Object.entries(this.p.known())) {
+      const member = this.p.here.member(peer);
+      if (!member) continue;
+      try {
+        const due = (await roster.waiting(user)).filter((w) => this.p.now() - Number(w.ts) * 1000 >= FACTORY_GRACE_MS);
+        for (const w of due) await this.afterGrace(w.m, member);
+      } catch (e) {
+        // One member's mailbox that can't be read never holds up the others'.
+        this.p.log(`mailbox: ${String(e)}`);
+      }
+    }
+  }
+
   /** Still waiting in their mailbox: the factory takes it (or, asked for their Mac by name, offers itself). */
   async afterGrace(m: MentionRef, member: { readonly id: string; readonly name: string }): Promise<FactoryTake> {
     const roster = this.p.roster();
@@ -123,7 +144,9 @@ export class FactoryMentions {
     if (where.place.to === 'wait') {
       // "on my Mac" while every computer of theirs is off: it waits for one, and the factory offers itself.
       const name = esc(this.p.here.name());
-      const text = `Your computers are off, so this waits for them. Or run it on ${name} now.`;
+      // Said once: the mailbox is looked at again while it waits.
+      if (this.p.seenBefore(`off:${mentionId(m)}`)) return 'waiting';
+      const text = `I can’t reach your computers, so this waits for them. Or run it on ${name} now.`;
       const blocks = withButtons(text, [moveButton(m, this.place, `Run on ${this.p.here.name()}`, true)]);
       await web.postEphemeral(m.channel, m.user, text, { ...(m.thread ? { thread: m.thread } : {}), blocks }).catch(() => undefined);
       return 'waiting';
