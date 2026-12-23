@@ -57,7 +57,7 @@ function gatewayFor(backend: AgentBackend): { gateway: McpGateway; connections: 
   const signIns = new SignIns(new SignInFile(path.join(home, 'beluga', SIGN_IN_FILE)));
   const links: McpLinkOptions = { vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) };
   const connections = new ServerConnections(mcpLinks(links));
-  const relay = new Relay({ wayTo: (s) => wayTo(s, links), serve: CLI, keys: path.join(home, 'beluga', 'run-keys'), failed: (s, p) => connections.found(s, p) });
+  const relay = new Relay({ wayTo: (s, lost) => wayTo(s, links, lost), serve: CLI, keys: path.join(home, 'beluga', 'run-keys'), failed: (s, p) => connections.found(s, p) });
   const gateway = new McpGateway({
     on: () => true,
     connections: () => connections,

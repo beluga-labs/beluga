@@ -14,6 +14,7 @@ import type { McpServer } from '../src/capabilities/domain/server.js';
 import { McpGateway } from '../src/capabilities/gateway.js';
 import { SignIns } from '../src/capabilities/sign-ins.js';
 import { waitFor } from './helpers.js';
+import { DROPS, DROP_TOOLS, dropFixture } from './mcp-drop-fixture.js';
 import { httpFixture } from './mcp-http-fixture.js';
 import { type OAuthFixture, type OAuthFixtureOptions, oauthFixture } from './mcp-oauth-fixture.js';
 
@@ -44,7 +45,7 @@ function setup({ servers, own = () => ({}), times, slowMs, file }: Setup) {
   const signIns = new SignIns(new SignInFile(file ?? path.join(home, SIGN_IN_FILE)), { now: () => now });
   const links: McpLinkOptions = { vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) };
   const connections = new ServerConnections(mcpLinks(links), { times: { retryMs: 0, ...times } });
-  const relay = new Relay({ wayTo: (s) => wayTo(s, links), serve: { command: 'beluga', args: [] }, keys: path.join(home, 'run-keys'), failed: (s, p) => connections.found(s, p) });
+  const relay = new Relay({ wayTo: (s, lost) => wayTo(s, links, lost), serve: { command: 'beluga', args: [] }, keys: path.join(home, 'run-keys'), failed: (s, p) => connections.found(s, p) });
   const compared: string[][] = [];
   const gateway = new McpGateway({ on: () => on, connections: () => connections, accounts: (url) => signIns.accounts(url), copiesFor: async () => servers(), ownTools: async (_r, _f, names) => (compared.push([...names]), own(names)), relay, home, now: () => now, ...(slowMs ? { slowMs } : {}) });
   signIns.onChange((url) => servers().forEach((s) => s.reach.kind === 'http' && s.reach.url === url && signIns.accounts(url).forEach((a) => connections.reset({ ...s, account: a }))));
@@ -260,6 +261,45 @@ describe('a call through the gateway', () => {
     await expect(client.callTool({ name: 'die', arguments: {} })).rejects.toThrow('ended');
     side.calls.pass('e', 'mcp__local__echo', { say: 'hi' });
     expect(words(await (await agent(mounted, 'local')).callTool({ name: 'echo', arguments: { say: 'hi' } }))).toBe('hi');
+  });
+});
+
+describe('a connection that drops in the middle of an answer', () => {
+  const dropping = async (kind: 'http' | 'sse') => {
+    const web = await dropFixture();
+    closing.push(web.close);
+    const side = setup({ servers: () => [http('web', '', { reach: { kind, url: kind === 'http' ? web.url : web.sse, headers: {} } })], own: () => ({ web: DROP_TOOLS }) });
+    const client = await agent(await side.settled(), 'web');
+    // Past this limit it is a call without an end: the agent has none of its own.
+    const call = (name: string): Promise<unknown> => {
+      side.calls.pass(name, `mcp__web__${name}`, {});
+      return client.callTool({ name, arguments: {} }, undefined, { timeout: 4_000 });
+    };
+    return { web, call };
+  };
+
+  it.each(DROPS)('the call hears so, once it can’t be answered any more, and is not made again (%s)', async (how) => {
+    const { web, call } = await dropping('http');
+    await expect(call(how)).rejects.toThrow('ended before its answer came');
+    expect(words(await call('fine'))).toBe('fine');
+    expect(web.ran).toEqual([how, 'fine']);
+  });
+
+  it('an answer that the server gives after all, on a new stream, comes through', async () => {
+    const { web, call } = await dropping('http');
+    expect(words(await call('resumed'))).toBe('resumed');
+    expect(web.ran).toEqual(['resumed']);
+  });
+
+  it('on the older HTTP+SSE, every call that waits hears so, and the next one says hello again', async () => {
+    const { web, call } = await dropping('sse');
+    expect(words(await call('fine'))).toBe('fine');
+    const waits = expect(call('forgotten')).rejects.toThrow('ended before its answer came');
+    await waitFor(() => web.ran.includes('forgotten'));
+    await expect(call('reset')).rejects.toThrow('ended before its answer came');
+    await waits;
+    expect(words(await call('fine'))).toBe('fine');
+    expect(web.ran).toEqual(['fine', 'forgotten', 'reset', 'fine']);
   });
 });
 

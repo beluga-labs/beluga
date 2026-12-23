@@ -11,6 +11,7 @@ import type { ServeCommand } from '../../agent/tool-host.js';
 import { ENDED } from '../../mcp-serve.js';
 import { allowsTool, type McpServer } from '../domain/server.js';
 import type { ServerError } from '../ports/server-link.js';
+import type { LostAnswers } from './answer-streams.js';
 import type { Way } from './mcp-link.js';
 
 /**
@@ -28,7 +29,7 @@ export interface RelayServer {
 }
 
 export interface RelayDeps {
-  readonly wayTo: (server: McpServer) => Way;
+  readonly wayTo: (server: McpServer, lost: LostAnswers) => Way;
   /** Starts this Beluga's own `mcp-serve`, for an agent that keeps a server as a program. */
   readonly serve: ServeCommand;
   /** Where a run's key is kept for `mcp-serve`: agents may not read there, and a program's variables show in the list of processes. */
@@ -235,7 +236,17 @@ class Pipe {
   }
 
   private async open(): Promise<void> {
-    const way = this.deps.wayTo(this.to.server);
+    const way: Way = this.deps.wayTo(this.to.server, {
+      lost: (id) => {
+        // Not made again: the server may have done it.
+        const message = 'The connection to the server ended before its answer came. It may have done what you asked.';
+        if (this.asked.has(id)) this.fail(id, message);
+        else this.own.get(id)?.({ jsonrpc: '2.0', id, error: { code: ErrorCode.ConnectionClosed, message } });
+      },
+      dropped: () => {
+        if (this.way === way && this.greeted) this.stale = true;
+      },
+    });
     this.way = way;
     way.transport.onmessage = (msg: JSONRPCMessage) => void this.toAgent(msg).catch(() => undefined);
     way.transport.onerror = () => undefined;

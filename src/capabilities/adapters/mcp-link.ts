@@ -7,6 +7,7 @@ import { CallToolResultSchema, ErrorCode, McpError, ToolListChangedNotificationS
 import { hasOwnKey, type McpServer, type Reach, secretsOf } from '../domain/server.js';
 import { type LinkEvents, type OpenLink, ServerError, type ServerLink, type ServerTool, type ToolAnswer } from '../ports/server-link.js';
 import { withoutKnown, withoutSecrets } from '../domain/words.js';
+import { type LostAnswers, RESUMES, watchRequests, watchSession } from './answer-streams.js';
 import { carefulFetch } from './careful-fetch.js';
 import { StdioTransport } from './stdio-transport.js';
 
@@ -64,8 +65,9 @@ export interface Way {
   readonly close: () => Promise<void>;
 }
 
-export function wayTo(server: McpServer, opts: McpLinkOptions): Way {
-  const transport = transportFor(server, opts);
+/** `lost` hears of a web server's answers that can't come any more. A program's end is its transport's onclose. */
+export function wayTo(server: McpServer, opts: McpLinkOptions, lost?: LostAnswers): Way {
+  const transport = transportFor(server, opts, lost);
   return {
     transport,
     words: (err, at) => plainError(err, at, hasOwnKey(server.reach), [...secretsOf(server.reach), ...(opts.secretsFor?.(server) ?? [])]),
@@ -122,7 +124,7 @@ function linkOf(client: Client, transport: Transport, events: LinkEvents, kill: 
   };
 }
 
-function transportFor(server: McpServer, opts: McpLinkOptions): StdioTransport | WebTransport {
+function transportFor(server: McpServer, opts: McpLinkOptions, lost?: LostAnswers): StdioTransport | WebTransport {
   const { reach } = server;
   if (reach.kind === 'stdio') {
     const cwd = reach.cwd ?? opts.home;
@@ -130,8 +132,10 @@ function transportFor(server: McpServer, opts: McpLinkOptions): StdioTransport |
   }
   if (reach.kind === 'unsupported') throw new ServerError('failed', reach.why);
   if (!URL.canParse(reach.url)) throw new ServerError('failed', 'Its address isn’t a web address. Check it in your agent’s settings.');
-  const how = { requestInit: { headers: { ...reach.headers } }, fetch: opts.fetchFor?.(server) ?? carefulFetch({ own: Object.keys(reach.headers) }) };
-  return reach.kind === 'sse' ? new SSEClientTransport(new URL(reach.url), how) : new StreamableHTTPClientTransport(new URL(reach.url), how);
+  const requestInit = { headers: { ...reach.headers } };
+  const fetch = opts.fetchFor?.(server) ?? carefulFetch({ own: Object.keys(reach.headers) });
+  if (reach.kind === 'sse') return new SSEClientTransport(new URL(reach.url), { requestInit, fetch: lost ? watchSession(fetch, lost) : fetch });
+  return new StreamableHTTPClientTransport(new URL(reach.url), { requestInit, fetch: lost ? watchRequests(fetch, lost) : fetch, reconnectionOptions: RESUMES });
 }
 
 function processEnv(reach: Extract<Reach, { kind: 'stdio' }>, vars: Readonly<Record<string, string | undefined>>): Record<string, string> {
