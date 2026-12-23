@@ -934,11 +934,11 @@ export interface ChatTools {
   /** Settle this run's own chat when the run ends. Its answer says so, or it throws why it can't. */
   settle(): string;
   /** The chats this run may read, newest activity first. */
-  list(opts: { readonly query?: string; readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string;
+  list(opts: { readonly query?: string; readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string | Promise<string>;
   /** A page of one chat, oldest first. `after` is the `next` position of the page before. */
-  read(ref: string, opts: { readonly view?: 'messages' | 'activity'; readonly after?: string; readonly limit?: number }): string;
+  read(ref: string, opts: { readonly view?: 'messages' | 'activity'; readonly after?: string; readonly limit?: number }): string | Promise<string>;
   /** The chats this run may read that say what `query` says, best first, with excerpts and positions read can start at. */
-  search(query: string, opts: { readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string;
+  search(query: string, opts: { readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string | Promise<string>;
   /** Merge a worktree of yours (a chat ref, a worktree id or name; none: this run's own) into its main folder. Your own runs only (core/chat-links/self-control.ts). */
   merge?(ref: string | undefined, opts: { readonly push?: boolean }): Promise<string>;
   /** Full Autopilot on or off in a chat of yours (none: this run's own). Your own runs only. */

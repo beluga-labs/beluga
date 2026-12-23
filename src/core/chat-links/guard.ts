@@ -103,6 +103,16 @@ export function checkSentOn(before: GuardState, ask: Pick<GuardAsk, 'chainId' | 
   };
 }
 
+/** The message of a send with this id from `source`, while its receipt is kept. */
+export const receiptOf = (state: GuardState, source: string, requestId: string): string | undefined => state.receipts[`${source}\n${requestId}`]?.messageId;
+
+/** The other computer refused a send that was let through here: it counts nothing, and a retry with the same id is a new send. */
+export function undoSend(state: GuardState, ask: Pick<GuardAsk, 'source' | 'requestId' | 'chainId'>): GuardState {
+  const { [`${ask.source}\n${ask.requestId}`]: _gone, ...receipts } = state.receipts;
+  const chain = state.chains[ask.chainId];
+  return { ...state, receipts, ...(chain ? { chains: { ...state.chains, [ask.chainId]: { ...chain, messages: Math.max(0, chain.messages - 1) } } } : {}) };
+}
+
 /**
  * The user said Continue: a new budget for this chain. Its hops count from where it is now, its
  * count starts over, and its sends leave the rate windows.

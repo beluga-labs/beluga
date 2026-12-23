@@ -180,6 +180,8 @@ export interface AgentHostDeps {
   readonly selfControl?: (channel: string) => import('./chat-links/self-control.js').SelfControl | undefined;
   /** Bring an archived chat of yours back, for a message your agent sends it; throws why when it stays archived. */
   readonly restoreChat?: (workspaceId: string) => Promise<void>;
+  /** The factories you're in, for your own agent's chat tools (factory/chats-there.ts). */
+  readonly factoryChats?: import('./chat-links/factories.js').FactoryChats;
   /** Settle a chat when the run that asks ends (core/triage); throws why it can't. */
   readonly settleAfterRun?: (channel: string, by: { readonly run: string; readonly turn: string }) => void;
   /** MCP Apps (Settings › Experimental): what apps in this conversation told the model since its last turn, taken by this one. */
@@ -560,9 +562,10 @@ export class AgentHost {
       ...(deps.terminalDriving ? { terminalDriving: deps.terminalDriving } : {}),
       load: (channel) => void (channel.startsWith('ws:') && deps.workspaces?.ensureLoaded(channel.slice(3))),
       ...(deps.restoreChat ? { restore: deps.restoreChat } : {}),
+      ...(deps.factoryChats ? { factories: deps.factoryChats } : {}),
       history: (channel) => (channel.startsWith('ws:') ? deps.workspaces?.savedHistory(channel.slice(3)) : undefined),
       queuedFromChats: (channel) => this.lanes.get(channel)?.waiting.filter((w) => w.body.origin).length ?? 0,
-      deliver: (body, steer) => this.deliverFromChat(body, steer),
+      deliver: (body, steer, member) => this.deliverFromChat(body, steer, member),
       send: (body, to) => this.send(body, { to }),
       askChain: (title, detail, channel) => this.pose('chain', title, detail, undefined, channel, { once: true }).then((answer) => answer !== 'no'),
       cancelChain: (chainId, why) => this.cancelChain(chainId, why),
@@ -1479,11 +1482,13 @@ export class AgentHost {
   /**
    * A message from another of your chats (chat-links/service.ts). Steer only goes into the running
    * turn, the way Send Now does, and never stops the turn: when the turn can't take it, it queues.
+   * `member`: on a factory, whose agent sent it. The run is on their account, as for their own message.
    */
-  private async deliverFromChat(body: BodyOf<'agent_request'>, steer: boolean): Promise<Delivered | undefined> {
+  private async deliverFromChat(body: BodyOf<'agent_request'>, steer: boolean, member?: { readonly id: string; readonly name: string }): Promise<Delivered | undefined> {
     // What onAgentRequest and enqueue would deny: its card comes back too late to answer the send with.
     const waiting = [...this.lanes.values()].reduce((n, l) => n + l.waiting.filter((w) => w.from === this.selfId).length, 0);
     if (!this.agent || waiting >= MAX_QUEUED_PER_PERSON) return undefined;
+    if (member) this.noteFrom(body.requestId, member);
     const lane = this.lane(body.channel);
     const item: Waiting = { from: this.selfId, body };
     this.links.noteCard(body);
@@ -2573,8 +2578,13 @@ export class AgentHost {
     if (this.yourRequests.size > 500) this.yourRequests.delete(this.yourRequests.values().next().value!);
     // Set by the door from the link's certificate, and read only here, with the words they sent themselves.
     const by = currentAsker();
-    if (by?.kind === 'member') this.memberNames.set(by.id, by.name.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 80));
-    this.noteMember(requestId, by?.kind === 'member' ? by.id : undefined);
+    if (by?.kind === 'member') this.noteFrom(requestId, by);
+  }
+
+  /** On a factory: the member a request is from, and their name. */
+  private noteFrom(requestId: string, member: { readonly id: string; readonly name: string }): void {
+    this.memberNames.set(member.id, member.name.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 80));
+    this.noteMember(requestId, member.id);
   }
 
   private noteMember(requestId: string, member: string | undefined): void {
