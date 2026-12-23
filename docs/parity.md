@@ -697,8 +697,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.access.set` | An item's access: People can see it, People can edit it (kept as open, claimed or private), and whom its owner lets in. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.knock` | Knock on a claimed or private item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.knock.answer` | The owner lets a knock in, or not: Allow / Not Now on the knock's Needs You card (bell, phone) and the item's knock strip (BLG-1521, BLG-1543) |
-| `factory.claim` | Claim an item: others watch and Knock. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
-| `factory.release` | Release a claimed item: open again. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.claim` | Take It on a board task (or an item): others see it and Knock. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.release` | Give Back: a task is free again, an item open again. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.signIn.start` | Your own sign-in on the factory: start it. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.signIn.paste` | Your own sign-in on the factory: paste its code. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.signIn.remove` | Your own sign-in on the factory: remove it. ✓ Sign Out… on a signed-in row (with a confirm) in Settings › Your Computers › the factory › My Sign-Ins There, and in the model selector's My Sign-Ins sheet (packages/mac/src/factory/join/JoinFactory.tsx SignInRows). Mac only, as signing in there is (src/companion/coverage.ts) |

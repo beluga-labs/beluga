@@ -145,7 +145,7 @@ do everything a member can do. They also manage the factory. A member does their
 |---|---|
 | Invite people, and approve or decline a join request | Join with an invite, and ask to join |
 | Make a member an admin, make an admin a member, and remove someone | Keep their own chats, plans and sentinels |
-| Change how much runs at once, and set the upkeep | Claim work, and knock on work that is claimed or private |
+| Change how much runs at once, and set the upkeep | Take tasks, and knock on work they can't edit |
 | Add or change the factory's own sign-ins, keys and local models | Add their own sign-ins there |
 | Rename the factory, connect Slack, and update Beluga on the factory | Run their own work with their own sign-ins |
 | Set up the factory: install tools, add projects, set variables | |
@@ -275,14 +275,15 @@ Admins see every knock. An admin can also answer it.
 Only the owner, the people the owner lets in, or an admin can stop, archive, merge, move or type
 in a terminal on an item. The other buttons stay, and their tooltip says who can use them.
 
-## Claim and Do It on My Mac
+## Take a task, and Do It on My Mac
 
-A plan on the factory has board tasks. A task can be claimed, so one person does it.
+A plan on the factory has board tasks. One person takes a task and does it.
 
-- **Claim.** Click **Claim** on a task nobody holds. It becomes yours. Others see your name.
-- **Start Here.** Click **Start Here** on a task you claimed. Its worktree starts on the factory.
-- **Release.** Click **Release** to give a task back. An admin can release anyone's task.
-- **Do It on My Mac.** Click this beside **Claim**. The factory claims the task for you, and its
+- **Take It.** Click **Take It** on a task nobody has. It becomes yours. Others see your name.
+- **Start Here.** Click **Start Here** on a task you took. Its worktree starts on the factory, and
+  people can see it.
+- **Give Back.** Click **Give Back** and the task is free again. An admin can give back anyone's task.
+- **Do It on My Mac.** Click this beside **Take It**. The factory gives you the task, and its
   worktree starts on your Mac. The team sees on the factory that you do it here, and how it
   stands as it moves. Your Mac needs the project. If it doesn't have it, Beluga says so.
 
@@ -756,7 +757,7 @@ Your agent can work with the factory for you. These are the things it can do:
 
 - see your factories, their queue, and what you may see on them;
 - say if people can see or edit one of your items, and who may come in;
-- knock on an item you can't edit, claim an item, or release your claim;
+- knock on an item you can't edit, take a task, or give it back;
 - follow a factory's sentinel, or stop following it;
 - move or cancel one of your own waiting items;
 - run a command of your worktree on the factory;
@@ -1039,7 +1040,7 @@ A member can use a factory from any of the three systems. These differences appl
 
 | | macOS | Windows | Linux |
 |---|---|---|---|
-| Join a factory, work there, knock, claim | Yes | Yes | Yes |
+| Join a factory, work there, knock, take a task | Yes | Yes | Yes |
 | SSH config folder | `~/.ssh/beluga` | `%USERPROFILE%\.ssh\beluga` | `~/.ssh/beluga` |
 | Adds one line to your `~/.ssh/config` | Yes | Yes | Yes |
 | `ssh <name>.beluga` | Yes | Yes | Yes |

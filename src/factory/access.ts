@@ -229,7 +229,7 @@ export class AccessBook {
   releaseTask(board: BoardPort, by: string, admin: boolean, key: string): void {
     const task = this.issues().find((i) => i.key === key);
     if (!task) throw new AccessError('That task isn’t on this factory’s board');
-    if (!admin && this.state.tasks[task.id] !== by) throw new AccessError('Only whoever claimed it or an admin can release it');
+    if (!admin && this.state.tasks[task.id] !== by) throw new AccessError('Only whoever took it or an admin can give it back');
     board.assign(task.id, null);
     const { [task.id]: _gone, ...tasks } = this.state.tasks;
     this.state = { ...this.state, tasks };
@@ -245,7 +245,7 @@ export class AccessBook {
   release(state: DomainState, by: string, admin: boolean, item: ItemRef): void {
     const w = this.workspace(state, item);
     const o = this.owned(w);
-    if (!admin && o.owner !== by) throw new AccessError('Only its owner or an admin can release it');
+    if (!admin && o.owner !== by) throw new AccessError('Only its owner or an admin can give it back');
     this.put(w.id, { ...this.entry(w.id, o), access: 'open' });
   }
 
