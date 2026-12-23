@@ -31,7 +31,7 @@ export function localRunThereDeps(session: Session): RunThereDeps {
   const store = session.store;
   return {
     ready: (project) => readyThere(localCaller(session), 'this computer', project, sleep),
-    land: (token, projectId, from) => (session.workspaces ? worktreeMover(store, session.workspaces).landIn(token, projectId, from) : Promise.reject(new Error('This computer has no worktrees'))),
+    land: (token, projectId, from, made) => (session.workspaces ? worktreeMover(store, session.workspaces).landIn(token, projectId, from, {}, { made }) : Promise.reject(new Error('This computer has no worktrees'))),
     pathOf: (id) => store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id)?.path,
     exec: (cwd, command, timeoutSec) => execHere({ command, cwd, ...(timeoutSec ? { timeoutSec } : {}) }, { store }),
     remove: async (id) => {

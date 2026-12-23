@@ -142,6 +142,8 @@ export const PhoneCalls = {
   'gateway.confirm': entry('gateway.confirm', done),
   'gateway.cancel': entry('gateway.cancel', done),
   'gateway.forget': entry('gateway.forget', done),
+  'machines.runs.leave': entry('machines.runs.leave', done),
+  'machines.runs.remove': entry('machines.runs.remove', done),
   'needs.dismiss': entry('needs.dismiss', done),
   // B22-69: the bell's row for a Plastic main folder that didn't update hands it to the agent (why it couldn't start comes back).
   'git.askClaude': entry('git.askClaude', z.string().optional()),

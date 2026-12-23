@@ -60,12 +60,16 @@ import { pickUpHere } from '../factory/pick-up-here.js';
 import { gitNameAsk } from '../machines/git-name-ask.js';
 import { tryGit } from '../workspaces/git.js';
 import { ShortLived, sweepShortLived } from '../factory/run-there.js';
+import { SWEEP_MS } from '../factory/warm-copies.js';
 import { localRunThereDeps } from '../machines/run-there-local.js';
 import { startResidue } from '../factory/residue-run.js';
 import { runThereWaitMs, sendAndRunThere } from '../factory/run-there-here.js';
 import { localCaller } from '../machines/continue-on-agent.js';
 import { readyThere } from '../machines/continue-there.js';
-import { execHere } from '../machines/exec.js';
+import { COPY_MAX_SECONDS, execHere } from '../machines/exec.js';
+import { copyCallMs } from '../machines/place-runs.js';
+import { runOnCopy, watchPlaceRuns } from '../machines/place-runs-here.js';
+import { warmCopiesOf } from '../machines/warm-copies-here.js';
 import { worktreeMover } from '../core/worktree-move.js';
 import { LocalTaskLinks } from '../factory/task-link.js';
 import { collectInfo, realInfoDeps } from '../machines/info.js';
@@ -601,9 +605,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       // run_there (BLG-1538): a member's worktree landed as a short-lived one of theirs, run, removed.
       runThere: {
         ready: (project) => readyThere(localCaller(session), 'this factory', project, (ms) => new Promise((r) => setTimeout(r, ms))),
-        land: (token, projectId, from) => (session.workspaces ? worktreeMover(opts.store, session.workspaces).landIn(token, projectId, from) : Promise.reject(new Error('This factory has no worktrees'))),
+        land: (token, projectId, from, made) => (session.workspaces ? worktreeMover(opts.store, session.workspaces).landIn(token, projectId, from, {}, { made }) : Promise.reject(new Error('This factory has no worktrees'))),
         pathOf: (id) => opts.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id)?.path,
-        exec: (cwd, command, timeoutSec) => execHere({ command, cwd, ...(timeoutSec ? { timeoutSec } : {}) }, { store: opts.store }),
+        exec: (cwd, command, timeoutSec) => execHere({ command, cwd, ...(timeoutSec ? { timeoutSec } : {}) }, { store: opts.store, maxSeconds: COPY_MAX_SECONDS }),
         remove: async (id) => {
           if (!(await session.workspaces?.remove(id, { quiet: true }))) throw new Error('not removed yet');
         },
@@ -641,8 +645,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] }): Promise<unknown> => {
     const record = machines.factories().find((r) => r.cert.device === fid);
     if (!record) return Promise.reject(new Error('You aren’t in that factory any more.'));
-    const remote = { call: (method: string, ...args: unknown[]) => machines.callFactory(deviceId(record.cert), method, args, method === 'factory.runThere' ? runThereWaitMs(o.timeoutSec) : undefined) };
-    return sendAndRunThere({ local: localCaller(opts.session), remote, place: `${opts.store.getState().self?.name || 'A member'}’s ${macName()}`, factoryName }, fid, wsId, command, o);
+    const remote = { call: (method: string, ...args: unknown[]) => machines.callFactory(deviceId(record.cert), method, args, method === 'factory.runThere' ? runThereWaitMs(o.timeoutSec) : copyCallMs(method, o.timeoutSec)) };
+    const from = `${opts.store.getState().self?.name || 'A member'}’s ${macName()}`;
+    return runOnCopy(opts.session, { place: { id: deviceId(record.cert), name: factoryName }, remote, from, workspaceId: wsId, command, opts: o, oneShot: () => sendAndRunThere({ local: localCaller(opts.session), remote, place: from, factoryName }, fid, wsId, command, o) });
   };
   // Do It on My Mac (BLG-1537): a factory's task done here, its state reported back as it moves.
   const taskHere = opts.demo
@@ -660,6 +665,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   const offTaskHere = taskHere?.watch();
   let offSentinelNews: (() => void) | undefined;
   let offResidue: (() => void) | undefined;
+  let offCopies: (() => void) | undefined;
+  // Copies on other places go with the worktree they were made from.
+  const offPlaceRuns = opts.demo ? undefined : watchPlaceRuns(opts.session, { home: dir, ...(opts.log ? { log: opts.log } : {}) });
   // The factories' sentinels you hear of (BLG-1539): each new result a notification here and on the phone.
   const offFactoryNews = opts.demo ? undefined : watchFactoryNews(opts.store, (n, f) => opts.session.notifier.notify({ kind: n.ok ? 'done' : 'problems', tag: 'sentinel', title: `${f}: ${n.title}`, body: n.body, key: `factory-news:${n.id}` }));
   // Ready to pick up (BLG-1617): your work a factory ran while you were away, a card here and on the phone.
@@ -714,11 +722,23 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     .then(() => {
       machines.start();
       void factory?.start().catch((err: unknown) => opts.log?.(`factory: its invites couldn't listen: ${String(err)}`));
-      void factory?.sweepRunThere().catch((err: unknown) => opts.log?.(`factory: couldn't sweep run_there worktrees: ${String(err)}`));
       // Nothing left on the factory unless kept (BLG-1669): at start, hourly, and soon after a worktree moves away.
       if (factory && !opts.demo) offResidue = startResidue({ session: opts.session, dir: path.join(dir, 'factory'), log: (line) => opts.log?.(line) });
-      // run_on_place copies made here for your other computers that a crash left behind (BLG-1669).
-      if (!opts.demo) void sweepShortLived(localRunThereDeps(opts.session)).catch((err: unknown) => opts.log?.(`machines: couldn't sweep run_on_place worktrees: ${String(err)}`));
+      // Copies made here to run commands: warm ones go when their time is up, and what a crash or a failed delete left is tried again.
+      if (!opts.demo) {
+        const offWarm = warmCopiesOf(opts.session, { home: dir, ...(opts.log ? { log: opts.log } : {}) }).start();
+        const sweepOneShot = (): void => {
+          void factory?.sweepRunThere().catch((err: unknown) => opts.log?.(`factory: couldn't sweep run_there worktrees: ${String(err)}`));
+          void sweepShortLived(localRunThereDeps(opts.session)).catch((err: unknown) => opts.log?.(`machines: couldn't sweep run_on_place worktrees: ${String(err)}`));
+        };
+        sweepOneShot();
+        const timer = setInterval(sweepOneShot, SWEEP_MS);
+        timer.unref();
+        offCopies = () => {
+          offWarm();
+          clearInterval(timer);
+        };
+      }
       // A sentinel's run here reaches its owner and followers (BLG-1539).
       const ran = factory;
       if (ran) offSentinelNews = sentinelOf(opts.session)?.onRunEnd((sen, run) => ran.sentinelRan({ id: sen.id, name: sen.name, ...(sen.askedBy?.kind === 'member' ? { askedBy: sen.askedBy.id } : {}) }, run, Date.now()));
@@ -731,6 +751,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     offTaskHere?.();
     offSentinelNews?.();
     offResidue?.();
+    offCopies?.();
+    offPlaceRuns?.();
     offFactoryNews?.();
     offPickUps?.();
       offGitName?.();
