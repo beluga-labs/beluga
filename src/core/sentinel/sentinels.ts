@@ -96,7 +96,9 @@ import { subscribedModels } from '../../shared/subscriptions.js';
 import { currentAsker, runAsAsker } from '../client-context.js';
 import { memberOf, sameOwner } from '../../factory/sentinel-rule.js';
 import { type AskedBy, askedByOf } from '../../shared/asked-by.js';
+import { FactoryAgent, type RunsWith } from '../../shared/factory.js';
 import type { SentinelGuests } from './guests.js';
+import { withGuests } from './guest-tools.js';
 import { sameRepo } from '../../shared/repo-key.js';
 import { awayWords } from './model.js';
 import type { ProjectRef, SentinelChange, SentinelSyncPort } from './account-sync.js';
@@ -1023,8 +1025,14 @@ export class Sentinels {
     const dashboard = building ? this.dashboards.get(building) : undefined;
     if (dashboard) return { tools: this.toolsFor(undefined, undefined, (id) => this.madeFor(dashboard.id, id), undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, dashboard.id, undefined, scope), brief: dashboardAskBrief(dashboard, this.metricList((s) => this.within(s, scope)), mine, RECIPES), inRun: false };
     // The Sentinel chat (§12): how Sentinel works, and all of it as it is now.
-    if (isSentinelChat(channel)) return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelChatBrief([...mine, ...(this.guests?.state().items ?? [])], this.dashboards.list(), this.metricList((s) => this.within(s, scope)), RECIPES, (sn) => this.lastLine(sn)), inRun: false };
-    return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelNote(), inRun: false };
+    if (isSentinelChat(channel)) return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelChatBrief([...mine, ...(this.guests?.state().items ?? [])], this.dashboards.list(), this.metricList((s) => this.within(s, scope)), RECIPES, (sn) => this.lastLine(sn)) + this.factoryLine(), inRun: false };
+    return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelNote() + this.factoryLine(), inRun: false };
+  }
+
+  /** That one can live on a factory, told to an agent whose user is in one. */
+  private factoryLine(): string {
+    const names = this.guests?.factories() ?? [];
+    return names.length ? `\nThe user is in ${names.length === 1 ? 'the factory' : 'the factories'} ${names.join(', ')}: an always-on computer their team shares. sentinel_create with on: "<its name>" makes a sentinel that lives there and runs while this computer is off; its results come back to the user’s Sentinel page. Each agent step can name its own model and its fallbacks.` : '';
   }
 
   /** An external agent's sentinel and dashboard tools: the lists show only what `visible` holds. They never turn one on, and run only one that is on. */
@@ -2146,8 +2154,8 @@ export class Sentinels {
   /** Every metric in the state, sentinel by sentinel. */
 
   /** metric_list: each sentinel's numbers, with their last value. */
-  private metricList(visible: (sentinel: Sentinel) => boolean = () => true): string {
-    const items = [...this.items, ...(this.guests?.state().items ?? [])].filter((i) => this.metricsOf(i.id) && visible(i));
+  private metricList(visible: (sentinel: Sentinel) => boolean = () => true, external = false): string {
+    const items = [...this.items, ...(external ? [] : (this.guests?.state().items ?? []))].filter((i) => this.metricsOf(i.id) && visible(i));
     if (!items.length) return 'No numbers kept yet: a sentinel keeps them with a Keep the numbers step.';
     return items
       .map((i) => {
@@ -2328,7 +2336,8 @@ export class Sentinels {
 
   /** Dashboards and numbers as Claude's tools: sentinels by id or name; sentinel_measure inside a run only. */
   private dashboardTools(active: ActiveRun | undefined, building?: string, visible?: (sentinel: Sentinel) => boolean, scope?: AskedBy | null): DashboardTools {
-    const need = this.needFor(scope);
+    // An external agent reaches this computer's own only.
+    const need = this.needFor(scope, !visible);
     const ref = (sentinel: string, metric: string): MetricRef => {
       const s = need(sentinel);
       const metrics = this.metricsOf(s.id) ?? {};
@@ -2421,7 +2430,7 @@ export class Sentinels {
         const d = this.dashboards.removeTile(dashboard, tileId);
         return `Removed tile ${tileId} from “${d.name}”.`;
       },
-      metricList: () => this.metricList((s) => (visible?.(s) ?? true) && this.within(s, scope)),
+      metricList: () => this.metricList((s) => (visible?.(s) ?? true) && this.within(s, scope), visible !== undefined),
       metricRead: (sentinel: string, name: string, since?: string) => {
         const from = since ? sinceOf(since, this.now()) : undefined;
         if (since && from === undefined) throw new Error('since is a date (2026-09-01) or a time back (7d, 4w, 3 months)');
@@ -2437,10 +2446,10 @@ export class Sentinels {
   private within = (s: Sentinel, scope: AskedBy | null | undefined): boolean => scope === undefined || memberOf(s) === (scope?.id ?? '');
 
   /** A sentinel by id or name, among those an agent may touch: another member's isn't there for it. */
-  private needFor(scope: AskedBy | null | undefined): (ref: string) => Sentinel {
+  private needFor(scope: AskedBy | null | undefined, copies = true): (ref: string) => Sentinel {
     return (ref) => {
       const mine = this.items.filter((s) => this.within(s, scope));
-      const s = mine.find((x) => x.id === ref) ?? mine.find((x) => x.name.toLowerCase() === ref.trim().toLowerCase()) ?? this.guests?.find(ref);
+      const s = mine.find((x) => x.id === ref) ?? mine.find((x) => x.name.toLowerCase() === ref.trim().toLowerCase()) ?? (copies ? this.guests?.find(ref) : undefined);
       if (!s) throw new Error(`There's no sentinel ${ref}`);
       return s;
     };
@@ -2448,7 +2457,8 @@ export class Sentinels {
 
   /** `here`: the chat that calls the tools (a chat step's `to: "this chat"` is its ref); none inside a sentinel run or for an external agent. */
   private toolsFor(active: ActiveRun | undefined, asking?: string, onMade?: (sentinelId: string) => void, visible: (sentinel: Sentinel) => boolean = () => true, external = false, here?: string, scope?: AskedBy | null): SentinelTools {
-    const need = this.needFor(scope);
+    // The ones on a factory are answered around these (guest-tools.ts).
+    const need = this.needFor(scope, false);
     /** What the agent makes is its member's, on a factory. */
     const asOwner = <T>(fn: () => T): T => (scope === undefined ? fn() : runAsAsker(scope ?? undefined, fn));
     const thisChat = <S extends { readonly kind: string; readonly to?: string }>(steps: readonly S[]): S[] => withThisChat(steps, this.deps.selfId(), here);
@@ -2459,7 +2469,7 @@ export class Sentinels {
       const next = s.from ? this.guests?.state().nextAt[s.id] : this.nextAtOf(s);
       return `${last ? ` · last run ${last.state}${last.headline ? `: ${last.headline}` : ''}` : ''}${next ? ` · next ${new Date(next).toLocaleString()}` : ''}`;
     };
-    return {
+    const tools: SentinelTools = {
       ...(asking ? { asking } : {}),
       ...(active
         ? {
@@ -2471,6 +2481,7 @@ export class Sentinels {
         : {}),
       list: () => describeSentinels([...this.items.filter((s) => visible(s) && this.within(s, scope)), ...(external ? [] : (this.guests?.state().items ?? []))], line),
       create: (given: ToolDraft) => {
+        if (given.on) throw new Error(`This Beluga is not in a factory called ${given.on}`);
         const d: ToolDraft = { ...given, steps: thisChat(given.steps) };
         const { name: _n, ...refs } = this.fromToolPatch({ trigger: d.trigger, steps: d.steps });
         const draft: SentinelDraft = { ...fromToolDraft(d), ...refs };
@@ -2590,6 +2601,14 @@ export class Sentinels {
         return [done, kept].filter(Boolean).join(' ');
       },
     };
+    if (!this.guests || external) return tools;
+    return withGuests(tools, {
+      guests: this.guests,
+      own: (r) => this.get(r) !== undefined,
+      unwatched,
+      draft: (d) => fromToolDraft(d),
+      patch: (p) => this.fromToolPatch(p),
+    });
   }
 }
 
@@ -2687,7 +2706,14 @@ interface SourceCheck {
  * Claude's step as a step draft: what it left out is filled in (StepInputSchema's defaults). A
  * merge step always asks you: only the editor can untick its approval (with its alert).
  */
-const toolStep = (st: ToolStep): StepDraft => StepInputSchema.parse(st.kind === 'merge' ? { ...st, require: { checks: true, approval: true } } : st) as StepDraft;
+const toolStep = (st: ToolStep): StepDraft => StepInputSchema.parse(st.kind === 'merge' ? { ...st, require: { checks: true, approval: true } } : st.kind === 'claude' ? { ...st, ...accountOf(st), ...(st.fallbacks ? { fallbacks: st.fallbacks.map((f) => ({ ...f, ...accountOf(f) })) } : {}) } : st) as StepDraft;
+
+/** A tool's `account` on a factory, as the step keeps it. */
+function accountOf({ runtime, account }: { readonly runtime?: string | undefined; readonly account?: 'mine' | 'factory' | undefined }): { readonly runsWith?: RunsWith } {
+  const agent = FactoryAgent.safeParse(runtime ?? 'claude');
+  if (!account || !agent.success) return {};
+  return { runsWith: account === 'mine' ? { kind: 'mine', agent: agent.data } : { kind: 'factory', id: `${agent.data}:main` } };
+}
 
 /** An ask that ran past its sentinel's time limit says this. */
 export const TOOK_TOO_LONG = 'The agent took too long';

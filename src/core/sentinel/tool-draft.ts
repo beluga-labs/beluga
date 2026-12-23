@@ -3,6 +3,7 @@ import { ACCESS, BELUGA_EVENTS, GITHUB_EVENTS, KEEP_CHATS, NOTIFY_WHERE, SENTRY_
 import { SOURCE_KINDS } from '../../shared/view-spec.js';
 import { LimitsSchema, MetricSpecSchema, OnceTriggerSchema, ScheduleTriggerSchema } from './schema.js';
 import { ASSISTANT_TITLE, THE_COMPUTER } from '../../shared/assistant.js';
+import { MAX_FALLBACKS } from './fallback.js';
 
 /**
  * What Claude's sentinel_create and sentinel_update take (agent/sentinel-tools.ts): a sentinel in
@@ -37,8 +38,15 @@ const TOOL_TRIGGER = z
   ])
   .describe('When it runs');
 
+const toolModel = {
+  runtime: z.string().regex(/^[a-z][\w-]{0,31}$/).optional().describe('The agent that does it: "claude", "codex", "opencode", "copilot" or "antigravity", or "local" for a local model (leave out: the user’s default agent; on a factory, what their work there runs with)'),
+  model: z.string().max(200).optional().describe('Its model, as the agent names it; for "local", the local model’s name, like "qwen3-coder" (leave out: the agent’s default)'),
+  effort: z.string().max(20).optional().describe('Its thinking effort (low, medium, high…; leave out: Settings’ effort)'),
+  account: z.enum(['mine', 'factory']).optional().describe('On a factory only: the user’s own sign-in there (mine) or the factory’s own (factory). Leave out: the user’s own when they have one there'),
+};
+
 const TOOL_STEP = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('claude'), id: stepId, name: stepName, prompt: z.string().min(1).max(20_000).describe('What the agent does each run; may use {{date}}, {{project}}, {{tasks}}, {{previous}}'), where: z.enum(['project', 'worktree', 'mac']).describe(`project: reads only (briefs, triage); worktree: changes code; mac: about ${THE_COMPUTER} itself`), runtime: z.string().regex(/^[a-z][\w-]{0,31}$/).optional().describe('The agent that does it: "claude", "codex", "opencode", "copilot" or "antigravity" (leave out: the user’s default agent)'), model: z.string().max(80).optional().describe('Its model (leave out: the agent’s default)'), effort: z.string().max(20).optional().describe('Its thinking effort (low, medium, high…; leave out: Settings’ effort)') }),
+  z.object({ kind: z.literal('claude'), id: stepId, name: stepName, prompt: z.string().min(1).max(20_000).describe('What the agent does each run; may use {{date}}, {{project}}, {{tasks}}, {{previous}}'), where: z.enum(['project', 'worktree', 'mac']).describe(`project: reads only (briefs, triage); worktree: changes code; mac: about ${THE_COMPUTER} itself`), ...toolModel, fallbacks: z.array(z.object(toolModel)).max(MAX_FALLBACKS).optional().describe('Tried in this order when the model above can’t run (down, signed out, at its limit). For "use Qwen, else Gemma, else my Claude": the step’s own model is Qwen, and these are Gemma and Claude. Each step has its own') }),
   z.object({ kind: z.literal('script'), id: stepId, name: stepName, command: z.string().min(1).max(4000), cwd: z.enum(['project', 'home']).optional(), timeoutSec: z.number().int().min(1).max(3600).optional() }),
   z.object({ kind: z.literal('notify'), id: stepId, name: stepName, title: z.string().max(200).optional(), body: z.string().max(4000).optional(), phone: z.boolean().optional() }),
   z.object({
@@ -74,6 +82,8 @@ const TOOL_STEP = z.discriminatedUnion('kind', [
 ]);
 
 export const TOOL_DRAFT_SHAPE = {
+  on: z.string().max(80).optional().describe('The name of a factory the user is in, when they want it there ("on lucebox", "while my computer is off"): it runs there and its results come back here. Leave out: this computer'),
+  team: z.boolean().optional().describe('On a factory: true only when the user asks to share it with the team. Members who follow it see its reports and numbers. Leave out: only the user sees it'),
   name: z.string().trim().min(1).max(80).describe('A short name, like "Morning brief"'),
   project: z.string().max(200).optional().describe(`The project’s name; leave out for ${ASSISTANT_TITLE}`),
   trigger: TOOL_TRIGGER,
