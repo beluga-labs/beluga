@@ -72,7 +72,7 @@ export function withMainMcp(sub: StoreDoc, main: StoreDoc, now: number, firstTim
     const copy = own ? s.refreshToken === m.refreshToken || (firstTime && newer) : firstTime && isRecord(s) && s.clientId !== undefined && s.clientId === m.clientId;
     if (own && !copy) return [];
     if (newer && hasToken(m, 'accessToken') && expiry(m) > now) return [[key, { ...(copy ? {} : clientOf(s)), ...accessOnly(m) }] as const];
-    return copy ? [[key, accessOnly(s)] as const] : [];
+    return copy && isRecord(s) ? [[key, accessOnly(s)] as const] : [];
   });
   const mainClients = isRecord(main[CLIENTS]) ? main[CLIENTS] : {};
   const subClients = isRecord(sub[CLIENTS]) ? sub[CLIENTS] : {};
