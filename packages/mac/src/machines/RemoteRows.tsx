@@ -5,7 +5,7 @@ import { type ReactNode, useMemo } from 'react';
 import type { MachineView } from '@beluga/machines/machines.js';
 import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
-import { Row } from '../layout/sidebar-parts.js';
+import { Row, type SecondLine } from '../layout/sidebar-parts.js';
 import { ProjectMarks, worksInWords } from '../layout/ProjectMarks.js';
 import side from '../layout/Sidebar.module.css';
 import { makeActions, useActions } from '../lib/actions.js';
@@ -92,6 +92,8 @@ interface RemoteWorkRowProps {
   readonly fold?: RemoteFold;
   /** The list's own buttons (the Inbox: Remind Me Later, Settle). */
   readonly tools?: ReactNode;
+  /** In two lines (the categories): where it lives and what happened last. Also in the tooltip, for one line. */
+  readonly second?: SecondLine;
 }
 
 /**
@@ -99,7 +101,7 @@ interface RemoteWorkRowProps {
  * when it needs you, a count and a bold name for news, Claude's pulse while it works, else its git
  * dot; then the computer's mark.
  */
-export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = [], fold, tools }: RemoteWorkRowProps) {
+export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = [], fold, tools, second }: RemoteWorkRowProps) {
   const actions = useActions();
   const here = useOnPage(t.machine.id, t.item.id);
   const git = t.item.git;
@@ -143,7 +145,8 @@ export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = []
             <span className={nameClass(signal)}>{t.item.name}</span>
           )
         }
-        detail={`${t.item.name}${said ? `: ${said}` : ''} · ${mark ? `${mark.owner === 'You' ? 'Yours' : `${mark.owner}’s`} on ${mark.factoryName}` : whereLine(t)}${worksInWords(worksIn)}`}
+        detail={`${t.item.name}${said ? `: ${said}` : ''} · ${mark ? `${mark.owner === 'You' ? 'Yours' : `${mark.owner}’s`} on ${mark.factoryName}` : whereLine(t)}${worksInWords(worksIn)}${second ? `\n${[second.where, second.line].filter(Boolean).join(' · ')}` : ''}`}
+        second={second}
         trailing={
           <>
             {tools}

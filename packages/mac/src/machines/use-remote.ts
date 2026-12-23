@@ -4,7 +4,7 @@ import { isDemoMachine } from '@beluga/machines/demo.js';
 import type { MachineView } from '@beluga/machines/machines.js';
 import { type UiStore, useBeluga } from '../lib/beluga.js';
 import { ensureMachine, machineClientOf, onMachines } from './pane-clients.js';
-import { type RemoteSnapshot, type RemoteSource, onlyItsWork, snapshotOf, sourcesOf } from './remote-work.js';
+import { type RemoteSnapshot, type RemoteSource, onlyItsWork, snapshotOf, sourcesOf, withoutWords } from './remote-work.js';
 import { usePlaceMachines } from './places.js';
 import { onStarted, startedOn } from './started.js';
 
@@ -41,7 +41,7 @@ function save(): void {
   clearTimeout(saving);
   saving = setTimeout(() => {
     try {
-      globalThis.localStorage?.setItem(KEY, JSON.stringify(Object.fromEntries(kept)));
+      globalThis.localStorage?.setItem(KEY, JSON.stringify(Object.fromEntries([...kept].map(([id, k]) => [id, { ...k, snapshot: withoutWords(k.snapshot) }]))));
     } catch {
       // Not kept past this window: the lists still show while it's open.
     }
