@@ -7,7 +7,7 @@ import { LINK } from '../src/core/slack/roster.js';
 import { Reactions, missingScopes } from '../src/core/slack/reactions.js';
 import { BOT_SCOPES } from '../src/core/slack/manifest.js';
 import { SLACK_ANSWER_MAX, SlackTurns, answerOf, endReply } from '../src/core/slack/report.js';
-import { slackRootOf } from '../src/core/slack/launch.js';
+import { slackRootOf } from '../src/core/slack/offers.js';
 import type { Workspace } from '../src/workspaces/types.js';
 import type { LogItem } from '../src/core/store.js';
 import { type SlackNet, SlackService, parseConnectLink } from '../src/core/slack/service.js';
@@ -303,6 +303,8 @@ describe('the reply when a run ends', () => {
 
   it('posts the answer as mrkdwn and cuts a long one with the link', () => {
     expect(endReply('done', '**Why** see [PR](https://x.dev/1) <now>', 'beluga://c')).toBe('*Why* see <https://x.dev/1|PR> &lt;now&gt;');
+    // Whose computer it is on, and a name can't break out of the link.
+    expect(endReply('done', '', 'beluga://c', 'Mia | <x>')).toContain('<beluga://c|Open in Mia &lt;x&gt;’s Beluga>');
     expect(endReply('error', 'x', 'beluga://c')).toBe('Stopped with an error. <beluga://c|Open in Beluga> to see why.');
     const long = endReply('done', `${'word '.repeat(300)}`, 'beluga://c');
     expect(long.length).toBeLessThan(SLACK_ANSWER_MAX + 80);

@@ -13,6 +13,8 @@ import type { SlackMessage, SlackWeb } from './web.js';
  */
 
 export const LINK = 'beluga_link';
+/** Marks the summary a thread gets when its chat ends (endings.ts), so it is never posted twice. */
+export const END_SUMMARY = 'beluga_end_summary';
 export const UNLINK = 'beluga_unlink';
 export const WAIT = 'beluga_wait';
 export const TOOK = 'beluga_took';

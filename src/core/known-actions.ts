@@ -60,6 +60,7 @@ const KNOWN = {
   fshare_folders: true,
   fshare_fork: true,
   fshare_grants: true,
+  fshare_knocks: true,
   fshare_projects: true,
   full_trust: true,
   fx_rates: true,

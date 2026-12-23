@@ -105,7 +105,7 @@ export function mutedNotice(state: Pick<DomainState, 'triage' | 'projects' | 'sh
 }
 
 /** Where what waits for you lives (companion/needs-you.ts reads these). */
-const WAITING = ['approvals', 'questions', 'gateway', 'plans', 'board', 'knocks', 'network', 'team', 'sentinel'] as const satisfies ReadonlyArray<keyof DomainState>;
+const WAITING = ['approvals', 'questions', 'gateway', 'plans', 'board', 'knocks', 'network', 'team', 'chatKnocks', 'sentinel'] as const satisfies ReadonlyArray<keyof DomainState>;
 
 /** Runs that end like this were your own doing, so they're not worth a notification. */
 const QUIET_ERRORS = /^(Interrupted by a newer message|Cancelled by owner|Stopped by owner|Stopped: its worktree was (archived|deleted))/;

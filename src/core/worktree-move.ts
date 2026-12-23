@@ -576,7 +576,7 @@ export class WorktreeMover {
         landed = this.landWhole(pkg, ws, threads);
       } catch (err) {
         // A copy to run a command on is deleted by who made it: its work is on the other computer.
-        if (!copy) await this.deps.controller.archive(ws.id, true, { quiet: true }).catch(() => undefined);
+        if (!copy) await this.deps.controller.archive(ws.id, true, { quiet: true, moves: true }).catch(() => undefined);
         throw err;
       }
       const carried = [pkg.wip ? 'its changes not committed' : '', pkg.scratch?.length ? 'its scratch folder' : ''].filter(Boolean).join(' and ');
@@ -615,7 +615,7 @@ export class WorktreeMover {
       if (pkg.scratch?.length) landScratch(chat.path, pkg.scratch);
       landed = this.landWhole(pkg, chat, threads);
     } catch (err) {
-      if (!copy) await this.deps.controller.archive(chat.id, true, { quiet: true }).catch(() => undefined);
+      if (!copy) await this.deps.controller.archive(chat.id, true, { quiet: true, moves: true }).catch(() => undefined);
       throw err;
     }
     const channel = `${WS}${chat.id}`;
@@ -625,7 +625,7 @@ export class WorktreeMover {
       { id: `continued-${at}`, type: 'system', channel, text: `${cameFrom(from, copy)}${pkg.scratch?.length ? ', with its scratch folder' : ''}. ${GOES_ON[landed.resumes ? 'resumes' : 'replays']}${this.leftWords(pkg, from)}`, ts: at, level: 'info' } as LogItem,
     ]);
     this.adoptThreads(pkg, chat, threads);
-    if (pkg.archived) await this.deps.controller.archive(chat.id, true, { quiet: true });
+    if (pkg.archived) await this.deps.controller.archive(chat.id, true, { quiet: true, moves: true });
     await this.deps.controller.refresh();
     return chat.id;
   }
@@ -650,8 +650,8 @@ export class WorktreeMover {
       // Its files are in the conversation's folder and in its first worktree's: both stay.
       for (const x of [w, ...treesOf(w).slice(0, 1)]) manager.markKept(x.id, leftWhy(stays));
     }
-    await this.deps.controller.archive(id, false, { quiet: true });
-    for (const w of [...threads, ...trees]) if (!manager.find(w.id)?.archived) await this.deps.controller.archive(w.id, false, { quiet: true });
+    await this.deps.controller.archive(id, false, { quiet: true, moves: true });
+    for (const w of [...threads, ...trees]) if (!manager.find(w.id)?.archived) await this.deps.controller.archive(w.id, false, { quiet: true, moves: true });
   }
 
   /** A worktree landed here whose move didn't finish: archived again (its branch stays). */
@@ -660,7 +660,7 @@ export class WorktreeMover {
     if (!ws?.continuedFrom) throw new Error('That worktree didn’t come from another computer');
     // A pending changes task's work is still on the computer it came from: archived here without it.
     if (!ws.archived && shelved(ws)) this.deps.controller.manager.markContinuedOn(id, ws.continuedFrom);
-    if (!ws.archived) await this.deps.controller.archive(id, true, { quiet: true });
+    if (!ws.archived) await this.deps.controller.archive(id, true, { quiet: true, moves: true });
   }
 
   private busy(id: string): boolean {

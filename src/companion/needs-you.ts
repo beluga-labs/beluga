@@ -4,6 +4,7 @@ import { quietPlanChannels } from '../core/triage/facts.js';
 import type { Approval, DomainState, TransferAsk } from '../core/store.js';
 import { transmitLabel } from '../shared/transfer-policy.js';
 import { alwaysChoices } from '../core/approval-choices.js';
+import { chatKnockSees, chatKnockWords } from '../core/friend-share-store.js';
 import { OFFER_DETAIL, knockWords, offerWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantedKeys } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
@@ -547,6 +548,27 @@ function worktreeKnockItems(state: DomainState): NeedsYou[] {
   });
 }
 
+/** A friend who opened a link to one of your chats: let them in, or not now. A viewer is the main choice. */
+function chatKnockItems(state: DomainState): NeedsYou[] {
+  return state.chatKnocks.map((k) => {
+    const topic = chatTopic(`ws:${k.workspaceId}`);
+    return {
+      id: `chat-knock:${k.id}`,
+      kind: 'request' as const,
+      title: clip(chatKnockWords(k), 500),
+      detail: chatKnockSees(k),
+      from: clip(k.name, 100),
+      ...(topic ? { topic } : {}),
+      askedAt: k.at,
+      actions: [
+        { label: k.role ? 'Let In' : 'Let In as Viewer', tone: 'main' as const, method: 'chats.answerKnock', args: [k.id, k.role ?? 'view'] },
+        { label: 'Not Now', tone: 'danger' as const, method: 'chats.answerKnock', args: [k.id, 'decline'] },
+        ...(k.role ? [] : [{ label: 'Let In as Editor', tone: 'plain' as const, method: 'chats.answerKnock', args: [k.id, 'contribute'] }]),
+      ],
+    };
+  });
+}
+
 /** "Send 1 Key", "Send 14 Keys". */
 const keysLabel = (verb: string, n: number): string => `${verb} ${n === 1 ? '1 Key' : `${n} Keys`}`;
 
@@ -762,6 +784,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...teamOfferItems(state),
     ...assignedItems(state),
     ...worktreeKnockItems(state),
+    ...chatKnockItems(state),
     ...teamEnvItems(state),
     ...teamEnvOfferItems(state),
     ...teamShareItems(state),
