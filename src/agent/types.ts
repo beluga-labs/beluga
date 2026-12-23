@@ -637,6 +637,11 @@ export interface AgentPlace {
   readonly cwd: string;
   readonly additionalDirectories: readonly string[];
   readonly autoEdit: boolean;
+  /**
+   * A chat with no project: `cwd` is the folder Beluga made for this chat alone. Codex's sandbox lets your own
+   * run write there (sandbox.ts). It changes no permission mode and no policy, as `autoEdit` would.
+   */
+  readonly ownFolder?: OwnFolder;
   /** The agent that runs here (unset: your default). Each run from this place goes to its runtime. */
   readonly agent?: AgentRef;
   /** The conversation to continue: always one `agent`'s runtime made (see session-carry.ts resumeFor). */
@@ -691,6 +696,11 @@ export interface AgentPlace {
   readonly lean?: LeanPlace;
   /** A task holding its turn in the main folder (BLG-1068): its branch there. */
   readonly turn?: TurnPlace;
+}
+
+/** A chat's own folder (AgentPlace.ownFolder). `keep`: what stays read-only inside it, as Beluga runs git there: your projects' main folders, and the `.git` of worktrees. */
+export interface OwnFolder {
+  readonly keep: readonly string[];
 }
 
 /** What a fork brought from its owner's computer and what it left there (core/friend-share/carry.ts ForkNote). */
