@@ -9,6 +9,7 @@ import type { FactoryChatHits, FactoryChatOutcome, FactoryChatPage, FactoryChatR
 import type { Workspace } from '../workspaces/types.js';
 import { NOT_HERE, stateForMember } from './access.js';
 import { type FactoryExtension, type MemberPolicy, attachFactoryExtension, memberPolicyOf } from './host.js';
+import { veilOf } from './private-items.js';
 import { noteTurnBy } from './turns.js';
 
 /**
@@ -53,7 +54,8 @@ function factoryChatCalls(session: ChatsSession) {
       requester: self(),
       chain: () => ({ chainId: 'read', hop: 0 }),
       load: (channel) => void session.workspaces?.ensureLoaded(channel.slice(WS.length)),
-      history: (channel) => session.workspaces?.savedHistory(channel.slice(WS.length)),
+      // Read from disk, so not yet as their app is sent it: a search must not match what it would leave out.
+      history: (channel) => veilOf(session.store.getState(), policy.hidden(by.id)).cleanOnce(session.workspaces?.savedHistory(channel.slice(WS.length)) ?? []),
       only: (channel) => channel.startsWith(WS) && !isRunCopy(workspace(channel.slice(WS.length))),
     };
     return { member: { id: by.id, name: by.name }, policy, may, canSend, deps };

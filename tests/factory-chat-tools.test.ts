@@ -133,6 +133,10 @@ describe('the chat tools on a factory’s chats', () => {
     const found = await tools.search('quince', {});
     expect(found).toContain('watched chat');
     expect(`${JSON.stringify(listed)}${found}`).not.toMatch(/layoffs|chat-0000000e/);
+    // A chat that isn't loaded is searched in its saved words, and those name the private one: not a word to find it by.
+    Object.assign(t.box.session, { workspaces: { savedHistory: (id: string) => (id === CLAIMED ? [said(`ws:${id}`, `the kiwi went to ${SECRET}`)] : []), ensureLoaded: () => undefined, conversationOf: () => undefined } });
+    expect(data<Listed>(await tools.search('kiwi', {})).chats.map((c) => c.title)).toEqual(['claimed chat']);
+    expect(data<Listed>(await tools.search('0000000e', {})).chats.map((c) => c.title)).not.toContain('claimed chat');
     // A private chat and one that isn't there have the same answer.
     const why = (id: string) => Promise.resolve().then(() => tools.read(t.ref(id), {})).then(() => '', (e: Error) => e.message);
     expect(await why(SECRET)).toMatch(/^not_found:/);
@@ -153,7 +157,7 @@ describe('the chat tools on a factory’s chats', () => {
       // It is no message of Bob's own hand: what only that unlocks stays shut.
       expect(turnByOf(t.box.session, `ws:${id}`)).not.toBe(t.bob.identity.peerId);
     }
-    // The words name another member's private chat by its id: refused, as from the app, and nothing says it's there.
+    // The words name another member's private chat by its id: refused, as from the app.
     await expect(tools.send(t.ref(MINE), `see worktree:${SECRET}`, {})).rejects.toThrow(/^names_hidden:/);
     await expect(tools.send(t.ref(VIEW_ONLY), 'hi', {})).rejects.toThrow(/^view_only:.*build-box/);
     const refused = (id: string) => tools.send(t.ref(id), 'hi', {}).then(() => '', (e: Error) => e.message);
