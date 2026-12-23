@@ -8,7 +8,7 @@ import { expect, test, type Page } from './fixtures.js';
  * tests, with the sentinel that runs after it fails); then numbers (§10): Stripe revenue's Numbers
  * card and its chart over time, the Keep the numbers step; then the section's three tabs
  * (Sentinels · Dashboard · Chat), the Dashboard with every kind of tile, Add a Tile by description
- * making a draft sentinel, and the Sentinel chat (§12) with a delete that asks first. Screenshots
+ * making a draft sentinel, and the Sentinel chat (§12) with a delete you ask for. Screenshots
  * in light and dark go to .beluga/scratch/sentinel-*.png.
  */
 
@@ -482,7 +482,9 @@ test('a tile goes anywhere on the grid, like a home screen: dropped with an empt
   await page.mouse.move(to.x, to.y, { steps: 12 });
   // While it's lifted, only where it lands shows: the grid's empty cells stay unseen.
   await expect(grid.locator(':scope > [aria-hidden="true"]').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  await grid.screenshot({ path: path.join(shots, 'sentinel-dashboard-snapping.png') });
+  // The window, not the grid: for a picture of something taller than the window, Playwright makes the window 1 × 1
+  // for a moment, which is the phone layout: the page is drawn again and the drag is gone.
+  await page.screenshot({ path: path.join(shots, 'sentinel-dashboard-snapping.png') });
   await page.mouse.up();
   await expect(same).toHaveCSS('grid-column-start', String(7 - width));
   await expect(async () => {
@@ -547,7 +549,7 @@ test('Add a Tile takes a description: Claude adds it, and sets up a draft sentin
   await expect(board.locator('[data-tile]')).toHaveCount(6);
 });
 
-test('the Sentinel chat: its own conversation about all of Sentinel; a delete asks first; Clear and New Chat', async ({ page }) => {
+test('the Sentinel chat: its own conversation about all of Sentinel; a delete you ask for is done; Clear and New Chat', async ({ page }) => {
   await openList(page);
   const chat = main(page).locator('[data-sentinel-chat]');
   await expect(chat).toBeVisible();
@@ -557,19 +559,14 @@ test('the Sentinel chat: its own conversation about all of Sentinel; a delete as
   await shoot(page, 'chat');
   // Quiet: it isn't one of the sidebar's chats, nor in Unread.
   await expect(sidebar(page)).not.toContainText('What did my sentinels find');
-  // Ask it to delete a sentinel: it asks you first, in the chat (and on the phone).
+  // Ask it to delete a sentinel: your own agent does what you said, with no card (a friend's or an outside agent's asks).
   const box = chat.getByRole('textbox').last();
   await box.fill('Delete the Site speed sentinel');
   await box.press('Enter');
-  const card = chat.getByRole('alertdialog', { name: 'Approval needed' });
-  await expect(card).toContainText('Your Claude wants to delete the sentinel “Site speed”', { timeout: 30_000 });
-  await expect(card.getByRole('button', { name: 'Allow once' })).toBeVisible();
-  await expect(card.getByRole('button', { name: 'Always' })).toHaveCount(0);
-  await shoot(page, 'chat-delete-asks');
-  await card.getByRole('button', { name: 'Decline' }).click();
-  await expect(chat).toContainText('You said no, so “Site speed” keeps watching.', { timeout: 30_000 });
-  // It still watches (the page is beside the chat).
-  await expect(main(page).getByRole('row', { name: /^Site speed/ })).toBeVisible();
+  await expect(chat).toContainText('Deleted “Site speed”.', { timeout: 30_000 });
+  await expect(chat.getByRole('alertdialog', { name: 'Approval needed' })).toHaveCount(0);
+  // It's gone from the page beside the chat too.
+  await expect(main(page).getByRole('row', { name: /^Site speed/ })).toHaveCount(0);
   // Clear empties it (the chat stays); New Chat makes another beside it, the picker goes between them.
   await chat.getByRole('button', { name: 'More for this chat' }).click();
   await page.getByRole('menuitem', { name: /^Clear/ }).click();
