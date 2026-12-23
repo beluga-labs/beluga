@@ -4,7 +4,7 @@ import { isListedPlan, isPlanOwned, isQuietPlan, planConversations, planOwnerOf,
 import { type Sentinel, sentinelChannels, sentinelOfChannel } from '../../../../src/core/sentinel/model.js';
 import { heldNews } from '../../../../src/core/threads/family.js';
 import { heldIn, rowHolders } from '../../../../src/core/threads/holder.js';
-import { nestingOf } from './nesting.js';
+import { guestsOf, nestingOf } from './nesting.js';
 import { chatsWithThreadsWorking } from '../../../../src/core/threads/model.js';
 import { channelsOf, laterUntil, quietPlanChannels, triageFacts } from '../../../../src/core/triage/facts.js';
 import { type ChatCategory, type ChatTriage, categoryOf, inboxAt, triageKey } from '../../../../src/core/triage/model.js';
@@ -195,7 +195,10 @@ const isSnoozed = (state: QuietSource, channel: string): boolean => {
 /** What counts where its row is: a worktree under a chat of another project counts in that project. */
 const inListOf = (state: LaterSource, p: Project, rowsOf: (p: Project) => readonly Workspace[]): readonly Workspace[] => {
   const { home } = nestingOf(state);
-  return state.projects.flatMap((x) => (x.id === p.id || x.workspaces.some((w) => home.get(w.id) === p.id) ? rowsOf(x).filter((w) => (home.get(w.id) ?? x.id) === p.id) : []));
+  const own = state.projects.flatMap((x) => (x.id === p.id || x.workspaces.some((w) => home.get(w.id) === p.id) ? rowsOf(x).filter((w) => (home.get(w.id) ?? x.id) === p.id) : []));
+  // A chat of no project listed here too: one project at most, so no group counts it twice.
+  const guests = new Set(guestsOf(state, p.id).map((w) => w.id));
+  return guests.size ? [...own, ...state.projects.filter((x) => !x.root).flatMap((x) => rowsOf(x).filter((w) => guests.has(w.id)))] : own;
 };
 
 const projectSignals = (state: QuietSource, p: Project): Signal[] => [

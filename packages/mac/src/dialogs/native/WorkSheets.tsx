@@ -38,6 +38,7 @@ import { useFamilyNotice } from './FamilyNotice.js';
 import { GitTroubleSheet } from './GitTroubleSheet.js';
 import { SurfaceCheckAlert } from './SurfaceCheckAlert.js';
 import { StepFailedAlert } from './StepFailedAlert.js';
+import { PickAgentAlert } from './PickAgentAlert.js';
 import { DevDriveSheet } from './DevDriveSheet.js';
 import { TeamEnvPickSheet } from './TeamEnvPickSheet.js';
 
@@ -257,6 +258,8 @@ export function NativeSheets() {
       return <SurfaceCheckAlert key={sheet.path} path={sheet.path} close={close} />;
     case 'step_failed':
       return <StepFailedAlert key={`${sheet.wsId}:${sheet.step}`} sheet={sheet} close={close} />;
+    case 'pick_agent':
+      return <PickAgentAlert key={`${sheet.place}:${sheet.missing}`} sheet={sheet} close={close} />;
     case 'share_copy':
       return <ShareCopyAlert sheet={sheet} close={close} />;
     case 'confirm':

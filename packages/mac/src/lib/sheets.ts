@@ -2,6 +2,8 @@ import { useSyncExternalStore } from 'react';
 import type { MenuKind } from '../../../../src/ui/menus.js';
 import type { Moment } from '../chat/schedule-model.js';
 import type { AskedWork } from './work-asked.js';
+import type { SocketClient } from '@beluga/ipc/socket-client.js';
+import type { MovedPick } from '../machines/moved-agent.js';
 
 /**
  * Sheets and alerts this window opens for things the shared actions ask in the message box (a
@@ -82,6 +84,8 @@ export type NativeSheet =
   | { readonly kind: 'checkin_pending'; readonly wsId: string; readonly into: string }
   /** A GitHub step couldn't reach GitHub: why, in plain words, and its fixes (see git-trouble.ts). */
   | { readonly kind: 'git_trouble'; readonly wsId: string; readonly trouble: import('../../../../src/shared/git-trouble.js').GitTrouble; readonly retry: import('./git-trouble.js').GitRetry }
+  /** A chat moves to `place`, which doesn't have its agent or model (`missing`): pick one of that computer's (`client`), and it goes. */
+  | { readonly kind: 'pick_agent'; readonly missing: string; readonly place: string; readonly client: SocketClient; readonly run: (pick: MovedPick) => void }
   /** A branch step didn't go (BLG-1428): what it said, and Fix with Your Agent (see lib/step-attempt.ts). */
   | { readonly kind: 'step_failed'; readonly wsId: string; readonly step: string; readonly label: string; readonly error: string; readonly reason?: string };
 

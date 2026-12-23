@@ -25,7 +25,7 @@ import { carriedAgent, fitOn, pickOnFactory, settleAgent } from './settle-agent.
  * answer, nothing moves and the message stays in the box with the no-answer words.
  *
  * Its agent goes along, never swapped for another by itself (moved-agent.ts): when the place picked
- * doesn't have it, the message waits until you pick one there.
+ * doesn't have it, the message waits and a dialog asks you to pick one there.
  */
 
 /** Where the pick goes: a computer's id, or `here` for This Mac. */
@@ -138,7 +138,12 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
         goesOn = pickOnFactory(runsWith, agent, factory, home);
       } else {
         const fit = agent ? { pick: agent } : fitOn(carried, to);
-        if ('missing' in fit) throw new Error(PICK_FIRST);
+        if ('missing' in fit) {
+          putBack(text);
+          put(key, { to: toOf(picked), phase: 'picked', ...kept });
+          openSheet({ kind: 'pick_agent', missing: fit.missing, place: t.place.name, client: to, run: (pick) => void run(picked, { ...kept, agent: pick }, text, putBack, commit) });
+          return;
+        }
         goesOn = fit.pick;
       }
       land = landing(home, { client: to, ...(t.machine ? { machine: t.machine.id } : {}) }, { id: ws.id, ...(machine ? { machine } : {}) });

@@ -6,6 +6,7 @@ import type { MachineView } from '@beluga/machines/machines.js';
 import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { Row } from '../layout/sidebar-parts.js';
+import { ProjectMarks, worksInWords } from '../layout/ProjectMarks.js';
 import side from '../layout/Sidebar.module.css';
 import { makeActions, useActions } from '../lib/actions.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
@@ -86,7 +87,7 @@ interface RemoteWorkRowProps {
   readonly inProject?: string | undefined;
   /** What it waits on, its worktrees counted in (remote-nesting.ts signalWith). */
   readonly signal: Signal;
-  /** The projects a chat works in, as chips after its name. */
+  /** The projects a chat works in, as icons after its name. */
   readonly worksIn?: readonly string[];
   readonly fold?: RemoteFold;
   /** The list's own buttons (the Inbox: Remind Me Later, Settle). */
@@ -136,17 +137,13 @@ export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = []
           worksIn.length ? (
             <span className={side.withChips}>
               <span className={cx(side.chipName, nameClass(signal))}>{t.item.name}</span>
-              {worksIn.map((name) => (
-                <span key={name} className={side.projectChip} data-works-in={name}>
-                  {name}
-                </span>
-              ))}
+              <ProjectMarks projects={worksIn.map((name) => ({ name }))} />
             </span>
           ) : (
             <span className={nameClass(signal)}>{t.item.name}</span>
           )
         }
-        detail={`${t.item.name}${said ? `: ${said}` : ''} · ${mark ? `${mark.owner === 'You' ? 'Yours' : `${mark.owner}’s`} on ${mark.factoryName}` : whereLine(t)}`}
+        detail={`${t.item.name}${said ? `: ${said}` : ''} · ${mark ? `${mark.owner === 'You' ? 'Yours' : `${mark.owner}’s`} on ${mark.factoryName}` : whereLine(t)}${worksInWords(worksIn)}`}
         trailing={
           <>
             {tools}
