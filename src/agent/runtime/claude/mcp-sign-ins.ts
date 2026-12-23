@@ -11,8 +11,10 @@ import path from 'node:path';
  * starts with none, so each server would ask you to sign in again there.
  *
  * Before a run on an added one, the MCP part of your first subscription's store (`mcpOAuth`, and
- * the clients registered for it, `mcpOAuthClientConfig`) is copied into the added one's: a server
- * it hasn't, or holds an older sign-in for. Nothing else in either store is read for anything or
+ * the clients registered for it, `mcpOAuthClientConfig`) is lent to the added one: a server it has
+ * no sign-in of its own for gets the access token while that lasts, never the refresh token. Many
+ * servers take a refresh token once: with it in two stores, the first to refresh left the other a
+ * dead one (invalid_grant). Nothing else in either store is read for anything or
  * changed: the account logins stay where they are. Your first subscription's store is only read,
  * never written. The added one's is written as Claude Code writes it, under the same lock.
  * Windows isn't covered: Claude Code may keep its store in the Credential Manager there.
@@ -44,28 +46,33 @@ const LOCK_TRIES = 10;
 
 type Entry = Readonly<Record<string, unknown>>;
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
-const hasTokens = (e: unknown): e is Entry => isRecord(e) && (typeof e.accessToken === 'string' || typeof e.refreshToken === 'string');
-const expiry = (e: Entry): number => (typeof e.expiresAt === 'number' ? e.expiresAt : 0);
+/** Claude Code empties a token it gives up on, so '' is none. */
+const hasToken = (e: unknown, name: 'accessToken' | 'refreshToken'): e is Entry => isRecord(e) && typeof e[name] === 'string' && e[name] !== '';
+/** When its access token ends (ms); one that doesn't say never does. */
+const expiry = (e: Entry): number => (typeof e.expiresAt === 'number' ? e.expiresAt : Infinity);
 
 /**
- * The added subscription's store with your first one's MCP sign-ins in it: each server it has none
- * for, or an older one (a sign-in it refreshed itself is newer, and stays). The same object when
- * nothing changes.
+ * The added subscription's store with your first one's MCP sign-ins lent to it: each server it has
+ * none for, or an older lent one. A sign-in made there (it has a refresh token) stays. The same
+ * object when nothing changes. `now`: in ms, as `expiresAt` is.
  */
-export function withMainMcp(sub: StoreDoc, main: StoreDoc): StoreDoc {
+export function withMainMcp(sub: StoreDoc, main: StoreDoc, now: number): StoreDoc {
   const mainTokens = isRecord(main[TOKENS]) ? main[TOKENS] : {};
   const subTokens = isRecord(sub[TOKENS]) ? sub[TOKENS] : {};
-  const newer = Object.entries(mainTokens).filter(([key, m]) => {
+  const lent = Object.entries(mainTokens).flatMap(([key, m]) => {
     const s = subTokens[key];
-    return hasTokens(m) && (!hasTokens(s) || expiry(m) > expiry(s));
+    if (!hasToken(m, 'accessToken') || expiry(m) <= now || hasToken(s, 'refreshToken')) return [];
+    if (hasToken(s, 'accessToken') && expiry(m) <= expiry(s)) return [];
+    const { refreshToken: _, ...access } = m;
+    return [[key, access] as const];
   });
   const mainClients = isRecord(main[CLIENTS]) ? main[CLIENTS] : {};
   const subClients = isRecord(sub[CLIENTS]) ? sub[CLIENTS] : {};
   const clients = Object.entries(mainClients).filter(([key, c]) => isRecord(c) && !(key in subClients));
-  if (!newer.length && !clients.length) return sub;
+  if (!lent.length && !clients.length) return sub;
   return {
     ...sub,
-    ...(newer.length ? { [TOKENS]: { ...subTokens, ...Object.fromEntries(newer) } } : {}),
+    ...(lent.length ? { [TOKENS]: { ...subTokens, ...Object.fromEntries(lent) } } : {}),
     ...(clients.length ? { [CLIENTS]: { ...subClients, ...Object.fromEntries(clients) } } : {}),
   };
 }
@@ -162,6 +169,8 @@ export interface ShareOptions {
   /** Your first subscription's config folder (default: CLAUDE_CONFIG_DIR, else ~/.claude). */
   readonly mainDir?: string;
   readonly sleep?: (ms: number) => Promise<void>;
+  /** The clock (tests). */
+  readonly now?: () => number;
 }
 
 /** Your first subscription's store, read only; undefined where it isn't covered. */
@@ -181,7 +190,7 @@ export function addedStore(dir: string, opts: ShareOptions = {}): SignInStore | 
   return platform === 'win32' ? undefined : fileStore(path.join(dir, FILE), true);
 }
 
-/** What happened: copied, nothing to copy, or not done (no store, one not signed in, or one that couldn't be read). */
+/** What happened: copied (lent), nothing to copy, or not done (no store, one not signed in, or one that couldn't be read). */
 export type Shared = 'copied' | 'same' | 'skipped';
 
 /** Your first subscription's MCP sign-ins into the added one in `dir` (see above). */
@@ -195,7 +204,7 @@ export async function shareMcpSignIns(dir: string, opts: ShareOptions = {}): Pro
     const sub = await to.read();
     // Not signed in there yet: its store is made by its own sign-in, never here.
     if (!sub) return 'skipped';
-    const merged = withMainMcp(sub, main);
+    const merged = withMainMcp(sub, main, (opts.now ?? Date.now)());
     if (merged === sub) return 'same';
     return (await to.write!(merged)) ? 'copied' : 'skipped';
   });

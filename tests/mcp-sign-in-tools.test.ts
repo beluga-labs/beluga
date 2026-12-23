@@ -16,6 +16,7 @@ const ROWS: McpServerRow[] = [
   { name: 'plugin:vercel:vercel', label: 'vercel', from: 'plugin', where: 'vercel', status: 'needs-auth', canSignIn: true },
   { name: 'claude.ai Gmail', label: 'Gmail', from: 'claude.ai', status: 'needs-auth', canSignIn: false },
   { name: 'linear', label: 'linear', from: 'user', status: 'connected', canSignIn: false },
+  { name: 'granola', label: 'granola', from: 'user', status: 'connected', canSignIn: true },
   { name: 'broken', label: 'broken', from: 'user', status: 'failed', error: 'timed out', canSignIn: false },
 ];
 
@@ -53,6 +54,16 @@ describe('mcp_sign_in', () => {
     expect(await answer).toEqual({ ok: true, text: expect.stringContaining('Signed in to figma') });
     expect(opened).toEqual([PAGE]);
     expect(started).toEqual([{ projects: ['/p/a', '/p/b'], name: 'figma' }]);
+  });
+
+  it('starts a sign-in for a server that is connected without tools, and says so in the list', async () => {
+    const { agent, started, finish } = backend();
+    const t = tools(agent, [], 1_000);
+    expect(await t.servers()).toContain('granola: connected, but no tools loaded: it may need sign-in (mcp_sign_in)');
+    const answer = t.signIn('granola');
+    setTimeout(() => finish('granola'), 5);
+    expect(await answer).toEqual({ ok: true, text: expect.stringContaining('Signed in to granola') });
+    expect(started.map((s) => s.name)).toEqual(['granola']);
   });
 
   it('finds a server by the name shown (its label) too', async () => {

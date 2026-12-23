@@ -94,6 +94,41 @@ describe('McpConnect', () => {
     expect(await mcp.signedIn('figma')).toBeUndefined();
   });
 
+  // Granola answers `initialize` without a token and refuses only tools/list: Claude Code calls it connected, with no tools and no error.
+  it('offers a sign-in to a web server that connected but listed no tools', async () => {
+    const h = home();
+    const f = fake([[http('figma', 'connected', { tools: [] }), { name: 'local', status: 'connected', config: { type: 'stdio', command: 'x' }, tools: [] }]]);
+    const rows = await new McpConnect(f.open, { ...quick, toolsMs: 5, env: {}, home: h.home }).list(['/room']);
+    expect(rows.map((r) => [r.name, r.status, r.canSignIn])).toEqual([['figma', 'connected', true], ['local', 'connected', false]]);
+  });
+
+  it('gives a server that just connected the time to list its tools', async () => {
+    const h = home();
+    const f = fake([[http('figma', 'connected', { tools: [] })], [http('figma', 'connected', { tools: [{ name: 'get' }] })]]);
+    const rows = await new McpConnect(f.open, { ...quick, env: {}, home: h.home }).list(['/room']);
+    expect(rows).toEqual([{ name: 'figma', label: 'figma', from: 'user', status: 'connected', canSignIn: false }]);
+  });
+
+  it('waits for the tools when the server was connected without them before the sign-in', async () => {
+    const h = home();
+    const bare = [http('figma', 'connected', { tools: [] })];
+    const f = fake([bare, bare, [http('figma', 'connected', { tools: [{ name: 'get' }] })]], 'https://figma.com/oauth');
+    const mcp = new McpConnect(f.open, { ...quick, env: {}, home: h.home });
+    await mcp.signIn(['/room'], 'figma');
+    expect(await mcp.signedIn('figma')).toBe(true);
+    const never = new McpConnect(fake([bare], 'https://figma.com/oauth').open, { ...quick, signInMs: 20, env: {}, home: h.home });
+    await never.signIn(['/room'], 'figma');
+    expect(await never.signedIn('figma')).toBe(false);
+  });
+
+  it('a server with no tools at all is signed in once it connects', async () => {
+    const h = home();
+    const f = fake([[http('figma', 'needs-auth')], [http('figma', 'connected', { tools: [] })]], 'https://figma.com/oauth');
+    const mcp = new McpConnect(f.open, { ...quick, env: {}, home: h.home });
+    await mcp.signIn(['/room'], 'figma');
+    expect(await mcp.signedIn('figma')).toBe(true);
+  });
+
   it('gives up after a while when you never come back from the browser', async () => {
     const h = home();
     const f = fake([[http('figma', 'needs-auth')]], 'https://figma.com/oauth');
