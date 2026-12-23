@@ -152,7 +152,7 @@ export const MACHINE_API = {
   // In the app: a local copy of a file of computer `id` (its whole path there), fetched when it's not kept or changed there (BLG-1417) → { path, offline? };
   // `maxBytes`: not fetched when bigger → { big } (its size), to ask first or leave it. `show`: a slow one shows in the file transfers, with its progress and Cancel. Offline with nothing kept: fails saying so. Never a secret.
   'machines.download.copy': { args: z.tuple([deviceId, z.string().min(1).max(4096), z.object({ maxBytes: z.number().int().min(1).optional(), show: z.boolean().optional() }).strict().optional()]) },
-  // In the app: the kept preview of a picture of computer `id` (its whole path there), fetched small from there when it's not kept or changed (BLG-1424) → { path, offline? }.
+  // In the app: the kept preview of a picture of computer `id` (its whole path there), fetched small from there when it's not kept or changed (BLG-1424) → { path, offline?, w?, h? } (the picture's own size).
   // The whole picture does not move for it (machines.download.copy does that, when it's opened). Offline with nothing kept: fails saying so. Never a secret.
   'machines.download.preview': { args: z.tuple([deviceId, z.string().min(1).max(4096)]) },
   // In the app: the editor that opens a computer's folders over Remote-SSH → 'vscode' or 'cursor'.

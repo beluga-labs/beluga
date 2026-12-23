@@ -3,6 +3,7 @@ import { slugify } from '../agent/namer.js';
 import type { TaskPlace, TaskPlaces } from '../core/board/task-places.js';
 import { needPlace } from '../core/board/task-places.js';
 import type { WorktreeCheck } from '../core/worktree-move.js';
+import { bringLater } from '../factory/artifact-pieces.js';
 import { saveArtifacts } from '../factory/artifacts.js';
 import type { RunThereResult } from '../factory/run-there.js';
 import { olderThere, projectSent, runThereWords } from '../factory/run-there-here.js';
@@ -72,7 +73,7 @@ async function onComputerOnce(d: RunOnPlaceDeps, remote: MoveCaller, place: Task
   const packed = (await d.local.call('workspaces.movePack', wsId, { to: place.name, snapshot: true, noPush: true })) as { token: string; chunks: number };
   await sendOver(d.local, remote, 'workspaces', packed, () => undefined, place.name);
   const ask = { token: packed.token, project: projectSent(check), from: d.hereName(), command, ...(o.keep ? { keep: true } : {}), ...(o.timeoutSec ? { timeoutSec: o.timeoutSec } : {}), ...(o.artifacts?.length ? { artifacts: o.artifacts } : {}) };
-  return (await remote.call('machines.runThere', ask)) as RunThereResult;
+  return bringLater(remote, (await remote.call('machines.runThere', ask)) as RunThereResult);
 }
 
 export async function runOnPlace(d: RunOnPlaceDeps, want: string, wsId: string, command: string, o: RunOnPlaceOpts = {}): Promise<RanOnPlace> {

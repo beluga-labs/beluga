@@ -67,6 +67,7 @@ function setup() {
       },
       pathOf: (id) => live.get(id),
       take: (token) => transfers.take(token),
+      hold: (pkg) => transfers.send(pkg),
       exec: (cwd, _c, _t, signal) => place.exec(cwd, signal),
       stopLeft: async () => undefined,
       taken: (id) => place.taken.has(id),

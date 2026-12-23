@@ -4,6 +4,7 @@ import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Session } from '../core/session.js';
+import { fittingAnswer } from '../ipc/link-limits.js';
 import { type Cap, type DaemonFrame, IPC_VERSION, encodeFrame, parseClientFrame } from '../ipc/protocol.js';
 import type { PtyProcess, TerminalManager } from '../terminal/index.js';
 import { FlowGate } from '../terminal/flow.js';
@@ -115,6 +116,11 @@ export class DaemonServer {
       if (this.lastFrame === frame) this.lastFrame = undefined;
     });
     return text;
+  }
+
+  /** An answer over a link to another computer: one too big for it would close the link, so only this call fails. */
+  private fitting(client: ConnectedClient, answer: DaemonFrame): DaemonFrame {
+    return client.kind === 'machine' ? fittingAnswer(answer, this.encoded(answer), this.fed.has(client.id)) : answer;
   }
 
   private get session(): Session {
@@ -405,7 +411,7 @@ export class DaemonServer {
           return this.session.attend(me.id, { ...frame.attention, front: frame.attention.front ?? frame.attention.visible.length > 0 });
         case 'call':
           this.clients.touch(me.id);
-          return void this.call(me, frame.id, frame.method, frame.args).then(send);
+          return void this.call(me, frame.id, frame.method, frame.args).then((answer) => send(this.fitting(me, answer)));
         case 'cap_result': {
           const pending = this.capCalls.get(frame.id);
           if (!pending || pending.client !== me.id) return;

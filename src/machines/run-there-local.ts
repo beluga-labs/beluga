@@ -27,6 +27,12 @@ export function shortLivedHere(session: Session, home = belugaHome()): ShortLive
   return list;
 }
 
+/** Artifacts a run here made, kept until the computer that asked has fetched them (workspaces.moveChunk). */
+export function holdArtifacts(session: Session, pkg: unknown): { readonly token: string; readonly chunks: number } {
+  if (!session.workspaces) throw new Error('This computer has no worktrees');
+  return worktreeMover(session.store, session.workspaces).sendPackage(pkg, 'What the run made');
+}
+
 export function localRunThereDeps(session: Session): RunThereDeps {
   const store = session.store;
   return {
@@ -38,6 +44,7 @@ export function localRunThereDeps(session: Session): RunThereDeps {
       if (!(await session.workspaces?.remove(id, { quiet: true }))) throw new Error('not removed yet');
     },
     shortLived: shortLivedHere(session),
+    hold: (pkg) => holdArtifacts(session, pkg),
     markKept: (id, why) => session.workspaces?.manager.markKept(id, why),
   };
 }

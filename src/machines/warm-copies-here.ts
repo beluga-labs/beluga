@@ -15,6 +15,7 @@ import type { Workspace } from '../workspaces/types.js';
 import { localCaller } from './continue-on-agent.js';
 import { readyThere } from './continue-there.js';
 import { COPY_MAX_SECONDS, execHere } from './exec.js';
+import { holdArtifacts } from './run-there-local.js';
 
 /**
  * This computer's (or factory's) warm copies (factory/warm-copies.ts), with the daemon's worktrees.
@@ -69,6 +70,7 @@ export function warmCopiesOf(session: Session, opts: { readonly home?: string; r
       const ws = session.workspaces?.manager.find(id);
       return ws && !ws.archived ? ws.path : undefined;
     },
+    hold: (pkg) => holdArtifacts(session, pkg),
     take: (token) => worktreeMover(store, ctl()).takePackage(token),
     exec: (cwd, command, timeoutSec, signal) => execHere({ command, cwd, ...(timeoutSec ? { timeoutSec } : {}) }, { store, maxSeconds: COPY_MAX_SECONDS, signal }),
     stopLeft: (dir) => within<unknown>(closeLeftovers(dir), CLOSE_LEFTOVERS_MS, () => undefined),

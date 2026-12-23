@@ -32,6 +32,7 @@ function there(exec: (cwd: string) => Promise<ShellReply> = async () => ({ ok: t
     exec: (cwd) => exec(cwd),
     remove: async (id) => void removed.push(id),
     shortLived: new ShortLived(path.join(tmp('list'), 'run.json')),
+    hold: () => ({ token: '', chunks: 0 }),
   };
   return { deps, removed };
 }
