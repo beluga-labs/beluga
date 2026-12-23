@@ -1,3 +1,5 @@
+import { AnimatePresence, motion } from 'motion/react';
+import { useStill } from '../lib/use-still.js';
 import { noteTyped } from '../lib/note-typed.js';
 import { joinOnPaste } from '../factory/join/join-sheet.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -309,6 +311,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   // A plan or a question waiting above the box: what you type answers it (the turn is waiting on you, not working).
   const answering = state.answering;
   // During a turn, the preference selects the main action. The secondary action uses the other choice.
+  const still = useStill();
   const queueing = compose.busy && !answering && (compose.typing || !buffer.trim());
   // Plan First and agents that can't steer queue with either key (a plan message would stop the turn).
   const steerBlock = useSteerBlock(channel);
@@ -1219,9 +1222,10 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
           )}
         </div>
       </div>
-      {/* Keys are shown only when they change what Return does (Mac apps don't keep a legend up). */}
+      {/* Keys are shown only when they change what Return does (Mac apps don't keep a legend up). They fade in the box's own bottom margin, so the box never moves for them. */}
+      <AnimatePresence initial={false}>
       {(queueing && !aside && !sched.on) || draftProject ? (
-      <div className={s.legend}>
+      <motion.div className={s.legend} initial={{ opacity: 0 }} animate={{ opacity: 0.85 }} exit={{ opacity: 0 }} transition={{ duration: still ? 0 : 0.2, ease: 'easeOut' }}>
         {queueing ? (
           <>
             <Kbd>{sendKeys}</Kbd> {mainAction} ·{canSteer && shortcutKeys('composer-steer') ? (
@@ -1255,8 +1259,9 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
             <Kbd>{sendKeys}</Kbd> create the worktree · <Kbd>esc</Kbd> cancel
           </>
         )}
-      </div>
+      </motion.div>
       ) : null}
+      </AnimatePresence>
     </div>
   );
 }

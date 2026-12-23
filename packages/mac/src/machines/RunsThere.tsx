@@ -1,4 +1,4 @@
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useSyncExternalStore } from 'react';
 import { channelOf } from '@beluga/core/store.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
@@ -8,6 +8,7 @@ import { Button } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { type UiStore, toast, useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
+import { useStill } from '../lib/use-still.js';
 import { openSheet } from '../lib/sheets.js';
 import type { FactoryView } from '@beluga/shared/factory.js';
 import { useFactories } from '../factory/join/factories.js';
@@ -56,7 +57,7 @@ export function RunsThereStrip() {
   const machines = useMachines(home);
   const moves = useMoves();
   const actions = useActions();
-  const still = useReducedMotion() || document.documentElement.dataset.motion === 'reduce';
+  const still = useStill();
   const machine = machines.find((m) => m.id === machineId);
   const key = machine && ws ? moveKey(machine.id, ws.id) : '';
   const move = key ? moves[key] : undefined;
