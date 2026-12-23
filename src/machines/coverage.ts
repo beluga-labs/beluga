@@ -420,6 +420,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'slack.pause': 'drive',
   'slack.channels': 'drive',
   'slack.setReplies': 'drive',
+  'slack.endSummary': 'drive',
   'slack.setRunMentionsOn': 'drive',
   // Factories (BLG-1521): driven like friends and invitations, as if you sat at that computer.
   'factory.list': 'drive',

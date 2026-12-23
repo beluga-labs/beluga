@@ -395,6 +395,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'slack.pause': 'admin',
   'slack.channels': 'admin',
   'slack.setReplies': 'admin',
+  'slack.endSummary': 'admin',
   'slack.setRunMentionsOn': 'refuse',
   // ---- factory
   'factory.list': 'all',

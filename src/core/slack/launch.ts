@@ -10,7 +10,9 @@ import type { Session } from '../session.js';
 import { type Action, type LogItem, type Store, busyChannels, workEnded } from '../store.js';
 import type { Workspace } from '../../workspaces/types.js';
 import { familyIds } from '../threads/family.js';
-import { parentIdOf } from '../threads/holder.js';
+import { type EndingDeps, type Leaving, SlackEndings } from './endings.js';
+import { type SlackEndKind, slackEndsOf, slackPlace, slackRootOf } from './offers.js';
+import type { EndSummaries } from '../workspace-controller.js';
 import type { SlackMsg } from './reactions.js';
 import type { AgentEventKind } from '../../protocol.js';
 import { chatLink } from '../../shared/chat-ref.js';
@@ -49,6 +51,10 @@ export function needSlack(session: object): SlackService {
   if (!s) throw new Error('Slack lives in the Beluga desktop app (its daemon)');
   return s;
 }
+
+const allEndings = new WeakMap<object, SlackEndings>();
+/** The summaries Slack threads get when their chats end. */
+export const endingsOf = (session: object): SlackEndings | undefined => allEndings.get(session);
 
 export function launchSlack(host: { readonly session: Session; readonly store: Store; readonly demo: boolean }): () => void {
   const { session, store } = host;
@@ -115,7 +121,8 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     maxImageBytes: MAX_ATTACHMENT_BYTES,
     follow: (chat, text, msg, ask) => {
       const ws = session.workspaces?.manager.find(chat.replace(/^ws:/, ''));
-      if (!ws || ws.archived) return false;
+      // One on its way out, its summary being written, takes nothing more: the mention starts a chat of its own.
+      if (!ws || ws.archived || session.workspaces?.isLeaving(ws.id)) return false;
       // On a factory: only work this member may write in. Else their mention starts a chat of their own.
       const asker = factory ? currentAsker() : undefined;
       if (factory && !(asker?.kind === 'member' && memberPolicyOf(session)?.mayPostIn?.(asker.id, ws.id))) return false;
@@ -154,16 +161,22 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     service.networkUp();
   });
 
+  const endings = new SlackEndings(endingDeps(session, store, service, linkOf, host.demo));
   const offReports = reportBack(store, service, turns, {
     selfId: () => session.selfId,
     linkOf,
-    ask: (title, detail, channel) => session.host.ask('request', title, detail, undefined, channel ?? 'room', { once: true, words: { yes: 'Send', no: 'No' } }),
-    summarize: (content) => session.slackSummary(content),
-    factory: factory !== undefined,
+    endings,
   });
   all.set(session, service);
+  allEndings.set(session, endings);
+  // Nobody at a factory can answer for a member, so nothing is asked there.
+  const offEndings = factory ? undefined : session.workspaces?.setEndSummaries(endSummaries(session, service, endings));
   service.start();
+  const offResume = whenProjectsLoaded(store, () => endings.resume((leaving) => leaveAgain(session, leaving)));
   return () => {
+    offResume();
+    offEndings?.();
+    allEndings.delete(session);
     offReports();
     unwatch();
     if (mesh) {
@@ -206,37 +219,99 @@ function pickHere(session: Session, self: string, project?: string): string {
 const ENDS: Readonly<Partial<Record<AgentEventKind, 'done' | 'failed'>>> = { done: 'done', error: 'failed', denied: 'failed' };
 /** Run events that mean Claude is at work again (after an approval or an answer). */
 const AT_WORK: ReadonlySet<AgentEventKind> = new Set(['started', 'text', 'tool', 'progress']);
-/** How far up a thread tree the chat Slack started is looked for. */
-const MAX_DEPTH = 8;
+/** Every workspace on disk, also one on its way out: the store's lists let that one go at once. */
+const everyWorkspace = (session: Session): Workspace[] => session.workspaces?.manager.list.flatMap((p) => p.workspaces) ?? [];
+
+/** What the summaries at a chat's end read and do in the daemon. */
+function endingDeps(session: Session, store: Store, service: SlackService, linkOf: (chat: string) => string | undefined, demo: boolean): EndingDeps {
+  const nameOf = (chat: string): string => everyWorkspace(session).find((w) => `ws:${w.id}` === chat)?.name ?? 'this chat';
+  return {
+    file: demo ? null : path.join(belugaHome(), 'slack-endings.json'),
+    offered: (chat) => service.endOffered(chat),
+    agreed: (chat) => service.endAgreed(chat),
+    settle: (chat, answer) => service.setEnd(chat, answer),
+    threadOf: (chat) => service.threadOf(chat),
+    read: (chat) => familyTranscript(session, store, chat),
+    write: async (job) => {
+      const written = await session.slackSummary(`${job.lead}\n\n${job.content}`).catch(() => undefined);
+      return toMrkdwn(safeAnswer(written ?? '') || job.lead);
+    },
+    post: (job) => {
+      const link = job.leaving?.how === 'delete' ? undefined : linkOf(job.chat);
+      return service.postEnd(job.where, `${job.text}${link ? `\n<${link}|Open in Beluga>` : ''}`, job.id);
+    },
+    inThread: (job) => service.hasEnd(job.where, job.id, job.sentAt),
+    ask: async (chat, what, channel, signal) => {
+      const to = slackPlace(everyWorkspace(session), chat);
+      const detail = what === 'merge' ? 'Beluga reads the chat, writes a short summary and posts it in the thread.' : `Beluga reads the chat, writes a short summary and posts it in the thread. Then it ${what}s the chat. Skip ${what}s it now.`;
+      return (await session.host.ask('request', `Send a summary of “${nameOf(chat)}” to ${to}?`, detail, undefined, channel, { once: true, signal, words: { yes: 'Send', no: 'Skip' } })) !== 'no';
+    },
+    failed: (job, why) => {
+      const stays = job.leaving && everyWorkspace(session).some((w) => w.id === job.leaving!.id);
+      const text = `The summary didn’t reach ${slackPlace(everyWorkspace(session), job.chat)}: ${why.replace(/\.$/, '')}.${stays ? ` So the chat wasn’t ${job.leaving!.how}d: ${job.leaving!.how} it again to try once more, or without a summary.` : ''}`;
+      const here = everyWorkspace(session).some((w) => `ws:${w.id}` === job.chat);
+      if (here) {
+        session.workspaces?.ensureLoaded(job.chat.slice(3));
+        store.dispatch({ type: 'system', level: 'warn', channel: job.chat, text });
+      }
+      session.notifier.notify({ kind: 'problems', title: 'A Slack summary wasn’t sent', body: text, ...(here ? { channel: job.chat } : {}) });
+    },
+  };
+}
+
+/** The controller's questions about a workspace, as the Slack chats that end with it. */
+function endSummaries(session: Session, service: SlackService, endings: SlackEndings): EndSummaries {
+  const threaded = (chat: string): boolean => service.threadOf(chat) !== undefined;
+  const going = (id: string): string[] => slackEndsOf(everyWorkspace(session), [id], 'archive', threaded);
+  return {
+    ask: (id, what, channel) => endings.ask(slackEndsOf(everyWorkspace(session), [id], what, threaded), what, channel ?? `ws:${id}`),
+    waiting: (id) => endings.waiting(going(id)),
+    beforeLeaving: (leaving) => endings.beforeLeaving(going(leaving.id), leaving),
+    left: (ids, went) => endings.left(ids.map((id) => `ws:${id}`), went),
+    notDone: (id, what) => endings.notDone(slackEndsOf(everyWorkspace(session), [id], what, threaded)),
+  };
+}
+
+/** After a restart: archive or delete a chat again whose summary was under way. Undefined: it is gone already. */
+function leaveAgain(session: Session, { id, how, told }: Leaving): Promise<unknown> | undefined {
+  const ctl = session.workspaces;
+  const ws = ctl?.manager.find(id);
+  if (!ctl || !ws || (how === 'archive' && ws.archived)) return undefined;
+  return how === 'archive' ? ctl.archive(id, false, { quiet: true }) : ctl.remove(id, { quiet: true, told });
+}
+
+/** Run `then` once, when the projects are in. → stop. */
+function whenProjectsLoaded(store: Store, then: () => void): () => void {
+  if (store.getState().projectsLoaded) return then(), () => undefined;
+  const off = store.subscribe(() => {
+    if (!store.getState().projectsLoaded) return;
+    off();
+    then();
+  });
+  return off;
+}
+
+/** A chat's work with its threads', oldest first: from the log, and from disk for what isn't open now. */
+function familyTranscript(session: Session, store: Store, chat: string): string {
+  const id = chat.slice(3);
+  const ids = [id, ...familyIds(everyWorkspace(session), id)];
+  const channels = new Set(ids.map((x) => `ws:${x}`));
+  const live = store.getState().log.filter((l) => channels.has(l.channel));
+  const known = new Set(live.map((l) => l.id));
+  const saved = ids.flatMap((x) => session.workspaces?.savedHistory(x) ?? []).filter((l) => !known.has(l.id));
+  return chatTranscript([...saved, ...live].sort((a, b) => a.ts - b.ts), channels);
+}
 
 /** What reportBack needs from the daemon besides the store. */
 interface ReportDeps {
   readonly selfId: () => string;
   readonly linkOf: (chat: string) => string | undefined;
-  /** This Beluga is a factory: nobody at it can answer the summary asked for at a chat's end, so none is. */
-  readonly factory: boolean;
-  /** Ask the chat's owner in Beluga, with Send / No (a card where it ended, NeedsYou and the phone). No `channel`: wherever they are. */
-  readonly ask: (title: string, detail: string, channel?: string) => Promise<'yes' | 'no' | 'always'>;
-  /** The AI's summary of a chat's work for its thread (undefined: it couldn't). */
-  readonly summarize: (content: string) => Promise<string | undefined>;
+  /** The summaries at a chat's end: what was agreed to, and the card for what nobody was asked about. */
+  readonly endings: SlackEndings;
 }
 
 /** Every workspace here. */
 const allWorkspaces = (store: Store): Workspace[] => store.getState().projects.flatMap((p) => p.workspaces);
-
-/** The chat above `channel` that has a Slack thread (itself, the chat a worktree is in, or a thread's parent at any depth). */
-export function slackRootOf(all: readonly Workspace[], channel: string, hasThread: (chat: string) => boolean): string | undefined {
-  const byId = new Map(all.map((w) => [w.id, w]));
-  let at = channel;
-  for (let i = 0; i <= MAX_DEPTH && at.startsWith('ws:'); i++) {
-    if (hasThread(at)) return at;
-    const w = byId.get(at.slice(3));
-    const up = w ? (parentIdOf(w) ?? w.chat ?? (w.external ? undefined : w.inChat)) : undefined;
-    if (!up) return undefined;
-    at = `ws:${up}`;
-  }
-  return undefined;
-}
 
 /** Whether a thread or worktree under `chat` still works (its summary waits for them). */
 function familyBusy(store: Store, chat: string): boolean {
@@ -262,18 +337,13 @@ const SETTLE_MS = 20_000;
 /** A thread anyone in the channel reads never gets a key: an answer that holds one stays in Beluga. */
 const safeAnswer = (answer: string): string => (findKeys(answer).length === 0 && !/PRIVATE KEY-----/.test(answer) ? answer : '');
 
-/** How a piece of work ended, as the summary's first line says it. */
-const ENDED = { archived: 'The chat was archived.', deleted: 'The chat was deleted.' } as const;
-
 /**
  * A chat started from Slack keeps its thread quiet (docs/slack.md). One reaction on the ask moves
  * from working to needs you to done or failed. The first ask gets a short summary when its work is
  * done (after the threads it started). After that nothing goes on its own (a later mention that asks
- * for a reply in words still gets one): when the work ends (a merge anywhere in the chat's family, or
- * the chat archived or deleted) Beluga asks once, "Send a summary of this chat to Slack?". On Send,
- * the AI writes the summary in the background from a copy of the chat taken then, and the bot posts
- * it, whatever happens to the chat after. On a factory nobody here can decide for the member, so it
- * never asks at the end. → stop.
+ * for a reply in words still gets one). A summary at the end of the work is endings.ts: asked before a
+ * merge, an archive or a delete. A merge nobody could be asked about first (on GitHub, from the phone)
+ * is asked about here, in the chat it merged in, which is still there. → stop.
  */
 function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps: ReportDeps): () => void {
   const sent = new Set<string>();
@@ -282,47 +352,6 @@ function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps
     sent.add(key);
     if (sent.size > KEEP_SENT) sent.delete(sent.values().next().value!);
     return true;
-  };
-  /** Chats asked at their end already: archiving one after its merge asks nothing again. */
-  const endAsked = new Set<string>();
-  /** Each Slack chat's work, copied as its runs end: a deleted chat's log may be gone when it is asked. */
-  const copies = new Map<string, string>();
-  const familyChannels = (chat: string): Set<string> => new Set([chat, ...familyIds(allWorkspaces(store), chat.slice(3)).map((id) => `ws:${id}`)]);
-  const copyOf = (chat: string): string => {
-    const now = chatTranscript(store.getState().log, familyChannels(chat));
-    if (now) {
-      copies.delete(chat);
-      copies.set(chat, now);
-      if (copies.size > KEEP_SENT) copies.delete(copies.keys().next().value!);
-    }
-    return now || (copies.get(chat) ?? '');
-  };
-  /**
-   * The work ended: ask once whether its thread gets a summary. `channel`: where the card shows
-   * (where it merged); none for an archive or a delete (the chat is gone from view).
-   */
-  const askAtEnd = (chat: string, how: string, channel?: string): void => {
-    if (deps.factory || !service.replies(chat)) return;
-    const where = service.threadOf(chat);
-    if (!where) return;
-    endAsked.add(chat);
-    // Taken now: the chat may be deleted before, or after, Send.
-    const content = `${how}\n\n${copyOf(chat)}`;
-    const named = allWorkspaces(store).find((w) => `ws:${w.id}` === chat)?.fromSlack?.where;
-    // "#payments"; a direct message has no channel name to say.
-    const to = named?.startsWith('#') ? `Slack ${named}` : 'its Slack thread';
-    void deps
-      .ask(`Send a summary of this chat to ${to}?`, 'Beluga writes it after you click Send, and posts it in the thread.', channel)
-      .then((answer) => {
-        if (answer === 'no') return;
-        void (async () => {
-          const written = await deps.summarize(content).catch(() => undefined);
-          const text = safeAnswer(written ?? '') || how;
-          const live = allWorkspaces(store).some((w) => `ws:${w.id}` === chat);
-          const link = live ? deps.linkOf(chat) : undefined;
-          await service.postIn(where, `${toMrkdwn(text)}${link ? `\n<${link}|Open in Beluga>` : ''}`);
-        })();
-      });
   };
   const waitsForYou = (chat: string | undefined): void => {
     // Only while an ask from Slack is open: a turn you asked in Beluga waits in Beluga. The reaction says it; the thread hears nothing.
@@ -366,9 +395,6 @@ function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps
       }
       const log = store.getState().log;
       if (!workEnded(log, chat, action.requestId, action.text)) return;
-      // Keep a copy of the Slack chat's work as it goes.
-      const root = slackRootOf(allWorkspaces(store), chat, (c) => service.threadOf(c) !== undefined);
-      if (root) queueMicrotask(() => copyOf(root));
       const ask = service.threadOf(chat) ? turns.ended(chat, action.requestId) : undefined;
       if (!ask || !once(`run:${action.requestId}`)) return void queueMicrotask(() => settleWaiting(chat));
       const answer = end === 'done' ? answerOf(log, chat, action.requestId, action.text) : '';
@@ -383,39 +409,15 @@ function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps
     } else if (action.type === 'system' && action.channel && action.merged) {
       const chat = slackRootOf(allWorkspaces(store), action.channel, (c) => service.threadOf(c) !== undefined);
       if (!chat || !once(`merged:${action.channel}:${action.merged.number ?? action.merged.into}`)) return;
-      askAtEnd(chat, shipLine({ merged: action.merged }) ?? 'Merged.', action.channel);
+      const lead = shipLine({ merged: action.merged }) ?? 'Merged.';
+      const asked = deps.endings.ask([chat], 'merge', action.channel);
+      if (asked) void asked.then(() => deps.endings.merged(chat, lead));
+      else deps.endings.merged(chat, lead);
     }
-  });
-  // A Slack chat archived or deleted (not moved to another computer): its end, unless a merge asked already.
-  let live = liveSlackChats(store, service);
-  const offState = store.subscribe(() => {
-    const now = liveSlackChats(store, service);
-    if (now === live) return;
-    const all = new Map(allWorkspaces(store).map((w) => [`ws:${w.id}`, w]));
-    for (const chat of live.keys()) {
-      if (now.has(chat) || endAsked.has(chat)) continue;
-      const w = all.get(chat);
-      if (w?.continuedOn) continue;
-      askAtEnd(chat, w ? ENDED.archived : ENDED.deleted);
-    }
-    live = now;
   });
   return () => {
     offActions();
-    offState();
   };
-}
-
-/** The chats started from Slack that are here and not archived (the same map while nothing changed). */
-const liveCache = new WeakMap<object, Map<string, true>>();
-function liveSlackChats(store: Store, service: SlackService): Map<string, true> {
-  const projects = store.getState().projects;
-  const had = liveCache.get(projects);
-  if (had) return had;
-  const out = new Map<string, true>();
-  for (const w of projects.flatMap((p) => p.workspaces)) if (!w.archived && w.fromSlack && service.threadOf(`ws:${w.id}`)) out.set(`ws:${w.id}`, true);
-  liveCache.set(projects, out);
-  return out;
 }
 
 /** The factories you're a member of, for where a mention runs (where.ts). */

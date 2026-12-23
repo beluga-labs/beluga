@@ -128,8 +128,7 @@ const TRANSCRIPT_MAX = 16_000;
 
 /**
  * A copy of a chat's work, as a model reads it for the Slack summary: each turn's ask and answer,
- * oldest first, across the chat and its threads (`channels`). Taken when the work ends, so a chat
- * deleted after Send still gets its summary.
+ * oldest first, across the chat and its threads (`channels`). Read before the chat goes.
  */
 export function chatTranscript(log: readonly LogItem[], channels: ReadonlySet<string>): string {
   const parts: string[] = [];

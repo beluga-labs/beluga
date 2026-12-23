@@ -25,6 +25,7 @@ import { Field, FormSheet, Popup, TextArea, TextInput } from '../../components/F
 import { useActions } from '../../lib/actions.js';
 import { useApi, useApp, useBeluga, useMachine } from '../../lib/beluga.js';
 import { type NativeSheet, closeSheet, openSheet, useSheet } from '../../lib/sheets.js';
+import { useSlackOffer } from '../../lib/slack-offer.js';
 import { attemptStep } from '../../lib/step-attempt.js';
 import { RemoteWorktreeForm } from './RemoteWorktreeSheet.js';
 import { ContinueSheet } from './ContinueSheet.js';
@@ -271,6 +272,7 @@ const NO_CHATS: readonly string[] = [];
 /** "Are you sure?" for anything; about chats, with what goes with them. */
 function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'confirm' }>; close: () => void }) {
   const family = useFamilyNotice(sheet.family?.ids ?? NO_CHATS, sheet.family?.action ?? 'archive', sheet.family?.own ?? false);
+  const slack = useSlackOffer(sheet.slack?.ids ?? NO_CHATS, 'merge');
   return (
     <Alert
       title={sheet.title}
@@ -282,13 +284,20 @@ function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'c
         disabled: !family.checked,
         onClick: () => {
           close();
+          family.answer();
+          slack.answer();
           sheet.run(family.told);
         },
       }}
       {...(sheet.cancel !== undefined ? { cancel: sheet.cancel } : {})}
       onCancel={close}
     >
-      {family.box}
+      {family.box || slack.box ? (
+        <>
+          {family.box}
+          {slack.box}
+        </>
+      ) : null}
     </Alert>
   );
 }
