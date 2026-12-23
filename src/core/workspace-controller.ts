@@ -1323,6 +1323,7 @@ export class WorkspaceController {
       ...(also.length ? { alsoEdit: also } : {}),
       // Worktrees are disposable sandboxes, so edits there don't need approval; so is a task's own turn in the main folder (on its branch).
       autoEdit: at.kind === 'worktree' || ws.turnAt === 'holding',
+      ...(at === ws && !ws.askOnly && this.deps.manager.ownsFolder(ws) ? { ownFolder: true as const } : {}),
       ...(ws.turn && ws.turnAt === 'holding' ? { turn: { branch: ws.turn.branch } } : {}),
       // A project's main folder is questions only: work happens in worktrees (a chat's own, once it has one).
       ...(ws.askOnly && at === ws ? { askOnly: { project: this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path))?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true } : {}) } } : {}),
