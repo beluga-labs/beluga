@@ -1,7 +1,7 @@
 import type { Glyph } from '@beluga/shared/voice-glyphs.js';
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.js';
-import { Select } from '../components/Select.js';
+import { ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Tip, cx } from '../components/ui.js';
 import { inApp } from '../lib/boot.js';
 import { thisComputer } from '../lib/os-words.js';
@@ -65,23 +65,20 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
   );
 }
 
-/** Who writes it down now, and another one from here on. */
+/** Who writes it down now, and another one from here on: quiet, like the box's other pickers. */
 function WriterPick({ by }: { readonly by: VoiceWriter }) {
   const here = `On ${thisComputer()}`;
+  const item = (writer: VoiceWriter, hint: string) => ({ label: writerName(writer), hint, checked: by === writer, onSelect: () => changeWriter(writer) });
   return (
-    <Select<VoiceWriter>
-      className={s.writer}
-      size="small"
-      label="Who writes it down"
-      value={by}
-      onChange={changeWriter}
-      searchable={false}
-      options={[
-        ...(inApp() ? [{ value: 'claude' as const, label: 'Claude', description: 'The sound goes to Anthropic' }] : []),
-        { value: 'whisper-turbo', label: writerName('whisper-turbo'), description: `${here} · every language` },
-        { value: 'parakeet', label: writerName('parakeet'), description: `${here} · fastest, 25 European languages` },
-      ]}
-    />
+    <ActionsDropdown
+      align="end"
+      items={[...(inApp() ? [item('claude', 'The sound goes to Anthropic')] : []), item('whisper-turbo', `${here} · every language`), item('parakeet', `${here} · fastest, 25 European languages`)]}
+    >
+      <button type="button" className={s.writer} aria-label={`Who writes it down: ${writerName(by)}`} onMouseDown={(e) => e.preventDefault()}>
+        {writerName(by)}
+        <Icon name="chevronDown" size={9} />
+      </button>
+    </ActionsDropdown>
   );
 }
 
