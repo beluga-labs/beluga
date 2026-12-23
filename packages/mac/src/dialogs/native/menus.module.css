@@ -369,3 +369,8 @@ button.checkLink:hover {
   flex: none;
   margin-top: 1.5px;
 }
+
+/* The Slack summary's checkbox, apart from what the dialog lists after it. */
+.slackOffer {
+  margin-bottom: 12px;
+}

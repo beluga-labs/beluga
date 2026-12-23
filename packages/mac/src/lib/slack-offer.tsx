@@ -44,5 +44,5 @@ export function useSlackOffer(ids: readonly string[], what: SlackEndKind): Slack
 /** A merge button with no dialog of its own: ask first when the work came from Slack, else go on at once. */
 export function askSlackFirst(client: SocketClient, wsId: string, label: string, run: () => void): void {
   if (!offerOf(client.store.getState(), [wsId], 'merge').chats.length) return run();
-  openSheet({ kind: 'confirm', title: `${label}?`, message: 'This work was asked for in Slack.', confirm: label, slack: { ids: [wsId], what: 'merge' }, run });
+  openSheet({ kind: 'confirm', icon: 'merge', title: `${label}?`, message: 'This work was asked for in Slack.', confirm: label, slack: { ids: [wsId], what: 'merge' }, run });
 }

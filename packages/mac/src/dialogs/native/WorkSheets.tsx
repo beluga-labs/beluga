@@ -277,7 +277,8 @@ function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'c
     <Alert
       title={sheet.title}
       message={sheet.message}
-      tone={sheet.destructive ? 'danger' : 'caution'}
+      {...(sheet.icon ? { icon: sheet.icon } : {})}
+      tone={sheet.destructive ? 'danger' : sheet.icon ? 'info' : 'caution'}
       confirm={{
         label: family.loses ? `${sheet.confirm} Anyway` : sheet.confirm,
         destructive: sheet.destructive ?? false,

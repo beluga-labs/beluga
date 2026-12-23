@@ -46,7 +46,7 @@ export function useFamilyNotice(picked: string | readonly string[], action: 'arc
   const box = slack.box ? (
     <>
       {notice.box}
-      {slack.box}
+      <div className={s.slackOffer}>{slack.box}</div>
     </>
   ) : (
     notice.box

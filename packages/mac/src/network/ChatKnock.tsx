@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { chatKnockSees, chatKnockWords } from '@beluga/core/friend-share-store.js';
 import { ActionsDropdown } from '../components/SpecMenu.js';
-import { Avatar, Button, IconButton } from '../components/ui.js';
+import { Avatar, Button, IconButton, cx } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { sayFailed } from '../lib/step-attempt.js';
@@ -18,7 +18,7 @@ export function ChatKnockCard({ id, children }: { id: string; children: ReactNod
   if (!k) return <>{children}</>;
   const answer = (how: 'view' | 'contribute' | 'decline') => () => void api.chats.answerKnock(k.id, how).catch((err: unknown) => sayFailed('That didn’t go through', err));
   return (
-    <section className={s.offer} aria-label={chatKnockWords(k)}>
+    <section className={cx(s.offer, s.offerInChat)} aria-label={chatKnockWords(k)}>
       <Avatar name={k.name} id={k.peerId} size={26} />
       <div className={s.offerText}>
         <span className={s.offerTitle}>{chatKnockWords(k)}</span>
