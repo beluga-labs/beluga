@@ -106,7 +106,6 @@ function transportFor(server: McpServer, opts: McpLinkOptions): StdioTransport |
     const cwd = reach.cwd ?? opts.home;
     return new StdioTransport({ command: reach.command, args: reach.args, cwd, env: processEnv(reach, opts.vars(cwd)) });
   }
-  if (reach.kind === 'connector') throw new ServerError('failed', `Only Claude Code can reach ${server.label}.`);
   if (reach.kind === 'unsupported') throw new ServerError('failed', reach.why);
   if (!URL.canParse(reach.url)) throw new ServerError('failed', 'Its address isn’t a web address. Check it in your agent’s settings.');
   const how = { requestInit: { headers: { ...reach.headers } }, fetch: opts.fetchFor?.(server) ?? carefulFetch({ own: Object.keys(reach.headers) }) };

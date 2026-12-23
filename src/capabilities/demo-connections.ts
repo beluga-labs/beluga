@@ -16,21 +16,19 @@ export const DEMO_SERVERS: readonly McpServer[] = [
   of('codex', 'linear', web('linear'), { except: ['delete_issue'] }),
   of('codex', 'github', local('github')),
   of('claude', 'sentry', local('sentry')),
-  of('claude', 'claude.ai Gmail', { kind: 'connector' }, { label: 'Gmail', from: 'claude.ai' }),
 ];
 
 const TOOLS: Readonly<Record<string, readonly string[]>> = {
   context7: ['query-docs', 'resolve-library-id'],
   linear: ['list_issues', 'get_issue', 'save_issue', 'delete_issue'],
   github: ['search_code', 'create_issue', 'list_pull_requests'],
-  Gmail: ['search_threads', 'get_thread', 'create_draft'],
 };
 
 /** Opens the made-up ones here, and leaves the others to `real`. */
 export function demoLinks(real: OpenLink): OpenLink {
   return async (server, events, signal) => {
     const { reach } = server;
-    const made = reach.kind === 'connector' || (reach.kind === 'stdio' && reach.command.startsWith('demo-')) || ((reach.kind === 'http' || reach.kind === 'sse') && reach.url.startsWith(NOWHERE));
+    const made = (reach.kind === 'stdio' && reach.command.startsWith('demo-')) || ((reach.kind === 'http' || reach.kind === 'sse') && reach.url.startsWith(NOWHERE));
     if (!made) return real(server, events, signal);
     const tools = TOOLS[server.label];
     if (!tools) throw new ServerError('failed', 'Its program wasn’t found on this computer.');

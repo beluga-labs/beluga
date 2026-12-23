@@ -647,7 +647,6 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'stats.leaderboard': { refused: STATS },
   'stats.note': { refused: STATS },
   'stats.saveImage': { refused: SAVE_PANEL },
-  'capabilities.report': { refused: STATS },
   'capabilities.connections': { refused: CONNECTIONS },
   'capabilities.signIn': { refused: SIGN_IN },
   'capabilities.cancelSignIn': { refused: SIGN_IN },

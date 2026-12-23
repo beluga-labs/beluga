@@ -1,4 +1,4 @@
-import { capabilityReportOf, ownConnectionsOf } from '../capabilities/launch.js';
+import { ownConnectionsOf } from '../capabilities/launch.js';
 import type { Session } from '../core/session.js';
 import type { Args, Method } from './api.js';
 
@@ -8,7 +8,6 @@ type CapabilitiesMethod = Extract<Method, `capabilities.${string}`>;
 type CapabilitiesHandlers = { readonly [M in CapabilitiesMethod]: (s: Session, ...args: Args<M>) => unknown };
 
 export const CAPABILITIES_HANDLERS = {
-  'capabilities.report': (s, { days, fresh }) => capabilityReportOf(s, days, fresh),
   'capabilities.connections': (s, { fresh }) => ownConnectionsOf(s).view(fresh),
   'capabilities.signIn': (s, { id, account }) => ownConnectionsOf(s).signIn(id, account),
   'capabilities.cancelSignIn': (s, { id }) => ownConnectionsOf(s).cancelSignIn(id),

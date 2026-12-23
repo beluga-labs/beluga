@@ -1,6 +1,6 @@
 import type { ConnectionRow, ConnectionsView } from '../shared/capabilities.js';
 import type { McpSignIn } from '../shared/mcp.js';
-import { CapabilityCatalog, type CatalogSources, type Connection } from './catalog.js';
+import { ServerCatalog, type CatalogSources, type Connection } from './catalog.js';
 import { type ConnectionTimes, ServerConnections } from './connections.js';
 import { webAddress } from './domain/server.js';
 import type { OpenLink } from './ports/server-link.js';
@@ -25,7 +25,7 @@ export interface OwnConnectionsDeps {
 
 interface Running {
   readonly connections: ServerConnections;
-  readonly catalog: CapabilityCatalog;
+  readonly catalog: ServerCatalog;
   /** The servers as last listed: what a row's id stands for. */
   list: readonly Connection[];
 }
@@ -44,7 +44,7 @@ export class OwnConnections {
   }
 
   /** The list search and calls work from; undefined while the experiment is off. */
-  get catalog(): CapabilityCatalog | undefined {
+  get catalog(): ServerCatalog | undefined {
     return this.start()?.catalog;
   }
 
@@ -96,7 +96,7 @@ export class OwnConnections {
     if (!this.deps.on()) return undefined;
     if (!this.running) {
       const connections = new ServerConnections(this.deps.open, this.deps.times ? { times: this.deps.times } : {});
-      this.running = { connections, catalog: new CapabilityCatalog(this.deps.sources, connections), list: [] };
+      this.running = { connections, catalog: new ServerCatalog(this.deps.sources, connections), list: [] };
     }
     return this.running;
   }

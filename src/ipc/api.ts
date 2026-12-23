@@ -648,8 +648,7 @@ export const API = {
   ...TRACES_API,
   // ---- your stats in the Usage tab: counted by the daemon, pastes and dictation from the Mac (stats-api.ts)
   ...STATS_API,
-
-  // ---- which MCP tools and skills your agents use, and what they cost (capabilities-api.ts)
+  // ---- Beluga's own connections to your MCP servers (capabilities-api.ts)
   ...CAPABILITIES_API,
   // ---- problem reports: the daemon's black box in one redacted file (diagnostics-api.ts)
   ...DIAGNOSTICS_API,

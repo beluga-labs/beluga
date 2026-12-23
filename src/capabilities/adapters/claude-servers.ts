@@ -1,7 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
-import { expand, ownerMcpEntries, turnedOffServers } from '../../agent/runtime/claude/owner-mcp.js';
-import { adminClaudeSettings, type ClaudePlaces, claudeSettings, ownClaudeSettings } from './claude-settings.js';
+import { expand, ownerMcpEntries } from '../../agent/runtime/claude/owner-mcp.js';
+import { adminClaudeSettings, type ClaudePlaces, ownClaudeSettings } from './claude-settings.js';
 import { type ClaudeRules, type McpServer, type Reach, type ServerRule, underClaudeRules } from '../domain/server.js';
 
 /** Your Claude Code's MCP servers for one folder, whole, with its rules on them. Reads its files, changes none. */
@@ -33,19 +33,6 @@ export function claudeServers(folder: string | undefined, places: ClaudePlaces):
 export function underYourClaudeRules(servers: readonly McpServer[], places: ClaudePlaces): McpServer[] {
   const rules = claudeRules(places);
   return servers.map((s) => underClaudeRules(s, rules));
-}
-
-/** Your claude.ai connectors by the names Claude Code gives them, with its rules on them. */
-export function claudeConnectors(names: readonly string[], folder: string | undefined, places: ClaudePlaces): McpServer[] {
-  const home = places.home ?? os.homedir();
-  const rules = claudeRules(places);
-  const off = new Set(turnedOffServers(folder ?? home, places.vars, home));
-  return names.map((name) => underClaudeRules({ runtime: 'claude', name, label: name.replace(/^claude\.ai /, ''), from: 'claude.ai', reach: { kind: 'connector' }, except: [], ...(off.has(name) ? { off: true as const } : {}) }, rules));
-}
-
-/** Whether you let Claude Code use your claude.ai connectors at all. */
-export function connectorsOn(places: ClaudePlaces): boolean {
-  return !/^(0|false|no|off)$/i.test(places.vars.ENABLE_CLAUDEAI_MCP_SERVERS ?? '') && !claudeSettings(places).some((s) => s.disableClaudeAiConnectors === true);
 }
 
 type Json = { readonly [key: string]: unknown };

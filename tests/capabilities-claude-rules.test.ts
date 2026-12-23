@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { claudeConnectors, claudeServers } from '../src/capabilities/adapters/claude-servers.js';
+import { claudeServers } from '../src/capabilities/adapters/claude-servers.js';
 
 /** Your administrator's rules on MCP servers, as https://code.claude.com/docs/en/managed-mcp says them (BLG-39). */
 
@@ -97,14 +97,5 @@ describe('your administrator’s rules on MCP servers', () => {
     ['a hidden file there doesn’t count', 'mine', stdio('node'), { ...allow(name('github')), more: { '.off.json': { allowManagedMcpServersOnly: true } }, yours: { allowedMcpServers: [name('mine')] } }, true],
   ])('%s', (_what, server, config, setup, expected) => {
     expect(allowed(server, config, setup)).toBe(expected);
-  });
-
-  it('a claude.ai connector is a web server whose address Beluga can’t check', () => {
-    const on = (setup: Setup): boolean => {
-      const home = mkdtempSync(path.join(os.tmpdir(), 'claude-rules-'));
-      writeFileSync(path.join(home, 'managed.json'), JSON.stringify(setup.managed));
-      return !claudeConnectors(['claude.ai Docs'], undefined, { vars: {}, home, managed: path.join(home, 'managed.json') })[0]!.off;
-    };
-    expect([on({ managed: {} }), on(allow(url('https://docs.example/*'))), on(allow(name('claude.ai Docs'))), on(deny(name('claude.ai Docs')))]).toEqual([true, false, false, false]);
   });
 });

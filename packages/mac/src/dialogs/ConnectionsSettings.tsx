@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { ConnectionRow } from '@beluga/shared/capabilities.js';
-import { CLAUDE_AI_CONNECTORS_URL } from '@beluga/shared/mcp.js';
 import { Alert } from '../components/Alert.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { Button, Dot, IconButton } from '../components/ui.js';
@@ -145,10 +144,6 @@ function Server({ row, onSignIn, onCancel, onRename, onRemove }: ServerProps) {
           </>
         ) : row.canSignIn && row.status === 'needs-auth' ? (
           <Button onClick={() => onSignIn(account?.id)}>Sign In…</Button>
-        ) : row.status === 'needs-auth' && row.sources.some((from) => from.from === 'claude.ai') ? (
-          <Button variant="quiet" onClick={() => void openExternal(CLAUDE_AI_CONNECTORS_URL)}>
-            Open claude.ai
-          </Button>
         ) : (
           <Dot tone={status.tone} />
         )}

@@ -1,13 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { McpServerStatus } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CodexMcp } from '../src/agent/runtime/codex/mcp.js';
-import { McpConnect } from '../src/agent/runtime/claude/mcp-connect.js';
-import { claudeConnectors, claudeServers } from '../src/capabilities/adapters/claude-servers.js';
+import { claudeServers } from '../src/capabilities/adapters/claude-servers.js';
 import { codexServers } from '../src/capabilities/adapters/codex-servers.js';
-import { connectorLinks } from '../src/capabilities/adapters/connector-link.js';
 import { mcpLinks } from '../src/capabilities/adapters/mcp-link.js';
 import { type ConnectionTimes, ServerConnections } from '../src/capabilities/connections.js';
 import type { McpServer, Reach } from '../src/capabilities/domain/server.js';
@@ -220,7 +217,7 @@ describe('your servers as your agents have them', () => {
     writeFileSync(path.join(worktree, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'wt')}\n`);
     writeFileSync(path.join(home, '.claude.json'), JSON.stringify({
       mcpServers: { figma: { type: 'http', url: 'https://f/mcp', oauth: { clientId: 'abc', callbackPort: 9 } }, blocked: { command: 'b' }, denied: { command: 'd' }, gone: { command: 'g' } },
-      projects: { [repo]: { mcpServers: { db: { command: 'db', env: { KEY: '${DB_KEY}' } } }, disabledMcpServers: ['gone', 'claude.ai Gmail'] } },
+      projects: { [repo]: { mcpServers: { db: { command: 'db', env: { KEY: '${DB_KEY}' } } }, disabledMcpServers: ['gone'] } },
     }));
     writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny: ['mcp__figma__get_*', 'mcp__blocked', 'Bash(rm *)'] }, deniedMcpServers: [{ serverCommand: ['d'] }] }));
     const places = { vars: { DB_KEY: 'k' }, home, managed: path.join(home, 'none.json') };
@@ -229,7 +226,6 @@ describe('your servers as your agents have them', () => {
     expect(by.figma).toMatchObject({ except: ['get_*'], reach: { oauth: { clientId: 'abc', callbackPort: 9 } } });
     expect([by.figma!.off, by.blocked!.off, by.denied!.off, by.gone]).toEqual([undefined, true, true, undefined]);
     expect(claudeServers(undefined, places).map((s) => s.name)).toEqual(['figma', 'blocked', 'denied', 'gone']);
-    expect(claudeConnectors(['claude.ai Gmail', 'claude.ai Docs'], worktree, places).map((s) => [s.label, s.off])).toEqual([['Gmail', true], ['Docs', undefined]]);
   });
 
   it('Codex: the whole entry counts, with its variables, folder, tools and times', () => {
@@ -248,31 +244,5 @@ describe('your servers as your agents have them', () => {
     const entries = await new CodexMcp((dir) => codex.connect({ cwd: dir })).entries(tmp());
     expect(entries.map((e) => e.name)).toContain('github');
     expect(codex.sent('mcpServerStatus/list')).toEqual([]);
-  });
-
-  it('a claude.ai connector goes through a Claude session with none of your other servers', async () => {
-    const opened: string[][] = [];
-    const connector: McpServerStatus = { name: 'claude.ai Docs', status: 'connected', scope: 'claudeai', tools: [{ name: 'guide', annotations: { readOnly: true } }] };
-    let asked = 0;
-    const claude = new McpConnect((_cwd, servers) => {
-      opened.push(Object.keys(servers));
-      return {
-        // The connectors come after the session opened.
-        mcpServerStatus: async () => (asked++ ? [connector] : []),
-        request: async (req) => {
-          if (req.tool === 'mcp__claude_ai_Docs__guide') return { response: { content: [{ type: 'text', text: 'ok' }] } };
-          throw new Error('Tool failed');
-        },
-        close: () => undefined,
-      };
-    }, { home: tmp(), pollMs: 1, settleMs: 2_000 });
-    closing.push(() => claude.close());
-    const c = new ServerConnections(connectorLinks({ list: () => claude.connectors(), call: (s, t, a) => claude.connectorCall(s, t, a) }));
-    closing.push(() => c.closeAll());
-    const server: McpServer = { runtime: 'claude', name: 'claude.ai Docs', label: 'Docs', from: 'claude.ai', reach: { kind: 'connector' }, except: [] };
-    expect(await c.tools(server)).toEqual([{ name: 'guide', annotations: { readOnlyHint: true } }]);
-    expect(said(await c.call(server, 'guide', {}))).toBe('ok');
-    expect(await c.call(server, 'other', {})).toMatchObject({ isError: true });
-    expect(opened).toEqual([[]]);
   });
 });

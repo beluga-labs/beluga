@@ -452,7 +452,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     // Your stats for the Usage tab: prompts, agent time, worktrees, pull requests, by project and agent.
     // BELUGA_DEMO_STATS=sparse: someone with only Claude, a plan without a 5-hour limit, no GitHub CLI, never dictating.
     if (opts.network) stopStats = launchStats({ session, store, demo: Boolean(demo), sparse: belugaEnv('DEMO_STATS') === 'sparse' });
-    // Which MCP tools, skills and Beluga tools your agents use: kept here, never sent (src/capabilities).
+    // Beluga's own connections to your MCP servers (src/capabilities).
     if (opts.network) stopCapabilities = launchCapabilities({ session, store, demo: Boolean(demo) });
     // The leaderboard: friends swap three numbers a day (prompt characters, merged PRs, agent time) while the network is on.
     if (opts.network) stopLeaderboard = launchLeaderboard({ session, store, demo: Boolean(demo) });

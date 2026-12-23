@@ -15,11 +15,7 @@ export interface ClaudePlaces {
 type Json = { readonly [key: string]: unknown };
 const record = (v: unknown): Json => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : {});
 
-/** Your own settings and your administrator's: what your own runs load (never a project's, see owner-mcp.ts). */
-export function claudeSettings(places: ClaudePlaces): Json[] {
-  return [...ownClaudeSettings(places), ...adminClaudeSettings(places.managed)];
-}
-
+/** Your own settings: what your own runs load (never a project's, see owner-mcp.ts). */
 export function ownClaudeSettings(places: ClaudePlaces): Json[] {
   return read(path.join(places.vars.CLAUDE_CONFIG_DIR || path.join(places.home ?? os.homedir(), '.claude'), 'settings.json'));
 }

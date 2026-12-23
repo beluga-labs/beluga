@@ -392,7 +392,6 @@ export const MACHINE: Record<Method, MachineSide> = {
   'stats.note': 'drive',
   'stats.saveImage': 'drive',
   // ---- MCP servers, tools and skills
-  'capabilities.report': 'drive',
   'capabilities.connections': 'drive',
   'capabilities.signIn': 'drive',
   'capabilities.cancelSignIn': 'drive',

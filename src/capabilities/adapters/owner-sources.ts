@@ -1,64 +1,46 @@
 import type { AgentBackend } from '../../agent/types.js';
 import type { CatalogSources } from '../catalog.js';
 import type { McpServer } from '../domain/server.js';
-import type { SkillSetup } from '../domain/setup.js';
-import { claudeConnectors, claudeServers, connectorsOn, underYourClaudeRules } from './claude-servers.js';
-import { type ClaudePlaces, claudeSettings } from './claude-settings.js';
+import { claudeServers, underYourClaudeRules } from './claude-servers.js';
+import type { ClaudePlaces } from './claude-settings.js';
 import { codexServers } from './codex-servers.js';
-import type { Connector } from './connector-link.js';
 
-/** What your agents have set up, for the catalog: Claude's files, what Codex says of its own, and your claude.ai connectors. */
+/** The MCP servers your agents have set up: Claude's files, and what Codex says of its own. Your claude.ai connectors stay with Claude Code. */
 
 export interface OwnerSourcesDeps {
-  readonly agent: () => Pick<AgentBackend, 'mcpEntries' | 'mcpConnectors'> | undefined;
+  readonly agent: () => Pick<AgentBackend, 'mcpEntries'> | undefined;
   /** The variables a run in this folder gets: Beluga's environment with your saved ones over it. */
   readonly vars: (folder: string) => NodeJS.ProcessEnv;
   readonly home: string;
-  readonly claudeSkills: (folder: string | undefined) => Promise<readonly SkillSetup[]>;
-  readonly codexSkills: (folder: string | undefined) => Promise<readonly SkillSetup[]>;
   readonly accounts: CatalogSources['accounts'];
   /** Your administrator's Claude settings (tests: somewhere else). */
   readonly managed?: string;
   readonly now?: () => number;
 }
 
-/** Codex starts a process to answer, and Claude Code a session: their answers are kept this long. */
+/** Codex starts a process to answer: its answer is kept this long. */
 const KEEP_MS = 60_000;
 
 export function ownerSources(deps: OwnerSourcesDeps): CatalogSources {
   const keep = keeper(deps.now ?? Date.now);
-  const placesOf = (folder: string): ClaudePlaces => ({ vars: deps.vars(folder), home: deps.home, ...(deps.managed ? { managed: deps.managed } : {}) });
   const codex = (at: string, fresh?: boolean): Promise<readonly McpServer[]> =>
-    keep(`codex:${at}`, async () => codexServers((await deps.agent()?.mcpEntries?.(at, 'codex')) ?? [], deps.vars(at), deps.home), fresh);
-  const connectors = (fresh?: boolean): Promise<readonly Connector[]> => keep('connectors', async () => (await deps.agent()?.mcpConnectors?.()) ?? [], fresh);
-
+    keep(at, async () => codexServers((await deps.agent()?.mcpEntries?.(at, 'codex')) ?? [], deps.vars(at), deps.home), fresh);
   return {
     accounts: deps.accounts,
     async servers(folder, fresh) {
       const at = folder ?? deps.home;
-      const places = placesOf(at);
-      const [own, cloud] = await Promise.all([codex(at, fresh), connectorsOn(places) ? connectors(fresh) : []]);
-      return [...claudeServers(folder, places), ...underYourClaudeRules(own, places), ...claudeConnectors(cloud.map((c) => c.name), folder, places)];
-    },
-    async skills(folder) {
-      const [claude, own] = await Promise.all([deps.claudeSkills(folder), keep(`skills:${folder ?? ''}`, () => deps.codexSkills(folder))]);
-      const hidden = hiddenSkills(placesOf(folder ?? deps.home));
-      return [...claude.map((s) => (hidden.has(s.name) ? { ...s, manual: true as const } : s)), ...own];
+      const places: ClaudePlaces = { vars: deps.vars(at), home: deps.home, ...(deps.managed ? { managed: deps.managed } : {}) };
+      return [...claudeServers(folder, places), ...underYourClaudeRules(await codex(at, fresh), places)];
     },
   };
 }
 
-/** Skills you hid from Claude in its settings: `skillOverrides` off, or only yours to start. */
-function hiddenSkills(places: ClaudePlaces): ReadonlySet<string> {
-  return new Set(claudeSettings(places).flatMap((s) => Object.entries((s.skillOverrides ?? {}) as Record<string, unknown>).flatMap(([name, how]) => (how === 'off' || how === 'user-invocable-only' ? [name] : []))));
-}
-
 /** Answers kept for a while, and asked for once at a time. An agent that can't answer has nothing: the others still show. */
-function keeper(now: () => number): <T>(key: string, ask: () => Promise<readonly T[]>, fresh?: boolean) => Promise<readonly T[]> {
-  const kept = new Map<string, { at: number; answer: Promise<readonly unknown[]> }>();
-  return <T>(key: string, ask: () => Promise<readonly T[]>, fresh?: boolean) => {
+function keeper<T>(now: () => number): (key: string, ask: () => Promise<readonly T[]>, fresh?: boolean) => Promise<readonly T[]> {
+  const kept = new Map<string, { at: number; answer: Promise<readonly T[]> }>();
+  return (key, ask, fresh) => {
     const known = kept.get(key);
-    if (known && !fresh && now() - known.at < KEEP_MS) return known.answer as Promise<readonly T[]>;
+    if (known && !fresh && now() - known.at < KEEP_MS) return known.answer;
     const answer = ask().catch(() => []);
     kept.set(key, { at: now(), answer });
     return answer;

@@ -42,7 +42,7 @@ function own(more: readonly McpServer[] = []): OwnConnections {
     watch: (listener) => ((toggled = listener), () => undefined),
     folders: () => [],
     signIns,
-    sources: { servers: async () => (asked++, servers), skills: async () => [], accounts: (url) => signIns.accounts(url) },
+    sources: { servers: async () => (asked++, servers), accounts: (url) => signIns.accounts(url) },
     open: mcpLinks({ vars: () => process.env, home: os.tmpdir(), fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) }),
   });
   made.push(made1);

@@ -1,6 +1,5 @@
 import path from 'node:path';
 import type { CodexServerEntry } from '../../../capabilities/adapters/codex-servers.js';
-import type { ServerSetup } from '../../../capabilities/domain/setup.js';
 import type { McpServerRow, McpSignIn, McpTurned } from '../../../shared/mcp.js';
 import type { CodexConnection } from './app-server.js';
 
@@ -30,7 +29,6 @@ export interface CodexMcpStatus {
   readonly httpOrigin?: string | null;
   readonly tools?: Readonly<Record<string, unknown>>;
   readonly toolsError?: string | null;
-  readonly serverInfo?: { readonly description?: string | null } | null;
   readonly authStatus?: 'unknown' | 'unsupported' | 'notLoggedIn' | 'bearerToken' | 'oAuth';
 }
 
@@ -38,8 +36,6 @@ interface ConfigEntry {
   readonly enabled?: boolean;
   readonly url?: string;
   readonly command?: string;
-  readonly args?: unknown;
-  readonly env?: unknown;
 }
 type Origin = { readonly name?: { readonly type?: string; readonly file?: string; readonly dotCodexFolder?: string } };
 /** One file Codex read, and why it uses nothing of it (a project you don't trust). */
@@ -67,11 +63,6 @@ export class CodexMcp {
 
   /** Your Codex servers as seen from `cwd` (yours, its project's, your plugins'), with how each is now. */
   async list(cwd: string): Promise<McpServerRow[]> {
-    return (await this.setups(cwd)).map((s) => s.row);
-  }
-
-  /** The same, with each one's tools (their size with description and schema) and what it connects to (the report on used capabilities). */
-  async setups(cwd: string): Promise<ServerSetup[]> {
     const conn = await this.connect(cwd);
     try {
       const config = await conn.rpc.request<ConfigRead>('config/read', { cwd }, WRITE_MS).catch((): ConfigRead => ({}));
@@ -83,22 +74,10 @@ export class CodexMcp {
         cursor = page.nextCursor;
       } while (cursor);
       const servers = config.config?.mcp_servers ?? {};
-      const setup = (st: CodexMcpStatus): ServerSetup => {
-        const entry = servers[st.name];
-        const info = st.serverInfo?.description?.length;
-        const origin = originOf(config, st.name);
-        return {
-          row: toCodexRow(st, entry, origin),
-          tools: Object.entries(st.tools ?? {}).map(([name, tool]) => ({ name, chars: toolSize(tool) })),
-          ...(info ? { instructions: info } : {}),
-          ...(entry?.url ? { same: entry.url } : entry?.command ? { same: JSON.stringify([entry.command, entry.args, entry.env]) } : {}),
-          ...(origin.project ? { project: origin.project } : {}),
-        };
-      };
-      const rows = statuses.map(setup);
+      const rows = statuses.map((st) => toCodexRow(st, servers[st.name], originOf(config, st.name)));
       // One turned off that Codex left out of its list still shows, to turn back on.
-      for (const name of Object.keys(servers)) if (!statuses.some((st) => st.name === name)) rows.push(setup({ name }));
-      return rows.sort((a, b) => a.row.label.localeCompare(b.row.label));
+      for (const [name, entry] of Object.entries(servers)) if (!statuses.some((st) => st.name === name)) rows.push(toCodexRow({ name }, entry, originOf(config, name)));
+      return rows.sort((a, b) => a.label.localeCompare(b.label));
     } finally {
       await conn.proc.kill();
     }
@@ -206,12 +185,6 @@ export class CodexMcp {
     this.signIns.delete(name);
     await was?.conn.proc.kill();
   }
-}
-
-/** Characters of a tool as its server declares it: its description and input schema. */
-function toolSize(tool: unknown): number {
-  const t = (tool ?? {}) as { readonly description?: unknown; readonly inputSchema?: unknown };
-  return (typeof t.description === 'string' ? t.description.length : 0) + (t.inputSchema ? JSON.stringify(t.inputSchema).length : 0);
 }
 
 /** Where a server is set: your config.toml (`file`), a project's `.codex` folder (`project`), or neither (a plugin's). */

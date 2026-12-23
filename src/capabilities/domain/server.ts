@@ -28,8 +28,6 @@ export type Reach =
       readonly cwd?: string;
     }
   | { readonly kind: 'http' | 'sse'; readonly url: string; readonly headers: Readonly<Record<string, string>>; readonly oauth?: OAuthSetup }
-  /** A claude.ai connector: only Claude Code reaches it. */
-  | { readonly kind: 'connector' }
   | { readonly kind: 'unsupported'; readonly why: string };
 
 export interface McpServer {
@@ -38,7 +36,7 @@ export interface McpServer {
   readonly name: string;
   /** The name to show: a plugin's server without its plugin. */
   readonly label: string;
-  readonly from: 'user' | 'project' | 'plugin' | 'claude.ai';
+  readonly from: 'user' | 'project' | 'plugin';
   /** Its plugin's or its project's name. */
   readonly where?: string;
   /** from 'project': the folder it is set for. */

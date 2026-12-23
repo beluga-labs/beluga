@@ -24,3 +24,6 @@ export function withoutKnown<T>(value: T, secrets: readonly string[]): T {
 
 /** A name or an address with `*` for any text. */
 export const wildcard = (pattern: string): RegExp => new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 's');
+
+/** A name with every run of other characters as one `_`: agents write `parallel-search` and `parallel_search` for one server. */
+export const fold = (name: string): string => name.replace(/[^a-zA-Z0-9]+/g, '_');
