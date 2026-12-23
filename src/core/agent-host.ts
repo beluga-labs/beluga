@@ -32,6 +32,7 @@ import { type ExternalLookup, externalRequester, isExternalRequester, requesterT
 import type { NameTask, WorkspaceController } from './workspace-controller.js';
 import type { WorkspaceSharing } from './workspace-sharing.js';
 import { TurnMoves } from './turn-moves.js';
+import { isOwnRun } from '../capabilities/domain/own-run.js';
 import { StepBook, importedKey, runKey } from './step-book.js';
 import { BeforeRuns } from './before-run.js';
 import { Compactor } from './compactor.js';
@@ -159,6 +160,8 @@ export interface AgentHostDeps {
   readonly nameTask?: NameTask;
   /** Where the details of Claude's steps are kept (default: in memory only). */
   readonly steps?: StepBook;
+  /** Beluga as the way to your MCP servers (src/capabilities/gateway.ts). Unset, or off: each agent keeps its own. */
+  readonly mcpGateway?: () => import('../agent/mcp-gateway.js').OpenGateway | undefined;
   /** How long slow commands took per project, so a rerun shows a filling bar (BLG-1378). */
   readonly commandTimes?: CommandTimes;
   /** Guests invited into one project only (not the whole room). */
@@ -2368,6 +2371,8 @@ export class AgentHost {
         ...(localRun ? { model: localRun.target.model, localTarget: localRun.target } : {}),
         // Your MCP servers (your logins: Figma, Linear…) are for runs you asked for, never a friend's.
         ...(yours ? { ownerMcp: true } : {}),
+        // Only what you asked for yourself, on your own computer: Full trust doesn't make it yours, and a factory has no owner's sign-ins.
+        ...(!this.factoryQueue && isOwnRun({ requester: from, self: this.selfId, ...(external ? { external } : {}), guest: Boolean(this.deps.isGuest?.(from)) }) ? { mcpGateway: this.deps.mcpGateway?.() } : {}),
         // Its MCP Apps are drawn for you to see (a server may tell the model so and say less): not for a
         // Sentinel run's report, an external agent or another chat's agent, who read only the answer.
         ...(yours && !external && !sentinel?.inRun && !body.viaAgent ? { appsShown: true } : {}),

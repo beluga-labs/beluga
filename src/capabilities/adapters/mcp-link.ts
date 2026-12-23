@@ -32,20 +32,13 @@ const GOODBYE_MS = 2_000;
 /** The caller's signal is what limits a request: the SDK's own 60 s must not come first. */
 const NO_LIMIT = 2 ** 31 - 1;
 
-type Clean = <T>(value: T) => T;
+export type Clean = <T>(value: T) => T;
 type WebTransport = StreamableHTTPClientTransport | SSEClientTransport;
 
 export function mcpLinks(opts: McpLinkOptions): OpenLink {
   return async (server, events, signal) => {
     signal.throwIfAborted();
-    const words = (err: unknown, transport?: Transport): ServerError => plainError(err, transport, hasOwnKey(server.reach), [...secretsOf(server.reach), ...(opts.secretsFor?.(server) ?? [])]);
-    // A careless server repeats the token it was sent. Asked for each answer, as a call can bring a new one.
-    const clean: Clean = (value) => withoutKnown(value, opts.secretsFor?.(server) ?? []);
-    const transport = transportFor(server, opts);
-    const kill = (): void => {
-      if (transport instanceof StdioTransport) transport.kill();
-      else void transport.close().catch(() => undefined);
-    };
+    const { transport, words, clean, kill } = wayTo(server, opts);
     const client = new Client({ name: 'beluga', title: 'Beluga', version: '1' });
     signal.addEventListener('abort', kill, { once: true });
     try {
@@ -57,6 +50,35 @@ export function mcpLinks(opts: McpLinkOptions): OpenLink {
       signal.removeEventListener('abort', kill);
     }
     return linkOf(client, transport, events, kill, words, clean);
+  };
+}
+
+/** A way to a server that isn't open yet, with what every use of it needs. */
+export interface Way {
+  readonly transport: StdioTransport | WebTransport;
+  readonly words: (err: unknown, transport?: Transport) => ServerError;
+  readonly clean: Clean;
+  /** Ends it and all it started, now. */
+  readonly kill: () => void;
+  /** Says goodbye first. */
+  readonly close: () => Promise<void>;
+}
+
+export function wayTo(server: McpServer, opts: McpLinkOptions): Way {
+  const transport = transportFor(server, opts);
+  return {
+    transport,
+    words: (err, at) => plainError(err, at, hasOwnKey(server.reach), [...secretsOf(server.reach), ...(opts.secretsFor?.(server) ?? [])]),
+    // A careless server repeats the token it was sent. Asked for each answer, as a call can bring a new one.
+    clean: (value) => withoutKnown(value, opts.secretsFor?.(server) ?? []),
+    kill: () => {
+      if (transport instanceof StdioTransport) transport.kill();
+      else void transport.close().catch(() => undefined);
+    },
+    close: async () => {
+      if (transport instanceof StreamableHTTPClientTransport) await within(GOODBYE_MS, transport.terminateSession());
+      await transport.close().catch(() => undefined);
+    },
   };
 }
 
@@ -104,7 +126,7 @@ function transportFor(server: McpServer, opts: McpLinkOptions): StdioTransport |
   const { reach } = server;
   if (reach.kind === 'stdio') {
     const cwd = reach.cwd ?? opts.home;
-    return new StdioTransport({ command: reach.command, args: reach.args, cwd, env: processEnv(reach, opts.vars(cwd)) });
+    return new StdioTransport({ command: reach.command, args: reach.args, cwd, env: processEnv(reach, reach.given ?? opts.vars(cwd)) });
   }
   if (reach.kind === 'unsupported') throw new ServerError('failed', reach.why);
   if (!URL.canParse(reach.url)) throw new ServerError('failed', 'Its address isn’t a web address. Check it in your agent’s settings.');

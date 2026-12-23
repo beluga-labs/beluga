@@ -122,7 +122,7 @@ describe('Beluga’s own connections', () => {
     on = false;
     toggled();
     expect(await o.view()).toEqual({ on: false, rows: [], signIns: 1, busy: false });
-    expect(o.catalog).toBeUndefined();
+    expect(o.connections).toBeUndefined();
     // The page it was waiting for has nowhere to come back to.
     await expect(fetch((waiting as { url: string }).url).then((r) => r.text())).rejects.toThrow();
     on = true;
@@ -139,11 +139,11 @@ describe('Beluga’s own connections', () => {
     const o = own();
     await o.view(true);
     expect(await o.signIn('x')).toHaveProperty('error');
-    expect([asked, open.seen.length, web.seen.length, o.catalog]).toEqual([0, 0, 0, undefined]);
+    expect([asked, open.seen.length, web.seen.length, o.connections]).toEqual([0, 0, 0, undefined]);
   });
 
   it('is off on a new install, and no agent turns it on or signs in by itself', () => {
-    expect(experimentOn(undefined, 'capabilities' satisfies Experiment)).toBe(false);
+    expect(experimentOn(undefined, 'mcpGateway' satisfies Experiment)).toBe(false);
     expect(EXTERNAL_ACCESS['session.setPrefs']).toBe('gated');
     expect(EXTERNAL_ACCESS['capabilities.signIn']).toHaveProperty('refused');
   });

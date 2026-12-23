@@ -26,6 +26,8 @@ export type Reach =
       /** What it gets besides: everything (Claude), or the few every program needs (Codex). */
       readonly inherits: 'all' | 'few';
       readonly cwd?: string;
+      /** For one run of an agent: what that agent runs with, in place of Beluga's own variables. */
+      readonly given?: Readonly<Record<string, string>>;
     }
   | { readonly kind: 'http' | 'sse'; readonly url: string; readonly headers: Readonly<Record<string, string>>; readonly oauth?: OAuthSetup }
   | { readonly kind: 'unsupported'; readonly why: string };

@@ -69,7 +69,7 @@ export class ServerConnections {
 
   /** The tools of one server that the owner lets be used. Known ones come at once, without a connection. */
   async tools(server: McpServer): Promise<readonly ServerTool[]> {
-    this.check(server);
+    this.refuseOff(server);
     const key = sameServer(server);
     const known = this.known.get(key);
     if (!known?.tools) {
@@ -79,9 +79,25 @@ export class ServerConnections {
     return allowed(server, this.known.get(key)?.tools ?? []);
   }
 
+  /**
+   * All its tools, from a server that answers now: a connection already open is enough, else it's
+   * tried. A program's are known once it ran: it has no sign-in that ends meanwhile.
+   */
+  async check(server: McpServer): Promise<readonly ServerTool[]> {
+    this.refuseOff(server);
+    const key = sameServer(server);
+    const known = this.known.get(key);
+    const settled = known?.tools && !known.problem && (server.reach.kind === 'stdio' || this.held.get(key)?.link);
+    if (!settled) {
+      if (known?.problem && this.now() - known.at < this.times.retryMs) throw known.problem;
+      await this.use(server, async () => undefined);
+    }
+    return this.known.get(key)?.tools ?? [];
+  }
+
   /** Call one tool. The caller's own rules on it (a permission check) come before this. */
   async call(server: McpServer, tool: string, args: Readonly<Record<string, unknown>>, signal?: AbortSignal): Promise<ToolAnswer> {
-    this.check(server);
+    this.refuseOff(server);
     if (!allowsTool(server, tool)) throw new ServerError('excluded', `${tool} on ${server.label} is turned off in your settings.`);
     return this.use(server, async (link, held) => {
       const ms = server.callMs ?? this.times.callMs;
@@ -95,6 +111,20 @@ export class ServerConnections {
         throw err;
       }
     });
+  }
+
+  /** An agent found out what this server refuses now: it shows here too. */
+  found(server: McpServer, problem: ServerError): void {
+    if (this.over || problem.problem !== 'needs-auth') return;
+    const key = sameServer(server);
+    const held = this.held.get(key);
+    if (held) this.retire(held);
+    this.failed(key, problem);
+  }
+
+  /** Every tool it said it has, also those left out in your settings. */
+  listed(server: McpServer): readonly ServerTool[] | undefined {
+    return this.known.get(sameServer(server))?.tools;
   }
 
   state(server: McpServer): ConnectionState {
@@ -138,7 +168,7 @@ export class ServerConnections {
     this.listeners.clear();
   }
 
-  private check(server: McpServer): void {
+  private refuseOff(server: McpServer): void {
     if (this.over) throw new ServerError('off', 'Beluga’s own connections are turned off.');
     if (server.off) throw new ServerError('off', `${server.label} is turned off in your settings.`);
   }

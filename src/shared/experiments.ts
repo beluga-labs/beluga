@@ -4,7 +4,7 @@
  * that explains each one). Browser-safe: data only.
  */
 
-export const EXPERIMENTS = ['previews', 'capabilities'] as const;
+export const EXPERIMENTS = ['previews', 'mcpGateway'] as const;
 export type Experiment = (typeof EXPERIMENTS)[number];
 
 /** Experiments that are on by default: the switch stays, as an off switch. */
@@ -43,8 +43,8 @@ export const EXPERIMENT_INFO: Readonly<Record<Experiment, ExperimentInfo>> = {
     keywords: 'preview component react render storybook page html props live',
     cost: 'Each preview is built on this computer when it scrolls into view, which takes a moment of CPU and some memory. Previews from earlier in a chat rest as their last picture (kept in the worktree’s scratch folder) until you show them live. Beluga lets them go when you look away, and while this is off nothing of it runs at all.',
   },
-  capabilities: {
-    id: 'capabilities',
+  mcpGateway: {
+    id: 'mcpGateway',
     title: 'Your own connections',
     summary: 'Beluga connects to your MCP servers itself, and keeps one list of them for all your agents.',
     changes: [

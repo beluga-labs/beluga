@@ -1,0 +1,300 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { ErrorCode, isInitializeRequest, isJSONRPCErrorResponse, isJSONRPCNotification, isJSONRPCRequest, isJSONRPCResultResponse, type JSONRPCMessage, type JSONRPCRequest, type RequestId } from '@modelcontextprotocol/sdk/types.js';
+import type { MountedGateway, PassedCalls, ServedServer } from '../../agent/mcp-gateway.js';
+import type { ServeCommand } from '../../agent/tool-host.js';
+import { allowsTool, type McpServer } from '../domain/server.js';
+import type { ServerError } from '../ports/server-link.js';
+import type { Way } from './mcp-link.js';
+
+/**
+ * Between an agent and a server of yours: every message goes on as it is, both ways, so the agent
+ * talks to the server itself (its tools, its instructions, its errors, its questions). Beluga adds
+ * its sign-in on the way there, takes its tokens out on the way back, and stops a call that the
+ * run's approvals didn't let through.
+ *
+ * It listens on 127.0.0.1. Each run has a key of its own, good until the run ends.
+ */
+
+export interface RelayServer {
+  readonly name: string;
+  readonly server: McpServer;
+}
+
+export interface RelayDeps {
+  readonly wayTo: (server: McpServer) => Way;
+  /** Starts this Beluga's own `mcp-serve`, for an agent that keeps a server as a program. */
+  readonly serve: ServeCommand;
+  /** The server refused or failed while an agent used it. */
+  readonly failed?: (server: McpServer, problem: ServerError) => void;
+}
+
+interface Mounted {
+  readonly list: readonly RelayServer[];
+  readonly calls: PassedCalls;
+  readonly pipes: Map<string, Pipe>;
+}
+
+const KEY = 'x-beluga-run';
+/** One message at most (an image comes as base64). */
+const BODY_MAX = 64 * 1024 * 1024;
+
+export class Relay {
+  private readonly runs = new Map<string, Mounted>();
+  private listening?: Promise<string>;
+  private server?: http.Server;
+  private readonly onExit = (): void => this.kill();
+
+  constructor(private readonly deps: RelayDeps) {
+    process.once('exit', this.onExit);
+  }
+
+  /** Open the way to these servers for one run. close() ends it, with every connection of the run. */
+  async mount(list: readonly RelayServer[], calls: PassedCalls): Promise<MountedGateway> {
+    const base = await this.listen();
+    const key = randomBytes(32).toString('hex');
+    const run: Mounted = { list, calls, pipes: new Map() };
+    this.runs.set(key, run);
+    const { command, args } = this.deps.serve;
+    const served = (n: number): ServedServer => ({ url: `${base}/mcp/${n}`, headers: { [KEY]: key }, program: { command, args: [...args, 'mcp-serve', String(n)], env: { BELUGA_TOOLS_URL: base, BELUGA_TOOLS_TOKEN: key } } });
+    return {
+      servers: Object.fromEntries(list.map((s, n) => [s.name, served(n)])),
+      close: () => {
+        this.runs.delete(key);
+        for (const pipe of run.pipes.values()) void pipe.close();
+        run.pipes.clear();
+      },
+    };
+  }
+
+  /** End everything now, with every process it started. */
+  kill(): void {
+    process.off('exit', this.onExit);
+    for (const run of this.runs.values()) for (const pipe of run.pipes.values()) pipe.kill();
+    this.runs.clear();
+    this.server?.closeAllConnections();
+    this.server?.close();
+    this.server = undefined;
+    this.listening = undefined;
+  }
+
+  private listen(): Promise<string> {
+    this.listening ??= new Promise((resolve, reject) => {
+      const server = http.createServer((req, res) => void this.handle(req, res).catch(() => (res.headersSent ? res.destroy() : res.writeHead(500).end())));
+      // An agent's own stream stays open while nothing happens.
+      server.requestTimeout = 0;
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => {
+        server.unref();
+        this.server = server;
+        resolve(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+      });
+    });
+    return this.listening;
+  }
+
+  private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const run = this.runs.get(keyOf(req) ?? '');
+    const to = run?.list[Number(/^\/mcp\/(\d{1,4})$/.exec(req.url ?? '')?.[1] ?? -1)];
+    // Never 401: an agent would look for a sign-in here.
+    if (!run || !to) return void res.writeHead(404).end();
+    let body: unknown;
+    if (req.method === 'POST') {
+      try {
+        body = JSON.parse(await textOf(req));
+      } catch {
+        return void res.writeHead(400).end();
+      }
+    }
+    const id = req.headers['mcp-session-id'];
+    const known = typeof id === 'string' ? run.pipes.get(id) : undefined;
+    if (known) return known.agent.handleRequest(req, res, body);
+    if (typeof id === 'string') return refuse(res, 404, body, 'Session not found');
+    // A newer client first asks what the server can do, with no session: told no, it says hello as before.
+    if (!isInitializeRequest(body)) return refuse(res, 400, body, 'Say initialize first');
+    const pipe = new Pipe(to, run, this.deps);
+    await pipe.agent.handleRequest(req, res, body);
+  }
+}
+
+/** One agent's session with one server. */
+class Pipe {
+  readonly agent: StreamableHTTPServerTransport;
+  private way?: Way;
+  private hello?: JSONRPCRequest;
+  private greeted = false;
+  private over = false;
+  private again?: Promise<void>;
+  /** Asked by the agent and not answered yet, with the mark its progress comes under. */
+  private readonly asked = new Map<RequestId, unknown>();
+  /** Answers to what the relay itself asked. */
+  private readonly own = new Map<RequestId, (msg: JSONRPCMessage) => void>();
+
+  constructor(
+    private readonly to: RelayServer,
+    private readonly run: Mounted,
+    private readonly deps: RelayDeps,
+  ) {
+    this.agent = new StreamableHTTPServerTransport({
+      sessionIdGenerator: randomUUID,
+      onsessioninitialized: (id) => void run.pipes.set(id, this),
+      onsessionclosed: () => void this.close(),
+    });
+    this.agent.onmessage = (msg) => void this.toServer(msg);
+  }
+
+  async close(): Promise<void> {
+    if (!this.end()) return;
+    await Promise.allSettled([this.agent.close(), this.way?.close()]);
+  }
+
+  kill(): void {
+    if (this.end()) this.way?.kill();
+  }
+
+  private end(): boolean {
+    if (this.over) return false;
+    this.over = true;
+    const { sessionId } = this.agent;
+    if (sessionId) this.run.pipes.delete(sessionId);
+    return true;
+  }
+
+  private async toServer(msg: JSONRPCMessage): Promise<void> {
+    if (isJSONRPCRequest(msg)) {
+      const no = await this.refusal(msg).catch(() => 'Beluga could not ask about it.');
+      if (no && msg.method === 'tools/call') return void this.agent.send({ jsonrpc: '2.0', id: msg.id, result: { isError: true, content: [{ type: 'text', text: no }] } }).catch(() => undefined);
+      if (no) return this.fail(msg.id, no);
+    }
+    try {
+      if (isJSONRPCRequest(msg)) {
+        this.asked.set(msg.id, (msg.params?._meta as { progressToken?: unknown } | undefined)?.progressToken);
+        if (msg.method === 'initialize') {
+          this.hello = msg;
+          await this.open();
+        }
+      }
+      await this.send(msg);
+    } catch (err) {
+      const problem = this.way?.words(err, this.way.transport);
+      if (problem) this.deps.failed?.(this.to.server, problem);
+      if (isJSONRPCRequest(msg)) this.fail(msg.id, problem?.message ?? 'Beluga could not reach the server.');
+    }
+  }
+
+  /** Why this one doesn't go on; undefined: it does. */
+  private async refusal({ method, params = {} }: JSONRPCRequest): Promise<string | undefined> {
+    const { name, server } = this.to;
+    if (method === 'tools/call') {
+      const { name: tool, arguments: args, _meta: meta } = params as { name?: unknown; arguments?: unknown; _meta?: Record<string, unknown> };
+      const id = meta?.['claudecode/toolUseId'];
+      if (typeof tool !== 'string' || !allowsTool(server, tool)) return `${String(tool)} on ${name} is turned off in your settings.`;
+      return (await this.run.calls.may(name, tool, args, typeof id === 'string' ? id : undefined)) ? undefined : 'Beluga stopped this call: it did not come through the approvals of this conversation. Call the tool itself.';
+    }
+    if (method === 'resources/read') {
+      const uri = String((params as { uri?: unknown }).uri);
+      // An app's page is the server's own, for its own tool.
+      if (!uri.startsWith('ui://') && !(await this.run.calls.mayRead(name, uri))) return 'The owner of this computer said no.';
+    }
+    return undefined;
+  }
+
+  private async open(): Promise<void> {
+    const way = this.deps.wayTo(this.to.server);
+    this.way = way;
+    way.transport.onmessage = (msg: JSONRPCMessage) => void this.toAgent(msg).catch(() => undefined);
+    way.transport.onerror = () => undefined;
+    way.transport.onclose = () => {
+      if (this.way !== way || this.over) return;
+      // A program that ended: what waits for it hears so, and the agent's next message starts a new session.
+      for (const id of [...this.asked.keys()]) this.fail(id, way.words(new Error('The server ended.'), way.transport).message);
+      void this.close();
+    };
+    await way.transport.start();
+  }
+
+  private async send(msg: JSONRPCMessage): Promise<void> {
+    if (this.over || !this.way) throw new Error('The connection is closed.');
+    const { way } = this;
+    try {
+      await way.transport.send(msg);
+    } catch (err) {
+      // The server forgot the session, as after a restart: said hello again, it takes the same message.
+      if (!(err instanceof StreamableHTTPError && err.code === 404 && this.greeted)) throw err;
+      if (this.way === way) this.again ??= this.renew().finally(() => (this.again = undefined));
+      await this.again;
+      await this.way.transport.send(msg);
+    }
+  }
+
+  private async renew(): Promise<void> {
+    const old = this.way;
+    this.way = undefined;
+    void old?.transport.close().catch(() => undefined);
+    await this.open();
+    const id = `beluga-${randomUUID()}`;
+    const answered = new Promise<JSONRPCMessage>((resolve) => this.own.set(id, resolve));
+    await this.way!.transport.send({ ...this.hello!, id });
+    this.settle(await answered);
+    await this.way!.transport.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  }
+
+  private async toAgent(raw: JSONRPCMessage): Promise<void> {
+    const msg = this.way ? this.way.clean(raw) : raw;
+    if (isJSONRPCResultResponse(msg) || isJSONRPCErrorResponse(msg)) {
+      const mine = msg.id === undefined ? undefined : this.own.get(msg.id);
+      if (mine) return void (this.own.delete(msg.id!), mine(msg));
+      if (msg.id !== undefined) this.asked.delete(msg.id);
+      if (msg.id === this.hello?.id && !this.greeted) this.settle(msg);
+      return this.agent.send(msg);
+    }
+    const about = this.about(msg);
+    await this.agent.send(msg, about === undefined ? {} : { relatedRequestId: about });
+  }
+
+  /** It said hello: from now on it hears which version of the protocol it chose. */
+  private settle(msg: JSONRPCMessage): void {
+    if (!isJSONRPCResultResponse(msg)) return;
+    this.greeted = true;
+    const version = (msg.result as { protocolVersion?: unknown }).protocolVersion;
+    const { transport } = this.way!;
+    if (typeof version === 'string' && 'setProtocolVersion' in transport) transport.setProtocolVersion(version);
+  }
+
+  /** The agent's request that a message of the server's own belongs to: it goes out beside its answer. */
+  private about(msg: JSONRPCMessage): RequestId | undefined {
+    const token = isJSONRPCNotification(msg) && msg.method === 'notifications/progress' ? msg.params?.progressToken : undefined;
+    if (token !== undefined) return [...this.asked].find(([, t]) => t === token)?.[0];
+    return isJSONRPCRequest(msg) && this.asked.size === 1 ? [...this.asked.keys()][0] : undefined;
+  }
+
+  private fail(id: RequestId, message: string): void {
+    this.asked.delete(id);
+    void this.agent.send({ jsonrpc: '2.0', id, error: { code: ErrorCode.InternalError, message } }).catch(() => undefined);
+  }
+}
+
+function keyOf(req: http.IncomingMessage): string | undefined {
+  const own = req.headers[KEY];
+  // Our own mcp-serve brings it this way. An agent may still send the server's old header there.
+  return typeof own === 'string' ? own : /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization ?? '')?.[1];
+}
+
+function refuse(res: http.ServerResponse, status: number, body: unknown, message: string): void {
+  const id = isJSONRPCRequest(body) ? body.id : null;
+  res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, error: { code: status === 404 ? -32_001 : ErrorCode.InvalidRequest, message } }));
+}
+
+async function textOf(req: http.IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > BODY_MAX) throw new Error('too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}

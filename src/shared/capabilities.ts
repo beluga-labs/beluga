@@ -19,12 +19,24 @@ export interface ConnectionRow {
   readonly error?: string;
   /** The tools your agents' settings let through. */
   readonly tools?: number;
+  /** How each of your agents that has it uses it. */
+  readonly agents: ReadonlyArray<{ readonly runtime: 'claude' | 'codex' } & Standing>;
   /** Beluga can sign in to it. */
   readonly canSignIn: boolean;
   /** A sign-in is waiting for your browser. */
   readonly signingIn?: true;
   /** Why the last sign-in didn't finish. */
   readonly signInError?: string;
+}
+
+/** Whether one of your agents reaches a server through Beluga. If not, it uses its own copy, and `why` says the reason. */
+export interface Standing {
+  readonly served: boolean;
+  /** 'checking': not compared yet. 'kept': only its agent can run it. 'accounts': Beluga has more than one. 'differs': other tools than the agent's own copy. */
+  readonly why?: 'off' | 'kept' | 'accounts' | 'checking' | 'needs-auth' | 'slow' | 'failed' | 'no-tools' | 'differs';
+  readonly words?: string;
+  /** Served without a comparison: the agent's own copy gives no tools. */
+  readonly alone?: true;
 }
 
 export interface ConnectionsView {

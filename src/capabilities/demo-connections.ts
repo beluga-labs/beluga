@@ -35,3 +35,8 @@ export function demoLinks(real: OpenLink): OpenLink {
     return { tools: async () => tools.map((name) => ({ name, description: name })), call: async () => ({ content: [{ type: 'text', text: 'Only a demo.' }] }), close: async () => undefined, kill: () => undefined };
   };
 }
+
+/** What the demo's agents get from their own copies: one tool more in Codex's github, so that one stays there. */
+export function demoOwnTools(runtime: McpServer['runtime'], names: readonly string[]): Readonly<Record<string, ReadonlyArray<{ readonly name: string }>>> {
+  return Object.fromEntries(names.map((name) => [name, [...(TOOLS[name.split(':').at(-1)!] ?? []), ...(runtime === 'codex' && name === 'github' ? ['merge_pull_request'] : [])].map((tool) => ({ name: tool }))]));
+}

@@ -19,6 +19,8 @@ export interface CatalogServer {
   /** Its name in the list: no other server there has it. */
   readonly name: string;
   readonly sources: readonly ServerSource[];
+  /** The same, whole, as each agent has it: with that agent's own limits only. */
+  readonly copies: readonly McpServer[];
   /** What to connect to, with every agent's exclusions on it. */
   readonly server: McpServer;
 }
@@ -46,7 +48,7 @@ export function mergeServers(servers: readonly McpServer[], accountsAt: (url: st
     const sources = copies.map(sourceOf);
     const accounts = (reach.kind === 'http' || reach.kind === 'sse') && !hasOwnKey(reach) ? accountsAt(reach.url) : [];
     const entries = accounts.length ? accounts.map(({ id, name }) => ({ ...server, account: { id, name } })) : [server];
-    return entries.map((s) => ({ id: sameServer(s), sources, server: s }));
+    return entries.map((s) => ({ id: sameServer(s), sources, copies, server: s }));
   });
   return named(merged).sort((a, b) => a.name.localeCompare(b.name));
 }

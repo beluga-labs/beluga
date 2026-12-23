@@ -43,7 +43,7 @@ export function ExperimentalSettings() {
               <div className={x.heading}>On this computer</div>
               <p className={x.cost}>{info.cost}</p>
             </div>
-            {id === 'capabilities' ? <ConnectionsSettings on={on} /> : null}
+            {id === 'mcpGateway' ? <ConnectionsSettings on={on} /> : null}
           </Group>
         );
       })}
