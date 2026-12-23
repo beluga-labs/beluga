@@ -70,7 +70,7 @@ const SentinelRow = memo(function SentinelRow({ item, state, now, a, projects }:
   const menu = (): ActionItem[] => sentinelMenu(item, lastRunOf(state, item.id), a, share(item));
   const broken = item.pausedWhy && item.pausedWhy !== CLAUDE_CHANGED;
   const problem = broken ? pausedWords(item) : row.trouble ? `Can’t watch: ${row.trouble}` : undefined;
-  const found = !row.last ? 'Hasn’t run yet' : row.last.state === 'done' || row.last.state === 'skipped' ? row.last.headline : `${row.last.label}: ${row.last.headline}`;
+  const found = !row.last ? 'Hasn’t run yet' : row.live || row.last.state === 'done' || row.last.state === 'skipped' ? row.last.headline : `${row.last.label}: ${row.last.headline}`;
   return (
     <ActionsContext items={menu}>
       <div
