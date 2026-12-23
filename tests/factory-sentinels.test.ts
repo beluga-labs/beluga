@@ -141,7 +141,7 @@ describe('two members of a factory', () => {
     // Only she unlocks it, and not while it reaches what stays hers.
     await expect(screenB.call('factory.access.set', fid, { kind: 'sentinel', id: made.id }, 'open')).rejects.toThrow(/isn’t on this factory/);
     await mine.call('sentinel.update', [made.id, { steps: [...draft.steps!, { kind: 'trigger', name: 'Then', sentinelId: secret.id }] } as never]);
-    await expect(mine.setLock(made.id, true)).rejects.toThrow(/“Her own” is locked/);
+    await expect(mine.setLock(made.id, true)).rejects.toThrow(/“Her own” work together/);
     expect(there.need(made.id).team).toBeUndefined();
     await mine.call('sentinel.update', [made.id, { steps: draft.steps! } as never]);
     await mine.setLock(made.id, true);
@@ -175,7 +175,7 @@ describe('two members of a factory', () => {
     await expect(theirs.call('sentinel.remove', [made.id])).rejects.toThrow(/another member’s/);
     await expect(screenB.call('factory.access.set', fid, { kind: 'sentinel', id: made.id }, 'private')).rejects.toThrow(/Only its owner locks/);
     await expect(theirs.call('sentinel.update', [made.id, { accounts: 'owner' }])).rejects.toThrow(/Lock it first/);
-    await expect(theirs.call('sentinel.update', [made.id, { steps: [{ kind: 'trigger', sentinelId: secret.id }] }])).rejects.toThrow(/is locked/);
+    await expect(theirs.call('sentinel.update', [made.id, { steps: [{ kind: 'trigger', sentinelId: secret.id }] }])).rejects.toThrow(new RegExp(`no sentinel ${secret.id}`));
     const inIt = there.forRun('ws:x', box.identity.peerId, bob.identity.peerId)!.tools;
     expect(inIt.list()).toContain('Our check');
     expect(inIt.list()).not.toContain('Her own');

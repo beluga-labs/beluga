@@ -51,7 +51,7 @@ export function useLock(): (item: Sentinel) => (() => void) | undefined {
     const { from } = item;
     if (!from?.mine) return undefined;
     const set = (access: SentinelAccess, said: string): void => void call('factory.access.set', [from.factory, { kind: 'sentinel', id: item.id }, access], said);
-    if (from.access === 'open') return () => set('claimed', `“${item.name}” is locked: only you change it now`);
+    if (from.access === 'open') return () => set('claimed', `“${item.name}” is locked: only you change it now${item.trigger.kind === 'webhook' ? '. Its address is a new one: copy it again to whoever posts to it' : ''}`);
     const without = withoutOwn(item, factories.find((f) => f.id === from.factory));
     return () =>
       openSheet({

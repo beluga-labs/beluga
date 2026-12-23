@@ -965,7 +965,7 @@ export class CompanionHost {
       const refused = link.member.refuses(method, args);
       if (refused) return { ok: false, error: refused };
       const out = await runAsAsker(link.member.asker, () => this.opts.call(link.clientId, method, args));
-      return out.ok ? { ok: true, value: answerForMember(this.state(), method, out.value, link.member.hidden()) } : out;
+      return out.ok ? { ok: true, value: answerForMember(this.state(), method, out.value, link.member.hidden(), args) } : out;
     }
     // A conversation asked from the phone: tell it when its answer is done.
     if (method === 'session.submit') {

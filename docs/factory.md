@@ -800,7 +800,7 @@ sign-in there.
 
 Beluga keeps to this table in its app, its agents and its phone. The factory is still one shared
 computer: someone who runs commands there can read its files, also a sentinel's (see
-[What a factory is not](#what-a-factory-is-not)).
+[What a factory is not](#what-a-factory-is-not)). An unlocked sentinel's script is such a command.
 
 A new one is **Only me**. **Who sees it › My team** lets members follow it: it is then one folded
 line, **Shared by your team**, on their Sentinel page. Nothing else reaches them until they click
@@ -817,10 +817,14 @@ change it at the same time: the second one is told, and nothing is lost without 
   Claude; if the factory has none, that step's next fallback takes over. Anyone there may write what
   it does, so it never runs as you.
 - **What it ran before stays yours.** The team reads the runs made since you unlocked it.
-- **It reaches only what is unlocked too.** While it starts one of your locked sentinels, or writes in
-  a chat of yours, it can't be unlocked: Beluga says which step to take out.
-- **Locked again,** members still follow it, without its insides. It stays on the factory's accounts
+- **It works only with what is unlocked too.** Two sentinels that run each other are both locked or
+  both unlocked. One that writes in a chat of yours stays locked. Beluga says which link to take out.
+- **A chat it made keeps to it.** Whoever writes there, the agent reaches this sentinel only: not the
+  writer's other sentinels, and nobody's computer.
+- **Locked again,** members still follow it, without its insides. A run that waited its turn doesn't
+  start, and a webhook gets a new address. It stays on the factory's accounts, and on the factory,
   until you have looked over its steps and click **Use My Accounts**.
+- **What it spends** on the factory's key counts to your daily limit.
 
 **When you were away.** Your computer keeps a copy of each: its runs, reports and numbers. When it is
 back, it takes what it lacks: each run once, by its id. One notice says what you missed. A factory
@@ -828,7 +832,7 @@ keeps the last 200 runs of a sentinel, so older ones are gone from the list afte
 its numbers are kept for two years, and all of them come. While the factory can't be reached you can
 still read the copy. A change then says that nothing changed.
 
-**When you leave the factory,** your locked sentinels there stop, and an admin gets them, paused. The
+**When you leave the factory,** your locked sentinels there stop, and an admin gets them with their runs, paused. The
 unlocked ones go on, as they use nothing of yours.
 
 **An older factory** (before this) runs a sentinel on its own account and shows it to everyone, so

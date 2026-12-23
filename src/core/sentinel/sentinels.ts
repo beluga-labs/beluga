@@ -167,7 +167,8 @@ export interface SentinelsDeps {
    * wherever they write (a teammate's words in your chat never move yours). 'nobody': no member did.
    * Unset: not a factory, all are yours.
    */
-  readonly scope?: (member: string | undefined) => Scope;
+  /** A chat one on the factory's accounts made keeps to that one, whoever writes in it: anyone may have written what it reads. */
+  readonly scope?: (member: string | undefined, channel: string) => Scope;
   /** On a factory: why this member's sentinel may not wake that chat (it isn't their own work). */
   readonly mayWake?: (member: string, to: string) => string | undefined;
   /** On a factory: whether its owner unlocked it for every member (docs/factory.md, Lock and unlock). */
@@ -195,6 +196,10 @@ const startOfDay = (at: number): number => {
   const d = new Date(at);
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
+
+const CHANGED_HANDS = 'it was locked or unlocked while this run waited';
+/** Two linked sentinels, one locked and one not. */
+const notAlike = (a: Pick<Sentinel, 'name' | 'team'>, b: Pick<Sentinel, 'name' | 'team'>): string => `“${a.name}” and “${b.name}” work together, so both are locked or both unlocked: take the link between them out first`;
 
 /** On a factory: the member whose sentinels an agent reaches; nobody, when no member asked. */
 export type Scope = AskedBy | 'nobody';
@@ -445,33 +450,72 @@ export class Sentinels {
     this.replace({ ...rest, ...(to ? { askedBy: to } : {}), paused: true, pausedWhy: why, updatedAt: this.now() });
   }
 
-  /** Steps and a trigger that name another sentinel: only one of the same person's. */
+  /** Steps and a trigger that name another sentinel: only one of the same person's, and locked or unlocked as it is. */
   private checkOwners(s: Pick<Sentinel, 'id' | 'name' | 'askedBy' | 'team' | 'steps' | 'trigger'>): void {
-    const named = [s.trigger.kind === 'after' ? s.trigger.sentinelId : undefined, ...s.steps.flatMap((st) => (st.kind === 'trigger' ? [st.sentinelId] : st.kind === 'measure' ? st.metrics.flatMap((m) => (m.columns ?? []).map((c) => (c.type === 'action' ? c.sentinel : undefined))) : []))];
-    for (const ref of named) {
-      const other = ref ? this.get(ref) : undefined;
-      if (other && !sameOwner(other, s)) throw new Error(`There's no sentinel ${ref}`);
-      if (other && !this.reaches(s, other)) throw new Error(`“${other.name}” is locked, and “${s.name}” isn’t its owner’s alone: unlock “${other.name}” first, or take that link out`);
+    // Someone it's only unlocked for hears nothing of what else its owner has.
+    const by = currentAsker();
+    const stranger = by?.kind === 'member' && by.id !== memberOf(s);
+    for (const other of this.linksOf(s)) {
+      if (!sameOwner(other, s) || (stranger && this.deps.unlocked?.(other.id) !== true)) throw new Error(`There's no sentinel ${other.id}`);
+      if (!this.alike(s, other)) throw new Error(notAlike(s, other));
     }
   }
 
-  /** Whether one may start the other or read what it found: one person's; and one the team may change reaches only what they may change too. */
-  private reaches(from: Pick<Sentinel, 'id' | 'askedBy' | 'team'>, to: Sentinel): boolean {
-    return sameOwner(from, to) && (!from.team || from.id === to.id || this.deps.unlocked?.(to.id) === true);
+  /**
+   * Whether one may start the other or take what it found: one person's, and both locked or both
+   * unlocked. Else a teammate's script would read what a locked one found, or their words would
+   * reach the owner's accounts through it.
+   */
+  private alike(a: Pick<Sentinel, 'id' | 'askedBy' | 'team'>, b: Sentinel): boolean {
+    const open = (id: string): boolean => this.deps.unlocked?.(id) === true;
+    return sameOwner(a, b) && (a.id === b.id || (Boolean(a.team) === Boolean(b.team) && open(a.id) === open(b.id)));
+  }
+
+  /** The sentinels a sentinel names: what starts it, what its steps and its tables' buttons run. */
+  private linksOf(s: Pick<Sentinel, 'steps' | 'trigger'>): Sentinel[] {
+    const named = [s.trigger.kind === 'after' ? s.trigger.sentinelId : undefined, ...s.steps.flatMap((st) => (st.kind === 'trigger' ? [st.sentinelId] : st.kind === 'measure' ? st.metrics.flatMap((m) => (m.columns ?? []).map((c) => (c.type === 'action' ? c.sentinel : undefined))) : []))];
+    return named.flatMap((ref) => (ref ? (this.get(ref) ?? []) : []));
   }
 
   /**
-   * Its owner unlocks it: from now it runs on the factory's accounts (Sentinel.team). What it could
-   * reach as its owner's (a chat of theirs, their locked sentinels) has to go first, and is named.
+   * Its owner unlocks it: from now it runs on the factory's accounts (Sentinel.team). What ties it to
+   * what stays theirs (a chat, a sentinel it runs or that runs it) has to go first, and is named.
    */
   unlock(ref: string): Sentinel {
     const s = this.need(ref);
+    if (s.team && this.deps.unlocked?.(s.id)) return s;
     const chat = s.steps.find((st) => st.kind === 'chat');
     if (chat) throw new Error(`“${chat.name}” writes in a chat of yours, so it can’t be unlocked: take that step out first`);
+    const tied = [...this.linksOf(s), ...this.items.filter((x) => this.linksOf(x).some((l) => l.id === s.id))].find((x) => x.id !== s.id && sameOwner(x, s) && !this.deps.unlocked?.(x.id));
+    if (tied) throw new Error(notAlike({ ...s, team: true }, tied));
     const next: Sentinel = { ...s, team: true, updatedAt: this.now() };
-    this.checkOwners(next);
-    if (!s.team) this.replace(next);
+    this.replace(next);
+    this.changedHands(next);
     return next;
+  }
+
+  /** Its owner locked it again: what others knew of it ends. → its webhook's address is a new one. */
+  locked(ref: string): boolean {
+    const s = this.need(ref);
+    this.changedHands(s);
+    if (s.trigger.kind !== 'webhook') return false;
+    this.rotateSecret(s.id);
+    return true;
+  }
+
+  /**
+   * It went from one side to the other: a run that waits its turn was asked for on the old side, with
+   * its material, so it doesn't start; and the chats where an agent changed it stop being about it.
+   */
+  private changedHands(s: Sentinel): void {
+    const waiting = this.queued.get(s.id);
+    if (waiting) {
+      this.queued.delete(s.id);
+      const { payload: _p, ...q } = waiting;
+      this.recordSummary({ ...q, state: 'skipped', why: CHANGED_HANDS, headline: `Skipped: ${CHANGED_HANDS}`, endedAt: this.now(), steps: q.steps.map((st) => ({ ...st, state: 'skipped' as const })) });
+    }
+    this.retries.delete(s.id);
+    for (const [channel, id] of this.askChannels) if (id === s.id) this.askChannels.delete(channel);
   }
 
   /** Its owner left and it's unlocked: it goes on, for `to` (an admin) to look after. Nothing in it used their accounts. */
@@ -633,6 +677,7 @@ export class Sentinels {
       updatedAt: this.now(),
     };
     this.checkOwners(next);
+    if (patch.accounts) this.changedHands(next);
     // Another trigger (or another project's GitHub, Stripe, board) watches from now: what the old one saw doesn't apply.
     if (triggerChanged || projectId !== was.projectId) this.forgetCursor(next.id);
     this.replace(next);
@@ -1072,7 +1117,7 @@ export class Sentinels {
     const active = [...this.active.values()].find((a) => a.claude?.channel === channel);
     // A run is its sentinel's owner's, and so is the chat where they change one; any other turn is whoever sent it.
     const its = active?.sentinel ?? this.items.find((i) => i.id === this.askChannels.get(channel));
-    const scope: Scope | undefined = !this.deps.scope ? undefined : its ? (its.team ? { kind: 'member', id: actorOf(its), name: its.name } : (its.askedBy ?? 'nobody')) : this.deps.scope(member);
+    const scope: Scope | undefined = !this.deps.scope ? undefined : its ? (its.team ? { kind: 'member', id: actorOf(its), name: its.name } : (its.askedBy ?? 'nobody')) : this.deps.scope(member, channel);
     const mine = scope === undefined ? this.items : this.items.filter((s) => this.within(s, scope));
     if (active?.claude) return { tools: this.toolsFor(active, undefined, undefined, undefined, false, undefined, scope), dashboard: this.dashboardTools(active, undefined, undefined, scope), brief: active.claude.brief, inRun: true, access: active.sentinel.access };
     // A conversation where your Claude changes a sentinel (sentinel.ask): the sentinel as material.
@@ -1445,7 +1490,9 @@ export class Sentinels {
       this.queued.delete(sid);
       const { payload, ...q } = waiting;
       const fresh = this.items.find((i) => i.id === sid)!;
-      if (fresh.paused && q.by !== 'you' && q.by !== 'phone') this.recordSummary({ ...q, state: 'skipped', why: 'paused', headline: 'Skipped: it was paused', endedAt: this.now() });
+      // Asked for before it was locked or unlocked (changedHands clears it; this is what can't slip by).
+      if (Boolean(q.team) !== Boolean(fresh.team)) this.recordSummary({ ...q, state: 'skipped', why: CHANGED_HANDS, headline: `Skipped: ${CHANGED_HANDS}`, endedAt: this.now() });
+      else if (fresh.paused && q.by !== 'you' && q.by !== 'phone') this.recordSummary({ ...q, state: 'skipped', why: 'paused', headline: 'Skipped: it was paused', endedAt: this.now() });
       else this.launch(fresh, { ...q, trigger: { ...q.trigger, ...(payload !== undefined ? { payload } : {}) }, state: 'running', startedAt: this.now(), headline: '', steps: fresh.steps.map((st) => ({ id: st.id, state: 'waiting' })) });
     }
   }
@@ -1472,7 +1519,7 @@ export class Sentinels {
     const fits = (on: 'success' | 'failure' | 'always'): boolean => (on === 'success' ? run.state === 'done' : on === 'failure' ? run.state === 'failed' : run.state === 'done' || run.state === 'failed');
     const output = this.lastOutput(run);
     for (const f of this.items) {
-      if (f.paused || f.trigger.kind !== 'after' || f.trigger.sentinelId !== s.id || !fits(f.trigger.on) || !this.reaches(f, s)) continue;
+      if (f.paused || f.trigger.kind !== 'after' || f.trigger.sentinelId !== s.id || !fits(f.trigger.on) || !this.alike(f, s)) continue;
       const how = run.state === 'done' ? 'succeeded' : run.state === 'failed' ? 'failed' : 'ran';
       try {
         this.chained(f, run, s, { kind: 'after', summary: `After “${s.name}” ${how}${run.headline ? `: ${firstLine(run.headline, 120)}` : ''}`, payload: { sentinel: s.name, run: run.id, state: run.state, headline: run.headline, ...(output !== undefined ? { output } : {}) } });
@@ -1484,7 +1531,9 @@ export class Sentinels {
 
   /** Start `target` from another sentinel's run (after, Run another sentinel), never in a loop. */
   private chained(target: Sentinel, from: Pick<Run, 'id' | 'chain'>, by: Sentinel, trigger: RunTrigger): RunSummary {
-    if (!this.reaches(by, target)) throw new Error(`There's no sentinel ${target.id}`);
+    // As each is now, and as the run was: one that began before it was unlocked hands nothing over after.
+    const now = this.items.find((x) => x.id === by.id) ?? by;
+    if (!this.alike(by, target) || !this.alike(now, target)) throw new Error(sameOwner(by, target) ? notAlike(now, target) : `There's no sentinel ${target.id}`);
     const chain = [...(from.chain ?? []), by.id];
     if (chain.includes(target.id)) throw new Error(`“${target.name}” led to this run: starting it again would run them in a loop`);
     if (chain.length >= MAX_CHAIN) throw new Error(`${MAX_CHAIN} sentinels ran each other in a row: “${target.name}” doesn’t start`);
@@ -1995,7 +2044,7 @@ export class Sentinels {
     const kept = alike.length === 1 ? alike[0] : undefined;
     if (!kept) throw new Error(alike.length > 1 ? `Several of ${m.label}’s rows look like that one: run it from ${THE_COMPUTER}` : `That row isn’t in ${m.label}’s latest rows any more: refresh and try again`);
     const target = this.need(col.sentinel);
-    if (!this.reaches(s, target)) throw new Error(`There's no sentinel ${col.sentinel}`);
+    if (!this.alike(s, target)) throw new Error(sameOwner(s, target) ? notAlike(s, target) : `There's no sentinel ${col.sentinel}`);
     const words = col.button?.trim() || col.label?.trim() || `Run ${target.name}`;
     return this.start(target.id, by, { kind: 'manual', summary: `You pressed “${words}” on a row of ${m.label}`, payload: { row: kept, sentinel: s.name, metric: m.label } }, [s.id]);
   }
@@ -2533,6 +2582,12 @@ export class Sentinels {
     return memberOf(s) === scope.id || this.deps.unlocked?.(s.id) === true;
   };
 
+  /** Its runs an agent may tell of, newest first: someone it's only unlocked for hears of none from before. */
+  private runsFor(s: Sentinel, scope: Scope | undefined): RunSummary[] {
+    const all = (s.from ? (this.guests?.state().runs ?? []) : this.runs).filter((r) => r.sentinelId === s.id).sort((a, b) => b.startedAt - a.startedAt);
+    return scope === undefined || s.from || (scope !== 'nobody' && memberOf(s) === scope.id) ? all : all.filter((r) => r.team);
+  }
+
   /** Deleting is its owner's (and an admin's, from its row): an agent of someone it's only unlocked for can't. */
   private ownersOnly(s: Sentinel, scope: Scope | undefined): void {
     if (scope !== undefined && scope !== 'nobody' && memberOf(s) !== scope.id) throw new Error(`“${s.name}” is ${s.askedBy?.name ?? 'its owner'}’s: only they delete it or its runs`);
@@ -2562,7 +2617,7 @@ export class Sentinels {
     // Changes nobody watches (a sentinel run's, an external agent's) pause a sentinel they widen.
     const unwatched = Boolean(active) || external;
     const line = (s: Sentinel): string => {
-      const last = lastRunOf(this.state(), s.id);
+      const last = this.runsFor(s, scope)[0];
       const next = s.from ? this.guests?.state().nextAt[s.id] : this.nextAtOf(s);
       return `${last ? ` · last run ${last.state}${last.headline ? `: ${last.headline}` : ''}` : ''}${next ? ` · next ${new Date(next).toLocaleString()}` : ''}`;
     };
@@ -2681,7 +2736,7 @@ export class Sentinels {
       },
       runs: (ref: string) => {
         const s = need(ref);
-        const mine = this.runs.filter((r) => r.sentinelId === s.id).sort((a, b) => b.startedAt - a.startedAt);
+        const mine = this.runsFor(s, scope);
         if (!mine.length) return `“${s.name}” hasn’t run yet.`;
         const lines = mine.slice(0, 100).map((r) => `- ${r.id} · ${new Date(r.startedAt).toLocaleString()} · ${r.state}${r.headline ? ` · ${firstLine(r.headline, 120)}` : ''} · ${chatsOf(r).length && !r.putAway ? 'chat kept' : 'no chat kept'}`);
         return [`“${s.name}”: ${mine.length} run${mine.length === 1 ? '' : 's'}, newest first${mine.length > 100 ? ' (the newest 100)' : ''}. Each has its page and folder (report, outputs).`, ...lines].join('\n');

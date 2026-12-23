@@ -468,10 +468,12 @@ export function actionForMember(state: DomainState, action: Action, hidden: Read
 const MADE_FOR_THEM = /^(?:factory\.|sentinel\.sync)/;
 
 /** What a member's call answers, without others' private items. */
-export function answerForMember(state: DomainState, method: string, value: unknown, hidden: ReadonlySet<string>): unknown {
+export function answerForMember(state: DomainState, method: string, value: unknown, hidden: ReadonlySet<string>, args: readonly unknown[] = []): unknown {
   // Those name another's shared sentinel on purpose, already without its insides (core/sentinel/sync-model.ts).
-  // And a call on an unlocked one, which was let through (sentinel-rule.ts), answers that one.
-  const sentinels = MADE_FOR_THEM.test(method) || TEAM_MAY.has(method) ? new Set(state.sentinel.items.map((s) => s.id)) : undefined;
+  // And a call on an unlocked one, which was let through (sentinel-rule.ts), answers that one only.
+  const [ref] = args;
+  const target = TEAM_MAY.has(method) ? (state.sentinel.items.find((s) => s.id === ref)?.id ?? state.sentinel.runs.find((r) => r.id === ref)?.sentinelId ?? state.sentinel.items.find((s) => typeof ref === 'string' && s.name.toLowerCase() === ref.trim().toLowerCase())?.id) : undefined;
+  const sentinels = MADE_FOR_THEM.test(method) ? new Set(state.sentinel.items.map((s) => s.id)) : target ? new Set([target]) : undefined;
   const from = sentinels ? new Set([...hidden].filter((id) => !sentinels.has(id))) : hidden;
   return from.size ? veilOf(state, from).cleanOnce(value) : value;
 }

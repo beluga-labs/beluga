@@ -404,7 +404,7 @@ export class FactoryRuns implements FactoryExtension {
   spendWhy(channel: string): string | undefined {
     const limit = this.upkeep().spendPerDay;
     if (limit === undefined || !this.onKey(channel)) return undefined;
-    const owner = this.turnOf(channel);
+    const owner = this.payerOf(channel);
     return owner && this.spend.over(owner, limit) ? overWords(this.deps.name(), limit) : undefined;
   }
 
@@ -414,7 +414,7 @@ export class FactoryRuns implements FactoryExtension {
    */
   usage(channel: string, cost: number): void {
     if (cost <= 0 || !this.onKey(channel)) return;
-    const owner = this.turnOf(channel);
+    const owner = this.payerOf(channel);
     if (!owner) return;
     const limit = this.upkeep().spendPerDay;
     const wasOver = this.spend.over(owner, limit);
@@ -491,7 +491,7 @@ export class FactoryRuns implements FactoryExtension {
    * signed out or at its limit gives way to the step's next choice rather than waiting in line all
    * night. Resolved for the owner: another member's sign-in is never a choice (resolveRunsWith).
    */
-  async sentinelModel(owner: string, sentinelId: string, choice: ModelChoice): Promise<ReadyModel> {
+  async sentinelModel(owner: string, sentinelId: string, choice: ModelChoice, payer = owner): Promise<ReadyModel> {
     await this.deps.discovery?.refresh();
     const ctx = this.context();
     const place = this.deps.name();
@@ -520,7 +520,7 @@ export class FactoryRuns implements FactoryExtension {
       return { label, why: err instanceof Error ? err.message : String(err) };
     }
     const limit = this.upkeep().spendPerDay;
-    if (runner?.kind === 'key' && owner && this.spend.over(owner, limit)) return { label, why: overWords(place, limit!).replace(/^Waiting: /, '') };
+    if (runner?.kind === 'key' && payer && this.spend.over(payer, limit)) return { label, why: overWords(place, limit!).replace(/^Waiting: /, '') };
     return { label, agent: { runtime: agent, label: LABEL[agent], ...(choice.model ? { model: choice.model } : {}) }, use: (id) => this.stepOn(id, picked) };
   }
 
@@ -567,8 +567,13 @@ export class FactoryRuns implements FactoryExtension {
     return next;
   }
 
-  private sentinelMade(id: string): boolean {
-    return askedByOf(this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id)?.askedBy)?.sentinel === true;
+  private askerOfItem = (id: string) => askedByOf(this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id)?.askedBy);
+
+  private sentinelMade = (id: string): boolean => this.askerOfItem(id)?.sentinel === true;
+
+  /** Whose daily limit on the factory's key a run counts to: whose turn it is; an unlocked sentinel's, its owner's. */
+  private payerOf(channel: string): string | undefined {
+    return this.turnOf(channel) || teamOf(this.askerOfItem(channel.slice(3))?.id)?.owner;
   }
 
   /** A sentinel's step goes on in its chat with the model it picked: its turn, on its accounts. */

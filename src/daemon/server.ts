@@ -574,7 +574,7 @@ export class DaemonServer {
     const asker = client.kind === 'machine' ? client.device : undefined;
     const outcome = await runAsAsker(asker, () => dispatchCall(this.session, client.id, method, raw));
     if (peer === undefined || !outcome.ok) return { t: 'result', id, ...outcome };
-    return { t: 'result', id, ok: true, value: answerForMember(this.session.store.getState(), method, outcome.value, this.hiddenFrom(peer)) };
+    return { t: 'result', id, ok: true, value: answerForMember(this.session.store.getState(), method, outcome.value, this.hiddenFrom(peer), Array.isArray(raw) ? raw : []) };
   }
 
   private tokenOk(token: string): boolean {

@@ -25,6 +25,8 @@ export function useSentinelMoveTo(item: Sentinel): ActionItem | undefined {
   // On a factory: only its owner's computer takes it back. The move runs from the factory, through your link to it.
   const back = item.from?.mine ? where.targets.find((t) => factoryOf(t, factories)?.id === item.from!.factory) : undefined;
   if (item.from && !back) return undefined;
+  // Others could change it: its owner locks it and takes it to their accounts first (its page says so).
+  if (item.team) return undefined;
 
   const go = async (target: MoveTarget, pause: boolean): Promise<void> => {
     toast(home, `Moving “${item.name}” to ${target.place.name}…`, 'info');

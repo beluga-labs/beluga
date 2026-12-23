@@ -59,6 +59,14 @@ const Package = z
   })
   .passthrough();
 
+/**
+ * One others could change stays on its factory: on another computer it would run there, on its
+ * owner's account, and its sources are tried as it lands. Its owner looks it over first.
+ */
+function onlyItsOwners(s: Pick<Sentinel, 'name' | 'team'>): void {
+  if (s.team) throw new Error(`Others could change “${s.name}”, so it stays on the factory for now: lock it, look over its steps and click Use My Accounts, then move it`);
+}
+
 /** As Sentinels makes them (`sn_…`, `run_…`): an id that can't be another thing's here, nor share its folder. */
 const SENTINEL_ID = /^sn_[a-z0-9_]+$/;
 const RUN_ID = /^run_[a-z0-9_]+$/;
@@ -86,6 +94,7 @@ export class SentinelMover {
   /** Whether it runs now, whether it's paused, and its project (for the other computer to find). */
   async check(id: string): Promise<SentinelMoveCheck> {
     const s = this.need(id);
+    onlyItsOwners(s);
     const project = await this.project(s.projectId);
     return { running: this.port.running(s.id), paused: s.paused, ...(project ? { project } : {}) };
   }
@@ -93,6 +102,7 @@ export class SentinelMover {
   /** Packed to go (nothing here changes): refused while it runs. */
   async pack(id: string): Promise<SentinelPackage> {
     const s = this.need(id);
+    onlyItsOwners(s);
     if (this.port.running(s.id)) throw new Error(`“${s.name}” is running now: let it finish (or stop it) first`);
     const runs = this.port.runsOf(s.id);
     const files: Record<string, Record<string, string>> = {};
@@ -141,6 +151,7 @@ export class SentinelMover {
    */
   async land(sent: SentinelPackage, projectId: string | undefined, from: string): Promise<SentinelLanding> {
     const was = sent.sentinel;
+    onlyItsOwners(was);
     // Its own runs and files only, under names that are one sentinel's: a package can't write over what is here already.
     if (!SENTINEL_ID.test(was.id)) throw new Error('What came over isn’t a sentinel this Beluga can read');
     const runs = sent.runs.filter((r) => r.sentinelId === was.id && RUN_ID.test(r.id) && !this.port.hasRun(r.id));

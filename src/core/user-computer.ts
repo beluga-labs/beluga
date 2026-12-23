@@ -1,3 +1,5 @@
+import { teamOf } from '../factory/sentinel-rule.js';
+import { askedByOf } from '../shared/asked-by.js';
 import { PictureReaders } from '../agent/runtime/reads-pictures.js';
 import type { AskUserComputer } from '../agent/user-computer-tool.js';
 import { memberAsksOf } from '../factory/ask-member.js';
@@ -37,6 +39,9 @@ async function readsPictures(session: Session, channel: string): Promise<boolean
 export function userComputerOf(session: Session, channel: string): AskUserComputer | undefined {
   const asks = memberAsksOf(session);
   if (!asks || !session.host.memberRun?.(channel)) return undefined;
+  // An unlocked sentinel's chat: anyone may have written what the agent read there, so it reaches nobody's computer.
+  const made = session.store.getState().projects.flatMap((p) => p.workspaces).find((w) => channel === `ws:${w.id}`)?.askedBy;
+  if (teamOf(askedByOf(made)?.id)) return undefined;
   return async (asked) => {
     // Before the member is read: a local model's server may take a while to say.
     const want: ComputerWant =

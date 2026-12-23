@@ -44,6 +44,11 @@ export class FactorySentinels {
     return s && { id: s.id, owner: memberOf(s), ownersRun: !this.deps.sentinels.runGet(ref).run.team };
   }
 
+  /** Its owner locked it: its webhook's address is new, and what waited on the other side doesn't start. */
+  locked(id: string): void {
+    this.deps.sentinels.locked(id);
+  }
+
   /** Its owner unlocks it: it runs on the factory's accounts from its next run. */
   unlock(id: string): void {
     this.deps.sentinels.unlock(id);

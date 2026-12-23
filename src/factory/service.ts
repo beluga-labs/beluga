@@ -221,8 +221,11 @@ export class FactoryHere {
   setAccess(item: ItemRef, access: Access, letIn?: readonly string[]): OwnedItem {
     const w = this.who();
     // Unlocked, a sentinel leaves its owner's accounts before anyone else can change it.
-    if (item.kind === 'sentinel' && access === 'open' && this.access.ownedSentinel(item.id)?.owner === w.peer) this.opts.sentinels?.()?.unlock(item.id);
-    return this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
+    const was = item.kind === 'sentinel' ? this.access.ownedSentinel(item.id) : undefined;
+    if (was?.owner === w.peer && access === 'open') this.opts.sentinels?.()?.unlock(was.id);
+    const now = this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
+    if (was?.access === 'open' && access !== 'open') this.opts.sentinels?.()?.locked(was.id);
+    return now;
   }
 
   knock(item: ItemRef): void {
