@@ -1,3 +1,4 @@
+import { sentinelBehind } from '../factory/sentinel-rule.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
 import { writeLockGate } from '../workspaces/plastic-locks.js';
 import { runCm } from '../workspaces/plastic.js';
@@ -169,7 +170,8 @@ export interface AgentHostDeps {
   /** Your shared folders, for the agent's share tools (core/share-tools.ts). */
   readonly shareFolders?: () => import('./share-tools.js').ShareFolderOps | undefined;
   /** Sentinels (your own runs): their tools, and a sentinel run's brief in its Claude step's conversation (core/sentinel). */
-  readonly sentinel?: (channel: string, from: string) => { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access } | undefined;
+  /** `member`: on a factory, whose message this turn answers. */
+  readonly sentinel?: (channel: string, from: string, member?: string) => { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access } | undefined;
   /** A plan's home conversation (your own runs): its plan tools and what Claude is told about the plan (core/plans). */
   readonly plans?: (channel: string, from: string, chain?: () => import('../agent/types.js').ChatChain) => { readonly tools?: import('../agent/types.js').PlanTools; readonly brief?: string; readonly checker?: boolean; readonly opener?: boolean } | undefined;
   /** Child threads (core/threads): their tools, bound to this chat. Your own runs only, with the flag on (see runAgent). */
@@ -301,6 +303,8 @@ interface Lane {
   runMember?: string;
   /** On a factory: whose account the current run (or the last one) is on, whoever joined it since ('' the factory's own). */
   turnOf?: string;
+  /** The member whose message started the current run (none: a sentinel's step, a run that goes on). */
+  startedBy?: string | undefined;
   /** What the current run works with: its runtime, and the endpoint of a factory item on a local model (see runModel). */
   runOn?: Pick<RunModel, 'runtime' | 'target'>;
   /** The folder the current run works in (its commands' times are kept for that project, BLG-1378). */
@@ -1819,7 +1823,10 @@ export class AgentHost {
   /** Another member's turn runs in this conversation: `requestId`'s message never joins it, as it would run on that member's account (BLG-1766). */
   private othersTurn(lane: Lane, requestId: string): boolean {
     const member = this.requestMembers.get(requestId);
-    return Boolean(this.nextTurn && lane.current && !lane.current.signal.aborted && member !== undefined && lane.turnOf !== undefined && member !== lane.turnOf);
+    if (!this.nextTurn || !lane.current || lane.current.signal.aborted) return false;
+    // A sentinel's own step in its chat: it is on the sentinel's accounts, never in a turn a member started.
+    if (member === undefined) return lane.startedBy !== undefined && sentinelBehind(this.store.getState().projects, lane.channel) !== undefined;
+    return lane.turnOf !== undefined && member !== lane.turnOf;
   }
 
   /** On a factory: told whose message is next in a conversation, before its run reads the account and model (factory/runs-here.ts). */
@@ -1830,7 +1837,9 @@ export class AgentHost {
 
   /** Whose turn starts: the message's sender, or (a run that goes on, a compaction) whoever's the last run here was. */
   private beginTurn(lane: Lane, head: Waiting | undefined): void {
-    if (this.nextTurn) lane.turnOf = this.nextTurn(lane.channel, head && this.requestMembers.get(head.body.requestId), lane.turnOf);
+    if (!this.nextTurn) return;
+    lane.startedBy = head && this.requestMembers.get(head.body.requestId);
+    lane.turnOf = this.nextTurn(lane.channel, lane.startedBy, lane.turnOf);
   }
 
   /**
@@ -2175,7 +2184,7 @@ export class AgentHost {
       // it checked (task_get, task_list, task_brief_edit, task_attach_proof; board-tools.ts CHECK_TOOLS).
       const planFirst = body.plan && !planHome;
       // Sentinels (your own runs): a sentinel run's Claude step gets its brief, and the task tools (it makes tasks).
-      const sentinel = from === this.selfId && !place?.syncMain ? this.deps.sentinel?.(body.channel, from) : undefined;
+      const sentinel = from === this.selfId && !place?.syncMain ? this.deps.sentinel?.(body.channel, from, this.requestMembers.get(body.requestId)) : undefined;
       // Other chats (core/chat-links): only runs you asked for find and read them, never a friend's, a guest's or an external agent's.
       // A Look sentinel's run and one syncing main send to none: a message makes a chat act, with nobody there.
       // An Ask chat (BLG-63) only reads: it gets no way to send at all.

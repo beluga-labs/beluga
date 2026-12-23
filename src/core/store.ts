@@ -649,8 +649,8 @@ export type View =
   | { readonly kind: 'sentinel_run'; readonly runId: string }
   /** Sentinel › Dashboard (docs/sentinel.md §10): your dashboards, one open (none: the first). */
   | { readonly kind: 'dashboard'; readonly id?: string }
-  /** The Sentinel chat (docs/sentinel.md §12), one of its conversations (none: the first), docked beside Sentinel's page, or beside a sentinel's own page (`about`, its id) when you asked from there. */
-  | { readonly kind: 'sentinel_chat'; readonly chat?: string; readonly about?: string }
+  /** The Sentinel chat (docs/sentinel.md §12), one of its conversations (none: the first), docked beside Sentinel's page, or beside a sentinel's own page (`about`, its id) when you asked from there, or beside a dashboard (`board`, its id; '' the first). */
+  | { readonly kind: 'sentinel_chat'; readonly chat?: string; readonly about?: string; readonly board?: string }
   /** A factory's page (BLG-1528, Mac app): its Chats, Plans, Sentinels, Queue, Files and People (`tab`; none: Chats). */
   /** Work › Queue (BLG-1588): what runs and waits on a factory you're in (none: the first). */
   | { readonly kind: 'queue'; readonly factory?: string }

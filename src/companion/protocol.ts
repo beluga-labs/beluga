@@ -204,6 +204,9 @@ export const COMPANION_PROTO = { major: 1, minor: 83 } as const;
  * (`worktrees`). An older phone calls them threads.
  * 1.81 (B22-90): `plans.mergeLocal` from a Needs You card: a Plastic plan's final merge keeps a side of its binary files.
  * An older Mac never makes that card.
+ * 1.83: `SentinelSummary.runsOn`, `sharedBy` and `unlocked`: a sentinel on a factory you're in, copied to your computer. An older Mac
+ * sends neither (it has none), and an older phone shows it as one of yours: Run and Pause of a shared one are refused in words.
+ *
  * 1.82: `PhoneFactoryView.away`: why a factory can't be reached (Tailscale off on your computer, …). An older Mac sends
  * none and the phone says offline; an older phone drops it.
  * 1.83: a link to a friend's chat offers to knock (`chats.resolve`'s `knock`, `chats.knock`, `chats.cancelKnock`), and a
@@ -1180,6 +1183,11 @@ export const SentinelSummary = z.object({
   last: z.object({ state: SentinelRunState, headline: z.string().max(300), at: ts }).optional(),
   nextAt: ts.optional(),
   live: z.boolean(),
+  /** 1.83: the factory it lives and runs on, by name (none: your computer). */
+  runsOn: z.string().max(200).optional(),
+  /** 1.83: a teammate's you follow, by their name: to read, and to run or pause only when they unlocked it (`unlocked`). */
+  sharedBy: z.string().max(200).optional(),
+  unlocked: z.boolean().optional(),
 });
 export type SentinelSummary = z.infer<typeof SentinelSummary>;
 

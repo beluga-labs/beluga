@@ -399,7 +399,7 @@ export const Waiting = z
   .strict();
 export type Waiting = z.infer<typeof Waiting>;
 
-/** A run of a factory sentinel you hear of (BLG-1539: yours, followed, or For the Team): its result. */
+/** A run of a factory sentinel you hear of (BLG-1539: yours or followed): its result. */
 export const FactoryNews = z
   .object({
     id: z.string().min(1).max(120),
@@ -546,6 +546,8 @@ export const FactoryView = z
     waiting: z.array(Waiting).optional(),
     /** Your work it ran while you were away (BLG-1617): Ready to pick up. */
     pickUp: z.array(PickUp).max(50).optional(),
+    /** The sentinels your app keeps a copy of there: `rev` changes when any of them did, so it takes what's new. An older factory leaves it out. */
+    sentinels: z.object({ rev: z.string().max(80) }).strict().optional(),
     /** Results of the factory's sentinels you hear of (BLG-1539), newest first. */
     news: z.array(FactoryNews).max(50).optional(),
     runners: z.array(Runner),

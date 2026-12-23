@@ -56,6 +56,8 @@ import type { NoiseSocket } from 'hyperdht';
 import { nodeOpenLan } from '../machines/tailnet-dial.js';
 import { TaskHere } from '../factory/task-here.js';
 import { watchFactoryNews } from '../factory/follow.js';
+import { factorySentinelsOf } from '../factory/sentinels-here.js';
+import { serveFactorySentinels, startSentinelMirror } from '../factory/sentinel-launch.js';
 import { watchPickUps } from '../factory/pick-up.js';
 import { pickUpHere } from '../factory/pick-up-here.js';
 import { gitNameAsk } from '../machines/git-name-ask.js';
@@ -599,11 +601,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     const session = opts.session;
     factory = new FactoryHere({
       home: dir,
-      // Who made a sentinel here, for who may follow it (BLG-1539).
-      sentinelOwner: (id) => {
-        const by = sentinelOf(session)?.get(id)?.askedBy;
-        return by?.kind === 'member' ? by.id : undefined;
-      },
+      sentinels: () => factorySentinelsOf(session),
       // run_there (BLG-1538): a member's worktree landed as a short-lived one of theirs, run, removed.
       runThere: {
         ready: (project) => readyThere(localCaller(session), 'this factory', project, (ms) => new Promise((r) => setTimeout(r, ms))),
@@ -644,6 +642,22 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       onRemoved: (peer) => void factoryExtensionOf(opts.session)?.memberRemoved?.(peer).catch((err: unknown) => opts.log?.(`factory: forgetting a member: ${String(err)}`)),
     });
   }
+  // Sentinels on a factory: here, its members'; on your computer, a copy of yours there (docs/factory.md, Sentinels).
+  const sentinelsHere = opts.demo ? undefined : sentinelOf(opts.session);
+  if (factory && sentinelsHere) serveFactorySentinels(opts.session, opts.store, sentinelsHere, factory);
+  const mirror =
+    factory || !sentinelsHere
+      ? undefined
+      : startSentinelMirror({
+          store: opts.store,
+          sentinels: sentinelsHere,
+          home: dir,
+          call: (fid, method, args) => {
+            const record = machines.factories().find((r) => r.cert.device === fid);
+            return record ? machines.callFactory(deviceId(record.cert), method, args) : Promise.reject(new Error('You aren’t in that factory any more.'));
+          },
+          notify: (e) => opts.session.notifier.notify(e),
+        });
   // run_there (BLG-1538): this worktree sent to a factory you're in, its command run there.
   const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] }): Promise<unknown> => {
     const record = machines.factories().find((r) => r.cert.device === fid);
@@ -672,7 +686,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   // Copies on other places go with the worktree they were made from.
   const offPlaceRuns = opts.demo ? undefined : watchPlaceRuns(opts.session, { home: dir, ...(opts.log ? { log: opts.log } : {}) });
   // The factories' sentinels you hear of (BLG-1539): each new result a notification here and on the phone.
-  const offFactoryNews = opts.demo ? undefined : watchFactoryNews(opts.store, (n, f) => opts.session.notifier.notify({ kind: n.ok ? 'done' : 'problems', tag: 'sentinel', title: `${f}: ${n.title}`, body: n.body, key: `factory-news:${n.id}` }));
+  // One whose results are copied here is told by the copy (sentinel-mirror.ts), which knows what you missed.
+  const offFactoryNews = opts.demo ? undefined : watchFactoryNews(opts.store, (n, f) => !mirror?.holds(n.sentinel) && opts.session.notifier.notify({ kind: n.ok ? 'done' : 'problems', tag: 'sentinel', title: `${f}: ${n.title}`, body: n.body, key: `factory-news:${n.id}` }));
   // Ready to pick up (BLG-1617): your work a factory ran while you were away, a card here and on the phone.
   const offPickUps = opts.demo
     ? undefined
@@ -757,7 +772,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       }
       // A sentinel's run here reaches its owner and followers (BLG-1539).
       const ran = factory;
-      if (ran) offSentinelNews = sentinelOf(opts.session)?.onRunEnd((sen, run) => ran.sentinelRan({ id: sen.id, name: sen.name, ...(sen.askedBy?.kind === 'member' ? { askedBy: sen.askedBy.id } : {}) }, run, Date.now()));
+      if (ran) offSentinelNews = sentinelOf(opts.session)?.onRunEnd((sen, run) => ran.sentinelRan({ id: sen.id, name: sen.name }, run, Date.now()));
       void sayWhere().catch((err: unknown) => opts.log?.(`machines: couldn't say where this computer is dialed: ${String(err)}`));
     })
     .catch((err: unknown) => opts.log?.(`companion: could not start: ${String(err)}`));
@@ -771,6 +786,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     offCopies?.();
     offPlaceRuns?.();
     offFactoryNews?.();
+    mirror?.stop();
     offPickUps?.();
       offGitName?.();
     clearInterval(whereTimer);

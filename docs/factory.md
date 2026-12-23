@@ -758,6 +758,7 @@ Your agent can work with the factory for you. These are the things it can do:
 - see your factories, their queue, and what you may see on them;
 - say if people can see or edit one of your items, and who may come in;
 - knock on an item you can't edit, take a task, or give it back;
+- make a sentinel on a factory, change it, lock or unlock it, run it and read its results (the sentinel tools);
 - follow a factory's sentinel, or stop following it;
 - move or cancel one of your own waiting items;
 - run a command of your worktree on the factory;
@@ -770,11 +771,79 @@ Each of these asks you first, every time. Nothing happens until you say yes.
 
 ## Sentinels and Follow
 
-A sentinel on the factory reports its results. Its owner hears each result. Any member can
-**Follow** a sentinel they can see, and then the results reach them too.
+A sentinel can live on the factory. It runs there on its own schedule and events, also while your
+computer is off.
 
-A sentinel made **For the Team** sends its results to every member who can see it. A Private
-sentinel is only heard of by the people who can see it.
+**Make one.** In **New Sentinel**, set **Runs on** to the factory. Or ask your agent: "every night on
+build-box, run the tests and read what failed with Qwen, else with my Claude". It starts paused.
+**Move To ▸** takes one you have to the factory, and **Bring It Here** takes it back.
+
+**It is on your own Sentinel page**, marked with the factory's name. You edit it, run it and pause it
+there as any other, and its numbers go on your dashboards. Pick **On \<factory\>** in the project
+menu to see only those.
+
+**Whose account it uses.** Yours, unless you unlock it (below). Its chats and worktrees there are Private to you. Its steps
+run with what you pick for each: your own sign-in there, the factory's own, or a local model, each
+with its fallbacks. Another member's sign-in is never a choice and never used. Its scripts and
+service calls get the project's variables as an admin set them there, and your git name and GitHub
+sign-in there.
+
+**Who sees it.**
+
+| | You | Your team, when you share it | Your team, when you unlock it | Admins |
+|---|---|---|---|---|
+| That it exists | ✓ | ✓ | ✓ | its name and owner |
+| Reports, numbers, how each run went | ✓ | members who follow it | members who follow it | |
+| Prompts, commands, step outputs, chats | ✓ | | ✓, of its runs since then | |
+| Change it, run it, pause it, turn it on | ✓ | | ✓ | pause and stop |
+| Delete it, move it, lock or unlock it | ✓ | | | delete |
+
+Beluga keeps to this table in its app, its agents and its phone. The factory is still one shared
+computer: someone who runs commands there can read its files, also a sentinel's (see
+[What a factory is not](#what-a-factory-is-not)). An unlocked sentinel's script is such a command.
+
+A new one is **Only me**. **Who sees it › My team** lets members follow it: it is then one folded
+line, **Shared by your team**, on their Sentinel page. Nothing else reaches them until they click
+**Follow**. Then it is with their own, they hear of its results, and can put its numbers on their
+dashboards. Take it back, and it leaves their page.
+
+**Lock and unlock.** A new one is locked: only you change it. Click **Locked** on its page (or
+**Unlock…** in its menu, or ask your agent) and every member of the factory can change it and run it,
+from their own Sentinel page once they follow it. Its page says who changed it last. Two people can
+change it at the same time: the second one is told, and nothing is lost without a word.
+
+- **Unlocked, it uses nobody's sign-in.** Its steps run on the factory's own accounts and local
+  models, and its git and GitHub are the factory's. "Your Claude" in a step becomes the factory's own
+  Claude; if the factory has none, that step's next fallback takes over. Anyone there may write what
+  it does, so it never runs as you.
+- **What it ran before stays yours.** The team reads the runs made since you unlocked it.
+- **Sentinels that work together go together.** If one starts another, unlocking or locking one does
+  the same to the other: Beluga names it first. Taken back to your accounts, the one you looked at goes
+  on, and the others wait, paused, until you turn them on. One that writes in a chat of yours stays locked.
+- **A copy** of it is its maker's own, but also stays on the factory's accounts until they take it to
+  theirs.
+- **A chat it made keeps to it.** Whoever writes there, the agent reaches this sentinel only: not the
+  writer's other sentinels, and nobody's computer.
+- **Locked again,** members still follow it, without its insides. A run that waited its turn doesn't
+  start, and a webhook gets a new address. It stays on the factory's accounts, and on the factory,
+  until you have looked over its steps and click **Use My Accounts**.
+- **What it spends** on the factory's key counts to your daily limit.
+
+**When you were away.** Your computer keeps a copy of each: its runs, reports and numbers. When it is
+back, it takes what it lacks: each run once, by its id. One notice says what you missed. A factory
+keeps the last 200 runs of a sentinel, so older ones are gone from the list after a long time away;
+its numbers are kept for two years, and all of them come. While the factory can't be reached you can
+still read the copy. A change then says that nothing changed.
+
+**When you leave the factory,** your locked sentinels there stop, and an admin gets them with their runs, paused. The
+unlocked ones go on, as they use nothing of yours.
+
+**An older factory** (before this) runs a sentinel on its own account and shows it to everyone, so
+your app doesn't make one there from an agent: an admin updates Beluga on it first.
+
+How it works: `src/factory/sentinel-rule.ts` (who may do what), `sentinels-here.ts` (the factory's
+side), `sentinel-mirror.ts` (your computer's copy, in `~/.beluga/factory-sentinels`, never in
+`sentinel.json`) and `src/core/sentinel/sync-model.ts` (what goes over, and what a teammate gets).
 
 ## Slack
 

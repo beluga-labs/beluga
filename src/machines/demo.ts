@@ -259,7 +259,9 @@ export function demoFactory(now = Date.now(), workspaceOf: (name: string) => str
         { key: 'BLG-902', title: 'Receipt emails after checkout' },
       ],
     },
-    { item: { kind: 'sentinel', id: 'factory-sentinel-nightly' }, title: 'Nightly build and tests', project: 'bob-api', owned: open(you), running: false },
+    { item: { kind: 'sentinel', id: 'factory-sentinel-nightly' }, title: 'Nightly build and tests', project: 'bob-api', owned: { owner: you, access: 'private', letIn: [] }, running: false },
+    { item: { kind: 'sentinel', id: 'factory-sentinel-previews' }, title: 'Preview deploys', project: 'bob-api', owned: { owner: mia, access: 'claimed', letIn: [] }, running: false },
+    { item: { kind: 'sentinel', id: 'factory-sentinel-releases' }, title: 'Release notes', project: 'landing', owned: open(mia), running: false },
   ];
   const mine = { kind: 'mine', agent: 'claude' } as const;
   return {

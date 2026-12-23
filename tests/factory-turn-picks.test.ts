@@ -32,9 +32,9 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-async function factory() {
+async function factory(askedBy: object = { kind: 'member', id: ADA, name: 'Ada' }) {
   const store = new Store(initialState('room'));
-  let chat: Record<string, unknown> = { id: CHAT, name: 'test chat', path: '/p/c', kind: 'chat', createdAt: 0, model: 'opus', askedBy: { kind: 'member', id: ADA, name: 'Ada' } };
+  let chat: Record<string, unknown> = { id: CHAT, name: 'test chat', path: '/p/c', kind: 'chat', createdAt: 0, model: 'opus', askedBy };
   const put = (next: Record<string, unknown>): void => {
     chat = next;
     store.dispatch({ type: 'projects', projects: [{ id: 'chats', name: 'Chats', root: '', workspaces: [chat] } as never] });
@@ -93,6 +93,25 @@ describe('several members in one chat on a factory (BLG-1766)', () => {
     expect(f.runs.pickFor(AT, { model: 'opus' })).toBe(false);
   });
 
+  it('a sentinel’s next step in its chat is never on the account of whoever wrote there since', async () => {
+    for (const askedBy of [{ kind: 'member', id: `team:sn_1:${ADA}`, name: 'Ours', sentinel: true }, { kind: 'member', id: ADA, name: 'Ada', sentinel: true }]) {
+      const f = await factory(askedBy);
+      await f.signIn(ADA);
+      const bo = await f.signIn(BO);
+      const account = (): string => f.subs.chosen('claude', { channel: AT });
+      const before = account();
+      // Bo writes in the run's chat: that message is his, on his own.
+      f.turn(BO);
+      f.runs.setRunsWith(CHAT, { kind: 'mine', agent: 'claude' });
+      expect(account()).toBe(bo);
+      // The run goes on: no member wrote it.
+      f.turn(undefined);
+      expect(f.runs.turnOf(AT)).toBe(f.runs.ownerOf(AT));
+      expect(account()).toBe(before);
+      expect(account()).not.toBe(bo);
+    }
+  });
+
   it('a member with no sign-in there runs on the factory’s own, never on the owner’s', async () => {
     const f = await factory();
     const ada = await f.signIn(ADA);
@@ -105,6 +124,24 @@ describe('several members in one chat on a factory (BLG-1766)', () => {
     const owned = { owner: ADA, letIn: [] };
     expect(mayActOn('workbench.setModel', { ...owned, access: 'open' }, BO, false)).toBe(true);
     expect(mayActOn('workbench.setModel', { ...owned, access: 'claimed' }, BO, false)).toBe(false);
+  });
+});
+
+describe('what a sentinel’s chat starts', () => {
+  it('is as private as that chat, also from everyone else’s and an admin’s view, whoever it says asked for it', () => {
+    const book = new AccessBook(path.join(tmp(), 'access.json'), () => 1000);
+    let unlocked = false;
+    book.sentinelOf = () => ({ id: 'sn_1', owner: ADA });
+    book.ownedSentinel = () => ({ id: 'sn_1', owner: ADA, access: unlocked ? 'open' : 'private' });
+    const run = { id: 'chat-parent00', createdAt: 500, askedBy: { kind: 'member' as const, id: `team:sn_1:${ADA}`, name: 'Ours', sentinel: true as const } };
+    const thread = { id: CHAT, createdAt: 2000, thread: { parent: `ws:${run.id}` } as never };
+    book.find = (id) => (id === run.id ? (run as never) : undefined);
+    const state = { projects: [{ workspaces: [run, thread] }] } as never;
+    expect([...book.hiddenFrom(state, BO)].sort()).toEqual([CHAT, run.id]);
+    expect([...book.hiddenFromAdmin(state, BO)].sort()).toEqual([CHAT, run.id]);
+    expect(book.hiddenFrom(state, ADA).size).toBe(0);
+    unlocked = true;
+    expect(book.hiddenFrom(state, BO).size).toBe(0);
   });
 });
 
