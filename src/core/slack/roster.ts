@@ -75,7 +75,7 @@ export class SlackRoster {
   /** Leave a mention in `user`'s mailbox (their Beluga isn't reachable now). */
   async wait(m: MentionRef, link: string | undefined): Promise<void> {
     const where = link ? `<${link}|this message>` : 'your mention';
-    await this.web.post(await this.im(m.user), `Your Beluga isn’t online right now. It will start on ${where} when it is.`, {
+    await this.web.post(await this.im(m.user), `I can’t reach your Beluga right now. It will start on ${where} when it’s back.`, {
       metadata: { event_type: WAIT, event_payload: { channel: m.channel, ts: m.ts, ...(m.thread ? { thread: m.thread } : {}) } },
     });
   }

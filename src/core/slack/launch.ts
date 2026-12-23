@@ -136,7 +136,8 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     computer: () => (factory ? factory.name() : computerName()),
     kind: () => (factory ? 'server' : kindHereNow()?.kind === 'macbook' ? 'laptop' : 'desktop'),
     factories: () => memberOf(session),
-    computers: () => (mesh ? computersOf(mesh) : []),
+    // With the friends network down this computer still is one, and on (BLG-1774).
+    computers: () => (mesh ? computersOf(mesh) : factory ? [] : [{ address: '', name: computerName(), on: true }]),
     handOff: (fid, m) => handOff(session, fid, m),
     ...(factory ? { factoryHere: factory } : {}),
   });
