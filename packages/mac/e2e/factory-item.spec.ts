@@ -69,9 +69,14 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   const place = page.getByRole('status', { name: 'Runs on build-box' });
   await expect(place).toBeVisible();
   await composer(page).fill('Can I help with the retry tests?');
+  const boxAt = async (): Promise<number> => Math.round((await page.getByRole('button', { name: 'Agent, model and effort' }).first().boundingBox())!.y);
+  const before = await boxAt();
   await composer(page).press('Enter');
   await expect(page.getByRole('main').getByText('Can I help with the retry tests?').first()).toBeVisible();
   await expect(place).toHaveCount(0);
+  // The keys' line comes with the working agent, in room that was there: the box stays where it is.
+  await expect(page.getByText('ask on the side')).toBeVisible();
+  expect(await boxAt()).toBe(before);
   await page.screenshot({ path: shot('02-place-line-gone') });
 
   // The model selector: models under Mine and build-box's own; its local model under On build-box. No Runs With chip.
