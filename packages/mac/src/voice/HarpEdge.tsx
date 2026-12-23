@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
 import type { WaveFrame } from '../lib/dictation.js';
-import { brightAt, type HarpNow, OUTLINE, stringAt, STRINGS } from './harp.js';
+import { beadAt, brightAt, type HarpNow, OUTLINE, stringAt, STRINGS } from './harp.js';
 
 /** Room around the box for the strings to swing in. */
 const ROOM = 36;
-const STOPS = 28;
+const STOPS = 48;
 const RING = /\s0px 0px 0px ([\d.]+)px/;
 
 type Rgba = readonly [number, number, number, number];
@@ -99,7 +99,7 @@ export function HarpEdge({ box, levels, listening, onClosed }: { readonly box: H
       };
       const shade = (color: (k: number) => string, l: number): CanvasGradient => {
         const s = g.createLinearGradient(radius, 0, W - radius, 0);
-        for (let i = 0; i <= STOPS; i++) s.addColorStop(i / STOPS, color(Math.min(1, brightAt(l, i / STOPS, n))));
+        for (let i = 0; i <= STOPS; i++) s.addColorStop(i / STOPS, color(Math.min(1, Math.max(brightAt(l, i / STOPS, n), l === OUTLINE ? beadAt(i / STOPS, n).light : 0))));
         return s;
       };
       if (!still) {
@@ -118,6 +118,15 @@ export function HarpEdge({ box, levels, listening, onClosed }: { readonly box: H
       g.lineWidth = 1.6;
       g.strokeStyle = shade((k) => faint(0.7 * k * k), OUTLINE);
       g.stroke();
+      // The bead: the line itself, thicker in the middle and thin again at its ends.
+      if (n.talking > 0.98) return;
+      const lens = (side: 1 | -1, px: number): void => g.lineTo(radius + px, o + (still ? 0 : stringAt(OUTLINE, px / span, n)) + (side * (still ? 1 : beadAt(px / span, n).thick)) / 2);
+      g.beginPath();
+      for (let px = 0; px <= span; px += 3) lens(-1, px);
+      for (let px = span; px >= 0; px -= 3) lens(1, px);
+      g.closePath();
+      g.fillStyle = shade((k) => faint(k), OUTLINE);
+      g.fill();
     };
     raf = requestAnimationFrame(draw);
     return () => {

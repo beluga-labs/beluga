@@ -165,7 +165,7 @@
   margin-top: -0.94em;
   border-radius: 1px;
   background: var(--text);
-  animation: breathe 2100ms ease-in-out infinite;
+  animation: breathe 2600ms ease-in-out infinite;
 }
 @keyframes breathe {
   50% {

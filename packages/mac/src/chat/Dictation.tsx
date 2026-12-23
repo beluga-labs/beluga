@@ -12,7 +12,7 @@ import s from './dictation.module.css';
 
 /**
  * The composer's voice (BLG-145, BLG-1778): the message box itself listens. Its top edge becomes strings
- * that swing with your voice and beat slowly while you're quiet (voice/HarpEdge.tsx), and your words
+ * that swing with your voice, and holds a slowly beating bead of light while you're quiet (voice/HarpEdge.tsx), and your words
  * rise into the very place they'll have in the box, letter by letter, so nothing moves when they become
  * text. Beside them only esc, and the check that takes them (in place of Send). Still for reduced motion.
  */
