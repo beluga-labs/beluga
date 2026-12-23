@@ -1,4 +1,4 @@
-import type { Glyph } from '@beluga/shared/voice-glyphs.js';
+import { type Glyph, movingFrom } from '@beluga/shared/voice-glyphs.js';
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.js';
 import { Button, Tip, cx } from '../components/ui.js';
@@ -236,6 +236,7 @@ function Spoken({ state: d, input, around }: { readonly state: DictationState; r
   const [after] = useState(() => input.value.slice(input.selectionStart ?? input.value.length));
   const deaf = useDeaf(d.kind === 'listening');
   const text = textOf(d);
+  const from = movingFrom(text);
 
   // The box is told: its field and its other buttons step back (dictation.module.css).
   useLayoutEffect(() => {
@@ -297,7 +298,8 @@ function Spoken({ state: d, input, around }: { readonly state: DictationState; r
       <div className={s.words}>
         {before}
         {before && text && !/\s$/.test(before) ? ' ' : null}
-        <Letters text={text} />
+        {text.slice(0, from)}
+        <Letters text={text.slice(from)} />
         <span ref={end} className={s.end} />
         <span ref={caret} className={s.caret} aria-hidden="true" />
         {!text || deaf ? <span key={hint} className={cx(s.hint, deaf && s.deaf, d.kind === 'getting' && s.late)}>{hint}</span> : null}

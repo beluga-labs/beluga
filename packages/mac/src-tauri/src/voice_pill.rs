@@ -22,8 +22,8 @@ const HEIGHT: f64 = 180.0;
 /// How far its window stays from the bottom of the screen (over the Dock or the taskbar).
 const MARGIN: f64 = 8.0;
 const KEY: &str = "voice-pill-key";
-/// A recording ends by itself after two minutes (dictation-model.ts).
-const LISTENS_AT_MOST: std::time::Duration = std::time::Duration::from_secs(130);
+/// The page says it still listens every minute (VoicePillWindow.tsx): this long without, and it's gone.
+const SAID_WITHIN: std::time::Duration = std::time::Duration::from_secs(130);
 
 #[derive(Debug, Default)]
 pub struct VoicePillState(Mutex<Model>);
@@ -146,7 +146,7 @@ fn hold_escape(app: &AppHandle, on: bool) {
 }
 
 /// Return is the pill's only while it listens. Whatever happens to its page, the keyboard has it
-/// back a little after the longest recording.
+/// back a little after its page last said it listens.
 fn hold_return(app: &AppHandle, on: bool) {
     let keys = app.global_shortcut();
     let turn = with(app, |m| {
@@ -166,7 +166,7 @@ fn hold_return(app: &AppHandle, on: bool) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(LISTENS_AT_MOST);
+        std::thread::sleep(SAID_WITHIN);
         if with(&app, |m| m.listened) == turn {
             let _ = app.global_shortcut().unregister("Enter");
         }

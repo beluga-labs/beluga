@@ -729,7 +729,7 @@ Advanced at the bottom. Learn it once and it works everywhere.
   or a file from the phone. The answer comes back into that conversation, with a notification if you
   left. The **microphone** beside Send (here and in a conversation's box)
   speaks instead of typing (`lib/voice.ts`, `lib/voice-session.ts`): each pause of three seconds cuts
-  a phrase that's written down at once while you go on (a pause never stops the recording) (up to two minutes), so the words are ready when you stop.
+  a phrase that's written down at once while you go on (a pause never stops the recording, however long it gets; five minutes without a word do, and the words go into the field), so the words are ready when you stop.
   **■** puts them in the field to edit; **↑** sends them as you said them once the last phrase is
   written (the conversation opens with it). While it records, the stage takes the field's place (`components/Voice.tsx`), in the field's own type:
   the words arriving phrase by phrase where they'll stay, a shimmer where one is still being written, a

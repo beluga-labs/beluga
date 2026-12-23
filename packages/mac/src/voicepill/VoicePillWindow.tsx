@@ -172,7 +172,12 @@ export function VoicePillWindow() {
   const asks = d.kind === 'kept';
   const listening = d.kind === 'listening';
   useEffect(() => {
-    if (inApp()) void native('voice_pill_listening', { on: listening || asks, asks }).catch(() => undefined);
+    if (!inApp()) return;
+    const say = (): void => void native('voice_pill_listening', { on: listening || asks, asks }).catch(() => undefined);
+    say();
+    // Said again while it listens: the keyboard gets Return back by itself when this page stops saying so.
+    const t = listening ? setInterval(say, 60_000) : undefined;
+    return () => clearInterval(t);
   }, [listening, asks]);
 
   // Stopped, and there was nothing to ask about.
@@ -256,7 +261,7 @@ export function PillView({ state: d, there, said, onCopy, onDrop }: PillProps) {
           <Teleprompter key={`w${there}`} text={kept.current.words} away={!talking || asks} onWidth={(w) => setWide((x) => (x.words === w ? x : { ...x, words: w }))} />
           <Teleprompter key={`n${Boolean(said)}`} text={kept.current.news} quiet fromStart={Boolean(said)} away={!news || asks} onWidth={(w) => setWide((x) => (x.news === w ? x : { ...x, news: w }))} />
         </div>
-        {d.kind === 'kept' ? <Keep words={d.words} onCopy={onCopy} onDrop={onDrop} onTall={setTall} /> : null}
+        {d.kind === 'kept' ? <Keep words={d.words} waits={d.waits} onCopy={onCopy} onDrop={onDrop} onTall={setTall} /> : null}
         </div>
       </div>
     </div>
@@ -264,17 +269,17 @@ export function PillView({ state: d, there, said, onCopy, onDrop }: PillProps) {
 }
 
 /** Esc stopped it: copy what you said, or let it go. A line runs out as it waits; the pointer on it holds it. */
-function Keep({ words, onCopy, onDrop, onTall }: { readonly words: string; readonly onCopy: () => void; readonly onDrop: () => void; readonly onTall: (height: number) => void }) {
+function Keep({ words, waits, onCopy, onDrop, onTall }: { readonly words: string; /** You may be away: no time runs out. */ readonly waits: boolean; readonly onCopy: () => void; readonly onDrop: () => void; readonly onTall: (height: number) => void }) {
   const card = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState(false);
   const drop = useRef(onDrop);
   drop.current = onDrop;
   useLayoutEffect(() => onTall(card.current!.offsetHeight), [words]);
   useEffect(() => {
-    if (held) return;
+    if (held || waits) return;
     const t = setTimeout(() => drop.current(), ASKS_MS);
     return () => clearTimeout(t);
-  }, [held]);
+  }, [held, waits]);
   return (
     <div ref={card} className={s.keep} role="group" aria-label="Keep what you said?" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
       <strong className={s.ask}>Keep what you said?</strong>
@@ -287,7 +292,7 @@ function Keep({ words, onCopy, onDrop, onTall }: { readonly words: string; reado
           Copy <kbd>↩</kbd>
         </button>
       </div>
-      {held ? null : <span className={s.runs} style={{ animationDuration: `${ASKS_MS}ms` }} aria-hidden="true" />}
+      {held || waits ? null : <span className={s.runs} style={{ animationDuration: `${ASKS_MS}ms` }} aria-hidden="true" />}
     </div>
   );
 }

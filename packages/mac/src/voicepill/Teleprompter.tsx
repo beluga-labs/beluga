@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { cx } from '../components/ui.js';
+import { movingFrom } from '@beluga/shared/voice-glyphs.js';
 import { useTyped } from '../voice/use-typed.js';
 import s from './teleprompter.module.css';
 
@@ -21,7 +22,7 @@ const still = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)
 export function Teleprompter({ text, quiet, away, fromStart, onWidth }: { readonly text: string; readonly quiet?: boolean; readonly away?: boolean; /** A short line starts at the left, after a mark. */ readonly fromStart?: boolean; /** How much room its line takes now (px). */ readonly onWidth?: (width: number) => void }) {
   const view = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLSpanElement>(null);
-  const letters = useTyped(text, quiet || still()).slice(-KEPT);
+  const letters = useTyped(text.slice(movingFrom(text)), quiet || still()).slice(-KEPT);
   /** Where the line is, and where one of its letters was, to hold it there. */
   const x = useRef<number | undefined>(undefined);
   const held = useRef<ReadonlyMap<number, number>>(new Map());

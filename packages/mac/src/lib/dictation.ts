@@ -8,9 +8,9 @@ import { copyText } from './copy.js';
 import { insertText } from '../chat/paste-paths.js';
 import { inApp } from './boot.js';
 import { getPrefs, setPrefs, usePrefs, type UiPrefs } from './prefs.js';
-import { joinPhrases, PhraseCutter, PHRASE_RATE, promptFrom, Resampler } from '@beluga/shared/voice-phrases.js';
+import { FORGOTTEN_MS, joinPhrases, PhraseCutter, promptFrom, Recorded, Resampler } from '@beluga/shared/voice-phrases.js';
 import { draftWith, PhraseDraft } from './dictation-draft.js';
-import { accelLabel, cleanWords, DICTATION_MAX_SECONDS, dictationAudio, HOLD_MS, matchesAccel, parseAccel, spoken, wavFromFloats } from './dictation-model.js';
+import { accelLabel, cleanWords, dictationAudio, HOLD_MS, matchesAccel, parseAccel, spoken, wavFromFloats } from './dictation-model.js';
 import { isRecording } from './shortcuts.js';
 import { microphoneSettings, thisComputer } from './os-words.js';
 
@@ -52,7 +52,7 @@ export type DictationState =
   /** Stopped: the last phrases are being written down (then they go in, or are sent). */
   | { readonly kind: 'writing'; readonly phrases: readonly Phrase[]; readonly send: boolean }
   /** Stopped with esc: the words, until you say whether to copy them or let them go. */
-  | { readonly kind: 'kept'; readonly words: string };
+  | { readonly kind: 'kept'; readonly words: string; /** You may be away: it waits for as long as it takes. */ readonly waits: boolean };
 
 let state: DictationState = { kind: 'off' };
 const subs = new Set<() => void>();
@@ -186,12 +186,10 @@ interface Recording {
   readonly stream: MediaStream;
   readonly ctx: AudioContext;
   readonly node: ScriptProcessorNode;
-  readonly timer: ReturnType<typeof setTimeout>;
 }
 let rec: Recording | undefined;
-/** The recording at 16 kHz (two minutes and a little), and how much of it there is. */
-let samples = new Float32Array(0);
-let heard = 0;
+/** The recording at 16 kHz, without what's written down already. */
+let recorded = new Recorded();
 let cutter: PhraseCutter | undefined;
 /** Phrases are written down one after another; `run` counts recordings, so a cancelled one's answers are dropped. */
 let queue: Promise<void> = Promise.resolve();
@@ -202,6 +200,8 @@ let keyDownAt: number | undefined;
 
 /** Esc stopped it: its words are asked about, not written in. */
 let asks = false;
+/** It stopped because nobody spoke for a while. */
+let waits = false;
 /** Who writes this one down: not known yet (Claude is opening), Claude, or the computer's own model. */
 let writer: 'opening' | 'claude' | 'local' = 'local';
 /** The phrases cut while it isn't the computer's own model: for when it has to after all. */
@@ -228,7 +228,6 @@ function stopRecording(): void {
   const r = rec;
   rec = undefined;
   if (!r) return;
-  clearTimeout(r.timer);
   r.node.onaudioprocess = null;
   r.node.disconnect();
   for (const t of r.stream.getTracks()) t.stop();
@@ -240,7 +239,7 @@ async function transcribePart(from: number, to: number, prompt?: string, by?: { 
   const p = getPrefs();
   const its = by ?? { model: voiceModelOf(p), language: p.voiceLanguage };
   const mine = run;
-  const wav = wavFromFloats(samples.slice(from, to));
+  const wav = wavFromFloats(recorded.slice(from, to));
   let bin = '';
   for (let i = 0; i < wav.length; i += 0x8000) bin += String.fromCharCode(...wav.subarray(i, i + 0x8000));
   const r = (await client!.api.voice.transcribe(btoa(bin), { ...its, ...(prompt ? { prompt } : {}) })) as TranscriptView;
@@ -277,6 +276,7 @@ function writeDown(from: number, to: number): void {
     if (mine !== run || !client) return;
     const text = await transcribePart(from, to, promptAfter(id)).catch(() => undefined);
     if (mine !== run) return;
+    recorded.forget(to);
     // Failed, its draft is better than nothing (and it's said that a part is missing).
     const its = text ?? sofar;
     phrases = phrases.map((x) => (x.id === id ? { id, status: text === undefined ? 'failed' : 'done', ...(its ? { text: its } : {}) } : x));
@@ -333,8 +333,8 @@ function followClaude(id: string): void {
         if (mine !== run || state.kind !== 'listening' || writer !== 'claude') return;
         if (w.text) phrases = [{ id: 0, status: 'done', text: w.text, live: true }];
         showPhrases();
-        // It stopped by itself (a minute of silence): what it has goes in. With nothing heard, go on:
-        // the recording here is written down at the end.
+        // It stopped and couldn't go on (it does after a minute of silence, and every ten minutes): what it
+        // has goes in. With nothing heard, go on: the recording here is written down at the end.
         if (!w.listening && w.text) void finishDictation();
       },
       () => undefined,
@@ -389,22 +389,23 @@ async function openMicrophone(mine: number): Promise<boolean> {
   const node = ctx.createScriptProcessor(1024, 1, 1);
   const resample = new Resampler(ctx.sampleRate);
   const c = (cutter = new PhraseCutter());
+  let spokeAt = performance.now();
   c.onFrame = (level, speaking) => {
+    if (speaking) spokeAt = performance.now();
     wave.push({ level, speaking, at: performance.now() });
     if (wave.length > WAVE_KEEP) wave = wave.slice(-WAVE_KEEP);
   };
   node.onaudioprocess = (e) => {
     const at16 = resample.push(e.inputBuffer.getChannelData(0));
-    const room = Math.min(at16.length, samples.length - heard);
-    samples.set(at16.subarray(0, room), heard);
-    heard += room;
-    for (const cut of c.push(at16.subarray(0, room))) phraseCut(cut);
+    recorded.push(at16);
+    for (const cut of c.push(at16)) phraseCut(cut);
     claude?.ask();
     if (writer === 'local' && state.kind === 'listening') draft?.heard(c.underway);
+    if (performance.now() - spokeAt > FORGOTTEN_MS) forgotten();
   };
   source.connect(node);
   node.connect(ctx.destination);
-  rec = { stream, ctx, node, timer: setTimeout(() => void finishDictation(), DICTATION_MAX_SECONDS * 1000) };
+  rec = { stream, ctx, node };
   return true;
 }
 
@@ -424,8 +425,8 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?
   draft = undefined;
   told = undefined;
   asks = false;
-  heard = 0;
-  samples = new Float32Array(PHRASE_RATE * (DICTATION_MAX_SECONDS + 2));
+  waits = false;
+  recorded = new Recorded();
   writer = 'opening';
   set({ kind: 'getting', model, progress: 0 });
 
@@ -536,7 +537,7 @@ export async function finishDictation(opts: { send?: boolean } = {}): Promise<vo
   const words = joinPhrases(phrases.map((x) => x.text));
   const failed = phrases.some((x) => x.status === 'failed');
   if (!target) return set({ kind: 'off' });
-  if (asks) return set(words ? { kind: 'kept', words } : { kind: 'off' });
+  if (asks) return set(words ? { kind: 'kept', words, waits } : { kind: 'off' });
   if (!words) return set({ kind: 'off', error: failed ? 'Couldn’t write that down. Try again.' : 'Didn’t catch that. Try again a little closer to the microphone.' });
   if (target.take) {
     set({ kind: 'off' });
@@ -556,6 +557,14 @@ export function stopDictation(): void {
   if (state.kind !== 'listening' || !said) return cancelDictation();
   asks = true;
   void finishDictation({ send: false });
+}
+
+/** Nobody has spoken for minutes. In a box, the words go in (never sent); over another app they'd land wherever you are by then, so it asks. */
+function forgotten(): void {
+  if (state.kind !== 'listening') return;
+  if (!only) return void finishDictation({ send: false });
+  waits = true;
+  stopDictation();
 }
 
 /** Your answer to the words esc stopped: on the clipboard. (Let go: cancelDictation.) */
