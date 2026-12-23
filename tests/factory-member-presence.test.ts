@@ -4,6 +4,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runAsAsker } from '../src/core/client-context.js';
 import { FactoryQueue } from '../src/factory/queue.js';
+import { sendSorting } from '../src/factory/sorting.js';
+import { NO_SORTING } from '../src/shared/sorting.js';
 import { FactoryHere } from '../src/factory/service.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { meshKeys } from '../src/net/mesh/keys.js';
@@ -55,5 +57,23 @@ describe('an item someone chose to Keep', () => {
     const { here, ids } = await factoryWith({}, [{ id: 'chats', name: 'Chats', workspaces: [item('kept', 'chat', { stay: { at: 1 } }), item('plain', 'chat'), item('wt', 'worktree', { stay: { at: 1 } })] }]);
     const view = runAsAsker({ kind: 'member', id: ids[0]!, name: 'a' }, () => here.view());
     expect(Object.fromEntries(view.items.map((i) => [i.item.id, i.kept?.why]))).toEqual({ kept: 'you kept it', plain: undefined, wt: 'you kept it' });
+  });
+});
+
+describe('telling a factory how you sort your chats', () => {
+  it('once per link, and again when you change it, also to one that refuses it', () => {
+    let state = { prefs: NO_SORTING, factories: [{ id: 'box', online: false }] };
+    let heard = (): void => undefined;
+    const told: boolean[] = [];
+    const stop = sendSorting({ subscribe: (l) => ((heard = l), () => undefined), state: () => state, tell: (_id, s) => (told.push(s.chatCategories), Promise.reject(new Error('an older factory'))) });
+    const now = (next: Partial<typeof state>): void => ((state = { ...state, ...next }), heard());
+    now({ factories: [{ id: 'box', online: true }] });
+    now({});
+    expect(told).toEqual([false]);
+    now({ prefs: { ...NO_SORTING, chatCategories: true } });
+    now({ factories: [{ id: 'box', online: false }] });
+    now({ factories: [{ id: 'box', online: true }] });
+    expect(told).toEqual([false, true, true]);
+    stop();
   });
 });

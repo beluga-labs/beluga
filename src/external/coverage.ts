@@ -468,6 +468,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'factory.pickUp': 'gated',
   'factory.follow': 'gated',
   'factory.unfollow': 'gated',
+  'factory.sorting.set': { refused: DEVICE_LINK },
   'factory.slack.connect': { refused: FACTORY_SLACK },
   'factory.slack.disconnect': { refused: FACTORY_SLACK },
   'factory.slack.take': { refused: DEVICE_LINK },

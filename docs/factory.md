@@ -190,6 +190,10 @@ A factory is not a friend. It shows in the places you already use, marked with i
   \<factory\>** pins it (a chat's worktrees stay with it), and **Stop Keeping** takes that back.
   **Remind Me Later** and **Settle** work as on your own computer's chats, also from the row's buttons in
   the Inbox. The factory saves them, so they stay after a restart and on your other computers.
+- **Each member's own Sidebar categories.** One member can have **Settings › Sidebar categories** on
+  and another off. Your app tells the factory your choice, with **Settle when a pull request merges**,
+  **Settle idle chats** and the days until a settled chat is archived. They apply to your chats there
+  and never to another member's. A member whose app is too old to say has nothing settled by itself.
 - **Runs on.** Starting work on the factory is the same as on This Mac: pick it under **Runs on**.
 - **Work and Sentinel.** The factory's plans are in **Work › Plans**, and its sentinels in
   **Sentinel**, with the same marks. **Work › Queue** shows what runs and waits on the factory.

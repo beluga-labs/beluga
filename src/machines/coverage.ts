@@ -470,6 +470,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'factory.pickUp': 'drive',
   'factory.follow': 'drive',
   'factory.unfollow': 'drive',
+  'factory.sorting.set': 'drive',
   'factory.slack.connect': 'drive',
   'factory.startChat': 'drive',
   'factory.slack.disconnect': 'drive',

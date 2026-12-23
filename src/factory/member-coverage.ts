@@ -445,6 +445,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'factory.pickUp': 'refuse',
   'factory.follow': 'all',
   'factory.unfollow': 'all',
+  'factory.sorting.set': 'all',
   'factory.slack.connect': 'admin',
   'factory.startChat': 'all',
   'factory.slack.disconnect': 'admin',

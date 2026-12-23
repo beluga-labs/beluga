@@ -1,3 +1,4 @@
+import type { Sorting } from '../shared/sorting.js';
 import type { Socket } from 'node:net';
 import type { Method } from '../ipc/api.js';
 import { FACTORY_NOT_READY, type FactoryView, type Runner, RunsWith } from '../shared/factory.js';
@@ -141,6 +142,8 @@ export interface MemberPolicy {
   readonly worksIn?: (peer: string, workspaceId: string) => boolean;
   /** Work the member may write in: their own, one they are let in to, or an Open one. */
   readonly mayPostIn?: (peer: string, workspaceId: string) => boolean;
+  /** Whose Inbox a chat or worktree is in, and how that member sorts theirs (undefined: they haven't said). */
+  readonly sorter?: (workspaceId: string) => { readonly peer: string; readonly sorting?: Sorting } | undefined;
   /** The factory's admins (told what waits for a member who's away). */
   readonly admins: () => readonly string[];
   /** Work a member moved here (BLG-1536): made Private when they picked it (it's theirs already). */

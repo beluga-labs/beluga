@@ -722,6 +722,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.task.doHere` | Do a board task on the factory. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.follow` | Follow a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.unfollow` | Stop following a factory's sentinel. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
+| `factory.sorting.set` | Your Sidebar categories settings, told to each factory you're in by your own Beluga: your chats there settle and archive as you chose, other members' as they chose. No button: Settings › Sidebar categories is it |
 | `factory.startChat` | A new chat on the factory with your first message, as you: the phone's Join a Factory ends with it (Start Something There, packages/companion/app/join.tsx). The Mac starts one with Runs on set to the factory instead (BLG-1682) |
 | `factory.slack.connect` | The team's Slack app runs on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.slack.disconnect` | The team's Slack app stops on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

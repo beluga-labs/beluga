@@ -100,6 +100,7 @@ export const FACTORY_HANDLERS = {
   'factory.task.doHere': via('factory.task.doHere'),
   'factory.follow': via('factory.follow'),
   'factory.unfollow': via('factory.unfollow'),
+  'factory.sorting.set': via('factory.sorting.set'),
   'factory.slack.connect': via('factory.slack.connect'),
   'factory.startChat': via('factory.startChat'),
   'factory.slack.disconnect': via('factory.slack.disconnect'),

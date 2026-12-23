@@ -1,3 +1,4 @@
+import type { Sorting } from '../../shared/sorting.js';
 import type { DomainState } from '../store.js';
 import { familyHolds } from '../threads/family.js';
 import { triageFacts } from './facts.js';
@@ -12,13 +13,14 @@ import { triageKey } from './model.js';
 
 const DAY_MS = 86_400_000;
 
-/** The workspace ids to archive. */
-export function autoArchive(state: DomainState, now: number): readonly string[] {
-  const days = state.prefs.archiveSettledDays;
-  if (!state.prefs.chatCategories || days <= 0) return [];
-  const limit = days * DAY_MS;
+/** The workspace ids to archive. `sortingOf`: as in autoSettle. */
+export function autoArchive(state: DomainState, now: number, sortingOf: (key: string) => Sorting = () => state.prefs): readonly string[] {
+  const due = (key: string, at: number): boolean => {
+    const s = sortingOf(key);
+    return s.chatCategories && s.archiveSettledDays > 0 && now - at > s.archiveSettledDays * DAY_MS;
+  };
   return Object.entries(state.triage)
-    .filter(([key, record]) => record.settled !== undefined && now - record.settled.at > limit && isOwn(state, key) && !isKept(state, key) && !triageFacts(state, key).working && !familyHolds(state, key.slice(3)))
+    .filter(([key, record]) => record.settled !== undefined && due(key, record.settled.at) && isOwn(state, key) && !isKept(state, key) && !triageFacts(state, key).working && !familyHolds(state, key.slice(3)))
     .map(([key]) => key.slice(3));
 }
 
