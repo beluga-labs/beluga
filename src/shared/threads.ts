@@ -63,6 +63,8 @@ export interface ThreadRecord {
   /** The request that brought the task. */
   readonly by?: string;
   readonly startedAt: number;
+  /** On a factory: the member that the run that started it acted for (none: nobody's). Its result acts for them too. */
+  readonly actsFor?: string;
   /** The parent's request key: the same key returns this thread. */
   readonly key?: string;
   /** A read-only chat (thread_start where=read): questions only, whatever folder it is in. */

@@ -31,6 +31,8 @@ export interface ChatToolsDeps {
   readonly messages?: Pick<ChatTools, 'send' | 'wait'>;
   /** Settles the run's own chat when the run ends (core/triage); throws why it can't. */
   readonly settle?: () => void;
+  /** Leaves chats of this computer out, as if they did not exist. Unset: none. */
+  readonly only?: (channel: string) => boolean;
 }
 
 type ChatItem = {
@@ -102,7 +104,7 @@ function listChats(deps: ChatToolsDeps, opts: Parameters<ChatTools['list']>[0]):
   const words = opts.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
   const latest = latestActivity(state.log);
   const chats = addressableChats(state)
-    .filter((c) => chatAccessOf(state, { requester: deps.requester, ref: c.ref, action: 'read' }).allow)
+    .filter((c) => mayName(deps, c) && chatAccessOf(state, { requester: deps.requester, ref: c.ref, action: 'read' }).allow)
     .map((c) => ({ ...c, chat: resolveChat(state, { owner: c.owner, channel: c.channel }) }))
     .filter(({ chat }) => (!opts.state || chat.state === opts.state) && words.every((w) => chat.title?.toLowerCase().includes(w)))
     .map(({ ref, owner, channel, chat, createdAt }) => ({ at: latest.get(channel) ?? createdAt ?? 0, row: { ref, link: chatLink({ owner, channel }), title: chat.title, kind: chat.kind, state: chat.state } }))
@@ -117,6 +119,7 @@ function readChat(deps: ChatToolsDeps, text: string, opts: Parameters<ChatTools[
   const access = chatAccessOf(deps.state(), { requester: deps.requester, ref, action: 'read' });
   if (!access.allow) throw new Error(`${access.code}: ${REFUSAL_WORDS[access.code]}`);
   const parsed = parseChatRef(ref)!;
+  if (!mayName(deps, parsed)) throw new Error(`not_found: ${REFUSAL_WORDS.not_found}`);
   if (access.source === 'local') deps.load?.(parsed.channel);
   const state = deps.state();
   const items = itemsOf(state.log, parsed.channel, opts.view ?? 'messages');
@@ -138,7 +141,7 @@ function searchChats(deps: ChatToolsDeps, query: string, opts: Parameters<ChatTo
   const byChannel = new Map<string, LogItem[]>();
   for (const l of state.log) (byChannel.get(l.channel) ?? byChannel.set(l.channel, []).get(l.channel)!).push(l);
   const chats = addressableChats(state)
-    .filter((c) => !(c.owner === state.selfId && (c.channel === deps.here || asks.has(c.channel))) && chatAccessOf(state, { requester: deps.requester, ref: c.ref, action: 'read' }).allow)
+    .filter((c) => mayName(deps, c) && !(c.owner === state.selfId && (c.channel === deps.here || asks.has(c.channel))) && chatAccessOf(state, { requester: deps.requester, ref: c.ref, action: 'read' }).allow)
     .map((c) => ({ ...c, chat: resolveChat(state, { owner: c.owner, channel: c.channel }) }))
     .filter(({ chat }) => chat.state !== 'removed' && (!opts.state || chat.state === opts.state));
   /** Per chat, the positions in read order: an excerpt's "after" is the one before it. */
@@ -182,6 +185,9 @@ export function chatSnapshot(state: DomainState, text: string, now = Date.now())
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'chat';
   return { ref, title, name: `chat-copy-${slug}.txt`, text: head(lines.length) + lines.join(''), messages: lines.length, total: all.length };
 }
+
+/** Whether this run may name a chat: on a factory, one of this computer's that it doesn't see is not there. */
+const mayName = (deps: ChatToolsDeps, chat: { readonly owner: string; readonly channel: string }): boolean => chat.owner !== deps.state().selfId || deps.only?.(chat.channel) !== false;
 
 /** A ref as text from a ref, a chip's token or a link. Anything else stays as it is, and the access rules refuse it. */
 export function refOf(text: string): string {

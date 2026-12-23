@@ -17,7 +17,10 @@ const WS = 'ws:';
 export type PutAwayMethod = 'workspaces.archive' | 'workspaces.restore' | 'workspaces.remove';
 
 export interface PutAwayDeps {
+  /** What this run may see: a chat that isn't in it reads as one that does not exist. */
   readonly state: () => DomainState;
+  /** All of it, for what would go along with a chat (default: `state`). */
+  readonly whole?: () => DomainState;
   readonly selfId: () => string;
   /** Archive as the app does, its threads with it. → whether it went. */
   readonly archive: (id: string) => Promise<boolean>;
@@ -74,7 +77,10 @@ function target(deps: PutAwayDeps, method: PutAwayMethod, ref: string, archived:
   const ws = id ? all.find((w) => w.id === id) : undefined;
   if (!ws) throw new Error(`There is no chat or worktree of the user on this computer called "${ref}", or more than one has that name. list_chats finds the ref.`);
   if (ws.kind === 'main') throw new Error(`"${ws.name}" is a main folder. It cannot be archived or deleted.`);
-  const ids = new Set(familyIds(all, ws.id));
+  // A thread under it that this run can't see would go too: refused, and not named.
+  const every = (deps.whole ?? deps.state)().projects.flatMap((p) => p.workspaces);
+  const ids = new Set(familyIds(every, ws.id));
+  if ([...ids].some((x) => !all.some((w) => w.id === x))) throw new Error(`Beluga cannot do that to "${ws.name}" from a chat. The user can do it in the app.`);
   const under = all.filter((w) => ids.has(w.id) && (method === 'workspaces.remove' || !w.archived));
   for (const w of [ws, ...under]) {
     const why = deps.refuses?.(method, w.id);

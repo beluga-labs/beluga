@@ -48,6 +48,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     followPick: (id, parent) => session.subscriptions.followPick(`ws:${id}`, parent),
     setEffort: (id, effort) => manager.setEffort(id, effort),
     ask: (prompt, channel, requestId, o) => {
+      session.host.noteActs(requestId, o.member);
       controller.ensureLoaded(channel.slice(3));
       // Shown as an agent's message. The run stays viaAgent false: that flag means a friend's agent, and Codex then gives it a friend's sandbox.
       session.sendChat(o.shown, true, channel, requestId, o.urgent && session.host.runningIn(channel));
@@ -59,7 +60,8 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     stopRun: (channel) => void session.host.stopRun(channel, { quiet: true }),
     runsAgent: (agent) => session.runsAgent(agent),
     canSteer: (runtime) => session.canSteer(runtime),
-    wake: (channel, prompt, line, requestId) => {
+    wake: (channel, prompt, line, requestId, member) => {
+      session.host.noteActs(requestId, member);
       session.store.dispatch({ type: 'system', text: line, channel });
       session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId);
     },

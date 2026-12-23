@@ -47,7 +47,7 @@ export interface ThreadServiceDeps {
   readonly followPick: (id: string, parent: string) => void;
   readonly setEffort: (id: string, effort: Effort) => void;
   /** Send a prompt under `requestId`. The chat shows `shown` as sent by an agent. */
-  readonly ask: (prompt: string, channel: string, requestId: string, opts: { readonly urgent: boolean; readonly shown: string }) => void;
+  readonly ask: (prompt: string, channel: string, requestId: string, opts: { readonly urgent: boolean; readonly shown: string; /** On a factory: the member the thread's turn acts for. */ readonly member: string | undefined }) => void;
   /** One chat's words as another can use them: the scratch files they name, kept for it (handed-files.ts). `asks`: they say what to do, so they stay as written. */
   readonly handed?: (text: string, from: string, to: string, asks?: boolean) => string;
   readonly stopRun: (channel: string) => void;
@@ -55,7 +55,7 @@ export interface ThreadServiceDeps {
   /** Whether a runtime takes a message into a running turn (undefined: your default agent's). */
   readonly canSteer: (runtime: string | undefined) => boolean;
   /** Run a parent with its batch of results. The chat shows `line` first. */
-  readonly wake: (channel: string, prompt: string, line: string, requestId: string) => void;
+  readonly wake: (channel: string, prompt: string, line: string, requestId: string, member: string | undefined) => void;
   /** Whether a Your Mac chat still exists. */
   readonly hasMacChat: (channel: string) => boolean;
   /** A person's agent terminal has this chat: a run there is refused until it closes. */
@@ -110,7 +110,8 @@ export class ThreadService {
       ...(deps.places ? { places: deps.places } : {}),
       ...(deps.awayFile ? { file: deps.awayFile } : {}),
       busy: (parent) => this.liveMap().has(parent),
-      wake: deps.wake,
+      // A thread on another place says nothing of whom it acted for.
+      wake: (parent, prompt, line, requestId) => deps.wake(parent, prompt, line, requestId, undefined),
       ...(deps.awayPollMs !== undefined ? { pollMs: deps.awayPollMs } : {}),
     });
     this.delivery = new ThreadDelivery({
@@ -132,19 +133,19 @@ export class ThreadService {
   }
 
   /** The tools for one run, bound to its chat. A parent is a workspace chat or a Your Mac chat: never the room or a chat with friends. */
-  forRun(channel: string): ThreadTools | undefined {
+  forRun(channel: string, acts: () => string | undefined = () => undefined): ThreadTools | undefined {
     if (!channel.startsWith(WS) && !isAssistant(channel)) return undefined;
     const born = this.stopCounts.get(channel) ?? 0;
     const reached = (): boolean => (this.stopCounts.get(channel) ?? 0) !== born;
     return {
       start: async (input) => {
         if (reached()) throw new Error(RUN_STOPPED);
-        return this.start(channel, input, reached);
+        return this.start(channel, input, reached, acts());
       },
       status: (input) => this.status(channel, input),
       message: (input) => {
         if (reached()) throw new Error(RUN_STOPPED);
-        return this.message(channel, input);
+        return this.message(channel, input, acts());
       },
       stop: (input) => {
         // A thread on another place (BLG-1683): stopped there, if it's this chat's.
@@ -220,20 +221,20 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_start
 
-  private start(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
-    if (!input.key) return this.startNow(parent, input, reached);
+  private start(parent: string, input: ThreadStartInput, reached: () => boolean, member: string | undefined): Promise<string> {
+    if (!input.key) return this.startNow(parent, input, reached, member);
     const existing = this.nodes().find((n) => n.thread.parent === parent && n.thread.key === input.key);
     if (existing) return Promise.resolve(`This key already has thread "${existing.id}". Beluga started no second run. Use thread_status to see its state.`);
     const slot = `${parent}\0${input.key}`;
     const running = this.starting.get(slot);
     if (running) return running;
-    const job = this.startNow(parent, input, reached).finally(() => this.starting.delete(slot));
+    const job = this.startNow(parent, input, reached, member).finally(() => this.starting.delete(slot));
     this.starting.set(slot, job);
     return job;
   }
 
 
-  private async startNow(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
+  private async startNow(parent: string, input: ThreadStartInput, reached: () => boolean, member: string | undefined): Promise<string> {
     const from = this.parentOf(parent);
     const plan = this.planFor(parent, input.plan);
     const where = this.resolveWhere(parent, from, input);
@@ -263,6 +264,7 @@ export class ThreadService {
       task: input.task,
       by: requestId,
       startedAt: Date.now(),
+      ...(member !== undefined ? { actsFor: member } : {}),
       owed: [requestId],
       ...(input.key ? { key: input.key } : {}),
       ...(where.kind === 'read' ? { readOnly: true as const } : {}),
@@ -292,7 +294,7 @@ export class ThreadService {
     if (input.agent?.effort) this.deps.setEffort(child.id, input.agent.effort);
     const channel = `${WS}${child.id}`;
     if (plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
-    this.send(threadTaskPrompt(from.title, this.handed(input.task, parent, channel, true), where.kind === 'worktree'), channel, requestId, false, input.task);
+    this.send(threadTaskPrompt(from.title, this.handed(input.task, parent, channel, true), where.kind === 'worktree'), channel, requestId, false, input.task, member);
     const harness = agent?.label ?? 'your default agent';
     return `Started thread "${child.id}" (${harness}, ${where.kind === 'read' ? 'read-only chat' : `worktree ${child.branch ?? child.name}`}${plan ? ', plan mode' : ''}). Its result comes back to this chat when its turn ends${base && !input.base ? `, and its commits are merged into this chat's branch ${base}` : ''}. You can end your turn now.`;
   }
@@ -460,17 +462,17 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_message
 
-  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string | Promise<string> {
+  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }, member: string | undefined): string | Promise<string> {
     const n = this.need(caller, input.id);
     const ws = this.deps.find(n.id);
     // Archived: Beluga restores it first (with the threads that went with it), as the app's Restore does.
-    if (ws?.archived) return this.restoreThen(n.id, () => this.message(caller, input));
+    if (ws?.archived) return this.restoreThen(n.id, () => this.message(caller, input, member));
     const steer = input.mode === 'steer';
     if (steer && !this.deps.canSteer(ws?.agent?.runtime)) throw new Error(`${ws?.agent?.label ?? 'This agent'} cannot steer. Use mode "queue": it reads the message when its turn ends.`);
     const requestId = randomUUID();
     const { stopped: _stopped, ...thread } = n.thread;
     this.deps.setThread(n.id, { ...thread, owed: [...n.thread.owed, requestId] });
-    this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), steer), n.channel, requestId, steer, input.text);
+    this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), steer), n.channel, requestId, steer, input.text, member);
     return steer ? `Steered into thread "${n.id}": its agent gets the message now.` : `Queued for thread "${n.id}": its agent reads the message when its current turn ends. The result comes back to this chat.`;
   }
 
@@ -561,9 +563,9 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ helpers
 
-  private send(prompt: string, channel: string, requestId: string, urgent: boolean, shown: string): void {
+  private send(prompt: string, channel: string, requestId: string, urgent: boolean, shown: string, member: string | undefined): void {
     this.sent.add(requestId);
-    this.deps.ask(prompt, channel, requestId, { urgent, shown });
+    this.deps.ask(prompt, channel, requestId, { urgent, shown, member });
   }
 
   /** The thread `id`, if it is under `caller`. A chat reaches only the threads under it. */

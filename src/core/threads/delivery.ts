@@ -26,7 +26,8 @@ export interface ThreadDeliveryDeps {
   readonly setThread: (id: string, thread: ThreadRecord) => void;
   /** A wake of a parent that is a thread itself: its answer is owed up the chain, as any agent-started turn. */
   readonly owe: (parent: string, requestId: string) => void;
-  readonly wake: (parent: string, prompt: string, line: string, requestId: string) => void;
+  /** `member`: on a factory, whom the threads that report acted for (undefined: nobody, or not all the same). */
+  readonly wake: (parent: string, prompt: string, line: string, requestId: string, member: string | undefined) => void;
   /** Bring a worktree thread's work back to its parent (BLG-1614), and say where it went. Run before the wake, one thread at a time. */
   readonly carry?: (node: ThreadNode) => Promise<ThreadWork | undefined>;
   readonly wakeMs?: number;
@@ -101,12 +102,13 @@ export class ThreadDelivery {
     if (!due.length) return;
     const results = due.map((n): ThreadResult => ({ id: n.id, ...this.deps.describe(n), state: n.thread.outcome!.state, summary: n.thread.outcome!.summary }));
     for (const n of due) this.deps.setThread(n.id, { ...n.thread, outcome: { ...n.thread.outcome!, delivered: true } });
+    const members = new Set(due.map((n) => n.thread.actsFor));
     const requestId = randomUUID();
     this.carrying.set(requestId, { parent, ids: due.map((n) => n.id) });
     const send = (all: readonly ThreadResult[]): void => {
       if (this.stopped) return;
       this.deps.owe(parent, requestId);
-      this.deps.wake(parent, threadBatchPrompt(all), threadBatchLine(all), requestId);
+      this.deps.wake(parent, threadBatchPrompt(all), threadBatchLine(all), requestId, members.size === 1 ? [...members][0] : undefined);
     };
     if (!this.deps.carry) return send(results);
     void this.carryAll(due, results).then(send);

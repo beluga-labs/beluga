@@ -103,6 +103,7 @@ export function launchBoard(host: BoardHost): () => void {
       if (by === undefined) return 'Only a member’s own message moves a task here: say so, and leave it where it is.';
       return policy.refuses(by, 'board.moveTo', [worktreeOf(issue) ?? issue.id, 'here']);
     },
+    viewIn: (channel) => session.host.viewIn(channel),
     // Tasks whose worktree went before their pull request merged still go Done (the demo has no GitHub).
     ...(host.demo
       ? {}

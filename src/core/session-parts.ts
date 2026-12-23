@@ -12,6 +12,7 @@ import { appContextsOf } from '../mcp-apps/contexts.js';
 import { threadsOf } from './threads/launch.js';
 import { selfControlFor } from './chat-links/self-control.js';
 import { memberPolicyOf } from '../factory/host.js';
+import { runViewOf } from '../factory/run-view.js';
 import { needTriage } from './triage/launch.js';
 import type { ModelChoice } from './work-store.js';
 import { WorkspaceController } from './workspace-controller.js';
@@ -314,7 +315,8 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       }),
       sentinelChat: (channel, from) => sentinelOf(session)?.chatPlace(channel, from),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
-      threads: (channel) => threadsOf(session)?.forRun(channel),
+      threads: (channel, acts) => threadsOf(session)?.forRun(channel, acts),
+      runView: (channel, acts) => runViewOf(session, channel, acts),
       ...selfControlParts(session, workspaces),
       settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
       appContext: (channel) => appContextsOf(session).take(channel),
@@ -438,9 +440,11 @@ const runsWell = (command: readonly string[] | undefined, env: Readonly<Record<s
 function selfControlParts(session: Session, ctl: WorkspaceController | undefined): Pick<ConstructorParameters<typeof AgentHost>[0], 'selfControl' | 'restoreChat'> {
   if (!ctl) return {};
   return {
-    selfControl: (channel) =>
+    selfControl: (channel, view) =>
       selfControlFor(channel, {
-        state: () => session.store.getState(),
+        state: () => view?.state() ?? session.store.getState(),
+        whole: () => session.store.getState(),
+        ...(view ? { mayNot: view.refuses } : {}),
         selfId: () => session.selfId,
         // Asked in the chat that ordered it, before anything happens (core/slack/endings.ts).
         merge: async (id, o) => (await ctl.askEndSummary(id, 'merge', channel), ctl.merge(id, o)),
