@@ -476,6 +476,11 @@ export class SlackService {
     this.publish();
   }
 
+  /** Your name in Slack, as this computer's chat links say whose it is (none on a factory: it's nobody's own). */
+  ownerName(): string | undefined {
+    return this.deps.factoryHere ? undefined : this.saved.me?.name;
+  }
+
   /** Whether `chat` may still be offered a summary at its end: its thread hears it, and nobody answered yet. On a factory nobody can answer. */
   endOffered(chat: string): boolean {
     const mine = Object.values(this.saved.threads).filter((t) => t.chat === chat);
@@ -832,7 +837,7 @@ export class SlackService {
   }
 
   /** What every start shares, here or on a factory: follow-ups, the thread's chat, files, names. */
-  private workPorts(msg: SlackMsg): Pick<WorkPorts, 'follow' | 'threadChat' | 'remember' | 'files' | 'chatLink' | 'names' | 'channelName' | 'log'> {
+  private workPorts(msg: SlackMsg): Pick<WorkPorts, 'follow' | 'threadChat' | 'remember' | 'files' | 'chatLink' | 'owner' | 'names' | 'channelName' | 'log'> {
     const web = this.web;
     return {
       follow: (chat, text, ask) => this.deps.follow(chat, text, msg, ask),
@@ -840,6 +845,7 @@ export class SlackService {
       remember: (key, chat, last) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) }),
       ...(this.deps.saveImage && web ? { files: { download: (url: string, max: number) => web.download(url, max), saveImage: this.deps.saveImage, maxImageBytes: this.deps.maxImageBytes ?? 3_800_000 } } : {}),
       chatLink: this.deps.chatLink,
+      ...(this.ownerName() ? { owner: this.ownerName()! } : {}),
       names: (u) => this.userName(u),
       channelName: (c) => this.channelName(c),
       log: (line) => this.log(line),

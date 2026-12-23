@@ -22,7 +22,7 @@ import type { Mesh } from '../../net/mesh/mesh.js';
 import { slackFile } from './files.js';
 import { type ComputerHere, pickComputer } from './pick.js';
 import { findKeys } from '../../shared/key-detect.js';
-import { SlackTurns, answerOf, asksForReply, chatTranscript, endReply, shipLine, toMrkdwn } from './report.js';
+import { SlackTurns, answerOf, asksForReply, chatTranscript, endReply, openLink, shipLine, toMrkdwn } from './report.js';
 import { type SlackNet, SlackService } from './service.js';
 import { existsSync } from 'node:fs';
 import { deviceId } from '../../companion/devices.js';
@@ -238,7 +238,7 @@ function endingDeps(session: Session, store: Store, service: SlackService, linkO
     },
     post: (job) => {
       const link = job.leaving?.how === 'delete' ? undefined : linkOf(job.chat);
-      return service.postEnd(job.where, `${job.text}${link ? `\n<${link}|Open in Beluga>` : ''}`, job.id);
+      return service.postEnd(job.where, `${job.text}${link ? `\n${openLink(link, service.ownerName())}` : ''}`, job.id);
     },
     inThread: (job) => service.hasEnd(job.where, job.id, job.sentAt),
     ask: async (chat, what, channel, signal) => {
@@ -366,7 +366,7 @@ function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps
       return;
     }
     void service.reactions.set(msg, end);
-    void service.report(chat, endReply(end === 'done' ? 'done' : 'error', safeAnswer(answer), deps.linkOf(chat)));
+    void service.report(chat, endReply(end === 'done' ? 'done' : 'error', safeAnswer(answer), deps.linkOf(chat), service.ownerName()));
   };
   /**
    * A run ended somewhere under a chat whose first summary waits: send it once nothing there works.
@@ -401,7 +401,7 @@ function reportBack(store: Store, service: SlackService, turns: SlackTurns, deps
       if (ask.first) return void queueMicrotask(() => firstSummary(chat, ask.msg, end, answer));
       void service.reactions.set(ask.msg, end);
       // A later mention that asked for a reply in words gets it; the others stay in Beluga.
-      if (end === 'done' && ask.wantsReply) void service.report(chat, endReply('done', safeAnswer(answer), deps.linkOf(chat)));
+      if (end === 'done' && ask.wantsReply) void service.report(chat, endReply('done', safeAnswer(answer), deps.linkOf(chat), service.ownerName()));
     } else if (action.type === 'approval_add') {
       waitsForYou(action.approval.channel);
     } else if (action.type === 'question_add') {

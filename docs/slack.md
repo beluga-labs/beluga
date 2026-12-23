@@ -229,7 +229,8 @@ thread starts the work, the earlier ask loses its 🙋: the later one shows the 
 **Replies** (`report.ts`, `launch.ts`). The thread stays quiet. Beluga is where you follow the
 work; the thread hears only what matters:
 
-1. **"On it"** when the work starts (the bot's first reply), with an **Open in Beluga** link.
+1. **"On it"** when the work starts (the bot's first reply), with a link that says whose
+   Beluga has the chat: **Open in Mia's Beluga** (just **Open in Beluga** on a factory).
 2. **One short summary** when the first ask's work is done: Claude's answer, cut to about 700
    characters, with the link for the rest. When the chat started threads to do the work, the
    summary waits until they are done (and the chat had a moment to take their result), and says
@@ -271,7 +272,7 @@ Everyone in the channel reads the thread, and a thread can try to make an agent 
 secret. An answer that holds a key (`shared/key-detect.ts`) is never posted: the reply says only
 "Done", with the link.
 
-**Open in Beluga** opens the chat only for its owner. A friend who clicks it can knock, and the owner decides
+**Open in Mia's Beluga** opens the chat only for Mia. A friend who clicks it can knock, and the owner decides
 (docs/network.md, "Knocking on a chat"). Others are told it is on someone else's computer.
 
 **Replies to Slack** (right-click the chat in the sidebar) turns a chat's replies off or on
