@@ -2,7 +2,7 @@ import { baseName } from '@beluga/shared/os-path.js';
 import { extraWhy } from '@beluga/shared/copy-choice.js';
 import { Fragment, memo, useEffect, useMemo, useRef } from 'react';
 import type { Project, Workspace } from '@beluga/workspaces/types.js';
-import { worktreeOrigin } from '@beluga/workspaces/origin.js';
+import { isRunCopy, worktreeOrigin } from '@beluga/workspaces/origin.js';
 import { isPlanOwned, planConversations, planOfPlace, planShelf } from '@beluga/core/plans/owner.js';
 import { type UiAction, findWorkspace } from '@beluga/ui/workspace-models.js';
 import { setOverviewView } from '../views/overview/use-overview-prefs.js';
@@ -212,7 +212,7 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   // A plan you asked to show its tasks' chats: they sit under its row (its home is the plan's page).
   const showTasks = usePrefs().planTaskChats;
   const taskChats = (planId: string) => (showTasks.includes(planId) ? live.filter((w) => !planHomes.has(`ws:${w.id}`) && planConversations(state, planId).includes(w.id)) : []);
-  const mine = live.filter((w) => w.kind !== 'main' && worktreeOrigin(w) === 'beluga' && !isPlanOwned(state, w.id) && (!planHomes.has(`ws:${w.id}`) || w.id === here) && notLater(putOff, w) && filter.shows(`ws:${w.id}`));
+  const mine = live.filter((w) => w.kind !== 'main' && !isRunCopy(w) && worktreeOrigin(w) === 'beluga' && !isPlanOwned(state, w.id) && (!planHomes.has(`ws:${w.id}`) || w.id === here) && notLater(putOff, w) && filter.shows(`ws:${w.id}`));
   // Put off till later (Remind Me Later): folded at the bottom, back in place once it reminds you.
   const later = laterOf(putOff, live.filter((w) => w.kind !== 'main' && !isPlanOwned(state, w.id) && !planHomes.has(`ws:${w.id}`) && filter.shows(`ws:${w.id}`)));
   const inPlan = planOfPlace(plansState, board, view);

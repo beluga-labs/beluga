@@ -416,8 +416,8 @@ export const API = {
   // changes not committed (asked about), whether its agent is at work, its project → WorktreeCheck.
   'workspaces.moveCheck': args(id),
   // Packed to go: its branch pushed (or bundled), its conversation; changes not committed only with commit → { token, chunks }.
-  // snapshot (BLG-1538, run_there): a copy to run a command on, while its agent works on; nothing here is archived.
-  'workspaces.movePack': args(id, z.object({ commit: opt(bool), to: z.string().min(1).max(80), snapshot: opt(bool) }).strict()),
+  // snapshot (BLG-1538, run_there): a copy to run a command on, while its agent works on; nothing here is archived. noPush: its branch goes over the link, never to origin.
+  'workspaces.movePack': args(id, z.object({ commit: opt(bool), to: z.string().min(1).max(80), snapshot: opt(bool), noPush: opt(bool) }).strict()),
   // A copy of someone else's chat or worktree on a factory you may see (BLG-1768): nothing there changes → { token, chunks, project, chat? }.
   'workspaces.copyPack': args(id),
   'workspaces.moveChunk': args(z.string().uuid(), z.number().int().min(0).max(200)),

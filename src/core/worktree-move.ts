@@ -178,12 +178,14 @@ const CHAT_FILES = `${SCRATCH_DIR}/chat-files`;
 /** Why the old copy of something that moved is kept (factory/residue.ts keeps what has a reason). */
 const leftWhy = (n: number): string => `${n} file${n === 1 ? '' : 's'} of it could not move`;
 
-/** A copy of someone else's (BLG-1768): whose the original is. It stays where it was. */
-export interface CopyOf {
-  readonly of: string;
+/** A copy that lands: to run a command on (`made` hears it once its folder is there, and deletes it if the rest fails), or someone else's, to go on with (BLG-1768). */
+export interface LandCopy {
+  readonly made?: (id: string) => void;
+  /** Whose the original is. It stays where it was, and the copy gets a branch of its own. */
+  readonly of?: string;
 }
-const agentThere = (from: string, copy: CopyOf | undefined): string => (copy ? `${copy.of}’s agent on ${from}` : `your agent on ${from}`);
-const cameFrom = (from: string, copy: CopyOf | undefined): string => (copy ? `A copy of ${copy.of}’s chat on ${from}, which stays there as it is. This one is yours` : `Continued here from ${from}`);
+const agentThere = (from: string, copy: LandCopy | undefined): string => (copy?.of ? `${copy.of}’s agent on ${from}` : `your agent on ${from}`);
+const cameFrom = (from: string, copy: LandCopy | undefined): string => (copy?.of ? `A copy of ${copy.of}’s chat on ${from}, which stays there as it is. This one is yours` : `Continued here from ${from}`);
 
 /** A package's scratch folders without files that hold secrets, by their names. */
 function withoutSecretFiles(pkg: WorktreePackage): Pick<WorktreePackage, 'scratch' | 'talkScratch' | 'scratchLeft'> {
@@ -272,7 +274,7 @@ export class WorktreeMover {
    * Packed to go: its branch sent where the other side can fetch it, its conversation, its scratch
    * folder. Changes not committed go along as they are (BLG-1413), or are committed first with `commit`.
    */
-  async packOut(id: string, opts: { readonly commit?: boolean; readonly to: string; readonly snapshot?: boolean }): Promise<{ readonly token: string; readonly chunks: number }> {
+  async packOut(id: string, opts: { readonly commit?: boolean; readonly to: string; readonly snapshot?: boolean; readonly noPush?: boolean }): Promise<{ readonly token: string; readonly chunks: number }> {
     const { talk, tree: ws } = this.need(id);
     // A snapshot (run_there) copies it as it is now, its agent still at work; nothing is committed for it.
     if (opts.snapshot && opts.commit) throw new Error('A copy to run a command on is never committed first');
@@ -296,7 +298,8 @@ export class WorktreeMover {
     const scratch = whole ?? packScratch(ws.path);
     // The worktree's project, never the chat's: a chat of no project is in Chats, which has no folder.
     const root = this.deps.store.getState().projects.find((p) => p.workspaces.some((w) => w.id === ws.id))?.root || ws.projectRoot;
-    const git = await sendBranches(root, [ws.branch!], plastic);
+    // `noPush` (a copy to run a command on): its commits go over the link, never to origin.
+    const git = await sendBranches(root, [ws.branch!], plastic, { noPush: opts.noPush === true });
     if (!git) throw new Error(`Its branch ${ws.branch} isn’t here`);
     const carries = Boolean(wip || scratch.files.length);
     const pkg: WorktreePackage = {
@@ -336,7 +339,7 @@ export class WorktreeMover {
 
   private async copyOfTree(ws: Workspace, talk: Workspace, whole: Awaited<ReturnType<WorktreeMover['whole']>>, project: WorktreeCheck['project']): Promise<WorktreePackage> {
     const root = this.deps.store.getState().projects.find((p) => p.workspaces.some((w) => w.id === ws.id))?.root || ws.projectRoot;
-    const git = await sendBranches(root, [ws.branch!], undefined, { push: false });
+    const git = await sendBranches(root, [ws.branch!], undefined, { noPush: true });
     if (!git) throw new Error(`Its branch ${ws.branch} isn’t here`);
     const wip = await packWip(ws.path, isSecretPath);
     return {
@@ -530,6 +533,9 @@ export class WorktreeMover {
     return { baseCs, ...(baseGuid ? { baseGuid } : {}) };
   }
 
+  /** A package that isn't a worktree's own (factory/warm-copies.ts), over the same pieces. */
+  sendPackage = (pkg: unknown, what: string): { readonly token: string; readonly chunks: number } => this.transfers.send(pkg, what);
+  takePackage = (token: string): unknown => this.transfers.take(token);
   chunk = (token: string, n: number): string => this.transfers.chunk(token, n);
   receive = (token: string, n: number, total: number, data: string): void => this.transfers.receive(token, n, total, data);
 
@@ -538,7 +544,7 @@ export class WorktreeMover {
    * your next message), its .env copied from this project's folder as for any new one. → its id.
    * `threads`: the ones that came before it, by their ids there → here. `copy`: a copy of someone's, on a branch of its own.
    */
-  async landIn(token: string, projectId: string, from: string, threads: Readonly<Record<string, string>> = {}, copy?: CopyOf): Promise<string> {
+  async landIn(token: string, projectId: string, from: string, threads: Readonly<Record<string, string>> = {}, copy?: LandCopy): Promise<string> {
     const parsed = Package.safeParse(this.transfers.take(token));
     if (!parsed.success) throw new Error('What came over isn’t a worktree this Beluga can read (update Beluga on both computers)');
     const pkg = parsed.data as unknown as WorktreePackage;
@@ -548,9 +554,9 @@ export class WorktreeMover {
     if (!project) throw new Error('That project isn’t here');
     // A Plastic project's branch is on its server: only checked, and the folder made here takes it over. A pending changes task has none.
     const kept: string[] = [];
-    const branch = copy ? await m.freeBranchName(project.root, pkg.ws.name) : pkg.ws.branch;
-    if (copy) await takeBranchAs(project.root, pkg.git, branch);
-    const made = pkg.pending ? [] : copy ? [branch] : await takeBranches(project.root, pkg.git, { force: true, kept, ...(project.plastic?.native ? { cm: m.cm } : {}) });
+    const branch = copy?.of ? await m.freeBranchName(project.root, pkg.ws.name) : pkg.ws.branch;
+    if (copy?.of) await takeBranchAs(project.root, pkg.git, branch);
+    const made = pkg.pending ? [] : copy?.of ? [branch] : await takeBranches(project.root, pkg.git, { force: true, kept, ...(project.plastic?.native ? { cm: m.cm } : {}) });
     const shelve = pkg.pending?.shelve;
     try {
       // On a factory (BLG-1536): the member who moved it owns it there (their link says who, never the caller).
@@ -562,13 +568,15 @@ export class WorktreeMover {
         pkg.pending && sent
           ? await m.takePendingTask(projectId, pkg.ws.name, { base: pkg.ws.branch, cs: await changesetHere(m.cm, project.root, pkg.pending), files: pkg.pending.files.map((f) => ({ path: f.path, gone: f.gone })), ...(shelve !== undefined ? { shelve } : { read: (rel: string) => Buffer.from(sent.get(rel) ?? '', 'base64') }), ...(pkg.pending.straight ? { straight: true } : {}) }, extra)
           : await m.createWorktreeOn(projectId, pkg.ws.name, branch, extra, pkg.ws.baseCs !== undefined ? { baseCs: await changesetHere(m.cm, project.root, { cs: pkg.ws.baseCs, guid: pkg.ws.baseGuid }) } : {});
+      copy?.made?.(ws.id);
       let landed: ReturnType<WorktreeMover['landWhole']>;
       try {
         if (pkg.wip) await applyWip(ws.path, pkg.wip);
         if (pkg.scratch?.length) landScratch(ws.path, pkg.scratch);
         landed = this.landWhole(pkg, ws, threads);
       } catch (err) {
-        await this.deps.controller.archive(ws.id, true, { quiet: true }).catch(() => undefined);
+        // A copy to run a command on is deleted by who made it: its work is on the other computer.
+        if (!copy) await this.deps.controller.archive(ws.id, true, { quiet: true }).catch(() => undefined);
         throw err;
       }
       const carried = [pkg.wip ? 'its changes not committed' : '', pkg.scratch?.length ? 'its scratch folder' : ''].filter(Boolean).join(' and ');
@@ -592,10 +600,11 @@ export class WorktreeMover {
   }
 
   /** A chat with no worktree, here as a chat of its own (no project): its conversation and scratch folder. → its id. */
-  private async landChat(pkg: WorktreePackage, from: string, threads: Readonly<Record<string, string>>, copy?: CopyOf): Promise<string> {
+  private async landChat(pkg: WorktreePackage, from: string, threads: Readonly<Record<string, string>>, copy?: LandCopy): Promise<string> {
     const m = this.deps.controller.manager;
     const asker = currentAsker();
     const chat = await m.createChat(CHATS_PROJECT, pkg.ws.name, undefined, asker ? { askedBy: asker } : {});
+    copy?.made?.(chat.id);
     let landed: ReturnType<WorktreeMover['landWhole']>;
     try {
       m.markContinuedFrom(chat.id, from, agentThere(from, copy));
@@ -606,7 +615,7 @@ export class WorktreeMover {
       if (pkg.scratch?.length) landScratch(chat.path, pkg.scratch);
       landed = this.landWhole(pkg, chat, threads);
     } catch (err) {
-      await this.deps.controller.archive(chat.id, true, { quiet: true }).catch(() => undefined);
+      if (!copy) await this.deps.controller.archive(chat.id, true, { quiet: true }).catch(() => undefined);
       throw err;
     }
     const channel = `${WS}${chat.id}`;

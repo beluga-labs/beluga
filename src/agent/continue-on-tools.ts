@@ -22,11 +22,11 @@ export const CONTINUE_ON_TOOL = 'mcp__beluga__continue_on';
 export function runThereToolDef(places: PlacesBridge) {
   return tool(
     'run_there',
-    'The older name of run_on_place, for a factory. Run one command (the project’s tests, a build) on a factory your user is in, on a copy of this worktree as it is now (its branch and changes not committed; nothing here is committed or moved). The factory gets the project ready, runs it in a short-lived worktree, returns the output and exit code, and deletes that worktree unless keep is true. Use it for heavy work while you keep working here.',
+    'The older name of run_on_place, for a factory. Run one command (the project’s tests, a build) on a factory your user is in, on a copy of this worktree as it is now (its branch and changes not committed, but never secret files; nothing here is committed, moved or pushed). The factory gets the project ready, runs it and returns the output and exit code. The copy stays there for about an hour, so a rerun after a fix sends only what changed; keep: true keeps it until your user deletes it. Use it for heavy work while you keep working here.',
     {
       computer: z.string().min(1).max(80).describe('The factory’s name (run_options lists it)'),
       command: z.string().min(1).max(4000).describe('The command, run in the worktree’s folder there'),
-      keep: z.boolean().optional().describe('Keep its worktree on the factory afterwards'),
+      keep: z.boolean().optional().describe('Keep its copy on the factory until your user deletes it. Not needed for a rerun'),
       timeout_sec: z.number().int().min(1).max(3600).optional().describe('Stop it after this long (default 120)'),
     },
     async (a) => {
