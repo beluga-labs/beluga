@@ -32,6 +32,7 @@ export const VOICE_HANDLERS = {
     return sharedVoice().transcribe(file, a);
   },
   'voice.claude': () => claudeVoice().status(),
+  'voice.claudeWarm': (_s, language) => claudeVoice().warm(language),
   'voice.claudeStart': (_s, language) => claudeVoice().start(language),
   'voice.claudeWords': (_s, id) => claudeVoice().words(id),
   'voice.claudeStop': (_s, id) => claudeVoice().stop(id),

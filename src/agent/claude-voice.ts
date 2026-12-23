@@ -20,8 +20,10 @@ import { shellQuote } from './terminal-hook.js';
  * UserPromptSubmit hook keeps the words in a file and blocks the prompt, so no model ever runs.
  * The screen is read only for the words so far, and for whether it's recording.
  *
- * One process per dictation (it's ready in about half a second), and none in between: the microphone
- * can't stay open. A window that stops asking for the words (closed, crashed) ends it too.
+ * One process per dictation. After one (or when the window says you're about to speak) the next
+ * waits, opened but not listening, so it starts in a moment: only Space opens the microphone. It
+ * goes when it wasn't used for a while. A window that stops asking for the words (closed, crashed)
+ * ends the one that listens.
  */
 
 /** Tap mode came with this version. */
@@ -41,6 +43,11 @@ const WINDOW_GONE_MS = 8_000;
 /** After it couldn't start, the computer's own model is used at once for this long. */
 const REST_MS = 10 * 60_000;
 const STATUS_MS = 60_000;
+/** One waits this long for the next time you speak, after one, and when you only pointed at the microphone (it holds about 450 MB). */
+const WAITS_MS = 3 * 60_000;
+const POINTED_MS = 60_000;
+/** Told to end, Claude Code takes a while: ended for it after this long, so it can't keep the microphone. */
+const ENDS_MS = 300;
 
 export type ClaudeVoiceStatus = { readonly available: boolean; readonly why?: 'signed_out' | 'not_subscription' | 'old' | 'missing' | 'failed' };
 
@@ -115,10 +122,17 @@ class Dictation {
   private readonly term = new xtermHeadless.Terminal({ cols: COLS, rows: ROWS, scrollback: 0, allowProposedApi: true });
   private asked = Date.now();
   private readonly watch: ReturnType<typeof setInterval>;
-  private stopping = false;
+  /** Listening: only then does a window have to ask for the words. */
+  private listening = false;
   closed = false;
 
-  constructor(dir: string, language: string) {
+  /** The box is there, or it never will be (false). */
+  readonly opened: Promise<boolean>;
+
+  constructor(
+    dir: string,
+    readonly language: string,
+  ) {
     const cwd = path.join(dir, 'empty');
     mkdirSync(cwd, { recursive: true, mode: 0o700 });
     trustFolder(cwd);
@@ -138,9 +152,14 @@ class Dictation {
     this.pty.onData((d) => this.term.write(d));
     this.term.onData((d) => this.pty.write(d));
     this.watch = setInterval(() => {
-      if (!this.stopping && Date.now() - this.asked > WINDOW_GONE_MS) this.close();
+      if (this.listening && Date.now() - this.asked > WINDOW_GONE_MS) this.close();
     }, 1_000);
     this.watch.unref?.();
+    this.opened = this.until(() => this.screen().ready, READY_MS);
+  }
+
+  get alive(): boolean {
+    return !this.closed && this.pty.running;
   }
 
   private screen(): VoiceScreen {
@@ -157,12 +176,11 @@ class Dictation {
   }
 
   async start(): Promise<void> {
-    this.stopping = true;
-    if (!(await this.until(() => this.screen().ready, READY_MS))) throw new Error('Claude Code didn’t open');
+    if (!(await this.opened) || this.closed || !this.pty.running) throw new Error('Claude Code didn’t open');
     this.pty.write(' ');
     if (!(await this.until(() => this.screen().recording, RECORDING_MS))) throw new Error('Claude Code didn’t start listening');
-    this.stopping = false;
     this.asked = Date.now();
+    this.listening = true;
   }
 
   /** The words so far, and whether it still listens (it ends by itself after a minute of silence). */
@@ -181,7 +199,7 @@ class Dictation {
   }
 
   async stop(): Promise<string> {
-    this.stopping = true;
+    this.listening = false;
     try {
       const has = (): boolean => this.kept() !== undefined;
       if (this.screen().recording) {
@@ -212,8 +230,19 @@ class Dictation {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.listening = false;
     clearInterval(this.watch);
+    const pid = this.pty.pid;
     this.pty.dispose();
+    if (pid && process.platform !== 'win32') {
+      setTimeout(() => {
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          // It has gone by itself.
+        }
+      }, ENDS_MS);
+    }
     this.term.dispose();
     for (const f of [this.out, `${this.out}.part`]) rmSync(f, { force: true });
   }
@@ -226,6 +255,7 @@ const say = (args: readonly string[]): Promise<string> =>
 
 export class ClaudeVoice {
   private now: Dictation | undefined;
+  private next: { readonly d: Dictation; readonly timer: ReturnType<typeof setTimeout> } | undefined;
   private known: { readonly at: number; readonly status: ClaudeVoiceStatus } | undefined;
   private failedAt = 0;
   /** Counts starts and cancels: one cancelled before its terminal opened never opens it. */
@@ -249,7 +279,7 @@ export class ClaudeVoice {
     if (mine !== this.turn) throw new Error('Cancelled');
     if (!status.available) throw new Error(`Claude can’t write this down (${status.why})`);
     this.now?.close();
-    const d = (this.now = new Dictation(this.dirOf(), language));
+    const d = (this.now = this.takeNext(language) ?? new Dictation(this.dirOf(), language));
     try {
       await d.start();
       return { id: d.id };
@@ -261,12 +291,39 @@ export class ClaudeVoice {
     }
   }
 
+  /** The one waiting, when it's for this language and still there. */
+  private takeNext(language: string): Dictation | undefined {
+    const n = this.next;
+    this.next = undefined;
+    if (!n) return undefined;
+    clearTimeout(n.timer);
+    if (n.d.language === language && n.d.alive) return n.d;
+    n.d.close();
+    return undefined;
+  }
+
+  /** You may speak soon: have one waiting, its microphone closed. Never throws; asked again, it waits longer. */
+  async warm(language: string, waits = POINTED_MS): Promise<void> {
+    if (!(await this.status()).available) return;
+    const d = this.takeNext(language) ?? new Dictation(this.dirOf(), language);
+    const timer = setTimeout(() => {
+      if (this.next?.d === d) this.next = undefined;
+      d.close();
+    }, waits);
+    timer.unref?.();
+    this.next = { d, timer };
+  }
+
   words(id: string): { text: string; listening: boolean } {
     return this.now?.id === id ? this.now.words() : { text: '', listening: false };
   }
 
   async stop(id: string): Promise<{ text: string }> {
-    return { text: this.now?.id === id ? await this.now.stop() : '' };
+    const d = this.now?.id === id ? this.now : undefined;
+    if (!d) return { text: '' };
+    const text = await d.stop();
+    void this.warm(d.language, WAITS_MS).catch(() => undefined);
+    return { text };
   }
 
   /** Throw it away, also one still opening. */

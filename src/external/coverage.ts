@@ -840,6 +840,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'voice.prepare': 'gated',
   'voice.transcribe': 'gated',
   'voice.claude': { refused: MICROPHONE },
+  'voice.claudeWarm': { refused: MICROPHONE },
   'voice.claudeStart': { refused: MICROPHONE },
   'voice.claudeWords': { refused: MICROPHONE },
   'voice.claudeStop': { refused: MICROPHONE },

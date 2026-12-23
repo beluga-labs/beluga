@@ -6,8 +6,9 @@ import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { insertText } from '../chat/paste-paths.js';
 import { inApp } from './boot.js';
 import { getPrefs, setPrefs, usePrefs, type UiPrefs } from './prefs.js';
-import { joinPhrases, PhraseCutter, PHRASE_RATE, promptFrom, Resampler } from '@beluga/shared/voice-phrases.js';
-import { cleanWords, DICTATION_MAX_SECONDS, dictationAudio, HOLD_MS, matchesAccel, parseAccel, spoken, wavFromFloats } from './dictation-model.js';
+import { joinHead } from '@beluga/shared/voice-join.js';
+import { FRAME, joinPhrases, PhraseCutter, PHRASE_RATE, promptFrom, Resampler } from '@beluga/shared/voice-phrases.js';
+import { accelLabel, cleanWords, DICTATION_MAX_SECONDS, dictationAudio, HOLD_MS, matchesAccel, parseAccel, spoken, wavFromFloats } from './dictation-model.js';
 import { isRecording } from './shortcuts.js';
 import { microphoneSettings, thisComputer } from './os-words.js';
 
@@ -18,9 +19,10 @@ import { microphoneSettings, thisComputer } from './os-words.js';
  * your Mac engine), in order, while you keep talking; so when you stop, the words are ready. They go
  * in at the cursor of the box you were in, to read over; or, with Send right away, they're sent.
  *
- * Signed in to Claude, Claude Code's own dictation writes it down instead (src/agent/claude-voice.ts):
- * it listens beside the window, which keeps its own recording, so when Claude hears nothing or fails,
- * the computer's own model writes down the same words.
+ * Signed in to Claude, Claude Code's own dictation writes it down instead (src/agent/claude-voice.ts).
+ * It opens the microphone itself, a moment after the window did. The window records from the click:
+ * words said before Claude listened are written down by the computer's own model and joined to
+ * Claude's (shared/voice-join.ts), and when Claude hears nothing or fails, that model writes down all.
  *
  * The shortcut: hold it and talk, let go to write it in; or tap it, talk, then ↩ (or the shortcut
  * again). ⌘↩ writes it in and sends it whatever the setting; esc throws it away. "From any app"
@@ -64,6 +66,8 @@ export function useDictation(): DictationState {
 
 interface Target {
   readonly el: () => HTMLTextAreaElement | null;
+  /** Takes the words itself, not into a box (the pill over other apps). */
+  readonly take?: (words: string) => void;
   readonly send: () => void;
   /** The conversation (or project page) it writes into, for your stats. */
   readonly channel: () => string | undefined;
@@ -98,8 +102,19 @@ export function useDictationTarget(ref: React.RefObject<HTMLTextAreaElement | nu
   }, [ref]);
 }
 
+let only: Target | undefined;
+/** This window has no boxes: every word goes to `take` (the pill over other apps, src/voicepill). */
+export function dictateTo(take: (words: string) => void): void {
+  only = { el: () => null, send: () => undefined, channel: () => undefined, take };
+}
+/** The way to Beluga, when it isn't there yet (the pill records first and connects meanwhile). */
+export function dictateThrough(c: SocketClient): void {
+  client = c;
+}
+
 /** The box you're in, else the one you were last in, else the first on screen (the chat's). */
 function pickTarget(prefer?: HTMLTextAreaElement | null): Target | undefined {
+  if (only) return only;
   const live = [...targets].filter((t) => t.el()?.isConnected && !t.el()?.disabled);
   return live.find((t) => t.el() === prefer) ?? live.find((t) => t.el() === document.activeElement) ?? (lastTarget && live.includes(lastTarget) ? lastTarget : undefined) ?? live[0];
 }
@@ -134,74 +149,18 @@ async function modelReady(model: VoiceModelId): Promise<boolean> {
   }
 }
 
-/* ---------- Claude's own dictation ---------- */
+/* ---------- The waveform (read by the pill's canvas at its own pace, not through React) ---------- */
 
-const WORDS_EVERY_MS = 250;
-/** Claude listening now: its id, asking for its words, and the phrases cut meanwhile (for when it fails). */
-let claude: { readonly id: string; readonly ask: () => void; readonly held: Array<{ from: number; to: number }> } | undefined;
-
-/** Claude listens from here on, or not (signed out, no subscription, it failed): the computer's own model then. */
-async function startClaude(): Promise<string | undefined> {
-  const p = getPrefs();
-  const its = { model: p.voiceModel, mic: p.voiceMic, language: p.voiceLanguage, locale: navigator.language };
-  // Only in the app: a browser's microphone may be on another computer than Beluga.
-  if (!inApp() || !triesClaude(its)) return undefined;
-  const language = claudeVoiceLanguage(its.language, its.locale) as Parameters<SocketClient['api']['voice']['claudeStart']>[0];
-  return ((client!.api.voice.claudeStart(language) as Promise<{ id: string }>).then((r) => r.id, () => undefined));
-}
-
-function followClaude(id: string): void {
-  const mine = run;
-  let asked = 0;
-  // Asked as the sound comes in, not by a timer: a window behind others has slow ones, and Claude
-  // stops listening when nobody asks.
-  const ask = (): void => {
-    if (Date.now() - asked < WORDS_EVERY_MS) return;
-    asked = Date.now();
-    void (client!.api.voice.claudeWords(id) as Promise<{ text: string; listening: boolean }>).then(
-      (w) => {
-        if (mine !== run || state.kind !== 'listening') return;
-        if (w.text) phrases = [{ id: 0, status: 'done', text: w.text, live: true }];
-        showPhrases();
-        // It stopped by itself (a minute of silence): what it has goes in. With nothing heard, go on:
-        // the recording here is written down at the end.
-        if (!w.listening && w.text) void finishDictation();
-      },
-      () => undefined,
-    );
-  };
-  claude = { id, ask, held: [] };
-}
-
-/** Stopped: Claude's words; when it has none but you spoke, the recording goes to the computer's own model. */
-async function claudeWrites(c: NonNullable<typeof claude>, send: boolean): Promise<void> {
-  const mine = run;
-  const text = await (client!.api.voice.claudeStop(c.id) as Promise<{ text: string }>).then((r) => cleanWords(r.text), () => '');
-  if (mine !== run) return;
-  if (text) {
-    phrases = [{ id: 0, status: 'done', text }];
-    return showPhrases();
-  }
-  phrases = [];
-  if (!c.held.length) return showPhrases();
-  const model = voiceModelOf(getPrefs());
-  set({ kind: 'getting', model, progress: 0 });
-  if (!(await modelReady(model)) || mine !== run) return;
-  set({ kind: 'writing', phrases, send });
-  for (const h of c.held) writeDown(h.from, h.to);
-}
-
-/* ---------- The waveform (read by the strip's canvas at its own pace, not through React) ---------- */
-
-/** Each 30 ms of the recording: how loud, whether it was speech, and whether a phrase was cut there. */
+/** Each 30 ms of the recording: how loud, and whether it was speech. */
 export interface WaveFrame {
   readonly level: number;
   readonly speaking: boolean;
-  cut?: boolean;
+  /** When (performance.now). */
+  readonly at: number;
 }
-const WAVE_KEEP = 400;
+const WAVE_KEEP = 60;
 let wave: WaveFrame[] = [];
-/** The frames so far (the newest last): the strip draws the end of it. */
+/** The frames so far (the newest last): the pill draws the last moment of it. */
 export const dictationWave = (): readonly WaveFrame[] => wave;
 
 /* ---------- Recording, cut into phrases ---------- */
@@ -216,6 +175,8 @@ let rec: Recording | undefined;
 /** The recording at 16 kHz (two minutes and a little), and how much of it there is. */
 let samples = new Float32Array(0);
 let heard = 0;
+/** Where you first spoke. */
+let spokeAt: number | undefined;
 let cutter: PhraseCutter | undefined;
 /** Phrases are written down one after another; `run` counts recordings, so a cancelled one's answers are dropped. */
 let queue: Promise<void> = Promise.resolve();
@@ -223,6 +184,19 @@ let run = 0;
 let phrases: Phrase[] = [];
 /** The shortcut went down at (push-to-talk if it's held past HOLD_MS). */
 let keyDownAt: number | undefined;
+
+/** Who writes this one down: not known yet (Claude is opening), Claude, or the computer's own model. */
+let writer: 'opening' | 'claude' | 'local' = 'local';
+/** The phrases cut while it isn't the computer's own model: for when it has to after all. */
+let held: Array<{ readonly from: number; readonly to: number }> = [];
+/** Claude listening now: its id, where in the recording it surely listened, and asking for its words. */
+let claude: { readonly id: string; readonly from: number; readonly ask: () => void } | undefined;
+/** What you said before Claude listened, written down by the computer's own model ('' while it's coming). */
+let head: { text: string; readonly done: Promise<void> } | undefined;
+
+const WORDS_EVERY_MS = 250;
+/** This much after Claude began goes into the head too: the words both have join the two. */
+const HEAD_OVERLAP = PHRASE_RATE * 2;
 
 const phrasesNow = (): readonly Phrase[] => phrases;
 function showPhrases(): void {
@@ -241,105 +215,235 @@ function stopRecording(): void {
   void r.ctx.close().catch(() => undefined);
 }
 
+/** A part of the recording, by the computer's own model. */
+async function transcribePart(from: number, to: number, prompt?: string): Promise<string> {
+  const p = getPrefs();
+  const wav = wavFromFloats(samples.slice(from, to));
+  let bin = '';
+  for (let i = 0; i < wav.length; i += 0x8000) bin += String.fromCharCode(...wav.subarray(i, i + 0x8000));
+  const r = (await client!.api.voice.transcribe(btoa(bin), { model: voiceModelOf(p), language: p.voiceLanguage, ...(prompt ? { prompt } : {}) })) as TranscriptView;
+  return cleanWords(r.text);
+}
+
 /** A phrase cut out: written down after the ones before it (with their words as Whisper's prompt). */
 function writeDown(from: number, to: number): void {
   const mine = run;
   const id = phrases.length;
-  const audio = samples.slice(from, to);
   phrases = [...phrases, { id, status: 'writing' }];
   showPhrases();
-  const p = getPrefs();
   queue = queue.then(async () => {
     if (mine !== run || !client) return;
-    let text: string | undefined;
-    try {
-      const wav = wavFromFloats(audio);
-      let bin = '';
-      for (let i = 0; i < wav.length; i += 0x8000) bin += String.fromCharCode(...wav.subarray(i, i + 0x8000));
-      const before = joinPhrases(phrases.map((x) => x.text));
-      const prompt = promptFrom(before);
-      const r = (await client.api.voice.transcribe(btoa(bin), { model: voiceModelOf(p), language: p.voiceLanguage, ...(prompt ? { prompt } : {}) })) as TranscriptView;
-      text = cleanWords(r.text);
-    } catch {
-      text = undefined;
-    }
+    const text = await transcribePart(from, to, promptFrom(joinPhrases(phrases.map((x) => x.text)))).catch(() => undefined);
     if (mine !== run) return;
     phrases = phrases.map((x) => (x.id === id ? { id, status: text === undefined ? 'failed' : 'done', ...(text ? { text } : {}) } : x));
     showPhrases();
   });
 }
 
+/** A phrase cut at a pause: written down now, or kept while Claude writes. */
+function phraseCut(cut: { readonly start: number; readonly end: number; readonly speechMs: number }): void {
+  // A phrase of noise (a click, a cough) isn't worth writing down.
+  if (cut.speechMs < 200) return;
+  if (writer === 'local') writeDown(cut.start, cut.end);
+  else held.push({ from: cut.start, to: cut.end });
+}
+
+/** The computer's own model from here on, with everything said so far. */
+function localWrites(): void {
+  writer = 'local';
+  claude = undefined;
+  phrases = [];
+  const kept = held;
+  held = [];
+  for (const h of kept) writeDown(h.from, h.to);
+}
+
+/* ---------- Claude's own dictation ---------- */
+
+type ClaudeLanguage = Parameters<SocketClient['api']['voice']['claudeStart']>[0];
+/** The language Claude is told, when it's Claude that should write it down. */
+function claudeLanguage(): ClaudeLanguage | undefined {
+  const p = getPrefs();
+  const its = { model: p.voiceModel, mic: p.voiceMic, language: p.voiceLanguage, locale: navigator.language };
+  // Only in the app: a browser's microphone may be on another computer than Beluga.
+  return inApp() && triesClaude(its) ? (claudeVoiceLanguage(its.language, its.locale) as ClaudeLanguage) : undefined;
+}
+
+/** You're about to speak (pointing at the microphone): Claude opens, not listening, so it starts at once. */
+export function warmDictation(): void {
+  const language = claudeLanguage();
+  if (language && client && state.kind === 'off') void client.api.voice.claudeWarm(language).catch(() => undefined);
+}
+
+function followClaude(id: string): void {
+  const mine = run;
+  let asked = 0;
+  // Asked as the sound comes in, not by a timer: a window behind others has slow ones, and Claude
+  // stops listening when nobody asks.
+  const ask = (): void => {
+    if (Date.now() - asked < WORDS_EVERY_MS) return;
+    asked = Date.now();
+    void (client!.api.voice.claudeWords(id) as Promise<{ text: string; listening: boolean }>).then(
+      (w) => {
+        if (mine !== run || state.kind !== 'listening' || writer !== 'claude') return;
+        const text = head?.text ? (joinHead(head.text, w.text) ?? w.text) : w.text;
+        if (text) phrases = [{ id: 0, status: 'done', text, live: true }];
+        showPhrases();
+        // It stopped by itself (a minute of silence): what it has goes in. With nothing heard, go on:
+        // the recording here is written down at the end.
+        if (!w.listening && w.text) void finishDictation();
+      },
+      () => undefined,
+    );
+  };
+  writer = 'claude';
+  claude = { id, from: heard, ask };
+}
+
+/** You spoke before Claude listened: that part by the computer's own model, once enough of it is there. */
+function writeHead(end: number): void {
+  const its: { text: string; done: Promise<void> } = { text: '', done: Promise.resolve() };
+  const mine = run;
+  its.done = transcribePart(0, end).then(
+    (t) => {
+      if (mine === run) its.text = t;
+    },
+    () => undefined,
+  );
+  head = its;
+}
+
+/** Stopped: Claude's words, with the first ones before them. False: it has none, or they don't join. */
+async function claudeWrites(c: NonNullable<typeof claude>): Promise<boolean> {
+  const mine = run;
+  const spokeFirst = spokeAt !== undefined && spokeAt < c.from;
+  if (spokeFirst && !head && localReady) writeHead(heard);
+  const text = await (client!.api.voice.claudeStop(c.id) as Promise<{ text: string }>).then((r) => cleanWords(r.text), () => '');
+  await head?.done;
+  if (mine !== run) return true;
+  if (!text) return false;
+  const whole = spokeFirst && localReady ? joinHead(head?.text ?? '', text) : text;
+  if (!whole) return false;
+  phrases = [{ id: 0, status: 'done', text: whole }];
+  showPhrases();
+  return true;
+}
+
 /** The first time Claude writes it down, say where what you say goes, and how to keep it here. */
 function sayOnce(): void {
-  if (getPrefs().voiceClaudeTold) return;
+  if (getPrefs().voiceClaudeTold || only) return;
   setPrefs({ voiceClaudeTold: true });
   client?.store.dispatch({ type: 'toast', text: `Claude writes down what you say now, so the sound goes to Anthropic. To keep it on ${thisComputer()}, pick another model in Settings › Voice.`, level: 'info' });
 }
 
-/** Start listening, into the box you're in (or `prefer`). */
-export async function startDictation(prefer?: HTMLTextAreaElement | null): Promise<void> {
-  if (state.kind !== 'off' || !client) return;
+/* ---------- Start, stop ---------- */
+
+/** The computer's own model is here (it can write down the first words, or everything). */
+let localReady = false;
+
+async function openMicrophone(mine: number): Promise<boolean> {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: dictationAudio(getPrefs().voiceMic) });
+  // Esc while the system asked for the microphone.
+  if (mine !== run) {
+    for (const t of stream.getTracks()) t.stop();
+    return false;
+  }
+  const ctx = new AudioContext();
+  void ctx.resume().catch(() => undefined);
+  const source = ctx.createMediaStreamSource(stream);
+  const node = ctx.createScriptProcessor(1024, 1, 1);
+  const resample = new Resampler(ctx.sampleRate);
+  const c = (cutter = new PhraseCutter());
+  let frames = 0;
+  c.onFrame = (level, speaking) => {
+    frames++;
+    if (speaking) spokeAt ??= Math.max(0, (frames - 2) * FRAME);
+    wave.push({ level, speaking, at: performance.now() });
+    if (wave.length > WAVE_KEEP) wave = wave.slice(-WAVE_KEEP);
+  };
+  node.onaudioprocess = (e) => {
+    const at16 = resample.push(e.inputBuffer.getChannelData(0));
+    const room = Math.min(at16.length, samples.length - heard);
+    samples.set(at16.subarray(0, room), heard);
+    heard += room;
+    for (const cut of c.push(at16.subarray(0, room))) phraseCut(cut);
+    if (!claude) return;
+    claude.ask();
+    if (!head && localReady && spokeAt !== undefined && spokeAt < claude.from && heard >= claude.from + HEAD_OVERLAP) writeHead(heard);
+  };
+  source.connect(node);
+  node.connect(ctx.destination);
+  rec = { stream, ctx, node, timer: setTimeout(() => void finishDictation(), DICTATION_MAX_SECONDS * 1000) };
+  return true;
+}
+
+/** Start listening, into the box you're in (or `prefer`). `reach`: Beluga, when it's still connecting. */
+export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?: Promise<SocketClient>): Promise<void> {
+  if (state.kind !== 'off' || (!client && !reach)) return;
   into = pickTarget(prefer);
   if (!into) return set({ kind: 'off', error: 'Open a chat to speak into' });
+  const mine = ++run;
   const model = voiceModelOf(getPrefs());
-  const starting = { kind: 'getting', model, progress: 0 } as const;
-  set(starting);
-  const id = await startClaude();
-  // Esc, or a new one, while it opened.
-  if (getDictation() !== starting) return;
-  try {
-    if (!id && !(await modelReady(model))) return;
-  } catch (e) {
-    return set({ kind: 'off', error: `Couldn’t get ${VOICE_MODELS[model].label}: ${errorText(e)}` });
-  }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: dictationAudio(getPrefs().voiceMic) });
-    // Esc while macOS asked for the microphone.
-    if (getDictation().kind !== 'getting') return void stream.getTracks().forEach((t) => t.stop());
-    const ctx = new AudioContext();
-    const source = ctx.createMediaStreamSource(stream);
-    const node = ctx.createScriptProcessor(2048, 1, 1);
-    const resample = new Resampler(ctx.sampleRate);
-    run++;
-    queue = Promise.resolve();
-    phrases = [];
-    wave = [];
-    samples = new Float32Array(PHRASE_RATE * (DICTATION_MAX_SECONDS + 2));
-    heard = 0;
-    const c = (cutter = new PhraseCutter());
-    c.onFrame = (level, speaking) => {
-      wave.push({ level, speaking });
-      if (wave.length > WAVE_KEEP) wave = wave.slice(-WAVE_KEEP);
-    };
-    node.onaudioprocess = (e) => {
-      claude?.ask();
-      const at16 = resample.push(e.inputBuffer.getChannelData(0));
-      const room = Math.min(at16.length, samples.length - heard);
-      samples.set(at16.subarray(0, room), heard);
-      heard += room;
-      for (const cut of c.push(at16.subarray(0, room))) {
-        const last = wave[wave.length - 1];
-        if (last) last.cut = true;
-        // A phrase of noise (a click, a cough) isn't worth writing down.
-        if (cut.speechMs < 200) continue;
-        if (claude) claude.held.push({ from: cut.start, to: cut.end });
-        else writeDown(cut.start, cut.end);
-      }
-    };
-    source.connect(node);
-    node.connect(ctx.destination);
-    rec = { stream, ctx, node, timer: setTimeout(() => void finishDictation(), DICTATION_MAX_SECONDS * 1000) };
-    set({ kind: 'listening', since: Date.now(), phrases: [] });
+  const language = claudeLanguage();
+  queue = Promise.resolve();
+  phrases = [];
+  held = [];
+  wave = [];
+  head = undefined;
+  claude = undefined;
+  spokeAt = undefined;
+  localReady = false;
+  heard = 0;
+  samples = new Float32Array(PHRASE_RATE * (DICTATION_MAX_SECONDS + 2));
+  writer = 'opening';
+  set({ kind: 'getting', model, progress: 0 });
+
+  // All at once: the microphone (it records from here), whether the computer's own model is here, and Claude.
+  const mic = openMicrophone(mine);
+  const listen = (): void => {
+    if (mine === run && state.kind === 'getting' && rec) set({ kind: 'listening', since: Date.now() - Math.round((heard / PHRASE_RATE) * 1000), phrases: phrasesNow() });
+  };
+  const beluga = async (): Promise<void> => {
+    if (reach) client = await reach;
+    const api = client!.api;
+    const here = (api.voice.models() as Promise<VoiceMacView>).then(
+      async (v) => {
+        if (mine !== run) return;
+        localReady = v.models.some((m) => m.model === model && m.ready);
+        // It can write down whatever comes from here on, so say it listens. Else wait for Claude.
+        if (localReady && (await mic)) listen();
+      },
+      () => undefined,
+    );
+    const id = language ? await (api.voice.claudeStart(language) as Promise<{ id: string }>).then((r) => r.id, () => undefined) : undefined;
+    // Esc, or stopped already, while Claude opened: its microphone closes.
+    if (mine !== run || writer !== 'opening') {
+      if (id && mine === run) void api.voice.claudeCancel().catch(() => undefined);
+      return;
+    }
     if (id) {
+      if (!(await mic) || mine !== run || writer !== 'opening') return;
       followClaude(id);
       sayOnce();
+      return listen();
     }
-  } catch (e) {
-    stopRecording();
-    if (id) void client.api.voice.claudeCancel().catch(() => undefined);
+    await here;
+    if (!localReady && !(await modelReady(model))) return;
+    localReady = true;
+    if (!(await mic) || mine !== run || writer !== 'opening') return;
+    localWrites();
+    listen();
+  };
+  const fail = (error: string): void => {
+    if (mine !== run) return;
+    cancelDictation();
+    set({ kind: 'off', error });
+  };
+  mic.catch((e: unknown) => {
     const denied = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
-    set({ kind: 'off', error: denied ? `Beluga can’t use the microphone: allow it in ${microphoneSettings()}` : `Couldn’t start listening: ${errorText(e)}` });
-  }
+    fail(denied ? `Beluga can’t use the microphone: allow it in ${microphoneSettings()}` : `Couldn’t start listening: ${errorText(e)}`);
+  });
+  beluga().catch((e: unknown) => fail(`Couldn’t get ${VOICE_MODELS[model].label}: ${errorText(e)}`));
 }
 
 /** Stop listening; when the last phrases are written down, the words go in (and are sent, when asked or set). */
@@ -356,44 +460,59 @@ export async function finishDictation(opts: { send?: boolean } = {}): Promise<vo
   const target = into;
   const last = cutter?.end();
   cutter = undefined;
-  const c = claude;
-  claude = undefined;
-  if (last && last.speechMs >= 200) {
-    if (c) c.held.push({ from: last.start, to: last.end });
-    else writeDown(last.start, last.end);
-  }
-  const p = getPrefs();
-  set({ kind: 'writing', phrases: phrasesNow(), send: opts.send ?? p.voiceSend });
-  if (c) {
-    try {
-      await claudeWrites(c, opts.send ?? p.voiceSend);
-    } catch (e) {
-      if (mine === run) set({ kind: 'off', error: `Couldn’t write that down: ${errorText(e)}` });
-      return;
+  if (last) phraseCut(last);
+  const send = opts.send ?? getPrefs().voiceSend;
+  set({ kind: 'writing', phrases: phrasesNow(), send });
+  if (writer !== 'local') {
+    const c = claude;
+    claude = undefined;
+    // Stopped before Claude listened: all of it is in the recording here.
+    if (!c) void client.api.voice.claudeCancel().catch(() => undefined);
+    if (!c || !(await claudeWrites(c))) {
+      if (mine !== run) return;
+      if (held.length && !localReady) {
+        const model = voiceModelOf(getPrefs());
+        set({ kind: 'getting', model, progress: 0 });
+        try {
+          if (!(await modelReady(model)) || mine !== run) return;
+        } catch (e) {
+          if (mine === run) set({ kind: 'off', error: `Couldn’t write that down: ${errorText(e)}` });
+          return;
+        }
+        set({ kind: 'writing', phrases: [], send });
+      }
+      localWrites();
+      showPhrases();
     }
   }
   await queue;
   const now = getDictation();
   if (mine !== run || now.kind !== 'writing') return;
-  const send = now.send;
   const words = joinPhrases(phrases.map((x) => x.text));
   const failed = phrases.some((x) => x.status === 'failed');
   if (!target) return set({ kind: 'off' });
   if (!words) return set({ kind: 'off', error: failed ? 'Couldn’t write that down. Try again.' : 'Didn’t catch that. Try again a little closer to the microphone.' });
+  if (target.take) {
+    set({ kind: 'off' });
+    return target.take(words);
+  }
   const el = target.el();
   if (!el?.isConnected) return set({ kind: 'off', error: 'That chat closed before it was written down' });
   insertText(el, spoken(el.value.slice(0, el.selectionStart ?? el.value.length), words));
   set(failed ? { kind: 'off', error: 'A part of it couldn’t be written down: read it over.' } : { kind: 'off' });
   // After React has the words in its state; a part missing never goes unread.
-  if (send && !failed) requestAnimationFrame(() => target.send());
+  if (now.send && !failed) requestAnimationFrame(() => target.send());
 }
 
 export function cancelDictation(): void {
   stopRecording();
   // Also one still opening: its microphone never outlives this.
-  if (claude || state.kind === 'getting') void client?.api.voice.claudeCancel().catch(() => undefined);
-  claude = undefined;
+  if (state.kind !== 'off' && writer !== 'local') void client?.api.voice.claudeCancel().catch(() => undefined);
   run++;
+  claude = undefined;
+  head = undefined;
+  held = [];
+  writer = 'local';
   cutter = undefined;
   phrases = [];
   keyDownAt = undefined;
@@ -437,6 +556,8 @@ function shortcutUp(): void {
   else if (state.kind === 'getting') cancelDictation();
 }
 
+const shortcutTaken = (shortcut: string, e: unknown): void => client?.store.dispatch({ type: 'toast', text: `The talk shortcut ${accelLabel(shortcut)} couldn’t be set for every app (another app may use it): ${errorText(e)}`, level: 'warn' });
+
 /** Mounted once (App): the API, the in-window shortcut, ↩ and esc while listening, and From any app. */
 export function useDictationSetup(c: SocketClient): void {
   client = c;
@@ -476,9 +597,9 @@ export function useDictationSetup(c: SocketClient): void {
     };
   }, [accel?.code, accel?.cmd, accel?.ctrl, accel?.alt, accel?.shift, global]);
 
-  // From any app: macOS hands Beluga the shortcut wherever you are; it comes forward and listens.
+  // From any app, into Beluga: the system hands Beluga the shortcut wherever you are; it comes forward and listens.
   useEffect(() => {
-    if (!global) return;
+    if (!global || prefs.voicePill) return;
     const shortcut = prefs.voiceShortcut;
     let alive = true;
     let registered = false;
@@ -499,12 +620,34 @@ export function useDictationSetup(c: SocketClient): void {
         registered = true;
         if (!alive) await unregister(shortcut);
       })
-      .catch((e: unknown) => client?.store.dispatch({ type: 'toast', text: `The talk shortcut ${shortcut} couldn’t be set for every app (another app may use it): ${errorText(e)}`, level: 'warn' }));
+      .catch((e: unknown) => shortcutTaken(shortcut, e));
     return () => {
       alive = false;
       if (registered) void import('@tauri-apps/plugin-global-shortcut').then(({ unregister }) => unregister(shortcut)).catch(() => undefined);
     };
-  }, [global, prefs.voiceShortcut]);
+  }, [global, prefs.voicePill, prefs.voiceShortcut]);
+
+  // From any app, where you're typing: the pill (src/voicepill). In this window it's the box, as ever.
+  useEffect(() => {
+    if (!inApp()) return;
+    const shortcut = global && prefs.voicePill ? prefs.voiceShortcut : null;
+    void import('@tauri-apps/api/core').then(({ invoke }) => invoke('set_voice_pill', { shortcut })).catch((e: unknown) => shortcut && shortcutTaken(shortcut, e));
+    if (!shortcut) return;
+    let off: (() => void) | undefined;
+    let gone = false;
+    void import('@tauri-apps/api/event').then(async ({ listen }) => {
+      off = await listen<'down' | 'up'>('voice-pill-key', ({ payload }) => {
+        if (isRecording()) return;
+        if (payload === 'down') shortcutDown();
+        else shortcutUp();
+      });
+      if (gone) off();
+    });
+    return () => {
+      gone = true;
+      off?.();
+    };
+  }, [global, prefs.voicePill, prefs.voiceShortcut]);
 
   // Errors fade after a while.
   useEffect(() => {

@@ -406,6 +406,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `voice.prepare` | Settings › Voice › Get now |
 | `voice.load` | – asked by a call's window now and then: how busy this Mac is, to decide who writes down whose words (BLG-718) |
 | `voice.claude` | Settings › Voice › Model: whether Claude Code can write down what you say here |
+| `voice.claudeWarm` | Pointing at the composer's microphone: Claude opens, not listening, so speaking starts at once |
 | `voice.claudeStart` | The composer's microphone and the talk shortcut, when Claude writes it down |
 | `voice.claudeWords` | The words so far, in the strip over the message box |
 | `voice.claudeStop` | Done, ↩ or letting go of the talk shortcut |

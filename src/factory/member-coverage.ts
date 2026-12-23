@@ -940,6 +940,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'voice.load': 'refuse',
   'voice.transcribe': 'refuse',
   'voice.claude': 'refuse',
+  'voice.claudeWarm': 'refuse',
   'voice.claudeStart': 'refuse',
   'voice.claudeWords': 'refuse',
   'voice.claudeStop': 'refuse',

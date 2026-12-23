@@ -415,7 +415,8 @@ export const SETTINGS: readonly Entry[] = [
   ]),
   ...rows('voice', 'Talk shortcut', [
     ['Shortcut', 'The key you hold to talk.', 'talk push to talk hotkey key'],
-    ['From any app', 'The shortcut works wherever you are.', 'global system wide anywhere'],
+    ['From any app', 'The shortcut works wherever you are, and writes where you’re typing.', 'global system wide anywhere pill widget overlay paste clipboard'],
+    ['Words in the pill', 'Your last words glide by as you speak.', 'subtitle captions teleprompter live words'],
     ['Send right away', 'Written down, it’s sent.', 'auto send message'],
   ]),
 

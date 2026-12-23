@@ -174,6 +174,12 @@ export interface UiPrefs {
   readonly voiceSend: boolean;
   /** The shortcut works from any app: Beluga comes forward and listens. */
   readonly voiceAnyApp: boolean;
+  /** From any app, the words go where you're typing (the voice pill), instead of bringing Beluga forward. */
+  readonly voicePill: boolean;
+  /** Your last words glide by in the voice pill. */
+  readonly voicePillWords: boolean;
+  /** How many times the pill has said how to end it (it stops after a few). */
+  readonly voicePillHints: number;
   /** The microphone dictation listens to (a device id; '' : the one macOS uses). Calls pick their own. */
   readonly voiceMic: string;
   /** Settings › Keyboard (BLG-289): the shortcuts you gave other keys (the rest keep theirs). */
@@ -287,6 +293,9 @@ export const DEFAULT_PREFS: UiPrefs = {
   voiceShortcut: 'Alt+Space',
   voiceSend: false,
   voiceAnyApp: false,
+  voicePill: false,
+  voicePillWords: true,
+  voicePillHints: 0,
   voiceMic: '',
   shortcuts: {},
 };

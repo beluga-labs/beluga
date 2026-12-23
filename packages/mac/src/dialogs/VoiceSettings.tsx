@@ -159,10 +159,34 @@ export function VoiceSettings() {
           ) : null}
         </Row>
         {inApp() ? (
-          <Row label="From any app" detail="The shortcut brings Beluga forward and listens, wherever you are. It writes into the chat you were last in.">
-            <Switch label="From any app" on={prefs.voiceAnyApp} onChange={(v) => setPrefs({ voiceAnyApp: v })} />
+          <Row
+            label="From any app"
+            detail={
+              !prefs.voiceAnyApp
+                ? 'The shortcut works only in Beluga.'
+                : prefs.voicePill
+                  ? 'A small pill shows your words over any app, then puts them where you’re typing, or on the clipboard when it can’t.'
+                  : 'The shortcut brings Beluga forward and writes into the chat you were last in.'
+            }
+          >
+            <Select
+              label="From any app"
+              value={!prefs.voiceAnyApp ? 'off' : prefs.voicePill ? 'here' : 'beluga'}
+              onChange={(v) => setPrefs({ voiceAnyApp: v !== 'off', voicePill: v === 'here' })}
+              options={[
+                { value: 'off', label: 'Off' },
+                { value: 'here', label: 'Write where I’m typing' },
+                { value: 'beluga', label: 'Write into Beluga' },
+              ]}
+            />
           </Row>
         ) : null}
+        {inApp() && prefs.voiceAnyApp && prefs.voicePill ? (
+          <Row label="Words in the pill" detail={prefs.voicePillWords ? 'Your last words glide by as you speak, and the pill closes around them when you pause.' : 'Only the pill shows while you speak.'}>
+            <Switch label="Words in the pill" on={prefs.voicePillWords} onChange={(v) => setPrefs({ voicePillWords: v })} />
+          </Row>
+        ) : null}
+        {inApp() && prefs.voiceAnyApp && prefs.voicePill && keyPlatform() === 'mac' ? <PasteAccess /> : null}
         <Row label="Send right away" detail={prefs.voiceSend ? 'Written down, it’s sent. Your words don’t wait in the box.' : `Written down, it waits in the box to read over. ${chordLabel('Cmd+Enter')} sends it at once.`}>
           <Switch label="Send right away" on={prefs.voiceSend} onChange={(v) => setPrefs({ voiceSend: v })} />
         </Row>
@@ -198,6 +222,28 @@ function claudeCant(status: ClaudeVoiceStatus | undefined, its: { readonly langu
   if (status.why === 'old') return 'This Claude Code is too old for dictation.';
   if (status.why === 'failed') return 'Claude Code couldn’t listen a moment ago.';
   return 'Claude Code can’t listen here.';
+}
+
+/** macOS lets an app paste into others only with Accessibility: asked for here, when the pill is on. */
+function PasteAccess() {
+  const [access, setAccess] = useState<string | undefined>();
+  useEffect(() => {
+    let alive = true;
+    const look = (): void => void import('@tauri-apps/api/core').then(({ invoke }) => invoke<{ accessibility: string }>('privacy_access')).then((p) => alive && setAccess(p.accessibility), () => undefined);
+    look();
+    // You turn it on in System Settings and come back.
+    window.addEventListener('focus', look);
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', look);
+    };
+  }, []);
+  if (!access || access === 'granted') return null;
+  return (
+    <Row label="Paste into other apps" detail={`${osName()} asks for Accessibility first. Until then, your words wait on the clipboard.`}>
+      <Button onClick={() => void import('@tauri-apps/api/core').then(({ invoke }) => invoke('privacy_request', { pane: 'accessibility' })).catch(() => undefined)}>Allow…</Button>
+    </Row>
+  );
 }
 
 interface Microphones {

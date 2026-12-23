@@ -115,13 +115,11 @@
   --voice-quiet: color-mix(in srgb, var(--text) 16%, transparent);
   --voice-mark: color-mix(in srgb, var(--subagent) 70%, var(--bg));
   margin: 6px 8px 0;
-  padding: 6px 6px 6px 10px;
-  border-radius: 12px;
-  background: var(--voice-calm);
+  padding: 8px 8px 8px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 4%, var(--bg));
   color: var(--text-2);
   font-size: 0.86rem;
-  animation: open 280ms cubic-bezier(0.2, 1.2, 0.4, 1);
-  transform-origin: bottom center;
 }
 .mic {
   --voice-ink: color-mix(in srgb, var(--error) 78%, var(--text));
@@ -129,18 +127,31 @@
   --voice-calm: color-mix(in srgb, var(--info) 12%, var(--bg));
   --voice-mark: color-mix(in srgb, var(--subagent) 70%, var(--bg));
 }
-@keyframes open {
-  from {
-    opacity: 0;
-    transform: translateY(6px) scaleY(0.85);
-  }
+/* The strip's height glides: open, with each new line of words, and closed. */
+.unfold {
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    height 320ms var(--ease-out),
+    opacity 200ms ease,
+    transform 320ms var(--ease-out);
 }
-.voice {
-  background: color-mix(in srgb, var(--error) 5%, var(--bg));
-  transition: background 300ms;
+.unfold > div {
+  /* Its margins count in its height. */
+  display: flow-root;
 }
-.live {
-  background: color-mix(in srgb, var(--error) 7%, var(--bg));
+.unfolded {
+  opacity: 1;
+  transform: none;
+}
+/* The pill stays in the middle, whatever is beside it. */
+.bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
 }
 .error {
   background: color-mix(in srgb, var(--warn) 11%, var(--bg));
@@ -152,11 +163,6 @@
   gap: 8px;
   min-height: 26px;
 }
-.wave {
-  flex: 1;
-  min-width: 80px;
-  height: 26px;
-}
 .text {
   min-width: 0;
   overflow: hidden;
@@ -165,25 +171,34 @@
   font-weight: 500;
 }
 .time {
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.flex {
-  flex: 1;
-}
 .keys {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+}
+.quiet {
   color: var(--text-3);
   font-size: 0.8rem;
-  white-space: nowrap;
+  transition: color var(--dur-fast);
+}
+button.quiet:hover {
+  color: var(--text);
 }
 .keys kbd {
   font-size: 0.76rem;
 }
 .done {
-  height: 22px;
+  height: 26px;
   padding: 0 10px;
-  border-radius: 11px;
+  border-radius: 13px;
   background: var(--bg);
   color: var(--text);
   font-size: 0.84rem;
@@ -202,12 +217,12 @@
   transition: background 400ms;
 }
 
-/* The words: each phrase arrives word by word, out of a soft blur. */
+/* The words: each arrives out of a soft blur, once; the ones there stay where they are. */
 .transcript {
-  margin-top: 4px;
+  margin-top: 6px;
   padding: 0 4px 2px 0;
   color: var(--text);
-  font-size: 0.92rem;
+  font-size: 0.96rem;
   line-height: 1.5;
   max-height: 7.5em;
   overflow-y: auto;
@@ -224,13 +239,28 @@
 }
 .word {
   display: inline-block;
-  animation: wordIn 420ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  animation: wordIn 320ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
 }
 @keyframes wordIn {
   from {
     opacity: 0;
     filter: blur(4px);
     transform: translateY(5px);
+  }
+}
+/* Claude's words as they come, a letter at a time (as voicepill/teleprompter.module.css). */
+.unbroken {
+  white-space: nowrap;
+}
+.letter {
+  display: inline-block;
+  animation: settle 400ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+    transform: translate(3px, 5px) scale(0.9);
   }
 }
 /* A phrase being written down: a pill that shimmers where its words will go. */
@@ -273,8 +303,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .strip,
+  .unfold {
+    transition: none;
+  }
   .word,
+  .letter,
   .hint,
   .stopMark,
   .pending,

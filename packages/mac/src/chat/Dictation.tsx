@@ -1,26 +1,23 @@
-import { useEffect, useRef } from 'react';
+import type { Glyph } from '@beluga/shared/voice-glyphs.js';
+import { memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.js';
 import { Kbd, Tip, cx } from '../components/ui.js';
 import { accelLabel } from '../lib/dictation-model.js';
-import { cancelDictation, dictatingInto, dictationWave, errorIn, finishDictation, gettingLine, type Phrase, toggleDictation, useDictation } from '../lib/dictation.js';
+import { cancelDictation, dictatingInto, dictationWave, errorIn, finishDictation, gettingLine, type Phrase, toggleDictation, useDictation, warmDictation } from '../lib/dictation.js';
 import { usePrefs } from '../lib/prefs.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
+import { useTyped } from '../voice/use-typed.js';
+import { VoicePill } from '../voice/VoicePill.js';
 import { useClock } from '../lib/window-active.js';
 import s from './dictation.module.css';
 
 /**
  * The composer's voice (BLG-145, BLG-162): the microphone beside Send, and over the box while it
- * listens a strip that's alive: your voice as a waveform drawn as it comes (each pause marked where
- * it cut a phrase), and the words arriving phrase by phrase as the Mac writes them down, while you
- * keep talking. Pastel, no glow; still for reduced motion.
+ * listens a strip: your voice in the pill (voice/VoicePill.tsx) and the words flowing in under it,
+ * while you keep talking. It opens, grows with the words and closes as one motion (Unfold), so the
+ * message box under it glides and never jumps. No glow; still for reduced motion.
  */
 
-const FRAME_MS = 30;
-/** Plain colours for the canvas (it can't read colour-mix): soft rose speech, quiet pauses, lavender cuts. */
-const WAVE_COLORS = {
-  light: { speech: '#e7a0ab', pause: 'rgba(60, 60, 67, 0.16)', mark: '#a596e6' },
-  dark: { speech: '#c97b88', pause: 'rgba(235, 235, 245, 0.18)', mark: '#9a89dc' },
-} as const;
 const reduced = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaElement | null> }) {
@@ -30,6 +27,8 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
   const listening = here && d.kind === 'listening';
   const busy = here && (d.kind === 'getting' || d.kind === 'writing');
   const ring = useRef<HTMLSpanElement>(null);
+  /** The pointer rests on it: you may speak soon. */
+  const soon = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // The ring breathes with your voice: read from the waveform each frame, not through React.
   useEffect(() => {
     if (!listening || reduced()) return;
@@ -55,6 +54,8 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
         aria-pressed={listening}
         disabled={(d.kind === 'writing' && here) || (d.kind !== 'off' && !here)}
         onMouseDown={(e) => e.preventDefault()}
+        onPointerEnter={() => (soon.current = setTimeout(warmDictation, 150))}
+        onPointerLeave={() => clearTimeout(soon.current)}
         onClick={() => toggleDictation(box.current)}
       >
         <span ref={ring} className={s.ring} aria-hidden="true" />
@@ -64,91 +65,74 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
   );
 }
 
-/** Your voice as it comes: bars sliding left (one every 30 ms), speech in rose, pauses quiet, a dot where a phrase was cut. */
-function Waveform({ live }: { readonly live: boolean }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const el = canvas.current;
-    if (!el) return;
-    const ctx = el.getContext('2d');
-    if (!ctx) return;
-    let raf = 0;
-    let lastLen = -1;
-    let lastAt = performance.now();
-    const still = reduced();
-    const draw = (now: number): void => {
-      const dpr = window.devicePixelRatio || 1;
-      const w = el.clientWidth;
-      const h = el.clientHeight;
-      if (el.width !== Math.round(w * dpr) || el.height !== Math.round(h * dpr)) {
-        el.width = Math.round(w * dpr);
-        el.height = Math.round(h * dpr);
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      const { speech, pause, mark } = WAVE_COLORS[document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'];
-      const frames = dictationWave();
-      if (frames.length !== lastLen) {
-        lastLen = frames.length;
-        lastAt = now;
-      }
-      // Between frames the bars glide, so it moves like a stream, not in steps.
-      const glide = live && !still ? Math.min(1, (now - lastAt) / FRAME_MS) : 0;
-      const step = 5;
-      const bar = 3;
-      const mid = h / 2;
-      const count = Math.ceil(w / step) + 1;
-      const from = Math.max(0, frames.length - count);
-      for (let i = from; i < frames.length; i++) {
-        const f = frames[i]!;
-        const x = w - (frames.length - i) * step - glide * step + step - bar;
-        if (x < -bar) continue;
-        // The oldest bars fade out at the left edge.
-        const fade = Math.min(1, (x + bar) / 48);
-        const height = Math.max(2, f.level * (h - 6));
-        ctx.globalAlpha = fade * (live ? 1 : 0.55);
-        ctx.fillStyle = f.speaking ? speech : pause;
-        ctx.beginPath();
-        ctx.roundRect(x, mid - height / 2, bar, height, 1.5);
-        ctx.fill();
-        if (f.cut) {
-          ctx.fillStyle = mark;
-          ctx.beginPath();
-          ctx.arc(x + bar / 2, h - 2, 2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      ctx.globalAlpha = 1;
-      if (live) raf = requestAnimationFrame(draw);
-    };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, [live]);
-  return <canvas ref={canvas} className={s.wave} aria-hidden="true" />;
+/** Claude's words as they come: letter by letter, each settling into place, as under the voice pill. */
+function Letters({ text }: { readonly text: string }) {
+  const letters = useTyped(text, reduced());
+  const words: Array<{ id: number; letters: Glyph[] }> = [];
+  for (const g of letters) {
+    const last = words[words.length - 1];
+    if (!last || /^\s/.test(g.text)) words.push({ id: g.id, letters: [g] });
+    else last.letters.push(g);
+  }
+  return (
+    <span>
+      {words.map((w) => (
+        <LetterWord key={w.id} letters={w.letters} />
+      ))}
+    </span>
+  );
 }
+/** A word never breaks in its middle, and one that hasn't changed isn't drawn again. */
+const LetterWord = memo(
+  function LetterWord({ letters }: { readonly letters: readonly Glyph[] }) {
+    const space = /^\s/.test(letters[0]!.text);
+    return (
+      <>
+        {space ? ' ' : null}
+        <span className={s.unbroken}>
+          {(space ? letters.slice(1) : letters).map((g) => (
+            <span key={g.id} className={s.letter}>
+              {g.text}
+            </span>
+          ))}
+        </span>
+      </>
+    );
+  },
+  (a, b) => a.letters.length === b.letters.length && a.letters.every((g, i) => g.id === b.letters[i]!.id),
+);
 
 /** The words so far: written phrases arrive word by word; one being written shimmers where it will go. */
 function Transcript({ phrases, listening }: { readonly phrases: readonly Phrase[]; readonly listening: boolean }) {
-  if (!phrases.length) return listening ? <div className={s.transcript}><span className={s.hint}>Say it the way you’d tell a colleague. Pauses are fine: each one is written down while you go on.</span></div> : null;
+  const last = useRef<HTMLDivElement>(null);
+  // Long ones scroll inside: the newest words stay in view.
+  useEffect(() => {
+    last.current?.scrollTo({ top: last.current.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' });
+  }, [phrases]);
+  if (!phrases.length) return listening ? <div className={s.transcript}><span className={s.hint}>Say it the way you’d tell a colleague. Pauses are fine.</span></div> : null;
   return (
-    <div className={s.transcript} aria-live="polite">
+    <div ref={last} className={s.transcript} aria-live="polite">
       {phrases.map((p) =>
         p.status === 'writing' ? (
           <span key={p.id} className={s.pending} aria-label="Being written down" />
         ) : p.status === 'failed' ? (
           <span key={p.id} className={s.missed} title="This part couldn’t be written down">…</span>
         ) : (
+          p.live ? (
+            <Letters key={p.id} text={p.text ?? ''} />
+          ) : (
           <span key={p.id} className={s.phrase}>
             {(p.text ?? '').split(/(\s+)/).map((w, i) =>
               /^\s+$/.test(w) ? (
                 w
               ) : (
-                <span key={i} className={s.word} style={p.live ? undefined : { animationDelay: `${Math.min(i, 40) * 22}ms` }}>
+                <span key={i} className={s.word} style={{ animationDelay: `${Math.min(i, 40) * 22}ms` }}>
                   {w}
                 </span>
               ),
             )}{' '}
           </span>
+          )
         ),
       )}
       {listening ? <span className={s.caret} aria-hidden="true" /> : null}
@@ -156,8 +140,46 @@ function Transcript({ phrases, listening }: { readonly phrases: readonly Phrase[
   );
 }
 
+/** Its height follows what's in it, and what was in it stays while it closes. */
+function Unfold({ children }: { readonly children: ReactNode }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  const [kept, setKept] = useState<ReactNode>(null);
+  const open = Boolean(children);
+  const shown = children || kept;
+  useEffect(() => {
+    if (open) setKept(children);
+  }, [children, open]);
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!open || !el) return setHeight(0);
+    const fit = (): void => setHeight(el.offsetHeight);
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [open]);
+  if (!shown) return null;
+  return (
+    <div
+      className={cx(s.unfold, open && s.unfolded)}
+      style={{ height }}
+      inert={!open}
+      onTransitionEnd={(e) => {
+        if (!open && e.target === e.currentTarget && e.propertyName === 'height') setKept(null);
+      }}
+    >
+      <div ref={inner}>{shown}</div>
+    </div>
+  );
+}
+
 /** Over the box while it listens, writes, or gets its model ready. */
 export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLTextAreaElement | null> }) {
+  return <Unfold>{useStrip(box)}</Unfold>;
+}
+
+function useStrip(box: React.RefObject<HTMLTextAreaElement | null>): ReactNode {
   const d = useDictation();
   const prefs = usePrefs();
   const here = dictatingInto(box.current);
@@ -175,59 +197,38 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
     );
   }
   if (!here) return null;
-  if (d.kind === 'getting') {
-    return (
-      <div className={s.strip} role="status">
-        <div className={s.row}>
-          <span className={s.dotsInline}><i /><i /><i /></span>
-          <span className={s.text}>{gettingLine(d)}</span>
-          <span className={s.flex} />
-          <button type="button" className={s.done} onClick={cancelDictation}>
-            Cancel
-          </button>
-        </div>
-        {d.progress > 0 ? <div className={s.progress} style={{ ['--p' as string]: d.progress }} /> : null}
-      </div>
-    );
-  }
   const listening = d.kind === 'listening';
+  const getting = d.kind === 'getting';
   const secs = listening ? Math.max(0, Math.floor((now - d.since) / 1000)) : 0;
   const send = d.kind === 'writing' ? d.send : prefs.voiceSend;
   return (
-    <div className={cx(s.strip, s.voice, listening && s.live)} role="status">
-      <div className={s.row}>
-        <Waveform live={listening} />
-        {listening ? (
-          <span className={s.time}>
-            {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}
-          </span>
-        ) : (
-          <span className={s.time}>{send ? 'Sending when it’s written down' : 'Writing down the last of it'}</span>
-        )}
+    <div className={s.strip} role="status">
+      <div className={s.bar}>
+        <span className={s.time}>{listening ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : getting ? gettingLine(d) : send ? 'Sending when it’s written down' : 'Writing down the last of it'}</span>
+        <VoicePill levels={dictationWave} listening={listening} />
         <span className={s.keys}>
           {listening ? (
             <>
-              <Kbd>↩</Kbd> {prefs.voiceSend ? 'send' : 'write it in'} ·{' '}
-              {prefs.voiceSend ? null : (
-                <>
-                  <Kbd>{chordLabel('Cmd+Enter')}</Kbd> send ·{' '}
-                </>
-              )}
-              <Kbd>esc</Kbd>
+              <button type="button" className={s.quiet} onMouseDown={(e) => e.preventDefault()} onClick={cancelDictation}>
+                <Kbd>esc</Kbd> cancel
+              </button>
+              <button type="button" className={s.done} onMouseDown={(e) => e.preventDefault()} onClick={() => void finishDictation()}>
+                {prefs.voiceSend ? 'Send' : 'Done'} <Kbd>↩</Kbd>
+              </button>
             </>
+          ) : getting ? (
+            <button type="button" className={s.quiet} onClick={cancelDictation}>
+              Cancel
+            </button>
           ) : send ? null : (
-            <>
+            <span className={s.quiet}>
               <Kbd>{chordLabel('Cmd+Enter')}</Kbd> send it too
-            </>
+            </span>
           )}
         </span>
-        {listening ? (
-          <button type="button" className={s.done} onMouseDown={(e) => e.preventDefault()} onClick={() => void finishDictation()}>
-            Done
-          </button>
-        ) : null}
       </div>
-      <Transcript phrases={d.phrases} listening={listening} />
+      {getting && d.progress > 0 ? <div className={s.progress} style={{ ['--p' as string]: d.progress }} /> : null}
+      {getting ? null : <Transcript phrases={d.phrases} listening={listening} />}
     </div>
   );
 }

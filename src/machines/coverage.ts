@@ -938,6 +938,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'voice.transcribe': 'drive',
   // Refused: it opens that computer's microphone, not the one you speak into.
   'voice.claude': 'refuse',
+  'voice.claudeWarm': 'refuse',
   'voice.claudeStart': 'refuse',
   'voice.claudeWords': 'refuse',
   'voice.claudeStop': 'refuse',
