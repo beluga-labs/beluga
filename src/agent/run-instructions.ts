@@ -1,7 +1,7 @@
 import os from 'node:os';
 import type { AgentRef } from '../protocol.js';
 import { buildGraphAppend } from './graph-prompt.js';
-import { type ShellSetup, buildAskOnlyAppend, buildChatSendAppend, buildChatVarsAppend, buildCommitAppend, buildKeepAppend, buildLeanSystemAppend, buildScratchAppend, buildShellAppend, buildShippedAppend, buildSystemAppend, buildThreadsAppend, loginShellSetup } from './prompt.js';
+import { type ShellSetup, buildAskOnlyAppend, buildChatSendAppend, buildChatVarsAppend, buildCommitAppend, buildKeepAppend, buildLeanSystemAppend, buildMainFolderAppend, buildScratchAppend, buildShellAppend, buildShippedAppend, buildSystemAppend, buildThreadsAppend, loginShellSetup } from './prompt.js';
 import { buildForkedAppend } from './fork-prompt.js';
 import { buildLeanAppend, buildTurnAppend } from './lean-prompt.js';
 import { buildSharesAppend } from './share-tools.js';
@@ -69,6 +69,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     (place?.lean && !place.plasticTask && !askOnly ? buildLeanAppend(place.lean) : '') +
     (place?.turn && !askOnly ? buildTurnAppend(place.turn) : '') +
     (askOnly ? (syncMain ? buildSyncMainAppend(askOnly.project, syncMain.branch, syncMain.upstream, syncMain.native) : buildAskOnlyAppend(askOnly.project, Boolean(input.continueInWorktree), Boolean(input.board), Boolean(input.threadTools))) : '') +
+    (place?.mainFolder ? buildMainFolderAppend(place.mainFolder.project, Boolean(input.continueInWorktree)) : '') +
     (input.terminal ? buildTerminalAppend() : '') +
     (input.env?.BELUGA_REMOTE_CLIENT ? buildRemoteClientAppend() : '') +
     buildOwnInstructionsAppend(ownInstructions())

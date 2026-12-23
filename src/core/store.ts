@@ -475,6 +475,8 @@ export interface Prefs {
   readonly autoContinue: boolean;
   /** Someone else's request wants to edit outside the shared folders: 'ask' you (Allow / Always for that folder / Deny), or 'never' (refused). */
   readonly outsideEdits: 'ask' | 'never';
+  /** Your own runs in a project's main folder: 'questions' only, or 'free' to work there (core/main-folder.ts). */
+  readonly mainFolderChats: 'questions' | 'free';
   readonly autoContinueOff: readonly string[];
   readonly autoContinueSkip: number;
   /** Your subscriptions per agent provider (shared/subscriptions.ts): this computer's, changed only through core/subscriptions.ts. */
@@ -1023,6 +1025,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoCompactAt: AUTO_COMPACT_DEFAULT,
   autoContinue: true,
   outsideEdits: 'ask',
+  mainFolderChats: 'questions',
   autoContinueOff: [],
   autoContinueSkip: 0,
   subscriptions: {},

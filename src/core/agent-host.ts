@@ -70,6 +70,7 @@ import { localSpeaker } from '../shared/agent-label.js';
 import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { agentForAsk } from './gateway/serve.js';
 import { currentAsker, fromMachine } from './client-context.js';
+import { freeInMainFolder } from './main-folder.js';
 import type { AskCard } from '../machines/factory-asks.js';
 import { goesOnFor, takeGoesOn } from '../factory/member-turn.js';
 import { buildPreviewAppend } from '../agent/preview-prompt.js';
@@ -171,7 +172,7 @@ export interface AgentHostDeps {
   readonly shareFolders?: () => import('./share-tools.js').ShareFolderOps | undefined;
   /** Sentinels (your own runs): their tools, and a sentinel run's brief in its Claude step's conversation (core/sentinel). */
   /** `member`: on a factory, whose message this turn answers. */
-  readonly sentinel?: (channel: string, from: string, member?: string) => { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access } | undefined;
+  readonly sentinel?: (channel: string, from: string, member?: string) => { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly readsOnly?: boolean; readonly access?: import('./sentinel/model.js').Access } | undefined;
   /** A plan's home conversation (your own runs): its plan tools and what Claude is told about the plan (core/plans). */
   readonly plans?: (channel: string, from: string, chain?: () => import('../agent/types.js').ChatChain) => { readonly tools?: import('../agent/types.js').PlanTools; readonly brief?: string; readonly checker?: boolean; readonly opener?: boolean } | undefined;
   /** Child threads (core/threads): their tools, bound to this chat. Your own runs only, with the flag on (see runAgent). */
@@ -2246,7 +2247,9 @@ export class AgentHost {
       // The plan's head Claude orchestrates: it may change things where it runs (your approvals and
       // Beluga's secrets rules still apply), not only read like other main-folder chats: a change request
       // there gives the chat a worktree of its own (work_in_project).
-      const runPlace = onLocal(planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : place, localRun);
+      // Your own run in a main folder works freely when you set it so: not one that only reads, nor one a sentinel sent (nobody is there).
+      const freed = place && !planHome && this.worksFreely({ from, external, member: this.requestMembers.get(body.requestId), readsOnly: Boolean(body.plan || body.origin?.sentinel || plans?.checker || sentinel?.inRun || sentinel?.readsOnly) }) ? freeInMainFolder(place) : place;
+      const runPlace = onLocal(planHome && place?.askOnly && !place.syncMain ? withoutAskOnly(place) : freed, localRun);
       // An Ask chat (BLG-63) only reads chats: readChatsOnly keeps that of the run, and nothing else.
       const scoped = mac?.ask ? readChatsOnly : (run: AgentRunInput): AgentRunInput => run;
       // An unattended item on a factory (BLG-1541): nobody is asked; stuck ends it with why.
@@ -2468,6 +2471,11 @@ export class AgentHost {
     return brief ? { writingBrief: brief } : {};
   }
 
+  /** Whether a run may work freely in a main folder: you turned it on, you asked (no friend, external agent or factory member), and the run isn't one made to only read. */
+  private worksFreely(run: { readonly from: string; readonly external?: string | undefined; readonly member: string | undefined; readonly readsOnly: boolean }): boolean {
+    return this.store.getState().prefs.mainFolderChats === 'free' && run.from === this.selfId && !run.external && !run.member && !run.readsOnly;
+  }
+
   /**
    * What the agent's own terminal on a conversation is given (BLG-534): what your own run there
    * would get (its folder and session, the task and its tools, your phone, your variables, the
@@ -2477,12 +2485,16 @@ export class AgentHost {
     const agent = this.agent as AgentBackend;
     if (!agent.terminal) throw new Error('This agent has no terminal of its own in Beluga.');
     if (this.runningIn(channel)) throw new Error(TERM_BUSY);
-    const place = this.turnFor(channel, () => this.deps.workspaces?.place(channel));
-    if (!place) throw new Error('That conversation is archived or its folder is gone.');
+    const guarded = this.turnFor(channel, () => this.deps.workspaces?.place(channel));
+    if (!guarded) throw new Error('That conversation is archived or its folder is gone.');
+    const by = currentAsker();
+    const sentinel = this.deps.sentinel?.(channel, this.selfId);
+    const readsOnly = Boolean(this.deps.plans?.(channel, this.selfId)?.checker || sentinel?.inRun || sentinel?.readsOnly);
+    const place = this.worksFreely({ from: this.selfId, member: by?.kind === 'member' ? by.id : undefined, readsOnly }) ? freeInMainFolder(guarded) : guarded;
     const requesterName = peerName(this.store.getState(), this.selfId);
     const worktree = place.autoEdit && !place.askOnly ? place.cwd : undefined;
     const tag: Record<string, string> = worktree ? belugaEnvBoth('WORKTREE', worktree) : {};
-    const scratch = !place.askOnly && this.store.getState().prefs.scratchFolder && (await ensureScratch(place.cwd)) ? SCRATCH_DIR : undefined;
+    const scratch = !guarded.askOnly && this.store.getState().prefs.scratchFolder && (await ensureScratch(place.cwd)) ? SCRATCH_DIR : undefined;
     const phone = this.deps.phone?.(scratch ? path.join(place.cwd, scratch) : undefined);
     const board = this.deps.board?.(channel, this.selfId, { plan: false });
     const setup = worktree && channel.startsWith('ws:') ? this.deps.setup?.(channel) : undefined;

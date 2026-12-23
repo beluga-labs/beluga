@@ -646,6 +646,8 @@ export interface AgentPlace {
   /** A project's main folder: questions only, nothing may change (see policy.ts). */
   /** `stays`: a read-only thread (core/threads) stays read-only: it cannot move itself into a worktree. */
   readonly askOnly?: { readonly project: string; readonly stays?: boolean };
+  /** A main folder where this run works freely, in place of askOnly (Settings › Agent › Chats in a main folder; see core/main-folder.ts). */
+  readonly mainFolder?: { readonly project: string };
   /**
    * The conversation so far, as a handoff for an agent that can't open its session again (a runtime
    * whose load failed, or that can't load at all): put before the prompt, so nothing is lost silently.

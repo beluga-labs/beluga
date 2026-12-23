@@ -52,7 +52,7 @@
   </picture>
 </p>
 
-Describe a task and Beluga makes a fresh worktree for it: its own folder, branch and agent, named for the task. Your main folder stays untouched (there, your agent only reads), and every task runs at the same time, in one repository or across all of them.
+Describe a task and Beluga makes a fresh worktree for it: its own folder, branch and agent, named for the task. Your main folder stays untouched (there, your agent only reads, unless you let it work freely in Settings), and every task runs at the same time, in one repository or across all of them.
 
 <p align="center">
   <picture>

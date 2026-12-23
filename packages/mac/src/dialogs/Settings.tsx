@@ -81,7 +81,7 @@ import { GITHUB_URL } from '../lib/support.js';
 import { openExternal } from '../lib/system.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { keyPlatform } from '../lib/shortcuts-model.js';
-import { cmdReturn, returnName, revealLabel, yourComputer } from '../lib/os-words.js';
+import { cmdReturn, returnName, revealLabel, thisComputer, yourComputer } from '../lib/os-words.js';
 
 /** Your profile picture: friends and people in your groups get it once and keep it (net/mesh/avatars.ts). */
 function PictureRow() {
@@ -572,6 +572,17 @@ function AgentPane() {
         </Row>
         <Row label="Ask before running commands" detail="Your own agent. Secrets stay blocked either way.">
           <Switch label="Self approval" on={p.selfApproval === 'ask'} onChange={(v) => void api.session.setPrefs({ selfApproval: v ? 'ask' : 'never' })} />
+        </Row>
+        <Row label="Chats in a main folder" detail={`What your own agent may do in a chat in a project’s main folder, on ${thisComputer()}. Requests from other people and agents outside Beluga stay questions only. It applies from the next run.`}>
+          <Select
+            label="Chats in a main folder"
+            value={p.mainFolderChats}
+            onChange={(v) => void api.session.setPrefs({ mainFolderChats: v })}
+            options={[
+              { value: 'questions', label: 'Questions only', description: 'It reads there. A change gets the chat a worktree' },
+              { value: 'free', label: 'Work freely', description: 'It runs commands and changes files there, as in any chat. Secrets stay blocked' },
+            ]}
+          />
         </Row>
       </Group>
       <PlanDefaultsSettings />

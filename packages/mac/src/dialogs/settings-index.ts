@@ -126,6 +126,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Start new work in', 'How every new chat and worktree starts: Act, Plan First or Advanced Planning.', 'mode act plan first planning advanced tasks default new chat worktree'],
     ['Writing style', 'How your agents write their answers, summaries and reports in English: Plain English, Strict or Off.', 'writing style voice tone plain english simplified technical english ste asd-ste100 concise readable prose'],
     ['Ask before running commands', 'Your own agent. Secrets stay blocked either way.', 'approval permission self approval bash'],
+    ['Chats in a main folder', 'Questions only, or work freely: run commands and change files there.', 'main folder read-only read only guard permission blocked questions only work freely write worktree'],
   ]),
   ...rows('claude', 'Autopilot', [['Wait for your answer', 'How long Autopilot waits for your answer to a question or plan before your agent carries on without it.', 'autopilot question plan timeout unanswered skip wait minutes step by step check-ins']]),
   group('claude', 'Your agents', 'Each agent Beluga can run, and how to set it up.', 'sign in install login claude code codex'),

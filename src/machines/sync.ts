@@ -130,6 +130,8 @@ export const LOCAL_SETTINGS = [
   'policy',
   // Whether friends' requests may ask to edit outside this computer's shared folders (BLG-1244): its files, its call.
   'outsideEdits',
+  // Whether your agent may work in the main folders on this computer: its files, its call.
+  'mainFolderChats',
   'people',
   'network',
   'mailbox',

@@ -6,10 +6,11 @@ import s from './ask.module.css';
 
 /**
  * What asking for a change does in a main folder's chat, as it is now: the chat gets a
- * worktree, at once or after asking you (Settings › Agent, core/move-question.ts).
+ * worktree, at once or after asking you (Settings › Agent, core/move-question.ts), or the
+ * change is made there (Chats in a main folder at Work freely, core/main-folder.ts).
  */
 export function useChangeWords(): string {
-  return useApp((st) => (st.prefs.moveToWorktree === 'ask' ? 'Ask for a change and Beluga asks you before this chat gets a worktree.' : 'Ask for a change and this chat gets a worktree of its own.'));
+  return useApp((st) => (st.prefs.mainFolderChats === 'free' ? 'It can run commands and change files there too.' : st.prefs.moveToWorktree === 'ask' ? 'Ask for a change and Beluga asks you before this chat gets a worktree.' : 'Ask for a change and this chat gets a worktree of its own.'));
 }
 
 /**
@@ -30,6 +31,7 @@ export function AskBanner({ wsId }: { wsId: string }) {
 function SyncBanner({ wsId, running }: { wsId: string; running: boolean }) {
   // A Plastic project's run syncs Plastic, not (only) git (B22-69).
   const plastic = useApp((st) => st.projects.find((p) => p.workspaces.some((w) => w.id === wsId))?.plastic);
+  const free = useApp((st) => st.prefs.mainFolderChats === 'free');
   const may = plastic?.native
     ? 'it may only bring Plastic’s new changesets in here (cm update) and resolve what clashes with your pending changes. It keeps your changes and checks nothing in.'
     : plastic
@@ -46,7 +48,7 @@ function SyncBanner({ wsId, running }: { wsId: string; running: boolean }) {
             </>
           ) : (
             <>
-              <span className={s.lead}>Updating main</span> — your agent’s update run is over; from here on this chat is questions only.
+              <span className={s.lead}>Updating main</span> — your agent’s update run is over; {free ? 'from here on this is a chat like any other.' : 'from here on this chat is questions only.'}
             </>
           )}
         </span>

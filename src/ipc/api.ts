@@ -150,6 +150,7 @@ export const PrefsPatch = z
     autoCompactAt: z.number().int().min(AUTO_COMPACT_MIN).max(AUTO_COMPACT_MAX),
     autoContinue: bool,
     outsideEdits: z.enum(['ask', 'never']),
+    mainFolderChats: z.enum(['questions', 'free']),
     autoContinueOff: z.array(z.string().max(200)).max(AUTO_CONTINUE_OFF_MAX),
     autoContinueSkip: z.number().int().min(0),
     opusAtFableLimit: bool,
