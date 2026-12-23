@@ -410,9 +410,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const extraArgs = signInEnv ? others : launch.extraArgs;
       // Claude in Chrome: as usual on a run you typed; any other asks you once before it first uses it (agent/chrome.ts).
       const chrome = chromeGate(input.chrome);
-      // Its steps stay on this computer's Chrome, or the one the user picked in this conversation (chrome-here.ts, BLG-1785).
+      // Its steps stay on this computer's Chrome, or one elsewhere the user allowed in this conversation (chrome-here.ts, BLG-1785, BLG-1789).
       let here: ChromeHere | undefined;
-      const chromeOf = (session: string): ChromeHere => (here ??= chromeHere(q as Query & ControlChannel, chromePicks().of(session)));
+      const chromeOf = (session: string): ChromeHere => (here ??= chromeHere(q as Query & ControlChannel, chromePicks().of(session), { ...(input.chrome?.askElsewhere ? { askElsewhere: input.chrome.askElsewhere } : {}), ...(input.chrome?.onMissing ? { onMissing: input.chrome.onMissing } : {}) }));
       // Set, this replaces Claude Code's whole environment. A friend or a guest gets a scrubbed one
       // (never the daemon's tokens); your own run inherits unless it already passes variables.
       // zsh-compat.sh makes Claude Code's zsh take the bash it writes (zsh-compat.ts); the prompt says what's left.
@@ -476,7 +476,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   if (isChromeTool(hookInput.tool_name)) {
                     const said = await chrome(hookInput.tool_name, toolInput);
                     if (said.kind === 'deny') return verdict('deny', said.reason);
-                    const astray = await chromeOf(hookInput.session_id).before(hookInput.tool_name);
+                    const astray = await chromeOf(hookInput.session_id).before(hookInput.tool_name, toolInput);
                     if (astray) return verdict('deny', astray);
                     if (said.kind === 'allow') return verdict('allow', 'Approved by the machine owner.');
                   }
@@ -500,7 +500,11 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   const allow = (reason: string) => (patched ? { hookSpecificOutput: { ...verdict('allow', reason).hookSpecificOutput, updatedInput: patched } } : verdict('allow', reason));
                   if (decision === 'allow' && !input.asksFirst?.(hookInput.tool_name)) return patched ? allow('Allowed by Beluga.') : {};
                   if (decision === 'secret') return (await input.canUseSecret?.(hookInput.tool_name, toolInput)) ? allow('Approved by the machine owner.') : verdict('deny', SECRET_DECLINED);
-                  return (await input.canUseTool(hookInput.tool_name, toolInput)) ? allow('Approved by the machine owner.') : verdict('deny', declinedReason(hookInput.tool_name, judged, policy));
+                  const yes = await input.canUseTool(hookInput.tool_name, toolInput);
+                  // The card may have waited for minutes: its browser may be gone, and Claude Code on another one.
+                  const gone = yes && isChromeTool(hookInput.tool_name) ? await chromeOf(hookInput.session_id).again(hookInput.tool_name) : undefined;
+                  if (gone) return verdict('deny', gone);
+                  return yes ? allow('Approved by the machine owner.') : verdict('deny', declinedReason(hookInput.tool_name, judged, policy));
                 }),
               ],
             },
@@ -524,7 +528,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               matcher: `${CHROME_TOOL_PREFIX}.*`,
               hooks: [
                 async (hookInput) => {
-                  if (hookInput.hook_event_name === 'PostToolUse') await chromeOf(hookInput.session_id).after(hookInput.tool_name, (hookInput.tool_input ?? {}) as Record<string, unknown>, '', false);
+                  if (hookInput.hook_event_name === 'PostToolUse') await chromeOf(hookInput.session_id).after(hookInput.tool_name, (hookInput.tool_input ?? {}) as Record<string, unknown>, JSON.stringify(hookInput.tool_response ?? ''), false);
                   return {};
                 },
               ],

@@ -14,7 +14,7 @@ import { shareToolsFor } from './share-tools.js';
 import { WRITE_TOOLS, credentialFileOf, insideFolder, mentionsOnlyDotenv, secretNameIn, writesCode } from '../agent/policy.js';
 import { credentialCommandAsk, credentialFileAsk, dotenvAsk } from './secret-ask.js';
 import { withAppContext } from '../mcp-apps/domain/app-requests.js';
-import { type ChromeAccess, chromeCard, chromeOffByFlags, chromeStep } from '../agent/chrome.js';
+import { CHROME_MISSING, type ChromeAccess, chromeCard, chromeOffByFlags, chromeStep, elsewhereCard } from '../agent/chrome.js';
 import { ChromeAccessBook } from './chrome-access.js';
 import { outsideYourHand } from './by-hand.js';
 import { type AgentRef, type BodyInput, type BodyOf, CLAUDE_AGENT, MAX_TEXT, type MessageVia } from '../protocol.js';
@@ -2377,7 +2377,7 @@ export class AgentHost {
         // Sentinel run's report, an external agent or another chat's agent, who read only the answer.
         ...(yours && !external && !sentinel?.inRun && !body.viaAgent ? { appsShown: true } : {}),
         // Claude in Chrome: as usual on what you sent yourself, asking you on anything else (a Sentinel run included).
-        ...this.chromeFor({ requestId: body.requestId, from, ...(external ? { external } : {}), guest: from !== this.selfId && Boolean(this.deps.isGuest?.(from)), automatic: Boolean(sentinel?.inRun), channel: body.channel, ...(place?.cwd ? { dir: place.cwd } : {}), who: chromeAsker(from === this.selfId, external ? requesterName : undefined, requesterName, sentinel?.inRun) }),
+        ...this.chromeFor({ requestId: body.requestId, from, ...(external ? { external } : {}), guest: from !== this.selfId && Boolean(this.deps.isGuest?.(from)), automatic: Boolean(sentinel?.inRun || night), channel: body.channel, ...(place?.cwd ? { dir: place.cwd } : {}), who: chromeAsker(from === this.selfId, external ? requesterName : undefined, requesterName, sentinel?.inRun) }),
         // Your own flags for `claude` and `codex` (Settings › Agents), never on a friend's run or an agent's below full.
         ...(yours ? this.launchArgs() : {}),
         // Your variables can hold secrets: only runs you asked for get them, never a friend's.
@@ -2627,12 +2627,23 @@ export class AgentHost {
    * Claude in Chrome for a run (agent/chrome.ts). Off for a guest, and for every run when your
    * launch flags say `--no-chrome`. Every run of your own agent uses it as usual (one you typed, a
    * sentinel firing, a thread, a plan's step, a dialogue). A friend's or an external agent's asks you
-   * first, once per request, never with Always, as your Chrome is signed in as you.
+   * first, once per request, never with Always, as your Chrome is signed in as you. Only your own
+   * agent may ask for a Chrome on another computer, on a card each conversation (BLG-1789).
    * Every answer is kept for Settings › People & access.
    */
   private chromeFor(run: { readonly requestId?: string; readonly from: string; readonly external?: string; readonly guest: boolean; readonly automatic: boolean; readonly channel: string; readonly dir?: string; readonly who: string }): { chrome?: ChromeAccess } {
     if (run.guest || chromeOffByFlags(this.store.getState().prefs.claudeArgs)) return {};
-    if (run.from === this.selfId && !run.external) return { chrome: {} };
+    const onMissing = (): void => this.toast(CHROME_MISSING, 'warn');
+    if (run.from === this.selfId && !run.external) {
+      const askElsewhere = async (browser: string): Promise<boolean> => {
+        const card = elsewhereCard(browser);
+        const yes = (await this.ask('tool', card.title, card.detail, this.selfId, run.channel, { once: true })) !== 'no';
+        this.chromeAccess.record({ who: run.who, step: `use a Chrome on another computer: ${browser}`.slice(0, 200), answer: yes ? 'allowed' : 'declined' });
+        return yes;
+      };
+      // Nobody is there to answer for a run Beluga started by itself.
+      return { chrome: { onMissing, ...(run.automatic ? {} : { askElsewhere }) } };
+    }
     const requester = run.external ?? run.from;
     const ask = async (toolName: string, input: Record<string, unknown>): Promise<boolean> => {
       const card = chromeCard(run.who, toolName, input, false);
@@ -2640,7 +2651,7 @@ export class AgentHost {
       this.chromeAccess.record({ who: run.who, step: chromeStep(toolName, input), answer: answer === 'no' ? 'declined' : 'allowed' });
       return answer !== 'no';
     };
-    return { chrome: { ask } };
+    return { chrome: { ask, onMissing } };
   }
 
   /** The project a run works in: by its folder (the project's own or one of its worktrees), else its worktree's conversation. */
