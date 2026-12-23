@@ -34,6 +34,11 @@ describe('withMainMcp', () => {
     expect(withMainMcp(sub, main, NOW)).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('main-a', 20), 'b|2': server('sub-b', 10) } });
   });
 
+  it('takes the refresh token back out of a whole copy an older Beluga made', () => {
+    const main: StoreDoc = { mcpOAuth: { 'a|1': server('same', 10) } };
+    expect(withMainMcp({ mcpOAuth: { 'a|1': server('same', 10) } }, main, NOW)).toEqual({ mcpOAuth: { 'a|1': lent('same', 10) } });
+  });
+
   it('fills a stub with no tokens (or ones Claude Code emptied), never copies one, and keeps a client registration it has', () => {
     const main: StoreDoc = { mcpOAuth: { 'a|1': server('main-a', 10), 'b|2': { serverName: 'b', discoveryState: {} }, 'c|3': server('main-c', 10) }, mcpOAuthClientConfig: { 'a|1': { clientSecret: 'main' } } };
     const sub: StoreDoc = { mcpOAuth: { 'a|1': { serverName: 'a', discoveryState: {} }, 'c|3': { accessToken: '', refreshToken: '', expiresAt: 0 } }, mcpOAuthClientConfig: { 'a|1': { clientSecret: 'sub' } } };

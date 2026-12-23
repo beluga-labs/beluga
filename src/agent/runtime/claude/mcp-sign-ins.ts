@@ -61,8 +61,11 @@ export function withMainMcp(sub: StoreDoc, main: StoreDoc, now: number): StoreDo
   const subTokens = isRecord(sub[TOKENS]) ? sub[TOKENS] : {};
   const lent = Object.entries(mainTokens).flatMap(([key, m]) => {
     const s = subTokens[key];
-    if (!hasToken(m, 'accessToken') || expiry(m) <= now || hasToken(s, 'refreshToken')) return [];
-    if (hasToken(s, 'accessToken') && expiry(m) <= expiry(s)) return [];
+    if (!hasToken(m, 'accessToken') || expiry(m) <= now) return [];
+    if (hasToken(s, 'refreshToken')) {
+      // Its own sign-in, unless it's Main's: a whole copy, which Beluga made before it lent them.
+      if (s.refreshToken !== m.refreshToken) return [];
+    } else if (hasToken(s, 'accessToken') && expiry(m) <= expiry(s)) return [];
     const { refreshToken: _, ...access } = m;
     return [[key, access] as const];
   });
