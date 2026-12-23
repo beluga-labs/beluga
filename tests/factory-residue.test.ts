@@ -59,6 +59,8 @@ function daemon(list: Workspace[]) {
   return { session: { store, workspaces }, kept };
 }
 
+const hold = () => ({ token: '', chunks: 0 });
+
 describe('nothing left on the factory', () => {
   it('after each path: run_on_place (done, timed out, crashed), a task and a thread moved back', async () => {
     const f = factory();
@@ -67,7 +69,7 @@ describe('nothing left on the factory', () => {
     const removeDir = async (id: string): Promise<void> => rmSync(path.join(f.trees, id), { recursive: true, force: true });
     for (const [id, exec] of [['run-ok', async () => ({ ok: true, exitCode: 0 })], ['run-timeout', async () => ({ ok: true, timedOut: true })]] as const) {
       f.tree(id);
-      await runThere({ ready: async () => 'p', land: async () => id, pathOf: () => path.join(f.trees, id), exec, remove: removeDir, shortLived: list }, { token: 't', project: { name: 'app' }, from: 'Kay’s Mac', command: 'npm test' });
+      await runThere({ ready: async () => 'p', land: async () => id, pathOf: () => path.join(f.trees, id), exec, remove: removeDir, shortLived: list, hold }, { token: 't', project: { name: 'app' }, from: 'Kay’s Mac', command: 'npm test' });
     }
     // One at work is left alone; after a crash (the list read again at start) it is swept.
     f.tree('run-crashed');
@@ -103,7 +105,7 @@ describe('nothing left on the factory', () => {
     const marks: string[] = [];
     f.tree('kept-run');
     const list = new ShortLived(path.join(f.dir, 'run-there.json'));
-    const r = await runThere({ ready: async () => 'p', land: async () => 'kept-run', pathOf: () => path.join(f.trees, 'kept-run'), exec: async () => ({ ok: true, exitCode: 0 }), remove: async () => undefined, shortLived: list, markKept: (id, why) => void marks.push(`${id}:${why}`) }, { token: 't', project: { name: 'app' }, from: 'x', command: 'ls', keep: true });
+    const r = await runThere({ ready: async () => 'p', land: async () => 'kept-run', pathOf: () => path.join(f.trees, 'kept-run'), exec: async () => ({ ok: true, exitCode: 0 }), remove: async () => undefined, shortLived: list, hold, markKept: (id, why) => void marks.push(`${id}:${why}`) }, { token: 't', project: { name: 'app' }, from: 'x', command: 'ls', keep: true });
     expect(r.kept).toBe('kept-run');
     expect(marks).toEqual(['kept-run:you kept it']);
     expect(planResidue([{ id: 'kept-run', name: 'k', owner: 'm', archived: true, movedAway: true, keepAsked: true, busy: false }])).toEqual({ remove: [], keep: [{ id: 'kept-run', owner: 'm', name: 'k', why: 'you kept it' }], unmark: [] });

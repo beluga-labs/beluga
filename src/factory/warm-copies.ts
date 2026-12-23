@@ -8,7 +8,8 @@ import { SCRATCH_DIR } from '../shared/scratch-dir.js';
 import { type ScratchFile, ScratchFiles, landScratch, packScratch } from '../core/worktree-carry.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { tryGit } from '../workspaces/git.js';
-import { type Artifact, collectArtifacts } from './artifacts.js';
+import { type ArtifactsAnswer, type HoldPackage, answerArtifacts } from './artifact-pieces.js';
+import { collectArtifacts } from './artifacts.js';
 import { type SentSnapshot, bringTo, commitsHere, dropHeld, holdSnapshot, holds } from './copy-git.js';
 import { KEPT_ASKED } from './residue.js';
 
@@ -45,10 +46,8 @@ export interface CopyLeft {
   readonly until?: number;
 }
 
-export interface CopyRunResult extends ShellReply {
+export interface CopyRunResult extends ShellReply, ArtifactsAnswer {
   readonly copy?: CopyLeft;
-  readonly artifacts?: readonly Artifact[];
-  readonly skipped?: ReadonlyArray<{ readonly path: string; readonly why: string }>;
 }
 
 const CopyRecord = z.object({
@@ -73,6 +72,8 @@ export interface WarmCopiesDeps {
   /** Its folder, while it is a live worktree here. */
   readonly pathOf: (id: string) => string | undefined;
   readonly take: (token: string) => unknown;
+  /** Artifacts too big for the answer wait here to be fetched. */
+  readonly hold: HoldPackage;
   readonly exec: (cwd: string, command: string, timeoutSec: number | undefined, signal: AbortSignal) => Promise<ShellReply>;
   /** What a command left running in the folder is stopped. */
   readonly stopLeft: (dir: string) => Promise<unknown>;
@@ -219,7 +220,7 @@ export class WarmCopies {
       this.scratchAs(dir, ask.scratch, pkg.scratch);
       const reply = await this.deps.exec(dir, ask.command, ask.timeoutSec, stop.signal);
       const got = ask.artifacts?.length ? await collectArtifacts(dir, ask.artifacts) : undefined;
-      return { ...reply, ...(got ? { artifacts: got.files, ...(got.skipped.length ? { skipped: got.skipped } : {}) } : {}), ...(this.leaving.has(rec.id) ? {} : { copy: this.leftAs(rec.id, ask.keep === true) }) };
+      return { ...reply, ...(got ? answerArtifacts(got, this.deps.hold) : {}), ...(this.leaving.has(rec.id) ? {} : { copy: this.leftAs(rec.id, ask.keep === true) }) };
     } finally {
       if (dir) await this.deps.stopLeft(dir).catch(() => undefined);
       await this.settle(rec, ask);

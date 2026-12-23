@@ -2,6 +2,7 @@ import type { WorktreeCheck } from '../core/worktree-move.js';
 import { type MoveCaller, sendOver } from '../machines/move-plan.js';
 import { FACTORY_NOT_READY } from '../shared/factory.js';
 import { MEMBER_REFUSED } from './member-coverage.js';
+import { bringLater } from './artifact-pieces.js';
 import type { RunThereAsk, RunThereResult } from './run-there.js';
 
 /**
@@ -52,7 +53,7 @@ export async function sendAndRunThere(deps: RunThereHereDeps, factory: string, w
   const { artifacts } = opts;
   if (!artifacts?.length) return run({});
   try {
-    return await run({ artifacts });
+    return await bringLater(deps.remote, await run({ artifacts }));
   } catch (err) {
     // A factory from before artifacts refused the field before it ran anything: the output still comes.
     if (check.chat || !(err instanceof Error && UNKNOWN_FIELD.test(err.message))) throw err;

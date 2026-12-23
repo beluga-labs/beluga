@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { ShellReply } from '../core/gateway/serve.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
-import { type Artifact, collectArtifacts } from './artifacts.js';
+import { type ArtifactsAnswer, type HoldPackage, answerArtifacts } from './artifact-pieces.js';
+import { collectArtifacts } from './artifacts.js';
 import { KEPT_ASKED } from './residue.js';
 import type { CopyLeft } from './warm-copies.js';
 
@@ -31,16 +32,14 @@ export interface RunThereAsk {
   readonly artifacts?: readonly string[];
 }
 
-export interface RunThereResult extends ShellReply {
+/** With the files `artifacts` named, and what matched but didn't come (BLG-1668). */
+export interface RunThereResult extends ShellReply, ArtifactsAnswer {
   /** Kept (keep: true): its worktree's id on the factory. */
   readonly kept?: string;
   /** The copy it ran in, still there for the next run (warm-copies.ts). */
   readonly copy?: CopyLeft;
   /** Changed files that stayed here: secrets never travel. */
   readonly secretsLeft?: number;
-  /** The files `artifacts` named, and what matched but didn't come (BLG-1668). */
-  readonly artifacts?: readonly Artifact[];
-  readonly skipped?: ReadonlyArray<{ readonly path: string; readonly why: string }>;
 }
 
 /** Short-lived worktrees made for run_there and run_on_place, until they're removed (~/.beluga/factory/run-there.json on a factory, ~/.beluga/run-on-place.json on your computers). */
@@ -87,6 +86,8 @@ export interface RunThereDeps {
   /** Deleted for good (its branch and folder). */
   readonly remove: (wsId: string) => Promise<void>;
   readonly shortLived: ShortLived;
+  /** Artifacts too big for the answer wait here to be fetched. */
+  readonly hold: HoldPackage;
   /** A worktree kept (keep: true) is marked Kept, so nothing is left there unseen (BLG-1669). */
   readonly markKept?: (wsId: string, why: string) => void;
 }
@@ -111,7 +112,7 @@ export async function runThere(deps: RunThereDeps, ask: RunThereAsk): Promise<Ru
     const reply = await deps.exec(cwd, ask.command, ask.timeoutSec);
     // A failed run's reports come back too: they say why.
     const got = ask.artifacts?.length ? await collectArtifacts(cwd, ask.artifacts) : undefined;
-    const withFiles = got ? { ...reply, artifacts: got.files, ...(got.skipped.length ? { skipped: got.skipped } : {}) } : reply;
+    const withFiles = got ? { ...reply, ...answerArtifacts(got, deps.hold) } : reply;
     return ask.keep ? { ...withFiles, kept: wsId } : withFiles;
   } finally {
     if (!ask.keep) await removeShortLived(deps, wsId);

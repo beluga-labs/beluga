@@ -3,6 +3,7 @@ import type { WorktreeCheck } from '../core/worktree-move.js';
 import type { Store } from '../core/store.js';
 import { type ScratchFile, packScratch } from '../core/worktree-carry.js';
 import { isSecretPath } from '../core/shares.js';
+import { bringLater } from '../factory/artifact-pieces.js';
 import { bundleSnapshot, commitsToAsk, takeSnapshot } from '../factory/copy-git.js';
 import { MEMBER_REFUSED } from '../factory/member-coverage.js';
 import type { RunThereResult } from '../factory/run-there.js';
@@ -79,7 +80,7 @@ export async function runInCopy(d: SendCopyDeps, tree: SourceTree, project: { re
     const ask: CopyRunAsk = { source: tree.id, project, name: tree.name, from: d.from, snap, token: packed.token, scratch, command, ...(o.keep ? { keep: true } : {}), ...(o.timeoutSec ? { timeoutSec: o.timeoutSec } : {}), ...(o.artifacts?.length ? { artifacts: [...o.artifacts] } : {}) };
     if (d.wanted?.() === false) throw new Error(COPY_STOPPED);
     try {
-      const r = (await d.remote.call('machines.copies.run', ask)) as RunThereResult;
+      const r = await bringLater(d.remote, (await d.remote.call('machines.copies.run', ask)) as RunThereResult);
       return secretsLeft ? { ...r, secretsLeft } : r;
     } catch (err) {
       // Another run changed the copy between the two calls: once more, from how it is now.

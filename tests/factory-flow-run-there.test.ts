@@ -36,6 +36,7 @@ function factory(exec: RunThereDeps['exec'], removeFails = false) {
       removed.push(id);
     },
     shortLived: book(),
+    hold: () => ({ token: '', chunks: 0 }),
   };
   return { deps, there, removed };
 }

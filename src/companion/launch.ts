@@ -64,6 +64,7 @@ import { ShortLived, sweepShortLived } from '../factory/run-there.js';
 import { SWEEP_MS } from '../factory/warm-copies.js';
 import { localRunThereDeps } from '../machines/run-there-local.js';
 import { startResidue } from '../factory/residue-run.js';
+import { holdArtifacts } from '../machines/run-there-local.js';
 import { runThereWaitMs, sendAndRunThere } from '../factory/run-there-here.js';
 import { localCaller } from '../machines/continue-on-agent.js';
 import { readyThere } from '../machines/continue-there.js';
@@ -613,6 +614,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
           if (!(await session.workspaces?.remove(id, { quiet: true }))) throw new Error('not removed yet');
         },
         shortLived: new ShortLived(path.join(dir, 'factory', 'run-there.json')),
+        hold: (pkg) => holdArtifacts(session, pkg),
         // Kept (keep: true): marked Kept on the factory, never left there unseen (BLG-1669).
         markKept: (id, why) => session.workspaces?.manager.markKept(id, why),
       },
