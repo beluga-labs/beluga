@@ -62,6 +62,7 @@ const subscribe = (l: () => void): (() => void) => {
 function watch(machine: MachineView, client: SocketClient): () => void {
   let last: unknown[] = [];
   let lastJson = '';
+  let lastSaved = '';
   let force = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const take = (): void => {
@@ -79,7 +80,10 @@ function watch(machine: MachineView, client: SocketClient): () => void {
     if (json === lastJson && kept.has(machine.id)) return;
     lastJson = json;
     kept = new Map(kept).set(machine.id, { snapshot, at: Date.now() });
-    save();
+    // A new step in a chat isn't kept on disk: it must not write it again, nor put off a write that waits.
+    const onDisk = JSON.stringify(withoutWords(snapshot));
+    if (onDisk !== lastSaved) save();
+    lastSaved = onDisk;
     emit();
   };
   take();

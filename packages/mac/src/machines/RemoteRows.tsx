@@ -11,6 +11,7 @@ import side from '../layout/Sidebar.module.css';
 import { makeActions, useActions } from '../lib/actions.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { machineClientOf, machineUiOf } from './pane-clients.js';
+import { t as translate } from '../i18n/index.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { openFactorySettings } from '../factory/settings/open-settings.js';
 import { MachineMark } from './MachineMark.js';
@@ -92,7 +93,7 @@ interface RemoteWorkRowProps {
   readonly fold?: RemoteFold;
   /** The list's own buttons (the Inbox: Remind Me Later, Settle). */
   readonly tools?: ReactNode;
-  /** In two lines (the categories): where it lives and what happened last. Also in the tooltip, for one line. */
+  /** In two lines (the categories): where it lives and what happened last. Also in the name's tooltip, for one line. */
   readonly second?: SecondLine;
 }
 
@@ -114,6 +115,9 @@ export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = []
   // The factory's settings (BLG-1588); its work is its group under Factories (BLG-1629).
   const factory = (): ActionItem[] | undefined => mark ? [...own(mark), { label: `${mark.factoryName} Settings…`, icon: 'gear', separate: true, onSelect: () => openFactorySettings(ui, mark.factory) }] : undefined;
   const icon = mark && mark.person !== ME ? <OwnerLead mark={mark} /> : <Icon name={t.item.kind === 'chat' ? 'chat' : 'branch'} size={13} />;
+  const detail = `${t.item.name}${said ? `: ${said}` : ''} · ${mark ? `${mark.owner === 'You' ? 'Yours' : `${mark.owner}’s`} on ${mark.factoryName}` : whereLine(t)}${worksInWords(worksIn)}`;
+  // The second line is what people wrote: its tooltip sits on the name, where i18n/dom.ts leaves it as written.
+  const nameTip = second ? { title: `${translate(detail)}\n${[second.where, second.line].filter(Boolean).join(' · ')}`, translate: 'no' as const } : {};
   return (
     <ActionsContext items={() => remoteItems(t, open, factory())}>
       <Row
@@ -138,14 +142,14 @@ export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = []
         label={
           worksIn.length ? (
             <span className={side.withChips}>
-              <span className={cx(side.chipName, nameClass(signal))}>{t.item.name}</span>
+              <span {...nameTip} className={cx(side.chipName, nameClass(signal))}>{t.item.name}</span>
               <ProjectMarks projects={worksIn.map((name) => ({ name }))} />
             </span>
           ) : (
-            <span className={nameClass(signal)}>{t.item.name}</span>
+            <span {...nameTip} className={nameClass(signal)}>{t.item.name}</span>
           )
         }
-        detail={`${t.item.name}${said ? `: ${said}` : ''} · ${mark ? `${mark.owner === 'You' ? 'Yours' : `${mark.owner}’s`} on ${mark.factoryName}` : whereLine(t)}${worksInWords(worksIn)}${second ? `\n${[second.where, second.line].filter(Boolean).join(' · ')}` : ''}`}
+        detail={detail}
         second={second}
         trailing={
           <>
