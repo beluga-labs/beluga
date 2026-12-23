@@ -131,7 +131,7 @@ describe('the same calls, natively and through the gateway', () => {
     });
     const backend = createClaudeBackend({ cwd: home, autoEdit: false, additionalDirectories: [], bridge: room });
     const run = async (open?: OpenGateway): Promise<Seen> => {
-      const model = await claudeModel([...CALLS('my.local'), { server: 'plugin:tools:files', tool: 'where', args: {} }, { server: '', tool: 'ReadMcpResourceTool', args: { server: 'my.local', uri: 'note://1' } }]);
+      const model = await claudeModel([...CALLS('my.local'), { server: 'plugin:tools:files', tool: 'where', args: {} }, { server: '', tool: 'ReadMcpResourceTool', args: { server: 'my.local', uri: 'note://1' } }, { server: 'my.local', tool: 'die', args: {} }, { server: 'my.local', tool: 'echo', args: { say: 'again' } }]);
       closing.push(model.close);
       vi.stubEnv('ANTHROPIC_BASE_URL', model.url);
       return turn(backend, model, open, read);
@@ -145,7 +145,8 @@ describe('the same calls, natively and through the gateway', () => {
     expect(through.tools).toEqual(native.tools);
     expect((native.tools as unknown[]).length).toBe(13);
     expect(through.answers).toEqual(native.answers);
-    expect((native.answers as unknown[]).length).toBe(8);
+    expect((native.answers as unknown[]).length).toBe(10);
+    expect(JSON.stringify((native.answers as unknown[]).at(-1))).toContain('again');
     expect(JSON.stringify(native.answers)).toContain('A note.');
     expect(through.asked).toEqual(native.asked);
     expect(native.asked.length).toBeGreaterThan(3);
@@ -161,7 +162,7 @@ describe('the same calls, natively and through the gateway', () => {
     closing.push(() => host.close());
     const backend = createCodexBackend({ cwd: home, autoEdit: true, additionalDirectories: [], bridge: room, toolHost: host });
     const run = async (open?: OpenGateway): Promise<Seen> => {
-      const model = await codexModel([...CALLS('local'), { server: '', tool: 'read_mcp_resource', args: { server: 'local', uri: 'note://1' } }]);
+      const model = await codexModel([...CALLS('local'), { server: '', tool: 'read_mcp_resource', args: { server: 'local', uri: 'note://1' } }, { server: 'local', tool: 'die', args: {} }, { server: 'local', tool: 'echo', args: { say: 'again' } }]);
       closing.push(model.close);
       writeFileSync(path.join(home, 'codex', 'config.toml'), `model = "gpt-5"\nmodel_provider = "fake"\n[model_providers.fake]\nname = "fake"\nbase_url = "${model.url}/v1"\nwire_api = "responses"\nsupports_websockets = false\n[mcp_servers.web]\nurl = "${web.url}"\nbearer_token_env_var = "MINE"\n[mcp_servers.web.http_headers]\nX-Mine = "yes"\n[mcp_servers.local]\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(FIXTURE)}]\ndisabled_tools = ["stall"]\n[mcp_servers.local.env]\nAPI_KEY = "k"\n[mcp_servers.local.tools.where]\napproval_mode = "approve"\n`);
       // A model it doesn't know gets its tools whole, not by name.
@@ -176,7 +177,7 @@ describe('the same calls, natively and through the gateway', () => {
     expect(through.tools).toEqual(native.tools);
     expect((native.tools as Array<{ tools: unknown[] }>).map((t) => t.tools.length)).toEqual([5, 2]);
     expect(through.answers).toEqual(native.answers);
-    expect((native.answers as unknown[]).length).toBe(7);
+    expect((native.answers as unknown[]).length).toBe(9);
     expect(JSON.stringify(native.answers)).toContain('A note.');
     expect(through.asked).toEqual(native.asked);
     expect(native.asked.length).toBeGreaterThan(2);

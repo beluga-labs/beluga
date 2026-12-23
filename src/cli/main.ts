@@ -158,6 +158,8 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
       if (!cmd.positionals[0] || !url || !token) throw new Error('mcp-serve needs a suite, BELUGA_TOOLS_URL and BELUGA_TOOLS_TOKEN');
       const { serveStdio } = await import('../mcp-serve.js');
       await serveStdio(cmd.positionals[0], url, token, file !== undefined);
+      // One of your own servers ended: its input may still be open, and the agent waits for this to end too.
+      if (file) process.exit(0);
       return 0;
     }
   }

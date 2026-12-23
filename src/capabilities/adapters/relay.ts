@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -8,6 +8,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { ErrorCode, isInitializeRequest, isJSONRPCErrorResponse, isJSONRPCNotification, isJSONRPCRequest, isJSONRPCResultResponse, type JSONRPCMessage, type JSONRPCRequest, type RequestId } from '@modelcontextprotocol/sdk/types.js';
 import type { MountedGateway, PassedCalls, ServedServer } from '../../agent/mcp-gateway.js';
 import type { ServeCommand } from '../../agent/tool-host.js';
+import { ENDED } from '../../mcp-serve.js';
 import { allowsTool, type McpServer } from '../domain/server.js';
 import type { ServerError } from '../ports/server-link.js';
 import type { Way } from './mcp-link.js';
@@ -43,6 +44,11 @@ interface Mounted {
 }
 
 const KEY = 'x-beluga-run';
+/** What an agent asks without anyone's yes: what there is, and how. Any other request could be a way around the approvals. */
+const FREE = /^(initialize|ping|(tools|resources|resources\/templates|prompts)\/list|resources\/(un)?subscribe|prompts\/get|completion\/complete|logging\/setLevel|tasks\/(get|list|result|cancel))$/;
+const ENDED_MS = 200;
+/** A Beluga that was stopped at once leaves its runs' keys. They open nothing by then. */
+const LEFT_MS = 7 * 86_400_000;
 /** A server that forgot the session gets this long to give a new one. */
 const HELLO_MS = 30_000;
 /** One message at most (an image comes as base64). */
@@ -69,6 +75,7 @@ export class Relay {
     const file = path.join(this.deps.keys, randomUUID());
     if (list.some((s) => s.server.reach.kind === 'stdio')) {
       mkdirSync(this.deps.keys, { recursive: true, mode: 0o700 });
+      dropLeft(this.deps.keys);
       writeFileSync(file, key, { mode: 0o600, flag: 'wx' });
       this.files.add(file);
     }
@@ -215,6 +222,7 @@ class Pipe {
     if (method === 'tools/call') {
       const { name: tool, arguments: args, _meta: meta } = params as { name?: unknown; arguments?: unknown; _meta?: Record<string, unknown> };
       const id = meta?.['claudecode/toolUseId'];
+      if (args !== undefined && (args === null || typeof args !== 'object' || Array.isArray(args))) return 'The arguments of a tool are an object.';
       if (typeof tool !== 'string' || !allowsTool(server, tool)) return `${String(tool)} on ${name} is turned off in your settings.`;
       return (await this.run.calls.may(name, tool, args, typeof id === 'string' ? id : undefined)) ? undefined : 'Beluga stopped this call: it did not come through the approvals of this conversation. Call the tool itself.';
     }
@@ -222,7 +230,7 @@ class Pipe {
       const uri = String((params as { uri?: unknown }).uri);
       // An app's page is the server's own, for its own tool.
       if (!uri.startsWith('ui://') && !(await this.run.calls.mayRead(name, uri))) return 'The owner of this computer said no.';
-    }
+    } else if (!FREE.test(method)) return `Beluga doesn’t pass on ${method}.`;
     return undefined;
   }
 
@@ -234,8 +242,12 @@ class Pipe {
     way.transport.onclose = () => {
       if (this.way !== way || this.over) return;
       // A program that ended: what waits for it hears so, and the agent's next message starts a new session.
-      for (const id of [...this.asked.keys()]) this.fail(id, way.words(new Error('The server ended.'), way.transport).message);
-      void this.close();
+      const over = (): void => {
+        for (const id of [...this.asked.keys()]) this.fail(id, way.words(new Error('The server ended.'), way.transport).message);
+        void this.close();
+      };
+      // Our mcp-serve, which stands for the program, ends first and without a word, as the program did: the agent then starts it again as it would its own copy.
+      void this.agent.send({ jsonrpc: '2.0', method: ENDED }).catch(() => undefined).finally(() => setTimeout(over, ENDED_MS));
     };
     await way.transport.start();
   }
@@ -319,6 +331,17 @@ class Pipe {
   private fail(id: RequestId, message: string): void {
     this.asked.delete(id);
     void this.agent.send({ jsonrpc: '2.0', id, error: { code: ErrorCode.InternalError, message } }).catch(() => undefined);
+  }
+}
+
+function dropLeft(dir: string): void {
+  for (const name of readdirSync(dir)) {
+    const file = path.join(dir, name);
+    try {
+      if (Date.now() - statSync(file).mtimeMs > LEFT_MS) rmSync(file, { force: true });
+    } catch {
+      // Gone already.
+    }
   }
 }
 

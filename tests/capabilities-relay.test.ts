@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { CallToolResultSchema, EmptyResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type CopiedTool, type GatewayRun, type MountedGateway, PassedCalls } from '../src/agent/mcp-gateway.js';
 import { type McpLinkOptions, mcpLinks, wayTo } from '../src/capabilities/adapters/mcp-link.js';
@@ -149,7 +150,7 @@ describe('a call through the gateway', () => {
     const side = setup({ servers: () => [http('web', web.url)], own: () => ({ web: TOOLS }) });
     const mounted = await side.settled();
     const client = await agent(mounted, 'web');
-    const call = async (args: Record<string, unknown> = {}, id?: string): Promise<string> => words(await client.request({ method: 'tools/call', params: { name: 'whoami', arguments: args, ...(id ? { _meta: { 'claudecode/toolUseId': id } } : {}) } }, (await import('@modelcontextprotocol/sdk/types.js')).CallToolResultSchema));
+    const call = async (args: Record<string, unknown> = {}, id?: string): Promise<string> => words(await client.request({ method: 'tools/call', params: { name: 'whoami', arguments: args, ...(id ? { _meta: { 'claudecode/toolUseId': id } } : {}) } }, CallToolResultSchema));
     // Both sessions have said hello, and listen: Beluga's own and the agent's.
     await waitFor(() => web.seen.length === 7);
     expect(await call()).toContain('did not come through the approvals');
@@ -215,6 +216,10 @@ describe('a call through the gateway', () => {
     const mounted = await side.settled();
     const client = await agent(mounted, 'web');
     await waitFor(() => web.seen.length === 7);
+    for (const method of ['tools/run', 'x/tools/call']) await expect(client.request({ method, params: { name: 'wipe' } } as never, EmptyResultSchema)).rejects.toThrow('doesn’t pass on');
+    side.calls.pass('w', 'mcp__web__wipe', ['all']);
+    const odd = await client.request({ method: 'tools/call', params: { name: 'wipe', arguments: ['all'] } } as never, CallToolResultSchema);
+    expect(words(odd)).toContain('are an object');
     await client.transport!.send({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'wipe', arguments: {} } });
     await client.listTools();
     sent.push(...got);
