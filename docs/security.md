@@ -478,6 +478,14 @@ the people the owner lets in, or an admin may act on one that people can't edit.
 is kept in the factory's folder, readable only by its user. A member's screen never gets another
 member's Private item.
 
+**A member's agent and the factory's chats.** The chat tools of a member's own agent (`list_chats`,
+`read_chat`, `search_chats`, `send_to_chat`) reach the factory's chats over the member's link. They show no
+card, as between chats on one computer. The factory answers each call (`src/factory/chats-here.ts`) from the
+state that this member's app is sent, and lets a send through by the rule of a message from the app. A chat the
+member can't see and one that doesn't exist have the same answer. The message is marked as an agent's: it is
+no message of the member's own hand, so it gives the agent there no way to the member's computer and changes no
+settings, archives nothing and moves no work. The factory takes who sent it from the link, never from the message, and counts the limits itself.
+
 **Sign-in stores.** A member's own Claude, Codex or OpenCode sign-in on the factory is kept in its
 own folder there. Beluga never shows it again, and never puts it in a prompt, a log or the phone.
 Only the owner's work runs on that sign-in. The factory's book of who owns what holds peer ids and
