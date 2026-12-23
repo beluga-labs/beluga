@@ -651,7 +651,7 @@ export type View =
   /** Every worktree in your projects (Mac app): who made it, whether it's done, the space it takes; archive or clean them. */
   | { readonly kind: 'worktrees'; readonly projectId?: string }
   /** Sentinel (Mac app, docs/sentinel.md): every sentinel (one project's, or Your Mac's: `projectId` 'mac'), one sentinel's page, and one run. */
-  | { readonly kind: 'sentinel'; readonly projectId?: string }
+  | { readonly kind: 'sentinel'; readonly projectId?: string; /** Making a new one: who you get, and a box to say what it should do. */ readonly making?: true }
   /** A sentinel: its own chat, and with `details` its steps, runs, data and limits beside it. */
   | { readonly kind: 'sentinel_page'; readonly id: string; readonly details?: boolean }
   | { readonly kind: 'sentinel_run'; readonly runId: string }

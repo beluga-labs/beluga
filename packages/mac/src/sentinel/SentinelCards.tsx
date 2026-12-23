@@ -98,7 +98,9 @@ function StartNode({ item, save }: { item: Sentinel; save: Save }) {
   const plastic = useApp((st) => Boolean(st.projects.find((p) => p.id === item.projectId)?.plastic));
   const choices = triggerChoices({ plastic, current: t.kind });
   // One still being set up opens on it.
-  const [open, setOpen] = useState(item.paused && t.kind === 'manual');
+  // Open where there is something to do: nothing starts it yet, or nothing is connected to it yet.
+  const waits = useApp((st) => t.kind === 'webhook' && !st.sentinel.runs.some((r) => r.sentinelId === item.id && r.by === 'event'));
+  const [open, setOpen] = useState((item.paused && t.kind === 'manual') || waits);
   return (
     <section className={s.step} aria-label="When" data-node="start">
       <div className={s.stepRow} onClick={(e) => !(e.target as HTMLElement).closest('button') && setOpen(!open)}>

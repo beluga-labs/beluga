@@ -37,7 +37,7 @@ const TOOL_TRIGGER = z
     z.object({ kind: z.literal('sentry'), org: z.string().min(1).max(100), project: z.string().min(1).max(100), what: z.enum(SENTRY_EVENTS) }).describe('Needs $SENTRY_TOKEN in Settings › Environment'),
     z.object({ kind: z.literal('webhook'), signature: z.enum(['github', 'stripe']).optional() }).describe('Something posts to its URL (shown on the sentinel’s page)'),
     z.object({ kind: z.literal('plastic'), branch: z.string().max(200).optional().describe('A Plastic branch like "/main" (leave out: the project’s own)'), minutes: z.number().int().min(1).max(60).optional().describe('How often Plastic is asked (2 by default)') }).describe('Someone checks in a new changeset to a Plastic branch (Plastic SCM projects only)'),
-    ComputerTriggerSchema.describe(`Something happens on ${THE_COMPUTER}: it wakes; a file lands in folder ("~/Downloads", with match like "*.pdf"); an app opens or quits (app: its name as its icon shows it); battery-low (percent, 20); the charger goes in or out; disk-low (freeGb, 10). Not on a factory`),
+    ComputerTriggerSchema.describe(`Something happens on ${THE_COMPUTER}: it wakes; a file lands in folder ("~/Downloads", with match like "*.pdf" or "*.png, *.jpg"); an app opens or quits (app: its name as its icon shows it); battery-low (percent, 20); the charger goes in or out; disk-low (freeGb, 10). Not on a factory`),
   ])
   .describe('When it runs');
 

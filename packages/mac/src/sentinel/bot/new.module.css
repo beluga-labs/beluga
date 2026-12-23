@@ -1,0 +1,268 @@
+/* Making a sentinel (NewOne.tsx): who you get, one box, and a few things to say. */
+
+.page {
+  position: relative;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: clamp(8px, 4vh, 44px) 0 40px;
+  text-align: center;
+}
+.close {
+  position: absolute;
+  top: 4px;
+  right: 0;
+}
+
+/* ---------- who you get ---------- */
+
+.stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 280px;
+  height: 178px;
+  padding: 0;
+  border: 0;
+  border-radius: 28px;
+  outline: none;
+  background: none;
+  cursor: default;
+}
+/* The water it floats on. */
+.stage::after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  left: 28%;
+  width: 40%;
+  height: 11px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+/* Another one, over the stage's corner while you point at it. */
+.again {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+.stage:is(:hover, :focus-visible) .again {
+  opacity: 1;
+}
+.stage:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.stage:active .swim {
+  scale: 0.98;
+}
+.swim {
+  display: block;
+  transition: scale var(--dur-fast) var(--ease-out);
+  animation: arrive 0.62s var(--ease-out) both;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(-54px) rotate(5deg);
+  }
+  60% {
+    opacity: 1;
+  }
+}
+
+.title {
+  margin: 18px 0 0;
+  font-size: 27px;
+  font-weight: 640;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+.line {
+  max-width: 470px;
+  margin: 7px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+/* ---------- what you say ---------- */
+
+.box {
+  width: 100%;
+  max-width: 640px;
+  margin-top: 22px;
+  padding: 14px 10px 10px 18px;
+  border-radius: 20px;
+  background: var(--bg-raised);
+  box-shadow:
+    0 0 0 1px var(--hairline-strong),
+    0 1px 3px rgb(0 0 0 / 0.05);
+  text-align: left;
+  transition: box-shadow var(--dur) var(--ease-out);
+}
+.box:focus-within {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent),
+    0 10px 28px -14px rgb(0 0 0 / 0.28);
+}
+.words {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  min-height: 48px;
+  padding: 0 8px 0 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+  background: none;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.words::placeholder {
+  color: var(--text-3);
+  transition: color var(--dur-fast);
+}
+/* An idea pointed at, as it would be said. */
+.words[data-shown]::placeholder {
+  color: var(--text-2);
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0 -8px;
+}
+.runsOn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.grow {
+  flex: 1;
+}
+.heard {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 20px;
+  margin: 11px 0 0;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.heard svg {
+  color: var(--accent);
+}
+/* Heard, one after the other. */
+.heard > span + span::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--text-3);
+}
+.project {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.quiet {
+  color: var(--text-3);
+}
+
+/* ---------- things to say ---------- */
+
+.ideas {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px 28px;
+  width: 100%;
+  max-width: 640px;
+  margin-top: 26px;
+  text-align: left;
+}
+@container (max-width: 560px) {
+  .ideas {
+    grid-template-columns: 1fr;
+  }
+}
+.group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.groupName {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 5px;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--text-3);
+}
+.idea {
+  max-width: 100%;
+  margin-left: -9px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 8px;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--text);
+  text-align: left;
+  cursor: default;
+}
+.idea:hover,
+.idea:focus-visible {
+  background: var(--bg-hover);
+}
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+  margin-top: 28px;
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-3);
+  cursor: default;
+}
+.link:hover {
+  color: var(--text);
+}
+.link[data-lead] {
+  color: var(--accent);
+}
+
+:root[data-motion='reduce'] .swim {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .swim {
+    animation: none;
+  }
+}

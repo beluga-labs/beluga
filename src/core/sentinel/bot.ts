@@ -1,4 +1,4 @@
-import { CREATURE_TINTS, type CreatureTint, type Mood, SPECIES, type Species } from '../../shared/creature.js';
+import { CREATURE_TINTS, type Mood, SPECIES, SPECIES_TINT, wearsFor } from '../../shared/creature.js';
 import { type Bot, type BotAsk, type RunSummary, type Sentinel, type SentinelState, type Trigger, isLive, lastRunOf, sentinelChatChannel, sentinelChatOf } from './model.js';
 
 /**
@@ -29,8 +29,8 @@ function rarest<T>(all: readonly T[], used: readonly T[], from: number): T {
   return turned.reduce((best, x) => (count(x) < count(best) ? x : best));
 }
 
-/** Who a new sentinel is: a name nobody here has, and the species and colour there are fewest of. */
-export function newBot(id: string, others: readonly Bot[]): Bot {
+/** Who a new sentinel is: a name nobody here has, the species and colour there are fewest of, and what suits its job. `job`: none yet, it dresses when it has one (`dressed`). */
+export function newBot(id: string, others: readonly Bot[], job?: string): Bot {
   const h = hashOf(id);
   const taken = new Set(others.map((b) => b.name.toLowerCase()));
   const turned = WHALE_NAMES.map((_, i) => WHALE_NAMES[(h + i) % WHALE_NAMES.length]!);
@@ -38,8 +38,14 @@ export function newBot(id: string, others: readonly Bot[]): Bot {
   let name: string = free ?? turned[0]!;
   // More sentinels than names: "Pearl 2".
   for (let n = 2; !free && taken.has(name.toLowerCase()); n++) name = `${turned[0]!} ${n}`;
-  return { name, species: rarest(SPECIES, others.map((b) => b.species), (h >>> 8) % SPECIES.length), tint: rarest(CREATURE_TINTS, others.map((b) => b.tint), (h >>> 16) % CREATURE_TINTS.length) };
+  const species = rarest(SPECIES, others.map((b) => b.species), (h >>> 8) % SPECIES.length);
+  // Its own colour, unless others here have it more than another.
+  const me: Bot = { name, species, tint: rarest(CREATURE_TINTS, others.map((b) => b.tint), CREATURE_TINTS.indexOf(SPECIES_TINT[species])) };
+  return job === undefined ? me : dressed(me, job);
 }
+
+/** It has a job now: it puts on what suits it, unless you or it chose already. */
+export const dressed = (bot: Bot, job: string): Bot => (bot.wears ? bot : { ...bot, wears: wearsFor(job) ?? 'nothing' });
 
 /** Who a sentinel is; one from an older Beluga (a factory's, say) has the same face everywhere, worked out from its id. */
 export const botOf = (s: Pick<Sentinel, 'id' | 'bot'>): Bot => s.bot ?? newBot(s.id, []);
@@ -49,15 +55,12 @@ export function withBots(items: readonly Sentinel[]): Sentinel[] {
   const made = new Map<string, Bot>();
   const known: Bot[] = items.flatMap((s) => (s.bot ? [s.bot] : []));
   for (const s of [...items].filter((x) => !x.bot).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))) {
-    const bot = newBot(s.id, known);
+    const bot = newBot(s.id, known, s.name);
     known.push(bot);
     made.set(s.id, bot);
   }
   return items.map((s) => (made.has(s.id) ? { ...s, bot: made.get(s.id)! } : s));
 }
-
-export const isSpecies = (v: unknown): v is Species => (SPECIES as readonly unknown[]).includes(v);
-export const isTint = (v: unknown): v is CreatureTint => (CREATURE_TINTS as readonly unknown[]).includes(v);
 
 // ---------------------------------------------------------------- its own conversation
 

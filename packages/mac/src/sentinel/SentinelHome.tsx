@@ -26,6 +26,7 @@ import { RunStrip } from './RunStrip.js';
 import { Pod } from './bot/Pod.js';
 import { TellNew } from './bot/TellNew.js';
 import { FirstMeeting } from './bot/FirstMeeting.js';
+import { NewOne } from './bot/NewOne.js';
 import { AskPanel, SentinelChat } from './SentinelChat.js';
 import { MAC_SCOPE, ON_FACTORY, filterSentinels, inScope, needsOf, scopesOf } from './sentinel-model.js';
 import { lastDashboard, showDashboard, useRunsFolder, useSentinelActions, useSentinelState, useShownDashboard } from './use-sentinel.js';
@@ -72,6 +73,7 @@ export function SentinelHome() {
   const docked = useAskDocked();
   const phone = usePhoneLayout();
   const any = state.items.length > 0;
+  const making = any && view.kind === 'sentinel' && Boolean(view.making);
   // The last sentinel just went (deleted, with the chat docked beside the list): back to the first
   // visit, not into a conversation that was only open beside the page.
   const hadAny = useRef(any);
@@ -109,8 +111,8 @@ export function SentinelHome() {
           </HomeHead>
         ) : null}
         {/* Each half starts at its top. */}
-        <div key={tab} className={s.page}>
-          {!any ? <FirstMeeting /> : tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} scope={scope} setScope={setScope} />}
+        <div key={making ? 'making' : tab} className={s.page}>
+          {!any ? <FirstMeeting /> : making ? <NewOne projectId={scope} onClose={() => go('sentinels')} /> : tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} scope={scope} setScope={setScope} />}
         </div>
       </div>
       {asking ? (
@@ -168,6 +170,8 @@ type Go = (tab: HomeTab, board?: string) => void;
 /** What you can do on this half: ask your agent (while its chat is closed), and the one main action. */
 function HeadActions({ tab, scope }: { tab: HomeTab; scope: string | undefined }) {
   const ask = useAsk();
+  const a = useSentinelActions();
+  const making = useApp((st) => st.view.kind === 'sentinel' && Boolean(st.view.making));
   const asking = useApp((st) => st.view.kind === 'sentinel_chat');
   const dashboard = useShownDashboard();
   return (
@@ -179,9 +183,9 @@ function HeadActions({ tab, scope }: { tab: HomeTab; scope: string | undefined }
           </Button>
         </Tip>
       )}
-      {tab === 'sentinels' ? (
-        <Tip label="Describe one, start from a recipe, or build it step by step" keys={shortcutKeys('page-new')}>
-          <Button variant="primary" size="small" icon="plus" onClick={() => openSheet({ kind: 'new_sentinel', ...(scope && !scope.startsWith(ON_FACTORY) ? { projectId: scope } : {}) })}>
+      {making ? null : tab === 'sentinels' ? (
+        <Tip label="Say what it should do; it sets itself up" keys={shortcutKeys('page-new')}>
+          <Button variant="primary" size="small" icon="plus" onClick={() => a.openNew(scope && !scope.startsWith(ON_FACTORY) ? scope : undefined)}>
             New Sentinel
           </Button>
         </Tip>
@@ -233,7 +237,7 @@ function Lived({ state: all, scope, setScope }: { state: SentinelState; scope: s
       } else if (isShortcut('page-new', e) && (!typing || e.metaKey || e.ctrlKey || e.altKey)) {
         e.preventDefault();
         e.stopPropagation();
-        openSheet({ kind: 'new_sentinel', ...(scope ? { projectId: scope } : {}) });
+        a.openNew(scope);
       }
     };
     window.addEventListener('keydown', onKey, true);

@@ -45,8 +45,12 @@ export function useSentinelActions() {
       /** `runsWith`: on a factory, what its runs run with there (BLG-1572). */
       create: (draft: SentinelDraft, runsWith?: RunsWith): Promise<Sentinel> => (runsWith ? api.sentinel.create(draft as Args<'sentinel.create'>[0], runsWith) : api.sentinel.create(draft as Args<'sentinel.create'>[0])),
       update: (id: string, patch: SentinelPatch): Promise<Sentinel> => api.sentinel.update(id, patch as Args<'sentinel.update'>[1]),
+      /** The page to make one (`projectId`: to work in it). */
+      openNew: (projectId?: string): void => go({ kind: 'sentinel', making: true, ...(projectId ? { projectId } : {}) }),
       openList: (projectId?: string): void => go({ kind: 'sentinel', ...(projectId ? { projectId } : {}) }),
       open: (id: string): void => go({ kind: 'sentinel_page', id }),
+      /** Its insides beside its chat: a step someone asked to see. */
+      openDetails: (id: string): void => go({ kind: 'sentinel_page', id, details: true }),
       openRun: (runId: string): void => go({ kind: 'sentinel_run', runId }),
       openChannel: (channel: string | undefined): void => openChat(chatPlaceOf(channel)),
       runNow: (s: Pick<Sentinel, 'id' | 'name'>): Promise<RunSummary | undefined> => act(() => api.sentinel.run(s.id), `${s.name} is running`),

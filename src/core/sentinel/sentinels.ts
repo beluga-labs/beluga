@@ -14,7 +14,7 @@ import { delayWords, failedOnNetwork, MODEL_RETRY_DELAYS_MS, retryDelay, WAKE_SE
 import { NO_MODEL, failedOnModel } from './fallback.js';
 import type { AgentPlace } from '../../agent/types.js';
 import { SentinelChats } from './chat.js';
-import { BOT_NAME_MAX, botChannel, botChatId, botOf, forgottenRuns, autoRemember, newBot, sentinelOfBotChannel, withBots } from './bot.js';
+import { BOT_NAME_MAX, botChannel, botChatId, botOf, forgottenRuns, autoRemember, dressed, newBot, sentinelOfBotChannel, withBots } from './bot.js';
 import { BotVoice } from './bot-voice.js';
 import { botChatBrief } from './bot-prompt.js';
 import { type Dashboard, type MetricRef, OUTPUT_STEP_KINDS, type StepRef, TILE_INFO, autoTiles, dashboardSentinels, layoutTiles, outputFormat, outputSteps } from './dashboard-model.js';
@@ -28,6 +28,7 @@ import { safeName } from '../../net/mesh/files.js';
 import { type Measured, type MetricLine, COMPARE_WORDS, cellRows, describePoints, formatMetric, keptWords, labelOf, measureFrom, metricName, pointOf, readOutput, toNumber } from './metrics.js';
 import { type SentinelTest, type SourcePreview, describePreviews, previewBroken, previewFailed, previewOf } from './preview.js';
 import {
+  type Bot,
   type ChatSchedule,
   chatSchedules,
   type MeasureStep,
@@ -182,6 +183,8 @@ export interface SentinelsDeps {
   readonly maySee?: (member: string, workspaceId: string) => boolean;
   /** Why a folder can't be watched (it holds secrets, or is Beluga's own). */
   readonly folderRefusal?: (folder: string) => string | undefined;
+  /** Somebody sits at this computer: a tile can lie on its desktop. */
+  readonly desktop?: boolean;
   /** Stop what an agent does in a conversation that is about to go. */
   readonly stopChat?: (channel: string) => void;
 }
@@ -337,7 +340,8 @@ export class Sentinels {
       report: (runId) => this.folders.read(runId, 'report.md'),
       metrics: (id) => Object.values(this.metricsOf(id) ?? {}),
       onDashboard: (id) => this.dashboards.list().some((d) => dashboardSentinels(d).includes(id)),
-      addTiles: (id) => this.addTilesOf(id),
+      addTiles: (id, desktop) => this.addTilesOf(id, desktop),
+      ...(deps.desktop ? { desktop: true } : {}),
       ...(claude ? { ask: (prompt: string, channel: string, shown: string) => claude.ask(prompt, channel, shown) } : {}),
       notify: (e, s) => deps.notify(e, s),
     });
@@ -459,9 +463,10 @@ export class Sentinels {
   private everyone = (): readonly Sentinel[] => [...this.items, ...(this.guests?.state().items ?? [])];
 
   /** What a sentinel keeps, on your first dashboard (made when there is none) → its name. */
-  private addTilesOf(id: string): string {
+  /** Its numbers on the first dashboard; `desktop`: the first of them on your desktop too. → the dashboard's name. */
+  private addTilesOf(id: string, desktop = false): string {
     const d = this.dashboards.list()[0] ?? this.dashboards.create('Overview');
-    for (const { id: _id, ...tile } of autoTiles(Object.values(this.metricsOf(id) ?? {}), () => '').slice(0, 6)) this.dashboards.addTile(d.id, tile as TileInput);
+    for (const { id: _id, ...tile } of autoTiles(Object.values(this.metricsOf(id) ?? {}), () => '').slice(0, 6).map((t, i) => (desktop && !i ? { ...t, desktop: true } : t))) this.dashboards.addTile(d.id, tile as TileInput);
     return d.name;
   }
 
@@ -658,7 +663,7 @@ export class Sentinels {
     const askedBy = currentAsker();
     const id = short('sn');
     // Its owner's others are the ones it stands beside.
-    const face = newBot(id, this.items.filter((s) => s.askedBy?.id === askedBy?.id).map(botOf));
+    const face = newBot(id, this.items.filter((s) => s.askedBy?.id === askedBy?.id).map(botOf), draft.steps?.length ? draft.name : undefined);
     const trigger: Trigger = draft.trigger?.kind === 'plastic' && draft.trigger.skipOwn === undefined ? { ...draft.trigger, skipOwn: true } : (draft.trigger ?? { kind: 'manual' });
     this.checkListens(trigger, askedBy);
     const item: Sentinel = {
@@ -742,14 +747,16 @@ export class Sentinels {
     const past = newMoment ? pastOnce(patch.trigger, this.now()) : undefined;
     if (past) throw new Error(past);
     if (patch.trigger) this.checkListens(patch.trigger, was.askedBy);
+    const named: Bot = { ...botOf(was), ...(patch.bot?.species ? { species: patch.bot.species } : {}), ...(patch.bot?.tint ? { tint: patch.bot.tint } : {}), ...(patch.bot?.wears ? { wears: patch.bot.wears } : {}), name: oneLine(patch.bot?.name ?? '', BOT_NAME_MAX) || botOf(was).name };
     const firstJob = !was.steps.length && steps.length > 0 && was.remember === undefined;
+    const job = patch.name !== undefined ? oneLine(patch.name, 80) || was.name : was.name;
     const next: Sentinel = {
       ...rest,
       ...(team ? { team } : {}),
       ...this.changer(by),
-      ...(patch.name !== undefined ? { name: oneLine(patch.name, 80) || was.name } : {}),
+      ...(patch.name !== undefined ? { name: job } : {}),
       ...(patch.icon ? { icon: patch.icon } : {}),
-      ...(patch.bot ? { bot: { ...botOf(was), ...patch.bot, name: oneLine(patch.bot.name ?? '', BOT_NAME_MAX) || botOf(was).name } } : {}),
+      ...(patch.bot || firstJob ? { bot: firstJob ? dressed(named, job) : named } : {}),
       ...(patch.remember !== undefined ? { remember: patch.remember } : firstJob ? { remember: autoRemember(patch.trigger ?? was.trigger) } : {}),
       ...(projectId ? { projectId } : {}),
       ...(patch.trigger ? { trigger: patch.trigger } : {}),
@@ -985,7 +992,7 @@ export class Sentinels {
     const askedBy = currentAsker() ?? was;
     const at = this.now();
     const id = short('sn');
-    const copy: Sentinel = { ...rest, ...(askedBy ? { askedBy } : {}), ...(projectId ? { projectId } : {}), id, bot: newBot(id, this.items.map(botOf)), name: `${s.name} copy`.slice(0, 80), paused: true, failures: 0, createdAt: at, updatedAt: at };
+    const copy: Sentinel = { ...rest, ...(askedBy ? { askedBy } : {}), ...(projectId ? { projectId } : {}), id, bot: newBot(id, this.items.map(botOf), s.name), name: `${s.name} copy`.slice(0, 80), paused: true, failures: 0, createdAt: at, updatedAt: at };
     this.items = [...this.items, copy];
     this.put(copy);
     this.voice.hello(copy);

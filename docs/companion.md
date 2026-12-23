@@ -305,6 +305,12 @@ shows the detail, which says the link and the code; an older Mac sends none of t
 1.73 (B2-169): a task a plan made says In Plan in the phone's task list and on its page
 (`TaskSummary.inPlan`, from the board's In Plan label, which Beluga alone sets). The phone only shows it. An
 older Mac leaves it out, and an older phone drops it.
+1.84 (BLG-1790) brings the sentinels' characters to the phone (`SINCE.bots`, docs/sentinel-bots.md). A sentinel in
+`sentinels` has `bot` (its name, animal, colour, what it wears, and how it is now), `chat` (its own conversation's
+topic), `said` (the last thing it said) and `unread`. That conversation's view has `bot` too: which sentinel it is,
+its job, when it runs, and whether it is asleep (Turn On is over the message box then). A question it asked is a
+`decision` on Home, `sentinel-ask:<id>`, with its answers (`sentinel.answer`). An animal, a colour or a hat this
+phone does not know is drawn plainer. An older Mac sends none of it, and the list looks as it did.
 1.44 (BLG-172) brings child threads to the phone (`SINCE.threads`). With Agent threads on, each row of
 Work shows its chat's harness mark (`ConvSummary.harness`). A thread has no row in Work or Home, as in the Mac's
 sidebar: its chat's row stands for it, works while it works and needs you when it does. A kept thread is a row of its

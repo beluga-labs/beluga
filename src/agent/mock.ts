@@ -868,6 +868,10 @@ async function mockBot(input: AgentRunInput, tools: NonNullable<AgentRunInput['s
     await tools.resume(id);
     return 'I’m awake. I’ll tell you here when there’s something.';
   }
+  if (said.includes('this answers the question one of your runs asked')) {
+    await sleep(700 * pace, input.signal);
+    return /^no\b/.test(said) ? 'All right, I’ll leave it as it is.' : 'Good, I’ll do that from now on.';
+  }
   if (newborn || /\b(every|each|at \d|daily|weekly|weekday|hourly|make it|do it)\b/.test(said)) {
     const done = await mockSentinelAsk(input, tools, id, pace);
     const when = /^Set it up: (.+?), Claude/.exec(done)?.[1];

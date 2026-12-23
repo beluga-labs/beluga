@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ChevronDown, ChevronRight, CirclePause, FileText, Monitor, Play, Power, TriangleAlert } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, CirclePause, FileText, MessageSquare, Monitor, Play, Power, TriangleAlert } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
@@ -18,6 +18,8 @@ import { openOnMac } from '../../lib/mac';
 import { store } from '../../lib/store';
 import { color } from '../../lib/theme';
 import { KeptData } from '../../components/KeptData';
+import { convHref } from '../../components/Conv';
+import { Creature } from '../../components/Creature';
 
 /** "2 min 12 s", "48 s". */
 const took = (r: SentinelRunView): string | undefined => {
@@ -98,11 +100,11 @@ export default function SentinelPage() {
       <Header
         scrolled={scrolled}
         back
-        eyebrow={s ? (s.project ?? w.Your) : 'Sentinel'}
-        title={s?.name ?? 'Sentinel'}
+        eyebrow={s ? (s.bot ? s.name : (s.project ?? w.Your)) : 'Sentinel'}
+        title={s?.bot?.name ?? s?.name ?? 'Sentinel'}
         subtitle={s?.sentence}
         at={view?.at}
-        lead={Icon ? <IconBadge Icon={s?.paused ? CirclePause : Icon} tone={s?.paused ? 'plain' : 'sky'} size={32} /> : undefined}
+        lead={s?.bot ? <Creature bot={s.bot} size={48} /> : Icon ? <IconBadge Icon={s?.paused ? CirclePause : Icon} tone={s?.paused ? 'plain' : 'sky'} size={32} /> : undefined}
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             {s?.paused ? <Pill label="Paused" /> : null}
@@ -235,6 +237,7 @@ export default function SentinelPage() {
         onClose={() => setMenu(false)}
         title={s?.name}
         options={[
+          { Icon: MessageSquare, label: 'Open Its Chat', sub: s?.bot ? `Tell ${s.bot.name} anything` : undefined, tone: 'sky', hidden: !s?.chat, onPress: () => s?.chat && router.push(convHref(s.chat) as never) },
           { Icon: Power, label: 'Turn On', sub: s?.sentence, tone: 'mint', hidden: !s?.paused || Boolean(s.sharedBy && !s.unlocked), onPress: () => pause(false) },
           { Icon: CirclePause, label: 'Pause', sub: 'Nothing runs until you turn it on', tone: 'butter', hidden: !s || s.paused || Boolean(s.sharedBy && !s.unlocked), onPress: () => pause(true) },
           { Icon: Monitor, label: `Open on ${w.your}`, sub: 'Its steps, properties and history', tone: 'plain', onPress: () => void openOnMac({ topic }) },

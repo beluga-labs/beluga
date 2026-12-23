@@ -6,6 +6,13 @@
   flex: none;
   overflow: visible;
 }
+/* Close up, in a little water of its own colour. */
+.face {
+  display: block;
+  flex: none;
+  border-radius: 30%;
+  background: color-mix(in srgb, var(--coat) 30%, var(--bg));
+}
 .body,
 .tail,
 .far,
@@ -14,7 +21,7 @@
   transform-box: view-box;
 }
 .body {
-  transform-origin: 62px 56px;
+  transform-origin: 57px 36px;
   transition: transform 0.45s var(--ease-spring);
 }
 .tail,

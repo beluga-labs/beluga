@@ -14,11 +14,11 @@ import { useApp } from '../../lib/beluga.js';
 import { useOpenFolderLabel } from '../../lib/remote-open.js';
 import { useSentinelMoveTo } from '../move-to.js';
 import { LockButton, PlaceTag, useShareItem } from '../place.js';
-import { nextText, troubleOf } from '../sentinel-model.js';
+import { NOTIFY_LABEL, nextText, troubleOf } from '../sentinel-model.js';
 import { useDraft } from '../use-draft.js';
 import { useRunsFolder, useSentinelActions } from '../use-sentinel.js';
 import { useClock } from '../../lib/window-active.js';
-import { Creature } from './Creature.js';
+import { Creature, CreatureFace } from './Creature.js';
 import { LookPicker } from './LookPicker.js';
 import { useMood } from './use-mood.js';
 import v from '../../views/views.module.css';
@@ -36,7 +36,7 @@ export function BotChat({ item }: { item: Sentinel }) {
       name: me.name,
       face: (
         <span className={s.face}>
-          <Creature bot={me} size={34} still />
+          <CreatureFace bot={me} size={30} />
         </span>
       ),
     }),
@@ -185,19 +185,53 @@ function Waking({ item }: { item: Sentinel }) {
   const changed = item.pausedWhy === CLAUDE_CHANGED;
   const stopped = item.pausedWhy && !changed;
   const ran = lastRunOf(state, item.id);
+  // Never run yet: what it understood, to look over before anything happens.
+  if (!stopped && !changed && !ran) return <Plan item={item} />;
   return (
     <div className={s.waking} data-tone={stopped ? 'error' : 'info'} role="status" data-testid={changed ? 'sentinel-claude-changed' : 'sentinel-asleep'}>
       <span className={s.wakingText}>
         {stopped ? <strong>{item.pausedWhy}.</strong> : changed ? <strong>What {me} may do has changed.</strong> : <strong>{me} is asleep.</strong>} {stopped ? 'Fix what it needs, then wake it.' : changed ? 'Look it over in Details, then turn it on.' : 'Nothing runs until you turn it on.'}
       </span>
-      {stopped || ran ? null : (
-        <Button size="small" onClick={() => void a.runNow(item)}>
-          Try It Once
-        </Button>
-      )}
       <Button size="small" variant="primary" icon="play" onClick={() => void a.setPaused(item, false)}>
         {stopped ? 'Resume' : 'Turn On'}
       </Button>
+    </div>
+  );
+}
+
+/** What a new one is going to do, in three lines: when, what, and how you hear of it. */
+function Plan({ item }: { item: Sentinel }) {
+  const a = useSentinelActions();
+  const names = useApp((st) => st.sentinel.items);
+  const me = botOf(item).name;
+  // Telling you is the third line.
+  const work = item.steps.filter((x) => x.kind !== 'notify');
+  const does = work.length ? work : item.steps;
+  const lines = [
+    { label: 'When', text: scheduleSentence(item.trigger, (id) => names.find((x) => x.id === id)?.name) },
+    { label: 'Does', text: does.map((x, i) => (i ? x.name.charAt(0).toLowerCase() + x.name.slice(1) : x.name)).join(', then ') },
+    { label: 'Tells you', text: item.notify === 'off' ? 'Here, in this chat' : `Here, and ${NOTIFY_LABEL[item.notify].toLowerCase().replace('mac', 'Mac').replace(/^(?!on )/, 'on your ')}` },
+  ];
+  return (
+    <div className={s.plan} role="status" data-testid="sentinel-asleep">
+      <dl className={s.planLines}>
+        {lines.map((x) => (
+          <div key={x.label}>
+            <dt>{x.label}</dt>
+            <dd>{x.text}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className={s.planFoot}>
+        <span className={s.wakingText}>Nothing runs until you turn {me} on. Not right? Say what to change.</span>
+        {/* Something has to post to it: the steps for that. */}
+        <Button size="small" onClick={() => (item.trigger.kind === 'webhook' ? a.openDetails(item.id) : void a.runNow(item))}>
+          {item.trigger.kind === 'webhook' ? 'Connect It' : 'Try It Once'}
+        </Button>
+        <Button size="small" variant="primary" icon="play" onClick={() => void a.setPaused(item, false)}>
+          Turn On
+        </Button>
+      </div>
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { Markdown } from '../../chat/Markdown.js';
 import { useApp } from '../../lib/beluga.js';
 import { durationText } from '../sentinel-model.js';
 import { useSentinelActions } from '../use-sentinel.js';
-import { Creature } from './Creature.js';
+import { CreatureFace } from './Creature.js';
 import c from '../../chat/chat.module.css';
 import s from './bot.module.css';
 
@@ -32,7 +32,7 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
     <div className={`${c.message} ${c.agent}`} data-bot-message={item.bot?.kind}>
       <div className={c.gutter}>
         <span className={s.face}>
-          <Creature bot={me} mood={mood} size={34} still />
+          <CreatureFace bot={me} mood={mood} size={30} />
         </span>
       </div>
       <div className={c.body}>

@@ -1,36 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Recipe, SentinelDraft } from '@beluga/core/sentinel/model.js';
-import { Field, FormSheet, Popup, TextArea, TextInput } from '../components/FormSheet.js';
+import { Field, FormSheet, Popup, TextInput } from '../components/FormSheet.js';
 import { Segmented } from '../components/ui.js';
-import { useApi, useApp } from '../lib/beluga.js';
-import { botChannel } from '@beluga/core/sentinel/bot.js';
+import { useApp } from '../lib/beluga.js';
 import { RunsOnRow } from '../chat/RunsOn.js';
 import { type WorkToStart, sendToComputer, useStartDeps } from '../machines/start-there.js';
 import { projectOfView } from '../tasks/use-tasks.js';
 import { Icon } from '../components/Icon.js';
-import { MAC_SCOPE, describedName, iconOf, recipeWhen } from './sentinel-model.js';
+import { MAC_SCOPE, iconOf, recipeWhen } from './sentinel-model.js';
 import { useSentinelActions } from './use-sentinel.js';
 import s from './sentinel.module.css';
 import { ASSISTANT_TITLE, THIS_COMPUTER } from '@beluga/shared/assistant.js';
 import { useRunsWithHere } from '../factory/item/use-factory-item.js';
 
-type Way = 'describe' | 'recipe' | 'build';
+type Way = 'recipe' | 'build';
 
-const WAYS: ReadonlyArray<{ readonly value: Way; readonly label: string; readonly icon: 'claude' | 'wand' | 'wrench'; readonly hint: string }> = [
-  { value: 'describe', label: 'Describe it', icon: 'claude', hint: 'Say what it should do; it sets itself up' },
+const WAYS: ReadonlyArray<{ readonly value: Way; readonly label: string; readonly icon: 'wand' | 'wrench'; readonly hint: string }> = [
   { value: 'recipe', label: 'Recipe', icon: 'wand', hint: 'Start from one that works, then change anything' },
   { value: 'build', label: 'Build it yourself', icon: 'wrench', hint: 'A name and a project; you add when it runs and its steps' },
 ];
 
 /**
- * New Sentinel: three ways in, as the project home's composer offers them. Describe it makes an
- * empty, paused sentinel and tells it your words in its own chat, where it sets itself up;
- * a recipe makes one filled in (paused) and opens its page; Build it yourself makes an empty one
- * that runs when you press Run. Every new sentinel starts paused.
+ * The two other ways to make a sentinel (saying what it should do is a page of its own, bot/NewOne.tsx):
+ * a recipe makes one filled in and opens its chat; Build it yourself makes an empty one that runs
+ * when you press Run. Every new sentinel starts asleep.
  */
-export function NewSentinelSheet({ projectId, way: first = 'describe', close }: { projectId?: string; way?: Way; close: () => void }) {
+export function NewSentinelSheet({ projectId, way: first = 'recipe', close }: { projectId?: string; way?: Way; close: () => void }) {
   const a = useSentinelActions();
-  const api = useApi();
   const startDeps = useStartDeps();
   const runsWithHere = useRunsWithHere();
   const all = useApp((st) => st.projects);
@@ -41,7 +37,6 @@ export function NewSentinelSheet({ projectId, way: first = 'describe', close }: 
   const [project, setProject] = useState<string>(start ?? MAC_SCOPE);
   const [way, setWay] = useState<Way>(first);
   const [name, setName] = useState('');
-  const [words, setWords] = useState('');
   const [recipes, setRecipes] = useState<readonly Recipe[]>();
   const [busy, setBusy] = useState<string>();
 
@@ -68,18 +63,6 @@ export function NewSentinelSheet({ projectId, way: first = 'describe', close }: 
     close();
     a.open(made.id);
   };
-  /** Describe it: an empty, paused sentinel, then your Claude fills it in from the words. */
-  const describe = async (): Promise<string | void> => {
-    const text = words.trim();
-    if (!text) return;
-    if (there({ kind: 'sentinel', draft: { name: describedName(text), trigger: { kind: 'manual' }, steps: [] }, ask: text })) return;
-    const made = await a.act(() => a.create({ name: describedName(text), projectId: where, trigger: { kind: 'manual' }, steps: [] }, runsWithHere().runsWith));
-    if (!made) return 'Couldn’t make it: see the message above';
-    close();
-    a.open(made.id);
-    // It takes it from here, in its own chat.
-    void api.session.submit(text, { channel: botChannel(made.id) });
-  };
   /** A recipe: its sentinel filled in (paused), and the one that runs after it when it has one. */
   const pick = async (r: Recipe): Promise<void> => {
     if (busy) return;
@@ -99,41 +82,28 @@ export function NewSentinelSheet({ projectId, way: first = 'describe', close }: 
       title="New Sentinel"
       icon="sentinel"
       intro="A new one gets a name, a look and a chat of its own. It starts asleep: nothing runs until you turn it on."
-      submitLabel={way === 'build' ? 'Make Sentinel' : way === 'describe' ? 'Make It' : 'Pick a Recipe'}
-      canSubmit={(way === 'build' && Boolean(name.trim())) || (way === 'describe' && Boolean(words.trim()))}
+      submitLabel={way === 'build' ? 'Make Sentinel' : 'Pick a Recipe'}
+      canSubmit={way === 'build' && Boolean(name.trim())}
       width={640}
       onCancel={close}
-      onSubmit={() => (way === 'build' ? make({ name: name.trim(), trigger: { kind: 'manual' }, steps: [] }) : way === 'describe' ? describe() : undefined)}
+      onSubmit={() => (way === 'build' ? make({ name: name.trim(), trigger: { kind: 'manual' }, steps: [] }) : undefined)}
     >
       <div className={s.sheetBody}>
         <div className={s.ways}>
           <Segmented<Way> label="How to make it" value={way} onChange={setWay} options={WAYS} />
         </div>
         <div className={s.row2}>
-          <span className={s.label}>Where</span>
+          <span className={s.label}>Project</span>
           <Popup
-            label="Where it works"
+            label="Project"
             value={project}
             onChange={setProject}
-            options={[{ value: MAC_SCOPE, label: ASSISTANT_TITLE, description: `Not tied to a project: things about ${THIS_COMPUTER} itself` }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+            options={[{ value: MAC_SCOPE, label: 'Any project', description: `Not tied to one: anything on ${THIS_COMPUTER}` }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
           />
         </div>
         {/* Which computer it runs on (BLG-786). Only with a computer paired. */}
         <RunsOnRow project={project === MAC_SCOPE ? undefined : project} className={s.row2} alignClassName={s.label} />
-        {way === 'describe' ? (
-          <Field label="What should it do?" htmlFor="sentinel-words" hint={`It sets itself up in ${projectName ?? ASSISTANT_TITLE}, and looks at the project first when that helps.`}>
-            <TextArea
-              id="sentinel-words"
-              value={words}
-              onChange={setWords}
-              rows={4}
-              maxLength={8000}
-              placeholder="Every weekday morning, read yesterday’s commits and open issues, write me a brief, and create tasks for anything that looks urgent"
-              data-autofocus
-              aria-label="What should it do?"
-            />
-          </Field>
-        ) : way === 'recipe' ? (
+        {way === 'recipe' ? (
           !recipes ? (
             <div className={s.empty}>Reading the recipes…</div>
           ) : (

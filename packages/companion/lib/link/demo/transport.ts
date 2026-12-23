@@ -28,7 +28,7 @@ import type { ViewQuery } from '../../render';
 import { DEMO_IMAGES } from './images.generated';
 import { DemoShell, demoAttach, demoFind, demoFolder, demoRead } from './worktree';
 import { DEMO_FACTORY_CHAT, DEMO_FACTORY_ID, demoFactoryNeeds, demoPhoneFactory } from './factory';
-import { makeSentinels, runOf, sentinelNeeds, sentinelOf, sentinelPage, sentinelsView } from './sentinel';
+import { botConvs, makeSentinels, runOf, sentinelNeeds, sentinelOf, sentinelPage, sentinelsView } from './sentinel';
 import { dashboardSentinels, dashboardView, widgetsView } from './dashboard';
 import { questionSteps } from '../../../../../src/companion/question-steps';
 import { askedMark, askedText, completeAnswer } from '../../../../../src/shared/question-group';
@@ -1169,6 +1169,8 @@ export class DemoTransport implements Transport {
 
   private seedSentinels() {
     const d = makeSentinels();
+    // Each one's own conversation (1.84).
+    for (const c of botConvs(d)) this.world.convs.set(c.topic, c);
     // build-box, the team's factory (BLG-1543): a knock and a join request wait on you there.
     this.world.needs = [...this.world.needs, ...sentinelNeeds(d), ...demoFactoryNeeds(Date.now())];
     return d;

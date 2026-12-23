@@ -4,9 +4,11 @@ import { Activity, Bell, Bot, Calendar, Check, CircleDot, CirclePause, Clock, Co
 import { View } from 'react-native';
 import Animated, { LinearTransition, FadeIn } from 'react-native-reanimated';
 import { ago, useSupports, useView, useComputerWords } from '../lib/hooks';
-import type { SentinelSummary, SentinelsView } from '../lib/link/protocol';
+import type { BotView, SentinelSummary, SentinelsView } from '../lib/link/protocol';
 import { kv } from '../lib/kv';
 import { color } from '../lib/theme';
+import { convHref } from './Conv';
+import { Creature } from './Creature';
 import { ProjectMark } from './ProjectMark';
 import { SentinelIdeas } from './SentinelIdeas';
 import { Card, Hairline, IconBadge, Pill, Press, T, type Tone, toneBg, toneInk } from './ui';
@@ -57,6 +59,7 @@ export function sentinelCaption(s: SentinelSummary): string {
 }
 
 export function SentinelRow({ s, first }: { readonly s: SentinelSummary; readonly first?: boolean }) {
+  if (s.bot) return <BotRow s={s} bot={s.bot} first={first} />;
   const Icon = sentinelIcon(s.icon);
   const st = s.last ? runStateOf(s.last.state) : undefined;
   const tone: Tone = s.paused ? 'plain' : s.pausedWhy ? 'rose' : 'sky';
@@ -79,6 +82,39 @@ export function SentinelRow({ s, first }: { readonly s: SentinelSummary; readonl
           </T>
         </View>
         {s.paused ? <Pill label="Paused" /> : st ? <Pill label={st.label} tone={st.tone} /> : null}
+      </Press>
+    </View>
+  );
+}
+
+/** 1.84: a sentinel as itself: its face, its name, what it does, and the last thing it said. A tap opens its chat; its page is one tap further. */
+function BotRow({ s, bot, first }: { readonly s: SentinelSummary; readonly bot: BotView; readonly first?: boolean | undefined }) {
+  const said = s.said && !s.said.you ? s.said.text : s.last?.headline;
+  const at = s.said && !s.said.you ? s.said.at : s.last?.at;
+  const line = s.pausedWhy ?? s.trouble ?? said ?? sentinelCaption(s);
+  const when = s.paused ? 'Asleep' : s.nextAt ? `Next ${nextText(s.nextAt)}` : s.sentence;
+  return (
+    <View>
+      {!first ? <Hairline style={{ marginLeft: 82 }} /> : null}
+      <Press scaleTo={0.985} onPress={() => router.push((s.chat ? convHref(s.chat) : sentinelHref(s.id)) as never)} accessibilityLabel={`${bot.name}, ${s.name}. ${line}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 12 }}>
+        <Creature bot={bot} size={58} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+            <T v="body" style={{ fontWeight: '700' }}>
+              {bot.name}
+            </T>
+            <T v="caption" numberOfLines={1} style={{ flex: 1 }}>
+              {s.name}
+            </T>
+            {s.unread ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color.info }} /> : null}
+          </View>
+          <T v="callout" c={s.pausedWhy || s.trouble ? toneInk('rose') : color.text2} numberOfLines={2}>
+            {line}
+          </T>
+          <T v="caption" c={color.text3} numberOfLines={1}>
+            {[at ? ago(at) : undefined, when, s.runsOn ? `on ${s.runsOn}${s.sharedBy ? `, ${s.sharedBy}’s` : ''}` : undefined].filter(Boolean).join(' · ')}
+          </T>
+        </View>
       </Press>
     </View>
   );

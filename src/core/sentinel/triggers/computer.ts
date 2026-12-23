@@ -47,12 +47,11 @@ export const folderPath = (folder: string, home: string): string => path.resolve
 /** Files still on their way: a browser's part file, an editor's, a hidden one. */
 const PARTIAL = /^[.~]|\.(crdownload|download|part|partial|tmp|opdownload)$/i;
 
-/** `*.pdf`, `invoice*`: * for any run of characters, ? for one; none matches every name. */
+/** `*.pdf`, `invoice*`, `*.png, *.jpg`: * for any run of characters, ? for one; none matches every name. */
 export function nameMatches(name: string, pattern: string | undefined): boolean {
-  const p = pattern?.trim();
-  if (!p) return true;
-  const re = p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-  return new RegExp(`^${re}$`, 'i').test(name);
+  const patterns = (pattern ?? '').split(',').flatMap((p) => p.trim() || []);
+  if (!patterns.length) return true;
+  return patterns.some((p) => new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i').test(name));
 }
 
 export interface FolderCursor {

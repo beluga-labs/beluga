@@ -8,7 +8,7 @@ import { ASSISTANT_TITLE, THE_COMPUTER } from '../../shared/assistant.js';
 import { chatMentionsAsTitles } from '../../shared/chat-ref.js';
 import { knownOr } from '../../shared/known-or.js';
 import type { AskedBy } from '../../shared/asked-by.js';
-import type { CreatureTint, Species } from '../../shared/creature.js';
+import type { CreatureTint, Species, Wears } from '../../shared/creature.js';
 import type { RunsWith } from '../../shared/factory.js';
 
 /**
@@ -143,6 +143,14 @@ export interface ComputerTrigger {
 }
 export const BATTERY_LOW = 20;
 export const DISK_LOW_GB = 10;
+/** The kinds of file a folder is watched for, by the names they match (several patterns: commas between). */
+export const FILE_KINDS: ReadonlyArray<{ readonly match: string; readonly label: string; readonly one: string }> = [
+  { match: '*.pdf', label: 'PDFs', one: 'a PDF file' },
+  { match: '*.png, *.jpg, *.jpeg, *.heic, *.webp, *.gif', label: 'Pictures', one: 'a picture' },
+  { match: '*.mov, *.mp4, *.webm, *.mkv', label: 'Videos', one: 'a video' },
+  { match: '*.csv, *.xlsx, *.xls, *.numbers', label: 'Spreadsheets', one: 'a spreadsheet' },
+  { match: '*.zip, *.dmg, *.pkg, *.gz, *.7z', label: 'Archives and installers', one: 'an archive' },
+];
 
 export type Trigger = ComputerTrigger | ScheduleTrigger | OnceTrigger | ManualTrigger | AfterTrigger | BelugaTrigger | GitHubTrigger | StripeTrigger | UptimeTrigger | SentryTrigger | WebhookTrigger | PlasticTrigger;
 
@@ -449,6 +457,8 @@ export interface Bot {
   readonly name: string;
   readonly species: Species;
   readonly tint: CreatureTint;
+  /** The one small thing it has on, for its job or because you like it (none said yet: it dresses once it has a job). */
+  readonly wears?: Wears;
 }
 
 /** A question a sentinel asked you in its chat, with what you can answer in one tap. */
@@ -1449,7 +1459,8 @@ function computerSentence(t: ComputerTrigger): string {
     case 'file-added': {
       const folder = t.folder?.trim().replace(/[\\/]+$/, '').split(/[\\/]/).at(-1);
       const kind = /^\*\.([a-z0-9]{1,8})$/i.exec(t.match?.trim() ?? '')?.[1];
-      return `When ${kind ? `a ${kind.toUpperCase()} file` : t.match?.trim() ? `a file like ${t.match.trim()}` : 'a file'} lands in ${folder || 'a folder'}`;
+      const known = FILE_KINDS.find((k) => k.match === t.match?.trim())?.one;
+      return `When ${known ? known : kind ? `a ${kind.toUpperCase()} file` : t.match?.trim() ? `a file like ${t.match.trim()}` : 'a file'} lands in ${folder || 'a folder'}`;
     }
     case 'app-opened':
       return `When ${app} opens`;

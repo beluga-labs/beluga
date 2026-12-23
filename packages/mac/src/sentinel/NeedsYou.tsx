@@ -1,7 +1,7 @@
 import { botOf } from '@beluga/core/sentinel/bot.js';
 import { Icon } from '../components/Icon.js';
 import { Answers } from './bot/BotMessage.js';
-import { Creature } from './bot/Creature.js';
+import { CreatureFace } from './bot/Creature.js';
 import { Button } from '../components/ui.js';
 import type { Need } from './sentinel-model.js';
 import type { SentinelActions } from './use-sentinel.js';
@@ -21,7 +21,7 @@ export function NeedsYou({ needs, a, most = Infinity, onAll }: { needs: readonly
       {shown.map((x) => (
         <div key={x.key} className={s.need} data-kind={x.kind} data-need={x.key}>
           <span className={s.needFace}>
-            <Creature bot={botOf(x.sentinel)} mood={x.kind === 'failing' || x.kind === 'trouble' ? 'sorry' : x.kind === 'draft' ? 'asleep' : 'asking'} size={30} still />
+            <CreatureFace bot={botOf(x.sentinel)} mood={x.kind === 'failing' || x.kind === 'trouble' ? 'sorry' : x.kind === 'draft' ? 'asleep' : 'asking'} size={28} />
           </span>
           <button type="button" className={s.needText} title={`${x.title}. ${x.detail}`} onClick={() => (x.kind === 'merge' ? a.openRun(x.run.id) : a.open(x.sentinel.id))}>
             <strong>{x.title}</strong>

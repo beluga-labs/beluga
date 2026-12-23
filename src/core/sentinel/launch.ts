@@ -42,6 +42,9 @@ import { isSecretPath } from '../shares.js';
 import { computerProbe } from './triggers/computer-probe.js';
 import { folderPath } from './triggers/computer.js';
 
+/** Somebody sits at this computer: Linux without a screen is a server. */
+const hasDesktop = process.platform !== 'linux' || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+
 /**
  * Start Sentinel for the daemon (the Mac app's Beluga): sentinels in ~/.beluga/sentinel.json,
  * their runs' folders in ~/.beluga/sentinel/runs. The demo's live in memory and start with four
@@ -78,6 +81,7 @@ export function launchSentinel(host: SentinelHost): () => void {
     github: host.demo ? demoGitHub() : github(session, store),
     chat: chat(session, store),
     folderRefusal,
+    desktop: hasDesktop,
     stopChat: (channel) => {
       if (busyChannels(store.getState().log).has(channel)) session.host.stopRun(channel);
       session.host.forgetContext(channel);
@@ -100,8 +104,8 @@ export function launchSentinel(host: SentinelHost): () => void {
   // The same sentinels on every computer of yours (BLG-1499): never the demo's.
   const stopSync = host.demo ? () => undefined : keepInStep(session, sentinels);
   const stopSeed = host.demo && !sentinels.list().length ? seedDemoSentinel(store, sentinels, (ms) => (back = ms)) : () => undefined;
-  // The boards' tiles for the Mac's desktop widgets (BLG-309): never the demo's.
-  const stopWidgets = !host.demo && process.platform === 'darwin' ? keepWidgetSnapshot(store, path.join(belugaHome(), 'widgets'), (id) => store.getState().projects.find((p) => p.id === id)?.root) : () => undefined;
+  // The boards' tiles for the desktop: macOS's widgets (BLG-309) and the tiles that lie there. Never the demo's.
+  const stopWidgets = !host.demo && hasDesktop ? keepWidgetSnapshot(store, path.join(belugaHome(), 'widgets'), (id) => store.getState().projects.find((p) => p.id === id)?.root) : () => undefined;
   return () => {
     stopSync();
     stopWidgets();

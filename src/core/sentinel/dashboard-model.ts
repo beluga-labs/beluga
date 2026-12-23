@@ -75,6 +75,8 @@ export interface Tile {
   readonly compare?: Compare;
   /** A table's columns as it shows them (BLG-347): in this order first, renamed or hidden; the rest after, as they come. */
   readonly columns?: readonly TileColumn[];
+  /** It lies on this computer's desktop too, in a small window of its own (packages/mac/src-tauri/src/desk_tiles.rs). */
+  readonly desktop?: true;
 }
 
 /** A table tile's own say over a column: its heading, or hidden from the grid (a row still shows it when opened). */

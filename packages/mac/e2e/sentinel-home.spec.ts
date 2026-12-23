@@ -1,11 +1,11 @@
 import path from 'node:path';
 import { expect, test, type Page } from './fixtures.js';
+import { inPod } from './helpers.js';
 
 /**
- * Sentinel as one page (BLG-300): what needs you, the board at a glance, every sentinel as a row
- * that leads with what it found; the project dropdown and Find; the Sentinel chat as a panel beside
- * the page (Ask Claude); a tile resized by its corner; and, with every sentinel gone, the first
- * visit's composer, how it works and its starting points. Screenshots in light and dark go to
+ * Sentinel's page: the pod and the dashboards; the project dropdown and Find; the Sentinel chat as a
+ * panel beside the page (Ask Your Agent); a tile resized by its corner and moved; and, with every
+ * sentinel gone, the first meeting. Screenshots in light and dark go to
  * .beluga/scratch/home-*.png.
  */
 
@@ -66,7 +66,8 @@ test('Sentinel opens on the dashboard you looked at last, with what needs you ab
   await expect(dashboard.getByRole('button', { name: 'Dashboard: Revenue' })).toBeVisible();
   // A mark beside its name opens the sentinel that fills it; the sidebar's All Sentinels, the list.
   await dashboard.getByRole('group', { name: 'Filled by' }).getByRole('button', { name: /^Stripe revenue/ }).click();
-  await expect(main(page).getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Stripe revenue');
+  await expect(main(page).getByRole('textbox', { name: 'Name', exact: true })).not.toHaveValue('');
+  await expect(main(page).getByRole('textbox', { name: 'What it does' })).toHaveValue('Stripe revenue');
   await sidebar(page).locator('[data-all-sentinels]').click();
   await expect(main(page).getByRole('region', { name: 'Watching' })).toBeVisible();
   // The day's strip: a mark opens its run.
@@ -74,17 +75,15 @@ test('Sentinel opens on the dashboard you looked at last, with what needs you ab
   await expect(main(page).locator('[data-run-page]')).toBeVisible();
 });
 
-test('two views: Sentinels has what needs you and every sentinel; Dashboards has only tiles', async ({ page }) => {
+test('two views: Sentinels has every one, who waits for you first; Dashboards has only tiles', async ({ page }) => {
   await openSentinel(page);
-  const needs = main(page).getByRole('region', { name: 'Needs you' });
-  await expect(needs.locator('[data-kind="merge"]')).toContainText('Fix what broke');
-  await expect(needs.locator('[data-kind="merge"]').getByRole('button', { name: 'Merge', exact: true })).toBeVisible();
-  await expect(needs.locator('[data-kind="failing"]')).toContainText('Nightly tests');
+  const needs = main(page).getByRole('list', { name: 'Needs you' });
+  await expect(needs.locator('[data-need="merge"]').getByRole('button', { name: 'Merge', exact: true })).toBeVisible();
+  await expect(needs.locator('[data-need="failing"]')).toHaveCount(1);
   const watching = main(page).getByRole('region', { name: 'Watching' });
   await expect(watching.locator('[data-sentinel]')).toHaveCount(11);
   await expect(main(page).locator('[data-tile]')).toHaveCount(0);
-  // The row leads with what it found.
-  await expect(watching.getByRole('row', { name: /^Stripe revenue/ })).toContainText('$3,412');
+  await expect(inPod(page, 'Stripe revenue')).toContainText('$3,412');
   await shoot(page, 'page');
   await show(page, 'Dashboards');
   const dashboard = main(page).getByRole('region', { name: 'Dashboard' });
@@ -213,22 +212,6 @@ test('a new chat shows what your agent builds: dashboards, watchers and pipeline
   await expect(starts).toHaveCount(0);
 });
 
-test('asking about one sentinel opens the chat beside its page, naming it', async ({ page }) => {
-  await openSentinel(page);
-  await main(page).getByRole('row', { name: /^Morning brief/ }).click();
-  await main(page).getByRole('textbox', { name: 'Ask your agent about this sentinel' }).fill('Make it weekly on Mondays');
-  await main(page).getByRole('textbox', { name: 'Ask your agent about this sentinel' }).press('Enter');
-  const panel = main(page).getByRole('complementary', { name: 'Ask Sentinel' });
-  await expect(panel).toContainText('Make it weekly on Mondays');
-  await expect(panel).toContainText('Morning brief');
-  // The sentinel's page stays beside it.
-  await expect(main(page).getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Morning brief');
-  await shoot(page, 'page-ask');
-  await panel.getByRole('button', { name: 'Close' }).click();
-  await expect(panel).toHaveCount(0);
-  await expect(main(page).getByRole('complementary', { name: 'Properties' })).toBeVisible();
-});
-
 test('a tile is resized by dragging its corner', async ({ page }) => {
   await openSentinel(page);
   await show(page, 'Dashboards');
@@ -236,7 +219,7 @@ test('a tile is resized by dragging its corner', async ({ page }) => {
   const tile = glance.locator('[data-tile][data-kind="number"]').first();
   await expect(tile).toHaveAttribute('data-w', '1');
   await tile.hover();
-  const corner = tile.locator('[data-resize]');
+  const corner = tile.getByRole('separator');
   const box = (await corner.boundingBox())!;
   const tileBox = (await tile.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -250,7 +233,7 @@ test('a tile is resized by dragging its corner', async ({ page }) => {
   await expect(tile).toHaveAttribute('data-w', '2');
   // Bigger still, a number shows how it got here.
   await tile.hover();
-  const again = (await tile.locator('[data-resize]').boundingBox())!;
+  const again = (await tile.getByRole('separator').boundingBox())!;
   await page.mouse.move(again.x + again.width / 2, again.y + again.height / 2);
   await page.mouse.down();
   await page.mouse.move(again.x + tileBox.width * 1.2, again.y + 4, { steps: 6 });
@@ -281,6 +264,7 @@ test('a tile is moved by dragging it; Escape puts it back', async ({ page }) => 
   const spot = (id: string) => tile(id).evaluate((el) => `${getComputedStyle(el).gridColumnStart}:${getComputedStyle(el).gridRowStart}`);
   const from = await spot(first);
   const there = await spot(second);
+  await tile(first).scrollIntoViewIfNeeded();
   const a = (await tile(first).boundingBox())!;
   const b = (await tile(second).boundingBox())!;
   // Held where it grabbed it, its corner over the second's corner. Escape: nothing moves.
@@ -305,20 +289,11 @@ test('a tile is moved by dragging it; Escape puts it back', async ({ page }) => 
   await expect.poll(() => spot(first)).toBe(there);
 });
 
-test('the latest reports, only where there is more to read than the row says; tiles say where they come from', async ({ page }) => {
+test('tiles show who fills them, and carry their project’s colour', async ({ page }) => {
   await openSentinel(page);
-  const feed = main(page).getByRole('feed', { name: 'Latest reports' });
-  await expect(feed.locator('article').filter({ hasText: 'Morning brief' })).toContainText('3 commits landed');
-  await expect(feed.locator('article').filter({ hasText: 'YouTube subscribers' })).toHaveCount(0);
-  // Picking a project shows its messages only.
-  await main(page).getByRole('button', { name: /^Project: All projects/ }).click();
-  await page.getByRole('menu', { name: 'Project' }).getByText('landing').click();
-  await expect(feed.locator('article').filter({ hasText: 'Morning brief' })).toHaveCount(0);
-  await shoot(page, 'came-back');
-  // A dashboard that mixes projects marks each tile with its project.
   await show(page, 'Dashboards');
   const glance = main(page).getByRole('region', { name: 'Dashboard' });
-  await expect(glance.locator('[data-tile][data-kind="number"]').first().getByLabel(/^From /)).toBeVisible();
+  await expect(glance.locator('[data-tile][data-kind="number"]').first().getByRole('button', { name: /^Filled by / })).toBeVisible();
   // Each tile carries its project's colour; Tint in its ⋯ changes it for the project's tiles.
   const revenue = glance.locator('[data-tile][data-kind="number"]').filter({ hasText: 'Revenue' }).first();
   await expect(revenue).toHaveAttribute('data-tinted', '');
@@ -339,57 +314,32 @@ test('the latest reports, only where there is more to read than the row says; ti
   await shoot(page, 'tinted');
 });
 
-test('with nothing set up: what it can do as scenes, the box, ideas, and every recipe a tap away', async ({ page }) => {
+test('nobody yet: say what you want and the first one takes it; ideas, and every recipe a tap away', async ({ page }) => {
   await openSentinel(page);
-  const rows = main(page).locator('[data-sentinel]');
-  // Delete every sentinel, one by one, from its row's menu.
-  for (let left = await rows.count(); left > 0; left = await rows.count()) {
-    await rows.first().click({ button: 'right' });
+  const all = main(page).locator('[data-sentinel]');
+  // Delete every sentinel, one by one, from its menu.
+  for (let left = await all.count(); left > 0; left = await all.count()) {
+    await all.first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete…' }).click();
     await page.getByRole('button', { name: 'Delete Sentinel' }).click();
-    await expect(rows).toHaveCount(left - 1, { timeout: 10_000 });
+    await expect(all).toHaveCount(left - 1, { timeout: 10_000 });
   }
   const first = main(page).getByTestId('sentinel-first');
-  await expect(first).toContainText('Let your agent keep an eye on things');
-  // Shown before it's explained: a few scenes, one line each, and the dots to go between them.
-  const show = first.getByRole('region', { name: 'What Sentinel can do' });
-  await expect(show.locator('[data-slide="sleep"]')).toContainText('Ready to merge');
-  await page.waitForTimeout(2200);
+  await expect(first).toContainText('Someone to keep an eye on things');
   await shoot(page, 'first');
-  const dots = show.getByRole('tab');
-  await expect(dots).toHaveCount(4);
-  // The night shift: down at 3 a.m., a task and a pull request ready by morning.
-  await expect(show.locator('[data-slide="sleep"]')).toContainText('Opened a task');
-  await dots.nth(2).click();
-  await expect(show.locator('[data-slide="fix"]')).toContainText('Ready to merge');
-  await page.waitForTimeout(1400);
-  await page.screenshot({ path: path.join(shots, 'home-first-fix.png') });
-  await show.press('ArrowRight');
-  await expect(show.locator('[data-slide="review"]')).toBeVisible();
-  // Set This Up hands the scene's words to your agent: with nothing set up yet, the conversation
-  // takes the middle of the page, and no panel opens beside it (BLG-590).
-  await show.getByRole('button', { name: 'Set This Up' }).click();
-  const chat = main(page).getByTestId('sentinel-first-chat');
-  await expect(chat).toContainText('When a pull request opens');
-  await expect(main(page).getByRole('complementary', { name: 'Ask Sentinel' })).toHaveCount(0);
-  await expect(first).toHaveCount(0);
-  await chat.getByRole('button', { name: 'Close' }).click();
-  // The ideas: the first has your agent look at your projects and suggest.
-  await expect(first.getByRole('list', { name: 'Ideas' }).getByRole('listitem').first()).toHaveText('Suggest Some for Me');
-  // The box asks your agent, and the conversation goes on in the middle.
-  await first.getByRole('textbox', { name: 'What should Beluga keep an eye on?' }).fill('Every morning, tell me what changed in bob-api');
-  await first.getByRole('button', { name: 'Ask Your Agent' }).click();
-  await expect(chat.locator('[data-sentinel-chat]')).toBeVisible();
-  await expect(chat).toContainText('Every morning, tell me what changed in bob-api');
-  await expect(chat.getByRole('button', { name: /^Chat: / })).toBeVisible();
-  await expect(main(page).getByRole('complementary', { name: 'Ask Sentinel' })).toHaveCount(0);
-  await shoot(page, 'first-chat');
-  // Closed, the first visit is back, with the way back to the conversation.
-  await chat.getByRole('button', { name: 'Close' }).click();
-  await first.getByRole('button', { name: 'Back to your conversation' }).click();
-  await expect(chat).toContainText('Every morning, tell me what changed in bob-api');
-  await chat.getByRole('button', { name: 'Close' }).click();
   // Every recipe is one tap away.
   await first.getByRole('button', { name: 'Every recipe' }).click();
   await expect(page.getByRole('dialog', { name: 'New Sentinel' }).locator('[data-recipe="morning-brief"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Suggest some for me: your agent looks first, in the middle of the page, with the way back to it.
+  await first.getByRole('button', { name: 'Suggest some for me' }).click();
+  const chat = main(page).getByTestId('sentinel-first-chat');
+  await expect(chat).toContainText('suggest three helpers');
+  await chat.getByRole('button', { name: 'Close' }).click();
+  await expect(first.getByRole('button', { name: 'Back to your conversation' })).toBeVisible();
+  // A first job: it is made, and answers in its own chat.
+  await first.getByRole('button', { name: 'A morning brief' }).click();
+  await first.getByRole('button', { name: 'Make It' }).click();
+  await expect(main(page).getByText(/^Got it\./)).toBeVisible({ timeout: 30_000 });
+  await expect(main(page).getByTestId('sentinel-asleep')).toBeVisible();
 });

@@ -4,7 +4,8 @@ import type { Store } from '../store.js';
 import { readProjectIcon } from '../project-icons.js';
 import { type Dashboard, type Tile, metricOf, tileCompare, tileMetrics, tileOutput, tileStateIn, tileTitle, TILE_STATE_WORDS } from './dashboard-model.js';
 import { formatMetric, metricWords } from './metrics.js';
-import type { SentinelState } from './model.js';
+import { botOf } from './bot.js';
+import type { Bot, SentinelState } from './model.js';
 
 /**
  * Board tiles as macOS widgets (BLG-309), and the phone's Home-screen widgets (BLG-361: the same
@@ -47,6 +48,10 @@ export interface WidgetTile {
   readonly icon?: string;
   /** Its tint (the hue its project's letter tile has), as #rrggbb. */
   readonly tint?: string;
+  /** Who fills it: its sentinel's name and look. */
+  readonly bot?: Bot;
+  /** It lies on this computer's desktop (packages/mac/src-tauri/src/desk_tiles.rs opens and closes its window). */
+  readonly desktop?: true;
   /** Opens the board on that tile. */
   readonly url: string;
   /** When what it shows came (ms). */
@@ -124,6 +129,8 @@ function widgetTile(s: SentinelState, d: Dashboard, t: Tile, projectOf: (project
     title: tileTitle(s, t),
     tone: 'none' as const,
     ...(state !== 'ok' ? { note: TILE_STATE_WORDS[state] } : {}),
+    ...(item ? { bot: botOf(item) } : {}),
+    ...(t.desktop ? { desktop: true as const } : {}),
     ...(p ? { project: p.name, tint: tintOf(p.name), ...(p.icon ? { icon: p.icon } : {}) } : {}),
     url: `beluga://board/${encodeURIComponent(d.id)}?tile=${encodeURIComponent(t.id)}`,
   };

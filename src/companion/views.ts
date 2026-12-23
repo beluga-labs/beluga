@@ -1,3 +1,4 @@
+import { botChannel, botOf, isNewborn, moodOf, sentinelOfBotChannel } from '../core/sentinel/bot.js';
 import { chatProjectsOf, chatWorktreesOf, ownerChatOf } from '../ui/workspace-models.js';
 import { phoneFactories } from './factory-views.js';
 import path from 'node:path';
@@ -77,6 +78,7 @@ import {
   type PlanView,
   type SentinelPageView,
   type SentinelRunView,
+  type BotView,
   type SentinelSummary,
   type SentinelsView,
   type DashboardTileView,
@@ -562,7 +564,8 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     const prose = who === 'claude' ? pictures(proseOf(item.text)) : proseOf(withStartersNamed(item.text));
     const edit = who === 'you' && !steer && !item.via && !item.fromApp ? editOf(state, item.channel, item.text, prose) : undefined;
     const reactions = reactableChannel(item.channel) ? chipsView(state, chatReactions(item), me) : undefined;
-    return { id: item.id, who, name: clip(who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}) };
+    const bot = item.bot ? sentinelOfBotChannel(state.sentinel.items, item.channel) : undefined;
+    return { id: item.id, who, name: clip(bot ? botOf(bot).name : who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}) };
   }
   if (item.type === 'system') {
     // Earlier lines of a shared workspace's conversation ("bob: …") read as that person's turn.
@@ -942,7 +945,10 @@ export function convTurns(state: DomainState, ctx: ViewContext, named: string, o
 function sentinelChatConversation(state: DomainState, channel: string): Conversation | undefined {
   if (!isSentinelChat(channel) || !state.sentinel.enabled) return undefined;
   const chats = state.sentinel.chats?.chats ?? [];
-  if (chats.length && !chats.some((c) => c.channel === channel)) return undefined;
+  // A sentinel's own is there before anyone wrote in it.
+  if (chats.length && !chats.some((c) => c.channel === channel) && !sentinelOfBotChannel(state.sentinel.items, channel)) return undefined;
+  const own = sentinelOfBotChannel(state.sentinel.items, channel);
+  if (own) return { channel, title: botOf(own).name, project: own.name, mine: true };
   const title = sentinelChatTitle(channel, state.log, 60);
   return { channel, title: title === 'New chat' ? 'Sentinel chat' : `Sentinel · ${title}`, project: 'Sentinel', mine: true };
 }
@@ -989,7 +995,22 @@ export function convView(state: DomainState, ctx: ViewContext, topic: Topic): Co
     ...(reactableChannel(channel) ? { quick: quickRow(state) } : {}),
     ...schedulesOf(state, channel),
     ...autopilotOf(state, channel),
+    ...botChatOf(state, channel),
   };
+}
+
+/** A sentinel's own conversation: whose, for its face and name on top, and Turn On while it sleeps. */
+function botChatOf(state: DomainState, channel: string): Pick<ConvView, 'bot'> {
+  const sn = isSentinelChat(channel) ? sentinelOfBotChannel(state.sentinel.items, channel) : undefined;
+  const topic = sn && sentinelTopic(sn.id);
+  if (!sn || !topic) return {};
+  return { bot: { id: clip(sn.id, 200), topic, job: clip(sn.name, 100), sentence: clip(isNewborn(sn) ? 'No job yet' : scheduleSentence(sn.trigger, (id) => sentinelById(state.sentinel, id)?.name), 300), who: botView(state, sn), asleep: sn.paused && !isNewborn(sn) } };
+}
+
+/** Who a sentinel is, and how it is now. */
+function botView(state: DomainState, sn: Sentinel): BotView {
+  const me = botOf(sn);
+  return { name: clip(me.name, 40), species: me.species, tint: me.tint, ...(me.wears && me.wears !== 'nothing' ? { wears: me.wears } : {}), mood: moodOf(state.sentinel, sn, Date.now(), itemsOf(state, botChannel(sn.id)).some((l) => l.type === 'agent' && isRunning(l.status))) };
 }
 
 /** Full Autopilot here (BLG-981): on in this chat, or through the plan it works for (named; a plan's own conversation is the plan's switch). */
@@ -1466,6 +1487,22 @@ function sentinelSummary(state: DomainState, s: SentinelState, sn: Sentinel): Se
     ...(last ? { last: { state: last.state, headline: firstLine(last.headline, 300), at: Math.round(last.endedAt ?? last.startedAt) } } : {}),
     ...(next !== undefined && !sn.paused ? { nextAt: Math.round(next) } : {}),
     live: s.runs.some((r) => r.sentinelId === sn.id && isLive(r.state)),
+    bot: botView(state, sn),
+    // A teammate's you only follow has no conversation of yours.
+    ...(sn.from?.edit === false ? {} : lastSaid(state, sn)),
+  };
+}
+
+/** A sentinel's own conversation, and the last thing said in it. */
+function lastSaid(state: DomainState, sn: Sentinel): Pick<SentinelSummary, 'chat' | 'said' | 'unread'> {
+  const channel = botChannel(sn.id);
+  const chat = convTopic(channel);
+  const last = [...itemsOf(state, channel)].reverse().find((l) => (l.type === 'chat' || l.type === 'agent') && Boolean(l.text.trim()));
+  const unread = state.unread[channel];
+  return {
+    ...(chat ? { chat } : {}),
+    ...(last && 'text' in last ? { said: { text: clip(plainLine(stripCode(last.text ?? '').text, 300), 300), at: Math.round(last.ts), you: last.type === 'chat' && !last.byAgent } } : {}),
+    ...(unread ? { unread } : {}),
   };
 }
 

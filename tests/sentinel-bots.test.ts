@@ -4,6 +4,10 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { botChannel, botChatId, botOf, forgottenRuns, moodOf, withBots } from '../src/core/sentinel/bot.js';
 import type { RunSummary, Sentinel } from '../src/core/sentinel/model.js';
+import { Dashboards } from '../src/core/sentinel/dashboards.js';
+import { SavedBotSchema } from '../src/core/sentinel/schema.js';
+import { lookOf } from '../src/shared/creature.js';
+import { heard, namedProject } from '../packages/mac/src/sentinel/bot/heard.js';
 import { type FolderEntry, batteryStep, folderStep, nameMatches } from '../src/core/sentinel/triggers/computer.js';
 import { appsIn, powerIn } from '../src/core/sentinel/triggers/computer-probe.js';
 import { brief, setup, until } from './sentinel-fakes.js';
@@ -150,6 +154,8 @@ describe('listening to this computer', () => {
     const back = folderStep(t, undefined, { at: 21 }, [file('new.pdf', 4, 21), file('missed.pdf', 3, 30)]);
     expect([...back.seen.growing.keys()]).toEqual(['missed.pdf']);
     expect(nameMatches('a+b(1).PDF', 'a+b*.pdf')).toBe(true);
+    // Several patterns: any of them.
+    expect(['shot.PNG', 'photo.heic', 'notes.txt'].map((n) => nameMatches(n, '*.png, *.heic'))).toEqual([true, true, false]);
   });
 
   it('the battery is low once, until it was charged', () => {
@@ -173,5 +179,49 @@ describe('listening to this computer', () => {
     const watch = { name: 'Files', trigger: { kind: 'computer', what: 'file-added', folder: '~/.ssh' }, steps: [] } as const;
     expect(() => setup({ folderRefusal: () => 'private' }).sentinels.create(watch)).toThrow('private');
     expect(() => setup({ unlocked: () => false }).sentinels.create(watch)).toThrow('only from that computer');
+  });
+});
+
+describe('how it looks', () => {
+  it('puts on what suits its first job, and what you chose stays', () => {
+    const s = setup();
+    const { steps, ...rest } = brief;
+    const made = s.sentinels.create({ ...rest, name: 'New sentinel', steps: [] });
+    expect(made.bot!.wears).toBeUndefined();
+    expect(s.sentinels.update(made.id, { name: 'Fix the failing tests', steps }).bot).toEqual({ ...made.bot, wears: 'hardhat' });
+    // Later jobs change nothing on it; you do.
+    expect(s.sentinels.update(made.id, { name: 'Morning brief' }).bot!.wears).toBe('hardhat');
+    expect(s.sentinels.update(made.id, { bot: { wears: 'nothing' } }).bot).toEqual({ ...made.bot, wears: 'nothing' });
+  });
+
+  it('a look from a newer Beluga is drawn plainer, never a stranger: the name stays', () => {
+    expect(SavedBotSchema.parse({ name: 'Kona', species: 'kraken', tint: 'neon', wears: 'monocle' })).toEqual({ name: 'Kona', species: 'beluga', tint: 'sage', wears: 'nothing' });
+    expect(lookOf({ species: 'orca', tint: 'neon' })).toEqual({ species: 'orca', tint: 'coal', wears: 'nothing' });
+  });
+});
+
+describe('what it hears in your words', () => {
+  it('gives back the part that says when, as you said it', () => {
+    expect(heard('Every weekday at 8, tell me what changed')).toEqual({ by: 'time', words: 'Every weekday at 8' });
+    expect(heard('every Friday at 16:00: sum up the week')).toEqual({ by: 'time', words: 'Every Friday at 16:00' });
+    expect(heard('When a PDF lands in Downloads, tell me what it is')).toEqual({ by: 'event', words: 'When a PDF lands in Downloads' });
+    expect(heard('Tell me the moment my site stops answering')).toEqual({ by: 'event', words: 'The moment my site stops answering' });
+    expect(heard('watch my inbox')).toBeUndefined();
+    const projects = [{ name: 'api' }, { name: 'bob-api' }];
+    expect(namedProject('sum up the week in bob-api.', projects)).toEqual({ name: 'bob-api' });
+    expect(namedProject('rapid checks', projects)).toBeUndefined();
+  });
+});
+
+describe('a tile on the desktop', () => {
+  it('is put there and taken off by its dashboard, and never goes along to another computer', () => {
+    const d = new Dashboards(null, () => 0, () => undefined);
+    const board = d.create('Overview');
+    const { tile } = d.addTile(board.id, { kind: 'number', metric: { sentinelId: 'sn_1', metric: 'views' }, desktop: true });
+    expect(tile.desktop).toBe(true);
+    expect(d.updateTile(board.id, tile.id, { desktop: false }).tiles[0]).not.toHaveProperty('desktop');
+    d.updateTile(board.id, tile.id, { desktop: true });
+    d.putTiles('There', 'previous', d.need(board.id).tiles);
+    expect(d.need('There').tiles[0]).not.toHaveProperty('desktop');
   });
 });

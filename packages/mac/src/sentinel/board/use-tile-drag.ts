@@ -41,8 +41,8 @@ export interface DragHost {
   readonly onDrop: (id: string, r: DOMRect, to: Spot | undefined) => void;
 }
 
-/** What is pressed, not picked up: a button, a field, a link, a menu, the handles. */
-const PRESSED = 'button, input, textarea, a, [role="menu"], [data-resize]';
+/** What is pressed, not picked up: a button (but the face in its corner: that is where a hand lands), a field, a link, a menu, the handles. */
+const PRESSED = 'button:not([data-grab]), input, textarea, a, [role="menu"], [data-resize]';
 
 const scrollerOf = (el: HTMLElement): HTMLElement | undefined => {
   for (let p = el.parentElement; p; p = p.parentElement) if (/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p;

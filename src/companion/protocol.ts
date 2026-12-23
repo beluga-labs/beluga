@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 83 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 84 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -212,8 +212,12 @@ export const COMPANION_PROTO = { major: 1, minor: 83 } as const;
  * 1.83: a link to a friend's chat offers to knock (`chats.resolve`'s `knock`, `chats.knock`, `chats.cancelKnock`), and a
  * friend at your chat's door is a Needs You item (`chats.answerKnock`). An older Mac offers none; an older phone says
  * whose computer the chat is on, and shows the item as a plain card.
+ * 1.84 (BLG-1798): sentinels as bots (docs/sentinel-bots.md): `SentinelSummary.bot`, `said` and `chat` (its own
+ * conversation, a `conv:sentinel-chat:<id>`), `ConvView.bot`, and what one asked you as a `decision` whose buttons
+ * answer it (`sentinel.answer`). An older Mac sends none (the phone shows its icon and opens its page); an older phone
+ * shows the sentinel by its job, and the question as any decision.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
@@ -907,6 +911,20 @@ export const ThreadFamilyView = z.object({
 });
 export type ThreadFamilyView = z.infer<typeof ThreadFamilyView>;
 
+/**
+ * 1.84: who a sentinel is: what you call it, its animal and colour (src/shared/creature.ts; one a phone doesn't know is
+ * drawn as a beluga), and how it is now.
+ */
+export const BotView = z.object({
+  name: z.string().max(40),
+  species: z.string().max(20),
+  tint: z.string().max(20),
+  /** The one small thing it has on ("beanie"); none, or one a phone doesn't know: nothing. */
+  wears: z.string().max(20).optional(),
+  mood: z.union([z.enum(['idle', 'working', 'asking', 'happy', 'sorry', 'asleep']), z.string().max(20)]),
+});
+export type BotView = z.infer<typeof BotView>;
+
 export const ConvView = z.object({
   topic: Topic,
   title: z.string().max(300),
@@ -922,6 +940,8 @@ export const ConvView = z.object({
   /** You may write here (it's yours, or shared with you to work in). */
   canSend: z.boolean(),
   working: z.boolean(),
+  /** 1.84: it is a sentinel's own conversation: whose, its page, and while it sleeps that it can be turned on (`sentinel.pause`). */
+  bot: z.object({ id, topic: Topic, job: z.string().max(100), sentence: z.string().max(300), who: BotView, asleep: z.boolean() }).optional(),
   /** 1.47: its parent and child threads. Unset: it has neither, or threads are off. */
   threadFamily: ThreadFamilyView.optional(),
   /** 1.3: its project's id and icon, everything its worktree made (scratch files, reports, its Claude's and sub-agents' outputs, newest first), and what of yours waits its turn. */
@@ -1188,6 +1208,11 @@ export const SentinelSummary = z.object({
   /** 1.83: a teammate's you follow, by their name: to read, and to run or pause only when they unlocked it (`unlocked`). */
   sharedBy: z.string().max(200).optional(),
   unlocked: z.boolean().optional(),
+  /** 1.84: who it is, its own conversation, and the last thing said there (`you`: by you) with how much of it is new. */
+  bot: BotView.optional(),
+  chat: Topic.optional(),
+  said: z.object({ text: z.string().max(300), at: ts, you: z.boolean() }).optional(),
+  unread: z.number().int().min(0).optional(),
 });
 export type SentinelSummary = z.infer<typeof SentinelSummary>;
 

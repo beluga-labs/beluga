@@ -5,6 +5,7 @@ import {
   type AfterTrigger,
   type BelugaTrigger,
   type GitHubTrigger,
+  type ComputerEvent,
   type SentryTrigger,
   type StripeTrigger,
   type UptimeTrigger,
@@ -49,7 +50,7 @@ import type { IconName } from '../components/Icon.js';
 import { dateLocale } from '../i18n/index.js';
 import { ago } from '../tasks/tasks-model.js';
 import { ASSISTANT_TITLE } from '../../../../src/shared/assistant.js';
-import { computerTitle, computerWord } from '../lib/os-words.js';
+import { computerTitle, computerWord, thisComputer } from '../lib/os-words.js';
 import { isoLocal, nextWholeHour } from '../chat/schedule-model.js';
 
 /**
@@ -178,7 +179,7 @@ export function filterSentinels(items: readonly Sentinel[], opts: { readonly sco
     if (opts.show === 'watching' && s.paused) return false;
     if (opts.show === 'paused' && !s.paused) return false;
     if (!q) return true;
-    const words = [s.name, scheduleSentence(s.trigger), ...s.steps.map((st) => `${st.name} ${STEP_INFO[st.kind].label}`)].join(' ').toLowerCase();
+    const words = [botOf(s).name, s.name, scheduleSentence(s.trigger), ...s.steps.map((st) => `${st.name} ${STEP_INFO[st.kind].label}`)].join(' ').toLowerCase();
     return words.includes(q);
   });
 }
@@ -481,6 +482,17 @@ export const SENTRY_CARDS: ReadonlyArray<EventCard<SentryTrigger['what']>> = [
   { value: 'spike', label: 'A spike', line: 'Escalating, or 5× the hour before', icon: 'chartLine' },
 ];
 
+export const COMPUTER_CARDS: ReadonlyArray<EventCard<ComputerEvent>> = [
+  { value: 'file-added', label: 'A file lands', line: 'In a folder you pick', icon: 'folder' },
+  { value: 'app-opened', label: 'An app opens', line: 'Like Figma, or Xcode', icon: 'play' },
+  { value: 'app-quit', label: 'An app quits', line: 'You closed it, or it crashed', icon: 'stop' },
+  { value: 'wakes', label: 'It wakes up', line: 'After it was asleep', icon: 'eye' },
+  { value: 'battery-low', label: 'The battery is low', line: 'And the charger is out', icon: 'bolt' },
+  { value: 'plugged-in', label: 'The charger goes in', line: 'Time for the heavy work', icon: 'power' },
+  { value: 'unplugged', label: 'The charger comes out', line: 'You’re on the move', icon: 'x' },
+  { value: 'disk-low', label: 'The disk is nearly full', line: 'Less free than you say', icon: 'alert' },
+];
+
 /** The cards each event kind shows (uptime and webhook have fields, not choices). */
 export function eventCards(kind: TriggerKind): ReadonlyArray<EventCard> | undefined {
   switch (kind) {
@@ -492,6 +504,8 @@ export function eventCards(kind: TriggerKind): ReadonlyArray<EventCard> | undefi
       return STRIPE_CARDS;
     case 'sentry':
       return SENTRY_CARDS;
+    case 'computer':
+      return COMPUTER_CARDS;
     default:
       return undefined;
   }
@@ -539,13 +553,21 @@ export function eventSentence(t: Trigger, where: { readonly project?: string; re
         ? `Beluga reads ${t.org}/${t.project}’s unresolved issues every 2 minutes with $SENTRY_TOKEN. ${t.what === 'spike' ? 'An issue Sentry calls escalating, or with 5 times the events of the hour before (10 at least), starts a run once.' : t.what === 'regression' ? 'An issue that came back after it was resolved starts a run once.' : 'An issue first seen after it was turned on starts a run.'}`
         : 'Say which Sentry organization and project, as in the address of its issues page (sentry.io/organizations/<org>/projects/<project>).';
     case 'webhook':
-      return t.signature === 'github'
-        ? 'Point GitHub’s webhook at this URL with Copy Secret’s secret as its Secret; it’s live while this sentinel is on. Each post starts a run with what was posted.'
-        : t.signature === 'stripe'
-          ? 'Point a Stripe webhook endpoint at this URL and keep its signing secret (whsec_…) in Settings › Environment as STRIPE_WEBHOOK_SECRET; it’s live while this sentinel is on.'
-          : 'Point GitHub’s webhook (or anything that posts) at this URL; it’s live while this sentinel is on. Each post starts a run with what was posted.';
+      return 'Each post starts a run with what was posted, while this sentinel is on.';
     case 'plastic':
       return `Beluga asks Plastic about ${t.branch?.trim() || where.branch || 'the project’s branch'} ${every(t.minutes ?? 2)} with cm. Each new changeset starts a run with its number, who checked it in and its comment. What was there before it was on never fires.`;
+    case 'computer':
+      return t.what === 'file-added'
+        ? `It looks in the folder every 10 seconds. Each file that has finished arriving starts a run with its name and where it is; what is there already never does. It only reads the folder.`
+        : t.what === 'app-opened' || t.what === 'app-quit'
+          ? 'It looks at which apps are open every 5 seconds. It never sees what is in them.'
+          : t.what === 'wakes'
+            ? `Once each time ${thisComputer()} wakes.`
+            : t.what === 'disk-low'
+              ? 'It looks every 10 minutes, and says it once until there is room again.'
+              : t.what === 'battery-low'
+                ? 'Once, until it has been charged again.'
+                : undefined;
     default:
       return undefined;
   }

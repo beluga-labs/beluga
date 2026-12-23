@@ -9,11 +9,10 @@ import { Icon } from '../../components/Icon.js';
 import { type ActionItem, ActionsDropdown } from '../../components/SpecMenu.js';
 import { IconButton, Tip } from '../../components/ui.js';
 import { useApi } from '../../lib/beluga.js';
-import { openSheet } from '../../lib/sheets.js';
-import { keyPlatform } from '../../lib/shortcuts-model.js';
+import { inApp } from '../../lib/boot.js';
 import { SHOW_TILE } from '../../lib/widget-links.js';
 import { ago } from '../../tasks/tasks-model.js';
-import { Creature } from '../bot/Creature.js';
+import { CreatureFace } from '../bot/Creature.js';
 import { FillChart, MetricChart, NumberTile, RowsTable, SeriesChart } from '../NumberParts.js';
 import { jsonFence, numberWords, outputTable, tileCaption, tileNote } from '../numbers-model.js';
 import { goToStep, stepOfTile } from '../step-parts.js';
@@ -107,27 +106,12 @@ export const TileCell = memo(function TileCell({ d, tile, state, source, movable
           ...(tile.kind === 'output' ? [{ label: 'Show as', icon: 'eye' as const, onSelect: noop, submenu: OUTPUT_SHOWS.map((k) => ({ label: SHOW_WORDS[k], checked: (tile.show ?? 'auto') === k, onSelect: () => update({ show: k }) })) }] : []),
           ...(tile.kind === 'text' ? [{ label: 'Shows', icon: 'eye' as const, onSelect: noop, submenu: [{ label: 'Its last headline', checked: tile.text !== 'report', onSelect: () => update({ text: 'headline' }) }, { label: 'Its last report', checked: tile.text === 'report', onSelect: () => update({ text: 'report' }) }] }] : []),
           ...(output?.runId ? [{ label: 'Open the Run', icon: 'arrowRight' as const, separate: true, onSelect: () => a.openRun(output.runId) }] : []),
-          ...(sentinelId && cap.state !== 'gone' ? [{ label: feeds ? `Open Its Step, “${feeds.name}”` : 'Open Its Sentinel', icon: 'sentinel' as const, ...(output?.runId ? {} : { separate: true }), onSelect: () => (feeds && goToStep(sentinelId, feeds.id), a.open(sentinelId)) }] : []),
+          ...(sentinelId && cap.state !== 'gone' ? [{ label: feeds ? `Open Its Step, “${feeds.name}”` : 'Open Its Sentinel', icon: 'sentinel' as const, ...(output?.runId ? {} : { separate: true }), onSelect: () => (feeds ? (goToStep(sentinelId, feeds.id), a.openDetails(sentinelId)) : a.open(sentinelId)) }] : []),
         ]),
-    // Desktop widgets are macOS's (WidgetKit): only a Mac offers them.
-    ...(tile.kind === 'divider' || keyPlatform() !== 'mac'
+    // In the app only: a page in a browser has no desktop to put it on.
+    ...(tile.kind === 'divider' || !inApp()
       ? []
-      : [
-          {
-            label: 'Add to Desktop…',
-            icon: 'laptop' as const,
-            hint: 'As a macOS widget that updates when its sentinel runs',
-            separate: true,
-            onSelect: () =>
-              openSheet({
-                kind: 'confirm',
-                title: `Put “${cap.title}” on your desktop`,
-                message: `Right-click your desktop and choose Edit Widgets, search for Beluga, and drag Board tile where you want it (small, medium or large). Then right-click the widget, choose Edit “Board tile”, and pick “${cap.title}” (${d.name}). It updates each time its sentinel runs, and clicking it opens this board. macOS doesn’t let an app place a widget itself.`,
-                confirm: 'Got It',
-                run: noop,
-              }),
-          },
-        ]),
+      : [{ label: board.desktop ? 'Take It Off the Desktop' : 'Put It on the Desktop', icon: 'laptop' as const, ...(board.desktop ? {} : { hint: 'A small window that lies there and stays up to date' }), separate: true, onSelect: () => update({ desktop: !board.desktop }) }]),
     ...(source?.id
       ? [
           {
@@ -273,8 +257,8 @@ function Filler({ sentinel, where, state }: { sentinel: Sentinel; where: string;
   const last = lastRunOf(state, sentinel.id);
   return (
     <Tip label={`${me.name} fills it: ${sentinel.name} · ${where}${last?.endedAt ? ` · ${ago(last.endedAt)}` : ''}`}>
-      <button type="button" className={n.filler} aria-label={`Filled by ${me.name}, ${sentinel.name}`} onClick={() => a.open(sentinel.id)}>
-        <Creature bot={me} mood={sentinel.paused ? 'asleep' : last?.state === 'failed' ? 'sorry' : 'idle'} size={24} still />
+      <button type="button" className={n.filler} data-grab="" aria-label={`Filled by ${me.name}, ${sentinel.name}`} onClick={() => a.open(sentinel.id)}>
+        <CreatureFace bot={me} mood={sentinel.paused ? 'asleep' : last?.state === 'failed' ? 'sorry' : 'idle'} size={20} />
       </button>
     </Tip>
   );

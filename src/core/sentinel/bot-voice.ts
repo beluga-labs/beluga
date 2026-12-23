@@ -21,6 +21,8 @@ export const CHOICES_MAX = 4;
 export const CHOICE_MAX = 60;
 
 const TILE_YES = 'Put It on My Dashboard';
+/** On the dashboard, and the first of them on the desktop, in a small window of its own. */
+const TILE_DESK = 'On My Desktop';
 const TILE_NO = 'Not Now';
 
 export interface BotVoiceDeps {
@@ -35,7 +37,9 @@ export interface BotVoiceDeps {
   /** Whether a dashboard shows something of it already. */
   readonly onDashboard: (sentinelId: string) => boolean;
   /** Its numbers on a dashboard → the dashboard's name. */
-  readonly addTiles: (sentinelId: string) => string;
+  readonly addTiles: (sentinelId: string, desktop?: boolean) => string;
+  /** There is a desktop here to put a tile on (not on a server). */
+  readonly desktop?: true;
   /** Your agent, asked in a conversation; `shown`: your words as the chat shows them. */
   readonly ask?: (prompt: string, channel: string, shown: string) => string | undefined;
   readonly notify: (e: NoticeEvent, s: Sentinel) => void;
@@ -119,7 +123,7 @@ export class BotVoice {
     if (ask.offer === 'tile') {
       this.deps.chats.setAsk(sentinelId, undefined);
       this.deps.store.dispatch({ type: 'chat', id: short('you'), from: this.deps.selfId(), text: choice, ts: this.deps.now(), byAgent: false, channel });
-      this.says(s, choice === TILE_YES ? `Done: it’s on ${this.deps.addTiles(sentinelId)}, and it changes each time I run.` : 'All right. Ask me any time.', { kind: 'note' });
+      this.says(s, choice === TILE_YES ? `Done: it’s on ${this.deps.addTiles(sentinelId)}, and it changes each time I run.` : choice === TILE_DESK ? `Done: it’s on your desktop, and on ${this.deps.addTiles(sentinelId, true)}. Drag it where you like.` : 'All right. Ask me any time.', { kind: 'note' });
       return;
     }
     if (!this.deps.ask) throw new Error('Answering needs the Beluga app with your agent on');
@@ -139,6 +143,6 @@ export class BotVoice {
     const labels = this.deps.metrics(s.id).map((m) => m.label);
     if (this.mute(s) || !labels.length || this.deps.onDashboard(s.id) || this.deps.chats.askOf(s.id) || !this.deps.chats.takeOffer(s.id)) return;
     const what = labels.length > 3 ? `${labels.slice(0, 3).join(', ')} and ${labels.length - 3} more` : list(labels);
-    this.asks(s, { text: `I keep ${what} now. Do you want to see ${labels.length === 1 ? 'it' : 'them'} on your dashboard?`, choices: [TILE_YES, TILE_NO], offer: 'tile' });
+    this.asks(s, { text: `I keep ${what} now. Where do you want to see ${labels.length === 1 ? 'it' : 'them'}?`, choices: [TILE_YES, ...(this.deps.desktop ? [TILE_DESK] : []), TILE_NO], offer: 'tile' });
   }
 }

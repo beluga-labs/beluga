@@ -1,3 +1,4 @@
+import { botOf } from '../core/sentinel/bot.js';
 import { isExternalRequester } from '../core/trust.js';
 import { isQuietPlan } from '../core/plans/owner.js';
 import { quietPlanChannels } from '../core/triage/facts.js';
@@ -664,7 +665,24 @@ function sharedPlanItems(state: DomainState): NeedsYou[] {
 function sentinelItems(state: DomainState): NeedsYou[] {
   const s = state.sentinel;
   if (!s.enabled) return [];
-  return s.runs.flatMap((r) => {
+  // What one asked you in its own chat (docs/sentinel-bots.md): each answer a button, none of them a swipe's.
+  const asked = (s.chats?.chats ?? []).flatMap(({ ask, channel, sentinelId }): NeedsYou[] => {
+    const sn = ask && sentinelId ? sentinelById(s, sentinelId) : undefined;
+    const topic = convTopic(channel);
+    if (!ask || !sn) return [];
+    return [
+      {
+        id: `sentinel-ask:${ask.id}`,
+        kind: 'decision',
+        title: clip(ask.text, 500),
+        from: clip(botOf(sn).name, 100),
+        ...(topic ? { topic } : {}),
+        askedAt: Math.round(ask.at),
+        actions: ask.choices.slice(0, 4).map((choice) => ({ label: clip(choice, 40), tone: 'plain' as const, method: 'sentinel.answer', args: [sn.id, ask.id, choice] })),
+      },
+    ];
+  });
+  const waiting = s.runs.flatMap((r) => {
     const sn = r.state === 'needs-you' ? sentinelById(s, r.sentinelId) : undefined;
     if (!sn) return [];
     const at = sn.steps.findIndex((st) => st.kind === 'merge');
@@ -687,6 +705,7 @@ function sentinelItems(state: DomainState): NeedsYou[] {
       },
     ];
   });
+  return [...waiting, ...asked];
 }
 
 /**

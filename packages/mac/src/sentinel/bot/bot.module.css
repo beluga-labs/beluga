@@ -196,6 +196,46 @@
   color: var(--text);
 }
 
+/* What a new one is going to do, before it is turned on. */
+.plan {
+  flex: none;
+  margin: 0 var(--composer-inset, 24px) 8px;
+  padding: 13px 10px 10px 16px;
+  border-radius: 16px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline-strong);
+  font-size: 13.5px;
+  animation: meet 0.36s var(--ease-out) both;
+}
+.planLines {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+}
+.planLines > div {
+  display: flex;
+  gap: 12px;
+}
+.planLines dt {
+  flex: none;
+  width: 62px;
+  color: var(--text-3);
+}
+.planLines dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+}
+.planFoot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 11px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
 /* ---------- before anything was said ---------- */
 
 .meet {
@@ -271,17 +311,27 @@
     transform: scale(0.96);
   }
 }
+.lookHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+/* Five across; what there is more of scrolls under the colours. */
 .lookSpecies {
   display: grid;
-  grid-template-columns: repeat(4, 66px);
+  grid-template-columns: repeat(5, 84px);
   gap: 4px;
+  max-height: 292px;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 .lookOne {
   display: grid;
   place-items: center;
-  height: 58px;
+  height: 70px;
   border: 0;
-  border-radius: 11px;
+  border-radius: 12px;
   background: none;
   outline: none;
   cursor: default;
@@ -289,8 +339,10 @@
 .lookOne:hover {
   background: var(--bg-hover);
 }
+/* Chosen: a ring, so the animal keeps its own ground. */
 .lookOne[aria-checked='true'] {
-  background: var(--bg-selected);
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 .lookTints {
   display: flex;

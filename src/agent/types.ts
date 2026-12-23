@@ -340,6 +340,8 @@ export interface ToolTile {
   readonly show?: 'auto' | 'markdown' | 'tree' | 'table' | 'text';
   readonly text?: 'headline' | 'report';
   readonly compare?: 'previous' | 'day' | 'week' | 'month';
+  /** On this computer's desktop too. */
+  readonly desktop?: boolean;
   /** A table's own columns: in order, renamed or hidden. */
   readonly columns?: ReadonlyArray<{ readonly key: string; readonly label?: string; readonly hidden?: boolean }>;
 }

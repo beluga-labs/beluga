@@ -13,7 +13,7 @@ import { toast, useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { copyText } from '../lib/copy.js';
 import { openSheet } from '../lib/sheets.js';
 import { PickMenu } from '../tasks/PickMenu.js';
-import { Creature } from './bot/Creature.js';
+import { CreatureFace } from './bot/Creature.js';
 import { BoardGrid } from './board/BoardGrid.js';
 import { tileSource } from './board/tile-source.js';
 import { draftsOf, refreshLine, tileWords } from './numbers-model.js';
@@ -252,7 +252,7 @@ function AskLine({ d }: { d: Dashboard }) {
       {ask ? <Attention channel={ask.channel} /> : null}
       {drafts.map((x) => (
         <div key={x.id} className={n.draft} data-testid="dashboard-draft" data-sentinel={x.id}>
-          <Creature bot={botOf(x)} mood="asleep" size={34} still />
+          <CreatureFace bot={botOf(x)} mood="asleep" size={30} />
           <span className={n.draftText}>
             <strong>{botOf(x).name}</strong> will fetch it (“{x.name}”). It’s asleep: nothing runs until you turn it on.
           </span>

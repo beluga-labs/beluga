@@ -234,8 +234,13 @@ export function useNative(client: SocketClient, ui: UiStore, actions: Actions, o
         onInvite(invite);
       };
       const b = await listen<string>('deep-link', (e) => open(e.payload));
-      if (alive) off = [a, b];
-      else [a, b].forEach((f) => f());
+      // A tile was taken off the desktop from its own window (src-tauri/src/desk_tiles.rs): its dashboard is told.
+      const c = await listen<string>('desk-tile-off', (e) => {
+        const [dashboard, tile] = e.payload.split('/');
+        if (dashboard && tile) void client.api.dashboard.updateTile(dashboard, tile, { desktop: false }).catch(() => undefined);
+      });
+      if (alive) off = [a, b, c];
+      else [a, b, c].forEach((f) => f());
       // A link that launched the app arrived before anyone was listening.
       const { invoke } = await import('@tauri-apps/api/core');
       if (alive) for (const url of await invoke<string[]>('take_pending_links')) open(url);

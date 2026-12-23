@@ -9,9 +9,8 @@ import { useApi, useApp } from '../lib/beluga.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { runChatOf, sentinelRunGroups } from '../layout/places-model.js';
 import { Row, Section } from '../layout/sidebar-parts.js';
-import { openSheet } from '../lib/sheets.js';
 import { botOf, isNewborn } from '@beluga/core/sentinel/bot.js';
-import { Creature } from './bot/Creature.js';
+import { CreatureFace } from './bot/Creature.js';
 import { DashGlyph } from './DashGlyph.js';
 import { ago } from '../tasks/tasks-model.js';
 import { type Need, brokenWords, clockOf, headlineOf, needsOf, nextText } from './sentinel-model.js';
@@ -64,7 +63,7 @@ export function SentinelSidebar() {
           {waiting.map(row)}
         </Section>
       ) : null}
-      <Section id="sentinel-list" title="Sentinels" count={groups.length} action={<IconButton size="small" icon="plus" label="New Sentinel" onClick={() => openSheet({ kind: 'new_sentinel' })} />}>
+      <Section id="sentinel-list" title="Sentinels" count={groups.length} action={<IconButton size="small" icon="plus" label="New Sentinel" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel', making: true } })} />}>
         <div role="group" aria-label="Sentinels and their runs">
           <Row icon={<Icon name="rows" size={14} />} label="All Sentinels" selected={list} data-all-sentinels="" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel' } })} />
           {on.map(row)}
@@ -152,7 +151,7 @@ function SentinelGroup({ sentinel, runs, next, need }: { sentinel: Sentinel; run
   return (
     <div className={x.sideGroup}>
       <Row
-        icon={<Creature bot={me} mood={sentinel.paused ? 'asleep' : 'idle'} size={23} still className={x.sideFace} />}
+        icon={<CreatureFace bot={me} mood={sentinel.paused ? 'asleep' : 'idle'} size={20} className={x.sideFace} />}
         label={
           <>
             {me.name}

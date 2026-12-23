@@ -118,7 +118,7 @@ export class Dashboards {
   putTiles(name: string, compare: Compare, tiles: readonly Tile[]): { readonly dashboard: string; readonly tiles: readonly string[] } {
     const d = this.get(name) ?? this.create(name, [], { compare });
     const room = Math.max(0, MAX_TILES - d.tiles.length);
-    const added = tiles.slice(0, room).map(({ col: _c, row: _r, ...t }) => ({ ...t, id: short('tl') }));
+    const added = tiles.slice(0, room).map(({ col: _c, row: _r, desktop: _d, ...t }) => ({ ...t, id: short('tl') }));
     this.replace({ ...d, tiles: [...d.tiles, ...added] });
     return { dashboard: d.id, tiles: added.map((t) => t.id) };
   }
@@ -200,7 +200,7 @@ export class Dashboards {
 /** A tile from what was given: checked, with its id, its kind's width, and what its kind needs. */
 export function tileOf(input: TileInput): Tile {
   const t = TileInputSchema.parse(input);
-  const base = { id: t.id ?? short('tl'), kind: t.kind, width: t.width ?? DEFAULT_WIDTH[t.kind], ...(t.height === 2 && t.kind !== 'divider' ? { height: 2 as const } : {}), ...(t.row !== undefined ? { col: t.kind === 'divider' ? 0 : (t.col ?? 0), row: t.row } : {}), ...(t.title?.trim() ? { title: oneLine(t.title, 80) } : {}), ...(t.compare && t.kind !== 'divider' ? { compare: t.compare } : {}) };
+  const base = { id: t.id ?? short('tl'), kind: t.kind, width: t.width ?? DEFAULT_WIDTH[t.kind], ...(t.height === 2 && t.kind !== 'divider' ? { height: 2 as const } : {}), ...(t.row !== undefined ? { col: t.kind === 'divider' ? 0 : (t.col ?? 0), row: t.row } : {}), ...(t.title?.trim() ? { title: oneLine(t.title, 80) } : {}), ...(t.compare && t.kind !== 'divider' ? { compare: t.compare } : {}), ...(t.desktop && t.kind !== 'divider' ? { desktop: true as const } : {}) };
   switch (t.kind) {
     case 'number':
     case 'table':

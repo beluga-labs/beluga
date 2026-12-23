@@ -2,7 +2,7 @@ import { RUN_STATE_INFO, lastRunOf } from '@beluga/core/sentinel/model.js';
 import type { SentinelState } from '@beluga/core/sentinel/model.js';
 import { type Dashboard, dashboardSentinels } from '@beluga/core/sentinel/dashboard-model.js';
 import { botOf } from '@beluga/core/sentinel/bot.js';
-import { Creature } from './bot/Creature.js';
+import { CreatureFace } from './bot/Creature.js';
 import { Tip } from '../components/ui.js';
 import { ago } from '../tasks/tasks-model.js';
 import { brokenWords, nextText } from './sentinel-model.js';
@@ -29,7 +29,7 @@ export function FedBy({ d, state, now }: { d: Dashboard; state: SentinelState; n
           return (
             <Tip key={f.id} label={`${botOf(f).name}: ${f.name} · ${how}`}>
               <button type="button" className={n.feed} data-paused={f.paused || undefined} data-bad={bad || undefined} aria-label={`${f.name}, ${how}`} onClick={() => a.open(f.id)}>
-                <Creature bot={botOf(f)} mood={bad ? 'sorry' : f.paused ? 'asleep' : 'idle'} size={28} still />
+                <CreatureFace bot={botOf(f)} mood={bad ? 'sorry' : f.paused ? 'asleep' : 'idle'} size={26} />
               </button>
             </Tip>
           );
