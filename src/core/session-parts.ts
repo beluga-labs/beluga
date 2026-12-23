@@ -36,6 +36,8 @@ import { LOCAL_AGENTS, LOCAL_RUNTIME, localAgentModels, localModels, localWhy, n
 import { useViewEnv } from './views/sources.js';
 import { boardOf } from './board/registry.js';
 import { sentinelOf } from './sentinel/registry.js';
+import type { SentinelTurn } from './sentinel/sentinels.js';
+import { taskNewsIn } from './sentinel/run-behind.js';
 import { needPlans, plansOf } from './plans/registry.js';
 import { assistantOf } from './assistant/registry.js';
 import { companionOf } from '../companion/registry.js';
@@ -208,6 +210,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
             agent,
             mode,
           ),
+        sentinelChats: () => sentinelOf(session)?.chats,
         // Your agent's runtime runs here; another, when this Beluga registers it (the demo's agent is Claude).
         listRuntimes,
         // The Sign In of a chat's failed run is its own subscription's.
@@ -268,6 +271,11 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       downloadDir: opts.downloadDir,
       served: (from, share, p, upTo, total) => remote.files.served(from, share, p, upTo, total),
     });
+    /** A turn as the sentinels look at it: whether you sent it from a screen, and the chats and worktrees whose news it brings (threads' results, or a started task's). */
+    const turnOf = (requestId: string): SentinelTurn => {
+      const news = taskNewsIn(opts.store.getState(), requestId);
+      return { requestId, yours: (id) => session.host.isYours(id), brings: [...(threadsOf(session)?.resultsIn(requestId) ?? []), ...(news ? [news] : [])] };
+    };
     const host = new AgentHost({
       store: opts.store,
       selfId: () => session.selfId,
@@ -277,7 +285,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       ...(opts.drawPreview ? { drawPreview: opts.drawPreview } : {}),
       runsAs: (channel, agent) => subscriptions.runsAs(channel, agent),
       // A local model is said by where it lives and its name ("Lucebox · Qwen3.8 Flash Next"), never as Claude.
-      agentRef: (channel) => namedLocal((channel ? workspaces?.agentOf(channel, session.agentRef) : undefined) ?? session.agentRef, local.choices()),
+      agentRef: (channel) => namedLocal((channel ? (sentinelOf(session)?.chats.agentIn(channel) ?? workspaces?.agentOf(channel, session.agentRef)) : undefined) ?? session.agentRef, local.choices()),
       // A room ask that names one of your agents (BLG-520): the ones your card lists, and whether each runs here.
       agents: () => opts.client.currentProfile.agents ?? [],
       runsAgent: (agent) => session.runsAgent(agent),
@@ -294,7 +302,12 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       refreshUsage: () => session.refreshUsage(),
       canEditIn: (peerId, channel) => invites.canEditIn(peerId, channel),
       // Claude's gh works on origin's repository, as Beluga does: a fork's own, not the original (yours win when set).
-      envFor: (channel, dir) => ({ ...ghRepoEnv(dir), ...env.envFor(channel.startsWith('ws:') ? { workspaceId: channel.slice(3), dir } : { dir }, { claude: true }) }),
+      envFor: (channel, dir) => {
+        // A sentinel's own chat gets its project's variables, and it and its runs what the sentinel holds itself.
+        const its = sentinelOf(session)?.varsIn(channel);
+        const where = channel.startsWith('ws:') ? { workspaceId: channel.slice(3), dir } : its?.projectId ? { projectId: its.projectId } : { dir };
+        return { ...ghRepoEnv(dir), ...env.envFor(where, { claude: true }), ...its?.vars };
+      },
       dotenvAccess: env.dotenvAccess,
       stopTests: (dir) => stopTestProcesses(dir),
       nameTask: (prompt, rule, project) => session.nameTask(prompt, rule, project),
@@ -302,7 +315,8 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       commandTimes: new CommandTimes(opts.commandTimesFile ? { file: opts.commandTimesFile } : {}),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
-      sentinel: (channel, from, member) => sentinelOf(session)?.forRun(channel, from, member),
+      sentinel: (channel, from, member, requestId) => sentinelOf(session)?.forRun(channel, from, member, turnOf(requestId)),
+      sentinelRights: (channel, requestId) => sentinelOf(session)?.rightsOf(channel, turnOf(requestId)),
       shareFolders: () => ({
         myShares: () => session.myShares,
         shareFolder: (dir, writable, only, o) => session.shareFolder(dir, writable, only, o.sync ? { sync: true } : {}),
@@ -313,8 +327,12 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         },
       }),
       sentinelChat: (channel, from) => sentinelOf(session)?.chatPlace(channel, from),
+      sentinelPicks: {
+        agentIn: (channel) => sentinelOf(session)?.chats.agentIn(channel),
+        withCarry: (channel, message, requestId) => sentinelOf(session)?.chats.withCarry(channel, message, requestId) ?? message,
+      },
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
-      threads: (channel) => threadsOf(session)?.forRun(channel),
+      threads: (channel, run) => threadsOf(session)?.forRun(channel, run),
       ...selfControlParts(session, workspaces),
       settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
       appContext: (channel) => appContextsOf(session).take(channel),

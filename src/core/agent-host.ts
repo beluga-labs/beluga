@@ -1,4 +1,7 @@
 import { sentinelBehind } from '../factory/sentinel-rule.js';
+import { isSentinelChat } from './sentinel/model.js';
+import { asSentinel, markedTools } from './sentinel/acting.js';
+import { HERE_ONLY, elsewhere } from './threads/away.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
 import { writeLockGate } from '../workspaces/plastic-locks.js';
 import { runCm } from '../workspaces/plastic.js';
@@ -167,15 +170,20 @@ export interface AgentHostDeps {
   readonly board?: (channel: string, from: string, opts: { readonly plan: boolean; readonly friend?: import('./board/work.js').BoardFriend }) => import('./board/work.js').RunBoard | undefined;
   /** The Sentinel chat (core/sentinel/chat.ts, your own runs): where its Claude runs, its own folder and session. */
   readonly sentinelChat?: (channel: string, from: string) => AgentPlace | undefined;
+  /** What is picked in a Sentinel chat's message box, and a message there with the recent conversation its agent can't read. */
+  readonly sentinelPicks?: { readonly agentIn: (channel: string) => AgentRef | undefined; readonly withCarry: (channel: string, message: string, requestId?: string) => string };
   /** Your shared folders, for the agent's share tools (core/share-tools.ts). */
   readonly shareFolders?: () => import('./share-tools.js').ShareFolderOps | undefined;
   /** Sentinels (your own runs): their tools, and a sentinel run's brief in its Claude step's conversation (core/sentinel). */
-  /** `member`: on a factory, whose message this turn answers. */
-  readonly sentinel?: (channel: string, from: string, member?: string) => { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access } | undefined;
+  /** `member`: on a factory, whose message this turn answers. `starts`: this run may start threads and tasks, for that chat (Work and Ship access). */
+  readonly sentinel?: (channel: string, from: string, member: string | undefined, requestId: string) => (Pick<import('./sentinel/sentinels.js').RunSentinel, 'mark' | 'unasked' | 'onlyLooks'> & { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access; readonly starts?: { readonly channel: string } }) | undefined;
+  /** How much a request may do in a sentinel's chat, or one that is a sentinel's work (Sentinels.rightsOf); none: a chat like any other. */
+  readonly sentinelRights?: (channel: string, requestId: string) => number | undefined;
   /** A plan's home conversation (your own runs): its plan tools and what Claude is told about the plan (core/plans). */
   readonly plans?: (channel: string, from: string, chain?: () => import('../agent/types.js').ChatChain) => { readonly tools?: import('../agent/types.js').PlanTools; readonly brief?: string; readonly checker?: boolean; readonly opener?: boolean } | undefined;
   /** Child threads (core/threads): their tools, bound to this chat. Your own runs only, with the flag on (see runAgent). */
-  readonly threads?: (channel: string) => import('../agent/types.js').ThreadTools | undefined;
+  /** `run`: a sentinel's run starts them for its own chat (`channel`). */
+  readonly threads?: (channel: string, run?: import('./threads/service.js').ThreadRunOptions) => import('../agent/types.js').ThreadTools | undefined;
   /** Beluga controls itself (core/chat-links/self-control.ts): merge a worktree, Full Autopilot. Runs you asked for only (see runAgent). */
   readonly selfControl?: (channel: string) => import('./chat-links/self-control.js').SelfControl | undefined;
   /** Bring an archived chat of yours back, for a message your agent sends it; throws why when it stays archived. */
@@ -313,6 +321,8 @@ interface Lane {
   runAgent?: string;
   /** The current run has the plan's tools (BLG-773): one started before the conversation had a plan never takes your messages in. */
   runPlanTools?: boolean;
+  /** In a sentinel's chat: what the current run may do (deps.sentinelRights). A request with less to say never joins it. */
+  runRights?: number;
   /** This chat's own keys as the current run got them, and whether it takes changes to them (BLG-1737). */
   runKeys?: Readonly<Record<string, string>>;
   liveVars?: boolean;
@@ -421,7 +431,23 @@ function onLocal<T extends { readonly agent?: AgentRef }>(place: T | undefined, 
   return { ...place, agent: { runtime: local.runtime, model: local.target.model, label: local.target.model } };
 }
 
-/** The board without archiving or deleting tasks (a sentinel run's: see runAgent). */
+/** The board in a sentinel's run, or a turn of it that only looks: no archive, delete or move, and a start only for one that may, which reports to its own chat (see runAgent). */
+function runTools(tools: BoardTools, forChat: string | undefined): BoardTools {
+  const start: BoardTools['start'] = forChat
+    ? (key, o) => tools.start(key, { ...o, forChat })
+    : () => Promise.reject(new Error('This only looks: leave the task in Ready for the user to Start. A sentinel starts tasks itself in its runs, with Work access'));
+  return { ...withoutRemoving(tools), start };
+}
+
+/** The board in a Sentinel chat: a task started on another place tells that chat how it went, as one started here does. */
+const tellsChat = (tools: BoardTools, forChat: string): BoardTools => ({ ...tools, start: (key, o) => tools.start(key, { ...o, forChat }) });
+
+/** The board in a turn of a sentinel's nobody asked for: what it starts, it starts on this computer. */
+function hereOnly(tools: BoardTools): BoardTools {
+  return { ...tools, start: (key, o) => (elsewhere(o?.place) ? Promise.reject(new Error(HERE_ONLY)) : tools.start(key, o)) };
+}
+
+/** The board without archiving or deleting tasks. */
 function withoutRemoving(tools: BoardTools): BoardTools {
   const { archive: _archive, remove: _remove, moveTo: _moveTo, ...rest } = tools;
   return rest;
@@ -1822,6 +1848,8 @@ export class AgentHost {
 
   /** Another member's turn runs in this conversation: `requestId`'s message never joins it, as it would run on that member's account (BLG-1766). */
   private othersTurn(lane: Lane, requestId: string): boolean {
+    // In a sentinel's chat, a turn's tools are what whoever asked for it may do: one with less to say gets a turn of its own.
+    if (lane.runRights !== undefined && lane.current && !lane.current.signal.aborted && (this.deps.sentinelRights?.(lane.channel, requestId) ?? lane.runRights) < lane.runRights) return true;
     const member = this.requestMembers.get(requestId);
     if (!this.nextTurn || !lane.current || lane.current.signal.aborted) return false;
     // A sentinel's own step in its chat: it is on the sentinel's accounts, never in a turn a member started.
@@ -2055,6 +2083,7 @@ export class AgentHost {
     lane.current = controller;
     lane.currentRequest = { id: body.requestId, controller };
     lane.runFrom = from;
+    lane.runRights = from === this.selfId ? this.deps.sentinelRights?.(body.channel, body.requestId) : undefined;
     lane.runMember = this.requestMembers.get(body.requestId);
     lane.runOn = { runtime: localRun?.runtime ?? (other && named ? named : (this.deps.agentRef?.(body.channel) ?? CLAUDE_AGENT)).runtime, ...(localRun ? { target: localRun.target } : {}) };
     const chain = this.links.chainOf(body);
@@ -2166,8 +2195,8 @@ export class AgentHost {
       // Live previews (Settings › Experimental): your own runs in a project's folder learn to show what they build.
       // In a project's conversations (a worktree, its main folder, its chats), a chat of your own
       // (which works in worktrees through its threads) and Your Mac: the chat draws previews there, a
-      // chat's and Your Mac's of the worktree a block names. Not the Sentinel chat, nor a friend's worktree.
-      const inProject = Boolean(place && !sentinelChat && !guest && !root);
+      // chat's, a sentinel's and Your Mac's of the worktree a block names. Not a friend's worktree.
+      const inProject = Boolean(place && !guest && !root);
       const previewBrief = from === this.selfId && inProject && experimentOn(this.store.getState().prefs.experiments, 'previews') ? buildPreviewAppend() : undefined;
       // And check one before they show it: built here, drawn off screen in the Mac window (preview/check.ts, loaded when used).
       const previewTools = previewBrief && place ? previewToolsFor(place.cwd, scratch ? path.join(place.cwd, scratch, 'previews') : undefined, this.deps.drawPreview, (name) => findWorkspace(this.store.getState().projects, name)?.path) : undefined;
@@ -2184,16 +2213,18 @@ export class AgentHost {
       // it checked (task_get, task_list, task_brief_edit, task_attach_proof; board-tools.ts CHECK_TOOLS).
       const planFirst = body.plan && !planHome;
       // Sentinels (your own runs): a sentinel run's Claude step gets its brief, and the task tools (it makes tasks).
-      const sentinel = from === this.selfId && !place?.syncMain ? this.deps.sentinel?.(body.channel, from, this.requestMembers.get(body.requestId)) : undefined;
+      const sentinel = from === this.selfId && !place?.syncMain ? this.deps.sentinel?.(body.channel, from, this.requestMembers.get(body.requestId), body.requestId) : undefined;
       // Other chats (core/chat-links): only runs you asked for find and read them, never a friend's, a guest's or an external agent's.
       // A Look sentinel's run and one syncing main send to none: a message makes a chat act, with nobody there.
       // An Ask chat (BLG-63) only reads: it gets no way to send at all.
-      const sends = !place?.syncMain && !(sentinel?.inRun && sentinel.access === 'look') && !mac?.ask;
+      // Nor does a turn of a sentinel's that only looks.
+      const sends = !place?.syncMain && !(sentinel?.inRun && sentinel.access === 'look') && !sentinel?.onlyLooks && !mac?.ask;
       const { settleAfterRun } = this.deps;
       const linked = this.links.toolsFor({ from, external: Boolean(external), channel: body.channel, chain: () => chain, signal: controller.signal, sends, ...(settleAfterRun ? { settle: () => settleAfterRun(body.channel, { run: body.requestId, turn: turn.id }) } : {}) });
       // Beluga controls itself: a run you asked for merges worktrees and sets Full Autopilot, as you do in the app.
       // Never a friend's, a guest's, an external agent's or a sentinel run's, nor one that only reads or syncs main.
-      const ownControl = from === this.selfId && !external && !sentinel?.inRun && sends && !linked?.readsOnly;
+      // Not in a turn nobody asked for either (a sentinel's run led to it): merging waits for you.
+      const ownControl = from === this.selfId && !external && !sentinel?.inRun && !sentinel?.unasked && sends && !linked?.readsOnly;
       const control = ownControl ? this.deps.selfControl?.(body.channel) : undefined;
       const chats = linked && control ? { ...linked, ...control } : linked;
       const checking = Boolean(place?.askOnly && plans?.checker && !sentinel?.inRun);
@@ -2201,17 +2232,27 @@ export class AgentHost {
       // A friend's run gets its repo's board too, as their trust allows (BLG-701; see boardAccess).
       const friendBoard = from === this.selfId ? undefined : this.boardAccess(from);
       const runBoard = noBoard || (from !== this.selfId && !friendBoard) ? undefined : this.deps.board?.(body.channel, from, { plan: planFirst && from === this.selfId, ...(friendBoard ? { friend: { id: from, name: requesterName } } : {}) });
-      // A sentinel run makes tasks but never starts one: it acts on what it watched, with nobody there.
-      // Nor archives, deletes or moves one to another place (task_archive, task_delete, task_move_to are your own runs').
-      const board = runBoard?.tools && sentinel?.inRun ? { ...runBoard, tools: { ...withoutRemoving(runBoard.tools), start: () => Promise.reject(new Error('A sentinel run doesn’t start tasks: it leaves them in Ready for the user to Start')) } } : runBoard;
+      // A sentinel run makes tasks, and starts one only with Work or Ship access: it reports to the sentinel's own chat.
+      // It never archives, deletes or moves one to another place (task_archive, task_delete, task_move_to are your own runs').
+      // In the chat of a sentinel, a task you have it start on another place tells that chat how it went.
+      const starts = sentinel?.inRun ? sentinel.starts : undefined;
+      const onlyLooks = sentinel?.onlyLooks === true;
+      const mark = sentinel?.mark;
+      /** A turn of a sentinel's nobody asked for: what its tools make keeps whose it is (sentinel/acting.ts). */
+      const its = <T extends object>(tools: T): T => (mark ? markedTools(tools, mark) : tools);
+      const boardTools = !runBoard?.tools ? undefined : sentinel?.inRun || onlyLooks ? runTools(runBoard.tools, starts?.channel) : sentinelChat ? tellsChat(runBoard.tools, body.channel) : runBoard.tools;
+      const board = runBoard && boardTools ? { ...runBoard, tools: its(mark ? hereOnly(boardTools) : boardTools) } : runBoard;
       // Child threads: your own runs in your own chats, with the flag on. A dialogue's turn comes through runDialogueTurn and never gets them.
       // Not an external agent's run: a thread would run as you, without its grant, label or Stop.
       // Your shared folders (core/share-tools.ts): a run you asked for acts as Files does; anyone else's
       // (a friend, an agent below full, a sentinel run with nobody there) asks you before each change.
       // Not a guest's run, an Ask chat's or one syncing main.
       const shareOps = place?.syncMain || mac?.ask || (from !== this.selfId && this.deps.isGuest?.(from)) ? undefined : this.deps.shareFolders?.();
-      const shareTools = shareOps ? shareToolsFor(shareOps, { owner: yours && !sentinel?.inRun, confirm: async (title, detail) => (await this.askTool(external ?? from, title, detail, body.channel, { once: true })) !== 'no' }) : undefined;
-      const threads = from === this.selfId && !external && this.store.getState().prefs.agentThreads && !root && !place?.syncMain && !sentinelChat && !sentinel?.inRun ? this.deps.threads?.(body.channel) : undefined;
+      const shareTools = shareOps ? shareToolsFor(shareOps, { owner: yours && !sentinel?.inRun && !sentinel?.unasked, confirm: async (title, detail) => (await this.askTool(external ?? from, title, detail, body.channel, { once: true })) !== 'no' }) : undefined;
+      // A sentinel's run gets them as it gets task_start (Work or Ship), for the sentinel's own chat: the run ends, the chat stays.
+      const threaded = from === this.selfId && !external && this.store.getState().prefs.agentThreads && !root && !place?.syncMain;
+      const threadTools = !threaded || onlyLooks ? undefined : !sentinel?.inRun ? this.deps.threads?.(body.channel, mark ? { hereOnly: true } : undefined) : starts ? this.deps.threads?.(starts.channel, { inRun: true, hereOnly: true }) : undefined;
+      const threads = threadTools && its(threadTools);
       // A run stopped but not ending (wedged, or never started: no Claude Code yet) has its Claude
       // Code killed after a moment (at once when it's gone already), then is left behind so what
       // comes next in the conversation starts (BLG-402): never while its Claude Code could still
@@ -2276,7 +2317,7 @@ export class AgentHost {
         ...(plans?.brief ? { planBrief: plans.brief } : {}),
         ...(threads ? { threadTools: threads } : {}),
         // With threads, the Mac brief sends project work to a thread of this chat, not to a worktree of its own.
-        ...(mac ? { macTools: mac.tools, macBrief: (threads && mac.threadsBrief) || mac.brief } : macHere ? { macTools: macHere.tools, macBrief: (threads && macHere.threadsBrief) || macHere.brief } : {}),
+        ...(mac ? { macTools: its(mac.tools), macBrief: (threads && mac.threadsBrief) || mac.brief } : macHere ? { macTools: its(macHere.tools), macBrief: (threads && macHere.threadsBrief) || macHere.brief } : {}),
         ...(guest ? { sharedBrief: guest.brief } : {}),
         ...(phone ? { phoneTools: phone.tools, phoneBrief: phone.brief } : {}),
         ...(callNotes ? { callNotesTools: callNotes } : {}),
@@ -2342,11 +2383,11 @@ export class AgentHost {
         ...(lane.pastes ? { pastes: lane.pastes } : {}),
         // "My agent asks before commands": a runtime that doesn't ask per command on its own (Codex) asks for each.
         ...(from === this.selfId && this.store.getState().prefs.selfApproval === 'ask' ? { askBeforeCommands: true } : {}),
-        ...withNight(night, this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !sentinel?.inRun, ...(from !== this.selfId ? { askedBy: requesterName } : {}) })),
+        ...withNight(night, this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !onlyLooks && (!sentinel?.inRun || Boolean(starts)), ...(from !== this.selfId ? { askedBy: requesterName } : {}) })),
         askUser: night ? async (question) => night!.question(question) : (question) => this.deps.questions.ask(askTo, body.requestId, body.channel, question),
         plan: body.plan,
         // A plan's conversation plans; it doesn't move to a worktree.
-        ...(move && !planHome ? { continueInWorktree: move, turnOver: () => moves.over } : {}),
+        ...(move && !planHome ? { continueInWorktree: mark ? (task, where) => asSentinel(mark, () => move(task, where)) : move, turnOver: () => moves.over } : {}),
         // Your own Claude in a worktree keeps the project's setup true for the next one.
         ...(worktree && from === this.selfId && body.channel.startsWith('ws:') ? (({ setup }) => (setup ? { setup } : {}))({ setup: this.deps.setup?.(body.channel) }) : {}),
         onProcess: (p) => {
@@ -2568,6 +2609,9 @@ export class AgentHost {
   }
 
   /** A request you sent from a screen yourself (see Session.requestAgent). */
+  /** Whether you sent this request from a screen (markYours). */
+  isYours = (requestId: string): boolean => this.yourRequests.has(requestId);
+
   markYours(requestId: string): void {
     this.yourRequests.add(requestId);
     if (this.yourRequests.size > 500) this.yourRequests.delete(this.yourRequests.values().next().value!);
@@ -2685,7 +2729,7 @@ export class AgentHost {
    * run: picked after the run started (the chat's model picker), the run switches to it first.
    */
   private modelNow(channel: string): string {
-    return this.modelFor(this.deps.workspaces?.inChannel(channel)?.model, this.deps.workspaces?.agentIn(channel)).model ?? '';
+    return this.modelFor(this.deps.workspaces?.inChannel(channel)?.model, this.deps.workspaces?.agentIn(channel) ?? this.deps.sentinelPicks?.agentIn(channel)).model ?? '';
   }
 
   /** The requester's trust now: every check on a run reads it here, never from the people book. */
@@ -2908,7 +2952,7 @@ export class AgentHost {
     // Only from your own words: a friend's message naming a paste path of yours grants nothing.
     if (pastes && from === this.selfId) for (const p of pastesNamedIn(mentioned)) pastes.add(p);
     // The first run after a quiet switch (BLG-592) takes the recent conversation along; the chat and the queue keep only the message.
-    const carried = this.deps.workspaces?.withCarry?.(body.channel, prompt, body.requestId) ?? prompt;
+    const carried = isSentinelChat(body.channel) ? (this.deps.sentinelPicks?.withCarry(body.channel, prompt, body.requestId) ?? prompt) : (this.deps.workspaces?.withCarry?.(body.channel, prompt, body.requestId) ?? prompt);
     const stopped = this.shellsStoppedNote.get(body.channel);
     this.shellsStoppedNote.delete(body.channel);
     const whole = stopped ? `[Beluga: an automatic notice. ${stopped}]\n\n${carried}` : carried;

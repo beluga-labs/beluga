@@ -75,6 +75,8 @@ export interface RunBriefInput {
   readonly minutesLeft: number;
   /** This is the run's last Claude step: its last message is the report. */
   readonly reports: boolean;
+  /** The names of the variables the sentinel holds itself. */
+  readonly variables?: readonly string[];
 }
 
 const MAX_MATERIAL = 12_000;
@@ -88,7 +90,7 @@ export function sentinelRunPrompt(input: RunBriefInput): string {
     `This is a run of the sentinel “${s.name}” in Beluga: a watcher the user set up that runs on its own (${scheduleSentence(s.trigger).toLowerCase()}) and leaves a report.`,
     `What it does: ${s.steps.map((st) => `${st.name} (${stepSentence(st)})`).join(' → ')}.`,
     'Nobody is watching this conversation while it runs: don’t ask the user questions here, decide and say what you decided.',
-    ...botRunLines(s),
+    ...botRunLines(s, input.variables),
     '<sentinel_trigger>',
     fence(input.trigger.summary),
     ...(payload ? [fence(payload)] : []),
@@ -352,9 +354,12 @@ export function howSentinelsWork(others: readonly Sentinel[], recipes: readonly 
     'A sentinel is not tied to one project: each step may name its own (inProject), so one run can read a service, change two repositories',
     'and open a pull request in each. Each agent step may have its own agent and model, and any step can use what an earlier one said',
     '({{steps.<name>}}): let Codex find the cause, then Claude fix it.',
-    'Secrets only as $VAR (Settings › Environment, like $GROQBOT_KEY); never write a key out.',
-    'Access: look (read and report), work (change code in a worktree, open pull requests), ship (also merge once the checks pass, a review',
-    'says ship and the user approves). Give it the least it needs.',
+    'Secrets only as $VAR, like $GROQBOT_KEY; never write a key out. A run gets the user’s variables (Settings › Environment), its',
+    'project’s, and the ones the sentinel holds itself (its page › About › What I can use: only the user adds one). sentinel_variables lists the names.',
+    'Access: look (read and report), work (change code in a worktree, open pull requests, and start threads and tasks in any project, whose',
+    'results come back to the sentinel’s own chat), ship (also merge once the checks pass, a review says ship and the user approves). Give it',
+    'the least it needs.',
+    'An agent step that names no agent or model runs with the one the user picked in the sentinel’s own chat, else their default.',
     ...DATA_LINES,
     `Recipes that work well: ${recipes.map((r) => `${r.name} (${r.line})`).join('; ')}.`,
     'An Ask your agent prompt is full instructions in your own words: what to look at, what to produce, and when to stop ("if nothing',

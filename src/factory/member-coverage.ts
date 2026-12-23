@@ -607,6 +607,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'sentinel.setRunAtOnce': 'owner',
   'sentinel.rotateSecret': 'owner',
   'sentinel.webhookUrl': 'owner',
+  'sentinel.envGet': 'admin',
+  'sentinel.envSet': 'admin',
   'sentinel.metricRead': 'owner',
   'sentinel.document': 'owner',
   'sentinel.documentOpen': 'owner',

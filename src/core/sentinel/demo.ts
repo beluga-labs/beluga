@@ -403,6 +403,13 @@ function seedVoices(sentinels: Sentinels, travel: (msAgo: number) => void, askin
   travel(6 * MIN);
   const s = sentinels.need(asking);
   sentinels.voice.asks(s, { text: 'The site went down twice this week, each time right after a deploy. Shall I check it every minute for an hour after each one?', choices: ['Yes, Watch Deploys', 'No, Leave It'] });
+  // One thought along: what it found, and what it could do about it.
+  const money = sentinels.list().find((x) => x.recipe === 'stripe-revenue');
+  if (money) {
+    travel(2 * MIN);
+    sentinels.demoSet(money.id, { learned: ['Wants the number first, then why', 'Is off on Fridays'] });
+    sentinels.voice.asks(money, { text: 'Two of the declined cards this week are the same customer, and they renew tomorrow. Shall I write them a short note?', choices: ['Draft the Note', 'Show Me Who', 'Leave It'], metric: 'failed-payments' });
+  }
   travel(0);
 }
 

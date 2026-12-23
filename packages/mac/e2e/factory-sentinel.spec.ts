@@ -67,12 +67,16 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   const tile = main(page).locator('[data-tile]').filter({ hasText: 'Read what failed' });
   await tile.hover();
   await tile.getByRole('button', { name: /^More for / }).click();
-  await page.getByRole('menuitem', { name: 'Open Its Step, “Read what failed”' }).click();
+  await page.getByRole('menuitem', { name: 'More', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'Open Its Step, “Read what failed”' }).focus();
+  await page.keyboard.press('Enter');
   await expect(steps.locator('[data-fallback]')).toHaveCount(1);
   await main(page).getByRole('button', { name: 'Go back' }).click();
   await expect(main(page).getByRole('button', { name: 'Dashboard: Ops' })).toBeVisible();
   await main(page).getByRole('button', { name: 'Go back' }).click();
   // A step goes in between two others.
+  await details(page, 'Steps');
   await steps.getByRole('button', { name: 'Add a step before “Write the brief”' }).click();
   await page.getByRole('menuitem', { name: /^Notify me/ }).click();
   await expect(steps.locator('[data-step]')).toHaveCount(5);

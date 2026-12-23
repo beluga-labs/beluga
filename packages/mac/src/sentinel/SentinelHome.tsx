@@ -19,6 +19,8 @@ import { isShortcut, shortcutKeys } from '../lib/shortcuts.js';
 import { currentSheet, openSheet } from '../lib/sheets.js';
 import { useClock } from '../lib/window-active.js';
 import { PickMenu } from '../tasks/PickMenu.js';
+import { closeGallery, openGallery, useGallery } from './board/gallery.js';
+import { WidgetGallery } from './board/WidgetGallery.js';
 import { Board } from './DashboardPage.js';
 import { HomeHead, type HomeTab } from './HomeHead.js';
 import { NeedsYou } from './NeedsYou.js';
@@ -85,6 +87,13 @@ export function SentinelHome() {
     // Not on a phone (BLG-8): there it would cover the page you came to see; it opens when you ask.
     else if (docked && !phone && any && (view.kind === 'sentinel' || view.kind === 'dashboard')) settleInto(() => actions.run({ type: 'view', view: viewOf(tab, board, active) }));
   }, [view, docked, any, phone]);
+  // The widgets, beside the board they are for; they go when you leave it.
+  const galleryFor = useGallery();
+  const shownBoard = useShownDashboard();
+  const gallery = tab === 'dashboards' ? state.dashboards?.find((x) => x.id === galleryFor && x.id === shownBoard) : undefined;
+  useEffect(() => {
+    if (galleryFor && (tab !== 'dashboards' || (shownBoard && shownBoard !== galleryFor))) closeGallery();
+  }, [galleryFor, tab, shownBoard]);
   const close = (): void => {
     setAskDocked(false);
     settleInto(() => actions.run({ type: 'view', view: viewOf(tab, board, undefined) }));
@@ -115,8 +124,12 @@ export function SentinelHome() {
           {!any ? <FirstMeeting /> : making ? <NewOne projectId={scope} onClose={() => go('sentinels')} /> : tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} scope={scope} setScope={setScope} />}
         </div>
       </div>
-      {asking ? (
-        <AskPanel>
+      {gallery ? (
+        <AskPanel key="widgets" label="Widgets" keep="sentinel.widgets.width" wide={404}>
+          <WidgetGallery d={gallery} />
+        </AskPanel>
+      ) : asking ? (
+        <AskPanel key="chat">
           <SentinelChat key={view.chat ?? 'main'} onClose={close} />
         </AskPanel>
       ) : null}
@@ -174,15 +187,9 @@ function HeadActions({ tab, scope }: { tab: HomeTab; scope: string | undefined }
   const making = useApp((st) => st.view.kind === 'sentinel' && Boolean(st.view.making));
   const asking = useApp((st) => st.view.kind === 'sentinel_chat');
   const dashboard = useShownDashboard();
+  const adding = useGallery() !== undefined;
   return (
     <>
-      {asking ? null : (
-        <Tip label={tab === 'dashboards' ? 'Say what you want to see; your agent sets up what brings it' : 'Say what you want watched; your agent sets it up beside this page'}>
-          <Button size="small" icon="claude" onClick={() => ask()}>
-            Ask Your Agent
-          </Button>
-        </Tip>
-      )}
       {making ? null : tab === 'sentinels' ? (
         <Tip label="Say what it should do; it sets itself up" keys={shortcutKeys('page-new')}>
           <Button variant="primary" size="small" icon="plus" onClick={() => a.openNew(scope && !scope.startsWith(ON_FACTORY) ? scope : undefined)}>
@@ -190,8 +197,8 @@ function HeadActions({ tab, scope }: { tab: HomeTab; scope: string | undefined }
           </Button>
         </Tip>
       ) : dashboard ? (
-        <Button variant="primary" size="small" icon="plus" onClick={() => openSheet({ kind: 'add_tile', dashboardId: dashboard })}>
-          Add a Tile
+        <Button variant="primary" size="small" icon="plus" aria-pressed={adding} onClick={() => (adding ? closeGallery() : openGallery(dashboard))}>
+          Add Widgets
         </Button>
       ) : null}
     </>

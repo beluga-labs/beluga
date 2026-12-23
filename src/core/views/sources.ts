@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
@@ -61,6 +62,8 @@ export interface FetchOptions {
    * its rows only that long. `fresh` wins.
    */
   readonly cache?: 'prefer' | 'only';
+  /** A sentinel's source: its own variables, over the folder's. What it brings is its alone (never kept for a view). */
+  readonly vars?: Readonly<Record<string, string>>;
 }
 
 const expandHome = (p: string): string => p.replace(/^~(?=$|\/)/, os.homedir());
@@ -157,6 +160,11 @@ export async function fetchSource(source: Source, query: ViewQuery, opts: FetchO
   const ask = needsYes(source, opts.cwd);
   if (ask) return { needsApproval: true, what: ask };
   source = bound;
+  // With variables of its own, the same words can reach another database: never shared with a view's rows, nor kept.
+  if (opts.vars) {
+    const { vars, ...rest } = opts;
+    return runsWith.run({ vars, cwd: opts.cwd }, async () => (keys.page ? (await pushedDown(source, query, rest))! : pageOfWhole(await fetchWhole(source, rest), query, rest)));
+  }
   if (keys.page) {
     const pushed = (await pushedDown(source, query, opts))!;
     keep(keys.group, keys.page, pushed.at, pushed);
@@ -442,7 +450,7 @@ async function postgres(source: Extract<Source, { kind: 'postgres' }>, sql: stri
   // Without "env" or "url": the project's own database (DATABASE_URL…, or Supabase's variables).
   // Read each time: a change in Settings › Environment or env.json applies to the next run.
   const place = viewEnv.database(source.cwd ?? cwd);
-  const env = { ...process.env, ...place.vars };
+  const env = { ...process.env, ...place.vars, ...ownVars() };
   const found = source.url && !source.env ? databaseUrlOf(source.url, 'its address', env) : databaseUrl(env, source.env);
   if ('problem' in found) throw new Error(`${found.problem}. Looked in ${place.where}.`);
   return queryPostgres(found, sql, timeout);
@@ -513,9 +521,18 @@ export function addViewVars(more: (cwd: string) => Record<string, string>): () =
 /** Your variables for a command run in `cwd` (as a view's command gets them): sentinels' scripts use them too. */
 export const commandEnv = (cwd?: string): Record<string, string> => viewEnv.commands(cwd);
 
-/** A variable from your Beluga environment (Settings), else Beluga's own. */
+/** What a sentinel's source runs with (FetchOptions.vars): its own variables, over the folder's. */
+interface RunsWith {
+  readonly vars: Readonly<Record<string, string>>;
+  readonly cwd: string | undefined;
+}
+const runsWith = new AsyncLocalStorage<RunsWith>();
+const ownVars = (): Readonly<Record<string, string>> => runsWith.getStore()?.vars ?? {};
+
+/** A variable from your Beluga environment (Settings), else Beluga's own. A sentinel's source finds its own and its project's too. */
 function envValue(name: string): string | undefined {
-  return loadEnvFile().global[name] ?? process.env[name];
+  const its = runsWith.getStore();
+  return (its ? (its.vars[name] ?? commandEnv(its.cwd)[name]) : undefined) ?? loadEnvFile().global[name] ?? process.env[name];
 }
 
 // ---------------------------------------------------------------- commands and addresses
@@ -570,7 +587,7 @@ function fill(template: string, q: ViewQuery | undefined, quote: (s: string) => 
 
 async function shell(command: string, cwd: string, timeout: number): Promise<string> {
   // The same variables your Claude's own commands get there (yours, the project's, its .env when on).
-  return run(needPosixSh(), ['-c', command], { cwd, timeout, env: viewEnv.commands(cwd) });
+  return run(needPosixSh(), ['-c', command], { cwd, timeout, env: { ...viewEnv.commands(cwd), ...ownVars() } });
 }
 
 async function httpGet(source: Extract<Source, { kind: 'http' }>, url: string, timeout: number, body?: string): Promise<{ text: string; json?: unknown }> {

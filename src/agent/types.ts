@@ -317,6 +317,8 @@ export interface SentinelTools {
   update(ref: string, patch: import('../core/sentinel/tool-draft.js').ToolPatch): string | Promise<string>;
   /** Delete it (through your approval: never in ALWAYS_OK). */
   remove(ref: string): string | Promise<string>;
+  /** The variables it can use, by name only: its own, its project's and yours. */
+  variables(ref: string): string | Promise<string>;
   /** Its runs, newest first: id, when, how it ended, its line, whether its agent's chat is kept (BLG-577). */
   runs(ref: string): string | Promise<string>;
   /** Delete some of its runs' chats, or the runs themselves (through your approval, always) → what was done. */
@@ -458,7 +460,7 @@ export interface BoardTools {
     readonly due?: string;
   }): string;
   /** Start a task (as the app's Start): a worktree of its own, in the repo it runs in, with your agent working it. Your own runs only. */
-  start(key: string, opts?: { /** A place's name or id (a computer of yours, a factory you're in), or `here` (BLG-1666). */ readonly place?: string; /** The model its agent runs (on a factory with a local model: that model). */ readonly model?: string }): Promise<string>;
+  start(key: string, opts?: { /** A place's name or id (a computer of yours, a factory you're in), or `here` (BLG-1666). */ readonly place?: string; /** The model its agent runs (on a factory with a local model: that model). */ readonly model?: string; /** The sentinel's own chat, which hears how the task goes: from its run, or on another place too. */ readonly forChat?: string }): Promise<string>;
   /** A board of its own covering a few repos (their names); its key prefix made from its name unless given. */
   createBoard(input: { readonly name: string; readonly repos: readonly string[]; readonly prefix?: string }): string;
   update(

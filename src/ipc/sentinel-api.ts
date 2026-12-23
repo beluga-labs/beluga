@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MAX_RUN_AT_ONCE } from '../core/sentinel/model.js';
 import { SentinelDraftSchema, SentinelPatchSchema } from '../core/sentinel/schema.js';
+import { MAX_ENV_VALUE } from '../shared/env-vars.js';
 import { FactoryId, RunsWith } from '../shared/factory.js';
 import { SYNC_RUNS_MAX } from '../core/sentinel/sync-model.js';
 
@@ -65,6 +66,10 @@ export const SENTINEL_API = {
   // A webhook sentinel's secret, new (the old URL stops at once); its URL with the secret, or why there's none now → { url?, why? }.
   'sentinel.rotateSecret': { args: z.tuple([id]) },
   'sentinel.webhookUrl': { args: z.tuple([id]) },
+  // The variables a sentinel can use (docs/sentinel-bots.md): its own, its project's and yours, by name only → SentinelEnvNames. Never a value.
+  'sentinel.envGet': { args: z.tuple([id]) },
+  // Set one of its own variables, or (null) take it off → its names. The value stays on this computer, with your other variables.
+  'sentinel.envSet': { args: z.tuple([id, z.string().trim().min(1).max(100), z.string().max(MAX_ENV_VALUE).nullish()]) },
   // A sentinel's number over time (two years at most; since a time) → { metric, lines }, oldest first.
   'sentinel.metricRead': { args: z.tuple([id, z.string().min(1).max(80), z.number().optional()]) },
   // A typed column's document (BLG-345), by sentinel, metric, column and its cell (the file's name; only one

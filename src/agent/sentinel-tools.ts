@@ -11,7 +11,7 @@ import { ASSISTANT_TITLE, THE_COMPUTER } from '../shared/assistant.js';
  * turn on or delete one (deleting asks you), and inside a sentinel's run, stop it when there's nothing to do.
  */
 
-export const SENTINEL_TOOL_NAMES = ['sentinel_stop', 'sentinel_tell_user', 'sentinel_ask_user', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_update', 'sentinel_pause', 'sentinel_resume', 'sentinel_remove', 'sentinel_runs', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`);
+export const SENTINEL_TOOL_NAMES = ['sentinel_stop', 'sentinel_tell_user', 'sentinel_ask_user', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_update', 'sentinel_pause', 'sentinel_resume', 'sentinel_remove', 'sentinel_variables', 'sentinel_runs', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`);
 
 const ref = z.string().min(1).max(80).describe('The sentinel’s id (from sentinel_list) or its name');
 
@@ -98,6 +98,12 @@ export function createSentinelToolDefs(sentinel: SentinelTools) {
       (a) => guarded(() => sentinel.resume(a.id)),
     ),
     tool('sentinel_remove', 'Delete a sentinel (only when the user asks): it stops watching and a run going now stops.', { id: ref }, (a) => guarded(() => sentinel.remove(a.id))),
+    tool(
+      'sentinel_variables',
+      'The names of the variables a sentinel can use (its own, its project’s and the user’s), never a value: to know which $NAME a script, a service call or a source may name.',
+      { id: ref },
+      (a) => guarded(() => sentinel.variables(a.id)),
+    ),
     tool('sentinel_runs', 'A sentinel’s runs, newest first: id, when, how it ended (done, failed, skipped, stopped…), its line, and whether its agent’s chat is still kept. To show the user what ran, or before offering to clear some away.', { id: ref }, (a) => guarded(() => sentinel.runs(a.id))),
     tool(
       'sentinel_delete_runs',

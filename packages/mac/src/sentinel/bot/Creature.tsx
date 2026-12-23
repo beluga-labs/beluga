@@ -106,5 +106,25 @@ export const CreatureFace = memo(function CreatureFace({ bot, mood = 'idle', siz
   );
 });
 
+/** Light words on a dark coat, its ink on a light one: whichever reads better on it. */
+const LIGHT = '#fbfcfd';
+function wordsOn(body: string, ink: string): string {
+  const lum = (hex: string): number => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  return ratio(lum(LIGHT), lum(body)) > ratio(lum(ink), lum(body)) ? LIGHT : ink;
+}
+
+/** Its own colours, for what is drawn in them around it: --coat, --coat-line, --coat-ink. */
+export const coatStyle = (tint: Bot['tint'], dark: boolean): React.CSSProperties => {
+  const c = coatOf(tint, dark);
+  return { '--coat': c.body, '--coat-line': c.line, '--coat-ink': wordsOn(c.body, c.ink) } as React.CSSProperties;
+};
+
 /** A colour as its coat shows it, for a swatch. */
 export const swatchOf = (tint: Bot['tint'], dark: boolean): React.CSSProperties => ({ background: coatOf(tint, dark).body, borderColor: coatOf(tint, dark).line });

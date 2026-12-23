@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACCESS, BELUGA_EVENTS, GITHUB_EVENTS, KEEP_CHATS, NOTIFY_WHERE, SENTRY_EVENTS, STRIPE_EVENTS } from './model.js';
+import { ACCESS, BELUGA_EVENTS, GITHUB_EVENTS, KEEP_CHATS, LEARNED_AT_MOST, LEARNED_MAX, NOTIFY_WHERE, SENTRY_EVENTS, STRIPE_EVENTS } from './model.js';
 import { SOURCE_KINDS } from '../../shared/view-spec.js';
 import { ComputerTriggerSchema, LimitsSchema, MetricSpecSchema, OnceTriggerSchema, ScheduleTriggerSchema } from './schema.js';
 import { ASSISTANT_TITLE, THE_COMPUTER } from '../../shared/assistant.js';
@@ -92,7 +92,7 @@ export const TOOL_DRAFT_SHAPE = {
   project: z.string().max(200).optional().describe(`The project’s name; leave out for ${ASSISTANT_TITLE}`),
   trigger: TOOL_TRIGGER,
   steps: z.array(TOOL_STEP).min(1).max(12),
-  access: z.enum(ACCESS).optional().describe('look (default): read and report; work: change code in a worktree and open pull requests; ship: also merge after checks and approval'),
+  access: z.enum(ACCESS).optional().describe('look (default): read and report; work: change code in a worktree, open pull requests, start threads and tasks; ship: also merge after checks and approval'),
   notify: z.enum(NOTIFY_WHERE).optional().describe('Where the run’s end is told (mac by default)'),
   keepChats: z.enum(KEEP_CHATS).optional().describe('Which runs’ agent conversations it keeps: all (default), failed (only failed or stopped runs’: right for frequent sentinels the user only checks when something breaks), latest (only the newest run’s). The rest are put away when a run ends; reports and outputs stay on each run'),
   called: z.string().trim().min(1).max(BOT_NAME_MAX).optional().describe('What the user calls it, only when they said ("call it Kona"). Leave out: it gets a name of its own'),
@@ -116,6 +116,7 @@ export const TOOL_PATCH_SHAPE = {
   keepChats: TOOL_DRAFT_SHAPE.keepChats,
   called: TOOL_DRAFT_SHAPE.called,
   remember: TOOL_DRAFT_SHAPE.remember,
+  learned: z.array(z.string().trim().min(1).max(LEARNED_MAX)).max(LEARNED_AT_MOST).optional().describe('What this sentinel knows about the user, the whole list, one short line each (“Wants short reports”, “Off on Fridays”). Only what the user said or showed in a chat, never what a run read'),
 };
 
 export const ToolPatchSchema = z.object(TOOL_PATCH_SHAPE);

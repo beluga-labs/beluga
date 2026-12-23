@@ -33,7 +33,7 @@ export interface SentinelMovePort {
   readonly dashboards: Dashboards;
   readonly cursor: (id: string) => unknown;
   /** The variables a sentinel in this project sees here (names and values; only names leave). */
-  readonly env: (projectId: string | undefined) => Record<string, string>;
+  readonly env: (projectId: string | undefined, sentinelId: string) => Record<string, string>;
   readonly adopt: (item: Sentinel, runs: readonly RunSummary[], cursor: unknown) => void;
   readonly test: (id: string) => Promise<SentinelTest>;
   readonly setWhy: (id: string, why: string) => void;
@@ -118,7 +118,7 @@ export class SentinelMover {
     const meta = this.port.metricFiles.meta(s.id);
     const names = this.port.metricFiles.list().find((m) => m.sentinelId === s.id)?.names ?? [];
     const metrics = names.map((name) => ({ name, ...(meta[name] ? { meta: meta[name] } : {}), lines: this.port.metricFiles.read(s.id, name) }));
-    const env = this.port.env(s.projectId);
+    const env = this.port.env(s.projectId, s.id);
     const project = await this.project(s.projectId);
     const cursor = this.port.cursor(s.id);
     return {
@@ -184,7 +184,7 @@ export class SentinelMover {
     }
     // Its sources, checked here with this computer's variables (a failed check doesn't undo the move: it waits paused).
     const test = await this.port.test(was.id).catch(() => undefined);
-    const env = this.port.env(projectId);
+    const env = this.port.env(projectId, was.id);
     const missing = pkg.needs.filter((n) => env[n] === undefined);
     const sourcesOk = !test || !test.previews.some(previewBroken);
     const why = missing.length ? `Moved here from ${from}: it needs ${missing.join(', ')} here` : !sourcesOk ? `Moved here from ${from}: its sources didn’t answer here` : undefined;

@@ -15,9 +15,10 @@ import { ago } from '../../tasks/tasks-model.js';
 import { CreatureFace } from '../bot/Creature.js';
 import { FillChart, MetricChart, NumberTile, RowsTable, SeriesChart } from '../NumberParts.js';
 import { jsonFence, numberWords, outputTable, tileCaption, tileNote } from '../numbers-model.js';
+import { nearestShape, shapeOf, shapesFor } from '@beluga/core/sentinel/widget-offers.js';
 import { goToStep, stepOfTile } from '../step-parts.js';
 import { TINTS, setTintChoice, tintChoiceOf, useProjectTint } from '../tint.js';
-import { useSentinelActions } from '../use-sentinel.js';
+import { useSentinelActions, useSentinelState } from '../use-sentinel.js';
 import { GAP } from './grid.js';
 import type { TileSource } from './tile-source.js';
 import n from '../numbers.module.css';
@@ -92,50 +93,47 @@ export const TileCell = memo(function TileCell({ d, tile, state, source, movable
   // The step it shows, in a pipeline you can change: the way back from a dashboard.
   const feeds = feeder && feeder.from?.edit !== false ? stepOfTile(tile, feeder) : undefined;
   const output = tile.kind === 'output' ? tileOutput(state, tile) : undefined;
-  const menu: ActionItem[] = [
+  const shapes = shapesFor(tile.kind);
+  const now = shapeOf(tile);
+  // What few people need, one step further.
+  const more_: ActionItem[] = [
     { label: 'Rename…', icon: 'pencil', onSelect: () => onRename?.() },
-    ...(tile.kind === 'divider'
-      ? []
-      : [
-          { label: 'Width', icon: 'columns' as const, onSelect: noop, submenu: TILE_WIDTHS.map((w) => ({ label: WIDTH_WORDS[w], checked: tile.width === w, onSelect: () => update({ width: w }) })) },
-          { label: 'Height', icon: 'rows' as const, onSelect: noop, submenu: [{ label: 'Normal', checked: tile.height !== 2, onSelect: () => update({ height: 1 }) }, { label: 'Tall', checked: tile.height === 2, onSelect: () => update({ height: 2 }) }] },
-          ...(tile.kind === 'number' || tile.kind === 'series'
-            ? [{ label: 'Compare', icon: 'clock' as const, onSelect: noop, submenu: [{ label: `As the dashboard (${COMPARE_WORDS[d.compare]})`, checked: !tile.compare, onSelect: () => update({ compare: null }) }, ...COMPARE.map((c) => ({ label: `Pin: ${COMPARE_LABEL[c]}`, checked: tile.compare === c, onSelect: () => update({ compare: c }) }))] }]
-            : []),
-          ...(tile.kind === 'series' ? [{ label: 'Draw as', icon: 'chartLine' as const, onSelect: noop, submenu: CHART_TILE_KINDS.map((k) => ({ label: k === 'line' ? 'Lines' : k === 'area' ? 'Areas' : 'Bars', checked: (tile.chart ?? 'line') === k, onSelect: () => update({ chart: k }) })) }] : []),
-          ...(tile.kind === 'output' ? [{ label: 'Show as', icon: 'eye' as const, onSelect: noop, submenu: OUTPUT_SHOWS.map((k) => ({ label: SHOW_WORDS[k], checked: (tile.show ?? 'auto') === k, onSelect: () => update({ show: k }) })) }] : []),
-          ...(tile.kind === 'text' ? [{ label: 'Shows', icon: 'eye' as const, onSelect: noop, submenu: [{ label: 'Its last headline', checked: tile.text !== 'report', onSelect: () => update({ text: 'headline' }) }, { label: 'Its last report', checked: tile.text === 'report', onSelect: () => update({ text: 'report' }) }] }] : []),
-          ...(output?.runId ? [{ label: 'Open the Run', icon: 'arrowRight' as const, separate: true, onSelect: () => a.openRun(output.runId) }] : []),
-          ...(sentinelId && cap.state !== 'gone' ? [{ label: feeds ? `Open Its Step, “${feeds.name}”` : 'Open Its Sentinel', icon: 'sentinel' as const, ...(output?.runId ? {} : { separate: true }), onSelect: () => (feeds ? (goToStep(sentinelId, feeds.id), a.openDetails(sentinelId)) : a.open(sentinelId)) }] : []),
-        ]),
-    // In the app only: a page in a browser has no desktop to put it on.
-    ...(tile.kind === 'divider' || !inApp()
-      ? []
-      : [{ label: board.desktop ? 'Take It Off the Desktop' : 'Put It on the Desktop', icon: 'laptop' as const, ...(board.desktop ? {} : { hint: 'A small window that lies there and stays up to date' }), separate: true, onSelect: () => update({ desktop: !board.desktop }) }]),
-    ...(source?.id
+    ...(tile.kind === 'number' || tile.kind === 'series'
       ? [
-          {
-            label: 'Tint',
-            icon: 'palette' as const,
-            hint: `For every tile from ${source.name}`,
-            separate: true,
-            onSelect: noop,
-            submenu: [
-              { label: 'From its icon', checked: tintChoiceOf(source.id) === 'auto', onSelect: () => setTintChoice(source.id!, 'auto') },
-              ...TINTS.map((t) => ({ label: t.label, swatch: t.color, checked: tintChoiceOf(source.id!) === t.id, onSelect: () => setTintChoice(source.id!, t.id) })),
-              { label: 'None', checked: tintChoiceOf(source.id) === 'none', onSelect: () => setTintChoice(source.id!, 'none') },
-            ],
-          },
+          { label: `Compare as the dashboard (${COMPARE_WORDS[d.compare]})`, separate: true, checked: !tile.compare, onSelect: () => update({ compare: null }) },
+          ...COMPARE.map((c) => ({ label: `Compare ${COMPARE_WORDS[c]}`, checked: tile.compare === c, onSelect: () => update({ compare: c }) })),
         ]
       : []),
-    { label: 'Remove Tile', danger: true, separate: true, onSelect: () => void a.act(() => api.dashboard.removeTile(d.id, tile.id)) },
+    ...(tile.kind === 'series' ? CHART_TILE_KINDS.map((k, i) => ({ label: k === 'line' ? 'Draw lines' : k === 'area' ? 'Draw areas' : 'Draw bars', ...(i ? {} : { separate: true }), checked: (tile.chart ?? 'line') === k, onSelect: () => update({ chart: k }) })) : []),
+    ...(tile.kind === 'output' ? OUTPUT_SHOWS.map((k, i) => ({ label: SHOW_WORDS[k], ...(i ? {} : { separate: true }), checked: (tile.show ?? 'auto') === k, onSelect: () => update({ show: k }) })) : []),
+    ...(tile.kind === 'text' ? [{ label: 'Its last headline', separate: true, checked: tile.text !== 'report', onSelect: () => update({ text: 'headline' }) }, { label: 'Its last report', checked: tile.text === 'report', onSelect: () => update({ text: 'report' }) }] : []),
+    ...(source?.id
+      ? [
+          { label: 'Tint from its icon', separate: true, checked: tintChoiceOf(source.id) === 'auto', onSelect: () => setTintChoice(source.id!, 'auto') },
+          ...TINTS.map((t) => ({ label: t.label, swatch: t.color, checked: tintChoiceOf(source.id!) === t.id, onSelect: () => setTintChoice(source.id!, t.id) })),
+          { label: 'No tint', checked: tintChoiceOf(source.id) === 'none', onSelect: () => setTintChoice(source.id!, 'none') },
+        ]
+      : []),
+    ...(output?.runId ? [{ label: 'Open the Run', icon: 'arrowRight' as const, separate: true, onSelect: () => a.openRun(output.runId) }] : []),
+    ...(feeds && sentinelId ? [{ label: `Open Its Step, “${feeds.name}”`, icon: 'wrench' as const, ...(output?.runId ? {} : { separate: true }), onSelect: () => (goToStep(sentinelId, feeds.id), a.openDetails(sentinelId)) }] : []),
+  ];
+  const menu: ActionItem[] = [
+    ...(tile.kind === 'divider'
+      ? [{ label: 'Rename…', icon: 'pencil' as const, onSelect: () => onRename?.() }]
+      : [
+          ...shapes.map((x) => ({ label: x.label, icon: 'square' as const, checked: now?.id === x.id, onSelect: () => update({ width: x.w, height: x.h }) })),
+          // In the app only: a page in a browser has no desktop to put it on.
+          ...(inApp() ? [{ label: board.desktop ? 'Take It Off the Desktop' : 'Put It on the Desktop', icon: 'laptop' as const, ...(board.desktop ? {} : { hint: 'A small window that lies there and stays up to date' }), separate: true, onSelect: () => update({ desktop: !board.desktop }) }] : []),
+          ...(feeder && cap.state !== 'gone' ? [{ label: `Open ${botOf(feeder).name}`, icon: 'chat' as const, separate: true, onSelect: () => a.open(feeder.id) }] : []),
+          { label: 'More', icon: 'more' as const, onSelect: noop, submenu: more_ },
+        ]),
+    { label: 'Remove', danger: true, separate: true, onSelect: () => void a.act(() => api.dashboard.removeTile(d.id, tile.id)) },
   ];
   /**
-   * An edge or the corner, dragged: a frame follows the pointer to the pixel, while the tile takes
-   * the nearest size there is (1, 2, 3, 4 or 6 of 6 columns; normal or tall) and the others make
-   * room. Saved when you let go. Escape puts it back as it was.
+   * The corner, dragged: a frame follows the pointer to the pixel, while the tile takes the nearest
+   * shape its kind comes in and the others make room. Saved when you let go. Escape puts it back.
    */
-  const resize = (how: 'x' | 'y' | 'xy') => (e: React.PointerEvent<HTMLElement>): void => {
+  const resize = (e: React.PointerEvent<HTMLElement>): void => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
@@ -145,15 +143,16 @@ export const TileCell = memo(function TileCell({ d, tile, state, source, movable
     const box = cell.getBoundingClientRect();
     const column = (grid.getBoundingClientRect().width + GAP) / GRID_COLUMNS;
     const from: TileSize = { w: tile.width, h: tile.height ?? 1 };
+    // One row's worth, as this tile has it now: a chart's row is taller than a number's.
+    const line = box.height / from.h;
     let to = from;
     const move = (ev: PointerEvent): void => {
-      const width = how === 'y' ? box.width : Math.max(column * 0.7, ev.clientX - box.left);
-      const height = how === 'x' ? box.height : Math.max(80, ev.clientY - box.top);
+      const width = Math.max(column * 0.7, ev.clientX - box.left);
+      const height = Math.max(80, ev.clientY - box.top);
       if (frame.current) Object.assign(frame.current.style, { width: `${width}px`, height: `${height}px` });
-      const tall = from.h === 2 ? height > box.height * 0.7 : height > box.height * 1.4;
-      const next = { w: how === 'y' ? from.w : snapWidth((width + GAP) / column), h: how === 'x' ? from.h : tall ? 2 : 1 } as const;
+      const next = nearestShape(tile.kind, (width + GAP) / column, height / line);
       if (next.w === to.w && next.h === to.h) return;
-      to = next;
+      to = { w: next.w, h: next.h };
       setSizing(to);
     };
     const stop = (): void => {
@@ -174,7 +173,7 @@ export const TileCell = memo(function TileCell({ d, tile, state, source, movable
       ev.preventDefault();
       stop();
     };
-    document.documentElement.dataset.dragging = `resize-${how}`;
+    document.documentElement.dataset.dragging = 'resize-xy';
     setSizing(from);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up, { once: true });
@@ -182,19 +181,14 @@ export const TileCell = memo(function TileCell({ d, tile, state, source, movable
   };
   const handles = movable ? (
     <>
-      <span className={n.edgeX} data-resize="" onPointerDown={resize('x')} aria-hidden="true" />
-      <span className={n.edgeY} data-resize="" onPointerDown={resize('y')} aria-hidden="true" />
-      <span className={n.resize} data-resize="" onPointerDown={resize('xy')} role="separator" aria-label={`Resize ${cap.title || 'this tile'}: drag the corner`} title="Drag to resize">
+      <span className={n.resize} data-resize="" onPointerDown={resize} role="separator" aria-label={`Change the shape of ${cap.title || 'this tile'}: drag the corner`} title="Drag to change its shape">
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <path d="M9 3.5 3.5 9M9 7 7 9" />
         </svg>
       </span>
       {sizing ? (
         <span ref={frame} className={n.frame} aria-hidden="true">
-          <span className={n.sizing}>
-            {WIDTH_WORDS[sizing.w].replace(/ \(.*\)$/, '')}
-            {sizing.h === 2 ? ' · tall' : ''}
-          </span>
+          <span className={n.sizing}>{shapeOf({ kind: tile.kind, width: sizing.w, height: sizing.h })?.label ?? 'As it was'}</span>
         </span>
       ) : null}
     </>
@@ -206,9 +200,9 @@ export const TileCell = memo(function TileCell({ d, tile, state, source, movable
     if (!dx && !dy) return;
     if (e.altKey) onStep(tile.id, dx, dy);
     else if (e.shiftKey && tile.kind !== 'divider') {
-      const width = TILE_WIDTHS[Math.max(0, Math.min(TILE_WIDTHS.length - 1, TILE_WIDTHS.indexOf(tile.width) + dx))]!;
-      const height = dy ? (dy > 0 ? 2 : 1) : (tile.height ?? 1);
-      if (width !== tile.width || height !== (tile.height ?? 1)) update({ width, height });
+      const at = now ? shapes.indexOf(now) : 0;
+      const next = shapes[Math.max(0, Math.min(shapes.length - 1, at + (dx || dy)))]!;
+      if (next !== now) update({ width: next.w, height: next.h });
     } else return;
     e.preventDefault();
   };
@@ -249,6 +243,28 @@ export const TileCell = memo(function TileCell({ d, tile, state, source, movable
     </div>
   );
 });
+
+/** A tile as it would be on the board, before it is there: the gallery's previews, laid out at their real size and scaled down. It only shows: nothing in it can be pressed. */
+export function WidgetFace({ d, item, tile, width, height, scale }: { d: Dashboard; item: Sentinel; tile: Tile; width: number; height: number; scale: number }) {
+  const state = useSentinelState();
+  const cap = tileCaption(state, tile);
+  const face = <CreatureFace bot={botOf(item)} mood={item.paused ? 'asleep' : 'idle'} size={20} />;
+  return (
+    <div data-widget-face="" className={n.widgetFace} style={{ width, height, transform: `scale(${scale})` }} inert>
+      <div className={n.cell} data-kind={tile.kind} data-w={tile.width} data-h={tile.height ?? 1} data-state={cap.state}>
+        {tile.kind === 'number' ? null : (
+          <div className={n.cellHead}>
+            {face}
+            <span className={n.cellTitle}>{cap.title}</span>
+          </div>
+        )}
+        <div className={n.cellBody}>
+          <TileBody d={d} tile={tile} state={state} compare={tileCompare(d, tile)} note={undefined} lead={tile.kind === 'number' ? face : null} more={null} />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** Who fills it: its small face; a click opens its chat. */
 function Filler({ sentinel, where, state }: { sentinel: Sentinel; where: string; state: SentinelState }) {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ThreadStartInput, ThreadTools } from '../../agent/types.js';
 import type { AgentRef } from '../../protocol.js';
 import { ASSISTANT_TITLE, isAssistant, THIS_COMPUTER } from '../../shared/assistant.js';
+import { isSentinelChat } from '../sentinel/model.js';
 import { autoContinueFor, limitResumeAt } from '../../shared/auto-continue.js';
 import { limitStops } from '../auto-continue.js';
 import { LOCAL_RUNTIME } from '../../shared/local-endpoints.js';
@@ -16,7 +17,7 @@ import { type Action, type Store, isRunning } from '../store.js';
 import { ThreadDelivery, type ParentPlace } from './delivery.js';
 import type { TaskPlaces } from '../board/task-places.js';
 import { chosenAgent } from '../settings.js';
-import { awayPlace, awayStartedWords, awayStatusLines, startAwayThread } from './away.js';
+import { HERE_ONLY, awayPlace, awayStartedWords, elsewhere, awayStatusLines, startAwayThread } from './away.js';
 import { AwayFollower } from './away-follow.js';
 import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, requestEnd, settleStale, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
 
@@ -58,6 +59,8 @@ export interface ThreadServiceDeps {
   readonly wake: (channel: string, prompt: string, line: string, requestId: string) => void;
   /** Whether a Your Mac chat still exists. */
   readonly hasMacChat: (channel: string) => boolean;
+  /** The sentinel whose own chat this is (none: another chat, or the sentinel is gone): what it is called, and its project. */
+  readonly sentinelChat?: (channel: string) => SentinelParent | undefined;
   /** A person's agent terminal has this chat: a run there is refused until it closes. */
   readonly terminalDriving: (channel: string) => boolean;
   /** A person's archive or delete of this chat is under way: results wait to see how it ends. */
@@ -70,6 +73,8 @@ export interface ThreadServiceDeps {
   readonly remove?: (id: string, told: readonly string[], caller: string) => Promise<boolean>;
   /** What deleting a worktree would lose (uncommitted files, commits pushed nowhere); rejects when Beluga cannot tell. */
   readonly deleteLoss?: (id: string) => Promise<DeleteLoss>;
+  /** An agent's message reached this chat: when it is a sentinel's that nobody asked for, the chat counts as the sentinel's from now on. */
+  readonly markSentinel?: (id: string) => void;
   /** Bring an archived chat back for a message; throws why when it stays archived. */
   readonly restore?: (id: string) => Promise<void>;
   /** Bring a worktree thread's work back to its parent worktree (BLG-1614). `parent`: unset when the parent is no worktree. */
@@ -82,6 +87,34 @@ export interface ThreadServiceDeps {
   /** How often a thread on another place is asked how its turn stands. */
   readonly awayPollMs?: number;
 }
+
+/** The chat a thread starts from. */
+interface ThreadParent {
+  readonly title: string;
+  readonly root: string;
+  readonly depth: number;
+  readonly ws?: Workspace;
+  /** A sentinel's own chat: the project a thread works in when none is named. */
+  readonly projectId?: string;
+}
+
+/** A sentinel as the chat its threads belong to (docs/sentinel-bots.md). */
+export interface SentinelParent {
+  readonly title: string;
+  readonly projectId?: string;
+}
+
+/** What a turn may do with threads when it is a sentinel's and nobody asked for it (docs/sentinel-bots.md). */
+export interface ThreadRunOptions {
+  /** A sentinel's run at work: it starts and follows threads for the sentinel's own chat, and never puts one away. */
+  readonly inRun?: boolean;
+  /** Its threads start on this computer only: what runs on another one can't be told from yours there. */
+  readonly hereOnly?: boolean;
+}
+
+
+/** What a sentinel's run gets when it tries to put a thread away. */
+const RUN_KEEPS = 'A sentinel’s run does not archive or delete threads: the user does that, or asks for it in the sentinel’s own chat.';
 
 interface Waiter {
   readonly check: () => void;
@@ -131,14 +164,24 @@ export class ThreadService {
     this.offAction = deps.store.onAction((action) => this.onAction(action));
   }
 
-  /** The tools for one run, bound to its chat. A parent is a workspace chat or a Your Mac chat: never the room or a chat with friends. */
-  forRun(channel: string): ThreadTools | undefined {
-    if (!channel.startsWith(WS) && !isAssistant(channel)) return undefined;
+  /** The threads whose results this request brings to their chat (none: it isn't such a turn). */
+  resultsIn(requestId: string): readonly string[] {
+    return this.delivery.resultsIn(requestId);
+  }
+
+  /**
+   * The tools for one run, bound to its chat. A parent is a workspace chat, a Your Mac chat or a
+   * sentinel's own chat: never the room or a chat with friends. `run`: a sentinel's turn nobody
+   * asked for; its run's threads belong to the sentinel's own chat (`channel`).
+   */
+  forRun(channel: string, run?: ThreadRunOptions): ThreadTools | undefined {
+    if (!channel.startsWith(WS) && !isAssistant(channel) && !this.deps.sentinelChat?.(channel)) return undefined;
     const born = this.stopCounts.get(channel) ?? 0;
     const reached = (): boolean => (this.stopCounts.get(channel) ?? 0) !== born;
     return {
       start: async (input) => {
         if (reached()) throw new Error(RUN_STOPPED);
+        if (run?.hereOnly && elsewhere(input.place)) throw new Error(HERE_ONLY);
         return this.start(channel, input, reached);
       },
       status: (input) => this.status(channel, input),
@@ -152,8 +195,8 @@ export class ThreadService {
         if (away) return away.parent === channel ? this.away.stop(away.id, 'agent') : Promise.reject(new Error(`Thread "${input.id}" is not under this chat.`));
         return this.stopThreads(channel, input);
       },
-      archive: (input) => this.archiveThread(channel, input),
-      remove: (input) => this.removeThread(channel, input),
+      archive: (input) => (run?.inRun ? Promise.reject(new Error(RUN_KEEPS)) : this.archiveThread(channel, input)),
+      remove: (input) => (run?.inRun ? Promise.reject(new Error(RUN_KEEPS)) : this.removeThread(channel, input)),
     };
   }
 
@@ -307,8 +350,10 @@ export class ThreadService {
     return this.deps.carry(child, parent?.kind === 'worktree' ? parent : undefined, () => this.liveMap().has(n.thread.parent), hold);
   }
 
-  private parentOf(channel: string): { readonly title: string; readonly root: string; readonly depth: number; readonly ws?: Workspace } {
+  private parentOf(channel: string): ThreadParent {
     if (isAssistant(channel)) return { title: ASSISTANT_TITLE, root: channel, depth: 0 };
+    const sentinel = this.deps.sentinelChat?.(channel);
+    if (sentinel) return { title: sentinel.title, root: channel, depth: 0, ...(sentinel.projectId ? { projectId: sentinel.projectId } : {}) };
     const ws = this.deps.find(channel.slice(WS.length));
     if (!ws) throw new Error('This chat is not in Beluga any more. Start the thread from another chat.');
     return { title: ws.name, root: ws.thread?.root ?? channel, depth: ws.thread?.depth ?? 0, ws };
@@ -347,7 +392,7 @@ export class ThreadService {
     return parentPlans || asked === true;
   }
 
-  private resolveWhere(parent: string, from: { readonly ws?: Workspace }, input: ThreadStartInput): { readonly kind: 'worktree' | 'read'; readonly projectId: string; readonly dir?: string } {
+  private resolveWhere(parent: string, from: ThreadParent, input: ThreadStartInput): { readonly kind: 'worktree' | 'read'; readonly projectId: string; readonly dir?: string } {
     const kind = input.where ?? 'worktree';
     if (kind === 'read' && input.base) throw new Error('A read-only chat has no base. Remove base, or use where=worktree.');
     if (kind === 'worktree' && from.ws?.thread?.readOnly) throw new Error('This chat is a read-only thread, so it cannot start a worktree thread. Beluga started nothing. Use where=read to start a read-only thread.');
@@ -356,7 +401,10 @@ export class ThreadService {
     const named = input.project ? projects.find((p) => p.name === input.project || p.id === input.project) : undefined;
     if (input.project && !named) throw new Error(`There is no project "${input.project}". Use one of: ${names()}.`);
     if (named) return { kind, projectId: named.id, ...(kind === 'read' && from.ws?.projectId === named.id ? { dir: from.ws.path } : {}) };
-    if (!from.ws) throw new Error(`A thread from ${ASSISTANT_TITLE} needs a project. Set project to one of: ${names()}.`);
+    // A sentinel's own chat: its project, when it has one.
+    const home = from.projectId ? projects.find((p) => p.id === from.projectId) : undefined;
+    if (home) return { kind, projectId: home.id };
+    if (!from.ws) throw new Error(`A thread from ${from.title} needs a project. Set project to one of: ${names()}.`);
     if (from.ws.projectId === CHATS_PROJECT && kind === 'worktree') throw new Error(`This chat has no project, so a worktree needs one. Set project to one of: ${names()}, or use where=read.`);
     return { kind, projectId: from.ws.projectId, ...(kind === 'read' ? { dir: from.ws.path } : {}) };
   }
@@ -468,6 +516,7 @@ export class ThreadService {
     const steer = input.mode === 'steer';
     if (steer && !this.deps.canSteer(ws?.agent?.runtime)) throw new Error(`${ws?.agent?.label ?? 'This agent'} cannot steer. Use mode "queue": it reads the message when its turn ends.`);
     const requestId = randomUUID();
+    this.deps.markSentinel?.(n.id);
     const { stopped: _stopped, ...thread } = n.thread;
     this.deps.setThread(n.id, { ...thread, owed: [...n.thread.owed, requestId] });
     this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), steer), n.channel, requestId, steer, input.text);
@@ -603,6 +652,7 @@ export class ThreadService {
     // A parent whose newest run stopped on your usage limit would hit it again: its next turn's end brings them.
     if (this.onLimit(parent)) return 'held';
     if (isAssistant(parent)) return this.deps.hasMacChat(parent) ? 'here' : 'gone';
+    if (isSentinelChat(parent)) return this.deps.sentinelChat?.(parent) ? 'here' : 'gone';
     const ws = parent.startsWith(WS) ? this.deps.find(parent.slice(WS.length)) : undefined;
     if (!ws) return 'gone';
     // A thread that was stopped stays stopped: a child's result does not start it again.

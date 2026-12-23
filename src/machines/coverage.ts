@@ -611,6 +611,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'sentinel.setRunAtOnce': 'drive',
   'sentinel.rotateSecret': 'drive',
   'sentinel.webhookUrl': 'drive',
+  'sentinel.envGet': 'drive',
+  'sentinel.envSet': 'drive',
   'sentinel.metricRead': 'drive',
   'sentinel.document': 'drive',
   'sentinel.documentOpen': 'drive',

@@ -1,3 +1,4 @@
+import type { SentinelMark } from '../shared/sentinel-mark.js';
 import type { AgentRef } from '../protocol.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { ThreadRecord } from '../shared/threads.js';
@@ -182,6 +183,8 @@ export interface WorkspaceRecord {
   readonly fromSlack?: { readonly where: string };
   /** Started from a chat (BLG-1172): it reports back there, and who asked may follow it (core/chat-work). */
   readonly askedFrom?: AskedFrom;
+  /** A sentinel had it made with nobody asking (docs/sentinel-bots.md): what it does counts as the sentinel's (core/sentinel/run-behind.ts). */
+  readonly sentinel?: SentinelMark;
   /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it; Take Over Here clears it. */
   readonly askedBy?: AskedBy;
   /** The chat whose agent started this task's worktree with task_start (its channel): told when a run here ends or asks. */

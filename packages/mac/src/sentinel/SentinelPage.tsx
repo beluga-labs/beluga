@@ -12,6 +12,8 @@ import { useSentinelMoveTo } from './move-to.js';
 import { useActions } from '../lib/actions.js';
 import { AskPanel } from './SentinelChat.js';
 import { botOf } from '@beluga/core/sentinel/bot.js';
+import { Inside } from './inside/Inside.js';
+import { goToStep, wantsStep } from './step-parts.js';
 import { BotChat, BotHead } from './bot/BotChat.js';
 import { MemoryCard } from './bot/MemoryCard.js';
 import b from './bot/bot.module.css';
@@ -97,7 +99,7 @@ function Page({ item }: { item: Sentinel }) {
   );
 }
 
-const DETAILS_WIDTH = 520;
+const DETAILS_WIDTH = 480;
 
 type Part = 'steps' | 'runs' | 'memory' | 'limits';
 const PARTS: ReadonlyArray<{ readonly value: Part; readonly label: string }> = [
@@ -107,15 +109,24 @@ const PARTS: ReadonlyArray<{ readonly value: Part; readonly label: string }> = [
   { value: 'limits', label: 'Limits' },
 ];
 
-/** The insides, for whoever wants them: how it works, what it did, what it remembers, what it may do. */
+/**
+ * Beside its chat: what it would tell you about itself (inside/Inside.tsx), and under the hood, for
+ * whoever wants them, the parts it is made of.
+ */
 function Details({ item, close }: { item: Sentinel; close: () => void }) {
   const a = useSentinelActions();
-  // A step someone asked to see (a dashboard's tile) is on the first part.
-  const [part, setPart] = useState<Part>('steps');
+  // A step someone asked to see (a dashboard's tile) is under the hood, on the first part.
+  const [part, setPart] = useState<Part | undefined>(() => (wantsStep(item.id) ? 'steps' : undefined));
   const save = (patch: SentinelPatch): void => void a.act(() => a.update(item.id, patch));
+  const under = (next: Part, stepId?: string): void => {
+    if (stepId) goToStep(item.id, stepId);
+    setPart(next);
+  };
+  if (!part) return <Inside item={item} save={save} close={close} onHood={under} />;
   return (
     <div className={b.details}>
       <div className={b.detailsHead}>
+        <IconButton size="small" icon="back" label={`Back to ${botOf(item).name}`} onClick={() => setPart(undefined)} />
         <Segmented<Part> label="Details" value={part} options={PARTS} onChange={setPart} />
         <span className={t.grow} />
         <IconButton size="small" icon="x" label="Close Details" onClick={close} />

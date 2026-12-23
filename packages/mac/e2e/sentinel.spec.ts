@@ -8,7 +8,7 @@ import { details, inPod, openOne } from './helpers.js';
  * triggers (Uptime guard's page, the webhook's URL), then a recipe made and turned on (Nightly
  * tests, with the sentinel that runs after it fails); then numbers (§10): Stripe revenue's Numbers
  * card and its chart over time, the Keep the numbers step; then the section's three tabs
- * (Sentinels · Dashboard · Chat), the Dashboard with every kind of tile, Add a Tile by description
+ * (Sentinels · Dashboard · Chat), the Dashboard with every kind of tile, the widgets, one asked for by description
  * making a draft sentinel, and the Sentinel chat (§12) with a delete you ask for. Screenshots
  * in light and dark go to .beluga/scratch/sentinel-*.png.
  */
@@ -49,7 +49,7 @@ test('the pod shows the demo’s sentinels, who waits for you first, each with i
   const waiting = main(page).getByRole('list', { name: 'Needs you' });
   await expect(waiting.locator('[data-need="failing"]')).toContainText('Resume');
   await expect(waiting.locator('[data-need="merge"]')).toContainText('Merge');
-  await expect(waiting.locator('[data-need="ask"]')).toContainText('Yes, Watch Deploys');
+  await expect(waiting.locator('[data-need="ask"]').filter({ hasText: 'after a deploy' })).toContainText('Yes, Watch Deploys');
   // The demo's run going now says what it does.
   await expect(inPod(page, 'Watch the web')).toContainText('Turn it into tasks…');
   const find = main(page).getByRole('textbox', { name: 'Find a sentinel' });
@@ -401,7 +401,7 @@ test('one Sentinel row, one page: the old Dashboard and Chat links land on it', 
   // The dashboards are the page's other view.
   await expect(main(page).locator('[data-dashboard]')).toHaveCount(0);
   // Ask Sentinel docks beside the page.
-  await main(page).getByRole('button', { name: 'Ask Your Agent', exact: true }).click();
+  await askSentinel(page);
   await expect(main(page).locator('[data-sentinel-chat]')).toBeVisible();
   // The sidebar's Sentinel row stays selected with the chat open.
   await expect(sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Sentinel/ })).toHaveAttribute('aria-current', /.+/);
@@ -413,6 +413,13 @@ test('one Sentinel row, one page: the old Dashboard and Chat links land on it', 
   await page.keyboard.press('Enter');
   await expect(main(page).getByRole('region', { name: 'Dashboard' })).toBeVisible();
 });
+
+/** ⌘K › Go to Sentinel Chat: the chat about all of them, beside the page. */
+async function askSentinel(page: Page): Promise<void> {
+  await page.keyboard.press('Meta+k');
+  await page.keyboard.type('Go to Sentinel Chat');
+  await page.keyboard.press('Enter');
+}
 
 /** The board picker's menu (named by its button, "Dashboard: Overview"). */
 const boardsMenu = (page: Page) => page.getByRole('menu', { name: /^Dashboard: / });
@@ -492,9 +499,9 @@ test('the Dashboard: every kind of tile (numbers, series, a table, outputs from 
   // A tile's ⋯: Show as a table turns YouTube's answer into rows.
   await youtube.hover();
   await youtube.getByRole('button', { name: /^More for / }).click();
-  // By the keyboard (the grid redraws as the demo's runs go on, so a hovered submenu can move under the pointer).
-  await page.getByRole('menuitem', { name: 'Show as' }).focus();
+  await page.getByRole('menuitem', { name: 'More', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
+  // By the keyboard (the grid redraws as the demo's runs go on, so a hovered submenu can move under the pointer).
   await page.getByRole('menuitem', { name: 'A table' }).or(page.getByRole('menuitemcheckbox', { name: 'A table' })).focus();
   await page.keyboard.press('Enter');
   await expect(youtube.locator('[data-look="table"]')).toContainText('youtube#channel');
@@ -521,7 +528,10 @@ test('Rename… on a number tile: its label turns into a field, and Enter keeps 
   const same = board.locator(`[data-tile="${id}"]`);
   await tile.hover();
   await tile.getByRole('button', { name: /^More for / }).click();
-  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  await page.getByRole('menuitem', { name: 'More', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'Rename…' }).focus();
+  await page.keyboard.press('Enter');
   const field = same.getByRole('textbox', { name: 'Tile title' });
   await expect(field).toBeFocused();
   await field.fill('Money in');
@@ -574,17 +584,17 @@ test('a tile goes anywhere on the grid, like a home screen: dropped with an empt
   await shoot(page, 'dashboard-placed');
 });
 
-test('Add a Tile takes a description: Claude adds it, and sets up a draft sentinel when nothing fetches it yet', async ({ page }) => {
+test('Widgets: say what you want and one is set up for it, or pick what a sentinel offers, in a shape', async ({ page }) => {
   await openList(page);
   await showDashboards(page);
   const board = main(page).locator('[data-dashboard]');
   await pickBoard(page, 'Ops');
   await expect(board.locator('[data-tile]')).toHaveCount(4);
-  await main(page).getByRole('button', { name: 'Add a tile here' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Add to Ops' });
-  await sheet.getByRole('textbox', { name: 'What should it show?' }).fill('the open PR count');
-  await shoot(page, 'add-tile-describe');
-  await sheet.getByRole('button', { name: 'Ask Your Agent' }).click();
+  await main(page).getByRole('button', { name: 'Add a widget here' }).click();
+  const gallery = page.getByTestId('widget-gallery');
+  await gallery.getByRole('textbox', { name: 'What should it show?' }).fill('the open PR count');
+  await shoot(page, 'widgets-describe');
+  await gallery.getByRole('button', { name: 'Ask for It' }).click();
   // Nothing kept it: Claude set up a draft that fetches it, and the tile says so until it's on.
   const draft = main(page).getByTestId('dashboard-draft');
   await expect(draft).toContainText('Open pull requests', { timeout: 30_000 });
@@ -600,31 +610,26 @@ test('Add a Tile takes a description: Claude adds it, and sets up a draft sentin
   await details(page, 'Steps');
   await expect(main(page).getByRole('region', { name: 'Steps' }).locator('[data-step="measure"]')).toBeVisible();
   await expect(main(page).getByRole('button', { name: 'Turn On' }).first()).toBeVisible();
-  // Pick it yourself is one tap away: a series of a kept array, sized.
+  // Its sentinels offer theirs: pick whose, the shape, and it is on the board (a click, or dragged to a spot).
   await openList(page);
   await pickBoard(page, 'Ops');
-  await main(page).getByRole('button', { name: 'Add a tile here' }).click();
-  // Pick it: what's kept on the left, how it looks on the right (pictures, sizes as shapes, a preview).
-  await sheet.getByRole('option', { name: /^Signups by day/ }).first().click();
-  await expect(sheet.getByRole('radiogroup', { name: 'Show it as' }).getByRole('radio')).toHaveCount(2);
-  await sheet.getByRole('radio', { name: 'Bars' }).click();
-  await sheet.getByRole('radiogroup', { name: 'Size' }).getByRole('radio', { name: 'Big' }).click();
-  await expect(sheet.getByTestId('tile-preview').locator('.recharts-surface')).toBeVisible();
-  await shoot(page, 'add-tile-pick');
-  // Somewhere new asks what from it, with ideas.
-  await sheet.locator('[data-source="stripe"]').first().click();
-  await expect(sheet.getByRole('button', { name: 'Revenue per day' })).toBeVisible();
-  await shoot(page, 'add-tile-new');
-  await sheet.getByRole('option', { name: /^Signups by day/ }).first().click();
-  await sheet.getByRole('radio', { name: 'Bars' }).click();
-  await sheet.getByRole('button', { name: 'Add to Ops' }).click();
+  await main(page).getByRole('button', { name: 'Add Widgets' }).click();
+  await gallery.locator('[role="tab"][title$="Signups by day"]').click();
+  const offer = gallery.locator('[data-offer]').first();
+  await offer.getByRole('radio', { name: 'Large' }).click();
+  await expect(offer.locator('.recharts-surface').first()).toBeVisible();
+  await shoot(page, 'widgets-pick');
+  await offer.getByRole('button', { name: /^Add Signups by day/ }).click();
   await expect(board.locator('[data-tile]')).toHaveCount(6);
+  await expect(offer).toContainText('On this board');
+  await page.keyboard.press('Escape');
+  await expect(gallery).toHaveCount(0);
 });
 
 test('the Sentinel chat: its own conversation about all of Sentinel; a delete you ask for is done; Clear and New Chat', async ({ page }) => {
   await openList(page);
   const chat = main(page).locator('[data-sentinel-chat]');
-  await main(page).getByRole('button', { name: 'Ask Your Agent', exact: true }).click();
+  await askSentinel(page);
   await expect(chat).toBeVisible();
   // The demo's short exchange.
   await expect(chat).toContainText('What did my sentinels find this week?');

@@ -1047,8 +1047,9 @@ function placesOf(state: DomainState, ctx: ViewContext): Pick<ConvView, 'places'
   return tags.length ? { places: tags.map(({ tag, place }) => ({ tag: clip(`@${tag}`, 130), hint: `${place.kind === 'factory' ? 'Factory' : 'Computer'}, ${place.online ? 'online' : 'offline'}`, kind: place.kind === 'factory' ? 'factory' : 'computer' })) } : {};
 }
 
-/** Your own worktree or chat: its agent picker, as the Mac's composer shows it (efforts stay the Mac's). */
+/** Your own worktree or chat, or a sentinel's own chat: its agent picker, as the Mac's composer shows it (efforts stay the Mac's). */
 function pickerOf(state: DomainState, channel: string, mine: boolean): { agent?: AgentPickerView } {
+  if (mine && isSentinelChat(channel)) return { agent: pickerView(agentPicker(state, channel, defaultAgentOf(state.self).runtime)) };
   const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
   if (!mine || !id || !state.projects.some((p) => p.workspaces.some((w) => w.id === id))) return {};
   return { agent: pickerView(agentPicker(state, channel)) };

@@ -68,7 +68,6 @@ export type NativeSheet =
   /** Make a schedule that wakes this chat (BLG-400): the message box's Schedule mode › When › Custom…. `moment`: where its time starts (an hour from now when unset). `onMade`: once it's made. */
   | { readonly kind: 'schedule'; readonly channel: string; readonly prompt?: string; readonly moment?: Moment; readonly onMade?: () => void }
   /** Add a Tile to a dashboard (docs/sentinel.md §10). */
-  | { readonly kind: 'add_tile'; readonly dashboardId: string }
   /** A kept table's document or storage object, or a run's file, in Beluga's viewer (BLG-381); `name` is the storage cell for one from Storage; for a run's file (BLG-392), `metric` is the run and `name` its file. */
   | { readonly kind: 'sentinel_document'; readonly source: 'kept' | 'storage' | 'run'; readonly sentinelId: string; readonly metric: string; readonly column: string; readonly name: string }
   /** A sentinel's kept metric, its whole history, with Export and Show in Finder (BLG-392). */

@@ -452,6 +452,14 @@ export interface SentinelFrom {
   readonly runsWith?: RunsWith;
 }
 
+/** It notices something: it only tells you, offers what it could do, or goes and looks into it at once. */
+export const INITIATIVES = ['tell', 'suggest', 'act'] as const;
+export type Initiative = (typeof INITIATIVES)[number];
+
+/** What a sentinel knows about you: how many lines, and how long each may be. */
+export const LEARNED_AT_MOST = 20;
+export const LEARNED_MAX = 160;
+
 /** Who a sentinel is to you (bot.ts): what you call it, and which animal it is. Its `name` says what it does. */
 export interface Bot {
   readonly name: string;
@@ -459,6 +467,12 @@ export interface Bot {
   readonly tint: CreatureTint;
   /** The one small thing it has on, for its job or because you like it (none said yet: it dresses once it has a job). */
   readonly wears?: Wears;
+  /** false: it never comes by in the corner of the window; what it has is in its chat (unset: it does). */
+  readonly visits?: boolean;
+  /** What it does when it notices something by itself (bot-notice.ts; unset: suggest). */
+  readonly initiative?: Initiative;
+  /** It says the start of what it writes to you aloud, on your computer (unset: it doesn't). */
+  readonly voice?: boolean;
 }
 
 /** A question a sentinel asked you in its chat, with what you can answer in one tap. */
@@ -471,6 +485,10 @@ export interface BotAsk {
   readonly runId?: string;
   /** Beluga's own offer: the first choice does this at once, with no agent. */
   readonly offer?: 'tile';
+  /** Something it noticed: what its agent is asked, by the answer you tap; an answer that isn't here is only an answer. */
+  readonly does?: Readonly<Record<string, string>>;
+  /** The number it is about, shown with it. */
+  readonly metric?: string;
 }
 
 /** On a message a sentinel wrote in its own chat (not an answer to you): what it is about. */
@@ -478,6 +496,8 @@ export interface BotMark {
   readonly kind: 'hello' | 'run' | 'ask' | 'note';
   readonly runId?: string;
   readonly askId?: string;
+  /** The number it is about, shown with it. */
+  readonly metric?: string;
 }
 
 export interface Sentinel {
@@ -490,6 +510,8 @@ export interface Sentinel {
   readonly madeBy?: string;
   /** Days it keeps its runs and their files (none or 0: everything, as before it could be chosen). */
   readonly remember?: number;
+  /** What it learned about you, one line each: how you like things, when you are away. Yours to read and take back. */
+  readonly learned?: readonly string[];
   /** An icon name the screens know ("calendar", "wrench"…). */
   readonly icon: string;
   /** The project it works in; none: Your Mac. */
@@ -575,6 +597,8 @@ export interface SentinelDraft {
 
 /** sentinel.update: what changes (projectId null: Your Mac). */
 export type SentinelPatch = Partial<Omit<SentinelDraft, 'recipe'>> & {
+  /** What it knows about you, all of it. */
+  readonly learned?: readonly string[];
   /** The `updatedAt` this change was made from: someone else's change since then refuses it, instead of being lost. */
   readonly base?: number;
   /** Its owner takes it back to their own sign-ins, once it's locked. */
@@ -804,7 +828,16 @@ export interface SentinelChat {
   readonly sentinelId?: string;
   /** What it waits for you to answer. */
   readonly ask?: BotAsk;
+  /** The agent picked in its message box (none: your default agent). */
+  readonly agent?: AgentRef;
+  /** The model picked there (none: the agent's own default, or Settings'). */
+  readonly model?: string;
+  /** How hard it thinks there (null: Auto picked; none: Settings'). */
+  readonly effort?: Effort | null;
 }
+
+/** What is picked in a Sentinel chat's message box. */
+export type SentinelChatPick = Pick<SentinelChat, 'agent' | 'model' | 'effort'>;
 
 export interface SentinelChats {
   readonly chats: readonly SentinelChat[];
@@ -1168,8 +1201,8 @@ export const triggerAvailable = (kind: TriggerKind): boolean => TRIGGER_INFO[kin
 
 export const ACCESS_INFO: Readonly<Record<Access, { readonly label: string; readonly sentence: string }>> = knownOr({
   look: { label: 'Look', sentence: 'Your agent can look and tell you' },
-  work: { label: 'Work', sentence: 'Your agent can change code in a worktree and open pull requests' },
-  ship: { label: 'Ship', sentence: 'Your agent can change code in a worktree, open pull requests, and merge when the checks pass and you’ve approved' },
+  work: { label: 'Work', sentence: 'Your agent can change code in a worktree, open pull requests, and start other agents on work' },
+  ship: { label: 'Ship', sentence: 'Your agent can change code in a worktree, open pull requests, start other agents on work, and merge when the checks pass and you’ve approved' },
 }, (v) => ({ label: v, sentence: '' }));
 
 /** Access ranked: Look < Work < Ship. */

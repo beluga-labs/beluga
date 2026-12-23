@@ -596,6 +596,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.setRunAtOnce': 'gated',
   'sentinel.rotateSecret': { refused: SECRET_VALUES },
   'sentinel.webhookUrl': { refused: SECRET_VALUES },
+  'sentinel.envGet': 'gated',
+  'sentinel.envSet': { refused: SECRET_VALUES },
   'sentinel.metricRead': 'covered',
   'sentinel.document': 'covered',
   'sentinel.documentOpen': 'ui_only',

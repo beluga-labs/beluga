@@ -7,7 +7,6 @@ import { NewTaskSheet } from '../../tasks/NewTaskSheet.js';
 import { BoardSheet } from '../../tasks/boards.js';
 import { NewSentinelSheet } from '../../sentinel/NewSentinelSheet.js';
 import { ScheduleSheet } from '../../chat/ScheduleSheet.js';
-import { AddTileSheet } from '../../sentinel/AddTileSheet.js';
 import { DocumentSheet } from '../../sentinel/DocumentSheet.js';
 import { DataSheet } from '../../sentinel/DataSheet.js';
 import { ShareProjectSheet } from './ShareProjectSheet.js';
@@ -237,8 +236,6 @@ export function NativeSheets() {
       return <NewSentinelSheet {...(sheet.projectId ? { projectId: sheet.projectId } : {})} {...(sheet.way ? { way: sheet.way } : {})} close={close} />;
     case 'schedule':
       return <ScheduleSheet channel={sheet.channel} {...(sheet.prompt ? { prompt: sheet.prompt } : {})} {...(sheet.moment ? { moment: sheet.moment } : {})} {...(sheet.onMade ? { onMade: sheet.onMade } : {})} close={close} />;
-    case 'add_tile':
-      return <AddTileSheet key={sheet.dashboardId} dashboardId={sheet.dashboardId} close={close} />;
     case 'sentinel_data':
       return <DataSheet key={`${sheet.sentinelId}:${sheet.metric}`} sentinelId={sheet.sentinelId} metric={sheet.metric} close={close} />;
     case 'sentinel_document':

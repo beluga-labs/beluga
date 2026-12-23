@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import type { DashboardTools, SentinelTools, ToolTile } from '../../agent/types.js';
 import { type Row, type Source, SourceSchema } from '../../shared/view-spec.js';
+import type { SentinelEnvNames } from '../../shared/env-vars.js';
 import type { NoticeEvent } from '../notify.js';
 import type { Action, Store } from '../store.js';
 import { filterIssues, isOpen } from '../board/model.js';
@@ -14,6 +15,8 @@ import { delayWords, failedOnNetwork, MODEL_RETRY_DELAYS_MS, retryDelay, WAKE_SE
 import { NO_MODEL, failedOnModel } from './fallback.js';
 import type { AgentPlace } from '../../agent/types.js';
 import { SentinelChats } from './chat.js';
+import { runBehind, saidByYou, startOfTurn, wokenBy } from './run-behind.js';
+import type { SentinelMark } from '../../shared/sentinel-mark.js';
 import { BOT_NAME_MAX, botChannel, botChatId, botOf, forgottenRuns, autoRemember, dressed, newBot, sentinelOfBotChannel, withBots } from './bot.js';
 import { BotVoice } from './bot-voice.js';
 import { botChatBrief } from './bot-prompt.js';
@@ -27,7 +30,7 @@ import { type ExportFormat, exportName, metricExport } from './data-export.js';
 import { safeName } from '../../net/mesh/files.js';
 import { type Measured, type MetricLine, COMPARE_WORDS, cellRows, describePoints, formatMetric, keptWords, labelOf, measureFrom, metricName, pointOf, readOutput, toNumber } from './metrics.js';
 import { type SentinelTest, type SourcePreview, describePreviews, previewBroken, previewFailed, previewOf } from './preview.js';
-import {
+import { LEARNED_AT_MOST, LEARNED_MAX,
   type Bot,
   type ChatSchedule,
   chatSchedules,
@@ -42,6 +45,7 @@ import {
   STEP_OUTPUT_IN_STATE,
   type StepOutput,
   isSentinelChat,
+  sentinelChatOf,
   type DashboardRefresh,
   type Limits,
   type MetricKind,
@@ -84,6 +88,7 @@ import {
   type Trigger,
 } from './model.js';
 import { redactSecrets } from '../../shared/steps.js';
+import { cleanWords } from './mask.js';
 import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { defaultAgentOf } from '../../protocol.js';
 import { dashboardAskBrief, describeSentinels, sentinelAskBrief, sentinelChatBrief, sentinelMaterial, sentinelNote } from './prompt.js';
@@ -116,6 +121,15 @@ import type { ProjectRef, SentinelChange, SentinelSyncPort } from './account-syn
  * time, at most Run at Once Claude steps together); limits (time, runs per day, pausing after
  * failures); and Claude's tools. Yours only: friends' runs never see any of it.
  */
+
+/** Where the sentinels' own variables are kept (core/env-vars.ts). */
+export interface SentinelVars {
+  readonly of: (sentinelId: string) => Readonly<Record<string, string>>;
+  /** `claude`: for your agent, which sees a .env's names only where it may read the file. */
+  readonly names: (sentinelId: string, projectId?: string, opts?: { readonly claude?: boolean }) => SentinelEnvNames;
+  readonly set: (sentinelId: string, key: string, value: string | undefined) => void;
+  readonly forget: (sentinelId: string) => void;
+}
 
 export interface SentinelsDeps {
   readonly store: Store;
@@ -166,6 +180,8 @@ export interface SentinelsDeps {
   readonly serviceEnv?: (projectId: string | undefined) => Record<string, string>;
   /** A view source run as you (Keep the numbers from a source): core/views/sources.ts fetchSource. */
   readonly fetchSource?: SourceFetch;
+  /** The variables a sentinel holds itself (EnvVars), over its project's and yours. */
+  readonly vars?: SentinelVars;
   /** Looks at a step's model before it's used, for its fallbacks (fallback.ts). */
   readonly ready?: RunnerDeps['ready'];
   /**
@@ -194,6 +210,8 @@ const TICK_MS = 30_000;
 const MAX_CHAIN = 64;
 const FIRST_TICK_MS = 10_000;
 /** A run over its runs per day says this. */
+/** The last runs a sentinel looks at to notice something by itself. */
+const NOTICE_RUNS = 6;
 const OVER_DAY = 'Over its runs per day';
 const MAX_SENTINELS = 200;
 /** How long one source may take when it's checked or tested (it's a run's step otherwise). */
@@ -209,6 +227,8 @@ const startOfDay = (at: number): number => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 
+/** What it knows about you, as saved: one line each, none twice. */
+const learnedOf = (lines: readonly string[]): string[] => [...new Set(lines.map((l) => oneLine(l, LEARNED_MAX)).filter(Boolean))].slice(0, LEARNED_AT_MOST);
 const LOOK_OVER = 'Look over its steps: others could change it';
 const CHANGED_HANDS = 'it was locked or unlocked while this run waited';
 /** Two linked sentinels, one locked and one not. */
@@ -224,8 +244,39 @@ export interface RunSentinel {
   readonly brief: string;
   /** This conversation is a sentinel run's Claude step (it gets the task tools, even in a main folder). */
   readonly inRun: boolean;
-  /** In a run: what its sentinel may do. */
+  /** In a run, or in its own chat: what its sentinel may do. */
   readonly access?: Sentinel['access'];
+  /** Nobody asked for this turn: a sentinel's run led to it, or it started it itself. It merges nothing by itself. */
+  readonly unasked?: boolean;
+  /** This turn only looks, as a Look run: one it started itself, or one nobody asked for in the chat of a sentinel that may only look. */
+  readonly onlyLooks?: boolean;
+  /** In a run that may start work (Work or Ship access): the sentinel's own chat, which hears how it goes. */
+  readonly starts?: { readonly channel: string };
+  /** You didn't ask for this turn in so many words (a run, a result that came back, a turn it started itself): the sentinel whatever it makes counts as (shared/sentinel-mark.ts). */
+  readonly mark?: SentinelMark;
+}
+
+/** The turn a run of yours is: its request, whether you sent one from a screen, and the chats and worktrees whose news it brings (threads' results, a started task's). */
+export interface SentinelTurn {
+  readonly requestId?: string;
+  readonly yours?: (requestId: string) => boolean;
+  readonly brings?: readonly string[];
+}
+
+/**
+ * What a turn may do in a Sentinel chat, or in a chat that is a sentinel's work: what you asked for
+ * (3); what follows from it, a thread you had it start coming back (2): no sentinel is turned on by
+ * it, the rest goes on; what nobody asked for (1): it merges nothing either; what a sentinel started
+ * itself because it noticed something (0): it only looks.
+ */
+export const RIGHTS = { asked: 3, follows: 2, unasked: 1, looks: 0 } as const;
+
+interface TurnWord {
+  readonly rights: (typeof RIGHTS)[keyof typeof RIGHTS];
+  /** What the turn makes counts as this sentinel's (none: you asked). */
+  readonly mark?: SentinelMark;
+  /** The sentinel that can't run itself from here. */
+  readonly by?: string;
 }
 
 export class Sentinels {
@@ -342,7 +393,8 @@ export class Sentinels {
       onDashboard: (id) => this.dashboards.list().some((d) => dashboardSentinels(d).includes(id)),
       addTiles: (id, desktop) => this.addTilesOf(id, desktop),
       ...(deps.desktop ? { desktop: true } : {}),
-      ...(claude ? { ask: (prompt: string, channel: string, shown: string) => claude.ask(prompt, channel, shown) } : {}),
+      ...(claude ? { ask: (prompt: string, channel: string, shown: string) => claude.ask(prompt, channel, shown), quietly: (prompt: string, channel: string, requestId: string) => claude.quietly?.(prompt, channel, requestId) } : {}),
+      unopened: (channel) => deps.store.getState().unread[channel] ?? 0,
       notify: (e, s) => deps.notify(e, s),
     });
     this.syncOutputs(undefined, false);
@@ -351,7 +403,9 @@ export class Sentinels {
       ...(deps.claude ? { claude: deps.claude } : {}),
       ...(deps.places ? { places: deps.places } : {}),
       shell: deps.shell ?? runSentinelShell,
-      envFor: deps.envFor ?? (() => ({})),
+      envFor: (cwd, s) => this.envIn(cwd, s?.id, s),
+      ownVars: (id) => this.ownVars(id),
+      pick: (id) => this.chats.stepPick(id),
       notify: (e, s) => deps.notify(e, s),
       folders: this.folders,
       project: (id) => {
@@ -391,9 +445,12 @@ export class Sentinels {
     });
     this.expireWaiting();
     for (const item of this.items) this.ensureSecret(item);
+    // What an event trigger reads with: yours, the project's, then the sentinel's own.
+    const sources = deps.triggers;
+    const triggerEnv = sources?.env && ((projectId: string | undefined, id?: string) => ({ ...sources.env!(projectId), ...(id ? deps.vars?.of(id) : {}) }));
     this.triggers = deps.triggers
       ? new Triggers({
-          deps: { ...deps.triggers, store: deps.store, selfId: deps.selfId, now: deps.triggers.now ?? this.now },
+          deps: { ...deps.triggers, ...(triggerEnv ? { env: triggerEnv } : {}), store: deps.store, selfId: deps.selfId, now: deps.triggers.now ?? this.now },
           cursor: (id) => this.cursors[id],
           saveCursor: (id, c) => {
             this.cursors = { ...this.cursors, [id]: c };
@@ -410,7 +467,7 @@ export class Sentinels {
             const secret = this.secrets[id];
             if (!s || s.paused || s.trigger.kind !== 'webhook' || !secret) return undefined;
             const signingSecret = this.signingSecrets[id];
-            const stripeSecret = s.trigger.signature === 'stripe' ? deps.triggers?.env?.(s.projectId).STRIPE_WEBHOOK_SECRET?.trim() : undefined;
+            const stripeSecret = s.trigger.signature === 'stripe' ? triggerEnv?.(s.projectId, s.id).STRIPE_WEBHOOK_SECRET?.trim() : undefined;
             return { secret, ...(signingSecret ? { signingSecret } : {}), ...(s.trigger.signature ? { signature: s.trigger.signature } : {}), ...(stripeSecret ? { stripeSecret } : {}) };
           },
         })
@@ -747,7 +804,7 @@ export class Sentinels {
     const past = newMoment ? pastOnce(patch.trigger, this.now()) : undefined;
     if (past) throw new Error(past);
     if (patch.trigger) this.checkListens(patch.trigger, was.askedBy);
-    const named: Bot = { ...botOf(was), ...(patch.bot?.species ? { species: patch.bot.species } : {}), ...(patch.bot?.tint ? { tint: patch.bot.tint } : {}), ...(patch.bot?.wears ? { wears: patch.bot.wears } : {}), name: oneLine(patch.bot?.name ?? '', BOT_NAME_MAX) || botOf(was).name };
+    const named: Bot = { ...botOf(was), ...(patch.bot?.species ? { species: patch.bot.species } : {}), ...(patch.bot?.tint ? { tint: patch.bot.tint } : {}), ...(patch.bot?.wears ? { wears: patch.bot.wears } : {}), ...(patch.bot?.visits !== undefined ? { visits: patch.bot.visits } : {}), ...(patch.bot?.initiative ? { initiative: patch.bot.initiative } : {}), ...(patch.bot?.voice !== undefined ? { voice: patch.bot.voice } : {}), name: oneLine(patch.bot?.name ?? '', BOT_NAME_MAX) || botOf(was).name };
     const firstJob = !was.steps.length && steps.length > 0 && was.remember === undefined;
     const job = patch.name !== undefined ? oneLine(patch.name, 80) || was.name : was.name;
     const next: Sentinel = {
@@ -758,6 +815,7 @@ export class Sentinels {
       ...(patch.icon ? { icon: patch.icon } : {}),
       ...(patch.bot || firstJob ? { bot: firstJob ? dressed(named, job) : named } : {}),
       ...(patch.remember !== undefined ? { remember: patch.remember } : firstJob ? { remember: autoRemember(patch.trigger ?? was.trigger) } : {}),
+      ...(patch.learned ? { learned: learnedOf(patch.learned) } : {}),
       ...(projectId ? { projectId } : {}),
       ...(patch.trigger ? { trigger: patch.trigger } : {}),
       steps,
@@ -843,6 +901,8 @@ export class Sentinels {
     this.metricFiles.remove(s.id);
     const { [s.id]: _outputs, ...outputs } = this.outputs;
     this.outputs = outputs;
+    // The variables it held here go too, deleted or moved: where it runs now has its own.
+    this.deps.vars?.forget(s.id);
     this.triggers?.sync(this.items);
     this.deps.store.dispatch({ type: 'sentinel_remove', id: s.id });
     this.save();
@@ -875,9 +935,9 @@ export class Sentinels {
       metricFiles: this.metricFiles,
       dashboards: this.dashboards,
       cursor: (id) => this.cursors[id],
-      env: (projectId) => {
+      env: (projectId, sentinelId) => {
         const own = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
-        return { ...own, ...(this.deps.envFor?.(this.cwdOfProject(projectId)) ?? {}), ...(this.deps.serviceEnv?.(projectId) ?? {}) };
+        return { ...own, ...this.envIn(this.cwdOfProject(projectId), sentinelId), ...(this.deps.serviceEnv?.(projectId) ?? {}) };
       },
       adopt: (item, runs, cursor) => {
         this.checkOwners(item);
@@ -1113,7 +1173,7 @@ export class Sentinels {
     if (!gh || !run.pr) throw new Error('Merging needs the Beluga app and the run’s pull request');
     const end = (state: 'done' | 'failed', headline: string, why?: string): RunSummary => {
       const fresh = this.runs.find((r) => r.id === run.id) ?? run;
-      const next: RunSummary = { ...fresh, state, headline: redactSecrets(headline), endedAt: this.now(), steps: ended(state, why), ...(why ? { why: redactSecrets(why) } : {}) };
+      const next: RunSummary = { ...fresh, state, headline: this.clean(s.id, headline), endedAt: this.now(), steps: ended(state, why), ...(why ? { why: this.clean(s.id, why) } : {}) };
       // Ended as a run ends: its failures counted, told, the sentinels after it started.
       const active: ActiveRun = { run: next, sentinel: s, abort: new AbortController(), deadline: this.now(), places: {} };
       this.finished(active, next);
@@ -1217,23 +1277,26 @@ export class Sentinels {
   }
 
   /** Everything a run of Claude's gets: the tools (your own runs only), and the brief of a sentinel run's Claude step. */
-  forRun(channel: string, from: string, member?: string): RunSentinel | undefined {
+  forRun(channel: string, from: string, member?: string, turn: SentinelTurn = {}): RunSentinel | undefined {
     if (from !== this.deps.selfId()) return undefined;
     const active = [...this.active.values()].find((a) => a.claude?.channel === channel);
     // A run is its sentinel's owner's, and so is the chat where they change one; any other turn is whoever sent it.
     const its = active?.sentinel ?? this.items.find((i) => i.id === this.askChannels.get(channel));
     const scope: Scope | undefined = !this.deps.scope ? undefined : its ? (its.team ? { kind: 'member', id: actorOf(its), name: its.name } : (its.askedBy ?? 'nobody')) : this.deps.scope(member, channel);
     const mine = scope === undefined ? this.items : this.items.filter((s) => this.within(s, scope));
-    if (active?.claude) return { tools: this.toolsFor(active, undefined, undefined, undefined, false, undefined, scope), dashboard: this.dashboardTools(active, undefined, undefined, scope), brief: active.claude.brief, inRun: true, access: active.sentinel.access };
+    if (active?.claude) return { tools: this.toolsFor(active, undefined, undefined, undefined, false, undefined, scope), dashboard: this.dashboardTools(active, undefined, undefined, scope), brief: active.claude.brief, inRun: true, access: active.sentinel.access, mark: { id: active.sentinel.id, runId: active.run.id }, ...this.startsFor(active) };
+    // Whose word it goes on: only yours turns a sentinel on, runs a paused one or changes what one knows of you.
+    const word = this.wordOf(channel, turn);
+    const seen = wordFields(word);
     // A conversation where your Claude changes a sentinel (sentinel.ask): the sentinel as material.
     const asked = this.askChannels.get(channel);
     const sentinel = asked ? this.items.find((i) => i.id === asked) : undefined;
-    if (sentinel) return { tools: this.toolsFor(undefined, sentinel.id, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelAskBrief(sentinel, mine, RECIPES), inRun: false };
+    if (sentinel) return { tools: this.toolsFor(undefined, sentinel.id, undefined, undefined, false, channel, scope, word), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelAskBrief(sentinel, mine, RECIPES), inRun: false, ...seen };
     // One where it builds a dashboard (Add a Tile by description): the dashboard, the numbers and the
     // sentinels as material; a sentinel it makes to fetch what nothing keeps yet is noted as the ask's.
     const building = this.dashboardChannels.get(channel);
     const dashboard = building ? this.dashboards.get(building) : undefined;
-    if (dashboard) return { tools: this.toolsFor(undefined, undefined, (id) => this.madeFor(dashboard.id, id), undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, dashboard.id, undefined, scope), brief: dashboardAskBrief(this.seenOn(dashboard, scope), this.metricList((s) => this.within(s, scope)), mine, RECIPES), inRun: false };
+    if (dashboard) return { tools: this.toolsFor(undefined, undefined, (id) => this.madeFor(dashboard.id, id), undefined, false, channel, scope, word), dashboard: this.dashboardTools(undefined, dashboard.id, undefined, scope), brief: dashboardAskBrief(this.seenOn(dashboard, scope), this.metricList((s) => this.within(s, scope)), mine, RECIPES), inRun: false };
     // A sentinel's own chat: who it is, what it did and keeps, and how it changes itself.
     const own = sentinelOfBotChannel(this.everyone(), channel);
     if (own && this.within(own, scope)) {
@@ -1241,15 +1304,63 @@ export class Sentinels {
         sentinel: own,
         others: mine.filter((s) => s.id !== own.id),
         recipes: RECIPES,
+        variables: own.from ? [] : Object.keys(this.deps.vars?.of(own.id) ?? {}),
+        ...(word && word.rights < RIGHTS.asked ? { nobodyAsked: word.rights === RIGHTS.looks || (word.rights === RIGHTS.unasked && own.access === 'look') ? 'look' as const : 'work' as const } : {}),
         runs: this.runsFor(own, scope).slice(0, 15).map((r) => `- ${r.id} · ${new Date(r.startedAt).toLocaleString()} · ${r.state}${r.headline ? `: ${firstLine(r.headline, 200)}` : ''}${r.why ? ` (${firstLine(r.why, 200)})` : ''}`).join('\n') || 'You haven’t run yet.',
         metrics: this.metricList((s) => s.id === own.id) || 'Nothing yet.',
         dashboards: this.dashboards.list().map((d) => `${d.name} (id ${d.id})${dashboardSentinels(d).includes(own.id) ? ': shows some of yours' : ''}`).join('\n') || 'None yet.',
       });
-      return { tools: this.toolsFor(undefined, own.from ? undefined : own.id, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: brief + this.factoryLine(), inRun: false };
+      const looks = word?.rights === RIGHTS.looks;
+      const only = looks || (word?.rights === RIGHTS.unasked && own.access === 'look');
+      const tiles = this.dashboardTools(undefined, undefined, undefined, scope);
+      return { tools: this.toolsFor(undefined, own.from ? undefined : own.id, undefined, undefined, false, channel, scope, word), dashboard: looks ? lookingDashboards(tiles) : tiles, brief: brief + this.factoryLine(), inRun: false, access: own.access, ...seen, ...(only ? { onlyLooks: true } : {}) };
     }
     // The Sentinel chat (§12): how Sentinel works, and all of it as it is now.
-    if (isSentinelChat(channel)) return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelChatBrief([...mine, ...(this.guests?.state().items ?? [])], this.dashboards.list().map((d) => this.seenOn(d, scope)), this.metricList((s) => this.within(s, scope)), RECIPES, (sn) => this.lastLine(sn, scope)) + this.factoryLine(), inRun: false };
-    return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelNote() + this.factoryLine(), inRun: false };
+    if (isSentinelChat(channel)) return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope, word), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelChatBrief([...mine, ...(this.guests?.state().items ?? [])], this.dashboards.list().map((d) => this.seenOn(d, scope)), this.metricList((s) => this.within(s, scope)), RECIPES, (sn) => this.lastLine(sn, scope)) + this.factoryLine(), inRun: false, ...seen };
+    return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope, word), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelNote() + this.factoryLine(), inRun: false, ...seen };
+  }
+
+  /**
+   * Whose word a turn goes on (none: a chat like any other, or a caller that doesn't say). In every
+   * Sentinel chat, and in what a sentinel set going, only what you typed or tapped is yours: there
+   * the chat shows it as said by you, elsewhere it was sent from a screen.
+   */
+  private wordOf(channel: string, turn: SentinelTurn): TurnWord | undefined {
+    const { requestId, yours, brings = [] } = turn;
+    if (requestId === undefined) return undefined;
+    const st = this.deps.store.getState();
+    const chat = isSentinelChat(channel);
+    const behind = chat ? undefined : runBehind(st, channel);
+    const news = brings.map((id) => runBehind(st, `ws:${id}`)).find(Boolean);
+    if (!chat && !behind && !news) return undefined;
+    // "Continue where you left off" is the turn it continues.
+    const first = startOfTurn(st, channel, requestId);
+    if (chat ? saidByYou(st, channel, first) : yours?.(first)) return { rights: RIGHTS.asked };
+    const own = chat ? sentinelOfBotChannel(this.everyone(), channel) : undefined;
+    const led = news ?? behind ?? wokenBy(st, this.deps.selfId(), first);
+    const by = led?.id ?? own?.id;
+    const word = { mark: led ?? (own ? { id: own.id } : {}), ...(by ? { by } : {}) };
+    if (own && this.chats.startedItself(own.id, first)) return { ...word, rights: RIGHTS.looks };
+    return { ...word, rights: chat && !led && brings.length ? RIGHTS.follows : RIGHTS.unasked };
+  }
+
+  /** How much a turn may do in a Sentinel chat or a sentinel's work, to compare with the turn it would join (RIGHTS); none: another chat. */
+  rightsOf(channel: string, turn: SentinelTurn): number | undefined {
+    return this.wordOf(channel, turn)?.rights;
+  }
+
+  /** What a run may set going (docs/sentinel-bots.md): with Work or Ship access, threads and tasks that report to its sentinel's own chat. Not on a factory: the member's own chats aren't there. */
+  private startsFor({ sentinel: { id, access, askedBy } }: ActiveRun): Pick<RunSentinel, 'starts'> {
+    // Its own chat is there from now, to be told.
+    return access === 'look' || askedBy ? {} : { starts: { channel: this.chats.own(id) } };
+  }
+
+  /** The sentinel (or Sentinel chat) a channel is the chat of, as its threads name it (core/threads). */
+  threadParent(channel: string): { readonly title: string; readonly projectId?: string } | undefined {
+    const own = sentinelOfBotChannel(this.everyone(), channel);
+    if (own) return { title: botOf(own).name, ...(own.projectId ? { projectId: own.projectId } : {}) };
+    const chat = sentinelChatOf(channel);
+    return chat && this.chats.has(chat) ? { title: 'the Sentinel chat' } : undefined;
   }
 
   /** That one can live on a factory, told to an agent whose user is in one. */
@@ -1340,7 +1451,7 @@ export class Sentinels {
       },
       (err: unknown) => {
         clearTimeout(timer);
-        if (!over) this.setAsk(s.id, { ...ask, state: 'failed', answer: firstLine(redactSecrets(err instanceof Error ? err.message : String(err)), 200) || 'The agent stopped', endedAt: this.now() });
+        if (!over) this.setAsk(s.id, { ...ask, state: 'failed', answer: firstLine(this.clean(s.id, err instanceof Error ? err.message : String(err)), 200) || 'The agent stopped', endedAt: this.now() });
       },
     );
     return { channel };
@@ -1379,7 +1490,7 @@ export class Sentinels {
     this.testing.add(s.id);
     let checks: SourceCheck[];
     try {
-      checks = await this.checkSources(s.steps, s.projectId, by === 'claude', undefined, by === 'you' ? s : undefined);
+      checks = await this.checkSources(s.steps, s.projectId, by === 'claude', { of: s.id, ...(by === 'you' ? { scripts: s } : {}) });
     } finally {
       this.testing.delete(s.id);
     }
@@ -1387,28 +1498,73 @@ export class Sentinels {
     if (!now) throw new Error(`“${s.name}” was deleted meanwhile`);
     const run = this.recordTest(now, by, checks, by === 'claude' ? `${this.yourAgent()} tested its sources` : 'You tested its sources');
     const previews = checks.map((c) => c.preview);
-    return { runId: run.id, previews, text: redactSecrets(`${run.headline}\n\n${describePreviews(previews)}`) };
+    return { runId: run.id, previews, text: this.clean(s.id, `${run.headline}\n\n${describePreviews(previews)}`) };
   }
 
   /**
    * Run sources once, read-only, as your Claude would (byClaude: nothing that needs your yes) or as you:
    * each source step's rows as a preview, and the numbers its step would keep. `only`: those steps.
    */
-  private async checkSources(steps: readonly Step[], projectId: string | undefined, byClaude: boolean, only?: ReadonlySet<string>, scriptsOf?: Sentinel): Promise<SourceCheck[]> {
+  private async checkSources(steps: readonly Step[], projectId: string | undefined, byClaude: boolean, { of, only, scripts: scriptsOf }: CheckOptions = {}): Promise<SourceCheck[]> {
     const out: SourceCheck[] = [];
     for (const [i, st] of steps.entries()) {
       if (st.kind !== 'measure' || (only && !only.has(st.id))) continue;
-      if (st.from === 'source') out.push(await this.checkSource(st.source, this.stepProjectId(st, projectId), byClaude, st.id, st.name, (rows) => measureFrom(rows, st.metrics, st.keep), undefined, (rows) => typedOf(st, rows)));
+      if (st.from === 'source') out.push(await this.checkSource(st.source, this.stepProjectId(st, projectId), byClaude, of, st.id, st.name, (rows) => measureFrom(rows, st.metrics, st.keep), undefined, (rows) => typedOf(st, rows)));
       // Your own test runs a script step once, and the Keep the numbers step that reads it (BLG-350); your Claude's never does.
       else if (scriptsOf && readsScript(steps, i)) out.push(await this.checkScript(scriptsOf, steps[i - 1] as ScriptStep, st));
     }
     return out;
   }
 
+  /** The variables a sentinel's steps get in a folder: yours, the project's, then its own. */
+  private envIn(cwd: string, sentinelId?: string, sentinel?: Sentinel): Record<string, string> {
+    return { ...(this.deps.envFor?.(cwd, sentinel) ?? {}), ...(sentinelId ? this.deps.vars?.of(sentinelId) : {}) };
+  }
+
+  /** What a sentinel says, or what is said of it, with none of its own variables' values in it, nor anything that looks like a key. */
+  private clean = (sentinelId: string | undefined, text: string): string => cleanWords(text, sentinelId ? this.deps.vars?.of(sentinelId) : undefined);
+
+  /** Its own variables for a source, when it holds any. */
+  private ownVars(sentinelId: string): { readonly vars: Readonly<Record<string, string>> } | undefined {
+    const vars = this.deps.vars?.of(sentinelId) ?? {};
+    return Object.keys(vars).length ? { vars } : undefined;
+  }
+
+  /** The names of the variables a sentinel can use, never a value (sentinel.envGet, its page, its agent). */
+  envNames(ref: string): SentinelEnvNames {
+    const s = this.seen(ref);
+    const names = this.deps.vars?.names(s.id, s.projectId) ?? { own: [], yours: [] };
+    return s.from ? { ...names, own: [], livesOn: s.from.name } : names;
+  }
+
+  /** Set one of a sentinel's own variables, or (null) take it off. The value stays in env.json on this computer. */
+  envSet(ref: string, key: string, value: string | null): SentinelEnvNames {
+    const s = this.seen(ref);
+    if (s.from) throw new Error(`“${s.name}” lives on ${s.from.name}: it uses the variables there. Its admins set them on the factory’s page`);
+    if (!this.deps.vars) throw new Error('A sentinel’s own variables need the Beluga app');
+    this.deps.vars.set(s.id, key.trim(), value ?? undefined);
+    return this.envNames(ref);
+  }
+
+  /** One of yours, those on a factory included. */
+  private seen(ref: string): Sentinel {
+    const s = this.everyone().find((x) => x.id === ref);
+    if (!s) throw new Error('That sentinel is gone');
+    return s;
+  }
+
+  /** What a conversation's commands get beside your variables: a sentinel's own chat its project's and its own, its run at work its own. */
+  varsIn(channel: string): { readonly projectId?: string; readonly vars: Readonly<Record<string, string>> } | undefined {
+    const own = sentinelOfBotChannel(this.items, channel);
+    if (own) return { ...(own.projectId ? { projectId: own.projectId } : {}), vars: this.deps.vars?.of(own.id) ?? {} };
+    const active = [...this.active.values()].find((a) => a.claude?.channel === channel);
+    return active && { vars: this.deps.vars?.of(active.sentinel.id) ?? {} };
+  }
+
   /** A script step run once for a test, and what the Keep the numbers step after it would keep from what it printed. */
   private async checkScript(s: Sentinel, script: ScriptStep, measure: MeasureStep): Promise<SourceCheck> {
     const said = await this.runner.scriptOnce(s, script, CHECK_MS);
-    if ('why' in said) return { stepId: measure.id, preview: previewFailed(measure.id, measure.name, 'failed', `“${script.name}” ${redactSecrets(said.why)}`), found: [] };
+    if ('why' in said) return { stepId: measure.id, preview: previewFailed(measure.id, measure.name, 'failed', `“${script.name}” ${this.clean(s.id, said.why)}`), found: [] };
     const data = readOutput(said.output);
     const m = measureFrom(data, measure.metrics, measure.keep, said.output);
     const rows = Array.isArray(data) ? cellRows(data.filter((r): r is Record<string, unknown> => r !== null && typeof r === 'object')) : data && typeof data === 'object' ? cellRows([data as Record<string, unknown>]) : data === undefined ? [] : [{ value: typeof data === 'number' ? data : String(data).slice(0, 2000) }];
@@ -1417,7 +1573,7 @@ export class Sentinels {
   }
 
   /** One source, once: its preview (and what a step keeps from it, `measure`). */
-  private async checkSource(source: Source | undefined, projectId: string | undefined, byClaude: boolean, stepId: string, stepName: string, measure?: (rows: readonly Row[]) => { readonly found: Measured[]; readonly missing: string[] }, sample?: number, typed?: (rows: readonly Row[]) => string[]): Promise<SourceCheck> {
+  private async checkSource(source: Source | undefined, projectId: string | undefined, byClaude: boolean, of: string | undefined, stepId: string, stepName: string, measure?: (rows: readonly Row[]) => { readonly found: Measured[]; readonly missing: string[] }, sample?: number, typed?: (rows: readonly Row[]) => string[]): Promise<SourceCheck> {
     if (!source) return { stepId, preview: previewFailed(stepId, stepName, 'failed', 'it has no source yet: give it one'), found: [] };
     const fetch = this.deps.fetchSource;
     if (!fetch) return { stepId, preview: previewFailed(stepId, stepName, 'not-checked', 'sources need the Beluga app'), found: [] };
@@ -1430,8 +1586,8 @@ export class Sentinels {
       }, CHECK_MS);
       timer.unref?.();
     });
-    const got = await Promise.race([fetch(source, this.cwdOfProject(projectId), abort.signal, { byClaude }).catch((err: unknown) => (err instanceof Error ? err.message : String(err))), timeout]).finally(() => clearTimeout(timer));
-    if (typeof got === 'string') return { stepId, preview: previewFailed(stepId, stepName, 'failed', redactSecrets(got)), found: [] };
+    const got = await Promise.race([fetch(source, this.cwdOfProject(projectId), abort.signal, { byClaude, ...(of ? this.ownVars(of) : {}) }).catch((err: unknown) => (err instanceof Error ? err.message : String(err))), timeout]).finally(() => clearTimeout(timer));
+    if (typeof got === 'string') return { stepId, preview: previewFailed(stepId, stepName, 'failed', this.clean(of, got)), found: [] };
     if ('needsYes' in got) return { stepId, preview: previewFailed(stepId, stepName, 'not-checked', `it runs ${firstLine(got.needsYes, 200)}, which waits for the user’s yes: it runs on their Run Now`), found: [] };
     const rows = cellRows(got.rows as Record<string, unknown>[]);
     const m = measure?.(rows);
@@ -1463,7 +1619,7 @@ export class Sentinels {
     });
     const state: Run['state'] = failed ? 'failed' : measured.length ? 'done' : 'skipped';
     const headline = `Test: ${failed ? firstLine(failed, 120) : (kept ?? 'nothing to keep')}`;
-    const done: Run = { ...run, steps, state, headline: redactSecrets(headline), endedAt: this.now(), ...(failed ? { why: redactSecrets(failed) } : {}) };
+    const done: Run = { ...run, steps, state, headline: this.clean(s.id, headline), endedAt: this.now(), ...(failed ? { why: this.clean(s.id, failed) } : {}) };
     this.record(done);
     if (measured.length) this.keepNumbers(s, done.id, measured);
     this.prune();
@@ -1490,7 +1646,7 @@ export class Sentinels {
   }
 
   /** The demo's history: a sentinel as if its runs had failed (and paused it). */
-  demoSet(ref: string, patch: { readonly paused?: boolean; readonly failures?: number; readonly pausedWhy?: string; readonly lastScheduledAt?: number }): Sentinel {
+  demoSet(ref: string, patch: { readonly paused?: boolean; readonly failures?: number; readonly pausedWhy?: string; readonly lastScheduledAt?: number; readonly learned?: readonly string[] }): Sentinel {
     const next: Sentinel = { ...this.need(ref), ...patch };
     this.replace(next);
     return next;
@@ -1562,7 +1718,7 @@ export class Sentinels {
     this.record(run);
     // A run is the sentinel's, not the call's that started it (Run Now from a member's app): nothing in it asks as them.
     void runAsAsker(undefined, () => this.runner.execute(active, (r) => !this.closed && this.record(r)))
-      .catch((err: unknown) => ({ ...active.run, state: 'failed' as const, why: redactSecrets(err instanceof Error ? err.message : String(err)), headline: 'Something went wrong', endedAt: this.now() }))
+      .catch((err: unknown) => ({ ...active.run, state: 'failed' as const, why: this.clean(active.sentinel.id, err instanceof Error ? err.message : String(err)), headline: 'Something went wrong', endedAt: this.now() }))
       .then((final) => this.finished(active, final));
     return active.run;
   }
@@ -1620,6 +1776,7 @@ export class Sentinels {
     for (const w of this.endWatchers) w(s, run);
     this.voice.ran(s, toSummary(run), paused);
     if (run.state === 'done') this.voice.offerTile(s);
+    this.voice.notices(s, this.runs.filter((r) => r.sentinelId === s.id).slice(-NOTICE_RUNS).reverse(), paused);
     const where = s.notify;
     const channel = run.channel ? { channel: run.channel } : {};
     if (paused) {
@@ -1735,6 +1892,7 @@ export class Sentinels {
       ...(p.keepChats ? { keepChats: p.keepChats } : {}),
       ...(p.called ? { bot: { name: p.called } } : {}),
       ...(p.remember !== undefined ? { remember: p.remember } : {}),
+      ...(p.learned ? { learned: p.learned } : {}),
     };
   }
 
@@ -2103,7 +2261,7 @@ export class Sentinels {
         rows = docs.rows;
       }
       // An output is kept as said (it was redacted with the step's output); a series as its points.
-      const output = m.output ? { text: redactSecrets(m.output.text), format: m.output.format } : undefined;
+      const output = m.output ? { text: this.clean(s.id, m.output.text), format: m.output.format } : undefined;
       const pts = m.series?.length ? m.series : undefined;
       const kind = rows ? 'rows' : pts ? 'series' : output ? 'output' : 'number';
       if (!rows && !pts && !output && m.value === undefined) continue;
@@ -2295,7 +2453,7 @@ export class Sentinels {
     const doc = name.startsWith(`${FILES_DIR}/`);
     const shown = this.runFileName(r, name);
     const mime = runFileMime(name);
-    const data = doc ? bytes : new TextEncoder().encode(redactSecrets(new TextDecoder().decode(bytes)));
+    const data = doc ? bytes : new TextEncoder().encode(this.clean(r.sentinelId, new TextDecoder().decode(bytes)));
     const read = documentRead(shown, mime, data, max) ?? { name: shown, mime, size: data.byteLength, tooBig: true as const };
     return { ...read, runId, at: r.endedAt ?? r.startedAt };
   }
@@ -2308,7 +2466,7 @@ export class Sentinels {
     if (!bytes) throw new Error(`${name} is no longer kept`);
     const doc = name.startsWith(`${FILES_DIR}/`);
     const shown = this.runFileName(r, name);
-    return { name: shown, mime: runFileMime(name), bytes: doc ? bytes : new TextEncoder().encode(redactSecrets(new TextDecoder().decode(bytes))) };
+    return { name: shown, mime: runFileMime(name), bytes: doc ? bytes : new TextEncoder().encode(this.clean(r.sentinelId, new TextDecoder().decode(bytes))) };
   }
 
   /** Where a run's file is on this Mac, to open or show in Finder (none in memory). */
@@ -2323,7 +2481,7 @@ export class Sentinels {
   metricExport(sentinel: string, name: string, format: ExportFormat): { readonly name: string; readonly mime: string; readonly text: string } {
     const { metric, lines } = this.metricRead(sentinel, name);
     const s = this.need(sentinel);
-    return { name: exportName(s.name, metric.label, format), mime: format === 'csv' ? 'text/csv' : 'application/json', text: redactSecrets(metricExport(metric.kind, lines, format)) };
+    return { name: exportName(s.name, metric.label, format), mime: format === 'csv' ? 'text/csv' : 'application/json', text: this.clean(s.id, metricExport(metric.kind, lines, format)) };
   }
 
   /**
@@ -2351,7 +2509,7 @@ export class Sentinels {
       if (!bytes) continue;
       const step = /^step-(\d+)\.txt$/.exec(f.name);
       const named = doc ? f.name.slice(FILES_DIR.length + 1) : step ? `${step[1]} ${(s.steps.find((x) => x.id === r.steps[Number(step[1]) - 1]?.id)?.name ?? 'Step').replace(/[/\\:*?"<>|]+/g, '-')}.txt` : f.name;
-      writeFileSync(freeName(dir, named), doc ? bytes : redactSecrets(new TextDecoder().decode(bytes)));
+      writeFileSync(freeName(dir, named), doc ? bytes : this.clean(s.id, new TextDecoder().decode(bytes)));
     }
     return dir;
   }
@@ -2403,7 +2561,7 @@ export class Sentinels {
     const { s } = this.typedCell(sentinel, metric, column, value, (c) => c.type === 'storage');
     const obj = splitStorage(value);
     if (!obj) throw new Error(`“${value}” isn’t a bucket and a path`);
-    const env = this.deps.envFor?.(this.cwdOfProject(this.keptIn(s, metric))) ?? {};
+    const env = this.envIn(this.cwdOfProject(this.keptIn(s, metric)), s.id);
     const fetchFn = this.deps.fetch ?? fetch;
     const url = await signStorageUrl(env, obj.bucket, obj.path, SIGNED_SECONDS, fetchFn);
     return { url, expiresIn: SIGNED_SECONDS };
@@ -2568,7 +2726,7 @@ export class Sentinels {
       if (!st || st.state !== 'done') continue;
       const text = this.folders.read(run.id, `step-${at + 1}.txt`);
       if (!text?.trim()) continue;
-      const clean = redactSecrets(text);
+      const clean = this.clean(s.id, text);
       return { runId: run.id, at: st.endedAt ?? run.endedAt ?? run.startedAt, format: outputFormat(clean, step.kind), text: clean.slice(0, STEP_OUTPUT_IN_STATE), ...(clean.length > STEP_OUTPUT_IN_STATE ? { cut: true } : {}) };
     }
     return undefined;
@@ -2739,7 +2897,7 @@ export class Sentinels {
   }
 
   /** `here`: the chat that calls the tools (a chat step's `to: "this chat"` is its ref); none inside a sentinel run or for an external agent. */
-  private toolsFor(active: ActiveRun | undefined, asking?: string, onMade?: (sentinelId: string) => void, visible: (sentinel: Sentinel) => boolean = () => true, external = false, here?: string, scope?: Scope): SentinelTools {
+  private toolsFor(active: ActiveRun | undefined, asking?: string, onMade?: (sentinelId: string) => void, visible: (sentinel: Sentinel) => boolean = () => true, external = false, here?: string, scope?: Scope, word?: TurnWord): SentinelTools {
     // The ones on a factory are answered around these (guest-tools.ts).
     const need = this.needFor(scope, false);
     /** What the agent makes is its member's, on a factory. */
@@ -2749,8 +2907,11 @@ export class Sentinels {
       return scope === undefined ? fn() : runAsAsker(scope, fn);
     };
     const thisChat = <S extends { readonly kind: string; readonly to?: string }>(steps: readonly S[]): S[] => withThisChat(steps, this.deps.selfId(), here);
-    // Changes nobody watches (a sentinel run's, an external agent's) pause a sentinel they widen.
-    const unwatched = Boolean(active) || external;
+    // Changes nobody watches (a sentinel run's or what it set going, an external agent's) pause a sentinel they widen.
+    const unasked = word !== undefined && word.rights !== RIGHTS.asked;
+    const unwatched = Boolean(active) || external || unasked;
+    /** The sentinel this conversation is of: its own variables count in a source it tries. */
+    const itself = active?.sentinel.id ?? asking ?? sentinelOfBotChannel(this.items, here)?.id;
     const line = (s: Sentinel): string => {
       const last = this.runsFor(s, scope)[0];
       const next = s.from ? this.guests?.state().nextAt[s.id] : this.nextAtOf(s);
@@ -2764,13 +2925,21 @@ export class Sentinels {
               active.stopReason = oneLine(reason, 200) || 'nothing to do';
               return 'Noted: this run ends as skipped (nothing to do) when you finish this message. Keep it to one line.';
             },
-            tell: (text: string) => this.voice.tell(active.sentinel, active.run.id, redactSecrets(text)),
+            tell: (text: string) => this.voice.tell(active.sentinel, active.run.id, this.clean(itself, text)),
             askUser: (question: string, choices: readonly string[]) => {
-              this.voice.asks(active.sentinel, { text: redactSecrets(question), choices, runId: active.run.id });
+              this.voice.asks(active.sentinel, { text: this.clean(itself, question), choices: choices.map((c) => this.clean(itself, c)), runId: active.run.id });
               return 'Asked, in your chat and on their phone. Finish this run now: their answer is dealt with there.';
             },
           }
-        : {}),
+        : !external && here !== undefined && sentinelOfBotChannel(this.items, here)
+          ? {
+              // In its own chat it asks the same way: the answers are there to tap under what it said.
+              askUser: (question: string, choices: readonly string[]) => {
+                this.voice.asks(sentinelOfBotChannel(this.items, here)!, { text: this.clean(itself, question), choices: choices.map((c) => this.clean(itself, c)) });
+                return 'Asked, under your answer, with the answers to tap. End your turn now: what they tap comes to you as their next message.';
+              },
+            }
+          : {}),
       list: () => describeSentinels([...this.items.filter((s) => visible(s) && this.within(s, scope)), ...(external ? [] : (this.guests?.state().items ?? []))], line),
       create: (given: ToolDraft) => {
         if (given.on) throw new Error(`This Beluga is not in a factory called ${given.on}`);
@@ -2808,14 +2977,15 @@ export class Sentinels {
         const parsed = SourceSchema.safeParse(source);
         if (!parsed.success) throw new Error(`Not a source: ${parsed.error.issues.map((i) => `${i.path.join('.') || 'source'}: ${i.message}`).join('; ')}`);
         const projectId = this.projectIdOf(project);
-        const c = await this.checkSource(parsed.data, projectId, true, 'try', 'The source', undefined, TRY_ROWS);
-        if (c.preview.state === 'failed') throw new Error(redactSecrets(describePreviews([c.preview])));
-        return redactSecrets(describePreviews([c.preview]));
+        const c = await this.checkSource(parsed.data, projectId, true, itself, 'try', 'The source', undefined, TRY_ROWS);
+        if (c.preview.state === 'failed') throw new Error(this.clean(itself, describePreviews([c.preview])));
+        return this.clean(itself, describePreviews([c.preview]));
       },
       // Your own agent in a chat you watch runs a paused one too (it stays paused); a sentinel run or an external agent runs only one that is on.
       run: (ref: string) => {
         const s = need(ref);
         if (active?.sentinel.id === s.id) throw new Error('This run is that sentinel’s: it can’t start itself');
+        if (unasked && word?.by === s.id) throw new Error('The user did not ask for this turn: it can’t start itself from here. They can ask for it in this chat, and it runs when it is due');
         if (s.paused && unwatched) throw new Error(`“${s.name}” is paused: only the user, or their agent in one of their chats, runs a paused one`);
         const run = this.start(s.id, 'claude', undefined, undefined, !unwatched);
         const still = s.paused ? ' It stays paused: sentinel_resume turns it on.' : '';
@@ -2832,6 +3002,7 @@ export class Sentinels {
         const was = need(ref);
         if (active) throw new Error('A sentinel run can’t turn a sentinel on: the user does, or their agent in one of their chats');
         if (external) throw new Error('Only the user, or their own agent, turns a sentinel on');
+        if (unasked) throw new Error('The user did not ask for this turn, so it can’t turn a sentinel on: ask them, and do it when they say so');
         if (!was.paused) return `“${was.name}” is on already`;
         const s = this.pause(was.id, false);
         const next = this.nextAtOf(s);
@@ -2844,6 +3015,8 @@ export class Sentinels {
       update: (ref: string, given: ToolPatch) => {
         const patch: ToolPatch = given.steps ? { ...given, steps: thisChat(given.steps) } : given;
         if (active && active.sentinel.id === need(ref).id) throw new Error('This run is that sentinel’s: it can’t change itself while it runs');
+        // What it knows about you comes from you: what a run read can't write it.
+        if (given.learned && (active || external || unasked)) throw new Error('Only the user, or their own agent in one of their chats, changes what a sentinel knows about them');
         if (given.unlocked !== undefined) throw new Error('Only a sentinel on a factory is locked or unlocked, by its owner: from its page, or their own agent on their computer');
         const said = (s: Sentinel, paused: boolean): string => {
           const changed = Object.keys(patch).filter((k) => patch[k as keyof ToolPatch] !== undefined);
@@ -2861,12 +3034,12 @@ export class Sentinels {
         }
         return (async () => {
           const projectId = next.projectId === null ? undefined : next.projectId !== undefined ? this.projectIdOf(next.projectId) : was.projectId;
-          const checks = await this.checkSources(steps ?? was.steps, projectId, true, new Set(changed.map((st) => st.id)));
+          const checks = await this.checkSources(steps ?? was.steps, projectId, true, { of: was.id, only: new Set(changed.map((st) => st.id)) });
           const broken = checks.filter((c) => previewBroken(c.preview));
-          if (broken.length) throw new Error(notSaved('Not changed', broken));
+          if (broken.length) throw new Error(this.clean(was.id, notSaved('Not changed', broken)));
           // The steps as checked (their ids kept), so what the preview says is what was saved.
           const { sentinel: s, paused } = this.claudeUpdate(was.id, steps ? { ...patch, steps: steps as unknown as ToolPatch['steps'] } : patch, { unwatched });
-          return `${said(s, paused)}\n\nThe ${checks.length === 1 ? 'source it changed was' : 'sources it changed were'} run once. Show the user this preview, and fix any flagged column or ask them what it means; sentinel_test keeps what it finds:\n\n${redactSecrets(describePreviews(checks.map((c) => c.preview)))}`;
+          return `${said(s, paused)}\n\nThe ${checks.length === 1 ? 'source it changed was' : 'sources it changed were'} run once. Show the user this preview, and fix any flagged column or ask them what it means; sentinel_test keeps what it finds:\n\n${this.clean(was.id, describePreviews(checks.map((c) => c.preview)))}`;
         })();
       },
       remove: (ref: string) => {
@@ -2875,6 +3048,13 @@ export class Sentinels {
         this.ownersOnly(s, scope);
         this.remove(s.id);
         return `Deleted “${s.name}”. Its past runs’ reports go with the next clean-up.`;
+      },
+      variables: (ref: string) => {
+        const s = need(ref);
+        if (external) throw new Error('Only the user, or their own agent, sees the names of a sentinel’s variables');
+        const names = this.deps.vars?.names(s.id, s.projectId, { claude: true }) ?? { own: [], yours: [] };
+        // On a factory, its project's and everyone's are the admins' to see.
+        return variablesLine(s, scope === undefined ? names : { own: names.own, yours: [] });
       },
       runs: (ref: string) => {
         const s = need(ref);
@@ -2898,8 +3078,9 @@ export class Sentinels {
         return [done, kept].filter(Boolean).join(' ');
       },
     };
-    if (!this.guests || external) return tools;
-    return withGuests(tools, {
+    const given = word?.rights === RIGHTS.looks ? lookingTools(tools) : tools;
+    if (!this.guests || external) return given;
+    return withGuests(given, {
       guests: this.guests,
       own: (r) => this.get(r) !== undefined,
       unwatched,
@@ -2952,6 +3133,41 @@ const sourceOf = (st: Step | undefined): string => (st?.kind === 'measure' ? JSO
 /** Setup refused: which sources didn't work, and what to do. */
 function notSaved(what: string, broken: readonly SourceCheck[]): string {
   return `${what}: ${broken.length === 1 ? 'a source didn’t work' : `${broken.length} sources didn’t work`}.\n\n${redactSecrets(describePreviews(broken.map((c) => c.preview)))}\n\nFix the query (read the schema first) or the variables (Settings › Environment; leave a postgres source without url or env to use the project’s own), then call it again.`;
+}
+
+/** What a turn it started itself gets when it tries to change something. */
+const ONLY_LOOKS = 'You started this turn yourself, so it only looks: nothing changes. Offer what you would do with sentinel_ask_user, and do it when the user taps it';
+const no = (): never => {
+  throw new Error(ONLY_LOOKS);
+};
+
+/** The sentinel tools of a turn that only looks: it reads, and asks the user. */
+const lookingTools = (tools: SentinelTools): SentinelTools => ({ ...tools, create: no, run: no, test: no, pause: no, resume: no, update: no, remove: no, deleteRuns: no });
+
+/** The same for dashboards. */
+const lookingDashboards = (tools: DashboardTools): DashboardTools => ({ ...tools, create: no, update: no, remove: no, moveTile: no, addTile: no, updateTile: no, removeTile: no });
+
+/** What a turn's word means for its run (RunSentinel). */
+const wordFields = (word: TurnWord | undefined): Pick<RunSentinel, 'mark' | 'unasked'> =>
+  word === undefined || word.rights === RIGHTS.asked ? {} : { ...(word.mark ? { mark: word.mark } : {}), ...(word.rights <= RIGHTS.unasked ? { unasked: true } : {}) };
+
+/** The variables a sentinel can use, by name, for its agent. */
+function variablesLine(s: Sentinel, { own, project, yours }: SentinelEnvNames): string {
+  const names = (keys: readonly string[]): string => (keys.length ? keys.map((k) => `$${k}`).join(', ') : 'none');
+  return [
+    `Variables “${s.name}” can use, by name (a value is never shown; use $NAME in a command, a script or a header):`,
+    `- its own: ${names(own)}`,
+    ...(project ? [`- ${project.name}’s: ${names(project.keys)} (its scripts and sources may get more, from the project’s .env)`] : []),
+    `- the user’s: ${names(yours)}`,
+    'Only the user adds one: on its page (About › What I can use), or for a project in Settings › Environment. When one is missing, say which name you need.',
+  ].join('\n');
+}
+
+/** What a check of a sentinel's sources knows: whose they are (its own variables), only these steps, and the sentinel whose scripts may run too. */
+interface CheckOptions {
+  readonly of?: string;
+  readonly only?: ReadonlySet<string>;
+  readonly scripts?: Sentinel;
 }
 
 /** A Keep the numbers step that reads a source (the steps a check before saving, and a test, run). */

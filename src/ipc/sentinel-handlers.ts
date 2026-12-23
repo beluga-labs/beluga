@@ -56,6 +56,9 @@ const HERE = {
   'sentinel.rotateSecret': (s, id) => needSentinel(s).rotateSecret(id),
   // Its address with the secret ({ url }), or why there's none now ({ why }): never in the state.
   'sentinel.webhookUrl': (s, id) => needSentinel(s).webhookUrl(id),
+  // Names only; a value goes in and never comes back out. Its own are this computer's, for one on a factory too.
+  'sentinel.envGet': (s, id) => needSentinel(s).envNames(id),
+  'sentinel.envSet': (s, id, key, value) => needSentinel(s).envSet(id, key, value ?? null),
   'sentinel.metricRead': (s, id, name, since) => needSentinel(s).metricRead(id, name, since),
   // The phone gets what fits a frame of its link (text cut, bigger bytes refused).
   'sentinel.document': (s, id, metric, column, name) => needSentinel(s).document(id, metric, column, name, fromPhone() ? DOCUMENT_TO_PHONE : undefined),
@@ -101,8 +104,8 @@ const HERE = {
   },
 } satisfies SentinelHandlers;
 
-/** Those whose first argument isn't a sentinel or a run. */
-const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.create', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
+/** Those whose first argument isn't a sentinel or a run, and the variables: never sent to a factory. */
+const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.envGet', 'sentinel.envSet', 'sentinel.create', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
 
 /** A call about a sentinel that lives on a factory you're in goes there (core/sentinel/guests.ts); the rest is done here. */
 const orThere = <M extends SentinelMethod>(method: M, here: (s: Session, ...args: Args<M>) => unknown) =>

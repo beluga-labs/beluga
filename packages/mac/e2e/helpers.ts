@@ -169,6 +169,10 @@ export const openOne = (page: Page, job: string): Promise<void> => inPod(page, j
 export async function details(page: Page, part: 'Steps' | 'Runs' | 'Memory' | 'Limits'): Promise<void> {
   const main = page.locator('main');
   const parts = main.getByRole('tablist', { name: 'Details' });
-  if (!(await parts.isVisible())) await main.getByRole('button', { name: 'Details', exact: true }).click();
+  if (!(await parts.isVisible())) {
+    const inside = main.getByTestId('sentinel-inside');
+    if (!(await inside.isVisible())) await main.getByRole('button', { name: 'Details', exact: true }).click();
+    await inside.getByRole('button', { name: /^Under the Hood/ }).click();
+  }
   await parts.getByRole('tab', { name: part }).click();
 }

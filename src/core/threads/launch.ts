@@ -1,4 +1,5 @@
 import { assistantOf } from '../assistant/registry.js';
+import { sentinelOf } from '../sentinel/registry.js';
 import type { Session } from '../session.js';
 import path from 'node:path';
 import { belugaHome } from '../home.js';
@@ -63,6 +64,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
       session.store.dispatch({ type: 'system', text: line, channel });
       session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId);
     },
+    markSentinel: (id) => controller.markSentinel(id),
     leaving: (id) => controller.isLeaving(id),
     goWith: (child, parent) => controller.goWith(child, parent),
     // The app's own Archive, Delete and Restore: the threads under it go and come back with it (family.ts).
@@ -79,6 +81,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
       return work;
     },
     terminalDriving: (channel) => session.agentTerms?.driving(channel) ?? false,
+    sentinelChat: (channel) => sentinelOf(session)?.threadParent(channel),
     hasMacChat: (channel) => Boolean(assistantOf(session)?.chats().chats.some((c) => c.channel === channel)),
     ...(opts.wakeMs !== undefined ? { wakeMs: opts.wakeMs } : {}),
     // A thread on one of your computers or a factory (BLG-1667): the board's place path.

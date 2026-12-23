@@ -1,0 +1,134 @@
+/* One of them comes by (Visitor.tsx): in from the right edge, over the message box, and out again. */
+.visitor {
+  position: fixed;
+  right: 18px;
+  bottom: 116px;
+  z-index: 70;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+}
+.visitor > * {
+  pointer-events: auto;
+}
+/* It looks at what it says: turned to the left while it is here. */
+.body {
+  flex: none;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  cursor: default;
+  transform: scaleX(-1);
+  animation: swimIn 1s cubic-bezier(0.22, 1, 0.36, 1) both;
+  filter: drop-shadow(0 5px 7px rgb(0 0 0 / 0.16));
+}
+@keyframes swimIn {
+  from {
+    transform: translateX(190px) scaleX(-1) rotate(-7deg);
+  }
+  55% {
+    transform: translateX(-6px) translateY(-7px) scaleX(-1) rotate(4deg);
+  }
+  to {
+    transform: scaleX(-1);
+  }
+}
+.says {
+  width: 318px;
+  margin-bottom: 38px;
+  padding: 11px 10px 12px 15px;
+  border-radius: 18px 18px 5px 18px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-pop);
+  transform-origin: 100% 100%;
+  animation: says 0.4s 0.52s var(--ease-spring) both;
+}
+@keyframes says {
+  from {
+    opacity: 0;
+    transform: scale(0.72) translateY(8px);
+  }
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 22px;
+}
+.head strong {
+  font-size: 13.5px;
+  font-weight: 640;
+}
+.head span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.head button {
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+.visitor:hover .head button,
+.head button:focus-visible {
+  opacity: 1;
+}
+.words {
+  display: -webkit-box;
+  margin: 1px 6px 0 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+/* Off it goes, the way it came, looking ahead again. */
+.visitor[data-leaving] .says {
+  animation: hush 0.2s var(--ease-out) forwards;
+}
+@keyframes hush {
+  to {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+.visitor[data-leaving] .body {
+  animation: swimOff 0.85s cubic-bezier(0.5, 0, 0.8, 0.4) forwards;
+}
+@keyframes swimOff {
+  from {
+    transform: scaleX(-1);
+  }
+  24% {
+    transform: scaleX(1) rotate(-3deg);
+  }
+  to {
+    transform: translateX(210px) scaleX(1) rotate(3deg);
+  }
+}
+:root[data-motion='reduce'] :is(.body, .says) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .body,
+  .says {
+    animation: none;
+  }
+}
+@media (max-width: 620px) {
+  .visitor {
+    right: 8px;
+    bottom: 128px;
+  }
+  .says {
+    width: min(270px, calc(100vw - 140px));
+  }
+}

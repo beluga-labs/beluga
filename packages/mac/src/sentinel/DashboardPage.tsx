@@ -15,6 +15,7 @@ import { openSheet } from '../lib/sheets.js';
 import { PickMenu } from '../tasks/PickMenu.js';
 import { CreatureFace } from './bot/Creature.js';
 import { BoardGrid } from './board/BoardGrid.js';
+import { openGallery } from './board/gallery.js';
 import { tileSource } from './board/tile-source.js';
 import { draftsOf, refreshLine, tileWords } from './numbers-model.js';
 import { askLine, inScope, namedLine } from './sentinel-model.js';
@@ -66,7 +67,7 @@ function NoBoard({ onPick, children }: { onPick: (id: string) => void; children?
     const d = await a.act(() => api.dashboard.create('Overview'));
     if (!d) return;
     onPick(d.id);
-    openSheet({ kind: 'add_tile', dashboardId: d.id });
+    openGallery(d.id);
   };
   return (
     <section className={n.glance} aria-label="Dashboard">
@@ -82,7 +83,7 @@ function NoBoard({ onPick, children }: { onPick: (id: string) => void; children?
         <strong>Your sentinels’ results, in one place</strong>
         <span>Revenue, open pull requests, how fast your site answers, what your agent wrote this morning. Each tile updates when its sentinel runs.</span>
         <Button variant="primary" icon="plus" onClick={() => void add()}>
-          Add the First Tile
+          Add the First Widget
         </Button>
       </div>
       {children}

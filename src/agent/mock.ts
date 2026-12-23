@@ -868,7 +868,7 @@ async function mockBot(input: AgentRunInput, tools: NonNullable<AgentRunInput['s
     await tools.resume(id);
     return 'I’m awake. I’ll tell you here when there’s something.';
   }
-  if (said.includes('this answers the question one of your runs asked')) {
+  if (said.includes('this answers the question you asked')) {
     await sleep(700 * pace, input.signal);
     return /^no\b/.test(said) ? 'All right, I’ll leave it as it is.' : 'Good, I’ll do that from now on.';
   }

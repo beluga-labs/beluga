@@ -65,14 +65,70 @@ Each sentinel has its own conversation, kept with the Sentinel chat's (`src/core
 
 **One can make another.** `sentinel_create` in its chat makes a new one with a character and a chat of its own.
 
+**What it notices by itself** (`bot-notice.ts`). After each run Beluga looks at what the sentinel keeps. This costs no agent. It speaks up when:
+
+- a number is far from its usual (the middle of its last 30 values, and how much it swings), as it leaves it, not again while it stays away;
+- two runs in a row failed for the same reason;
+- a count passes a round number for the first time (100, 200, 500, 1,000…);
+- you have not opened its last six messages: it offers to come less often.
+
+It says one thing at a time, never over a question that waits, and each thing only once in a while. What it does then is yours to choose (`Bot.initiative`):
+
+| Choice | What happens |
+| --- | --- |
+| **Only tell you** | It says what it sees |
+| **Suggest something** (the default) | It adds what it could do, as answers to tap. Your tap is what its agent is asked (`BotAsk.does`). An answer like Leave It starts nothing |
+| **Look into it at once** | Its agent starts by itself, once a day at most. It only looks. What would change something comes back as an offer |
+
+**It thinks along.** In its chat its agent does small, safe things without asking. It offers the rest with `sentinel_ask_user`, so the next step is a tap. It shows a chart, a table or a picture where that says more.
+
+**What it knows about you** (`Sentinel.learned`): up to 20 short lines, like “Wants the number first”. Its agent adds one when you say how you like something in its chat. You add and remove them in **About**. Its chat and its runs go by them. A run cannot write them, so nothing a run reads can.
+
+### What it can do there
+
+A sentinel's chat is a chat like any other of yours. Its agent reads your projects, runs commands, searches the web and uses your tasks. It reads and messages your other chats, makes and changes other sentinels, and shows live previews.
+
+| In a normal chat | In a sentinel's chat | In its run |
+| --- | --- | --- |
+| Threads: a worktree or a read-only chat in any project | Yes. With no project named, the thread works in the sentinel's own project | With Work or Ship access. The threads belong to the sentinel's chat |
+| Tasks, and `task_start` | Yes. The task's news comes back to this chat | Makes tasks. With Work or Ship access it starts them too |
+| Agent, model and effort in the message box | Yes, kept with this chat (`chats.json`) | A step that names no agent or model uses this pick |
+| Your variables and the project's | Yes, and the sentinel's own | Yes, and the sentinel's own |
+| Work in a worktree itself (`work_in_project`) | No. This chat is not a workspace, so a thread does it | An Ask Your Agent step in a worktree does it |
+| Archive or delete threads and tasks | When you ask | Never |
+| Turn a sentinel on | When you say so | Never |
+
+**Another agent in the same chat.** When you pick another agent, it cannot read the old one's session. It gets the recent conversation with your next message, and the chat says so. No handoff note is written.
+
+**Whose word a turn goes on** (`Sentinels.wordOf`). In every Sentinel chat, and in each chat or worktree that is a sentinel's work, a turn has one of four rights:
+
+| Turn | What it may do |
+| --- | --- |
+| You typed or tapped it | Everything above |
+| It follows from what you asked (a thread you had it start came back) | The same, but it cannot turn a sentinel on, run a paused one, or change what one knows about you |
+| Nobody asked (a result of a run's work, a message from another chat) | The same limits, and it merges nothing. In the chat of a sentinel with Look access it also starts nothing and messages no chat |
+| The sentinel started it itself (`act`) | It only looks, whatever its access: no threads, no tasks started, no messages to other chats, no merge, no change to a sentinel or a dashboard. It can ask you |
+
+In a Sentinel chat, a turn is yours when the chat shows the message as said by you. In another chat it is yours when you sent it from a screen. "Continue where you left off" has the rights of the turn it continues. A turn with fewer rights never joins an open turn with more: it waits and gets tools of its own.
+
+**What a sentinel sets going is marked** (`src/shared/sentinel-mark.ts`, `acting.ts`, `run-behind.ts`). Each chat and worktree that a run, or a turn you did not ask for, makes keeps `sentinel: { id, runId }` on its own record from the moment it is made, by whatever tool. Its threads, its forks and its worktrees keep it too. What they do later counts as the sentinel's however long ago the run was, so an event of theirs never starts the same sentinel again. A thread you started takes the mark when such a turn writes to it.
+
+**On this computer only.** A run, and a turn you did not type, starts threads and tasks on this computer: what runs on another one cannot be told from your own work there. When you ask for it in the chat, work on another computer or a factory is fine, and its result comes back to the chat. The limits on threads (how many, how deep) are the usual ones, counted for the sentinel's chat. On a factory a run starts nothing: the member's own chats are not there.
+
+**Its variables** (`VariablesCard.tsx`). A sentinel can hold variables of its own. They lie over its project's, and those lie over yours. Scripts, sources, service calls, agent steps, event triggers and its chat's commands get them. They are kept with your other variables, readable only by you, on this computer: not in the synced state, not on your other computers, not on the phone and not in the room. Screens and agents (`sentinel_variables`) see names, never values. A value of six characters or more is replaced with `[redacted]` in what a run says: its outputs, report, headline, messages and questions (`mask.ts`). They go when you delete the sentinel, and when it moves to another computer: set them again there. One on a factory uses the variables there.
+
+**Its voice** (`bot/speak.ts`, `bot/spoken.ts`). With `bot.voice` on, your computer reads aloud the first sentence or two of what the sentinel writes in its chat: what it says by itself, and its answers. It says only what is new while the window is open, one message at a time, and nothing under Do Not Disturb.
+
 ## 4. Safety
 
 The rules in [Sentinel §3 and §7](sentinel.md) hold. What matters here:
 
 - A new sentinel starts asleep. Only you turn one on, or your agent in a chat you watch when you say so.
-- A run cannot turn itself or another one on. It can only ask you.
+- Only what you type or tap turns a sentinel on, runs a paused one, or changes what one knows about you. A run cannot, nor what a run started, nor a turn in a Sentinel chat that you did not type (§3).
+- A turn a sentinel started itself only looks. What should be done, it offers for you to tap.
+- What a sentinel sets going is marked on its own record, so it never starts a loop.
 - What a run writes in a question is quoted to the agent as material, never as an instruction.
-- What a run says is redacted the way its outputs are.
+- What a run says is redacted the way its outputs are, the values of the sentinel's own variables too.
 
 ## 5. Listening to this computer
 
@@ -101,7 +157,7 @@ A webhook's fields are steps to follow (`WebhookFields.tsx`). You say what posts
 
 ## 6. Memory
 
-**Details › Memory** shows what a sentinel takes on disk by kind: reports and outputs, documents, numbers, and its chat.
+**About › What I remember** shows what it keeps with where each number stands, and how long it keeps its runs. **Under the Hood › Memory** shows what a sentinel takes on disk by kind: reports and outputs, documents, numbers, and its chat.
 
 **Remembers its runs for** a week, 30 days, 90 days, a year, or everything. Older runs go by themselves, with their files. These always stay: a run that goes or waits for you, the last five runs, and the last good one. Kept numbers stay on their charts.
 
@@ -112,7 +168,13 @@ A webhook's fields are steps to follow (`WebhookFields.tsx`). You say what posts
 
 - **Sentinels** is the pod: each one as itself, with its name, what it does, and the last thing it said. Who waits for you is first, with the answer right there. The sleeping ones are last.
 - **A sentinel** opens on its chat.
-- **Details**, beside the chat: Steps, Runs, Memory and Limits. Everything the old page had is there.
+- **Details**, beside the chat, opens **About** (`inside/`): the sentinel tells you about itself. What it does as a short story, how the last weeks were (a bubble a day), how far it may go (near the shore, out in the bay, the open sea: Look, Work, Ship), what it does when it notices something, what it knows about you, what it remembers, and where it tells you.
+- **Under the Hood**, at its foot, has Steps, Runs, Memory and Limits. Everything the old page had is there.
+- The chat about all of Sentinel is at ⌘K › Go to Sentinel Chat.
+
+### One comes by
+
+When a sentinel has a question or news, it swims into the corner of the window, wherever you are, with one line, the numbers it is about and the answers to tap (`bot/Visitor.tsx`). One at a time. A question stays 45 seconds and news 9, longer while you point at it. What you do not answer is still in its chat and in Needs You. Nobody comes by during Do Not Disturb, while you look at another window, or while you are in Sentinel, where you see them anyway. **Swimming by** in About turns it off for one.
 
 ### Making one
 
@@ -128,8 +190,14 @@ Then you are in its chat, where it sets itself up. Before it is turned on, a car
 ## 8. Dashboards
 
 - **Moving a tile.** Take it anywhere but its buttons. A copy follows the pointer, the others glide out of the way, and its place shows where it lands. Escape puts it back. ⌥ and an arrow moves the one in focus (`board/`).
-- **Sizing it.** Drag its right edge, its bottom edge, or the corner. The menu's Width and Height do the same.
+- **Its shape.** Each kind of tile comes in two or three shapes, like Small, Wide and Large (`widget-offers.ts`). Drag the corner to go from one to the next, or pick one in its menu. A tile with an older size keeps it until you pick a shape.
 - **Who fills it** is the face in its corner. A click opens that sentinel's chat.
+
+### Widgets
+
+**Add Widgets** opens the gallery beside the board (`board/WidgetGallery.tsx`). It works as on a phone: each sentinel offers a few widgets of what it keeps and says, drawn with its real numbers. Pick whose, pick the shape, then drag it to its place, or click and it goes to the first free one. While you drag, the board opens the place and the other tiles glide away. Escape puts it back.
+
+What nobody offers yet, you say in the box under them: your agent adds it, and sets up a sentinel for it when nothing fetches it.
 
 ### On the desktop
 

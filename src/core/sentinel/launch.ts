@@ -91,6 +91,13 @@ export function launchSentinel(host: SentinelHost): () => void {
     // The demo's GitHub, Stripe, Sentry, sites and tunnel answer without the network.
     triggers: host.demo ? demoTriggers(store) : triggers(session, store),
     fetchSource: sourceRows,
+    // Its own variables, kept beside your others in env.json: never in the state, nor on another computer.
+    vars: {
+      of: (id) => session.env.sentinelVars(id),
+      names: (id, projectId, opts) => session.env.sentinelNames(id, projectId, opts),
+      set: (id, key, value) => session.env.setSentinelVar(id, key, value),
+      forget: (id) => session.env.forgetSentinel(id),
+    },
     ...(services ? { fetch: services.fetch } : {}),
     // The Stripe revenue recipe calls Stripe with the key Earnings keeps for the project.
     serviceEnv: (projectId) => {
@@ -206,11 +213,22 @@ function keepInStep(session: Session, sentinels: Sentinels): () => void {
  * read-only by itself (a database, a file, an address without your variables); a command, or an
  * address that would carry one of your variables, waits for your yes (Run Now, or a view's Run).
  */
-async function sourceRows(source: Source, cwd: string, _signal: AbortSignal, opts?: { readonly byClaude?: boolean }): Promise<{ readonly rows: readonly import('../../shared/view-spec.js').Row[]; readonly columns: readonly string[] } | { readonly needsYes: string } | string> {
-  const got = await fetchSource(source, { offset: 0, limit: 5000 }, { cwd, confirm: !opts?.byClaude, fresh: true });
+async function sourceRows(source: Source, cwd: string, _signal: AbortSignal, opts?: { readonly byClaude?: boolean; readonly vars?: Readonly<Record<string, string>> }): Promise<{ readonly rows: readonly import('../../shared/view-spec.js').Row[]; readonly columns: readonly string[] } | { readonly needsYes: string } | string> {
+  // Its own variables, and its project's that an address names: only then is what comes back its alone.
+  const vars = { ...namedVars(source, cwd), ...opts?.vars };
+  const got = await fetchSource(source, { offset: 0, limit: 5000 }, { cwd, confirm: !opts?.byClaude, fresh: true, ...(Object.keys(vars).length ? { vars } : {}) });
   if ('needsApproval' in got) return opts?.byClaude ? { needsYes: got.what } : `it needs your yes first: ${got.what}`;
   if ('notKept' in got) return 'nothing came back';
   return { rows: got.rows, columns: got.columns };
+}
+
+/** Your project's variables that an address's headers name ($API_TOKEN), where they differ from yours: a view knows only yours. */
+function namedVars(source: Source, cwd: string): Record<string, string> {
+  if (source.kind !== 'http') return {};
+  const here = commandEnv(cwd);
+  const yours = commandEnv();
+  const names = Object.values(source.headers ?? {}).flatMap((v) => [...v.matchAll(/\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?/g)].map((m) => m[1]!));
+  return Object.fromEntries(names.flatMap((n) => (here[n] !== undefined && here[n] !== yours[n] ? [[n, here[n]]] : [])));
 }
 
 /** Where the event triggers look: gh, the web, Earnings' Stripe keys, your variables, a Cloudflare quick tunnel. */
@@ -270,6 +288,7 @@ function ownClaude(session: Session, store: Store): SentinelClaude & { close(): 
   });
   return {
     ask: (prompt, channel, shown) => session.askOwnClaude(prompt, channel, false, shown),
+    quietly: (prompt, channel, requestId) => session.askOwnClaude(prompt, channel, false, false, requestId),
     wait: (requestId) => new Promise<string>((resolve, reject) => void waits.set(requestId, { resolve, reject })),
     // The wait stays until the request ends (its done or error event), so the run can wait for it
     // before archiving its worktree; one that never says so is let go after a while.

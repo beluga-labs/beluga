@@ -9,6 +9,7 @@ import { useApp } from '../../lib/beluga.js';
 import { durationText } from '../sentinel-model.js';
 import { useSentinelActions } from '../use-sentinel.js';
 import { CreatureFace } from './Creature.js';
+import { Found } from './Found.js';
 import c from '../../chat/chat.module.css';
 import s from './bot.module.css';
 
@@ -43,6 +44,7 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
         <Folded>
           <Markdown text={item.text} tasks />
         </Folded>
+        {item.bot?.kind === 'run' || item.bot?.metric ? <Found item={sentinel} {...(item.bot.runId ? { runId: item.bot.runId } : {})} {...(item.bot.metric ? { metric: item.bot.metric } : {})} /> : null}
         {item.bot?.kind === 'ask' ? <Answers sentinel={sentinel} askId={item.bot.askId} /> : null}
         {run && item.bot?.kind === 'run' ? <RunFoot run={run} /> : null}
       </div>

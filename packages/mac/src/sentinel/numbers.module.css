@@ -254,6 +254,27 @@
 .cell[data-lifted] > * {
   opacity: 0;
 }
+/* A widget in the gallery, at its real size and scaled down as one picture. */
+.widgetFace {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  transition:
+    width 0.34s var(--ease-spring),
+    height 0.34s var(--ease-spring),
+    transform 0.34s var(--ease-spring);
+}
+.widgetFace.ghost {
+  border-radius: 14px;
+  overflow: hidden;
+}
+.widgetFace > .cell {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
 /* The tile in the air: a copy of it, moved by the browser alone (board/use-tile-drag.ts). */
 .ghost.ghost {
   position: fixed;

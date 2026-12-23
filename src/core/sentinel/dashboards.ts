@@ -79,7 +79,8 @@ export class Dashboards {
     const tile = tileOf(input);
     const tiles = [...d.tiles];
     tiles.splice(at === undefined ? tiles.length : Math.max(0, Math.min(at, tiles.length)), 0, tile);
-    return { dashboard: this.replace({ ...d, tiles }), tile };
+    // Put on a spot: one that is there makes room, as when a tile is dropped on it.
+    return { dashboard: this.replace({ ...d, tiles: tile.row === undefined ? tiles : placeTile(tiles, tile.id, tile.col ?? 0, tile.row) }), tile };
   }
 
   updateTile(ref: string, tileId: string, patch: TilePatch): Dashboard {

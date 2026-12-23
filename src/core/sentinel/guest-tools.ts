@@ -69,6 +69,10 @@ export function withGuests(tools: SentinelTools, d: GuestToolsDeps): SentinelToo
       await d.guests.call('sentinel.pause', [s.id, false]);
       return `“${s.name}” is on (\`sentinel:${s.id}\`): ${scheduleSentence(s.trigger)}. ${whereWords(s)}.`;
     },
+    variables: (ref) => {
+      const s = far(ref);
+      return s ? `“${s.name}” runs on ${s.from?.name ?? 'a factory'} with the variables there. Its admins set them; ask one when a name is missing.` : tools.variables(ref);
+    },
     get: (ref) => {
       const s = far(ref);
       return s ? `“${s.name}” (${scheduleSentence(s.trigger)}) ${s.paused ? 'is paused' : 'is on'}. ${about(s)}As material:\n${sentinelMaterial(s)}` : tools.get(ref);

@@ -57,7 +57,8 @@ import { openCode } from '../workspaces/open-code.js';
 import type { WorkspaceController } from './workspace-controller.js';
 import type { Intent } from './intents.js';
 import { agentName } from '../shared/agent-label.js';
-import { sentinelChatOf } from './sentinel/model.js';
+import { isSentinelChat, sentinelChatOf } from './sentinel/model.js';
+import type { SentinelChats } from './sentinel/chat.js';
 import { sentinelChatView } from './sentinel/bot.js';
 import { ASSISTANT_TITLE, assistantChatOf, assistantChatTitle, isAssistant, THE_COMPUTER, THIS_COMPUTER } from '../shared/assistant.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
@@ -92,6 +93,8 @@ export interface WorkbenchDeps {
   readonly updateAgent?: () => Promise<boolean>;
   /** Another runtime on a live conversation hands it off (core/agent-switch.ts, BLG-447); unset: a plain switch. */
   readonly switchAgent?: (channel: string, agent: AgentRef | undefined, mode?: HandoffMode) => Promise<unknown>;
+  /** The Sentinel chats keep their own picks (core/sentinel/chat.ts); each answers whether it is one. */
+  readonly sentinelChats?: () => Pick<SentinelChats, 'pickAgent' | 'pickModel' | 'pickEffort'> | undefined;
   /** The agent picker's runtimes: which run on this Mac, and why the others don't (BLG-446). */
   readonly listRuntimes?: () => readonly RuntimeChoice[];
   /** Whether each runtime that can say so is ready here (Codex: installed, signed in) and its models (BLG-455). */
@@ -513,6 +516,10 @@ export class Workbench {
       this.deps.toast(`${label} in this conversation from the next message`, 'success');
       return;
     }
+    if (channel && isSentinelChat(channel)) {
+      if (this.deps.sentinelChats?.()?.pickModel(channel, value || undefined)) this.deps.toast(`${label} in this conversation from the next message`, 'success');
+      return;
+    }
     this.deps.setPrefs({ model: value || undefined });
     this.deps.toast(`New conversations use ${label}`, 'success');
   }
@@ -529,6 +536,7 @@ export class Workbench {
       this.deps.controller.show();
       return;
     }
+    if (channel && isSentinelChat(channel)) return void this.deps.sentinelChats?.()?.pickEffort(channel, effort === 'auto' ? null : effort);
     this.deps.setPrefs({ effort: effort === 'auto' ? undefined : effort });
   }
 
@@ -537,6 +545,8 @@ export class Workbench {
    * `mode`: when the new agent can't read the session, switch quietly or have the old one write a note (BLG-592).
    */
   setAgent(channel: string, agent: AgentRef | undefined, mode?: HandoffMode): boolean {
+    // A sentinel's own chat: always the quiet way (its recent conversation goes with your next message).
+    if (isSentinelChat(channel)) return this.deps.sentinelChats?.()?.pickAgent(channel, agent) ?? false;
     const id = channel.startsWith('ws:') ? channel.slice(3) : undefined;
     if (!id || !this.manager.find(id)) return false;
     // Another runtime on a live conversation is a handoff (a note, or the recent conversation with your next message), never a silent swap.
