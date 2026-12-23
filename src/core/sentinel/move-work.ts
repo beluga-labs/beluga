@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MoveTransfers } from '../move-transfer.js';
+import { currentAsker } from '../client-context.js';
 import type { Store } from '../store.js';
 import { tryGit } from '../../workspaces/git.js';
 import { type CmRunner, runCm } from '../../workspaces/plastic.js';
@@ -34,7 +35,7 @@ export interface SentinelMovePort {
   readonly adopt: (item: Sentinel, runs: readonly RunSummary[], cursor: unknown) => void;
   readonly test: (id: string) => Promise<SentinelTest>;
   readonly setWhy: (id: string, why: string) => void;
-  readonly remove: (id: string) => void;
+  readonly remove: (id: string, everywhere?: boolean) => void;
 }
 
 /** A run's files that go along: its report and its steps' outputs, within these limits. */
@@ -137,8 +138,11 @@ export class SentinelMover {
     if (this.port.count() >= this.port.max) throw new Error(`Up to ${this.port.max} sentinels here: delete one you don’t need first`);
     if (projectId && !this.store.getState().projects.some((p) => p.id === projectId)) throw new Error('That project isn’t here');
     const at = this.now();
-    const { projectId: _p, pausedWhy: _w, ...rest } = was;
-    const item: Sentinel = { ...rest, ...(projectId ? { projectId } : {}), paused: true, pausedWhy: `Moved here from ${from}`, failures: 0, lastScheduledAt: at, updatedAt: at };
+    const { projectId: _p, pausedWhy: _w, askedBy: hadAsker, ...rest } = was;
+    // On a factory it's whoever sends it: never who the package says, or it would run on another member's account.
+    const by = currentAsker();
+    const askedBy = by?.kind === 'member' ? by : hadAsker?.kind === 'member' ? undefined : hadAsker;
+    const item: Sentinel = { ...rest, ...(askedBy ? { askedBy } : {}), ...(projectId ? { projectId } : {}), paused: true, pausedWhy: `Moved here from ${from}`, failures: 0, lastScheduledAt: at, updatedAt: at };
     let tiles = 0;
     try {
       for (const [runId, named] of Object.entries(pkg.files)) for (const [name, text] of Object.entries(named)) this.port.folders.write(runId, name, text);
@@ -147,7 +151,8 @@ export class SentinelMover {
         this.port.metricFiles.putAll(was.id, m.name, m.lines);
       }
       this.port.adopt(item, pkg.runs, pkg.cursor);
-      for (const t of pkg.tiles) tiles += this.port.dashboards.putTiles(t.dashboard, t.compare, t.tiles).tiles.length;
+      // A member's boards are on their own computers, where its numbers come back to: none here.
+      for (const t of by?.kind === 'member' ? [] : pkg.tiles) tiles += this.port.dashboards.putTiles(t.dashboard, t.compare, t.tiles).tiles.length;
     } catch (err) {
       if (this.port.get(was.id)) this.drop(was.id);
       else this.port.metricFiles.remove(was.id);
@@ -164,10 +169,11 @@ export class SentinelMover {
   }
 
   /** It runs on the other computer now (or a landed copy whose move didn't finish): gone from here, with the tiles that showed only it. */
-  drop(id: string): void {
+  /** `toFactory`: its copy comes back here under the same id, so its tiles stay; and it goes from your other computers too, or they'd run it as well. */
+  drop(id: string, toFactory = false): void {
     const ids = new Set(tilesOf(this.port.dashboards.list(), id).flatMap((d) => d.tiles.map((t) => t.id)));
-    if (ids.size) this.port.dashboards.dropTiles(ids);
-    if (this.port.get(id)) this.port.remove(id);
+    if (ids.size && !toFactory) this.port.dashboards.dropTiles(ids);
+    if (this.port.get(id)) this.port.remove(id, toFactory);
   }
 
   private async project(projectId: string | undefined): Promise<{ readonly name: string; readonly origin?: string } | undefined> {

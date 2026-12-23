@@ -8,7 +8,7 @@ import type { Subscriptions } from '../core/subscriptions.js';
 import type { Live } from '../machines/setup.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { AgentRef } from '../protocol.js';
-import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryTool, SignInTarget, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
+import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryAgent as FactoryAgentName, FactoryTool, SignInTarget, type FactoryView, type ItemEnding, PeerId, type QueueItem, QueueLimits, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
 import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, hasSubscriptions, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
 import { attachGitAs } from '../workspaces/git-as.js';
 import { type FactoryExtension, factoryChanged } from './host.js';
@@ -23,8 +23,12 @@ import { UpdateStep } from '../shared/factory-update.js';
 import { SpendBook, overWords } from './spend.js';
 import type { PressurePort } from './pressure.js';
 import { FactoryQueue, type Ran } from './queue.js';
-import { defaultRunsWith, factoryRunsGate, type RunsWithContext } from './runs-with.js';
+import { defaultRunsWith, factoryRunsGate, resolveRunsWith, type RunsWithContext } from './runs-with.js';
+import type { ReadyModel } from '../core/sentinel/fallback.js';
+import type { ModelChoice } from '../core/sentinel/model.js';
+import { LOCAL_RUNTIME, parseLocalModel } from '../shared/local-endpoints.js';
 import { type LocalRun, localRunOf } from './local-run.js';
+import { addViewVars } from '../core/views/sources.js';
 import type { ModelDiscovery } from './model-discovery.js';
 import type { EnvWaits } from './env-waits.js';
 import type { Workspace } from '../workspaces/types.js';
@@ -110,6 +114,8 @@ export interface FactoryRunsDeps {
   readonly ownSignIn?: OwnSignInPort;
   /** Its model servers, found by themselves on its loopback, and their keys (BLG-1642). */
   readonly discovery?: ModelDiscovery;
+  /** Whether a local model's server answers (tests: a stand-in). */
+  readonly answers?: (endpoint: string) => Promise<boolean>;
 }
 
 /** What the queue needs of the agent host (core/agent-host.ts). */
@@ -130,6 +136,34 @@ const NIGHT_METHODS: ReadonlySet<string> = new Set(['factory.unattended.set', 'f
 
 /** A per-member ceiling of 64 is none. */
 const NO_CEILING = 64;
+
+/** Any answer is an answer: only a server that isn't there, or hangs, is down. */
+async function endpointAnswers(endpoint: string): Promise<boolean> {
+  try {
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(4_000) });
+    await res.body?.cancel();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A model a sentinel names by its agent and name (from your agent, or a step made on your own computer), as the factory runs it for this member. */
+function runsWithOf(choice: ModelChoice, owner: string, ctx: RunsWithContext): RunsWith | 'unknown' | undefined {
+  const { runtime, model } = choice;
+  if (!runtime && !model) return undefined;
+  if (runtime === LOCAL_RUNTIME) {
+    const locals = ctx.runners.flatMap((r) => (r.kind === 'local' ? [r] : []));
+    // As the factory names it, else as a pick of your own computer's list does ("ollama/qwen3").
+    const runner = locals.find((r) => r.model === model) ?? locals.find((r) => r.model === parseLocalModel(model)?.model);
+    return runner ? { kind: 'local', endpoint: runner.endpoint, model: runner.model } : 'unknown';
+  }
+  const agent = FactoryAgentName.safeParse(runtime ?? 'claude');
+  if (!agent.success) return 'unknown';
+  if (agent.data !== 'opencode' && owner && memberSubscriptions(ctx.book, ctx.settings, agent.data, owner).length) return { kind: 'mine', agent: agent.data };
+  const own = ctx.runners.find((r) => (r.kind === 'subscription' || r.kind === 'key') && r.agent === agent.data && !(r.kind === 'subscription' && r.signedIn === false));
+  return own ? { kind: 'factory', id: own.id } : { kind: 'mine', agent: agent.data };
+}
 
 const memberAsking = (): string | undefined => {
   const by = currentAsker();
@@ -413,6 +447,53 @@ export class FactoryRuns implements FactoryExtension {
   /** FactoryExtension: what new work picked to run with, kept from its start. */
   keepRunsWith(key: string, runsWith: RunsWith): void {
     this.setRunsWith(key, runsWith);
+  }
+
+  pickedFor(key: string): RunsWith | undefined {
+    return this.chosen(key);
+  }
+
+  gitEnvOf(owner: string): Readonly<Record<string, string>> {
+    const git = this.deps.git;
+    if (!git) return {};
+    if (owner) return ownerGitEnv(owner, git.book, git.helper).env;
+    const token = git.book.token(FACTORY_GIT);
+    return token ? credentialEnv(token, git.helper) : {};
+  }
+
+  /**
+   * A sentinel's model for its owner's next step (docs/factory.md, Sentinels): the step's own choice,
+   * else the one picked with the sentinel, else its owner's default. Looked at now, so one that is down,
+   * signed out or at its limit gives way to the step's next choice rather than waiting in line all
+   * night. Resolved for the owner: another member's sign-in is never a choice (resolveRunsWith).
+   */
+  async sentinelModel(owner: string, sentinelId: string, choice: ModelChoice): Promise<ReadyModel> {
+    await this.deps.discovery?.refresh();
+    const ctx = this.context();
+    const place = this.deps.name();
+    const asked = choice.runsWith ?? runsWithOf(choice, owner, ctx) ?? this.choices.get().items[`sentinel:${sentinelId}`];
+    if (asked === 'unknown') return { label: choice.model ?? choice.runtime ?? 'Its model', why: choice.runtime === LOCAL_RUNTIME ? `${place} has no local model called ${choice.model ?? ''}` : `${place} runs Claude, Codex, OpenCode and its local models only` };
+    const picked = asked ? (this.deps.discovery?.routed(asked) ?? asked) : defaultRunsWith(owner, ctx);
+    if (!picked) return { label: 'No model', why: `${place} has nothing to run it with: sign in there, or add a local model` };
+    const runner = picked.kind === 'factory' ? ctx.runners.find((r) => r.id === picked.id) : undefined;
+    const agent = runner?.kind === 'subscription' || runner?.kind === 'key' ? runner.agent : agentOf(picked);
+    const local = picked.kind === 'local' ? picked : runner?.kind === 'local' ? runner : undefined;
+    const model = !local && choice.model ? ` · ${choice.model}` : '';
+    const label = local ? `${local.model} on ${place}` : picked.kind === 'mine' ? `Your ${LABEL[agent]}${model}` : `${runner?.label ?? 'The factory’s own'}${model}`;
+    try {
+      if (local) {
+        localRunOf(picked, ctx.runners, place, this.deps.discovery ? (e) => this.deps.discovery!.keyFor(e) : undefined);
+        if (!(await (this.deps.answers ?? endpointAnswers)(local.endpoint))) return { label, why: `Its server on ${place} doesn’t answer` };
+        return { label, use: (id) => this.setRunsWith(id, picked) };
+      }
+      const resolved = resolveRunsWith({ owner, runsWith: picked }, ctx);
+      if (resolved.kind === 'wait') return { label, why: resolved.why };
+    } catch (err) {
+      return { label, why: err instanceof Error ? err.message : String(err) };
+    }
+    const limit = this.upkeep().spendPerDay;
+    if (runner?.kind === 'key' && owner && this.spend.over(owner, limit)) return { label, why: overWords(place, limit!).replace(/^Waiting: /, '') };
+    return { label, agent: { runtime: agent, label: LABEL[agent], ...(choice.model ? { model: choice.model } : {}) }, use: (id) => this.setRunsWith(id, picked) };
   }
 
   /** Whose a conversation is (a member's peer id); '' the factory's own; undefined: not a factory item. */
@@ -916,6 +997,11 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   };
   const { ProjectEnv } = await import('./project-env.js');
   const projectEnv = new ProjectEnv(dir);
+  // A sentinel's scripts, queries and calls there get what an agent's run gets: the project's variables, as an admin set them.
+  addViewVars((cwd) => {
+    const project = session.store.getState().projects.find((p) => p.root && (cwd === p.root || cwd.startsWith(p.root + path.sep)));
+    return project ? projectEnv.envFor(project.id) : {};
+  });
   // Its model servers, found by themselves, their keys kept with projects' variables (BLG-1642).
   const { ModelDiscovery } = await import('./model-discovery.js');
   const discovery = new ModelDiscovery({ dir, keys: projectEnv, onChange: () => factoryChanged(session) }).start();

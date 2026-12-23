@@ -5,6 +5,7 @@ import type DHT from 'hyperdht';
 import { z } from 'zod';
 import { deviceId } from '../companion/devices.js';
 import { currentAsker } from '../core/client-context.js';
+import type { FactorySentinels } from './sentinels-here.js';
 import type { MachineRecord } from '../machines/book.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../shared/factory.js';
@@ -71,8 +72,8 @@ function askerPeer(): string | undefined {
 
 export interface FactoryHereOptions {
   readonly home: string;
-  /** The member who made a sentinel here (its askedBy), for who may follow it (BLG-1539). */
-  readonly sentinelOwner?: (id: string) => string | undefined;
+  /** The sentinels here (undefined until they're up): whose each is, what members see of them, and handing one on. */
+  readonly sentinels?: () => FactorySentinels | undefined;
   /** What run_there needs here (BLG-1538): getting the project ready, landing, running, removing. */
   readonly runThere?: RunThereDeps;
   readonly about: () => FactoryAbout;
@@ -133,6 +134,8 @@ export class FactoryHere {
     this.pickUps = new PickUpBook(path.join(dir, 'pick-up.json'));
     this.access.issues = () => (this.opts.state() as { board?: { issues?: readonly TaskLike[] } }).board?.issues ?? [];
     this.access.find = (id) => this.opts.state().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
+    this.access.sentinelOf = (ref) => this.opts.sentinels?.()?.find(ref);
+    this.access.sentinels = () => this.opts.sentinels?.()?.owners() ?? [];
     this.drop = new FactoryDrop({ file: path.join(dir, 'drop.json'), folder: path.join(dir, 'drop'), members: this.members, held: () => (this.lock?.state.kind !== 'none' ? HELD_BY_LOCK : undefined), ...(opts.dropPort ? { port: opts.dropPort } : {}), ...(opts.log ? { log: opts.log } : {}) });
     this.mail = new FactoryMailbox({ dir: path.join(dir, 'mail'), isMember: (peer) => this.members.get(peer) !== undefined, drop: () => this.drop, ...(opts.log ? { log: opts.log } : {}) });
     this.linkRelay = new FactoryRelay({ keyFile: path.join(dir, 'relay-key.json'), node: opts.node, memberKey: (peer) => this.members.get(peer)?.card.publicKey, outsideClosed: () => this.door?.locked ?? false, ...(opts.log ? { log: opts.log } : {}) });
@@ -182,7 +185,8 @@ export class FactoryHere {
       if (this.door.gone(peer)) return 'Your Tailscale login is no longer in the company’s tailnet.';
       return memberRefuses(this.opts.state(), this.access, { method, args, peer, admin: this.members.isAdmin(peer) });
     },
-    hidden: (peer) => (this.members.isAdmin(peer) ? new Set<string>() : this.access.hiddenFrom(this.opts.state(), peer)),
+    // An admin sees every chat and worktree; a sentinel is its owner's alone (admins pause or delete it by its row).
+    hidden: (peer) => (this.members.isAdmin(peer) ? this.access.othersSentinels(peer) : this.access.hiddenFrom(this.opts.state(), peer)),
     admins: () => this.members.admins().map((m) => m.peerId),
     workOwner: (id) => workOwner(this.opts.state(), this.access, id),
     worksIn: (peer, id) => Boolean(this.members.get(peer)) && !this.door.gone(peer) && worksIn(this.opts.state(), this.access, peer, id),
@@ -231,15 +235,26 @@ export class FactoryHere {
   follow(sentinel: string, on: boolean): void {
     const w = this.who();
     if (w.peer === FACTORY_OWNER) throw new FactoryError('Follow from your app: it’s a member’s.');
-    if (!maySee(this.access.ownedById(sentinel, this.opts.sentinelOwner?.(sentinel)), w.peer)) throw new FactoryError(NOT_HERE);
-    this.follows.set(sentinel, w.peer, on);
+    const owned = this.access.ownedSentinel(sentinel);
+    // Stopping always works: it may have been made Private since.
+    if (on && (!owned || (owned.access === 'private' && owned.owner !== w.peer))) throw new FactoryError(NOT_HERE);
+    this.follows.set(owned?.id ?? sentinel, w.peer, on);
   }
 
-  /** A sentinel's run ended: its owner, followers (and, For the Team, everyone) who may see it hear of it. */
-  sentinelRan(s: { readonly id: string; readonly name: string; readonly askedBy?: string; readonly forTeam?: boolean }, run: { readonly id: string; readonly state: string; readonly headline?: string }, at: number): void {
+  /** The sentinels this member's app keeps a copy of: their own, and the shared ones they follow. */
+  hears(peer: string): Array<{ readonly id: string; readonly owner: string; readonly mine: boolean }> {
+    return this.access.sentinels().flatMap((s): Array<{ readonly id: string; readonly owner: string; readonly mine: boolean }> => {
+      if (s.owner === peer) return [{ ...s, mine: true }];
+      return this.access.ownedSentinel(s.id)?.access === 'claimed' && this.follows.followers(s.id).includes(peer) ? [{ ...s, mine: false }] : [];
+    });
+  }
+
+  /** A sentinel's run ended: its owner and the followers who may see it hear of it. */
+  sentinelRan(s: { readonly id: string; readonly name: string }, run: { readonly id: string; readonly state: string; readonly headline?: string }, at: number): void {
     if (run.state !== 'done' && run.state !== 'failed') return;
-    const owned = this.access.ownedById(s.id, s.askedBy);
-    const to = recipients(owned, this.members.live().map((m) => m.peerId), this.follows.followers(s.id), s.forTeam);
+    const owned = this.access.ownedSentinel(s.id);
+    if (!owned) return;
+    const to = recipients({ ...owned, letIn: [] }, this.members.live().map((m) => m.peerId), this.follows.followers(s.id));
     this.news.post({ id: run.id.slice(0, 120), sentinel: s.id.slice(0, 64), title: (run.state === 'failed' ? `${s.name} failed` : s.name).slice(0, 200), body: (run.headline ?? '').slice(0, 1000), ok: run.state === 'done', at }, to);
   }
 
@@ -366,6 +381,18 @@ export class FactoryHere {
     );
   }
 
+  /** The sentinels the asker may see: their own, and what teammates share. An admin sees every one's name and owner, to pause or delete it. */
+  private sentinelItems(peer: string | undefined): FactoryItem[] {
+    const live = new Set(this.members.live().map((m) => m.peerId));
+    const admin = peer === undefined || this.members.isAdmin(peer);
+    return (this.opts.sentinels?.()?.rows() ?? []).flatMap((s): FactoryItem[] => {
+      const access = this.access.ownedSentinel(s.id)?.access ?? 'private';
+      const owner = live.has(s.owner) ? s.owner : this.members.admins()[0]?.peerId;
+      if (!owner || (s.owner !== peer && access === 'private' && !admin)) return [];
+      return [{ item: { kind: 'sentinel', id: s.id }, title: (s.name || 'Sentinel').slice(0, 200), ...(s.project ? { project: s.project.slice(0, 200) } : {}), owned: { owner, access, letIn: [] }, running: s.running }];
+    });
+  }
+
   get id(): string {
     return this.opts.about().id;
   }
@@ -486,6 +513,9 @@ export class FactoryHere {
     // Claimed; then their sign-ins, GitHub token and queued work go (BLG-1542).
     const to = remover !== peerId && this.members.isAdmin(remover) ? remover : (this.members.admins()[0]?.peerId ?? FACTORY_OWNER);
     this.access.handOver(this.opts.state(), peerId, to);
+    // Their sentinels stop: each ran on their account. An admin gets them, paused, to look at or delete.
+    const admin = this.members.get(to);
+    this.opts.sentinels?.()?.handOver(peerId, admin ? { kind: 'member', id: admin.peerId, name: admin.name } : undefined);
     this.opts.onRemoved?.(peerId);
   }
 
@@ -539,7 +569,8 @@ export class FactoryHere {
       you: { ...(this.youHere(by) ? { peerId: this.youHere(by)! } : {}), role, signIns: [] },
       // Online: linked to this factory now (its askers), or the member asking through their link. Counts come from the queue (runs-here.ts).
       members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: m.peerId === by || askers[m.peerId] === true, running: 0, queued: 0 })),
-      items: this.items(by),
+      items: [...this.items(by), ...this.sentinelItems(by)],
+      ...(by && this.opts.sentinels?.() ? { sentinels: { rev: this.opts.sentinels()!.rev(this.hears(by)) } } : {}),
       requests: role === 'admin' ? this.members.requests().map((r) => ({ peerId: r.peerId, name: r.name, at: r.at })) : [],
       knocks: this.access.knocks(this.opts.state(), by, role === 'admin'),
       ...(role === 'admin' ? { waiting: this.waiting() } : {}),

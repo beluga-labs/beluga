@@ -18,6 +18,7 @@ import {
   type MergeStep,
   type ChatStep,
   type MessageStep,
+  type ModelChoice,
   type NotifyStep,
   type PrStep,
   type Run,
@@ -25,6 +26,7 @@ import {
   type Sentinel,
   type Step,
   type StepRun,
+  type TriedModel,
   type TriggerStep,
   APPROVAL_MS,
   SCRIPT_LANGUAGE_INFO,
@@ -39,6 +41,7 @@ import {
   stepEffort,
 } from './model.js';
 import type { Row, Source } from '../../shared/view-spec.js';
+import { type ReadyModel, choicesOf, modelWentAway, noModelWords, takeOverNote } from './fallback.js';
 import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js';
 import { sentinelRunPrompt, stepMaterial } from './prompt.js';
 import { type RenderContext, dateText, jsonInside, render } from './render.js';
@@ -103,6 +106,8 @@ export interface SentinelPlaces {
   hasThreads?(channel: string): boolean;
   /** Whether a worktree has commits or changes of its own (undefined: can't tell, so it stays). */
   madeChanges(workspaceId: string): Promise<boolean | undefined>;
+  /** On a factory: a chat outside any project, for a step on the computer itself (there is no Your Mac there). */
+  homeChat?(title: string): Promise<SentinelPlace | undefined>;
   /** Archive a worktree quietly (nothing of yours is lost). */
   archive(workspaceId: string): Promise<unknown>;
   /**
@@ -219,7 +224,9 @@ export interface RunnerDeps {
   readonly places?: SentinelPlaces;
   readonly shell: SentinelShell;
   /** Your variables for a command run there (Settings › Environment, the project's, its .env when on). */
-  readonly envFor: (cwd: string) => Record<string, string>;
+  readonly envFor: (cwd: string, sentinel?: Sentinel) => Record<string, string>;
+  /** Makes a run's chat or worktree as its sentinel's owner (a factory's member); unset: as you. */
+  readonly as?: <T>(sentinel: Sentinel, make: () => T) => T;
   readonly notify: (e: NoticeEvent) => void;
   readonly folders: RunFolders;
   readonly project: (id: string) => { readonly name: string; readonly root: string } | undefined;
@@ -247,6 +254,8 @@ export interface RunnerDeps {
   readonly fetchSource?: SourceFetch;
   /** Variables only Call a service steps get, from Beluga's own connections (the project's Earnings key as $STRIPE_EARNINGS_KEY). */
   readonly serviceEnv?: (projectId: string | undefined) => Record<string, string>;
+  /** Looks at one of a step's models right before it's used (fallback.ts). Unset: each is tried as it is. */
+  readonly ready?: (sentinel: Sentinel, choice: ModelChoice) => Promise<ReadyModel>;
   /** The effort levels an agent's model takes (undefined agent: your default), when they're known. */
   readonly efforts?: (agent: AgentRef | undefined, project: string | undefined) => readonly string[] | undefined;
   /** Keep a run's numbers (the files, the state, the first dashboard) → their names as kept. */
@@ -525,7 +534,7 @@ export class SentinelRunner {
   // ---------------------------------------------------------------- Call a service
 
   private async httpStep(active: ActiveRun, step: HttpStep, outputs: Outputs): Promise<StepEnd> {
-    const env = { ...this.deps.serviceEnv?.(active.sentinel.projectId), ...this.deps.envFor(this.cwdOf(active.sentinel)) };
+    const env = { ...this.deps.serviceEnv?.(active.sentinel.projectId), ...this.deps.envFor(this.cwdOf(active.sentinel), active.sentinel) };
     // Your variables go in first, into what you wrote only: an earlier output saying "$GROQBOT_KEY"
     // is never filled in (and sent somewhere).
     const secrets: string[] = [];
@@ -929,12 +938,14 @@ export class SentinelRunner {
     const places = this.deps.places;
     if (!places) return 'Agent conversations need the Beluga app';
     const s = active.sentinel;
+    const as = <T>(make: () => T): T => (this.deps.as ? this.deps.as(s, make) : make());
     let place: SentinelPlace | undefined;
-    if (step.where === 'mac') place = places.macChat({ agent: stepAgent(step) });
+    if (step.where === 'mac') place = places.homeChat ? await as(() => places.homeChat!(`${s.name} · ${dateText(this.deps.now())}`)) : places.macChat({ agent: stepAgent(step) });
     else {
       if (!s.projectId) return `it needs a project: pick one on the sentinel’s page, or have the agent work on ${ASSISTANT_TITLE}`;
       const at = this.deps.now();
-      place = step.where === 'worktree' ? await places.worktree(s.projectId, `sentinel ${s.name} ${yymmdd(at)}`) : await places.projectChat(s.projectId, `${s.name} · ${dateText(at)}`);
+      const projectId = s.projectId;
+      place = await as(() => (step.where === 'worktree' ? places.worktree(projectId, `sentinel ${s.name} ${yymmdd(at)}`) : places.projectChat(projectId, `${s.name} · ${dateText(at)}`)));
     }
     if (!place) return step.where === 'worktree' ? 'the worktree couldn’t be made' : 'the conversation couldn’t be made';
     active.places[step.where] = place;
@@ -950,13 +961,6 @@ export class SentinelRunner {
     const place = await this.place(active, step);
     if (typeof place === 'string') return { kind: 'failed', why: place };
     const { channel } = place;
-    // The step's agent and model (BLG-497): the run's chat or worktree runs it for this step (steps
-    // sharing one can each pick their own). Your Mac's chats run your default agent.
-    // Its effort too, when its model takes it (else Settings' effort).
-    if (place.workspaceId) {
-      const agent = stepAgent(step);
-      this.deps.places?.setAgent?.(place.workspaceId, agent, stepEffort(step, this.deps.efforts?.(agent, active.sentinel.projectId)));
-    }
     // Earlier outputs filled in are material in tags, never instructions; a big one is its file and a preview.
     const prompt = render(step.prompt, { ...this.context(active, outputs), material: stepMaterial }).trim();
     if (!prompt) return { kind: 'failed', why: 'its prompt is empty', channel };
@@ -978,32 +982,78 @@ export class SentinelRunner {
       // On the run from now, not from the step's end: what its agent causes while it works is the run's
       // too (the loop guard), and so is its chat (the run's page and the phone show it live).
       live.step({ channel });
-      const requestId = claude.ask(prompt, channel, prompt);
-      if (!requestId) return { kind: 'failed', why: 'your agent couldn’t be asked there', channel };
-      active.claude.requestId = requestId;
-      const settled = claude.wait(requestId).then((text) => ({ ok: true as const, text }), (err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) }));
-      const answer = await race(settled, remaining(), signal);
-      // Cancelled: the run goes on ending, but its worktree waits for the request's end (settleWorktree).
-      const cancel = (note: string): void => {
-        claude.cancel(requestId, note);
-        (active.cancelling ??= []).push(settled);
-      };
-      if (answer.kind === 'timeout') {
-        cancel('Stopped by Beluga: the sentinel’s time limit');
-        return { kind: 'timeout', channel };
+      const choices = choicesOf(step);
+      const tried: TriedModel[] = [];
+      // The first model that can do it does it; the ones that couldn't are kept on the run, with why.
+      let broken: string | undefined;
+      for (const [at, choice] of choices.entries()) {
+        const looked = await race(this.readyFor(active.sentinel, choice), remaining(), signal);
+        if (looked.kind === 'timeout') return { kind: 'timeout', channel };
+        if (looked.kind === 'aborted') return { kind: 'stopped', channel };
+        const ready = looked.value;
+        const pass = (why: string): void => {
+          tried.push({ label: ready.label, why: firstLine(redactSecrets(why), 200) });
+          live.step({ tried: [...tried] });
+        };
+        if (ready.why) {
+          pass(ready.why);
+          continue;
+        }
+        // The step's agent and model (BLG-497): the run's chat or worktree runs it for this step (steps
+        // sharing one can each pick their own). Its effort too, when its model takes it (else Settings' effort).
+        if (place.workspaceId) {
+          this.deps.places?.setAgent?.(place.workspaceId, ready.agent, stepEffort(choice, this.deps.efforts?.(ready.agent, active.sentinel.projectId)));
+          ready.use?.(place.workspaceId);
+        }
+        if (choices.length > 1 || this.deps.ready) live.step({ ranWith: ready.label });
+        const said = await this.askOnce(active, claude, broken ? `${takeOverNote(broken)}\n\n${prompt}` : prompt, prompt, channel, remaining);
+        if (said.kind !== 'failed' || !modelWentAway(said.why)) return said;
+        broken = ready.label;
+        // The last one: what it said is the failure, as it always was when it's the only one.
+        if (at === choices.length - 1 && !tried.length) return said;
+        pass(said.why);
       }
-      if (answer.kind === 'aborted') {
-        cancel('Stopped by you: the sentinel’s run was stopped');
-        return { kind: 'stopped', channel };
-      }
-      const said = answer.value;
-      if (!said.ok) return { kind: 'failed', why: USAGE.test(said.why) ? 'usage limit' : firstLine(redactSecrets(said.why), 200) || 'The agent stopped', channel };
-      if (active.stopReason !== undefined) return { kind: 'skip', reason: active.stopReason, output: said.text, channel };
-      return { kind: 'done', output: said.text, channel };
+      live.step({ ranWith: undefined });
+      return { kind: 'failed', why: noModelWords(tried), channel };
     } finally {
       active.claude = undefined;
       release();
     }
+  }
+
+  /** One of a step's models as it stands now; without a look (no `ready`), it's tried as it is. */
+  private async readyFor(sentinel: Sentinel, choice: ModelChoice): Promise<ReadyModel> {
+    const agent = stepAgent(choice);
+    const asIs: ReadyModel = { label: agent ? [agent.label, agent.model].filter(Boolean).join(' · ') : 'Your agent', ...(agent ? { agent } : {}) };
+    if (!this.deps.ready) return asIs;
+    return this.deps.ready(sentinel, choice).catch((err: unknown) => ({ ...asIs, why: err instanceof Error ? err.message : String(err) }));
+  }
+
+  /** The step's prompt asked once, of the model the run's chat is on now. */
+  private async askOnce(active: ActiveRun, claude: SentinelClaude, prompt: string, shown: string, channel: string, remaining: () => number): Promise<StepEnd> {
+    const signal = active.abort.signal;
+    const requestId = claude.ask(prompt, channel, shown);
+    if (!requestId) return { kind: 'failed', why: 'your agent couldn’t be asked there', channel };
+    if (active.claude) active.claude.requestId = requestId;
+    const settled = claude.wait(requestId).then((text) => ({ ok: true as const, text }), (err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) }));
+    const answer = await race(settled, remaining(), signal);
+    // Cancelled: the run goes on ending, but its worktree waits for the request's end (settleWorktree).
+    const cancel = (note: string): void => {
+      claude.cancel(requestId, note);
+      (active.cancelling ??= []).push(settled);
+    };
+    if (answer.kind === 'timeout') {
+      cancel('Stopped by Beluga: the sentinel’s time limit');
+      return { kind: 'timeout', channel };
+    }
+    if (answer.kind === 'aborted') {
+      cancel('Stopped by you: the sentinel’s run was stopped');
+      return { kind: 'stopped', channel };
+    }
+    const said = answer.value;
+    if (!said.ok) return { kind: 'failed', why: USAGE.test(said.why) ? 'usage limit' : firstLine(redactSecrets(said.why), 200) || 'The agent stopped', channel };
+    if (active.stopReason !== undefined) return { kind: 'skip', reason: active.stopReason, output: said.text, channel };
+    return { kind: 'done', output: said.text, channel };
   }
 
   private async scriptStep(active: ActiveRun, step: ScriptStep, outputs: Outputs): Promise<StepEnd> {
@@ -1022,7 +1072,7 @@ export class SentinelRunner {
     const previous = outputs.at(-1)?.output ?? '';
     const previousFile = outputs.at(-1)?.file ?? '';
     const env = {
-      ...this.deps.envFor(cwd),
+      ...this.deps.envFor(cwd, s),
       SENTINEL_RUN_DIR: this.deps.folders.folder(active.run.id) ?? '',
       // At most 64 KB of payload (an environment variable that big fails the spawn on macOS).
       SENTINEL_TRIGGER: JSON.stringify({ ...active.run.trigger, ...(active.run.trigger.payload !== undefined ? { payload: capPayload(active.run.trigger.payload) } : {}) }),

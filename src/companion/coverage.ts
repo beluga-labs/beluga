@@ -998,6 +998,11 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.dataReveal': 'mac',
   // An action cell's button runs a sentinel with its row, as Run Now does from the phone.
   'sentinel.runRow': 'phone',
+  // Between a factory and its members' computers: the phone reads the copy its computer has.
+  'sentinel.syncList': 'mac',
+  'sentinel.syncRuns': 'mac',
+  'sentinel.syncMetric': 'mac',
+  'sentinel.syncNow': 'mac',
   'dashboard.refresh': 'phone',
   'dashboard.create': 'mac',
   'dashboard.update': 'mac',

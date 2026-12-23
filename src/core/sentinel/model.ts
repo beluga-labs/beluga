@@ -8,6 +8,7 @@ import { ASSISTANT_TITLE, THE_COMPUTER } from '../../shared/assistant.js';
 import { chatMentionsAsTitles } from '../../shared/chat-ref.js';
 import { knownOr } from '../../shared/known-or.js';
 import type { AskedBy } from '../../shared/asked-by.js';
+import type { RunsWith } from '../../shared/factory.js';
 
 /**
  * Sentinel (docs/sentinel.md): watchers that run on a schedule, by hand, or when something
@@ -138,6 +139,21 @@ interface StepBase {
 
 export type ClaudeWhere = 'project' | 'worktree' | 'mac';
 
+/** A model that may do a step: an agent and its model here; on a factory, the account or local model there (`runsWith`). */
+export interface ModelChoice {
+  readonly runtime?: string;
+  readonly model?: string;
+  readonly effort?: string;
+  /** On a factory: its owner's own sign-in there, one of the factory's own, or a local model on it. */
+  readonly runsWith?: RunsWith;
+}
+
+/** A model a step could not use, and why. */
+export interface TriedModel {
+  readonly label: string;
+  readonly why: string;
+}
+
 export interface ClaudeStep extends StepBase {
   readonly kind: 'claude';
   readonly prompt: string;
@@ -147,10 +163,14 @@ export interface ClaudeStep extends StepBase {
   /** Its model ('' or none: the agent's own default); a model without a runtime is Claude's (older steps). */
   readonly model?: string;
   readonly effort?: string;
+  /** On a factory: what it runs with there (none: the sentinel's own pick there, else its owner's default). */
+  readonly runsWith?: RunsWith;
+  /** Tried in order when the one above can't run (fallback.ts). */
+  readonly fallbacks?: readonly ModelChoice[];
 }
 
 /** The agent a step asked for (BLG-497); undefined: your default agent. */
-export function stepAgent(step: Pick<ClaudeStep, 'runtime' | 'model'>): AgentRef | undefined {
+export function stepAgent(step: Pick<ModelChoice, 'runtime' | 'model'>): AgentRef | undefined {
   if (!step.runtime && !step.model) return undefined;
   const runtime = step.runtime ?? 'claude';
   const label = KNOWN_RUNTIMES.find((r) => r.id === runtime)?.label ?? runtime;
@@ -367,6 +387,22 @@ export function keepsChat(keep: KeepChats, run: Pick<Run, 'id' | 'state'>, lates
 }
 export const TIME_LIMITS = [10, 30, 60, 120] as const;
 
+/** The factory a copied sentinel is on, and whose it is there. */
+export interface SentinelFrom {
+  /** The factory's id and name. */
+  readonly factory: string;
+  readonly name: string;
+  /** Yours: you change and run it. Else a teammate shared it, and you follow it. */
+  readonly mine: boolean;
+  readonly owner: string;
+  /** `private`: only its owner sees it. `claimed`: the team may follow it. */
+  readonly access: 'private' | 'claimed';
+  /** Its project's name there. */
+  readonly project?: string;
+  /** What its steps with no model of their own run with there. */
+  readonly runsWith?: RunsWith;
+}
+
 export interface Sentinel {
   readonly id: string;
   readonly name: string;
@@ -381,6 +417,8 @@ export interface Sentinel {
    * shows here but never runs here. Found by origin, else by name, once the project is added.
    */
   readonly away?: { readonly name: string; readonly origin?: string };
+  /** It lives and runs on a factory you're in (factory/sentinel-mirror.ts): this is this computer's copy of it. */
+  readonly from?: SentinelFrom;
   readonly trigger: Trigger;
   readonly steps: readonly Step[];
   readonly access: Access;
@@ -472,6 +510,10 @@ export interface StepRun {
   /** A Claude step's conversation. */
   readonly channel?: string;
   readonly why?: string;
+  /** The model that did it, by name ("Qwen3 Coder on lucebox"), when Beluga knows it. */
+  readonly ranWith?: string;
+  /** The models before it that could not. */
+  readonly tried?: readonly TriedModel[];
 }
 
 export interface RunTrigger {

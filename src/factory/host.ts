@@ -1,5 +1,7 @@
 import type { Socket } from 'node:net';
 import type { Method } from '../ipc/api.js';
+import type { ReadyModel } from '../core/sentinel/fallback.js';
+import type { ModelChoice } from '../core/sentinel/model.js';
 import { FACTORY_NOT_READY, type FactoryView, type Runner, RunsWith } from '../shared/factory.js';
 
 /**
@@ -38,6 +40,12 @@ export interface FactoryExtension {
   readonly runnerList?: () => readonly Runner[];
   /** What an item runs with from its next run. */
   readonly setRunsWith?: (workspaceId: string, runsWith: RunsWith | undefined) => void;
+  /** A sentinel's model for a member's run here, looked at now (core/sentinel/fallback.ts): what it runs with, or why it can't. */
+  readonly sentinelModel?: (owner: string, sentinelId: string, choice: ModelChoice) => Promise<ReadyModel>;
+  /** What was picked for new work, by its key (`sentinel:<id>`). */
+  readonly pickedFor?: (key: string) => RunsWith | undefined;
+  /** A member's git name and GitHub token here, for a command run as them ('' the factory's own). */
+  readonly gitEnvOf?: (owner: string) => Readonly<Record<string, string>>;
   /** A member's tunnel to a runner port: through the key-adding proxy when it needs a key (BLG-1643). */
   readonly memberModelConnect?: (port: number) => Socket;
 }
@@ -69,6 +77,9 @@ function extensionOf(session: object): FactoryExtension | undefined {
     runnerList: () => all.find((e) => e.runnerList)?.runnerList?.() ?? [],
     setRunsWith: (workspaceId, runsWith) => all.find((e) => e.setRunsWith)?.setRunsWith?.(workspaceId, runsWith),
     ...(all.some((e) => e.memberModelConnect) ? { memberModelConnect: (port: number) => all.find((e) => e.memberModelConnect)!.memberModelConnect!(port) } : {}),
+    ...(all.some((e) => e.sentinelModel) ? { sentinelModel: (owner: string, id: string, choice: ModelChoice) => all.find((e) => e.sentinelModel)!.sentinelModel!(owner, id, choice) } : {}),
+    pickedFor: (key) => all.find((e) => e.pickedFor)?.pickedFor?.(key),
+    gitEnvOf: (owner) => all.find((e) => e.gitEnvOf)?.gitEnvOf?.(owner) ?? {},
     memberRemoved: async (peer) => void (await Promise.all(all.map((e) => e.memberRemoved?.(peer)))),
   };
 }

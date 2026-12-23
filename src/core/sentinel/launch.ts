@@ -27,7 +27,14 @@ import { attachSentinel, detachSentinel } from './registry.js';
 import type { PrLook, PrPlace, SentinelChat, SentinelClaude, SentinelFriends, SentinelGitHub, SentinelPlaces, SentinelWake } from './runner.js';
 import { wakeRefusal } from './wake.js';
 import { plasticDeps, plasticPort } from './plastic-port.js';
-import { Sentinels } from './sentinels.js';
+import { Sentinels, type SentinelsDeps } from './sentinels.js';
+import { existsSync } from 'node:fs';
+import { runAsAsker } from '../client-context.js';
+import { factoryExtensionOf, memberPolicyOf } from '../../factory/host.js';
+import { memberOf } from '../../factory/sentinel-rule.js';
+import { CHATS_PROJECT } from '../../workspaces/manager.js';
+import { type AskedBy, askedByOf } from '../../shared/asked-by.js';
+import { stepAgent } from './model.js';
 import { ownWorkOf } from '../../machines/own-work.js';
 import { keepWidgetSnapshot } from './widgets.js';
 import path from 'node:path';
@@ -61,6 +68,8 @@ export function launchSentinel(host: SentinelHost): () => void {
     places: sentinelPlaces(session),
     // A script step's gh works on origin's repository (a fork's own, not the original), as Beluga does.
     envFor: (cwd) => ({ ...ghRepoEnv(cwd), ...commandEnv(cwd) }),
+    ready: modelHere(store),
+    ...(!host.demo && existsSync(path.join(belugaHome(), 'factory', 'factory.json')) ? onFactory(session, store) : {}),
     notify: (e) => session.notifier.notify(e),
     // The demo's pull requests open, pass and merge without GitHub.
     github: host.demo ? demoGitHub() : github(session, store),
@@ -93,6 +102,55 @@ export function launchSentinel(host: SentinelHost): () => void {
     detachSentinel(session);
     sentinels.stopAll();
     store.dispatch({ type: 'sentinel_off' });
+  };
+}
+
+/** A step's model on this computer: an agent that isn't here or isn't signed in gives way at once; the rest is tried. */
+function modelHere(store: Store): NonNullable<SentinelsDeps['ready']> {
+  return async (_s, choice) => {
+    const agent = stepAgent(choice);
+    if (!agent) return { label: 'Your agent' };
+    const rt = store.getState().runtimes.find((r) => r.id === agent.runtime);
+    const why = !rt ? undefined : !rt.available ? (rt.why ?? `${agent.label} isn’t set up here`) : rt.state === 'signed_out' ? `${agent.label} is not signed in` : undefined;
+    return { label: [agent.label, agent.model].filter(Boolean).join(' · '), agent, ...(why ? { why } : {}) };
+  };
+}
+
+/**
+ * On a factory (docs/factory.md, Sentinels): a sentinel is the member's who made it. Its chats and
+ * worktrees are theirs and Private, its steps run on what they picked with their sign-in, git name
+ * and token there, and an agent working for one member never reaches another's.
+ */
+function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'as' | 'ready' | 'scope' | 'maySee' | 'envFor' | 'places'> {
+  const ctl = session.workspaces;
+  const places = sentinelPlaces(session);
+  const ext = () => factoryExtensionOf(session);
+  return {
+    as: (s, make) => runAsAsker(s.askedBy?.kind === 'member' ? { ...s.askedBy, sentinel: true } : undefined, make),
+    ready: async (s, choice) => {
+      const look = ext()?.sentinelModel;
+      if (!look) throw new Error('This factory is still starting');
+      return look(memberOf(s), s.id, choice);
+    },
+    scope: (channel): AskedBy | null => {
+      const owner = ext()?.ownerOf?.(channel);
+      if (!owner) return null;
+      const by = askedByOf(store.getState().projects.flatMap((p) => p.workspaces).find((w) => `ws:${w.id}` === channel)?.askedBy);
+      return { kind: 'member', id: owner, name: by?.id === owner ? by.name : owner };
+    },
+    maySee: (member, workspaceId) => !memberPolicyOf(session)?.hidden(member).has(workspaceId),
+    envFor: (cwd, s) => ({ ...ghRepoEnv(cwd), ...commandEnv(cwd), ...(s ? ext()?.gitEnvOf?.(memberOf(s)) : {}) }),
+    ...(places && ctl
+      ? {
+          places: {
+            ...places,
+            homeChat: async (title) => {
+              const ws = await ctl.newChat(CHATS_PROJECT, title, undefined, { quiet: true });
+              return ws ? { channel: `ws:${ws.id}`, workspaceId: ws.id } : undefined;
+            },
+          },
+        }
+      : {}),
   };
 }
 

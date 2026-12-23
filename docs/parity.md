@@ -858,6 +858,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `sentinel.dataExport` | Kept data › a metric's sheet › Export CSV / Export JSON, and a run's ••• › Save Its Files to Downloads: written to ~/Downloads/Beluga/<sentinel>/ and shown in Finder (BLG-392) |
 | `sentinel.dataReveal` | Kept data's folder button and a metric's sheet › Show in Finder (its numbers' folder); a run's ••• › Show in Finder (its folder) (BLG-392) |
 | `sentinel.runRow` | a kept table's action button (an `action` column) runs its sentinel with that row as the trigger's payload (the row checked against the latest rows) · Mac: a kept table's action button (its column's words) runs it (BLG-381) |
+| `sentinel.syncList` | between a factory and its members' computers (no control): the sentinels a member's app keeps a copy of, with their runs' ids |
+| `sentinel.syncRuns` | the same: those runs, by id, with their reports |
+| `sentinel.syncMetric` | the same: a number's values since a time |
+| `sentinel.syncNow` | New Sentinel with Runs on a factory: its copy is taken at once, and its page opens |
 | `dashboard.create` | ✓ Sentinel › Dashboard › + beside the tabs, ⋯ › New Dashboard, and the empty page's New Dashboard (the first is made for you when the first number arrives) · the agent's `dashboard_create` |
 | `dashboard.update` | ✓ Sentinel › Dashboard: the compare `Segmented` at the top (Previous · Yesterday · Last week · Last month, every tile); ⋯ › Rename… (or double-click its tab) · the agent's `dashboard_update` |
 | `dashboard.remove` | ✓ Sentinel › Dashboard › ⋯ › Delete Dashboard… (confirms; the numbers stay with their sentinels) · the agent's `dashboard_remove` (always asks your approval first) |
