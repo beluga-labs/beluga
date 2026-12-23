@@ -2520,7 +2520,7 @@ export class AgentHost {
     const by = currentAsker();
     const opener = by?.kind === 'member' && !teamBehind(this.store.getState().projects, channel) ? by.id : undefined;
     // Its account and git are read as it launches: the member's who opens it.
-    return this.turnFor(channel, () => this.asActing(this.actIn(this.lane(channel), opener), by === undefined, () => agent.terminal!(
+    return this.turnFor(channel, () => this.asActing(this.actIn(this.lane(channel), opener), by === undefined, () => outsideYourHand(() => agent.terminal!(
       {
         terminal: true,
         ...this.links.linkOf(channel),
@@ -2549,7 +2549,7 @@ export class AgentHost {
         env: { ...this.deps.envFor?.(channel, place.cwd), ...this.ownerEnv?.(channel), ...(phone?.env ?? {}), ...tag },
       },
       sink,
-    )));
+    ))));
   }
 
   /**

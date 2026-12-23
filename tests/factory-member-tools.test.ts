@@ -6,6 +6,7 @@ import type { AgentPlace, AgentRunInput, ChatTools, ThreadTools } from '../src/a
 import { AgentHost } from '../src/core/agent-host.js';
 import { MacAssistant, listWork } from '../src/core/assistant/assistant.js';
 import { PRIVATE_TITLE } from '../src/core/chat-links/private-title.js';
+import { byYourHand, takeYourHand } from '../src/core/by-hand.js';
 import { currentAsker, runAsAsker } from '../src/core/client-context.js';
 import { selfControlParts } from '../src/core/session-parts.js';
 import { ThreadService } from '../src/core/threads/service.js';
@@ -61,6 +62,8 @@ async function scene() {
   const self = box.identity.peerId;
   const done: string[] = [];
   const turns: Turn[] = [];
+  /** Work done as a tool of each agent terminal does it. */
+  const terminals: Array<<T>(work: () => T) => T> = [];
 
   const session = Object.assign(box.session, { selfId: self });
   const spaces = () => store.getState().projects.flatMap((p) => p.workspaces);
@@ -102,7 +105,7 @@ async function scene() {
       return true;
     }) as never,
     agent: () => ({
-      terminal: async () => ({}) as never,
+      terminal: async () => (terminals.push(AsyncLocalStorage.snapshot()), {}) as never,
       run: (input: AgentRunInput) =>
         new Promise<string>((resolve, reject) => {
           input.signal.addEventListener('abort', () => reject(new Error('stopped')));
@@ -177,7 +180,7 @@ async function scene() {
   const ref = (id: string): string => `${self}/ws:${id}`;
   const titles = async (t: Turn): Promise<string[]> => data(await t.tools.list({})).chats.map((x) => x.title).sort();
   const viewIn = (channel: string) => host.viewIn(channel);
-  return { box, store, get host() { return host; }, boot, viewIn, self, alice, bob, carol, done, turns, started, queue, ask, next, ref, titles, set, put, session };
+  return { box, store, get host() { return host; }, boot, viewIn, self, alice, bob, carol, done, turns, terminals, started, queue, ask, next, ref, titles, set, put, session };
 }
 
 const BOB_SEES = ['bob notes', 'let in chat', 'open chat', 'watched chat'];
@@ -377,8 +380,10 @@ describe('an agent’s tools on a factory', () => {
     // In a chat where nothing runs it opens, and what goes on there after it is hers.
     bobs.end();
     await t.host.idle(`ws:${OPEN}`);
-    await runAsAsker(asker(t.carol), () => t.host.terminalLaunch(`ws:${OPEN}`, {} as never));
+    await runAsAsker(asker(t.carol), () => byYourHand('fix the login', () => t.host.terminalLaunch(`ws:${OPEN}`, {} as never)));
     expect(await t.titles(await t.ask(undefined, OPEN))).toContain('carol notes');
+    // What its tools send on is never the words she typed herself.
+    expect(t.terminals.at(-1)!(() => takeYourHand('fix the login'))).toBe(false);
   }, 60_000);
 
   it('a sentinel’s chat where another member wrote last doesn’t go on for its owner', async () => {
