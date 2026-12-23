@@ -91,6 +91,8 @@ export const test = base.extend<{ demo: Demo; visits: boolean }, { demos: Demos;
     // The specs were written with a shell starting as its terminal shows; the app waits for Start Shell
     // unless Settings › Terminal says otherwise (terminal-start.spec.ts turns this off again).
     await page.addInitScript(() => {
+      // Not before the welcome: preferences there would say you have used Beluga already, and it never shows.
+      if (!localStorage.getItem('beluga.onboarding.v1')) return;
       const prefs = JSON.parse(localStorage.getItem('beluga.prefs.v1') ?? '{}') as { termAutoStart?: boolean };
       if (prefs.termAutoStart === undefined) localStorage.setItem('beluga.prefs.v1', JSON.stringify({ ...prefs, termAutoStart: true }));
     });

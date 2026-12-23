@@ -172,6 +172,8 @@ A webhook's fields are steps to follow (`WebhookFields.tsx`). You say what posts
 - **Under the Hood**, at its foot, has Steps, Runs, Memory and Limits. Everything the old page had is there.
 - The chat about all of Sentinel is at ⌘K › Go to Sentinel Chat.
 
+**In the welcome.** The tour's Sentinel step (`onboarding/scenes/Sentinel.tsx`) shows the same thing small: pick one of five characters, see what it was told in one sentence, how it swims off to do it, and what it comes back with to tap.
+
 ### One comes by
 
 When a sentinel has a question or news, it swims into the corner of the window, wherever you are, with one line, the numbers it is about and the answers to tap (`bot/Visitor.tsx`). One at a time. A question stays 45 seconds and news 9, longer while you point at it. What you do not answer is still in its chat and in Needs You. Nobody comes by during Do Not Disturb, while you look at another window, or while you are in Sentinel, where you see them anyway. **Swimming by** in About turns it off for one.

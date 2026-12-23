@@ -57,9 +57,9 @@ import { openCode } from '../workspaces/open-code.js';
 import type { WorkspaceController } from './workspace-controller.js';
 import type { Intent } from './intents.js';
 import { agentName } from '../shared/agent-label.js';
-import { isSentinelChat, sentinelChatOf } from './sentinel/model.js';
+import { isSentinelChat, sentinelChatOf, sentinelChatTitle } from './sentinel/model.js';
 import type { SentinelChats } from './sentinel/chat.js';
-import { sentinelChatView } from './sentinel/bot.js';
+import { botOf, sentinelChatView, sentinelOfBotChannel } from './sentinel/bot.js';
 import { ASSISTANT_TITLE, assistantChatOf, assistantChatTitle, isAssistant, THE_COMPUTER, THIS_COMPUTER } from '../shared/assistant.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import type { RuntimeChoice } from '../shared/agent-runtimes.js';
@@ -2487,6 +2487,12 @@ export class Workbench {
       const p = this.manager.list.find((x) => x.id === w.projectId);
       return p?.root ? `${p.name} › ${w.name}` : w.name;
     };
+    // A sentinel's own chat goes by its name and what it does, any other Sentinel chat by what it is about.
+    const sentinelTitle = (channel: string): string | undefined => {
+      if (!isSentinelChat(channel)) return undefined;
+      const own = sentinelOfBotChannel(state.sentinel.items, channel);
+      return own ? `${botOf(own).name} · ${own.name}` : sentinelChatTitle(channel, state.log, 60);
+    };
     for (const channel of loaded) {
       if (channel === 'draft') continue;
       // The room's chat is a page only while someone else is in it (BLG-871): alone, a hit there would open nothing.
@@ -2496,8 +2502,9 @@ export class Workbench {
       // A workspace that's gone (deleted, its project removed): nothing to open, so nothing to find.
       if (channel.startsWith('ws:') && !ws && !shared) continue;
       const items = state.log.filter((l) => l.channel === channel);
-      const title = ws ? ws.name : shared ? shared.name : isAssistant(channel) ? assistantChatTitle(channel, items) : undefined;
-      sources.push({ channel, place: ws ? placeOf(ws) : shared ? shared.name : channel === 'room' ? 'Group chat' : isAssistant(channel) ? macChatPlace(channel, items) : channel, items, archived: ws?.archived, ...(title ? { title } : {}) });
+      const sentinel = sentinelTitle(channel);
+      const title = ws ? ws.name : shared ? shared.name : isAssistant(channel) ? assistantChatTitle(channel, items) : sentinel;
+      sources.push({ channel, place: ws ? placeOf(ws) : shared ? shared.name : channel === 'room' ? 'Group chat' : isAssistant(channel) ? macChatPlace(channel, items) : sentinel ? `Sentinel › ${sentinel}` : channel, items, archived: ws?.archived, ...(title ? { title } : {}) });
     }
     for (const ws of this.manager.list.flatMap((p) => p.workspaces)) {
       const channel = `ws:${ws.id}`;
