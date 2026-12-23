@@ -621,7 +621,8 @@ Code: `src/machines/net-start.ts` (with which key and as which computer), `src/c
   lease's), so a computer signed in with only your account file finds one of yours to sync with.
 - Work that needs one runner uses a duty, with a quiet takeover when its computer goes: a scheduled
   sentinel kept on more than one computer (`sentinels`), a friend's ask (`asks`: it goes to the computer
-  with the named project, else the one Run New Work On names, else the duty's holder, passed on over the
+  you used last, so it runs where you are; when it names a project, to the one used last of those
+  that have it; when none can tell, to the one Run New Work On names, else the duty's holder; passed on over the
   channel between your computers, and each ask runs once), and telling your phones what friends say
   (`phones`). Never your identity and never delivering a message: every computer does those.
 - What a friend's ask waits for you to allow shows on the computer you use, wherever the ask runs
