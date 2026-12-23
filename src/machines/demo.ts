@@ -244,7 +244,7 @@ export function demoFactory(now = Date.now(), workspaceOf: (name: string) => str
     // One job: a chat outside a project, and the worktree it works in.
     { item: { kind: 'chat', id: docsChat }, title: 'Tidy the landing docs', owned: open(you), running: false },
     { item: { kind: 'worktree', id: ws('tidy-landing-docs', 'wt-fac70000-0005') }, title: 'tidy-landing-docs', project: 'landing', owned: open(you), chat: docsChat, running: false },
-    { item: { kind: 'worktree', id: ws('webhook-retries', 'wt-fac70000-0001') }, title: 'webhook-retries', project: 'bob-api', owned: open(theo), running: true },
+    { item: { kind: 'worktree', id: ws('webhook-retries', 'wt-fac70000-0001') }, title: 'webhook-retries', project: 'bob-api', owned: open(theo), running: true, by: theo, owners: { runsWith: { kind: 'mine', agent: 'claude' }, model: 'opus' }, yours: { runsWith: { kind: 'mine', agent: 'claude' }, model: 'sonnet' } },
     { item: { kind: 'worktree', id: ws('new-hero', 'wt-fac70000-0004') }, title: 'new-hero', project: 'landing', owned: open(mia), running: false },
     { item: { kind: 'worktree', id: claimed }, title: 'add-auth', project: 'bob-api', owned: { owner: theo, access: 'claimed', letIn: [] }, running: true },
     { item: { kind: 'worktree', id: 'wt-fac70000-0003' }, title: 'pricing-experiment', project: 'landing', owned: { owner: mia, access: 'private', letIn: [you] }, running: false },

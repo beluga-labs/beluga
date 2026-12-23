@@ -86,12 +86,31 @@ async function bundled(root: string, here: readonly string[], hasOrigin: boolean
   }
 }
 
+/** One sent branch, taken in under a name of its own (a copy: BLG-1768). A branch here with its old name is never touched. */
+export async function takeBranchAs(root: string, sent: PlanBranches, name: string): Promise<void> {
+  const [branch] = sent.branches;
+  if (!branch || sent.via !== 'bundle') throw new Error('That copy has no branch to take in');
+  const dir = mkdtempSync(path.join(tmpdir(), 'beluga-copy-'));
+  try {
+    const from = path.join(dir, 'copy.bundle');
+    writeFileSync(from, Buffer.from(sent.bundle, 'base64'), { mode: 0o600 });
+    // It leaves out what origin has: got from there when this clone is behind.
+    if ((await hasRemote(root)) && (await tryGit(root, ['bundle', 'verify', '--quiet', from])) === undefined) await tryGit(root, ['fetch', '--quiet', 'origin']);
+    await git(root, ['fetch', from, `refs/heads/${branch}:refs/heads/${name}`], PUSH_MS).catch((err: unknown) => {
+      throw new Error(`Couldn’t take in its branch ${branch}: ${said(err)}`);
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /**
  * Take them in here → the branches that weren't here before (taken out again if the move doesn't
  * finish). Each branch on its own: one here that went another way (or is checked out) stays as it
  * is, and the rest still come. `kept`: hears where work of a branch here that a bundle would replace
  * was kept (no origin has it, so nothing else would).
  */
+
 export async function takeBranches(root: string, sent: PlanBranches, { force = false, cm, kept }: { force?: boolean; cm?: CmRunner; kept?: string[] } = {}): Promise<string[]> {
   if (cm) {
     // A Plastic project's: nothing to fetch, the server has them (or the move stops here).

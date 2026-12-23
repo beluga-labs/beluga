@@ -6,7 +6,7 @@ import { type FactoryMark, ME, accessTip } from './sidebar-model.js';
 
 /**
  * A factory row's small marks (BLG-1587), never words: the factory's mark where a computer's sits,
- * someone else's avatar at the row's start, and one icon for Claimed (a hand) or Private (a lock),
+ * someone else's avatar at the row's start, and one icon for only to see (an eye) or Private (a lock),
  * the word in its tooltip.
  */
 
@@ -19,13 +19,13 @@ export function FactoryChip({ mark, offline }: { readonly mark: Pick<FactoryMark
   );
 }
 
-/** Claimed or Private: one icon; open: nothing (it takes no room). */
+/** People can only see it, or Private: one icon; they can edit it: nothing (it takes no room). */
 export function AccessMark({ mark }: { readonly mark: Pick<FactoryMark, 'access' | 'owner'> }) {
   const tip = accessTip(mark);
   if (!tip) return null;
   return (
-    <span className={c.rowTag} title={tip} aria-label={mark.access === 'claimed' ? 'Claimed' : 'Private'} data-access={mark.access}>
-      <Icon name={mark.access === 'claimed' ? 'hand' : 'lock'} size={12} />
+    <span className={c.rowTag} title={tip} aria-label={mark.access === 'claimed' ? 'People can see it' : 'Private'} data-access={mark.access}>
+      <Icon name={mark.access === 'claimed' ? 'eye' : 'lock'} size={12} />
     </span>
   );
 }

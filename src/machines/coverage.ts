@@ -166,6 +166,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'workspaces.archive': 'drive',
   'workspaces.moveCheck': 'drive',
   'workspaces.movePack': 'drive',
+  'workspaces.copyPack': 'drive',
   'workspaces.moveChunk': 'drive',
   'workspaces.moveReceive': 'drive',
   'workspaces.moveLand': 'drive',

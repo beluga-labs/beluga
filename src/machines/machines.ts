@@ -5,6 +5,7 @@ import type DHT from 'hyperdht';
 import type { KeyPair, NoiseSocket } from 'hyperdht';
 import { type DeviceKeys, hex, isDriven, kindOf, roleOf } from '../companion/device-crypto.js';
 import { DialError, type NoiseStream, type OpenLan, type OpenRelay, dialMac, dialTailnet } from '../companion/dial.js';
+import type { ItemPick } from '../shared/factory.js';
 import { nodeOpenLan, tailnetProblem } from './tailnet-dial.js';
 import { type DeviceBook, deviceId } from '../companion/devices.js';
 import type { DeviceCert, DeviceReach, PhoneComputer } from '../companion/protocol.js';
@@ -150,6 +151,8 @@ export interface PhoneMember {
   readonly asker: AskedBy;
   readonly refuses: (method: string, args: readonly unknown[]) => string | undefined;
   readonly hidden: () => ReadonlySet<string>;
+  /** What their messages in a chat run with (BLG-1766): the chat's record may hold another member's. */
+  readonly pick: (channel: string) => ItemPick | undefined;
 }
 
 export interface MachinesOptions {
@@ -497,6 +500,7 @@ export class Machines {
       asker: { kind: 'member', id: peerId, name },
       refuses: (method, args) => (f.refuses ? f.refuses(peerId, method, args) : 'This factory isn’t ready yet.'),
       hidden: () => f.hidden?.(peerId) ?? new Set<string>(),
+      pick: (channel) => f.pick?.(peerId, channel),
     };
   }
 

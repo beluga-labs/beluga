@@ -164,7 +164,7 @@ function Empty({ text }: { readonly text: string }) {
 function ItemRow({ f, i, first, onMore }: { readonly f: PhoneFactoryView; readonly i: FactoryItemView; readonly first: boolean; readonly onMore: () => void }) {
   const whose = i.mine ? 'Yours' : i.owner;
   const state = i.ended ? QUEUE_LOOK[i.ended.state].label : i.running ? 'Running' : undefined;
-  const how = [state, i.readOnly ? 'Claimed · watch only' : i.access === 'private' ? 'Private' : i.access === 'claimed' ? 'Claimed' : state ? undefined : 'Open'].filter(Boolean).join(' · ');
+  const how = [state, i.readOnly ? 'View only' : i.access === 'private' ? 'Private' : i.access === 'claimed' ? 'People can see it' : state ? undefined : 'People can edit it'].filter(Boolean).join(' · ');
   const Icon = i.readOnly ? Eye : i.access === 'private' ? Lock : i.unattended ? Moon : FactoryIcon;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: first ? 0 : 0.5, borderTopColor: color.hairline }}>
