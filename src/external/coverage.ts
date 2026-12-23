@@ -997,4 +997,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.ports': 'covered',
   'chats.resolve': 'gated',
   'chats.snapshot': 'gated',
+  'chats.knock': 'gated',
+  'chats.cancelKnock': 'gated',
+  'chats.answerKnock': { refused: APPROVALS },
 };

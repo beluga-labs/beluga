@@ -271,6 +271,9 @@ Everyone in the channel reads the thread, and a thread can try to make an agent 
 secret. An answer that holds a key (`shared/key-detect.ts`) is never posted: the reply says only
 "Done", with the link.
 
+**Open in Beluga** opens the chat only for its owner. A friend who clicks it can knock, and the owner decides
+(docs/network.md, "Knocking on a chat"). Others are told it is on someone else's computer.
+
 **Replies to Slack** (right-click the chat in the sidebar) turns a chat's replies off or on
 (`slack.setReplies`). Its reaction goes on either way.
 

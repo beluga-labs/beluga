@@ -531,6 +531,9 @@ export const PHONE: Record<Method, Side> = {
   'chats.resolve': 'phone',
   // A copy of your chat for another person's agent: only from the Mac's composer, after Share copy (BLG-152).
   'chats.snapshot': 'mac',
+  'chats.knock': 'phone',
+  'chats.cancelKnock': 'phone',
+  'chats.answerKnock': 'phone',
   'assistant.newChat': 'phone',
   'assistant.ask': 'phone',
   'assistant.sources': 'mac',

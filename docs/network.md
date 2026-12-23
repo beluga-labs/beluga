@@ -1364,3 +1364,16 @@ steps of a run that matter (queued, started, waiting for approval, done, failed,
 `~/.beluga/share-outbox.json` until the friend's Mac acknowledges them: sent again every 20 s while you're linked, at
 once when a link comes up, for 7 days. An agent's streamed steps and file pieces only go to someone linked now. Frames
 are de-duplicated by id, and a message handed on is remembered by the replay guard, so a resend never acts twice.
+
+**Knocking on a chat** (`chat-knock.ts`, feature `share.knock`). A chat's link (`beluga://chat/…`, the one Beluga posts in
+Slack) opens nothing on another person's computer. For a friend it says whose computer the chat is on and offers **Knock**
+(`chat_knock`). The owner gets a card in that chat, a bell row and a phone card: **Let In as Viewer**, **Let In as Editor** or
+**Not Now**. A yes shares that one chat, as Share does, and it opens for the friend. What holds:
+
+- Only a person lets someone in. No agent and no external agent can answer a knock.
+- Only friends can knock, over the encrypted link that proves who they are. Anyone else is told to become friends first.
+- Before an answer, the friend learns nothing about the chat. A chat that is gone looks like a knock nobody answered.
+- A role counts for all a friend has of a project, so someone who has a part of it comes in with that role. A knock never raises it. When
+  their role changed since the card was drawn, the card updates and nothing is shared until the owner answers again.
+- At most 5 new knocks an hour from one friend, also counting those they took back. After Not Now that chat stays quiet for an hour. A knock lasts a day.
+- With several computers, the one that hears a knock passes it to the one that has the chat (`share.knock`).

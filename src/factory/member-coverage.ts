@@ -935,6 +935,9 @@ export const MEMBER: Record<Method, MemberSide> = {
   // ---- chats
   'chats.resolve': 'all',
   'chats.snapshot': 'all',
+  'chats.knock': 'refuse',
+  'chats.cancelKnock': 'refuse',
+  'chats.answerKnock': 'refuse',
   // ---- voice
   'voice.models': 'refuse',
   'voice.prepare': 'refuse',

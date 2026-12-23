@@ -972,6 +972,9 @@ export const MACHINE: Record<Method, MachineSide> = {
   // ---- chats (chat links: a chat's chip, a chat's copy)
   'chats.resolve': 'drive',
   'chats.snapshot': 'drive',
+  'chats.knock': 'drive',
+  'chats.cancelKnock': 'drive',
+  'chats.answerKnock': 'drive',
   // ---- external agents: letting one in stays with the computer itself.
   'external.activity': 'drive',
   'external.agents': 'drive',

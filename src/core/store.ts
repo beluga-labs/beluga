@@ -1700,6 +1700,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       return { ...state, ...reduceSync(state, action) };
     case 'fshare_projects':
     case 'fshare_grants':
+    case 'fshare_knocks':
     case 'fshare_delivery':
     case 'fshare_fork':
       return { ...state, ...reduceFriendShare(state, action) };
