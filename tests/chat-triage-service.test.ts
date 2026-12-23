@@ -5,14 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type NoticeEvent, Notifier } from '../src/core/notify.js';
 import { type DomainState, type LogItem, Store, initialState } from '../src/core/store.js';
 import type { PendingQuestion } from '../src/core/collab-store.js';
-import { triageAsMember } from '../src/core/triage/guests.js';
+import { triageAsMember, triageInChat } from '../src/core/triage/guests.js';
 import { TriageService } from '../src/core/triage/service.js';
 import type { Issue } from '../src/core/board/model.js';
 import { normalizeBody } from '../src/core/plans/edit.js';
 import type { Plan } from '../src/core/plans/model.js';
 import { categoryOf } from '../src/core/triage/model.js';
 import { NO_SORTING, type Sorting } from '../src/shared/sorting.js';
-import { mutedChat, triageFacts } from '../src/core/triage/facts.js';
+import { laterUntil, mutedChat, triageFacts } from '../src/core/triage/facts.js';
 import { encodeFailure } from '../src/shared/run-failure.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import type { WorktreeEvent } from '../src/core/workspace-controller.js';
@@ -926,14 +926,23 @@ describe('on a factory, where members sort their chats differently', () => {
       expect(['cat', 'ann'].map((who) => mutedChat(triageAsMember(store.getState(), who), CH))).toEqual([false, true]);
     });
 
-    it('let in to a thread only, its merge settles it for them', () => {
+    it('let in to a thread only, its merge settles it for them, and their mute and snooze are its own', () => {
       const store = makeStore(false, [project(ws('w1', { thread: { parent: 'ws:w2' } } as never), ws('w2', { kind: 'chat' }))]);
       people = new Map([['w1', ['bob', 'cat']], ['w2', ['bob']]]);
       hidden = 'w2';
-      shared(store).syncGuests();
+      const service = shared(store);
+      service.syncGuests();
       store.dispatch({ type: 'pr', id: 'w1', pr: { number: 7, state: 'MERGED', title: 't', url: 'https://x' } } as never);
       expect(seen(store, 'cat')?.settled?.why).toBe('pr_merged');
       expect(settled(store)).toEqual([]);
+
+      as('bob', () => service.snooze('ws:w2', NOW + HOUR));
+      expect(laterUntil(triageInChat(store.getState(), 'cat', CH), CH)).toBeUndefined();
+      as('cat', () => (service.snooze(CH, NOW + 2 * HOUR), service.mute(CH)));
+      const cats = triageInChat(store.getState(), 'cat', CH);
+      expect([laterUntil(cats, CH), mutedChat(cats, CH)]).toEqual([NOW + 2 * HOUR, true]);
+      expect(store.getState().triage['ws:w2']).toMatchObject({ snoozed: { until: NOW + HOUR } });
+      expect(store.getState().triage['ws:w2']?.muted).toBeUndefined();
     });
 
     it('becoming the owner keeps how they sorted it', () => {

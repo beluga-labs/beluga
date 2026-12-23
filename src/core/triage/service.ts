@@ -136,7 +136,7 @@ export class TriageService {
   settleAfterRun(channel: string, by: AskingRun): void {
     const key = this.keyOf(channel);
     const book = this.bookOf(channel, 'categories', this.deps.members?.guests?.turnOf(channel));
-    const refusal = askRefusal(this.state(), key, channel, by);
+    const refusal = askRefusal(this.state(), book.key, channel, by);
     if (refusal) throw new Error(refusal);
     this.asked.set(key, { ...book, by });
   }
@@ -165,13 +165,12 @@ export class TriageService {
 
   /** Mute (BLG-76): the chat's asks leave the card above the box and go quiet everywhere, until unmute. With the categories on or off. */
   mute(channel: string): void {
-    const who = this.muter(channel);
-    for (const key of this.keysToMute(channel)) this.apply(key, { kind: 'mute', at: this.now() }, who);
+    const { who, keys } = this.mutes(channel);
+    for (const key of keys) this.apply(key, { kind: 'mute', at: this.now() }, who);
   }
 
   unmute(channel: string): void {
-    const who = this.muter(channel);
-    const keys = this.keysToMute(channel);
+    const { who, keys } = this.mutes(channel);
     // Its chat's finished plans keep a record of their own: a mute left there would hush their tasks, with nowhere to end it.
     const plans = this.state().plans.plans.filter((p) => keys.includes(p.home)).map((p) => `plan:${p.id}`);
     for (const key of new Set([...keys, ...plans])) this.apply(key, { kind: 'unmute' }, who);
@@ -365,7 +364,7 @@ export class TriageService {
     const then = askedAfter(asked.by, action.requestId, action.event);
     if (then === 'keep') return;
     this.asked.delete(key);
-    if (then !== 'end' || !canSettleNow(state, key)) return;
+    if (then !== 'end' || !canSettleNow(state, asked.key)) return;
     // Let out while it ran: nothing of theirs to settle.
     if (asked.who === undefined || this.recordsOf(asked.who)[asked.key]) this.apply(asked.key, { kind: 'settle', at: this.now(), why: 'you' }, asked.who);
   }
@@ -526,11 +525,14 @@ export class TriageService {
   }
 
   /** Whose mute it is: a let-in member's own. Anyone else's is the chat's, as any member may mute it. */
-  private muter(channel: string): Who {
+  private mutes(channel: string): { readonly who: Who; readonly keys: readonly string[] } {
+    const keys = this.keysToMute(channel);
     const by = this.deps.members?.guests?.asker();
-    if (!by) return undefined;
+    if (!by) return { who: undefined, keys };
     this.syncGuests();
-    return this.booksOf(channel).find((b) => b.who === by)?.who;
+    const book = this.booksOf(channel).find((b) => b.who === by);
+    // A thread whose chat they can't see has one record of theirs, its own.
+    return book ? { who: by, keys: keys.includes(book.key) ? keys : [book.key] } : { who: undefined, keys };
   }
 
   /** The settle an agent asked for goes when the person it was for puts the chat elsewhere. */

@@ -1,5 +1,6 @@
 import type { Sorting } from '../../shared/sorting.js';
 import type { Action, DomainState } from '../store.js';
+import { triageKey } from './model.js';
 
 /**
  * On a factory, a chat its owner let members in to is sorted by each of them for themselves: the
@@ -26,6 +27,18 @@ type Records = Pick<DomainState, 'triage' | 'guestTriage'>;
 export function triageAsMember<S extends Records>(state: S, peer: string | undefined): S {
   const theirs = peer === undefined ? undefined : state.guestTriage[peer];
   return { ...state, triage: theirs ? { ...state.triage, ...theirs } : state.triage, guestTriage: {} };
+}
+
+/**
+ * The same, for what is said about one conversation: a thread whose chat they can't see has a record
+ * of its own for them, where the state here looks under that chat.
+ */
+export function triageInChat(state: DomainState, peer: string, channel: string | undefined): DomainState {
+  const seen = triageAsMember(state, peer);
+  const theirs = state.guestTriage[peer];
+  const key = channel === undefined ? undefined : triageKey(state, channel);
+  const alone = key === undefined || theirs?.[key] ? undefined : theirs?.[channel!];
+  return alone ? { ...seen, triage: { ...seen.triage, [key!]: alone } } : seen;
 }
 
 /**

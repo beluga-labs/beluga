@@ -14,7 +14,7 @@ import { allNeeds, needMatches } from '../companion/needs-you.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import { isExternalRequester } from './trust.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
-import { triageAsMember } from './triage/guests.js';
+import { triageInChat } from './triage/guests.js';
 import { laterUntil, mutedByLater, mutedChat } from './triage/facts.js';
 import { isQuietPlan } from './plans/owner.js';
 import { askedByOfChannel, ringsElsewhere } from '../machines/attention.js';
@@ -614,7 +614,7 @@ export class Notifier {
       // Work another device asked for says who asked and where it runs (BLG-1341).
       const askedBy = askedByOfChannel(state, e.channel);
       // On a factory, what a member put off or muted is on their own record.
-      const theirs = askedBy?.kind === 'member' ? triageAsMember(state, askedBy.id) : state;
+      const theirs = askedBy?.kind === 'member' ? triageInChat(state, askedBy.id, e.channel) : state;
       const muted = mutedNotice(theirs, e);
       // A screen in front shows it: a direct notice (it isn't in the chat) still shows as a toast.
       // A long run of yours ending there still reaches the desktop (you may have looked away), not the bell.
