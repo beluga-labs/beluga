@@ -243,8 +243,8 @@ work; the thread hears only what matters:
 5. **Before the work ends, one question.** Merging, archiving or deleting a chat started from
    Slack (or merging one of its worktrees or threads) asks first whether its thread gets a summary
    (`offers.ts`, `endings.ts`):
-   - **In the app**, the dialog of that action has a checkbox: **Send a summary to Slack #channel
-     first**. A merge button with no dialog of its own opens one only for work from Slack.
+   - **In the app**, the dialog of that action has a card with Slack's mark and a switch, off
+     at first: **Send a summary to #channel**, with what then happens as steps. A merge button with no dialog of its own opens one only for work from Slack.
    - **Ordered from a chat** (`merge_worktree`, `archive_chat`, `delete_chat`, `archive_worktree`,
      `thread_archive`, `thread_delete`), a card with **Send** and **Skip** shows in that chat, and
      on your phone. Skip, or no answer in time, goes on without a summary.
