@@ -479,8 +479,18 @@ export interface CategoryPlace extends InboxPlace {
 export function categoryPlaceOf(state: CategorySource, ws: Workspace, signal: Signal): CategoryPlace {
   const channel = `ws:${ws.id}`;
   const { category, handRaised, sortAt } = categoryEntry(state, { kind: 'workspace', channel, name: ws.name, ws, signal, ts: activityOf(state.log, channel).lastTs ?? 0 });
-  // With the categories off there, nothing un-settles a chat when it goes on: an old settle says nothing.
-  return { category: category === 'settled' && !state.prefs.chatCategories ? 'active' : category, handRaised, sortAt };
+  return { category: category === 'settled' && !settleHolds(state, channel) ? 'active' : category, handRaised, sortAt };
+}
+
+/**
+ * Whether a settle on another computer or a factory still says something. A factory takes yours with its
+ * own categories off; an older one, or a computer with them off, doesn't un-settle a chat that goes on,
+ * so there one with news since says nothing.
+ */
+export function settleHolds(state: Pick<AppState, 'prefs' | 'triage' | 'log'>, channel: string): boolean {
+  if (state.prefs.chatCategories) return true;
+  const at = state.triage[channel]?.settled?.at;
+  return at !== undefined && (activityOf(state.log, channel).lastTs ?? 0) <= at;
 }
 
 /** A worktree made outside Beluga that nobody talked in has no chat to sort: the Projects list has it. With news or a run it still shows. */

@@ -47,6 +47,7 @@ import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
 import { memberPortsOf } from '../factory/member-ports.js';
 import { runnerPorts } from '../shared/factory-models.js';
+import { sendSorting } from '../factory/sorting.js';
 import { FactoryHere, factoryHost, isFactory } from '../factory/service.js';
 import { lockedNow } from '../factory/lock.js';
 import type { RelayRoute } from './relay.js';
@@ -714,6 +715,17 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     refresh: () => void machines.refreshFactories().catch(() => undefined),
   });
   if (!opts.demo) attachFactoryHost(opts.session, factoryHost(factory, machines, { ...(taskHere ? { taskHere } : {}), pickUp, runThere: runThereFromHere, checkMail: async () => mesh?.checkMail(), teamSlack: () => slackOf(opts.session)?.teamTokens() }));
+  // Each factory you're in hears how you sort your chats: yours there settle and archive by it.
+  const offSorting = opts.demo
+    ? undefined
+    : sendSorting({
+        subscribe: (listener) => opts.store.subscribe(listener),
+        state: () => opts.store.getState(),
+        tell: async (fid, sorting) => {
+          const record = machines.factories().find((r) => r.cert.device === fid);
+          if (record) await machines.callFactory(deviceId(record.cert), 'factory.sorting.set', [fid, sorting]);
+        },
+      });
   if (factory) attachMemberPolicy(opts.session, factory.policy);
   // Who's in, their roles and join requests change without a call or an action: the feed to members' links looks again (BLG-1640).
   factory?.members.onChange(() => factoryChanged(opts.session));
@@ -748,6 +760,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   // A phone on this Mac's USB: set up by itself, or what to switch on said in Settings › Phone (BLG-190).
   if (!opts.demo) host.watchCable();
   return async () => {
+    offSorting?.();
     offTaskHere?.();
     offSentinelNews?.();
     offResidue?.();

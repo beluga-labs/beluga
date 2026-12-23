@@ -2659,10 +2659,10 @@ export class WorkspaceManager {
     if (this.find(id)) this.patchRecord(id, { runCopy: undefined });
   }
 
-  /** Keep: Beluga never puts it away by itself. Off takes back a Keep asked any way. */
+  /** Keep a worktree, or a chat with the worktrees it works in: Beluga never puts it away by itself. Off takes back a Keep asked any way. */
   setStay(id: string, on: boolean): void {
     const ws = this.require(id);
-    if (ws.kind !== 'worktree') throw new WorkspaceError('Only a worktree can be kept');
+    if (ws.kind === 'main') throw new WorkspaceError('Only a chat or a worktree can be kept');
     this.patchRecord(id, { stay: on ? { at: Date.now() } : undefined, ...(on || ws.kept?.why !== KEPT_ASKED ? {} : { kept: undefined }) });
   }
 

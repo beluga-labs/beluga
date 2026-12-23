@@ -1,6 +1,7 @@
 // Relative, not @beluga: the root's tests and typecheck read this file too.
 import type { Access, FactoryItem, FactoryView } from '../../../../../src/shared/factory.js';
 import { keptLine } from '../page/page-model.js';
+import { KEPT_ASKED } from '../../../../../src/workspaces/put-away.js';
 import { IDLE_SIGNAL } from '../../layout/attention-model.js';
 import type { RemoteProject, RemoteSource, RemoteWorkspace } from '../../machines/remote-work.js';
 
@@ -88,6 +89,8 @@ export interface FactoryMark extends Placed {
   readonly access: Access;
   /** Kept on the factory (BLG-1669), in words: "Kept on lucebox: it has commits not pushed". */
   readonly kept?: string;
+  /** Someone chose Keep on it: Stop Keeping takes it back. */
+  readonly keptAsked?: true;
 }
 
 const CHATS = 'chats';
@@ -131,7 +134,7 @@ export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id'
     add(projectOf(it, chatsThere), { id: it.item.id, name: it.title, kind: it.item.kind, ...(seen?.signal ? { signal: seen.signal } : {}), ...(seen?.git ? { git: seen.git } : {}), ...(chat ? { chat } : {}), ...(under ? { under } : {}), ...(seen?.place ? { place: seen.place } : {}), ...working });
     const person = personOf(it.owned.owner, you);
     const m = mark(person, person === ME ? 'You' : nameOf(factory, it.owned.owner), it.owned.owner, it.owned.access);
-    marks.set(it.item.id, it.kept ? { ...m, kept: keptLine(factory.name, it.kept.why) } : m);
+    marks.set(it.item.id, it.kept ? { ...m, kept: keptLine(factory.name, it.kept.why), ...(it.kept.why === KEPT_ASKED ? { keptAsked: true as const } : {}) } : m);
   }
   for (const p of src.snapshot?.projects ?? []) {
     for (const w of p.workspaces) {

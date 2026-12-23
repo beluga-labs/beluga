@@ -73,6 +73,7 @@ import { closeAllTunnels, offersDirect, openTunnel, waitUntilReachable } from '.
 import { TerminalManager } from '../terminal/index.js';
 import { WorkspaceManager } from '../workspaces/manager.js';
 import { belugaHome } from '../workspaces/store.js';
+import { isFactory } from '../factory/service.js';
 import { belugaEnv } from '../core/beluga-env.js';
 import { loadDismissedNeeds } from '../core/dismissed-needs.js';
 import { updateClaudeCode } from '../agent/claude-code-updates.js';
@@ -535,7 +536,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     // Tasks (the board): opened by worktrees, moved by pull requests, kept true by Claude.
     if (opts.network) stopBoard = launchBoard({ session, store, demo: Boolean(demo) });
     // Each chat's category for you (core/triage): after the board, because it reads plans and their tasks.
-    if (opts.network) stopTriage = launchTriage({ session, store, demo: Boolean(demo) });
+    if (opts.network) stopTriage = launchTriage({ session, store, demo: Boolean(demo), factory: !demo && isFactory(belugaHome()) });
     // Dialogues between your agents, chaired by Beluga (core/dialogues): saved beside plans.
     if (opts.network) stopDialogues = launchDialogues({ session, store, demo: Boolean(demo) });
     // Sentinel: watchers that run on a schedule or by hand, do a few steps and leave a report (docs/sentinel.md).
