@@ -25,7 +25,8 @@ async function shoot(page: Page, name: string): Promise<void> {
 }
 
 test('yours on a factory, and one a teammate shares', async ({ page }) => {
-  page.setDefaultTimeout(8_000);
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(15_000);
   await page.goto('/');
   const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
   await sidebar.getByRole('button', { name: /^bob, / }).click({ timeout: 30_000 });
@@ -59,7 +60,20 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   await expect(main(page).getByRole('button', { name: 'Dashboard: Ops' })).toBeVisible();
   await main(page).getByText('Read what failed').first().scrollIntoViewIfNeeded();
   await shoot(page, 'dashboard');
+  // The tile's way back to its step; and Back, which leaves the dashboard with its chat docked.
+  const tile = main(page).locator('[data-tile]').filter({ hasText: 'Read what failed' });
+  await tile.hover();
+  await tile.getByRole('button', { name: /^More for / }).click();
+  await page.getByRole('menuitem', { name: 'Open Its Step, “Read what failed”' }).click();
+  await expect(steps.locator('[data-fallback]')).toHaveCount(1);
   await main(page).getByRole('button', { name: 'Go back' }).click();
+  await expect(main(page).getByRole('button', { name: 'Dashboard: Ops' })).toBeVisible();
+  await main(page).getByRole('button', { name: 'Go back' }).click();
+  // A step goes in between two others.
+  await steps.getByRole('button', { name: 'Add a step before “Write the brief”' }).click();
+  await page.getByRole('menuitem', { name: /^Notify me/ }).click();
+  await expect(steps.locator('[data-step]')).toHaveCount(5);
+  await expect(steps.locator('[data-step]').nth(2)).toHaveAttribute('data-step', 'notify');
   await main(page).getByRole('button', { name: 'Change when it runs' }).click();
   await shoot(page, 'pipeline');
 
