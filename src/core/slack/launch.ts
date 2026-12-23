@@ -29,10 +29,11 @@ import { deviceId } from '../../companion/devices.js';
 import { currentAsker, runAsAsker } from '../client-context.js';
 import { machinesOf } from '../../machines/registry.js';
 import { attachFactoryExtension, hostFactoriesOf, memberPolicyOf } from '../../factory/host.js';
+import { memberAsksOf } from '../../factory/ask-member.js';
 import type { FactorySlackHere } from './factory-mentions.js';
 import { noteTurnBy } from '../../factory/turns.js';
 import type { WhereComputer, WhereFactory } from './where.js';
-import type { MentionRef } from './protocol.js';
+import type { MentionRef, SlackMine } from './protocol.js';
 
 /**
  * Start the Slack bot for the daemon (docs/slack.md): its tokens from ~/.beluga/slack.json, the
@@ -138,10 +139,17 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
     factories: () => memberOf(session),
     // With the friends network down this computer still is one, and on (BLG-1774).
     computers: () => (mesh ? computersOf(mesh) : factory ? [] : [{ address: '', name: computerName(), on: true }]),
-    handOff: (fid, m) => handOff(session, fid, m),
+    handOff: async (fid, m) => void (await onFactory(session, fid, 'factory.slack.take', { team: m.team, channel: m.channel, ts: m.ts, ...(m.thread ? { thread: m.thread } : {}), user: m.user })),
+    slackFactories: () => (factory ? [] : (store.getState().factories ?? []).flatMap((f) => (f.online && f.slack.teamId ? [{ id: f.id, name: f.name, team: f.slack.teamId, listening: f.slack.listening === true }] : []))),
+    tellFactory: async (fid, mine) => (await onFactory(session, fid, 'factory.slack.mine', mine)) === true,
     ...(factory ? { factoryHere: factory } : {}),
   });
   if (factory) attachFactoryExtension(session, slackOnFactory(service, factory), 'slack');
+
+  // A factory you're in came, went, or started or stopped listening to Slack (BLG-1783).
+  const offFactories = store.onAction((action) => {
+    if (action.type === 'factories') service.factoriesChanged();
+  });
 
   const onSlack = (from: string, payload: unknown): void => service.heardFriend(from, payload);
   const onOwn = (e: { readonly from: string; readonly channel: string; readonly payload: unknown }): void => void service.heardOwn(e.from, e.channel, e.payload);
@@ -176,6 +184,7 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
   const offResume = whenProjectsLoaded(store, () => endings.resume((leaving) => leaveAgain(session, leaving)));
   return () => {
     offResume();
+    offFactories();
     offEndings?.();
     allEndings.delete(session);
     offReports();
@@ -431,12 +440,12 @@ function computersOf(mesh: Mesh): WhereComputer[] {
   return mesh.ownDevices().map((d) => ({ address: d.address, name: d.self ? computerName() : 'your other computer', on: d.self || d.linked }));
 }
 
-/** Hand a mention to a factory you're in, as Slack ids only, over the door. */
-async function handOff(session: Session, fid: string, m: MentionRef): Promise<void> {
+/** One Slack call on a factory you're in, over your link to it: a mention handed over, or what it may know of you. */
+async function onFactory(session: Session, fid: string, method: 'factory.slack.take' | 'factory.slack.mine', what: MentionRef | SlackMine): Promise<unknown> {
   const machines = machinesOf(session);
   const record = machines?.factories().find((r) => r.cert.device === fid);
   if (!machines || !record) throw new Error('You aren’t in that factory');
-  await machines.callFactory(deviceId(record.cert), 'factory.slack.take', [fid, { team: m.team, channel: m.channel, ts: m.ts, ...(m.thread ? { thread: m.thread } : {}), user: m.user }]);
+  return machines.callFactory(deviceId(record.cert), method, [fid, what]);
 }
 
 /** The factory here, as the Slack bot sees it: its members, chats owned by them, and its queue. */
@@ -463,6 +472,8 @@ export function factorySlack(session: Session, turns: SlackTurns): FactorySlackH
       }
       return ws ? `ws:${ws.id}` : undefined;
     },
+    mention: async (member, ask) => (await memberAsksOf(session)?.mention(member, ask)) ?? 'none',
+    linked: () => (view()?.members ?? []).map((m) => m.peerId).filter((p) => memberAsksOf(session)?.computers(p).length),
     queue: (chat) => view()?.queue.find((q) => q.id === chat && q.state === 'queued')?.position,
   };
 }
@@ -470,11 +481,13 @@ export function factorySlack(session: Session, turns: SlackTurns): FactorySlackH
 /** `factory.slack.*` on the factory here: a mention handed over (by the member the door says), disconnect, and its view. */
 export function slackOnFactory(service: SlackService, factory: FactorySlackHere): import('../../factory/host.js').FactoryExtension {
   return {
-    handles: (method) => method === 'factory.slack.take' || method === 'factory.slack.disconnect',
+    handles: (method) => method === 'factory.slack.take' || method === 'factory.slack.mine' || method === 'factory.slack.disconnect',
     call: async (method, args) => {
       if (method === 'factory.slack.disconnect') return service.disconnect();
-      const asker = currentAsker();
-      const result = await service.factoryTake(args[1] as MentionRef, asker?.kind === 'member' ? asker.id : undefined);
+      const by = currentAsker();
+      const asker = by?.kind === 'member' ? by.id : undefined;
+      if (method === 'factory.slack.mine') return service.factoryLearn(args[1] as SlackMine, asker);
+      const result = await service.factoryTake(args[1] as MentionRef, asker);
       return { result };
     },
     view: (v) => (v.id === factory.id ? { ...v, slack: service.factorySlackView() } : v),

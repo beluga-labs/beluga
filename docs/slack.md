@@ -70,6 +70,12 @@ there. You don't need to set anything:
   runs your mention by itself after 2½ minutes. The mention gets 👀 at once, and the bot tells you,
   in a message only you see, where it will start.
 
+**If you are in a factory that is connected to Slack, the factory passes your mentions on.** It is
+always on and your computer keeps a link to it, so a mention needs no friends network: your computer
+gets it over that link. When none of your computers answers within 5 seconds, the factory runs it at
+once instead of after 2½ minutes. A mention you paused starts nowhere, and one that says "on my Mac",
+or names your computer, waits for it.
+
 The bot's reply says where it runs ("On it for Mia, on build-box (3rd in the queue)"). A reply that
 runs on your computer has a **Run on build-box instead** button. Work on the factory has no button in
 Slack: it comes back to your computer in Beluga, with **Continue Here** (Ready to pick up, or
@@ -100,6 +106,18 @@ of your computers is on.
   take it from that mailbox, then takes it itself and marks the waiting copy taken. When another
   listener heard it, the factory finds it too: every 2 minutes it looks in the mailboxes of members
   whose Slack account their own Beluga told it (BLG-1774).
+- **The factory hears it** (BLG-1783, `FactoryMentions.deliver`): it offers the mention to the author's
+  computers over the links they keep to it (`member_ask`, Slack ids only; only links whose certificate
+  is that member's). The computer decides the rest as above (`SlackService.fromFactory`, then `take`).
+  - *One owner at a time.* The computer answers that it has the mention, the factory answers
+    `member_ask_go`, and only then does the computer start it. A computer that answers after 5 seconds
+    never gets the go, so the factory may run it. One that got the go and then goes silent for a minute
+    leaves it unsure: the mention goes to the mailbox, and the claim in the thread decides.
+  - *What the factory knows of you.* Your Beluga tells it your Slack account, this computer's name and
+    your pause (`factory.slack.mine`), over your link. It checks the account against the link record.
+    It uses them only when none of your computers answers.
+  - *Older versions.* An older Beluga never says who you are, and an older computer answers that it
+    doesn't know the request: both go the way below.
 - **The factory never trusts what brought the mention.** It reads it from Slack and checks the
   author is the member's linked Slack user (the link record names that member's Beluga), that it
   mentions the bot, and that it is at most 3 days old. A handed-over mention must also come from
@@ -130,6 +148,17 @@ own and looks again later. A desktop or server looks again every 2 minutes, a la
 the listeners move towards computers that stay on. When a listener goes, the next Beluga that looks
 takes its place. The person who made the app has no special part after setup.
 
+**While a factory you're in listens to the team, your Beluga stands by** (BLG-1783), once the factory took
+who you are in Slack (`factory.slack.mine`). The factory says that it listens
+in its view (`slack.teamId`, `slack.listening`), and it keeps its connection however many are open. Slack
+picks a connection at random, so with only the factory listening every mention takes the quick way. When
+the factory or your link to it goes, your Beluga listens again after 10 seconds. Belugas of people who
+aren't in the factory still listen as above. A factory with no friends network (locked to its tailnet)
+can't make a Connect link, so it asks a member's computer to show one to someone not linked yet.
+
+The daemon's log has one line for each step a mention takes (`[slack] mention <channel>:<ts>: …`), with
+its route and why, never its words.
+
 ### Linking
 
 Who is linked to which Beluga is kept in Slack (`roster.ts`). The bot writes a message in its DM
@@ -159,7 +188,7 @@ If the greeting Beluga is the person's own (they set the app up), no friendship 
 A listener passes a mention to the Beluga it is for as Slack ids only (team, channel, ts, thread,
 user), over the friends network. When that Beluga isn't a friend or isn't online, the mention waits
 in the person's DM with the bot as a message (`beluga_wait`). One computer of theirs (the one
-work from elsewhere goes to) looks in that DM every 2 minutes, and when the network comes up. It
+work from elsewhere goes to) looks in that DM about every 20 seconds (up to every 2 minutes while Slack refuses), and when the network comes up. It
 marks each mention taken (`beluga_took`) and starts it. This needs Slack only: a computer whose friends
 network isn't running still looks, and starts your mentions (BLG-1774).
 

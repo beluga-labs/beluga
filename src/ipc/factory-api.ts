@@ -1,6 +1,7 @@
 import { UpdateStep } from '../shared/factory-update.js';
 import { z } from 'zod';
 import { Access, FactoryAgent, FactoryId, FactoryTool, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, SignInTarget, RunsWith, TaskReport, Upkeep } from '../shared/factory.js';
+import { SlackMine } from '../core/slack/protocol.js';
 import { Sorting } from '../shared/sorting.js';
 
 /**
@@ -158,4 +159,6 @@ export const FACTORY_API = {
   'factory.slack.disconnect': { args: z.tuple([fid]) },
   // A mention handed over to the factory to run (Slack ids only).
   'factory.slack.take': { args: z.tuple([fid, SlackMention]) },
+  // Your Slack account, this computer's name and your pause, for when none of your computers answers the factory: your daemon says it by itself.
+  'factory.slack.mine': { args: z.tuple([fid, SlackMine]) },
 } as const;

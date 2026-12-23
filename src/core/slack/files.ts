@@ -21,6 +21,8 @@ const Saved = z.object({
   /** Run Mentions On (BLG-1540): your computers (the default), a factory, or ask each time. Follows you like the rest of your settings. */
   /** On a factory: each member's Slack account (Slack user → peer id), learned only from mentions their own Beluga handed over. */
   members: z.record(z.string(), z.string()).default({}),
+  /** On a factory: what each member's own Beluga said (by peer id): their pause, and their computers' names. */
+  memberPrefs: z.record(z.string(), z.object({ pausedUntil: z.number().nullable(), at: z.number(), computers: z.array(z.string()) })).default({}),
   runOn: z.union([z.literal('mine'), z.literal('ask'), z.object({ factory: z.string().min(1).max(200) })]).default('mine'),
   /** Thread → the chat a mention there started (`<channel>:<thread ts>` → `ws:<id>`), for follow-ups and replies. */
   /** `quiet`: its chat's replies to Slack were turned off (the reactions go on). `last`: the newest mention sent to it (its ts). */

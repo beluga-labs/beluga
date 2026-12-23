@@ -557,7 +557,8 @@ export const FactoryView = z
     limits: QueueLimits,
     /** Load per core now (0 = idle, 1 = every core busy). */
     load: z.number().nonnegative(),
-    slack: z.object({ connected: z.boolean(), team: z.string().max(120).optional() }).strict(),
+    /** `teamId`, `listening` (BLG-1783): whether it hears that team's mentions now, so its members' Belugas needn't. An older factory leaves them out. */
+    slack: z.object({ connected: z.boolean(), team: z.string().max(120).optional(), teamId: z.string().max(40).optional(), listening: z.boolean().optional() }).strict(),
     /** Its health in one line (BLG-1542); left out: not checked yet. */
     health: Health.optional(),
     /** How it looks after itself: admins only. */

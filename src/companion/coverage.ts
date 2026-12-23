@@ -465,6 +465,7 @@ export const PHONE: Record<Method, Side> = {
   'factory.startChat': 'phone',
   'factory.slack.disconnect': 'mac',
   'factory.slack.take': 'mac',
+  'factory.slack.mine': 'mac',
   'revenuecat.connect': 'mac',
   'revenuecat.disconnect': 'mac',
   'revenuecat.refresh': 'mac',

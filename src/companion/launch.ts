@@ -352,6 +352,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       const record = machines.factories().find((r) => deviceId(r.cert) === id);
       if (record) pickUp(record.cert.device, record.name, chat.replace(/^ws:/, ''));
     },
+    mention: (id, ask) => slackOf(opts.session)?.fromFactory(id, ask),
     tools: () => opts.session.backend?.ownTools,
     chrome: () => !chromeOffByFlags(opts.store.getState().prefs.claudeArgs),
     file: path.join(dir, 'factory-asks.json'),

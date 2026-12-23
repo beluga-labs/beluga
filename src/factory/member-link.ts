@@ -301,6 +301,7 @@ export class FactoryLink {
       this.opts.asks?.heard(id, frame.ask, { ack: (state) => say({ t: 'member_ack', id, state }), answer: (answer) => say({ t: 'member_answer', id, answer }) });
       return;
     }
+    if (frame.t === 'member_ask_go') return this.opts.asks?.go?.(String(frame.id));
     if (frame.t === 'member_ask_stop') return this.opts.asks?.stop(String(frame.id));
     if (frame.t === 'factory_snapshot') {
       this.stats.snapshots++;

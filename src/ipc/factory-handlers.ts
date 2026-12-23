@@ -105,4 +105,5 @@ export const FACTORY_HANDLERS = {
   'factory.startChat': via('factory.startChat'),
   'factory.slack.disconnect': via('factory.slack.disconnect'),
   'factory.slack.take': via('factory.slack.take'),
+  'factory.slack.mine': via('factory.slack.mine'),
 } satisfies FactoryHandlers;
