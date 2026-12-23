@@ -23,8 +23,8 @@ export interface ProjectScripts {
   /** Which of your commands Claude worked out (setting one yourself takes it off). */
   readonly byClaude?: ReadonlyArray<'setup' | 'run'>;
   /**
-   * Yours only: Claude read this setup in a worktree that someone below Full trust could write in (a
-   * friend's request, an external agent's, a fork's pull request), so it asks you whatever your settings say.
+   * Yours only: Claude worked this setup out in a worktree with files of someone below Full trust (see
+   * othersWrite in core/workbench), so it asks you whatever your settings say.
    */
   readonly setupAsks?: true;
   /** How new worktrees are made (BLG-1051): Automatic when unset. */

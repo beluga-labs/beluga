@@ -232,6 +232,23 @@ describe('setup and run scripts', () => {
     const four = await kay.session.workspaces!.newWorktree(id, 'four');
     await waitFor(() => kay.state().setup[four!.id]?.status === 'done', 20_000);
     expect(kay.state().approvals).toEqual([]);
+    // Set by your agent among files of someone below Full trust (a fork of theirs too): it asks, though you're asked nothing else.
+    kay.session.setPrefs({ selfApproval: 'never' });
+    const theirs = await kay.workspaces.createWorktree(id, 'theirs');
+    const records = (kay.workspaces as unknown as { patchRecord(id: string, p: object): void });
+    records.patchRecord(theirs.id, { othersFiles: true });
+    const forked = await kay.workspaces.fork(theirs.id, 'forked');
+    kay.bench.setupForRun(forked.id)!.set('touch .theirs', 'more');
+    const five = await kay.session.workspaces!.newWorktree(id, 'five');
+    await waitFor(() => kay.state().approvals.length === 1, 4000);
+    expect(kay.state().approvals[0]?.detail).toContain('touch .theirs');
+    expect(kay.state().setup[five!.id]).toBeUndefined();
+    kay.session.answerApproval('no');
+    // Set in a worktree of yours, it starts.
+    kay.bench.setupForRun(five!.id)!.set('touch .mine', 'more');
+    const six = await kay.session.workspaces!.newWorktree(id, 'six');
+    await waitFor(() => kay.state().setup[six!.id]?.command === 'touch .mine', 20_000);
+    expect(kay.state().approvals).toEqual([]);
     expect(looked).toHaveLength(1);
     // Setting one yourself makes it yours.
     kay.bench.setScript(id, 'run', 'echo mine');

@@ -57,7 +57,7 @@ import { openCode } from '../workspaces/open-code.js';
 import type { WorkspaceController } from './workspace-controller.js';
 import type { Intent } from './intents.js';
 import { actingVia } from './acting-agent.js';
-import { type TrustLevel, trustOf } from './trust.js';
+import { type TrustLevel, externalRequester, trustOf } from './trust.js';
 import { agentName } from '../shared/agent-label.js';
 import { sentinelChatOf } from './sentinel/model.js';
 import { ASSISTANT_TITLE, assistantChatOf, assistantChatTitle, isAssistant, THE_COMPUTER, THIS_COMPUTER } from '../shared/assistant.js';
@@ -166,8 +166,8 @@ export interface WorkbenchDeps {
   readonly workOutScripts?: (dir: string, want: { setup: boolean; run: boolean; system?: string }) => Promise<WorkedOutScripts | undefined> | undefined;
   /** Whether your Claude is on (it can be asked to fix a setup or run that failed). */
   readonly hasClaude?: () => boolean;
-  /** An external agent's trust level now, by its grant's id. */
-  readonly externalLevel?: (id: string) => TrustLevel;
+  /** An external agent's trust level now (its `ext:` requester). */
+  readonly externalLevel?: (requester: string) => TrustLevel;
 }
 
 /**
@@ -1919,7 +1919,7 @@ export class Workbench {
   }
 
   /** Remember a project's setup for you (a command, or none), so the next worktree gets it right. */
-  private learnSetup(projectId: string, fix: SetupFix, note: string, asks: Pick<ProjectScripts, 'setupAsks'> = {}): void {
+  private learnSetup(projectId: string, fix: SetupFix, note: string, asks: Pick<ProjectScripts, 'setupAsks' | 'byClaude'> = {}): void {
     try {
       this.manager.setScripts(projectId, 'none' in fix ? { setup: undefined, skipSetup: true } : { setup: fix.command, skipSetup: undefined, ...asks });
       void this.deps.controller.refresh();
@@ -2082,15 +2082,21 @@ export class Workbench {
   }
 
   /**
-   * Whether what a model reads in this worktree is someone else's to write: an external agent or a
-   * friend below Full trust works there, or it's a fork's pull request. `agent`: who had it made.
+   * Whether what an agent reads in this worktree can be someone else's words: it (or what it was
+   * forked from) holds the files of someone below Full trust, or a friend or an external agent
+   * below Full works there. `acting`: the external agent it's being made for.
    */
-  private othersWrite(ws: Workspace, agent?: { readonly id: string }): boolean {
+  private othersWrite(ws: Workspace, acting?: string): boolean {
     const now = this.manager.find(ws.id) ?? ws;
-    const by = agent ?? now.startedByAgent;
-    if (now.fromFork || (by && this.deps.externalLevel?.(by.id) !== 'full')) return true;
+    if (now.othersFiles) return true;
     const state = this.deps.store.getState();
-    return Object.entries(state.members[ws.id] ?? {}).some(([peer, role]) => role === 'contribute' && trustOf(state, peer) !== 'full');
+    const channel = `ws:${ws.id}`;
+    const said = state.log.flatMap((l) => (l.type === 'chat' && l.channel === channel && l.via ? [externalRequester(l.via.id)] : []));
+    const agents = [...(acting ? [acting] : []), ...(now.startedByAgent ? [externalRequester(now.startedByAgent.id)] : []), ...said];
+    if (agents.some((a) => this.deps.externalLevel?.(a) !== 'full')) return true;
+    if (Object.entries(state.members[ws.id] ?? {}).some(([peer, role]) => role === 'contribute' && trustOf(state, peer) !== 'full')) return true;
+    const parent = now.forkedFrom ? this.manager.find(now.forkedFrom) : undefined;
+    return parent !== undefined && this.othersWrite(parent);
   }
 
   /** Keep commands for you, marked as Claude's (`byClaude`), and show them. */
@@ -2111,7 +2117,9 @@ export class Workbench {
       this.setSetup(ws.id);
       return this.learnSetup(project.id, fix, `${project.name} needs no setup. New worktrees skip it from now on`);
     }
-    this.learnSetup(project.id, fix, `Setup for ${project.name} is now \`${fix.command}\` (\`${command}\` failed)`, { setupAsks: this.othersWrite(ws) || undefined });
+    // Read among someone else's files: it asks before the next worktree, also when the command it replaces was yours or a guess.
+    const asks = this.othersWrite(ws) ? { setupAsks: true as const, byClaude: [...new Set([...(this.manager.yourScripts(project.id).byClaude ?? []), 'setup' as const])] } : { setupAsks: undefined };
+    this.learnSetup(project.id, fix, `Setup for ${project.name} is now \`${fix.command}\` (\`${command}\` failed)`, asks);
     this.startSetup(ws, fix.command, false);
   }
 
@@ -2163,8 +2171,8 @@ export class Workbench {
    */
   private workOut(ws: Workspace): Promise<void> | undefined {
     // Who has it made, read now; who else came to work in it, when the answer is in.
-    const agent = actingVia();
-    return this.workOutIn(ws.projectId, ws.path, undefined, () => this.othersWrite(ws, agent));
+    const acting = actingVia();
+    return this.workOutIn(ws.projectId, ws.path, undefined, () => this.othersWrite(ws, acting && externalRequester(acting.id)));
   }
 
   /**
@@ -2336,9 +2344,10 @@ export class Workbench {
   /**
    * A run of your own Claude in a worktree: what the project's setup is, and a way for Claude to
    * change it when it finds it incomplete (it had to install something the setup didn't). What it
-   * sets is kept as yours, marked as Claude's (see runSetup for when that asks you).
+   * sets is kept as yours, marked as Claude's (see runSetup for when that asks you). `askedOf`: the
+   * external agent whose run it is; below Full trust you said yes to this command on a card already.
    */
-  setupForRun(wsId: string): SetupTools | undefined {
+  setupForRun(wsId: string, askedOf?: string): SetupTools | undefined {
     const ws = this.manager.find(wsId);
     const project = ws ? this.manager.list.find((p) => p.id === ws.projectId) : undefined;
     if (!ws || ws.kind === 'main' || !project?.root) return undefined;
@@ -2355,7 +2364,10 @@ export class Workbench {
         if (!value) return 'Give the whole setup command.';
         if (!this.manager.list.some((p) => p.id === project.id)) return 'That project is gone.';
         if (value === this.manager.scripts(project.id).setup?.command) return `The setup is already \`${value}\`.`;
-        this.remember(project.id, { setup: value, skipSetup: undefined, setupTrouble: undefined, setupAsks: undefined }, ['setup']);
+        const acting = actingVia();
+        const agent = askedOf ?? (acting && externalRequester(acting.id));
+        const saidYes = agent !== undefined && this.deps.externalLevel?.(agent) !== 'full';
+        this.remember(project.id, { setup: value, skipSetup: undefined, setupTrouble: undefined, setupAsks: (!saidYes && this.othersWrite(ws)) || undefined }, ['setup']);
         this.deps.toast(`Setup for ${project.name} is now \`${value}\`: ${why}`, 'success');
         return `Saved: new worktrees of ${project.name} run \`${value}\` (with "My agent asks before commands" on, the owner is asked before it first runs by itself).`;
       },
