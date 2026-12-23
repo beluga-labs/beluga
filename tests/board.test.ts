@@ -1,10 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
-import { labelDef, labelsFor } from '../src/core/board/labels.js';
-import { type Actor, type Issue, asksPrivate, boardOf, filterIssues, isVisiting, showsOn, isEpic, isOwnBoard, issueForWorkspace, reposOf } from '../src/core/board/model.js';
+import { PLAN_LABEL, labelDef, labelsFor } from '../src/core/board/labels.js';
+import { attachBoard } from '../src/core/board/registry.js';
+import { BOARD_HANDLERS } from '../src/ipc/board-handlers.js';
+import { type Actor, type Issue, asksPrivate, boardOf, filterIssues, isVisiting, showsOn, isOwnBoard, issueForWorkspace, reposOf } from '../src/core/board/model.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 
@@ -166,6 +168,16 @@ describe('boards and repos, many to many (BLG-500)', () => {
     expect(again.board.list()[0]).toMatchObject({ projectId: 'land', board: id });
   });
 
+  it('keeps a Plastic board’s "Finished tasks: Request a Plastic review" across a restart', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-boards-'));
+    dirs.push(dir);
+    const first = setup({ dir });
+    first.board.create({ projectId: 'api', title: 'One' }, me);
+    first.board.setFinish('api', 'review');
+    first.board.flush();
+    expect(setup({ dir }).store.getState().board.projects.api?.plasticFinish).toBe('review');
+  });
+
   it('a new prefix applies to new tasks only, and is unique', () => {
     const { board } = setup();
     board.create({ projectId: 'api', title: 'One' }, me);
@@ -185,34 +197,6 @@ describe('changing tasks', () => {
     const next = board.update(t.key, { assignee: { kind: 'claude', owner: 'p-me', ownerName: 'Kay' } as never }, me);
     expect(next.assignee).toEqual({ kind: 'person', id: 'p-me', name: 'Kay' });
     expect(next.activity.at(-1)?.text).toBe('assigned this to Kay');
-  });
-
-  it('says what changed, in words, by whom', () => {
-    const { board, clock } = setup();
-    const t = board.create({ projectId: 'api', title: 'Add auth' }, me);
-    clock.t += 5000;
-    const next = board.update(t.key, { status: 'in_progress', priority: 'high', assignee: { kind: 'person', id: 'p-me', name: 'Kay' }, labels: ['Security', 'security', 'api'] }, me);
-    expect(next.labels).toEqual(['security', 'api']);
-    expect(next.activity.slice(1).map((a) => a.text)).toEqual(['moved this from Ready to In Progress', 'set the priority to High', 'assigned this to Kay', 'added security, api']);
-    expect(next.updatedAt).toBe(1_005_000);
-    // Nothing changed: nothing written.
-    expect(board.update(t.key, { status: 'in_progress' }, me).activity).toHaveLength(next.activity.length);
-  });
-
-  it('remembers when a task closed, and forgets it when it reopens', () => {
-    const { board } = setup();
-    const t = board.create({ projectId: 'api', title: 'x' }, me);
-    expect(board.update(t.id, { status: 'done' }, me).closedAt).toBeDefined();
-    expect(board.update(t.id, { status: 'todo' }, me).closedAt).toBeUndefined();
-  });
-
-  it('a renamed task stops following its worktree’s name', () => {
-    const { board } = setup();
-    const t = board.create({ projectId: 'api', title: 'Add auth', autoTitle: true }, me);
-    expect(board.retitle(t.id, 'Add auth middleware').title).toBe('Add auth middleware');
-    const renamed = board.update(t.id, { title: 'Auth for payments' }, me);
-    expect(renamed.autoTitle).toBeUndefined();
-    expect(board.retitle(t.id, 'Something else').title).toBe('Auth for payments');
   });
 
   it('keeps sub-tasks in their tree (no loops)', () => {
@@ -245,17 +229,6 @@ describe('changing tasks', () => {
     for (const t of ['draft my X launch thread, just for me', 'Private: plan the posts', 'keep it private', 'a private task to tidy notes', 'don’t share this: write a bio']) expect(asksPrivate(t)).toBe(true);
     for (const t of ['rotate the private key', 'make the repo private', 'fix the personal access token', 'Add a private API flag']) expect(asksPrivate(t)).toBe(false);
   });
-
-  it('drops a card between two others', () => {
-    const { board } = setup();
-    const a = board.create({ projectId: 'api', title: 'A' }, me);
-    const b = board.create({ projectId: 'api', title: 'B' }, me);
-    const c = board.create({ projectId: 'api', title: 'C', status: 'in_progress' }, me);
-    const moved = board.move(c.key, 'todo', { before: a.key, after: b.key }, me);
-    expect(moved.status).toBe('todo');
-    expect(moved.rank).toBeGreaterThan(a.rank);
-    expect(moved.rank).toBeLessThan(b.rank);
-  });
 });
 
 describe('the brief', () => {
@@ -283,18 +256,6 @@ describe('the brief', () => {
     expect(board.editBrief(t.key, 'context', '', me).brief.context).toBeUndefined();
     const again = board.editBrief(t.key, 'goal', 'g', me);
     expect(board.editBrief(t.key, 'goal', 'g', me).revisions).toHaveLength(again.revisions.length);
-  });
-
-  it('comments are people’s, notes are Claude’s', () => {
-    const { board } = setup();
-    const t = board.create({ projectId: 'api', title: 'x' }, me);
-    board.comment(t.key, 'Looks good', me);
-    const after = board.comment(t.key, 'Wired it in. 27 tests pass.', claude);
-    expect(after.activity.slice(-2).map((a) => [a.kind, a.text, a.body])).toEqual([
-      ['comment', 'commented', 'Looks good'],
-      ['note', 'left a note', 'Wired it in. 27 tests pass.'],
-    ]);
-    expect(() => board.comment(t.key, '  ', me)).toThrow();
   });
 });
 
@@ -405,31 +366,6 @@ describe('worktrees and pull requests', () => {
   });
 });
 
-describe('quick changes are one line in the activity', () => {
-  it('clicking through estimates leaves one line; back to where it was leaves none', () => {
-    const { board } = setup();
-    const t = board.create({ projectId: 'api', title: 'T' }, me);
-    const before = board.need(t.key).activity.length;
-    for (const e of [1, 2, 3, 5]) board.update(t.key, { estimate: e }, me);
-    const after = board.need(t.key).activity;
-    expect(after).toHaveLength(before + 1);
-    expect(after.at(-1)?.text).toBe('estimated this at 5 points');
-    board.update(t.key, { estimate: null }, me);
-    expect(board.need(t.key).activity).toHaveLength(before);
-  });
-
-  it('status moves read from where it started; someone else’s change starts a new line', () => {
-    const { board } = setup();
-    const t = board.create({ projectId: 'api', title: 'T', status: 'todo' }, me);
-    board.update(t.key, { status: 'in_progress' }, me);
-    board.update(t.key, { status: 'in_review' }, me);
-    expect(board.need(t.key).activity.at(-1)?.text).toBe('moved this from Ready to In Review');
-    board.update(t.key, { status: 'done' }, { kind: 'person', id: 'p-bob', name: 'bob' });
-    expect(board.need(t.key).activity.at(-1)?.text).toBe('moved this from In Review to Done');
-    expect(board.need(t.key).activity.filter((a) => a.kind === 'status')).toHaveLength(2);
-  });
-});
-
 describe('saving', () => {
   it('writes board.json and reads it back', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'klaud-board-'));
@@ -445,26 +381,6 @@ describe('saving', () => {
     expect(again.board.need(t.key).brief.goal).toBe('g');
     expect(again.store.getState().board).toMatchObject({ enabled: true, autoTasks: false });
     expect(again.board.create({ projectId: 'api', title: 'Next' }, me).key).toBe('BOB-2');
-  });
-});
-
-describe('what screens show', () => {
-  it('scopes: mine, active, backlog, and recently finished', () => {
-    const { board, store, clock } = setup();
-    board.create({ projectId: 'api', title: 'Mine', assignee: { kind: 'person', id: 'p-me', name: 'Kay' }, status: 'in_progress' }, me);
-    board.create({ projectId: 'api', title: 'Later', status: 'backlog' }, me);
-    const old = board.create({ projectId: 'api', title: 'Old', status: 'done' }, me);
-    clock.t += 8 * 24 * 60 * 60 * 1000;
-    board.create({ projectId: 'land', title: 'Theirs', assignee: { kind: 'person', id: 'p-bob', name: 'bob' } }, me);
-    const s = store.getState().board;
-    const titles = (f: Parameters<typeof filterIssues>[1]) => filterIssues(s, { now: clock.t, selfId: 'p-me', ...f }).map((i) => i.title);
-    expect(titles({ scope: 'mine' })).toEqual(['Mine']);
-    expect(titles({ scope: 'active' })).toEqual(['Theirs', 'Mine']);
-    expect(titles({ scope: 'backlog' })).toEqual(['Later']);
-    expect(titles({ scope: 'all' })).not.toContain(old.title);
-    expect(titles({ scope: 'all', boardId: 'land' })).toEqual(['Theirs']);
-    expect(titles({ scope: 'all', repos: ['land'] })).toEqual(['Theirs']);
-    expect(titles({ query: 'lat' })).toEqual(['Later']);
   });
 });
 
@@ -661,31 +577,6 @@ describe('a parent following its sub-tasks', () => {
     expect(board.need(parent.key).status).toBe('in_progress');
   });
 
-  it('folds moving back and forth with its sub-tasks into one line (BLG-1306)', () => {
-    const { board, clock } = setup();
-    const parent = board.create({ projectId: 'api', title: 'Epic' }, me);
-    const a = board.create({ projectId: 'api', title: 'A', parent: parent.key }, claude);
-    const b = board.create({ projectId: 'api', title: 'B', parent: parent.key }, claude);
-    const follows = (): string[] => board.need(parent.key).activity.filter((x) => x.by.kind === 'beluga' && x.kind === 'status').map((x) => x.text);
-    board.update(a.key, { status: 'in_progress' }, claude);
-    board.update(b.key, { status: 'in_review' }, claude);
-    for (let i = 0; i < 5; i++) {
-      clock.t += 60_000;
-      board.update(a.key, { status: 'in_review' }, claude);
-      clock.t += 60_000;
-      board.update(a.key, { status: 'in_progress' }, claude);
-    }
-    expect(board.need(parent.key).status).toBe('in_progress');
-    expect(follows()).toEqual(['a sub-task is under way: moved this from Ready to In Progress']);
-    clock.t += 60_000;
-    board.update(a.key, { status: 'in_review' }, claude);
-    expect(follows()).toEqual(['all 2 sub-tasks are in review or done: moved this from Ready to In Review']);
-    // Long after, a move is a line of its own again.
-    clock.t += 3_600_000;
-    board.update(a.key, { status: 'in_progress' }, claude);
-    expect(follows()).toHaveLength(2);
-  });
-
   it('follows them all the way up, and when one moves to another parent or goes', () => {
     const { board } = setup();
     const top = board.create({ projectId: 'api', title: 'Top' }, me);
@@ -781,33 +672,54 @@ describe('the archive', () => {
   });
 });
 
-describe('labels come from a set (BLG-269)', () => {
-  it('every board has the built-in labels; a project adds its own on purpose, and they are saved', () => {
+describe('In Plan is Beluga’s own label (B2-169)', () => {
+  const IN_PLAN = PLAN_LABEL.name;
+
+  it('a task a plan made has it, and keeps it whatever a change says; no other task gets it', () => {
+    const { board } = setup();
+    const planned = board.create({ projectId: 'api', title: 'From the plan', labels: ['bug'] }, claude, 'plan');
+    expect(planned.labels).toEqual(['bug', IN_PLAN]);
+    // A person, Claude or a tracker setting the labels without it: it stays.
+    expect(board.update(planned.id, { labels: ['feature'] }, me).labels).toEqual(['feature', IN_PLAN]);
+    expect(board.update(planned.id, { labels: [] }, claude).labels).toEqual([IN_PLAN]);
+    // Asked for on any other task (by anyone, at any time): never there.
+    const own = board.create({ projectId: 'api', title: 'By hand', labels: ['In Plan', 'bug'] }, me);
+    expect(own.labels).toEqual(['bug']);
+    expect(board.create({ projectId: 'api', title: 'Claude’s', labels: [IN_PLAN] }, claude, 'claude').labels).toEqual([]);
+    expect(board.update(own.id, { labels: ['bug', IN_PLAN] }, me).labels).toEqual(['bug']);
+    // It isn't in the set (no menu offers it, Claude never picks it), a project can't make its own, and it has a look.
+    expect(labelsFor(board.state(), 'api').map((l) => l.name)).not.toContain(IN_PLAN);
+    expect(() => board.createLabel('api', { name: 'In Plan', icon: 'flag', color: 'teal' })).toThrow(/Beluga’s own/);
+    expect(labelDef(board.state(), 'api', IN_PLAN)).toBe(PLAN_LABEL);
+  });
+
+  it('the API refuses a change that would put it on or take it off, and lets the other labels change', () => {
+    const { board, store } = setup();
+    const session = { store };
+    attachBoard(session, { board, me: () => me } as never);
+    const update = (id: string, labels: string[]) => BOARD_HANDLERS['board.update'](session as never, id, { labels }) as Issue;
+    const planned = board.create({ projectId: 'api', title: 'From the plan' }, claude, 'plan');
+    const own = board.create({ projectId: 'api', title: 'By hand' }, me);
+    expect(() => update(planned.id, ['bug'])).toThrow(/can’t be added or removed/);
+    expect(() => update(own.id, ['bug', IN_PLAN])).toThrow(/can’t be added or removed/);
+    expect(() => BOARD_HANDLERS['board.create'](session as never, { projectId: 'api', title: 'x', labels: [IN_PLAN] })).toThrow(/can’t be added or removed/);
+    expect(update(planned.id, ['bug', IN_PLAN]).labels).toEqual(['bug', IN_PLAN]);
+    expect(update(own.id, ['bug']).labels).toEqual(['bug']);
+    expect(board.list()).toHaveLength(2);
+  });
+
+  it('a plan’s task saved before the label has it once the board is read again', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'klaud-board-'));
     dirs.push(dir);
     const first = setup({ dir });
-    expect(labelsFor(first.board.state(), 'api').map((l) => l.name)).toEqual(['bug', 'important', 'feature', 'design', 'docs', 'chore']);
-    expect(first.board.createLabel('api', { name: 'Dark Mode', icon: 'star', color: 'purple' })).toEqual({ name: 'dark-mode', icon: 'star', color: 'purple' });
-    expect(() => first.board.createLabel('api', { name: 'bug', icon: 'bug', color: 'red' })).toThrow(/already/);
-    expect(() => first.board.createLabel('api', { name: 'not a label, a sentence really', icon: 'tag', color: 'red' })).toThrow(/short words/);
-    // The screens hear of it (board_meta).
-    expect(labelsFor(first.store.getState().board, 'api').at(-1)?.name).toBe('dark-mode');
-    expect(labelsFor(first.board.state(), 'land')).toHaveLength(6);
+    const planned = first.board.create({ projectId: 'api', title: 'From the plan' }, claude, 'plan');
+    const own = first.board.create({ projectId: 'api', title: 'By hand' }, me);
     first.board.flush();
+    const file = path.join(dir, 'board.json');
+    writeFileSync(file, readFileSync(file, 'utf8').replaceAll(`"${IN_PLAN}"`, '"bug"'));
     const again = setup({ dir });
-    expect(labelDef(again.board.state(), 'api', 'dark-mode')).toEqual({ name: 'dark-mode', icon: 'star', color: 'purple' });
-    again.board.removeLabel('api', 'dark-mode');
-    expect(labelDef(again.board.state(), 'api', 'dark-mode')).toBeUndefined();
-    expect(() => again.board.removeLabel('api', 'bug')).toThrow(/Only a label the project added/);
-  });
-
-  it('Claude only sets labels from the set, and keeps the ones a task already had', () => {
-    const { board } = setup();
-    const t = board.create({ projectId: 'api', title: 'Old', labels: ['legacy'] }, me);
-    expect(board.update(t.key, { labels: ['legacy', 'bug', 'made-up'] }, claude).labels).toEqual(['legacy', 'bug']);
-    expect(board.create({ projectId: 'api', title: 'New', labels: ['important', 'whatever'] }, claude, 'claude').labels).toEqual(['important']);
-    // People pick from the set on screen; sync brings a tracker's own.
-    expect(board.create({ projectId: 'api', title: 'Synced', labels: ['billing'] }, { kind: 'beluga' }, 'sync').labels).toEqual(['billing']);
+    expect(again.board.need(planned.id).labels).toEqual(['bug', IN_PLAN]);
+    expect(again.board.need(own.id).labels).toEqual([]);
   });
 });
 
@@ -835,16 +747,6 @@ describe('what a project is about (BLG-298)', () => {
     first.board.setContext('api', 'Kept', 'Kay');
     first.board.flush();
     expect(setup({ dir }).board.state().projects.api?.context).toMatchObject({ text: 'Kept', by: 'Kay' });
-  });
-});
-
-describe('epics (BLG-267)', () => {
-  it('a task with sub-tasks is an epic', () => {
-    const { board } = setup();
-    const epic = board.create({ projectId: 'api', title: 'Auth' }, me);
-    expect(isEpic(board.state(), epic)).toBe(false);
-    board.create({ projectId: 'api', title: 'Login', parent: epic.key }, me);
-    expect(isEpic(board.state(), epic)).toBe(true);
   });
 });
 

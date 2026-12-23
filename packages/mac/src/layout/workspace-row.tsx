@@ -1,6 +1,6 @@
 import type { AppState } from '@beluga/core/store.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
-import { findWorkspace, stateOf } from '@beluga/ui/workspace-models.js';
+import { chatGitOf, chatProjectsOf, findWorkspace, ownerChatOf, stateOf } from '@beluga/ui/workspace-models.js';
 import { type SharedWithPerson, sharedWithWords, worktreeSharedWith } from '@beluga/ui/worktree-share.js';
 import { notOnPr, notOnPrLabel } from '@beluga/core/branch-state.js';
 import { heldIn, rowHolders } from '@beluga/core/threads/holder.js';
@@ -10,20 +10,24 @@ import { cx } from '../components/ui.js';
 import { t } from '../i18n/index.js';
 import { useActions } from '../lib/actions.js';
 import { openSheet } from '../lib/sheets.js';
-import { type ReactNode, memo, useEffect, useRef, useState } from 'react';
+import { type ReactNode, memo, useContext, useEffect, useRef, useState } from 'react';
 import { toast, useApp, useBeluga } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { type Signal, workspaceSignal } from './attention-model.js';
+import { nestingOf } from './nesting.js';
+import { ListedIn, ProjectMarks, worksInWords } from './ProjectMarks.js';
 import { secondLine } from './second-line.js';
 import { DotMark, LaterMark, ScheduledMark, SignalMark, nameClass, signalClass } from './signal-marks.js';
 import { chatSchedules } from '@beluga/core/sentinel/model.js';
 import { scheduleMark } from '../chat/schedule-model.js';
-import { inSections, isPrStep, toolbarActions } from './toolbar-actions.js';
+import { inSections, isPrStep, rowActions } from './toolbar-actions.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { chatLinkItems } from '../lib/chat-links.js';
+import { slackRepliesItems } from '../lib/slack-replies.js';
 import { isPlanAction, runPlanAction } from '../lib/plan-task.js';
 import { ExtrasName, Row, type RowExtras } from './sidebar-parts.js';
 import type { RowColor } from '../lib/row-colors.js';
+import { sayFailed } from '../lib/step-attempt.js';
 import { triageItems } from './row-triage-actions.js';
 import { makingAs } from '../chat/CopyField.js';
 import { isInstant } from '@beluga/shared/worktree-copy.js';
@@ -34,6 +38,10 @@ import { clickHow } from './chat-selection.js';
 import { isAgentWorktree } from '../claude-code/subagents-model.js';
 import { HarnessMark } from '../threads/HarnessMark.js';
 import { useWorkspaceColor } from './row-color-view.js';
+import { usePlaceFilter } from '../factory/sidebar/place-filter.js';
+import { useAskedHere } from '../machines/AskedBy.js';
+import { openChatBeside } from './split/split-actions.js';
+import { besideOffered } from './split/split-model.js';
 import s from './Sidebar.module.css';
 import o from './other-worktrees.module.css';
 
@@ -42,15 +50,18 @@ import o from './other-worktrees.module.css';
  * (the shortcuts show for the workspace you're in, where they work).
  */
 export function workspaceItems(state: AppState, ws: Workspace, run: ReturnType<typeof useActions>['run'], client: ReturnType<typeof useBeluga>['client'], rename?: () => void, regenerate?: { readonly run: () => void; readonly pending: boolean }, color?: ActionItem): ActionItem[] {
-  const { primary, icons, more } = toolbarActions(state, ws);
   const here = state.view.kind === 'workspace' && state.view.id === ws.id;
-  const sections = inSections([...(primary ? [primary] : []), ...icons, ...more.flat()]);
+  const sections = inSections(rowActions(state, ws));
   return [
     { label: 'Open', icon: 'chevronRight', onSelect: () => run({ type: 'open_ws', id: ws.id }) },
+    // Beside the chat on screen (BLG-1498); ⌥-click on the row does the same.
+    ...(besideOffered(state.view, ws.id) ? [{ label: 'Open Beside', icon: 'splitView' as const, keys: '⌥ Click', onSelect: () => openChatBeside(client, { run }, { kind: 'workspace', id: ws.id, tab: 'chat' }) }] : []),
     // Remind Me Later (and, with the categories on, Settle and the rest).
     ...triageItems(state, `ws:${ws.id}`, run, client),
     ...(renamable(ws) && rename ? [{ label: 'Rename…', icon: 'pencil' as const, onSelect: rename }] : []),
     ...(ws.kind === 'main' ? [] : chatLinkItems(state, client, `ws:${ws.id}`)),
+    // A chat started from Slack: whether it answers in the thread.
+    ...slackRepliesItems(state, client, `ws:${ws.id}`),
     ...(ws.kind === 'chat' && regenerate ? [{ label: regenerate.pending ? 'Regenerating title…' : 'Regenerate title', icon: 'refresh' as const, disabled: regenerate.pending, onSelect: regenerate.run }] : []),
     // Its colour in the sidebar (a project's, unless it has its own).
     ...(color ? [color] : []),
@@ -75,14 +86,19 @@ export function workspaceItems(state: AppState, ws: Workspace, run: ReturnType<t
 /** Chats, and worktrees of yours (a sub-agent's is Claude's): a worktree's branch takes the new name too. */
 const renamable = (ws: Workspace): boolean => ws.kind === 'chat' || (ws.kind === 'worktree' && !isAgentWorktree(ws));
 
-/** Rename it, then say what happened to its branch when it isn't what you'd expect. */
-function renameWorkspace(client: ReturnType<typeof useBeluga>['client'], ws: Workspace, name: string): void {
+/** Rename it, then say what happened to its branch when it isn't what you'd expect. `settled`: the name it was saved as, or nothing when it failed. */
+function renameWorkspace(client: ReturnType<typeof useBeluga>['client'], ws: Workspace, name: string, settled: (saved?: string) => void): void {
   const what = ws.kind === 'worktree' ? 'worktree' : 'chat';
   client.api.workspaces.rename(ws.id, name).then(
     (done) => {
+      settled(done?.name ?? name);
       if (done?.branchKept === 'pushed') toast(client, `Renamed. The branch stays ${done.branch}: it’s pushed already, and its pull request follows that name.`, 'info');
+      if (done?.branchKept === 'plastic') toast(client, `Renamed. The branch stays ${done.branch} in Plastic.`, 'info');
     },
-    (err: unknown) => toast(client, err instanceof Error ? err.message : `Cannot rename the ${what}`, 'error'),
+    (err: unknown) => {
+      settled();
+      sayFailed(`Couldn’t rename the ${what}`, err);
+    },
   );
 }
 
@@ -93,14 +109,16 @@ const ARCHIVING: Record<NonNullable<AppState['archiving'][string]>, string> = {
   removing: 'Archiving: removing the folder',
 };
 
-/** A row's sub-agents, folded under it or not (SubAgents.tsx): the arrow in its gutter turns them. */
+/** What sits under a row (its worktrees, threads and sub-agents), folded under it or not (SubAgents.tsx): the arrow in its gutter turns them. */
 export interface WorkspaceFold {
   readonly open: boolean;
   readonly count: number;
   readonly running: number;
   /** "2 sub-agents · 1 running". */
   readonly summary: string;
-  /** The threads that have a row under it while it's open: opening one selects that row, not this one. */
+  /** Worktrees are among them: folded, its count wears their mark. */
+  readonly worktrees?: true;
+  /** The threads and worktrees that have a row under it while it's open: opening one selects that row, not this one. */
   readonly shows?: readonly string[];
   readonly toggle: () => void;
 }
@@ -118,9 +136,14 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
   const actions = useActions();
   const { client } = useBeluga();
   const row = useWorkspaceRowActions(ws);
+  // Another device of yours asked for it (BLG-1342): it sits in its project here, with a laptop mark.
+  const asked = useAskedHere(ws);
   // Only what the row shows: another conversation streaming doesn't draw it again (KLD-48).
   const twoLines = Boolean(extras || tall);
-  const { selected, threads, st, signal, line, where, archiving, gap, scheduled } = useApp(
+  // Under its project (or with it on its second line) the project is said already; the lists by place or person don't say it.
+  const byPlace = usePlaceFilter().group !== 'none';
+  const listedIn = useContext(ListedIn);
+  const { selected, threads, st, signal, line, where, archiving, gap, git, scheduled, owner, worksIn } = useApp(
     (state) => ({
       selected: state.view.kind === 'workspace' && (state.view.id === ws.id || (rowHolders(state).get(state.view.id) === ws.id && !(fold?.open && fold.shows?.includes(state.view.id)))),
       threads: heldIn(state, ws.id).filter((id) => findWorkspace(state.projects, id)?.thread).length,
@@ -131,9 +154,13 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
       // Being archived: how far along (it leaves the sidebar when done).
       archiving: state.archiving[ws.id],
       // Commits its open PR doesn't have yet (BLG-840): a chip, since merging now would leave them out.
-      gap: ws.kind === 'worktree' && !ws.archived ? notOnPr(state.prs[ws.id], ws) : undefined,
+      // A chat says it for its worktrees, which have no row.
+      ...(ws.kind === 'chat' && !ws.archived && ws.worktrees?.length ? { gap: chatGitOf(state, ws).gap, git: chatGitOf(state, ws).state } : { gap: ws.kind === 'worktree' && !ws.archived ? notOnPr(state.prs[ws.id], ws) : undefined, git: undefined }),
       // Woken by a sentinel on a schedule (BLG-401): how many, and whether all are off (or ran their one time).
       scheduled: state.selfId ? scheduleMark(chatSchedules(state.sentinel, `${state.selfId}/ws:${ws.id}`)) : undefined,
+      // A worktree a chat works in: that chat (its row opens it). A chat that works in worktrees: their projects.
+      owner: ownerChatOf(state.projects, ws)?.name,
+      worksIn: ws.kind === 'chat' ? chatProjectsOf(state.projects, ws).filter((p) => p.id !== listedIn && (byPlace || p.id !== ws.projectId)) : [],
     }),
     sameDeep,
   );
@@ -169,9 +196,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
       />
     );
   }
+  const dot = git ?? st;
   // Idle: its git state (uncommitted changes, ready to merge) as before.
   // Put off till later: a quiet clock instead (what waits there shows when it reminds you).
-  const quiet = signal.remindAt ? <LaterMark /> : st.tone === 'warn' || st.tone === 'info' || st.tone === 'error' ? <DotMark tone={st.tone} /> : null;
+  const quiet = signal.remindAt ? <LaterMark /> : dot.tone === 'warn' || dot.tone === 'info' || dot.tone === 'error' ? <DotMark tone={dot.tone} /> : null;
   return (
     <ActionsContext items={row.items}>
       <Row
@@ -193,7 +221,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
               <button
                 type="button"
                 className={s.agentFold}
-                aria-label={fold.open ? `Fold the sub-agents of ${ws.name}` : `Show the sub-agents of ${ws.name}`}
+                aria-label={`${fold.open ? 'Fold' : 'Show'} the ${fold.worktrees ? 'worktrees' : 'sub-agents'} of ${ws.name}`}
                 title={fold.open ? `Fold away ${fold.summary}` : `Show ${fold.summary}`}
                 onClick={(e) => (e.stopPropagation(), fold.toggle())}
               >
@@ -215,12 +243,22 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
         }}
         label={row.label(
           <>
-            <ExtrasName name={ws.name} extras={extras} className={cx(ws.external && s.external, nameClass(signal))} />
-            {where ? <span className={o.where}>{where.folder}</span> : null}
+            {worksIn.length ? (
+              // The name gives way, never its projects' icons.
+              <span className={s.withChips}>
+                <ExtrasName name={row.name} extras={extras} className={cx(s.chipName, ws.external && s.external, nameClass(signal))} />
+                <ProjectMarks projects={worksIn} />
+              </span>
+            ) : (
+              <>
+                <ExtrasName name={row.name} extras={extras} className={cx(ws.external && s.external, nameClass(signal))} />
+                {where ? <span className={o.where}>{where.folder}</span> : null}
+              </>
+            )}
           </>,
         )}
         second={second}
-        detail={`${extras ? `${extras.where} › ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || st.label}${fold ? ` · ${fold.summary}` : ''}${threads ? ` · ${threads} thread${threads === 1 ? '' : 's'}` : ''}${where ? `\n${where.path}` : ''}`}`}
+        detail={`${extras ? `${extras.where} › ` : ''}${owner ? `Worktree of the chat “${owner}”. ` : ''}${archiving ? `${ws.name}: ${ARCHIVING[archiving]}` : `${ws.name}: ${signal.tip || dot.label}${fold ? ` · ${fold.summary}` : ''}${threads ? ` · ${threads} thread${threads === 1 ? '' : 's'}` : ''}${where ? `\n${where.path}` : ''}`}${worksInWords(worksIn.map((p) => p.name))}`}
         onClick={(event) => {
           if (row.pick(event)) return;
           if (extras) extras.open();
@@ -239,10 +277,20 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
                   <Icon name="plug" size={11} />
                 </span>
               ) : null}
+              {ws.fromSlack ? (
+                <span className={s.agentCount} title={`Started from Slack, in ${ws.fromSlack.where}`} aria-label="From Slack" data-from-slack="">
+                  <Icon name="hash" size={11} />
+                </span>
+              ) : null}
+              {asked ? (
+                <span className={s.agentCount} title={`${asked.name} asked for this; it runs here`} aria-label={`For ${asked.name}`} data-asked-by={asked.id}>
+                  <Icon name="laptop" size={11} />
+                </span>
+              ) : null}
               {/* Folded away: how many, quietly (and that one is at work, when the row says nothing else). */}
               {fold && !fold.open ? (
                 <span className={s.agentCount} title={fold.summary}>
-                  <Icon name="bot" size={11} />
+                  <Icon name={fold.worktrees ? 'branch' : 'bot'} size={11} />
                   {fold.count}
                 </span>
               ) : null}
@@ -266,8 +314,10 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
 
 /** What it waits on, and (in a row of two lines) what was last said or done there. */
 function signalAndLine(state: AppState, ws: Workspace, twoLines: boolean): { readonly signal: Signal; readonly line: string } {
-  const signal = workspaceSignal(state, ws);
-  return { signal, line: twoLines ? secondLine(state, `ws:${ws.id}`, signal.need) : '' };
+  // A worktree a chat works in shows that chat's agent: it works, asks and answers there. Under the chat's row, that row says it.
+  const conv = (nestingOf(state).under.has(ws.id) ? undefined : ownerChatOf(state.projects, ws)) ?? ws;
+  const signal = workspaceSignal(state, conv);
+  return { signal, line: twoLines ? secondLine(state, `ws:${conv.id}`, signal.need) : '' };
 }
 
 /** A row's kind icon, with a small green dot at its corner when it's shared with someone (who, on hover). */
@@ -292,6 +342,8 @@ export interface WorkspaceRowActions {
   readonly className: string | undefined;
   /** Its right-click menu: the picked rows' shared actions when it's one of them. */
   readonly items: () => readonly ActionItem[];
+  /** Its name to draw: the one you just typed while it's being saved, else its own. */
+  readonly name: string;
   /** Its name, or the field that edits it while you rename it. */
   readonly label: (name: ReactNode) => ReactNode;
   /** A click on its row: true when Shift+click or Cmd+click picked it, so it doesn't open. */
@@ -307,10 +359,15 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
   const actions = useActions();
   const { client } = useBeluga();
   const [renaming, setRenaming] = useState(false);
+  // The name you just typed, shown until the daemon's own comes (`from`: the one it replaces).
+  const [typed, setTyped] = useState<{ readonly from: string; readonly name: string }>();
+  const current = ws?.name;
+  useEffect(() => setTyped((t) => (t && t.from !== current ? undefined : t)), [current]);
   const [regenerating, setRegenerating] = useState(false);
   const selection = useChatSelection();
   const color = useWorkspaceColor(ws);
   if (!ws) return undefined;
+  const shownName = typed?.from === ws.name ? typed.name : ws.name;
   const canPick = pickable(ws);
   const inSelection = canPick && Boolean(selection?.ids.includes(ws.id));
   const regenerateTitle = async (): Promise<void> => {
@@ -331,14 +388,19 @@ export function useWorkspaceRowActions(ws: Workspace | undefined): WorkspaceRowA
     props: canPick ? { 'data-chat-id': ws.id, ...(inSelection ? { 'data-chat-selected': true as const } : {}), 'aria-pressed': inSelection } : {},
     className: inSelection ? s.chatSelected : undefined,
     items: () => (inSelection && selection ? selection.items() : workspaceItems(client.store.getState(), ws, actions.run, client, () => setRenaming(true), { run: () => void regenerateTitle(), pending: regenerating }, color.item)),
+    name: shownName,
     label: (name) =>
       renaming ? (
         <WorkspaceNameField
-          initial={ws.name}
+          initial={shownName}
           kind={ws.kind === 'worktree' ? 'worktree' : 'chat'}
           onDone={(next) => {
             setRenaming(false);
-            if (next !== undefined && next !== ws.name) renameWorkspace(client, ws, next);
+            if (next === undefined || next === shownName) return;
+            // A worktree typed as feature/login is called login.
+            const saving = { from: ws.name, name: ws.kind === 'worktree' ? next.slice(next.lastIndexOf('/') + 1) || next : next };
+            setTyped(saving);
+            renameWorkspace(client, ws, next, (saved) => setTyped((t) => (t !== saving ? t : saved && saved !== ws.name ? { ...saving, name: saved } : undefined)));
           }}
         />
       ) : (

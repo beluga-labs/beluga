@@ -1,3 +1,4 @@
+import { shortBranch } from '../shared/branch-label.js';
 import path from 'node:path';
 import type { Session } from '../core/session.js';
 import { reviewMerge } from '../workspaces/merge-review.js';
@@ -5,6 +6,7 @@ import type { MergePreview } from '../workspaces/merge-preview.js';
 import type { MergeCheckView, MergeView } from './protocol.js';
 import { plainLine } from './strip.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
+import { computerName } from '../core/computer-name.js';
 
 /**
  * Merging a worktree from the phone (BLG-67), on the Mac's own path: the checks of its Merge sheet
@@ -24,17 +26,18 @@ const named = (files: readonly string[]): string[] => files.slice(0, 100).map((f
 export function worktreeOf(s: Session, topic: string): string {
   const id = topic.startsWith('conv:ws:') ? topic.slice('conv:ws:'.length) : '';
   const ws = id ? s.workspaces?.manager.find(id) : undefined;
-  if (!ws || ws.kind !== 'worktree' || !ws.branch || ws.archived) throw new Error('Only a worktree of yours can be merged');
+  // A task with no branch of its own (pending changes, Straight to its branch) has its steps too: Check In, Land.
+  if (!ws || ws.kind !== 'worktree' || (!ws.branch && !ws.landOnBase && !ws.plasticTask?.pendingMode) || ws.archived) throw new Error('Only a worktree of yours can be merged');
   return id;
 }
 
 /** What merging would do, and what stands in the way, in the Mac's own words (folders left out). */
 export function mergeCheckOf(p: MergePreview): MergeCheckView {
-  const plain: MergePreview = { ...p, folderChanges: named(p.folderChanges), ...(p.conflicts ? { conflicts: named(p.conflicts) } : {}) };
+  const plain: MergePreview = { ...p, folderChanges: named(p.folderChanges), ...(p.folderOverlap ? { folderOverlap: named(p.folderOverlap) } : {}), ...(p.conflicts ? { conflicts: named(p.conflicts) } : {}) };
   const review = reviewMerge(plain);
   return {
     from: clip(p.from, 200),
-    into: clip(p.into, 200),
+    into: clip(shortBranch(p.into), 200),
     commits: p.commitCount,
     files: p.files,
     subjects: p.commits.slice(0, 5).map((c) => clip(plainLine(c.subject, 300), 300)),
@@ -44,6 +47,12 @@ export function mergeCheckOf(p: MergePreview): MergeCheckView {
     ...(plain.conflicts?.length ? { conflicts: [...plain.conflicts] } : {}),
   };
 }
+
+/** The PC's words for a binary changed on both sides point at Resolve Conflicts…, a picker the phone hasn't got: say it's picked on `pc` (B22-73). */
+export const pickOnPc = (why: string, pc: string): string =>
+  why
+    .replace('pick which side to keep for each (Resolve Conflicts…), or ', `pick which side to keep for each on ${pc} (Resolve Conflicts… in this task there), or `)
+    .replace('click Resolve Conflicts… to pick which side to keep', `pick which side to keep on ${pc} (Resolve Conflicts… in this task there)`);
 
 export interface MergeBook {
   get(id: string): MergeView | undefined;
@@ -57,30 +66,35 @@ export async function mergeCheck(s: Session, topic: string): Promise<MergeCheckV
 }
 
 /** Merge it, as the Mac's Merge does; the conversation's view says how it went. */
-export async function merge(s: Session, book: MergeBook, topic: string): Promise<MergeView> {
+export async function merge(s: Session, book: MergeBook, topic: string, pc = computerName()): Promise<MergeView> {
   const id = worktreeOf(s, topic);
   book.set(id, { phase: 'merging', at: Date.now() });
-  const result = await s.workspaces!.merge(id).catch(() => undefined);
+  // What stopped it is told as the PC tells it (a Plastic merge refuses in words: a file locked, a binary changed on both sides) (B2-83).
+  // The controller's merge doesn't throw: it toasts the reason and tells `failed` (B22-22).
+  let threw = '';
+  const said = (why: string): void => void (threw = pickOnPc(why.split('\n')[0]!.trim(), pc));
+  const result = await s.workspaces!.merge(id, { failed: said }).catch((err: unknown) => said(err instanceof Error ? err.message : String(err)));
   const at = Date.now();
   const done: MergeView = !result
-    ? { phase: 'blocked', at, why: `It couldn’t merge: check it on ${YOUR_COMPUTER}` }
+    ? { phase: 'blocked', at, why: threw ? clip(`It couldn’t merge: ${threw}`, 500) : `It couldn’t merge: check it on ${YOUR_COMPUTER}` }
     : result.ok
       ? { phase: 'merged', at }
       : result.reason === 'conflict'
         ? { phase: 'conflicts', at, conflicts: named(result.files) }
         : result.reason === 'wrong_branch'
           ? { phase: 'blocked', at, why: `Your main folder is on ${result.current}, not ${result.expected}. Switch it back first.` }
-          : { phase: 'blocked', at, why: `Your main folder has uncommitted changes (${named(result.files).slice(0, 3).join(', ')}). Commit or stash them there first.` };
+          : { phase: 'blocked', at, why: `Your main folder has uncommitted changes that clash with this merge (${named(result.files).slice(0, 3).join(', ')}). Nothing was merged. Move them to a worktree on ${YOUR_COMPUTER} first.` };
   book.set(id, done);
   return done;
 }
 
 /** Claude merges it in that worktree's conversation and resolves the conflicts (Solve merge conflict). */
-export function resolve(s: Session, book: MergeBook, topic: string): MergeView {
+export async function resolve(s: Session, book: MergeBook, topic: string, pc = computerName()): Promise<MergeView> {
   const id = worktreeOf(s, topic);
   const files = s.store.getState().conflicts[id] ?? book.get(id)?.conflicts ?? [];
-  s.workspaces!.askClaudeToMerge(id, files);
-  const view: MergeView = { phase: 'resolving', at: Date.now(), ...(files.length ? { conflicts: named(files) } : {}) };
+  // A Plastic task's agent can't always be asked (it is working, or Plastic can't bring the branch in): the phone says why (B2-78).
+  const why = await s.workspaces!.askClaudeToMerge(id, files);
+  const view: MergeView = why ? { phase: 'blocked', at: Date.now(), why: clip(`Your agent wasn’t asked: ${pickOnPc(why, pc)}`, 500) } : { phase: 'resolving', at: Date.now(), ...(files.length ? { conflicts: named(files) } : {}) };
   book.set(id, view);
   return view;
 }

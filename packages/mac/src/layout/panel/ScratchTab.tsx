@@ -19,11 +19,13 @@ import { signalOf } from '../attention-model.js';
 import { ResizeHandle } from './ResizeHandle.js';
 import { useSplit } from './use-split.js';
 import { NextFileRow, ScratchEmpty, ScratchSkeleton } from './ScratchSkeleton.js';
-import { type ScratchEntry, type ScratchKind, type ScratchSort, type ScratchTotal, type ScratchView, atEnd, fileKind, followed, foldersWithFiles, isFresh, isViewable, scratchBytes, scratchCount, scratchPlace, scratchState, sortScratch, splitSent, timeAgo, viewTotal } from './scratch-model.js';
+import { type ScratchEntry, type ScratchKind, type ScratchSort, type ScratchView, atEnd, fileKind, followed, foldersWithFiles, isFresh, isViewable, scratchBytes, scratchCount, scratchPlace, scratchState, sortScratch, splitSent, timeAgo, viewTotal } from './scratch-model.js';
+import { ThreadChips, useScratchChannel, useScratchThreads } from './ScratchThreads.js';
+import { ALL, mergeScratch, pickedThread, sortMerged } from './scratch-threads.js';
+import { type Listing, type ScratchOf, isMac, useNotYours, useScratch, useScratchMany, useScratchNewest } from './use-scratch.js';
 import s from './panel.module.css';
 import k from './scratch.module.css';
 import { everyWhileShown } from '../../lib/window-active.js';
-import { oneAtATime } from '../../lib/one-at-a-time.js';
 import { revealLabel } from '../../lib/os-words.js';
 import { useRevealFileLabel, useRevealLabel } from '../../lib/remote-open.js';
 
@@ -41,104 +43,7 @@ import { useRevealFileLabel, useRevealLabel } from '../../lib/remote-open.js';
  * What you sent Claude with your messages is copied into `sent/` (core/sent-files.ts): listed apart,
  * behind "Sent by You", never mixed in with what the agent saves (and never the new-file dot's).
  */
-/** A worktree's or chat's (`owner`: a friend's), or one of Your Mac's chats (`chat`: which; each has its own folder). */
-export type ScratchOf = { readonly wsId: string; readonly owner?: string } | { readonly assistant: true; readonly chat?: string };
-
-const isMac = (of: ScratchOf): of is { readonly assistant: true; readonly chat?: string } => 'assistant' in of;
-/** One key per folder, so a hook looks again when it's another one. */
-const keyOf = (of: ScratchOf): string => (isMac(of) ? `mac/${of.chat ?? ''}` : `${of.owner ?? ''}/${of.wsId}`);
-
-const POLL_MS = 1200;
 const ICONS: Record<ScratchKind, IconName> = { image: 'image', pdf: 'file', video: 'play', html: 'globe', json: 'file', markdown: 'file', text: 'file' };
-
-interface Listing {
-  readonly root: string;
-  readonly dir: string;
-  readonly files: readonly ScratchEntry[];
-  /** All it holds (not there from a friend's Beluga). */
-  readonly total?: ScratchTotal;
-  /** Where its files are read (Your Mac's; a worktree's is its own share). */
-  readonly at?: Location;
-}
-
-type Api = ReturnType<typeof useApi>;
-
-function lookIn(api: Api, of: ScratchOf): Promise<Listing | undefined> {
-  if (isMac(of)) return of.chat ? api.assistant.scratch(of.chat) : api.assistant.scratch();
-  return of.owner ? api.sharing.scratch(of.owner, of.wsId) : api.workspaces.scratch(of.wsId);
-}
-
-/**
- * The folder's files, looked at again every moment while the window is in front. It changes only
- * when they do; a late answer never replaces a newer one; a failed look keeps what's on screen.
- */
-function useScratch(of: ScratchOf): Listing | undefined | null {
-  const api = useApi();
-  const [list, setList] = useState<Listing | null>();
-  useEffect(() => {
-    let alive = true;
-    let asked = 0;
-    let shown = 0;
-    let sig: string | undefined;
-    setList(undefined);
-    // One look at a time: a slow answer is waited for, not asked again behind it.
-    const look = oneAtATime(() => {
-      if (document.visibilityState !== 'visible') return;
-      const n = ++asked;
-      return lookIn(api, of).then(
-        (res) => {
-          if (!alive || n < shown) return;
-          shown = n;
-          const next: Listing | null = res ? { root: res.root, dir: res.dir, files: res.files, ...(res.total ? { total: res.total } : {}), ...(res.at ? { at: res.at } : {}) } : null;
-          const key = next ? `${next.dir}\n${next.total?.files}:${next.total?.bytes}\n${next.files.map((f) => `${f.path}:${f.mtime}:${f.size}`).join('|')}` : 'none';
-          if (key === sig) return;
-          sig = key;
-          setList(next);
-        },
-        () => {
-          // Nothing yet: say so; otherwise keep the last listing until the next look.
-          if (alive && sig === undefined) setList(null);
-        },
-      );
-    });
-    look();
-    const stop = everyWhileShown(look, POLL_MS);
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [keyOf(of)]);
-  return list;
-}
-
-/** How often the Scratch tab's dot looks for something new (while the window is in front). */
-const NEWEST_MS = 4000;
-
-/** When Claude last saved something to this workspace's scratch folder (0: nothing there; undefined: not looked yet). */
-export function useScratchNewest(of: ScratchOf | undefined): number | undefined {
-  const api = useApi();
-  const [newest, setNewest] = useState<number>();
-  const key = of ? keyOf(of) : undefined;
-  useEffect(() => {
-    setNewest(undefined);
-    if (!of) return;
-    let alive = true;
-    const look = oneAtATime(() => {
-      if (document.visibilityState !== 'visible') return;
-      return lookIn(api, of).then(
-        (res) => alive && setNewest(Math.max(0, ...(res?.files ?? []).filter((f) => !isSentPath(f.path)).map((f) => f.mtime))),
-        () => undefined,
-      );
-    });
-    look();
-    const stop = everyWhileShown(look, NEWEST_MS);
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [key]);
-  return newest;
-}
 
 /** "now", "12s", "3m": kept current without a new listing. */
 function useNow(): number {
@@ -261,14 +166,158 @@ function useWorking(of: ScratchOf): boolean {
   });
 }
 
+/**
+ * The tab: one folder, and (when the chat has threads, BLG-1688) a row above it to show a thread's
+ * folder instead, or All of them in one list. All stays picked for the next chat with threads; another
+ * chat opened starts again on its own folder otherwise (the tab is keyed by it).
+ */
 export function ScratchTab({ of }: { of: ScratchOf }) {
+  const threads = useScratchThreads(useScratchChannel(of));
+  const all = usePrefs().scratchAll;
+  const [picked, setPicked] = useState<string | undefined>(all ? ALL : undefined);
+  const thread = pickedThread(threads, picked);
+  if (!threads.length) return <ScratchFolder of={of} />;
+  const dot = (id: string | undefined) => <FreshDot of={id ? { wsId: id } : of} />;
+  const pick = (id: string | undefined): void => {
+    setPicked(id);
+    if ((id === ALL) !== all) setPrefs({ scratchAll: id === ALL });
+  };
+  const folders = [{ of, label: 'This chat' }, ...threads.map((t) => ({ of: { wsId: t.id }, label: t.title }))];
+  return (
+    <div className={k.withThreads}>
+      <ThreadChips threads={threads} current={thread} onPick={pick} dot={dot} />
+      {thread === ALL ? <AllScratch folders={folders} /> : <ScratchFolder key={thread ?? ''} of={thread ? { wsId: thread } : of} />}
+    </div>
+  );
+}
+
+/** A folder All lists, and the name its rows carry. */
+interface Folder {
+  readonly of: ScratchOf;
+  readonly label: string;
+}
+
+/**
+ * All: what the chat's agent and each thread's saved, in one list, sorted as a folder's is. Each row says whose
+ * folder it is in; the preview follows the newest file until you pick one, as a folder's does.
+ */
+function AllScratch({ folders }: { folders: readonly Folder[] }) {
+  const lists = useScratchMany(folders);
+  const now = useNow();
+  const working = useApp((st) => folders.some((f) => !isMac(f.of) && signalOf(st, `ws:${f.of.wsId}`, f.of.wsId).working));
+  const [picked, setPicked] = useState<string>();
+  const [closed, setClosed] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  const sort = useSort();
+  const newest = useMemo(() => mergeScratch(lists, (path) => !isSentPath(path)), [lists]);
+  const rows = useMemo(() => sortMerged(newest, sort), [newest, sort]);
+  const shownKey = closed ? undefined : picked && rows.some((r) => r.key === picked) ? picked : newest[0]?.key;
+  const shown = rows.find((r) => r.key === shownKey);
+  const stack = useSplit(Boolean(shown));
+  useEffect(() => {
+    if (!picked) listRef.current?.scrollTo({ top: 0 });
+  }, [picked, newest[0]?.key, newest[0]?.file.mtime]);
+  useEffect(() => {
+    const el = listRef.current;
+    const row = picked ? el?.querySelector<HTMLElement>('[aria-selected="true"]') : null;
+    if (el && row) keepInSight(el, row);
+  }, [shownKey]);
+  const pick = (key: string): void => {
+    setClosed(false);
+    setPicked(key);
+  };
+  const onKey = (e: KeyboardEvent): void => {
+    const i = rows.findIndex((r) => r.key === shownKey);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+      if (next) pick(next.key);
+    } else if (e.key === 'Escape' && shownKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      setClosed(true);
+    }
+  };
+  // Each folder's files show as they come; the outline only while there is nothing to show yet.
+  if (!rows.length && lists.includes(undefined)) return <ScratchSkeleton />;
+  const bytes = rows.reduce((n, r) => n + r.file.size, 0);
+  const from = new Set(rows.map((r) => r.from)).size;
+  const shownList = shown ? lists[shown.from] : undefined;
+  return (
+    <div ref={stack.ref} className={cx(s.stack, stack.side && s.stackSide)}>
+      <div className={s.top} style={stack.listStyle}>
+        <div className={s.summary}>
+          <div className={s.summaryRow}>
+            <span className={s.summaryTitle}>{scratchCount(rows.length)}</span>
+            <span className={s.dim}>{formatBytes(bytes)}</span>
+            <span className={s.dim}>{`from ${from} of ${folders.length} folders`}</span>
+            <span className={s.flex} />
+            <SortMenu sort={sort} />
+          </div>
+        </div>
+        {working ? <NextFileRow /> : null}
+        {!rows.length && !working ? <p className={k.viewEmpty}>Nothing saved yet, here or in its threads. Screenshots, logs and notes the agents save show up here.</p> : null}
+        <div ref={listRef} className={s.list} role="listbox" aria-label="Scratch files from this chat and its threads" tabIndex={0} onKeyDown={onKey}>
+          {rows.map((r) => {
+            const { dir, name } = scratchPlace(r.file.path, SHOWN_SCRATCH_DIRS);
+            const fresh = isFresh(r.file.mtime, Math.max(now, Date.now()));
+            return (
+              <div key={r.key} role="option" aria-selected={r.key === shownKey} className={cx(s.row, r.key === shownKey && s.rowOn, fresh && k.arrived)} title={`${folders[r.from]!.label}: ${r.file.path}`} onClick={() => pick(r.key)}>
+                <Icon name={ICONS[fileKind(r.file.path)]} size={13} className={s.fileIcon} />
+                <span className={s.rowName}>
+                  {name}
+                  {dir ? <span className={s.rowDir}>{dir}</span> : null}
+                </span>
+                <span className={k.folder}>{folders[r.from]!.label}</span>
+                {fresh ? <span className={s.freshDot} aria-label="new" /> : null}
+                <span className={s.size}>{r.file.size < 1024 ? `${r.file.size} B` : formatBytes(r.file.size)}</span>
+                <span className={s.ago}>{timeAgo(r.file.mtime, Math.max(now, Date.now()))}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {shown && shownList ? (
+        <>
+          <ResizeHandle label="Resize the list" {...stack.handle} />
+          <Preview of={folders[shown.from]!.of} file={shown.file} list={shownList} onClose={() => setClosed(true)} />
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** The list's order, for a folder and for All alike: newest first, or what can be looked at first. */
+function SortMenu({ sort }: { sort: ScratchSort }) {
+  return (
+    <ActionsDropdown
+      items={[
+        { label: 'Newest First', icon: 'clock', checked: sort === 'newest', onSelect: () => setPrefs({ scratchSort: 'newest' }) },
+        { label: 'Viewable First', hint: 'Pictures, videos, PDFs and web pages on top', icon: 'eye', checked: sort === 'viewable', onSelect: () => setPrefs({ scratchSort: 'viewable' }) },
+      ]}
+    >
+      <IconButton size="small" icon={sort === 'viewable' ? 'eye' : 'clock'} label={sort === 'viewable' ? 'Sorted: viewable first' : 'Sorted: newest first'} />
+    </ActionsDropdown>
+  );
+}
+
+const useSort = (): ScratchSort => (usePrefs().scratchSort === 'viewable' ? 'viewable' : 'newest');
+
+/** A folder's dot while something just landed in it. */
+function FreshDot({ of }: { of: ScratchOf }) {
+  const newest = useScratchNewest(of);
+  const now = useNow();
+  return newest && isFresh(newest, Math.max(now, Date.now())) ? <span className={k.chipDot} aria-label="new" /> : null;
+}
+
+function ScratchFolder({ of }: { of: ScratchOf }) {
   const { client } = useBeluga();
   const revealFolder = useRevealLabel('Folder');
-  const prefs = usePrefs();
   const on = useApp((st) => st.prefs.scratchFolder);
   const owner = isMac(of) ? undefined : of.owner;
   const working = useWorking(of);
   const list = useScratch(of);
+  const notYours = useNotYours(of);
   const now = useNow();
   const [picked, setPicked] = useState<string>();
   const [closed, setClosed] = useState(false);
@@ -277,7 +326,7 @@ export function ScratchTab({ of }: { of: ScratchOf }) {
   const [wanted, setWanted] = useState<ScratchView>();
   const split = useMemo(() => splitSent(list?.files ?? [], wanted, isSentPath), [list, wanted]);
   const files = split.shown;
-  const sort: ScratchSort = prefs.scratchSort === 'viewable' ? 'viewable' : 'newest';
+  const sort = useSort();
   // The list in the order picked (the preview still follows the newest file until you pick one).
   const rows = useMemo(() => sortScratch(files, sort), [files, sort]);
   // Nothing picked: the newest file, as each lands. Picked: that one, while it's there.
@@ -317,6 +366,7 @@ export function ScratchTab({ of }: { of: ScratchOf }) {
     }
   };
 
+  if (notYours) return <Empty icon="eye" title="You’re watching this chat" detail={notYours} />;
   const state = scratchState(list);
   if (state === 'loading') return <ScratchSkeleton />;
   if (state === 'missing' || !list) return <Empty icon="alert" title="No folder to look in" detail="This workspace’s folder is missing." />;
@@ -350,14 +400,7 @@ export function ScratchTab({ of }: { of: ScratchOf }) {
             {bytes !== undefined ? <span className={s.dim}>{formatBytes(bytes)}</span> : null}
             <span className={s.dim}>{sentView ? SENT_DIR : foldersWithFiles(files, SHOWN_SCRATCH_DIRS).join(' · ')}</span>
             <span className={s.flex} />
-            <ActionsDropdown
-              items={[
-                { label: 'Newest First', icon: 'clock', checked: sort === 'newest', onSelect: () => setPrefs({ scratchSort: 'newest' }) },
-                { label: 'Viewable First', hint: 'Pictures, videos, PDFs and web pages on top', icon: 'eye', checked: sort === 'viewable', onSelect: () => setPrefs({ scratchSort: 'viewable' }) },
-              ]}
-            >
-              <IconButton size="small" icon={sort === 'viewable' ? 'eye' : 'clock'} label={sort === 'viewable' ? 'Sorted: viewable first' : 'Sorted: newest first'} />
-            </ActionsDropdown>
+            <SortMenu sort={sort} />
             {owner ? null : <IconButton size="small" icon="folder" label={revealFolder} onClick={() => void revealInFinder(client, sentView ? joinPath(list.root, SENT_DIR) : list.dir)} />}
           </div>
         </div>

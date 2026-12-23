@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useActions } from '../lib/actions.js';
+import { openSideBySide } from './split/split-actions.js';
 import type { AppState } from '@beluga/core/store.js';
 import { triageFacts } from '@beluga/core/triage/facts.js';
 import { categoryOf, settleRefusal, triageKey } from '@beluga/core/triage/model.js';
@@ -9,7 +11,7 @@ import { openSheet } from '../lib/sheets.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
 import { type BulkActionId, type ClickHow, type PickedKinds, type PickedTriage, bulkMessage, bulkTriage, chatBulkActions, chatCount, chatJoins, chatSelectionStore, joinValue, pickedWords, retainVisibleChats, visibleChatIds } from './chat-selection.js';
 import { laterTimes } from './row-triage-actions.js';
-import { toolbarActions } from './toolbar-actions.js';
+import { rowActions } from './toolbar-actions.js';
 import s from './Sidebar.module.css';
 
 interface SidebarSelection {
@@ -43,13 +45,13 @@ const kindsOf = (list: readonly Workspace[]): PickedKinds => ({ chats: list.filt
 
 /** Whether the row's own menu has this action, and it is on. */
 function offers(state: AppState, ws: Workspace, action: BulkActionId): boolean {
-  const menu = toolbarActions(state, ws);
-  return [...(menu.primary ? [menu.primary] : []), ...menu.icons, ...menu.more.flat()].some((item) => item.action === action && !item.disabled);
+  return rowActions(state, ws).some((item) => item.action === action && !item.disabled);
 }
 
 /** One selection for chats and worktrees, in any section of the sidebar. It stays in this window. */
 export function SidebarChatSelection({ children }: { children: ReactNode }) {
   const { client } = useBeluga();
+  const actions = useActions();
   const root = useRef<HTMLDivElement>(null);
   const [store] = useState(chatSelectionStore);
   const { selection, busy } = useSyncExternalStore(store.subscribe, store.get);
@@ -174,8 +176,14 @@ export function SidebarChatSelection({ children }: { children: ReactNode }) {
         run: (told) => void run(action, (ws) => remove(action.id, ws, told), picked.filter((ws) => batchCalls(client.store.getState(), picked.map((c) => c.id)).includes(ws.id))),
       }),
     }));
-    return [...regenerate, ...triageItems, ...bulk];
-  }, [client, store, visible]);
+    // Chats side by side (BLG-1498): the picked ones, each in a pane, live (as many as fit).
+    const together: ActionItem[] = count >= 2 ? [{ label: `Open ${pickedWords(kinds, true)} Side by Side`, icon: 'splitView', disabled: busy, onSelect: () => {
+      openSideBySide(client, actions, picked.map((ws) => ({ kind: 'workspace', id: ws.id, tab: 'chat' })));
+      store.clear();
+    } }] : [];
+    const rest = [...regenerate, ...triageItems, ...bulk];
+    return together.length && rest.length ? [...together, { ...rest[0]!, separate: true }, ...rest.slice(1)] : [...together, ...rest];
+  }, [client, store, visible, actions]);
 
   const click = useCallback((id: string, how: ClickHow): boolean => {
     const order = visible();

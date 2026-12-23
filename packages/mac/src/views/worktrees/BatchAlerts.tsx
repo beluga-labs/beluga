@@ -59,7 +59,7 @@ export function BatchAlert({ batch, rows, rebuildable, onConfirm, onCancel }: { 
             <p>You can’t undo this. To keep the work, archive {n === 1 ? 'it' : 'them'} instead.</p>
           </>
         }
-        confirm={{ label: family.loses ? 'Delete Anyway' : `Delete ${plural(n, 'Worktree')}`, destructive: true, disabled: !family.checked, onClick: () => onConfirm(family.told) }}
+        confirm={{ label: family.loses ? 'Delete Anyway' : `Delete ${plural(n, 'Worktree')}`, destructive: true, disabled: !family.checked, onClick: () => (family.answer(), onConfirm(family.told)) }}
         onCancel={onCancel}
       >
         {family.box}
@@ -85,7 +85,7 @@ export function BatchAlert({ batch, rows, rebuildable, onConfirm, onCancel }: { 
             <p>You can’t undo this.</p>
           </>
         }
-        confirm={{ label: family.loses ? 'Delete Anyway' : `Delete ${plural(n, 'Worktree')}`, destructive: true, disabled: !family.checked, onClick: () => onConfirm(family.told) }}
+        confirm={{ label: family.loses ? 'Delete Anyway' : `Delete ${plural(n, 'Worktree')}`, destructive: true, disabled: !family.checked, onClick: () => (family.answer(), onConfirm(family.told)) }}
         onCancel={onCancel}
       >
         {family.box}
@@ -99,12 +99,22 @@ export function BatchAlert({ batch, rows, rebuildable, onConfirm, onCancel }: { 
       title={`Archive ${plural(n, 'worktree')}?`}
       message={
         <>
-          <p>Everything of yours in them is kept: uncommitted work, new files and ignored files like .env. Their build files are removed ({freed}), and the folders go.</p>
-          <p>Their branches and conversations stay. Restore any of them from Archived on this page, as it was.</p>
+          {rows.every((r) => r.ws.plasticTask) ? (
+            // Plastic tasks (B22-8): pending files are checked in first, and an empty branch goes (Restore makes it again).
+            <>
+              <p>Everything of yours in them is kept: pending files are checked in on their branches first, and ignored files like .env stay here. The folders go.</p>
+              <p>Their conversations stay, and so do their branches with something on them; an empty branch is removed. Restore any of them from Archived on this page.</p>
+            </>
+          ) : (
+            <>
+              <p>Everything of yours in them is kept: uncommitted work, new files and ignored files like .env. Their build files are removed ({freed}), and the folders go.</p>
+              <p>Their branches and conversations stay. Restore any of them from Archived on this page, as it was.</p>
+            </>
+          )}
           {outside ? <p>{outside === 1 ? 'One was' : `${outside} were`} made outside Beluga: the app that made {outside === 1 ? 'it' : 'them'} may still have {outside === 1 ? 'it' : 'them'} open.</p> : null}
         </>
       }
-      confirm={{ label: `Archive ${plural(n, 'Worktree')}`, onClick: () => onConfirm([]) }}
+      confirm={{ label: `Archive ${plural(n, 'Worktree')}`, onClick: () => (family.answer(), onConfirm([])) }}
       onCancel={onCancel}
     >
       {family.box}

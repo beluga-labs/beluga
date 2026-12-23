@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ThreadRecord } from '../../shared/threads.js';
+import type { ThreadRecord, ThreadWork } from '../../shared/threads.js';
 import { TERMINAL_DRIVING } from '../agent-host.js';
 import type { Action } from '../store.js';
 import { type ThreadNode, type ThreadResult, isReportable, threadBatchLine, threadBatchPrompt } from './model.js';
@@ -27,6 +27,8 @@ export interface ThreadDeliveryDeps {
   /** A wake of a parent that is a thread itself: its answer is owed up the chain, as any agent-started turn. */
   readonly owe: (parent: string, requestId: string) => void;
   readonly wake: (parent: string, prompt: string, line: string, requestId: string) => void;
+  /** Bring a worktree thread's work back to its parent (BLG-1614), and say where it went. Run before the wake, one thread at a time. */
+  readonly carry?: (node: ThreadNode) => Promise<ThreadWork | undefined>;
   readonly wakeMs?: number;
 }
 
@@ -52,13 +54,18 @@ export class ThreadDelivery {
     this.timers.set(parent, timer);
   }
 
-  /** A held parent's turn ended or its terminal closed, or the workspaces changed (a restore). */
+  /**
+   * A parent's turn ended or its terminal closed, or the workspaces changed (a refresh, a restore):
+   * each parent with results still on its children's records gets them. Not only the held ones: a
+   * wake can miss a result (a refresh listed an old copy of the child as its turn ended), and the
+   * record on disk still has it. Without this nothing woke the parent again.
+   */
   onAction(action: Action): void {
-    if (action.type === 'agent_event' && isFinalEvent(action.event)) this.wakeEnded(action.requestId, action.text);
-    if (!this.held.size) return;
-    if (action.type === 'agent_term' && !action.state && this.held.has(`ws:${action.id}`)) this.flush(`ws:${action.id}`);
-    if (action.type === 'projects') for (const parent of [...this.held]) this.flush(parent);
-    if (action.type === 'agent_event' && action.owner === this.deps.selfId() && action.channel && this.held.has(action.channel) && isFinalEvent(action.event)) this.flush(action.channel);
+    const final = action.type === 'agent_event' && isFinalEvent(action.event);
+    if (final) this.wakeEnded(action.requestId, action.text);
+    if (action.type === 'agent_term' && !action.state) this.retry(`ws:${action.id}`);
+    if (action.type === 'projects') for (const parent of this.waitingParents()) this.retry(parent);
+    if (final && action.owner === this.deps.selfId() && action.channel) this.retry(action.channel);
   }
 
   /** Every parent with a result still on its way (after a restart). */
@@ -75,6 +82,15 @@ export class ThreadDelivery {
     this.carrying.clear();
   }
 
+  /** Held parents, and parents with a result still on a child's record. */
+  private waitingParents(): Set<string> {
+    return new Set([...this.held, ...this.deps.nodes().filter((n) => isReportable(n.thread)).map((n) => n.thread.parent)]);
+  }
+
+  private retry(parent: string): void {
+    if (this.held.has(parent) || this.deps.nodes().some((n) => n.thread.parent === parent && isReportable(n.thread))) this.flush(parent);
+  }
+
   private flush(parent: string): void {
     if (this.stopped) return;
     const place = this.deps.place(parent);
@@ -87,8 +103,23 @@ export class ThreadDelivery {
     for (const n of due) this.deps.setThread(n.id, { ...n.thread, outcome: { ...n.thread.outcome!, delivered: true } });
     const requestId = randomUUID();
     this.carrying.set(requestId, { parent, ids: due.map((n) => n.id) });
-    this.deps.owe(parent, requestId);
-    this.deps.wake(parent, threadBatchPrompt(results), threadBatchLine(results), requestId);
+    const send = (all: readonly ThreadResult[]): void => {
+      if (this.stopped) return;
+      this.deps.owe(parent, requestId);
+      this.deps.wake(parent, threadBatchPrompt(all), threadBatchLine(all), requestId);
+    };
+    if (!this.deps.carry) return send(results);
+    void this.carryAll(due, results).then(send);
+  }
+
+  /** Each thread's work goes back in turn (merges into one folder never overlap). A carry that fails says nothing: the result still goes. */
+  private async carryAll(due: readonly ThreadNode[], results: readonly ThreadResult[]): Promise<ThreadResult[]> {
+    const out: ThreadResult[] = [];
+    for (const [i, n] of due.entries()) {
+      const work = await this.deps.carry!(n).catch(() => undefined);
+      out.push(work ? { ...results[i]!, work } : results[i]!);
+    }
+    return out;
   }
 
   /** A terminal opened while the wake waited in the queue, so no run read the results: they wait again. */

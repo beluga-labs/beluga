@@ -1,4 +1,9 @@
 import { namingFor } from '../../shared/naming.js';
+import { milestoneAway } from '../../machines/milestone-places.js';
+import { taskPlaces } from '../../machines/task-places.js';
+import { memberPolicyOf } from '../../factory/host.js';
+import { turnByOf } from '../../factory/turns.js';
+import { worktreeOf } from './model.js';
 import { reportBackOf } from '../chat-work/launch.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -9,6 +14,7 @@ import type { Store } from '../store.js';
 import type { DraftContext } from '../../agent/task-drafter.js';
 import { buildPrPrompt, findPr } from '../../workspaces/pr.js';
 import { ghHosts } from '../../workspaces/github.js';
+import { branchOnRemote, onRemote } from '../../workspaces/git.js';
 import { GitHubIssues } from '../issues/issues.js';
 import { ghIssueSource, runGhCli } from '../issues/gh.js';
 import { demoIssueSource, demoRepo } from '../issues/demo.js';
@@ -78,6 +84,8 @@ export function launchBoard(host: BoardHost): () => void {
     askClaude: (prompt, channel, shown) => session.askOwnClaude(prompt, channel, false, shown ?? true),
     // A started task's run ended or asks (BLG-1258): Beluga's notice, never a message from you.
     notifyStarter: (prompt, channel, mark) => void session.noticeToOwnClaude(prompt, channel, mark),
+    // A blocked task's last blocker is Done (B2-154): its idle chat gets a turn, the way a message you send does.
+    wake: (prompt, channel, notice) => void session.noticeToOwnClaude(prompt, channel, notice),
     ...(session.draftsTasks ? { draftTask: (text: string, ctx: DraftContext) => session.draftTask(text, ctx) } : {}),
     ...(session.describesProjects ? { describeProject: (dir: string, project: string) => session.describeProject(dir, project) } : {}),
     toast: (text: string) => session.toast(text, 'info'),
@@ -85,6 +93,16 @@ export function launchBoard(host: BoardHost): () => void {
     startedFrom: (worktree, from) => reportBackOf(session)?.started(worktree, from),
     // A task started in Advanced Planning: its worktree is a draft plan's home.
     planHere: (channel) => void needPlans(session).here(channel),
+    // A task started on, or moved to, one of your computers or a factory (BLG-1666).
+    ...(host.demo ? {} : { places: taskPlaces(session) }),
+    // On a factory, the member whose message started the turn moves only what the app's Move To lets them.
+    refusesMove: (channel, issue) => {
+      const policy = memberPolicyOf(session);
+      const by = policy && turnByOf(session, channel);
+      if (!policy || by === '') return undefined;
+      if (by === undefined) return 'Only a member’s own message moves a task here: say so, and leave it where it is.';
+      return policy.refuses(by, 'board.moveTo', [worktreeOf(issue) ?? issue.id, 'here']);
+    },
     // Tasks whose worktree went before their pull request merged still go Done (the demo has no GitHub).
     ...(host.demo
       ? {}
@@ -93,6 +111,10 @@ export function launchBoard(host: BoardHost): () => void {
             const pr = await findPr(dir, branch);
             return pr && { number: pr.number, url: pr.url, state: pr.state, title: pr.title, draft: pr.draft, checks: pr.checks, ...(pr.review ? { review: pr.review } : {}) };
           },
+          // A merge kept on this Mac goes Done once its remote has it (BLG-1391).
+          onOrigin: (root: string, tip: string, upstream: string) => onRemote(root, tip, upstream),
+          // A branch merged into main outside Beluga and pushed, its worktree gone (BLG-1428).
+          branchOnOrigin: (root: string, branch: string, upstream: string) => branchOnRemote(root, branch, upstream),
         }),
   });
   attachBoard(session, work);
@@ -197,6 +219,13 @@ export function launchBoard(host: BoardHost): () => void {
     forYou: () => decisions?.sync(true),
     // The plan's conversation runs on the agent picked for its work, switched as its own picker switches it.
     followAgent: (channel, agent) => void session.workbench?.setAgent(channel, agent, 'quiet'),
+    // A milestone built on another computer or a factory (BLG-1559): over your links, its work brought home after.
+    ...(host.demo ? {} : { away: milestoneAway(session) }),
+    // Clear Requests (BLG-75): approvals declined (one nothing waits on any more just goes), questions taken off unanswered.
+    declineApproval: (id) => {
+      if (!session.answerApproval('no', id)) store.dispatch({ type: 'approval_remove', id });
+    },
+    dismissQuestion: (qid) => (session.questions.posing(qid) ? session.questions.withdraw(qid) : session.questions.answer(qid, { kind: 'skip' })),
   });
   attachPlans(session, planWork);
   // A plan task that's yours: a decision card in the plan's conversation, never a worktree.
@@ -226,6 +255,8 @@ export function launchBoard(host: BoardHost): () => void {
     store,
     dir: host.demo ? null : dir,
     repoOf: async (id) => (host.demo ? (projectOf(id) ? demoRepo(projectOf(id)!.name) : undefined) : session.workspaces?.mainSync.githubRepo(id)),
+    // Friends on the same Plastic repository too.
+    plasticOf: async (id) => (host.demo ? undefined : session.workspaces?.manager.plasticTeamRepo(id)),
     notify: (e) => session.notifier.notify(e),
     toast: (text, level) => session.toast(text, level),
     parts: (team) => {

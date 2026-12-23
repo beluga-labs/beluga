@@ -5,9 +5,10 @@ import { type AgentMark, agentMark } from '../../../../src/shared/agent-marks.js
 import { span } from '../../../../src/shared/clock.js';
 import { resetWords } from '../../../../src/shared/run-failure.js';
 import { agentName } from '../../../../src/shared/agent-label.js';
-import { THREAD_WORDS, type ThreadState, isThreadWorking } from '../../../../src/shared/threads.js';
+import { type AwayThread, THREAD_WORDS, type ThreadState, isThreadWorking } from '../../../../src/shared/threads.js';
 import { type ThreadFamilyParent, mixedHarnesses, threadParent, threadRank, threadStateOf, threadStateWithin } from '../../../../src/ui/thread-tree.js';
 import { activityOf } from '../../../../src/ui/workspace-models.js';
+import { issueForWorkspace } from '../../../../src/core/board/model.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
 import { type SubAgent, agentTitle } from '../claude-code/subagents-model.js';
 
@@ -21,11 +22,14 @@ export { type ThreadFamilyParent, mixedHarnesses, threadStateOf } from '../../..
 
 const WS = 'ws:';
 
-export type ThreadFamilySource = Pick<AppState, 'prefs' | 'self' | 'projects' | 'log' | 'approvals' | 'questions' | 'plans' | 'board' | 'assistant'>;
+export type ThreadFamilySource = Pick<AppState, 'prefs' | 'self' | 'projects' | 'log' | 'approvals' | 'questions' | 'plans' | 'board' | 'assistant'> & Partial<Pick<AppState, 'awayThreads'>>;
 
-/** One line of the Threads panel: a child thread, or a native sub-agent (it has no Stop). */
+/**
+ * One line of the Threads panel: a child thread, or a native sub-agent (it has no Stop). A worktree
+ * the chat started (task_start) is only in the strip above the chat's box, never in the panel.
+ */
 export interface ThreadFamilyRow {
-  readonly kind: 'thread' | 'agent';
+  readonly kind: 'thread' | 'agent' | 'worktree';
   readonly id: string;
   readonly title: string;
   readonly state: ThreadState;
@@ -39,6 +43,8 @@ export interface ThreadFamilyRow {
   readonly endedAt?: number;
   /** Waiting on your usage limit: when Beluga's auto-continue sends it on. */
   readonly resumesAt?: number;
+  /** A thread on another place (BLG-1683): where, and its chat there (the row opens it there). */
+  readonly away?: { readonly place: string; readonly placeName: string; readonly worktree: string };
 }
 
 /** A chat's one line for a thread it started. */
@@ -66,8 +72,9 @@ export function threadFamilyView(state: ThreadFamilySource, ws: Workspace, agent
   const live = state.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived);
   const channel = `${WS}${ws.id}`;
   const children = live.filter((w) => w.thread?.parent === channel);
-  if (!ws.thread && !children.length && !agents.length) return undefined;
-  const rows = orderRows([...children.map((w) => threadFamilyRow(state, w)), ...agents.map((sub) => agentFamilyRow(state, ws, sub))]);
+  const away = (state.awayThreads ?? []).filter((t) => t.parent === channel);
+  if (!ws.thread && !children.length && !agents.length && !away.length) return undefined;
+  const rows = orderRows([...children.map((w) => threadFamilyRow(state, w)), ...away.map((t) => awayFamilyRow(state, t)), ...agents.map((sub) => agentFamilyRow(state, ws, sub))]);
   const nodes = live.flatMap((w): ThreadNode[] => (w.thread ? [{ id: w.id, channel: `${WS}${w.id}`, thread: w.thread }] : []));
   const byId = new Map(live.map((w) => [w.id, w]));
   const parent = ws.thread ? threadParent(state, ws, byId) : undefined;
@@ -75,7 +82,7 @@ export function threadFamilyView(state: ThreadFamilySource, ws: Workspace, agent
     ...(parent ? { parent } : {}),
     rows,
     running: rows.filter((r) => isThreadWorking(r.state)).length,
-    stoppable: stopOrder(nodes, channel).map((n) => n.id).filter((id) => isThreadWorking(threadStateOf(state, byId.get(id)!) ?? 'done')),
+    stoppable: [...stopOrder(nodes, channel).map((n) => n.id).filter((id) => isThreadWorking(threadStateOf(state, byId.get(id)!) ?? 'done')), ...away.filter((t) => t.state === 'running' && !t.stopped).map((t) => t.id)],
   };
 }
 
@@ -119,25 +126,74 @@ export function threadStarts(state: Pick<ThreadFamilySource, 'prefs' | 'self' | 
     .sort((a, b) => a.ts - b.ts);
 }
 
-/**
- * The threads a chat still waits on while its own agent is idle: its child threads that are not
- * settled, in the Threads panel's order. Empty while the chat's agent works (its Working line says
- * enough), when threads are off, or when the chat is archived.
- */
-export function threadsAwaited(state: ThreadFamilySource, wsId: string): ThreadFamilyRow[] {
-  if (!state.prefs.agentThreads) return [];
-  const channel = `${WS}${wsId}`;
-  if (activityOf(state.log, channel).running) return [];
-  const live = state.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived);
-  if (!live.some((w) => w.id === wsId)) return [];
-  const rows = live.filter((w) => w.thread?.parent === channel).map((w) => threadFamilyRow(state, w));
-  return orderRows(rows.filter((r) => isThreadWorking(r.state)));
+/** What a chat started, for the strip above its box, and whether its own agent works now. */
+export interface StartedHere {
+  readonly rows: readonly ThreadFamilyRow[];
+  /** The chat's own agent works: it isn't waiting on them. */
+  readonly busy: boolean;
 }
 
-/** The strip's words: "Waiting on 2 threads", and "1 needs you" when one asks. */
-export function awaitedWords(rows: readonly ThreadFamilyRow[]): { lead: string; needs: number } {
-  const n = rows.length;
-  return { lead: `Waiting on ${n === 1 ? 'a thread' : `${n} threads`}`, needs: rows.filter((r) => r.state === 'needs_you').length };
+/**
+ * What a chat (any channel: a worktree, a chat in Chats, the room, a Your Mac chat) started: all its
+ * child threads until they are archived, settled or not and wherever they run, so there is always a
+ * way to them from the chat, also while its own agent works. With them, the worktrees it started with
+ * task_start whose run works or waits for you (their end wakes its agent). A worktree that only posts
+ * a note back here (askedFrom: start_worktree, work asked in a chat) never shows: the agent ended its
+ * turn without listening. Needs you first, then working by start, then finished with the newest first.
+ */
+export function startedHere(state: ThreadFamilySource, channel: string): StartedHere {
+  const busy = activityOf(state.log, channel).running;
+  const live = state.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived);
+  if (channel.startsWith(WS) && !live.some((w) => `${WS}${w.id}` === channel)) return { rows: [], busy };
+  const threads = state.prefs.agentThreads
+    ? [...live.filter((w) => w.thread?.parent === channel).map((w) => threadFamilyRow(state, w)), ...(state.awayThreads ?? []).filter((t) => t.parent === channel).map((t) => awayFamilyRow(state, t))]
+    : [];
+  const started = live.filter((w) => !w.thread && `${WS}${w.id}` !== channel && w.startedInChat === channel);
+  const worktrees = started.flatMap((w) => {
+    const row = startedWorktreeRow(state, w);
+    return row ? [row] : [];
+  });
+  const rows = orderRows([...threads, ...worktrees]);
+  const finished = rows.filter((r) => !isThreadWorking(r.state)).sort((a, b) => (b.endedAt ?? b.since) - (a.endedAt ?? a.since));
+  return { rows: [...rows.filter((r) => isThreadWorking(r.state)), ...finished], busy };
+}
+
+/** A worktree a chat started, while its run works or waits for you. Undefined: it is idle. */
+export function startedWorktreeRow(state: ThreadFamilySource, w: Workspace): ThreadFamilyRow | undefined {
+  const channel = `${WS}${w.id}`;
+  const activity = activityOf(state.log, channel);
+  const asks = activity.awaiting || state.approvals.some((a) => a.channel === channel) || state.questions.some((q) => q.channel === channel);
+  if (!activity.running && !asks) return undefined;
+  const harness = w.agent ?? defaultAgentOf(state.self);
+  const model = w.model ?? harness.model;
+  const key = issueForWorkspace(state.board, w.id)?.key;
+  return {
+    kind: 'worktree',
+    id: w.id,
+    title: key ?? w.name,
+    state: asks ? 'needs_you' : 'running',
+    mark: agentMark(harness),
+    runtime: harness.runtime,
+    agent: agentName(harness),
+    ...(model ? { model } : {}),
+    since: activity.startedAt ?? 0,
+  };
+}
+
+/**
+ * The strip's words: "Waiting on 2 threads" while the chat's agent is idle, "2 threads working" while
+ * it works too, "3 threads" once all are settled; and how many need you.
+ */
+export function startedWords({ rows, busy }: StartedHere): { lead: string; needs: number; working: boolean } {
+  const open = rows.filter((r) => isThreadWorking(r.state));
+  const working = open.length > 0;
+  const said = working ? open : rows;
+  const threads = said.filter((r) => r.kind !== 'worktree').length;
+  const worktrees = said.length - threads;
+  const waiting = working && !busy;
+  const count = (n: number, one: string): string => (n === 1 ? `${waiting ? 'a' : '1'} ${one}` : `${n} ${one}s`);
+  const parts = [threads ? count(threads, 'thread') : '', worktrees ? count(worktrees, 'worktree') : ''].filter(Boolean).join(' and ');
+  return { lead: waiting ? `Waiting on ${parts}` : working ? `${parts} working` : parts, needs: rows.filter((r) => r.state === 'needs_you').length, working };
 }
 
 /** Needs you, then working, then finished: each in creation order, so a settled row stays where it is among its batch. */
@@ -184,6 +240,24 @@ export function threadFamilyRow(state: ThreadFamilySource, w: Workspace): Thread
     since: isThreadWorking(stateNow) ? (activityOf(state.log, `${WS}${w.id}`).startedAt ?? thread.startedAt) : thread.startedAt,
     ...(endedAt !== undefined ? { endedAt } : {}),
     ...(stateNow === 'waiting_limit' && thread.limit ? { resumesAt: thread.limit.at } : {}),
+  };
+}
+
+/** A thread on another place (BLG-1683): its record here, its place in the title's line. */
+export function awayFamilyRow(state: Pick<ThreadFamilySource, 'self'>, t: AwayThread): ThreadFamilyRow {
+  const harness = defaultAgentOf(state.self);
+  return {
+    kind: 'thread',
+    id: t.id,
+    title: `${t.title} · ${t.placeName}`,
+    state: t.state,
+    mark: agentMark(harness),
+    runtime: harness.runtime,
+    agent: t.agent ?? agentName(harness),
+    ...(t.model ? { model: t.model } : {}),
+    since: t.startedAt,
+    ...(t.state !== 'running' && t.outcome ? { endedAt: t.outcome.at } : {}),
+    away: { place: t.place, placeName: t.placeName, worktree: t.worktree },
   };
 }
 

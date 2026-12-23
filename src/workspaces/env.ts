@@ -1,7 +1,10 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { gitEnv, inGit } from './git.js';
+import { type CmRunner, within } from './plastic.js';
 
 /**
  * Files and folders that hold local secrets/config and aren't in git, copied into new worktrees:
@@ -21,10 +24,14 @@ const LS_OPTS = { encoding: 'utf8', timeout: 15_000, maxBuffer: 32 * 1024 * 1024
 const lsArgs = (args: readonly string[]): string[] => ['ls-files', '--others', '-z', ...args];
 const listedFiles = (out: string): string[] => out.split('\0').filter((f) => f && !f.endsWith('/'));
 
+/** A folder git knows (a checkout or a worktree). A Plastic folder isn't one: git is never started for it, so a computer without git runs no failing process (B2-98). */
+const isCheckout = inGit;
+
 /** Untracked files git lists in a checkout (none when it isn't one, or git can't say), without holding up the daemon. */
 function untrackedAsync(root: string, args: readonly string[]): Promise<string[]> {
+  if (!isCheckout(root)) return Promise.resolve([]);
   return new Promise((resolve) => {
-    const child = execFile('git', lsArgs(args), { ...LS_OPTS, cwd: root }, (err, out) => resolve(err ? [] : listedFiles(out)));
+    const child = execFile('git', lsArgs(args), { windowsHide: true, ...LS_OPTS, cwd: root, env: { ...process.env, ...gitEnv(root) } }, (err, out) => resolve(err ? [] : listedFiles(out)));
     child.stdin?.end();
   });
 }
@@ -39,12 +46,8 @@ function withListed(found: Set<string>, listed: readonly string[], included: rea
 
 const exists = (file: string): Promise<boolean> => stat(file).then(() => true, () => false);
 
-/**
- * Relative paths of env files (files inside .ssh/.aws folders, and what .worktreeinclude names) in a checkout,
- * without holding up the daemon (BLG-406, BLG-1322): git's lists are made while the folders are walked. Deeper
- * than the walk goes (apps/web/config/local/.env), git lists the ignored files and the untracked ones it doesn't ignore.
- */
-async function readEnvFiles(root: string): Promise<string[]> {
+/** Env files by name down to MAX_DEPTH, and what's inside the ENV_DIRS folders, without holding up the daemon. */
+async function walkEnvFiles(root: string): Promise<Set<string>> {
   const found = new Set<string>();
   const walk = async (dir: string, rel: string, depth: number): Promise<void> => {
     let entries;
@@ -62,8 +65,18 @@ async function readEnvFiles(root: string): Promise<string[]> {
       } else if (e.isDirectory() && depth < MAX_DEPTH && !SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) await walk(path.join(dir, e.name), relPath, depth + 1);
     }
   };
-  const [, ignored, others, included] = await Promise.all([
-    walk(root, '', 0),
+  await walk(root, '', 0);
+  return found;
+}
+
+/**
+ * Relative paths of env files (files inside .ssh/.aws folders, and what .worktreeinclude names) in a checkout,
+ * without holding up the daemon (BLG-406, BLG-1322): git's lists are made while the folders are walked. Deeper
+ * than the walk goes (apps/web/config/local/.env), git lists the ignored files and the untracked ones it doesn't ignore.
+ */
+async function readEnvFiles(root: string): Promise<string[]> {
+  const [found, ignored, others, included] = await Promise.all([
+    walkEnvFiles(root),
     untrackedAsync(root, ['--ignored', '--exclude-standard', '--directory']),
     untrackedAsync(root, ['--exclude-standard']),
     exists(path.join(root, INCLUDE_FILE)).then((has) => (has ? untrackedAsync(root, ['--ignored', `--exclude-from=${INCLUDE_FILE}`]) : [])),
@@ -102,10 +115,103 @@ function startScan(root: string): Promise<string[]> {
   return scan.running;
 }
 
-/** Copy env files from the main folder into a new worktree (only ones the worktree doesn't have). */
-export async function copyEnvFiles(from: string, to: string): Promise<string[]> {
+/** A Plastic folder's env files: the ones a new task gets, and the ones it doesn't because Plastic would check them in. */
+export interface PlasticEnv {
+  readonly files: string[];
+  readonly notIgnored: string[];
+}
+
+/** What a new Plastic task's chat says about the env files it wasn't given. */
+export const envNotCopiedWords = (files: readonly string[]): string =>
+  files.length === 1
+    ? `${files[0]} isn’t in Plastic’s ignore list, so it wasn’t copied: the task would check it in. Add it to ignore.conf and new tasks get it.`
+    : `${files.join(', ')} aren’t in Plastic’s ignore list, so they weren’t copied: the task would check them in. Add them to ignore.conf and new tasks get them.`;
+
+/** How long cm may take to list what a big workspace ignores. */
+const IGNORED_MS = 60_000;
+
+/**
+ * `.worktreeinclude` lines as tests of a path from the root.
+ * shortcut: `*`, `**`, `?` and a `/` at either end only (no `!` lines, no `[a-z]`); use a gitignore matcher when someone needs those.
+ */
+function includeRules(text: string): { readonly literal: string[]; readonly tests: RegExp[] } {
+  const literal: string[] = [];
+  const tests: RegExp[] = [];
+  for (const line of text.split(/\r?\n/).map((l) => l.trim())) {
+    if (!line || line.startsWith('#') || line.startsWith('!')) continue;
+    const bare = line.replace(/\/+$/, '');
+    const rule = bare.replace(/^\/+/, '');
+    if (!rule) continue;
+    if (!/[*?]/.test(rule)) literal.push(rule);
+    const body = rule.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/|\*\*|\*|\?/g, (m) => (m === '**/' ? '(?:.*/)?' : m === '**' ? '.*' : m === '*' ? '[^/]*' : '[^/]'));
+    // With a / in it, from the root; a bare name, at any depth.
+    tests.push(new RegExp(`${bare.includes('/') ? '^' : '(?:^|/)'}${body}$`));
+  }
+  return { literal, tests };
+}
+
+/** cm's ignored list per main folder, kept a moment: a new task's copy and the env check after it walk the folder once. */
+const ignoredLists = new Map<string, { readonly at: number; readonly out: Promise<string> }>();
+const IGNORED_KEPT_MS = 30_000;
+
+function ignoredList(root: string, cm: CmRunner): Promise<string> {
+  const kept = ignoredLists.get(root);
+  if (kept && Date.now() - kept.at < IGNORED_KEPT_MS) return kept.out;
+  const out = cm(root, ['status', '--ignored', '--cutignored', '--machinereadable'], undefined, { timeoutMs: IGNORED_MS });
+  ignoredLists.set(root, { at: Date.now(), out });
+  out.catch(() => ignoredLists.delete(root));
+  return out;
+}
+
+/**
+ * The env files a Plastic project's new task gets, with no git: the names the env rules and
+ * `.worktreeinclude` give, kept only when Plastic itself ignores them (`cm status --ignored
+ * --cutignored`: an ignored folder is one line, so Unity's Library never floods it).
+ * One Plastic doesn't ignore would be checked in with the task's work (`cm checkin --all
+ * --private`), so it stays in `notIgnored` and is never copied. cm is asked only when there is a
+ * name to check.
+ * shortcut: env files deeper than MAX_DEPTH are found only when `.worktreeinclude` names them; list cm's ignored files by name if a project needs more.
+ */
+export async function plasticEnvFiles(root: string, cm: CmRunner): Promise<PlasticEnv> {
+  const [found, include] = await Promise.all([walkEnvFiles(root), readFile(path.join(root, INCLUDE_FILE), 'utf8').catch(() => '')]);
+  const rules = includeRules(include);
+  if (!found.size && !rules.tests.length) return { files: [], notIgnored: [] };
+  const out = await ignoredList(root, cm);
+  const ignored: string[] = [];
+  const inside = within(root);
+  for (const m of out.matchAll(/^IG (.+?) (?:True|False)(?: \S+)?\r?$/gm)) {
+    const rel = inside(m[1]!);
+    if (rel) ignored.push(rel.split(path.sep).join('/'));
+  }
+  const isIgnored = (rel: string): boolean => ignored.some((i) => rel === i || rel.startsWith(`${i}/`));
+  // What .worktreeinclude names: an ignored file or folder that matches, or a path inside an ignored folder said in full.
+  for (const rel of ignored) if (rules.tests.some((t) => t.test(rel))) found.add(rel);
+  for (const rel of rules.literal) if (isIgnored(rel) && existsSync(path.join(root, rel))) found.add(rel);
+  const all = [...found].sort();
+  return { files: all.filter(isIgnored), notIgnored: all.filter((rel) => !isIgnored(rel)) };
+}
+
+/**
+ * Whether two folders of one Plastic repository ignore the same files: their root `ignore.conf` says
+ * the same (the user's own list is one for both). The file is versioned, so a task on an older
+ * changeset, or a main folder with an edit not checked in, can differ: a file one ignores is then a
+ * private file in the other, which the agent's `cm checkin --all --private` would check in (B2-81).
+ */
+export function sameIgnoreList(a: string, b: string): boolean {
+  const read = (dir: string): string => {
+    try {
+      return readFileSync(path.join(dir, 'ignore.conf'), 'utf8').replace(/\r\n/g, '\n').trim();
+    } catch {
+      return '';
+    }
+  };
+  return read(a) === read(b);
+}
+
+/** Copy env files from the main folder into a new worktree (only ones the worktree doesn't have). `files`: the list, when git isn't what says. */
+export async function copyEnvFiles(from: string, to: string, files?: readonly string[]): Promise<string[]> {
   const copied: string[] = [];
-  for (const rel of await scanEnvFiles(from)) {
+  for (const rel of files ?? (await scanEnvFiles(from))) {
     const target = path.join(to, rel);
     if (await exists(target)) continue;
     await mkdir(path.dirname(target), { recursive: true });
@@ -119,9 +225,33 @@ const hashAsync = async (file: string): Promise<string> => createHash('sha256').
 
 /** Fingerprint of every env file in a folder, taken when the worktree is created. */
 export async function envSnapshot(dir: string): Promise<Record<string, string>> {
-  const files = await scanEnvFiles(dir);
-  const out: Record<string, string> = {};
-  for (const rel of files) out[rel] = await hashAsync(path.join(dir, rel));
+  return envStart(dir, await scanEnvFiles(dir));
+}
+
+/** A snapshot entry for one key of a KEY=VALUE file: `<file>\0<KEY>` (no file name or key holds a NUL). */
+export const KEY_SEP = '\0';
+const keyEntry = (rel: string, key: string): string => `${rel}${KEY_SEP}${key}`;
+/** A key's value by its hash only: the record never holds a value (B22-42). */
+const keyHash = (key: string, value: string): string => createHash('sha256').update(`${key}=${value}`).digest('hex');
+
+/**
+ * What a worktree's env files hold as it starts (or is in step again), by hashes only: each file's,
+ * and for KEY=VALUE files each key's (`<file>\0<KEY>`), so a key is offered back to the main folder
+ * only when this worktree added, changed or removed it (B22-42). `onto`: a snapshot whose entries for
+ * these files are replaced (a file gone now has none).
+ */
+export async function envStart(dir: string, files: readonly string[], onto: Readonly<Record<string, string>> = {}): Promise<Record<string, string>> {
+  const out = Object.fromEntries(Object.entries(onto).filter(([k]) => !files.includes(k.split(KEY_SEP)[0]!)));
+  for (const rel of files) {
+    let body: Buffer;
+    try {
+      body = await readFile(path.join(dir, rel));
+    } catch {
+      continue;
+    }
+    out[rel] = createHash('sha256').update(body).digest('hex');
+    if (ENV_FILE.test(path.basename(rel))) for (const [k, v] of parseDotenv(body.toString('utf8'))) out[keyEntry(rel, k)] = keyHash(k, v);
+  }
   return out;
 }
 
@@ -144,17 +274,24 @@ export function parseDotenv(text: string): Map<string, string> {
   return out;
 }
 
-/** A KEY=VALUE file's keys added, changed and removed against the main folder's (none: in step). */
-function keyChange(file: string, mine: Map<string, string>, theirs: Map<string, string>): EnvChange | undefined {
-  const added = [...mine.keys()].filter((k) => !theirs.has(k));
-  const changed = [...mine.keys()].filter((k) => theirs.has(k) && theirs.get(k) !== mine.get(k));
-  const removed = [...theirs.keys()].filter((k) => !mine.has(k));
+/**
+ * A KEY=VALUE file's keys this worktree added, changed or removed since it started (`start`: a key's
+ * value hash then), named by what the main folder has now (none: in step). A key the main folder has
+ * and the worktree never had, or the owner added there after the start, is never offered for removal;
+ * one the worktree never touched is never offered to copy over the owner's (B22-42). A file with no
+ * key hashes kept (none then, or a record from before them) offers its keys and never a removal.
+ */
+export function keyChange(file: string, mine: ReadonlyMap<string, string>, theirs: ReadonlyMap<string, string>, start: (key: string) => string | undefined): EnvChange | undefined {
+  const touched = [...mine].filter(([k, v]) => start(k) !== keyHash(k, v)).map(([k]) => k);
+  const added = touched.filter((k) => !theirs.has(k));
+  const changed = touched.filter((k) => theirs.has(k) && theirs.get(k) !== mine.get(k));
+  const removed = [...theirs.keys()].filter((k) => !mine.has(k) && start(k) !== undefined);
   return added.length || changed.length || removed.length ? { file, added, changed, removed, binary: false } : undefined;
 }
 
 /**
- * What changed in a worktree's env files compared with the main folder, without blocking the daemon
- * (BLG-406). `kept`: files you said stay in the worktree, by their hash then (left out until they
+ * What changed in a worktree's env files since it started, as the main folder would take it (keyChange),
+ * without blocking the daemon (BLG-406). `kept`: files you said stay in the worktree, by their hash then (left out until they
  * change again). `files`: the worktree's env files when they were just listed (else they're listed now).
  */
 export async function envChangesAsync(
@@ -177,7 +314,7 @@ export async function envChangesAsync(
     }
     const mine = parseDotenv(await readFile(file, 'utf8'));
     const theirs = there ? parseDotenv(await readFile(mainFile, 'utf8')) : new Map<string, string>();
-    const change = keyChange(rel, mine, theirs);
+    const change = keyChange(rel, mine, theirs, (k) => snapshot[keyEntry(rel, k)]);
     if (change) changes.push(change);
   }
   return changes;
@@ -192,6 +329,7 @@ export async function envChangesAsync(
 export async function followMainEnvAsync(worktree: string, main: string, snapshot: Readonly<Record<string, string>>, mainFiles: readonly string[]): Promise<{ updated: string[]; snapshot: Record<string, string> }> {
   const next = { ...snapshot };
   const updated: string[] = [];
+  const inStep: string[] = [];
   for (const rel of mainFiles) {
     const src = path.join(main, rel);
     const dst = path.join(worktree, rel);
@@ -204,17 +342,17 @@ export async function followMainEnvAsync(worktree: string, main: string, snapsho
     }
     const here = (await exists(dst)) ? await hashAsync(dst) : undefined;
     if (here === theirs) {
-      next[rel] = theirs;
+      if (next[rel] !== theirs) inStep.push(rel);
       continue;
     }
     const untouched = here === undefined ? !(rel in snapshot) : snapshot[rel] === here;
     if (!untouched) continue;
     await mkdir(path.dirname(dst), { recursive: true });
     await cp(src, dst, { preserveTimestamps: true });
-    next[rel] = theirs;
+    inStep.push(rel);
     updated.push(rel);
   }
-  return { updated, snapshot: next };
+  return { updated, snapshot: inStep.length ? await envStart(worktree, inStep, next) : next };
 }
 
 /** The hashes of these files in a folder now (missing ones left out). */

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
+import { rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { HTTPS_BROKEN } from '../shared/git-trouble.js';
 import { GitError, conflictedFiles, git, tryGit } from './git.js';
@@ -223,7 +225,8 @@ export async function dirtyFiles(dir: string): Promise<string[]> {
 
 export type UpdateOutcome =
   /** `carried`: uncommitted changes that were in the way, set aside and put back on top of the new commits. */
-  | { readonly kind: 'updated'; readonly branch: string; readonly upstream: string; readonly commits: number; readonly carried?: readonly string[] }
+  /** Plastic (B22-62): `merged`, pending files merged with the server's; `marked`, of those the ones left with conflict markers; `whole`, kept whole over its newer version; `message`, all of it in words. */
+  | { readonly kind: 'updated'; readonly branch: string; readonly upstream: string; readonly commits: number; readonly carried?: readonly string[]; readonly merged?: readonly string[]; readonly marked?: readonly string[]; readonly whole?: readonly string[]; readonly message?: string }
   | { readonly kind: 'up_to_date'; readonly branch: string; readonly upstream: string; readonly ahead: number }
   /**
    * Uncommitted changes the new commits touch: git won't fast-forward over them. `clash`: they
@@ -317,11 +320,21 @@ export interface Stashed {
   readonly message: string;
 }
 
-/** Stash everything uncommitted (untracked files too); undefined when there was nothing to stash. */
-export async function stashPush(dir: string, label: string): Promise<Stashed | undefined> {
+/** Stash everything uncommitted (untracked files too, unless `tracked` only), or only `paths`; undefined when there was nothing to stash. */
+export async function stashPush(dir: string, label: string, opts: { readonly tracked?: boolean; readonly paths?: readonly string[] } = {}): Promise<Stashed | undefined> {
   const message = `beluga: ${label} (${new Date().toISOString().slice(0, 16).replace('T', ' ')} ${randomUUID().slice(0, 6)})`;
   const before = (await tryGit(dir, ['rev-parse', '--verify', '--quiet', 'refs/stash']))?.trim();
-  await git(dir, ['stash', 'push', '--include-untracked', '-m', message]);
+  const untracked = opts.tracked ? [] : ['--include-untracked'];
+  if (opts.paths) {
+    // From a file: hundreds of paths never fit a Windows command line.
+    const list = path.join(os.tmpdir(), `beluga-stash-${process.pid}-${randomUUID().slice(0, 8)}`);
+    await writeFile(list, opts.paths.join('\0'));
+    try {
+      await git(dir, ['--literal-pathspecs', 'stash', 'push', ...untracked, '-m', message, `--pathspec-from-file=${list}`, '--pathspec-file-nul']);
+    } finally {
+      await rm(list, { force: true });
+    }
+  } else await git(dir, ['stash', 'push', ...untracked, '-m', message]);
   const after = (await tryGit(dir, ['rev-parse', '--verify', '--quiet', 'refs/stash']))?.trim();
   if (!after || after === before) return undefined;
   // Find ours by its message: another worktree may have stashed at the same moment.

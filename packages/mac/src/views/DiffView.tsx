@@ -18,7 +18,7 @@ import { ChangedFileView, canShowFile, fileLookLabel, onlyAsFile, useChangeLocat
 import { CommentButton, type DiffComments, useDiffComments, useWaitingHere } from './DiffComment.js';
 import s from './diff.module.css';
 import { revealLabel } from '../lib/os-words.js';
-import { useRevealFileLabel } from '../lib/remote-open.js';
+import { copyPathThere, useRevealFileLabel } from '../lib/remote-open.js';
 
 /** Side by side: deletions on the left, additions on the right, aligned within each change. */
 function splitRows(lines: Line[]): Array<{ left?: Line; right?: Line; full?: Line }> {
@@ -95,9 +95,11 @@ export function useFileItems(): (f: ChangedFile, index: number) => ActionItem[] 
   return (f, index) => {
     const state = client.store.getState();
     const view = state.view;
-    const ws = view.kind === 'workspace' ? findWorkspace(state.projects, view.id) : undefined;
+    // The changes on screen may be a worktree's of the chat on screen.
+    const wsId = view.kind === 'workspace' ? (state.review?.workspaceId ?? view.id) : undefined;
+    const ws = wsId ? findWorkspace(state.projects, wsId) : undefined;
     const local = ws && f.state !== 'deleted' ? joinPath(ws.path, f.path) : undefined;
-    const at = view.kind === 'workspace' ? { owner: state.selfId, share: shareNameOf(view.id), path: f.path } : view.kind === 'shared' ? (() => {
+    const at = wsId ? { owner: state.selfId, share: shareNameOf(wsId), path: f.path } : view.kind === 'shared' ? (() => {
       const w = state.shared.find((x) => x.id === view.id && x.owner === view.owner);
       return w ? { owner: w.owner, share: w.share, path: f.path } : undefined;
     })() : undefined;
@@ -121,7 +123,7 @@ export function useFileItems(): (f: ChangedFile, index: number) => ActionItem[] 
       { label: 'Show Changes', icon: 'diff', onSelect: () => actions.run({ type: 'review_file', index }) },
       ...(at && f.state !== 'deleted' ? [{ label: 'Open File', icon: 'file' as const, onSelect: open }] : []),
       ...(local ? [{ label: revealFile, icon: 'folder' as const, onSelect: () => void revealInFinder(client, local) }] : []),
-      { label: 'Copy Path', icon: 'copy', separate: true, onSelect: () => void copyText(local ?? f.path).then(() => say('Copied the path')) },
+      { label: 'Copy Path', icon: 'copy', separate: true, onSelect: () => void (local ? copyPathThere(client, local) : copyText(f.path).then(() => say('Copied the path'))) },
       { label: 'Mention in Chat', icon: 'chat', onSelect: ask },
     ];
   };
@@ -234,7 +236,7 @@ export function DiffView() {
   const view = useApp((st) => st.view);
   const [layout, setLayout] = useState<'unified' | 'split'>('unified');
   const prefs = usePrefs();
-  const located = useChangeLocation(review?.data?.files[review.selected]?.path);
+  const located = useChangeLocation(review?.data?.files[review.selected]?.path, review?.workspaceId);
   const lines = useMemo(() => (review?.diff ? parseDiff(review.diff) : []), [review?.diff]);
   const comments = useDiffComments(review?.data?.files[review.selected]?.path, lines);
   const waiting = useWaitingHere();
@@ -310,7 +312,7 @@ export function DiffView() {
         </div>
         {mine ? (
           <div className={s.filesFoot}>
-            <Button size="small" icon="claude" onClick={() => actions.run({ type: 'ws', id: view.id, action: 'review_claude' })}>
+            <Button size="small" icon="claude" onClick={() => actions.run({ type: 'ws', id: review.workspaceId, action: 'review_claude' })}>
               Ask {agent} to review
             </Button>
           </div>
@@ -347,8 +349,10 @@ export function DiffView() {
         <div className={cx(s.code, mode === 'file' && s.asFile, 'selectable')} tabIndex={0} aria-label={mode === 'file' ? 'The file' : 'The changes'}>
           {mode === 'file' && at ? (
             <ChangedFileView at={at} variant="focus" wrap={false} />
-          ) : !review.diff ? (
+          ) : review.diff === undefined ? (
             <div className={s.loadingDiff}>Loading the diff…</div>
+          ) : !lines.length ? (
+            <div className={s.loadingDiff}>{review.diff || 'No differences in the text.'}</div>
           ) : mode === 'unified' ? (
             <UnifiedDiff lines={lines} comments={comments} />
           ) : (

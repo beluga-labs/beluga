@@ -159,6 +159,27 @@ describe('a teamed project’s env', () => {
     expect(again.wants).toEqual([{ path: '.env', keys: ['B'] }]);
   });
 
+  it('Not Now stops the offer for good; a key added later is still offered', async () => {
+    const ata: Place = { root: tmp(), kept: {} };
+    const kay: Place = { root: tmp(), kept: {} };
+    writeFileSync(path.join(ata.root, '.env'), 'A=1\nB=2\n');
+    const { a, k } = await teamOfTwo(ata, kay);
+    const offer = await settle(() => k.store.getState().team.envOffers?.[0]);
+    await k.team.part(TeamEnv).skipOffer(offer.id);
+    expect(k.store.getState().team.envOffers).toEqual([]);
+    // A Not Now on an offer that is gone says so, never silently nothing.
+    await expect(k.team.part(TeamEnv).skipOffer(offer.id)).rejects.toThrow();
+
+    a.team.part(TeamEnv).linkUp(k.id);
+    await quiet();
+    expect(k.store.getState().team.envOffers).toEqual([]);
+
+    writeFileSync(path.join(ata.root, '.env'), 'A=1\nB=2\nC=3\n');
+    a.team.part(TeamEnv).linkUp(k.id);
+    const again = await settle(() => k.store.getState().team.envOffers?.[0]);
+    expect(again.wants).toEqual([{ path: '.env', keys: ['C'] }]);
+  });
+
   it('only the ticked keys are asked for, and only the ticked ones are sent', async () => {
     const ata: Place = { root: tmp(), kept: {} };
     const kay: Place = { root: tmp(), kept: {} };

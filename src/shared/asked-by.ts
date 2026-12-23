@@ -5,14 +5,19 @@
  * certificate; a caller can't give it. Browser-safe and pure: the daemon and the screens read it.
  */
 
-/** Who asked: one of your devices (its id, the first 16 hex of its key, and its name). `friend` is kept open for later. */
+/**
+ * Who asked: one of your devices (its id, the first 16 hex of its key, and its name), or a member of
+ * a factory this Beluga is (BLG-1521: its id is their peer id, and their name). `friend` is kept open for later.
+ */
 export interface AskedBy {
-  readonly kind: 'device' | 'friend';
+  readonly kind: 'device' | 'friend' | 'member';
   readonly id: string;
   readonly name: string;
+  /** Made by a run of their sentinel on a factory: Private to them from its first moment. */
+  readonly sentinel?: true;
 }
 
-const KINDS: ReadonlySet<string> = new Set(['device', 'friend']);
+const KINDS: ReadonlySet<string> = new Set(['device', 'friend', 'member']);
 
 /**
  * The asker as this version reads it from anything (a newer or older host's state): an AskedBy, or
@@ -20,9 +25,9 @@ const KINDS: ReadonlySet<string> = new Set(['device', 'friend']);
  */
 export function askedByOf(value: unknown): AskedBy | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { kind, id, name } = value as Record<string, unknown>;
+  const { kind, id, name, sentinel } = value as Record<string, unknown>;
   if (typeof kind !== 'string' || !KINDS.has(kind) || typeof id !== 'string' || !id || typeof name !== 'string') return undefined;
-  return { kind: kind as AskedBy['kind'], id, name };
+  return { kind: kind as AskedBy['kind'], id, name, ...(sentinel === true ? { sentinel } : {}) };
 }
 
 /** Whether a piece of work is another device's (asked for there, not taken over here). */

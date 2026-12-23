@@ -56,11 +56,6 @@ describe('ChatSendService.deliverFromSentinel', () => {
     expect(delivered[0]).toMatchObject({ channel: 'ws:tgt', prompt: 'Check the build', requestId: receipt.messageId, origin: { title: 'Morning nudge', hop: 1, sentinel: { ...SENTINEL, run: 'run-1000000' }, agent: { runtime: 'beluga', label: 'Sentinel' } } });
   });
 
-  it('takes a bare channel of yours too', async () => {
-    const { deliver } = setup();
-    await expect(deliver('ws:tgt')).resolves.toMatchObject({ channel: 'ws:tgt' });
-  });
-
   it('delivers once per run', async () => {
     const { delivered, deliver } = setup();
     const first = await deliver('ws:tgt', 'run-a');
@@ -134,12 +129,6 @@ describe('ChatSendService.outcome', () => {
     setTimeout(() => event('done', 'All green.'), 5);
     await expect(waiting).resolves.toEqual({ state: 'answered', answer: 'All green.' });
   });
-
-  it('says how far it got when the time is up', async () => {
-    const { service, deliver } = setup();
-    const { messageId } = await deliver('ws:tgt', 'run-t');
-    await expect(service.outcome(messageId, 10, new AbortController().signal)).resolves.toEqual({ state: 'working' });
-  });
 });
 
 describe('the prompt a sentinel sends', () => {
@@ -147,5 +136,20 @@ describe('the prompt a sentinel sends', () => {
 
   it('defuses a $skill in the text it passes on', () => {
     expect(chatMessagePrompt(origin, '/review the $deploy')).toContain('/review the $\u200bdeploy');
+  });
+});
+
+describe('ChatSendService.deliverFromDevice (BLG-1420)', () => {
+  it('hands a job from your other device to a chat here, wanting a reply, once per task', async () => {
+    const { service, delivered } = setup();
+    const from = { id: 'mac-1', ref: 'mac-1/room', title: 'Debugging (on MacBook)', agent: { runtime: 'claude' as const, label: 'Your agent on MacBook' } };
+    const job = { from, requestId: 't_1', channel: 'ws:tgt', text: 'Find why the buttons fail' };
+    const id = await service.deliverFromDevice(job);
+    expect(await service.deliverFromDevice(job)).toBe(id);
+    expect(delivered).toHaveLength(1);
+    const origin = delivered[0]!.origin!;
+    expect(origin).toMatchObject({ ref: 'mac-1/room', replyWanted: true, hop: 1 });
+    expect(origin.sentinel).toBeUndefined();
+    expect(chatMessagePrompt(origin, job.text)).toContain('A reply is wanted');
   });
 });

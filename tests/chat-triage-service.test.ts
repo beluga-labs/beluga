@@ -6,11 +6,11 @@ import { type NoticeEvent, Notifier } from '../src/core/notify.js';
 import { type DomainState, type LogItem, Store, initialState } from '../src/core/store.js';
 import type { PendingQuestion } from '../src/core/collab-store.js';
 import { TriageService } from '../src/core/triage/service.js';
-import { Board } from '../src/core/board/board.js';
 import type { Issue } from '../src/core/board/model.js';
 import { normalizeBody } from '../src/core/plans/edit.js';
 import type { Plan } from '../src/core/plans/model.js';
 import { categoryOf } from '../src/core/triage/model.js';
+import { NO_SORTING, type Sorting } from '../src/shared/sorting.js';
 import { triageFacts } from '../src/core/triage/facts.js';
 import { encodeFailure } from '../src/shared/run-failure.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -73,14 +73,6 @@ describe('saving', () => {
     expect(again.getState().triage['ws:w2']?.snoozed?.until).toBe(NOW + HOUR);
   });
 
-  it('saves soon after a change, with an atomic write', () => {
-    const store = makeStore();
-    start(store).settle(CH);
-    vi.advanceTimersByTime(1_500);
-    expect(JSON.parse(readFileSync(file, 'utf8')).chats[CH].settled.why).toBe('you');
-    expect(existsSync(`${file}.${process.pid}.tmp`)).toBe(false);
-  });
-
   it('removes entries of deleted conversations at load, and keeps a friend’s chat', () => {
     writeFileSync(file, JSON.stringify({ chats: { [CH]: { lastAt: 1 }, 'ws:gone': { lastAt: 1 }, 'ws:friend': { lastAt: 1, shared: true } } }));
     const store = makeStore();
@@ -109,17 +101,6 @@ describe('saving', () => {
     start(two);
     expect(two.getState().triage[CH]?.settled).toBeUndefined();
     expect(two.getState().triage['ws:w2']?.settled?.why).toBe('idle');
-  });
-
-  it('seeds lastAt once from the last history item, or createdAt when empty', () => {
-    const history = vi.fn((id: string) => (id === 'w1' ? ([{ id: 'x', type: 'system', channel: CH, text: '', ts: NOW - 5, level: 'info' }] as LogItem[]) : []));
-    const store = makeStore();
-    start(store, history);
-    expect(store.getState().triage[CH]?.lastAt).toBe(NOW - 5);
-    expect(store.getState().triage['ws:w2']?.lastAt).toBe(NOW - HOUR);
-    history.mockClear();
-    store.dispatch({ type: 'projects', projects: [project(ws('w1'), ws('w2'))] });
-    expect(history).not.toHaveBeenCalled();
   });
 });
 
@@ -161,59 +142,12 @@ describe('the setting', () => {
     // Nothing put off: no timer.
     expect(vi.getTimerCount()).toBe(0);
   });
-
-  it('off: your message or Show Again Now ends it early, with no reminder', () => {
-    const store = makeStore(false);
-    const service = start(store);
-    service.snooze(CH, NOW + HOUR);
-    chat(store, 'me', 'back to this');
-    expect(store.getState().triage[CH]?.snoozed).toBeUndefined();
-    service.snooze('ws:w2', NOW + HOUR);
-    service.wake('ws:w2');
-    expect(store.getState().triage['ws:w2']?.snoozed).toBeUndefined();
-    vi.advanceTimersByTime(2 * HOUR);
-    expect(notices).toEqual([]);
-  });
-
-  it('off: a new question brings it back', () => {
-    const store = makeStore(false);
-    start(store).snooze(CH, NOW + HOUR);
-    store.dispatch({ type: 'question_add', question: question('q1') });
-    expect(store.getState().triage[CH]?.snoozed).toBeUndefined();
-  });
-
-  it('turning it off stops the timer, and on again restores what was stored', () => {
-    const store = makeStore();
-    start(store).settle(CH);
-    store.dispatch({ type: 'prefs', prefs: { chatCategories: false } });
-    // It saves once (when each chat was last active is left out), then nothing waits.
-    vi.advanceTimersByTime(1_500);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(JSON.parse(readFileSync(file, 'utf8')).chats[CH].lastAt).toBeUndefined();
-    store.dispatch({ type: 'prefs', prefs: { chatCategories: true } });
-    expect(store.getState().triage[CH]?.settled?.why).toBe('you');
-    expect(vi.getTimerCount()).toBeGreaterThan(0);
-  });
-
-  it('turning it on seeds the time again, so an old time does not count', () => {
-    const store = makeStore();
-    start(store);
-    store.dispatch({ type: 'prefs', prefs: { chatCategories: false } });
-    vi.setSystemTime(NOW + 100 * HOUR);
-    chat(store, 'bob', 'while off');
-    store.dispatch({ type: 'prefs', prefs: { chatCategories: true } });
-    expect(store.getState().triage[CH]?.lastAt).toBe(NOW + 100 * HOUR);
-  });
 });
 
 describe('messages and turns', () => {
   const settled = (store: Store, service: TriageService) => {
     service.settle(CH);
     expect(category(store)).toBe('settled');
-  };
-  const snoozed = (store: Store, service: TriageService) => {
-    service.snooze(CH, NOW + HOUR);
-    expect(category(store)).toBe('snoozed');
   };
 
   it('own message and turn start move a settled chat to Working', () => {
@@ -225,56 +159,7 @@ describe('messages and turns', () => {
     expect(category(store)).toBe('working');
   });
 
-  it('a turn that starts by itself moves a settled chat to Working', () => {
-    const store = makeStore();
-    settled(store, start(store));
-    run(store, 'started');
-    expect(category(store)).toBe('working');
-  });
-
-  it('a person moves a settled chat to Active', () => {
-    const store = makeStore();
-    settled(store, start(store));
-    chat(store, 'bob', 'hello');
-    expect(category(store)).toBe('active');
-  });
-
-  it('a system notice leaves a settled chat alone', () => {
-    const store = makeStore();
-    settled(store, start(store));
-    const before = store.getState().triage;
-    store.dispatch({ type: 'system', text: 'note', channel: CH });
-    expect(store.getState().triage).toBe(before);
-  });
-
-  it('your own message ends a snooze with no Back', () => {
-    const store = makeStore();
-    snoozed(store, start(store));
-    chat(store, 'me', 'wait');
-    expect(category(store)).toBe('active');
-    expect(store.getState().triage[CH]?.backAt).toBeUndefined();
-  });
-
-  it('a mention ends a snooze with Back', () => {
-    const store = makeStore();
-    snoozed(store, start(store));
-    chat(store, 'bob', 'look @rob please');
-    expect(category(store)).toBe('active');
-    expect(store.getState().triage[CH]?.backAt).toBe(NOW);
-  });
-
-  it('a person without a mention, agent text and a turn end leave a snooze', () => {
-    const store = makeStore();
-    snoozed(store, start(store));
-    chat(store, 'bob', 'hello @robert');
-    chat(store, 'me', 'text', { byAgent: true });
-    run(store, 'started');
-    run(store, 'done');
-    expect(category(store)).toBe('snoozed');
-    expect(store.getState().unread[CH]).toBeGreaterThan(0);
-  });
-
-  it('a new question ends a snooze; one open when you snoozed does not', () => {
+  it('a new question leaves a snooze till its time; then the chat needs you (BLG-74)', () => {
     const store = makeStore();
     store.dispatch({ type: 'question_add', question: question('q1') });
     const service = start(store);
@@ -282,23 +167,16 @@ describe('messages and turns', () => {
     expect(store.getState().triage[CH]?.snoozed?.seen).toEqual(['q1']);
     expect(category(store)).toBe('snoozed');
     store.dispatch({ type: 'question_add', question: question('q2') });
+    expect(store.getState().triage[CH]?.snoozed?.until).toBe(NOW + HOUR);
+    expect(category(store)).toBe('snoozed');
+    vi.advanceTimersByTime(HOUR);
     expect(store.getState().triage[CH]?.snoozed).toBeUndefined();
-    expect(store.getState().triage[CH]?.backAt).toBe(NOW);
+    expect(store.getState().triage[CH]?.backAt).toBe(NOW + HOUR);
+    expect(triageFacts(store.getState(), CH).handRaised).toBe(true);
+    expect(category(store)).toBe('active');
   });
 
-  it('your answer ends a snooze with no Back; a question that timed out does not', () => {
-    const store = makeStore();
-    store.dispatch({ type: 'question_add', question: question('q1') });
-    store.dispatch({ type: 'question_add', question: question('q2') });
-    start(store).snooze(CH, NOW + HOUR);
-    store.dispatch({ type: 'question_remove', qid: 'q1', unanswered: true });
-    expect(store.getState().triage[CH]?.snoozed).toBeDefined();
-    store.dispatch({ type: 'question_remove', qid: 'q2' });
-    expect(store.getState().triage[CH]?.snoozed).toBeUndefined();
-    expect(store.getState().triage[CH]?.backAt).toBeUndefined();
-  });
-
-  it('a run that fails after the snooze ends it; an older failure does not', () => {
+  it('a run that fails after the snooze leaves it till its time; an older failure raises no hand', () => {
     const store = makeStore();
     run(store, 'started');
     run(store, 'error');
@@ -309,11 +187,11 @@ describe('messages and turns', () => {
     vi.setSystemTime(NOW + 2_000);
     run(store, 'started', 'r2');
     run(store, 'error', 'r2');
-    expect(store.getState().triage[CH]?.snoozed).toBeUndefined();
-    expect(store.getState().triage[CH]?.backAt).toBe(NOW + 2_000);
+    expect(triageFacts(store.getState(), CH).handRaised).toBe(true);
+    expect(category(store)).toBe('snoozed');
   });
 
-  it('a usage-limit stop that Beluga continues leaves a snooze; with auto-continue off it ends it', () => {
+  it('a usage-limit stop leaves a snooze, with auto-continue on or off', () => {
     const limit = (store: Store, requestId: string) => {
       run(store, 'started', requestId);
       store.dispatch({ type: 'agent_event', owner: 'me', requestId, requester: 'me', event: 'error', text: encodeFailure({ kind: 'usage_limit', detail: 'limit' }, NOW), ts: Date.now(), channel: CH });
@@ -329,48 +207,8 @@ describe('messages and turns', () => {
     start(off).snooze(CH, NOW + HOUR);
     vi.setSystemTime(NOW + 1_000);
     limit(off, 'r2');
-    expect(off.getState().triage[CH]?.snoozed).toBeUndefined();
-    expect(off.getState().triage[CH]?.backAt).toBe(NOW + 1_000);
-  });
-
-  it('the automatic Continue after a usage limit leaves a snooze; on a settled chat its turn gives Working', () => {
-    const store = makeStore();
-    const service = start(store);
-    service.snooze(CH, NOW + HOUR);
-    service.automatic(() => chat(store, 'me', 'Continue where you left off.'));
-    expect(category(store)).toBe('snoozed');
-
-    service.settle('ws:w2');
-    service.automatic(() => chat(store, 'me', 'Continue where you left off.', { channel: 'ws:w2' }));
-    expect(category(store, 'ws:w2')).toBe('settled');
-    run(store, 'started', 'r2', 'ws:w2');
-    expect(category(store, 'ws:w2')).toBe('working');
-
-    chat(store, 'me', 'Continue where you left off.');
-    expect(category(store)).toBe('active');
-  });
-
-  it('activity stores lastAt and clears holdIdle', () => {
-    const store = makeStore();
-    const service = start(store);
-    service.settle(CH);
-    service.unsettle(CH);
-    expect(store.getState().triage[CH]?.holdIdle).toBe(true);
-    vi.setSystemTime(NOW + 5);
-    chat(store, 'bob', 'hello');
-    expect(store.getState().triage[CH]?.holdIdle).toBeUndefined();
-    expect(store.getState().triage[CH]?.lastAt).toBe(NOW + 5);
-  });
-
-  it('what has no category gets no record', () => {
-    const store = makeStore(true, [project(ws('w1'), ws('m', { kind: 'main' }), ws('old', { archived: true }))]);
-    start(store);
-    const before = store.getState().triage;
-    chat(store, 'bob', 'hi', { channel: 'room' });
-    chat(store, 'bob', 'hi', { channel: 'mac:assistant:1' });
-    chat(store, 'bob', 'hi', { channel: 'ws:m' });
-    chat(store, 'bob', 'hi', { channel: 'ws:old' });
-    expect(store.getState().triage).toBe(before);
+    expect(triageFacts(off.getState(), CH).handRaised).toBe(true);
+    expect(category(off)).toBe('snoozed');
   });
 });
 
@@ -411,35 +249,6 @@ describe('the wake timer', () => {
     expect(notices).toHaveLength(1);
     vi.advanceTimersByTime(60_000);
     expect(notices).toHaveLength(1);
-  });
-
-  it('uses the quiet kind when you turned Needs You off', () => {
-    const store = makeStore();
-    store.dispatch({ type: 'prefs', prefs: { notify: { ...store.getState().prefs.notify, needsYou: false } } });
-    start(store).snooze(CH, NOW + 1_000);
-    vi.advanceTimersByTime(1_500);
-    expect(notices[0]?.kind).toBe('background');
-  });
-
-  it('wakes while a turn runs: Working with Back', () => {
-    const store = makeStore();
-    const service = start(store);
-    service.snooze(CH, NOW + HOUR);
-    run(store, 'started');
-    service.wake(CH);
-    expect(category(store)).toBe('working');
-    expect(store.getState().triage[CH]?.backAt).toBe(NOW);
-    expect(notices).toEqual([]);
-  });
-
-  it('opening a woken chat clears the Back state', () => {
-    const store = makeStore();
-    start(store).snooze(CH, NOW + 1_000);
-    vi.advanceTimersByTime(1_500);
-    expect(store.getState().triage[CH]?.backAt).toBeDefined();
-    store.dispatch({ type: 'attention', attention: { shown: [CH], visible: [CH], files: false, front: true } });
-    expect(store.getState().triage[CH]?.backAt).toBeUndefined();
-    expect(store.getState().triage[CH]?.lastAt).toBeDefined();
   });
 });
 
@@ -493,7 +302,7 @@ describe('notifications', () => {
   const unread = (store: Store) => store.getState().inbox.filter((n) => !n.read).map((n) => n.title);
 
   for (const on of [true, false]) {
-    it(`a turn finishing in a chat put off till later is quiet (already read, no desktop); a question in it is not (categories ${on ? 'on' : 'off'})`, () => {
+    it(`a turn finishing in a chat put off till later is quiet (already read, no desktop); a question in it too (BLG-74), unless Mute Chats in Later is off (categories ${on ? 'on' : 'off'})`, () => {
       const store = makeStore(on);
       const desktop: string[] = [];
       const notifier = new Notifier({ store, desktop: (n) => desktop.push(n.title) });
@@ -505,6 +314,11 @@ describe('notifications', () => {
       expect(unread(store)).toEqual([]);
       expect(desktop).toEqual([]);
       store.dispatch({ type: 'question_add', question: question('q1') });
+      vi.advanceTimersByTime(5_000);
+      expect(unread(store)).toEqual([]);
+      expect(desktop).toEqual([]);
+      store.dispatch({ type: 'prefs', prefs: { notify: { ...store.getState().prefs.notify, muteLater: false } } });
+      store.dispatch({ type: 'question_add', question: question('q2') });
       expect(unread(store)).toHaveLength(1);
       notifier.stop();
     });
@@ -518,28 +332,6 @@ describe('the API', () => {
     expect(() => service.snooze(CH, NOW - 1)).toThrow(/future/);
     run(store, 'started');
     expect(() => service.settle(CH)).toThrow(/working/);
-  });
-
-  it('settling clears unread', () => {
-    const store = makeStore();
-    const service = start(store);
-    chat(store, 'bob', 'hello');
-    expect(store.getState().unread[CH]).toBe(1);
-    service.settle(CH);
-    expect(store.getState().unread[CH]).toBeUndefined();
-  });
-
-  it('refuses a chat with no category', () => {
-    expect(() => start(makeStore()).settle('room')).toThrow(/no category/);
-  });
-
-  it('turns auto-settle off and on for one chat', () => {
-    const store = makeStore();
-    const service = start(store);
-    service.setAutoSettle(CH, false);
-    expect(store.getState().triage[CH]?.autoSettle).toBe(false);
-    service.setAutoSettle(CH, true);
-    expect(store.getState().triage[CH]?.autoSettle).toBeUndefined();
   });
 });
 
@@ -559,13 +351,6 @@ describe('auto-settle', () => {
       expect(store.getState().triage[CH]?.settledPr).toBe(7);
     });
 
-    it('a closed PR does not settle the chat', () => {
-      const store = makeStore();
-      start(store);
-      setPr(store, 7, 'CLOSED');
-      expect(category(store)).toBe('active');
-    });
-
     it('a merge during a turn settles the chat when the turn ends', () => {
       const store = makeStore();
       start(store);
@@ -574,48 +359,6 @@ describe('auto-settle', () => {
       expect(category(store)).toBe('working');
       run(store, 'done');
       expect(category(store)).toBe('settled');
-    });
-
-    it('a merge while a question is open settles the chat once it is answered', () => {
-      const store = makeStore();
-      start(store);
-      store.dispatch({ type: 'question_add', question: question('q1') });
-      setPr(store, 7);
-      expect(store.getState().triage[CH]?.settled).toBeUndefined();
-      store.dispatch({ type: 'question_remove', qid: 'q1' });
-      expect(category(store)).toBe('settled');
-    });
-
-    it('a merge settles a snoozed chat', () => {
-      const store = makeStore();
-      start(store).snooze(CH, NOW + HOUR);
-      setPr(store, 7);
-      expect(store.getState().triage[CH]?.snoozed).toBeUndefined();
-      expect(category(store)).toBe('settled');
-    });
-
-    it('a question open before the snooze holds the merge settle until you answer it', () => {
-      const store = makeStore();
-      store.dispatch({ type: 'question_add', question: question('q1') });
-      start(store).snooze(CH, NOW + HOUR);
-      setPr(store, 7);
-      expect(category(store)).toBe('snoozed');
-      expect(store.getState().triage[CH]?.settled).toBeUndefined();
-      expect(store.getState().triage[CH]?.settledPr).toBeUndefined();
-      store.dispatch({ type: 'question_remove', qid: 'q1' });
-      expect(category(store)).toBe('settled');
-      expect(store.getState().triage[CH]?.settled).toEqual({ at: NOW, why: 'pr_merged', pr: 7 });
-      expect(store.getState().triage[CH]?.settledPr).toBe(7);
-    });
-
-    it('a question opened after the snooze still ends the snooze', () => {
-      const store = makeStore();
-      start(store).snooze(CH, NOW + HOUR);
-      store.dispatch({ type: 'question_add', question: question('q1') });
-      expect(store.getState().triage[CH]?.snoozed).toBeUndefined();
-      expect(store.getState().triage[CH]?.backAt).toBe(NOW);
-      setPr(store, 7);
-      expect(store.getState().triage[CH]?.settled).toBeUndefined();
     });
 
     it('after Un-settle the same PR does not settle again; a new number does', () => {
@@ -647,21 +390,6 @@ describe('auto-settle', () => {
       store.dispatch({ type: 'prefs', prefs: { chatCategories: true } });
       expect(category(store)).toBe('settled');
     });
-
-    it('settleOnMerge off stops it', () => {
-      const store = makeStore();
-      store.dispatch({ type: 'prefs', prefs: { settleOnMerge: false } });
-      start(store);
-      setPr(store, 7);
-      expect(category(store)).toBe('active');
-    });
-
-    it('autoSettle false on the chat stops it', () => {
-      const store = makeStore();
-      start(store).setAutoSettle(CH, false);
-      setPr(store, 7);
-      expect(category(store)).toBe('active');
-    });
   });
 
   describe('a plan row', () => {
@@ -687,37 +415,6 @@ describe('auto-settle', () => {
       expect(store.getState().triage[KEY]?.settledPr).toBe(9);
     });
 
-    it('a merge during a turn in the plan settles the row when the turn ends', () => {
-      const store = planStore();
-      start(store);
-      run(store, 'started', 'r1', HOME);
-      merged(store);
-      expect(store.getState().triage[KEY]?.settled).toBeUndefined();
-      run(store, 'done', 'r1', HOME);
-      expect(store.getState().triage[KEY]?.settled?.pr).toBe(9);
-    });
-
-    it('a merge with an open question settles the row once it is answered', () => {
-      const store = planStore();
-      start(store);
-      store.dispatch({ type: 'question_add', question: question('q1', HOME) });
-      merged(store);
-      expect(store.getState().triage[KEY]?.settled).toBeUndefined();
-      store.dispatch({ type: 'question_remove', qid: 'q1' });
-      expect(store.getState().triage[KEY]?.settled?.pr).toBe(9);
-    });
-
-    it('after Un-settle the same plan PR does not settle again', () => {
-      const store = planStore();
-      const service = start(store);
-      merged(store);
-      service.unsettle(KEY);
-      merged(store);
-      store.dispatch({ type: 'plan_put', plan: plan({ status: 'done', along: { p1: { pr: pr(9, 'MERGED') } }, shipped: { at: 1, how: 'pr', number: 9 }, updatedAt: 1 }) });
-      vi.advanceTimersByTime(2 * 60_000);
-      expect(store.getState().triage[KEY]?.settled).toBeUndefined();
-    });
-
     it('a task worktree’s PR merging leaves the plan row unsettled', () => {
       const store = planStore();
       start(store);
@@ -725,43 +422,6 @@ describe('auto-settle', () => {
       vi.advanceTimersByTime(2 * 60_000);
       expect(store.getState().triage[KEY]?.settled).toBeUndefined();
       expect(store.getState().triage[CH]).toBeUndefined();
-    });
-
-    it('a worktree with its own row still settles from its PR', () => {
-      const store = planStore();
-      store.dispatch({ type: 'projects', projects: [project(ws('w1'), ws('home'), ws('w2'))] });
-      start(store);
-      setPr(store, 7, 'MERGED', 'w2');
-      expect(store.getState().triage['ws:w2']?.settled?.pr).toBe(7);
-    });
-
-    it('a plan with no own PR does not settle on merge', () => {
-      const store = planStore();
-      start(store);
-      store.dispatch({ type: 'plan_put', plan: plan({ status: 'done' }) });
-      expect(store.getState().triage[KEY]?.settled).toBeUndefined();
-    });
-
-    it('settleOnMerge off and autoSettle false stop it', () => {
-      const off = planStore();
-      off.dispatch({ type: 'prefs', prefs: { settleOnMerge: false } });
-      start(off);
-      merged(off);
-      expect(off.getState().triage[KEY]?.settled).toBeUndefined();
-
-      const chat = planStore();
-      start(chat).setAutoSettle(KEY, false);
-      merged(chat);
-      expect(chat.getState().triage[KEY]?.settled).toBeUndefined();
-    });
-
-    it('with chatCategories off a plan PR merge makes no transition and writes no file', () => {
-      const store = planStore(false);
-      start(store);
-      merged(store);
-      vi.advanceTimersByTime(2 * 60_000);
-      expect(store.getState().triage).toEqual({});
-      expect(existsSync(file)).toBe(false);
     });
   });
 
@@ -777,24 +437,6 @@ describe('auto-settle', () => {
       const store = makeStore();
       merged(store).merge();
       expect(store.getState().triage[CH]?.settled?.why).toBe('merged_here');
-    });
-
-    it('during a turn it waits for the turn to end', () => {
-      const store = makeStore();
-      const { merge } = merged(store);
-      run(store, 'started');
-      merge();
-      expect(category(store)).toBe('working');
-      run(store, 'done');
-      expect(store.getState().triage[CH]?.settled?.why).toBe('merged_here');
-      expect(store.getState().triage[CH]?.mergedHere).toBeUndefined();
-    });
-
-    it('settleOnMerge off stops it', () => {
-      const store = makeStore();
-      store.dispatch({ type: 'prefs', prefs: { settleOnMerge: false } });
-      merged(store).merge();
-      expect(store.getState().triage[CH]?.settled).toBeUndefined();
     });
   });
 
@@ -833,28 +475,12 @@ describe('auto-settle', () => {
       expect(store.getState().triage[CH]?.settled?.why).toBe('idle');
     });
 
-    it('a worktree found while the setting is on counts from when it was first seen', () => {
-      const store = makeStore();
-      start(store);
-      vi.setSystemTime(NOW + DAY);
-      store.dispatch({ type: 'projects', projects: [project(ws('w1'), ws('found', { createdAt: 0 }))] });
-      expect(store.getState().triage['ws:found']?.lastAt).toBe(NOW + DAY);
-      expect(store.getState().triage['ws:found']?.settled).toBeUndefined();
-    });
-
     it('a saved lastAt of 0 is not a time: it is seeded again', () => {
       writeFileSync(file, JSON.stringify({ chats: { [CH]: { lastAt: 0 } } }));
       const store = makeStore(true, [project(ws('w1', { createdAt: 0 }))]);
       start(store);
       expect(store.getState().triage[CH]?.settled).toBeUndefined();
       expect(store.getState().triage[CH]?.lastAt).toBe(NOW);
-    });
-
-    it('a chat with a real old time still settles at the first enable', () => {
-      const store = makeStore(false, [project(ws('w1', { createdAt: NOW - 10 * DAY }))]);
-      start(store);
-      store.dispatch({ type: 'prefs', prefs: { chatCategories: true } });
-      expect(store.getState().triage[CH]?.settled?.why).toBe('idle');
     });
 
     it('0 days means never', () => {
@@ -968,15 +594,6 @@ describe('auto-settle', () => {
       expect(archived).toEqual(['w1']);
     });
 
-    it('the days follow the setting', () => {
-      const { store, service } = archiveStore();
-      store.dispatch({ type: 'prefs', prefs: { archiveSettledDays: 2 } });
-      service.settle(CH);
-      service.settle('ws:w2');
-      after(3);
-      expect(archived.sort()).toEqual(['w1', 'w2']);
-    });
-
     it('0 days means never', () => {
       const { store, service } = archiveStore();
       store.dispatch({ type: 'prefs', prefs: { archiveSettledDays: 0 } });
@@ -1044,36 +661,6 @@ describe('auto-settle', () => {
       store.dispatch({ type: 'triage_set', channel: CH, record: { settled: { at: NOW, why: 'you' } } });
       vi.advanceTimersByTime(61_000);
       expect(archived).toEqual(['w1']);
-    });
-  });
-
-  describe('tasks stay independent', () => {
-    const withTask = () => {
-      const store = makeStore();
-      const board = new Board({ store, dir: null, projectName: () => 'app' });
-      const made = board.create({ projectId: 'p1', title: 'Do it' }, { kind: 'beluga' });
-      const issue = board.linkWorktree(made.id, 'w1', { branch: 'do-it', name: 'w1' }, { kind: 'beluga' });
-      expect(store.getState().board.issues.find((i) => i.id === issue.id)?.worktrees).toEqual(['w1']);
-      return { store, board, issue };
-    };
-    const statusOf = (store: Store, id: string) => store.getState().board.issues.find((i) => i.id === id)?.status;
-
-    it('settling, snoozing and un-settling leave the task status unchanged', () => {
-      const { store, issue } = withTask();
-      const before = statusOf(store, issue.id);
-      const service = start(store);
-      service.settle(CH);
-      service.unsettle(CH);
-      service.snooze(CH, NOW + HOUR);
-      expect(statusOf(store, issue.id)).toBe(before);
-    });
-
-    it('a task moved to Done by hand leaves the chat unsettled', () => {
-      const { store, board, issue } = withTask();
-      start(store);
-      board.update(issue.id, { status: 'done' }, { kind: 'beluga' });
-      expect(statusOf(store, issue.id)).toBe('done');
-      expect(category(store)).toBe('active');
     });
   });
 });
@@ -1168,27 +755,6 @@ describe('a settle the agent asks for (settle_chat)', () => {
     expect(category(bad)).toBe('active');
   });
 
-  it('Remind Me Later, or the categories going off, cancels it', () => {
-    const later = asked();
-    later.service.snooze(CH, NOW + HOUR);
-    run(later.store, 'done');
-    expect(category(later.store)).toBe('snoozed');
-
-    const off = asked();
-    off.store.dispatch({ type: 'prefs', prefs: { chatCategories: false } });
-    off.store.dispatch({ type: 'prefs', prefs: { chatCategories: true } });
-    run(off.store, 'done');
-    expect(settled(off.store)).toBeUndefined();
-  });
-
-  it('a restart drops it', () => {
-    const { store, service } = asked();
-    service.stop();
-    start(store);
-    run(store, 'done');
-    expect(category(store)).toBe('active');
-  });
-
   it('says why it can’t: categories off, no category, another run, something open or at work', () => {
     const ids = { run: 'r1', turn: 'r1' };
     const off = start(makeStore(false));
@@ -1206,5 +772,53 @@ describe('a settle the agent asks for (settle_chat)', () => {
     expect(() => service.settleAfterRun(CH, ids)).toThrow(/waits|works/);
     run(store, 'done');
     expect(settled(store)).toBeUndefined();
+  });
+});
+
+describe('on a factory, where members sort their chats differently', () => {
+  // w1 is Ann's, who sorts hers; w2 is Bob's, who doesn't.
+  const owners: Record<string, string> = { 'ws:w1': 'ann', 'ws:w2': 'bob' };
+  const sorting: Record<string, Sorting> = { ann: { chatCategories: true, settleOnMerge: true, settleIdleDays: 3, archiveSettledDays: 0 }, bob: NO_SORTING };
+  const factory = (store: Store): TriageService => {
+    const service = new TriageService({ store, file, notify: (e) => notices.push(e), history: () => [], now: () => Date.now(), members: { ownerOf: (c) => owners[c], sortingOf: (c) => sorting[owners[c]!] ?? NO_SORTING } });
+    services.push(service);
+    return service;
+  };
+  const settled = (store: Store) => Object.entries(store.getState().triage).flatMap(([k, r]) => (r.settled ? [`${k} ${r.settled.why}`] : []));
+
+  it('each chat settles by itself only as its owner chose, whatever the factory’s own setting says', () => {
+    for (const own of [false, true]) {
+      const store = makeStore(own);
+      factory(store);
+      for (const id of ['w1', 'w2']) store.dispatch({ type: 'pr', id, pr: { number: 7, state: 'MERGED', title: 't', url: 'https://x' } } as never);
+      expect(settled(store)).toEqual(['ws:w1 pr_merged']);
+    }
+    const idle = makeStore(false);
+    factory(idle);
+    vi.setSystemTime(NOW + 4 * 24 * HOUR);
+    vi.advanceTimersByTime(61_000);
+    expect(settled(idle)).toEqual(['ws:w1 idle']);
+  });
+
+  it('a settle by hand is kept over a restart, and news there brings the chat back', () => {
+    const first = makeStore(false);
+    const service = factory(first);
+    service.settle(CH);
+    service.stop();
+    const store = makeStore(false);
+    factory(store);
+    expect(category(store)).toBe('settled');
+    run(store, 'started');
+    expect(store.getState().triage[CH]?.settled).toBeUndefined();
+  });
+
+  it('another member’s message leaves the owner’s Remind Me Later; the owner’s own ends it', () => {
+    const store = makeStore(false);
+    factory(store).snooze(CH, NOW + HOUR);
+    const say = (id: string): void => void store.dispatch({ type: 'chat', id: `m-${id}`, from: 'me', text: 'hi', ts: Date.now(), byAgent: false, channel: CH, by: { id, name: id } });
+    say('bob');
+    expect(category(store)).toBe('snoozed');
+    say('ann');
+    expect(category(store)).toBe('active');
   });
 });

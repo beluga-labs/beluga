@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { ReportBack } from '../src/core/chat-work/report-back.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { TrustLevel } from '../src/core/trust.js';
-import { type AskedFrom, gistOf, isReportChat, isWorkChat } from '../src/shared/chat-work.js';
+import { type AskedFrom } from '../src/shared/chat-work.js';
 import { checkoutOf, vetChatRun } from '../src/agent/orchestrate.js';
+import { STEERED_IN } from '../src/shared/claude-notices.js';
 
 /** Worktrees started from a chat report back to it, and who asked follows them (BLG-1172). */
 
@@ -71,12 +72,26 @@ describe('report-back', () => {
     expect(records.get('w2')!.askedFrom).toBeUndefined();
   });
 
-  it('quotes its answer from the card when the end event says nothing', () => {
+  it('a message steered into the run is not the worktree finishing: it reports once the run itself ends', () => {
     const { store, report, posts, ended } = setup();
     report.started('w1', { chat: 'mac:assistant' });
-    store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'r1', requester: 'p-me', event: 'text', text: 'All tests pass.', ts: 1, channel: 'ws:w1' });
-    ended('r1', 'ws:w1', 'done', '');
-    expect(posts).toEqual([['mac:assistant', 'The worktree fly-23-mobile-layout finished in `worktree:w1`. All tests pass.']]);
+    const event = (requestId: string, event: 'started' | 'text', text = ''): void => store.dispatch({ type: 'agent_event', owner: 'p-me', requestId, requester: 'p-me', event, text, ts: 1, channel: 'ws:w1' });
+    event('run', 'started');
+    event('steer', 'started');
+    ended('steer', 'ws:w1', 'done', STEERED_IN);
+    expect(posts).toEqual([]);
+    ended('run', 'ws:w1', 'done', 'Setup runs in the background now.');
+    expect(posts).toEqual([['mac:assistant', 'The worktree fly-23-mobile-layout finished in `worktree:w1`. Setup runs in the background now.']]);
+  });
+
+  it('a card that ends while another run still works there says nothing; the last one reports', () => {
+    const { store, report, posts, ended } = setup();
+    report.started('w1', { chat: 'room' });
+    store.dispatch({ type: 'agent_event', owner: 'p-me', requestId: 'next', requester: 'p-me', event: 'started', text: '', ts: 1, channel: 'ws:w1' });
+    ended('first', 'ws:w1', 'error', 'Stopped by you');
+    expect(posts).toEqual([]);
+    ended('next', 'ws:w1', 'done', 'All done.');
+    expect(posts).toEqual([['room', 'The worktree fly-23-mobile-layout finished in `worktree:w1`. All done.']]);
   });
 });
 
@@ -103,14 +118,6 @@ describe('the person who asked follows the worktree', () => {
 });
 
 describe('chat runs orchestrate', () => {
-  it('chats are the room, DMs and groups; Your Mac’s chats get reports too', () => {
-    expect(['room', 'dm:p-bob', 'group:x'].every(isWorkChat)).toBe(true);
-    expect(isWorkChat('mac:assistant')).toBe(false);
-    expect(isReportChat('mac:assistant:abc')).toBe(true);
-    expect(isReportChat('ws:w1')).toBe(false);
-    expect(isReportChat(undefined)).toBe(false);
-  });
-
   it('a git worktree or a clone made by hand is refused, pointing at task_start', () => {
     expect(checkoutOf('Bash', { command: 'git worktree add ~/Desktop/fp-mobile-fix -b fix' })).toBe('worktree');
     expect(checkoutOf('Bash', { command: 'cd repo && git -C /x worktree add ../y' })).toBe('worktree');
@@ -124,10 +131,5 @@ describe('chat runs orchestrate', () => {
     expect(vetChatRun('Bash', { command: 'git clone https://x/y' }, false, { clones: true })).toBeUndefined();
     expect(vetChatRun('Bash', { command: 'git worktree add ../x' }, false, { clones: true })).toBeDefined();
     expect(vetChatRun('Bash', { command: 'npm test' }, true)).toBeUndefined();
-  });
-
-  it('a report quotes the first paragraph, on one line and short', () => {
-    expect(gistOf('## Done\nFixed **it** in `src/a.ts`.\n\nMore')).toBe('Done Fixed it in src/a.ts.');
-    expect(gistOf('x'.repeat(400))).toHaveLength(280);
   });
 });

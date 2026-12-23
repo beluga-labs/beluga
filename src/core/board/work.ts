@@ -1,27 +1,35 @@
 import { actingVia } from '../acting-agent.js';
+import { SCRATCH_NOTE_BY, scratchNote } from '../../workspaces/scratch-projects.js';
 import type { BoardTools, TaskDefinition } from '../../agent/types.js';
 import { type DraftContext, type TaskDraft, firstLineTitle } from '../../agent/task-drafter.js';
 import { personMentions } from '../person-mentions.js';
 import { teammatesOf } from '../team/model.js';
 import { slugify } from '../../agent/namer.js';
 import { namingFor, taskNameText } from '../../shared/naming.js';
-import { isSecretPath } from '../shares.js';
+import { pickStarters, withStarters } from '../../shared/starters.js';
+import { onPlastic } from '../branch-state.js';
+import { isHomeScratchFile, isProofFile } from '../attachments.js';
+import { handOver } from '../handed-files.js';
+import { isSecretPath, realOf } from '../shares.js';
 import { isAssistant } from '../../shared/assistant.js';
 import { threadEndOf } from '../threads/model.js';
-import { type Action, type LogItem, type Store, busyChannels } from '../store.js';
+import { type Action, type LogItem, type Store, busyChannels, workEnded } from '../store.js';
 import type { Workspace } from '../../workspaces/types.js';
 import type { WorkspaceController, WorktreeEvent } from '../workspace-controller.js';
-import { Board, type IssuePatch, type NewIssue } from './board.js';
-import type { IssuePr } from './model.js';
+import { Board, type IssuePatch, type NewIssue, newIssueId } from './board.js';
+import type { IssuePr, LandState } from './model.js';
 import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../../protocol.js';
 import { chosenAgent } from '../settings.js';
-import { needsChecksText, unexplained } from './criteria.js';
+import { criteria } from './criteria.js';
+import type { RunsWith } from '../../shared/factory.js';
+import { type TaskPlace, type TaskPlaceDeps, type TaskPlaces, moveTask, needPlace, needRunsWith, startAway } from './task-places.js';
 import { inSet, labelsFor } from './labels.js';
 import { aboutPrompt, alongPrompt, briefPrompt, boardNote, definePrompt, describeIssue, describeList, friendNote, gitHubLine, ownTaskPrompt, reposPrompt } from './prompt.js';
-import { type Actor, type Assignee, BRIEF_SECTIONS, type ExternalActor, type BriefSection, type Issue, STATUS_INFO, boardName, boardOf, childrenOf, filterIssues, isArchived, isFinished, isOpen, isOwnBoard, isStartable, issueForWorkspace, reposOf, titleFromName, worktreeDoing, worktreeOf } from './model.js';
+import { type Actor, type Assignee, BRIEF_SECTIONS, type ExternalActor, type BriefSection, type Issue, STATUS_INFO, blocking, boardName, boardOf, childrenOf, filterIssues, isArchived, isFinished, isOpen, isOwnBoard, isStartable, issueForWorkspace, openBlockers, reposOf, titleFromName, worktreeDoing, worktreeOf } from './model.js';
+import { handSourceOf, workingIn } from '../triage/facts.js';
 import { type AskedFrom, isReportChat } from '../../shared/chat-work.js';
-import { TASK_RUN_WORDS, type TaskRunMark, type TaskRunOutcome } from '../../shared/task-run-notice.js';
+import { TASK_RUN_SAID_MAX, TASK_RUN_WORDS, type TaskRunMark, type TaskRunOutcome } from '../../shared/task-run-notice.js';
 
 /** How a name is written after "@" (as the message box completes it: src/ui/suggest.ts friendMention). */
 const handleOf = (name: string): string => `@${name.replace(/[^\p{L}\p{N}_.-]+/gu, '')}`;
@@ -45,6 +53,8 @@ export interface BoardWorkDeps {
    * never a message from you, and a turn for its agent marked as from Beluga (none: nobody is told).
    */
   readonly notifyStarter?: (prompt: string, channel: string, mark: TaskRunMark) => void;
+  /** A blocked task's last blocker is Done (B2-154): Beluga's `notice` line in its chat, and a turn for its agent marked as from Beluga (none: nobody is woken). */
+  readonly wake?: (prompt: string, channel: string, notice: string) => void;
   /** Your Claude writes a task from a description (none: the first line is the title). */
   readonly draftTask?: (text: string, ctx: DraftContext) => Promise<TaskDraft | undefined>;
   /** Your Claude writes what a project is about from a quick look at its folder (none: people write it). */
@@ -56,12 +66,25 @@ export interface BoardWorkDeps {
   /** How often to look for merged pull requests of tasks nobody watches any more (0: only when asked). */
   readonly sweepMs?: number;
   /**
+   * Whether commit `tip`'s work is on the remote branch `upstream` ("origin/main") in the repo at `root`
+   * (none: a merge kept on this computer never reaches Done by itself; BLG-1391).
+   */
+  readonly onOrigin?: (root: string, tip: string, upstream: string) => Promise<boolean>;
+  /** Whether the work made on `branch` is on `upstream` (merged outside Beluga and pushed, BLG-1428; none: not looked at). */
+  readonly branchOnOrigin?: (root: string, branch: string, upstream: string) => Promise<boolean>;
+  /**
    * A task started from a chat (BLG-1172): its worktree remembers the chat, reports back there, and
    * lets the person who asked follow it. → a line for the tool's answer (who can follow it), if any.
    */
   readonly startedFrom?: (worktree: string, from: AskedFrom) => string | undefined;
   /** Make a conversation a draft plan's home (Advanced Planning); throws when no plan can be made there. */
   readonly planHere?: (channel: string) => void;
+  /** Your computers and the factories you're in, for a task started or moved there (BLG-1666). */
+  readonly places?: TaskPlaces;
+  /** On a factory: why the member whose message started this conversation's turn may not move the task (its owner or an admin may), or undefined. */
+  readonly refusesMove?: (channel: string, issue: Issue) => string | undefined;
+  /** How long task_move_to waits for a move before it answers that Beluga tells the chat when it's done (tests). */
+  readonly moveGraceMs?: number;
 }
 
 /** How a started task's agent takes its brief: Plan First (plan mode), or Advanced Planning (a draft plan of milestones and tasks). */
@@ -72,6 +95,8 @@ const SWEEP_FIRST_MS = 30_000;
 const SWEEP_MS = 10 * 60_000;
 
 const WS = 'ws:';
+/** A tool call answers with a move that ends this soon; a longer one is told in the chat. */
+const MOVE_GRACE_MS = 15_000;
 
 export class BoardWork {
   readonly board: Board;
@@ -90,32 +115,60 @@ export class BoardWork {
   /** A run's own instructions (a plan milestone's worktree): see setRunBrief. */
   private alsoInExtra: (workspaceId: string) => readonly string[] = () => [];
   private runBrief: (channel: string) => { readonly brief: string; readonly current?: Issue } | undefined = () => undefined;
+  /** A task an agent working a plan's task opened (see setProposed). */
+  private proposed: (issue: Issue) => void = () => undefined;
   /** Tasks Claude is writing from a description (by id): starting one waits for its words. */
   /** Drafts still being written, by task → the tasks the draft added after it (under it: an epic). */
   private readonly drafts = new Map<string, Promise<{ readonly epic: boolean; readonly made: readonly Issue[] }>>();
   /** Worktree channels whose starting chat already heard of an approval this run: one per run, as tools often ask several times. */
   private readonly approvalTold = new Set<string>();
+  /** Tasks with an open blocker now: one leaving this set (blocker Done, Canceled, deleted or unlinked) is woken (B2-159). */
+  private readonly blocked = new Set<string>();
+  /** Blocked tasks already woken, with when their blockers closed: one wake per unblock (B2-154). */
+  private readonly woken = new Set<string>();
+  /** Tasks whose blockers closed while their chat was busy: woken when its turn ends (B2-156). */
+  private readonly wakeLater = new Set<string>();
+  /** Held tasks were looked at once after a start (wakeHeld, B2-156). */
+  private heldWoken = false;
+  /** Each project's main against its remote, as last seen: a change (a push, a fetch) checks its unpushed merges. */
+  private readonly mainSeen = new Map<string, string>();
+  /** Each project's latest check of its unpushed merges: the next one waits for it. */
+  private readonly checking = new Map<string, Promise<number>>();
 
   constructor(private readonly deps: BoardWorkDeps) {
     this.board = deps.board;
+    const start = deps.board.state();
+    for (const i of start.issues) if (openBlockers(start, i).length) this.blocked.add(i.id);
     if (deps.controller) this.offs.push(deps.controller.onWorktree((e) => this.onWorktree(e)));
     // An epic's worktree works in its sub-tasks' worktrees in other repos too (BLG-561).
     if (deps.controller?.setAlsoIn) this.offs.push(deps.controller.setAlsoIn((id) => this.alsoIn(id).map((w) => w.path)));
+    // A task that lands on its own waits for its blockers and criteria (B2-156).
+    if (deps.controller?.setLandHold) this.offs.push(deps.controller.setLandHold((id) => this.landHold(id)));
+    // A blocker that reached Done just before a restart woke nobody (wakeUnblocked keeps that in memory): held tasks free now get their turn.
+    queueMicrotask(() => this.wakeHeld());
     // Proof made in a worktree outlives it: kept before its folder goes (proof-files.ts).
     if (deps.controller?.onWorktreeGoing) this.offs.push(deps.controller.onWorktreeGoing((ws) => void this.board.keepProofs(ws.path)));
     // After the action that caused it has reached everyone (never inside its dispatch).
     this.offs.push(
-      deps.store.onAction((a) =>
+      deps.store.onAction((a) => {
+        // Who is blocked is seen as it happens (a task made and freed in one tick still counts); the wake comes after.
+        const freed = a.type === 'board_issue' ? this.unblocked(a.issue.id) : [];
         queueMicrotask(() => {
           try {
+            for (const id of freed) {
+              const task = this.board.get(id);
+              if (task) this.wakeFree(task);
+            }
             this.onAction(a);
           } catch {
             // A task that went away meanwhile: nothing to follow.
           }
-        }),
-      ),
+        });
+      }),
     );
     for (const ws of this.workspaces()) this.names.set(ws.id, ws.name);
+    // A merge kept on this computer goes Done once main is pushed, from Beluga or by hand (BLG-1391).
+    if (deps.onOrigin) this.offs.push(deps.store.subscribe(() => this.mainMoved()));
     const every = deps.sweepMs ?? SWEEP_MS;
     if (deps.findPr && every > 0) {
       const first = setTimeout(() => void this.sweepShipped(), Math.min(SWEEP_FIRST_MS, every));
@@ -135,9 +188,17 @@ export class BoardWork {
    * makes them Done. → how many moved.
    */
   async sweepShipped(): Promise<number> {
+    // Main pushed while nobody looked (a push by hand, before a fetch noticed): merges kept here reach Done too.
+    const pushed = await this.checkOrigin().catch(() => 0);
+    return pushed + (await this.sweepPrs());
+  }
+
+  private async sweepPrs(): Promise<number> {
     const find = this.deps.findPr;
     const live = new Set(this.workspaces().filter((w) => !w.archived).map((w) => w.id));
-    const roots = new Map(this.deps.store.getState().projects.flatMap((p) => (p.root ? [[p.id, p.root] as const] : [])));
+    const projects = this.deps.store.getState().projects;
+    const roots = new Map(projects.flatMap((p) => (p.root ? [[p.id, p.root] as const] : [])));
+    const upstreams = new Map(projects.flatMap((p) => (p.root && p.sync?.upstream ? [[p.root, p.sync.upstream] as const] : [])));
     const waiting = new Map<string, { readonly root: string; readonly branch: string; readonly ids: string[] }>();
     let moved = 0;
     for (const issue of this.board.list()) {
@@ -161,15 +222,86 @@ export class BoardWork {
       try {
         pr = await find(root, branch);
       } catch {
-        continue; // gh couldn't tell this time
+        // gh couldn't tell this time (or the project isn't on GitHub): git may still know it merged.
+        moved += await this.mergedOutside(root, branch, ids, upstreams.get(root));
+        continue;
       }
-      if (pr?.state !== 'MERGED') continue;
+      if (pr?.state !== 'MERGED') {
+        moved += await this.mergedOutside(root, branch, ids, upstreams.get(root));
+        continue;
+      }
       for (const id of ids) {
         try {
           if (this.board.branchShipped(id, pr).status === 'done') moved++;
         } catch {
           // Deleted meanwhile.
         }
+      }
+    }
+    return moved;
+  }
+
+  /**
+   * No pull request merged it, and its worktree is gone: its branch merged into main outside Beluga and
+   * pushed (BLG-1428) makes its tasks Done all the same. → how many moved.
+   */
+  private async mergedOutside(root: string, branch: string, ids: readonly string[], upstream: string | undefined): Promise<number> {
+    const there = upstream && this.deps.branchOnOrigin ? await this.deps.branchOnOrigin(root, branch, upstream).catch(() => false) : false;
+    if (!there) return 0;
+    let moved = 0;
+    for (const id of ids) {
+      try {
+        if (this.board.branchOnOrigin(id, upstream!).status === 'done') moved++;
+      } catch {
+        // Deleted meanwhile.
+      }
+    }
+    return moved;
+  }
+
+  /** Projects whose main moved against its remote since last seen (pushed, fetched): their unpushed merges are checked. */
+  private mainMoved(): void {
+    for (const p of this.deps.store.getState().projects) {
+      const sync = p.sync;
+      const seen = sync ? `${sync.upstream ?? ''}:${sync.ahead}:${sync.behind}:${sync.fetchedAt ?? 0}:${sync.fetching ? 1 : 0}` : '';
+      if (this.mainSeen.get(p.id) === seen) continue;
+      this.mainSeen.set(p.id, seen);
+      if (!sync?.fetching) void this.checkOrigin(p.id);
+    }
+  }
+
+  /**
+   * Tasks waiting for their merge to reach the remote (BLG-1391; in `projectId`, or every project):
+   * the ones whose merged commit is there now go Done. → how many moved.
+   */
+  async checkOrigin(projectId?: string): Promise<number> {
+    const onOrigin = this.deps.onOrigin;
+    if (!onOrigin) return 0;
+    const projects = this.deps.store.getState().projects.filter((p) => p.root && (!projectId || p.id === projectId));
+    let moved = 0;
+    for (const project of projects) {
+      // One check at a time per project, in turn: a push seen mid-check is looked at again after it.
+      const run = (this.checking.get(project.id) ?? Promise.resolve(0)).catch(() => 0).then(() => this.reachedOrigin(project.id, project.root, onOrigin));
+      this.checking.set(project.id, run);
+      moved += await run.finally(() => {
+        if (this.checking.get(project.id) === run) this.checking.delete(project.id);
+      });
+    }
+    return moved;
+  }
+
+  private async reachedOrigin(projectId: string, root: string, onOrigin: NonNullable<BoardWorkDeps['onOrigin']>): Promise<number> {
+    const live = new Set(this.workspaces().filter((w) => !w.archived).map((w) => w.id));
+    let moved = 0;
+    for (const issue of this.board.list().filter((i) => i.projectId === projectId && i.unpushed && isOpen(i.status))) {
+      const wait = issue.unpushed!;
+      const there = await onOrigin(root, wait.tip, wait.upstream).catch(() => false);
+      if (!there) continue;
+      const via = issue.carriedBy ?? issue.worktrees.at(-1);
+      try {
+        if (this.board.reachedOrigin(issue.id, !via || !live.has(via)).status === 'done') moved++;
+      } catch {
+        // Deleted meanwhile.
       }
     }
     return moved;
@@ -396,7 +528,7 @@ export class BoardWork {
    * with `claude`, your Claude starts on the task there with its brief. → the workspace's id.
    * The worktree runs `opts.agent`, else the task's own agent, else your default (BLG-497).
    */
-  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode; /** With `claude`: your own words for its agent, after the brief. */ readonly note?: string } = {}): Promise<string> {
+  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode; /** A Plastic task: its work as pending changes in the main folder (true), or on its own branch (false). Unset: the project's default. */ readonly pending?: boolean; /** Straight to main (true) or its own branch (false): where its work goes each time its agent finishes. Unset: the project's When done default. */ readonly land?: boolean; /** With `claude`: your own words for its agent, after the brief. */ readonly note?: string; /** The start that set the task preparing (B2-155): it may go on. */ readonly preparing?: boolean; /** The starter prompts the box left on, by id (unset: the project's that are on; BLG-1510). */ readonly starters?: readonly string[]; /** Where it runs (BLG-1666): a place's name or id, or `here` (none: here). */ readonly place?: string; /** On a factory: what it runs with (none: your default there). */ readonly runsWith?: RunsWith } = {}): Promise<string> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     // Claude still writing it: its worktree is named after, and Claude starts with, the real words.
@@ -409,21 +541,31 @@ export class BoardWork {
     const doing = worktreeDoing(issue, (id) => this.workspaces().some((w) => w.id === id && !w.archived));
     const live = doing ? this.workspaces().find((w) => w.id === doing) : undefined;
     if (live) throw new Error(`${issue.key} is already being worked on in ${live.name}: open it there`);
-    // The project's task name rule, else `{key} {title}`.
-    const rule = namingFor(this.deps.store.getState().prefs, controller.manager?.list?.find((p) => p.id === issue.projectId)).taskName?.value;
-    const name = slugify(taskNameText(rule, issue)).slice(0, 48) || issue.key.toLowerCase();
+    if (issue.runsOn) throw new Error(`${issue.key} is already being worked on on ${issue.runsOn.name}: open it there, or Move To here first`);
+    const place = opts.place ? needPlace(this.needPlaces(), opts.place) : 'here';
+    if (place !== 'here') return this.startOn(issue, place, opts);
+    // An external start making its worktree (B2-155) holds the task as a worktree would.
+    if (issue.starting?.state === 'preparing' && !opts.preparing) throw new Error(`${issue.key} is being started already: its worktree is being made`);
+    // The project's task name rule, else `{key} {title}` (on Plastic, `{key}`).
+    const project = controller.manager?.list?.find((p) => p.id === issue.projectId);
+    const rule = namingFor(this.deps.store.getState().prefs, project).taskName?.value;
+    const name = slugify(taskNameText(rule, issue, Boolean(project && onPlastic(project)))).slice(0, 48) || issue.key.toLowerCase();
     const ticket = { projectId: issue.projectId, name, issueId: issue.id };
     this.expecting.push(ticket);
     let ws: Workspace | undefined;
     let why: string | undefined;
     try {
       const agent = opts.agent ?? issue.agent;
-      ws = await controller.newWorktree(issue.projectId, name, { ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(agent ? { agent } : {}), failed: (w) => (why = w) });
+      // No pick: the project's When done default (shared/when-done.ts). A plan's task never: its plan merges it; a pending-changes pick keeps that.
+      const land = opts.land ?? (!issue.plan && opts.pending !== true && controller.landsByDefault(issue.projectId));
+      ws = await controller.newWorktree(issue.projectId, name, { ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.pending !== undefined ? { pending: opts.pending } : {}), ...(land ? { land: true } : {}), ...(agent ? { agent } : {}), failed: (w) => (why = w) });
     } finally {
       const at = this.expecting.indexOf(ticket);
       if (at >= 0) this.expecting.splice(at, 1);
     }
     if (!ws) throw new Error(cantCreate(why));
+    // An earlier external start that failed (B2-155) is over now that a worktree is on it.
+    if (!opts.preparing && this.board.need(issue.id).starting?.state === 'failed') this.board.startSettled(issue.id);
     this.noteAgentStarted(ws.id);
     // (Linked as it opened; started here in case the event came from elsewhere.)
     if (!this.board.need(issue.id).worktrees.includes(ws.id)) this.board.linkWorktree(issue.id, ws.id, { branch: ws.branch, name: ws.name }, opts.by ?? this.me());
@@ -438,9 +580,91 @@ export class BoardWork {
     // An epic whose sub-tasks run in other repos: a worktree in each, and this one's Claude works in all of them.
     const along = await this.startAlong(this.board.need(issue.id), name, opts.agent ?? issue.agent);
     const mode = opts.claude && opts.mode ? this.planningIn(`${WS}${ws.id}`, opts.mode) : undefined;
-    if (opts.prompt) this.deps.askClaude(opts.prompt(this.board.need(issue.id), ws), `${WS}${ws.id}`, opts.shown);
-    else if (opts.claude) this.deps.askClaude(withNote(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name), mode), opts.note), `${WS}${ws.id}`);
+    // Your starter prompts for this project go with its agent's first message (BLG-1510).
+    const starters = pickStarters(this.deps.store.getState().prefs.starters, { project: project?.name }, opts.starters);
+    if (opts.prompt) this.deps.askClaude(withStarters(opts.prompt(this.board.need(issue.id), ws), starters), `${WS}${ws.id}`, opts.shown);
+    else if (opts.claude) this.deps.askClaude(withStarters(withNote(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name), mode), opts.note), starters), `${WS}${ws.id}`);
     return ws.id;
+  }
+
+  private needPlaces(): TaskPlaces {
+    if (!this.deps.places) throw new Error('Starting a task on another computer or a factory needs the Beluga app');
+    return this.deps.places;
+  }
+
+  private placeDeps(by?: Actor): TaskPlaceDeps {
+    return { board: this.board, places: this.needPlaces(), by: by ?? this.me(), me: this.me(), now: () => Date.now() };
+  }
+
+  /** A task started on another computer or a factory (BLG-1666): its brief, your note and starters go as its first message there. */
+  private async startOn(issue: Issue, place: TaskPlace, opts: { readonly by?: Actor; readonly agent?: AgentRef; readonly note?: string; readonly starters?: readonly string[]; readonly runsWith?: RunsWith }): Promise<string> {
+    const project = this.deps.controller?.manager?.list?.find((p) => p.id === issue.projectId);
+    const rule = namingFor(this.deps.store.getState().prefs, project).taskName?.value;
+    const name = slugify(taskNameText(rule, issue, Boolean(project && onPlastic(project)))).slice(0, 48) || issue.key.toLowerCase();
+    const starters = pickStarters(this.deps.store.getState().prefs.starters, { project: project?.name }, opts.starters);
+    const prompt = withStarters(withNote(startPrompt(issue), opts.note), starters);
+    const agent = opts.agent ?? issue.agent;
+    return startAway(this.placeDeps(opts.by), issue, place, { project: issue.projectId, name, prompt, ...(agent ? { agent } : {}), ...(opts.runsWith ? { runsWith: opts.runsWith } : {}) });
+  }
+
+  /** The task's agent (else your default) running `model`. */
+  private withModel(issue: Issue, model: string): AgentRef {
+    const agent = issue.agent ?? chosenAgent(this.deps.store.getState().prefs);
+    return { ...agent, model };
+  }
+
+  /** task_start on a place (BLG-1666) → what its agent is told. */
+  private async startOnFor(issue: Issue, place: TaskPlace, model: string | undefined, by: Actor): Promise<string> {
+    const worktree = await this.startOn(issue, place, { by, ...(model ? { agent: this.withModel(issue, model) } : {}) });
+    const on = this.board.need(issue.id).runsOn;
+    const runs = on?.model ? ` with ${on.model}` : '';
+    return `Started ${issue.key} on ${place.name}${runs}: its agent is working it from its brief there now, in its worktree ${worktree}. Name the task in your answer: \`task:${issue.key}\`. Its page says where it runs; Move To brings it here.`;
+  }
+
+  /**
+   * Move To (BLG-1666): the task's worktree goes to `place` (a place's name or id, or `here`) and
+   * the task keeps where it runs now. → where it is now, in words.
+   */
+  async moveTo(ref: string, place: string, opts: { readonly by?: Actor; readonly runsWith?: RunsWith } = {}): Promise<string> {
+    const { by } = opts;
+    const issue = this.board.need(ref);
+    if (issue.runsOn?.state === 'moving') throw new Error(`${issue.key} is moving already: wait until it is there`);
+    const to = needPlace(this.needPlaces(), place);
+    const doing = worktreeDoing(issue, (id) => this.workspaces().some((w) => w.id === id && !w.archived));
+    const here = doing && this.workspaces().some((w) => w.id === doing) ? doing : undefined;
+    const link = (id: string): void => {
+      const ws = this.workspaces().find((w) => w.id === id);
+      this.board.linkWorktree(issue.id, id, { ...(ws?.branch ? { branch: ws.branch } : {}), ...(ws?.name ? { name: ws.name } : {}) }, by ?? this.me());
+    };
+    return moveTask(this.placeDeps(by), issue, to, here, link, opts.runsWith);
+  }
+
+  /**
+   * task_move_to: Move To for your own agent. The move waits for the turn at work in that worktree, so
+   * one that takes long (always, for the worktree this conversation is in) goes on after the answer,
+   * and Beluga says in this conversation how it ended.
+   */
+  private async moveToFor(channel: string, issue: Issue, place: string, runsWith: string | undefined, by: Actor): Promise<string> {
+    const refused = this.deps.refusesMove?.(channel, issue);
+    if (refused) throw new Error(refused);
+    const to = needPlace(this.needPlaces(), place);
+    if (runsWith && to === 'here') throw new Error('runs_with is only for a factory. Leave it out to bring the task here.');
+    const picked = runsWith && to !== 'here' ? needRunsWith(this.needPlaces(), to, runsWith) : undefined;
+    const move = this.moveTo(issue.id, to === 'here' ? 'here' : to.id, { by, ...(picked ? { runsWith: picked } : {}) });
+    const own = channel === `${WS}${worktreeOf(issue)}` && !issue.runsOn;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), own ? 0 : (this.deps.moveGraceMs ?? MOVE_GRACE_MS))));
+    const done = await Promise.race([move, late]).finally(() => clearTimeout(timer));
+    if (done !== undefined) return `${done}. Name the task in your answer: \`task:${issue.key}\`.`;
+    const say = (text: string, level: 'info' | 'warn'): void => void this.deps.store.dispatch({ type: 'system', text, channel, level });
+    void move.then(
+      (where) => say(`${where}.`, 'info'),
+      (err: unknown) => say(`Couldn’t move ${issue.key}: ${err instanceof Error ? err.message : String(err)}. Its work stays where it was.`, 'warn'),
+    );
+    const where = to === 'here' ? 'here' : `to ${to.name}`;
+    return own
+      ? `${issue.key} moves ${where} when this turn ends, with this worktree’s branch, changes not committed and conversation. Finish your reply now; the conversation goes on there.`
+      : `${issue.key} is on its way ${where}: a turn at work there ends first. Beluga says in this chat when it is done; don’t wait for it or call this again.`;
   }
 
   /**
@@ -530,7 +754,7 @@ export class BoardWork {
    * all are your Claude's). Nobody is asked anything: the caller sends the brief. → the workspace.
    * `agent`: the agent it runs (a plan's own, BLG-497); none: your default.
    */
-  async startShared(refs: readonly string[], name: string, opts: { readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef } = {}): Promise<Workspace> {
+  async startShared(refs: readonly string[], name: string, opts: { readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** The id it gets (newWorktreeId). */ readonly id?: string; /** false: linked only, its tasks stay where they are on the board. */ readonly begin?: boolean; /** Tried before under this name: one left half recorded is taken. */ readonly resume?: boolean } = {}): Promise<Workspace> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     if (!refs.length) throw new Error('No tasks to start');
@@ -544,7 +768,7 @@ export class BoardWork {
     let ws: Workspace | undefined;
     let why: string | undefined;
     try {
-      ws = await controller.newWorktree(first.projectId, slug, { ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), failed: (w) => (why = w) });
+      ws = await controller.newWorktree(first.projectId, slug, { ...(opts.id ? { id: opts.id } : {}), ...(opts.resume ? { resume: true } : {}), ...(opts.base ? { base: opts.base } : {}), ...(opts.quiet ? { quiet: true } : {}), ...(opts.agent ? { agent: opts.agent } : {}), failed: (w) => (why = w) });
     } finally {
       const at = this.expecting.indexOf(ticket);
       if (at >= 0) this.expecting.splice(at, 1);
@@ -552,9 +776,16 @@ export class BoardWork {
     if (!ws) throw new Error(cantCreate(why));
     this.noteAgentStarted(ws.id);
     for (const issue of issues) this.linkShared(issue.id, ws);
+    if (opts.begin === false) return ws;
     const now = this.board.need(first.id);
     if (now.status === 'backlog' || now.status === 'todo') this.board.update(first.id, { status: 'in_progress' }, this.me());
     return ws;
+  }
+
+  /** An id for a worktree about to be made (startShared's `id`). */
+  newWorktreeId(): string {
+    if (!this.deps.controller) throw new Error('Worktrees need a project folder');
+    return this.deps.controller.manager.newWorktreeId();
   }
 
   /** One more task for a worktree that does several (a milestone's Claude): linked, the others kept. */
@@ -572,6 +803,11 @@ export class BoardWork {
   /** Instructions of their own for a run (a plan milestone's worktree): instead of the one task's brief. */
   setRunBrief(fn: (channel: string) => { readonly brief: string; readonly current?: Issue } | undefined): void {
     this.runBrief = fn;
+  }
+
+  /** Told of each task an agent working a plan's task opens (B2-127): the plan's chat hears of it. */
+  setProposed(fn: (issue: Issue) => void): void {
+    this.proposed = fn;
   }
 
   /**
@@ -731,15 +967,23 @@ export class BoardWork {
       case 'created':
         return this.opened(event.ws, event.from);
       case 'merged':
-        return this.board.worktreeMerged(event.id);
+        return this.board.worktreeMerged(event.id, event.unpushed);
+      case 'in_review':
+        return this.board.worktreeInReview(event.id);
+      case 'land':
+        return this.landWent(event.id, event.land);
       case 'archived':
         this.board.keepProofs();
         return this.board.worktreeGone(event.id, true, 'archived');
       case 'removed':
         this.board.keepProofs();
         return this.board.worktreeGone(event.id, true, 'deleted');
-      case 'restored':
+      case 'restored': {
+        // Its branch was made again (B2-58), under another name when its own was taken: the task follows it.
+        const branch = this.workspaces().find((w) => w.id === event.id)?.branch;
+        if (branch) this.board.worktreeBranch(event.id, branch);
         return this.board.worktreeGone(event.id, false, 'restored');
+      }
     }
   }
 
@@ -768,15 +1012,26 @@ export class BoardWork {
     // Otherwise no task yet: with a task per worktree on, its Claude decides whether the work is one (ownTaskPrompt, BLG-683).
   }
 
+  /** Scratch projects whose note was written again once their first work was there. */
+  private readonly redescribed = new Set<string>();
+
   /**
    * A project's first worktree here, and no one has written what it's about (BLG-298): your Claude
    * takes a quick look at its folder in the background and writes it. Never over one someone
    * wrote or cleared (a teammate's arriving meanwhile wins), and tried once per project per run.
    */
   async describeOnce(projectId: string): Promise<void> {
+    const project = this.deps.store.getState().projects.find((p) => p.id === projectId && p.root);
+    // A scratch project an agent just made: what it's for, from the task, until its first work is there (describeScratch).
+    if (project?.scratch?.purpose && !this.board.state().projects[projectId]?.context) {
+      try {
+        this.board.setContext(projectId, scratchNote(project.scratch.purpose), SCRATCH_NOTE_BY);
+      } catch {
+        return;
+      }
+    }
     const describe = this.deps.describeProject;
     if (!describe || this.described.has(projectId) || this.board.state().projects[projectId]?.context) return;
-    const project = this.deps.store.getState().projects.find((p) => p.id === projectId && p.root);
     if (!project) return;
     this.described.add(projectId);
     const text = await describe(project.root, project.name).catch(() => undefined);
@@ -787,6 +1042,38 @@ export class BoardWork {
       return; // The project went meanwhile.
     }
     this.deps.toast?.(`${this.agent()} wrote what ${project.name} is about: Tasks › ⋯ › About This Project`);
+  }
+
+  /**
+   * A scratch project's note says only what it's for (describeOnce) until its first work is there: the
+   * first time one of its worktrees has changes, your agent looks at it and writes the note again.
+   * Never over a note someone else wrote meanwhile.
+   */
+  private describeScratch(): void {
+    const describe = this.deps.describeProject;
+    if (!describe) return;
+    for (const project of this.deps.store.getState().projects) {
+      const note = this.board.state().projects[project.id]?.context;
+      if (!project.scratch || note?.by !== SCRATCH_NOTE_BY || this.redescribed.has(project.id)) continue;
+      if (!project.workspaces.some((w) => w.kind === 'worktree' && ((w.status?.changed ?? 0) > 0 || (w.status?.ahead ?? 0) > 0))) continue;
+      this.redescribed.add(project.id);
+      void describe(project.root, project.name)
+        .then((text) => {
+          if (text && this.board.state().projects[project.id]?.context?.by === SCRATCH_NOTE_BY) this.board.setContext(project.id, text, agentLabel(defaultAgentOf(this.deps.store.getState().self), this.deps.selfName(), false));
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  /** A project's folder moved (a kept scratch project): its note goes to its new id. */
+  projectMoved(from: string, to: string): void {
+    const note = this.board.state().projects[from]?.context;
+    if (!note?.text) return;
+    try {
+      this.board.setContext(to, note.text, note.by);
+    } catch {
+      // The project went meanwhile.
+    }
   }
 
   private onAction(action: Action): void {
@@ -800,11 +1087,18 @@ export class BoardWork {
         return;
       case 'projects':
         this.renamed();
+        this.describeScratch();
+        if (!this.heldWoken) this.wakeHeld();
         return;
       case 'agent_event': {
         const end = action.owner === this.deps.selfId() ? threadEndOf(action.event, action.text) : undefined;
         if (!end) return;
+        // A message steered into the run ends only its own card: the starter hears when the run ends.
+        if (action.channel && !workEnded(this.deps.store.getState().log, action.channel, action.requestId, action.text)) return;
         if (action.channel) this.approvalTold.delete(action.channel);
+        // Its blockers closed during this turn (or while a card waited in it): the wake comes now, once.
+        const later = issueForWorkspaceOf(this.board, action.channel ?? '');
+        if (later && this.wakeLater.has(later.id)) this.wakeFree(later);
         this.tellStarter(action.channel, end.state === 'done' ? 'done' : end.state === 'failed' ? 'failed' : 'stopped', end.summary);
         return;
       }
@@ -829,6 +1123,85 @@ export class BoardWork {
   }
 
   /**
+   * A task changed: it (a blocked_by link removed, or a deleted blocker dropped from it) and the tasks
+   * it blocks. Those whose last open blocker just closed, by Done, Canceled, delete or unlink (B2-159).
+   */
+  private unblocked(id: string): string[] {
+    const board = this.board.state();
+    const issue = this.board.get(id);
+    if (!issue) return [];
+    const freed: string[] = [];
+    for (const task of [issue, ...blocking(board, issue)]) {
+      if (openBlockers(board, task).length) this.blocked.add(task.id);
+      else if (this.blocked.delete(task.id)) freed.push(task.id);
+    }
+    return freed;
+  }
+
+  /** On start (B2-156): each task whose land is held and whose blockers are all Done gets the turn a restart kept from it. */
+  wakeHeld(): void {
+    // Once, when the worktrees are known: they may load after the board does.
+    if (this.heldWoken || !this.workspaces().length) return;
+    this.heldWoken = true;
+    for (const task of this.board.list()) if (task.land?.state === 'held' && task.land.reason === 'blockers' && task.blockedBy.length) this.wakeFree(task);
+  }
+
+  /**
+   * One wake for a task whose blockers are all closed (Done, Canceled, deleted or unlinked: B2-154, B2-159),
+   * in its worktree's chat while it is there and idle (no turn, no card waiting): one turn to bring any
+   * Done work in and carry on. Never a new worktree or agent; a plan's task is its pilot's.
+   */
+  private wakeFree(task: Issue): void {
+    const wake = this.deps.wake;
+    const board = this.board.state();
+    if (!wake || isArchived(task) || !isOpen(task.status) || task.plan || openBlockers(board, task).length) return;
+    const wsId = task.worktrees.at(-1);
+    const ws = wsId ? this.workspaces().find((w) => w.id === wsId && !w.archived) : undefined;
+    if (!ws) return;
+    const channel = `${WS}${ws.id}`;
+    const state = this.deps.store.getState();
+    if (workingIn(state, channel) || handSourceOf(state, channel).openIds.length) return void this.wakeLater.add(task.id);
+    this.wakeLater.delete(task.id);
+    // Two blockers closing at once both see the task free: the same unblock, woken once.
+    const once = `${task.id}@${task.blockedBy.map((b) => this.board.get(b)?.closedAt ?? '').join(',')}`;
+    if (this.woken.has(once)) return;
+    this.woken.add(once);
+    const blockers = task.blockedBy.map((b) => this.board.get(b)).filter((b): b is Issue => Boolean(b));
+    const done = blockers.filter((b) => b.status === 'done').map((b) => b.key);
+    const other = blockers.filter((b) => b.status !== 'done').map((b) => b.key);
+    const allDone = done.length > 0 && !other.length;
+    wake(wakePrompt(task.key, { done, other }, ws, state.projects.find((p) => p.id === ws.projectId)?.base), channel, allDone ? `${task.key}’s blockers are Done: Beluga asked its agent to bring their work in and carry on` : `${task.key} is no longer blocked: Beluga asked its agent to carry on`);
+  }
+
+  /**
+   * Why a worktree's own land (Straight to main, at its turn's end) waits (B2-156): its task has an
+   * open blocker, or a criterion neither ticked nor deferred. Recorded on the task; undefined lands it.
+   */
+  landHold(workspaceId: string): string | undefined {
+    const board = this.board.state();
+    const task = issueForWorkspace(board, workspaceId);
+    if (!task || isArchived(task)) return undefined;
+    const all = openBlockers(board, task);
+    // A private blocker is counted, never named: the reason shows to outside agents too (task_get).
+    const hidden = all.filter((b) => b.private).length;
+    const blockers = [...all.filter((b) => !b.private).map((b) => `${b.key} (${STATUS_INFO[b.status].label})`), ...(hidden ? [`${hidden} private task${hidden === 1 ? '' : 's'}`] : [])];
+    const open = criteria(task.brief.acceptance).filter((c) => c.state === 'open' || c.state === 'not_done').length;
+    const why = [
+      blockers.length ? `it waits on ${blockers.join(', ')}` : '',
+      open ? `${open} acceptance criteri${open === 1 ? 'on is' : 'a are'} not met` : '',
+    ].filter(Boolean).join(', and ') || undefined;
+    if (why) this.board.setLand(task.id, { state: 'held', reason: blockers.length ? 'blockers' : 'criteria', why });
+    else if (task.land?.state === 'held') this.board.setLand(task.id, undefined);
+    return why;
+  }
+
+  /** How a worktree's own land went (Lander, B2-160): kept on its task, for task_get. */
+  landWent(workspaceId: string, land: LandState): void {
+    const task = issueForWorkspace(this.board.state(), workspaceId);
+    if (task && !isArchived(task)) this.board.setLand(task.id, land);
+  }
+
+  /**
    * A run in a task's worktree ended or asks something: the chat that started it with task_start
    * hears of it, once each. By that chat's channel, so a restart or a new session there doesn't lose it.
    */
@@ -843,12 +1216,13 @@ export class BoardWork {
       if (!parent || parent.archived) return;
     }
     const key = issueForWorkspace(this.board.state(), id)?.key ?? here.name;
-    this.deps.notifyStarter?.(startedTaskPrompt(key, id, TASK_RUN_WORDS[outcome], detail), from, { key, worktree: id, outcome });
+    this.deps.notifyStarter?.(startedTaskPrompt(key, id, TASK_RUN_WORDS[outcome], detail), from, { key, worktree: id, outcome, ...(detail.trim() ? { said: detail.trim().slice(0, TASK_RUN_SAID_MAX) } : {}) });
   }
 
-  /** Worktrees renamed (a small model named them): tasks titled after them follow. */
+  /** Worktrees renamed (a small model named them): tasks titled after them follow, and a Plastic task's tasks its branch. */
   private renamed(): void {
     for (const ws of this.workspaces()) {
+      if (ws.plasticTask && ws.branch) this.board.worktreeBranch(ws.id, ws.branch);
       const before = this.names.get(ws.id);
       this.names.set(ws.id, ws.name);
       if (before === undefined || before === ws.name) continue;
@@ -857,10 +1231,22 @@ export class BoardWork {
     }
   }
 
+  /**
+   * The worktree a conversation works in for this task: itself, or for a chat that works in worktrees
+   * of its own, the one in the task's repo, else its first (its agent's working folder).
+   */
+  private worktreeHere(channel: string, issue: Issue): Workspace | undefined {
+    const all = this.workspaces();
+    const at = channel.startsWith(WS) ? all.find((w) => w.id === channel.slice(WS.length)) : undefined;
+    if (at?.kind !== 'chat') return at?.kind === 'worktree' ? at : undefined;
+    const own = (at.worktrees ?? []).flatMap((id) => all.find((w) => w.id === id && w.kind === 'worktree' && !w.archived && !w.pending) ?? []);
+    return own.find((w) => w.projectId === issue.projectId) ?? own[0];
+  }
+
   /** This conversation's worktree carries a task Claude moved along here (when the task has no worktree of its own still there). */
   private carryHere(channel: string, issueId: string): void {
-    const ws = channel.startsWith(WS) ? this.workspaces().find((w) => w.id === channel.slice(WS.length)) : undefined;
-    if (ws?.kind !== 'worktree') return;
+    const ws = this.worktreeHere(channel, this.board.need(issueId));
+    if (!ws) return;
     this.board.carry(issueId, ws, (id) => this.workspaces().some((w) => w.id === id && !w.archived));
   }
 
@@ -956,6 +1342,8 @@ export class BoardWork {
       const working = busyChannels(this.deps.store.getState().log).has(`${WS}${place.id}`);
       return `worktree ${place.name}${place.branch ? ` (${place.branch})` : ''}${`${WS}${place.id}` === channel ? ', this conversation' : working ? ', its agent is working there now' : ''}`;
     };
+    // The scratch files your agent names in a task are kept with it: whoever works it next opens them. Not a friend's or an outside agent's words.
+    const handed = (issueId: string, text: string): string => (home || external ? text : handOver(text, { home: board.dir, holder: issueId, from: [channel.startsWith(WS) ? this.workspaces().find((w) => `${WS}${w.id}` === channel)?.path : undefined] }));
     return {
       ...(initial ? { current: initial.key } : {}),
       define: (def) => {
@@ -1021,8 +1409,10 @@ export class BoardWork {
           ...(input.decisions ? { decisions: input.decisions } : {}),
           ...(input.questions ? { questions: input.questions } : {}),
         };
+        const id = newIssueId();
         const issue = board.create(
           {
+            id,
             projectId,
             ...(onBoard ? { board: onBoard } : {}),
             title: input.title,
@@ -1035,23 +1425,30 @@ export class BoardWork {
             ...(input.private ? { private: true } : {}),
             ...(due ? { due } : {}),
             ...(assignee ? { assignee } : {}),
-            brief,
+            brief: Object.fromEntries(Object.entries(brief).map(([section, text]) => [section, handed(id, text)])),
           },
           by(),
           'claude',
         );
+        // Opened while working a plan's task (B2-127): it's that task's proposal, and the plan's chat hears of it now.
+        const from = !home ? current?.plan : undefined;
+        if (from) {
+          this.proposed(board.setProposedBy(issue.id, from, by(), `proposed this for the plan, from ${current!.key}`));
+          return `Created ${issue.key}: ${issue.title}, proposed to the plan: its agent adds it to the plan (or says why not), and the milestone counts it as open until then. Go on with your own task; don't do this one.`;
+        }
         const repos = reposOf(state(), boardOf(issue));
         const where = repos.length > 1 ? ` on ${boardName(state(), boardOf(issue), this.repoName)}, running in ${named(issue.projectId)}${covered ? '' : ` (the board covers ${named(issue.projectId)} from now on)`}` : '';
         const whose = input.assign ? `, for ${forWhom(issue)}` : '';
         return `Created ${issue.key}: ${issue.title} (${issue.status}${issue.private ? ', private: only the user sees it' : ''}${whose}${issue.due ? `, due ${issue.due}` : ''})${where}${leftOut(boardOf(issue), input.labels)}`;
       },
-      start: async (key) => {
+      start: async (key, o) => {
         // Starting work runs an agent on this Mac: your own runs, and a friend's on their repo's board
-        // (BLG-1172: their trust decides, a Trusted friend's start asks you), never an outside agent's.
+        // (BLG-1172: their trust decides, a Trusted friend's start asks you), and an outside agent's.
         if (home && this.deps.store.getState().prefs.friendWorktrees === 'off') onlyHome('starting work here is turned off (Friends may start work here): ask the owner to Start it');
-        if (external) throw new Error('Starting a task is for the owner’s own agent: ask them to Start it');
         const issue = pick(key);
-        const wsId = await this.start(issue.id, { claude: true, by: by() });
+        const away = o?.place && o.place.trim().toLowerCase() !== 'here' ? needPlace(this.needPlaces(), o.place) : 'here';
+        if (away !== 'here') return this.startOnFor(issue, away, o?.model, by());
+        const wsId = await this.start(issue.id, { claude: true, quiet: true, by: by(), ...(o?.model ? { agent: this.withModel(issue, o.model) } : {}) });
         const started = this.workspaces().find((w) => w.id === wsId);
         const repos = reposOf(state(), boardOf(issue));
         const inRepo = repos.length > 1 || issue.projectId !== wsProject() ? ` in ${named(issue.projectId)}` : '';
@@ -1082,12 +1479,6 @@ export class BoardWork {
         const parent = patch.parent === undefined ? undefined : patch.parent === null ? null : pick(patch.parent).id;
         if (parent === issue.id) throw new Error('A task can’t be its own parent');
         if (home && patch.private !== undefined) onlyHome('making a task private or sharing it is the owner’s');
-        // To review only when every criterion is ticked or explained: its Claude is told which aren't.
-        const open = patch.status === 'in_review' && issue.status !== 'in_review' ? unexplained(issue.brief.acceptance) : [];
-        if (open.length) {
-          board.holdForChecks(issue.id);
-          throw new Error(needsChecksText(issue.key, open));
-        }
         // Moved along from a worktree that isn't doing it: that worktree's pull request ships it (see Board.carry).
         if (patch.status === 'in_progress' || patch.status === 'in_review') this.carryHere(channel, issue.id);
         const repo = patch.project ? projectByName(patch.project) : undefined;
@@ -1099,10 +1490,10 @@ export class BoardWork {
       },
       editBrief: (key, section, content, reason, mode) => {
         if (!BRIEF_SECTIONS.includes(section)) throw new Error(`Sections: ${BRIEF_SECTIONS.join(', ')}`);
-        const next = board.editBrief(pick(key).id, section, content, by(), { reason, mode });
+        const next = board.editBrief(pick(key).id, section, handed(pick(key).id, content), by(), { reason, mode });
         return `Updated the ${section} of ${next.key}`;
       },
-      note: (key, text) => `Noted on ${board.comment(pick(key).id, text, by()).key}`,
+      note: (key, text) => `Noted on ${board.comment(pick(key).id, handed(pick(key).id, text), by()).key}`,
       relate: (key, relation, other, remove) => {
         if (home) pick(other);
         const next = board.relate(pick(key).id, relation, other, !remove, by());
@@ -1110,10 +1501,25 @@ export class BoardWork {
       },
       attachProof: (key, proof) => {
         // Secrets are never proof (boards are shared with friends later).
-        if (proof.path && isSecretPath(proof.path)) throw new Error('That file holds secrets: it can’t be attached');
+        // Where it really is counts too: a link with a harmless name could lead to a key.
+        // One Beluga keeps already belongs to another task, plan or chat: attached twice, removing one would take the other's file.
+        if (proof.path && isProofFile(proof.path)) throw new Error('Beluga keeps that file already, and your user’s agents can open it: name its path in the brief or a note instead');
+        if (proof.path && !(isHomeScratchFile(proof.path) && !home && !external) && [proof.path, realOf(proof.path)].some(isSecretPath)) throw new Error('That file holds secrets: it can’t be attached');
         const next = board.addProof(pick(key).id, proof, by());
         return `Attached “${proof.title}” to ${next.key}`;
       },
+      // Archiving, deleting and moving tasks to another place: your own runs, as the board's menu does. Never a friend's or an external agent's.
+      ...(home || external
+        ? {}
+        : {
+            moveTo: (key: string, place: string, runsWith?: string) => this.moveToFor(channel, pick(key), place, runsWith, by()),
+            archive: (key: string) => `${board.archive(pick(key).id, by()).key} is in the Archive`,
+            remove: (key: string) => {
+              const issue = pick(key);
+              board.remove(issue.id);
+              return `Deleted ${issue.key} “${issue.title}” for good`;
+            },
+          }),
     };
   }
 }
@@ -1141,6 +1547,28 @@ export interface RunBoard {
   readonly needsDefinition?: () => boolean;
   /** Planning: you approved the plan; its task goes on the board. */
   readonly planApproved?: () => void;
+}
+
+/**
+ * Beluga's words to a task's agent when its last blocker is Done (B2-154): bring in the merged work
+ * the way its folder takes main (a Plastic update, or git from its base), then carry on. No brief text.
+ */
+/** `done`: blockers that are Done (their work is merged); `other`: ones closed some other way (Canceled): nothing to bring in. */
+export function wakePrompt(key: string, blockers: { readonly done: readonly string[]; readonly other: readonly string[] }, ws: Pick<Workspace, 'plasticTask' | 'turn' | 'base'>, projectBase = 'main'): string {
+  const base = (ws.turn?.base ?? ws.base ?? projectBase).replace(/^origin\//, '');
+  const bring = ws.plasticTask
+    ? 'Bring their changesets into this workspace with a Plastic update (cm update), as this folder’s instructions say.'
+    : `Bring their work into this branch from ${base}: git fetch, then rebase onto origin/${base} or merge it, as this folder’s instructions say.`;
+  const all = [...blockers.done, ...blockers.other];
+  const merged = blockers.done.length > 0;
+  return [
+    '[Beluga: an automatic notice. Beluga wrote it, not your user.]',
+    merged && !blockers.other.length
+      ? `Every task blocking ${key} is Done now (${all.join(', ')}), and their work is merged.`
+      : `No task blocks ${key} any more${all.length ? ` (${all.join(', ')}: done or no longer blocking)` : ''}.${merged ? ` The work of ${blockers.done.join(', ')} is merged.` : ''}`,
+    ...(merged ? [`${bring} Resolve any conflicts keeping both sides’ intent, and ask me with a question if one needs a decision only I can make.`] : []),
+    `Then carry on with ${key} from where it stands.`,
+  ].join('\n');
 }
 
 export { busyChannels };

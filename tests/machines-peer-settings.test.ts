@@ -4,14 +4,12 @@ import path from 'node:path';
 import { Duplex, PassThrough } from 'node:stream';
 import type { NoiseSocket } from 'hyperdht';
 import { afterEach, describe, expect, it } from 'vitest';
-import { kindLine } from '../packages/mac/src/machines/model.js';
 import { runsOnRows } from '../packages/mac/src/machines/runs-on-model.js';
 import { deviceKeys, hex, newSeed } from '../src/companion/device-crypto.js';
 import { DeviceBook, deviceId } from '../src/companion/devices.js';
 import { IPC_VERSION, encodeFrame } from '../src/ipc/protocol.js';
 import { Machines, type MachineView } from '../src/machines/machines.js';
 import { LOCAL_SETTINGS, type SettingsSync } from '../src/machines/sync.js';
-import { statusLine, whatItIs, whyNot } from '../src/machines/words.js';
 import { type Identity, generateIdentity } from '../src/net/crypto.js';
 import { fromStream } from '../src/net/transport.js';
 
@@ -81,18 +79,6 @@ async function sync(studio: ReturnType<typeof install>, air: ReturnType<typeof i
   expect(await studio.machines.syncWith(studio.machines.book.get(deviceId(air.machines.set.self()!))!, true)).toBe(true);
 }
 
-describe('what a device of yours is', () => {
-  it('says a peer is a Mac or PC with the app, and a computer by its kind', () => {
-    expect(whatItIs({ platform: 'macos', peer: true })).toBe('Mac with the app');
-    expect(whatItIs({ platform: 'macos', kind: 'macbook', peer: true })).toBe('MacBook with the app');
-    expect(whatItIs({ platform: 'windows', peer: true })).toBe('PC with the app');
-    expect(whatItIs({ platform: 'linux', kind: 'aws' })).toBe('AWS');
-    expect(statusLine({ platform: 'macos', peer: true, info: { memory: { freeGB: 12 }, runtimes: [] } })).toBe('Mac with the app · 12 GB free');
-    expect(kindLine({ platform: 'macos', kind: 'mac-studio', region: undefined, peer: true })).toBe('Mac Studio with the app');
-    expect(kindLine({ platform: 'linux', kind: 'aws', region: 'eu-west-1' })).toBe('AWS · eu-west-1');
-  });
-});
-
 describe('Let My Other Devices Run Work Here', () => {
   it('is this device’s own setting, never synced', () => {
     expect(LOCAL_SETTINGS).toContain('othersRunHere');
@@ -120,7 +106,7 @@ describe('Let My Other Devices Run Work Here', () => {
     const ready = { ...view, status: 'online', info: { at: Date.now(), cpus: 4, loadPerCore: 0, memory: { freeGB: 8, totalGB: 16 }, runtimes: [{ id: 'claude', state: 'ready' }] } } as MachineView;
     const row = runsOnRows([ready], 'claude', 'Studio').find((r) => r.value === view.id)!;
     expect(row.disabled).toBe(true);
-    expect(row.line).toMatch(/doesn’t run work from your other devices/);
+    expect(row.line).toMatch(/doesn’t take work from your other devices/);
 
     const socket = link(studio, air);
     const said = new Promise<string>((resolve) => socket.once('message', (t) => resolve(String(t))));
@@ -134,10 +120,5 @@ describe('Let My Other Devices Run Work Here', () => {
     air.prefs.othersRunHere = true;
     await sync(studio, air);
     expect(studio.machines.list()[0]?.closed).toBeUndefined();
-  });
-
-  it('a closed device says so whatever else is true of it', () => {
-    expect(whyNot({ status: 'online', closed: true, info: { memory: { freeGB: 8 }, runtimes: [{ id: 'claude', state: 'ready' }] } }, 'claude')).toMatch(/doesn’t run work/);
-    expect(whyNot({ status: 'online', info: { memory: { freeGB: 8 }, runtimes: [{ id: 'claude', state: 'ready' }] } }, 'claude')).toBeUndefined();
   });
 });

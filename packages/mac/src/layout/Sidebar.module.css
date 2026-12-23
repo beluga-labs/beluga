@@ -401,6 +401,21 @@
   margin-left: 2px;
 }
 
+/* A factory that can't be reached: a few words and an icon where its dot was. */
+.away {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 2px;
+  color: var(--text-3);
+  font-size: 0.88rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.awayWhy {
+  color: var(--warn);
+}
+
 .fold {
   color: var(--text-2);
   font-size: 0.94rem;
@@ -414,6 +429,40 @@
 }
 .hintRow {
   color: var(--text-3);
+}
+/* "Start a new chat" at a chat list's end: a button, quieter and a little shorter than a chat. */
+.newChatRow {
+  width: 100%;
+  height: calc(var(--row) - 4px);
+  margin-top: 2px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  color: var(--text-3);
+  cursor: default;
+  transition:
+    color var(--dur-fast),
+    background-color var(--dur-fast);
+}
+.newChatRow .rowIcon {
+  color: var(--text-3);
+  transition: color var(--dur-fast);
+}
+.newChatRow:disabled {
+  opacity: 0.5;
+}
+.newChatRow:hover:not(:disabled),
+.newChatRow:focus-visible {
+  color: var(--accent);
+}
+.newChatRow:hover:not(:disabled) .rowIcon,
+.newChatRow:focus-visible .rowIcon {
+  color: var(--accent);
+}
+.newChatRow:focus-visible {
+  outline: none;
 }
 .hintRow .rowIcon {
   color: var(--text-3);
@@ -619,4 +668,44 @@
   -webkit-backdrop-filter: blur(30px) saturate(1.8);
   box-shadow: var(--glass-ring), var(--glass-drop);
   overflow: hidden;
+}
+
+/* A chat with its projects' icons: its name shrinks (with an ellipsis) so they stay in sight. */
+.withChips {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.chipName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The projects a chat works in (its worktrees'): their icons after its name. */
+.projectMarks {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+}
+.projectMark {
+  display: inline-flex;
+}
+/* A quiet word after a project's name (Scratch). */
+.projectChip {
+  flex: none;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg-press);
+  color: var(--text-2);
+  font-size: 0.78em;
+  line-height: 1.5;
+  vertical-align: 1px;
+  white-space: nowrap;
 }

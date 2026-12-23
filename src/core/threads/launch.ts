@@ -1,6 +1,11 @@
 import { assistantOf } from '../assistant/registry.js';
 import type { Session } from '../session.js';
+import path from 'node:path';
+import { belugaHome } from '../home.js';
+import { dropHanded, handBetween } from '../handed-files.js';
+import { carryThreadWork } from '../../workspaces/thread-carry.js';
 import { ThreadService } from './service.js';
+import { taskPlaces } from '../../machines/task-places.js';
 
 /** Which service serves a session (the daemon's), so its runs reach the thread tools. */
 const all = new WeakMap<object, ThreadService>();
@@ -36,7 +41,8 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     projects: () => manager.list,
     find: (id) => manager.find(id),
     setThread: (id, thread) => controller.setThread(id, thread),
-    newWorktree: (projectId, name, o) => controller.newWorktree(projectId, name, { quiet: true, ...o }),
+    // A thread comes with no When done pick: the project's default (shared/when-done.ts).
+    newWorktree: (projectId, name, o) => controller.newWorktree(projectId, name, { quiet: true, ...(controller.landsByDefault(projectId) ? { land: true } : {}), ...o }),
     newChat: (projectId, title, o) => controller.newChat(projectId, title, undefined, { quiet: true, ...o }),
     setAgent: (id, agent) => manager.setAgent(id, agent),
     followPick: (id, parent) => session.subscriptions.followPick(`ws:${id}`, parent),
@@ -49,6 +55,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
       if (o.urgent) session.requestAgent(session.selfId, prompt, false, channel, true, undefined, requestId);
       else session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId);
     },
+    handed: (text, from, to, asks) => handBetween(manager.list, text, from, to, asks),
     stopRun: (channel) => void session.host.stopRun(channel, { quiet: true }),
     runsAgent: (agent) => session.runsAgent(agent),
     canSteer: (runtime) => session.canSteer(runtime),
@@ -58,14 +65,35 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     },
     leaving: (id) => controller.isLeaving(id),
     goWith: (child, parent) => controller.goWith(child, parent),
+    // The app's own Archive, Delete and Restore: the threads under it go and come back with it (family.ts).
+    archive: async (id, caller) => (await controller.askEndSummary(id, 'archive', caller), controller.archive(id)),
+    remove: async (id, told, caller) => (await controller.askEndSummary(id, 'delete', caller), controller.remove(id, { told })),
+    deleteLoss: (id) => controller.deleteLoss(id),
+    restore: (id) => controller.restoreForMessage(id),
+    // A finished thread's commits go back to its parent's branch (BLG-1614); a merge shows in the parent's status at once.
+    carry: async (child, parent, busy, hold) => {
+      const project = (root: string) => manager.list.find((p) => p.root === root);
+      const side = (w: NonNullable<typeof parent>) => ({ path: w.path, projectRoot: w.projectRoot, projectName: project(w.projectRoot)?.name ?? w.projectRoot, ...(w.branch ? { branch: w.branch } : {}) });
+      const work = await carryThreadWork({ child: { ...side(child), name: child.name }, ...(parent ? { parent: side(parent) } : {}), base: project(child.projectRoot)?.base ?? 'HEAD', busy, ...(hold ? { hold } : {}) });
+      if (work?.back.kind === 'merged' && work.commits > 0) void controller.refresh().catch(() => undefined);
+      return work;
+    },
     terminalDriving: (channel) => session.agentTerms?.driving(channel) ?? false,
     hasMacChat: (channel) => Boolean(assistantOf(session)?.chats().chats.some((c) => c.channel === channel)),
     ...(opts.wakeMs !== undefined ? { wakeMs: opts.wakeMs } : {}),
+    // A thread on one of your computers or a factory (BLG-1667): the board's place path.
+    places: taskPlaces(session),
+    awayFile: path.join(belugaHome(), 'away-threads.json'),
   });
   all.set(session, service);
   // What a restart left: reports still on their way, and turns that no run finishes now.
   void controller.refresh().then(() => service.recover()).catch(() => undefined);
+  // What other chats handed a chat goes when it is deleted.
+  const offRemoved = controller.onWorktree?.((e) => {
+    if (e.kind === 'removed') dropHanded(belugaHome(), `ws:${e.id}`);
+  });
   return () => {
+    offRemoved?.();
     all.delete(session);
     service.stop();
   };

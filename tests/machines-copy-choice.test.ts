@@ -4,11 +4,8 @@ import path from 'node:path';
 import { Duplex, PassThrough } from 'node:stream';
 import type { NoiseSocket } from 'hyperdht';
 import { afterEach, describe, expect, it } from 'vitest';
-import { copySheetWords } from '../packages/mac/src/machines/copy-sheet-model.js';
 import { deviceKeys, hex, newSeed } from '../src/companion/device-crypto.js';
 import { DeviceBook, deviceId } from '../src/companion/devices.js';
-import { chooseCopy, type ComputersLink, listComputers } from '../src/cli/computers.js';
-import { networkElsewhere } from '../src/machines/always-on-state.js';
 import { checkCopy, copyViewOf, startUnlessCopied } from '../src/machines/copy-check.js';
 import { makeItMine, startFresh } from '../src/machines/copy-choice.js';
 import { IDENTITY_FILE, identitiesAtStart } from '../src/machines/identity-load.js';
@@ -81,7 +78,7 @@ async function syncOnce(from: Machines, to: Machines, toId: string): Promise<voi
 }
 
 describe('Make It One of My Devices', () => {
-  it('ends with the copy and the Mac it came from listing each other; the network stays on the Studio', async () => {
+  it('ends with the copy and the Mac it came from listing each other', async () => {
     const s = studio();
     const copy = heldCopy(s.dir);
     expect(copy.held).toBe(true);
@@ -90,13 +87,12 @@ describe('Make It One of My Devices', () => {
 
     const done = await makeItMine(copy.session, copy.dir, { name: 'Air', platform: 'macos', mark: MARK_AIR });
     expect(done.copied).toBe(false);
-    expect(done.network).toMatchObject({ name: 'Studio' });
+    expect(done.next).toMatchObject({ name: 'Studio' });
     // No longer a copy: this hardware is written down, your identity is read again, and what was held starts.
     expect(copyViewOf(copy.session).copied).toBe(false);
     expect(checkCopy(copy.dir, MARK_AIR).copied).toBe(false);
     expect(copy.reloaded()).toBe(1);
     expect(copy.online()).toBe(1);
-    expect(networkElsewhere(copy.dir)).toMatch(/Studio/);
 
     // The copy's daemon starts with its own keys, and lists the Studio and the computer.
     const air = open(copy.dir, 'Air', 'c3'.repeat(32), identitiesAtStart(copy.dir, () => undefined).local);
@@ -130,40 +126,5 @@ describe('Start Fresh', () => {
     expect(checkCopy(copy.dir, MARK_AIR).copied).toBe(false);
     expect(copy.online()).toBe(1);
     expect(copy.reloaded()).toBe(1);
-  });
-});
-
-describe('the sheet and the CLI say the same', () => {
-  it('the sheet says where it was copied from, and what each choice does', () => {
-    const w = copySheetWords({ from: 'Studio' }, 'This Mac');
-    expect(w.title).toBe('This Beluga was copied from Studio');
-    expect(w.what).toMatch(/never a second you/);
-    expect(w.mine).toMatch(/its own key and address/);
-    expect(w.fresh).toMatch(/kept aside in ~\/\.beluga, not deleted/);
-    expect(copySheetWords({}, 'This Mac').title).toBe('This Beluga was copied from another computer');
-  });
-
-  it('`beluga computers` says it is a copy and offers the same two choices; each choice says what it did', async () => {
-    const out: string[] = [];
-    const err: string[] = [];
-    const io = { out: (t: string) => void out.push(t), err: (t: string) => void err.push(t) } as never;
-    let copied = true;
-    const link = {
-      copy: async () => ({ copied, from: 'Studio' }),
-      makeMine: async () => ((copied = false), { copied: false, device: 'abc', network: { id: '0123456789abcdef', name: 'Studio' } }),
-      startFresh: async () => ((copied = false), { copied: false, keptIn: '/Users/k/.beluga/copied-account-x' }),
-      list: async () => [],
-      devices: async () => [],
-    } as unknown as ComputersLink;
-    expect(await listComputers(link, io)).toBe(0);
-    const said = out.join('');
-    expect(said).toMatch(/copied from Studio/);
-    expect(said).toContain('beluga computers make-mine');
-    expect(said).toContain('beluga computers start-fresh');
-    expect(await chooseCopy(link, 'make-mine', io)).toBe(0);
-    expect(out.at(-1)).toMatch(/one of your devices now.*stays on Studio/);
-    // Not a copy any more: nothing to choose.
-    expect(await chooseCopy(link, 'start-fresh', io)).toBe(1);
-    expect(err.at(-1)).toMatch(/isn’t a copy/);
   });
 });

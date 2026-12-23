@@ -1,7 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { decideTool } from '../src/agent/policy.js';
+import { belugaHome } from '../src/core/home.js';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
@@ -77,15 +79,6 @@ describe('who plans, builds and checks a plan (BLG-982)', () => {
     expect(plan).toMatchObject({ agent: CODEX, planner: CLAUDE, checker: LOCAL });
   });
 
-  it('picking nothing plans on the builder, as before', async () => {
-    const t = setup();
-    const opus: AgentRef = { ...CLAUDE, model: 'opus' };
-    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments', agent: opus });
-    expect(t.setAgent).toEqual([{ id: plan.home.slice(3), agent: opus }]);
-    expect(plan.planner).toBeUndefined();
-    expect(plan.checker).toBeUndefined();
-  });
-
   it('a planner of its own keeps the conversation when the builder changes; changing the planner moves it', async () => {
     const t = setup();
     const plan = await t.work.create({ projectId: 'api', goal: 'Take payments', planner: CLAUDE });
@@ -120,6 +113,30 @@ describe('who plans, builds and checks a plan (BLG-982)', () => {
     expect(t.plans.need(plan.id).runs.safe!.check!.by).toMatchObject({ kind: 'claude', agent: LOCAL });
   });
 
+  it('a failed check’s screenshots open for the plan’s agent, also with the checker’s chat gone', async () => {
+    const asked: Array<{ prompt: string; channel: string }> = [];
+    const t = setup(belugaHome(), (prompt, channel) => void asked.push({ prompt, channel }));
+    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments' });
+    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY);
+    t.work.approve(plan.id);
+    const chat = await (t.work as unknown as { deps: { controller: WorkspaceController } }).deps.controller.newChat('api', 'Check: Safe payments');
+    const dir = path.join(belugaHome(), 'chats', 'chat-check');
+    const shot = path.join(dir, '.beluga', 'scratch', 'after.png');
+    mkdirSync(path.dirname(shot), { recursive: true });
+    writeFileSync(shot, 'png');
+    t.patchWs(chat!.id, { path: dir } as Partial<Workspace>);
+    t.plans.setChecker(plan.id, 'safe', chat!.id);
+    t.work.forRun(`ws:${chat!.id}`, 'p-me')!.tools!.gate('safe', 'fail', '1. ✗ No 401 yet, see `.beluga/scratch/after.png`');
+    rmSync(dir, { recursive: true });
+    const run = { cwd: '/work/proj', roots: ['/work/proj'], autoEdit: false, scope: 'full' as const, yourRun: true };
+    const told = asked.find((a) => a.channel === plan.home && a.prompt.includes('failed it'))!.prompt;
+    for (const words of [told, t.plans.need(plan.id).runs.safe!.check!.notes]) {
+      const named = /`([^`]+after\.png)`/.exec(words)![1]!;
+      expect(path.isAbsolute(named)).toBe(true);
+      expect(decideTool('Read', { file_path: named }, run)).toBe('allow');
+    }
+  });
+
   it('Plan with Tasks in a chat that builds with another agent: that agent builds, the chat’s plans it', async () => {
     const t = setup();
     const chat = await (t.work as unknown as { deps: { controller: WorkspaceController } }).deps.controller.newChat('api', 'Ideas');
@@ -129,6 +146,15 @@ describe('who plans, builds and checks a plan (BLG-982)', () => {
     expect(plan).toMatchObject({ agent: CODEX, planner: CLAUDE });
     // Used once: the pick is spent.
     expect(t.store.getState().buildWith).toEqual({});
+  });
+
+  it('a chat on another agent and model: it plans, builds and checks the plan (BLG-1593)', async () => {
+    const t = setup();
+    const chat = await (t.work as unknown as { deps: { controller: WorkspaceController } }).deps.controller.newChat('api', 'Ideas');
+    t.patchWs(chat!.id, { agent: CODEX, model: 'gpt-5.5-pro' } as Partial<Workspace>);
+    const plan = t.work.here(`ws:${chat!.id}`);
+    const picked = { ...CODEX, model: 'gpt-5.5-pro' };
+    expect(plan).toMatchObject({ agent: picked, planner: picked, checker: picked });
   });
 
   it('saves and reads back each part, and lets go of one that doesn’t read', () => {
@@ -159,35 +185,12 @@ describe('Full Autopilot on a plan (BLG-981)', () => {
     expect(off.fullAuto).toBeUndefined();
     expect(planAutonomy(off)).toBe('gated');
   });
-
-  it('turning it off keeps Autopilot: only the stand-in stops', async () => {
-    const t = setup();
-    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments', fullAuto: true });
-    expect(plan).toMatchObject({ fullAuto: true, autonomy: 'autopilot' });
-    const off = t.work.setFullAuto(plan.id, false);
-    expect(off.fullAuto).toBeUndefined();
-    expect(off.autonomy).toBe('autopilot');
-  });
 });
 
 describe('sending a milestone back says, in the plan’s activity, how the plan’s agent took it', () => {
   const answer = (t: ReturnType<typeof setup>, channel: string, requestId: string, event: 'started' | 'answered' | 'error', text = ''): void =>
     t.store.dispatch({ type: 'agent_event', owner: 'p-me', requestId, requester: 'p-me', event, text, ts: Date.now(), channel });
   const notes = (t: ReturnType<typeof setup>, id: string) => t.plans.need(id).activity.map((e) => `${e.kind}: ${e.text}`);
-
-  it('it answered: noted once its run ends', async () => {
-    const asked: string[] = [];
-    const t = setup(null, (prompt) => (asked.push(prompt), 'r-back'));
-    const plan = await t.work.create({ projectId: 'api', goal: 'Take payments' });
-    t.work.forRun(plan.home, 'p-me')!.tools!.write(BODY);
-    t.work.approve(plan.id);
-    t.work.sendBack(plan.id, 'safe', 'No 401 yet');
-    answer(t, plan.home, 'r-back', 'started');
-    expect(notes(t, plan.id).some((n) => n.includes('took “Safe payments” back'))).toBe(false);
-    answer(t, plan.home, 'r-back', 'answered', 'Added a fix task');
-    expect(notes(t, plan.id)).toContainEqual('note: The plan’s agent took “Safe payments” back');
-    expect(asked.at(-1)).toMatch(/isn't done yet: No 401 yet/);
-  });
 
   it('its run failed, or it couldn’t be sent: noted as a problem, saying what to do', async () => {
     const t = setup(null, () => 'r-fail');

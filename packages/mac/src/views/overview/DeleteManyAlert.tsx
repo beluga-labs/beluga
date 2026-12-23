@@ -27,19 +27,19 @@ export function DeleteManyAlert({ items, onCancel, onDelete }: { items: readonly
     <Alert
       icon="alert"
       tone="danger"
-      title={loses ? `Delete ${what} and unpushed work?` : `Delete ${what} permanently?`}
+      title={loses ? `Delete ${what} and ${items.every((i) => i.ws.plasticTask) ? 'unmerged' : 'unpushed'} work?` : `Delete ${what} permanently?`}
       message={
         <>
           <p>{deleteWords(items)}</p>
           {losses.length ? (
             <>
               <p>
-                {losses.length === 1 ? 'This one has' : 'These have'} commits that were never pushed or merged. Deleting loses them:
+                {losses.length === 1 ? 'This one has' : 'These have'} {losses.every((l) => l.plan.plastic) ? 'changesets that aren’t merged. They stay on their branches in Plastic. Deleting loses the tasks:' : 'commits that were never pushed or merged. Deleting loses them:'}
               </p>
               <ul className={m.subjects}>
                 {losses.map((l) => (
                   <li key={l.id}>
-                    <strong>{l.name}</strong>: {l.plan.unpushed} {l.plan.unpushed === 1 ? 'commit' : 'commits'} on <code>{l.plan.branch}</code>
+                    <strong>{l.name}</strong>: {l.plan.unpushed} {l.plan.plastic ? (l.plan.unpushed === 1 ? 'changeset' : 'changesets') : l.plan.unpushed === 1 ? 'commit' : 'commits'} on <code>{l.plan.branch}</code>
                   </li>
                 ))}
               </ul>
@@ -50,7 +50,7 @@ export function DeleteManyAlert({ items, onCancel, onDelete }: { items: readonly
           {!done ? <p className={m.muted}>Checking for work that would be lost…</p> : null}
         </>
       }
-      confirm={{ label: loses ? 'Delete Anyway' : 'Delete', destructive: true, disabled: !done, onClick: () => onDelete(family.told) }}
+      confirm={{ label: loses ? 'Delete Anyway' : 'Delete', destructive: true, disabled: !done, onClick: () => (family.answer(), onDelete(family.told)) }}
       onCancel={onCancel}
     >
       {family.box}

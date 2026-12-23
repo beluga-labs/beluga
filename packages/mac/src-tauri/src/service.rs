@@ -4,14 +4,24 @@
 //! over to it when it quits. launchd on a Mac, a systemd user service on Linux; none on Windows.
 
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 
 /// launchd's name for it (src/cli/service.ts LAUNCHD_LABEL).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const LAUNCHD_LABEL: &str = "io.github.kayraucklnc.beluga.server";
+const LAUNCHD_LABEL: &str = if crate::channel::PRE {
+    // Beluga Pre's own (BELUGA_CHANNEL=pre, BLG-1649).
+    "io.github.kayraucklnc.beluga.server.pre"
+} else {
+    "io.github.kayraucklnc.beluga.server"
+};
 /// systemd's name for it (src/cli/service.ts SYSTEMD_UNIT).
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-const SYSTEMD_UNIT: &str = "beluga.service";
+const SYSTEMD_UNIT: &str = if crate::channel::PRE {
+    "beluga-pre.service"
+} else {
+    "beluga.service"
+};
 
 /// Where the service's file is for this user, on a system that has one.
 fn file() -> Option<PathBuf> {
@@ -39,6 +49,8 @@ pub fn installed() -> bool {
     file().is_some_and(|f| f.exists())
 }
 
+/// launchctl or systemctl, quietly (Windows has no service: nothing runs there).
+#[cfg(unix)]
 fn run(program: &str, args: &[&str]) -> bool {
     Command::new(program)
         .args(args)

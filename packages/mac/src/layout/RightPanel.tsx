@@ -10,7 +10,7 @@ import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { IconButton, Segmented, cx } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { ViewBoundary, lazyView } from '../lib/lazy-view.js';
-import { type DockPlace, dockOpen, filesWsOf, focusFor, groupTab, planInPanel, recentTabs, resetPanelLayout, setDock, setDockOpen, setPanelTab, setPhoneTab, setPlanTab, setStarted, showPanelTab, tabPicked, tabShowing, tabsOf, usePanelRuntime, useWorkspaceTabBridge } from '../lib/panel.js';
+import { type DockPlace, dockOpen, filesWsOf, focusFor, groupTab, planInPanel, recentTabs, resetPanelLayout, setDock, setDockOpen, setPanelTab, setPhoneTab, setPlanTab, setStarted, showPanelTab, tabPicked, tabShowing, tabsOf, usePanelRuntime, useWorkspaceTabBridge, workingWsOf } from '../lib/panel.js';
 import { DEFAULT_LAYOUT, DOCK_HEAD, DRAWER_MAX, DRAWER_MIN, type DockTab, MAIN, PANEL_LABELS, PANES_DEFAULT, PLAN_CENTER_MIN, type PanelTab, SPLIT_MAX, SPLIT_MIN, centerKey, centerSlots, clampShare, homeGroup, layoutKey, panelFits, placeInCenter, rememberLayout, slotOf, slotsFor, startGroups, terminalUnderChat, usableLayout, viewsOf } from '../lib/panel-model.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { useMaking } from '../lib/making.js';
@@ -18,9 +18,11 @@ import { startedIn, useShellOwners } from '../lib/ws-shells.js';
 import { Inspector } from './Inspector.js';
 import { ChangesTab } from './panel/ChangesTab.js';
 import { FilesTab } from './panel/FilesTab.js';
+import { PICKED_TABS, WorktreePicker } from './panel/WorktreePicker.js';
 import { TerminalPane } from './panel/TerminalPane.js';
 import { HistoryTab } from './panel/HistoryTab.js';
-import { type ScratchOf, ScratchTab, useScratchNewest } from './panel/ScratchTab.js';
+import { ScratchTab } from './panel/ScratchTab.js';
+import { type ScratchOf, useScratchNewest } from './panel/use-scratch.js';
 import { BackgroundTab, useBackgroundRunning } from './panel/BackgroundTab.js';
 import { FrameContext } from './frame.js';
 import s from './panel/panel.module.css';
@@ -33,6 +35,8 @@ const SourcesTab = lazyView('layout/panel/SourcesTab', () => import('./panel/Sou
 // The Plan tab (chatPlans, off by default): not fetched early, so nothing loads while the setting is off.
 const ChatPlanPanel = lazyView('plans/ChatPlanPanel', () => import('../plans/ChatPlanPanel.js').then((m) => m.ChatPlanPanel), false);
 const PhonePanel = lazyView('phone/PhonePanel', () => import('../phone/PhoneView.js').then((m) => m.PhonePanel), false);
+// A Linux computer's desktop (BLG-1535): noVNC loads only when the tab opens.
+const DesktopPanel = lazyView('machines/desktop/DesktopPanel', () => import('../machines/desktop/DesktopView.js').then((m) => m.DesktopPanel), false);
 
 const ICONS: Record<PanelTab, IconName> = {
   changes: 'diff',
@@ -43,6 +47,7 @@ const ICONS: Record<PanelTab, IconName> = {
   scratch: 'pulse',
   background: 'play',
   phone: 'phone',
+  desktop: 'screenShare',
   sources: 'link',
   plan: 'flag',
 };
@@ -337,7 +342,12 @@ function TabBody({ api }: IDockviewPanelProps) {
   const projects = useApp((st) => st.projects);
   const tab = useTabOf(slot);
   const visible = useTabVisible(api);
-  const wsId = view.kind === 'workspace' ? view.id : undefined;
+  const onScreen = view.kind === 'workspace' ? view.id : undefined;
+  // A chat with worktrees: Changes and Files show the one picked, the rest its working folder; its Plan tab stays the chat's.
+  usePanelRuntime((r) => r.picked);
+  const picks = tab !== undefined && PICKED_TABS.has(tab);
+  const folder = useApp((st) => (view.kind === 'workspace' ? (picks ? filesWsOf(st) : workingWsOf(st)) : undefined));
+  const wsId = slot === 'plan' ? onScreen : (folder ?? onScreen);
   // On a project's page, Files is its main folder.
   const mainId = useApp((st) => (view.kind === 'project' ? filesWsOf(st) : undefined));
   const making = useMaking();
@@ -355,6 +365,7 @@ function TabBody({ api }: IDockviewPanelProps) {
   const alone = slot === 'terminal' && place === 'center' && api.group.panels.length === 1;
   return (
     <div className={s.body} data-panel-body={slot} data-panel-dock={docked} data-away={away} hidden={!showing}>
+      {showing && picks && onScreen && !making ? <WorktreePicker chatId={onScreen} /> : null}
       {showing ? <ViewSwitch views={viewsOf(tab, tabsOf({ view, projects }))} tab={tab} /> : null}
       {/* A worktree being made has no folder yet: its tabs fill in once it's there. And while the
           panel slides in, the tab waits: drawing a file's preview or a long diff then stalled the slide. */}
@@ -404,6 +415,8 @@ const Body = memo(function Body({ tab, wsId, projectId, mainId, sharedWs, mac, u
     }
     case 'phone':
       return <PhonePanel />;
+    case 'desktop':
+      return <DesktopPanel />;
     case 'sources':
       return <SourcesTab />;
     case 'plan':

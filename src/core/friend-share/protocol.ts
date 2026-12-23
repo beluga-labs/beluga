@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentRef } from '../../protocol.js';
+import { shareableBranch } from '../../workspaces/plastic-tasks.js';
 
 /**
  * What two friends' Macs say about the things they share, inside the mesh's `share` frame (a
@@ -26,13 +27,19 @@ import { AgentRef } from '../../protocol.js';
  *   Mac (fork.ts), with the commits they `have` (left out of the pack). Only a friend the project's
  *   `forks` lets may (BLG-1019); secrets they get only with `forks: secrets`. `fork_ready` says where to
  *   fetch the pack and how many `files` are in it, for its progress (or `fork_failed`, why not).
+ *   A Plastic task's pending work is a shelve on its server: `fork_taken` tells the owner's Mac it was
+ *   applied (or couldn't be), so it deletes it.
+ * - `chat_knock`: a friend has the link of a chat of yours and asks to be let in (chat-knock.ts); `ws` is
+ *   the id in that link. `chat_knock_answer`: the role they got, or `no` (declined, or the
+ *   chat went meanwhile). A chat that isn't there gets no answer. `chat_knock_cancel`: they took it back.
  */
 
 const id = z.string().regex(/^[\w:.-]{1,80}$/);
 const peerId = z.string().regex(/^[\w-]{32}$/);
 const role = z.enum(['contribute', 'view']);
 const text = (max: number) => z.string().max(max);
-const repoUrl = z.string().regex(/^https:\/\/[\w.~/-]{4,500}$/);
+/** A repository's https address, or a Plastic project's identity ("plastic:<repository spec>": cm only, never a shell). */
+const repoUrl = z.string().regex(/^(?:https:\/\/[\w.~/-]{4,500}|plastic:[\p{L}\p{N}_ .@/:+-]{1,300})$/u);
 
 export const HISTORY_ITEMS = 60;
 /** How long each message of a history page may be, for a Mac from before `share.history.long`. */
@@ -72,6 +79,8 @@ export const ShareMsg = z.discriminatedUnion('k', [
     chats: z.literal(true).optional(),
     /** Whether they may fork its worktrees, and with secrets (BLG-1019). An older Mac sends none: working there could fork. */
     forks: z.enum(['none', 'code', 'secrets']).optional(),
+    /** A Plastic project (its `repo` is "plastic:<rep>"): the branch its main folder is on, and whether its copies leave the art out. */
+    plastic: z.object({ base: z.string().max(250).refine(shareableBranch), codeOnly: z.literal(true).optional() }).optional(),
   }),
   z.object({ k: z.literal('copy_request'), id }),
   z.object({ k: z.literal('copy_ready'), id, share: id, size: z.number().int().min(0) }),
@@ -79,6 +88,10 @@ export const ShareMsg = z.discriminatedUnion('k', [
   z.object({ k: z.literal('fork_request'), ws: id, have: z.array(z.string().regex(/^[0-9a-f]{40}$/)).max(40) }),
   z.object({ k: z.literal('fork_ready'), ws: id, share: id, size: z.number().int().min(0), files: z.number().int().min(0).max(1_000_000).optional() }),
   z.object({ k: z.literal('fork_failed'), ws: id, error: text(300) }),
+  z.object({ k: z.literal('fork_taken'), share: id }),
+  z.object({ k: z.literal('chat_knock'), id, ws: id, at: z.number().int().min(0).optional() }),
+  z.object({ k: z.literal('chat_knock_answer'), id, answer: z.enum(['view', 'contribute', 'no']) }),
+  z.object({ k: z.literal('chat_knock_cancel'), id }),
   z.object({ k: z.literal('unshare'), id }),
   z.object({ k: z.literal('leave'), id }),
   z.object({
@@ -90,7 +103,10 @@ export const ShareMsg = z.discriminatedUnion('k', [
   }),
   z.object({ k: z.literal('history_request'), ws: id, before: z.number().int().min(0) }),
   z.object({ k: z.literal('body'), b: z.unknown(), as: peerId.optional() }),
-  /** `at`: when the owner's Mac said it (BLG-1367), so one that arrives late can't undo a newer one. */
+  /**
+   * `at`: when the owner said it (BLG-1367), so one that arrives late can't undo a newer one. Since
+   * BLG-1485 it's the owner's ledger's time for the share, the same from each of their computers.
+   */
   z.object({ k: z.literal('folder'), name: z.string().regex(/^[\w.-]{1,64}$/), label: text(200), writable: z.boolean(), active: z.boolean(), sync: z.boolean().optional(), at: z.number().int().min(0).optional() }),
 ]);
 export type ShareMsg = z.infer<typeof ShareMsg>;

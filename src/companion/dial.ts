@@ -187,6 +187,27 @@ export interface DialOptions {
   readonly noP2p?: boolean;
   /** Whether the DHT itself can be reached (dhtHealth), asked when nothing worked. */
   readonly probeDht?: () => DialReport['dht'];
+  /**
+   * A factory locked to its company's Tailscale (BLG-1586): only its tailnet door is dialed (needs
+   * openLan), and when it doesn't open the error says to turn Tailscale on to reach `name`.
+   */
+  readonly tailnet?: { readonly address: string; readonly name: string };
+}
+
+/** What a member's phone or app says when a locked factory's tailnet door doesn't open. */
+export const turnTailscaleOn = (name: string): string => `Turn Tailscale on to reach ${name}.`;
+
+/** The dial choice for a locked factory: its tailnet door only, never the DHT or the relay. */
+async function dialTailnetOnly(opts: DialOptions & { readonly tailnet: { readonly address: string; readonly name: string } }): Promise<Dialed> {
+  const start = Date.now();
+  const fail = (code?: string): DialError => new DialError(turnTailscaleOn(opts.tailnet.name), { tried: [{ way: 'lan', outcome: 'unreachable', ...(code ? { code } : {}), ms: Date.now() - start }], dht: 'unknown', found: 'unknown' });
+  if (!opts.openLan) throw fail('NO_TCP');
+  try {
+    const stream = await dialTailnet(opts.tailnet.address, opts.openLan, opts.keyPair, opts.target, opts.timeoutMs ?? 15_000);
+    return { stream, path: 'lan', tried: [{ way: 'lan', outcome: 'ok', ms: Date.now() - start }] };
+  } catch (err) {
+    throw fail((err as { code?: string }).code);
+  }
 }
 
 /** Can this node reach the DHT at all: it bootstrapped and knows other nodes (UDP blocked: it knows none). */
@@ -230,6 +251,9 @@ export class DialError extends Error {
   }
 }
 
+/** The ways a failed dial tried and why each failed, for the log. */
+export const dialWhy = (err: unknown): string => (err instanceof DialError && err.report.tried.length ? ` (${err.report.tried.map((t) => `${t.way} ${t.code ?? t.outcome}`).join(', ')})` : '');
+
 /** hyperdht's error codes, as attempt outcomes. */
 function p2pOutcome(code: string | undefined): DialAttempt['outcome'] {
   if (!code) return 'failed';
@@ -249,6 +273,7 @@ function relayOutcome(code: number | undefined): DialAttempt['outcome'] {
 
 /** Race the ways to the Mac; the first whose Noise handshake opens with the right key wins. */
 export function dialMac(opts: DialOptions): Promise<Dialed> {
+  if (opts.tailnet) return dialTailnetOnly({ ...opts, tailnet: opts.tailnet });
   const target = opts.target;
   const tried: DialAttempt[] = [];
   const start = Date.now();
@@ -298,7 +323,7 @@ export function dialMac(opts: DialOptions): Promise<Dialed> {
     const fail = (): void => {
       if (pending > 0 || settled || !started.p2p || !started.relay) return;
       const r = report();
-      finish(() => reject(new DialError(`Couldn’t reach ${opts.computer ?? 'your computer'}`, r)));
+      finish(() => reject(new DialError(`Couldn’t reach ${opts.computer ?? 'that computer'}`, r)));
     };
     const win = (stream: NoiseStream, path: LinkPath, relay?: string): void => {
       if (settled) {
@@ -458,17 +483,28 @@ export function dialMac(opts: DialOptions): Promise<Dialed> {
         for (const w of order) if (started[w] && !tried.some((t) => t.way === w)) record({ way: w, outcome: 'timeout' });
         if (lanState === 'trying') record({ way: 'lan', outcome: 'timeout' });
         const r = report();
-        finish(() => reject(new DialError(`${upFirst(opts.computer ?? 'your computer')} didn’t answer in time`, r)));
+        finish(() => reject(new DialError(`${upFirst(opts.computer ?? 'that computer')} didn’t answer in time`, r)));
       }, opts.timeoutMs ?? 20_000),
     );
   });
 }
 
 /**
+ * A factory locked to its company's Tailscale (BLG-1582): its one door, at its Tailscale name and
+ * port. The same way as the LAN's (the key first, then the same Noise handshake); nothing else is tried.
+ */
+export async function dialTailnet(address: string, openLan: OpenLan, keyPair: DialOptions['keyPair'], target: Bytes, timeoutMs = 15_000): Promise<NoiseStream> {
+  let won: NoiseStream | undefined;
+  const out = await dialLan([address], openLan, keyPair, target, new Set(), (s) => (won = s), () => won !== undefined, timeoutMs);
+  if (won) return won;
+  throw Object.assign(new Error(out.timedOut ? 'The factory’s tailnet door didn’t answer in time' : 'The factory’s tailnet door didn’t answer'), { code: out.code ?? (out.timedOut ? 'TIMEOUT' : 'UNREACHABLE') });
+}
+
+/**
  * Each private address at once; the first socket whose Noise handshake opens with the Mac's key
  * wins and goes to `win`. A socket that errs or stays silent past LAN_TIMEOUT_MS is dropped.
  */
-function dialLan(addrs: readonly string[], openLan: OpenLan, keyPair: DialOptions['keyPair'], target: Bytes, live: Set<NoiseStream>, win: (s: NoiseStream) => void, settled: () => boolean): Promise<{ ok: boolean; timedOut?: boolean; code?: string }> {
+function dialLan(addrs: readonly string[], openLan: OpenLan, keyPair: DialOptions['keyPair'], target: Bytes, live: Set<NoiseStream>, win: (s: NoiseStream) => void, settled: () => boolean, timeoutMs = LAN_TIMEOUT_MS): Promise<{ ok: boolean; timedOut?: boolean; code?: string }> {
   return new Promise((done) => {
     const mine = new Set<NoiseStream>();
     let left = addrs.length;
@@ -477,7 +513,7 @@ function dialLan(addrs: readonly string[], openLan: OpenLan, keyPair: DialOption
     const timer = setTimeout(() => {
       timedOut = true;
       for (const s of mine) s.destroy();
-    }, LAN_TIMEOUT_MS);
+    }, timeoutMs);
     const over = (): void => {
       if (--left > 0) return;
       clearTimeout(timer);

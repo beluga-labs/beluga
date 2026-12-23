@@ -28,6 +28,29 @@ export interface ThreadOutcome {
   readonly delivered: boolean;
 }
 
+/**
+ * Where a worktree thread's work went when its result reached the parent (BLG-1614). `merged`: its
+ * commits are on the parent's branch now. `conflict` and `refused`: they are not, and Beluga changed
+ * nothing. `apart`: it cannot come back by itself (another project, or a parent with no branch).
+ */
+export type ThreadWorkBack =
+  | { readonly kind: 'merged'; readonly into: string }
+  | { readonly kind: 'conflict'; readonly into: string; readonly files: readonly string[] }
+  | { readonly kind: 'refused'; readonly into: string; readonly why: string }
+  | { readonly kind: 'apart' };
+
+export interface ThreadWork {
+  readonly branch: string;
+  readonly project: string;
+  /** Its own commits: not on the parent's branch (or, apart, not on the project's base). */
+  readonly commits: number;
+  /** Files changed in its worktree and in no commit: they never come back by themselves. */
+  readonly uncommitted: number;
+  /** Every one of its commits is on a remote. */
+  readonly pushed: boolean;
+  readonly back: ThreadWorkBack;
+}
+
 export interface ThreadRecord {
   /** The channel that started it: ws:<id>, a Your Mac chat or a plan home. */
   readonly parent: string;
@@ -57,19 +80,32 @@ export interface ThreadRecord {
   readonly parentGone?: true;
 }
 
+/** What goes with a chat, counted. `worktrees`: how many of `count` are worktrees the chat works in, not threads (unset: none). */
+export interface FamilyTally {
+  readonly count: number;
+  readonly running: number;
+  readonly worktrees?: number | undefined;
+}
+
+/** What to call them: "thread", "worktrees", "threads and worktrees". */
+export function familyWord({ count, worktrees }: Pick<FamilyTally, 'count' | 'worktrees'>): string {
+  if (worktrees && worktrees < count) return 'threads and worktrees';
+  return `${worktrees ? 'worktree' : 'thread'}${count === 1 ? '' : 's'}`;
+}
+
 /**
- * What an archive or a delete says about the chat's threads, which always go with it (core/threads/family.ts).
+ * What an archive or a delete says about the chat's threads and worktrees, which always go with it (core/threads/family.ts).
  * A statement, not a question: both screens use these words. `one`: one chat is picked.
  */
-export function threadsGo(action: 'archive' | 'delete', family: { readonly count: number; readonly running: number }, one = true): readonly string[] {
+export function threadsGo(action: 'archive' | 'delete', family: FamilyTally, one = true): readonly string[] {
   if (!family.count) return [];
   const it = one ? 'it' : 'them';
   const many = family.count > 1;
-  const who = `${one ? 'Its' : 'Their'} ${many ? `${family.count} threads are` : 'thread is'}`;
+  const who = `${one ? 'Its' : 'Their'} ${many ? `${family.count} ${familyWord(family)} are` : `${familyWord(family)} is`}`;
   const working = family.running ? [`${family.running} ${family.running === 1 ? 'is' : 'are'} working now and will stop.`] : [];
   if (action === 'delete') return [`${who} deleted with ${it}: folders, branches and conversations.`, ...working];
   // Archive: one line for what goes and comes back, one for what stops. Short enough to read at a glance.
-  const go = `${one ? 'Its' : 'Their'} ${many ? `${family.count} threads go` : 'thread goes'} with ${it}, and ${many ? 'come' : 'comes'} back with ${it}.`;
+  const go = `${one ? 'Its' : 'Their'} ${many ? `${family.count} ${familyWord(family)} go` : `${familyWord(family)} goes`} with ${it}, and ${many ? 'come' : 'comes'} back with ${it}.`;
   return [go, ...working];
 }
 
@@ -83,25 +119,20 @@ export function lossWords(loss: { readonly files: number; readonly unpushed: num
   return [loss.files ? n(loss.files, 'uncommitted file') : '', loss.unpushed ? commits : ''].filter(Boolean).join(', ');
 }
 
-interface Tally {
-  readonly count: number;
-  readonly running: number;
-}
-
 /**
  * What deleting a project says about threads (core/threads/family.ts, projectFamily), one paragraph of
  * sentences each: `away`, those its chats started in other projects, and `guests`, those in it that
  * chats elsewhere started.
  */
-export function projectThreadsGo(away: Tally, guests: Tally): ReadonlyArray<readonly string[]> {
+export function projectThreadsGo(away: FamilyTally, guests: FamilyTally): ReadonlyArray<readonly string[]> {
   const working = (n: number): string[] => (n ? [`${n} ${n === 1 ? 'is' : 'are'} working now and will stop.`] : []);
   const out: string[][] = [];
   if (away.count)
     out.push([
-      away.count === 1 ? 'Its chats have 1 thread in another project.' : `Its chats have ${away.count} threads in other projects.`,
+      away.count === 1 ? `Its chats have 1 ${familyWord(away)} in another project.` : `Its chats have ${away.count} ${familyWord(away)} in other projects.`,
       ...(away.count === 1 ? ['It is archived with its chat: its branch and uncommitted work are kept.'] : ['They are archived with their chats: their branches and uncommitted work are kept.']),
       ...working(away.running),
-      'To bring threads back, add the project again and restore their chat.',
+      `To bring ${away.worktrees ? 'them' : 'threads'} back, add the project again and restore their chat.`,
     ]);
   if (guests.count) out.push([guests.count === 1 ? '1 thread in this project was started by a chat outside it. The thread is archived, and that chat stays.' : `${guests.count} threads in this project were started by chats outside it. The threads are archived, and those chats stay.`, ...working(guests.running)]);
   return out;
@@ -131,3 +162,27 @@ export const THREAD_LIMIT_ROWS: ReadonlyArray<{ readonly key: keyof ThreadLimits
   { key: 'treeLive', label: 'Kept in one chat’s tree', detail: 'Threads under one chat that are not archived.', presets: [10, 30, 100, 250, 500] },
   { key: 'macRunning', label: 'Working at once on this computer', detail: 'Threads working or queued in all your chats.', presets: [8, 16, 32, 64, 128] },
 ];
+
+/**
+ * A thread started on another place (BLG-1667, BLG-1683): its chat lives there; this computer keeps
+ * this record (on disk, and in the store for the Threads panel), follows its turn over the place's
+ * link, and delivers its answer to the parent like a local thread's.
+ */
+export interface AwayThread {
+  /** Its id here ("away:<uuid>"), for thread_status, thread_stop and the panel. */
+  readonly id: string;
+  readonly parent: string;
+  readonly place: string;
+  readonly placeName: string;
+  /** Its worktree there. */
+  readonly worktree: string;
+  readonly title: string;
+  readonly task: string;
+  readonly agent?: string;
+  readonly model?: string;
+  readonly startedAt: number;
+  /** Running there until its turn ends (or the place says it's gone). */
+  readonly state: 'running' | ThreadEnd;
+  readonly outcome?: { readonly summary: string; readonly at: number; readonly delivered: boolean };
+  readonly stopped?: { readonly by: 'person' | 'agent'; readonly at: number };
+}

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { API, type Method } from '../ipc/api.js';
+import { FactoryView, QueueItem } from '../shared/factory.js';
 import { ChatMessageView, DataListView, DocumentView, FilePageView, FolderView, FoundView, MergeCheckView, MergeView, SignedLinkView, SubAgentDetailView, TerminalView, TerminalsView, TranscriptView, TurnView, VoiceMacView } from './protocol.js';
 
 /**
@@ -17,7 +18,7 @@ export const AskResult = z.object({ topic: z.string() });
 export const AskPersonResult = z.object({ topic: z.string(), task: z.string() });
 export const OlderResult = z.union([z.object({ turns: z.array(TurnView), more: z.boolean() }), z.object({ messages: z.array(ChatMessageView), more: z.boolean() })]);
 /** What a chat's address is now (src/core/chat-links/resolve.ts); null for a malformed ref, or from a Mac of 3.3.0 or older with chat links off. Where it opens stays the Mac's: the phone opens /conv/<channel>. */
-export const ChatResolveResult = z.object({ title: z.string().optional(), kind: z.string(), state: z.enum(['idle', 'working', 'archived', 'removed', 'loading']), ownership: z.enum(['own', 'shared', 'unknown']) }).passthrough().nullable();
+export const ChatResolveResult = z.object({ title: z.string().optional(), kind: z.string(), state: z.enum(['idle', 'working', 'archived', 'removed', 'loading']), ownership: z.enum(['own', 'shared', 'unknown']), knock: z.object({ name: z.string(), waiting: z.string().optional() }).optional() }).passthrough().nullable();
 export type ChatResolveResult = z.infer<typeof ChatResolveResult>;
 /** Open on your Mac: it came to the front, or why not. */
 export const OpenOnMacResult = z.object({ opened: z.boolean(), why: z.string().optional() });
@@ -42,6 +43,8 @@ export const PhoneCalls = {
   'session.submit': entry('session.submit', done),
   // 1.41 (BLG-702): an emoji reaction in a worktree's or the room's chat.
   'session.react': entry('session.react', done),
+  // BLG-1422: take a task-run notice's row out of a chat (nothing else changes).
+  'session.dismissTaskRun': entry('session.dismissTaskRun', done),
   'session.setAutopilot': entry('session.setAutopilot', done),
   'host.answerApproval': entry('host.answerApproval', done),
   'host.promote': entry('host.promote', done),
@@ -139,9 +142,27 @@ export const PhoneCalls = {
   'gateway.confirm': entry('gateway.confirm', done),
   'gateway.cancel': entry('gateway.cancel', done),
   'gateway.forget': entry('gateway.forget', done),
+  'machines.runs.leave': entry('machines.runs.leave', done),
+  'machines.runs.remove': entry('machines.runs.remove', done),
   'needs.dismiss': entry('needs.dismiss', done),
+  // B22-69: the bell's row for a Plastic main folder that didn't update hands it to the agent (why it couldn't start comes back).
+  'git.askClaude': entry('git.askClaude', z.string().optional()),
   'gateway.ask': entry('gateway.ask', done),
   'gateway.decide': entry('gateway.decide', done),
+  // Factories (BLG-1521): the phone reads them and answers what waits on you.
+  'factory.list': entry('factory.list', z.array(FactoryView)),
+  // BLG-1682: Join a Factory on the phone, through its Mac (only what the screen shows of it), and Start Something There.
+  'factory.join': entry('factory.join', z.union([z.object({ ok: z.literal(true), factory: z.object({ id: z.string(), name: z.string(), online: z.boolean(), models: z.array(z.string()), account: z.string(), ready: z.boolean() }) }), z.object({ ok: z.literal(false), error: z.string() })])),
+  'factory.startChat': entry('factory.startChat', z.object({ topic: z.string() })),
+  'factory.queue.list': entry('factory.queue.list', z.array(QueueItem)),
+  'factory.knock.answer': entry('factory.knock.answer', done),
+  'factory.requests.approve': entry('factory.requests.approve', done),
+  'factory.requests.decline': entry('factory.requests.decline', done),
+  // 1.74 (BLG-1543): Unattended on your own item there, and Take Over › Continue Here With… (moving it to a computer stays on the computer).
+  'factory.unattended.set': entry('factory.unattended.set', done),
+  'factory.takeOver': entry('factory.takeOver', done),
+  // BLG-1617: Continue Here on a Ready to pick up card (the move runs on your computer, in the background).
+  'factory.pickUp': entry('factory.pickUp', done),
   'gateway.answer': entry('gateway.answer', done),
   'gateway.image': entry('gateway.image', z.string()),
   'board.comment': entry('board.comment', done),
@@ -162,6 +183,8 @@ export const PhoneCalls = {
   'plans.resumeTask': entry('plans.resumeTask', z.string()),
   // Ask Claude again about a plan's merge conflict, from its Needs You card.
   'plans.retryConflicts': entry('plans.retryConflicts', done),
+  // 1.77 (B22-90): keep a side of a Plastic plan's final merge's binary files, from its Needs You card.
+  'plans.mergeLocal': entry('plans.mergeLocal', done),
   'companion.older': entry('companion.older', OlderResult),
   'companion.ask': entry('companion.ask', AskResult),
   'companion.post': entry('companion.post', done),
@@ -179,6 +202,10 @@ export const PhoneCalls = {
   'assistant.ask': entry('assistant.ask', z.string()),
   'assistant.deleteChat': entry('assistant.deleteChat', done),
   'chats.resolve': entry('chats.resolve', ChatResolveResult),
+  // 1.83: a friend's chat you have the link of: ask to be let in, take it back; and a friend at yours.
+  'chats.knock': entry('chats.knock', z.object({ id: z.string(), name: z.string() })),
+  'chats.cancelKnock': entry('chats.cancelKnock', done),
+  'chats.answerKnock': entry('chats.answerKnock', done),
   'companion.openOnMac': entry('companion.openOnMac', OpenOnMacResult),
   'companion.icon': entry('companion.icon', IconResult),
   'companion.mergeCheck': entry('companion.mergeCheck', MergeCheckView),
@@ -234,8 +261,17 @@ export const PhoneCalls = {
   // on a message waiting for an offline computer, and a copied Beluga's two choices (its Needs You item).
   'workspaces.takeOver': entry('workspaces.takeOver', done),
   'machines.outbox.cancel': entry('machines.outbox.cancel', z.boolean().optional()),
+  // 1.71 (BLG-1432): an ask for a computer the phone can't reach waits in your Mac's outbox → its id there.
+  'machines.outbox.add': entry('machines.outbox.add', z.object({ waiting: z.string() })),
   'machines.copy.makeMine': entry('machines.copy.makeMine', z.object({ copied: z.boolean() }).passthrough()),
   'machines.copy.startFresh': entry('machines.copy.startFresh', z.object({ copied: z.boolean() }).passthrough()),
+  // 1.70 (BLG-1408): Set Up one of your computers: start it, how it goes, Claude's code, Stop.
+  // 1.72 (BLG-1442): rename one of your computers, or pick its icon, from the phone → it as listed after.
+  'machines.look': entry('machines.look', z.object({ name: z.string() }).passthrough()),
+  'machines.setup.start': entry('machines.setup.start', z.object({ state: z.string() }).passthrough()),
+  'machines.setup.status': entry('machines.setup.status', z.object({ state: z.string() }).passthrough().nullable()),
+  'machines.setup.paste': entry('machines.setup.paste', z.object({ state: z.string() }).passthrough()),
+  'machines.setup.stop': entry('machines.setup.stop', z.object({ state: z.string() }).passthrough().nullable()),
 } as const;
 
 export type PhoneMethod = keyof typeof PhoneCalls;

@@ -1,8 +1,10 @@
 import { type ReactNode, createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { FactoryInviteCard } from '../factory/join/FactoryInviteCard.js';
 import type { LogItem, ShellItem } from '@beluga/core/store.js';
 import { HIDDEN_STEPS, isRunning } from '@beluga/ui/format.js';
 import { formatDuration } from '@beluga/shared/text.js';
 import { splitImages } from '@beluga/shared/attachment-links.js';
+import { splitStarters } from '@beluga/shared/starters.js';
 import { READS_AFTER_STEP, STEERED_IN, STOPPING_FOR, type SteeredMessage, isLimitNotice } from '@beluga/shared/claude-notices.js';
 import { CONTINUE_PROMPT, type RunFailure, decodeFailure, failureTitle, resetWords } from '@beluga/shared/run-failure.js';
 import { autoContinueFor, chatsOff, limitResumeAt, sessionSkip } from '@beluga/shared/auto-continue.js';
@@ -31,6 +33,7 @@ import { hasSubscriptions, subscriptionIn } from '@beluga/shared/subscriptions.j
 import { brandText } from '../lib/brand.js';
 import { messageItems } from './message-menu.js';
 import { Markdown } from './Markdown.js';
+import { SentStarters } from './SentStarters.js';
 import { AgentSteps, StepsFold, StepsToggle } from './steps/AgentSteps.js';
 import { McpApps } from './mcp-app/McpApps.js';
 import { useDisclosure } from './steps/step-memory.js';
@@ -40,11 +43,15 @@ import { useSteerAbsorb } from './steer-absorb.js';
 import { type TurnPart, workingPhase } from './live-tail.js';
 import { Shimmer } from './steps/StepRow.js';
 import { useMentionWorld } from './Mention.js';
-import type { TaskView } from '@beluga/core/gateway/model.js';
+import { type TaskView, isFinal } from '@beluga/core/gateway/model.js';
+import { ChatKnockCard } from '../network/ChatKnock.js';
 import { TaskCard } from '../gateway/TaskCard.js';
 import { SlotWaitNotice } from './SlotWait.js';
 import { continuedWords, stalledChats } from './stalled-chats.js';
 import { EditPrompt } from './EditPrompt.js';
+import { SlackBriefCard } from './SlackBriefCard.js';
+import { parseSlackBrief } from '@beluga/shared/slack-brief.js';
+import { statusOf } from './item-status.js';
 import { findWorkspace } from '@beluga/ui/workspace-models.js';
 import { PersonButton } from '../network/PersonProfile.js';
 import { KnockCard } from '../team/Team.js';
@@ -57,6 +64,10 @@ import { shortcutKeys } from '../lib/shortcuts.js';
 import { revealTerminal } from '../lib/panel.js';
 import { claimShell } from '../lib/ws-shells.js';
 import { globalShellId, globalShellNumber, isGlobalShell } from '@beluga/shared/terminal-keys.js';
+import { meOn } from '@beluga/shared/factory.js';
+import { ranWords } from '../factory/item/my-pick.js';
+import { useFactoryHere, useFactoryModelMark, useOwnerWhy } from '../factory/item/use-factory-item.js';
+import { FactorySheets } from '../factory/page/FactorySheets.js';
 
 type AgentItem = Extract<LogItem, { type: 'agent' }>;
 type ChatItem = Extract<LogItem, { type: 'chat' }>;
@@ -83,7 +94,7 @@ function useMenuContext() {
   const { ui, client } = useBeluga();
   // In a group room only a mention reaches Claude; elsewhere quoting already asks it.
   const group = useApp((st) => st.view.kind === 'room' && st.peers.length > 1);
-  return { ui, ...(group ? { askPrefix: '@claude ' } : {}), toast: (text: string) => client.store.dispatch({ type: 'toast', text, level: 'success' }) };
+  return { ui, ...(group ? { askPrefix: '@claude ' } : {}), toast: (text: string, level: 'success' | 'error' = 'success') => client.store.dispatch({ type: 'toast', text, level }) };
 }
 
 /**
@@ -187,19 +198,28 @@ function Delivery({ request, channel }: { request: string; channel: string }) {
   );
 }
 
-/** A message from a person (or a Claude speaking in the chat). `continued`: same author, shortly after. `steer`: steered in, not read yet; `read`: steered in and read mid-turn. */
-export const ChatRow = memo(function ChatRow({ item, continued, ends = true, mine, steer, read = false }: { item: ChatItem; continued: boolean; ends?: boolean; mine: boolean; steer?: SteeredMessage | undefined; read?: boolean }) {
+/** A message from a person (or a Claude speaking in the chat). `mine`: this computer's own; `yours`: you wrote it (on a factory, another member may have). `continued`: same author, shortly after. `steer`: steered in, not read yet; `read`: steered in and read mid-turn. */
+export const ChatRow = memo(function ChatRow({ item, continued, ends = true, mine, yours = mine, steer, read = false }: { item: ChatItem; continued: boolean; ends?: boolean; mine: boolean; yours?: boolean; steer?: SteeredMessage | undefined; read?: boolean }) {
   countRender(`chat:${item.id}`);
   const prefs = usePrefs();
   // Screenshots and other images sent with the message show as pictures, under its words.
-  const { text, images } = useMemo(() => splitImages(item.text), [item.text]);
+  // A first message's starter prompts (BLG-1510) show under it by name, not in its bubble.
+  const { text, images, starters, words } = useMemo(() => {
+    const sent = splitStarters(item.text);
+    return { ...splitImages(sent.words), starters: sent.starters, words: sent.words };
+  }, [item.text]);
+  // A Slack mention's brief: a card, not the agent's tags and note.
+  const slack = useMemo(() => (mine && !item.byAgent ? parseSlackBrief(words) : undefined), [mine, item.byAgent, words]);
   const menu = useMenuContext();
+  // The lightbox reads the pictures from the computer this chat is on (a remote computer's page, BLG-784).
+  const { client: from } = useBeluga();
   // "@BLG-24" in your own words is a task on your board (someone else's key may be theirs).
   const mentions = useMentionWorld(item.channel, { tasks: mine });
   // The message you just sent flies in from the box (see flight.ts).
   const row = useRef<HTMLDivElement>(null);
-  const own = mine && !item.byAgent;
-  useFlightLanding(row, item.channel, 'chat', item.text, own);
+  const own = yours && !item.byAgent;
+  const writer = item.by ?? { id: item.from, name: item.name };
+  useFlightLanding(row, item.channel, 'chat', starters.length ? text : item.text, own);
   // Sent by a button (no flight from the box): written in instead of popping up (see write-in.ts).
   useWriteIn(row, item.id, item.ts, own && !steer);
   // Read by the agent while it waited at the bottom: it glides up to where it was read (BLG-1262).
@@ -207,6 +227,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   // Your own message in one of your conversations can be edited (BLG-385): rewound to, or forked from.
   const wsId = own && item.channel.startsWith('ws:') ? item.channel.slice(3) : undefined;
   const kind = useApp((st) => (wsId ? findWorkspace(st.projects, wsId)?.kind : undefined));
+  // A pending changes task (Plastic) has no changeset to go back to: the files stay.
   const editable = Boolean(wsId) && (kind === 'worktree' || kind === 'chat') && !steer && !item.via && !item.fromApp;
   const [editing, setEditing] = useState(false);
   // Emoji reactions (BLG-702): the button a hover shows, and the chips under the message.
@@ -216,7 +237,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   // Your own words: a tinted bubble on the right, no name or picture (it's plainly you).
   if (own)
     return (
-      <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img)), ...(editable ? { lead: [{ label: 'Edit Message', icon: 'pencil', onSelect: () => setEditing(true) }] } : {}) })}>
+      <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img), from), ...(editable ? { lead: [{ label: 'Edit Message', icon: 'pencil', onSelect: () => setEditing(true) }] } : {}) })}>
         <div ref={row} className={cx(s.message, s.own, r.reactable, continued && s.continued, steer && s.unread, editing && s.editing)} data-mine="true" data-steer={steer ? 'waiting' : undefined} data-chat={item.id}>
           {editing ? null : reactions.button}
           <div className={s.body}>
@@ -234,13 +255,19 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
                   </span>
                 ) : null}
                 <div className={s.bubble} title={time(item.ts)} data-bubble="">
-                  <Folding>
-                    <Markdown text={text} paths localImages mentions={mentions} tasks typed />
-                  </Folding>
+                  {slack ? (
+                    <SlackBriefCard brief={slack} />
+                  ) : (
+                    <Folding>
+                      <Markdown text={text} paths localImages mentions={mentions} tasks typed />
+                    </Folding>
+                  )}
+                  <SentStarters starters={starters} />
                 </div>
               </div>
             ) : null}
-            <ImageGrid images={images} />
+            {/* A Slack brief shows its photos with the posts they came from. */}
+            {slack ? null : <ImageGrid images={images} />}
             {reactions.chips}
             {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : read ? <SteerRead /> : null}
             {item.request && item.channel ? <Delivery request={item.request} channel={item.channel} /> : null}
@@ -252,19 +279,19 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
   // above the run and their picture at its end, as in a chat with friends.
   if (!item.byAgent)
     return (
-      <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img)) })}>
-        <div ref={row} className={cx(s.message, s.theirs, r.reactable, continued && s.continued, steer && s.unread)} data-steer={steer ? 'waiting' : undefined} data-chat={item.id} style={{ ['--person' as string]: personColor(item.from) }}>
+      <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img), from) })}>
+        <div ref={row} className={cx(s.message, s.theirs, r.reactable, continued && s.continued, steer && s.unread)} data-steer={steer ? 'waiting' : undefined} data-chat={item.id} style={{ ['--person' as string]: personColor(writer.id) }}>
           {reactions.button}
           <div className={cx(s.gutter, s.gutterEnd)}>{ends ? (
-              <PersonButton peerId={item.from} name={item.name}>
-                <Avatar name={item.name} id={item.from} size={26} />
+              <PersonButton peerId={writer.id} name={writer.name}>
+                <Avatar name={writer.name} id={writer.id} size={26} />
               </PersonButton>
             ) : null}</div>
           <div className={cx(s.body, s.theirsBody)}>
             {continued ? null : (
               <div className={s.meta}>
-                <PersonButton peerId={item.from} name={item.name}>
-                  <span className={s.author}>{item.name}</span>
+                <PersonButton peerId={writer.id} name={writer.name}>
+                  <span className={s.author}>{writer.name}</span>
                 </PersonButton>
                 {prefs.timestamps ? <span className={s.time}>{time(item.ts)}</span> : null}
               </div>
@@ -272,12 +299,18 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
             {item.via ? <div className={cx(s.sentBy, s.sentByTheirs)} data-sent-by={item.via.id}>Sent by {item.via.name}</div> : null}
             {text ? (
               <div className={cx(s.theirBubble, ends && s.theirTail)}>
-                <Folding>
-                  <Markdown text={text} paths={mine} localImages={mine} mentions={mentions} tasks={mine} typed />
-                </Folding>
+                {slack ? (
+                  <SlackBriefCard brief={slack} />
+                ) : (
+                  <Folding>
+                    <Markdown text={text} paths={mine} localImages={mine} mentions={mentions} tasks={mine} typed />
+                  </Folding>
+                )}
+                <SentStarters starters={starters} />
               </div>
             ) : null}
-            <ImageGrid images={images} />
+            {text ? <FactoryInviteCard text={text} /> : null}
+            {slack ? null : <ImageGrid images={images} />}
             {reactions.chips}
             {steer ? <SteerWaiting steer={steer} channel={item.channel} /> : null}
           </div>
@@ -285,7 +318,7 @@ export const ChatRow = memo(function ChatRow({ item, continued, ends = true, min
       </ActionsContext>
     );
   return (
-    <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img)) })}>
+    <ActionsContext items={() => messageItems({ ...menu, text, images, openImage: (img) => openLightbox(images, images.indexOf(img), from) })}>
       <div ref={row} className={cx(s.message, r.reactable, continued && s.continued, steer && s.unread)} data-steer={steer ? 'waiting' : undefined} data-chat={item.id}>
         {reactions.button}
         <div className={s.gutter}>{continued ? null : sender ? <Icon name="up" size={15} /> : <Avatar name={item.name} id={item.from} claude={item.byAgent} agent={item.agent} size={26} />}</div>
@@ -329,12 +362,14 @@ export const SystemRow = memo(function SystemRow({ item }: { item: SystemItem })
   return (
     <ActionsContext items={() => messageItems({ ...menu, text: item.text })}>
         {/* A teammate knocking on this worktree (BLG-416): its card while it waits, then the line. */}
+        <ChatKnockCard id={item.id.startsWith('chat-knock-') ? item.id.slice('chat-knock-'.length) : ''}>
         <KnockCard id={item.id.startsWith('wt-knock-') ? item.id.slice('wt-knock-'.length) : ''} text={item.text}>
           <div className={cx(s.system, item.level === 'warn' && s.systemWarn, item.level === 'error' && s.systemError)}>
             {/* Core words ("beluga") in this app's; a line quoting what someone said stays as written. */}
             <Markdown text={item.said ? item.text : brandText(item.text)} />
           </div>
         </KnockCard>
+        </ChatKnockCard>
     </ActionsContext>
   );
 });
@@ -344,32 +379,6 @@ const STEERED_BELOW = 'The agent read this while it worked; the answer below cov
 
 /** Under a turn Beluga stopped in the middle of (a quit, a crash, the Mac asleep). */
 const CUT_OFF_WORDS = 'Stopped when Beluga closed';
-
-/** The card's header status, when there's one to say (working is said by the working line at the bottom). */
-function statusOf(item: AgentItem): { label: string; tone: 'claude' | 'ok' | 'error' | 'warn' | 'muted' } {
-  switch (item.status) {
-    case 'awaiting_approval':
-      return { label: `Waiting for ${item.ownerName} to approve`, tone: 'warn' };
-    case 'queued':
-      return { label: item.slotWait ? `Waiting for a free ${agentName(item.agent)}` : 'Queued', tone: 'muted' };
-    case 'done':
-      // The answer itself says it's done: no "Done in 3m" on every message.
-      return { label: '', tone: 'ok' };
-    case 'error':
-      if (decodeFailure(item.text)?.kind === 'usage_limit') return { label: 'Paused', tone: 'warn' };
-      // Stopping or taking a message back is something you did, not a problem.
-      if (/^(Taken out of the queue|Cancelled before it started)/.test(item.text)) return { label: 'Not sent', tone: 'muted' };
-      if (/^(Stopped by you|Interrupted by a newer message|Stopped by owner)/.test(item.text)) return { label: 'Stopped', tone: 'muted' };
-      return { label: 'Stopped', tone: 'error' };
-    case 'denied':
-      return { label: 'Declined', tone: 'warn' };
-    case 'interrupted':
-      // Beluga stopped while it ran (quit, a crash): unfinished, so it reads as waiting on you, not done.
-      return { label: 'Not finished', tone: 'muted' };
-    default:
-      return { label: '', tone: 'claude' };
-  }
-}
 
 /**
  * The working line, the last thing in a turn Claude is on: what it's doing in a few words and
@@ -423,6 +432,7 @@ function FromChatCard({ origin, text }: { origin: ChatOrigin; text: string }) {
 
 function TurnHead({ item, part, mine }: { item: AgentItem; part: TurnPart; mine: boolean }) {
   const prefs = usePrefs();
+  const factoryMark = useFactoryModelMark(item.agent);
   const steps = useDisclosure(`${item.channel}/${item.id}`);
   const running = isRunning(item.status) && item.status !== 'queued';
   const folded = item.status === 'done' && Boolean(item.text) && prefs.doneSteps === 'fold' && !steps.shown;
@@ -431,7 +441,7 @@ function TurnHead({ item, part, mine }: { item: AgentItem; part: TurnPart; mine:
   return (
     <div className={cx(s.message, s.agent, s.turnHead)} data-turn={item.status} data-turn-part="head">
       <div className={s.gutter}>
-        <Avatar name={agentName(item.agent)} id={item.owner} claude agent={item.agent} size={26} />
+        <Avatar name={agentName(item.agent)} id={item.owner} claude agent={item.agent} mark={factoryMark} size={26} />
       </div>
       <div className={s.body}>
         <div className={s.meta}>
@@ -526,6 +536,7 @@ function TurnCard({
   answering: TaskRunMark | undefined;
 }) {
   // A steered message's card waiting for Claude's next step (or for its step to stop) isn't a turn at work: a note.
+  const factoryMark = useFactoryModelMark(item.agent);
   const waitingNote = item.text === READS_AFTER_STEP || item.text === STOPPING_FOR;
   const running = isRunning(item.status) && item.status !== 'queued' && !waitingNote;
   const st = statusOf(item);
@@ -536,7 +547,9 @@ function TurnCard({
   const actions = useActions();
   const menu = useMenuContext();
   // Your own Claude, working now: it can be stopped from its card.
-  const stoppable = mine && running && item.status !== 'awaiting_approval';
+  // On a factory, Stop shows on every running turn; only its owner, whom they let in, or an admin may press it (BLG-1572).
+  const stopRule = useOwnerWhy('stop');
+  const stoppable = (mine || stopRule.onFactory) && running && item.status !== 'awaiting_approval';
   const stop = (): void => stopClaude({ client, ui, actions }, item.channel);
   // Once it has answered, its steps fold away (Settings › Chat); Show Steps opens them again.
   const prefs = usePrefs();
@@ -548,6 +561,9 @@ function TurnCard({
   const group = useApp((st) => st.peers.length > 1);
   // A run that failed on its own (a usage limit, a crash): what happened in words, and Continue.
   const failure = item.status === 'error' ? decodeFailure(item.text) : undefined;
+  // On a factory's page: its Accounts, opened from a signed-out run's card.
+  const factoryHere = useFactoryHere();
+  const [accountsOpen, setAccountsOpen] = useState(false);
   // Beluga quit, crashed or the Mac slept while it ran: the turn never finished, so it says so and offers Continue.
   const cutOff = item.status === 'interrupted';
   const limited = mine && latest && !running && (cutOff || isLimitNotice(item.text) || Boolean(failure && failure.kind !== 'stopped'));
@@ -564,10 +580,17 @@ function TurnCard({
     requestAnimationFrame(() => revealTerminal(client.store.getState(), true));
     void client.api.workbench.signInClaude(key, item.channel, how).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
   };
-  const hasSteps = item.steps.length > 0 || item.subagents.length > 0;
+  // What it asked other people's Claudes: a finished one is history, kept with the steps (BLG-1461).
+  const openTasks = tasks?.filter((t) => !isFinal(t.state)) ?? [];
+  const doneTasks = tasks?.filter((t) => isFinal(t.state)) ?? [];
+  const hasSteps = item.steps.length > 0 || item.subagents.length > 0 || doneTasks.length > 0;
+  // While a step runs, that step is the turn's one "now" row (live dot, its time and the turn's):
+  // the working line would only say the same thing again, so it's left out (BLG-1429).
+  const ownsLine = working?.id === item.id && !quietWorking;
+  const [stepIsNow, setStepIsNow] = useState(false);
   const folded = answered && prefs.doneSteps === 'fold' && !steps.shown;
   const lead: ActionItem[] = stoppable
-    ? [{ label: `Stop ${agentName(item.agent)}`, icon: 'stop', ...(shortcutKeys('conv-stop') ? { keys: shortcutKeys('conv-stop') } : {}), onSelect: stop }]
+    ? [{ label: `Stop ${agentName(item.agent)}`, icon: 'stop', ...(stopRule.why ? { disabled: true, hint: stopRule.why } : {}), ...(shortcutKeys('conv-stop') ? { keys: shortcutKeys('conv-stop') } : {}), onSelect: stop }]
     : answered && hasSteps && prefs.doneSteps === 'fold'
       ? [{ label: steps.shown ? 'Hide Steps' : 'Show Steps', icon: 'rows', onSelect: () => steps.setShown(!steps.shown) }]
       : [];
@@ -575,7 +598,7 @@ function TurnCard({
     <ActionsContext items={() => messageItems({ ...menu, text: item.text, lead })}>
       <div className={cx(s.message, s.agent)} data-turn={item.status} data-turn-part={part ? 'tail' : undefined}>
         <div className={s.gutter}>
-          <Avatar name={agentName(item.agent)} id={item.owner} claude agent={item.agent} size={26} />
+          <Avatar name={agentName(item.agent)} id={item.owner} claude agent={item.agent} mark={factoryMark} size={26} />
         </div>
         <div className={s.body}>
           <div className={s.meta}>
@@ -583,6 +606,11 @@ function TurnCard({
               {mine ? agentName(item.agent) : `${item.ownerName}'s ${agentName(item.agent)}`}
             </span>
             <AgentBadge agent={item.agent} />
+            {item.ran && factoryHere ? (
+              <span className={s.time} title="The model that answered, and whose account it ran on" data-ran>
+                {ranWords(item.ran, factoryHere, meOn(factoryHere))}
+              </span>
+            ) : null}
             {answering ? (
               <span className={s.time} data-answering={answering.key} title="Beluga told this chat that a task it started changed. You didn’t write it.">
                 replying to Beluga about {answering.key}
@@ -600,7 +628,7 @@ function TurnCard({
               </span>
             ) : stoppable ? (
               <span className={s.hoverActions}>
-                <Button size="small" variant="quiet" icon="stop" onClick={stop} title={`Stop ${agentName(item.agent)} here${shortcutKeys('conv-stop') ? ` (${shortcutKeys('conv-stop')})` : ''}`}>
+                <Button size="small" variant="quiet" icon="stop" onClick={stop} disabled={Boolean(stopRule.why)} title={stopRule.why ?? `Stop ${agentName(item.agent)} here${shortcutKeys('conv-stop') ? ` (${shortcutKeys('conv-stop')})` : ''}`}>
                   Stop
                 </Button>
               </span>
@@ -615,12 +643,17 @@ function TurnCard({
           </div>
           {/* Steps open to show what ran and what came back (see steps/AgentSteps.tsx). */}
           <StepsFold folded={folded}>
-            <AgentSteps item={item} running={running} part={part} subs={subs} />
+            <AgentSteps item={item} running={running} part={part} subs={subs} turnSince={ownsLine ? item.ts : undefined} onNow={setStepIsNow} />
+            {doneTasks.map((t) => (
+              <div key={t.id} className={s.turnTask}>
+                <TaskCard task={t} />
+              </div>
+            ))}
           </StepsFold>
           {/* MCP Apps (Settings › Experimental): a UI tool's page, kept in sight when the steps fold. */}
           <McpApps item={item} running={running} />
-          {/* What it asked other people's Claudes, before its answer (which comes last). */}
-          {tasks?.map((t) => (
+          {/* What it still waits on from other people's Claudes, before its answer (which comes last). */}
+          {openTasks.map((t) => (
             <div key={t.id} className={s.turnTask}>
               <TaskCard task={t} />
             </div>
@@ -638,8 +671,19 @@ function TurnCard({
             // Sending it now, editing or moving it: the queue above the box.
             <div className={s.idle}>Starts when the current task finishes.</div>
           ) : null}
-          {/* Sign In runs Claude Code's own login: only for a Claude run (Codex says how to sign in on its card). */}
-          {limited && failure?.kind === 'signed_out' && (failure.runtime ?? 'claude') === 'claude' ? (
+          {/* Sign In runs Claude Code's own login here: only for a Claude run of this computer (Codex says how to sign in on its card; a factory's run names the factory, signed in there). */}
+          {limited && failure?.kind === 'signed_out' && factoryHere ? (
+            // On a factory (BLG-1647): never a sign-in from here (it would be the factory's own account). Accounts says whose each is.
+            <div className={s.limitActions}>
+              <Button size="small" icon="key" onClick={() => setAccountsOpen(true)} title={`Your sign-in and the factory’s own on ${factoryHere.name}`}>
+                Accounts…
+              </Button>
+              <Button size="small" icon="play" onClick={resume} title={`Send “continue”: ${agentName(item.agent)} picks up where it stopped`}>
+                Continue
+              </Button>
+              {accountsOpen ? <FactorySheets factory={factoryHere} sheet="signIns" close={() => setAccountsOpen(false)} /> : null}
+            </div>
+          ) : limited && failure?.kind === 'signed_out' && !failure.on && (failure.runtime ?? 'claude') === 'claude' ? (
             <div className={s.limitActions}>
               <ActionsDropdown items={signInChoices(signIn, (url) => void openExternal(url))} align="start">
                 <Button size="small" icon="person" title="Sign in to Claude Code again; then the run picks up where it stopped">
@@ -647,7 +691,7 @@ function TurnCard({
                 </Button>
               </ActionsDropdown>
             </div>
-          ) : limited && failure?.kind === 'signed_out' && (failure.runtime === 'opencode' || failure.runtime === 'copilot' || failure.runtime === 'antigravity') ? (
+          ) : limited && failure?.kind === 'signed_out' && !failure.on && (failure.runtime === 'opencode' || failure.runtime === 'copilot' || failure.runtime === 'antigravity') ? (
             // OpenCode's model provider said no (a key expired, none set up), Copilot's GitHub sign-in did, or Antigravity's Google one: sign in in Terminal (`opencode auth login`, `copilot login`, `agy`), then Continue.
             <div className={s.limitActions}>
               <Button size="small" icon="person" onClick={() => void client.api.workbench.agentSignIn(failure.runtime!).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'))} title={failure.runtime === 'copilot' ? 'Sign in to GitHub in Terminal (copilot login), then Continue' : failure.runtime === 'antigravity' ? 'Sign in to Google in Terminal (agy), then Continue' : 'Add or renew a model provider in Terminal (opencode auth login), then Continue'}>
@@ -662,7 +706,7 @@ function TurnCard({
           ) : limited ? (
             <ContinueActions channel={item.channel} agent={item.agent} onContinue={resume} note={cutOff ? CUT_OFF_WORDS : undefined} />
           ) : null}
-          {working ? <WorkingLine item={working} quiet={Boolean(quietWorking)} /> : null}
+          {working && !(ownsLine && stepIsNow) ? <WorkingLine item={working} quiet={Boolean(quietWorking)} /> : null}
         </div>
       </div>
     </ActionsContext>

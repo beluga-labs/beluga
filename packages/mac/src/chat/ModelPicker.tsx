@@ -14,6 +14,12 @@ import { Icon } from '../components/Icon.js';
 import type { SelectEntry } from '../components/Select.js';
 import { cx } from '../components/ui.js';
 import { ModelList } from './ModelList.js';
+import type { FactoryView } from '@beluga/shared/factory.js';
+import { LOCAL_RUNTIME } from '@beluga/shared/local-endpoints.js';
+import { AccountMark, FactoryAccountModels, FactoryLocalModels, LOCAL_RAIL, useFactoryAccount } from '../factory/item/FactoryModels.js';
+import { withMyPick } from '../factory/item/my-pick.js';
+import { useFactoryItem } from '../factory/item/use-factory-item.js';
+import { FactorySheets } from '../factory/page/FactorySheets.js';
 import { myModel, myRuntime, runtimeIn } from './my-agent.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import s from './picker.module.css';
@@ -77,6 +83,20 @@ export const EFFORT_INFO: Record<Effort, { label: string; detail: string }> = kn
   max: { label: 'Max', detail: 'As much thinking as it can; slowest' },
 }, (v) => ({ label: v, detail: '' }));
 
+/** The chip's model words: "Default" (the agent's own choice) is dropped, alone or after the agent's name. */
+export const modelWords = (label: string): string => (label === 'Default' ? '' : label.replace(/ · Default$/, ''));
+
+/** How hard it thinks, as rising bars: one lit per level, Low to Max. */
+function EffortBars({ level }: { level: number }) {
+  return (
+    <svg className={s.effortBars} width="13" height="11" viewBox="0 0 13 11" aria-hidden="true">
+      {EFFORTS.map((e, i) => (
+        <rect key={e} x={i * 2.6} y={8 - i * 2} width="1.6" height={3 + i * 2} rx="0.8" opacity={i <= level ? 1 : 0.28} />
+      ))}
+    </svg>
+  );
+}
+
 export const samePicker = (a: AgentPicker, b: AgentPicker): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -127,32 +147,44 @@ interface Move {
  * isn't set up), the shown agent's models on the right, one line each with what they're good at,
  * scrolling inside a popover that never outgrows the window (a long list searchable, under its
  * providers, drawn a page at a time: ModelList, BLG-945); effort below, Auto then Low to Max
- * on one track, what the level means above it. `draft`: a new chat's or worktree's pick (it has no
+ * on one track, what the level means above it. `scope`: what the heading says it picks for; `compact`: the agent's mark alone, the words in its tooltip. `draft`: a new chat's or worktree's pick (it has no
  * conversation yet), kept by its box: there, picking changes that one alone, never Settings (`agents`:
  * another runtime can be picked too; `project`: where it'll be).
  */
-export function ModelPicker({ channel, draft, onDraft, agents = false, project }: { channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean; project?: string }) {
+export function ModelPicker({ channel, draft, onDraft, agents = false, project, scope, compact = false, factory, ask }: { /** Nothing is picked and one must be: why, on the chip. */ ask?: string; channel: string; draft?: DraftPick; onDraft?: (pick: DraftPick) => void; agents?: boolean; project?: string; scope?: string; compact?: boolean; /** On a factory (BLG-1589): models under each account there, and its local models. */ factory?: FactoryView | undefined }) {
   const api = useApi();
+  // On a factory's chat others write in too: your own pick, not whoever's turn it was last (BLG-1766).
+  const here = useFactoryItem();
+  const mine = here && channel === `ws:${here.item.item.id}` ? here : undefined;
+  /** Another member's turn was last: a pick waits for your next message, so there's no session to hand over now. */
+  const waits = Boolean(mine?.item.yours && mine.item.by !== mine.you);
   // Only what the picker shows (not the whole state): not drawn again on every streamed event (KLD-48).
-  const picker = useApp((st) => agentPicker(pickerState(st), channel, myRuntime(st.prefs), draftAgent(draft, myRuntime(st.prefs)), project), samePicker);
+  const picker = useApp((st) => agentPicker(withMyPick(pickerState(st), mine?.item, mine?.you), channel, myRuntime(st.prefs), draftAgent(draft, myRuntime(st.prefs)), project), samePicker);
   // This conversation's own effort (the default for new ones): picking here never changes another chat's.
-  const effort = useApp((st) => (onDraft ? draftEffort(draft, effortIn(st, channel)) : effortIn(st, channel)));
+  const effort = useApp((st) => (onDraft ? draftEffort(draft, effortIn(st, channel)) : effortIn(withMyPick(st, mine?.item, mine?.you), channel)));
   // Settings' model and effort: a new one's pick that matches them is no pick of its own.
   const defaultModel = useApp((st) => myModel(st.prefs));
   const defaultEffort = useApp((st) => st.prefs.effort ?? 'auto');
   const carried = useApp((st) => carriedOf(st, channel), sameCarried);
   const [seen, setSeen] = useState<string>();
   const [move, setMove] = useState<Move>();
+  const [signingIn, setSigningIn] = useState(false);
+  const [open, setOpen] = useState(false);
+  const account = useFactoryAccount(factory);
   const search = useRef<HTMLInputElement>(null);
   const conversation = picker.conversation;
-  const groups = picker.groups;
+  // One must be picked: nothing looks picked yet.
+  // On a factory, local models are its own (On build-box): this computer's list of them can't run there.
+  const offered = factory ? picker.groups.filter((g) => g.runtime !== LOCAL_RUNTIME) : picker.groups;
+  const groups = ask ? offered.map((g) => ({ ...g, current: false, models: g.models.map((m) => ({ ...m, on: false })) })) : offered;
   const home = groups.find((g) => g.isDefault);
   const model = groups.find((g) => g.current)?.models.find((m) => m.on);
   // Some models take only some effort levels.
   const allowed = new Set((model?.efforts ?? EFFORTS) as readonly string[]);
   // Fable is picked and at its limit: the button says who answers (the pick itself stays, in the list).
   const standIn = useApp((st) => (opusStandsIn(st.prefs.opusAtFableLimit, picker.model, st.context[channel]?.standIn) ? st.context[channel]?.standIn : undefined));
-  const label = standIn ? 'Opus for now' : picker.label;
+  // A local model on the factory is the model and the account at once: the chip says it.
+  const label = standIn ? 'Opus for now' : account?.kind === 'local' ? account.model : picker.label;
   const chip = `${label}${effort ? ` · ${EFFORT_INFO[effort].label}` : ''}${standIn ? `. Fable stays picked: it answers again after its limit resets (${resetWords(standIn)})` : ''}`;
   const pick = (g: PickerGroup, value: string): void => {
     if (onDraft && !conversation) {
@@ -169,7 +201,7 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project }
     else if (action?.kind === 'agent' && conversation) {
       // The new agent can't read this conversation: you choose how it goes on (BLG-592).
       const live = { sessionId: 'live', ...(carried.sessionRuntime ? { sessionRuntime: carried.sessionRuntime } : {}) };
-      if (carried.live && needsHandoff(live, g.runtime)) setMove({ agent: action.agent, to: g.label, from: groups.find((x) => x.current)?.label ?? 'Your agent' });
+      if (carried.live && !waits && needsHandoff(live, g.runtime)) setMove({ agent: action.agent, to: g.label, from: groups.find((x) => x.current)?.label ?? 'Your agent' });
       else void api.workbench.setAgent(conversation, action.agent);
     }
   };
@@ -185,22 +217,20 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project }
   };
   // The agent whose models show: the one at work here, until you look at another.
   const shown = groups.find((g) => g.runtime === seen) ?? groups.find((g) => g.current) ?? home ?? groups[0];
-  // Narrow (a side panel): the effort alone, the whole of it in the tooltip; never two lines.
-  const words = effort ? (
-    <>
-      <span className={s.chipModel}>{label} · </span>
-      {EFFORT_INFO[effort].label}
-    </>
-  ) : (
-    label
-  );
+  const localShown = factory !== undefined && (seen === LOCAL_RAIL || (seen === undefined && account?.kind === 'local'));
+  // The model alone ("Default" says nothing: the agent's mark is enough); effort as its bars. The whole of it is in the tooltip.
+  const words = ask ? 'Pick an agent' : modelWords(label);
   const level = effort ? EFFORTS.indexOf(effort) : -1;
   return (
-    <Popover.Root onOpenChange={(open) => !open && (setMove(undefined), setSeen(undefined))}>
+    <>
+    {signingIn && factory ? <FactorySheets factory={factory} sheet="signIns" close={() => setSigningIn(false)} /> : null}
+    <Popover.Root open={open} onOpenChange={(next) => (setOpen(next), !next && (setMove(undefined), setSeen(undefined)))}>
       <Popover.Trigger asChild>
-        <button type="button" className={s.chip} aria-label="Agent, model and effort" title={chip} data-shrink="">
-          <Icon name={runtimeMark(picker.runtime)} size={12} />
-          <span className={s.chipText}>{words}</span>
+        <button type="button" className={s.chip} aria-label="Agent, model and effort" title={ask ?? chip} data-shrink={ask || compact || !words ? undefined : ''}>
+          {ask ? null : account?.kind === 'local' ? <Icon name="factory" size={12} /> : <Icon name={runtimeMark(picker.runtime)} size={12} />}
+          {!ask && factory && account?.kind !== 'local' ? <AccountMark factory={factory} runsWith={account} named={!compact} /> : null}
+          {compact || !words ? null : <span className={s.chipText}>{words}</span>}
+          {compact || !effort ? null : <EffortBars level={level} />}
           <Icon name="chevronDown" size={9} />
         </button>
       </Popover.Trigger>
@@ -224,8 +254,9 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project }
             <>
               <div className={s.heading}>
                 Agent
-                <span className={s.scope}>{conversation ? 'for this conversation' : onDraft ? (agents ? 'for this worktree' : 'for this chat') : 'for new conversations'}</span>
+                <span className={s.scope}>{waits ? 'for your messages here' : conversation ? 'for this conversation' : scope ?? (onDraft ? (agents ? 'for this worktree' : 'for this chat') : 'for new conversations')}</span>
               </div>
+              {ask ? <div className={s.why}>{ask}.</div> : null}
               <div className={s.body}>
                 <div className={s.rail} role="tablist" aria-label="Agents" aria-orientation="vertical">
                   {groups.map((g) => (
@@ -233,10 +264,10 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project }
                       key={g.runtime}
                       type="button"
                       role="tab"
-                      aria-selected={g === shown}
+                      aria-selected={g === shown && !localShown}
                       aria-label={g.label}
                       title={g.available ? (g.current ? `${g.label}, at work here` : g.label) : g.why}
-                      className={cx(s.agent, g === shown && s.agentOn, !g.available && s.agentOff)}
+                      className={cx(s.agent, g === shown && !localShown && s.agentOn, !g.available && s.agentOff)}
                       onClick={() => setSeen(g.runtime)}
                     >
                       <Icon name={runtimeMark(g.runtime)} size={13} className={s.agentMark} />
@@ -244,9 +275,26 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project }
                       {g.current ? <span className={s.inUse} aria-hidden /> : null}
                     </button>
                   ))}
+                  {factory ? (
+                    <button type="button" role="tab" aria-selected={localShown} aria-label={`On ${factory.name}`} title={`Local models on ${factory.name}`} className={cx(s.agent, localShown && s.agentOn)} onClick={() => setSeen(LOCAL_RAIL)}>
+                      <Icon name="factory" size={13} className={s.agentMark} />
+                      <span className={s.agentName}>On {factory.name}</span>
+                      {account?.kind === 'local' ? <span className={s.inUse} aria-hidden /> : null}
+                    </button>
+                  ) : null}
                 </div>
-                <div className={s.pane} role="tabpanel" aria-label={shown?.label ?? 'Models'}>
-                  {shown ? shown.available ? <ModelList key={shown.runtime} group={shown} onPick={(value) => pick(shown, value)} searchRef={search} /> : <div className={s.why}>{shown.why}</div> : null}
+                <div className={s.pane} role="tabpanel" aria-label={localShown ? `On ${factory?.name ?? ''}` : (shown?.label ?? 'Models')}>
+                  {localShown && factory ? (
+                    <FactoryLocalModels factory={factory} onPicked={() => setOpen(false)} />
+                  ) : shown ? (
+                    !shown.available ? (
+                      <div className={s.why}>{shown.why}</div>
+                    ) : factory ? (
+                      <FactoryAccountModels key={shown.runtime} factory={factory} group={shown} onPick={(value) => pick(shown, value)} onSignIn={() => (setOpen(false), setSigningIn(true))} />
+                    ) : (
+                      <ModelList key={shown.runtime} group={shown} onPick={(value) => pick(shown, value)} searchRef={search} />
+                    )
+                  ) : null}
                 </div>
               </div>
               <div className={s.thinking}>
@@ -274,6 +322,7 @@ export function ModelPicker({ channel, draft, onDraft, agents = false, project }
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+    </>
   );
 }
 

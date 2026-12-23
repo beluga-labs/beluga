@@ -1,8 +1,10 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { answersHere } from '../layout/split/pane-context.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { asChatRow } from '../lib/said.js';
 import type { LogItem } from '@beluga/core/store.js';
-import { type TaskView, tasksIn } from '@beluga/core/gateway/model.js';
+import { type TaskView, isFinal, tasksIn } from '@beluga/core/gateway/model.js';
 import { LogTaskCard } from '../gateway/TaskCard.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Empty, Working, cx } from '../components/ui.js';
@@ -14,6 +16,8 @@ import { AgentCard, ChatRow, ShellCard, SystemRow } from './Items.js';
 import { CompactDivider } from './CompactDivider.js';
 import { isCompactItem } from './context-model.js';
 import { MergedDivider, ShippedDivider } from './ShippedDivider.js';
+import { LocalOnlyLine, useLocalOnly } from './LocalOnlyLine.js';
+import { type LocalOnly, localOnlyIndex } from './local-only-model.js';
 import { DeployCard, isDeployedItem } from './DeployCard.js';
 import { TaskRunNotice } from './TaskRunNotice.js';
 import { noticesByRequest, taskRunNoticeOf } from './task-run-model.js';
@@ -26,12 +30,16 @@ import { useClaudeStarting } from './flight.js';
 import { lastMineIn } from './starting-model.js';
 import { type Shown, withLiveTails } from './live-tail.js';
 import { JUMP_LOST_TEXT, JUMP_MARK_MS, JUMP_TTL_MS, chatJumpState } from '@beluga/ui/chat-jump.js';
+import { meOn } from '@beluga/shared/factory.js';
+import { writerOf } from '@beluga/shared/written-by.js';
+import { useFactoryHere, useFactoryItem } from '../factory/item/use-factory-item.js';
 import { asSent, placeSteered, steeredMessages } from '@beluga/shared/claude-notices.js';
 import { inYourQueue } from '@beluga/ui/compose.js';
 import { type ThreadStart, threadStarts } from '../threads/threads-model.js';
 import { StartedByLine, ThreadStartLine } from '../threads/ThreadLines.js';
 import { sameDeep } from '../lib/stable.js';
 import { PreviewRecency, recentFrom } from '../components/preview/preview-memory.js';
+import { type ScrollAnchor, type ScrollPlace, adjustAbove, anchorIn, followsBottom, holdAnchor, isAtBottom, placeOf } from './scroll-anchor.js';
 import s from './chat.module.css';
 import f from './flight.module.css';
 
@@ -43,12 +51,16 @@ type TaskRow = { readonly type: 'task'; readonly id: string; readonly ts: number
 type ThreadRow = { readonly type: 'thread_start'; readonly id: string; readonly ts: number; readonly thread: ThreadStart };
 /** The plan an agent waits for you to approve here: drawn in full at the end of the chat (approved on the card above the box). */
 type PlanWaitRow = { readonly type: 'plan_wait'; readonly id: string; readonly ts: number; readonly plan: string; readonly title: string };
-type Row = LogItem | TaskRow | ThreadRow | PlanWaitRow;
+/** A worktree chat's line saying its work is merged into main on this Mac only (not pushed). */
+type LocalOnlyRow = { readonly type: 'local_only'; readonly id: string; readonly ts: number; readonly localOnly: LocalOnly };
+type Row = LogItem | TaskRow | ThreadRow | PlanWaitRow | LocalOnlyRow;
 
 /**
  * Tasks your Claude sent during one of its turns belong to that turn: drawn inside its card,
  * after its steps and before its answer (you asked → their Claude worked → your Claude's answer,
- * last). Others (sent by you, or outside a turn) are rows of their own, in time order.
+ * last). Others (sent by you, or outside a turn) are rows of their own, in time order. A finished one
+ * your agent sent is left out when none of the chat's turns are here (they were cleared, or moved to
+ * another chat): alone it says nothing about who asked or why. Requests still lists it.
  */
 export function placeTasks(items: readonly LogItem[], tasks: readonly TaskView[]): { rows: readonly Row[]; inTurn: ReadonlyMap<string, readonly TaskView[]> } {
   const inTurn = new Map<string, TaskView[]>();
@@ -58,7 +70,7 @@ export function placeTasks(items: readonly LogItem[], tasks: readonly TaskView[]
   for (const task of tasks) {
     const turn = task.by === 'agent' ? turns.filter((t) => t.ts <= task.createdAt && (t.endTs === undefined || t.endTs >= task.createdAt)).at(-1) : undefined;
     if (turn) inTurn.set(turn.id, [...(inTurn.get(turn.id) ?? []), task]);
-    else loose.push(task);
+    else if (turns.length || task.by !== 'agent' || !isFinal(task.state)) loose.push(task);
   }
   return { rows: withTasks(items, loose), inTurn };
 }
@@ -99,6 +111,14 @@ function withThreadStarts(items: readonly Row[], starts: readonly ThreadStart[])
     rows.splice(at < 0 ? rows.length : at, 0, { type: 'thread_start', id: `thread:${thread.id}`, ts: thread.ts, thread });
   }
   return rows;
+}
+
+/** The "on this Mac only" line: under the chat's merged line (or the turn that made the merged work). */
+function withLocalOnly(items: readonly Row[], localOnly: LocalOnly | undefined): readonly Row[] {
+  if (!localOnly) return items;
+  const at = localOnlyIndex(items, localOnly.until);
+  const row: LocalOnlyRow = { type: 'local_only', id: 'local-only', ts: items[at - 1]?.ts ?? localOnly.until, localOnly };
+  return [...items.slice(0, at), row, ...items.slice(at)];
 }
 
 /** A shared workspace's earlier message (a system line) as the chat row it's drawn as: the same row each time, so its memo holds. */
@@ -161,11 +181,25 @@ interface ChatLogProps {
   readonly starting?: boolean;
 }
 
+/** The channels of the worktrees a chat (`ws:<id>`) works in, archived ones too (their lines stay in its history). */
+function worktreeChannelsOf(projects: Parameters<typeof findWorkspace>[0], channel: string): string[] {
+  const chat = channel.startsWith('ws:') ? findWorkspace(projects, channel.slice(3)) : undefined;
+  return (chat?.worktrees ?? []).map((id) => `ws:${id}`);
+}
+
 export function ChatLog({ channel, empty, ahead, starting: startingHere = false }: ChatLogProps) {
   // Only this conversation's items and tasks: another one streaming doesn't draw this one again (KLD-48).
-  const logged = useApp((st) => st.log.filter((l) => l.channel === channel), sameItems);
+  // A chat's worktrees have no conversation of their own: what Beluga says there (merged, PR opened…) shows here.
+  const logged = useApp((st) => {
+    const worktrees = new Set(worktreeChannelsOf(st.projects, channel));
+    return st.log.filter((l) => l.channel === channel || (worktrees.has(l.channel) && l.type === 'system'));
+  }, sameItems);
   const mine = useMemo(() => (ahead?.length ? [...logged, ...ahead] : logged), [logged, ahead]);
   const selfId = useApp((st) => st.selfId);
+  // On a factory everyone's messages come under its own id: who wrote each, and which are yours.
+  const factory = useFactoryHere();
+  const factoryItem = useFactoryItem();
+  const viewer = { selfId, member: factory ? meOn(factory) : undefined, othersChat: Boolean(factoryItem && !factoryItem.mine) };
   // The agent this conversation runs on: a worktree's own pick, else yours.
   const myAgent = useMyAgent();
   const ownAgent = useApp(
@@ -198,7 +232,9 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     const friend = q.owner !== st.selfId ? st.peers.find((p) => p.peerId === q.owner)?.name : undefined;
     return { qid: q.qid, plan: q.question.plan, title: friend ? `${friend}'s plan` : `${agent}'s plan` };
   }, sameDeep);
-  const shown = useMemo(() => withWaitingPlan(withPending(withLiveTails(withThreadStarts(placed.rows, starts)), around.pending), waiting), [placed, starts, around, waiting]);
+  // Merged into main on this Mac, not pushed: said under the merge, so it doesn't look shipped (BLG-1392).
+  const localOnly = useLocalOnly(channel);
+  const shown = useMemo(() => withWaitingPlan(withPending(withLiveTails(withLocalOnly(withThreadStarts(placed.rows, starts), localOnly)), around.pending), waiting), [placed, starts, around, waiting, localOnly]);
   const rows = useMemo(() => shown.map((x) => x.row), [shown]);
   const latest = useMemo(() => latestCard(items), [items]);
   // Live previews in earlier turns start paused, as their last picture (components/preview/preview-memory.ts).
@@ -208,6 +244,8 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   const [atBottom, setAtBottom] = useState(true);
   const stick = useRef(true);
   const height = useRef(0);
+  // Away from the bottom, what you're reading stays put when rows around it change size (scroll-anchor.ts).
+  const anchor = useRef<ScrollAnchor | undefined>(undefined);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => parent.current,
@@ -219,15 +257,19 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     // for a React render painted one frame with the old layout (the new line overlapping the
     // next row, or below the bottom and then jumping up), which flickered.
     directDomUpdates: true,
-    // In that same frame, stay at the bottom if that's where you were.
+    // In that same frame, stay at the bottom if that's where you were, else on what you're reading.
     onChange: (v) => {
       const total = v.getTotalSize();
       if (total === height.current) return;
       height.current = total;
       const el = parent.current;
-      if (stick.current && el) el.scrollTop = el.scrollHeight;
+      if (!el) return;
+      if (stick.current) el.scrollTop = el.scrollHeight;
+      else anchor.current = holdAnchor(el, anchor.current);
     },
   });
+  // A row above the view moves it by all it grew, also while you scroll up (scroll-anchor.ts).
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = adjustAbove;
 
   // Until Claude's card for the message you just sent appears.
   const cards = useMemo(() => items.filter((l) => l.type === 'agent').length, [items]);
@@ -250,9 +292,22 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     const el = parent.current;
     if (starting && stick.current && el) el.scrollTop = el.scrollHeight;
   }, [starting]);
+  // The message box grew or shrank: the list's own height changed, and the bottom stays in view.
+  const hasRows = rows.length > 0;
+  useEffect(() => {
+    const el = parent.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [hasRows]);
   // You sent a message: back to the newest, where it lands (see flight.ts).
   useEffect(() => {
     const toBottom = (): void => {
+      // Chats side by side: you sent from the focused one; the others stay where you are in them.
+      if (!answersHere(parent.current)) return;
       stick.current = true;
       setAtBottom(true);
       if (rows.length) virtualizer.scrollToIndex(rows.length - 1, { align: 'end' });
@@ -295,8 +350,9 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   }, [marked]);
 
   // Only you scrolling (wheel, trackpad, keys, the scroll bar) leaves the bottom; the list moving
-  // itself (a tall row measured, a graph laid out) doesn't.
+  // itself (a tall row measured, a graph laid out) doesn't (followsBottom).
   const youScrolled = useRef(0);
+  const place = useRef<ScrollPlace | undefined>(undefined);
   const markScroll = (): void => {
     youScrolled.current = Date.now();
   };
@@ -304,12 +360,17 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
     const el = parent.current;
     if (!el) return;
     askEarlier();
-    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-    if (!bottom && stick.current && Date.now() - youScrolled.current > 400) {
+    const now = placeOf(el);
+    const bottom = isAtBottom(now);
+    const follows = followsBottom(stick.current, place.current ?? now, now, Date.now() - youScrolled.current <= 400);
+    place.current = now;
+    if (follows && !bottom) {
       el.scrollTop = el.scrollHeight;
+      place.current = placeOf(el);
       return;
     }
-    stick.current = bottom;
+    stick.current = follows;
+    anchor.current = bottom ? undefined : anchorIn(el);
     if (bottom !== atBottom) setAtBottom(bottom);
   };
 
@@ -326,7 +387,7 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
   const continued = (i: number): boolean => {
     const a = rows[i - 1];
     const b = rows[i];
-    return Boolean(a && b && a.type === 'chat' && b.type === 'chat' && a.from === b.from && a.byAgent === b.byAgent && a.via?.id === b.via?.id && b.ts - a.ts < GROUP_GAP_MS);
+    return Boolean(a && b && a.type === 'chat' && b.type === 'chat' && a.from === b.from && a.by?.id === b.by?.id && a.byAgent === b.byAgent && a.via?.id === b.via?.id && b.ts - a.ts < GROUP_GAP_MS);
   };
 
   const go = (index: number): void => {
@@ -353,12 +414,14 @@ export function ChatLog({ channel, empty, ahead, starting: startingHere = false 
                   <PlanBlock plan={item.plan} state="waiting" title={item.title} />
                 ) : item.type === 'task' ? (
                   <LogTaskCard task={item.task} />
+                ) : item.type === 'local_only' ? (
+                  <LocalOnlyLine localOnly={item.localOnly} />
                 ) : item.type === 'thread_start' ? (
                   <ThreadStartLine thread={item.thread} />
                 ) : taskRun ? (
-                  <TaskRunNotice mark={taskRun} />
+                  <TaskRunNotice mark={taskRun} channel={item.channel} id={item.type === 'system' ? item.id : undefined} />
                 ) : item.type === 'chat' ? (
-                  <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} steer={steered.waiting.get(item.id)} read={steered.read.has(item.id)} />
+                  <ChatRow item={item} continued={continued(v.index)} ends={!continued(v.index + 1)} mine={item.from === selfId} yours={writerOf(item, viewer).mine} steer={steered.waiting.get(item.id)} read={steered.read.has(item.id)} />
                 ) : item.type === 'agent' ? (
                   <AgentCard item={item} answering={notices.get(item.requestId)} tasks={part?.side === 'head' || part?.side === 'live' ? undefined : inTurn.get(item.id)} latest={item.id === latest} part={part} working={shown[v.index]?.working} subs={shown[v.index]?.subs} />
                 ) : item.type === 'shell' ? (

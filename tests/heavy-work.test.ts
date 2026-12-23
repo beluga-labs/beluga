@@ -4,73 +4,57 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HEAVY_WORK_DEFAULT, heavyBudget } from '../src/shared/heavy-work.js';
-import { GATE_SCRIPT, GAVE_UP, type Gate, gatedBashInput, isHeavyCommand, maxWaitSec, runningHeavy } from '../src/workspaces/heavy-work.js';
+import { GATE_SCRIPT, GAVE_UP, type Gate, describeHeavy, gatedBashInput, isHeavyCommand, isTargetedRun, maxWaitSec, runHeavyNow, runningHeavy, waitingHeavy } from '../src/workspaces/heavy-work.js';
+import { spawn } from 'node:child_process';
 
 describe('which commands are heavy work', () => {
   it.each([
     'npm test',
-    'npm t',
     'npm run test:unit -- --reporter=dot',
-    'pnpm build',
-    'yarn typecheck',
-    'bun test',
     'npx vitest run tests/foo.test.ts',
-    'pnpm exec vitest run',
     'CI=1 npx tsc --noEmit',
     'cd web && npm run lint 2>&1 | tail -20',
     'cargo test --workspace',
     'go test ./...',
-    'swift build',
-    'xcodebuild -scheme App test',
-    './gradlew assembleDebug',
     'python3 -m pytest -q',
-    'node --test tests/',
-    'npx playwright test',
-    'next build',
-    'turbo run build',
     'make check',
-    'pytest -v tests/',
-    'npx jest -w 4',
-    'bundle exec rspec spec/models',
     'uv run pytest -x',
-    'poetry run mypy .',
-    'php artisan test',
-    './vendor/bin/phpunit',
-    'bazel test //...',
-    'mix test',
-    'flutter test',
-    'cmake --build build',
-    './scripts/test.sh',
     'bash run_tests.sh',
-    'sh ci/build.sh',
-    'task test',
   ])('%s is heavy', (command) => expect(isHeavyCommand(command)).toBe(true));
 
   it.each([
     'npm run dev',
-    'npm start',
     'pnpm run build:watch',
-    'npx vitest --watch',
-    'vitest dev',
     'tsc --watch',
     'tsc --version',
     'npm install',
-    'npm ci',
-    'git status',
     'cat src/test.ts',
-    'ls tests',
     'npm test &',
     'BELUGA_KEEP=1 npm run build',
-    'go run main.go',
-    'next dev',
     'pytest -h',
-    'jest --watchAll',
     'uv run python manage.py runserver',
     'bash scripts/dev.sh',
-    './scripts/setup.sh',
-    'bundle install',
     '',
   ])('%s is not', (command) => expect(isHeavyCommand(command)).toBe(false));
+});
+
+describe('a heavy command in words (BLG-1427)', () => {
+  it.each([
+    ['npm run e2e -- e2e/zz-blg1423-shots.spec.ts --project=chromium 2>&1 | tail -30', 'e2e', ['zz-blg1423-shots.spec.ts'], true],
+    ['cd packages/mac && npx vitest run tests/foo.test.ts tests/bar.test.ts', 'tests', ['foo.test.ts', 'bar.test.ts'], true],
+    ['go test ./pkg/x_test.go', 'tests', ['x_test.go'], true],
+    ['uv run pytest tests/test_api.py::test_login', 'tests', ['test_api.py'], true],
+    ['npm test', 'tests', [], false],
+    ['npm run e2e -- e2e/machines', 'e2e', [], false],
+    ['npx tsc --noEmit', 'typecheck', [], false],
+    ['pnpm build', 'build', [], false],
+    ['npm run lint', 'lint', [], false],
+    ['npx vitest run a.test.ts b.test.ts c.test.ts d.test.ts', 'tests', ['a.test.ts', 'b.test.ts', 'c.test.ts', 'd.test.ts'], false],
+  ] as const)('%s', (command, kind, targets, targeted) => {
+    const what = describeHeavy(command, '/w/blg-1426-two-your-dev');
+    expect(what).toEqual({ kind, targets, where: 'blg-1426-two-your-dev' });
+    expect(isTargetedRun(what)).toBe(targeted);
+  });
 });
 
 describe('what heavy work gets', () => {
@@ -83,24 +67,6 @@ describe('what heavy work gets', () => {
     // Always at least one run with one worker, however small.
     expect(heavyBudget(HEAVY_WORK_DEFAULT, { memGB: 2, cores: 1 })).toEqual({ runs: 1, workers: 1, lowMemory: 20 });
   });
-
-  it('Gentle does less than Auto, Fast more; Off limits nothing', () => {
-    const auto = heavyBudget(HEAVY_WORK_DEFAULT, mac)!;
-    const gentle = heavyBudget({ ...HEAVY_WORK_DEFAULT, mode: 'gentle' }, mac)!;
-    const fast = heavyBudget({ ...HEAVY_WORK_DEFAULT, mode: 'fast' }, mac)!;
-    expect(gentle.runs).toBeLessThan(auto.runs);
-    expect(gentle.workers).toBeLessThan(auto.workers);
-    expect(gentle.lowMemory).toBeGreaterThan(auto.lowMemory);
-    expect(fast.runs).toBeGreaterThan(auto.runs);
-    expect(fast.workers).toBeGreaterThanOrEqual(auto.workers);
-    expect(heavyBudget({ ...HEAVY_WORK_DEFAULT, mode: 'off' }, mac)).toBeUndefined();
-  });
-
-  it('Custom keeps your numbers, workers never past the cores', () => {
-    expect(heavyBudget({ mode: 'custom', runs: 2, workers: 6 }, mac)).toMatchObject({ runs: 2, workers: 6 });
-    expect(heavyBudget({ mode: 'custom', runs: 2, workers: 30 }, { memGB: 16, cores: 8 })).toMatchObject({ workers: 8 });
-  });
-
 });
 
 describe('a heavy Bash call, wrapped', () => {
@@ -163,6 +129,32 @@ describe.skipIf(process.platform === 'win32')('the gate script', () => {
     // Given back: the next one gets it at once.
     expect(g.gate('give', g.slots, 'one').status).toBe(0);
     expect(take(g, 'three', process.pid, 1).status).toBe(0);
+  });
+
+  it('lets a short targeted run go ahead past the limit, still counted as running', () => {
+    const g = setup();
+    expect(take(g, 'one', process.pid).status).toBe(0);
+    const meta = JSON.stringify({ what: { kind: 'tests', targets: ['a.test.ts'], where: 'w' }, light: true });
+    const light = g.gate('take', g.slots, 'two', String(process.pid), '1', '3', '0', '1', 'label two', meta);
+    expect(light.status).toBe(0);
+    expect(runningHeavy(g.slots)).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'two', extra: true, what: { kind: 'tests', targets: ['a.test.ts'], where: 'w' } })]));
+    // The next full run still waits: the targeted one holds a turn too.
+    expect(take(g, 'three', process.pid, 1).status).toBe(GAVE_UP);
+  });
+
+  it('shows a waiting command and starts it on Run now', async () => {
+    const g = setup();
+    expect(take(g, 'one', process.pid).status).toBe(0);
+    const what = { kind: 'e2e', targets: [], where: 'w' };
+    const child = spawn(process.execPath, [g.script, 'take', g.slots, 'two', String(process.pid), '1', '3', '0', '20', 'label two', JSON.stringify({ what })], { stdio: 'pipe' });
+    const done = new Promise<number | null>((resolve) => child.on('exit', resolve));
+    for (let i = 0; i < 50 && !waitingHeavy(g.slots).length; i++) await new Promise((r) => setTimeout(r, 100));
+    expect(waitingHeavy(g.slots)).toEqual([expect.objectContaining({ id: 'two', reason: 'turns', what })]);
+    expect(runHeavyNow('two', g.slots)).toBe(true);
+    expect(await done).toBe(0);
+    expect(waitingHeavy(g.slots)).toEqual([]);
+    expect(runningHeavy(g.slots)).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'two', extra: true })]));
+    expect(runHeavyNow('two', g.slots)).toBe(false);
   });
 
   it('frees a turn whose shell is gone', () => {

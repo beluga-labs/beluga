@@ -3,7 +3,8 @@ import { mkdtempSync, realpathSync, writeFileSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { commitDetail, historyFilters, log, parseNumstat, parseRefs, pathspecs, splitDiff } from '../src/workspaces/history.js';
+import { commitDetail, historyFilters, log, parseNumstat, parseRefs, splitDiff } from '../src/workspaces/history.js';
+import { mergePreview } from '../src/workspaces/merge-preview.js';
 
 /** History for the Mac app: commits with parents and refs (the graph), filters, one commit's diff. */
 
@@ -68,6 +69,29 @@ describe('log', () => {
     execFileSync('git', ['reset', '-q', '--hard', 'HEAD~2'], { cwd: clone });
     const page = await log(clone, { branch: 'current' });
     expect(page.commits.filter((c) => c.incoming).map((c) => c.subject)).toEqual(['Rename the readme', 'Merge feat/auth', 'Add sessions']);
+    expect(page.upstream).toBe('origin/main');
+    expect(page.commits.some((c) => c.outgoing)).toBe(false);
+  });
+
+  it('marks what HEAD has that the upstream doesn’t ("current"): not pushed', async () => {
+    const clone = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-hist-ahead-')));
+    execFileSync('git', ['clone', '-q', repo, clone]);
+    execFileSync('git', ['switch', '-q', '-c', 'task', '--track', 'origin/main'], { cwd: clone });
+    git(clone, 'Ada', 'commit', '-q', '--allow-empty', '-m', 'Local only');
+    const page = await log(clone, { branch: 'current' });
+    expect(page.upstream).toBe('origin/main');
+    expect(page.commits.filter((c) => c.outgoing).map((c) => c.subject)).toEqual(['Local only']);
+    expect(page.commits.some((c) => c.incoming)).toBe(false);
+    // A merged pull request's head (a squash merge keeps it off main) counts as pushed.
+    const shippedAt = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: clone }).toString().trim();
+    git(clone, 'Ada', 'commit', '-q', '--allow-empty', '-m', 'After the merge');
+    const after = await log(clone, { branch: 'current' }, { branch: 'main', upstream: 'origin/main', shipped: shippedAt });
+    expect(after.commits.filter((c) => c.outgoing).map((c) => c.subject)).toEqual(['After the merge']);
+    // No upstream: nothing to compare with.
+    execFileSync('git', ['switch', '-q', '-c', 'loose'], { cwd: clone });
+    const loose = await log(clone, { branch: 'current' });
+    expect(loose.upstream).toBeUndefined();
+    expect(loose.commits.some((c) => c.outgoing)).toBe(false);
   });
 });
 
@@ -88,18 +112,6 @@ describe('one commit', () => {
   });
 });
 
-describe('filters', () => {
-  it('lists branches, tags and authors by activity', async () => {
-    const f = await historyFilters(repo);
-    expect(f.current).toBe('main');
-    expect(f.branches).toEqual(expect.arrayContaining(['main', 'feat/auth']));
-    expect(f.remotes).toEqual([]);
-    expect(f.tags).toEqual(['v1.0']);
-    expect(f.authors[0]).toMatchObject({ name: 'Ada', commits: 5 });
-    expect(f.authors[1]).toMatchObject({ name: 'Bo', commits: 1 });
-  });
-});
-
 describe('parsing', () => {
   it('reads decorations', () => {
     expect(parseRefs('HEAD -> refs/heads/main, refs/remotes/origin/main, refs/remotes/origin/HEAD, tag: refs/tags/v2')).toEqual([
@@ -110,13 +122,6 @@ describe('parsing', () => {
     ]);
     expect(parseRefs('HEAD')).toEqual([{ name: 'HEAD', kind: 'head' }]);
     expect(parseRefs('')).toEqual([]);
-  });
-
-  it('turns a path search into pathspecs', () => {
-    expect(pathspecs('')).toEqual([]);
-    expect(pathspecs('auth')).toEqual([':(glob,icase)**/*auth*', ':(glob,icase)**/*auth*/**']);
-    expect(pathspecs('src/a*.ts')[0]).toBe(':(icase)src/a*.ts');
-    expect(pathspecs('src/a*.ts')[1]).toBe(':(glob,icase)**/*src/a\\*.ts*');
   });
 
   it('numstat with renames and binaries; diffs per file', () => {
@@ -139,7 +144,60 @@ describe('the default branch’s history', () => {
     const page = await log(clone, { branch: 'default' }, { branch: 'main', upstream: 'origin/main' });
     expect(page.commits[0]!.subject).toBe('Rename the readme');
     expect(page.commits.filter((c) => c.incoming).map((c) => c.subject)).toEqual(['Rename the readme', 'Merge feat/auth', 'Add sessions']);
+    expect(page.commits.some((c) => c.outgoing)).toBe(false);
+    // Main ahead of origin/main: its own commits are marked not pushed.
+    execFileSync('git', ['switch', '-q', 'main'], { cwd: clone });
+    execFileSync('git', ['reset', '-q', '--hard', 'origin/main'], { cwd: clone });
+    git(clone, 'Ada', 'commit', '-q', '--allow-empty', '-m', 'Merged here, not pushed');
+    const ahead = await log(clone, { branch: 'default' }, { branch: 'main', upstream: 'origin/main' });
+    expect(ahead.upstream).toBe('origin/main');
+    expect(ahead.commits.filter((c) => c.outgoing).map((c) => c.subject)).toEqual(['Merged here, not pushed']);
+    expect(ahead.commits.filter((c) => c.localMain).map((c) => c.subject)).toEqual(['Merged here, not pushed']);
+    // A worktree on a branch of its own: its commits are in main here only once merged.
+    execFileSync('git', ['switch', '-q', '-c', 'wt', '--track', 'origin/main'], { cwd: clone });
+    git(clone, 'Ada', 'commit', '-q', '--allow-empty', '-m', 'Worktree work');
+    const refs = { branch: 'main', upstream: 'origin/main' };
+    const before = await log(clone, { branch: 'current' }, refs);
+    expect(before.commits.filter((c) => c.outgoing).map((c) => c.subject)).toEqual(['Worktree work']);
+    expect(before.commits.some((c) => c.localMain)).toBe(false);
+    execFileSync('git', ['branch', '-q', '-f', 'main', 'wt'], { cwd: clone });
+    const merged = await log(clone, { branch: 'current' }, refs);
+    expect(merged.commits.filter((c) => c.localMain).map((c) => c.subject)).toEqual(['Worktree work']);
     // Without the project's refs it falls back to what's checked out.
     expect((await log(clone, { branch: 'default' })).commits[0]!.subject).not.toBe('Rename the readme');
+  });
+});
+
+describe('one person with two identities', () => {
+  const MAILMAP = 'Ada Lovelace <ada@x.dev>\nAda Lovelace <ada@x.dev> <1+ada@users.noreply.github.com>\n';
+  const twoIdentities = (mailmap?: string): string => {
+    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'klaud-hist-mailmap-')));
+    const as = (name: string, email: string, message: string) => execFileSync('git', ['-c', `user.name=${name}`, '-c', `user.email=${email}`, 'commit', '-q', '--allow-empty', '-m', message], { cwd: dir });
+    execFileSync('git', ['init', '-q', '-b', 'main', dir]);
+    // A git set up not to use mailmaps by itself still finds all of a person's commits.
+    execFileSync('git', ['config', 'log.mailmap', 'false'], { cwd: dir });
+    as('Ada Lovelace', 'ada@x.dev', 'Local');
+    as('ada', '1+ada@users.noreply.github.com', 'Merged on GitHub');
+    as('Bo', 'bo@x.dev', 'Other');
+    if (mailmap) writeFileSync(path.join(dir, '.mailmap'), mailmap);
+    return dir;
+  };
+  const subjects = async (dir: string, author: string) => (await log(dir, { author })).commits.map((c) => c.subject).sort();
+
+  it('shows once, and is found by either commit, with a .mailmap', async () => {
+    const dir = twoIdentities(MAILMAP);
+    const ada = { name: 'Ada Lovelace', email: 'ada@x.dev' };
+    expect((await historyFilters(dir)).authors).toEqual([{ ...ada, commits: 2 }, { name: 'Bo', email: 'bo@x.dev', commits: 1 }]);
+    const merged = (await log(dir)).commits.find((c) => c.subject === 'Merged on GitHub')!;
+    expect(merged.author).toEqual(ada);
+    expect((await commitDetail(dir, merged.hash)).commit.author).toEqual(ada);
+    expect(await subjects(dir, ada.email)).toEqual(['Local', 'Merged on GitHub']);
+    expect((await mergePreview({ folder: dir, from: 'main', into: 'main~2', uncommitted: 0 })).commits.map((c) => c.author)).toEqual(['Bo', 'Ada Lovelace']);
+  });
+
+  it('stays as Git recorded without one', async () => {
+    const dir = twoIdentities();
+    expect((await historyFilters(dir)).authors).toHaveLength(3);
+    expect(await subjects(dir, 'ada@x.dev')).toEqual(['Local']);
   });
 });

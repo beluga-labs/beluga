@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdirSync, promises as fs, realpathSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, promises as fs, realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { belugaHome } from './home.js';
+import { isOnlyBelugaPrivate, isSecretPath, realOf } from './shares.js';
+import { gitBashToWindows } from '../shared/os-path.js';
 export { ATTACHMENT_SHARE, ATTACHMENT_SCHEME } from './attachment-share.js';
 import { ATTACHMENT_SHARE, ATTACHMENT_SCHEME } from './attachment-share.js';
 
@@ -133,11 +135,16 @@ export function isOwnImageFile(target: string, dir = attachmentsDir()): boolean 
   return rel === path.basename(real) && isAttachmentName(rel) && isFile(real);
 }
 
+/** What Beluga puts before a kept file's own name: a proof's id (proof-files.ts), or its checksum (handed-files.ts). */
+const KEPT_PREFIX = /^(?:p_[^-]+|[0-9a-f]{12})-/;
+
 /**
- * A task's proof image, as Beluga keeps it (~/.beluga/proof/<task id>/<file>, core/board/proof-files.ts),
- * where it really is: an image right in one task's folder, never deeper, beside it, or a link out.
+ * A file handed over for your agents to read, as Beluga keeps it (~/.beluga/proof/<task, plan or
+ * chat>/<file>): a task's proof and the files added to it (core/board/proof-files.ts), and what one
+ * agent's words named for another (core/handed-files.ts). Where it really is: right in one of those
+ * folders, never deeper, beside it, a link out, or a credential by its name.
  */
-export function isProofImageFile(target: string, home = belugaHome()): boolean {
+export function isProofFile(target: string, home = belugaHome()): boolean {
   let real: string;
   let realDir: string;
   try {
@@ -147,7 +154,17 @@ export function isProofImageFile(target: string, home = belugaHome()): boolean {
     return false;
   }
   const parts = path.relative(realDir, real).split(path.sep);
-  return parts.length === 2 && parts.every((p) => p && p !== '..') && isAttachmentName(parts[1]!) && isFile(real);
+  return parts.length === 2 && parts.every((p) => p && p !== '..') && !parts[1]!.startsWith('.') && !isSecretPath(parts[1]!) && !isSecretPath(parts[1]!.replace(KEPT_PREFIX, '')) && isFile(real);
+}
+
+/**
+ * A file in ~/.beluga/scratch: Beluga keeps nothing there. Agents make it by mistake, reading
+ * `.beluga/scratch` as a folder of your home, and then couldn't open their own screenshots.
+ */
+export function isHomeScratchFile(target: string, home = belugaHome()): boolean {
+  const real = realOf(target);
+  const rel = path.relative(realOf(path.join(home, 'scratch')), real);
+  return Boolean(rel) && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel) && isFile(real) && (!isSecretPath(real) || isOnlyBelugaPrivate(real));
 }
 
 /** A chat file's folder name: its checksum (core/chat/file-store.ts). */
@@ -180,7 +197,7 @@ const stamp = (): string => new Date().toISOString().replace(/[-:]/g, '').replac
 
 const run = (cmd: string, args: readonly string[]): Promise<Buffer> =>
   new Promise((resolve, reject) => {
-    execFile(cmd, [...args], { encoding: 'buffer', timeout: 15_000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+    execFile(cmd, [...args], { windowsHide: true, encoding: 'buffer', timeout: 15_000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
   });
 
 const isPng = (b: Buffer): boolean => b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
@@ -381,7 +398,9 @@ export interface PathInfo {
 
 export function pathInfo(p: string): PathInfo {
   // ~ and ~/x, or ~\x on Windows: the rest joined the system's way (C:\Users\you\x).
-  const abs = /^~(?=$|[\\/])/.test(p) ? path.join(os.homedir(), p.slice(1)) : p;
+  const home = /^~(?=$|[\\/])/.test(p) ? path.join(os.homedir(), p.slice(1)) : p;
+  // A Git Bash path ("/c/Users/me/a.png") an agent on Windows wrote: the Windows path it names (BLG-1426).
+  const abs = (process.platform === 'win32' && !existsSync(home) ? gitBashToWindows(home) : undefined) ?? home;
   const base = { path: abs, name: path.basename(abs), size: 0, image: IMAGE_EXT.test(abs) };
   if (!path.isAbsolute(abs)) return { ...base, kind: 'missing' };
   try {

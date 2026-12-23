@@ -13,7 +13,7 @@ import { useActions } from '../lib/actions.js';
 import { toast, useBeluga } from '../lib/beluga.js';
 import { type CategoryEntry, conversationEntries, nextActive, wakeWords } from './attention-model.js';
 import { hereOf, openEntry } from './entry-open.js';
-import { toolbarActions } from './toolbar-actions.js';
+import { rowActions } from './toolbar-actions.js';
 import s from './Sidebar.module.css';
 
 /**
@@ -132,11 +132,11 @@ export function laterTimes(pick: LaterPick): ActionItem[] {
 
 /** Archive is there for it (as on its menu): not a sub-agent's, nothing that keeps it. */
 function canArchive(state: AppState, ws: Workspace): boolean {
-  const { primary, icons, more } = toolbarActions(state, ws);
-  return [...(primary ? [primary] : []), ...icons, ...more.flat()].some((a) => a.action === 'archive' && !a.disabled);
+  return rowActions(state, ws).some((a) => a.action === 'archive' && !a.disabled);
 }
 
-function toolsOf(category: ChatCategory): readonly ('snooze' | 'settle' | 'wake' | 'unsettle')[] {
+/** The buttons a row has in each category. */
+export function toolsOf(category: ChatCategory): readonly ('snooze' | 'settle' | 'wake' | 'unsettle')[] {
   switch (category) {
     case 'active':
       return ['snooze', 'settle'];

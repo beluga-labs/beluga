@@ -210,6 +210,7 @@ export class SocketClient implements BelugaClient {
   private nextId = 0;
   private readonly pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   private readonly intentListeners = new Set<(intent: Intent) => void>();
+  private readonly callListeners = new Set<(method: Method, args: readonly unknown[], done: Promise<unknown>) => void>();
   private readonly closeListeners = new Set<(reason: string) => void>();
   private readonly terms = new Map<string, SocketTerm>();
   private readonly phones = new Map<string, SocketPhoneMirror>();
@@ -218,8 +219,9 @@ export class SocketClient implements BelugaClient {
   private resyncing = false;
   // A newer daemon's action was skipped: a snapshot is asked for when this goes off.
   private catchUp: ReturnType<typeof setTimeout> | undefined;
-  /** Pings waiting for their pong, oldest first. */
-  private readonly pongs: Array<() => void> = [];
+  /** Pings waiting for their pong, by id (BLG-1467: a pong answers only its own ping). */
+  private readonly pongs = new Map<string, () => void>();
+  private pingSeq = 0;
 
   private constructor(
     private readonly socket: SocketLike,
@@ -279,11 +281,12 @@ export class SocketClient implements BelugaClient {
    */
   ping(): Promise<number> {
     const sent = Date.now();
+    const id = `p${++this.pingSeq}`;
     // Pings lost to a link that dropped are let go, a few at most kept waiting.
-    if (this.pongs.length >= 8) this.pongs.shift();
+    if (this.pongs.size >= 8) this.pongs.delete(this.pongs.keys().next().value as string);
     return new Promise((resolve) => {
-      this.pongs.push(() => resolve(Date.now() - sent));
-      this.send({ t: 'ping' });
+      this.pongs.set(id, () => resolve(Date.now() - sent));
+      this.send({ t: 'ping', id });
     });
   }
 
@@ -302,7 +305,14 @@ export class SocketClient implements BelugaClient {
       this.send({ t: 'call', id, method, args: list });
     });
     if (toastsFailure(method)) promise.catch((err: unknown) => this.store.dispatch({ type: 'toast', text: `Something went wrong: ${err instanceof Error ? err.message : String(err)}`.slice(0, 200), level: 'error' }));
+    for (const l of [...this.callListeners]) l(method, args, promise);
     return promise;
+  }
+
+  /** Hear each call as it goes (a factory's screen shows its actions at once: BLG-1676); `done` settles with it. */
+  onCall(listener: (method: Method, args: readonly unknown[], done: Promise<unknown>) => void): () => void {
+    this.callListeners.add(listener);
+    return () => void this.callListeners.delete(listener);
   }
 
   onIntent(listener: (intent: Intent) => void): () => void {
@@ -418,9 +428,14 @@ export class SocketClient implements BelugaClient {
       case 'bye':
         this.ended(frame.reason);
         return;
-      case 'pong':
-        this.pongs.shift()?.();
+      case 'pong': {
+        // A bare pong (an older daemon) answers the oldest ping.
+        const key = frame.id ?? this.pongs.keys().next().value;
+        const done = key === undefined ? undefined : this.pongs.get(key);
+        if (key !== undefined) this.pongs.delete(key);
+        done?.();
         return;
+      }
       case 'welcome':
         return;
     }

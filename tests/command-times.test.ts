@@ -22,16 +22,6 @@ describe('commandKey', () => {
     expect(commandKey('npm run build')).not.toBe(commandKey('npm test'));
     expect(commandKey('   ')).toBeUndefined();
   });
-
-  it('counts an inline script by its text, and finds the slow part among quick steps', () => {
-    const edit = (words: string): string => `python3 - <<'EOF'\nopen('a.md','w').write("${words}")\nEOF\ncd .. && git diff --stat | tail -3; lsof -ti :3210 | xargs kill 2>/dev/null; sleep 2; VERIFY_OUT=$PWD/.beluga/scratch/v .claude/skills/verify/verify.sh 2>&1 | tail -3`;
-    expect(commandKey(edit('one'), '/w')).toBe(commandKey(edit('one'), '/w'));
-    expect(commandKey(edit('one'), '/w')).not.toBe(commandKey(edit('two'), '/w'));
-    expect(commandKey(edit('one'), '/w')).not.toContain('write');
-    expect(commandShape(edit('one'), '/w')?.slowPart).toBe('.claude/skills/verify/verify.sh');
-    expect(commandShape('npm run build && npm test')?.slowPart).toBeUndefined();
-    expect(commandKey(`python3 -c "${'x'.repeat(200)}"`)).not.toBe(commandKey(`python3 -c "${'y'.repeat(200)}"`));
-  });
 });
 
 describe('estimates', () => {
@@ -82,22 +72,49 @@ describe('CommandTimes', () => {
     times.flush();
     expect(new CommandTimes({ file, now: () => 5 * MIN }).estimate(wt, 'npm test')?.runs).toBe(1);
   });
+});
 
-  it('shares one history between a slow command alone and behind quick steps', () => {
+describe('waits', () => {
+  it('takes a plain sleep out of the time kept and adds it back exactly', () => {
     const times = new CommandTimes({ now: () => 5 * MIN });
-    times.record('/w', `python3 - <<'EOF'\nprint(1)\nEOF\ngit diff --stat; sleep 2; ./verify.sh 2>&1 | tail -3`, 2 * MIN);
-    expect(times.estimate('/w', './verify.sh')?.ms).toBe(2 * MIN);
-    times.record('/w', './verify.sh', 3 * MIN);
-    expect(times.estimate('/w', `python3 - <<'EOF'\nprint(2)\nEOF\nrm -rf out; ./verify.sh`)?.runs).toBe(2);
+    times.record('/w', 'sleep 240; ./render.sh', 6 * MIN);
+    expect(times.estimate('/w', './render.sh')?.ms).toBe(2 * MIN);
+    const next = times.estimate('/w', 'sleep 30; ./render.sh');
+    expect(next).toMatchObject({ ms: 2 * MIN + 30_000, sleepMs: 30_000, runs: 1 });
+    expect(commandEta(next!, 0).why).toContain('a 30s sleep, plus the rest from the last run');
+    // A sleep alone is known without any runs, once it is long enough to show.
+    expect(times.estimate('/w', 'sleep 2m && ls out')).toMatchObject({ ms: 2 * MIN, runs: 0 });
+    expect(times.estimate('/w', 'sleep 20; ls out')).toBeUndefined();
+  });
+
+  it('neither keeps nor estimates a loop that waits for something else', () => {
+    const loop = `until ls .beluga/scratch/done.png >/dev/null 2>&1 || ! pgrep -f "render" >/dev/null; do sleep 3; done; ls .beluga/scratch | grep done`;
+    expect(commandShape(loop, '/w')?.waits).toBe(true);
+    expect(commandShape('for i in 1 2 3; do curl -s localhost:3000 && break; sleep 5; done')?.waits).toBe(true);
+    expect(commandShape('for f in *.ts; do npx tsc $f; done')?.waits).toBe(false);
+    const times = new CommandTimes({ now: () => 5 * MIN });
+    times.record('/w', loop, 4 * MIN);
+    times.record('/w', 'ls .beluga/scratch', 4 * MIN);
+    expect(times.estimate('/w', loop)).toBeUndefined();
+  });
+
+  it('forgets times kept before sleeps and wait loops were left out', () => {
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 'ct-')), 'times.json');
+    const samples = [{ at: 4 * MIN, ms: 4 * MIN }];
+    writeFileSync(file, JSON.stringify({ version: 1, projects: { [path.resolve('/w')]: { usedAt: 4 * MIN, commands: { 'sleep #; ls <scratch>': { samples }, 'until ls x; do sleep #; done': { samples }, 'npm test': { samples } } } } }));
+    const times = new CommandTimes({ file, now: () => 5 * MIN });
+    expect(times.estimate('/w', 'sleep 5; ls .beluga/scratch/a')).toBeUndefined();
+    expect(times.estimate('/w', 'npm test')?.ms).toBe(4 * MIN);
   });
 });
 
-describe('commandEta', () => {
-  it('fills up to the usual time and then says it is over', () => {
-    const est = { ms: 2 * MIN, runs: 3, lowMs: 2 * MIN, highMs: 2 * MIN };
-    expect(commandEta(est, MIN).fraction).toBeCloseTo(0.5);
-    const late = commandEta(est, 3 * MIN);
-    expect(late.over).toBe(true);
-    expect(late.fraction).toBe(1);
+describe('similar commands', () => {
+  it('gives a never-seen command the time of a very similar one of the same program', () => {
+    const times = new CommandTimes({ now: () => 5 * MIN });
+    times.record('/w', 'pnpm -s exec tsc --noEmit -p packages/api/tsconfig.json', 2 * MIN);
+    expect(times.estimate('/w', 'pnpm -s exec tsc --noEmit -p packages/api/tsconfig.json --pretty')?.ms).toBe(2 * MIN);
+    expect(times.estimate('/w', 'npx tsc --noEmit -p packages/api/tsconfig.json --pretty')).toBeUndefined();
+    times.record('/w', 'npx vitest run', 3 * MIN);
+    expect(times.estimate('/w', 'npx vitest run tests/a.test.ts')).toBeUndefined();
   });
 });

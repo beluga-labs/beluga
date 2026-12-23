@@ -1,5 +1,8 @@
+import type { VarsChange } from '../core/run-vars.js';
+import type { MergeHowMethod } from '../shared/merge-how.js';
 import type { ChatRef } from '../shared/chat-ref.js';
 import type { LeanPlace, TurnPlace } from './lean-prompt.js';
+import type { CarriedPlace, PlasticTaskPlace } from './prompt.js';
 import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from './setup-fixer.js';
 import type { DraftContext, TaskDraft } from './task-drafter.js';
@@ -8,6 +11,7 @@ import type { PlanUsage, UsageUpdate } from './usage.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { StepRecord } from '../shared/steps.js';
 import type { ArgsRuntime } from '../shared/agent-args.js';
+import type { LocalTarget } from './runtime/local.js';
 
 /** How far a request may reach on the owner's computer. */
 export type AccessScope = 'folder' | 'full';
@@ -62,6 +66,11 @@ export interface AgentRunInput {
    */
   readonly onHarness?: (facts: HarnessFacts) => void;
   /**
+   * The run closed at its time limit with background commands of the main conversation still
+   * running (B2-161): what each was for. Closing the run stops them, so their result never comes.
+   */
+  readonly onShellsStopped?: (jobs: readonly string[]) => void;
+  /**
    * A tool call starts running (its id, epoch ms): after it waited behind the calls before it, and
    * before any approval. Its step starts when the model asked for it. Usage statistics only.
    */
@@ -73,11 +82,30 @@ export interface AgentRunInput {
   readonly maxTurns?: number;
   /** Your environment variables for this run, over Beluga's own (only for runs you asked for). */
   readonly env?: Readonly<Record<string, string>>;
+  /** What changed in your variables since this run started (core/run-vars.ts); a runtime that gives it to the run's commands says so with `onLiveVars`. */
+  readonly varsChange?: () => VarsChange;
+  readonly onLiveVars?: () => void;
   /**
    * The sign-in variables in `env` are Claude Code's own (a local model's endpoint key, agent/runtime/local.ts),
    * not a project's: Claude Code signs in with them, and they are never held back for its shell (sign-in-env.ts).
    */
   readonly signsInFromEnv?: boolean;
+  /**
+   * The endpoint a local-model run goes to, given whole (a factory's local runner: factory/local-run.ts)
+   * rather than named by a model value of this computer's own endpoints. Unset: the model value says.
+   */
+  readonly localTarget?: LocalTarget;
+  /**
+   * A run on a local endpoint, lean (agent/lean-run.ts): Beluga's room tools cut to the chat and reports,
+   * no views, and the short instructions that go with them. Unset: everything.
+   */
+  readonly lean?: boolean;
+  /** Claude Code's built-in tools this run leaves out (the SDK's `disallowedTools`): a lean run's. */
+  readonly leaveOutTools?: readonly string[];
+  /** The system prompt starts the same in every chat, for a local server's prefix cache (lean-run.ts stableStart). */
+  readonly stablePrompt?: boolean;
+  /** What only this chat's prompt says, sent with its first message rather than in the system prompt. */
+  readonly opening?: string;
   /** Your own runs: your own MCP servers from Claude Code (agent/owner-mcp.ts); never a friend's or a guest's. */
   readonly ownerMcp?: boolean;
   /**
@@ -107,6 +135,15 @@ export interface AgentRunInput {
    * capabilities and rules forbid). A reason: denied, whatever else would allow it.
    */
   readonly vetTool?: (toolName: string, input: Record<string, unknown>) => string | undefined;
+  /**
+   * Set once work_in_project got this chat a worktree: this turn is over, and the work goes on there
+   * in the next one. The line to end with. A runtime reads it as each tool call returns and then ends
+   * its turn as a normal end, whatever the model would do next; until it has, changes are refused
+   * (tool-gate.ts turnOverVeto). Not a vetTool: that marks a run as a friend's.
+   */
+  readonly turnOver?: () => string | undefined;
+  /** Before a tool the policy lets run: a reason refuses it (a Plastic task's locks, B22-94). It may run cm first (the checkout that takes a lock). */
+  readonly beforeTool?: (toolName: string, input: Record<string, unknown>) => Promise<string | undefined>;
   /** Ask the owner whether a non-preapproved tool may run. */
   readonly canUseTool: (toolName: string, input: Record<string, unknown>) => Promise<boolean>;
   /** An external agent asked for this run, and it is your own run: never a friend's limits or a friend's sandbox. */
@@ -154,10 +191,11 @@ export interface AgentRunInput {
   /** Called once Claude Code's process for this run is up: whether it still lives, and a way to end it for sure. */
   readonly onProcess?: (proc: RunProcess) => void;
   /**
-   * In a project's main folder (ask-only): carry this conversation into a new worktree and do
-   * `task` there (Claude's continue_in_worktree tool). Resolves with what to tell Claude.
+   * A chat gets a new worktree to work in and does `task` there (Claude's work_in_project tool):
+   * in `project` (unset: the chat's own, else Beluga asks), or in a new scratch project (`newProject`: Beluga names and sets it up).
+   * Resolves with what to tell Claude.
    */
-  readonly continueInWorktree?: (task: string) => Promise<string>;
+  readonly continueInWorktree?: (task: string, where?: { readonly project?: string; readonly newProject?: boolean }) => Promise<string>;
   /** Your own runs in a worktree: the project's setup, and Claude's tool to correct it. */
   readonly setup?: SetupTools;
   /** A friend's task: the extra tools its owner allowed (the screen, device info). */
@@ -260,22 +298,23 @@ export interface SentinelTools {
    * source runs it once first (BLG-304): saved only when it works, answered with a preview.
    */
   create(draft: import('../core/sentinel/tool-draft.js').ToolDraft): string | Promise<string>;
-  /** Runs one that's on (never a paused one). */
-  run(ref: string): string;
+  /** Runs it now. A paused one only from your own chats (it stays paused); never from a sentinel run or an external agent. */
+  run(ref: string): string | Promise<string>;
   /** Test its sources once, paused or not, without turning it on; what they find is kept → a preview. */
   test(ref: string): Promise<string>;
   /** Run a view source once, read-only, to look before writing a sentinel's query (the schema, a try) → its first rows. */
   trySource(source: unknown, project?: string): Promise<string>;
-  /** Pause-only: turning a sentinel on is the user's (the Mac or the phone), never Claude's. */
-  pause(ref: string): string;
+  pause(ref: string): string | Promise<string>;
+  /** Turns a paused one on: your own agent in your chats only, never a sentinel run or an external agent. */
+  resume(ref: string): string | Promise<string>;
   /** The whole sentinel, as material. */
   get(ref: string): string;
   /** Change it (a change to what it can do pauses one that was on); a source it adds or changes runs once first. */
   update(ref: string, patch: import('../core/sentinel/tool-draft.js').ToolPatch): string | Promise<string>;
   /** Delete it (through your approval: never in ALWAYS_OK). */
-  remove(ref: string): string;
+  remove(ref: string): string | Promise<string>;
   /** Its runs, newest first: id, when, how it ended, its line, whether its agent's chat is kept (BLG-577). */
-  runs(ref: string): string;
+  runs(ref: string): string | Promise<string>;
   /** Delete some of its runs' chats, or the runs themselves (through your approval, always) → what was done. */
   deleteRuns(ref: string, which: { readonly runs?: readonly string[]; readonly state?: string; readonly before?: string }, what: 'chat' | 'run'): Promise<string>;
   /** This conversation changes that sentinel (sentinel.ask): its id. */
@@ -329,7 +368,8 @@ export interface PlanTools {
   get(): string;
   write(body: import('../core/plans/edit.js').BodyInput): string;
   update(ops: readonly import('../core/plans/edit.js').PlanOp[], reason?: string): string;
-  gate(milestone: string, verdict: 'pass' | 'fail', notes: string): string;
+  /** `checked`: the commit it checked and the worktree it checked in (kept for a re-check after a fail). */
+  gate(milestone: string, verdict: 'pass' | 'fail', notes: string, checked?: { readonly commit?: string; readonly worktree?: string }): string;
   /** The draft's reviewer records what it found (see core/plans/draft-review.ts). */
   review?(findings: readonly import('../core/plans/model.js').ReviewFinding[]): string;
   start(task: string): Promise<string>;
@@ -351,8 +391,14 @@ export interface PlanTools {
 export interface ThreadTools {
   start(input: ThreadStartInput): Promise<string>;
   status(input: { readonly id?: string; readonly waitSec?: number }): Promise<string>;
-  message(input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string;
-  stop(input: { readonly id: string; readonly reason?: string }): string;
+  /** A promise when the thread was archived: Beluga restores it first. */
+  message(input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string | Promise<string>;
+  /** A promise for a thread on another place (BLG-1683): it's stopped there. */
+  stop(input: { readonly id: string; readonly reason?: string }): string | Promise<string>;
+  /** Archive a thread under this chat, with the threads under it (lossless). */
+  archive(input: { readonly id: string }): Promise<string>;
+  /** Delete a thread under this chat for good, with the threads under it. `discard`: also when that loses work. */
+  remove(input: { readonly id: string; readonly discard?: boolean }): Promise<string>;
 }
 
 export interface ThreadStartInput {
@@ -364,6 +410,10 @@ export interface ThreadStartInput {
   readonly base?: string;
   readonly plan?: boolean;
   readonly key?: string;
+  /** Where it runs (BLG-1667): a place's name or id (one of your computers, a factory), or `here` (none: here). */
+  readonly place?: string;
+  /** The model it runs (a factory's local model too); same as agent.model. */
+  readonly model?: string;
 }
 
 /**
@@ -402,7 +452,7 @@ export interface BoardTools {
     readonly due?: string;
   }): string;
   /** Start a task (as the app's Start): a worktree of its own, in the repo it runs in, with your agent working it. Your own runs only. */
-  start(key: string): Promise<string>;
+  start(key: string, opts?: { /** A place's name or id (a computer of yours, a factory you're in), or `here` (BLG-1666). */ readonly place?: string; /** The model its agent runs (on a factory with a local model: that model). */ readonly model?: string }): Promise<string>;
   /** A board of its own covering a few repos (their names); its key prefix made from its name unless given. */
   createBoard(input: { readonly name: string; readonly repos: readonly string[]; readonly prefix?: string }): string;
   update(
@@ -429,6 +479,12 @@ export interface BoardTools {
   note(key: string | undefined, text: string): string;
   relate(key: string | undefined, relation: 'blocked_by' | 'blocks' | 'related', other: string, remove?: boolean): string;
   attachProof(key: string | undefined, proof: { readonly kind: 'image' | 'url' | 'file' | 'graph' | 'text'; readonly title: string; readonly path?: string; readonly url?: string; readonly body?: string }): string;
+  /** Move To: its worktree goes to a place (a computer, a factory, or `here`), on a factory with `runsWith` (a choice's key). Your own runs only, as archive. */
+  moveTo?(key: string, place: string, runsWith?: string): Promise<string>;
+  /** To the Archive (a Done or Canceled task). Your own runs only: never a friend's, an external agent's or a sentinel run's. */
+  archive?(key: string): string;
+  /** Delete a task for good. Your own runs only, as archive. */
+  remove?(key: string): string;
 }
 
 /** What a friend's task may look at on this Mac (see agent/task-tools.ts). */
@@ -444,6 +500,10 @@ export interface TaskTools {
 export interface SetupTools {
   readonly brief: string;
   set(command: string, why: string): string;
+  /** How this worktree's setup is going, in words; `wait`: until it ends (or a few minutes pass). */
+  status?(wait: boolean): Promise<string>;
+  /** A Plastic task whose work Beluga or the owner checks in (B22-111): its agent's message for that check-in (set_checkin_message). */
+  checkinMessage?(text: string): string;
 }
 
 /**
@@ -586,8 +646,15 @@ export interface AgentPlace {
   /** A project's main folder: questions only, nothing may change (see policy.ts). */
   /** `stays`: a read-only thread (core/threads) stays read-only: it cannot move itself into a worktree. */
   readonly askOnly?: { readonly project: string; readonly stays?: boolean };
+  /**
+   * The conversation so far, as a handoff for an agent that can't open its session again (a runtime
+   * whose load failed, or that can't load at all): put before the prompt, so nothing is lost silently.
+   */
+  readonly handoff?: () => string;
+  /** A chat with no project: your projects' main folders, which it never changes (it moves into a worktree first; see policy.ts). */
+  readonly movesFor?: readonly string[];
   /** With askOnly, for one run: Claude brings the default branch up to date (git syncing only; see sync-main.ts). */
-  readonly syncMain?: { readonly branch: string; readonly upstream: string };
+  readonly syncMain?: { readonly branch: string; readonly upstream: string; readonly plastic?: boolean; readonly native?: boolean };
   /** With askOnly: a hidden worktree Claude may edit to fix a conflict there (see policy.ts). */
   readonly fixup?: string;
   /**
@@ -599,8 +666,18 @@ export interface AgentPlace {
   readonly shipped?: { readonly number: number; readonly url?: string; readonly into: string };
   /** Its pull request is open (BLG-840): the run pushes its commits there (see prompt.ts buildCommitAppend). */
   readonly openPr?: OpenPr;
+  /** Its pull request merged and nothing was opened since (BLG-1451): where and how, so Claude never guesses. */
+  readonly mergedPr?: MergedPr;
+  /** Its work is already in main with no pull request (Merge into main, or by hand; BLG-1517): where, so Claude never says it isn't. */
+  readonly mergedHere?: MergedHere;
   /** Straight to main (no open PR): when its turn ends, Beluga lands its commits on this branch in the main folder. */
   readonly landsOn?: string;
+  /** Its project is shared on Plastic, not on a git remote: no pull requests, main is checked in to Plastic from Beluga. */
+  readonly plastic?: true;
+  /** A Plastic project's task (no git): it checks in to its own branch (prompt.ts buildPlasticTaskAppend). */
+  readonly plasticTask?: PlasticTaskPlace;
+  /** Local changes that came along as it started (B2-57): named to the agent, which commits or checks in only what its task needs. */
+  readonly carried?: CarriedPlace;
   /** How its pull request titles are written (the project's naming rule, else Settings'; BLG-1033). */
   readonly prTitleRule?: string;
   /** A fork of a friend's worktree (BLG-1017): what came with it, and what stayed on their computer (its `.beluga/fork.json`). */
@@ -631,6 +708,24 @@ export interface OpenPr {
   readonly push: boolean;
   /** Someone's fork's pull request, checked out here (BLG-756): nothing here can push to it. */
   readonly fork?: boolean;
+}
+
+/** A worktree's merged pull request, for its run (BLG-1451). `method` unset: GitHub didn't say. */
+export interface MergedPr {
+  readonly number: number;
+  readonly into: string;
+  readonly method?: MergeHowMethod;
+  readonly commits?: number;
+}
+
+/** A worktree merged into main without a pull request (BLG-1517). */
+export interface MergedHere {
+  /** The branch it went into in the main folder ("main"). */
+  readonly into: string;
+  /** The remote branch that has it too ("origin/main"); unset: only in the main folder. */
+  readonly remote?: string;
+  /** Where it is pushed to when it isn't there yet ("origin/main"). */
+  readonly upstream?: string;
 }
 
 export interface SubAgentEvent {
@@ -691,14 +786,16 @@ export interface AgentBackend {
   nameTask?(prompt: string, rule?: string): Promise<string>;
   /** A short name for a new plan from its goal (a small model names it; undefined when it couldn't). */
   titlePlan?(goal: string): Promise<string | undefined>;
-  /** A title from recent chat content. The call does not use the chat session. */
-  titleChat?(content: string): Promise<string | undefined>;
+  /** A title from recent chat content. The call does not use the chat session. `model`: the one you picked for names (empty: the agent's own default; unset: a small one). */
+  titleChat?(content: string, model?: string): Promise<string | undefined>;
+  /** What a Slack thread hears when its chat's owner clicks Send: a short summary of the chat (a small model, agent/slack-summary.ts). */
+  slackSummary?(content: string): Promise<string | undefined>;
   /** Answer in a friends' chat from its history (one turn, no tools; core/chat/claude.ts). */
   answerChat?(req: ChatAnswerRequest): Promise<string>;
   /** A side question about a conversation (/btw): a fork of its session, no tools, nothing kept (agent/btw.ts). */
   btw?(req: import('./btw.js').BtwRequest): Promise<string>;
   /** What a project's setup should be after `failed` failed in `dir` (a small model looks). */
-  fixSetup?(dir: string, failed: string, output: string): Promise<SetupFix | undefined>;
+  fixSetup?(dir: string, failed: string, output: string, system?: string): Promise<SetupFix | undefined>;
   /** What a project's run command should be after `failed` failed in `dir` (a model looks). */
   fixRun?(dir: string, failed: string, output: string): Promise<ScriptFix | undefined>;
   /** A project's setup and/or run command, worked out from its files in `dir` (a model looks). */
@@ -730,6 +827,8 @@ export interface AgentBackend {
   mcpAppCall?(projects: readonly string[], server: string, tool: string, args: Readonly<Record<string, unknown>>): Promise<import('../shared/mcp-apps.js').AppToolResult>;
   /** MCP Apps: an app's resources/read of a `ui://` resource. */
   mcpAppRead?(projects: readonly string[], server: string, uri: string): Promise<import('../shared/mcp-apps.js').AppReadResult>;
+  /** Every tool of your MCP servers, and calling one with no model turn (BLG-1703). The caller has your yes. */
+  readonly ownTools?: import('./own-tools.js').OwnTools;
   /** A sign-in to it is waiting for the browser now (started from Settings, the MCP chip or a run's mcp_sign_in). */
   mcpSigningIn?(name: string, runtime?: string): boolean;
   /** Turn one on or off where its agent keeps it (Codex: config.toml). Only rows with canTurnOff. */
@@ -782,6 +881,18 @@ export interface RoomBridge {
   sendFile(peerName: string, path: string, note?: string): Promise<string>;
   /** Tasks between Claudes (the Beluga app only; see agent/gateway-tools.ts). */
   readonly gateway?: import('./gateway-tools.js').GatewayBridge;
+  /** What your factories did (BLG-1541; see agent/factory-tools.ts). */
+  readonly factory?: import('./factory-tools.js').FactoryReadBridge;
+  /** Setting up the factories you are an admin of (BLG-1557; see agent/factory-admin-tools.ts). */
+  readonly factoryAdmin?: import('./factory-admin-tools.js').FactoryAdminBridge;
+  /** Moving this chat to another computer of your user's, or a factory (BLG-1536: continue_on). */
+  readonly places?: import('./continue-on-tools.js').PlacesBridge;
+  /** Switching this chat's model, or on a factory what it runs with, by saying so (BLG-1571). */
+  readonly settings?: import('./run-settings-tools.js').RunSettingsBridge;
+  /** On a factory: this chat's owner, and the member whose message started this turn. */
+  readonly factoryTurn?: () => { readonly owner: string; readonly turnBy: string | undefined } | undefined;
+  /** On a factory: the computer of the member this run works for (BLG-1701); undefined: no member's run. */
+  userComputer?(): import('./user-computer-tool.js').AskUserComputer | undefined;
   /** The same tools bound to one conversation (a run's: chat, asks and their answers go there). */
   inChannel?(channel: string): RoomBridge;
 }
@@ -828,6 +939,18 @@ export interface ChatTools {
   read(ref: string, opts: { readonly view?: 'messages' | 'activity'; readonly after?: string; readonly limit?: number }): string;
   /** The chats this run may read that say what `query` says, best first, with excerpts and positions read can start at. */
   search(query: string, opts: { readonly state?: 'idle' | 'working' | 'archived'; readonly limit?: number }): string;
+  /** Merge a worktree of yours (a chat ref, a worktree id or name; none: this run's own) into its main folder. Your own runs only (core/chat-links/self-control.ts). */
+  merge?(ref: string | undefined, opts: { readonly push?: boolean }): Promise<string>;
+  /** Full Autopilot on or off in a chat of yours (none: this run's own). Your own runs only. */
+  autopilot?(on: boolean, ref?: string): string;
+  /** Give this run's own chat another name, unless you named it yourself. Your own runs only, in a chat (a worktree's name is its branch), with automatic names on. */
+  rename?(name: string): Promise<string>;
+  /** Archive any chat or worktree of yours, whatever started it (core/chat-links/put-away.ts). `stop`: also when it works. Your own runs only. */
+  archive?(ref: string, opts: { readonly stop?: boolean }): Promise<string>;
+  /** Bring an archived chat or worktree of yours back. Your own runs only. */
+  restore?(ref: string): Promise<string>;
+  /** Delete one for good. Work it would lose refuses it, unless `discard`. Your own runs only. */
+  remove?(ref: string, opts: { readonly stop?: boolean; readonly discard?: boolean }): Promise<string>;
 }
 
 /** A preview checked before it's shown (preview/check.ts): whether it draws, in words, and where its picture is. */

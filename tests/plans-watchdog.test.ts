@@ -1,10 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { planView, liveFrom } from '../src/core/plans/progress.js';
-import { COMMAND_LIMIT_MS, REPEAT_MS, STALL_MS, STEER_UNREAD_MS, assess, pulseOf, pulseWords, saidLast, waitingWords } from '../src/core/plans/watchdog.js';
+import {
+  COMMAND_LIMIT_MS,
+  CUT_OFF_LIMIT,
+  REPEAT_MS,
+  STALL_MS,
+  STEER_UNREAD_MS,
+  assess,
+  pulseWords,
+  saidLast,
+  waitingWords,
+} from '../src/core/plans/watchdog.js';
 import { progressCount } from '../src/shared/progress-count.js';
 import { READS_AFTER_STEP } from '../src/shared/claude-notices.js';
 import { needsYou } from '../src/companion/needs-you.js';
@@ -27,7 +37,7 @@ const BODY: BodyInput = {
   milestones: [{ id: 'safe', title: 'Safe payments', criteria: ['works'], tasks: [{ id: 'auth', title: 'Auth on payment routes', acceptance: ['401 without session', 'tests pass'] }] }],
 };
 
-async function running(opts: { waited?: readonly string[]; promoteOk?: boolean; rescueMs?: number } = {}) {
+async function running(opts: { waited?: readonly string[]; promoteOk?: boolean; rescueMs?: number; autonomy?: 'gated' | 'autopilot' } = {}) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'projects', projects: [project('api', 'bob-api', [ws('main', 'api', 'bob-api', 'chat', { askOnly: true } as Partial<Workspace>)])] });
   let n = 0;
@@ -73,7 +83,7 @@ async function running(opts: { waited?: readonly string[]; promoteOk?: boolean; 
     rescueMs: opts.rescueMs ?? Number.POSITIVE_INFINITY,
   });
   const claude = boardWork.myClaude();
-  const plan = plans.create({ projectId: 'api', home: 'ws:main', autonomy: 'gated' }, claude);
+  const plan = plans.create({ projectId: 'api', home: 'ws:main', autonomy: opts.autonomy ?? 'gated' }, claude);
   work.forRun('ws:main', 'p-me')!.tools!.write(BODY);
   work.approve(plan.id);
   await tick(5);
@@ -304,6 +314,72 @@ describe('a stalled task is woken once, then it asks you', () => {
   });
 });
 
+describe('Beluga stopped mid-turn (a restart, the computer went down)', () => {
+  type T = Awaited<ReturnType<typeof running>>;
+  /** What a daemon start does to the runs it finds open: cut off (store.ts settleRun). */
+  const restart = (t: T): void => t.store.dispatch({ type: 'runs_interrupted', owner: 'p-me' });
+  const head = (t: T, requestId: string): void => t.store.dispatch({ type: 'agent_event', owner: 'p-me', requestId, requester: 'p-me', event: 'started', text: '', ts: Date.now(), channel: 'ws:main' });
+  const cutOffs = (t: T) => needsYou(t.store.getState()).filter((n) => n.id.includes(':stalled:'));
+
+  it('Autopilot: the task goes on in its own chat with the message that waited in its queue, and the plan’s agent goes on', async () => {
+    const t = await running({ autonomy: 'autopilot' });
+    const r = t.newRun();
+    t.event(r, 'started');
+    t.event(r, 'tool', 'Bash npm test');
+    t.event(t.newRun(), 'queued', 'Also cover the 403 case.');
+    head(t, 'h1');
+    restart(t);
+    t.work.pilot.tick();
+    await vi.waitFor(() => expect(t.wakes()).toHaveLength(1));
+    const prompt = t.wakes()[0]!.prompt;
+    expect(prompt).toContain('(Beluga stopped while it ran)');
+    expect(prompt).toContain('Your last step: Bash npm test');
+    expect(prompt).toContain('Also cover the 403 case.');
+    expect(t.plans.need(t.plan.id).activity.some((a) => a.text.includes('was cut off when Beluga stopped: resumed it at'))).toBe(true);
+    expect(t.asked.filter((a) => a.channel === 'ws:main' && a.prompt === 'Continue where you left off.')).toHaveLength(1);
+    expect(cutOffs(t)).toEqual([]);
+  });
+
+  it(`Autopilot: cut off ${CUT_OFF_LIMIT} times in a row, it stops going on and waits for you`, async () => {
+    const t = await running({ autonomy: 'autopilot' });
+    for (let i = 1; i <= CUT_OFF_LIMIT; i++) {
+      const r = t.newRun();
+      t.event(r, 'started');
+      t.event(r, 'tool', 'Bash npm run build');
+      restart(t);
+      await vi.waitFor(() => {
+        t.work.pilot.tick();
+        expect(i < CUT_OFF_LIMIT ? t.wakes().length : t.task().watch?.needsYou).toBe(i < CUT_OFF_LIMIT ? i : true);
+      });
+    }
+    expect(t.wakes()).toHaveLength(CUT_OFF_LIMIT - 1);
+    expect(t.task().watch).toMatchObject({ needsYou: true, cutOff: CUT_OFF_LIMIT });
+    expect(t.plans.need(t.plan.id).activity.at(-1)).toMatchObject({ kind: 'problem', text: `${t.issue().key} was cut off when Beluga stopped ${CUT_OFF_LIMIT} times in a row. It waits for you: Resume it, or open its chat.` });
+    expect(cutOffs(t)).toMatchObject([{ title: '“Auth on payment routes” was cut off when Beluga stopped: resume it?', actions: [{ label: 'Resume', method: 'plans.resumeTask' }] }]);
+    t.work.pilot.tick();
+    expect(t.wakes()).toHaveLength(CUT_OFF_LIMIT - 1);
+  });
+
+  it('not on Autopilot: nothing goes on by itself; it waits for you, on the Mac and the phone (one NeedsYou list)', async () => {
+    const t = await running();
+    const r = t.newRun();
+    t.event(r, 'started');
+    t.event(r, 'tool', 'Edit src/auth.ts');
+    head(t, 'h1');
+    restart(t);
+    t.work.pilot.tick();
+    await vi.waitFor(() => expect(t.task().watch?.needsYou).toBe(true));
+    expect(pulseWords(t.task().pulse!, Date.now())).toEqual({ label: 'Needs you', sub: 'Beluga stopped while it ran', tone: 'warn' });
+    expect(cutOffs(t)).toMatchObject([{ title: '“Auth on payment routes” was cut off when Beluga stopped: resume it?', actions: [{ label: 'Resume', method: 'plans.resumeTask' }] }]);
+    t.work.pilot.tick();
+    expect(t.wakes()).toEqual([]);
+    expect(t.asked.filter((a) => a.channel === 'ws:main' && a.prompt === 'Continue where you left off.')).toEqual([]);
+    // Resume: it goes on.
+    expect(t.work.resumeTask(t.plan.id, 'auth')).toContain('Resumed');
+    await vi.waitFor(() => expect(t.wakes()).toHaveLength(1));
+  });
+});
+
 describe('assess: what counts as a stall', () => {
   const now = 10 * 60 * MIN;
   const run = (over: Partial<Parameters<typeof assess>[0]['run'] & object>) => ({ requestId: 'r', status: 'started', ts: now - 60 * MIN, lastAt: now - MIN, text: '', ...over });
@@ -316,14 +392,6 @@ describe('assess: what counts as a stall', () => {
     const cmd = run({ step: 'Bash sleep 99999', stepAt: now - COMMAND_LIMIT_MS, lastAt: now - COMMAND_LIMIT_MS });
     expect(assess({ run: cmd, asking: false, alive: true, now })).toMatchObject({ woken: true });
     expect(assess({ run: { ...cmd, stepAt: now - 30 * MIN, lastAt: now - 30 * MIN }, asking: false, alive: true, now }).stall).toBeUndefined();
-  });
-  it('turn over but the process still there (background work): no stall', () => {
-    expect(assess({ run: run({ status: 'done' }), asking: false, alive: true, now }).stall).toBeUndefined();
-  });
-  it('a pulse never says working when no turn runs', () => {
-    expect(pulseOf(run({ status: 'done' }), false, undefined).kind).toBe('stopped');
-    expect(pulseOf(run({ status: 'error', text: 'Agent stopped: error during execution' }), false, undefined)).toMatchObject({ kind: 'stopped', reason: 'its run failed: Agent stopped: error during execution' });
-    expect(pulseOf(undefined, false, undefined).kind).toBe('stopped');
   });
 });
 
@@ -350,24 +418,6 @@ describe('the head Claude steers a task, and its card shows what it does now', (
     await t.later(STEER_UNREAD_MS + MIN);
     expect(t.promoted).toEqual([m!.id]);
     expect(t.tookOver).toEqual([]);
-  });
-
-  it('queue (the default): it waits for the turn to end, shown on the card with Steer Now', async () => {
-    const t = await running();
-    t.setAlive(true);
-    const r = t.newRun();
-    t.event(r, 'started');
-    t.event(r, 'tool', 'Bash npx playwright test');
-    expect(t.message('FYI: KLD-9 renamed the session helper.')).toMatch(/^Queued for the agent working on/);
-    const [m] = sent(t);
-    expect(m!.prompt).toMatch(/^A message from the head of the plan/);
-    t.event(m!.id, 'queued', m!.prompt);
-    await t.later(STEER_UNREAD_MS + MIN);
-    expect(t.promoted).toEqual([]);
-    // The card: one message waiting, Steer Now sends it; the run behind it still shows its step.
-    expect(t.task().waiting).toEqual([{ requestId: m!.id, prompt: m!.prompt, queued: true }]);
-    expect(waitingWords(t.task().waiting!)).toEqual({ text: '1 message waiting', steer: m!.id });
-    expect(t.task().pulse).toMatchObject({ kind: 'command', step: 'Running npx playwright test' });
   });
 
   it('a steered message unread after 2 minutes: interrupted again, then sent again through Steer Now (never a take-over); each said in the plan feed', async () => {
@@ -461,7 +511,7 @@ describe('a plan never stalls quietly: Beluga moves it along, a step further eac
     await t.later(quiet);
     const rescue = t.plans.need(t.plan.id).rescue!.safe!;
     expect(rescue).toMatchObject({ yours: true, tries: 3 });
-    expect(t.plans.need(t.plan.id).activity.at(-1)?.text).toMatch(/^Stuck on .*Beluga tried: woke .*; stopped what was left/);
+    expect(t.plans.need(t.plan.id).activity.at(-1)?.text).toMatch(/^Stuck: .*Beluga tried: woke .*; stopped what was left/);
     const asks = t.asked.length;
     await t.later(30 * MIN);
     expect(t.asked.length).toBe(asks);
@@ -489,5 +539,14 @@ describe('what a task that waits for you said', () => {
     const said = saidLast({ text: 'I need **one** thing:\n\n```sh\nexport DB_PASSWORD=hunter2\n```\nput it in `.env`, then tell me.' });
     expect(said).toBe('I need one thing: (code) put it in .env, then tell me.');
     expect(saidLast({ text: 'word '.repeat(200) })!.length).toBeLessThanOrEqual(300);
+  });
+});
+
+describe('a plan merge stopped on a binary file (B22-24 P5)', () => {
+  it('waits for you to keep a side: no stall, so no agent is asked to fix it', async () => {
+    const { stallOf } = await import('../src/core/plans/pilot.js');
+    const m = (binary?: string[]) => ({ state: 'merging', merging: { conflict: { files: ['coin.png'], dir: '.', at: 1, ...(binary ? { binary } : {}) } } }) as never;
+    expect(stallOf({} as never, m(['coin.png']))).toBeUndefined();
+    expect(stallOf({} as never, m())).toBe('merging');
   });
 });

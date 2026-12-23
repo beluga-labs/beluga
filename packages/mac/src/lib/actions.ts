@@ -23,8 +23,10 @@ import { mergeNeedsWarning } from './plan-merge.js';
 import { isPlanAction, runPlanAction } from './plan-task.js';
 import { openFolderThere } from './remote-open.js';
 import { folderRoute } from './folder-route.js';
-import { openFolderInFinder } from './files.js';
-import { filesWsOf, showPanelTab } from './panel.js';
+import { openFolderInFinder, openWithDefaultApp } from './files.js';
+import { isProgram } from './link-check.js';
+import { filesWsOf, pickWorktree, showPanelTab } from './panel.js';
+import { leaveStarts } from '../machines/starts.js';
 
 export interface Actions {
   /** Do what a clicked row, button or card means (the shared actions, some done this window's way). */
@@ -89,6 +91,7 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
         return;
       }
       // The worktree or project on screen keeps its page and shows the folder in its panel.
+      pickWorktree(state.projects, route.wsId);
       if (filesWsOf(state) !== route.wsId || !showPanelTab(state, 'files')) actions.run({ type: 'open_ws', id: route.wsId, tab: 'files' });
       setTimeout(() => void client.api.files.browseTo(at), 40);
     };
@@ -97,6 +100,10 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
         void openExternal(link.url);
         return;
       case 'local':
+        // A program always asks first (Surface check): Run, Show in its folder, or Copy Path.
+        if (isProgram(link.path)) return openSheet({ kind: 'surface_check', path: link.path });
+        // Beluga's viewer, unless Settings says files open with their own app.
+        if (!link.dir && getPrefs().chatFiles === 'app') return void openWithDefaultApp(client, link.path);
         void client.api.session.localLocation(link.path, link.dir).then((at) => (link.dir ? openLocalFolder(at, link.path) : go(at, false)));
         return;
       case 'peer':
@@ -113,6 +120,8 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
     client,
     patchUi,
     typeInto,
+    // The Mac draws no toasts: an archive or delete that didn't go says why in the step-failed alert.
+    failed: (wsId, step, error) => openSheet({ kind: 'step_failed', wsId, step: step.id, label: step.label, error }),
     // The shared actions ask for a name in the message box. Here: a new group gets its row in the
     // sidebar with the name field ready (like New Folder); worktrees and chats start as drafts.
     askForName: (kind, projectId) => {
@@ -149,6 +158,8 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
     run: (action) => {
       // Things a window does its own way (the shared actions type a command for them).
       if (action.type === 'add_project') return ui.patch({ addProject: true });
+      // A worktree a chat works in opens its chat, with that worktree's changes and files beside it.
+      if (action.type === 'open_ws') pickWorktree(client.store.getState().projects, action.id);
       if (action.type === 'ws' && action.action === 'fork') return openSheet({ kind: 'fork', wsId: action.id });
       // A plan's task: merging it locally warns first (Merge Anyway), however it was asked for.
       if (action.type === 'ws' && isPlanAction(action.action)) return runPlanAction(client.store.getState(), action.id, action.action, actions.run);
@@ -156,6 +167,8 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
       if (action.type === 'ws' && (action.action === 'merge' || action.action === 'merge_claude') && mergeNeedsWarning(client.store.getState(), action.id)) return runPlanAction(client.store.getState(), action.id, 'merge_anyway', actions.run, action.action);
       // Starting Claude or changing git says what it will do first, however it was asked for.
       if (action.type === 'ws' && asksBeforeWork(action.action)) return askBeforeWork(action.id, action.action);
+      // New work always opens a fresh page: a start still on its way keeps going in its own row.
+      if (action.type === 'new_worktree' || action.type === 'new_chat') leaveStarts();
       runUiActionWith(uiCtx, action);
     },
     pick: (menu, index, confirmed = false) => {

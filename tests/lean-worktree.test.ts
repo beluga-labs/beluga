@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -102,7 +102,7 @@ describe('a code-only worktree', () => {
 
 function readdirOrEmpty(dir: string): string[] {
   try {
-    return execFileSync('ls', [dir], { encoding: 'utf8' }).split('\n').filter(Boolean);
+    return readdirSync(dir);
   } catch {
     return [];
   }
@@ -131,10 +131,5 @@ describe('choosing code only', () => {
     expect(pickCopy('auto', 'default', weight({ canClone: true })).use).toBe('instant');
     expect(pickCopy('auto', 'default', weight({ trackedBytes: 600 * MB, trackedFiles: 3000, heavy: [{ path: 'Art', bytes: 500 * MB, files: 100 }] })).use).toBe('full');
     expect(pickCopy('auto', 'default', weight({ heavy: [{ path: 'Art', bytes: 2 * GB, files: 100 }] }))).toMatchObject({ use: 'full', leanPossible: false });
-  });
-
-  it('can be picked by hand, and says so when there’s nothing heavy to leave out', () => {
-    expect(pickCopy('lean', 'yours', weight({ canClone: true })).use).toBe('lean');
-    expect(pickCopy('lean', 'yours', weight({ heavy: [] }))).toMatchObject({ use: 'full' });
   });
 });

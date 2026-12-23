@@ -265,7 +265,7 @@ export const AgentEventBody = z.object({
   text: z.string().max(MAX_TEXT).default(''),
   channel: Channel,
   /** With `queued`: it waits because its Claude works in as many conversations as it may at once (see shared/run-slots.ts). */
-  slotWait: z.object({ running: z.number().int().min(0).max(1000), limit: z.number().int().min(0).max(1000) }).optional(),
+  slotWait: z.object({ running: z.number().int().min(0).max(1000), limit: z.number().int().min(0).max(1000), why: z.string().max(200).optional() }).optional(),
   /** The agent doing the run (an older Mac leaves it out: Claude). */
   agent: AgentRef.optional(),
   /** BLG-520: the request named another agent, which doesn't run there: why `agent` answers instead (in words). */
@@ -274,6 +274,8 @@ export const AgentEventBody = z.object({
   fromChat: z.object({ origin: ChatOrigin, text: z.string().max(MAX_TEXT) }).optional().catch(undefined),
   /** The run is an external agent's: its requester shows as this name. */
   via: MessageVia.optional(),
+  /** On a factory (BLG-1766): whose turn it ran as, and on which account and model (shared/factory.ts RanOn). An older one drops it. */
+  ran: z.object({ by: z.string().max(200), account: z.enum(['mine', 'factory', 'local']), model: z.string().max(200).optional() }).optional().catch(undefined),
 });
 
 export const FsListBody = z.object({
@@ -529,11 +531,21 @@ const historyItems = z.array(z.object({ from: shortStr, text: z.string().max(800
 export const WsRequestBody = z.object({ kind: z.literal('ws_request'), reqId: shortStr, project: z.string().min(1).max(80), task: z.string().min(1).max(MAX_TEXT), plan: z.boolean().default(false) });
 export const WsRequestResultBody = z.object({ kind: z.literal('ws_request_result'), reqId: shortStr, ok: z.boolean(), wsId: wsIdStr.optional(), error: z.string().max(500).optional() });
 
+/** A Plastic changeset's GUID: the same on every replica of its repository, where its number is not. */
+const csGuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+
 /** Hand a workspace to someone: its branch (as a git bundle you download), a handoff note and the recent chat. */
 export const WsHandoffBody = z.object({
   kind: z.literal('ws_handoff'),
   hid: shortStr,
-  ws: z.object({ name: z.string().max(WS_NAME_MAX), project: z.string().max(80), branch: z.string().max(200), base: z.string().max(200) }),
+  /** `baseCs`: a Plastic task's, the changeset of `base` it began at (for "behind"), and its GUID. A task with `pending` sends no `branch` (''), so an older Beluga refuses it. */
+  ws: z.object({ name: z.string().max(WS_NAME_MAX), project: z.string().max(80), branch: z.string().max(200), base: z.string().max(200), baseCs: z.number().int().min(0).optional(), baseGuid: csGuid.optional() }),
+  /**
+   * A Plastic task with no branch of its own (pending changes; `straight`: Straight to `on`): its
+   * pending work is shelve `shelve` on the Plastic server (none: it had none), made at changeset `cs`
+   * of `on`; `files` what it holds, `left` what stayed with the sender (secrets, `.beluga`).
+   */
+  pending: z.object({ on: z.string().max(200), cs: z.number().int().min(0), guid: csGuid.optional(), shelve: z.number().int().min(1).optional(), straight: z.literal(true).optional(), files: z.array(z.object({ path: z.string().min(1).max(1000), gone: z.boolean() })).max(100_000), left: z.array(z.string().max(1000)).max(1000) }).optional(),
   /** The project's origin URL, to find the same repository on the other computer. */
   remote: z.string().max(500),
   note: z.string().max(MAX_TEXT),
@@ -545,7 +557,8 @@ export const WsHandoffBody = z.object({
  * they said no, they turned off work from friends, they don't have the repository, the branch name
  * isn't allowed here, or getting the branch failed. Unknown codes from a newer Beluga read as `failed`.
  */
-export const HandoffReason = z.enum(['declined', 'off', 'no_repo', 'bad_branch', 'failed']).catch('failed');
+// expired: nobody answered the request in time, which is not a no (BLG-1227).
+export const HandoffReason = z.enum(['declined', 'off', 'no_repo', 'bad_branch', 'failed', 'expired']).catch('failed');
 export type HandoffReason = z.infer<typeof HandoffReason>;
 export const WsHandoffResultBody = z.object({ kind: z.literal('ws_handoff_result'), hid: shortStr, ok: z.boolean(), error: z.string().max(500).optional(), reason: HandoffReason.optional() });
 

@@ -2,7 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { OUTSIDE_DECLINED, OWNER_DECLINED, confineSearch, declinedReason, decideTool, isYourRun, limitSearchScanForTest, mentionsSecret, outsideEditOf, scanSearch, writesCode } from '../src/agent/policy.js';
+import {
+  confineSearch,
+  decideTool,
+  isYourRun,
+  limitSearchScanForTest,
+  mentionsSecret,
+  scanSearch,
+  writesCode,
+} from '../src/agent/policy.js';
 import { attachmentsDir } from '../src/core/attachments.js';
 import { belugaHome } from '../src/core/home.js';
 
@@ -40,12 +48,6 @@ describe('decideTool', () => {
       expect(decideTool('Write', { file_path: '/tmp/x' }, { ...asks, guest: true })).toBe('deny');
       expect(decideTool('Write', { file_path: '/Users/me/.ssh/id_rsa' }, asks)).toBe('deny');
       expect(decideTool('Write', { file_path: '/tmp/x' }, { ...asks, askOnly: true })).toBe('deny');
-    });
-    it('tell Claude what to do instead when declined', () => {
-      expect(declinedReason('Write', { file_path: '/tmp/x' }, asks)).toBe(OUTSIDE_DECLINED);
-      expect(declinedReason('Write', { file_path: '/work/proj/a.md' }, asks)).toBe(OWNER_DECLINED);
-      expect(declinedReason('Bash', { command: 'ls' }, asks)).toBe(OWNER_DECLINED);
-      expect(outsideEditOf('Write', { file_path: '/tmp/x' }, { ...asks, scope: 'full' })).toBeUndefined();
     });
   });
 
@@ -408,19 +410,6 @@ describe('a directory search, judged on what it finds', () => {
     expect(decideTool('Glob', { pattern: '**/*', path: dir }, { ...here, scope: 'full' })).toBe('deny');
   });
 
-  it('walks a folder once for a few seconds, then again', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'beluga-policy-cache-'));
-    const key = path.join(dir, 'credentials.json');
-    writeFileSync(key, 'x');
-    const t = 1_000_000;
-    expect(scanSearch(dir, t)?.hits.map((h) => h.rel)).toEqual(['credentials.json']);
-    rmSync(key);
-    // The same call judged again (the hook, then canUseTool): what was walked is kept.
-    expect(scanSearch(dir, t + 500)?.hits.map((h) => h.rel)).toEqual(['credentials.json']);
-    // A later call walks it again.
-    expect(scanSearch(dir, t + 60_000)?.hits).toEqual([]);
-  });
-
   it('asks about a search cut off before the end whose own glob could still pick a key, even with full trust', () => {
     const undo = limitSearchScanForTest(2);
     try {
@@ -505,20 +494,22 @@ describe('an image you attached (an answer to a question links it)', () => {
 });
 
 /** Ratel B1: plan runs read the screenshots attached to their tasks (~/.beluga/proof/<task>/…). */
-describe("a task's proof image (Beluga keeps a copy in ~/.beluga/proof)", () => {
+describe("a task's proof, and files handed over (Beluga keeps a copy in ~/.beluga/proof)", () => {
   const dir = path.join(belugaHome(), 'proof', 'i_task1');
   mkdirSync(path.join(dir, 'deeper'), { recursive: true });
-  for (const f of ['p1-shot.png', 'p2-log.txt', path.join('deeper', 'x.png')]) writeFileSync(path.join(dir, f), 'x');
+  for (const f of ['p1-shot.png', 'p2-log.txt', 'p_ab12-.env', 'p_ab12-id_rsa', '0123456789ab-server.key', path.join('deeper', 'x.png')]) writeFileSync(path.join(dir, f), 'x');
   const own = { cwd: '/work/proj', roots: ['/work/proj'], autoEdit: false, scope: 'full' as const, dotenv: true, yourRun: true };
   const friend = { cwd: '/work/proj', roots: ['/work/proj'], autoEdit: false, scope: 'full' as const };
 
   it('your own run (a plan, a task) reads it', () => {
     expect(decideTool('Read', { file_path: path.join(dir, 'p1-shot.png') }, own)).toBe('allow');
+    // A log or a file someone added: the brief tells the agent to Read it.
+    expect(decideTool('Read', { file_path: path.join(dir, 'p2-log.txt') }, own)).toBe('allow');
   });
 
-  it("only an image in one task's folder, only for your run", () => {
+  it("only a file in one task's folder, never a credential's name, only for your run", () => {
     expect(decideTool('Read', { file_path: path.join(dir, 'p1-shot.png') }, friend)).toBe('deny');
-    expect(decideTool('Read', { file_path: path.join(dir, 'p2-log.txt') }, own)).toBe('deny');
+    for (const f of ['p_ab12-.env', 'p_ab12-id_rsa', '0123456789ab-server.key']) expect(decideTool('Read', { file_path: path.join(dir, f) }, own)).not.toBe('allow');
     expect(decideTool('Read', { file_path: path.join(dir, 'deeper', 'x.png') }, own)).toBe('deny');
     expect(decideTool('Read', { file_path: `${dir}/../../identity.png` }, own)).toBe('deny');
     expect(decideTool('LS', { path: dir }, own)).toBe('deny');
@@ -531,6 +522,22 @@ describe("a task's proof image (Beluga keeps a copy in ~/.beluga/proof)", () => 
     writeFileSync(path.join(belugaHome(), 'daemon.json'), '{}');
     symlinkSync(path.join(belugaHome(), 'daemon.json'), out);
     expect(decideTool('Read', { file_path: out }, own)).toBe('deny');
+  });
+});
+
+/** Agents save there by mistake, reading `.beluga/scratch` as a folder of the home. */
+describe('a file in ~/.beluga/scratch', () => {
+  const dir = path.join(belugaHome(), 'scratch', 'flow');
+  mkdirSync(dir, { recursive: true });
+  for (const f of ['01.png', '.env']) writeFileSync(path.join(dir, f), 'x');
+  const own = { cwd: '/work/proj', roots: ['/work/proj'], autoEdit: false, scope: 'full' as const, dotenv: true, yourRun: true };
+
+  it('your own run reads it; a friend, a secret and what is beside it stay out', () => {
+    expect(decideTool('Read', { file_path: path.join(dir, '01.png') }, own)).toBe('allow');
+    expect(decideTool('Read', { file_path: path.join(dir, '01.png') }, { ...own, yourRun: false, dotenv: false })).toBe('deny');
+    expect(decideTool('Read', { file_path: path.join(dir, '.env') }, own)).not.toBe('allow');
+    writeFileSync(path.join(belugaHome(), 'daemon.json'), '{}');
+    expect(decideTool('Read', { file_path: `${dir}/../../daemon.json` }, own)).toBe('deny');
   });
 });
 

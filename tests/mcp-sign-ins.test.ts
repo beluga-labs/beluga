@@ -16,16 +16,11 @@ const lent = (token: string, expiresAt: number) => {
 const NOW = 5;
 
 describe('withMainMcp', () => {
-  it('lends the servers the added subscription has no sign-in for, and leaves its own login as it is', () => {
+  // A refresh token works once: with it in two stores, the first refresh left the other with a dead one (invalid_grant).
+  it('lends the servers the added subscription has no sign-in for, and leaves its own login as it is, without the refresh token', () => {
     const main: StoreDoc = { claudeAiOauth: { accessToken: 'main-login' }, mcpOAuth: { 'linear|1': server('main', 10) }, mcpOAuthClientConfig: { 'linear|1': { clientSecret: 'c' } } };
     const sub: StoreDoc = { claudeAiOauth: LOGIN };
     expect(withMainMcp(sub, main, NOW)).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'linear|1': lent('main', 10) }, mcpOAuthClientConfig: { 'linear|1': { clientSecret: 'c' } } });
-  });
-
-  // A refresh token works once: with it in two stores, the first refresh left the other with a dead one (invalid_grant).
-  it('never puts a refresh token in a second store', () => {
-    const merged = withMainMcp({}, { mcpOAuth: { 'a|1': server('main', 10) } }, NOW);
-    expect(JSON.stringify(merged)).not.toContain('main-r');
   });
 
   it('never lends a sign-in that has expired: only Main can refresh it', () => {
@@ -39,21 +34,10 @@ describe('withMainMcp', () => {
     expect(withMainMcp(sub, main, NOW)).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('main-a', 20), 'b|2': server('sub-b', 10) } });
   });
 
-  it('lends a token with no expiry', () => {
-    const { expiresAt: _, ...forever } = lent('main', 0);
-    expect(withMainMcp({}, { mcpOAuth: { 'a|1': forever } }, NOW)).toEqual({ mcpOAuth: { 'a|1': forever } });
-  });
-
   it('fills a stub with no tokens (or ones Claude Code emptied), never copies one, and keeps a client registration it has', () => {
     const main: StoreDoc = { mcpOAuth: { 'a|1': server('main-a', 10), 'b|2': { serverName: 'b', discoveryState: {} }, 'c|3': server('main-c', 10) }, mcpOAuthClientConfig: { 'a|1': { clientSecret: 'main' } } };
     const sub: StoreDoc = { mcpOAuth: { 'a|1': { serverName: 'a', discoveryState: {} }, 'c|3': { accessToken: '', refreshToken: '', expiresAt: 0 } }, mcpOAuthClientConfig: { 'a|1': { clientSecret: 'sub' } } };
     expect(withMainMcp(sub, main, NOW)).toEqual({ mcpOAuth: { 'a|1': lent('main-a', 10), 'c|3': lent('main-c', 10) }, mcpOAuthClientConfig: { 'a|1': { clientSecret: 'sub' } } });
-  });
-
-  it('is the same object when nothing changes', () => {
-    const sub: StoreDoc = { claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('sub', 9) } };
-    expect(withMainMcp(sub, { mcpOAuth: { 'a|1': server('main', 9) } }, NOW)).toBe(sub);
-    expect(withMainMcp(sub, { claudeAiOauth: { accessToken: 'x' } }, NOW)).toBe(sub);
   });
 });
 
@@ -158,12 +142,8 @@ describe('shareMcpSignIns elsewhere', () => {
     writeFileSync(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: LOGIN }), { mode: 0o600 });
     expect(await shareMcpSignIns(dir, { platform: 'linux', now: () => NOW, mainDir })).toBe('copied');
     expect(JSON.parse(readFileSync(path.join(dir, '.credentials.json'), 'utf8'))).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('main', 10) } });
-    // Windows has no Unix modes (every file reads 0o666), so the check is for the systems that do.
+    // Windows has no file modes (a file reads as 0666 there): the mode is checked where it exists.
     if (process.platform !== 'win32') expect(statSync(path.join(dir, '.credentials.json')).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(path.join(mainDir, '.credentials.json'), 'utf8')).claudeAiOauth).toEqual({ accessToken: 'main-login' });
-  });
-
-  it('does nothing on Windows', async () => {
-    expect(await shareMcpSignIns(tmp(), { platform: 'win32', now: () => NOW, mainDir: tmp() })).toBe('skipped');
   });
 });

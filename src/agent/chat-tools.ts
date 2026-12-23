@@ -7,6 +7,7 @@ import type { ChatTools } from './types.js';
  * Other chats as tools (server `beluga_chats`): a run finds a chat and reads it a page at a time,
  * with no copy of its transcript in the prompt, or sends it a message; and it settles its own chat when
  * you ask. Only your own runs have them, and some of those only read (ChatTools.readsOnly; core/agent-host.ts).
+ * A run you asked for also merges a worktree, turns Full Autopilot on or off, and archives, restores and deletes your chats (core/chat-links/self-control.ts).
  * core/chat-links/access.ts decides each read and send, and guard.ts limits sends.
  */
 
@@ -64,7 +65,7 @@ export function createChatTools(chats: ChatTools, opts: { readonly readOnly?: bo
       ),
       tool(
         'send_to_chat',
-        'Send a message to another chat on this computer, or to a chat that another person shares with your user as a contributor. Its agent reads it as a message from an agent, not from the user. For a shared chat, the owner\'s trust in your user decides: the owner can be asked to approve, and the state can stay queued until then. If the owner is not online, the refusal is "offline" and nothing is queued. An idle chat starts a turn. A busy chat queues the message. The answer is a receipt: message_id, state and delivery. A refusal starts with its code. Do not send without a reason. Do not send an acknowledgement. Use reply "wanted" only when you need an answer.',
+        'Send a message to another chat on this computer, or to a chat that another person shares with your user as a contributor. Its agent reads it as a message from an agent, not from the user. For a shared chat, the owner\'s trust in your user decides: the owner can be asked to approve, and the state can stay queued until then. If the owner is not online, the refusal is "offline" and nothing is queued. An idle chat starts a turn. A busy chat queues the message. Sends between your user\'s own chats have no rate limit; a chat another person shares, or one with a contributor, has one. Every send has hop and chain limits that stop loops between agents. The answer is a receipt: message_id, state and delivery. A refusal starts with its code. Do not send without a reason. Do not send an acknowledgement. Use reply "wanted" only when you need an answer.',
         {
           ref: z.string().min(1).max(400).describe('The chat: a ref from list_chats, or a chat link'),
           text: z.string().min(1).max(MAX_MESSAGE).describe('The message'),
@@ -91,8 +92,87 @@ export function createChatTools(chats: ChatTools, opts: { readonly readOnly?: bo
         () => guarded(() => chats.settle()),
         { annotations: CHANGES_OWN_CHAT },
       ),
+      ...selfControlTools(chats),
     ],
   });
   const reads = opts.readOnly || chats.readsOnly;
   return reads ? { ...suite, ...(opts.readOnly ? { alwaysLoad: true } : {}), tools: suite.tools.filter((t) => READS.has(t.name)) } : suite;
+}
+
+const PUT_AWAY_REF = z.string().min(1).max(400).describe('The chat or worktree: a ref or link from list_chats, or a worktree id or name');
+const STOP = z.boolean().optional().describe('true: also when an agent still works there. It stops. Only when the user wants that');
+
+/** Archive, restore and delete any chat of yours (core/chat-links/put-away.ts): only when the run has them. */
+function putAwayTools({ archive, restore, remove }: ChatTools) {
+  if (!archive || !restore || !remove) return [];
+  return [
+    tool(
+      'archive_chat',
+      'Archive any chat or worktree of the user on this computer, as the app\'s Archive does, with the threads under it. It does not matter what started it: the board, a plan, a thread or the user. Its branch, chat and uncommitted work are kept, and restore_chat brings it back. Never remove a worktree folder by hand, and do not ask the user to. It cannot archive the chat that you are in. Use it when the user asks, or when your own work there is done and merged.',
+      { ref: PUT_AWAY_REF, stop: STOP },
+      (a) => guarded(() => archive(a.ref, { ...(a.stop ? { stop: true } : {}) })),
+      { annotations: CHANGES_OWN_CHAT },
+    ),
+    tool(
+      'restore_chat',
+      'Bring an archived chat or worktree of the user back, as the app\'s Restore does, with the threads that were archived with it.',
+      { ref: PUT_AWAY_REF },
+      (a) => guarded(() => restore(a.ref)),
+      { annotations: CHANGES_OWN_CHAT },
+    ),
+    tool(
+      'delete_chat',
+      'Delete any chat or worktree of the user on this computer for good, as the app\'s Delete does: its chat, folder and branch go, with the threads under it. Only when the user asks for a delete: to clean up, use archive_chat. Work that a delete would lose (uncommitted files, commits on no remote) refuses it.',
+      { ref: PUT_AWAY_REF, stop: STOP, discard: z.boolean().optional().describe('true: delete also when that loses work. Only when the user said so') },
+      (a) => guarded(() => remove(a.ref, { ...(a.stop ? { stop: true } : {}), ...(a.discard ? { discard: true } : {}) })),
+      { annotations: CHANGES_OWN_CHAT },
+    ),
+  ];
+}
+
+/** What your own runs do that a person does in the app: only when the run has them. */
+function selfControlTools(chats: ChatTools) {
+  const { merge, autopilot, rename } = chats;
+  return [
+    ...(rename
+      ? [
+          tool(
+            'rename_chat',
+            'Give the chat that you are in another name. Use it only when the subject of the work has clearly changed, so the name in the sidebar is about something else now, or when the user asks for another name. Do not use it on each turn, or for a detail or the next step of the same subject. A name that the user chose stays: the tool then refuses, and you go on without it.',
+            { name: z.string().trim().min(1).max(200).describe('2 to 6 plain words in sentence case that say what the chat is about now, at most 40 characters. No quotes, no end punctuation') },
+            (a) => guarded(() => rename(a.name)),
+            { annotations: CHANGES_OWN_CHAT },
+          ),
+        ]
+      : []),
+    ...(merge
+      ? [
+          tool(
+            'merge_worktree',
+            'Merge a worktree into its main folder, as the app\'s Merge does: its committed work lands on its base branch (squashed into one commit). Commit first: uncommitted changes refuse it. A conflict merges nothing and names the files. push true: then main goes to its remote too (never forced). Leave ref out for the worktree of this chat.',
+            {
+              ref: z.string().min(1).max(400).optional().describe('The worktree: a chat ref or link from list_chats, or a worktree id or name. Left out: this chat\'s own worktree'),
+              push: z.boolean().optional().describe('Push main to its remote after the merge'),
+            },
+            (a) => guarded(() => merge(a.ref, { ...(a.push ? { push: true } : {}) })),
+            { annotations: CHANGES_OWN_CHAT },
+          ),
+        ]
+      : []),
+    ...(autopilot
+      ? [
+          tool(
+            'set_autopilot',
+            'Turn Full Autopilot on or off in a chat of yours, as the app\'s switch does: on, a stand-in agent answers what the agent there asks, so it never waits for the user. In a plan\'s own chat it switches the plan. Leave ref out for this chat.',
+            {
+              on: z.boolean().describe('true: on. false: off'),
+              ref: z.string().min(1).max(400).optional().describe('The chat: a ref or link from list_chats. Left out: this chat'),
+            },
+            (a) => guarded(() => autopilot(a.on, a.ref)),
+            { annotations: CHANGES_OWN_CHAT },
+          ),
+        ]
+      : []),
+    ...putAwayTools(chats),
+  ];
 }

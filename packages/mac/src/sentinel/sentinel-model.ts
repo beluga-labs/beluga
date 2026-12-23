@@ -1,3 +1,4 @@
+import { NEEDS_GITHUB } from '@beluga/shared/copy-choice.js';
 import {
   type Access,
   type AfterTrigger,
@@ -80,6 +81,7 @@ export const TRIGGER_ICON: Readonly<Record<TriggerKind, IconName>> = {
   uptime: 'pulse',
   sentry: 'alert',
   webhook: 'link',
+  plastic: 'commit',
 };
 
 export const STEP_ICON: Readonly<Record<StepKind, IconName>> = {
@@ -160,7 +162,10 @@ export const countsOf = (items: readonly Sentinel[]): Counts => {
 };
 
 /** In the project switch's scope: every one, Your Mac's, or one project's. */
-export const inScope = (s: Pick<Sentinel, 'projectId'>, scope: string | undefined): boolean => (!scope ? true : scope === MAC_SCOPE ? !s.projectId : s.projectId === scope);
+export const inScope = (s: Pick<Sentinel, 'projectId' | 'from'>, scope: string | undefined): boolean => (!scope ? true : scope === MAC_SCOPE ? !s.projectId && !s.from : scope.startsWith(ON_FACTORY) ? s.from?.factory === scope.slice(ON_FACTORY.length) : s.projectId === scope);
+
+/** The project switch's scope for one factory's sentinels: this, then its id. */
+export const ON_FACTORY = 'on:';
 
 /** The list's sentinels: in the scope, watching or paused, matching the filter (name, trigger, steps). */
 export function filterSentinels(items: readonly Sentinel[], opts: { readonly scope?: string; readonly show: Show; readonly query?: string }): Sentinel[] {
@@ -175,26 +180,14 @@ export function filterSentinels(items: readonly Sentinel[], opts: { readonly sco
   });
 }
 
-export interface Group {
-  /** The project's id (none: Your Mac). */
-  readonly projectId?: string;
-  readonly name: string;
-  readonly items: readonly Sentinel[];
+/** The factories these are on, by name. */
+export function factoriesIn(items: readonly Sentinel[]): Array<{ readonly id: string; readonly name: string }> {
+  const names = new Map(items.flatMap((s) => (s.from ? [[s.from.factory, s.from.name] as const] : [])));
+  return [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Rows grouped by project, in the sidebar's order of projects, Your Mac last; names A to Z inside. */
-export function groupSentinels(items: readonly Sentinel[], projects: ReadonlyArray<{ readonly id: string; readonly name: string }>): Group[] {
-  const byName = (a: Sentinel, b: Sentinel): number => a.name.localeCompare(b.name);
-  const out: Group[] = [];
-  for (const p of projects) {
-    const mine = items.filter((s) => s.projectId === p.id);
-    if (mine.length) out.push({ projectId: p.id, name: p.name, items: [...mine].sort(byName) });
-  }
-  const known = new Set(projects.map((p) => p.id));
-  const mac = items.filter((s) => !s.projectId || !known.has(s.projectId));
-  if (mac.length) out.push({ name: ASSISTANT_TITLE, items: [...mac].sort(byName) });
-  return out;
-}
+/** The list's order: what's on, then what's paused; A to Z in each. Not by project: one can work in several, or none. */
+export const byState = (items: readonly Sentinel[]): Sentinel[] => [...items].sort((a, b) => Number(a.paused) - Number(b.paused) || a.name.localeCompare(b.name));
 
 export interface Row {
   readonly sentence: string;
@@ -388,9 +381,12 @@ export function withInterval(t: ScheduleTrigger, value: string): ScheduleTrigger
   return (HOURS_CHOICES as readonly number[]).includes(n) ? { ...rest, every: 'hours', hours: n as ScheduleHours } : t;
 }
 
-/** "What starts it": a schedule, one time, by hand, after another sentinel, or an event (each kind this Beluga runs). */
-export function triggerChoices(): Array<{ readonly value: TriggerKind; readonly label: string; readonly disabled: boolean; readonly description?: string }> {
-  return (Object.keys(TRIGGER_INFO) as TriggerKind[]).map((k) => ({ value: k, label: CHOICE_LABEL[k] ?? TRIGGER_INFO[k].label, disabled: !triggerAvailable(k), ...(triggerAvailable(k) ? { description: TRIGGER_HINT[k] } : { description: LATER }) }));
+/**
+ * "What starts it": a schedule, one time, by hand, after another sentinel, or an event (each kind this Beluga runs).
+ * Plastic only for a Plastic project (`plastic`), or when it's already the kind (`current`).
+ */
+export function triggerChoices(where: { readonly plastic?: boolean; readonly current?: TriggerKind } = {}): Array<{ readonly value: TriggerKind; readonly label: string; readonly disabled: boolean; readonly description?: string }> {
+  return (Object.keys(TRIGGER_INFO) as TriggerKind[]).filter((k) => k !== 'plastic' || where.plastic || where.current === k).map((k) => ({ value: k, label: CHOICE_LABEL[k] ?? TRIGGER_INFO[k].label, disabled: !triggerAvailable(k), ...(triggerAvailable(k) ? { description: TRIGGER_HINT[k] } : { description: LATER }) }));
 }
 
 /** The menu's own short names, where TRIGGER_INFO's would read wrong there. */
@@ -408,6 +404,7 @@ const TRIGGER_HINT: Readonly<Record<TriggerKind, string>> = {
   uptime: 'A site stops answering, and when it’s back',
   sentry: 'A new issue, a regression, a spike',
   webhook: 'Its own URL: GitHub, Stripe or anything that posts',
+  plastic: 'A new changeset on a Plastic branch',
 };
 
 /** A trigger of another kind, with what it needs filled in (an uptime starts on the project's site when it has one; one time, at the next whole hour). */
@@ -434,6 +431,8 @@ export function triggerOfKind(kind: TriggerKind, was: Trigger, now = Date.now())
       return { kind: 'sentry', org: '', project: '', what: 'new-issue' };
     case 'webhook':
       return { kind: 'webhook' };
+    case 'plastic':
+      return { kind: 'plastic', minutes: 2, skipOwn: true };
   }
 }
 
@@ -503,7 +502,7 @@ export const SIGNATURES: ReadonlyArray<{ readonly value: 'none' | NonNullable<We
 const every = (minutes: number): string => (minutes === 1 ? 'every minute' : `every ${minutes} minutes`);
 
 /** One sentence of what will happen, under the event's fields. `where`: the project's name and GitHub repository, when known. */
-export function eventSentence(t: Trigger, where: { readonly project?: string; readonly repo?: string } = {}): string | undefined {
+export function eventSentence(t: Trigger, where: { readonly project?: string; readonly repo?: string; readonly branch?: string } = {}): string | undefined {
   const project = where.project ? `in ${where.project}` : 'in any project';
   switch (t.kind) {
     case 'beluga': {
@@ -539,6 +538,8 @@ export function eventSentence(t: Trigger, where: { readonly project?: string; re
         : t.signature === 'stripe'
           ? 'Point a Stripe webhook endpoint at this URL and keep its signing secret (whsec_…) in Settings › Environment as STRIPE_WEBHOOK_SECRET; it’s live while this sentinel is on.'
           : 'Point GitHub’s webhook (or anything that posts) at this URL; it’s live while this sentinel is on. Each post starts a run with what was posted.';
+    case 'plastic':
+      return `Beluga asks Plastic about ${t.branch?.trim() || where.branch || 'the project’s branch'} ${every(t.minutes ?? 2)} with cm. Each new changeset starts a run with its number, who checked it in and its comment. What was there before it was on never fires.`;
     default:
       return undefined;
   }
@@ -649,12 +650,16 @@ export interface StepChoice {
 }
 
 /** Add a step: the ten kinds, each with why it can't be added when it can't (a later update, or the access). */
-export function stepChoices(access: Access): StepChoice[] {
+/** A sentinel's project with no GitHub remote: a git one without it or one kept on Plastic (B22-53). No project: not this question. */
+export const withoutGitHub = (project: { readonly github?: boolean } | undefined): boolean => project !== undefined && !project.github;
+
+export function stepChoices(access: Access, noGitHub = false): StepChoice[] {
   // Wake one of your chats is made by /schedule in that chat (BLG-400) or by your agent (sentinel_create): no Add step for it.
   return (Object.keys(STEP_INFO) as StepKind[]).filter((kind) => kind !== 'chat').map((kind) => {
     const info = STEP_INFO[kind];
     const later = !stepAvailable(kind);
-    const refused = later ? undefined : stepRefusal(access, kind);
+    // A project with no GitHub remote (git, or kept on Plastic) has no pull requests: those two steps say so (B2-83, B22-53).
+    const refused = later ? undefined : noGitHub && (kind === 'pr' || kind === 'merge') ? NEEDS_GITHUB : stepRefusal(access, kind);
     return { kind, label: info.label, hint: later ? LATER : (refused ?? info.hint), disabled: later || Boolean(refused) };
   });
 }
@@ -720,9 +725,14 @@ export function chatChoices(network: { readonly friends: ReadonlyArray<{ readonl
 export const mergeWords = (step: Pick<MergeStep, 'require'>): string =>
   step.require.approval ? 'It merges once the checks pass, the agent’s review says ship, and you tap Merge (here or on your phone).' : 'It merges by itself once the checks pass and the agent’s review says ship. A hold still asks you.';
 
-/** The access sentence, as the picker shows it (Ship says when a merge goes by itself). */
-export function accessSentence(access: Access, steps: readonly Step[]): string {
-  if (access === 'ship' && steps.some((st) => st.kind === 'merge' && !st.require.approval)) return 'Your agent can change code in a worktree, open pull requests, and merge by itself when the checks pass';
+/** The access sentence, as the picker shows it (Ship says when a merge goes by itself); a Plastic project's says task branch and check in. */
+export function accessSentence(access: Access, steps: readonly Step[], plastic = false): string {
+  const byItself = access === 'ship' && steps.some((st) => st.kind === 'merge' && !st.require.approval);
+  if (plastic && access !== 'look') {
+    const work = 'Your agent can change code on a task branch of its own and check it in';
+    return access === 'work' ? work : `${work}, and merge it ${byItself ? 'by itself when the checks pass' : 'when the checks pass and you’ve approved'}`;
+  }
+  if (byItself) return 'Your agent can change code in a worktree, open pull requests, and merge by itself when the checks pass';
   return ACCESS_INFO[access].sentence;
 }
 
@@ -911,27 +921,32 @@ export function needsOf(state: SentinelState, scope?: string): Need[] {
     out.push({ kind: 'merge', key: `run:${run.id}`, sentinel: s, run, title: run.pr ? `${s.name} wants to merge #${run.pr.number}` : `${s.name} waits for you`, detail: headlineOf(run) });
   }
   for (const s of items) {
+    // A teammate's: theirs to see to.
+    if (s.from && !s.from.edit) continue;
     if (s.paused && s.pausedWhy === CLAUDE_CHANGED) out.push({ kind: 'changed', key: `s:${s.id}`, sentinel: s, title: `Your agent changed what “${s.name}” can do`, detail: 'Look it over, then turn it on again' });
     else if (s.paused && s.pausedWhy) out.push({ kind: 'failing', key: `s:${s.id}`, sentinel: s, title: `${s.name}: ${pausedWords(s) ?? 'paused'}`, detail: headlineOf(lastRunOf(state, s.id) ?? { headline: '', state: 'failed' }) });
     else if (!s.paused && troubleOf(state, s)) out.push({ kind: 'trouble', key: `s:${s.id}`, sentinel: s, title: `${s.name} can’t watch`, detail: troubleOf(state, s)! });
   }
   for (const s of items) {
-    if (s.paused && !s.pausedWhy && !lastRunOf(state, s.id)) out.push({ kind: 'draft', key: `s:${s.id}`, sentinel: s, title: `“${s.name}” is ready: look it over`, detail: [scheduleSentence(s.trigger, nameOf), doesLine(s)].join(' · ') });
+    if (s.from?.edit !== false && s.paused && !s.pausedWhy && !lastRunOf(state, s.id)) out.push({ kind: 'draft', key: `s:${s.id}`, sentinel: s, title: `“${s.name}” is ready: look it over`, detail: [scheduleSentence(s.trigger, nameOf), doesLine(s)].join(' · ') });
   }
   return out;
 }
 
 /** The project dropdown: All, then only the projects that have sentinels (sidebar order), then Your Mac, each with its count. */
-export function scopesOf(items: readonly Sentinel[], projects: ReadonlyArray<{ readonly id: string; readonly name: string }>): Array<{ readonly value: string | undefined; readonly label: string; readonly count: number }> {
+export function scopesOf(items: readonly Sentinel[], projects: ReadonlyArray<{ readonly id: string; readonly name: string }>, worksIn: (s: Sentinel) => readonly string[] = (s) => (s.projectId ? [s.projectId] : [])): Array<{ readonly value: string | undefined; readonly label: string; readonly count: number }> {
   const known = new Set(projects.map((p) => p.id));
-  const mac = items.filter((s) => !s.projectId || !known.has(s.projectId)).length;
+  const mac = items.filter((s) => !s.from && !worksIn(s).some((id) => known.has(id))).length;
   return [
     { value: undefined, label: 'All projects', count: items.length },
     ...projects.flatMap((p) => {
-      const count = items.filter((s) => s.projectId === p.id).length;
+      // One that works in several counts in each.
+      const count = items.filter((s) => worksIn(s).includes(p.id)).length;
       return count ? [{ value: p.id, label: p.name, count }] : [];
     }),
     ...(mac ? [{ value: MAC_SCOPE, label: ASSISTANT_TITLE, count: mac }] : []),
+    // Where they run: only once some run on a factory.
+    ...factoriesIn(items).map((f) => ({ value: `${ON_FACTORY}${f.id}`, label: `On ${f.name}`, count: items.filter((s) => s.from?.factory === f.id).length })),
   ];
 }
 
@@ -951,7 +966,9 @@ export function startingPoints(recipes: readonly Recipe[], per = 4): Array<{ rea
 export function sentinelSubtitle(state: SentinelState): string {
   if (!state.items.length) return 'Things Beluga keeps an eye on for you';
   const needs = needsOf(state).length;
-  return [sidebarLine(state).text, ...(needs ? [`${needs} ${needs === 1 ? 'needs' : 'need'} you`] : [])].join(' · ');
+  const on = state.items.filter((s) => !s.paused);
+  const soonest = on.map((s) => state.nextAt[s.id]).filter((n): n is number => n !== undefined).sort((a, b) => a - b)[0];
+  return [on.length ? `${on.length} watching` : 'Nothing watching', ...(soonest !== undefined ? [`next at ${clockOf(soonest)}`] : []), ...(needs ? [`${needs} ${needs === 1 ? 'needs' : 'need'} you`] : [])].join(' · ');
 }
 
 /**

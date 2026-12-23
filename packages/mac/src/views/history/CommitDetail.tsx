@@ -6,7 +6,7 @@ import { Button, Empty, IconButton, Tip, cx } from '../../components/ui.js';
 import { quoteInBox } from '../../chat/message-menu.js';
 import { useActions } from '../../lib/actions.js';
 import { copyText } from '../../lib/copy.js';
-import { toast, useApi, useBeluga } from '../../lib/beluga.js';
+import { toast, useApi, useApp, useBeluga } from '../../lib/beluga.js';
 import { useMyAgentName } from '../../lib/agent-words.js';
 import { openExternal } from '../../lib/system.js';
 import { STATE, UnifiedDiff } from '../DiffView.js';
@@ -84,6 +84,9 @@ export interface CommitDetailProps {
 /** One commit: its message, who and when, its parents, what it changed (with the diffs), and what to do with it. */
 export function CommitDetail({ target, projectId, hash, refs, onSelect, onClose, compact }: CommitDetailProps) {
   const { detail, error } = useCommit(target, hash);
+  // A Plastic project has changesets with a number, where git has commits with a hash (B2-83).
+  const plastic = useApp((st) => Boolean(st.projects.find((p) => p.id === projectId)?.plastic?.native));
+  const one = plastic ? 'changeset' : 'commit';
   const agent = useMyAgentName();
   const { client, ui } = useBeluga();
   const api = useApi();
@@ -92,52 +95,77 @@ export function CommitDetail({ target, projectId, hash, refs, onSelect, onClose,
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [allOpen, setAllOpen] = useState<boolean>();
   const [starting, setStarting] = useState(false);
+  // What a press here did, shown on the spot: the Mac draws no toasts.
+  const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState<string>();
+  // Label This Changeset…: the name being typed (undefined: the box is closed) and the labels made here.
+  const [label, setLabel] = useState<string>();
+  const [labelling, setLabelling] = useState(false);
+  const [made, setMade] = useState<readonly string[]>([]);
   useEffect(() => {
     setOpened(new Set());
     setAllOpen(undefined);
+    setLabel(undefined);
+    setMade([]);
   }, [hash]);
 
-  if (error) return <Empty icon="alert" title="Couldn’t read this commit" detail={error} />;
-  if (!detail) return <div className={s.dimPad}>Loading the commit…</div>;
+  if (error) return <Empty icon="alert" title={`Couldn’t read this ${one}`} detail={error} />;
+  if (!detail) return <div className={s.dimPad}>Loading the {one}…</div>;
   const c = detail.commit;
   const totals = detail.files.reduce((t, f) => ({ add: t.add + f.added, del: t.del + f.removed }), { add: 0, del: 0 });
   const small = totals.add + totals.del <= OPEN_ALL_LINES && detail.files.length <= 12;
   const isOpen = (f: CommitFile): boolean => (opened.has(f.path) ? !(allOpen ?? small) : (allOpen ?? small));
   const toggle = (f: CommitFile): void => setOpened((set) => (set.has(f.path) ? new Set([...set].filter((p) => p !== f.path)) : new Set([...set, f.path])));
-  const pills = pillsOf(c.refs, refs);
-  const say = (text: string): void => toast(client, text, 'success');
+  const pills = pillsOf([...c.refs, ...made.filter((n) => !c.refs.some((r) => r.name === n)).map((name) => ({ name, kind: 'tag' as const }))], refs);
+  const makeLabel = (): void => {
+    const name = label?.trim();
+    if (!name || labelling) return;
+    setLabelling(true);
+    setFailed(undefined);
+    void api.git
+      .label(target, c.hash, name)
+      .then(() => (setMade((m) => [...m, name]), setLabel(undefined)))
+      .catch((err: unknown) => setFailed(`Couldn’t label ${c.short}: ${errorText(err)}`))
+      .finally(() => setLabelling(false));
+  };
+  const copy = (): void =>
+    void copyText(c.hash).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
   const ws = target !== projectId ? target : undefined;
   const askClaude = (): void => {
     if (ws) {
       actions.run({ type: 'open_ws', id: ws, tab: 'chat' });
-      setTimeout(() => quoteInBox(ui, `${c.short} ${c.subject}`, 'About this commit: '), 60);
+      setTimeout(() => quoteInBox(ui, `${c.short} ${c.subject}`, `About this ${one}: `), 60);
       return;
     }
-    void api.workspaces.startChat(projectId, `Explain commit ${c.short} (“${c.subject}” by ${c.author.name}, ${fullDate(c.date)}): what it changed and why, and anything risky in it.`);
+    void api.workspaces.startChat(projectId, `Explain ${one} ${c.short} (“${c.subject}” by ${c.author.name}, ${fullDate(c.date)}): what it changed and why, and anything risky in it.`);
   };
   const startHere = (): void => {
     if (starting) return;
     setStarting(true);
+    setFailed(undefined);
     void api.git
       .worktreeAt(projectId, c.hash)
-      .catch((err: unknown) => toast(client, `Couldn’t create the worktree: ${errorText(err)}`, 'error'))
+      .catch((err: unknown) => setFailed(`Couldn’t create the worktree: ${errorText(err)}`))
       .finally(() => setStarting(false));
   };
   const repo = gh?.kind === 'github' ? gh.repo : undefined;
 
   return (
-    <article className={cx(s.detail, compact && s.detailCompact)} aria-label={`Commit ${c.short}`}>
+    <article className={cx(s.detail, compact && s.detailCompact)} aria-label={`${plastic ? 'Changeset' : 'Commit'} ${c.short}`}>
       <div className={s.detailBar}>
         {compact ? (
           <Button size="small" variant="quiet" icon="back" onClick={onClose}>
             All Commits
           </Button>
         ) : (
-          <span className={s.detailKicker}>Commit</span>
+          <span className={s.detailKicker}>{plastic ? 'Changeset' : 'Commit'}</span>
         )}
         <span className={s.flex} />
-        <Tip label="Copy the full hash">
-          <button type="button" className={s.hashButton} onClick={() => void copyText(c.hash).then(() => say(`Copied ${c.short}`))}>
+        <Tip label={plastic ? 'Copy the changeset number' : 'Copy the full hash'}>
+          <button type="button" className={s.hashButton} onClick={copy}>
             {c.short}
             <Icon name="copy" size={11} />
           </button>
@@ -175,13 +203,13 @@ export function CommitDetail({ target, projectId, hash, refs, onSelect, onClose,
                 </button>
               ))
             ) : (
-              <span className={s.dim}>None: the first commit</span>
+              <span className={s.dim}>None: the first {one}</span>
             )}
           </dd>
         </dl>
         <div className={s.detailActions}>
-          <Button size="small" icon="copy" onClick={() => void copyText(c.hash).then(() => say(`Copied ${c.short}`))}>
-            Copy Hash
+          <Button size="small" icon="copy" onClick={copy}>
+            {copied ? 'Copied' : plastic ? 'Copy Number' : 'Copy Hash'}
           </Button>
           {repo ? (
             <Tip label={commitPage(repo.url, c.hash)}>
@@ -192,15 +220,40 @@ export function CommitDetail({ target, projectId, hash, refs, onSelect, onClose,
           ) : null}
           <Tip label={ws ? 'Quote it in this worktree’s chat' : 'A questions-only chat in the main folder'}>
             <Button size="small" icon="claude" onClick={askClaude}>
-              Ask {agent} About This Commit
+              Ask {agent} About This {plastic ? 'Changeset' : 'Commit'}
             </Button>
           </Tip>
-          <Tip label="A new worktree on its own branch, starting at this commit">
+          <Tip label={`A new worktree on its own branch, starting at this ${one}`}>
             <Button size="small" icon="branch" disabled={starting} onClick={startHere}>
               {starting ? 'Starting…' : 'Start a Worktree Here'}
             </Button>
           </Tip>
+          {plastic && label === undefined ? (
+            <Tip label="A Plastic label on this changeset, for everyone on the repository">
+              <Button size="small" icon="tag" onClick={() => setLabel('')}>
+                Label This Changeset…
+              </Button>
+            </Tip>
+          ) : null}
         </div>
+        {plastic && label !== undefined ? (
+          <form className={s.detailActions} onSubmit={(e) => (e.preventDefault(), makeLabel())}>
+            <label className={s.search}>
+              <input className="selectable" aria-label="Label name" placeholder="Label name, like v1.2" value={label} autoFocus spellCheck={false} maxLength={100} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setLabel(undefined))} />
+            </label>
+            <Button size="small" type="submit" disabled={labelling || !label.trim()}>
+              {labelling ? 'Labelling…' : 'Label'}
+            </Button>
+            <Button size="small" variant="quiet" onClick={() => setLabel(undefined)}>
+              Cancel
+            </Button>
+          </form>
+        ) : null}
+        {failed ? (
+          <div className={s.dimPad} role="alert">
+            {failed}
+          </div>
+        ) : null}
         <div className={s.filesHead}>
           <span className={s.filesTitle}>{plural(detail.files.length, 'file')} changed</span>
           <span className={d.add}>+{totals.add}</span>
@@ -213,12 +266,12 @@ export function CommitDetail({ target, projectId, hash, refs, onSelect, onClose,
             </Button>
           ) : null}
         </div>
-        {detail.truncated ? <div className={s.note}>A big commit: some diffs are left out here.</div> : null}
+        {detail.truncated ? <div className={s.note}>A big {one}: some diffs are left out here.</div> : null}
         <div className={s.files}>
           {detail.files.map((f) => (
             <FileDiff key={f.path} file={f} open={isOpen(f)} onToggle={() => toggle(f)} />
           ))}
-          {!detail.files.length ? <div className={s.dimPad}>No file changes (an empty commit, or a merge that changed nothing).</div> : null}
+          {!detail.files.length ? <div className={s.dimPad}>No file changes (an empty {one}, or a merge that changed nothing).</div> : null}
         </div>
       </div>
     </article>

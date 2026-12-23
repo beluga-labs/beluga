@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { type DesktopNote, Notifier } from '../src/core/notify.js';
 import { Store, initialState } from '../src/core/store.js';
-import { AskerPresence } from '../src/machines/asker-presence.js';
 import { ringsElsewhere, withoutAskedElsewhere } from '../src/machines/attention.js';
 import type { AskedBy } from '../src/shared/asked-by.js';
 import { waitFor } from './helpers.js';
@@ -39,12 +38,11 @@ describe('asked work rings on the asker', () => {
     expect(store.getState().inbox[0]).not.toHaveProperty('askedBy');
   });
 
-  it('an asker heard lately but not linked: nothing rings here, and nothing is sent', async () => {
+  it('an asker heard lately but not linked can’t hear it: it rings here, and nothing is sent (BLG-1426)', async () => {
     const { desktop, devices, approval } = setup({ [MAC.id]: false });
     approval('ws:asked');
-    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => desktop.length === 1, 1000);
     expect(devices).toEqual([]);
-    expect(desktop).toEqual([]);
   });
 
   it('with the asker gone for the set time, this computer rings', async () => {
@@ -52,19 +50,6 @@ describe('asked work rings on the asker', () => {
     approval('ws:asked');
     await waitFor(() => desktop.length === 1, 1000);
     expect(devices).toEqual([]);
-  });
-});
-
-describe('AskerPresence', () => {
-  it('a device is around while linked and for the set time after; then it is gone', async () => {
-    const store = new Store(initialState('room'));
-    const presence = new AskerPresence({ store, goneMs: 60 });
-    presence.linkedNow([MAC.id]);
-    expect(store.getState().askers).toEqual({ [MAC.id]: true });
-    presence.linkedNow([]);
-    expect(store.getState().askers).toEqual({ [MAC.id]: false });
-    await waitFor(() => Object.keys(store.getState().askers).length === 0, 1000);
-    presence.stop();
   });
 });
 

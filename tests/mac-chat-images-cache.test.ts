@@ -6,7 +6,7 @@ vi.mock('@beluga/core/attachment-share.js', () => ({ ATTACHMENT_SCHEME: 'beluga-
 /** A fake core: every image is a tiny PNG; counts the reads. `versions`: a file's size and time (missing: it can't be told). */
 const reads: string[] = [];
 const versions = new Map<string, { size: number; mtime: number }>();
-const api = {
+const older = {
   session: { localLocation: async (p: string) => ({ owner: '', share: '', path: p }) },
   files: {
     readImageFile: async (at: { path: string }) => (reads.push(at.path), { data: btoa('png'), mediaType: 'image/png' }),
@@ -17,10 +17,23 @@ const api = {
     },
   },
   attachments: { read: async () => ({ data: btoa('png'), mime: 'image/png' }) },
+};
+/** This Mac's core (BLG-1515): one trip, and no bytes for a version the window already has. */
+const api = {
+  ...older,
+  files: {
+    ...older.files,
+    localImage: async (p: string, have?: { size: number; mtime: number }) => {
+      const v = versions.get(p) ?? { size: 0, mtime: 0 };
+      if (have && have.size === v.size && have.mtime === v.mtime) return { same: true, ...v };
+      reads.push(p);
+      return { ...v, data: btoa('png'), mediaType: 'image/png' };
+    },
+  },
 } as never;
 /** Through a variable: the root typecheck can't follow the Mac app's @beluga paths (its own tsc checks the file). */
 const MODULE = '../packages/mac/src/chat/images.js';
-type Images = { loadImage: (api: never, image: object, size: 'thumb' | 'full') => Promise<string>; holdImage: (api: never, image: object, size: 'thumb' | 'full') => { url: Promise<string>; release: () => void } };
+type Images = { loadImage: (api: never, image: object, size: 'thumb' | 'full') => Promise<string>; holdImage: (api: never, image: object, size: 'thumb' | 'full') => { url: Promise<string>; release: () => void }; holdUrl: (url: string) => () => void; readAhead: (api: never, image: object) => void; sameBytes: (a: string, b: string) => boolean };
 const images = (): Promise<Images> => import(MODULE) as Promise<Images>;
 const img = (n: number) => ({ href: `local:/shots/${n}.png`, owner: '', file: '', local: `/shots/${n}.png` });
 
@@ -66,14 +79,6 @@ describe('chat images are let go once the window has enough (BLG-367)', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(revoked.has(first)).toBe(true);
   });
-
-  it('keeps thumbnails and full pictures apart: opening the lightbox reads the full one', async () => {
-    const { loadImage } = await images();
-    const thumb = await loadImage(api, img(1), 'thumb');
-    const full = await loadImage(api, img(1), 'full');
-    expect(full).not.toBe(thumb);
-    expect(reads).toHaveLength(2);
-  });
 });
 
 describe('a picture rewritten under the same name shows the new one (BLG-749)', () => {
@@ -92,33 +97,103 @@ describe('a picture rewritten under the same name shows the new one (BLG-749)', 
     expect(await loadImage(api, img(1), 'thumb')).toBe(second);
     expect(reads).toHaveLength(2);
   });
+});
 
-  it('a same-size rewrite counts too (only the time moved)', async () => {
+describe('a computer from before files.localImage (BLG-1515)', () => {
+  it('still shows its pictures, read the old way', async () => {
     const { loadImage } = await images();
+    const old = { ...older, files: { ...older.files, localImage: async () => Promise.reject(new Error('Unknown method files.localImage')) } } as never;
     versions.set('/shots/1.png', { size: 100, mtime: 1000 });
-    const first = await loadImage(api, img(1), 'thumb');
-    versions.set('/shots/1.png', { size: 100, mtime: 1001 });
-    expect(await loadImage(api, img(1), 'thumb')).not.toBe(first);
+    const first = await loadImage(old, img(1), 'thumb');
+    expect(await loadImage(old, img(1), 'thumb')).toBe(first);
+    expect(reads).toEqual(['/shots/1.png']);
+  });
+});
+
+describe('a picture opened big (BLG-1775)', () => {
+  /** A decoder: every picture is 3000 × 2000, so its thumbnail is another, smaller file. */
+  const decoder = (): void => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 3000, height: 2000, close: () => undefined }));
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ drawImage: () => undefined }), toBlob: (done: (b: Blob) => void) => done(new Blob(['small'])) }) });
+  };
+
+  it('comes from the bytes its thumbnail was made from: the file is not read again', async () => {
+    decoder();
+    const { loadImage, sameBytes } = await images();
+    const thumb = await loadImage(api, img(1), 'thumb');
+    const full = await loadImage(api, img(1), 'full');
+    expect(reads).toEqual(['/shots/1.png']);
+    expect(sameBytes(thumb, full)).toBe(false);
+    // Rewritten since: the new one is read.
+    versions.set('/shots/1.png', { size: 5, mtime: 5 });
+    expect(await loadImage(api, img(1), 'full')).not.toBe(full);
+    expect(reads).toHaveLength(2);
   });
 
-  it('the earlier answer keeps its picture while it is on screen (never let go under it)', async () => {
-    const { holdImage, loadImage } = await images();
-    versions.set('/shots/1.png', { size: 100, mtime: 1000 });
-    const earlier = holdImage(api, img(1), 'full');
-    const old = await earlier.url;
-    versions.set('/shots/1.png', { size: 120, mtime: 2000 });
-    const now = await loadImage(api, img(1), 'full');
-    expect(now).not.toBe(old);
-    // Enough other pictures to push past what the window keeps: the one on screen stays.
-    for (let n = 2; n <= 10; n++) await loadImage(api, img(n), 'full');
-    expect(revoked.has(old)).toBe(false);
-    earlier.release();
-  });
-
-  it('falls back to the path alone when the version can’t be told', async () => {
-    const { loadImage } = await images();
-    const first = await loadImage(api, img(1), 'thumb');
-    expect(await loadImage(api, img(1), 'thumb')).toBe(first);
+  it('a picture that is its own thumbnail (small, SVG, GIF) is the same bytes: nothing to swap', async () => {
+    const { loadImage, sameBytes } = await images();
+    expect(sameBytes(await loadImage(api, img(1), 'thumb'), await loadImage(api, img(1), 'full'))).toBe(true);
     expect(reads).toHaveLength(1);
+  });
+
+  it('starts coming when the button goes down, and the viewer joins that read', async () => {
+    const { holdImage, readAhead } = await images();
+    readAhead(api, img(1));
+    readAhead(api, img(1));
+    const held = holdImage(api, img(1), 'full');
+    await held.url;
+    expect(reads).toEqual(['/shots/1.png']);
+  });
+
+  it('one on screen is never let go, whoever shows it', async () => {
+    const { holdUrl, loadImage } = await images();
+    const url = await loadImage(api, img(0), 'full');
+    const release = holdUrl(url);
+    for (let n = 1; n <= 8; n++) await loadImage(api, img(n), 'full');
+    expect(revoked.has(url)).toBe(false);
+    release();
+    release();
+    expect(revoked.has(url)).toBe(true);
+  });
+
+  it('a pasted picture, not sent yet, is its own preview and original, and is never let go', async () => {
+    const m = (await images()) as Images & { keepPreview: (n: number, b: Blob) => void; pendingImage: (n: number, owner: string, file: string, label: string) => object; previewShown: (api: never, image: object) => { url: string } | undefined };
+    m.keepPreview(1, new Blob(['pasted']));
+    const pasted = m.pendingImage(1, 'me', 'a.png', 'image 1');
+    const url = m.previewShown(api, pasted)?.url;
+    expect(url).toBe(await m.loadImage(api, pasted, 'full'));
+    for (let n = 1; n <= 8; n++) await m.loadImage(api, img(n), 'full');
+    expect(revoked.has(url!)).toBe(false);
+  });
+
+  it('keeps the files read up to a cap, the least used going first', async () => {
+    const { PictureBytes } = (await import('../packages/mac/src/chat/picture-bytes.js')) as { PictureBytes: new (max: number) => { add: (k: string, b: Blob) => void; get: (k: string) => Blob | undefined } };
+    const kept = new PictureBytes(10);
+    kept.add('a', new Blob(['1234']));
+    kept.add('b', new Blob(['1234']));
+    kept.get('a');
+    kept.add('c', new Blob(['1234']));
+    kept.add('huge', new Blob(['12345678901']));
+    expect(['a', 'b', 'c', 'huge'].filter((k) => kept.get(k))).toEqual(['a', 'c']);
+  });
+});
+
+describe('what the viewer draws (BLG-1775)', () => {
+  type Shown = { url?: string; failed?: { text: string } };
+  const shownFor = async (v: object): Promise<Shown> => ((await import('../packages/mac/src/chat/viewer-model.js' as string)) as { pictureShown: (v: object) => Shown }).pictureShown({ same: false, ...v });
+  const original = { url: 'blob:full', w: 3000, h: 2000 };
+
+  it('a slow original: the preview first, then the original', async () => {
+    expect((await shownFor({ preview: 'blob:thumb' })).url).toBe('blob:thumb');
+    expect((await shownFor({ preview: 'blob:thumb', decoded: original })).url).toBe('blob:full');
+    expect((await shownFor({ preview: 'blob:thumb', decoded: original, same: true })).url).toBe('blob:thumb');
+  });
+
+  it('an original that can’t be read or drawn: the preview stays, and it says so', async () => {
+    const gone = await shownFor({ preview: 'blob:thumb', error: 'ENOENT' });
+    expect([gone.url, gone.failed?.text]).toEqual(['blob:thumb', 'Image not found']);
+    const broken = await shownFor({ preview: 'blob:thumb', decoded: { ...original, w: 0, h: 0 } });
+    expect([broken.url, broken.failed?.text]).toEqual(['blob:thumb', 'Image unavailable']);
+    expect((await shownFor({ error: 'offline' })).url).toBeUndefined();
   });
 });

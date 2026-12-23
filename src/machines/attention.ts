@@ -5,6 +5,7 @@
  * and the Dock. Browser-safe.
  */
 import { type AskedBy, askedByOf } from '../shared/asked-by.js';
+import { teamOf } from '../factory/sentinel-rule.js';
 
 /** A notice as a screen is asked to show it (the notify capability's argument). */
 export interface RawNotice {
@@ -62,6 +63,30 @@ export class OnceEach {
   }
 }
 
+interface Mirrorable {
+  readonly approvals: readonly { readonly id: string; readonly mirror?: string }[];
+  readonly gateway: { readonly tasks: readonly { readonly id: string; readonly mirrored?: true }[] };
+  readonly inbox: readonly { readonly ref?: string }[];
+}
+
+/**
+ * `state` without the friends' requests it only shows for another computer of yours (BLG-1786), so
+ * one that shows on several counts once; `here`: this computer's own cards, whose originals go too.
+ */
+export function withoutMirrors<S extends Mirrorable>(state: S, here: readonly { readonly mirror?: string }[] = []): S {
+  const shownHere = new Set(here.flatMap((a) => (a.mirror ? [a.mirror] : [])));
+  const out = new Set(state.approvals.filter((a) => a.mirror !== undefined || shownHere.has(a.id)).map((a) => a.id));
+  if (!out.size && !state.gateway.tasks.some((t) => t.mirrored)) return state;
+  const originals = new Set(state.approvals.flatMap((a) => (out.has(a.id) && 'task' in a && typeof a.task === 'string' ? [a.task] : [])));
+  return {
+    ...state,
+    approvals: state.approvals.filter((a) => !out.has(a.id)),
+    // Without its card a request would stand for itself (companion/needs-you.ts), so it goes with it.
+    gateway: { ...state.gateway, tasks: state.gateway.tasks.filter((t) => !t.mirrored && !originals.has(t.id)) },
+    inbox: state.inbox.filter((n) => n.ref === undefined || !out.has(n.ref)),
+  };
+}
+
 /** What the bell, the Dock and the menu bar count. */
 export interface Counts {
   readonly new: number;
@@ -82,6 +107,15 @@ export function sumCounts(here: Counts, computers: readonly Counts[]): Counts {
  */
 interface AskedWork {
   readonly projects: readonly { readonly workspaces: readonly { readonly id: string; readonly askedBy?: AskedBy }[] }[];
+  readonly sentinel?: { readonly items: readonly { readonly id: string; readonly askedBy?: AskedBy }[] };
+}
+
+/** An unlocked sentinel on a factory asks as itself (factory/sentinel-rule.ts): its owner is who hears of it. */
+function ownerOf(state: AskedWork, by: AskedBy | undefined): AskedBy | undefined {
+  const team = teamOf(by?.id);
+  if (!by || !team) return by;
+  const now = askedByOf(state.sentinel?.items.find((s) => s.id === team.sentinel)?.askedBy);
+  return { kind: 'member', id: now?.id ?? team.owner, name: now?.name ?? 'its owner', sentinel: true };
 }
 
 /** Who asked for the work a channel (`ws:<id>`) is, if another device did. */
@@ -90,7 +124,7 @@ export function askedByOfChannel(state: AskedWork, channel: string | undefined):
   const id = channel.slice(3);
   for (const p of state.projects) {
     const ws = p.workspaces.find((w) => w.id === id);
-    if (ws) return askedByOf(ws.askedBy);
+    if (ws) return ownerOf(state, askedByOf(ws.askedBy));
   }
   return undefined;
 }

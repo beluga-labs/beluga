@@ -12,6 +12,7 @@ import { useActions } from '../lib/actions.js';
 import { toast, useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { DOT, FamilyEnd, FamilyMark, FamilyTitle } from './FamilyRow.js';
+import { openThread } from './ThreadWait.js';
 import { type ThreadFamilyParent, type ThreadFamilyRow, THREAD_WORDS, isThreadWorking, threadFamilyView, panelRows, subAgentsView } from './threads-model.js';
 import s from './threads.module.css';
 
@@ -50,7 +51,7 @@ export function ThreadsSection({ id }: { id: string }) {
   const open = (row: ThreadFamilyRow): void => {
     const sub = row.kind === 'agent' ? agents.find((a) => a.agent.id === row.id) : undefined;
     if (sub) openSubAgent(client, actions, sub);
-    else actions.run({ type: 'open_ws', id: row.id });
+    else openThread(actions, row);
   };
   const items: ActionItem[] = [
     // Threads off: nothing here to stop (a sub-agent runs inside its chat's own turn).

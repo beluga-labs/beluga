@@ -5,7 +5,7 @@ import { runInstructions } from '../../run-instructions.js';
 import { runToolSuites } from '../../run-tools.js';
 import { sideCalls } from '../../side-calls.js';
 import { syncProbes } from '../../sync-main.js';
-import { gateTool } from '../../tool-gate.js';
+import { gateTool, turnOverVeto } from '../../tool-gate.js';
 import { ToolHost } from '../../tool-host.js';
 import type { AgentBackend, AgentRunInput, FollowUp, LiveStatus, RoomBridge, Steer } from '../../types.js';
 import type { UsageUpdate } from '../../usage.js';
@@ -95,7 +95,7 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
       const autoEdit = !readOnly && (place?.autoEdit ?? opts.autoEdit);
       const fixup = place?.fixup;
       const syncMain = askOnly ? place?.syncMain : undefined;
-      const policy = { cwd, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), askOnly: Boolean(askOnly), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}) };
+      const policy = { cwd, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), askOnly: Boolean(askOnly), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(place?.plasticTask ? { plasticTask: place.plasticTask.pending ? ('pending' as const) : true } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}), ...(place?.movesFor?.length ? { movesFor: place.movesFor } : {}) };
       const remember = (id: string): void => (place ? place.onSession(id) : void (sessionId = id));
       const shelf = new ViewShelf();
 
@@ -193,6 +193,8 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
           }
           if (update.sessionUpdate === 'config_option_update' || update.sessionUpdate === 'current_mode_update') void holdMode?.().catch(() => undefined);
           events.handle(update);
+          // A tool call came back: the turn may be over now.
+          if (input.turnOver?.() && update.sessionUpdate === 'tool_call_update' && (update.status === 'completed' || update.status === 'failed')) endIfOver();
         });
         rpc.onRequest(async (method, params) => {
           if (method !== 'session/request_permission') throw new Error(`${method} isn’t supported in Beluga`);
@@ -214,6 +216,8 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
           if (tools.belugaToolOf(call.tool, suites, mounted.tools)) return undefined;
           // Its own notes aren't judged; anything else a step touches is (a note moved out of its folder, where it lands).
           const calls = dialect.callsOf(call.tool, call.raw, cwd, suites).filter((c) => !(WRITES.has(c.name) && ownNote(c.input.file_path)));
+          const late = calls.map((c) => turnOverVeto(c.name, c.input, input, policy)).find(Boolean);
+          if (late) return late;
           if ((planning || readOnly) && calls.some((c) => WRITES.has(c.name))) return planning ? 'Planning only looks: nothing changes until you approve the plan.' : 'This conversation only looks: nothing may change here.';
           for (const c of calls) {
             if (PATHED.has(c.name) && !c.input.file_path) return `${spec.label} didn’t say which file, so Beluga turned it down.`;
@@ -238,6 +242,9 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
           }
           else input.onEvent('progress', `Started a new ${spec.label} conversation (the last one couldn’t be opened)`);
         }
+        // A conversation it couldn't open again (or can't open at all) goes on as a handoff: never a silent fresh start.
+        let lost = Boolean(resume && !place?.forkSession && !opened && place?.handoff);
+        if (lost && !link.init.agentCapabilities?.loadSession) input.onEvent('progress', `Started a new ${spec.label} conversation, handed the one so far (${spec.label} can’t open it again)`);
         try {
           if (!opened) {
             opened = await rpc.request<AcpSession>('session/new', { cwd, mcpServers: servers, ...withMeta });
@@ -361,6 +368,15 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
         // Messages that came in while a turn worked (Send now): a turn of their own after it.
         const pending: FollowUp[] = [];
         let interrupting: string | undefined;
+        /** The chat got its worktree (AgentRunInput.turnOver): end the turn as a normal end, with that line. */
+        let over = false;
+        const endIfOver = (): void => {
+          const line = input.turnOver?.();
+          if (!line || over || !active || interrupting !== undefined) return;
+          over = true;
+          interrupting = line;
+          void cancelTurn();
+        };
         const status = (): LiveStatus => {
           const tool = [...events.tools.values()].sort((a, b) => a.since - b.since)[0];
           return { ...(tool ? { tool } : {}), lastEventAt: events.lastEventAt, between: !active, ...(events.thinking ? { thinking: true } : {}), alive: link.proc.alive() };
@@ -423,7 +439,11 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
           // A new conversation on an agent without a system prompt of its own to add to: Beluga's instructions come first, once.
           const text = fresh && !meta && !asked.startsWith('/') ? withInstructions(told, asked) : asked;
           fresh = false;
-          return said(await answered(sink, answerOf(await runTurn(sink, promptBlocks(text, prompt, Boolean(link.init.agentCapabilities?.promptCapabilities?.image))), sink)));
+          // The handoff goes once, with the first message.
+          const note = lost && !text.startsWith('/') ? place!.handoff!() : '';
+          const handed = note ? `${note}\n\n${text}` : text;
+          if (!text.startsWith('/')) lost = false;
+          return said(await answered(sink, answerOf(await runTurn(sink, promptBlocks(handed, prompt, Boolean(link.init.agentCapabilities?.promptCapabilities?.image))), sink)));
         };
         /**
          * A turn that ended on the agent's own question tool: Beluga asks you (the card, and the phone),

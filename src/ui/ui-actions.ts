@@ -1,3 +1,4 @@
+import { putAwayIdOf } from '../core/threads/whole-chat.js';
 import type { MutableRefObject } from 'react';
 import type { BelugaClient } from '../ipc/client.js';
 import { globalShellId, globalShellNumber, isGlobalShell, runId, setupId } from '../shared/terminal-keys.js';
@@ -5,7 +6,7 @@ import { runCollabUiAction } from './collab-actions.js';
 import type { UiState } from './keymap.js';
 import type { MenuContext } from './menu-actions.js';
 import type { MenuKind } from './menus.js';
-import { type UiAction, findWorkspace, toggleProject } from './workspace-models.js';
+import { type UiAction, conversationIdOf, findWorkspace, toggleProject } from './workspace-models.js';
 
 /** What clicking things (and pressing Enter on them) needs from the app. */
 export interface UiActionContext {
@@ -24,14 +25,17 @@ export interface UiActionContext {
 
 /** Do what a clicked button, row or card means. */
 export function runUiActionWith(c: UiActionContext, action: UiAction): void {
-  const { client, patchUi, uiRef, toggle, typeInto, runMenu } = c;
+  const { client, patchUi, uiRef, toggle, typeInto } = c;
   const { api, store } = client;
   if (runCollabUiAction(c.menuCtx(), action)) return;
   switch (action.type) {
     case 'open_ws': {
       // Shown at once, not after the daemon's answer (behind whatever else it's sending while Claudes stream).
-      const req = findWorkspace(store.getDomain().projects, action.id) ? store.openAhead(action.id, action.tab ?? 'chat') : undefined;
-      void api.workspaces.open(action.id, action.tab ?? 'chat', req ? { req } : undefined);
+      const { projects } = store.getDomain();
+      // A worktree's files and review are its own; its conversation is its chat's.
+      const id = (action.tab ?? 'chat') === 'chat' ? conversationIdOf(projects, action.id) : action.id;
+      const req = findWorkspace(projects, id) ? store.openAhead(id, action.tab ?? 'chat') : undefined;
+      void api.workspaces.open(id, action.tab ?? 'chat', req ? { req } : undefined);
       // Opening a view puts you inside it: the file list, the diff, the terminal, or the chat.
       patchUi(action.tab === 'review' ? { focus: 'main', entered: true } : action.tab === 'files' ? { focus: 'files', entered: true } : action.tab === 'terminal' ? { focus: 'terminal', terminalScroll: 0 } : { focus: 'chat', entered: false });
       return;
@@ -48,14 +52,6 @@ export function runUiActionWith(c: UiActionContext, action: UiAction): void {
     case 'model_menu':
       patchUi({ menu: { menu: { kind: 'model', ...(action.channel === 'room' ? {} : { channel: action.channel }) }, selected: 0 } });
       return;
-    case 'templates_menu':
-      patchUi({ menu: { menu: { kind: 'templates', manage: true }, selected: 0 } });
-      return;
-    case 'template': {
-      const t = store.getState().templates.find((x) => x.id === action.id);
-      if (t) runMenu({ kind: 'templates' }, store.getState().templates.indexOf(t));
-      return;
-    }
     case 'trust':
       void api.people.setTrust(action.peerId, action.level);
       return;
@@ -163,14 +159,21 @@ export function runUiActionWith(c: UiActionContext, action: UiAction): void {
           void w.open(ws.id);
           typeInto(`/fork ${ws.name}-2`);
           return;
+        case 'move_project':
+          void w.open(ws.id);
+          typeInto('/move-to-project');
+          return;
         case 'finder':
           void w.openInFinder(ws.id);
           return;
         case 'archive':
-        case 'delete':
-          void w.prepareRemoval(ws.id);
-          patchUi({ menu: { menu: { kind: 'confirm', action: action.action, id: ws.id }, selected: 0 } });
+        case 'delete': {
+          // A chat's only worktree goes as the whole chat, so nothing is left to put away after it.
+          const id = putAwayIdOf(store.getState().projects, ws.id);
+          void w.prepareRemoval(id);
+          patchUi({ menu: { menu: { kind: 'confirm', action: action.action, id }, selected: 0 } });
           return;
+        }
         case 'restore':
           void w.restore(ws.id);
           return;

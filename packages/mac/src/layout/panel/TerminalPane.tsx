@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { githubId, runId, setupId, shellId, terminalLabel } from '@beluga/shared/terminal-keys.js';
-import { findWorkspace } from '@beluga/ui/workspace-models.js';
+import { findWorkspace, workFolderOf } from '@beluga/ui/workspace-models.js';
 import { ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
 import { Button, Dot, Empty, IconButton } from '../../components/ui.js';
 import { useActions } from '../../lib/actions.js';
@@ -14,9 +14,11 @@ import { askStart, forgetStart, takeStartNext, useStartAsks } from '../../lib/te
 import { claimShell, extraShells, pruneShells, releaseShell, useShellOwners } from '../../lib/ws-shells.js';
 import { EnvStale, NoShells, StartShell, closeShell, useEnvStale, useHeldStart } from '../../views/TerminalView.js';
 import { TerminalTab } from '../../views/TerminalTab.js';
+import { TerminalComputer, TerminalOffline } from '../../machines/TerminalComputer.js';
 import { Xterm, type XtermProps } from '../../views/Xterm.js';
 import t from '../../views/terminal.module.css';
 import s from './panel.module.css';
+import { useOwnerWhy } from '../../factory/item/use-factory-item.js';
 
 /** How recently ⌘J must have asked for the keyboard for a terminal that just appeared to take it. */
 const FOCUS_WINDOW_MS = 800;
@@ -56,9 +58,9 @@ function useWorkspaceTerminals(wsId: string): Tabbed {
     tabs: keys.map((k) => ({ key: k, label: terminalLabel(k, names), running: k in terminals && !(k in exits), ...(k in exits ? { exit: exits[k] } : {}), closable: isExtra(k) || (k === shellId(wsId) && k in terminals), renamable: k === shellId(wsId) || isExtra(k) })),
     start: (size) => {
       if (key === shellId(wsId)) void api.terminals.shell(wsId, size);
-      else if (isExtra(key) && ws) void api.terminals.global(key, ws.path, size);
+      else if (isExtra(key) && ws) void api.terminals.global(key, workFolderOf(projects, ws), size);
     },
-    ...(key === shellId(wsId) ? { restart: () => void api.terminals.shell(wsId) } : isExtra(key) && ws ? { restart: () => void api.terminals.global(key, ws.path) } : {}),
+    ...(key === shellId(wsId) ? { restart: () => void api.terminals.shell(wsId) } : isExtra(key) && ws ? { restart: () => void api.terminals.global(key, workFolderOf(projects, ws)) } : {}),
     pick: (k) => ui.patch({ termKey: k }),
     add: () => {
       // You asked for it: no Start Shell button first.
@@ -148,6 +150,8 @@ export function TerminalPane({ where, onClose }: { where: 'drawer' | 'panel'; on
   const view = useApp((st) => st.view);
   const exits = useApp((st) => st.termExits);
   const prefs = usePrefs();
+  // On a factory, only its owner, whom they let in, or an admin types here (BLG-1572).
+  const typeRule = useOwnerWhy('type');
   const wsId = view.kind === 'workspace' ? view.id : undefined;
   // On a project's home the terminal is its main folder's, so it starts in the project you're looking at.
   const mainId = useApp((st) => (view.kind === 'project' ? st.projects.find((p) => p.id === view.id)?.workspaces.find((w) => w.kind === 'main')?.id : undefined));
@@ -202,6 +206,7 @@ export function TerminalPane({ where, onClose }: { where: 'drawer' | 'panel'; on
           ))}
           <IconButton size="small" icon="plus" label="New shell" className={s.termAdd} onClick={tabbed.add} />
         </div>
+        <TerminalComputer />
         {wsId ? <WorkspaceScripts wsId={wsId} /> : null}
         {elsewhere ? null : <FullSize wsId={wsId} />}
         <ActionsDropdown items={items}>
@@ -224,8 +229,9 @@ export function TerminalPane({ where, onClose }: { where: 'drawer' | 'panel'; on
           <StartShell termKey={key} />
         ) : key ? (
           <>
-            <Xterm key={`${key}:${key in exits ? 'x' : 'live'}${stale ? ':old' : ''}`} termKey={key} start={tabbed.start} focus={false} {...(key in exits ? {} : { extend: TAKES_RUNS })} />
+            <Xterm key={`${key}:${key in exits ? 'x' : 'live'}${stale ? ':old' : ''}`} termKey={key} start={tabbed.start} focus={false} {...(key in exits ? {} : { extend: TAKES_RUNS })} {...(typeRule.why ? { readOnly: typeRule.why } : {})} />
             <EnvStale termKey={key} />
+            <TerminalOffline />
             {key in exits && tabbed.restart ? (
               <div className={t.restart}>
                 <Button size="small" onClick={tabbed.restart}>

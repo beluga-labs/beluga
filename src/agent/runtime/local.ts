@@ -3,11 +3,12 @@ import { CLAUDE_CAPABILITIES, claudeRuntime } from './claude/index.js';
 import { createClaudeBackend } from './claude/runner.js';
 import { askBtw } from './claude/btw.js';
 import { endpointClaudeHome, prepareEndpointHome, type EndpointHome } from './endpoint-home.js';
-import { type EndpointFormat, tokensPerSecond } from '../../shared/local-endpoints.js';
-import { type BridgeRoute, openaiBridge } from './openai-bridge.js';
+import { type EndpointFormat, type EndpointTools, tokensPerSecond } from '../../shared/local-endpoints.js';
+import { type BridgeRoute, type BridgeTarget, openaiBridge } from './openai-bridge.js';
 import type { AgentRuntime } from './types.js';
 import type { BtwRequest } from '../btw.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
+import { leanRun, stableStart } from '../lean-run.js';
 
 const GONE = `That local model isn't set up on ${THIS_COMPUTER} any more. Pick another in Settings › Local models.`;
 
@@ -19,13 +20,26 @@ export interface LocalTarget {
   readonly model: string;
   /** Unset: 'anthropic'. 'openai' runs through the translator (openai-bridge.ts). */
   readonly format?: EndpointFormat;
+  /** Unset: 'lean', the tools that make sense on a local model (agent/lean-run.ts). 'full': all of them. */
+  readonly tools?: EndpointTools;
+  /** The model's context window and longest output, in tokens, where its server says them (a Lucebox: shared/lucebox.ts). */
+  readonly context?: number;
+  readonly output?: number;
+  /** It speaks Anthropic's format, and its key stays in the daemon: requests go through the bridge as they are (BLG-1731). */
+  readonly pass?: true;
+  /** What the run is told when the endpoint refuses a request (openai-bridge.ts). */
+  readonly refused?: BridgeTarget['refused'];
 }
 
 /** Where Claude Code's requests actually go: the endpoint itself, or the translator in front of an OpenAI-format one. */
 export type Wire = Pick<BridgeRoute, 'baseUrl'> & { readonly key?: string };
 
-/** The wire for a target: an OpenAI-format endpoint gets a route on the translator, its key kept there. */
+/** The wire for a target: an OpenAI-format endpoint, or one whose key stays here, gets a route on the bridge, its key kept there. */
 export async function wireFor(t: LocalTarget, route: (t: LocalTarget) => Promise<BridgeRoute> = (x) => openaiBridge().route(x)): Promise<Wire> {
+  if (t.pass) {
+    const r = await route(t);
+    return { baseUrl: `${r.baseUrl}/a`, key: r.token };
+  }
   if (t.format !== 'openai') return { baseUrl: t.baseUrl, ...(t.key ? { key: t.key } : {}) };
   const r = await route(t);
   return { baseUrl: r.baseUrl, key: r.token };
@@ -56,6 +70,10 @@ export function endpointEnv(t: LocalTarget, configDir: string = endpointClaudeHo
     ANTHROPIC_DEFAULT_HAIKU_MODEL: m,
     ANTHROPIC_SMALL_FAST_MODEL: m,
     CLAUDE_CODE_SUBAGENT_MODEL: m,
+    // Claude Code doesn't know these models' limits: it would take 1M tokens of context and compact too
+    // late, and ask for 32000 of output. Claude Code's docs: env-vars, model-config ("a gateway or custom model ID").
+    ...(t.context ? { CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(t.context) } : {}),
+    ...(t.output ? { CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(t.output) } : {}),
     // No `tool_reference`/`tool_definition` blocks: only Anthropic's API takes them. DeepSeek answered
     // 422 "unknown variant `tool_definition`". They come from inline tools: on Claude, MCP tools that
     // arrive mid-run go as a system message of `tool_addition` blocks, kept in the conversation, so a
@@ -65,6 +83,11 @@ export function endpointEnv(t: LocalTarget, configDir: string = endpointClaudeHo
     // env may set it. On an endpoint, both are off: every tool goes up front, in `tools`.
     ENABLE_TOOL_SEARCH: 'false',
     CLAUDE_CODE_INLINE_TOOLS: 'false',
+    // No attribution block at the start of the system prompt (BLG-1628): its fingerprint comes from the
+    // conversation's first message, so it changed the prompt's first bytes from one conversation to the
+    // next, and an endpoint's prefix cache never matched (on a factory: every message re-read ~63K
+    // tokens, ~33 s). Only Anthropic's API reads the block. Claude Code's docs: env-vars, CLAUDE_CODE_ATTRIBUTION_HEADER.
+    CLAUDE_CODE_ATTRIBUTION_HEADER: '0',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_TELEMETRY: '1',
     DISABLE_ERROR_REPORTING: '1',
@@ -92,15 +115,16 @@ export function localRuntime(resolve: (value: string | undefined) => LocalTarget
       // The model is told its own name, not Claude's (run-instructions.ts).
       const claude = createClaudeBackend({ ...opts, ...claudePath, bridge, model: undefined, agentOf: (input) => ({ runtime: 'local', label: input.model ?? 'Local model' }) });
       return Object.assign(Object.create(claude) as AgentBackend, {
-        run: async (input: AgentRunInput) => {
+        run: async (asked: AgentRunInput) => {
+          const input = stableStart(asked);
           const value = input.model ?? input.place?.agent?.model;
-          const target = resolve(value);
+          const target = input.localTarget ?? resolve(value);
           if (!target) throw new Error(GONE);
           return claude.run(onEndpoint(input, target, (v) => resolve(v), usageMeter(), prepareEndpointHome(), await wireFor(target)));
         },
         // Its terminal (BLG-534): Claude Code on the endpoint, as its runs are.
         terminal: async (input: AgentRunInput, sink: TerminalSink) => {
-          const target = resolve(input.model ?? input.place?.agent?.model);
+          const target = input.localTarget ?? resolve(input.model ?? input.place?.agent?.model);
           if (!target) throw new Error(GONE);
           return claude.terminal!(onEndpoint(input, target, (v) => resolve(v), usageMeter(), prepareEndpointHome(), await wireFor(target)), sink);
         },
@@ -160,7 +184,8 @@ export function onEndpoint(input: AgentRunInput, target: LocalTarget, resolve: (
     const { model: _m, ...rest } = withEvents;
     return next && next.baseUrl === target.baseUrl ? { ...rest, model: next.model } : rest;
   };
-  const { effort: _e, ...rest } = input;
+  // Lean unless the endpoint is set to Full tools (lean-run.ts).
+  const { effort: _e, ...rest } = target.tools === 'full' ? input : leanRun(input);
   return {
     ...rest,
     model: target.model,

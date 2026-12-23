@@ -170,7 +170,13 @@ describe('worktree variables (BLG-924)', () => {
     expect(readFileSync(path.join(wt, '.env.example'), 'utf8')).toBe('NEW_URL=https://x.example.com/…\n');
   });
 
-  it('a first look with no .env.example and no .env writes nothing', () => {
+  it('a Plastic task with no .env.example gets none made, at its start or when its .env arrives later: its check-in would add it (B2-81, B2-82)', () => {
+    const plastic = store.getState().projects.map((p) => ({ ...p, plastic: { native: true as const } }));
+    store.dispatch({ type: 'projects', projects: plastic as never });
+    writeFileSync(path.join(wt, '.env'), 'LAB_SERVER=https://example.com\n');
+    expect(env.syncWorktreeExample('w1')).toBeUndefined();
+    expect(() => readFileSync(path.join(wt, '.env.example'), 'utf8')).toThrow();
+    writeFileSync(path.join(wt, '.env'), 'LAB_SERVER=https://example.com\nPORT=3000\n');
     expect(env.syncWorktreeExample('w1')).toBeUndefined();
     expect(() => readFileSync(path.join(wt, '.env.example'), 'utf8')).toThrow();
   });
@@ -186,12 +192,5 @@ describe('worktree variables (BLG-924)', () => {
     expect(text).toBe('# needed\nPORT=\nRESEND_KEY=\nSTRIPE_KEY=sk_live_…\nOWN_TOKEN=your-own-token\n');
     expect(text).not.toContain('secret-value');
     expect(env.addToExample('p1')).toEqual([]);
-  });
-
-  it('makes a .env.example when the project has none', () => {
-    writeFileSync(path.join(root, '.env'), 'NODE_ENV=development\n');
-    expect(env.get('p1').example).toEqual({ keys: [], missing: [], unlisted: ['NODE_ENV'] });
-    expect(env.addToExample('p1')).toEqual(['NODE_ENV']);
-    expect(readFileSync(path.join(root, '.env.example'), 'utf8')).toBe('NODE_ENV=development\n');
   });
 });

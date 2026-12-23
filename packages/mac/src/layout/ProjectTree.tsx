@@ -1,9 +1,10 @@
 import { baseName } from '@beluga/shared/os-path.js';
+import { extraWhy } from '@beluga/shared/copy-choice.js';
 import { Fragment, memo, useEffect, useMemo, useRef } from 'react';
-import type { Project } from '@beluga/workspaces/types.js';
-import { worktreeOrigin } from '@beluga/workspaces/origin.js';
+import type { Project, Workspace } from '@beluga/workspaces/types.js';
+import { isRunCopy, worktreeOrigin } from '@beluga/workspaces/origin.js';
 import { isPlanOwned, planConversations, planOfPlace, planShelf } from '@beluga/core/plans/owner.js';
-import type { UiAction } from '@beluga/ui/workspace-models.js';
+import { type UiAction, findWorkspace } from '@beluga/ui/workspace-models.js';
 import { setOverviewView } from '../views/overview/use-overview-prefs.js';
 import { Icon } from '../components/Icon.js';
 import { ActionsContext, ActionsDropdown, SpecContext, SpecDropdown, type ActionItem } from '../components/SpecMenu.js';
@@ -15,20 +16,21 @@ import { useActions } from '../lib/actions.js';
 import { inApp, webServed } from '../lib/boot.js';
 import { newEmptyGroup, useGroupEdit } from '../lib/group-edit.js';
 import { foldsToSave, saveGroupFolds, settleGroupFolds } from '../lib/group-folds.js';
-import { useApi, useApp, useBeluga, useMachine, useUi } from '../lib/beluga.js';
-import { isAsked } from '@beluga/shared/asked-by.js';
+import { useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { sameDeep } from '../lib/stable.js';
 import { openProjectHome } from '../lib/project-home.js';
 import { openSheet } from '../lib/sheets.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { pickImage, reloadProjectIcon } from '../lib/projects.js';
 import { projectColorItem, useProjectColor } from './row-color-view.js';
-import { showUndo } from '../lib/undo-toast.js';
+import { showUndo } from '../lib/undo.js';
 import { useArrangeDrag } from './arrange-drag.js';
 import { GroupHeader, NewGroupRow, groupItems, isGroupOption, moveItems, moveKey } from './ProjectGroups.js';
 import { type Entry, type Place, type Target, keyOfEntry, stepOf, useArrange, useLayout } from './project-layout.js';
 import { OutsideWorktrees } from './OtherWorktrees.js';
 import { ProjectAgents, WorkspaceWithAgents, useAgentOrigins, useCcSessions } from './SubAgents.js';
+import { guestsOf, hasOwnRow, nestingOf } from './nesting.js';
+import { ListedIn } from './ProjectMarks.js';
 import { hasRowsInside } from './project-rows.js';
 import { rowHolders } from '@beluga/core/threads/holder.js';
 import { type Tally, groupTally, groupWorking, projectPlans, projectTally, projectWorking, tallyTip } from './attention-model.js';
@@ -36,7 +38,8 @@ import { TallyMark } from './signal-marks.js';
 import { Row } from './sidebar-parts.js';
 import { WorkspaceRow } from './workspace-row.js';
 import { RemoteProjects, RemoteWorkRows } from '../machines/RemoteRows.js';
-import { useRemoteSources } from '../machines/use-remote.js';
+import { StartingRows } from '../machines/StartingRows.js';
+import { useSidebarWork } from '../factory/sidebar/use-sidebar-work.js';
 import { remoteWorkIn } from '../machines/remote-work.js';
 import { PlanRow } from './plan-row.js';
 import { useFilterView } from './ChatFilter.js';
@@ -45,6 +48,7 @@ import { useGitHubMenuItems } from '../views/project/GitHubRow.js';
 import { TeamBadge, useTeamMenuItems } from '../team/Team.js';
 import side from './Sidebar.module.css';
 import s from './project-groups.module.css';
+import sb from './Sidebar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { useProjectsState } from '../lib/projects-state.js';
 import { ProjectsSkeleton } from './ProjectsSkeleton.js';
@@ -63,15 +67,18 @@ const ownWay = (id: string): boolean => isGroupOption(id) || id === 'p-hide';
 /** A folder hovered while you drag a project into it opens after a moment (spring-loaded, as in Finder). */
 const SPRING_MS = 700;
 
+/** A project's rows with its guests among its own chats, newest first (as src/workspaces/manager.ts orders them: worktrees, then chats). */
+function withGuests(own: readonly Workspace[], guests: readonly Workspace[]): readonly Workspace[] {
+  if (!guests.length) return own;
+  const chats = [...own.filter((w) => w.kind === 'chat'), ...guests].sort((a, b) => b.createdAt - a.createdAt);
+  return [...own.filter((w) => w.kind !== 'chat'), ...chats];
+}
+
 /** Hide a project, with Undo (it comes back where it was). */
 function useHide(): (p: Project) => void {
   const api = useApi();
-  const { client } = useBeluga();
   return (p) => {
     void api.workspaces.hideProject(p.id).then(() => {
-      // The core's note says how to bring it back from the terminal; here Undo does.
-      const note = client.store.getState().toast;
-      if (note?.text.startsWith('Project hidden')) client.store.dispatch({ type: 'toast_clear', id: note.id });
       showUndo(`Hidden ${p.name}`, () => void api.workspaces.showProject(p.root));
     });
   };
@@ -121,6 +128,7 @@ function useProjectFold(projectId: string): { folded: boolean; toggle: (all: boo
   const projects = useApp((st) => st.projects);
   const view = useApp((st) => st.view);
   const planHere = useApp(({ view: v, plans }) => v.kind === 'plan' && plans.plans.some((x) => x.id === v.id && planShelf(x) === projectId));
+  const guestHere = useApp((st) => st.view.kind === 'workspace' && nestingOf(st).alsoIn.get(st.view.id) === projectId);
   const project = projects.find((x) => x.id === projectId);
   const setOpen = (on: boolean, ids = [projectId]): void => {
     const rest = getPrefs().openProjects.filter((k) => !ids.includes(k));
@@ -141,7 +149,7 @@ function useProjectFold(projectId: string): { folded: boolean; toggle: (all: boo
     if (at === `project:${projectId}`) return;
     ui.patch({ peek: undefined });
     // You opened one of its worktrees, chats or plans: it stays open. Anywhere else: it folds again.
-    const inside = (at.startsWith('ws:') && project?.workspaces.some((w) => `ws:${w.id}` === at)) || planHere;
+    const inside = (at.startsWith('ws:') && project?.workspaces.some((w) => `ws:${w.id}` === at)) || planHere || guestHere;
     if (inside) setOpen(true);
   }, [at, peeked]);
   return { folded, toggle, peek };
@@ -174,8 +182,15 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   }, [tallyKey]);
   const fold = useProjectFold(p.id);
   // A chat's threads (and the worktrees in its folder) have no row: in one, you're at the chat's.
+  const api = useApi();
   const holders = useApp(rowHolders);
   const here = view.kind === 'workspace' ? (holders.get(view.id) ?? view.id) : undefined;
+  const nesting = useApp(nestingOf);
+  // The project whose list has the row you're at: its own, or that of the chat it sits under.
+  const hereWs = useApp((st) => (here ? findWorkspace(st.projects, here) : undefined));
+  const hereIn = hereWs && (nesting.alsoIn.get(hereWs.id) === p.id ? p.id : hasOwnRow(nesting, hereWs.id) ? hereWs.projectId : nesting.home.get(hereWs.id));
+  // In a chat with worktrees here: its project counts as where you are.
+  const worksHere = useApp((st) => (here ? p.workspaces.some((w) => w.chat === here && !w.archived) : false));
   const onHome = view.kind === 'project' && view.id === p.id;
   const hide = useHide();
   const iconItems = useIconItems(p);
@@ -183,28 +198,30 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   const color = useProjectColor(p.root ? p.id : undefined);
   const colorItems: ActionItem[] = p.root ? [projectColorItem(p.id, color)] : [];
   const insideTip = tallyTip(inside);
-  // Work another device asked for is under For Your Other Devices on this computer (BLG-1342).
-  const machine = useMachine();
-  const live = p.workspaces.filter((w) => !w.archived && !holders.has(w.id) && (machine !== undefined || !isAsked(w)));
+  // Work another device asked for stays in its project here, its row marked with a laptop (BLG-1342).
+  // A chat's own worktrees have no row (nesting.ts): the chat's stands for them. One whose chat is gone or archived keeps its own here.
+  const filter = useFilterView();
+  // A chat of no project that works only here is listed here too; its row in Chats or its category stays.
+  const guests = useApp((st) => guestsOf(st, p.id), sameDeep);
+  const live = withGuests(p.workspaces, guests).filter((w) => !w.archived && !holders.has(w.id) && hasOwnRow(nesting, w.id, filter.shows));
   // Not the main checkout (work happens in worktrees); questions asked in its folder stay, as chats.
   // A plan is one row: its conversation and its tasks' worktrees stay off the tree (they're reached
   // from the plan). A finished plan's conversation shows only while you're in it.
-  const filter = useFilterView();
   const plans = projectPlans(state, p).filter((x) => filter.shows(`plan:${x.id}`));
   const planHomes = new Set(plansState.plans.map((x) => x.home));
   // A plan you asked to show its tasks' chats: they sit under its row (its home is the plan's page).
   const showTasks = usePrefs().planTaskChats;
   const taskChats = (planId: string) => (showTasks.includes(planId) ? live.filter((w) => !planHomes.has(`ws:${w.id}`) && planConversations(state, planId).includes(w.id)) : []);
-  const mine = live.filter((w) => w.kind !== 'main' && worktreeOrigin(w) === 'beluga' && !isPlanOwned(state, w.id) && (!planHomes.has(`ws:${w.id}`) || w.id === here) && notLater(putOff, w) && filter.shows(`ws:${w.id}`));
+  const mine = live.filter((w) => w.kind !== 'main' && !isRunCopy(w) && worktreeOrigin(w) === 'beluga' && !isPlanOwned(state, w.id) && (!planHomes.has(`ws:${w.id}`) || w.id === here) && notLater(putOff, w) && filter.shows(`ws:${w.id}`));
   // Put off till later (Remind Me Later): folded at the bottom, back in place once it reminds you.
   const later = laterOf(putOff, live.filter((w) => w.kind !== 'main' && !isPlanOwned(state, w.id) && !planHomes.has(`ws:${w.id}`) && filter.shows(`ws:${w.id}`)));
   const inPlan = planOfPlace(plansState, board, view);
   // You're in this project: on its home page, in one of its worktrees or chats, or in one of its plans.
-  const current = onHome || (here !== undefined && p.workspaces.some((w) => w.id === here)) || plans.some((x) => x.id === inPlan);
+  const current = onHome || worksHere || hereIn === p.id || plans.some((x) => x.id === inPlan);
   const main = live.find((w) => w.kind === 'main');
   const archived = p.workspaces.filter((w) => w.archived);
   const item: Target = { project: p.id };
-  const githubItems = useGitHubMenuItems(p.id, Boolean(p.root));
+  const githubItems = useGitHubMenuItems(p.id, Boolean(p.root), extraWhy(p, 'github'));
   // Friends on the same GitHub repository you teamed up with (core/team).
   const teamItems = useTeamMenuItems(p.id);
   // Archived work stays out of the sidebar: the Overview's Archived list has it.
@@ -214,7 +231,6 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   // Share with friends over the network (nobody hosts): it shows in their Projects with your avatar.
   const shareItem: ActionItem[] = p.root ? [{ label: 'Share with…', icon: 'people', separate: true, onSelect: () => openSheet({ kind: 'share_project', projectId: p.id }) }] : [];
   // A conversation had with Claude Code outside Beluga, continued in a new worktree (BLG-321).
-  const importItem: ActionItem[] = p.root ? [{ label: 'Import from Claude Code…', icon: 'claude', onSelect: () => openSheet({ kind: 'import_conversation', projectId: p.id }) }] : [];
   // Its variables and its main folder's .env, without going through Settings (BLG-369).
   // Its settings sheet straight on Environment (Project Settings… above opens it on General, BLG-926).
   const envItem: ActionItem[] = p.root
@@ -222,15 +238,16 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
         { label: 'Environment…', icon: 'lock', onSelect: () => openSheet({ kind: 'project_env', projectId: p.id }) },
       ]
     : [];
-  const extra: ActionItem[] = [...shareItem, ...teamItems, ...importItem, ...envItem, ...showArchivedItem, ...cleanUpItem, ...moveItems(entries, item, arrange), ...groupItems(p, entries, arrange), earningsMenuItem(p, earning), ...githubItems, ...iconItems, ...colorItems, { label: 'Hide Project', danger: true, separate: true, onSelect: () => hide(p) }, { label: 'Delete Project…', danger: true, onSelect: () => openSheet({ kind: 'delete_project', projectId: p.id }) }];
+  const extra: ActionItem[] = [...shareItem, ...teamItems, ...envItem, ...showArchivedItem, ...cleanUpItem, ...moveItems(entries, item, arrange), ...groupItems(p, entries, arrange), earningsMenuItem(p, earning), ...githubItems, ...iconItems, ...colorItems, ...(p.scratch ? [{ label: 'Keep This Project', separate: true, onSelect: () => keepScratch(api, p.id) }] : []), { label: 'Hide Project', danger: true, separate: true, onSelect: () => hide(p) }, { label: 'Delete Project…', danger: true, onSelect: () => openSheet({ kind: 'delete_project', projectId: p.id }) }];
   const kids = depth + 2;
   // Nothing to unfold: no arrow (its place kept, so the icons stay in line).
   const sessions = useCcSessions();
   const origins = useAgentOrigins();
-  const remote = useRemoteSources();
-  const elsewhere = useMemo(() => remoteWorkIn(p.name, remote).length > 0, [p.name, remote]);
+  const remote = useSidebarWork().sources;
+  const elsewhere = useMemo(() => remoteWorkIn(p, remote).length > 0, [p, remote]);
   const foldable = useApp((st) => plans.length > 0 || elsewhere || hasRowsInside(st, p, sessions, origins));
   return (
+    <ListedIn.Provider value={p.id}>
     <div data-chats-folded={fold.folded || undefined}>
       <SpecContext menu={{ kind: 'project', id: p.id }} extra={extra} hide={ownWay}>
         <Row
@@ -260,8 +277,18 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
               <ProjectIcon id={p.id} name={p.name} size={16} color={color} />
             </span>
           }
-          label={p.name}
-          detail={insideTip ? `${p.name}: ${insideTip}` : p.root}
+          label={
+            p.scratch ? (
+              <>
+                {p.name}
+                {/* An agent made it for work that fit no project: Keep This Project (⋯) makes it one like any other. */}
+                <span className={sb.projectChip}>Scratch</span>
+              </>
+            ) : (
+              p.name
+            )
+          }
+          detail={insideTip ? `${p.name}: ${insideTip}` : p.scratch ? `${p.root}\nA scratch project an agent made. Keep it (⋯ › Keep This Project), or delete it.` : p.root}
           onClick={() => {
             openProjectHome(actions.run, client.store.getState(), p.id);
             fold.peek();
@@ -284,7 +311,6 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
               <TeamBadge projectId={p.id} />
               <EarningsPill root={p.root} projectId={p.id} celebrate />
               <span className={side.hoverTools}>
-                <IconButton size="small" icon="branch" label={`New worktree in ${p.name}`} onClick={(e) => (e.stopPropagation(), actions.run({ type: 'new_worktree', projectId: p.id }))} />
                 <IconButton size="small" icon="plus" label={`New chat in ${p.name}`} onClick={(e) => (e.stopPropagation(), actions.run({ type: 'new_chat', projectId: p.id }))} />
                 <SpecDropdown menu={{ kind: 'project', id: p.id }} align="end" extra={extra} hide={ownWay}>
                   <IconButton size="small" icon="more" label={`More for ${p.name}`} onClick={(e) => e.stopPropagation()} />
@@ -305,8 +331,10 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
         // Folded: only the item you're in stays (its plan, when it's part of one), until you go elsewhere.
         <>
           {plans.filter((x) => x.id === inPlan).map((x) => <PlanRow key={x.id} plan={x} indent={kids} />)}
-          {live.filter((w) => w.id === here && w.kind !== 'main' && !isPlanOwned(state, w.id)).map((w) => <WorkspaceRow key={w.id} ws={w} indent={kids} />)}
-          <RemoteWorkRows name={p.name} indent={kids} onlyHere />
+          {hereWs && hereIn === p.id && !hereWs.archived && hereWs.kind !== 'main' && !isPlanOwned(state, hereWs.id) ? <WorkspaceRow ws={hereWs} indent={kids} /> : null}
+          <RemoteWorkRows project={p} indent={kids} onlyHere />
+          {/* Work starting on one of your computers stays in sight, folded or not (BLG-1435). */}
+          <StartingRows project={p.name} indent={kids} />
         </>
       ) : (
         <>
@@ -324,13 +352,16 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
           {/* Worktrees made outside Beluga: after Beluga's own, most recent first, each with where it is. */}
           <OutsideWorktrees p={p} indent={kids} />
           {/* The same project's worktrees and chats on your computers, each with its computer (BLG-785). */}
-          <RemoteWorkRows name={p.name} indent={kids} />
+          <RemoteWorkRows project={p} indent={kids} />
+          {/* Work being made on one of your computers, until it's there (BLG-1435). */}
+          <StartingRows project={p.name} indent={kids} />
           {/* Sub-agents the main folder's conversations started (Claude's helpers, none of your worktrees or chats): behind one row. */}
           {main ? <ProjectAgents p={p} ws={main} indent={kids} /> : null}
           <LaterRows list={later} indent={kids} foldKey={`later:${p.id}`} />
         </>
       )}
     </div>
+    </ListedIn.Provider>
   );
 });
 
@@ -435,8 +466,9 @@ function useGroupFolds(): void {
 
 export function Projects() {
   const actions = useActions();
-  const names = useApp((st) => st.projects.map((p) => p.name).join('\n'));
-  const localNames = useMemo(() => new Set(names.split('\n')), [names]);
+  // This Mac's projects as your computers' work is matched to them: by origin, else by name (BLG-1434).
+  const keys = useApp((st) => JSON.stringify(st.projects.map((p) => [p.name, p.origin ?? ''])));
+  const locals = useMemo(() => (JSON.parse(keys) as Array<[string, string]>).map(([name, origin]) => ({ name, ...(origin ? { origin } : {}) })), [keys]);
   const { ui } = useBeluga();
   const { entries } = useLayout();
   const arrange = useArrange();
@@ -523,8 +555,26 @@ export function Projects() {
         </div>
       </ActionsContext>
       {/* Your computers' projects this Mac doesn't have (BLG-785). */}
-      <RemoteProjects local={localNames} />
+      <RemoteProjects local={locals} />
       <HiddenProjects />
     </>
   );
+}
+
+/**
+ * Keep a scratch project in one click: it moves to your projects folder and stays. A private GitHub
+ * repository is outward-facing, so it is offered, never done unasked.
+ */
+function keepScratch(api: ReturnType<typeof useApi>, id: string): void {
+  void api.projects.keep(id).then((kept) => {
+    if (!kept?.offerGitHub) return;
+    openSheet({
+      kind: 'confirm',
+      title: 'Put it on GitHub?',
+      message: 'Beluga makes a private GitHub repository for it and pushes its main branch. Only you can see it.',
+      confirm: 'Make It Private on GitHub',
+      cancel: 'Not Now',
+      run: () => void api.projects.publishPrivate(kept.id).catch(() => undefined),
+    });
+  }, () => undefined);
 }

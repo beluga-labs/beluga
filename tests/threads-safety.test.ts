@@ -309,7 +309,7 @@ describe('links that go round in a circle', () => {
       await ctl.restore(a.id);
       expect([a, b, c].map((w) => Boolean(now(w.id)!.archived))).toEqual([false, false, false]);
     }
-  }, 20_000);
+  });
 });
 
 describe('a thread still being made while its chat goes', () => {
@@ -428,13 +428,5 @@ describe('who decides for the whole family', () => {
     expect(await places.putAway!(`ws:${run.id}`)).toBe(false);
     store.dispatch({ type: 'agent_event', owner: 'me', requestId: `r-${kid.id}`, requester: 'me', event: 'done', text: 'ok', ts: Date.now(), channel: `ws:${kid.id}` } as never);
     expect(await places.putAway!(`ws:${run.id}`)).toBe(true);
-  });
-
-  it('a plan’s chat that stays open for its thread says so', async () => {
-    const home = await chat('Plan chat');
-    const kid = await thread(home, 'kid');
-    working(kid.id);
-    expect(await ctl.retire(home.id)).toBe(false);
-    expect(toasts.at(-1)).toMatch(/Plan chat.*stays open.*thread/);
   });
 });

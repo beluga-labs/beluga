@@ -39,7 +39,6 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: 'search', args: '<words>', desc: 'search every conversation' },
   { name: 'usage', desc: 'disk space and agent usage per workspace' },
   { name: 'inbox', desc: 'what happened while you were elsewhere' },
-  { name: 'template', args: 'save <name>: <prompt>', desc: 'start from a template, or save your own' },
   { name: 'shell', args: '<path>|default|login on|off|args …', desc: 'the shell for the built-in terminal, and how it starts' },
   { name: 'env', args: '[project] KEY=value', desc: 'set an environment variable for your shells, scripts and your agent (KEY= removes it)' },
   { name: 'visualize', args: '[what]', desc: 'your agent draws it as an interactive graph: architecture, a flow, what changed' },
@@ -81,7 +80,7 @@ export const COMMANDS: readonly CommandSpec[] = [
 ];
 
 const POLICIES: readonly Policy[] = ['ask', 'auto', 'deny'];
-const COMMAND_ALIASES = new Set(['q', 'exit', 'h', '?', 'projects', 'workspaces', 'lobby', 'worktree', 'find', 'space', 'notifications', 'templates', 'e', 'download', 'peers', 'who', 'y', 'yes', 'n', 'no', 'a', 'always', 'graph', 'prefs', 'text']);
+const COMMAND_ALIASES = new Set(['q', 'exit', 'h', '?', 'projects', 'workspaces', 'lobby', 'worktree', 'find', 'space', 'notifications', 'e', 'download', 'peers', 'who', 'y', 'yes', 'n', 'no', 'a', 'always', 'graph', 'prefs', 'text']);
 
 /** What /visualize asks Claude (the graph format is in its instructions: agent/graph-prompt.ts). */
 export function visualizePrompt(what: string): string {
@@ -217,11 +216,6 @@ export function runCommand(session: Session, name: string, args: readonly string
     case 'inbox':
     case 'notifications':
       session.intend({ type: 'overlay', overlay: 'inbox' });
-      return;
-    case 'template':
-    case 'templates':
-      if (arg === 'save') return session.workbench?.saveTemplate(args.slice(1).join(' '));
-      session.intend({ type: 'overlay', overlay: 'templates' });
       return;
     case 'shell':
       runShellCommand(session, args);
@@ -447,8 +441,8 @@ function runWorkspaceCommand(session: Session, name: string, args: readonly stri
       void ctl.restore(ws.id);
       return;
     case 'delete':
-      // Its threads go too, with their branches: the dialog says what that loses, a typed command cannot.
-      if (familyIds(session.store.getState().projects.flatMap((p) => p.workspaces), ws.id).length) return session.toast(`${ws.name} has threads that are deleted with it. Use Delete… in its menu: it says what is lost.`, 'warn');
+      // Its threads and worktrees go too, with their branches: the dialog says what that loses, a typed command cannot.
+      if (familyIds(session.store.getState().projects.flatMap((p) => p.workspaces), ws.id).length) return session.toast(`${ws.name} has threads or worktrees that are deleted with it. Use Delete… in its menu: it says what is lost.`, 'warn');
       void ctl.remove(ws.id);
       return;
   }

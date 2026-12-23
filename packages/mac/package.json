@@ -1,7 +1,7 @@
 {
   "name": "@beluga/mac",
   "private": true,
-  "version": "3.13.1",
+  "version": "3.15.1",
   "description": "Beluga for macOS: the same Beluga as the terminal UI, as a native app.",
   "type": "module",
   "scripts": {
@@ -14,11 +14,13 @@
     "widgets": "node ../../scripts/build-widgets.mjs",
     "dmg": "node scripts/make-dmg.mjs",
     "release": "node ../../scripts/release-mac.mjs",
+    "build:pre": "node ../../scripts/build-pre.mjs",
     "shots": "node scripts/shots.mjs",
     "e2e": "node ../../scripts/e2e-lock.mjs playwright test",
     "sidecar": "node ../../scripts/build-sidecar.mjs"
   },
   "dependencies": {
+    "@novnc/novnc": "^1.7.0",
     "@radix-ui/react-context-menu": "^2.4.1",
     "@radix-ui/react-dialog": "^1.3.1",
     "@radix-ui/react-dropdown-menu": "^2.2.1",

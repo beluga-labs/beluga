@@ -9,25 +9,31 @@ import { MODE_INFO } from '../chat/compose-mode.js';
 import { PR_TITLE_RULE_MAX, WORKTREE_NAME_RULE_MAX } from '@beluga/shared/naming.js';
 import { WRITING_STYLE_INFO, WRITING_STYLES } from '@beluga/shared/writing-style.js';
 import { FETCH_EVERY_CHOICES, FETCH_EVERY_DEFAULT, fetchEveryWords } from '@beluga/shared/background-fetch.js';
-import { agentChoices, agentForChoice, choiceForAgent } from '@beluga/ui/agent-choice.js';
+import { CLAUDE_AGENT } from '@beluga/protocol.js';
+import { LOCAL_RUNTIME } from '@beluga/shared/local-endpoints.js';
+import { agentChoiceLabel, agentChoices, agentForChoice, choiceForAgent } from '@beluga/ui/agent-choice.js';
 import { EFFORT_INFO, agentEntries, modelInfo, myModel, myRuntime, setMyAgent } from '../chat/ModelPicker.js';
 import { HIDEABLE_BUTTONS, TUNNEL_LABELS, TUNNEL_ORDER } from '@beluga/ui/settings-menus.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar, Button, Dot, cx } from '../components/ui.js';
+import { openSheet } from '../lib/sheets.js';
 import { runtimeMark } from '@beluga/shared/agent-marks.js';
 import type { RuntimeState } from '@beluga/shared/agent-runtimes.js';
 import { CopyCommand, LOCAL_MODELS_ID, useAgents } from '../onboarding/AgentsStep.js';
 import { fixLabel } from '../onboarding/agent-setup.js';
-import { APP_VERSION, webServed } from '../lib/boot.js';
+import { APP_VERSION, inApp, webServed } from '../lib/boot.js';
 import { revealInFinder } from '../lib/files.js';
 import { type SettingsPane, useApi, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { ACCENTS, type Accent, setPrefs, useChosenPrefs, usePrefs } from '../lib/prefs.js';
 import { themeFor } from '../lib/themes.js';
+import { useOwnNameField } from '../lib/use-own-name.js';
 import { useDocTheme } from '../components/markdown/use-doc-theme.js';
 import { ThemeGroups } from './ThemePicker.js';
+import { PromptsGroup } from './PromptsSettings.js';
 import { foldsForCategories } from '../layout/attention-model.js';
 import { ChromeAccessSettings } from '../gateway/ChromeAccessSettings.js';
 import { EnvironmentSettings } from './EnvironmentSettings.js';
+import { StartersSettings } from './StartersSettings.js';
 import { ReportProblemRow } from './ReportProblemRow.js';
 import { ContextSettings } from './ContextSettings.js';
 import { UsageLimitSettings } from './UsageLimitSettings.js';
@@ -49,10 +55,12 @@ import { NotificationSettings } from './NotificationSettings.js';
 import { VoiceSettings } from './VoiceSettings.js';
 import { KeyboardSettings } from './KeyboardSettings.js';
 import { ExperimentalSettings } from './ExperimentalSettings.js';
+import { ClaudeCodePathSettings } from './ClaudeCodePathSettings.js';
 import { WebAccessSettings } from './WebAccessSettings.js';
 import { Group, Row, Select, Switch } from './settings-controls.js';
 import { LOCALES, type LanguagePref, languagePref, setLanguage } from '../i18n/index.js';
 import { PANES } from './settings-index.js';
+import { DeviceLockSettings, useDeviceLockOffered } from '../factory/device/DeviceLock.js';
 import { SettingsSearchField, SettingsSearchResults, useSettingsSearch } from './SettingsSearch.js';
 import { MaintainerChip } from './SupportSheets.js';
 import s from './settings.module.css';
@@ -68,6 +76,7 @@ import { AccessSettings } from '../gateway/AccessSettings.js';
 import { UpdateAboutRow, UpdateSettingsGroup } from './UpdateSettings.js';
 import { TelemetrySettingsGroup } from './TelemetrySettings.js';
 import { TracesSettings } from './TracesSettings.js';
+import { SlackSettings } from './SlackSettings.js';
 import { GITHUB_URL } from '../lib/support.js';
 import { openExternal } from '../lib/system.js';
 import { shortcutKeys } from '../lib/shortcuts.js';
@@ -148,13 +157,36 @@ async function squarePicture(file: File): Promise<string> {
   throw new Error('That picture is too big to send, even shrunk');
 }
 
+/** Start Beluga when you sign in: the app's own switch (packages/mac/src-tauri/src/sign_in.rs), shown only in the app. */
+function SignInRow() {
+  const [on, setOn] = useState<boolean>();
+  useEffect(() => {
+    if (!inApp()) return;
+    void import('@tauri-apps/api/core').then(({ invoke }) => invoke<boolean>('start_at_sign_in').then(setOn)).catch(() => undefined);
+  }, []);
+  if (on === undefined) return null;
+  const change = (v: boolean): void => {
+    setOn(v);
+    void import('@tauri-apps/api/core').then(({ invoke }) => invoke('set_start_at_sign_in', { on: v })).catch(() => setOn(!v));
+  };
+  return (
+    <Row label="Start Beluga when I sign in" detail="Beluga starts without its window, so plans go on after a restart.">
+      <Switch label="Start Beluga when I sign in" on={on} onChange={change} />
+    </Row>
+  );
+}
+
 function General() {
   const api = useApi();
   const state = useApp((st) => st);
   const prefs = usePrefs();
-  // Your name as you typed it (friends see it so); the room uses its handle (BLG-1229).
-  const shown = state.network.self?.name ?? state.self?.name ?? '';
-  const [name, setName] = useState(shown);
+  // Your name as you typed it (friends see it so); the room uses its handle (BLG-1229). The field
+  // follows it until you type, and saves only what you typed (BLG-1469).
+  const nameField = useOwnNameField();
+  const saveName = (): void => {
+    const next = nameField.commit();
+    if (next) void api.session.rename(next);
+  };
   return (
     <>
       <Group>
@@ -162,16 +194,17 @@ function General() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void api.session.rename(name);
+              saveName();
             }}
           >
-            <input id="settings-name" aria-label="Your name" className={s.text} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() !== shown && void api.session.rename(name)} />
+            <input id="settings-name" aria-label="Your name" className={s.text} value={nameField.value} onChange={(e) => nameField.edit(e.target.value)} onBlur={saveName} />
           </form>
         </Row>
         <PictureRow />
         <Row label="Language" detail="The language of Beluga’s windows and menus. Beluga reloads to switch.">
           <Select<LanguagePref> label="Language" value={languagePref()} options={LOCALES} onChange={setLanguage} />
         </Row>
+        <SignInRow />
         <Row label="Friends' requests for your agent" detail="For people you haven't picked a trust level for.">
           <Select
             label="Default policy"
@@ -183,6 +216,13 @@ function General() {
               { value: 'deny', label: 'Keep it private' },
             ]}
           />
+        </Row>
+      </Group>
+      <Group title="Other AI apps">
+        <Row label="Import conversations" detail="Bring in chats from Claude Code, Codex, Gemini CLI, claude.ai, ChatGPT and Gemini. Each one becomes a chat here.">
+          <Button size="small" icon="download" onClick={() => openSheet({ kind: 'import_conversation' })}>
+            Import…
+          </Button>
         </Row>
       </Group>
       {/* A browser runs the build its server serves: the server's Beluga updates, not the page. */}
@@ -208,6 +248,17 @@ function General() {
             options={[
               { value: 'queue', label: 'Queue' },
               { value: 'steer', label: 'Steer' },
+            ]}
+          />
+        </Row>
+        <Row label="Open files from the chat in">
+          <Select
+            label="Open files from the chat in"
+            value={prefs.chatFiles}
+            onChange={(v) => setPrefs({ chatFiles: v })}
+            options={[
+              { value: 'viewer', label: 'Beluga' },
+              { value: 'app', label: 'Their own app' },
             ]}
           />
         </Row>
@@ -297,6 +348,9 @@ function Appearance() {
         >
           <Select label="Low Power mode" value={lowPower} onChange={(v) => void api.session.setPrefs({ lowPower: v })} options={LOW_POWER_OPTIONS.map((o) => ({ ...o }))} />
         </Row>
+        <Row label="Stay awake while agents work" detail="The display still turns off.">
+          <Switch label="Stay awake while agents work" on={daemonPrefs.awakeWhileWorking ?? true} onChange={(v) => void api.session.setPrefs({ awakeWhileWorking: v })} />
+        </Row>
       </Group>
       <Group title="Layout">
         <Row label="Text size" detail={`${prefs.textSize} pt · ${[shortcutKeys('zoom-in'), shortcutKeys('zoom-out')].filter(Boolean).join(' and ') || 'Bigger and Smaller Text in the View menu'} work anywhere`}>
@@ -379,6 +433,34 @@ function Appearance() {
             <Switch label="Reduce transparency" on={prefs.reduceTransparency} onChange={(v) => setPrefs({ reduceTransparency: v })} />
           </Row>
         )}
+      </Group>
+      <Group title="Chats side by side">
+        <Row label="Project colour on headers" detail="Each chat's header takes a faint tint of its project's colour, so chats from different projects tell apart at a glance.">
+          <Switch label="Project colour on headers" on={prefs.splitTint} onChange={(on) => setPrefs({ splitTint: on })} />
+        </Row>
+        <Row label="Chats without the focus">
+          <Select
+            label="Chats without the focus"
+            value={prefs.splitDim}
+            onChange={(v) => setPrefs({ splitDim: v })}
+            options={[
+              { value: 'off', label: 'As they are' },
+              { value: 'subtle', label: 'A little greyed' },
+              { value: 'more', label: 'Greyed' },
+            ]}
+          />
+        </Row>
+        <Row label="Headers">
+          <Select
+            label="Headers"
+            value={prefs.splitHeader}
+            onChange={(v) => setPrefs({ splitHeader: v })}
+            options={[
+              { value: 'compact', label: 'Compact' },
+              { value: 'roomy', label: 'Roomy' },
+            ]}
+          />
+        </Row>
       </Group>
     </>
   );
@@ -536,19 +618,7 @@ function AgentPane() {
           <Switch label="Chat plans" on={p.chatPlans} onChange={(v) => void api.session.setPrefs({ chatPlans: v })} />
         </Row>
       </Group>
-      <Group title="Pull requests and templates">
-        <Row label="Pull request instructions" detail={state.prCustom ? 'Customized' : 'Built-in'}>
-          <Button onClick={() => void api.workbench.editPrPrompt()}>Edit…</Button>
-          {state.prCustom ? (
-            <Button variant="quiet" onClick={() => void api.workbench.resetPrPrompt()}>
-              Reset
-            </Button>
-          ) : null}
-        </Row>
-        <Row label="Templates" detail={`${state.templates.length} ways to start a task`}>
-          <Button onClick={() => ui.patch({ settings: undefined, menu: { menu: { kind: 'templates', manage: true }, selected: 0 } })}>Manage…</Button>
-        </Row>
-      </Group>
+      <PromptsGroup />
     </>
   );
 }
@@ -587,7 +657,7 @@ function BranchPrefixRow() {
     if (ok && value !== saved) void api.session.setPrefs({ branchPrefix: value });
   };
   return (
-    <Row label="Branch prefix" detail={ok ? `New worktrees get branches like ${value}fix-login. Leave it empty for no prefix. A project can have its own in Project Settings.` : 'Use letters, digits and . _ - / only.'}>
+    <Row label="Branch prefix" detail={ok ? `New branches look like ${value}fix-login.` : 'Use letters, digits and . _ - / only.'}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -611,7 +681,7 @@ function WorktreeNameRow() {
     if (next !== saved) void api.session.setPrefs({ worktreeNameRule: next || null });
   };
   return (
-    <Row label="Worktree names" detail="A rule your agent follows when it names a new worktree from your message, for example “Start with fix, feat or chore”. The branch takes the same name, after the prefix. A project can have its own in Project Settings.">
+    <Row label="Worktree names" detail="Your rule for names, like “Start with fix, feat or chore”.">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -635,7 +705,7 @@ function PrTitleRow() {
     if (next !== saved) void api.session.setPrefs({ prTitleRule: next || null });
   };
   return (
-    <Row label="Pull request titles" detail="A rule your agent follows when it titles a pull request, for example “Conventional commits: feat(scope): summary”. A project can have its own in Project Settings.">
+    <Row label="Pull request titles" detail="Your rule for titles, like “feat(scope): summary”.">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -655,14 +725,32 @@ function DoneButtonRow() {
   const pins = useApp((st) => st.prefs.branchPins ?? {});
   const merged: string = pins.merged ?? '';
   const done = isDoneButton(merged) ? merged : 'archive';
-  const detail = DONE_BUTTON_CHOICES.find((c) => c.value === done)?.detail ?? '';
   return (
-    <Row label="Button after merging" detail={`When a worktree’s work is merged. ${detail}`}>
+    <Row label="Button after merging">
       <Select
         label="Button after merging"
         value={done}
         onChange={(v) => (isDoneButton(v) ? void api.session.setPrefs({ branchPins: { ...pins, merged: v, closed: v } }) : undefined)}
-        options={DONE_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'archive' ? `${c.label} (default)` : c.label }))}
+        options={DONE_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'archive' ? `${c.label} (default)` : c.label, description: c.detail }))}
+      />
+    </Row>
+  );
+}
+
+/** When done (BLG-973): where new worktrees' work goes when no pick comes with one. A project can set its own (Project Settings). */
+function WhenDoneRow() {
+  const api = useApi();
+  const pick = useApp((st) => st.prefs.whenDone ?? 'branch');
+  return (
+    <Row label="When done" detail="Where a new worktree’s work goes when its agent finishes.">
+      <Select
+        label="When done"
+        value={pick}
+        onChange={(v) => void api.session.setPrefs({ whenDone: v === 'land' ? 'land' : 'branch' })}
+        options={[
+          { value: 'branch', label: 'On its branch (default)' },
+          { value: 'land', label: 'Straight to main' },
+        ]}
       />
     </Row>
   );
@@ -673,14 +761,13 @@ function ShipButtonRow() {
   const pins = useApp((st) => st.prefs.branchPins ?? {});
   const unshipped: string = pins.unshipped ?? '';
   const ship = isShipButton(unshipped) ? unshipped : 'pr';
-  const detail = SHIP_BUTTON_CHOICES.find((c) => c.value === ship)?.detail ?? '';
   return (
-    <Row label="Main button" detail={`For work with no pull request yet. ${detail}`}>
+    <Row label="Main button" detail="For work with no pull request yet.">
       <Select
         label="Main button"
         value={ship}
         onChange={(v) => (isShipButton(v) ? void api.session.setPrefs({ branchPins: { ...pins, unshipped: v, uncommitted: v } }) : undefined)}
-        options={SHIP_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'pr' ? `${c.label} (default)` : c.label }))}
+        options={SHIP_BUTTON_CHOICES.map((c) => ({ value: c.value, label: c.value === 'pr' ? `${c.label} (default)` : c.label, description: c.detail }))}
       />
     </Row>
   );
@@ -691,7 +778,7 @@ function FetchEveryRow() {
   const api = useApi();
   const every = useApp((st) => st.prefs.fetchEvery ?? FETCH_EVERY_DEFAULT);
   const choices = FETCH_EVERY_CHOICES.includes(every) ? FETCH_EVERY_CHOICES : [...FETCH_EVERY_CHOICES, every].sort((a, b) => a - b);
-  const detail = every === 0 ? 'Off: projects fetch only when you click Fetch or Update main. Handy when your git keys ask each time they’re used.' : 'Keeps each project’s “behind main” current. Slower or off if your git keys ask each time they’re used; Fetch still works.';
+  const detail = every === 0 ? 'Projects fetch only when you click Fetch or Update main.' : 'Pick Never if your git keys ask each time.';
   return (
     <Row label="Fetch in the background" detail={detail}>
       <Select
@@ -704,34 +791,57 @@ function FetchEveryRow() {
   );
 }
 
+/** Who names chats: any model of an agent that can answer one short question on its own (a local model can't yet). */
+function ChatNameModelRow() {
+  const api = useApi();
+  const p = useApp((st) => st.prefs);
+  const runtimes = useApp((st) => st.runtimes);
+  const models = useApp((st) => st.models);
+  const mine = myRuntime(p);
+  const small = mine === CLAUDE_AGENT.runtime || mine === LOCAL_RUNTIME ? 'Haiku (default)' : `${runtimes.find((r) => r.id === mine)?.label ?? mine}’s small model (default)`;
+  return (
+    <Row label="Model for chat names">
+      <Select
+        label="Model for chat names"
+        value={p.chatNameAgent ? choiceForAgent(p.chatNameAgent) : ''}
+        onChange={(v) => void api.session.setPrefs({ chatNameAgent: v ? agentForChoice(v, runtimes) : null })}
+        options={[{ value: '', label: small }, ...agentEntries(agentChoices(runtimes, models).filter((c) => c.runtime !== LOCAL_RUNTIME))]}
+        placeholder={agentChoiceLabel(p.chatNameAgent, runtimes, models)}
+      />
+    </Row>
+  );
+}
+
 function Workspaces() {
   const api = useApi();
   const p = useApp((st) => st.prefs);
   return (
     <>
       <Group>
-        <Row label="Run setup in new worktrees" detail="The project's setup command (npm install, …) runs in each new worktree.">
+        <Row label="Run setup in new worktrees" detail="Runs the project’s setup command, like npm install.">
           <Switch label="Auto setup" on={p.autoSetup} onChange={(v) => void api.session.setPrefs({ autoSetup: v })} />
         </Row>
+        <WhenDoneRow />
         <BranchPrefixRow />
         <WorktreeNameRow />
-        <Row label="Generate chat titles" detail="A small, fast model of your default agent titles each new chat from your first message. A first message of one or two words stays the title. Off: the title is the start of your message.">
-          <Switch label="Generate chat titles" on={p.generateChatTitles} onChange={(v) => void api.session.setPrefs({ generateChatTitles: v })} />
+        <Row label="Name chats automatically" detail="From your first message, and again if the subject changes. Names you type stay.">
+          <Switch label="Name chats automatically" on={p.nameChats} onChange={(v) => void api.session.setPrefs({ nameChats: v })} />
         </Row>
+        {p.nameChats ? <ChatNameModelRow /> : null}
         <PrTitleRow />
         <FetchEveryRow />
         <ShipButtonRow />
         <DoneButtonRow />
-        <Row label="Update main on its own" detail="When a fetch finds new commits, Beluga fast-forwards each project’s main by itself. Only a clean fast-forward: if your commits or changes are in the way, Update main waits for you.">
+        <Row label="Update main on its own" detail="Pulls new commits into main when nothing of yours is in the way.">
           <Switch label="Update main on its own" on={p.autoUpdateMain} onChange={(v) => void api.session.setPrefs({ autoUpdateMain: v })} />
         </Row>
-        <Row label="Keep open pull requests current" detail="When your agent commits in a worktree whose pull request is open, it pushes there as its turn ends. Off: it commits here, and you push from the toolbar.">
+        <Row label="Keep open pull requests current" detail="Your agent pushes its commits to the open pull request.">
           <Switch label="Keep open pull requests current" on={p.pushToPr} onChange={(v) => void api.session.setPrefs({ pushToPr: v })} />
         </Row>
-        <Row label="Open a pull request when work is ready" detail="When a worktree's task moves to In Review, your agent opens a draft pull request for it, so you look before anyone is asked to review. Off: you click Create PR.">
+        <Row label="Open a pull request when work is ready" detail="Opens a draft when the task moves to In Review.">
           <Switch label="Open a pull request when work is ready" on={p.prOnReview} onChange={(v) => void api.session.setPrefs({ prOnReview: v })} />
         </Row>
-        <Row label="Friends may start work here" detail="They ask to start a worktree or hand work to you; you approve each one.">
+        <Row label="Friends may start work here" detail="You approve each request.">
           <Switch label="Friend worktrees" on={p.friendWorktrees === 'ask'} onChange={(v) => void api.session.setFriendWorktrees(v ? 'ask' : 'off')} />
         </Row>
       </Group>
@@ -877,6 +987,7 @@ const BODY: Record<SettingsPane, () => ReactNode> = {
   account: AccountSettings,
   appearance: Appearance,
   claude: AgentPane,
+  starters: StartersSettings,
   traces: TracesSettings,
   notifications: NotificationSettings,
   workspaces: Workspaces,
@@ -887,7 +998,9 @@ const BODY: Record<SettingsPane, () => ReactNode> = {
   people: People,
   phone: PhoneSettings,
   external: ExternalAgentsSettings,
+  slack: SlackSettings,
   computers: MachinesSettings,
+  factory: DeviceLockSettings,
   voice: VoiceSettings,
   keyboard: KeyboardSettings,
   advanced: Advanced,
@@ -898,6 +1011,7 @@ const BODY: Record<SettingsPane, () => ReactNode> = {
 function Advanced() {
   return (
     <>
+      <ClaudeCodePathSettings />
       <WebAccessSettings />
     </>
   );
@@ -918,7 +1032,9 @@ export function Settings() {
  */
 function SettingsWindow({ pane }: { pane: SettingsPane }) {
   const { ui } = useBeluga();
-  const panes = useMemo(() => (webServed() ? PANES.filter((p) => !APP_ONLY.has(p.id)) : PANES), []);
+  // Factory › Device Lock (BLG-1585): only in the app on a factory's own computer.
+  const deviceLock = useDeviceLockOffered();
+  const panes = useMemo(() => PANES.filter((p) => !(webServed() && APP_ONLY.has(p.id)) && (p.id !== 'factory' || deviceLock)), [deviceLock]);
   const scroll = useRef<HTMLDivElement>(null);
   const search = useSettingsSearch(panes, pane, (id) => ui.patch({ settings: id }), scroll);
   const Body = BODY[pane];

@@ -25,7 +25,8 @@ export interface ShellOutcome {
   readonly ms: number;
 }
 
-export type ShellRunner = (command: string, cwd: string, timeoutMs: number) => Promise<ShellOutcome>;
+/** `signal`: ends it early, with everything it started. */
+export type ShellRunner = (command: string, cwd: string, timeoutMs: number, signal?: AbortSignal) => Promise<ShellOutcome>;
 
 /** "42s", "2m05s". */
 const formatDuration = (ms: number): string => {
@@ -95,7 +96,7 @@ export function peerShell(command: string, platform: NodeJS.Platform = process.p
  * Run a command in a non-interactive shell: no input (stdin is closed), output capped (tail
  * kept), the whole process group killed when it runs out of time.
  */
-export const runShell: ShellRunner = (command, cwd, timeoutMs) =>
+export const runShell: ShellRunner = (command, cwd, timeoutMs, signal) =>
   new Promise((resolve) => {
     const started = Date.now();
     const { file: shell, args } = peerShell(command);
@@ -123,8 +124,11 @@ export const runShell: ShellRunner = (command, cwd, timeoutMs) =>
       kill();
     }, timeoutMs);
     timer.unref?.();
+    if (signal?.aborted) kill();
+    signal?.addEventListener('abort', kill, { once: true });
     const finish = (exitCode: number | undefined, extra = ''): void => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', kill);
       resolve({ ...(exitCode === undefined ? {} : { exitCode }), output: out + extra, truncated, timedOut, ms: Date.now() - started });
     };
     child.on('error', (err) => finish(undefined, `${out ? '\n' : ''}${err.message}`));
@@ -446,6 +450,6 @@ export class PeerRun {
     const short = clean(body.command).split('\n')[0]!.slice(0, 80);
     const text = `${who} ran \`${short}\` in ${place}${res.timedOut ? ' (timed out)' : res.exitCode ? ` (exit ${res.exitCode})` : ''}`;
     this.deps.store.dispatch({ type: 'system', text });
-    this.deps.store.dispatch({ type: 'notice_add', notice: { kind: 'people', title: text, body: hooks.approved ? 'Through a request you allowed' : gate === 'run' ? (level === 'full' ? 'You fully trust them, so it ran without asking' : 'A rule of yours allows it') : 'You approved it', channel: 'room' } });
+    this.deps.store.dispatch({ type: 'notice_add', notice: { kind: 'people', tag: 'ran', title: text, body: hooks.approved ? 'Through a request you allowed' : gate === 'run' ? (level === 'full' ? 'You fully trust them, so it ran without asking' : 'A rule of yours allows it') : 'You approved it', channel: 'room' } });
   }
 }

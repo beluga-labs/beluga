@@ -3,6 +3,7 @@ import { constants as fsConstants, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { SCRATCH_DIR, SHOWN_SCRATCH_DIRS } from '../shared/scratch-dir.js';
+import { inGit } from './git.js';
 
 /**
  * A workspace's scratch folder: where Claude keeps the screenshots, logs and intermediate output it
@@ -17,6 +18,8 @@ const EXCLUDE_LINE = `/${SCRATCH_DIR}/`;
 /** How many files the list shows, and how deep it looks. */
 const MAX_FILES = 300;
 const MAX_DEPTH = 4;
+/** How many files of one folder are looked at together (a folder can hold tens of thousands). */
+const STAT_BATCH = 64;
 
 const run = promisify(execFile);
 
@@ -30,8 +33,9 @@ export interface ScratchFile {
 
 /** The repo's exclude file (a worktree shares its main checkout's), or undefined outside git. */
 async function excludeFile(dir: string): Promise<string | undefined> {
+  if (!inGit(dir)) return undefined;
   try {
-    const { stdout } = await run('git', ['rev-parse', '--git-common-dir'], { cwd: dir, timeout: 5000 });
+    const { stdout } = await run('git', ['rev-parse', '--git-common-dir'], { cwd: dir, timeout: 5000, windowsHide: true });
     return path.join(path.resolve(dir, stdout.trim()), 'info', 'exclude');
   } catch {
     return undefined;
@@ -85,14 +89,16 @@ export async function listScratch(dir: string): Promise<ScratchFile[]> {
   const files: ScratchFile[] = [];
   const walk = async (rel: string, depth: number): Promise<void> => {
     const entries = await fs.readdir(path.join(dir, rel), { withFileTypes: true }).catch(() => []);
-    for (const e of entries) {
-      const child = `${rel}/${e.name}`;
-      if (e.isDirectory() && depth < MAX_DEPTH) await walk(child, depth + 1);
-      else if (e.isFile()) {
-        const st = await fs.stat(path.join(dir, child)).catch(() => undefined);
-        if (st) files.push({ path: child, size: st.size, mtime: Math.round(st.mtimeMs) });
-      }
+    const names = entries.filter((e) => e.isFile()).map((e) => `${rel}/${e.name}`);
+    for (let i = 0; i < names.length; i += STAT_BATCH) {
+      const batch = names.slice(i, i + STAT_BATCH);
+      const stats = await Promise.all(batch.map((name) => fs.stat(path.join(dir, name)).catch(() => undefined)));
+      stats.forEach((st, at) => {
+        if (st) files.push({ path: batch[at]!, size: st.size, mtime: Math.round(st.mtimeMs) });
+      });
     }
+    if (depth >= MAX_DEPTH) return;
+    for (const e of entries) if (e.isDirectory()) await walk(`${rel}/${e.name}`, depth + 1);
   };
   for (const rel of SHOWN_SCRATCH_DIRS) {
     if (await noLinks(dir, rel)) await walk(rel, 1);
@@ -105,9 +111,6 @@ export interface ScratchTotal {
   readonly files: number;
   readonly bytes: number;
 }
-
-/** How many files of one folder are looked at together (a folder can hold tens of thousands). */
-const STAT_BATCH = 64;
 
 /** Each file under a folder, however deep (no links followed), with its size and when it was last written. */
 async function eachFile(abs: string, seen: (size: number, mtime: number) => void): Promise<void> {
@@ -173,11 +176,14 @@ export function scratchTotal(dir: string, now = Date.now()): Promise<ScratchTota
 
 /**
  * The count if it's ready within `waitMs`, else the last one finished (undefined before the first):
- * the list never waits on a folder too big to count in a moment. The count goes on behind it.
+ * the list never waits on a folder too big to count in a moment. The count goes on behind it. Once
+ * there is a finished count, nothing waits at all: a newer one comes with a later look (BLG-1752).
  */
-export async function scratchTotalSoon(dir: string, waitMs = 250, now = Date.now()): Promise<ScratchTotal | undefined> {
+export async function scratchTotalSoon(dir: string, waitMs = 40, now = Date.now()): Promise<ScratchTotal | undefined> {
   const total = scratchTotal(dir, now).catch(() => undefined);
-  if (waitMs <= 0) return counted.get(dir);
+  const kept = counted.get(dir);
+  const fresh = totals.get(dir)?.took !== undefined;
+  if (waitMs <= 0 || (kept && !fresh)) return kept;
   const late = new Promise<undefined>((resolve) => {
     const timer = setTimeout(resolve, waitMs);
     void total.then(() => clearTimeout(timer));
