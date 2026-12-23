@@ -102,6 +102,7 @@ async function scene() {
       return true;
     }) as never,
     agent: () => ({
+      terminal: async () => ({}) as never,
       run: (input: AgentRunInput) =>
         new Promise<string>((resolve, reject) => {
           input.signal.addEventListener('abort', () => reject(new Error('stopped')));
@@ -360,6 +361,24 @@ describe('an agent’s tools on a factory', () => {
     t.host.noteActs(requestId, t.bob.id);
     await t.host.onAgentRequest(t.self, { kind: 'agent_request', requestId, prompt: 'go', viaAgent: false, channel: `ws:${OPEN}`, urgent: false, plan: false });
     expect(await t.titles(await t.next(OPEN, from))).toEqual(BOB_SEES);
+  }, 60_000);
+
+  it('a terminal opened as another member’s run starts leaves that run as it is', async () => {
+    const t = await scene();
+    t.store.dispatch({ type: 'prefs', prefs: { scratchFolder: true } } as never);
+    const from = t.turns.length;
+    const opening = refusal(() => runAsAsker(asker(t.carol), () => t.host.terminalLaunch(`ws:${OPEN}`, {} as never)));
+    const bobs = await t.queue(t.bob, OPEN).then(() => t.next(OPEN, from));
+    expect(await opening).not.toBe('allowed');
+    const at = t.turns.length;
+    await bobs.tools.send(t.ref(BOBS), 'look', {});
+    const there = await t.next(BOBS, at);
+    expect(await t.titles(there)).toEqual(BOB_SEES);
+    // In a chat where nothing runs it opens, and what goes on there after it is hers.
+    bobs.end();
+    await t.host.idle(`ws:${OPEN}`);
+    await runAsAsker(asker(t.carol), () => t.host.terminalLaunch(`ws:${OPEN}`, {} as never));
+    expect(await t.titles(await t.ask(undefined, OPEN))).toContain('carol notes');
   }, 60_000);
 
   it('a sentinel’s chat where another member wrote last doesn’t go on for its owner', async () => {

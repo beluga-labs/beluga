@@ -2514,12 +2514,13 @@ export class AgentHost {
     const setup = worktree && channel.startsWith('ws:') ? this.deps.setup?.(channel) : undefined;
     const requestId = `term-${randomUUID()}`;
     this.deps.questions.track(requestId, this.selfId, channel);
+    // A run can have started meanwhile: whom it acts for stays as it is.
+    if (this.runningIn(channel)) throw new Error(TERM_BUSY);
     // On a factory it acts for the member who opens it, and what goes on here after it for them too.
     const by = currentAsker();
     const opener = by?.kind === 'member' && !teamBehind(this.store.getState().projects, channel) ? by.id : undefined;
-    const acts = this.actIn(this.lane(channel), opener);
     // Its account and git are read as it launches: the member's who opens it.
-    return this.turnFor(channel, () => this.asActing(acts, by === undefined, () => agent.terminal!(
+    return this.turnFor(channel, () => this.asActing(this.actIn(this.lane(channel), opener), by === undefined, () => agent.terminal!(
       {
         terminal: true,
         ...this.links.linkOf(channel),
@@ -2626,6 +2627,11 @@ export class AgentHost {
     this.forgetOldest(this.requestActs);
   }
 
+  /** Runs here act for members, each with its own view. */
+  private get onFactory(): boolean {
+    return this.deps.runView?.('room', () => undefined) !== undefined;
+  }
+
   /** Only the last few requests are kept, and each one that still waits: whose it is must hold until it runs. */
   private forgetOldest(kept: Map<string, unknown>): void {
     if (kept.size <= 500) return;
@@ -2637,7 +2643,7 @@ export class AgentHost {
   private noteSender(body: BodyOf<'agent_request'>): void {
     const { origin } = body;
     const chain = origin ?? body.chain;
-    if (!this.deps.runView || this.requestActs.has(body.requestId) || this.requestMembers.has(body.requestId)) return;
+    if (!this.onFactory || this.requestActs.has(body.requestId) || this.requestMembers.has(body.requestId)) return;
     if (!chain) {
       // What set it going: the run whose tool call this is, or the member whose click is being handled.
       const run = actingRun();
@@ -2664,7 +2670,7 @@ export class AgentHost {
    * as anyone may have written what is said there.
    */
   private actsFor(lane: Lane, body: BodyOf<'agent_request'>): string | undefined {
-    if (!this.deps.runView) return undefined;
+    if (!this.onFactory) return undefined;
     if (teamBehind(this.store.getState().projects, lane.channel)) return undefined;
     const wrote = this.requestMembers.get(body.requestId);
     if (wrote !== undefined) return wrote;
@@ -2703,7 +2709,8 @@ export class AgentHost {
    * it makes).
    */
   private asActing<T>(acts: ActingRun, own: boolean, run: () => T): T {
-    if (!this.deps.runView) return run();
+    // Not a factory: a run is its owner's, and keeps who asked (another device of theirs).
+    if (!acts.view) return run();
     const { member, channel } = acts;
     const work = (): T => asActingRun(acts, run);
     if (sentinelBehind(this.store.getState().projects, channel)) return work();

@@ -6,7 +6,7 @@ import { commitAll, tryGit } from '../workspaces/git.js';
 import { GUID, changesetGuid, changesetHere } from '../workspaces/plastic-shelve.js';
 import { branchWithSpace, pendingFiles, shareableBranch } from '../workspaces/plastic-tasks.js';
 import type { Workspace } from '../workspaces/types.js';
-import { currentAsker } from './client-context.js';
+import { currentAsker, currentMaker } from './client-context.js';
 import { MoveTransfers } from './move-transfer.js';
 import { type AgentDirs, type CargoFile, CargoFiles, type CargoBudget, MovedAttachments, type MovedAttachment, MovedSession, cargoBudget, landAttachments, landFiles, landOwn, landSession, mapStrings, packAttachments, packFolder, packOwn, packSession, relocate, withoutEnvValues } from './move-cargo.js';
 import { attachmentsDir } from './attachments.js';
@@ -560,7 +560,7 @@ export class WorktreeMover {
     const shelve = pkg.pending?.shelve;
     try {
       // On a factory (BLG-1536): the member who moved it owns it there (their link says who, never the caller).
-      const asker = currentAsker();
+      const asker = currentMaker();
       const extra = { continuedFrom: from, carryFrom: agentThere(from, copy), ...(asker ? { askedBy: asker } : {}), ...(pkg.ws.agent ? { agent: pkg.ws.agent as AgentRef } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}), ...(pkg.ws.effort !== undefined ? { effort: pkg.ws.effort } : {}), ...(pkg.ws.named ? { name: pkg.ws.name, nameSetByUser: true } : {}) };
       const sent = pkg.pending ? new Map(pkg.pending.files.map((f) => [f.path, f.data ?? ''])) : undefined;
       // The changesets by GUID first: a replicated server numbers them its own way.
@@ -602,7 +602,7 @@ export class WorktreeMover {
   /** A chat with no worktree, here as a chat of its own (no project): its conversation and scratch folder. → its id. */
   private async landChat(pkg: WorktreePackage, from: string, threads: Readonly<Record<string, string>>, copy?: LandCopy): Promise<string> {
     const m = this.deps.controller.manager;
-    const asker = currentAsker();
+    const asker = currentMaker();
     const chat = await m.createChat(CHATS_PROJECT, pkg.ws.name, undefined, asker ? { askedBy: asker } : {});
     copy?.made?.(chat.id);
     let landed: ReturnType<WorktreeMover['landWhole']>;
