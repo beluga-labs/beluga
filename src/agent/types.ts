@@ -293,9 +293,13 @@ export interface SentinelTools {
   /** Inside a sentinel run only: nothing to do this time, the run ends as skipped with the reason. */
   stop?(reason: string): string;
   /** Inside a sentinel run only: say something in the sentinel's own chat now (docs/sentinel-bots.md). */
-  tell?(text: string): string;
+  tell?(text: string, because?: string): string;
   /** Inside a sentinel run only: ask the user one question there, with answers to tap. It never waits. */
-  askUser?(question: string, choices: readonly string[]): string;
+  askUser?(question: string, choices: readonly string[], because?: string): string;
+  /** Inside a thought only (core/sentinel/thinker.ts): what comes of it, once. */
+  decide?(decision: import('../core/sentinel/mind.js').Decision): string;
+  /** For a sentinel that thinks by itself, in its run or its chat: a moment to think again. */
+  later?(moment: import('../core/sentinel/mind.js').MomentInput): string;
   list(): string;
   /**
    * A new sentinel from a draft (it starts paused; the answer links it as `sentinel:<id>`). One with a

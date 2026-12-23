@@ -72,13 +72,34 @@ Each sentinel has its own conversation, kept with the Sentinel chat's (`src/core
 - a count passes a round number for the first time (100, 200, 500, 1,000…);
 - you have not opened its last six messages: it offers to come less often.
 
-It says one thing at a time, never over a question that waits, and each thing only once in a while. What it does then is yours to choose (`Bot.initiative`):
+It says one thing at a time, never over a question that waits, and each thing only once in a while. One that thinks by itself (below) thinks about it first. What comes of it is yours to choose (`Bot.initiative`):
 
 | Choice | What happens |
 | --- | --- |
-| **Only tell you** | It says what it sees |
-| **Suggest something** (the default) | It adds what it could do, as answers to tap. Your tap is what its agent is asked (`BotAsk.does`). An answer like Leave It starts nothing |
-| **Look into it at once** | Its agent starts by itself, once a day at most. It only looks. What would change something comes back as an offer |
+| **Tell you** | It says what it sees |
+| **Ask you what to do** (the default) | It adds what it could do, as answers to tap. Your tap is what its agent is asked (`BotAsk.does`). An answer like Leave It starts nothing |
+| **Get going** | One that thinks may do what its access allows, and run its own job. One that doesn’t starts to look by itself, once a day at most, and offers the rest |
+
+### It thinks
+
+A sentinel decides itself when to look at something again, and what comes of it (`mind.ts` has the rules, `thinker.ts` gives it the turn).
+
+- **It sets itself moments** (`Moment`): a time (“tomorrow at 14:00, see if that card went through”) or a number it keeps going over or under a value. It sets them in its chat, in its runs (`sentinel_think_again`) and at the end of a thought. Five at once at most. With none set it gets one: the first the next morning, later ones a week on.
+- **When one comes, it thinks** for a minute in the background: its runs, its numbers, what was said lately, what it knows about you, and what it wants to look up. Then it decides once (`sentinel_conclude`): nothing, tell you, ask you, or run its own job now.
+- **You see why.** A message or question that came from a thought has the thought over it in one small line: “Two reviews wait since yesterday, and they are at their desk now.” So does a visit in the corner, and the phone. A run's agent gives the same line when it tells or asks you something (`because`).
+- **The rest stays out of your way.** A thought is no run and leaves no chat. What led to nothing is only in **About › On my mind**, with the moments ahead. There you drop a moment, or press **Think Now**.
+
+How often is yours to choose (`Bot.thinks`):
+
+| Choice | Thoughts |
+| --- | --- |
+| **Never** | None. A sentinel from before this starts here |
+| **Now and then** (a new one) | Three a day at most, two hours apart |
+| **Whenever it matters** | Twelve a day at most, twenty minutes apart |
+
+It waits when your plan's five-hour window is 80% used, while it runs, and while a question of its waits for you (12 hours at most). Kept on several of your computers, one of them thinks.
+
+A thought changes no sentinel, itself neither, and no dashboard. With **Tell you** and **Ask you what to do** it only looks. With **Get going** it has the sentinel's own access.
 
 **It thinks along.** In its chat its agent does small, safe things without asking. It offers the rest with `sentinel_ask_user`, so the next step is a tap. It shows a chart, a table or a picture where that says more.
 
@@ -118,6 +139,10 @@ In a Sentinel chat, a turn is yours when the chat shows the message as said by y
 **Its variables** (`VariablesCard.tsx`). A sentinel can hold variables of its own. They lie over its project's, and those lie over yours. Scripts, sources, service calls, agent steps, event triggers and its chat's commands get them. They are kept with your other variables, readable only by you, on this computer: not in the synced state, not on your other computers, not on the phone and not in the room. Screens and agents (`sentinel_variables`) see names, never values. A value of six characters or more is replaced with `[redacted]` in what a run says: its outputs, report, headline, messages and questions (`mask.ts`). They go when you delete the sentinel, and when it moves to another computer: set them again there. One on a factory uses the variables there.
 
 **Its voice** (`bot/speak.ts`, `bot/spoken.ts`). With `bot.voice` on, your computer reads aloud the first sentence or two of what the sentinel writes in its chat: what it says by itself, and its answers. It says only what is new while the window is open, one message at a time, and nothing under Do Not Disturb.
+
+### While your computer is off
+
+**Keep them going when this Mac is off**, at the end of the Sentinels page, lets a factory you are signed in on run your sentinels meanwhile, thinking included. When your computer is back, what they did is in their own chats, runs and numbers, at the time it happened. Only a small factory icon says where. What the factory could not do for lack of something, your computer does then. How it works: [Factories](factory.md).
 
 ## 4. Safety
 
@@ -168,7 +193,7 @@ A webhook's fields are steps to follow (`WebhookFields.tsx`). You say what posts
 
 - **Sentinels** is the pod: each one as itself, with its name, what it does, and the last thing it said. Who waits for you is first, with the answer right there. The sleeping ones are last.
 - **A sentinel** opens on its chat.
-- **Details**, beside the chat, opens **About** (`inside/`): the sentinel tells you about itself. What it does as a short story, how the last weeks were (a bubble a day), how far it may go (near the shore, out in the bay, the open sea: Look, Work, Ship), what it does when it notices something, what it knows about you, what it remembers, and where it tells you.
+- **Details**, beside the chat, opens **About** (`inside/`): the sentinel tells you about itself. What it does as a short story, how the last weeks were (a bubble a day), what is on its mind, when it checks with you (its work as a line of real things, and you standing where it hands over: Look, Work, Ship), how it reaches you (a small desk: the corner, a notification, your phone, its voice, each a switch where you would see it), what it knows about you and what it remembers. It doesn't ask for a project: a sentinel works in all of them.
 - **Under the Hood**, at its foot, has Steps, Runs, Memory and Limits. Everything the old page had is there.
 - The chat about all of Sentinel is at ⌘K › Go to Sentinel Chat.
 
@@ -176,7 +201,7 @@ A webhook's fields are steps to follow (`WebhookFields.tsx`). You say what posts
 
 ### One comes by
 
-When a sentinel has a question or news, it swims into the corner of the window, wherever you are, with one line, the numbers it is about and the answers to tap (`bot/Visitor.tsx`). One at a time. A question stays 45 seconds and news 9, longer while you point at it. What you do not answer is still in its chat and in Needs You. Nobody comes by during Do Not Disturb, while you look at another window, or while you are in Sentinel, where you see them anyway. **Swimming by** in About turns it off for one.
+When a sentinel has a question or news, it swims into the corner of the window, wherever you are, with one line, the numbers it is about and the answers to tap (`bot/Visitor.tsx`). One at a time. A question stays 45 seconds and news 9, longer while you point at it. What you do not answer is still in its chat and in Needs You. Nobody comes by during Do Not Disturb, while you look at another window, or while you are in Sentinel, where you see them anyway. Its part of **How I reach you** in About turns it off for one.
 
 ### Making one
 

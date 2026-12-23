@@ -13,7 +13,7 @@ import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../
 import type { DomainState } from '../core/store.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { Access, FactoryItem, ItemRef, PickUp, Waiting } from '../shared/factory.js';
-import { AccessBook, type BoardPort, FACTORY_OWNER, NOT_HERE, type OwnedItem, type TaskLike, memberRefuses, workOwner, worksIn } from './access.js';
+import { AccessBook, type BoardPort, FACTORY_OWNER, coveredChat, NOT_HERE, type OwnedItem, type TaskLike, memberRefuses, workOwner, worksIn } from './access.js';
 import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
 import { FactoryError, MemberBook } from './members.js';
@@ -194,6 +194,7 @@ export class FactoryHere {
     },
     // An admin sees every chat and worktree; a sentinel is its owner's alone (admins pause or delete it by its row).
     hidden: (peer) => (this.members.isAdmin(peer) ? this.access.hiddenFromAdmin(this.opts.state(), peer) : this.access.hiddenFrom(this.opts.state(), peer)),
+    member: (peer) => this.members.get(peer) !== undefined && !this.door.gone(peer),
     admins: () => this.members.admins().map((m) => m.peerId),
     workOwner: (id) => workOwner(this.opts.state(), this.access, id),
     unlocked: (id) => this.access.ownedSentinel(id)?.access === 'open',
@@ -347,7 +348,7 @@ export class FactoryHere {
   private memberWork(): { readonly id: string; readonly owner: string; readonly title: string; readonly project: string; readonly kind: 'chat' | 'worktree' }[] {
     return this.opts.state().projects.flatMap((p) =>
       p.workspaces
-        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && !w.archived)
+        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && !w.archived && !coveredChat(w))
         .flatMap((w) => {
           const owner = this.access.owned(w).owner;
           return this.members.get(owner) ? [{ id: w.id, owner, title: (w.name || 'Chat').slice(0, 200), project: p.name.slice(0, 200), kind: w.kind === 'chat' ? ('chat' as const) : ('worktree' as const) }] : [];
@@ -416,7 +417,7 @@ export class FactoryHere {
     };
     return state.projects.flatMap((p) =>
       p.workspaces
-        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && (!w.archived || Boolean(w.kept)) && (!w.runCopy || Boolean(w.kept)))
+        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && !coveredChat(w) && (!w.archived || Boolean(w.kept)) && (!w.runCopy || Boolean(w.kept)))
         .flatMap((w): FactoryItem[] => {
           const o = this.access.owned(w);
           if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && (!this.members.isAdmin(peer) || this.access.sentinelsOwn(w))) return [];

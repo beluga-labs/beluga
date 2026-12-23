@@ -27,6 +27,7 @@ import { NeedsYou } from './NeedsYou.js';
 import { RunStrip } from './RunStrip.js';
 import { Pod } from './bot/Pod.js';
 import { TellNew } from './bot/TellNew.js';
+import { CoverSetting } from './CoverSetting.js';
 import { FirstMeeting } from './bot/FirstMeeting.js';
 import { NewOne } from './bot/NewOne.js';
 import { AskPanel, SentinelChat } from './SentinelChat.js';
@@ -320,6 +321,11 @@ function Lived({ state: all, scope, setScope }: { state: SentinelState; scope: s
       </section>
       {query ? null : <RunStrip state={state} now={now} a={a} />}
       {query ? null : <SharedByTeam />}
+      {query ? null : (
+        <div className={s.cover}>
+          <CoverSetting />
+        </div>
+      )}
       {/* Sentinels and dashboards on your computers (BLG-785). */}
       <RemoteSentinels />
     </>

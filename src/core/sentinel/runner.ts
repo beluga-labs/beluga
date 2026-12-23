@@ -47,6 +47,7 @@ import { type ReadyModel, choicesOf, modelWentAway, noModelWords, takeOverNote, 
 import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js';
 import { asSentinel } from './acting.js';
 import { sentinelRunPrompt, stepMaterial } from './prompt.js';
+import { wallOf } from './clock.js';
 import { type RenderContext, dateText, jsonInside, render } from './render.js';
 import { ASSISTANT_TITLE, COMPUTER_WORD, THE_COMPUTER } from '../../shared/assistant.js';
 
@@ -237,6 +238,8 @@ export interface RunnerDeps {
   readonly notify: (e: NoticeEvent, sentinel: Sentinel) => void;
   readonly folders: RunFolders;
   readonly project: (id: string) => { readonly name: string; readonly root: string } | undefined;
+  /** The time zone a sentinel's days and dates are in (none: this computer's). */
+  readonly tz?: (sentinelId: string) => string | undefined;
   /** A step's own project here (its id), by origin, else name. */
   readonly findProject?: (ref: StepProject) => string | undefined;
   /** Beluga's own data for templates: open tasks, worktrees, plans (of a project, or all). */
@@ -335,6 +338,10 @@ export interface ActiveRun {
   answer?: (choice: 'merge' | 'skip') => Promise<void>;
   /** The pull request it merged. */
   merged?: number;
+  /** A thought, not a run (mind.ts): what its agent is told instead. */
+  readonly brief?: string;
+  /** Its agent needed your yes, and nobody is there to give it: what for (a factory that covers for your computer). */
+  asked?: string;
   /** What its Claude kept with sentinel_measure, for a Keep the numbers step after it. */
   measured?: Measured[];
 }
@@ -370,9 +377,9 @@ const tail = (text: string, max = 400): string => {
   const t = text.trim();
   return t.length <= max ? t : `…${t.slice(t.length - max)}`;
 };
-const yymmdd = (at: number): string => {
-  const d = new Date(at);
-  return `${String(d.getFullYear() % 100).padStart(2, '0')}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+const yymmdd = (at: number, tz?: string): string => {
+  const { y, m, d } = wallOf(at, tz);
+  return `${String(y % 100).padStart(2, '0')}${String(m + 1).padStart(2, '0')}${String(d).padStart(2, '0')}`;
 };
 const USAGE = /usage limit|rate.?limit|limit (was )?reached|out of (extra )?usage/i;
 
@@ -968,7 +975,7 @@ export class SentinelRunner {
       steps: Object.fromEntries(outputs.map((o) => [o.name, o.output])),
       stepFiles: filesByName(outputs),
       ...(project ? { project: { name: project.name, path: project.root } } : {}),
-      date: dateText(this.deps.now()),
+      date: dateText(this.deps.now(), this.deps.tz?.(s.id)),
       sentinel: s.name,
       tasks: own.tasks,
       worktrees: own.worktrees,
@@ -987,11 +994,12 @@ export class SentinelRunner {
     // Made for this run: its worktree or chat keeps whose it is (shared/sentinel-mark.ts).
     const as = <T>(make: () => T): T => asSentinel({ id: s.id, runId: active.run.id }, () => (this.deps.as ? this.deps.as(s, make) : make()));
     let place: SentinelPlace | undefined;
-    if (step.where === 'mac') place = places.homeChat ? await as(() => places.homeChat!(`${s.name} · ${dateText(this.deps.now())}`)) : places.macChat({ agent: stepAgent(this.picked(s, step)) });
+    const tz = this.deps.tz?.(s.id);
+    if (step.where === 'mac') place = places.homeChat ? await as(() => places.homeChat!(`${s.name} · ${dateText(this.deps.now(), tz)}`)) : places.macChat({ agent: stepAgent(this.picked(s, step)) });
     else {
       if (!projectId) return `it needs a project: pick one for this step, or have the agent work on ${ASSISTANT_TITLE}`;
       const at = this.deps.now();
-      place = await as(() => (step.where === 'worktree' ? places.worktree(projectId, `sentinel ${s.name} ${yymmdd(at)}`) : places.projectChat(projectId, `${s.name} · ${dateText(at)}`)));
+      place = await as(() => (step.where === 'worktree' ? places.worktree(projectId, `sentinel ${s.name} ${yymmdd(at, tz)}`) : places.projectChat(projectId, `${s.name} · ${dateText(at, tz)}`)));
     }
     if (!place) return step.where === 'worktree' ? 'the worktree couldn’t be made' : 'the conversation couldn’t be made';
     active.places[key] = place;
@@ -1022,7 +1030,7 @@ export class SentinelRunner {
     }
     const release = turn.value;
     try {
-      const brief = sentinelRunPrompt({ sentinel: active.sentinel, trigger: active.run.trigger, steps: outputs, minutesLeft: remaining() / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(active.sentinel.id)?.vars ?? {}) });
+      const brief = active.brief ?? sentinelRunPrompt({ sentinel: active.sentinel, trigger: active.run.trigger, steps: outputs, minutesLeft: remaining() / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(active.sentinel.id)?.vars ?? {}) });
       // Known before the run starts, so the run is told what it is (Sentinels.forRun).
       active.claude = { stepId: step.id, channel, brief };
       // On the run from now, not from the step's end: what its agent causes while it works is the run's

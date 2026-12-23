@@ -7,6 +7,9 @@ import { DOCUMENT_TO_PHONE } from '../companion/protocol.js';
 import type { Session } from '../core/session.js';
 import { keepRunsWith } from '../factory/host.js';
 import { needFactorySentinels } from '../factory/sentinels-here.js';
+import { needCoverHere } from '../factory/cover-here.js';
+import { coverHomeOf } from '../factory/cover-home.js';
+import type { CoverSayOf } from '../core/sentinel/cover-model.js';
 import { currentAsker } from '../core/client-context.js';
 import type { Args, Method } from './api.js';
 
@@ -21,6 +24,7 @@ const member = (): string => {
   if (by?.kind !== 'member') throw new Error('That comes from a member’s own app.');
   return by.id;
 };
+const memberName = (): string => currentAsker()?.name ?? 'A member';
 
 const HERE = {
   // On a factory, what its runs run with is kept by its id (BLG-1572).
@@ -45,6 +49,8 @@ const HERE = {
   'sentinel.moveLand': (s, token, projectId, from) => needSentinel(s).mover.landIn(token, projectId ?? null, from),
   'sentinel.moveDrop': (s, id, toFactory) => needSentinel(s).mover.drop(id, toFactory),
   'sentinel.answer': (s, id, ask, choice) => needSentinel(s).voice.answer(id, ask, choice),
+  'sentinel.think': (s, id) => needSentinel(s).think(id),
+  'sentinel.momentDrop': (s, id, moment) => needSentinel(s).thinker.drop(needSentinel(s).need(id).id, moment),
   'sentinel.forChat': (s, chat) => needSentinel(s).forChat(chat),
   'sentinel.runs': (s, id) => needSentinel(s).runsOf(id),
   'sentinel.runGet': (s, runId) => needSentinel(s).runGet(runId),
@@ -87,6 +93,14 @@ const HERE = {
   'sentinel.syncRuns': (s, ids) => needFactorySentinels(s).runs(member(), ids),
   'sentinel.syncMetric': (s, id, name, since) => needFactorySentinels(s).metric(member(), id, name, since),
   'sentinel.syncNow': (s, factory) => needSentinel(s).guests?.sync(factory),
+  'sentinel.setCover': (s, factory) => {
+    const cover = coverHomeOf(s);
+    if (!cover) throw new Error('This needs the Beluga app on your own computer.');
+    return cover.choose(factory ?? '');
+  },
+  'sentinel.coverSay': (s, msg) => needCoverHere(s).say(member(), memberName(), msg as unknown as CoverSayOf),
+  'sentinel.coverTake': (s, runs) => needCoverHere(s).take(member(), runs),
+  'sentinel.coverChunk': (s, token, n) => needCoverHere(s).chunk(token, n),
   'sentinel.chatNew': (s) => needSentinel(s).chatNew(),
   'sentinel.chatOpen': (s, id) => needSentinel(s).chatOpen(id),
   'sentinel.chatClear': (s, id) => {
@@ -105,7 +119,7 @@ const HERE = {
 } satisfies SentinelHandlers;
 
 /** Those whose first argument isn't a sentinel or a run, and the variables: never sent to a factory. */
-const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.envGet', 'sentinel.envSet', 'sentinel.create', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
+const NO_SENTINEL: ReadonlySet<string> = new Set(['sentinel.envGet', 'sentinel.envSet', 'sentinel.create', 'sentinel.answer', 'sentinel.recipes', 'sentinel.forChat', 'sentinel.setRunAtOnce', 'sentinel.syncList', 'sentinel.syncRuns', 'sentinel.syncNow', 'sentinel.setCover', 'sentinel.coverSay', 'sentinel.coverTake', 'sentinel.coverChunk', 'sentinel.moveChunk', 'sentinel.moveReceive', 'sentinel.moveLand', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
 
 /** A call about a sentinel that lives on a factory you're in goes there (core/sentinel/guests.ts); the rest is done here. */
 const orThere = <M extends SentinelMethod>(method: M, here: (s: Session, ...args: Args<M>) => unknown) =>

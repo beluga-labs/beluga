@@ -88,11 +88,11 @@ export const askOf = (state: Pick<SentinelState, 'chats'>, sentinelId: string): 
 /** A run that went fine shows on its face this long. */
 const PROUD_MS = 10 * 60_000;
 
-/** `busy`: its agent answers in its chat right now. */
-export function moodOf(state: Pick<SentinelState, 'runs' | 'chats' | 'troubles'>, s: Sentinel, now: number, busy = false): Mood {
+/** `busy`: its agent answers in its chat right now. Thinking is work too. */
+export function moodOf(state: Pick<SentinelState, 'runs' | 'chats' | 'troubles' | 'thinking'>, s: Sentinel, now: number, busy = false): Mood {
   const last = lastRunOf(state as SentinelState, s.id);
   if (last?.state === 'needs-you' || askOf(state, s.id)) return 'asking';
-  if (busy || (last && isLive(last.state))) return 'working';
+  if (busy || state.thinking?.[s.id] || (last && isLive(last.state))) return 'working';
   if (s.paused) return s.pausedWhy ? 'sorry' : 'asleep';
   if (last?.state === 'failed' || state.troubles?.[s.id]) return 'sorry';
   if (last?.state === 'done' && now - (last.endedAt ?? last.startedAt) < PROUD_MS) return 'happy';

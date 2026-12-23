@@ -10,7 +10,7 @@ import type { Action, Store } from '../store.js';
 import { filterIssues, isOpen } from '../board/model.js';
 import { describeList } from '../board/prompt.js';
 import { planPlaces, planTitle } from '../plans/model.js';
-import { dueNow, nextRunAt } from './clock.js';
+import { dayStart, dueNow, nextRunAt, timeText } from './clock.js';
 import { delayWords, failedOnNetwork, MODEL_RETRY_DELAYS_MS, retryDelay, WAKE_SETTLE_MS } from './retry.js';
 import { NO_MODEL, failedOnModel } from './fallback.js';
 import type { AgentPlace } from '../../agent/types.js';
@@ -19,6 +19,8 @@ import { runBehind, saidByYou, startOfTurn, wokenBy } from './run-behind.js';
 import type { SentinelMark } from '../../shared/sentinel-mark.js';
 import { BOT_NAME_MAX, botChannel, botChatId, botOf, forgottenRuns, autoRemember, dressed, newBot, sentinelOfBotChannel, withBots } from './bot.js';
 import { BotVoice } from './bot-voice.js';
+import { momentLine } from './mind.js';
+import { type GoingThought, Thinker } from './thinker.js';
 import { botChatBrief } from './bot-prompt.js';
 import { type Dashboard, type MetricRef, OUTPUT_STEP_KINDS, type StepRef, TILE_INFO, autoTiles, dashboardSentinels, layoutTiles, outputFormat, outputSteps } from './dashboard-model.js';
 import { Dashboards, type TileInput, type TilePatch } from './dashboards.js';
@@ -106,6 +108,8 @@ import { subscribedModels } from '../../shared/subscriptions.js';
 import { currentAsker, runAsAsker } from '../client-context.js';
 import { actorOf, memberOf, sameOwner, teamOf } from '../../factory/sentinel-rule.js';
 import { linkedWith, namedBy } from './links.js';
+import { type CoverView, didOutside, missingThere } from './cover.js';
+import type { CoverEngine, CoverPort } from './cover-port.js';
 import { tileSentinels } from './move.js';
 import { type AskedBy, askedByOf } from '../../shared/asked-by.js';
 import { FactoryAgent, type RunsWith } from '../../shared/factory.js';
@@ -166,6 +170,8 @@ export interface SentinelsDeps {
   readonly chat?: SentinelChat;
   /** Your own chats, for Wake one of your chats (BLG-397). Without it, such a step fails. */
   readonly wake?: SentinelWake;
+  /** How much of your plan is used now, in percent (none: unknown): thinking waits when it is nearly gone. */
+  readonly planUsed?: () => number | undefined;
   readonly friends?: SentinelFriends;
   /** How often pending checks are looked at again (15 s). */
   readonly pollMs?: number;
@@ -201,6 +207,10 @@ export interface SentinelsDeps {
   readonly folderRefusal?: (folder: string) => string | undefined;
   /** Somebody sits at this computer: a tile can lie on its desktop. */
   readonly desktop?: boolean;
+  /** Another computer has it now, or may have run what is due (cover.ts): its schedule and its events wait. Your Run Now doesn't. */
+  readonly held?: (s: Sentinel) => boolean;
+  /** On a factory: these are standby copies of its members' own sentinels, run while their computer is off (factory/cover-here.ts). */
+  readonly covers?: CoverEngine;
   /** Stop what an agent does in a conversation that is about to go. */
   readonly stopChat?: (channel: string) => void;
 }
@@ -222,10 +232,6 @@ export const NOT_IN_TEST = 'not run in a test: it runs when the sentinel is on, 
 const COUNTS_PER_DAY: ReadonlySet<Run['state']> = new Set(['running', 'done', 'failed', 'stopped']);
 
 const short = (prefix: string, bytes = 6): string => `${prefix}_${randomBytes(bytes).toString('hex')}`;
-const startOfDay = (at: number): number => {
-  const d = new Date(at);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-};
 
 /** What it knows about you, as saved: one line each, none twice. */
 const learnedOf = (lines: readonly string[]): string[] => [...new Set(lines.map((l) => oneLine(l, LEARNED_MAX)).filter(Boolean))].slice(0, LEARNED_AT_MOST);
@@ -252,6 +258,8 @@ export interface RunSentinel {
   readonly onlyLooks?: boolean;
   /** In a run that may start work (Work or Ship access): the sentinel's own chat, which hears how it goes. */
   readonly starts?: { readonly channel: string };
+  /** A factory runs it for a computer that is off: the tasks and plans here aren't that computer's. */
+  readonly covered?: true;
   /** You didn't ask for this turn in so many words (a run, a result that came back, a turn it started itself): the sentinel whatever it makes counts as (shared/sentinel-mark.ts). */
   readonly mark?: SentinelMark;
 }
@@ -294,6 +302,8 @@ export class Sentinels {
   }
   /** Runs going now, by sentinel. */
   private readonly active = new Map<string, ActiveRun>();
+  /** The ones that think by themselves, and the thoughts going on. */
+  readonly thinker: Thinker;
   /** A run waiting for its sentinel's run to end (one at most), by sentinel. */
   private readonly queued = new Map<string, RunSummary & { readonly payload?: unknown }>();
   private inUse = 0;
@@ -349,6 +359,10 @@ export class Sentinels {
   private prunedAt = 0;
   /** Sentinels whose sources are being tested now (one test at a time each). */
   private readonly testing = new Set<string>();
+  /** How the factory that covers for this computer stands. */
+  private coverView: CoverView | undefined;
+  /** Runs let go of while they still ended: nothing records them again. */
+  private readonly letGone = new Set<string>();
 
   constructor(private readonly deps: SentinelsDeps) {
     this.now = deps.now ?? Date.now;
@@ -380,7 +394,7 @@ export class Sentinels {
       // An output tile added (or the last one of a step removed): its step's latest output follows.
       this.syncOutputs();
     }, deps.saveDelayMs ?? 300);
-    this.chats = new SentinelChats({ store: deps.store, dir: deps.dir, selfId: deps.selfId, now: this.now, sentinelOf: (chat) => this.everyone().find((s) => botChatId(s.id) === chat)?.id });
+    this.chats = new SentinelChats({ store: deps.store, dir: deps.covers ? null : deps.dir, selfId: deps.selfId, now: this.now, sentinelOf: (chat) => this.everyone().find((s) => botChatId(s.id) === chat)?.id });
     const claude = deps.claude;
     this.voice = new BotVoice({
       store: deps.store,
@@ -395,6 +409,8 @@ export class Sentinels {
       ...(deps.desktop ? { desktop: true } : {}),
       ...(claude ? { ask: (prompt: string, channel: string, shown: string) => claude.ask(prompt, channel, shown), quietly: (prompt: string, channel: string, requestId: string) => claude.quietly?.(prompt, channel, requestId) } : {}),
       unopened: (channel) => deps.store.getState().unread[channel] ?? 0,
+      think: (s, about) => this.thinker.about(s, about),
+      ...(deps.covers ? { kept: deps.covers.said } : {}),
       notify: (e, s) => deps.notify(e, s),
     });
     this.syncOutputs(undefined, false);
@@ -405,7 +421,7 @@ export class Sentinels {
       shell: deps.shell ?? runSentinelShell,
       envFor: (cwd, s) => this.envIn(cwd, s?.id, s),
       ownVars: (id) => this.ownVars(id),
-      pick: (id) => this.chats.stepPick(id),
+      pick: (id) => (deps.covers ? deps.covers.pick(id) : this.chats.stepPick(id)),
       notify: (e, s) => deps.notify(e, s),
       folders: this.folders,
       project: (id) => {
@@ -413,6 +429,7 @@ export class Sentinels {
         return p ? { name: p.name, root: p.root } : undefined;
       },
       findProject: (ref) => findProject(deps.store.getState().projects, ref),
+      tz: (id) => this.tzOf(id),
       beluga: (projectId, s) => this.belugaData(projectId, actorOf(s)),
       home: deps.home ?? os.homedir(),
       claudeTurn: (signal) => this.claudeTurn(signal),
@@ -442,6 +459,29 @@ export class Sentinels {
         const models = subscribedModels(st, { project }, agent.runtime) ?? (agent.runtime === 'claude' ? st.models : st.runtimes.find((r) => r.id === agent.runtime)?.models);
         return models?.find((m) => m.value === (agent.model ?? ''))?.efforts;
       },
+    });
+    this.thinker = new Thinker({
+      now: this.now,
+      items: () => this.items,
+      chats: this.chats,
+      voice: this.voice,
+      runner: () => this.runner,
+      folders: this.folders,
+      places: () => deps.places,
+      able: () => Boolean(deps.claude && deps.places),
+      busy: (id) => this.active.has(id),
+      here: (id) => (deps.scheduledHere?.(id) ?? true) && !this.items.some((s) => s.id === id && this.held(s)),
+      metrics: (id) => this.metrics[id] ?? {},
+      runs: (s, most) => this.runLines(s, most),
+      numbers: (s) => this.metricList((x) => x.id === s.id),
+      talk: (channel, most) => this.talkLines(channel, most),
+      planUsed: deps.covers ? deps.covers.planUsed : deps.planUsed,
+      tz: (id) => this.tzOf(id),
+      clean: (id, text) => this.clean(id, text),
+      start: (id, thought) => void this.start(id, 'schedule', { kind: 'manual', summary: 'It decided to run by itself', thought }),
+      shows: (id, thinking) => deps.store.dispatch({ type: 'sentinel_thinking', id, ...(thinking ? { thinking } : {}) }),
+      newId: short,
+      covers: deps.covers !== undefined,
     });
     this.expireWaiting();
     for (const item of this.items) this.ensureSecret(item);
@@ -473,7 +513,7 @@ export class Sentinels {
         })
       : undefined;
     deps.store.dispatch({ type: 'sentinel_init', state: this.state() });
-    this.triggers?.sync(this.items);
+    this.watch();
     // Tasks a run's Claude makes (labelled sentinel:<slug>) go on the run.
     this.offs.push(deps.store.onAction((a) => queueMicrotask(() => this.onAction(a))));
     const every = deps.tickMs ?? TICK_MS;
@@ -505,7 +545,7 @@ export class Sentinels {
       if (at !== undefined) nextAt[s.id] = at;
     }
     const far = this.guests?.state();
-    return { enabled: true, items: far ? [...this.items, ...far.items] : this.items, runs: far ? [...index, ...far.runs] : index, live: { ...live, ...far?.live }, runAtOnce: this.runAtOnce, nextAt: { ...nextAt, ...far?.nextAt }, asks: this.asks, troubles: { ...this.troubles, ...far?.troubles }, webhook: this.webhook, metrics: { ...this.metrics, ...far?.metrics }, dashboards: this.dashboards.list(), refreshing: this.refreshing, dashboardAsks: this.dashboardAsks, outputs: this.outputs, chats: this.chats.state() };
+    return { enabled: true, items: far ? [...this.items, ...far.items] : this.items, runs: far ? [...index, ...far.runs] : index, live: { ...live, ...far?.live }, runAtOnce: this.runAtOnce, nextAt: { ...nextAt, ...far?.nextAt }, asks: this.asks, troubles: { ...this.troubles, ...far?.troubles }, webhook: this.webhook, metrics: { ...this.metrics, ...far?.metrics }, dashboards: this.dashboards.list(), refreshing: this.refreshing, dashboardAsks: this.dashboardAsks, outputs: this.outputs, chats: this.chats.state(), ...(this.coverView ? { cover: this.coverView } : {}) };
   }
 
   list = (): readonly Sentinel[] => this.items;
@@ -726,7 +766,8 @@ export class Sentinels {
     const item: Sentinel = {
       id,
       name: oneLine(draft.name, 80) || 'New sentinel',
-      bot: { ...face, ...draft.bot, ...(draft.bot?.name ? { name: oneLine(draft.bot.name, BOT_NAME_MAX) || face.name } : {}) },
+      // A new one thinks by itself, a few times a day at most; one from before does once you say so.
+      bot: { ...face, thinks: 'calm', ...draft.bot, ...(draft.bot?.name ? { name: oneLine(draft.bot.name, BOT_NAME_MAX) || face.name } : {}) },
       ...(by.madeBy ? { madeBy: by.madeBy } : {}),
       // Nothing to do yet: it is chosen once it has (update).
       ...(draft.remember !== undefined ? { remember: draft.remember } : steps.length ? { remember: autoRemember(trigger) } : {}),
@@ -804,7 +845,7 @@ export class Sentinels {
     const past = newMoment ? pastOnce(patch.trigger, this.now()) : undefined;
     if (past) throw new Error(past);
     if (patch.trigger) this.checkListens(patch.trigger, was.askedBy);
-    const named: Bot = { ...botOf(was), ...(patch.bot?.species ? { species: patch.bot.species } : {}), ...(patch.bot?.tint ? { tint: patch.bot.tint } : {}), ...(patch.bot?.wears ? { wears: patch.bot.wears } : {}), ...(patch.bot?.visits !== undefined ? { visits: patch.bot.visits } : {}), ...(patch.bot?.initiative ? { initiative: patch.bot.initiative } : {}), ...(patch.bot?.voice !== undefined ? { voice: patch.bot.voice } : {}), name: oneLine(patch.bot?.name ?? '', BOT_NAME_MAX) || botOf(was).name };
+    const named: Bot = { ...botOf(was), ...(patch.bot?.species ? { species: patch.bot.species } : {}), ...(patch.bot?.tint ? { tint: patch.bot.tint } : {}), ...(patch.bot?.wears ? { wears: patch.bot.wears } : {}), ...(patch.bot?.visits !== undefined ? { visits: patch.bot.visits } : {}), ...(patch.bot?.initiative ? { initiative: patch.bot.initiative } : {}), ...(patch.bot?.thinks ? { thinks: patch.bot.thinks } : {}), ...(patch.bot?.voice !== undefined ? { voice: patch.bot.voice } : {}), name: oneLine(patch.bot?.name ?? '', BOT_NAME_MAX) || botOf(was).name };
     const firstJob = !was.steps.length && steps.length > 0 && was.remember === undefined;
     const job = patch.name !== undefined ? oneLine(patch.name, 80) || was.name : was.name;
     const next: Sentinel = {
@@ -871,6 +912,7 @@ export class Sentinels {
     if (past) throw new Error(past);
     const { pausedWhy: _why, ...known } = was;
     const rest = { ...known, ...this.changer(currentAsker()) };
+    if (paused) this.thinker.letGo(was.id);
     const next: Sentinel = paused ? { ...rest, paused: true, updatedAt: this.now() } : { ...rest, paused: false, failures: 0, lastScheduledAt: this.now(), updatedAt: this.now() };
     this.replace(next);
     return next;
@@ -883,6 +925,7 @@ export class Sentinels {
     this.active.get(s.id)?.abort.abort();
     this.active.delete(s.id);
     this.queued.delete(s.id);
+    this.thinker.letGo(s.id);
     this.items = this.items.filter((i) => i.id !== s.id);
     this.runs = this.runs.filter((r) => r.sentinelId !== s.id);
     const { [s.id]: _ask, ...asks } = this.asks;
@@ -903,7 +946,7 @@ export class Sentinels {
     this.outputs = outputs;
     // The variables it held here go too, deleted or moved: where it runs now has its own.
     this.deps.vars?.forget(s.id);
-    this.triggers?.sync(this.items);
+    this.watch();
     this.deps.store.dispatch({ type: 'sentinel_remove', id: s.id });
     this.save();
     // Its own chat goes with it (one that moved keeps talking to you from there).
@@ -993,7 +1036,7 @@ export class Sentinels {
   /** Something an event trigger saw: a run, unless it's paused, or a run of its own (or of a sentinel that led to it) made it. */
   private fireEvent(id: string, e: TriggerEvent): void {
     const s = this.items.find((i) => i.id === id);
-    if (!s || s.paused || s.away || this.closed || this.chatsOff(s)) return;
+    if (!s || s.paused || s.away || this.closed || this.chatsOff(s) || this.held(s)) return;
     // Kept on another computer of yours too, and that one watches for it: its event runs there (a Beluga event is this computer's own).
     if (s.trigger.kind !== 'beluga' && this.deps.scheduledHere && !this.deps.scheduledHere(s.id)) return;
     // On a factory: another member's private work is no event of theirs.
@@ -1085,12 +1128,14 @@ export class Sentinels {
     if (s.paused && !yours && !evenPaused) throw new Error(`“${s.name}” is paused: turn it on first`);
     if (s.away) throw new Error(awayWords(s.away));
     const fired: RunTrigger = trigger ?? { kind: yours || by === 'claude' ? 'manual' : s.trigger.kind, summary: by === 'you' ? 'You pressed Run' : by === 'phone' ? 'You ran it from your phone' : by === 'claude' ? `${this.yourAgent()} ran it` : scheduleSentence(s.trigger) };
+    // Its computer has it again, or it can't run here: that computer does this one.
+    if (this.deps.covers && this.held(s)) {
+      this.deps.covers.left(s, { by, trigger: fired, at: this.now(), why: 'its computer is back' });
+      return toSummary({ ...this.newRun(s, by, fired, 'skipped', chain), headline: 'Left for its computer', endedAt: this.now() });
+    }
     const limit = s.limits.perDay;
     if (limit && !yours) {
-      const today = startOfDay(this.now());
-      // Runs that ran (or run now); skipped and queued ones don't count.
-      const ran = this.runs.filter((r) => r.sentinelId === s.id && r.startedAt >= today && COUNTS_PER_DAY.has(r.state)).length;
-      if (ran >= limit) return this.note(s, by, fired, OVER_DAY, `Skipped: it ran ${limit} ${limit === 1 ? 'time' : 'times'} today already`);
+      if (this.ranToday(s.id).n >= limit) return this.note(s, by, fired, OVER_DAY, `Skipped: it ran ${limit} ${limit === 1 ? 'time' : 'times'} today already`);
     }
     if (this.active.has(s.id)) {
       const waiting = this.queued.get(s.id);
@@ -1107,6 +1152,16 @@ export class Sentinels {
     const run = this.newRun(s, by, fired, 'running', chain);
     return toSummary(this.launch(s, run));
   }
+
+  /** Its runs since its day began: those that ran (or run now), not skipped and queued ones; on a factory that covers, with those its computer had. */
+  private ranToday(id: string): { readonly since: number; readonly n: number } {
+    const since = dayStart(this.now(), this.tzOf(id));
+    const here = this.runs.filter((r) => r.sentinelId === id && r.startedAt >= since && COUNTS_PER_DAY.has(r.state)).length;
+    return { since, n: here + (this.deps.covers?.ranSince(id, since) ?? 0) };
+  }
+
+  /** The time zone a sentinel's schedule and days are in: this computer's, or on a factory that covers that of the computer it is from. */
+  private tzOf = (id: string): string | undefined => this.deps.covers?.tz(id) ?? this.deps.tz;
 
   /** Stop a run going now (or one waiting its turn). → whether there was one. */
   stop(runId: string): boolean {
@@ -1186,12 +1241,20 @@ export class Sentinels {
     if (mergeStep?.kind !== 'merge') return refuse('this sentinel has no merge step anymore');
     if (!accessAllows(s.access, 'merge')) return refuse(`it needs ${ACCESS_INFO.ship.label} access, and this sentinel has ${ACCESS_INFO[s.access].label}`);
     if (!run.prHead) return refuse('Beluga can’t tell which commit the agent reviewed; run it again');
-    const where = { ...(run.worktreeId ? { workspaceId: run.worktreeId } : {}), ...projectOfWork(run, s) };
+    const where = { ...(run.worktreeId ? { workspaceId: run.worktreeId } : {}), ...projectOfWork(run, s, this.mergesIn(s, at)) };
     const res = await mergePinned(gh, where, run.pr, mergeStep.method, run.prHead);
     if (res !== true) return refuse(res);
     // Its work is on the base branch now; a worktree that can't go stays (nothing is lost).
     if (run.worktreeId) await this.deps.places?.archive(run.worktreeId).catch(() => undefined);
     return end('done', `Merged ${n}`);
+  }
+
+  /** The project a merge step's pull request is in, by its steps alone: a run a factory did names none of this computer's worktrees. */
+  private mergesIn(s: Sentinel, at: number): string | undefined {
+    const before = s.steps.slice(0, at).reverse();
+    const pr = before.findIndex((st) => st.kind === 'pr');
+    const ref = s.steps[at]?.in ?? before[pr]?.in ?? before.slice(pr + 1).find((st) => st.kind === 'claude' && st.where === 'worktree')?.in;
+    return ref ? findProject(this.deps.store.getState().projects, ref) : s.projectId;
   }
 
   /** The clock: start what's due (the Mac waking from sleep shows as a gap since the last look). */
@@ -1208,11 +1271,15 @@ export class Sentinels {
     if (!settling) this.wokeAt = undefined;
     this.expireWaiting();
     this.findAway();
+    // What another computer had may be this one's again (or the other way round).
+    if (this.deps.held) this.watch();
     if (now - this.prunedAt > PRUNE_EVERY_MS) this.prune();
     if (!settling) this.retryDue(now);
+    if (!settling) this.thinker.tick();
     for (const s of this.items) {
-      if (s.away || s.paused || (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once') || this.chatsOff(s)) continue;
-      const due = dueNow(s.trigger, s.lastScheduledAt, now, { ...(this.deps.tz ? { tz: this.deps.tz } : {}), ...(seenAt !== undefined ? { seenAt } : {}) });
+      if (s.away || s.paused || (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once') || this.chatsOff(s) || this.held(s)) continue;
+      const tz = this.tzOf(s.id);
+      const due = dueNow(s.trigger, s.lastScheduledAt, now, { ...(tz ? { tz } : {}), ...(seenAt !== undefined ? { seenAt } : {}) });
       if (due.kind === 'wait') {
         // The clock jumped: what the window says comes next is worked out again.
         if (woke) this.put(s);
@@ -1225,13 +1292,13 @@ export class Sentinels {
       if (this.deps.scheduledHere && !this.deps.scheduledHere(s.id)) continue;
       const sentence = scheduleSentence(s.trigger);
       if (due.kind === 'skip') {
-        this.note(moved, 'schedule', { kind: 'schedule', summary: sentence }, `Missed while ${THE_COMPUTER} was asleep or Beluga was closed`, `Skipped: ${THE_COMPUTER} was asleep or Beluga was closed`);
+        this.note(moved, 'schedule', { kind: 'schedule', summary: sentence, slot: due.slot }, `Missed while ${THE_COMPUTER} was asleep or Beluga was closed`, `Skipped: ${THE_COMPUTER} was asleep or Beluga was closed`);
         continue;
       }
       try {
         // A new slot is a fresh start: a retry still waiting for the last one is dropped.
         this.retries.delete(s.id);
-        this.start(moved.id, 'schedule', { kind: 'schedule', summary: due.late ? `${sentence} (caught up: ${THE_COMPUTER} was asleep or Beluga was closed)` : sentence });
+        this.start(moved.id, 'schedule', { kind: 'schedule', summary: due.late ? `${sentence} (caught up: ${THE_COMPUTER} was asleep or Beluga was closed)` : sentence, slot: due.slot });
       } catch {
         // Deleted or paused meanwhile.
       }
@@ -1247,9 +1314,10 @@ export class Sentinels {
         this.retries.delete(sid);
         continue;
       }
+      if (this.held(s)) continue;
       this.retries.set(sid, { attempt: r.attempt });
       try {
-        this.start(sid, 'schedule', { kind: 'schedule', summary: `${scheduleSentence(s.trigger)} (try ${r.attempt + 1}: ${lastRunOf(this.state(), sid)?.why?.startsWith(NO_MODEL) ? 'no model could run the last one' : 'the last one couldn’t reach the network'})` });
+        this.start(sid, 'schedule', { kind: 'schedule', ...(s.lastScheduledAt !== undefined ? { slot: s.lastScheduledAt } : {}), summary: `${scheduleSentence(s.trigger)} (try ${r.attempt + 1}: ${lastRunOf(this.state(), sid)?.why?.startsWith(NO_MODEL) ? 'no model could run the last one' : 'the last one couldn’t reach the network'})` });
       } catch {
         this.retries.delete(sid);
       }
@@ -1279,11 +1347,14 @@ export class Sentinels {
   /** Everything a run of Claude's gets: the tools (your own runs only), and the brief of a sentinel run's Claude step. */
   forRun(channel: string, from: string, member?: string, turn: SentinelTurn = {}): RunSentinel | undefined {
     if (from !== this.deps.selfId()) return undefined;
-    const active = [...this.active.values()].find((a) => a.claude?.channel === channel);
+    const active = [...this.active.values()].find((a) => a.claude?.channel === channel) ?? this.thinker.at(channel);
     // A run is its sentinel's owner's, and so is the chat where they change one; any other turn is whoever sent it.
     const its = active?.sentinel ?? this.items.find((i) => i.id === this.askChannels.get(channel));
     const scope: Scope | undefined = !this.deps.scope ? undefined : its ? (its.team ? { kind: 'member', id: actorOf(its), name: its.name } : (its.askedBy ?? 'nobody')) : this.deps.scope(member, channel);
     const mine = scope === undefined ? this.items : this.items.filter((s) => this.within(s, scope));
+    // A thought: it reads, may start what its access allows, and decides. It changes no sentinel and no board.
+    if (active?.claude && isThought(active)) return { tools: this.thinkingTools(active, scope), dashboard: lookingDashboards(this.dashboardTools(undefined, undefined, undefined, scope)), brief: this.deps.covers ? this.coveredBrief(active) : active.claude.brief, inRun: true, access: active.sentinel.access, mark: { id: active.sentinel.id }, ...(this.deps.covers ? { covered: true } : this.startsFor(active)) };
+    if (active?.claude && this.deps.covers) return { tools: lookingTools(this.toolsFor(active, undefined, undefined, undefined, false, undefined, scope), COVERED), dashboard: lookingDashboards(this.dashboardTools(active, undefined, undefined, scope), COVERED), brief: this.coveredBrief(active), inRun: true, covered: true, access: active.sentinel.access, mark: { id: active.sentinel.id, runId: active.run.id } };
     if (active?.claude) return { tools: this.toolsFor(active, undefined, undefined, undefined, false, undefined, scope), dashboard: this.dashboardTools(active, undefined, undefined, scope), brief: active.claude.brief, inRun: true, access: active.sentinel.access, mark: { id: active.sentinel.id, runId: active.run.id }, ...this.startsFor(active) };
     // Whose word it goes on: only yours turns a sentinel on, runs a paused one or changes what one knows of you.
     const word = this.wordOf(channel, turn);
@@ -1306,7 +1377,8 @@ export class Sentinels {
         recipes: RECIPES,
         variables: own.from ? [] : Object.keys(this.deps.vars?.of(own.id) ?? {}),
         ...(word && word.rights < RIGHTS.asked ? { nobodyAsked: word.rights === RIGHTS.looks || (word.rights === RIGHTS.unasked && own.access === 'look') ? 'look' as const : 'work' as const } : {}),
-        runs: this.runsFor(own, scope).slice(0, 15).map((r) => `- ${r.id} · ${new Date(r.startedAt).toLocaleString()} · ${r.state}${r.headline ? `: ${firstLine(r.headline, 200)}` : ''}${r.why ? ` (${firstLine(r.why, 200)})` : ''}`).join('\n') || 'You haven’t run yet.',
+        runs: this.runLines(own, 15, scope),
+        ...(this.thinker.pace(own) === 'off' ? {} : { ahead: this.chats.mindOf(own.id).moments.map((m) => momentLine(m, this.metrics[own.id] ?? {}, this.tzOf(own.id))) }),
         metrics: this.metricList((s) => s.id === own.id) || 'Nothing yet.',
         dashboards: this.dashboards.list().map((d) => `${d.name} (id ${d.id})${dashboardSentinels(d).includes(own.id) ? ': shows some of yours' : ''}`).join('\n') || 'None yet.',
       });
@@ -1318,6 +1390,48 @@ export class Sentinels {
     // The Sentinel chat (§12): how Sentinel works, and all of it as it is now.
     if (isSentinelChat(channel)) return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope, word), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelChatBrief([...mine, ...(this.guests?.state().items ?? [])], this.dashboards.list().map((d) => this.seenOn(d, scope)), this.metricList((s) => this.within(s, scope)), RECIPES, (sn) => this.lastLine(sn, scope)) + this.factoryLine(), inRun: false, ...seen };
     return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope, word), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelNote() + this.factoryLine(), inRun: false, ...seen };
+  }
+
+  /** What a run's agent is told on a factory that covers for a computer: what it can't do there, and what time it is for the user. */
+  private coveredBrief(active: ActiveRun): string {
+    const tz = this.tzOf(active.sentinel.id);
+    const zone = tz ? `\nFor the user it is ${new Date(this.now()).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: tz })} now (${tz}). This computer’s own clock may be in another time zone: go by theirs.` : '';
+    return `${active.claude?.brief ?? ''}\n${COVERED}. Nobody is here to allow anything or to answer: what isn’t allowed, go on without and say so in the report; a question for the user goes with sentinel_ask_user.${zone}`;
+  }
+
+  /**
+   * On a factory that covers: an agent in this conversation needs a yes, and nobody is there. A run that
+   * only looks, and has done nothing outside yet, stops here: its computer does it, where you can say
+   * yes. Any other is refused that one thing and goes on.
+   */
+  nobodyAllows(channel: string, what: string): void {
+    const active = [...this.active.values()].find((a) => a.claude?.channel === channel);
+    if (!active || active.sentinel.access !== 'look' || didOutside(active.sentinel, active.run)) return;
+    active.asked ??= oneLine(what, 200) || 'your yes';
+    active.abort.abort();
+  }
+
+  /** A sentinel's last runs, one a line, newest first, for its agent. */
+  private runLines(s: Sentinel, most: number, scope?: Scope): string {
+    return this.runsFor(s, scope).slice(0, most).map((r) => `- ${r.id} · ${timeText(r.startedAt, this.tzOf(s.id))} · ${r.state}${r.headline ? `: ${firstLine(r.headline, 200)}` : ''}${r.why ? ` (${firstLine(r.why, 200)})` : ''}`).join('\n') || 'You haven’t run yet.';
+  }
+
+  /** What was said in a sentinel's chat lately, oldest first, and how much of it you haven't opened. */
+  private talkLines(channel: string, most: number): string {
+    const st = this.deps.store.getState();
+    const said = st.log.flatMap((l) => {
+      if (l.channel !== channel) return [];
+      const text = l.type === 'chat' ? l.text : l.type === 'agent' && l.status === 'done' ? l.text : '';
+      return text?.trim() ? [`[${new Date(l.ts).toLocaleString()}] ${l.type === 'chat' && !l.byAgent ? 'The user' : 'You'}: ${firstLine(text, 300)}`] : [];
+    });
+    const unread = st.unread[channel] ?? 0;
+    return [...said.slice(-most), ...(unread ? [`(The user has not opened your last ${unread}.)`] : [])].join('\n');
+  }
+
+  /** What a thought's agent has: everything to look with, and one decision. */
+  private thinkingTools(g: GoingThought, scope: Scope | undefined): SentinelTools {
+    const { stop: _stop, tell: _tell, askUser: _ask, later: _later, ...rest } = this.toolsFor(g, undefined, undefined, undefined, false, undefined, scope);
+    return { ...lookingTools(rest), decide: (d) => this.thinker.decide(g, d) };
   }
 
   /**
@@ -1343,6 +1457,9 @@ export class Sentinels {
     if (own && this.chats.startedItself(own.id, first)) return { ...word, rights: RIGHTS.looks };
     return { ...word, rights: chat && !led && brings.length ? RIGHTS.follows : RIGHTS.unasked };
   }
+
+  /** Whether a run of one (or a thought) has this conversation now. */
+  runsIn = (channel: string): boolean => [...this.active.values()].some((a) => a.claude?.channel === channel) || this.thinker.at(channel) !== undefined;
 
   /** How much a turn may do in a Sentinel chat or a sentinel's work, to compare with the turn it would join (RIGHTS); none: another chat. */
   rightsOf(channel: string, turn: SentinelTurn): number | undefined {
@@ -1393,6 +1510,11 @@ export class Sentinels {
     const next = { ...ask, made: [...(ask.made ?? []), sentinelId] };
     this.dashboardAsks = { ...this.dashboardAsks, [dashboardId]: next };
     if (!this.closed) this.deps.store.dispatch({ type: 'sentinel_dashboard_ask', id: dashboardId, ask: next });
+  }
+
+  /** It thinks now, as you asked: in the background. */
+  think(ref: string): void {
+    this.thinker.now(this.need(ref));
   }
 
   /**
@@ -1518,7 +1640,9 @@ export class Sentinels {
 
   /** The variables a sentinel's steps get in a folder: yours, the project's, then its own. */
   private envIn(cwd: string, sentinelId?: string, sentinel?: Sentinel): Record<string, string> {
-    return { ...(this.deps.envFor?.(cwd, sentinel) ?? {}), ...(sentinelId ? this.deps.vars?.of(sentinelId) : {}) };
+    // A script there asks for the time as on its own computer.
+    const tz = this.deps.covers && sentinelId ? this.tzOf(sentinelId) : undefined;
+    return { ...(this.deps.envFor?.(cwd, sentinel) ?? {}), ...(tz ? { TZ: tz } : {}), ...(sentinelId ? this.deps.vars?.of(sentinelId) : {}) };
   }
 
   /** What a sentinel says, or what is said of it, with none of its own variables' values in it, nor anything that looks like a key. */
@@ -1655,6 +1779,7 @@ export class Sentinels {
   /** On the way out: runs going now stop, and everything is written. */
   stopAll(): void {
     this.triggers?.stopAll();
+    this.thinker.stop();
     this.closed = true;
     for (const off of this.offs) off();
     // Nothing reads "running" after a restart: the steps going (or still to come) are skipped, and
@@ -1733,6 +1858,15 @@ export class Sentinels {
       this.folders.remove(run.id);
       return;
     }
+    // It lacked something its own computer has: no failure of the sentinel, and that computer does it.
+    const lacked = this.deps.covers && (missingThere(s, run) ?? (active.asked && `it needed your yes: ${active.asked}`));
+    if (lacked) {
+      this.letGo(run.id);
+      this.deps.covers!.left(s, { by: run.by, trigger: run.trigger, at: run.startedAt, why: lacked, tried: true });
+      this.extra.delete(sid);
+      this.startQueued(sid);
+      return;
+    }
     // Failed on the network, with tries left: not a failure yet (no notice, no count, nothing after it starts).
     const retrying = this.retryLater(s, run);
     if (retrying) {
@@ -1766,7 +1900,10 @@ export class Sentinels {
       const fresh = this.items.find((i) => i.id === sid)!;
       // Asked for before it was locked or unlocked (changedHands clears it; this is what can't slip by).
       if (Boolean(q.team) !== Boolean(fresh.team)) this.recordSummary({ ...q, state: 'skipped', why: CHANGED_HANDS, headline: `Skipped: ${CHANGED_HANDS}`, endedAt: this.now() });
-      else if (fresh.paused && q.by !== 'you' && q.by !== 'phone') this.recordSummary({ ...q, state: 'skipped', why: 'paused', headline: 'Skipped: it was paused', endedAt: this.now() });
+      else if (this.deps.covers && this.held(fresh)) {
+        this.letGo(q.id);
+        this.deps.covers.left(fresh, { by: q.by, trigger: { ...q.trigger, ...(payload !== undefined ? { payload } : {}) }, at: q.startedAt, why: 'its computer is back' });
+      } else if (fresh.paused && q.by !== 'you' && q.by !== 'phone') this.recordSummary({ ...q, state: 'skipped', why: 'paused', headline: 'Skipped: it was paused', endedAt: this.now() });
       else this.launch(fresh, { ...q, trigger: { ...q.trigger, ...(payload !== undefined ? { payload } : {}) }, state: 'running', startedAt: this.now(), headline: '', steps: fresh.steps.map((st) => ({ id: st.id, state: 'waiting' })) });
     }
   }
@@ -1792,11 +1929,12 @@ export class Sentinels {
   }
 
   /** Sentinels that run after this one ("After “Nightly tests” fails"): started with its last output. */
-  private follow(s: Sentinel, run: Run): void {
+  /** `only`: just these (a factory ran the others while this computer was off). */
+  private follow(s: Sentinel, run: Pick<Run, 'id' | 'state' | 'headline' | 'chain' | 'steps'>, only: (id: string) => boolean = () => true): void {
     const fits = (on: 'success' | 'failure' | 'always'): boolean => (on === 'success' ? run.state === 'done' : on === 'failure' ? run.state === 'failed' : run.state === 'done' || run.state === 'failed');
     const output = this.lastOutput(run);
     for (const f of this.items) {
-      if (f.paused || f.trigger.kind !== 'after' || f.trigger.sentinelId !== s.id || !fits(f.trigger.on) || !this.alike(f, s)) continue;
+      if (f.paused || f.trigger.kind !== 'after' || f.trigger.sentinelId !== s.id || !fits(f.trigger.on) || !this.alike(f, s) || !only(f.id)) continue;
       const how = run.state === 'done' ? 'succeeded' : run.state === 'failed' ? 'failed' : 'ran';
       try {
         this.chained(f, run, s, { kind: 'after', summary: `After “${s.name}” ${how}${run.headline ? `: ${firstLine(run.headline, 120)}` : ''}`, payload: { sentinel: s.name, run: run.id, state: run.state, headline: run.headline, ...(output !== undefined ? { output } : {}) } });
@@ -1825,7 +1963,7 @@ export class Sentinels {
   }
 
   /** A run's last step output (the first 16 KB), from its folder. */
-  private lastOutput(run: Run): string | undefined {
+  private lastOutput(run: Pick<Run, 'id' | 'steps'>): string | undefined {
     for (let i = run.steps.length; i >= 1; i--) {
       const out = this.folders.read(run.id, `step-${i}.txt`);
       if (out !== undefined) return out.slice(0, OUTPUT_KEPT);
@@ -1939,7 +2077,7 @@ export class Sentinels {
 
   private nextAtOf(s: Sentinel): number | undefined {
     if (s.paused || (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once')) return undefined;
-    return nextRunAt(s.trigger, s.lastScheduledAt, this.now(), this.deps.tz);
+    return nextRunAt(s.trigger, s.lastScheduledAt, this.now(), this.tzOf(s.id));
   }
 
   private put(s: Sentinel): void {
@@ -1947,7 +2085,7 @@ export class Sentinels {
     this.ensureSecret(s);
     this.deps.store.dispatch({ type: 'sentinel_put', item: s, ...(at !== undefined ? { nextAt: at } : {}) });
     this.save();
-    if (isEventTrigger(s.trigger) || this.triggers?.watching().includes(s.id)) this.triggers?.sync(this.items);
+    if (isEventTrigger(s.trigger) || this.triggers?.watching().includes(s.id)) this.watch();
     this.changed({ ids: [s.id] });
   }
 
@@ -1980,6 +2118,95 @@ export class Sentinels {
       findProject: (ref) => findProject(projects(), ref),
       put: (next) => this.asSibling(() => this.takeSynced(next)),
       drop: (id) => this.asSibling(() => this.items.some((i) => i.id === id) && this.remove(id)),
+    };
+  }
+
+  // ------------------------------------------------------------------ a factory that covers (cover.ts)
+
+  private held = (s: Sentinel): boolean => this.deps.held?.(s) === true;
+
+  /** The event triggers that watch here now: not those another computer has. */
+  private watch(): void {
+    this.triggers?.sync(this.deps.held ? this.items.filter((s) => !this.held(s)) : this.items);
+  }
+
+  /** A run goes from here for good, with its files and its conversations; one still going stops, and leaves nothing. */
+  private letGo(runId: string): void {
+    this.letGone.add(runId);
+    const run = this.runs.find((r) => r.id === runId);
+    for (const a of this.active.values()) if (a.run.id === runId) a.abort.abort();
+    this.runs = this.runs.filter((r) => r.id !== runId);
+    this.folders.remove(runId);
+    for (const channel of run ? chatsOf(run) : []) void this.deps.places?.deleteChat?.(channel).catch(() => undefined);
+    this.deps.store.dispatch({ type: 'sentinel_runs_gone', ids: [runId] });
+    this.save();
+  }
+
+  /** What covering reaches here: on the computer it goes from, and on the factory (cover-port.ts). */
+  coverPort(): CoverPort {
+    return {
+      items: () => this.items,
+      runsOf: (id) => this.runs.filter((r) => r.sentinelId === id),
+      hasRun: (id) => this.runs.some((r) => r.id === id),
+      cursor: (id) => this.cursors[id],
+      folders: this.folders,
+      metricFiles: this.metricFiles,
+      voice: this.voice,
+      pick: (id) => this.chats.stepPick(id),
+      chats: this.chats,
+      env: (projectId, id) => this.movePort().env(projectId, id),
+      ownVars: (id) => Object.keys(this.deps.vars?.of(id) ?? {}),
+      metrics: (id) => Object.values(this.metrics[id] ?? {}),
+      ranToday: (id) => this.ranToday(id),
+      flush: () => {
+        this.chats.flush();
+        return this.file.flush();
+      },
+      put: (item, cursor) => {
+        if (cursor) this.cursors = { ...this.cursors, [item.id]: cursor.value };
+        if (this.items.some((i) => i.id === item.id)) return this.replace(item);
+        this.items = [...this.items, item];
+        this.put(item);
+      },
+      drop: (id) => this.items.some((i) => i.id === id) && this.remove(id, { moved: true }),
+      letGo: (runId) => this.letGo(runId),
+      adopt: (runs) => {
+        for (const r of runs) {
+          // In time order among what ran here since.
+          const after = this.runs.findIndex((x) => x.startedAt > r.startedAt);
+          this.runs = after < 0 ? [...this.runs, r] : [...this.runs.slice(0, after), r, ...this.runs.slice(after)];
+        }
+        this.save();
+        this.showAll();
+        for (const id of new Set(runs.map((r) => r.sentinelId))) this.syncOutputs(id);
+      },
+      numbersCame: (id) => {
+        this.loadMetrics(false);
+        for (const metric of Object.values(this.metrics[id] ?? {})) this.deps.store.dispatch({ type: 'sentinel_metric', metric });
+        this.dashboards.autoMake(this.items.flatMap((i) => Object.values(this.metrics[i.id] ?? {})));
+        this.thinker.numbers(id);
+      },
+      start: (id, by, trigger) => void this.start(id, by, trigger),
+      follow: (s, run, only) => this.follow(s, run, only),
+      heldChanged: () => {
+        // A try still to come of a slot that failed on the network: its computer does that slot itself.
+        if (this.deps.covers) for (const [id, r] of this.retries) {
+          const s = this.items.find((i) => i.id === id);
+          const last = r.at === undefined ? undefined : this.runs.filter((x) => x.sentinelId === id).at(-1);
+          if (!s || !this.held(s) || !last) continue;
+          this.retries.delete(id);
+          this.letGo(last.id);
+          this.deps.covers.left(s, { by: last.by, trigger: last.trigger, at: last.startedAt, why: 'its computer is back' });
+        }
+        if (this.deps.covers) for (const s of this.items) if (this.held(s)) this.thinker.giveBack(s.id);
+        this.watch();
+      },
+      tidy: () => this.prune(),
+      show: (view) => {
+        if (JSON.stringify(view) === JSON.stringify(this.coverView)) return;
+        this.coverView = view;
+        if (!this.closed) this.deps.store.dispatch({ type: 'sentinel_cover', ...(view ? { cover: view } : {}) });
+      },
     };
   }
 
@@ -2029,7 +2256,7 @@ export class Sentinels {
 
   private recordSummary(summary: RunSummary): void {
     // A deleted sentinel's run (one that ends after the delete) isn't kept: nothing shows it.
-    if (!this.items.some((i) => i.id === summary.sentinelId)) return;
+    if (!this.items.some((i) => i.id === summary.sentinelId) || this.letGone.has(summary.id)) return;
     const at = this.runs.findIndex((r) => r.id === summary.id);
     this.runs = at >= 0 ? this.runs.map((r, n) => (n === at ? summary : r)) : [...this.runs, summary];
     this.deps.store.dispatch({ type: 'sentinel_run', run: summary });
@@ -2286,6 +2513,7 @@ export class Sentinels {
     }
     this.dashboards.autoMake(this.items.flatMap((i) => Object.values(this.metrics[i.id] ?? {})));
     this.sweepDocuments(s);
+    this.thinker.numbers(s.id);
   }
 
   /** Documents the phone is streaming (documentBytes): a couple of minutes each, in memory only. */
@@ -2915,8 +3143,10 @@ export class Sentinels {
     const line = (s: Sentinel): string => {
       const last = this.runsFor(s, scope)[0];
       const next = s.from ? this.guests?.state().nextAt[s.id] : this.nextAtOf(s);
-      return `${last ? ` · last run ${last.state}${last.headline ? `: ${last.headline}` : ''}` : ''}${next ? ` · next ${new Date(next).toLocaleString()}` : ''}`;
+      return `${last ? ` · last run ${last.state}${last.headline ? `: ${last.headline}` : ''}` : ''}${next ? ` · next ${timeText(next, this.tzOf(s.id))}` : ''}`;
     };
+    const me = external ? undefined : (active?.sentinel ?? sentinelOfBotChannel(this.items, here));
+    const thinks = me && this.thinker.pace(me) !== 'off' ? me : undefined;
     const tools: SentinelTools = {
       ...(asking ? { asking } : {}),
       ...(active
@@ -2925,9 +3155,9 @@ export class Sentinels {
               active.stopReason = oneLine(reason, 200) || 'nothing to do';
               return 'Noted: this run ends as skipped (nothing to do) when you finish this message. Keep it to one line.';
             },
-            tell: (text: string) => this.voice.tell(active.sentinel, active.run.id, this.clean(itself, text)),
-            askUser: (question: string, choices: readonly string[]) => {
-              this.voice.asks(active.sentinel, { text: this.clean(itself, question), choices: choices.map((c) => this.clean(itself, c)), runId: active.run.id });
+            tell: (text: string, because?: string) => this.voice.tell(active.sentinel, active.run.id, this.clean(itself, text), because && this.clean(itself, because)),
+            askUser: (question: string, choices: readonly string[], because?: string) => {
+              this.voice.asks(active.sentinel, { text: this.clean(itself, question), choices: choices.map((c) => this.clean(itself, c)), runId: active.run.id, ...(because ? { thought: this.clean(itself, because) } : {}) });
               return 'Asked, in your chat and on their phone. Finish this run now: their answer is dealt with there.';
             },
           }
@@ -2940,6 +3170,8 @@ export class Sentinels {
               },
             }
           : {}),
+      // It sets itself a moment to think again: from a run of its own, or in its chat.
+      ...(thinks ? { later: (m) => this.thinker.later(this.need(thinks.id), m) } : {}),
       list: () => describeSentinels([...this.items.filter((s) => visible(s) && this.within(s, scope)), ...(external ? [] : (this.guests?.state().items ?? []))], line),
       create: (given: ToolDraft) => {
         if (given.on) throw new Error(`This Beluga is not in a factory called ${given.on}`);
@@ -3060,7 +3292,7 @@ export class Sentinels {
         const s = need(ref);
         const mine = this.runsFor(s, scope);
         if (!mine.length) return `“${s.name}” hasn’t run yet.`;
-        const lines = mine.slice(0, 100).map((r) => `- ${r.id} · ${new Date(r.startedAt).toLocaleString()} · ${r.state}${r.headline ? ` · ${firstLine(r.headline, 120)}` : ''} · ${chatsOf(r).length && !r.putAway ? 'chat kept' : 'no chat kept'}`);
+        const lines = mine.slice(0, 100).map((r) => `- ${r.id} · ${timeText(r.startedAt, this.tzOf(s.id))} · ${r.state}${r.headline ? ` · ${firstLine(r.headline, 120)}` : ''} · ${chatsOf(r).length && !r.putAway ? 'chat kept' : 'no chat kept'}`);
         return [`“${s.name}”: ${mine.length} run${mine.length === 1 ? '' : 's'}, newest first${mine.length > 100 ? ' (the newest 100)' : ''}. Each has its page and folder (report, outputs).`, ...lines].join('\n');
       },
       deleteRuns: async (ref, which, what) => {
@@ -3102,8 +3334,8 @@ export interface RunsWhich {
 }
 
 /** A run's own chats (a project chat, a Your Mac chat): never its worktree, which keeps its work. */
-const projectOfWork = (run: Pick<RunSummary, 'works' | 'worktreeId'>, s: Sentinel): { readonly projectId?: string } => {
-  const projectId = run.works?.find((w) => w.worktreeId === run.worktreeId)?.projectId ?? s.projectId;
+const projectOfWork = (run: Pick<RunSummary, 'works' | 'worktreeId'>, s: Sentinel, otherwise = s.projectId): { readonly projectId?: string } => {
+  const projectId = run.works?.find((w) => w.worktreeId === run.worktreeId)?.projectId ?? otherwise;
   return projectId ? { projectId } : {};
 };
 
@@ -3135,17 +3367,27 @@ function notSaved(what: string, broken: readonly SourceCheck[]): string {
   return `${what}: ${broken.length === 1 ? 'a source didn’t work' : `${broken.length} sources didn’t work`}.\n\n${redactSecrets(describePreviews(broken.map((c) => c.preview)))}\n\nFix the query (read the schema first) or the variables (Settings › Environment; leave a postgres source without url or env to use the project’s own), then call it again.`;
 }
 
+const isThought = (a: ActiveRun): a is GoingThought => 'thinks' in a;
+
 /** What a turn it started itself gets when it tries to change something. */
 const ONLY_LOOKS = 'You started this turn yourself, so it only looks: nothing changes. Offer what you would do with sentinel_ask_user, and do it when the user taps it';
-const no = (): never => {
-  throw new Error(ONLY_LOOKS);
+/** What a run gets on a factory that covers for a computer: that computer's sentinels, boards and tasks aren't here. */
+const COVERED = 'This run is on a factory while the user’s own computer is off. It makes no tasks and threads, and changes no sentinel or dashboard: put what should be done in the report';
+const refuses = (why: string) => (): never => {
+  throw new Error(why);
 };
 
 /** The sentinel tools of a turn that only looks: it reads, and asks the user. */
-const lookingTools = (tools: SentinelTools): SentinelTools => ({ ...tools, create: no, run: no, test: no, pause: no, resume: no, update: no, remove: no, deleteRuns: no });
+const lookingTools = (tools: SentinelTools, why = ONLY_LOOKS): SentinelTools => {
+  const no = refuses(why);
+  return { ...tools, create: no, run: no, test: no, pause: no, resume: no, update: no, remove: no, deleteRuns: no };
+};
 
 /** The same for dashboards. */
-const lookingDashboards = (tools: DashboardTools): DashboardTools => ({ ...tools, create: no, update: no, remove: no, moveTile: no, addTile: no, updateTile: no, removeTile: no });
+const lookingDashboards = (tools: DashboardTools, why = ONLY_LOOKS): DashboardTools => {
+  const no = refuses(why);
+  return { ...tools, create: no, update: no, remove: no, moveTile: no, addTile: no, updateTile: no, removeTile: no };
+};
 
 /** What a turn's word means for its run (RunSentinel). */
 const wordFields = (word: TurnWord | undefined): Pick<RunSentinel, 'mark' | 'unasked'> =>

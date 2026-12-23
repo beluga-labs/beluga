@@ -4,6 +4,7 @@ import type { Store } from '../store.js';
 import type { SentinelChats } from './chat.js';
 import { type Notice, noticeOf } from './bot-notice.js';
 import { botChannel, botOf, isNewborn, sentinelOfBotChannel, worthSaying } from './bot.js';
+import type { CoverSaid } from './cover-model.js';
 import { type BotAsk, type BotMark, type MetricSeries, type RunSummary, type Sentinel, firstLine, scheduleSentence } from './model.js';
 
 /**
@@ -43,11 +44,15 @@ export interface BotVoiceDeps {
   readonly desktop?: true;
   /** Your agent, asked in a conversation; `shown`: your words as the chat shows them. */
   readonly ask?: (prompt: string, channel: string, shown: string) => string | undefined;
+  /** It thinks about this now, if it thinks by itself and may (thinker.ts). */
+  readonly think?: (s: Sentinel, about: string) => boolean;
   /** The same with nothing shown as said by you: it starts something itself. */
   readonly quietly?: (prompt: string, channel: string, requestId: string) => string | undefined;
   /** How many of its messages you have not opened. */
   readonly unopened: (channel: string) => number;
   readonly notify: (e: NoticeEvent, s: Sentinel) => void;
+  /** A run says something, and whoever it talks to isn't at this computer: kept for them (a factory that covers for theirs). */
+  readonly kept?: (s: Sentinel, runId: string | undefined, said: CoverSaid) => void;
 }
 
 /** It goes ahead by itself at most this often (Bot.initiative `act`): each one is a turn of your plan. */
@@ -68,10 +73,11 @@ export class BotVoice {
   /** A member's or a device's sentinel, kept here for them: this computer's owner is not who it talks to. */
   private mute = (s: Sentinel): boolean => !s.from && (s.askedBy !== undefined || s.team === true);
 
-  says(s: Sentinel, text: string, mark: BotMark): void {
+  /** `at`: when it was said, for one that comes later (a run on the factory that covered for this computer). */
+  says(s: Sentinel, text: string, mark: BotMark, at = this.deps.now()): void {
     if (this.mute(s) || !text.trim()) return;
     const channel = this.deps.chats.own(s.id);
-    this.deps.store.dispatch({ type: 'chat', id: short('bot'), from: this.deps.selfId(), text: text.trim(), ts: this.deps.now(), byAgent: true, channel, bot: mark });
+    this.deps.store.dispatch({ type: 'chat', id: short('bot'), from: this.deps.selfId(), text: text.trim(), ts: at, byAgent: true, channel, bot: mark });
   }
 
   /** Made with something to do already (an agent, a recipe, a copy): it says who it is and that it waits for you. */
@@ -84,24 +90,35 @@ export class BotVoice {
   }
 
   /** A run ended (or waits for you): in its chat, when it is worth a message. `report`: one that isn't kept here (a factory's). */
-  ran(s: Sentinel, run: RunSummary, paused = false, given?: string): void {
+  ran(s: Sentinel, run: RunSummary, paused = false, given?: string, at?: number): void {
     this.told.delete(run.id);
-    if (run.state === 'needs-you') return this.says(s, sentence(run.headline || 'I need your answer to go on'), { kind: 'run', runId: run.id });
+    if (run.state === 'needs-you') return this.says(s, sentence(run.headline || 'I need your answer to go on'), { kind: 'run', runId: run.id }, at);
     if (!worthSaying(s, run)) return;
     if (run.state === 'failed') {
       const why = firstLine(run.why ?? run.headline, 300);
-      return this.says(s, `That didn’t work: ${sentence(why ? lower(why) : 'it stopped before it was done')}${paused ? ` I stopped trying after ${s.failures} times in a row. Tell me what to change, or resume me when it’s fixed.` : ''}`, { kind: 'run', runId: run.id });
+      return this.says(s, `That didn’t work: ${sentence(why ? lower(why) : 'it stopped before it was done')}${paused ? ` I stopped trying after ${s.failures} times in a row. Tell me what to change, or resume me when it’s fixed.` : ''}`, { kind: 'run', runId: run.id }, at);
     }
     const report = (given ?? this.deps.report(run.id))?.trim();
-    this.says(s, report ? (report.length > REPORT_MAX ? `${report.slice(0, REPORT_MAX).trimEnd()}…` : report) : sentence(run.headline || 'Done'), { kind: 'run', runId: run.id });
+    this.says(s, report ? (report.length > REPORT_MAX ? `${report.slice(0, REPORT_MAX).trimEnd()}…` : report) : sentence(run.headline || 'Done'), { kind: 'run', runId: run.id, ...(run.trigger.thought ? { thought: run.trigger.thought } : {}) }, at);
   }
 
-  /** A run's agent has something to say now, not at its end. → what the agent is told. */
-  tell(s: Sentinel, runId: string, text: string): string {
+  /** It thought, and has something for you: said in its chat, and told where it tells you. */
+  thought(s: Sentinel, text: string, thought: string, key: string, before?: number): void {
+    if (this.mute(s) && text) this.deps.kept?.(s, undefined, { at: this.deps.now(), tell: text.slice(0, REPORT_MAX), thought });
+    if (this.mute(s) || !text) return;
+    this.says(s, text.slice(0, REPORT_MAX), { kind: 'note', thought }, before);
+    // One from while you were away comes with the others, in one line.
+    if (before !== undefined) return;
+    if (s.notify === 'mac' || s.notify === 'both') this.deps.notify({ kind: 'done', tag: 'sentinel', title: botOf(s).name, body: firstLine(text, 240), key, channel: botChannel(s.id) }, s);
+  }
+
+  /** A run's agent has something to say now, not at its end. `because`: the thought behind it. → what the agent is told. */
+  tell(s: Sentinel, runId: string, text: string, because?: string, at?: number): string {
     const n = this.told.get(runId) ?? 0;
     if (n >= TELLS_PER_RUN) throw new Error(`This run told the user ${TELLS_PER_RUN} things already: put the rest in the report`);
     this.told.set(runId, n + 1);
-    this.says(s, text.slice(0, REPORT_MAX), { kind: 'note', runId });
+    if (this.mute(s)) this.deps.kept?.(s, runId, { at: this.deps.now(), tell: text.slice(0, REPORT_MAX), ...(because ? { thought: because } : {}) });
+    this.says(s, text.slice(0, REPORT_MAX), { kind: 'note', runId, ...(because ? { thought: because } : {}) }, at);
     return 'Told them, in your chat.';
   }
 
@@ -118,6 +135,8 @@ export class BotVoice {
     const n = noticeOf({ sentinel: s, runs, metrics: this.deps.metrics(s.id), unopened: this.deps.unopened(channel), said: chats.noticedOf(s.id), now });
     if (!n) return;
     chats.notice(s.id, n.key);
+    // One that thinks looks at it itself, and comes with what fits: these words are for the others.
+    if (n.ways.length && this.deps.think?.(s, `You noticed this about yourself: ${n.text}`)) return;
     const how = botOf(s).initiative ?? 'suggest';
     const about = { ...(runs[0] ? { runId: runs[0].id } : {}), ...(n.metric ? { metric: n.metric } : {}) };
     if (how === 'tell' || !n.ways.length) return this.says(s, n.text, { kind: 'note', ...about });
@@ -146,17 +165,25 @@ export class BotVoice {
     });
   }
 
-  /** One question with answers to tap; a new one takes the place of an older one. */
-  asks(s: Sentinel, input: { readonly text: string; readonly choices: readonly string[]; readonly runId?: string; readonly offer?: 'tile'; readonly does?: Readonly<Record<string, string>>; readonly metric?: string }): BotAsk | undefined {
-    if (this.mute(s)) return undefined;
+  /** One question with answers to tap; a new one takes the place of an older one. `quiet`: it isn't notified (it comes with others from while you were away). */
+  asks(s: Sentinel, input: { readonly at?: number; readonly quiet?: boolean; readonly text: string; readonly choices: readonly string[]; readonly runId?: string; readonly offer?: 'tile'; readonly does?: Readonly<Record<string, string>>; readonly metric?: string; readonly thought?: string }): BotAsk | undefined {
+    if (this.mute(s)) {
+      if (!this.deps.kept || input.offer || input.does) return undefined;
+      const at = this.deps.now();
+      const waits = { text: input.text.trim().slice(0, ASK_MAX), choices: input.choices.slice(0, CHOICES_MAX) };
+      this.deps.kept(s, input.runId, { at, ask: waits.text, choices: waits.choices, ...(input.thought ? { thought: input.thought } : {}) });
+      // It waits for the answer there too: no second question before it.
+      this.deps.chats.setAsk(s.id, { id: short('ask'), at, ...waits });
+      return undefined;
+    }
     const choices = [...new Set(input.choices.map((c) => c.replace(/\s+/g, ' ').trim().slice(0, CHOICE_MAX)).filter(Boolean))].slice(0, CHOICES_MAX);
     if (choices.length < 2) throw new Error('Give two to four different answers to pick from');
     const text = input.text.trim().slice(0, ASK_MAX);
-    const ask: BotAsk = { id: short('ask'), text, choices, at: this.deps.now(), ...(input.runId ? { runId: input.runId } : {}), ...(input.offer ? { offer: input.offer } : {}), ...(input.does ? { does: input.does } : {}), ...(input.metric ? { metric: input.metric } : {}) };
-    this.says(s, text, { kind: 'ask', askId: ask.id, ...(input.runId ? { runId: input.runId } : {}), ...(input.metric ? { metric: input.metric } : {}) });
+    const ask: BotAsk = { id: short('ask'), text, choices, at: input.at ?? this.deps.now(), ...(input.runId ? { runId: input.runId } : {}), ...(input.offer ? { offer: input.offer } : {}), ...(input.does ? { does: input.does } : {}), ...(input.metric ? { metric: input.metric } : {}), ...(input.thought ? { thought: input.thought } : {}) };
+    this.says(s, text, { kind: 'ask', askId: ask.id, ...(input.runId ? { runId: input.runId } : {}), ...(input.metric ? { metric: input.metric } : {}), ...(input.thought ? { thought: input.thought } : {}) }, ask.at);
     this.deps.chats.setAsk(s.id, ask);
     // What Beluga offers, and what it noticed itself, can wait for you to look; a question from an agent is told.
-    if (!input.offer && !input.does) this.deps.notify({ kind: 'needsYou', tag: 'question', title: `${botOf(s).name} asks`, body: firstLine(text, 240), key: ask.id, need: `sentinel-ask:${ask.id}`, channel: botChannel(s.id) }, s);
+    if (!input.offer && !input.does && !input.quiet) this.deps.notify({ kind: 'needsYou', tag: 'question', title: `${botOf(s).name} asks`, body: firstLine(text, 240), key: ask.id, need: `sentinel-ask:${ask.id}`, channel: botChannel(s.id) }, s);
     return ask;
   }
 

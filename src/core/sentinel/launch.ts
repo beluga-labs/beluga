@@ -32,6 +32,10 @@ import { existsSync } from 'node:fs';
 import { runAsAsker } from '../client-context.js';
 import { factoriesOf, factoryExtensionOf, memberPolicyOf } from '../../factory/host.js';
 import { accountOf, askerFor, memberOf, teamBehind } from '../../factory/sentinel-rule.js';
+import { coverFile, launchCoverHere } from '../../factory/cover-launch.js';
+import { readKept, stillThere } from '../../factory/cover-kept.js';
+import { coverHomeOf } from '../../factory/cover-home.js';
+import { COVER_HOLD_MS } from './cover.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
 import { stepAgent } from './model.js';
 import { ownWorkOf } from '../../machines/own-work.js';
@@ -63,19 +67,22 @@ export function launchSentinel(host: SentinelHost): () => void {
   let back = 0;
   const claude = ownClaude(session, store);
   const services = host.demo ? demoServices() : undefined;
-  const sentinels = new Sentinels({
+  const onAFactory = !host.demo && existsSync(path.join(belugaHome(), 'factory', 'factory.json'));
+  const parts: SentinelsDeps = {
     store,
     dir: host.demo ? null : belugaHome(),
     now: () => Date.now() - back,
     selfId: () => session.selfId,
     // Kept on more than one computer of yours: one of them runs each slot (BLG-1486).
     scheduledHere: (id) => ownWorkOf(session)?.scheduledHere(id) ?? true,
+    // The five-hour window of your Claude: thinking gives way to your own work when it runs out.
+    ...(host.demo ? {} : { planUsed: () => store.getState().self?.usage?.fiveHour?.pct }),
     claude,
     places: sentinelPlaces(session),
     // A script step's gh works on origin's repository (a fork's own, not the original), as Beluga does.
     envFor: (cwd) => ({ ...ghRepoEnv(cwd), ...commandEnv(cwd) }),
     ready: modelHere(store),
-    ...(!host.demo && existsSync(path.join(belugaHome(), 'factory', 'factory.json')) ? onFactory(session, store) : {}),
+    ...(onAFactory ? onFactory(session, store) : {}),
     notify: (e) => session.notifier.notify(e),
     // The demo's pull requests open, pass and merge without GitHub.
     github: host.demo ? demoGitHub() : github(session, store),
@@ -106,14 +113,22 @@ export function launchSentinel(host: SentinelHost): () => void {
       const key = root && !host.demo ? loadStripeFile().projects[root]?.key : undefined;
       return key ? { STRIPE_EARNINGS_KEY: key } : {};
     },
+  };
+  const sentinels = new Sentinels({
+    ...parts,
+    // A factory that covers for this computer may have run what is due (BLG-1810): asked first. Until its part here is up, for a moment, all wait.
+    ...(host.demo || onAFactory ? {} : { held: heldAtFirst(session, belugaHome()) }),
   });
   attachSentinel(session, sentinels);
+  // On a factory: standby copies of its members' own sentinels, for while their computers are off.
+  const stopCover = onAFactory ? launchCoverHere(session, parts, belugaHome()) : () => undefined;
   // The same sentinels on every computer of yours (BLG-1499): never the demo's.
   const stopSync = host.demo ? () => undefined : keepInStep(session, sentinels);
   const stopSeed = host.demo && !sentinels.list().length ? seedDemoSentinel(store, sentinels, (ms) => (back = ms)) : () => undefined;
   // The boards' tiles for the desktop: macOS's widgets (BLG-309) and the tiles that lie there. Never the demo's.
   const stopWidgets = !host.demo && hasDesktop ? keepWidgetSnapshot(store, path.join(belugaHome(), 'widgets'), (id) => store.getState().projects.find((p) => p.id === id)?.root) : () => undefined;
   return () => {
+    stopCover();
     stopSync();
     stopWidgets();
     stopSeed();
@@ -122,6 +137,18 @@ export function launchSentinel(host: SentinelHost): () => void {
     sentinels.stopAll();
     store.dispatch({ type: 'sentinel_off' });
   };
+}
+
+/**
+ * Whether a sentinel waits because a factory may have it (factory/cover-home.ts). Until that part is up
+ * here (never, while you are signed out) by what was written down: all for a moment, and what may
+ * change something for as long as the factory may still run it.
+ */
+function heldAtFirst(session: Session, home: string): NonNullable<SentinelsDeps['held']> {
+  const startedAt = Date.now();
+  const { kept, lost } = readKept(coverFile(home));
+  const covered = lost || kept.factory !== '' || kept.before.length > 0;
+  return (s) => coverHomeOf(session)?.held(s) ?? (covered && (Date.now() - startedAt < COVER_HOLD_MS || (s.access !== 'look' && stillThere(kept, Date.now()).has(s.id))));
 }
 
 /** A step's model on this computer: an agent that isn't here or isn't signed in gives way at once; the rest is tried. */

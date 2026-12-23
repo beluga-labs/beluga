@@ -150,6 +150,8 @@ const KNOWN = {
   search: true,
   sentinel_ask: true,
   sentinel_chats: true,
+  sentinel_cover: true,
+  sentinel_thinking: true,
   sentinel_dashboard_ask: true,
   sentinel_dashboards: true,
   sentinel_init: true,

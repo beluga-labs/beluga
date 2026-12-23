@@ -14,8 +14,9 @@ import { HistorySaver } from '../history-saver.js';
 import { type LogItem, type Store, settleRun } from '../store.js';
 import { chatFits, chatLimitMessage } from '../../shared/chat-limit.js';
 import { SENTINEL_CHAT_DIR, SENTINEL_CHAT_WORK_DIR } from './chat-folder.js';
-import { type BotAsk, FIRST_SENTINEL_CHAT, type ModelChoice, SENTINEL_CHAT_ID, type SentinelChatPick, type SentinelChats as ChatsState, sentinelChatChannel, sentinelChatOf } from './model.js';
+import { type BotAsk, FIRST_SENTINEL_CHAT, type Mind, type ModelChoice, SENTINEL_CHAT_ID, type SentinelChatPick, type SentinelChats as ChatsState, sentinelChatChannel, sentinelChatOf } from './model.js';
 import { botChatId } from './bot.js';
+import { EMPTY_MIND, mindIn } from './mind.js';
 
 /**
  * The Sentinel chat (docs/sentinel.md §12): conversations with your own Claude about the whole of
@@ -60,6 +61,8 @@ interface Entry {
   readonly ask?: BotAsk;
   /** Beluga offered its dashboard once already. */
   readonly offered?: true;
+  /** What is on its mind: the moments it set itself, its last thoughts. */
+  readonly mind?: Mind;
   /** What it noticed and said, by the notice's key, with when: not said again too soon (bot-notice.ts). */
   readonly noticed?: Readonly<Record<string, number>>;
   /** What you picked in its message box: the agent, its model, and how hard it thinks (null: Auto). */
@@ -134,6 +137,11 @@ export class SentinelChats {
     this.saver?.stop();
   }
 
+  /** What was said is on disk now. */
+  flush(): void {
+    this.saver?.flush();
+  }
+
   private get now(): number {
     return this.deps.now?.() ?? Date.now();
   }
@@ -148,7 +156,7 @@ export class SentinelChats {
 
   /** The chats, as the state shows them. */
   state(): ChatsState {
-    return { chats: this.list.chats.map((c) => ({ id: c.id, channel: sentinelChatChannel(c.id), createdAt: c.createdAt, ...(c.bot ? { sentinelId: c.bot } : {}), ...(c.ask ? { ask: c.ask } : {}), ...pickOf(c) })), active: this.list.active };
+    return { chats: this.list.chats.map((c) => ({ id: c.id, channel: sentinelChatChannel(c.id), createdAt: c.createdAt, ...(c.bot ? { sentinelId: c.bot } : {}), ...(c.ask ? { ask: c.ask } : {}), ...(c.mind ? { mind: c.mind } : {}), ...pickOf(c) })), active: this.list.active };
   }
 
   /** chats.json, or the first chat when there's none yet. */
@@ -157,7 +165,8 @@ export class SentinelChats {
     const raw = Array.isArray(listed?.chats) ? listed.chats : [];
     const chats = raw.filter((c, i) => typeof c?.id === 'string' && SENTINEL_CHAT_ID.test(c.id) && raw.findIndex((x) => x?.id === c.id) === i).map((c): Entry => {
       const ask = askIn(c.ask);
-      return { id: c.id, createdAt: typeof c.createdAt === 'number' ? c.createdAt : 0, ...(typeof c.bot === 'string' ? { bot: c.bot } : {}), ...(ask ? { ask } : {}), ...(c.offered ? { offered: true as const } : {}), ...noticedIn(c.noticed), ...pickIn(c), ...(typeof c.acting === 'string' ? { acting: c.acting } : {}) };
+      const mind = mindIn(c.mind);
+      return { id: c.id, createdAt: typeof c.createdAt === 'number' ? c.createdAt : 0, ...(typeof c.bot === 'string' ? { bot: c.bot } : {}), ...(ask ? { ask } : {}), ...(c.offered ? { offered: true as const } : {}), ...(mind ? { mind } : {}), ...noticedIn(c.noticed), ...pickIn(c), ...(typeof c.acting === 'string' ? { acting: c.acting } : {}) };
     });
     return withGeneral(chats, listed?.active, this.now);
   }
@@ -256,6 +265,13 @@ export class SentinelChats {
 
   /** Whether this request is the turn it started itself. */
   startedItself = (sentinelId: string, requestId: string): boolean => this.entryOf(sentinelId)?.acting === requestId;
+
+  mindOf = (sentinelId: string): Mind => this.entryOf(sentinelId)?.mind ?? EMPTY_MIND;
+
+  setMind(sentinelId: string, mind: Mind): void {
+    this.own(sentinelId);
+    this.change(sentinelId, (c) => ({ ...c, mind }));
+  }
 
   private change(sentinelId: string, next: (c: Entry) => Entry): void {
     this.save({ ...this.list, chats: this.list.chats.map((c) => (c.bot === sentinelId ? next(c) : c)) });
@@ -478,7 +494,7 @@ function askIn(raw: BotAsk | undefined): BotAsk | undefined {
   if (!raw || typeof raw.id !== 'string' || typeof raw.text !== 'string' || typeof raw.at !== 'number' || !Array.isArray(raw.choices)) return undefined;
   const choices = raw.choices.filter((c) => typeof c === 'string' && c.trim());
   const does = Object.entries(raw.does ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string' && choices.includes(e[0]));
-  return choices.length ? { id: raw.id, text: raw.text, choices, at: raw.at, ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}), ...(raw.offer === 'tile' ? { offer: raw.offer } : {}), ...(raw.does ? { does: Object.fromEntries(does) } : {}), ...(typeof raw.metric === 'string' ? { metric: raw.metric } : {}) } : undefined;
+  return choices.length ? { id: raw.id, text: raw.text, choices, at: raw.at, ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}), ...(raw.offer === 'tile' ? { offer: raw.offer } : {}), ...(raw.does ? { does: Object.fromEntries(does) } : {}), ...(typeof raw.metric === 'string' ? { metric: raw.metric } : {}), ...(typeof raw.thought === 'string' ? { thought: raw.thought } : {}) } : undefined;
 }
 
 function readJson<T>(file: string, fallback: T): T {

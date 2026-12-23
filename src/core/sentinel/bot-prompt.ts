@@ -18,6 +18,8 @@ export interface BotBriefInput {
   /** What it keeps: each metric with its last value. */
   readonly metrics: string;
   readonly dashboards: string;
+  /** It thinks by itself: the moments it set, one a line. */
+  readonly ahead?: readonly string[];
   /** The names of the variables it holds itself. */
   readonly variables?: readonly string[];
   /** The user did not ask for this turn: it only looks (`look`), or it goes on with work that was asked for or set going (`work`). */
@@ -64,6 +66,7 @@ export function botChatBrief(input: BotBriefInput): string {
     `You are the sentinel with id ${s.id}. You as you are now:`,
     sentinelMaterial(s),
     ...learnedLines(s, true),
+    ...(input.ahead ? thinksLines(input.ahead) : []),
     `You remember your runs for: ${rememberWords(s.remember).toLowerCase()} (remember: days, 0 for everything). Pick what suits the job when you set yourself up: 7 for something that runs every few minutes, 30 for every hour, 90 for the rest, more only when they want the history.`,
     `<your_runs>\n${fence(input.runs).replace(/<\/?your_runs>/gi, '')}\n</your_runs>`,
     `<you_keep>\n${fence(input.metrics).replace(/<\/?you_keep>/gi, '')}\n</you_keep>`,
@@ -92,6 +95,12 @@ const startLines = (s: Sentinel): string[] =>
           'They run on this computer. Start only what the job needs: never the same thing again while the last one still waits (thread_status and task_list show what is there). You can’t turn a sentinel on from a run.',
         ];
 
+/** That it thinks by itself, and the moments it has set. */
+const thinksLines = (ahead: readonly string[]): string[] => [
+  'You think by yourself: at a moment you set, you look at how things are, in the background, and decide whether to say, ask or do something. Set one with sentinel_think_again when something should be looked at later that your schedule doesn’t cover (“see if the error is gone an hour after the deploy”), also when the user asks you to come back to something.',
+  `<you_think_again>\n${fence(ahead.map((l) => `- ${l}`).join('\n') || 'Nothing set.')}\n</you_think_again>`,
+];
+
 /** What it knows about the user, as material; `write`: and how it keeps that up. */
 const learnedLines = (s: Sentinel, write = false): string[] => [
   ...(s.learned?.length ? [`<you_know_about_the_user>\n${fence(s.learned.map((l) => `- ${l}`).join('\n')).replace(/<\/?you_know_about_the_user>/gi, '')}\n</you_know_about_the_user>`, 'Go by that in what you do and how you write.'] : []),
@@ -106,6 +115,8 @@ export function botRunLines(s: Sentinel, variables?: readonly string[]): string[
     'Something they must decide, or something useful you could do next: ask it once with mcp__beluga_sentinel__sentinel_ask_user (a short question and two to four answers to tap; it shows in that chat and on their phone). Don’t wait for the answer: finish, and it is dealt with in the chat. Something they should know before you are done: mcp__beluga_sentinel__sentinel_tell_user, at most three times.',
     'Say what you make of it, not only what you found: what changed, whether it matters, and what you would do. Show the number or the picture that says it best.',
     ...learnedLines(s),
+    ...(me.thinks && me.thinks !== 'off' ? ['You think by yourself between runs. When this run shows something to look at again before the next one, set a moment with mcp__beluga_sentinel__sentinel_think_again: when, and why.'] : []),
+    'With sentinel_tell_user and sentinel_ask_user, give the thought behind it in one line (because): the user sees why they hear this now.',
     'A job that splits into independent parts goes faster with several sub-agents at once.',
     ...startLines(s),
     ...ownVariablesLines(variables),

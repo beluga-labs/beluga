@@ -1,0 +1,253 @@
+import { runAsAsker } from '../client-context.js';
+import { nextDayAt, timeText, wallTime } from './clock.js';
+import { botChannel, botOf, isNewborn } from './bot.js';
+import type { BotVoice } from './bot-voice.js';
+import type { SentinelChats } from './chat.js';
+import type { RunFolders } from './files.js';
+import { ASK_HOLDS_MS, type Decision, type MomentInput, PLAN_FULL, allowed, doesLine, dueMoment, freeAt, metMoments, momentLine, momentOf, neverIdle, refused, thoughtBrief, undecided, withMoment, withThought, withoutMoment } from './mind.js';
+import { type MetricSeries, type Mind, type Moment, type Run, type Sentinel, type Thinking, type Thinks, firstLine } from './model.js';
+import type { ActiveRun, SentinelPlaces, SentinelRunner } from './runner.js';
+
+/**
+ * Gives a sentinel its minute to think (mind.ts has the rules): when a moment it set itself has come,
+ * or it noticed something, its agent thinks in a conversation nobody sees, on its own model, and
+ * decides once. A thought leaves no run and no chat behind: only what came of it, and the line why.
+ */
+
+/** A thought that isn't done by then is let go. */
+const THINK_MINUTES = 6;
+/** One that couldn't be finished (no model, no network) is tried again after this. */
+const AGAIN_MS = 2 * 3_600_000;
+const TALK_LINES = 12;
+const RUN_LINES = 8;
+
+/** A thought going on: a run nobody records, and what it decided. */
+export interface GoingThought extends ActiveRun {
+  readonly thinks: true;
+  readonly how: 'tell' | 'suggest' | 'act';
+  decision?: Decision;
+  moments: Moment[];
+}
+
+export interface ThinkerDeps {
+  readonly now: () => number;
+  readonly items: () => readonly Sentinel[];
+  readonly chats: SentinelChats;
+  readonly voice: BotVoice;
+  readonly runner: () => SentinelRunner;
+  readonly folders: Pick<RunFolders, 'remove'>;
+  readonly places: () => SentinelPlaces | undefined;
+  /** Its agent can think here (the app, with your agent on). */
+  readonly able: () => boolean;
+  /** This computer thinks for it: kept on several of yours, one does. */
+  readonly here: (id: string) => boolean;
+  /** It runs now. */
+  readonly busy: (id: string) => boolean;
+  readonly metrics: (id: string) => Readonly<Record<string, MetricSeries>>;
+  /** Its last runs, one a line, newest first. */
+  readonly runs: (s: Sentinel, most: number) => string;
+  readonly numbers: (s: Sentinel) => string;
+  /** What was said in its chat, oldest first. */
+  readonly talk: (channel: string, most: number) => string;
+  /** How much of your plan is used (percent; none: unknown). */
+  readonly planUsed?: ((s: Sentinel) => number | undefined) | undefined;
+  /** The time zone its days are in (none: this computer's). */
+  readonly tz?: (id: string) => string | undefined;
+  readonly clean: (id: string, text: string) => string;
+  /** Do its own job now. */
+  readonly start: (id: string, thought: string) => void;
+  readonly shows: (id: string, thinking: Thinking | undefined) => void;
+  readonly newId: (prefix: string) => string;
+  /** On a factory that covers for its members' computers (cover.ts): the copies are theirs, and think for them. They only look there. */
+  readonly covers?: boolean;
+}
+
+export class Thinker {
+  private readonly going = new Map<string, GoingThought>();
+  private closed = false;
+
+  constructor(private readonly deps: ThinkerDeps) {}
+
+  /** The thought whose conversation this is. */
+  at(channel: string): GoingThought | undefined {
+    return [...this.going.values()].find((g) => g.claude?.channel === channel);
+  }
+
+  /** How often it thinks: never one another device or a factory's member asked for (its owner isn't here to hear it). */
+  pace(s: Sentinel): Thinks {
+    return (s.askedBy && !this.deps.covers) || s.team || s.from || isNewborn(s) ? 'off' : (botOf(s).thinks ?? 'off');
+  }
+
+  /** How full a plan counts that can't be read: yours has room; that of a member whose computer is off is left alone. */
+  private get unknown(): number {
+    return this.deps.covers ? 100 : 0;
+  }
+
+  private may(s: Sentinel): boolean {
+    return !this.closed && !s.paused && !s.away && this.pace(s) !== 'off' && this.deps.able() && !this.going.has(s.id) && !this.deps.busy(s.id) && this.deps.here(s.id) && (this.deps.planUsed?.(s) ?? this.unknown) < PLAN_FULL;
+  }
+
+  /** It looks at whose moment has come. */
+  tick(): void {
+    const now = this.deps.now();
+    for (const s of this.deps.items()) {
+      if (!this.may(s)) continue;
+      const had = this.deps.chats.mindOf(s.id);
+      const mind = neverIdle(had, this.deps.newId('mo'), now, nextDayAt(now, 9, this.deps.tz?.(s.id)));
+      if (mind !== had) this.deps.chats.setMind(s.id, mind);
+      const due = this.holds(s, now) ? undefined : dueMoment(mind, this.pace(s), now);
+      if (!due) continue;
+      this.deps.chats.setMind(s.id, withoutMoment(mind, due.id));
+      void this.think(s, due.why);
+    }
+  }
+
+  /** A question of its waits for you: it doesn't come with the next one yet. */
+  private holds(s: Sentinel, now: number): boolean {
+    const ask = this.deps.chats.askOf(s.id);
+    return ask !== undefined && now - ask.at < ASK_HOLDS_MS;
+  }
+
+  /** It noticed something about itself: it thinks about it now, when it may. → whether it does. */
+  about(s: Sentinel, what: string): boolean {
+    const now = this.deps.now();
+    if (!this.may(s) || this.holds(s, now) || freeAt(this.deps.chats.mindOf(s.id), this.pace(s), now) > now) return false;
+    void this.think(s, what);
+    return true;
+  }
+
+  /** New numbers: a moment that waits for one of them may have come. */
+  numbers(id: string): void {
+    const mind = this.deps.chats.mindOf(id);
+    const next = mind.moments.length ? metMoments(mind, this.deps.metrics(id), this.deps.now()) : mind;
+    if (next !== mind) this.deps.chats.setMind(id, next);
+  }
+
+  /** You asked it to think now: whenever it isn't at it already. */
+  now(s: Sentinel): void {
+    if (!this.deps.able()) throw new Error('Thinking needs the Beluga app with your agent on');
+    if (s.from) throw new Error(`${botOf(s).name} lives on ${s.from.name}, and thinks there`);
+    if (this.going.has(s.id)) throw new Error(`${botOf(s).name} is thinking already`);
+    if (this.deps.busy(s.id)) throw new Error(`${botOf(s).name} is at work: ask again when it is done`);
+    void this.think(s, 'The user asked you to think now: how things are, and whether there is something for them.');
+  }
+
+  drop(id: string, moment: string): void {
+    this.deps.chats.setMind(id, withoutMoment(this.deps.chats.mindOf(id), moment));
+  }
+
+  /** Its agent sets it a moment (in its chat, or at the end of a run) → what the agent is told. */
+  later(s: Sentinel, input: MomentInput): string {
+    if (this.pace(s) === 'off') throw new Error('You don’t think by yourself: the user turns that on (About › On my mind)');
+    const m = this.moment(s.id, input);
+    this.deps.chats.setMind(s.id, withMoment(this.deps.chats.mindOf(s.id), m));
+    return `Set: ${momentLine(m, this.deps.metrics(s.id), this.deps.tz?.(s.id))}. You will think about it then.`;
+  }
+
+  private moment(id: string, input: MomentInput): Moment {
+    return momentOf({ ...input, why: this.deps.clean(id, input.why) }, this.deps.newId('mo'), this.deps.metrics(id), this.deps.now(), (text) => wallTime(text, this.deps.tz?.(id)));
+  }
+
+  /** What a thought's agent decided (sentinel_conclude): kept until it ends. → what the agent is told. */
+  decide(g: GoingThought, d: Decision): string {
+    const no = refused(d, g.how);
+    if (no) throw new Error(no);
+    g.moments = (d.think_again ?? []).map((m) => this.moment(g.sentinel.id, m));
+    g.decision = d;
+    return 'Decided. End your turn now with one word.';
+  }
+
+  stop(): void {
+    this.closed = true;
+    for (const g of this.going.values()) g.abort.abort();
+  }
+
+  /** Its sentinel is gone, or paused: the thought is of no use. */
+  letGo(id: string): void {
+    this.going.get(id)?.abort.abort();
+  }
+
+  /** Its own computer is back: a thought going on stops, and is due again there. */
+  giveBack(id: string): void {
+    const g = this.going.get(id);
+    if (!g || g.abort.signal.aborted) return;
+    g.abort.abort();
+    const at = this.deps.now();
+    this.deps.chats.setMind(id, withMoment(this.deps.chats.mindOf(id), { id: this.deps.newId('mo'), why: firstLine(g.run.trigger.summary, 160), setAt: at, at }));
+  }
+
+  private async think(s: Sentinel, about: string): Promise<void> {
+    const { deps } = this;
+    const how = botOf(s).initiative ?? 'suggest';
+    const since = deps.now();
+    const id = deps.newId('th');
+    const sentinel: Sentinel = { ...s, access: how === 'act' && !deps.covers ? s.access : 'look', steps: [{ id: 'think', kind: 'claude', name: 'Think', where: 'mac', prompt: 'Think now, then decide.' }], limits: { ...s.limits, minutes: THINK_MINUTES } };
+    const run: Run = { id, sentinelId: s.id, by: 'schedule', trigger: { kind: 'manual', summary: firstLine(about, 200) }, state: 'running', startedAt: since, headline: '', steps: [{ id: 'think', state: 'waiting' }], tasks: [] };
+    const g: GoingThought = { thinks: true, how, moments: [], run, sentinel, abort: new AbortController(), deadline: since + THINK_MINUTES * 60_000, places: {}, brief: this.brief(s, about, how, since) };
+    this.going.set(s.id, g);
+    deps.shows(s.id, { since });
+    let ended: Run | undefined;
+    try {
+      ended = await runAsAsker(undefined, () => deps.runner().execute(g, (r) => this.shown(s.id, since, r)));
+    } catch {
+      // Told below: a thought that couldn't be finished.
+    }
+    this.going.delete(s.id);
+    this.lastShown.delete(s.id);
+    deps.folders.remove(id);
+    const now = deps.items().find((x) => x.id === s.id);
+    if (!this.closed && now && !g.abort.signal.aborted) this.came(now, g, about, ended);
+    if (!this.closed) deps.shows(s.id, undefined);
+    // Nobody reads where it thought: what came of it is in its own chat.
+    for (const p of Object.values(g.places)) await deps.places()?.deleteChat?.(p.channel).catch(() => undefined);
+  }
+
+  /** Where each thought going on was last said to be. */
+  private readonly lastShown = new Map<string, string>();
+  private shown(id: string, since: number, r: Run): void {
+    const channel = r.steps[0]?.channel ?? r.channel;
+    if (this.closed || !channel || this.lastShown.get(id) === channel) return;
+    this.lastShown.set(id, channel);
+    this.deps.shows(id, { since, channel });
+  }
+
+  /** What came of it: said, asked or done, with the thought that led there. */
+  private came(s: Sentinel, g: GoingThought, about: string, ended: Run | undefined): void {
+    const { deps } = this;
+    const at = deps.now();
+    const d = g.decision;
+    const failed = !d && ended?.state !== 'done';
+    const words = failed ? 'I couldn’t finish this thought. I’ll come back to it.' : deps.clean(s.id, d?.thought ?? undecided(ended?.steps[0]?.output));
+    let mind: Mind = withThought(deps.chats.mindOf(s.id), { id: g.run.id, at, about: firstLine(about, 200), words, did: failed ? 'failed' : (d?.decide ?? 'nothing') });
+    for (const m of g.moments) mind = withMoment(mind, m);
+    if (failed) mind = withMoment(mind, { id: deps.newId('mo'), why: firstLine(about, 160), setAt: at, at: at + AGAIN_MS });
+    deps.chats.setMind(s.id, mind);
+    // Paused while it thought: it keeps its thought to itself.
+    if (!d || s.paused || !allowed(g.how).includes(d.decide)) return;
+    const say = deps.clean(s.id, d.say ?? '').trim();
+    if (d.decide === 'tell') deps.voice.thought(s, say, words, g.run.id);
+    else if (d.decide === 'ask') deps.voice.asks(s, { text: say, choices: (d.answers ?? []).map((a) => deps.clean(s.id, a)), thought: words });
+    else if (d.decide === 'run') deps.start(s.id, words);
+  }
+
+  private brief(s: Sentinel, about: string, how: GoingThought['how'], now: number): string {
+    const { deps } = this;
+    const mind = deps.chats.mindOf(s.id);
+    const metrics = deps.metrics(s.id);
+    const tz = deps.tz?.(s.id);
+    return thoughtBrief({
+      name: botOf(s).name,
+      job: s.name,
+      does: doesLine(s),
+      about,
+      how,
+      now: new Date(now).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', ...(tz ? { timeZone: tz } : {}) }),
+      runs: deps.runs(s, RUN_LINES),
+      metrics: deps.numbers(s),
+      talk: deps.talk(botChannel(s.id), TALK_LINES),
+      learned: s.learned ?? [],
+      ahead: mind.moments.map((m) => momentLine(m, metrics, tz)),
+      thoughts: mind.thoughts.slice(-6).map((t) => `${timeText(t.at, tz)} (${t.did}): ${t.words}`),
+    });
+  }
+}

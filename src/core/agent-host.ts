@@ -20,7 +20,7 @@ import { withAppContext } from '../mcp-apps/domain/app-requests.js';
 import { CHROME_MISSING, type ChromeAccess, chromeCard, chromeOffByFlags, chromeStep, elsewhereCard } from '../agent/chrome.js';
 import { ChromeAccessBook } from './chrome-access.js';
 import { outsideYourHand } from './by-hand.js';
-import { type AgentRef, type BodyInput, type BodyOf, CLAUDE_AGENT, MAX_TEXT, type MessageVia } from '../protocol.js';
+import { type AgentRef, type BodyInput, type BodyOf, CLAUDE_AGENT, type ClaudeAnswer, type ClaudeQuestion, MAX_TEXT, type MessageVia } from '../protocol.js';
 import { mcpSignInTools } from './mcp-sign-in.js';
 import type { People } from './people.js';
 import type { QuestionBroker } from './questions.js';
@@ -145,6 +145,11 @@ export interface AgentHostDeps {
   readonly toast: (text: string, level?: 'info' | 'success' | 'warn' | 'error') => void;
   readonly system: (text: string, level?: 'info' | 'warn' | 'error') => void;
   readonly approvalTimeoutMs: () => number;
+  /**
+   * Nobody can answer in this conversation, ever: a run on a factory that covers for a computer that is
+   * off (factory/cover-here.ts). `what`: something there needs a yes now, so it is a no at once.
+   */
+  readonly nobodyAt?: (channel: string, what?: string) => boolean;
   /** How long a run may go on after its chat got a worktree (tests; unset: MOVED_GRACE_MS). */
   readonly movedGraceMs?: number;
   readonly refreshUsage: () => Promise<void>;
@@ -176,7 +181,7 @@ export interface AgentHostDeps {
   readonly shareFolders?: () => import('./share-tools.js').ShareFolderOps | undefined;
   /** Sentinels (your own runs): their tools, and a sentinel run's brief in its Claude step's conversation (core/sentinel). */
   /** `member`: on a factory, whose message this turn answers. `starts`: this run may start threads and tasks, for that chat (Work and Ship access). */
-  readonly sentinel?: (channel: string, from: string, member: string | undefined, requestId: string) => (Pick<import('./sentinel/sentinels.js').RunSentinel, 'mark' | 'unasked' | 'onlyLooks'> & { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access; readonly starts?: { readonly channel: string } }) | undefined;
+  readonly sentinel?: (channel: string, from: string, member: string | undefined, requestId: string) => (Pick<import('./sentinel/sentinels.js').RunSentinel, 'mark' | 'unasked' | 'onlyLooks'> & { readonly tools: import('../agent/types.js').SentinelTools; readonly dashboard?: import('../agent/types.js').DashboardTools; readonly brief: string; readonly inRun: boolean; readonly access?: import('./sentinel/model.js').Access; readonly starts?: { readonly channel: string }; readonly covered?: true }) | undefined;
   /** How much a request may do in a sentinel's chat, or one that is a sentinel's work (Sentinels.rightsOf); none: a chat like any other. */
   readonly sentinelRights?: (channel: string, requestId: string) => number | undefined;
   /** A plan's home conversation (your own runs): its plan tools and what Claude is told about the plan (core/plans). */
@@ -2037,6 +2042,7 @@ export class AgentHost {
   }
 
   private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; transfer?: TransferAsk; words?: Approval['words']; factory?: Approval['factory']; message?: boolean; mirror?: string } = {}): Promise<ApprovalAnswer> {
+    if (this.deps.nobodyAt?.(channel, title)) return Promise.resolve('no');
     // Too many cards waiting: no card is shown, and the caller hears it is not a person's no.
     const full = this.approvals.size >= MAX_PENDING_APPROVALS || (peer && peer !== this.selfId && (this.approvalsBy.get(peer) ?? 0) >= MAX_APPROVALS_PER_PERSON);
     if (full) return (meta.onFull?.(), Promise.resolve('no'));
@@ -2191,7 +2197,7 @@ export class AgentHost {
       const callNotes = from === this.selfId ? this.deps.callNotes?.() : undefined;
       // Your MCP servers: runs you asked for sign in to one from the chat (never a friend's, a guest's or an external agent's); its page opens on your screen.
       const openPage = this.deps.openPage;
-      const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn ? mcpSignInTools(agent.forCall?.({ channel: body.channel }) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
+      const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn && !this.deps.nobodyAt?.(body.channel) ? mcpSignInTools(agent.forCall?.({ channel: body.channel }) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
       // Live previews (Settings › Experimental): your own runs in a project's folder learn to show what they build.
       // In a project's conversations (a worktree, its main folder, its chats), a chat of your own
       // (which works in worktrees through its threads) and Your Mac: the chat draws previews there, a
@@ -2240,8 +2246,9 @@ export class AgentHost {
       const mark = sentinel?.mark;
       /** A turn of a sentinel's nobody asked for: what its tools make keeps whose it is (sentinel/acting.ts). */
       const its = <T extends object>(tools: T): T => (mark ? markedTools(tools, mark) : tools);
-      const boardTools = !runBoard?.tools ? undefined : sentinel?.inRun || onlyLooks ? runTools(runBoard.tools, starts?.channel) : sentinelChat ? tellsChat(runBoard.tools, body.channel) : runBoard.tools;
-      const board = runBoard && boardTools ? { ...runBoard, tools: its(mark ? hereOnly(boardTools) : boardTools) } : runBoard;
+      // One a factory runs for a computer that is off gets none: the board here isn't that computer's.
+      const boardTools = !runBoard?.tools || sentinel?.covered ? undefined : sentinel?.inRun || onlyLooks ? runTools(runBoard.tools, starts?.channel) : sentinelChat ? tellsChat(runBoard.tools, body.channel) : runBoard.tools;
+      const board = sentinel?.covered ? undefined : runBoard && boardTools ? { ...runBoard, tools: its(mark ? hereOnly(boardTools) : boardTools) } : runBoard;
       // Child threads: your own runs in your own chats, with the flag on. A dialogue's turn comes through runDialogueTurn and never gets them.
       // Not an external agent's run: a thread would run as you, without its grant, label or Stop.
       // Your shared folders (core/share-tools.ts): a run you asked for acts as Files does; anyone else's
@@ -2384,7 +2391,7 @@ export class AgentHost {
         // "My agent asks before commands": a runtime that doesn't ask per command on its own (Codex) asks for each.
         ...(from === this.selfId && this.store.getState().prefs.selfApproval === 'ask' ? { askBeforeCommands: true } : {}),
         ...withNight(night, this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !onlyLooks && (!sentinel?.inRun || Boolean(starts)), ...(from !== this.selfId ? { askedBy: requesterName } : {}) })),
-        askUser: night ? async (question) => night!.question(question) : (question) => this.deps.questions.ask(askTo, body.requestId, body.channel, question),
+        askUser: night ? async (question) => night!.question(question) : this.deps.nobodyAt?.(body.channel) ? async (question) => nobodyAnswers(question) : (question) => this.deps.questions.ask(askTo, body.requestId, body.channel, question),
         plan: body.plan,
         // A plan's conversation plans; it doesn't move to a worktree.
         ...(move && !planHome ? { continueInWorktree: mark ? (task, where) => asSentinel(mark, () => move(task, where)) : move, turnOver: () => moves.over } : {}),
@@ -3006,6 +3013,11 @@ export function usageTokens(payload: string): number {
 
 /** The agent behind a request, as its card says it. */
 const viaLabel = (via: MessageVia | undefined): string => (via ? ` (via ${viaName(via)})` : '');
+
+/** What a question gets where nobody can answer (AgentHostDeps.nobodyAt): the agent goes on by itself. */
+const NOBODY = 'Nobody is here to answer. Decide what is most reasonable and say in your report what you assumed. For something only the user can say, use sentinel_ask_user: they answer it later.';
+const nobodyAnswers = (q: ClaudeQuestion): ClaudeAnswer =>
+  q.kind === 'plan' ? { kind: 'plan', approve: false, feedback: NOBODY } : { kind: 'answers', answers: Object.fromEntries(q.questions.map((x) => [x.question.slice(0, 1000), NOBODY])) };
 
 /** An unattended run's gates (BLG-1541): its own refusals first, then the chat's; nothing asks first. */
 function withNight<G extends Pick<AgentRunInput, 'vetTool' | 'asksFirst'>>(night: NightRun | undefined, gates: G): G {

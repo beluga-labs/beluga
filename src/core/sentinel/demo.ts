@@ -1,7 +1,7 @@
 import type { LogItem, Store } from '../store.js';
 import { demoRepo } from '../issues/demo.js';
 import type { MetricColumn } from './columns.js';
-import { FIRST_SENTINEL_CHAT, type StepRun, presetFields, sentinelChatChannel } from './model.js';
+import { type Mind, FIRST_SENTINEL_CHAT, type StepRun, presetFields, sentinelChatChannel } from './model.js';
 import type { SentinelGitHub } from './runner.js';
 import type { Sentinels } from './sentinels.js';
 import type { FetchLike, TriggerDeps } from './triggers/types.js';
@@ -402,15 +402,42 @@ function seedVoices(sentinels: Sentinels, travel: (msAgo: number) => void, askin
   }
   travel(6 * MIN);
   const s = sentinels.need(asking);
-  sentinels.voice.asks(s, { text: 'The site went down twice this week, each time right after a deploy. Shall I check it every minute for an hour after each one?', choices: ['Yes, Watch Deploys', 'No, Leave It'] });
+  sentinels.voice.asks(s, { text: 'The site went down twice this week, each time right after a deploy. Shall I check it every minute for an hour after each one?', choices: ['Yes, Watch Deploys', 'No, Leave It'], thought: 'Both times it was right after a deploy. An extra look then would catch it early.' });
   // One thought along: what it found, and what it could do about it.
   const money = sentinels.list().find((x) => x.recipe === 'stripe-revenue');
   if (money) {
     travel(2 * MIN);
     sentinels.demoSet(money.id, { learned: ['Wants the number first, then why', 'Is off on Fridays'] });
-    sentinels.voice.asks(money, { text: 'Two of the declined cards this week are the same customer, and they renew tomorrow. Shall I write them a short note?', choices: ['Draft the Note', 'Show Me Who', 'Leave It'], metric: 'failed-payments' });
+    sentinels.voice.asks(money, { text: 'Two of the declined cards this week are the same customer, and they renew tomorrow. Shall I write them a short note?', choices: ['Draft the Note', 'Show Me Who', 'Leave It'], metric: 'failed-payments', thought: 'The same card twice, and it renews tomorrow. Better a note today than a lost customer.' });
   }
   travel(0);
+  // What is on their minds (mind.ts): the moments they set themselves, and what they thought lately.
+  const now = Date.now();
+  const at = (days: number, hour: number): number => new Date(new Date(now).setHours(hour, 0, 0, 0) + days * 24 * HOUR).getTime();
+  const minds: ReadonlyArray<readonly [string | undefined, Mind]> = [
+    [
+      money?.id,
+      {
+        moments: [
+          { id: 'mo_renews', why: 'See if that customer’s card went through', setAt: now, at: at(1, 14) },
+          { id: 'mo_failed', why: 'Too many cards declined at once', setAt: now, when: { metric: 'failed-payments', is: 'above', value: 5 } },
+        ],
+        thoughts: [
+          { id: 'th_1', at: now - 26 * HOUR, about: 'See how the week began', words: 'Revenue moves as it does every week. Nothing they need to hear.', did: 'nothing' },
+          { id: 'th_2', at: now - 5 * HOUR, about: 'A big plan ended', words: 'One large plan ended, two small ones began. It evens out, I’ll put it in tomorrow’s report.', did: 'nothing' },
+          { id: 'th_3', at: now - 2 * MIN, about: 'The same card was declined twice', words: 'The same card twice, and it renews tomorrow. Better a note today than a lost customer.', did: 'ask' },
+        ],
+      },
+    ],
+    [
+      sentinels.list().find((x) => x.recipe === 'morning-brief')?.id,
+      {
+        moments: [{ id: 'mo_review', why: 'See if the review they put off is done', setAt: now, at: at(1, 16) }],
+        thoughts: [{ id: 'th_4', at: now - 3 * HOUR, about: 'After my run', words: 'Bob’s review waits since yesterday, but they are in it right now. No need to say it.', did: 'nothing' }],
+      },
+    ],
+  ];
+  for (const [id, mind] of minds) if (id) sentinels.chats.setMind(id, mind);
 }
 
 const NUMBER_RECIPES: ReadonlySet<string> = new Set(['stripe-revenue', 'youtube-subscribers', 'site-speed', 'last-job-run']);

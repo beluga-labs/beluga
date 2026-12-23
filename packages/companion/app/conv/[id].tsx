@@ -710,6 +710,11 @@ function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips, bot }: 
         </T>
         <T v="caption">{ago(t.ts)}</T>
       </View>
+      {t.thought ? (
+        <T v="caption" style={{ fontStyle: 'italic' }}>
+          {t.thought}
+        </T>
+      ) : null}
       {t.prose.text ? <Prose prose={t.prose} at={{ topic, turn: t.id }} tasks chats={chats} /> : null}
       {chips}
       {working ? <LivePanel t={t} /> : <StepsFold t={t} />}

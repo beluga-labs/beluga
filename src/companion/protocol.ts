@@ -213,7 +213,7 @@ export const COMPANION_PROTO = { major: 1, minor: 84 } as const;
  * friend at your chat's door is a Needs You item (`chats.answerKnock`). An older Mac offers none; an older phone says
  * whose computer the chat is on, and shows the item as a plain card.
  * 1.84 (BLG-1798): sentinels as bots (docs/sentinel-bots.md): `SentinelSummary.bot`, `said` and `chat` (its own
- * conversation, a `conv:sentinel-chat:<id>`), `ConvView.bot`, and what one asked you as a `decision` whose buttons
+ * conversation, a `conv:sentinel-chat:<id>`), `ConvView.bot`, `TurnView.thought`, `SentinelRunView.on`, and what one asked you as a `decision` whose buttons
  * answer it (`sentinel.answer`). An older Mac sends none (the phone shows its icon and opens its page); an older phone
  * shows the sentinel by its job, and the question as any decision.
  */
@@ -576,6 +576,8 @@ export const TurnView = z.object({
   reactions: z.array(ChatReactionView).max(20).optional(),
   /** 1.41: it takes reactions (a message of the room's or a workspace's chat, not an earlier line). */
   reactable: z.boolean().optional(),
+  /** 1.84: a sentinel's message: the thought that led to it, in a line. */
+  thought: z.string().max(400).optional(),
   /**
    * 1.34 (BLG-466): where a dialogue between agents begins (core/dialogues view.ts, in words): its
    * topic, who talks, turn n of the cap, the budget left, and whether Stop / Continue apply now.
@@ -1259,6 +1261,8 @@ export const SentinelRunView = z.object({
   report: OutputView.optional(),
   /** BLG-330: its Claude step's conversation (a channel the phone's conversation screen opens), to watch it work. */
   chat: z.string().max(200).optional(),
+  /** 1.84: the factory that did it while your computer was off (its name). */
+  on: z.string().max(80).optional(),
 });
 export type SentinelRunView = z.infer<typeof SentinelRunView>;
 

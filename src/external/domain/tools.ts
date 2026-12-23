@@ -1295,6 +1295,8 @@ export const NOT_EXPOSED: Readonly<Record<string, 'chat_only' | 'checker_only'>>
   sentinel_stop: 'chat_only',
   sentinel_tell_user: 'chat_only',
   sentinel_ask_user: 'chat_only',
+  sentinel_conclude: 'chat_only',
+  sentinel_think_again: 'chat_only',
   sentinel_measure: 'chat_only',
   read_earlier: 'chat_only',
   // A child thread hangs off the chat that starts it: an external agent launches chats with beluga_chat_launch.

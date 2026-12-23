@@ -4,6 +4,7 @@ import { SentinelDraftSchema, SentinelPatchSchema } from '../core/sentinel/schem
 import { MAX_ENV_VALUE } from '../shared/env-vars.js';
 import { FactoryId, RunsWith } from '../shared/factory.js';
 import { SYNC_RUNS_MAX } from '../core/sentinel/sync-model.js';
+import { COVER_RUNS_MAX, CoverSay } from '../core/sentinel/cover-model.js';
 
 /**
  * Sentinel in the API (see api.ts; docs/sentinel.md §4): the Mac app's Sentinel section, and the
@@ -47,6 +48,10 @@ export const SENTINEL_API = {
   'sentinel.moveDrop': { args: z.tuple([id, z.boolean().optional()]) },
   // You tapped an answer to what a sentinel asked in its own chat (docs/sentinel-bots.md): its id, the question's, the answer.
   'sentinel.answer': { args: z.tuple([id, id, z.string().min(1).max(60)]) },
+  // It thinks now, as you asked (docs/sentinel-bots.md, It thinks): in the background; what comes of it is in its chat.
+  'sentinel.think': { args: z.tuple([id]) },
+  // A moment it set itself to think again, taken back: its id, the moment's.
+  'sentinel.momentDrop': { args: z.tuple([id, id]) },
   // A chat's schedules (BLG-399): the sentinels whose chat step wakes it (its channel, or its ref) → ChatSchedule[].
   'sentinel.forChat': { args: z.tuple([z.string().min(1).max(400)]) },
   // Its whole index (the last 200 runs), newest first, without outputs.
@@ -106,6 +111,15 @@ export const SENTINEL_API = {
   'sentinel.syncMetric': { args: z.tuple([id, z.string().min(1).max(80), z.number().optional()]) },
   // Here: take what's new from a factory you're in now, not with its next word (a sentinel was just made there).
   'sentinel.syncNow': { args: z.tuple([FactoryId]) },
+  // The factory that keeps your sentinels going while this computer is off (docs/factory.md, BLG-1810), by its id; none: off.
+  // It is asked first: one that can't cover says why, and nothing changes.
+  'sentinel.setCover': { args: z.tuple([FactoryId.optional()]) },
+  // On that factory, for a member's own computer: it is here, or goes, and the sentinels it keeps → CoverHeard (core/sentinel/cover-model.ts).
+  'sentinel.coverSay': { args: z.tuple([CoverSay]) },
+  // What they did there meanwhile, those runs by id, in one package → { token, chunks }.
+  'sentinel.coverTake': { args: z.tuple([z.array(id).max(COVER_RUNS_MAX)]) },
+  // One piece of it.
+  'sentinel.coverChunk': { args: z.tuple([z.string().uuid(), z.number().int().min(0).max(1000)]) },
   // The Sentinel chat (docs/sentinel.md §12): a new conversation beside the others, open now → { id, channel }.
   'sentinel.chatNew': { args: z.tuple([]) },
   // Open one (the phone's Chat is the open one).

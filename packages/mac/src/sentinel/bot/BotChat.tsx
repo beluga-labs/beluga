@@ -91,7 +91,8 @@ export function BotHead({ item }: { item: Sentinel }) {
         ...(moveTo ? [moveTo] : []),
         ...(item.from?.mine === false ? [] : [{ label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(item, () => a.openList()) }]),
       ];
-  const when = isNewborn(item) ? 'No job yet' : scheduleSentence(item.trigger, (id) => items.find((x) => x.id === id)?.name);
+  const thinking = useApp((st) => st.sentinel.thinking?.[item.id] !== undefined);
+  const when = thinking ? 'Thinking…' : isNewborn(item) ? 'No job yet' : scheduleSentence(item.trigger, (id) => items.find((x) => x.id === id)?.name);
   return (
     <header className={s.head} data-perk>
       <LookPicker item={item} disabled={theirs}>
@@ -199,7 +200,7 @@ function Waking({ item }: { item: Sentinel }) {
   );
 }
 
-/** What a new one is going to do, in three lines: when, what, and how you hear of it. */
+/** What a new one is going to do, in a few lines: when, what, how you hear of it, and that it thinks in between. */
 function Plan({ item }: { item: Sentinel }) {
   const a = useSentinelActions();
   const names = useApp((st) => st.sentinel.items);
@@ -212,6 +213,8 @@ function Plan({ item }: { item: Sentinel }) {
     { label: 'Does', text: does.map((x, i) => (i ? x.name.charAt(0).toLowerCase() + x.name.slice(1) : x.name)).join(', then ') },
     { label: 'Tells you', text: item.notify === 'off' ? 'Here, in this chat' : `Here, and ${NOTIFY_LABEL[item.notify].toLowerCase().replace('mac', 'Mac').replace(/^(?!on )/, 'on your ')}` },
   ];
+  const pace = botOf(item).thinks ?? 'off';
+  if (pace !== 'off') lines.push({ label: 'Thinks', text: pace === 'calm' ? 'Now and then, three times a day at most' : 'Whenever it matters, twelve times a day at most' });
   return (
     <div className={s.plan} role="status" data-testid="sentinel-asleep">
       <dl className={s.planLines}>

@@ -70,9 +70,9 @@ test('a sentinel opens on its chat; it is renamed, answers, and Run Now brings b
   const name = main(page).getByRole('textbox', { name: 'Name', exact: true });
   const said = main(page).locator('[data-bot-message="run"]');
   await expect(said.last()).toContainText('3 commits landed');
-  await name.fill('Kona');
+  await name.fill('Quillfin');
   await name.press('Enter');
-  await expect(sidebar(page).locator('[data-sentinel-row]').filter({ hasText: 'Kona' })).toContainText('Morning brief');
+  await expect(sidebar(page).locator('[data-sentinel-row]').filter({ hasText: 'Quillfin' })).toContainText('Morning brief');
   await shoot(page, 'page');
   const box = main(page).getByRole('textbox', { name: /Message/ }).last();
   await box.fill('What did you find last?');
@@ -93,6 +93,28 @@ test('a question it asked: answered with a tap, it goes on from there', async ({
   await expect(ask.getByRole('button')).toHaveCount(0);
   await expect(main(page).getByText('No, Leave It', { exact: true })).toBeVisible();
   await expect(main(page).getByText('All right, I’ll leave it as it is.')).toBeVisible({ timeout: 20_000 });
+});
+
+test('it thinks when asked, in the background: what comes of it is in its chat, with the thought over it', async ({ page }) => {
+  await openList(page);
+  await openOne(page, 'Morning brief');
+  await main(page).getByRole('button', { name: 'Details', exact: true }).click();
+  const mind = main(page).getByRole('region', { name: 'On my mind' });
+  await expect(mind).toContainText('See if the review they put off is done');
+  await mind.getByRole('button', { name: 'Think Now' }).click();
+  const said = main(page).locator('[data-bot-message="note"]').last();
+  await expect(said).toContainText('Two reviews wait since yesterday', { timeout: 20_000 });
+  await expect(said).toContainText('The webhook one is small');
+  await expect(mind.getByRole('list', { name: 'What I thought lately' })).toContainText('I told you');
+  // Where it stops and comes to you, and how: each is a click on the thing itself.
+  const reach = main(page).getByRole('radiogroup', { name: 'How far I go by myself' });
+  await reach.getByRole('radio', { name: /open a pull request/ }).click();
+  await expect(reach.getByRole('radio', { name: /open a pull request/ })).toBeChecked();
+  const phone = main(page).getByRole('switch', { name: 'A notification on your phone' });
+  await phone.click();
+  await expect(phone).not.toBeChecked();
+  await reach.getByRole('radio', { name: /The rest is yours/ }).click();
+  await main(page).getByTestId('sentinel-inside').getByRole('button', { name: 'Close Details' }).click();
 });
 
 test('Details: Steps, Limits and Runs, beside the chat', async ({ page }) => {

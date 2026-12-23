@@ -8,6 +8,7 @@ import { Markdown } from '../../chat/Markdown.js';
 import { useApp } from '../../lib/beluga.js';
 import { durationText } from '../sentinel-model.js';
 import { useSentinelActions } from '../use-sentinel.js';
+import { CoveredMark } from '../CoveredMark.js';
 import { CreatureFace } from './Creature.js';
 import { Found } from './Found.js';
 import c from '../../chat/chat.module.css';
@@ -40,7 +41,9 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
         <div className={c.meta}>
           <span className={c.author}>{me.name}</span>
           <span className={c.time}>{day(item.ts)}</span>
+          <CoveredMark run={run} />
         </div>
+        {item.bot?.thought ? <ThoughtLine text={item.bot.thought} /> : null}
         <Folded>
           <Markdown text={item.text} tasks />
         </Folded>
@@ -51,6 +54,16 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
     </div>
   );
 });
+
+/** Why it says this now: the thought that led to it, small, over its words. */
+export function ThoughtLine({ text }: { text: string }) {
+  return (
+    <p className={s.thought}>
+      <i aria-hidden="true" />
+      {text}
+    </p>
+  );
+}
 
 /** A long report shows its first lines, the rest a click away. */
 function Folded({ children }: { children: React.ReactNode }) {

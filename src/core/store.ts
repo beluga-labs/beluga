@@ -437,6 +437,8 @@ export interface Prefs {
   readonly sameEnvOnDevices: boolean;
   /** Computers without the app you let on your friends network too (Be Me While My Devices Sleep, BLG-1440/1486), by device id: synced. */
   readonly standbyComputers: readonly string[];
+  /** The factory that keeps your sentinels going while your computers are off, by its id ('' none; core/sentinel/cover.ts): synced. */
+  readonly coverFactory: string;
   /** Run New Work On (BLG-780): `here`, `best`, or one of your computers by id (src/machines/placement.ts). */
   readonly runOn: Settings['runOn'];
   /** Low Power mode: when Beluga saves power (core/power-saver.ts). */
@@ -1015,6 +1017,7 @@ export const DEFAULT_PREFS: Prefs = {
   othersRunHere: true,
   sameEnvOnDevices: true,
   standbyComputers: [],
+  coverFactory: '',
   runOn: 'here',
   lowPower: 'off',
   selfApproval: 'never',
@@ -1745,6 +1748,8 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'sentinel_dashboard_ask':
     case 'sentinel_output':
     case 'sentinel_chats':
+    case 'sentinel_thinking':
+    case 'sentinel_cover':
     case 'sentinel_off':
       return { ...state, ...reduceSentinel(state, action) };
     case 'plans_init':

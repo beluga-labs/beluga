@@ -10,6 +10,7 @@ import { knownOr } from '../../shared/known-or.js';
 import type { AskedBy } from '../../shared/asked-by.js';
 import type { CreatureTint, Species, Wears } from '../../shared/creature.js';
 import type { RunsWith } from '../../shared/factory.js';
+import type { CoverView } from './cover.js';
 
 /**
  * Sentinel (docs/sentinel.md): watchers that run on a schedule, by hand, or when something
@@ -456,6 +457,36 @@ export interface SentinelFrom {
 export const INITIATIVES = ['tell', 'suggest', 'act'] as const;
 export type Initiative = (typeof INITIATIVES)[number];
 
+/** How often a sentinel thinks by itself (mind.ts): never, a few times a day at most, or whenever it has a reason. */
+export const THINKS = ['off', 'calm', 'free'] as const;
+export type Thinks = (typeof THINKS)[number];
+
+/** A moment it set itself to think again: a time, or a number it keeps going over or under a value. */
+export interface Moment {
+  readonly id: string;
+  /** What it wants to look at then, in its words. */
+  readonly why: string;
+  readonly setAt: number;
+  readonly at?: number;
+  readonly when?: { readonly metric: string; readonly is: 'above' | 'below'; readonly value: number };
+}
+
+export const THOUGHT_DID = ['nothing', 'tell', 'ask', 'run', 'failed'] as const;
+/** One time it thought: why it did, the thought in a line, and what came of it. */
+export interface Thought {
+  readonly id: string;
+  readonly at: number;
+  readonly about: string;
+  readonly words: string;
+  readonly did: (typeof THOUGHT_DID)[number];
+}
+
+/** What is on its mind: the moments ahead, and its last thoughts (the newest last). */
+export interface Mind {
+  readonly moments: readonly Moment[];
+  readonly thoughts: readonly Thought[];
+}
+
 /** What a sentinel knows about you: how many lines, and how long each may be. */
 export const LEARNED_AT_MOST = 20;
 export const LEARNED_MAX = 160;
@@ -471,6 +502,8 @@ export interface Bot {
   readonly visits?: boolean;
   /** What it does when it notices something by itself (bot-notice.ts; unset: suggest). */
   readonly initiative?: Initiative;
+  /** How often it thinks by itself (unset: never, as one from before it could). */
+  readonly thinks?: Thinks;
   /** It says the start of what it writes to you aloud, on your computer (unset: it doesn't). */
   readonly voice?: boolean;
 }
@@ -489,6 +522,8 @@ export interface BotAsk {
   readonly does?: Readonly<Record<string, string>>;
   /** The number it is about, shown with it. */
   readonly metric?: string;
+  /** The thought that led to it, in a line. */
+  readonly thought?: string;
 }
 
 /** On a message a sentinel wrote in its own chat (not an answer to you): what it is about. */
@@ -498,6 +533,8 @@ export interface BotMark {
   readonly askId?: string;
   /** The number it is about, shown with it. */
   readonly metric?: string;
+  /** The thought that led to it, in a line: why you hear this now. */
+  readonly thought?: string;
 }
 
 export interface Sentinel {
@@ -646,6 +683,10 @@ export interface RunTrigger {
   /** What fired, in words ("Every day at 7:00", "you pressed Run"). */
   readonly summary: string;
   readonly payload?: unknown;
+  /** It started itself: the thought that led to it. */
+  readonly thought?: string;
+  /** The schedule's slot it ran for: a slot runs once, on whichever computer (cover.ts). */
+  readonly slot?: number;
 }
 
 export interface Run {
@@ -687,6 +728,8 @@ export interface Run {
   readonly chain?: readonly string[];
   /** Its conversations were put away, as its sentinel keeps them (or it was the oldest of 200). */
   readonly putAway?: true;
+  /** A factory ran it while this computer was off (cover.ts). */
+  readonly on?: { readonly factory: string; /** Documents that stayed there: too big to come along. */ readonly without?: readonly string[] };
   /** You deleted its conversations (BLG-577): put away too, and its page says you did. */
   readonly chatDeleted?: true;
   /** You asked to delete it, and a conversation of it has threads: those were archived, and the run stays. */
@@ -801,6 +844,16 @@ export interface SentinelState {
   readonly outputs?: Readonly<Record<string, Readonly<Record<string, StepOutput>>>>;
   /** The Sentinel chat's conversations (§12), and the one open. */
   readonly chats?: SentinelChats;
+  /** The factory that covers for this computer while it is off (none: off). */
+  readonly cover?: CoverView;
+  /** The ones thinking now, and where (the conversation nobody needs to read). */
+  readonly thinking?: Readonly<Record<string, Thinking>>;
+}
+
+/** A thought going on. */
+export interface Thinking {
+  readonly since: number;
+  readonly channel?: string;
 }
 
 /** What a step said last, as an output tile shows it: Markdown (a Claude step), JSON (a service's answer) or text. */
@@ -828,6 +881,8 @@ export interface SentinelChat {
   readonly sentinelId?: string;
   /** What it waits for you to answer. */
   readonly ask?: BotAsk;
+  /** What is on its mind (it thinks by itself). */
+  readonly mind?: Mind;
   /** The agent picked in its message box (none: your default agent). */
   readonly agent?: AgentRef;
   /** The model picked there (none: the agent's own default, or Settings'). */
@@ -987,9 +1042,13 @@ export type SentinelAction =
   | { type: 'sentinel_output'; sentinelId: string; stepId: string; output?: StepOutput }
   /** The Sentinel chat's conversations changed. */
   | { type: 'sentinel_chats'; chats: SentinelChats }
+  /** One began to think, or is done (none). */
+  | { type: 'sentinel_thinking'; id: string; thinking?: Thinking }
+  /** How the factory that covers for this computer stands (none: off). */
+  | { type: 'sentinel_cover'; cover?: CoverView }
   | { type: 'sentinel_off' };
 
-export const SENTINEL_ACTIONS: ReadonlySet<string> = new Set(['sentinel_init', 'sentinel_put', 'sentinel_remove', 'sentinel_run', 'sentinel_ask', 'sentinel_trouble', 'sentinel_webhook', 'sentinel_metric', 'sentinel_dashboards', 'sentinel_refresh', 'sentinel_dashboard_ask', 'sentinel_output', 'sentinel_chats', 'sentinel_off']);
+export const SENTINEL_ACTIONS: ReadonlySet<string> = new Set(['sentinel_init', 'sentinel_put', 'sentinel_remove', 'sentinel_run', 'sentinel_ask', 'sentinel_trouble', 'sentinel_webhook', 'sentinel_metric', 'sentinel_dashboards', 'sentinel_refresh', 'sentinel_dashboard_ask', 'sentinel_output', 'sentinel_chats', 'sentinel_thinking', 'sentinel_off']);
 
 /** The step a live run is on: the running one, else the first still waiting. */
 const liveStep = (run: RunSummary): string | undefined => (run.steps.find((s) => s.state === 'running') ?? run.steps.find((s) => s.state === 'waiting'))?.id;
@@ -1049,6 +1108,10 @@ export function reduceSentinel(state: SentinelSlice, action: SentinelAction): Se
     }
     case 'sentinel_chats':
       return { sentinel: { ...s, chats: action.chats } };
+    case 'sentinel_thinking': {
+      const { [action.id]: _was, ...thinking } = s.thinking ?? {};
+      return { sentinel: { ...s, thinking: action.thinking ? { ...thinking, [action.id]: action.thinking } : thinking } };
+    }
     case 'sentinel_dashboard_ask': {
       const { [action.id]: _was, ...asks } = s.dashboardAsks ?? {};
       return { sentinel: { ...s, dashboardAsks: action.ask ? { ...asks, [action.id]: action.ask } : asks } };
@@ -1075,6 +1138,10 @@ export function reduceSentinel(state: SentinelSlice, action: SentinelAction): Se
       const step = liveStep(run);
       const live = isLive(run.state) ? { ...rest, [run.id]: { ...(step ? { stepId: step } : {}), state: run.state } } : rest;
       return { sentinel: { ...s, runs, live } };
+    }
+    case 'sentinel_cover': {
+      const { cover: _was, ...rest } = s;
+      return { sentinel: action.cover ? { ...rest, cover: action.cover } : rest };
     }
     case 'sentinel_off':
       return { sentinel: NO_SENTINEL };
@@ -1146,6 +1213,11 @@ export function sentinelChannels(state: SentinelState): ReadonlyMap<string, Sent
   for (const [id, ask] of Object.entries(state.asks ?? {})) {
     const sentinel = items.get(id);
     if (sentinel && !map.has(ask.channel)) map.set(ask.channel, { sentinel, runId: '' });
+  }
+  // Where one thinks now: gone with the thought.
+  for (const [id, { channel }] of Object.entries(state.thinking ?? {})) {
+    const sentinel = items.get(id);
+    if (sentinel && channel && !map.has(channel)) map.set(channel, { sentinel, runId: '' });
   }
   owned.set(state, map);
   return map;

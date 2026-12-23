@@ -5,7 +5,7 @@ import { IconButton } from '../../components/ui.js';
 import { useApp } from '../../lib/beluga.js';
 import { useWindowActive } from '../../lib/window-active.js';
 import { useSentinelActions } from '../use-sentinel.js';
-import { Answers } from './BotMessage.js';
+import { Answers, ThoughtLine } from './BotMessage.js';
 import { Creature } from './Creature.js';
 import { Found } from './Found.js';
 import { useSpeaksUp } from './speak.js';
@@ -110,6 +110,7 @@ function Comes({ visit, leaving, here, leave }: { visit: Visit; leaving: boolean
           <span>{item.name}</span>
           <IconButton size="small" icon="x" label={`Bye, ${me.name}`} onClick={leave} />
         </header>
+        {visit.thought ? <ThoughtLine text={visit.thought} /> : null}
         <p className={s.words}>{visit.text}</p>
         <Found item={item} {...(visit.runId ? { runId: visit.runId } : {})} {...(visit.metric ? { metric: visit.metric } : {})} most={2} />
         {visit.askId ? <Answers sentinel={item} askId={visit.askId} /> : null}

@@ -858,6 +858,21 @@ async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRu
   ].join('\n');
 }
 
+/** The demo's sentinel thinking by itself: a look around, then what comes of it. */
+async function mockThought(input: AgentRunInput, tools: NonNullable<AgentRunInput['sentinelTools']>, pace: number): Promise<string> {
+  await sleep(1200 * pace, input.signal);
+  input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_runs');
+  await sleep(1600 * pace, input.signal);
+  const brief = input.sentinelBrief ?? '';
+  const again = { why: 'See if it is still so', in_minutes: 30 * 60 };
+  tools.decide!(
+    /Morning brief/.test(brief)
+      ? { thought: 'Two reviews wait since yesterday, and they are at their desk now.', decide: 'tell', say: 'Two pull requests wait for your review since yesterday. The webhook one is small: five minutes.', think_again: [again] }
+      : { thought: 'Everything looks as it should. Nothing they need to hear now.', decide: 'nothing', think_again: [again] },
+  );
+  return 'Done.';
+}
+
 /** The demo's sentinel in its own chat: new, or told when to run, it sets itself up; else it says what it did last. */
 async function mockBot(input: AgentRunInput, tools: NonNullable<AgentRunInput['sentinelTools']>, id: string, pace: number): Promise<string> {
   const said = input.prompt.toLowerCase();
@@ -1171,6 +1186,7 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     // The Sentinel chat: it reads Sentinel and acts on the sentinel the words name.
     if (input.sentinelTools && /You are the Sentinel chat/.test(input.sentinelBrief ?? '')) return mockSentinelChat(input, input.sentinelTools, input.dashboardTools, pace);
     // A sentinel's own chat (docs/sentinel-bots.md): it answers as itself, and sets itself up from what you say.
+    if (input.sentinelTools?.decide) return mockThought(input, input.sentinelTools, pace);
     if (input.sentinelTools?.asking && /^\s*You are .+?, an? .+?: one of the user’s sentinels/.test(input.sentinelBrief ?? '')) return mockBot(input, input.sentinelTools, input.sentinelTools.asking, pace);
     // Changing a sentinel (sentinel.ask): it reads the words, fills the sentinel in with its tools.
     if (input.sentinelTools?.asking) return mockSentinelAsk(input, input.sentinelTools, input.sentinelTools.asking, pace);

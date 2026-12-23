@@ -164,6 +164,36 @@
   font-size: 12px;
   color: var(--text-3);
 }
+/* A thought behind its words: two small bubbles going up to it, and the line itself, quiet. */
+.thought {
+  position: relative;
+  margin: 1px 0 5px;
+  padding-left: 19px;
+  font-size: 12.5px;
+  font-style: italic;
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--text-2) 70%, var(--text-3));
+  text-wrap: pretty;
+}
+.thought i,
+.thought i::before {
+  position: absolute;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 22%, transparent);
+}
+.thought i {
+  top: 4px;
+  left: 5px;
+  width: 8px;
+  height: 8px;
+}
+.thought i::before {
+  content: '';
+  top: 7px;
+  left: -5px;
+  width: 4px;
+  height: 4px;
+}
 .answers {
   display: flex;
   flex-wrap: wrap;

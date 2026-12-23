@@ -36,6 +36,11 @@ function say(words: string, done: () => void): () => void {
   };
 }
 
+/** It says its name once, as you turn its voice on: so you know who speaks. */
+export function sayHi(name: string): void {
+  if ('speechSynthesis' in window) say(`Hi, I’m ${name}.`, () => undefined);
+}
+
 /** Mounted once, in the app's own window: sentinels with a voice say what is new. */
 export function useSpeaksUp(): void {
   const who = useApp(whoSpeaks);

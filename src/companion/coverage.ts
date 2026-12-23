@@ -984,6 +984,8 @@ export const PHONE: Record<Method, Side> = {
   // A chat's schedules (BLG-399): the Info panel on the Mac, the conversation sheet on the phone (BLG-401).
   // What a sentinel asked in its own chat: answered from the phone too (docs/sentinel-bots.md).
   'sentinel.answer': 'phone',
+  'sentinel.think': 'mac',
+  'sentinel.momentDrop': 'mac',
   'sentinel.forChat': 'phone',
   'sentinel.runs': 'phone',
   'sentinel.runGet': 'phone',
@@ -1026,6 +1028,10 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.syncRuns': 'mac',
   'sentinel.syncMetric': 'mac',
   'sentinel.syncNow': 'mac',
+  'sentinel.setCover': 'mac',
+  'sentinel.coverSay': 'mac',
+  'sentinel.coverTake': 'mac',
+  'sentinel.coverChunk': 'mac',
   'dashboard.refresh': 'phone',
   'dashboard.create': 'mac',
   'dashboard.update': 'mac',

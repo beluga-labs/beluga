@@ -76,7 +76,7 @@ function One({ item, state, now, projects, need }: { item: Sentinel; state: Sent
   const works = projectsOf(item, projects).flatMap((id) => projects.find((p) => p.id === id) ?? []);
   // Its own last words, unless a run has found something since (one that only keeps a number says nothing in its chat).
   const quoted = said && !said.you && !(last?.endedAt && last.state === 'done' && last.endedAt > said.at + 60_000) ? said : undefined;
-  const words = need && need.kind !== 'merge' && need.kind !== 'draft' ? need.detail : mood === 'working' ? (last?.state === 'running' ? workingWords(state, item, last.id) : 'Writing to you…') : quoted ? firstLine(quoted.text, 220) : last ? headlineOf(last) : isNewborn(item) ? 'What should I do for you?' : undefined;
+  const words = need && need.kind !== 'merge' && need.kind !== 'draft' ? need.detail : mood === 'working' ? (state.thinking?.[item.id] ? 'Thinking…' : last?.state === 'running' ? workingWords(state, item, last.id) : 'Writing to you…') : quoted ? firstLine(quoted.text, 220) : last ? headlineOf(last) : isNewborn(item) ? 'What should I do for you?' : undefined;
   const at = mood === 'working' ? undefined : ask ? ask.at : quoted ? quoted.at : last?.endedAt;
   const when = isNewborn(item) ? 'No job yet' : scheduleSentence(item.trigger, (id) => state.items.find((x) => x.id === id)?.name);
   const items = () => sentinelMenu(item, last, a, share(item));

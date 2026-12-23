@@ -1,19 +1,11 @@
 import { useState } from 'react';
-import { LEARNED_AT_MOST, LEARNED_MAX, type Initiative, type Sentinel, type SentinelPatch } from '@beluga/core/sentinel/model.js';
-import { botOf } from '@beluga/core/sentinel/bot.js';
+import { LEARNED_AT_MOST, LEARNED_MAX, type Sentinel, type SentinelPatch } from '@beluga/core/sentinel/model.js';
 import { IconButton } from '../../components/ui.js';
 import s from './inside.module.css';
 
-const WAYS: ReadonlyArray<{ readonly value: Initiative; readonly label: string; readonly means: string }> = [
-  { value: 'tell', label: 'Only tell you', means: 'I say what I see, and leave the rest to you.' },
-  { value: 'suggest', label: 'Suggest something', means: 'I say what I see and what I could do about it. You tap what you want.' },
-  { value: 'act', label: 'Look into it at once', means: 'I start looking by myself, once a day at most, and come back with what I found. I change nothing until you say so.' },
-];
-
-/** How it is with you: what it does when it notices something, and what it learned about you (yours to add to and take back). */
+/** What it learned about you, yours to add to and take back. */
 export function Knows({ item, save }: { item: Sentinel; save: (patch: SentinelPatch) => void }) {
   const [draft, setDraft] = useState('');
-  const how = botOf(item).initiative ?? 'suggest';
   const learned = item.learned ?? [];
   const add = (): void => {
     const line = draft.trim();
@@ -22,19 +14,8 @@ export function Knows({ item, save }: { item: Sentinel; save: (patch: SentinelPa
     setDraft('');
   };
   return (
-    <section className={s.block} aria-label="You and me">
-      <h3 className={s.title}>When I notice something</h3>
-      <div className={s.pills} role="radiogroup" aria-label="When I notice something">
-        {WAYS.map((w) => (
-          <button key={w.value} type="button" role="radio" aria-checked={w.value === how} className={s.pill} data-on={w.value === how ? '' : undefined} onClick={() => save({ bot: { initiative: w.value } })}>
-            {w.label}
-          </button>
-        ))}
-      </div>
-      <p className={s.may}>{WAYS.find((w) => w.value === how)?.means}</p>
-      <h3 className={s.title} data-next="">
-        What I know about you
-      </h3>
+    <section className={s.block} aria-label="What I know about you">
+      <h3 className={s.title}>What I know about you</h3>
       {learned.length ? (
         <ul className={s.knows}>
           {learned.map((line) => (

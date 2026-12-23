@@ -379,3 +379,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Keep them going when this computer is off: one quiet row under all of them. */
+.cover:not(:empty) {
+  max-width: 720px;
+  margin: 34px 0 8px;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
+}

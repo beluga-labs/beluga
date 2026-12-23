@@ -36,6 +36,7 @@ import { LOCAL_AGENTS, LOCAL_RUNTIME, localAgentModels, localModels, localWhy, n
 import { useViewEnv } from './views/sources.js';
 import { boardOf } from './board/registry.js';
 import { sentinelOf } from './sentinel/registry.js';
+import { coverHereOf } from '../factory/cover-here.js';
 import type { SentinelTurn } from './sentinel/sentinels.js';
 import { taskNewsIn } from './sentinel/run-behind.js';
 import { needPlans, plansOf } from './plans/registry.js';
@@ -298,6 +299,12 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       toast: (text, level) => session.toast(text, level),
       system: (text, level) => session.system(text, level),
       approvalTimeoutMs: () => session.approvalTimeoutMs,
+      nobodyAt: (channel, what) => {
+        const covering = coverHereOf(session)?.engine;
+        if (!covering?.runsIn(channel)) return false;
+        if (what !== undefined) covering.nobodyAllows(channel, what);
+        return true;
+      },
       ...(opts.movedGraceMs !== undefined ? { movedGraceMs: opts.movedGraceMs } : {}),
       refreshUsage: () => session.refreshUsage(),
       canEditIn: (peerId, channel) => invites.canEditIn(peerId, channel),
@@ -315,7 +322,8 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       commandTimes: new CommandTimes(opts.commandTimesFile ? { file: opts.commandTimesFile } : {}),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
-      sentinel: (channel, from, member, requestId) => sentinelOf(session)?.forRun(channel, from, member, turnOf(requestId)),
+      // A run of a standby copy is that Sentinels' (a factory that covers for its members' computers).
+      sentinel: (channel, from, member, requestId) => (coverHereOf(session)?.engine.runsIn(channel) ? coverHereOf(session)!.engine : sentinelOf(session))?.forRun(channel, from, member, turnOf(requestId)),
       sentinelRights: (channel, requestId) => sentinelOf(session)?.rightsOf(channel, turnOf(requestId)),
       shareFolders: () => ({
         myShares: () => session.myShares,
@@ -331,7 +339,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         agentIn: (channel) => sentinelOf(session)?.chats.agentIn(channel),
         withCarry: (channel, message, requestId) => sentinelOf(session)?.chats.withCarry(channel, message, requestId) ?? message,
       },
-      plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
+      plans: (channel, from, chain) => (coverHereOf(session)?.engine.runsIn(channel) ? undefined : plansOf(session)?.forRun(channel, from, chain)),
       threads: (channel, run) => threadsOf(session)?.forRun(channel, run),
       ...selfControlParts(session, workspaces),
       settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),

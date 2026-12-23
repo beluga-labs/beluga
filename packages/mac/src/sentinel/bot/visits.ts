@@ -18,6 +18,8 @@ export interface Visit {
   readonly runId?: string;
   /** The number it is about. */
   readonly metric?: string;
+  /** The thought that brought it. */
+  readonly thought?: string;
 }
 
 /** Where you see them anyway: who asks is in the list there, and what they said a click away. */
@@ -33,7 +35,7 @@ export function nextVisit(st: Pick<AppState, 'log' | 'sentinel' | 'view'>, been:
   const comes = (s: Sentinel | undefined): s is Sentinel => Boolean(s && botOf(s).visits !== false && s.from?.mine !== false);
   const asks = (st.sentinel.chats?.chats ?? []).flatMap((c): Visit[] => {
     const s = c.sentinelId ? items.get(c.sentinelId) : undefined;
-    return c.ask && comes(s) && !been.has(c.ask.id) ? [{ key: c.ask.id, sentinelId: s.id, text: c.ask.text, at: c.ask.at, askId: c.ask.id, ...(c.ask.runId ? { runId: c.ask.runId } : {}), ...(c.ask.metric ? { metric: c.ask.metric } : {}) }] : [];
+    return c.ask && comes(s) && !been.has(c.ask.id) ? [{ key: c.ask.id, sentinelId: s.id, text: c.ask.text, at: c.ask.at, askId: c.ask.id, ...(c.ask.runId ? { runId: c.ask.runId } : {}), ...(c.ask.metric ? { metric: c.ask.metric } : {}), ...(c.ask.thought ? { thought: c.ask.thought } : {}) }] : [];
   });
   if (asks.length) return asks.sort((a, b) => b.at - a.at)[0];
   const byChannel = new Map(st.sentinel.items.map((s) => [botChannel(s.id), s]));
@@ -43,7 +45,7 @@ export function nextVisit(st: Pick<AppState, 'log' | 'sentinel' | 'view'>, been:
     if (l.ts <= since || now - l.ts > FRESH_MS) break;
     const s = byChannel.get(l.channel);
     if ((l.bot.kind !== 'run' && l.bot.kind !== 'note') || been.has(l.id) || !comes(s)) continue;
-    return { key: l.id, sentinelId: s.id, text: firstLine(l.text, WORDS), at: l.ts, ...(l.bot.runId ? { runId: l.bot.runId } : {}), ...(l.bot.metric ? { metric: l.bot.metric } : {}) };
+    return { key: l.id, sentinelId: s.id, text: firstLine(l.text, WORDS), at: l.ts, ...(l.bot.runId ? { runId: l.bot.runId } : {}), ...(l.bot.metric ? { metric: l.bot.metric } : {}), ...(l.bot.thought ? { thought: l.bot.thought } : {}) };
   }
   return undefined;
 }

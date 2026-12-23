@@ -565,7 +565,7 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     const edit = who === 'you' && !steer && !item.via && !item.fromApp ? editOf(state, item.channel, item.text, prose) : undefined;
     const reactions = reactableChannel(item.channel) ? chipsView(state, chatReactions(item), me) : undefined;
     const bot = item.bot ? sentinelOfBotChannel(state.sentinel.items, item.channel) : undefined;
-    return { id: item.id, who, name: clip(bot ? botOf(bot).name : who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}) };
+    return { id: item.id, who, name: clip(bot ? botOf(bot).name : who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}), ...(item.bot?.thought ? { thought: clip(item.bot.thought, 300) } : {}) };
   }
   if (item.type === 'system') {
     // Earlier lines of a shared workspace's conversation ("bob: …") read as that person's turn.
@@ -1675,6 +1675,7 @@ function sentinelRunView(s: SentinelState, sn: Sentinel, r: RunSummary, ctx?: Vi
   const chat = (chats.find((x) => x.state === 'running') ?? chats.at(-1))?.channel;
   return {
     id: clip(r.id, 200),
+    ...(r.on ? { on: clip(r.on.factory, 80) } : {}),
     by: runBy(s, r),
     state: r.state,
     headline: firstLine(r.headline, 300),
@@ -1716,8 +1717,10 @@ export function sentinelPageView(state: DomainState, id: string, ctx?: ViewConte
 export function sentinelDone(prev: DomainState, state: DomainState): Array<{ title: string; body: string; topic?: Topic; channel?: string; run: string }> {
   const was = prev.sentinel;
   const s = state.sentinel;
-  if (!s.enabled || !was.enabled || was === s) return [];
-  return s.runs.flatMap((r) => {
+  if (!s.enabled || !was.enabled) return [];
+  const thought = sentinelThoughts(prev, state);
+  if (was === s) return thought;
+  const ran = s.runs.flatMap((r) => {
     if (r.state !== 'done' && r.state !== 'failed') return [];
     const before = was.runs.find((x) => x.id === r.id);
     if (before ? !isLive(before.state) : false) return [];
@@ -1731,6 +1734,24 @@ export function sentinelDone(prev: DomainState, state: DomainState): Array<{ tit
     const title = failed ? (why ? `${sn.name}: ${why.charAt(0).toLowerCase()}${why.slice(1)}` : `${sn.name} failed`) : sn.name;
     const body = firstLine(r.headline, 300) || (failed && r.why ? firstLine(r.why, 300) : 'It ran');
     return [{ title: clip(title, 200), body: clip(body, 300), ...(topic ? { topic } : {}), ...(r.channel ? { channel: r.channel } : {}), run: r.id }];
+  });
+  return [...ran, ...thought];
+}
+
+/** What a sentinel thought was worth telling you since `prev` (thinker.ts), where it tells you on the phone. A question is a Needs You item already. */
+function sentinelThoughts(prev: DomainState, state: DomainState): Array<{ title: string; body: string; topic?: Topic; channel?: string; run: string }> {
+  if (prev.log === state.log) return [];
+  const seen = prev.log.at(-1)?.id;
+  let from = seen === undefined ? 0 : state.log.length;
+  while (from > 0 && state.log[from - 1]!.id !== seen) from--;
+  // The last line known is gone (a chat was cleared): nothing here is surely new.
+  if (seen !== undefined && from === 0) return [];
+  return state.log.slice(from).flatMap((l) => {
+    if (l.type !== 'chat' || l.bot?.kind !== 'note' || !l.bot.thought) return [];
+    const sn = sentinelOfBotChannel(state.sentinel.items, l.channel);
+    if (!sn || (sn.notify !== 'phone' && sn.notify !== 'both')) return [];
+    const topic = sentinelTopic(sn.id);
+    return [{ title: clip(botOf(sn).name, 200), body: clip(firstLine(l.text, 300), 300), ...(topic ? { topic } : {}), channel: l.channel, run: l.id }];
   });
 }
 

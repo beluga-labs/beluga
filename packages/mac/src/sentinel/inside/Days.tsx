@@ -5,6 +5,7 @@ import { useClock } from '../../lib/window-active.js';
 import { headlineOf } from '../sentinel-model.js';
 import { useSentinelActions, useSentinelState } from '../use-sentinel.js';
 import { type Day, daysOf, howItWent } from './tell.js';
+import { CoveredMark } from '../CoveredMark.js';
 import s from './inside.module.css';
 
 const HEADS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -45,6 +46,7 @@ export function Days({ item }: { item: Sentinel }) {
                 <button key={r.id} type="button" className={s.ran} data-state={r.state} data-run={r.id} onClick={() => a.openRun(r.id)}>
                   <span className={s.ranWhen}>{new Date(r.startedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
                   <span className={s.ranWhat}>{r.state === 'running' ? 'At it now…' : headlineOf(r)}</span>
+                  <CoveredMark run={r} />
                   <Icon name="chevronRight" size={11} />
                 </button>
               ))}

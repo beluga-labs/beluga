@@ -14,6 +14,7 @@ import { TaskChip, WorktreeChip } from '../tasks/TaskRef.js';
 import { useSwipeBack } from '../tasks/use-swipe-back.js';
 import { SwipeBackEdge } from '../tasks/SwipeBackEdge.js';
 import { RunPill } from './marks.js';
+import { CoveredMark } from './CoveredMark.js';
 import { STEP_ICON, chatPlaceOf, durationText, headlineOf, isRunning, runLine } from './sentinel-model.js';
 import { useClock } from '../lib/window-active.js';
 import { useSentinelActions, useSentinelState } from './use-sentinel.js';
@@ -124,6 +125,7 @@ function Run({ detail, summary }: { detail: RunDetail; summary: RunSummary | und
               <span className={t.crumbPlain}>{name ?? 'A sentinel'}</span>
             )}
             <span className={t.grow} />
+            <CoveredMark run={run} size={13} />
             <RunPill state={run.state} />
             {more.length ? (
               <ActionsDropdown items={more}>
