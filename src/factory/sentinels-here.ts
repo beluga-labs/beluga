@@ -133,6 +133,7 @@ export class FactorySentinels {
 /** The factory's sentinels serving a session, for the API (sentinel.syncList and the rest). */
 const all = new WeakMap<object, FactorySentinels>();
 export const attachFactorySentinels = (session: object, s: FactorySentinels): void => void all.set(session, s);
+export const factorySentinelsOf = (session: object): FactorySentinels | undefined => all.get(session);
 export function needFactorySentinels(session: object): FactorySentinels {
   const s = all.get(session);
   if (!s) throw new Error('This computer isn’t a factory.');

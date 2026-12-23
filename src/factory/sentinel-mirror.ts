@@ -69,6 +69,7 @@ export class SentinelMirror implements SentinelGuests {
   private readonly pulling = new Map<string, Promise<void>>();
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private cached?: GuestState | undefined;
+  private readonly stops: Array<() => void> = [];
   private closed = false;
 
   constructor(private readonly deps: SentinelMirrorDeps) {}
@@ -106,8 +107,14 @@ export class SentinelMirror implements SentinelGuests {
     if (this.view(factory)?.sentinels?.rev !== rev) this.look();
   }
 
+  /** Undone when it stops. */
+  also(stop: () => void): void {
+    this.stops.push(stop);
+  }
+
   stop(): void {
     this.closed = true;
+    for (const off of this.stops) off();
     for (const t of this.timers.values()) clearTimeout(t);
   }
 

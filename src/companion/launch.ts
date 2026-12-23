@@ -55,8 +55,8 @@ import type { NoiseSocket } from 'hyperdht';
 import { nodeOpenLan } from '../machines/tailnet-dial.js';
 import { TaskHere } from '../factory/task-here.js';
 import { watchFactoryNews } from '../factory/follow.js';
-import { FactorySentinels, attachFactorySentinels } from '../factory/sentinels-here.js';
-import { SentinelMirror } from '../factory/sentinel-mirror.js';
+import { factorySentinelsOf } from '../factory/sentinels-here.js';
+import { serveFactorySentinels, startSentinelMirror } from '../factory/sentinel-launch.js';
 import { watchPickUps } from '../factory/pick-up.js';
 import { pickUpHere } from '../factory/pick-up-here.js';
 import { gitNameAsk } from '../machines/git-name-ask.js';
@@ -595,7 +595,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     const session = opts.session;
     factory = new FactoryHere({
       home: dir,
-      sentinels: () => hereSentinels,
+      sentinels: () => factorySentinelsOf(session),
       // run_there (BLG-1538): a member's worktree landed as a short-lived one of theirs, run, removed.
       runThere: {
         ready: (project) => readyThere(localCaller(session), 'this factory', project, (ms) => new Promise((r) => setTimeout(r, ms))),
@@ -635,51 +635,22 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       onRemoved: (peer) => void factoryExtensionOf(opts.session)?.memberRemoved?.(peer).catch((err: unknown) => opts.log?.(`factory: forgetting a member: ${String(err)}`)),
     });
   }
-  // Its members' sentinels: whose each is, and the copies their own computers take (docs/factory.md, Sentinels).
-  const hereSentinels = ((): FactorySentinels | undefined => {
-    const f = factory;
-    const sentinels = f && sentinelOf(opts.session);
-    if (!f || !sentinels) return undefined;
-    const made = new FactorySentinels({
-      sentinels,
-      store: opts.store,
-      heard: (peer) => f.hears(peer),
-      nameOf: (peer) => f.members.get(peer)?.name,
-      access: (id) => (f.access.ownedSentinel(id)?.access === 'claimed' ? 'claimed' : 'private'),
-      runsWith: (key) => factoryExtensionOf(opts.session)?.pickedFor?.(key),
-    });
-    attachFactorySentinels(opts.session, made);
-    return made;
-  })();
-  // Your sentinels on the factories you're in, copied here: shown with yours, run there.
-  const ownSentinels = opts.demo || factory ? undefined : sentinelOf(opts.session);
-  const mirror = ownSentinels
-    ? new SentinelMirror({
-        dir: path.join(dir, 'factory-sentinels'),
-        factories: () => opts.store.getState().factories ?? [],
-        call: (fid, method, args) => {
-          const record = machines.factories().find((r) => r.cert.device === fid);
-          return record ? machines.callFactory(deviceId(record.cert), method, args) : Promise.reject(new Error('You aren’t in that factory any more.'));
-        },
-        projects: () => opts.store.getState().projects,
-        own: (id) => ownSentinels.list().some((s) => s.id === id),
-        dispatch: (a) => opts.store.dispatch(a),
-        showAll: () => ownSentinels.showAll(),
-        outputsChanged: (id) => ownSentinels.syncOutputs(id),
-        notify: (e) => opts.session.notifier.notify(e),
-      })
-    : undefined;
-  if (ownSentinels && mirror) ownSentinels.guests = mirror;
-  const offOwnSentinels = ownSentinels?.onChange((c) => mirror?.ownChanged(c.ids));
-  let seenFactories: unknown;
-  const offMirror = mirror
-    ? opts.store.subscribe(() => {
-        const { factories } = opts.store.getState();
-        if (factories === seenFactories) return;
-        seenFactories = factories;
-        mirror.look();
-      })
-    : undefined;
+  // Sentinels on a factory: here, its members'; on your computer, a copy of yours there (docs/factory.md, Sentinels).
+  const sentinelsHere = opts.demo ? undefined : sentinelOf(opts.session);
+  if (factory && sentinelsHere) serveFactorySentinels(opts.session, opts.store, sentinelsHere, factory);
+  const mirror =
+    factory || !sentinelsHere
+      ? undefined
+      : startSentinelMirror({
+          store: opts.store,
+          sentinels: sentinelsHere,
+          home: dir,
+          call: (fid, method, args) => {
+            const record = machines.factories().find((r) => r.cert.device === fid);
+            return record ? machines.callFactory(deviceId(record.cert), method, args) : Promise.reject(new Error('You aren’t in that factory any more.'));
+          },
+          notify: (e) => opts.session.notifier.notify(e),
+        });
   // run_there (BLG-1538): this worktree sent to a factory you're in, its command run there.
   const runThereFromHere = (fid: string, factoryName: string, wsId: string, command: string, o: { readonly keep?: boolean; readonly timeoutSec?: number; readonly artifacts?: readonly string[] }): Promise<unknown> => {
     const record = machines.factories().find((r) => r.cert.device === fid);
@@ -776,8 +747,6 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     offSentinelNews?.();
     offResidue?.();
     offFactoryNews?.();
-    offMirror?.();
-    offOwnSentinels?.();
     mirror?.stop();
     offPickUps?.();
       offGitName?.();

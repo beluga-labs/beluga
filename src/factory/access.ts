@@ -393,9 +393,15 @@ export function actionForMember(state: DomainState, action: Action, hidden: Read
   return theirs === action || action.type === 'projects' ? theirs : undefined;
 }
 
+/** Answers made for the member who asked: the factory's view, and what of a shared sentinel they may take. */
+const MADE_FOR_THEM = /^(?:factory\.|sentinel\.sync)/;
+
 /** What a member's call answers, without others' private items. */
-export function answerForMember(state: DomainState, value: unknown, hidden: ReadonlySet<string>): unknown {
-  return hidden.size ? veilOf(state, hidden).cleanOnce(value) : value;
+export function answerForMember(state: DomainState, method: string, value: unknown, hidden: ReadonlySet<string>): unknown {
+  // Those name another's shared sentinel on purpose, already without its insides (core/sentinel/sync-model.ts).
+  const sentinels = MADE_FOR_THEM.test(method) ? new Set(state.sentinel.items.map((s) => s.id)) : undefined;
+  const from = sentinels ? new Set([...hidden].filter((id) => !sentinels.has(id))) : hidden;
+  return from.size ? veilOf(state, from).cleanOnce(value) : value;
 }
 
 /** Whether a message to every screen names an item this member may not see. */
