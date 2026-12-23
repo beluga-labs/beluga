@@ -68,6 +68,21 @@ one scrypt with N=2^16, r=8, p=1: 64 MiB of memory and about 0.1 s on a Mac. The
 take over a billion GPUs. Precomputing a table isn't possible either (2^60 entries of 32 bytes,
 about 37 exabytes). The link (128 bits, no scrypt needed) is out of reach entirely.
 
+## Starting, and starting again
+
+One process per computer runs the network: it writes its process number to `~/.beluga/network.lock`.
+A Beluga that ends without cleaning up (a crash, the power, a forced restart) leaves the file behind,
+and the system gives its number to another program later. So the lock counts only while the process
+that wrote it runs: one that started after the file was written didn't (`src/core/pid-owner.ts`,
+BLG-1771). `daemon.json` and `daemon.lock` are read the same way. Before 3.15.2 the number alone
+counted, and a computer whose old number was taken stayed off the network at every start.
+
+When the network can't start, it tries again by itself after 5 s, then twice as long each time, up to
+every minute (`networkSwitch`). Meanwhile `network.down` in the shared state says why: the sidebar
+shows "Friends can't reach you · retrying" in place of your status, with the reason and Try Again, and
+each try is in the black box log. A computer that stays off on purpose (you turned it off, a copied
+folder, a computer without the app) isn't tried again.
+
 ## Links
 
 The daemon keeps one Noise link to every friend and group member who is online: it dials them
@@ -493,7 +508,7 @@ takeover). Its identity changes, and its friends would keep writing to an id nob
   from the admin whose invite you used; at most 500 groups and 100 people per group.
 - One of you on the network, on every computer of yours: each Mac or PC of yours runs it with your
   account's key, at an address of its own (below). Friends see one person. A second Beluga process
-  with the same `~/.beluga` doesn't start the network (`network.lock`). How your computers fit
+  with the same `~/.beluga` doesn't start the network (`network.lock`, below). How your computers fit
   together: [docs/machines.md](machines.md).
 - Several computers of one account (BLG-1482):
   - Two of your computers that can't reach each other, directly or through a friend, may both run a
