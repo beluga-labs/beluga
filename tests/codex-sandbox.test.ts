@@ -195,11 +195,15 @@ describe.skipIf(!codex || !['darwin', 'linux'].includes(process.platform))("Code
     git(main, 'commit', '-q', '--allow-empty', '-m', 'first');
     git(dir, 'clone', '-q', '--bare', main, 'up.git');
     git(main, 'remote', 'add', 'origin', path.join(dir, 'up.git'));
-    const tries = 'try() { if sh -c "$2" >/dev/null 2>&1; then echo "$1 yes"; else echo "$1 no"; fi; }; try file "echo x > a.txt"; try scratch "echo x > .beluga/scratch/r.md"; try temp "echo x > /tmp/beluga-codex-$$ && rm /tmp/beluga-codex-$$"; try fetch "git fetch origin"; try commit "git add a.txt && git -c user.name=t -c user.email=t@example.com commit -qm x"; try hook "echo x > .git/hooks/pre-commit"';
-    const run = (reads: boolean) => {
-      return inCodexSandbox(codex!, codexConfinement('own', 'full', { cwd: main, folders: [], writable: [], ...freePlace({ cwd: main, mainFolder: { project: 'p', reads } }) }).config, main, tries).trim().split('\n');
+    const tries = 'try() { if sh -c "$2" >/dev/null 2>&1; then echo "$1 yes"; else echo "$1 no"; fi; }; try file "echo x > a.txt"; try scratch "echo x > .beluga/scratch/r.md"; try temp "echo x > /tmp/beluga-codex-$$ && rm /tmp/beluga-codex-$$"; try fetch "git fetch origin"; try commit "git add a.txt && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x"; try hook "echo x > .git/hooks/pre-commit"';
+    // A project may be added by a path with a link in it.
+    const link = path.join(dir, 'main-by-link');
+    symlinkSync(main, link, 'junction');
+    const run = (reads: boolean, cwd = main) => {
+      return inCodexSandbox(codex!, codexConfinement('own', 'full', { cwd, folders: [], writable: [], ...freePlace({ cwd, mainFolder: { project: 'p', reads } }) }).config, cwd, tries).trim().split('\n');
     };
-    expect(run(true)).toEqual(['file no', 'scratch yes', 'temp yes', 'fetch no', 'commit no', 'hook no']);
+    for (const cwd of [main, link]) expect(run(true, cwd)).toEqual(['file no', 'scratch yes', 'temp yes', 'fetch no', 'commit no', 'hook no']);
+    expect(run(false, link).slice(0, 4)).toEqual(['file yes', 'scratch yes', 'temp yes', 'fetch yes']);
     expect(run(false)).toEqual(['file yes', 'scratch yes', 'temp yes', 'fetch yes', 'commit yes', 'hook no']);
   });
 

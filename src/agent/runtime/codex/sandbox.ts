@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { belugaHomeDir } from '../../../core/shares.js';
+import { belugaHomeDir, realOf } from '../../../core/shares.js';
 import { SCRATCH_DIR } from '../../../shared/scratch-dir.js';
 import type { AgentPlace, AgentRunInput } from '../../types.js';
 import type { AskForApproval } from './protocol.js';
@@ -157,10 +157,12 @@ function gitDirRules(worktrees: Iterable<string>, mainFolder?: string): Record<s
  */
 export function freePlace(place: Pick<AgentPlace, 'cwd' | 'mainFolder'> | undefined): Pick<ConfinementPlace, 'written' | 'worksInMain'> {
   if (!place?.mainFolder) return {};
-  if (!place.mainFolder.reads) return { written: [place.cwd], worksInMain: true };
+  // As it really is: Codex takes no writable folder whose path has a link in it.
+  const cwd = realOf(place.cwd);
+  if (!place.mainFolder.reads) return { written: [cwd], worksInMain: true };
   // A scratch folder that is a link, or in one, leads elsewhere: left out (Codex refuses to start with one, too).
-  const scratch = path.join(place.cwd, SCRATCH_DIR);
-  const real = existsSync(scratch) && realpathSync(scratch) === path.join(realpathSync(place.cwd), SCRATCH_DIR);
+  const scratch = path.join(cwd, SCRATCH_DIR);
+  const real = existsSync(scratch) && realpathSync(scratch) === scratch;
   return { written: [...new Set([...(real ? [scratch] : []), ...[os.tmpdir(), '/tmp'].filter((d) => existsSync(d)).map((d) => realpathSync(d))])] };
 }
 
@@ -237,8 +239,10 @@ function linuxFilesystem(filesystem: Record<string, string>, minimal = false): R
 /** The run's confinement as Codex thread config (see the table above). */
 export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', place: ConfinementPlace): CodexConfinement {
   const row = trustRow(origin, scope);
+  // The same path as in `written` (freePlace), or one folder would have two rules.
+  const cwd = place.written ? realOf(place.cwd) : place.cwd;
   const home = place.home ?? os.homedir();
-  const roots = [...new Set([place.cwd, ...place.folders, ...(place.written ?? [])].map((p) => path.resolve(p)))];
+  const roots = [...new Set([cwd, ...place.folders, ...(place.written ?? [])].map((p) => path.resolve(p)))];
   const worktrees = place.writable.map((p) => path.resolve(p));
   const writable = new Set([...worktrees, ...(place.written ?? []).map((p) => path.resolve(p))]);
   const filesystem: Record<string, string> = {};
@@ -259,13 +263,13 @@ export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', pl
   }
   for (const root of roots) filesystem[root] = writable.has(root) ? 'write' : 'read';
   for (const root of roots) for (const glob of SECRET_GLOBS) filesystem[`${root}/**/${glob}`] = 'deny';
-  if (row.origin === 'own') Object.assign(filesystem, gitDirRules(worktrees, place.worksInMain ? path.resolve(place.cwd) : undefined));
+  if (row.origin === 'own') Object.assign(filesystem, gitDirRules(worktrees, place.worksInMain ? path.resolve(cwd) : undefined));
   // Linux cannot reopen read-only descendants of a denied home. Start restricted runs from
   // system-tool reads instead; only the declared folders and git config expose user files.
   const minimalLinux = process.platform === 'linux' && row.home === 'denied';
   const config: Record<string, unknown> = {
     default_permissions: PROFILE,
-    [`permissions.${PROFILE}`]: { ...(minimalLinux ? {} : { extends: writable.has(path.resolve(place.cwd)) ? ':workspace' : ':read-only' }), filesystem: linuxFilesystem(filesystem, minimalLinux), network: { enabled: row.network } },
+    [`permissions.${PROFILE}`]: { ...(minimalLinux ? {} : { extends: writable.has(path.resolve(cwd)) ? ':workspace' : ':read-only' }), filesystem: linuxFilesystem(filesystem, minimalLinux), network: { enabled: row.network } },
   };
   if (!row.yourTools) {
     for (const name of place.yourServers ?? []) config[`mcp_servers.${name}.enabled`] = false;
