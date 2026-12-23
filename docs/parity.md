@@ -335,6 +335,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.download.piece` | – asked by your app over a computer's link (BLG-794): a piece of a file there for Download |
 | `machines.exec` | – asked by your agent on another device of yours over its link (BLG-1414): one command run there for its run_on |
 | `threads.turn` | – asked by the computer whose chat started a thread here (BLG-1683, over its link): how that thread's latest turn stands, so its answer reaches the parent chat there |
+| `machines.copies.ready` | – asked by your computer, or a member's, before it runs a worktree's command here (run_on_place): the project got ready, and which of the worktree's commits and files are here already, so only the rest is sent |
+| `machines.copies.run` | – the same: the command run in that worktree's copy here, its output and artifacts sent back. The copy stays ready for a rerun for an hour (the Worktrees page says whose copy it is), or until its owner deletes it when kept |
+| `machines.copies.remove` | – the same: the asker's own copies of one worktree deleted here, when its chat is archived or deleted there, or by hand |
+| `machines.runs.remove` | ✓ A chat's Info panel, Ran elsewhere: Delete on a run whose copy is still on that place. Also Delete Copy on the bell's row about a kept copy whose chat was put away (phone too) |
+| `machines.runs.leave` | ✓ Leave It There on the bell's row about a kept copy whose chat was put away (phone too) |
 | `machines.runThere` | – asked by your agent on another device of yours over its link (BLG-1668, run_on_place): a copy of its worktree run here in a short-lived worktree, its output and artifacts sent back, the worktree removed unless kept |
 | `machines.ask` | – asked by your agent on another device of yours over its link (BLG-1420): a chat of its own there takes its ask_person |
 | `machines.ask.wait` | – asked by your agent on another device of yours over its link (BLG-1420): that chat's answer, once it's in |

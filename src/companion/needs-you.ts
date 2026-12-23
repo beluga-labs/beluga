@@ -739,6 +739,27 @@ function mainStuckItems(state: DomainState): NeedsYou[] {
   }));
 }
 
+/** A kept copy on another place whose chat was archived or deleted here: delete it too, or leave it there. */
+function leftCopyItems(state: DomainState): NeedsYou[] {
+  return (state.placeRuns ?? []).flatMap((r) =>
+    r.leftAt === undefined
+      ? []
+      : [
+          {
+            id: `left-copy:${r.id}:${r.leftAt}`,
+            kind: 'request' as const,
+            title: clip(`“${r.name}” is put away, but its kept copy is still on ${r.place}. Delete that copy too?`, 500),
+            from: clip(r.place, 100),
+            askedAt: r.leftAt,
+            actions: [
+              { label: 'Delete Copy', tone: 'danger' as const, method: 'machines.runs.remove', args: [r.id] },
+              { label: 'Leave It There', tone: 'plain' as const, method: 'machines.runs.leave', args: [r.id] },
+            ],
+          },
+        ],
+  );
+}
+
 /** Everything waiting for you, in no order and uncut (needsYou sorts and keeps 50), minus what you dismissed. */
 export function allNeeds(state: DomainState): NeedsYou[] {
   const dismissed = state.dismissedNeeds ?? [];
@@ -771,6 +792,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...sentinelItems(state),
     ...dialogueItems(state),
     ...mainStuckItems(state),
+    ...leftCopyItems(state),
     ...factoryNeeds(state.factories),
   ];
 }

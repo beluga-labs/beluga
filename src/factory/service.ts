@@ -250,7 +250,7 @@ export class FactoryHere {
     this.news.post({ id: run.id.slice(0, 120), sentinel: s.id.slice(0, 64), title: (run.state === 'failed' ? `${s.name} failed` : s.name).slice(0, 200), body: (run.headline ?? '').slice(0, 1000), ok: run.state === 'done', at }, to);
   }
 
-  /** At start: short-lived run_there worktrees a crash left behind are removed. */
+  /** At start and now and then: short-lived run_there worktrees left behind are removed. */
   sweepRunThere(): Promise<number> {
     return this.opts.runThere ? sweepShortLived(this.opts.runThere) : Promise.resolve(0);
   }
@@ -379,7 +379,7 @@ export class FactoryHere {
     };
     return state.projects.flatMap((p) =>
       p.workspaces
-        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && (!w.archived || Boolean(w.kept)))
+        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && (!w.archived || Boolean(w.kept)) && (!w.runCopy || Boolean(w.kept)))
         .flatMap((w): FactoryItem[] => {
           const o = this.access.owned(w);
           if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && !this.members.isAdmin(peer)) return [];

@@ -86,6 +86,7 @@ const KNOWN = {
   link_set: true,
   log_upsert: true,
   main_stuck: true,
+  place_runs: true,
   member_set: true,
   models: true,
   my_shares: true,
