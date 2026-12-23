@@ -38,6 +38,14 @@ describe('withMainMcp', () => {
     const whole = (at: number): StoreDoc => ({ mcpOAuth: { 'a|1': server('same', at) } });
     expect(withMainMcp(whole(10), whole(10), NOW)).toEqual({ mcpOAuth: { 'a|1': lent('same', 10) } });
     expect(withMainMcp(whole(4), whole(4), NOW)).toEqual({ mcpOAuth: { 'a|1': lent('same', 4) } });
+    // A server that keeps its refresh token: the later access token stays.
+    expect(withMainMcp(whole(30), whole(15), NOW)).toEqual({ mcpOAuth: { 'a|1': lent('same', 30) } });
+  });
+
+  it('the first time, takes the refresh token out of an older copy even when Main has none to lend, and never on a stub of Main’s', () => {
+    const sub: StoreDoc = { mcpOAuth: { 'a|1': server('old-copy', 2), 'b|2': server('made-there', 2) } };
+    const main: StoreDoc = { mcpOAuth: { 'a|1': server('main', 4), 'b|2': { serverName: 'b', discoveryState: {} } } };
+    expect(withMainMcp(sub, main, NOW, true)).toEqual({ mcpOAuth: { 'a|1': lent('old-copy', 2), 'b|2': server('made-there', 2) } });
   });
 
   it('fills a stub with no tokens (or ones Claude Code emptied), never copies one, and keeps a client registration it has', () => {

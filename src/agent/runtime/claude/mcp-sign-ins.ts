@@ -57,21 +57,20 @@ const expiry = (e: Entry): number => (typeof e.expiresAt === 'number' ? e.expire
  * The added subscription's store with your first one's MCP sign-ins lent to it: each server it has
  * none for, or an older lent one. A sign-in made there (it has a refresh token) stays. The same
  * object when nothing changes. `now`: in ms, as `expiresAt` is. `firstTime`: the store may hold whole
- * copies from before Beluga lent them, which look like sign-ins made there: a newer one of Main's
- * replaces them, as it did then.
+ * copies from before Beluga lent them, which look like sign-ins made there: those older than Main's
+ * don't stay either, as they didn't then.
  */
 export function withMainMcp(sub: StoreDoc, main: StoreDoc, now: number, firstTime = false): StoreDoc {
   const mainTokens = isRecord(main[TOKENS]) ? main[TOKENS] : {};
   const subTokens = isRecord(sub[TOKENS]) ? sub[TOKENS] : {};
   const lent = Object.entries(mainTokens).flatMap(([key, m]) => {
     const s = subTokens[key];
-    if (!isRecord(m)) return [];
+    if (!hasToken(m, 'accessToken') && !hasToken(m, 'refreshToken')) return [];
     const newer = !hasToken(s, 'accessToken') || expiry(m) > expiry(s);
-    // Main's own refresh token there: a whole copy, never a sign-in made there.
-    const whole = hasToken(s, 'refreshToken') && s.refreshToken === m.refreshToken;
-    if (hasToken(s, 'refreshToken') && !whole && !(firstTime && newer)) return [];
-    if (hasToken(m, 'accessToken') && expiry(m) > now && (whole || newer)) return [[key, withoutRefresh(m)] as const];
-    return whole ? [[key, withoutRefresh(s)] as const] : [];
+    const copy = hasToken(s, 'refreshToken') && (s.refreshToken === m.refreshToken || (firstTime && newer));
+    if (hasToken(s, 'refreshToken') && !copy) return [];
+    if (newer && hasToken(m, 'accessToken') && expiry(m) > now) return [[key, withoutRefresh(m)] as const];
+    return copy ? [[key, withoutRefresh(s)] as const] : [];
   });
   const mainClients = isRecord(main[CLIENTS]) ? main[CLIENTS] : {};
   const subClients = isRecord(sub[CLIENTS]) ? sub[CLIENTS] : {};
