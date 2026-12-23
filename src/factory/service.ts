@@ -198,6 +198,8 @@ export class FactoryHere {
     workOwner: (id) => workOwner(this.opts.state(), this.access, id),
     unlocked: (id) => this.access.ownedSentinel(id)?.access === 'open',
     sorter: (id) => this.sorter(id),
+    people: () => this.people(),
+    sortingFor: (peer) => this.sorting.of(peer),
     worksIn: (peer, id) => Boolean(this.members.get(peer)) && !this.door.gone(peer) && worksIn(this.opts.state(), this.access, peer, id),
     mayPostIn: (peer, id) => {
       const w = this.opts.state().projects.flatMap((p) => p.workspaces).find((x) => x.id === id);
@@ -399,7 +401,21 @@ export class FactoryHere {
     return { peer, ...(sorting ? { sorting } : {}) };
   }
 
-  /** A member's app says how they sort their chats: it rules theirs only. */
+  /** Whose lists each chat and worktree is in: its owner's, and those of the members they let in. */
+  private people(): ReadonlyMap<string, readonly string[]> {
+    const live = new Set(this.members.live().map((m) => m.peerId));
+    return new Map(
+      this.opts.state().projects.flatMap((p) =>
+        p.workspaces.map((w): [string, readonly string[]] => {
+          const { owner, letIn } = this.access.owned(w);
+          const shown = this.shownOwner(w, owner, live);
+          return [w.id, [...new Set([...(shown ? [shown] : []), ...letIn])].filter((peer) => live.has(peer))];
+        }),
+      ),
+    );
+  }
+
+  /** A member's app says how they sort their chats: it rules their own lists only, and archives only their own chats. */
   setSorting(sorting: Sorting, peer = askerPeer()): void {
     if (!peer) throw new FactoryError('Say how you sort your chats from your app: it’s a member’s.');
     this.sorting.set(peer, Sorting.parse(sorting));
@@ -618,7 +634,7 @@ export class FactoryHere {
       version: this.opts.version.slice(0, 40),
       // Your own peer id here (BLG-1625, BLG-1636): every Mine and owner check reads it (meOn), never the app's own network id.
       // The factory's own terminal acts as its first admin (admin()), so it is that admin here too.
-      you: { ...(this.youHere(by) ? { peerId: this.youHere(by)! } : {}), role, signIns: [] },
+      you: { ...(this.youHere(by) ? { peerId: this.youHere(by)! } : {}), role, signIns: [], sortsLetIn: true },
       // Online: linked to this factory now (its askers), or the member asking through their link. Counts come from the queue (runs-here.ts).
       members: this.members.live().map((m) => ({ peerId: m.peerId, name: m.name, role: m.role, online: m.peerId === by || askers[m.peerId] === true, running: 0, queued: 0 })),
       items: [...this.items(by), ...this.sentinelItems(by)],

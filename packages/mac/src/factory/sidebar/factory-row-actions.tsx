@@ -10,7 +10,8 @@ import type { RemoteWorkspace, Tagged } from '../../machines/remote-work.js';
 import type { FactoryMark } from './sidebar-model.js';
 
 /**
- * What you do to your own chat or worktree on a factory from its row, as on this computer's rows:
+ * What you do to a chat or worktree on a factory from its row (your own, or one you were let in to,
+ * for you alone), as on this computer's rows:
  * Remind Me Later, Settle and their way back, and Keep. Done and saved on the factory, so it's the
  * same after a restart and on your other computers.
  */

@@ -9,7 +9,7 @@ import { meOn } from '@beluga/shared/factory.js';
 import { usePlaceFilter } from './place-filter.js';
 import { usePlaces } from '../../machines/places.js';
 import { ownListSources } from './factory-groups.js';
-import { type FactoryMark, HERE, ME, type Named, type PlaceFilter, factoryListItems, factorySource, peopleOf, placeShows } from './sidebar-model.js';
+import { type FactoryMark, HERE, ME, type Named, type PlaceFilter, factoryListItems, factorySource, inboxShows, peopleOf, placeShows } from './sidebar-model.js';
 
 /**
  * Every computer's and factory's work for the sidebar (BLG-1587): a factory's chats and worktrees as
@@ -21,6 +21,8 @@ export interface SidebarWork {
   readonly sources: readonly RemoteSource[];
   /** The same with a factory's chats outside a project always there: one shows under the project it works in. */
   readonly projectSources: readonly RemoteSource[];
+  /** The same for the categories: other members' chats that let you in too. */
+  readonly inboxSources: readonly RemoteSource[];
   /** Every factory's source, turned into its rows and unfiltered: the Factories section reads these. */
   readonly factorySources: readonly RemoteSource[];
   /** A factory row's marks, by "computer id/workspace id". */
@@ -52,13 +54,13 @@ export function useSidebarWork(): SidebarWork {
       return { src, factory, turned };
     });
     const factorySources = turnedAll.flatMap((x) => (x.turned ? [x.turned.source] : []));
-    const projectSources = turnedAll.map((x) => x.turned?.source ?? x.src).map((source) => {
+    const shown = (shows: typeof placeShows): RemoteSource[] => turnedAll.map((x) => x.turned?.source ?? x.src).map((source) => {
       const factory = factories[factoryOn(factories, source.machine.id)];
       const place = factory?.id ?? source.machine.id;
       if (!source.snapshot) return source;
       const projects = source.snapshot.projects.flatMap((p) => {
         const work = p.workspaces.filter((w) => w.kind !== 'main');
-        const kept = p.workspaces.filter((w) => w.kind === 'main' || placeShows(filter, { place, person: marks.get(`${source.machine.id}/${w.id}`)?.person ?? ME }));
+        const kept = p.workspaces.filter((w) => w.kind === 'main' || shows(filter, { person: ME, ...marks.get(`${source.machine.id}/${w.id}`), place }));
         // A project whose rows all went goes too; one with none to begin with stays as it was.
         if (work.length && kept.every((w) => w.kind === 'main')) return [];
         if (!work.length && !placeShows(filter, { place, person: ME })) return [];
@@ -66,12 +68,14 @@ export function useSidebarWork(): SidebarWork {
       });
       return { ...source, snapshot: { ...source.snapshot, projects } };
     });
+    const projectSources = shown(placeShows);
+    const inboxSources = shown(inboxShows);
     const sources = ownListSources(projectSources, isFactory, withMine);
     // The place model (BLG-1637): a factory is picked by its own id, as its rows' marks name it.
     const places: Named[] = placeList.map((p) => (p.kind === 'here' ? { id: HERE, label: `This ${computerTitle()}` } : { id: p.factoryId ?? p.id, label: p.name }));
     // Off, no factory's rows are in your own lists: no one else to pick either.
     const people = peopleOf(factories, (f) => meOn(f));
-    return { sources, projectSources, factorySources, marks, places, people, factories, filter };
+    return { sources, projectSources, inboxSources, factorySources, marks, places, people, factories, filter };
   }, [raw, factories, filter, withMine, placeList]);
 }
 

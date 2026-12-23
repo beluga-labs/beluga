@@ -107,8 +107,8 @@ export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = []
   const said = signal.tip || git?.label;
   const open = (): void => actions.run({ type: 'view', view: onMachine(t.machine.id, { kind: 'workspace', id: t.item.chat ?? t.item.id, tab: 'chat' }) });
   const { ui, home } = useBeluga();
-  // Yours there: put it off, settle it or keep it, as on this computer's rows. A worktree a chat works in goes with that chat.
-  const own = (m: FactoryMark): ActionItem[] => (m.person !== ME || t.item.chat ? [] : [...factoryTriageItems(home, t, factoryCategory(t.item.place, signal)), ...keepItem(home, t, m)]);
+  // Yours there: put it off, settle it or keep it, as on this computer's rows; one you were let in to: only what is for you alone. A worktree a chat works in goes with that chat.
+  const own = (m: FactoryMark): ActionItem[] => ((m.person !== ME && !m.letIn) || t.item.chat ? [] : [...factoryTriageItems(home, t, factoryCategory(t.item.place, signal)), ...(m.person === ME ? keepItem(home, t, m) : [])]);
   // The factory's settings (BLG-1588); its work is its group under Factories (BLG-1629).
   const factory = (): ActionItem[] | undefined => mark ? [...own(mark), { label: `${mark.factoryName} Settings…`, icon: 'gear', separate: true, onSelect: () => openFactorySettings(ui, mark.factory) }] : undefined;
   const icon = mark && mark.person !== ME ? <OwnerLead mark={mark} /> : <Icon name={t.item.kind === 'chat' ? 'chat' : 'branch'} size={13} />;

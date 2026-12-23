@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type NoticeEvent, Notifier } from '../src/core/notify.js';
 import { type DomainState, type LogItem, Store, initialState } from '../src/core/store.js';
 import type { PendingQuestion } from '../src/core/collab-store.js';
+import { triageAsMember } from '../src/core/triage/guests.js';
 import { TriageService } from '../src/core/triage/service.js';
 import type { Issue } from '../src/core/board/model.js';
 import { normalizeBody } from '../src/core/plans/edit.js';
@@ -820,5 +821,101 @@ describe('on a factory, where members sort their chats differently', () => {
     expect(category(store)).toBe('snoozed');
     say('ann');
     expect(category(store)).toBe('active');
+  });
+
+  describe('a member let in to a chat sorts it for themselves', () => {
+    // w1 is Ann's, and lets Cat in. Cat settles on merge and after a day; Ann's settings are above.
+    const cats: Sorting = { chatCategories: true, settleOnMerge: true, settleIdleDays: 1, archiveSettledDays: 1 };
+    let people: Map<string, readonly string[]>;
+    let asker: string | undefined;
+    let told: string[];
+    const archived: string[] = [];
+    const shared = (store: Store): TriageService => {
+      const service = new TriageService({
+        store,
+        file,
+        notify: (e) => notices.push(e),
+        notifyMember: (peer, e) => void told.push(`${peer} ${e.tag}`),
+        history: () => [],
+        archive: async (id) => archived.push(id) > 0,
+        now: () => Date.now(),
+        members: {
+          ownerOf: (c) => owners[c],
+          sortingOf: (c) => sorting[owners[c]!] ?? NO_SORTING,
+          guests: { people: () => people, sees: () => true, sortingFor: (peer) => (peer === 'cat' ? cats : NO_SORTING), asker: () => asker, turnOf: () => asker },
+        },
+      });
+      services.push(service);
+      return service;
+    };
+    const as = (who: string | undefined, fn: () => void): void => {
+      asker = who;
+      try {
+        fn();
+      } finally {
+        asker = undefined;
+      }
+    };
+    const seen = (store: Store, peer: string) => triageAsMember(store.getState(), peer).triage[CH];
+    beforeEach(() => {
+      people = new Map([['w1', ['ann', 'cat']], ['w2', ['bob']]]);
+      told = [];
+      archived.length = 0;
+    });
+
+    it('their Settle, Remind Me Later and the ways back change only their own record, also after a restart', () => {
+      const store = makeStore(false);
+      const service = shared(store);
+      service.syncGuests();
+      const anns = store.getState().triage;
+      as('cat', () => service.settle(CH));
+      expect(seen(store, 'cat')?.settled?.why).toBe('you');
+      as('cat', () => service.unsettle(CH));
+      expect(seen(store, 'cat')?.settled).toBeUndefined();
+      as('cat', () => service.snooze(CH, NOW + HOUR));
+      expect(store.getState().triage).toBe(anns);
+      as('ann', () => service.settle(CH));
+      expect(seen(store, 'cat')?.snoozed).toBeDefined();
+      service.stop();
+      const again = makeStore(false);
+      shared(again);
+      expect([seen(again, 'cat')?.snoozed?.until, seen(again, 'ann')?.settled?.why]).toEqual([NOW + HOUR, 'you']);
+    });
+
+    it('settles by itself by their settings, and never archives by them', async () => {
+      const store = makeStore(false);
+      shared(store).syncGuests();
+      vi.setSystemTime(NOW + 1.5 * 24 * HOUR);
+      vi.advanceTimersByTime(61_000);
+      expect([seen(store, 'cat')?.settled?.why, seen(store, 'ann')?.settled]).toEqual(['idle', undefined]);
+      vi.setSystemTime(NOW + 2.9 * 24 * HOUR);
+      vi.advanceTimersByTime(61_000);
+      expect(archived).toEqual([]);
+      run(store, 'started');
+      expect(seen(store, 'cat')?.settled).toBeUndefined();
+    });
+
+    it('their reminder reaches them alone, and waits until they are linked', () => {
+      const store = makeStore(false);
+      const service = shared(store);
+      as('cat', () => service.snooze(CH, NOW + HOUR));
+      vi.setSystemTime(NOW + 2 * HOUR);
+      vi.advanceTimersByTime(61_000);
+      expect([told, seen(store, 'cat')?.snoozed !== undefined]).toEqual([[], true]);
+      store.dispatch({ type: 'askers', askers: { cat: true } });
+      expect([told, notices, seen(store, 'cat')?.snoozed]).toEqual([['cat woke'], [], undefined]);
+    });
+
+    it('losing the access ends their record; whoever was never let in has none', () => {
+      const store = makeStore(false);
+      const service = shared(store);
+      as('cat', () => service.snooze(CH, NOW + HOUR));
+      people = new Map([['w1', ['ann']], ['w2', ['bob']]]);
+      service.syncGuests();
+      expect(store.getState().guestTriage).toEqual({});
+      const before = store.getState().triage;
+      for (const who of ['cat', 'bob']) expect(() => as(who, () => service.settle(CH))).toThrow(/let in/);
+      expect(store.getState().triage).toBe(before);
+    });
   });
 });
