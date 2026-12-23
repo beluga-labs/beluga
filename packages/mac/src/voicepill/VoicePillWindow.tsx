@@ -194,12 +194,13 @@ export function VoicePillWindow() {
 
 /** The words drift away when you've been quiet this long, and come back with the next one. */
 const QUIET_MS = 2_600;
-/** Its shape: a round mark, the bars alone, or the bars small with one line of words after them. */
-const ROUND = 40;
-const BARS = 176;
-const LEAD = 80;
-const LEAD_SAID = 46;
-const END = 20;
+/** Its shape: a round mark, the bars alone, or the bars with one line of words right under them. */
+const ROUND = 36;
+const BARS = { width: 119, height: 32 };
+const OPEN = 56;
+/** The room beside the words, and before what it says at the end (after its mark). */
+const SIDES = 40;
+const MARK = 58;
 /** The card that asks, and how long it waits for you: esc meant to let go. */
 const CARD = 348;
 const ASKS_MS = 12_000;
@@ -233,11 +234,13 @@ export function PillView({ state: d, there, said, onCopy, onDrop }: PillProps) {
   const talking = Boolean(words) && !resting && !news;
   const open = !asks && (talking || Boolean(news));
   const [wide, setWide] = useState({ words: 0, news: 0 });
-  const [tall, setTall] = useState(ROUND);
-  const width = asks ? CARD : !there ? ROUND : open ? (said ? LEAD_SAID : LEAD) + (news ? wide.news : wide.words) + END : said ? ROUND : BARS;
+  const [tall, setTall] = useState(OPEN);
+  const line = news ? wide.news : wide.words;
+  const width = asks ? CARD : !there ? ROUND : said ? (open ? MARK + line : ROUND) : open ? Math.max(BARS.width, line + SIDES) : BARS.width;
+  const height = asks ? tall : !there || said ? ROUND : open ? OPEN : BARS.height;
   return (
     <div className={cx(s.stage, there && s.there, Boolean(said) && s.done, open && s.open, asks && s.asks)} role="status">
-      <div className={s.shell} style={{ width, height: asks ? tall : ROUND }}>
+      <div className={s.shell} style={{ width, height }}>
         <div className={s.lead}>
           <VoicePill levels={dictationWave} listening={d.kind === 'listening'} className={s.bars} />
           <span className={s.mark} aria-hidden="true">
@@ -246,7 +249,7 @@ export function PillView({ state: d, there, said, onCopy, onDrop }: PillProps) {
         </div>
         <div className={s.after}>
           <Teleprompter key={`w${there}`} text={kept.current.words} away={!talking || asks} onWidth={(w) => setWide((x) => (x.words === w ? x : { ...x, words: w }))} />
-          <Teleprompter text={kept.current.news} quiet away={!news || asks} onWidth={(w) => setWide((x) => (x.news === w ? x : { ...x, news: w }))} />
+          <Teleprompter key={`n${Boolean(said)}`} text={kept.current.news} quiet fromStart={Boolean(said)} away={!news || asks} onWidth={(w) => setWide((x) => (x.news === w ? x : { ...x, news: w }))} />
         </div>
         {d.kind === 'kept' ? <Keep words={d.words} onCopy={onCopy} onDrop={onDrop} onTall={setTall} /> : null}
       </div>

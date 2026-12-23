@@ -5,7 +5,7 @@ import s from './teleprompter.module.css';
 
 /**
  * Your last words on one line in the open pill, like a teleprompter: each letter settling into
- * place. A short line starts at the bars; a longer one glides left, its older words fading out there. Nothing jumps: when letters come, go or change, the ones there stay where they
+ * place. A short line sits in the middle, under the bars; a longer one glides left, its older words fading out there. Nothing jumps: when letters come, go or change, the ones there stay where they
  * are and the whole line glides on from there.
  */
 
@@ -13,10 +13,12 @@ import s from './teleprompter.module.css';
 const KEPT = 110;
 /** How soon the line catches up (ms): slow enough to read. */
 const GLIDE_MS = 210;
+/** While it still fits, it keeps up with the pill growing around it (voicepill.module.css). */
+const FITS_MS = 60;
 
 const still = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export function Teleprompter({ text, quiet, away, onWidth }: { readonly text: string; readonly quiet?: boolean; readonly away?: boolean; /** How much room its line takes now (px). */ readonly onWidth?: (width: number) => void }) {
+export function Teleprompter({ text, quiet, away, fromStart, onWidth }: { readonly text: string; readonly quiet?: boolean; readonly away?: boolean; /** A short line starts at the left, after a mark. */ readonly fromStart?: boolean; /** How much room its line takes now (px). */ readonly onWidth?: (width: number) => void }) {
   const view = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLSpanElement>(null);
   const letters = useTyped(text, quiet || still()).slice(-KEPT);
@@ -40,7 +42,8 @@ export function Teleprompter({ text, quiet, away, onWidth }: { readonly text: st
   }, [letters]);
 
   const goal = (): number => {
-    return Math.min(0, view.current!.clientWidth - line.current!.offsetWidth);
+    const free = view.current!.clientWidth - line.current!.offsetWidth;
+    return free < 0 ? free : fromStart ? 0 : free / 2;
   };
   const place = (): void => {
     if (!line.current || !view.current) return;
@@ -58,7 +61,7 @@ export function Teleprompter({ text, quiet, away, onWidth }: { readonly text: st
       before = now;
       if (line.current && view.current && x.current !== undefined) {
         const to = goal();
-        x.current = calm ? to : x.current + (to - x.current) * (1 - Math.exp(-dt / GLIDE_MS));
+        x.current = calm ? to : x.current + (to - x.current) * (1 - Math.exp(-dt / (to < 0 ? GLIDE_MS : FITS_MS)));
         place();
       }
       raf = requestAnimationFrame(step);
