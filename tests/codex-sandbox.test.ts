@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type CodexConnect, findCodex, spawnAppServer } from '../src/agent/runtime/codex/app-server.js';
 import { codexComplete } from '../src/agent/runtime/codex/complete.js';
-import { PROFILE, codexConfinement, freeWrites, originOf, readsUndeniable, sideCallConfinement, trustRow, withoutReadDenials } from '../src/agent/runtime/codex/sandbox.js';
+import { PROFILE, codexConfinement, freePlace, originOf, readsUndeniable, sideCallConfinement, trustRow, withoutReadDenials } from '../src/agent/runtime/codex/sandbox.js';
 
 /** A JSON value as TOML (inline tables), for `codex -c key=value`. */
 function toml(value: unknown): string {
@@ -197,11 +197,31 @@ describe.skipIf(!codex || !['darwin', 'linux'].includes(process.platform))("Code
     git(main, 'remote', 'add', 'origin', path.join(dir, 'up.git'));
     const tries = 'try() { if sh -c "$2" >/dev/null 2>&1; then echo "$1 yes"; else echo "$1 no"; fi; }; try file "echo x > a.txt"; try scratch "echo x > .beluga/scratch/r.md"; try temp "echo x > /tmp/beluga-codex-$$ && rm /tmp/beluga-codex-$$"; try fetch "git fetch origin"; try commit "git add a.txt && git -c user.name=t -c user.email=t@example.com commit -qm x"; try hook "echo x > .git/hooks/pre-commit"';
     const run = (reads: boolean) => {
-      const free = freeWrites({ cwd: main, mainFolder: { project: 'p', reads } });
-      return inCodexSandbox(codex!, codexConfinement('own', 'full', { cwd: main, folders: free, writable: free, worksInMain: !reads }).config, main, tries).trim().split('\n');
+      return inCodexSandbox(codex!, codexConfinement('own', 'full', { cwd: main, folders: [], writable: [], ...freePlace({ cwd: main, mainFolder: { project: 'p', reads } }) }).config, main, tries).trim().split('\n');
     };
     expect(run(true)).toEqual(['file no', 'scratch yes', 'temp yes', 'fetch no', 'commit no', 'hook no']);
     expect(run(false)).toEqual(['file yes', 'scratch yes', 'temp yes', 'fetch yes', 'commit yes', 'hook no']);
+  });
+
+  it('a .git pointer or a link planted in a folder a free run writes opens no other folder', () => {
+    const beluga = path.join(dir, 'beluga-home');
+    mkdirSync(beluga);
+    const opened = (name: string, reads: boolean, plant: (cwd: string) => void): boolean => {
+      const cwd = path.join(dir, name);
+      mkdirSync(path.join(cwd, '.beluga'), { recursive: true });
+      plant(cwd);
+      inCodexSandbox(codex!, codexConfinement('own', 'full', { cwd, folders: [], writable: [], ...freePlace({ cwd, mainFolder: { project: 'p', reads } }), belugaHome: beluga }).config, cwd, `echo x > "${beluga}/${name}" || true`);
+      return existsSync(path.join(beluga, name));
+    };
+    const pointer = (at: string): void => {
+      mkdirSync(path.join(at, 'g'), { recursive: true });
+      writeFileSync(path.join(at, '.git'), 'gitdir: g\n');
+      writeFileSync(path.join(at, 'g', 'commondir'), `${beluga}\n`);
+    };
+    expect(opened('scratch-pointer', true, (cwd) => pointer(path.join(cwd, '.beluga', 'scratch')))).toBe(false);
+    expect(opened('scratch-link', true, (cwd) => symlinkSync(beluga, path.join(cwd, '.beluga', 'scratch')))).toBe(false);
+    expect(opened('main-pointer', false, pointer)).toBe(false);
+    expect(opened('main-link', false, (cwd) => symlinkSync(beluga, path.join(cwd, '.git')))).toBe(false);
   });
 
   it('an external agent below full trust works without reading the rest of home', () => {

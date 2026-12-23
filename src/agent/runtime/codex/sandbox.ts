@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { belugaHomeDir } from '../../../core/shares.js';
@@ -127,20 +127,19 @@ export function worktreeGitDirs(root: string): { readonly own: string; readonly 
   }
 }
 
-/** A plain checkout's own .git (a main folder your run works freely in): Codex keeps it read-only too, so a fetch or a commit there failed. */
+/** A plain checkout's own .git (a main folder your run works freely in): Codex keeps it read-only too, so a fetch or a commit there failed. Only a real folder: a pointer or a link there could name any folder. */
 function plainGitDir(root: string): { readonly own: string; readonly common: string } | undefined {
   const dir = path.join(root, '.git');
-  return statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? { own: dir, common: dir } : undefined;
+  return lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ? { own: dir, common: dir } : undefined;
 }
 
 /**
  * Your own run may write its worktree's git dirs, never what makes code run later: hooks and the
  * repository's config (core.hooksPath, filters, aliases), nor the worktree's own config.
  */
-function gitDirRules(writable: Iterable<string>, mainFolder?: string): Record<string, string> {
+function gitDirRules(worktrees: Iterable<string>, mainFolder?: string): Record<string, string> {
   const rules: Record<string, string> = {};
-  for (const root of writable) {
-    const dirs = worktreeGitDirs(root) ?? (root === mainFolder ? plainGitDir(root) : undefined);
+  for (const dirs of [...[...worktrees].map(worktreeGitDirs), mainFolder === undefined ? undefined : plainGitDir(mainFolder)]) {
     if (!dirs) continue;
     rules[dirs.common] = 'write';
     rules[dirs.own] = 'write';
@@ -152,14 +151,17 @@ function gitDirRules(writable: Iterable<string>, mainFolder?: string): Record<st
 }
 
 /**
- * Where your own run that works freely in a main folder writes (core/main-folder.ts): that folder, or for a
- * read-only thread its scratch folder and the temp folders. Not when your agent asks before commands: then
- * the sandbox stays as it was, or an edit there would skip the ask.
+ * What your own run that works freely in a main folder writes besides (core/main-folder.ts): that folder and
+ * its .git, or for a read-only thread its scratch folder and the temp folders. Not when your agent asks
+ * before commands: then the sandbox stays as it was, or an edit there would skip the ask.
  */
-export function freeWrites(place: Pick<AgentPlace, 'cwd' | 'mainFolder'> | undefined): string[] {
-  if (!place?.mainFolder) return [];
-  if (!place.mainFolder.reads) return [place.cwd];
-  return [...new Set([path.join(place.cwd, SCRATCH_DIR), ...[os.tmpdir(), '/tmp'].filter((d) => existsSync(d)).map((d) => realpathSync(d))])];
+export function freePlace(place: Pick<AgentPlace, 'cwd' | 'mainFolder'> | undefined): Pick<ConfinementPlace, 'written' | 'worksInMain'> {
+  if (!place?.mainFolder) return {};
+  if (!place.mainFolder.reads) return { written: [place.cwd], worksInMain: true };
+  // A scratch folder that is a link, or in one, leads elsewhere: left out (Codex refuses to start with one, too).
+  const scratch = path.join(place.cwd, SCRATCH_DIR);
+  const real = existsSync(scratch) && realpathSync(scratch) === path.join(realpathSync(place.cwd), SCRATCH_DIR);
+  return { written: [...new Set([...(real ? [scratch] : []), ...[os.tmpdir(), '/tmp'].filter((d) => existsSync(d)).map((d) => realpathSync(d))])] };
 }
 
 /** Codex's own features a friend's task never gets: what you set up for yourself. */
@@ -180,7 +182,9 @@ export interface ConfinementPlace {
   readonly folders: readonly string[];
   /** Of those (and cwd), the ones the run may change: none in a main folder, while planning, or in a read-only share. */
   readonly writable: readonly string[];
-  /** `cwd` is a main folder your own run works freely in (freeWrites): it may write its .git too, as in a worktree. */
+  /** Folders the run writes that are no worktrees (freePlace): a .git pointer in one is never followed, as it could name any folder (all of ~/.beluga). */
+  readonly written?: readonly string[];
+  /** `cwd` is a main folder your own run works freely in (freePlace): it may write its .git too, as in a worktree. */
   readonly worksInMain?: boolean;
   /** Your own MCP servers in ~/.codex/config.toml, switched off when the row says so. */
   readonly yourServers?: readonly string[];
@@ -234,8 +238,9 @@ function linuxFilesystem(filesystem: Record<string, string>, minimal = false): R
 export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', place: ConfinementPlace): CodexConfinement {
   const row = trustRow(origin, scope);
   const home = place.home ?? os.homedir();
-  const roots = [...new Set([place.cwd, ...place.folders].map((p) => path.resolve(p)))];
-  const writable = new Set(place.writable.map((p) => path.resolve(p)));
+  const roots = [...new Set([place.cwd, ...place.folders, ...(place.written ?? [])].map((p) => path.resolve(p)))];
+  const worktrees = place.writable.map((p) => path.resolve(p));
+  const writable = new Set([...worktrees, ...(place.written ?? []).map((p) => path.resolve(p))]);
   const filesystem: Record<string, string> = {};
   // Your home out of reach first (a friend reaching only shared folders); git still reads its config.
   if (row.home === 'denied') {
@@ -254,7 +259,7 @@ export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', pl
   }
   for (const root of roots) filesystem[root] = writable.has(root) ? 'write' : 'read';
   for (const root of roots) for (const glob of SECRET_GLOBS) filesystem[`${root}/**/${glob}`] = 'deny';
-  if (row.origin === 'own') Object.assign(filesystem, gitDirRules(writable, place.worksInMain ? path.resolve(place.cwd) : undefined));
+  if (row.origin === 'own') Object.assign(filesystem, gitDirRules(worktrees, place.worksInMain ? path.resolve(place.cwd) : undefined));
   // Linux cannot reopen read-only descendants of a denied home. Start restricted runs from
   // system-tool reads instead; only the declared folders and git config expose user files.
   const minimalLinux = process.platform === 'linux' && row.home === 'denied';
