@@ -67,11 +67,11 @@ export function withMainMcp(sub: StoreDoc, main: StoreDoc, now: number, firstTim
     const s = subTokens[key];
     if (!hasToken(m, 'accessToken') && !hasToken(m, 'refreshToken')) return [];
     const own = hasToken(s, 'refreshToken');
-    // Lent before and ending together (or neither says when): Main's is the one it uses now.
-    const newer = !hasToken(s, 'accessToken') || expiry(m) > expiry(s) || (expiry(m) === expiry(s) && m.accessToken !== s.accessToken && !own);
-    const copy = own && (s.refreshToken === m.refreshToken || (firstTime && newer));
+    const newer = !hasToken(s, 'accessToken') || expiry(m) > expiry(s);
+    // A whole copy, or (the first time) what Claude Code left of one: Main's client, its tokens emptied.
+    const copy = own ? s.refreshToken === m.refreshToken || (firstTime && newer) : firstTime && isRecord(s) && s.clientId !== undefined && s.clientId === m.clientId;
     if (own && !copy) return [];
-    if (newer && hasToken(m, 'accessToken') && expiry(m) > now) return [[key, accessOnly(m)] as const];
+    if (newer && hasToken(m, 'accessToken') && expiry(m) > now) return [[key, { ...(copy ? {} : clientOf(s)), ...accessOnly(m) }] as const];
     return copy ? [[key, accessOnly(s)] as const] : [];
   });
   const mainClients = isRecord(main[CLIENTS]) ? main[CLIENTS] : {};
@@ -92,6 +92,11 @@ export function withMainMcp(sub: StoreDoc, main: StoreDoc, now: number, firstTim
  */
 function accessOnly({ refreshToken: _r, clientId: _i, clientSecret: _s, redirectUri: _u, ...access }: Entry): Entry {
   return access;
+}
+
+/** The client registered there: a sign-in waiting for the browser needs it to finish. */
+function clientOf(e: unknown): Entry {
+  return isRecord(e) ? Object.fromEntries(['clientId', 'clientSecret', 'redirectUri'].flatMap((k) => (k in e ? [[k, e[k]]] : []))) : {};
 }
 
 /** The Keychain item Claude Code keeps a config folder's store in (`configDir`: its CLAUDE_CONFIG_DIR, unset for ~/.claude). */

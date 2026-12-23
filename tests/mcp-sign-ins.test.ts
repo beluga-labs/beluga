@@ -27,6 +27,9 @@ describe('withMainMcp', () => {
   it('never lends the client Main registered', () => {
     const main: StoreDoc = { mcpOAuth: { 'a|1': { ...server('main', 10), clientId: 'main-client', clientSecret: 's', redirectUri: 'http://localhost:3118/callback' } } };
     expect(withMainMcp({}, main, NOW)).toEqual({ mcpOAuth: { 'a|1': lent('main', 10) } });
+    // A sign-in waiting for the browser there has emptied its tokens: it needs its own client to finish.
+    const waiting: StoreDoc = { mcpOAuth: { 'a|1': { accessToken: '', clientId: 'its-own', redirectUri: 'http://localhost:4000/callback' } } };
+    expect(withMainMcp(waiting, main, NOW)).toEqual({ mcpOAuth: { 'a|1': { ...lent('main', 10), clientId: 'its-own', redirectUri: 'http://localhost:4000/callback' } } });
   });
 
   it('never lends a sign-in that has expired: only Main can refresh it', () => {
@@ -38,9 +41,10 @@ describe('withMainMcp', () => {
     const main: StoreDoc = { mcpOAuth: { 'a|1': server('main-a', 20), 'b|2': server('main-b', 20) } };
     const sub: StoreDoc = { claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('old-a', 10), 'b|2': server('sub-b', 10) } };
     expect(withMainMcp(sub, main, NOW)).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('main-a', 20), 'b|2': server('sub-b', 10) } });
-    // A server that doesn't say when a token ends: Main's other one is the newer.
-    const noEnd = (token: string) => ({ ...lent(token, 0), expiresAt: undefined });
-    expect(withMainMcp({ mcpOAuth: { 'a|1': noEnd('old') } }, { mcpOAuth: { 'a|1': { ...noEnd('new'), refreshToken: 'r' } } }, NOW)).toEqual({ mcpOAuth: { 'a|1': noEnd('new') } });
+    // It may be a sign-in made there, on a server that gives no refresh token and no end.
+    const noEnd = (token: string): StoreDoc => ({ mcpOAuth: { 'a|1': { accessToken: token } } });
+    const own = noEnd('made-there');
+    expect(withMainMcp(own, noEnd('main'), NOW)).toBe(own);
   });
 
   it('takes the refresh token back out of a whole copy an older Beluga made, also once Main’s sign-in has expired', () => {
@@ -55,6 +59,9 @@ describe('withMainMcp', () => {
     const sub: StoreDoc = { mcpOAuth: { 'a|1': server('old-copy', 2), 'b|2': server('made-there', 2) } };
     const main: StoreDoc = { mcpOAuth: { 'a|1': server('main', 4), 'b|2': { serverName: 'b', discoveryState: {} } } };
     expect(withMainMcp(sub, main, NOW, true)).toEqual({ mcpOAuth: { 'a|1': lent('old-copy', 2), 'b|2': server('made-there', 2) } });
+    // One Claude Code emptied since still has Main's client.
+    const emptied: StoreDoc = { mcpOAuth: { 'a|1': { accessToken: '', clientId: 'main-client' } } };
+    expect(withMainMcp(emptied, { mcpOAuth: { 'a|1': { ...server('main', 4), clientId: 'main-client' } } }, NOW, true)).toEqual({ mcpOAuth: { 'a|1': { accessToken: '' } } });
   });
 
   it('fills a stub with no tokens (or ones Claude Code emptied), never copies one, and keeps a client registration it has', () => {
