@@ -10,7 +10,7 @@
 use std::sync::Mutex;
 
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, Manager, Runtime, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder,
 };
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -63,7 +63,7 @@ fn place<R: Runtime>(app: &AppHandle<R>, window: &tauri::WebviewWindow<R>) {
     {
         let pos = area.position.to_logical::<f64>(scale);
         let size = area.size.to_logical::<f64>(scale);
-        let _ = window.set_position(LogicalPosition::new(
+        let _ = window.set_position(tauri::LogicalPosition::new(
             pos.x + (size.width - WIDTH) / 2.0,
             pos.y + size.height - HEIGHT - MARGIN,
         ));
