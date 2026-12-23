@@ -212,6 +212,8 @@ export interface MoverPlaces {
   readonly steps?: StepsPort;
   /** The secret values a conversation's runs have (a factory's tokens and variables): never in a copy. */
   readonly secrets?: (channel: string) => readonly string[];
+  /** Someone below Full trust writes there (core/workbench): the copy keeps that, as its people stay here. */
+  readonly othersWrite?: (ws: Workspace) => boolean;
   /** Tests: these folders instead of yours. */
   readonly attachments?: string;
   readonly agents?: AgentDirs;
@@ -358,7 +360,7 @@ export class WorktreeMover {
   /** Its name and what it runs on. `talk`: the conversation, whose agent it is. */
   private about(ws: Workspace, talk: Workspace): Omit<WorktreePackage['ws'], 'branch' | 'baseCs'> {
     const { agent = ws.agent, model = ws.model, effort = ws.effort } = talk;
-    return { ...(ws.othersFiles || ws.startedByAgent ? { othersFiles: true as const } : {}), name: ws.name, ...(agent ? { agent } : {}), ...(model ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(ws.nameSetByUser ? { named: true } : {}) };
+    return { ...(ws.othersFiles || (this.places.othersWrite?.(ws) ?? ws.startedByAgent) ? { othersFiles: true as const } : {}), name: ws.name, ...(agent ? { agent } : {}), ...(model ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(ws.nameSetByUser ? { named: true } : {}) };
   }
 
   /** All of a conversation besides its branch: its words, its scratch folders, and `more` (the version 5 fields). */

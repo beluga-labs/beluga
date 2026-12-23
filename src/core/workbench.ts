@@ -2086,7 +2086,7 @@ export class Workbench {
    * forked from) holds the files of someone below Full trust, or a friend or an external agent
    * below Full works there. `acting`: the external agent it's being made for.
    */
-  private othersWrite(ws: Workspace, acting?: string): boolean {
+  othersWrite(ws: Workspace, acting?: string): boolean {
     const now = this.manager.find(ws.id) ?? ws;
     if (now.othersFiles) return true;
     const state = this.deps.store.getState();
