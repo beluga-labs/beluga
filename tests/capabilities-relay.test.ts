@@ -269,11 +269,13 @@ describe('a connection that drops in the middle of an answer', () => {
     const web = await dropFixture();
     closing.push(web.close);
     const side = setup({ servers: () => [http('web', '', { reach: { kind, url: kind === 'http' ? web.url : web.sse, headers: {} } })], own: () => ({ web: DROP_TOOLS }) });
-    const client = await agent(await side.settled(), 'web');
+    const mounted = await side.settled();
+    web.slowHello = kind === 'http';
+    const client = await agent(mounted, 'web');
     // Past this limit it is a call without an end: the agent has none of its own.
     const call = (name: string, args: Record<string, unknown> = {}): Promise<unknown> => {
       side.calls.pass(`${name} ${JSON.stringify(args)}`, `mcp__web__${name}`, args);
-      return client.callTool({ name, arguments: args }, undefined, { timeout: 4_000 });
+      return client.callTool({ name, arguments: args }, undefined, { timeout: 10_000 });
     };
     return { web, call };
   };
@@ -289,7 +291,7 @@ describe('a connection that drops in the middle of an answer', () => {
     const { web, call } = await dropping('http');
     expect(words(await call(how))).toBe(how);
     expect(web.ran).toEqual([how]);
-  });
+  }, 15_000);
 
   it('two calls at once both hear so, also when the server gives their events the same id', async () => {
     const { web, call } = await dropping('http');

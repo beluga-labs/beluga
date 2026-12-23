@@ -3,14 +3,16 @@ import type { AddressInfo } from 'node:net';
 
 /** How the server loses an answer, by the tool that is called. */
 export const DROPS = ['reset', 'end', 'cut', 'refused', 'gone', 'forgotten', 'nothing', 'page', 'other', 'accepted', 'empty'] as const;
-/** The same, and the answer comes after all: on the next stream, or on the one after a stream that drops too. */
-export const LATE = ['resumed', 'twice'] as const;
+/** The same, and the answer comes after all: on the next stream, on the one after a stream that drops too, or after several that a proxy closed in the silence. */
+export const LATE = ['resumed', 'twice', 'silent'] as const;
 export const DROP_TOOLS = [...DROPS, ...LATE, 'fine'].map((name) => ({ name, inputSchema: { type: 'object', properties: {} } }));
 
 export interface DropFixture {
   readonly url: string;
   /** The same tools over the older HTTP+SSE, where every answer comes on one stream. */
   readonly sse: string;
+  /** Over Streamable HTTP: its answer to initialize comes on a second stream. */
+  slowHello: boolean;
   /** On HTTP+SSE: end the next session as soon as it starts. */
   shy: boolean;
   /** The tools it was asked to run. */
@@ -34,7 +36,7 @@ export async function dropFixture(): Promise<DropFixture> {
     id,
     result: method === 'initialize' ? { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'drops', version: '1' } } : method === 'tools/list' ? { tools: DROP_TOOLS } : text(params?.name ?? ''),
   });
-  const stream = (res: http.ServerResponse): void => res.writeHead(200, { 'content-type': 'text/event-stream' }).flushHeaders();
+  const stream = (res: http.ServerResponse): void => res.writeHead(200, { 'content-type': 'text/event-stream', 'mcp-session-id': 'one' }).flushHeaders();
 
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -66,16 +68,18 @@ export async function dropFixture(): Promise<DropFixture> {
     if (req.method === 'GET') {
       const was = left.get(String(req.headers['last-event-id']));
       if (!was || was.tool === 'refused') return void res.writeHead(405).end();
+      if (req.headers['mcp-session-id'] !== 'one') return void res.writeHead(400).end();
       was.asked++;
       if (was.tool === 'gone') return void res.writeHead(500).end();
       if (was.tool === 'nothing') return void res.writeHead(204).end();
       if (was.tool === 'page') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<p>Hello</p>');
       stream(res);
-      const now = was.tool === 'resumed' || (was.tool === 'twice' && was.asked === 2);
+      const now = was.tool === 'resumed' || (was.tool === 'twice' && was.asked === 2) || was.asked === 4;
+      if (was.tool === 'silent' && !now) return void setTimeout(() => res.end(), 1_050);
       return void res.end(now ? event(answer(was.msg), 'last') : ': nothing\n\n');
     }
     if (msg.id === undefined) return void res.writeHead(202).end();
-    const tool = msg.method === 'tools/call' ? msg.params!.name! : 'fine';
+    const tool = msg.method === 'tools/call' ? msg.params!.name! : msg.method === 'initialize' && fixture.slowHello ? 'resumed' : 'fine';
     if (tool === 'fine') return void res.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'one' }).end(JSON.stringify(answer(msg)));
     if (tool === 'accepted') return void res.writeHead(202).end();
     if (tool === 'empty') return void res.writeHead(200, { 'content-type': 'application/json' }).end('[]');
@@ -93,6 +97,7 @@ export async function dropFixture(): Promise<DropFixture> {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const fixture: DropFixture = {
+    slowHello: false,
     shy: false,
     url: `${origin}/mcp`,
     sse: `${origin}/sse`,

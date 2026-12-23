@@ -15,8 +15,13 @@ export interface LostAnswers {
   readonly dropped: () => void;
 }
 
-/** A stream that ended early is asked for again this often, unless it brings something new in between. */
+/**
+ * A stream that ended early is asked for again this often. One that brings a new event, or stays
+ * open longer than STAYED_MS, counts from the start: a proxy ends silent streams, also of a
+ * tool that still works.
+ */
 const TRIES = 2;
+const STAYED_MS = 1_000;
 /** Before the first try, where the server names no time of its own. The next one waits longer. */
 const WAIT_MS = 1_000;
 const WAIT_MAX_MS = 30_000;
@@ -32,7 +37,7 @@ export function watchRequests(base: FetchLike, { lost }: Pick<LostAnswers, 'lost
     const res = await base(url, init);
     // Refused: the SDK says so itself.
     if (id === undefined || !res.ok) return res;
-    if (isStream(res)) return streamed(res, whole(res, id, rest(base, url, init!), init?.signal ?? undefined, lost));
+    if (isStream(res)) return streamed(res, whole(res, id, rest(base, url, init!, res), init?.signal ?? undefined, lost));
     const text = await res.text();
     if (![parsed(text)].flat().some((msg) => answers(msg) === id)) lost(id);
     return new Response(text || null, res);
@@ -71,14 +76,17 @@ async function* whole(first: Response, id: RequestId, next: (last: string) => Pr
   try {
     for (let res: Response | undefined = first; ; ) {
       if (res) {
+        const opened = Date.now();
         for await (const event of eventsOf(res, (ms) => (wait = ms))) {
           if (event.id && event.id !== last) [last, tried] = [event.id, 0];
           done ||= answered(event) === id;
           yield event;
         }
+        if (Date.now() - opened > STAYED_MS) tried = 0;
       }
       if (done || last === undefined || tried === TRIES) return;
-      await sleep(Math.min(wait * 1.5 ** tried++, WAIT_MAX_MS), undefined, { signal });
+      // The server's own time is never cut.
+      await sleep(Math.min(wait * 1.5 ** tried++, Math.max(wait, WAIT_MAX_MS)), undefined, { signal });
       res = await next(last).catch(() => undefined);
       // It has no such streams.
       if (res?.status === 405) return;
@@ -96,11 +104,14 @@ async function* whole(first: Response, id: RequestId, next: (last: string) => Pr
 }
 
 /** Asks for what comes after an event, with the headers of the request itself. */
-function rest(base: FetchLike, url: string | URL, { headers: sent, signal }: RequestInit): (last: string) => Promise<Response> {
+function rest(base: FetchLike, url: string | URL, { headers: sent, signal }: RequestInit, first: Response): (last: string) => Promise<Response> {
+  // An answer to initialize brings the session's id itself.
+  const session = first.headers.get('mcp-session-id');
   return (last) => {
     const headers = new Headers(sent);
     headers.delete('content-type');
     headers.set('accept', 'text/event-stream');
+    if (session) headers.set('mcp-session-id', session);
     headers.set('last-event-id', last);
     return base(url, { method: 'GET', headers, signal });
   };
