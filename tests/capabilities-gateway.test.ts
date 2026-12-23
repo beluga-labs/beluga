@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OpenGateway } from '../src/agent/mcp-gateway.js';
 import { findCodex } from '../src/agent/runtime/codex/app-server.js';
@@ -114,16 +115,23 @@ const CALLS = (local: string): ScriptedCall[] => [
 describe('the same calls, natively and through the gateway', () => {
   it('Claude Code: the same tools, instructions, answers and questions', { timeout: 60_000 }, async () => {
     writeFileSync(path.join(home, 'claude', '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, mcpServers: { 'my.local': { command: process.execPath, args: [FIXTURE], env: { API_KEY: '${MINE}' } }, web: { type: 'http', url: web.url } } }));
-    writeFileSync(path.join(home, 'claude', 'settings.json'), JSON.stringify({ permissions: { deny: ['mcp__my_local__stall'], allow: ['mcp__web__whoami'] } }));
+    const plugin = path.join(home, 'tools-plugin');
+    mkdirSync(path.join(home, 'claude', 'plugins'));
+    mkdirSync(path.join(plugin, '.claude-plugin'), { recursive: true });
+    writeFileSync(path.join(plugin, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'tools', version: '1.0.0' }));
+    writeFileSync(path.join(plugin, '.mcp.json'), JSON.stringify({ mcpServers: { files: { command: process.execPath, args: ['${CLAUDE_PLUGIN_ROOT}/server.mjs'] } } }));
+    writeFileSync(path.join(plugin, 'server.mjs'), `await import(${JSON.stringify(pathToFileURL(FIXTURE).href)});`);
+    writeFileSync(path.join(home, 'claude', 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'tools@mine': [{ scope: 'user', installPath: plugin, version: '1.0.0', installedAt: '2026-01-01T00:00:00.000Z', lastUpdated: '2026-01-01T00:00:00.000Z' }] } }));
+    writeFileSync(path.join(home, 'claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'tools@mine': true }, permissions: { deny: ['mcp__my_local__stall'], allow: ['mcp__web__whoami'] } }));
     vi.stubEnv('MINE', 'from-env');
     vi.stubEnv('ENABLE_TOOL_SEARCH', 'false');
     const read = ({ requests }: FakeModel): Pick<Seen, 'tools' | 'answers'> => ({
-      tools: (requests[0]!.tools as Array<{ name: string }>).filter((t) => /^mcp__(my_local|web)__/.test(t.name)),
+      tools: (requests[0]!.tools as Array<{ name: string }>).filter((t) => /^mcp__(my_local|web|plugin_tools_files)__/.test(t.name)),
       answers: (requests.at(-1)!.messages as Array<{ role: string; content: unknown }>).flatMap((m) => (m.role === 'user' && Array.isArray(m.content) ? m.content.filter((b: { type: string }) => b.type === 'tool_result') : [])).map(({ cache_control: _c, ...b }: Record<string, unknown>) => b),
     });
     const backend = createClaudeBackend({ cwd: home, autoEdit: false, additionalDirectories: [], bridge: room });
     const run = async (open?: OpenGateway): Promise<Seen> => {
-      const model = await claudeModel(CALLS('my.local'));
+      const model = await claudeModel([...CALLS('my.local'), { server: 'plugin:tools:files', tool: 'where', args: {} }]);
       closing.push(model.close);
       vi.stubEnv('ANTHROPIC_BASE_URL', model.url);
       return turn(backend, model, open, read);
@@ -131,13 +139,13 @@ describe('the same calls, natively and through the gateway', () => {
     const native = await run();
     const before = web.seen.length;
     const { gateway } = gatewayFor(backend);
-    await served(gateway, { runtime: 'claude', cwd: path.join(home, 'w'), vars: process.env, env: process.env }, ['my.local', 'web']);
+    await served(gateway, { runtime: 'claude', cwd: path.join(home, 'w'), vars: process.env, env: process.env }, ['my.local', 'plugin:tools:files', 'web']);
     const through = await run(gateway.open);
     expect(web.seen.length).toBeGreaterThan(before);
     expect(through.tools).toEqual(native.tools);
-    expect((native.tools as unknown[]).length).toBe(7);
+    expect((native.tools as unknown[]).length).toBe(13);
     expect(through.answers).toEqual(native.answers);
-    expect((native.answers as unknown[]).length).toBe(6);
+    expect((native.answers as unknown[]).length).toBe(7);
     expect(through.asked).toEqual(native.asked);
     expect(native.asked.length).toBeGreaterThan(3);
     for (const seen of [native, through]) expect(JSON.stringify(seen.requests[0])).toContain('Say echo first.');

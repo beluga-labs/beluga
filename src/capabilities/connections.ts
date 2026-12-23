@@ -122,6 +122,11 @@ export class ServerConnections {
     this.failed(key, problem);
   }
 
+  /** What went wrong last, also while it's tried again. */
+  problem(server: McpServer): ServerError | undefined {
+    return this.known.get(sameServer(server))?.problem;
+  }
+
   /** Every tool it said it has, also those left out in your settings. */
   listed(server: McpServer): readonly ServerTool[] | undefined {
     return this.known.get(sameServer(server))?.tools;

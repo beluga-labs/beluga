@@ -41,6 +41,7 @@ export class OwnConnections {
     this.stops = [
       deps.watch(() => {
         if (this.running && !deps.on()) this.end();
+        else if (!this.running && deps.on()) void this.prepare();
       }),
       deps.signIns.onChange((url) => this.again(url)),
     ];
@@ -65,6 +66,17 @@ export class OwnConnections {
     this.compare(list);
     const rows = list.map((c) => this.row({ ...c, state: now.connections.state(c.server) }));
     return { on: true, rows, signIns: signIns.count, busy: rows.some((r) => r.status === 'starting' || r.signingIn) || Boolean(this.deps.gateway?.busy) };
+  }
+
+  /** Know your servers and compare them before a chat needs them. */
+  async prepare(): Promise<void> {
+    const now = this.start();
+    if (!now || !this.deps.gateway) return;
+    const list = await now.catalog.servers(this.deps.folders()).catch(() => []);
+    if (this.running !== now) return;
+    now.list = list;
+    await now.catalog.warm(list.filter((c) => !c.server.off));
+    if (this.running === now) this.compare(list);
   }
 
   async signIn(id: string, account?: string): Promise<McpSignIn> {

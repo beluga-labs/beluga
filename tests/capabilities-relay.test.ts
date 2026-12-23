@@ -233,16 +233,32 @@ describe('a server stays with its agent, and says why', () => {
     expect(side.gateway.standing(server)).toMatchObject({ why: 'differs' });
   });
 
+  it('is not waited for while it cannot be served: an unknown or a slow one holds up no run', async () => {
+    const servers = [program('hangs', '--hang')];
+    const side = setup({ servers: () => servers, own: () => ({}), times: { startMs: 60_000 }, slowMs: 60_000 });
+    // It would hold the run for a minute if it were waited for.
+    expect(await side.open()).toBeUndefined();
+    expect(side.connections.state(servers[0]!).status).toBe('starting');
+  });
+
   it('when it fails, is slow, is off, has two accounts, or only its agent can run it', async () => {
-    const [good, web] = [await httpFixture(), await oauth()];
+    let naps: Promise<void> | undefined;
+    const [good, web] = [await httpFixture(async (req) => (req.url?.includes('naps') ? (await naps, false) : false)), await oauth()];
     closing.push(good.close);
-    const servers = [http('good', good.url), http('gone', 'http://127.0.0.1:1/mcp'), program('hangs', '--hang'), http('off', good.url, { off: true }), http('two', web.url), http('theirs', '', { reach: { kind: 'unsupported', why: 'Only Codex runs it.' } })];
-    const side = setup({ servers: () => servers, own: () => ({ good: TOOLS }), slowMs: 400 });
+    const servers = [http('good', good.url), http('gone', 'http://127.0.0.1:1/mcp'), http('naps', `${good.origin}/mcp?naps`), http('off', good.url, { off: true }), http('two', web.url), http('theirs', '', { reach: { kind: 'unsupported', why: 'Only Codex runs it.' } })];
+    const side = setup({ servers: () => servers, own: () => ({ good: TOOLS, naps: TOOLS }), slowMs: 300, times: { idleMs: 1 } });
     await signedIn(side.signIns, servers[4]!, web);
     web.user = 'bob@example.com';
     await signedIn(side.signIns, servers[4]!, web);
-    expect(Object.keys((await side.settled())!.servers)).toEqual(['good']);
+    expect(Object.keys((await side.settled())!.servers)).toEqual(['good', 'naps']);
+    let wake!: () => void;
+    naps = new Promise((resolve) => (wake = resolve));
+    // Its connection closed after no use: it is asked again, and sleeps.
+    await waitFor(() => side.connections.state(servers[2]!).status === 'idle');
+    expect(Object.keys((await side.open())!.servers)).toEqual(['good']);
     expect(servers.map((s) => side.gateway.standing(s).why)).toEqual([undefined, 'failed', 'slow', 'off', 'accounts', 'kept']);
+    wake();
+    await waitFor(() => side.gateway.standing(servers[2]!).served);
     side.turnOff();
     expect(await side.open()).toBeUndefined();
   });

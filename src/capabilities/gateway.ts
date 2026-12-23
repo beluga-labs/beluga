@@ -24,7 +24,6 @@ export interface GatewayDeps {
   /** What the agent's own copies of these servers give, by name: one that isn't there couldn't be asked. */
   readonly ownTools: (runtime: Runtime, folder: string, names: readonly string[]) => Promise<Readonly<Record<string, readonly CopiedTool[]>>>;
   readonly relay: Pick<Relay, 'mount'>;
-  readonly changed?: () => void;
   /** Where servers that are yours everywhere are asked. */
   readonly home: string;
   readonly slowMs?: number;
@@ -33,6 +32,8 @@ export interface GatewayDeps {
 
 /** A run waits this long for a server, all of them at once. */
 const SLOW_MS = 5_000;
+/** A comparison waits this long for servers that still start: the rest is compared then. */
+const PREPARE_MS = 10_000;
 /** An own copy that gave nothing, or couldn't be asked, is asked again after this. */
 const AGAIN_MS = 10 * 60_000;
 
@@ -42,6 +43,8 @@ interface Looked {
   /** As Beluga connects to it: with its sign-in. */
   readonly server: McpServer;
   readonly standing: Standing;
+  /** Still on its way behind the run. */
+  readonly later?: Promise<void>;
 }
 
 export class McpGateway {
@@ -49,6 +52,9 @@ export class McpGateway {
   /** Comparisons on their way, one agent at a time: each starts its servers. */
   private readonly comparing = new Map<Runtime, Promise<void>>();
   private readonly slow = new Set<string>();
+  /** Asked for while a comparison ran: each in its folder, next. */
+  private readonly next = new Map<string, () => void>();
+  private preparing = 0;
 
   constructor(private readonly deps: GatewayDeps) {}
 
@@ -57,8 +63,13 @@ export class McpGateway {
     const connections = this.deps.connections();
     if (!this.deps.on() || !connections) return undefined;
     const copies = await this.deps.copiesFor(run);
-    const looked = await Promise.all(copies.map((copy) => this.look(run.runtime, copy, connections)));
-    this.compareSoon(run.runtime, run.cwd, looked);
+    const looked = await Promise.all(copies.map((copy) => this.look(copy, connections)));
+    // What isn't known yet is asked behind the run, and compared for the next one.
+    this.preparing++;
+    void soon(PREPARE_MS, Promise.all(looked.map((l) => l.later))).then(() => {
+      this.preparing--;
+      this.compare(run.cwd, copies);
+    });
     // Turned off meanwhile.
     if (!this.deps.on() || this.deps.connections() !== connections) return undefined;
     return this.mount(run, looked, calls);
@@ -76,7 +87,7 @@ export class McpGateway {
   }
 
   get busy(): boolean {
-    return this.comparing.size > 0;
+    return this.comparing.size > 0 || this.preparing > 0;
   }
 
   private async mount(run: GatewayRun, looked: readonly Looked[], calls: PassedCalls): Promise<MountedGateway | undefined> {
@@ -85,25 +96,32 @@ export class McpGateway {
   }
 
   /** Whether it answers now, and what follows. */
-  private async look(runtime: Runtime, copy: McpServer, connections: ServerConnections): Promise<Looked> {
+  private async look(copy: McpServer, connections: ServerConnections): Promise<Looked> {
     const { server, accounts } = this.asBeluga(copy);
     if (copy.off || copy.reach.kind === 'unsupported' || accounts > 1) return { copy, server, standing: standingOf(copy, accounts, undefined, undefined) };
     const key = sameServer(server);
+    const asked = connections.check(server).then((tools): Found => ({ tools }), foundIn);
+    const verdict = this.verdictOn(copy, server);
+    // Only a server that may be served is worth the wait, and one that was slow is not waited for twice. It goes on without the run, and a later one has it.
+    if (this.slow.has(key) || !verdict || verdict.how === 'differs') {
+      const later = asked.then((found) => void ('tools' in found && this.slow.delete(key)));
+      return { copy, server, later, standing: standingOf(copy, accounts, this.slow.has(key) ? { problem: 'slow' } : undefined, undefined) };
+    }
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<Found>((resolve) => (timer = setTimeout(() => resolve({ problem: 'slow' }), this.deps.slowMs ?? SLOW_MS)));
-    const asked = connections.check(server).then((tools): Found => ({ tools }), foundIn);
-    // It goes on without the run, and the next one has it.
-    void asked.then((found) => 'tools' in found && this.slow.delete(key) && this.deps.changed?.());
     const found = await Promise.race([asked, late]).finally(() => clearTimeout(timer));
-    if ('problem' in found && found.problem === 'slow') this.slow.add(key);
+    if ('problem' in found && found.problem === 'slow') {
+      this.slow.add(key);
+      void asked.then((then) => 'tools' in then && this.slow.delete(key));
+    }
     return { copy, server, standing: standingOf(copy, accounts, found, this.verdictOn(copy, server)) };
   }
 
   private known(server: McpServer): Found | undefined {
     const connections = this.deps.connections();
     if (!connections || server.off) return undefined;
-    const { status, error } = connections.state(server);
-    if (status === 'needs-auth' || status === 'failed') return { problem: status, ...(status === 'failed' && error ? { words: error } : {}) };
+    const problem = connections.problem(server);
+    if (problem) return foundIn(problem);
     if (this.slow.has(sameServer(server))) return { problem: 'slow' };
     const tools = connections.listed(server);
     return tools && { tools };
@@ -129,7 +147,8 @@ export class McpGateway {
 
   /** Ask the agent's own copies in the background. The run that asked goes on with those; the next one is served. */
   private compareSoon(runtime: Runtime, folder: string, looked: readonly Looked[]): void {
-    if (this.comparing.has(runtime)) return;
+    if (!looked.length || !this.deps.on()) return;
+    if (this.comparing.has(runtime)) return void this.next.set(JSON.stringify([runtime, folder]), () => this.compareSoon(runtime, folder, looked));
     const now = this.now();
     const due = looked.flatMap(({ copy, server, standing }) => {
       if (!standing.served && standing.why !== 'checking') return [];
@@ -152,7 +171,9 @@ export class McpGateway {
       })
       .finally(() => {
         this.comparing.delete(runtime);
-        this.deps.changed?.();
+        const waiting = [...this.next.values()];
+        this.next.clear();
+        for (const go of waiting) go();
       });
     this.comparing.set(runtime, work);
   }
@@ -160,6 +181,12 @@ export class McpGateway {
   private now(): number {
     return (this.deps.now ?? Date.now)();
   }
+}
+
+async function soon(ms: number, work: Promise<unknown>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([work, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
+  clearTimeout(timer);
 }
 
 /** A program runs where its agent would start it, with what the agent would give it. */

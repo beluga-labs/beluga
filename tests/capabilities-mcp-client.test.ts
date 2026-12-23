@@ -1,10 +1,13 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import nodeHttp from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CodexMcp } from '../src/agent/runtime/codex/mcp.js';
 import { claudeServers } from '../src/capabilities/adapters/claude-servers.js';
 import { codexServers } from '../src/capabilities/adapters/codex-servers.js';
+import { patientFetch } from '../src/capabilities/adapters/careful-fetch.js';
 import { mcpLinks } from '../src/capabilities/adapters/mcp-link.js';
 import { type ConnectionTimes, ServerConnections } from '../src/capabilities/connections.js';
 import type { McpServer, Reach } from '../src/capabilities/domain/server.js';
@@ -244,5 +247,21 @@ describe('your servers as your agents have them', () => {
     const entries = await new CodexMcp((dir) => codex.connect({ cwd: dir })).entries(tmp());
     expect(entries.map((e) => e.name)).toContain('github');
     expect(codex.sent('mcpServerStatus/list')).toEqual([]);
+  });
+});
+
+describe('a request that hears nothing for long', () => {
+  it('ends when Node’s own limit says so, and goes on without that limit', async () => {
+    const server = nodeHttp.createServer((_req, res) => {
+      res.writeHead(200).write('a');
+      setTimeout(() => res.end('b'), 1_500);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    closing.push(() => server.close());
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    await fetch(url).then((r) => r.body?.cancel());
+    const read = (limit: number): Promise<string> => patientFetch({ headersTimeout: limit, bodyTimeout: limit })(url).then((r) => r.text());
+    const [short, none] = await Promise.allSettled([read(100), read(0)]);
+    expect([short.status, none]).toEqual(['rejected', { status: 'fulfilled', value: 'ab' }]);
   });
 });

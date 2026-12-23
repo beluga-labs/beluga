@@ -87,6 +87,8 @@ function demoConnections(host: Host): Running {
   });
 }
 
+const PREPARE_AFTER_MS = 10_000;
+
 interface Reached {
   readonly links: McpLinkOptions;
   readonly copiesFor: GatewayDeps['copiesFor'];
@@ -107,10 +109,14 @@ function start(host: Host, signIns: SignIns, sources: CatalogSources, { links, c
     open: open(mcpLinks(links)),
     gateway,
   });
+  // Not while Beluga itself starts.
+  const prepare = setTimeout(() => void own.prepare(), PREPARE_AFTER_MS);
+  prepare.unref();
   return {
     own,
     gateway,
     close: () => {
+      clearTimeout(prepare);
       own.close();
       relay.kill();
     },
