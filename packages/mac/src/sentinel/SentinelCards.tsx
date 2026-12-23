@@ -402,7 +402,6 @@ const WHERE_INFO: ReadonlyArray<{ readonly value: ClaudeStep['where']; readonly 
 ];
 
 function ClaudeFields({ step, item, change }: { step: ClaudeStep; item: Sentinel; change: (patch: Partial<ClaudeStep>) => void }) {
-  const agents = useAgentEntries({ project: item.projectId });
   const prompt = useDraft(step.prompt, (v) => v !== step.prompt && change({ prompt: v }));
   const where = WHERE_INFO.find((w) => w.value === step.where);
   return (
@@ -433,12 +432,9 @@ function ClaudeFields({ step, item, change }: { step: ClaudeStep; item: Sentinel
         />
       </div>
       {where ? <p className={s.hint}>{where.description}.</p> : null}
-      <div className={s.controlRow}>
-        <span className={s.controlLabel}>Agent</span>
-        {/* Which agent and model does it (BLG-497): the run's chat or worktree runs it for this step. */}
-        <Select label="Agent and model" size="small" value={stepAgentChoice(step)} options={agents} onChange={(v) => change(agentFields(v))} />
-      </div>
-      {step.where === 'mac' && stepAgentChoice(step) ? <p className={s.hint}>On {ASSISTANT_TITLE}, your default agent does it: pick In the project or In a new worktree for this one.</p> : null}
+      {/* Which agent and model does it (BLG-497), and which when that one can't: the run's chat or worktree runs it for this step. */}
+      <StepModelFields step={step} item={item} change={change} />
+      {step.where === 'mac' && !item.from && stepAgentChoice(step) ? <p className={s.hint}>On {ASSISTANT_TITLE}, your default agent does it: pick In the project or In a new worktree for this one.</p> : null}
     </>
   );
 }

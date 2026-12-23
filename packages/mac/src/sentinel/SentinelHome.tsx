@@ -1,7 +1,8 @@
 import { usePhoneLayout } from '../lib/phone-layout.js';
 import { RemoteList } from '../machines/RemoteList.js';
 import { remoteDashboards, remoteSentinels } from '../machines/remote-work.js';
-import { useComputerSources, useFactoryList } from '../factory/sidebar/use-sidebar-work.js';
+import { useComputerSources } from '../factory/sidebar/use-sidebar-work.js';
+import { PlaceTag, SharedByTeam, useShareItem } from './place.js';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CLAUDE_CHANGED, FIRST_SENTINEL_CHAT, MAX_RUN_AT_ONCE, RUN_STATE_INFO, type RunSummary, type Sentinel, type SentinelState, lastRunOf, pausedWords, sentinelChatChannel } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../components/Icon.js';
@@ -21,7 +22,7 @@ import { Markdown } from '../chat/Markdown.js';
 import { ago } from '../tasks/tasks-model.js';
 import { AskPanel, SentinelChat } from './SentinelChat.js';
 import { Showcase } from './Showcase.js';
-import { MAC_SCOPE, type Need, dotsOf, doesLine, durationText, filterSentinels, groupSentinels, headlineOf, iconOf, latestOf, needsOf, runDuration, rowOf, scopesOf } from './sentinel-model.js';
+import { MAC_SCOPE, ON_FACTORY, type Need, dotsOf, doesLine, durationText, filterSentinels, groupSentinels, headlineOf, iconOf, latestOf, needsOf, runDuration, rowOf, scopesOf } from './sentinel-model.js';
 import { sentinelMenu, useRunsFolder, useSentinelActions, useSentinelState, type SentinelActions } from './use-sentinel.js';
 import s from './home.module.css';
 import { thisComputer } from '../lib/os-words.js';
@@ -195,13 +196,13 @@ function Lived({ state, scope, setScope, board, setBoard }: { state: SentinelSta
             value: x.value ?? ALL,
             label: x.label,
             hint: String(x.count),
-            mark: x.value === undefined ? <Icon name="grid" size={14} /> : x.value === MAC_SCOPE ? <HereMark size={14} /> : <ProjectIcon id={x.value} name={x.label} size={16} />,
+            mark: x.value === undefined ? <Icon name="grid" size={14} /> : x.value.startsWith(ON_FACTORY) ? <Icon name="factory" size={14} /> : x.value === MAC_SCOPE ? <HereMark size={14} /> : <ProjectIcon id={x.value} name={x.label} size={16} />,
           }))}
           chosen={[scoped ?? ALL]}
           onPick={(v) => setScope(v === ALL ? undefined : v)}
         >
           <button type="button" className={s.pick} aria-label={`Project: ${here.label}`}>
-            {scoped && scoped !== MAC_SCOPE ? <ProjectIcon id={scoped} name={here.label} size={16} /> : scoped === MAC_SCOPE ? <HereMark size={14} /> : <Icon name="grid" size={14} />}
+            {scoped?.startsWith(ON_FACTORY) ? <Icon name="factory" size={14} /> : scoped && scoped !== MAC_SCOPE ? <ProjectIcon id={scoped} name={here.label} size={16} /> : scoped === MAC_SCOPE ? <HereMark size={14} /> : <Icon name="grid" size={14} />}
             <span>{here.label}</span>
             <span className={s.count}>{here.count}</span>
             <Icon name="chevronDown" size={10} />
@@ -232,7 +233,7 @@ function Lived({ state, scope, setScope, board, setBoard }: { state: SentinelSta
           </Tip>
         )}
         <Tip label="Describe one, start from a recipe, or build it step by step" keys={shortcutKeys('page-new')}>
-          <Button variant="primary" size="small" icon="plus" onClick={() => openSheet({ kind: 'new_sentinel', ...(scoped ? { projectId: scoped } : {}) })}>
+          <Button variant="primary" size="small" icon="plus" onClick={() => openSheet({ kind: 'new_sentinel', ...(scoped && !scoped.startsWith(ON_FACTORY) ? { projectId: scoped } : {}) })}>
             New Sentinel
           </Button>
         </Tip>
@@ -253,10 +254,10 @@ function Lived({ state, scope, setScope, board, setBoard }: { state: SentinelSta
         ) : (
           <div role="table" aria-label="Sentinels">
             {groups.map((g) => (
-              <div key={g.projectId ?? MAC_SCOPE} role="rowgroup" aria-label={g.name}>
+              <div key={g.projectId ?? g.factory ?? MAC_SCOPE} role="rowgroup" aria-label={g.name}>
                 {groups.length > 1 ? (
                   <div className={s.group}>
-                    {g.projectId && projectOf(g.projectId) ? <ProjectIcon id={g.projectId} name={g.name} size={13} /> : <Icon name="laptop" size={12} />}
+                    {g.projectId && projectOf(g.projectId) ? <ProjectIcon id={g.projectId} name={g.name} size={13} /> : <Icon name={g.factory ? 'factory' : 'laptop'} size={12} />}
                     {g.name}
                   </div>
                 ) : null}
@@ -268,6 +269,7 @@ function Lived({ state, scope, setScope, board, setBoard }: { state: SentinelSta
           </div>
         )}
       </section>
+      {query ? null : <SharedByTeam />}
       {/* Sentinels and dashboards on your computers (BLG-785). */}
       <RemoteSentinels />
     </>
@@ -277,19 +279,17 @@ function Lived({ state, scope, setScope, board, setBoard }: { state: SentinelSta
 /** Your computers' sentinels and dashboards, tagged. */
 function RemoteSentinels() {
   const sources = useComputerSources();
-  // A factory's sentinels (BLG-1587): its own list, with whose each is.
-  const factory = useFactoryList('sentinel');
+  // A factory's are in your own list (they're copied here), and what teammates share is one folded line.
   const sentinels = useMemo(
     () => [
       ...remoteSentinels(sources).map((t) => ({ ...t, item: { id: t.item.id, title: t.item.name, sub: [t.item.project, t.item.paused ? 'paused' : undefined].filter(Boolean).join(' · '), page: { kind: 'sentinel_page' as const, id: t.item.id } } })),
-      ...factory.map((t) => ({ ...t, item: { id: t.item.id, title: t.item.title, ...(t.item.project ? { sub: t.item.project } : {}), mark: t.item.mark, page: { kind: 'sentinel_page' as const, id: t.item.id } } })),
     ],
-    [sources, factory],
+    [sources],
   );
   const dashboards = useMemo(() => remoteDashboards(sources).map((t) => ({ ...t, item: { id: t.item.id, title: t.item.name, page: { kind: 'dashboard' as const, id: t.item.id } } })), [sources]);
   return (
     <>
-      <RemoteList title={factory.length ? 'Sentinels on your computers and factories' : 'Sentinels on your computers'} rows={sentinels} />
+      <RemoteList title="Sentinels on your computers" rows={sentinels} />
       <RemoteList title="Dashboards on your computers" rows={dashboards} />
     </>
   );
@@ -340,7 +340,8 @@ function NeedsYou({ needs, a }: { needs: readonly Need[]; a: SentinelActions }) 
 const WatchRow = memo(function WatchRow({ item, state, now, a }: { item: Sentinel; state: SentinelState; now: number; a: SentinelActions }) {
   const row = rowOf(state, item, now);
   const dots = dotsOf(state, item.id, now);
-  const menu = (): ActionItem[] => sentinelMenu(item, lastRunOf(state, item.id), a);
+  const share = useShareItem();
+  const menu = (): ActionItem[] => sentinelMenu(item, lastRunOf(state, item.id), a, share(item));
   const broken = item.pausedWhy && item.pausedWhy !== CLAUDE_CHANGED;
   return (
     <ActionsContext items={menu}>
@@ -361,6 +362,7 @@ const WatchRow = memo(function WatchRow({ item, state, now, a }: { item: Sentine
             <span className={s.rowWhat}>
               {row.sentence} · {doesLine(item)}
             </span>
+            <PlaceTag item={item} />
           </span>
           <span className={s.found} data-state={row.last?.state} title={row.last?.headline}>
             {broken ? <span className={s.problem}>{pausedWords(item)} · </span> : item.paused ? <span className={s.quiet}>{pausedWords(item) ?? 'Paused'} · </span> : row.trouble ? <span className={s.problem}>Can’t watch: {row.trouble} · </span> : null}
@@ -437,7 +439,8 @@ const Message = memo(function Message({ sentinel, run, now, a }: { sentinel: Sen
       <button type="button" className={s.messageHead} onClick={() => a.openRun(run.id)}>
         <Disc icon={iconOf(sentinel.icon)} tone={run.state === 'failed' ? 'paused' : 'clock'} size={22} />
         <strong>{sentinel.name}</strong>
-        {project ? <ProjectIcon id={project.id} name={project.name} size={13} /> : <Icon name="laptop" size={12} />}
+        {project ? <ProjectIcon id={project.id} name={project.name} size={13} /> : <Icon name={sentinel.from ? 'factory' : 'laptop'} size={12} />}
+        <PlaceTag item={sentinel} />
         <span className={s.messageWhen}>{ago(run.endedAt ?? run.startedAt, now)}</span>
         <span className={s.grow} />
         {run.state === 'done' ? null : <RunPill state={run.state} />}
