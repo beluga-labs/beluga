@@ -27,6 +27,7 @@ import { RunsThereStrip } from '../machines/RunsThere.js';
 import { Kbd, Tip, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { recipientLabel, recipientPrefix, toast, useApi, useApp, useBeluga, useUi, useMachine, useScopedKey } from '../lib/beluga.js';
+import { fitHeight } from '../lib/fit-height.js';
 import { makeAhead, makeFailed } from '../lib/make-ahead.js';
 import { agentName, useAgentNameIn, useMyAgentName } from '../lib/agent-words.js';
 import { sameDeep, sameFields } from '../lib/stable.js';
@@ -546,8 +547,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = '0px';
-    el.style.height = `${Math.min(el.scrollHeight, 12 * 20 + 16)}px`;
+    fitHeight(el, 12 * 20 + 16);
   }, [buffer]);
   // Each chat keeps its own unsent words: going to another puts its words in the box, never these.
   useLayoutEffect(() => {
