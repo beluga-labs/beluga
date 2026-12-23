@@ -42,7 +42,7 @@ import { OwnWork, attachOwnWork } from '../machines/own-work.js';
 import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
 import { hex } from './device-crypto.js';
 import { demoMachines } from '../machines/demo.js';
-import { attachFactoryHost, attachMemberPolicy, factoryChanged, factoryExtensionOf } from '../factory/host.js';
+import { attachFactoryHost, attachMemberPolicy, factoryChanged, factoryExtensionOf, onFactoryChanged } from '../factory/host.js';
 import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
 import { memberPortsOf } from '../factory/member-ports.js';
@@ -398,7 +398,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     setStandby: (ids) => opts.session.setPrefs({ standbyComputers: [...ids] }),
     keyChanged: ({ joined }) => restartNetwork(joined),
     // A member's tunnels link opens only the factory's own local runners' ports (BLG-1626) and their own work's dev servers (BLG-1702).
-    ...(!opts.demo && isFactory(dir) ? { factory: { ...lazyPort(() => factory), memberPort: (peer: string, port: number) => memberPortsOf(opts.session).reach(peer, port), modelPorts: () => new Set(runnerPorts(factoryExtensionOf(opts.session)?.runnerList?.() ?? []).map((p) => p.port)), modelConnect: (port: number) => factoryExtensionOf(opts.session)?.memberModelConnect?.(port) ?? netConnect(port, '127.0.0.1') } } : {}),
+    ...(!opts.demo && isFactory(dir) ? { factory: { ...lazyPort(() => factory), pick: (peer: string, channel: string) => factoryExtensionOf(opts.session)?.pickOf?.(channel, peer), memberPort: (peer: string, port: number) => memberPortsOf(opts.session).reach(peer, port), modelPorts: () => new Set(runnerPorts(factoryExtensionOf(opts.session)?.runnerList?.() ?? []).map((p) => p.port)), modelConnect: (port: number) => factoryExtensionOf(opts.session)?.memberModelConnect?.(port) ?? netConnect(port, '127.0.0.1') } } : {}),
     youName: () => opts.store.getState().self?.name || macName(),
     // The factories you're in, as each last showed itself (their knocks and requests for NeedsYou, BLG-1569).
     onFactories: (factories) => {
@@ -731,6 +731,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
   if (factory) attachMemberPolicy(opts.session, factory.policy);
   // Who's in, their roles and join requests change without a call or an action: the feed to members' links looks again (BLG-1640).
   factory?.members.onChange(() => factoryChanged(opts.session));
+  // A member's own pick changes no state of the chat: their phone's picker looks again.
+  if (factory) onFactoryChanged(opts.session, () => host?.refreshViews());
   void host
     .start()
     .then(() => {

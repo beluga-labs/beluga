@@ -20,6 +20,7 @@ import type { EnvChange } from '../workspaces/env.js';
 import type { EnvSendAsk } from '../shared/env-send.js';
 import type { PlaceRun, PlaceRunsSlice } from '../shared/place-runs.js';
 import type { AppUpdateAsk } from '../machines/app-update.js';
+import type { RanOn } from '../shared/factory.js';
 import type { PortForward, PortShare } from '../shared/forwards.js';
 import type { Bitmap } from '../image/bitmap.js';
 import { type CollabAction, type CollabState, initialCollab, reduceCollab } from './collab-store.js';
@@ -139,6 +140,8 @@ export type LogItem =
       readonly requester?: string;
       /** The agent doing the run (left out: Claude, from before agents were named). */
       readonly agent?: AgentRef;
+      /** On a factory: whose turn it was, and the account and model it ran on (BLG-1766). */
+      readonly ran?: RanOn;
       /** What was asked, once known (sent with the "queued" event, for the queue). */
       readonly prompt?: string;
       /** BLG-149: an agent in another chat asked, not a person. The chat shows `prompt` as a card with this source. */
@@ -898,7 +901,7 @@ export type Action =
   | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; deployed?: DeployedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
   | { type: 'shell'; item: ShellItem }
   /** `itemId` (stamped before reducing) names the chat item a new run creates. */
-  | { type: 'agent_event'; owner: string; requestId: string; requester: string; event: AgentEventKind; text: string; ts: number; channel?: string; itemId?: string; slotWait?: SlotWait; agent?: AgentRef; via?: MessageVia; fromChat?: { origin: ChatOrigin; text: string } }
+  | { type: 'agent_event'; owner: string; requestId: string; requester: string; event: AgentEventKind; text: string; ts: number; channel?: string; itemId?: string; slotWait?: SlotWait; agent?: AgentRef; via?: MessageVia; fromChat?: { origin: ChatOrigin; text: string }; ran?: RanOn }
   /** One owner's waiting requests in a conversation, in their new order (see orderQueued). */
   | { type: 'queue_order'; owner: string; ids: readonly string[] }
   | { type: 'projects'; projects: readonly Project[]; groups?: readonly ProjectGroup[]; order?: readonly string[]; hidden?: readonly string[] }
@@ -1296,6 +1299,7 @@ function reduceAgent(state: DomainState, raw: Extract<Action, { type: 'agent_eve
     ...(existing?.status === 'queued' && a.event !== 'queued' ? { queuedUntil: a.ts } : {}),
     // Any event may name the agent (the first one an older card saw may not have).
     ...(a.agent ? { agent: a.agent } : {}),
+    ...(a.ran ? { ran: a.ran } : {}),
     ...(a.fromChat ? { origin: a.fromChat.origin, prompt: clean(a.fromChat.text) } : {}),
   } satisfies LogItem;
   const log = existing ? state.log.map((l, i) => (i === idx ? updated : l)) : appendLog(state.log, updated);

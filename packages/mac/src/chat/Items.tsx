@@ -64,6 +64,8 @@ import { shortcutKeys } from '../lib/shortcuts.js';
 import { revealTerminal } from '../lib/panel.js';
 import { claimShell } from '../lib/ws-shells.js';
 import { globalShellId, globalShellNumber, isGlobalShell } from '@beluga/shared/terminal-keys.js';
+import { meOn } from '@beluga/shared/factory.js';
+import { ranWords } from '../factory/item/my-pick.js';
 import { useFactoryHere, useFactoryModelMark, useOwnerWhy } from '../factory/item/use-factory-item.js';
 import { FactorySheets } from '../factory/page/FactorySheets.js';
 
@@ -604,6 +606,11 @@ function TurnCard({
               {mine ? agentName(item.agent) : `${item.ownerName}'s ${agentName(item.agent)}`}
             </span>
             <AgentBadge agent={item.agent} />
+            {item.ran && factoryHere ? (
+              <span className={s.time} title="The model that answered, and whose account it ran on" data-ran>
+                {ranWords(item.ran, factoryHere, meOn(factoryHere))}
+              </span>
+            ) : null}
             {answering ? (
               <span className={s.time} data-answering={answering.key} title="Beluga told this chat that a task it started changed. You didn’t write it.">
                 replying to Beluga about {answering.key}

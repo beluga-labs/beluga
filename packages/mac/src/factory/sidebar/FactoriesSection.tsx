@@ -129,7 +129,7 @@ function FactoryGroupView({ group, marks }: { readonly group: FactoryGroup; read
               data-factory-others={factory.id}
               icon={<Icon name={othersShown ? 'chevronDown' : 'chevronRight'} size={10} />}
               label="Others’"
-              detail={`What other members of ${factory.name} work on, Open or Claimed`}
+              detail={`What other members of ${factory.name} work on, and let people see`}
               trailing={<span className={side.sectionCount}>{others.length}</span>}
               onClick={() => toggle(othersOpenKey(factory.id))}
             />

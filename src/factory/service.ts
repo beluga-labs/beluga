@@ -197,6 +197,10 @@ export class FactoryHere {
       const w = this.opts.state().projects.flatMap((p) => p.workspaces).find((x) => x.id === id);
       return w !== undefined && Boolean(this.members.get(peer)) && !this.door.gone(peer) && mayWork(this.access.owned(w), peer);
     },
+    owned: (id) => {
+      const w = this.access.find(id);
+      return w && this.access.owned(w);
+    },
     arrived: (workspaceId, access) => this.setAccess({ kind: 'worktree', id: workspaceId }, access),
   };
 
@@ -225,7 +229,7 @@ export class FactoryHere {
 
   claim(item: ItemRef): void {
     const w = this.who();
-    if (w.peer === FACTORY_OWNER) throw new FactoryError('Claim from your app: a claim is a member’s.');
+    if (w.peer === FACTORY_OWNER) throw new FactoryError('Take it from your app: a task is a member’s.');
     if (item.kind === 'task') return this.access.claimTask(this.needBoard(), { peer: w.peer, name: w.name }, w.admin, item.id);
     this.access.claim(this.opts.state(), w.peer, w.admin, item);
   }
@@ -285,7 +289,7 @@ export class FactoryHere {
 
   private needBoard(): BoardPort {
     const board = this.opts.board?.();
-    if (!board) throw new FactoryError('This factory has no board to claim tasks on.');
+    if (!board) throw new FactoryError('This factory has no board to take tasks from.');
     return board;
   }
 

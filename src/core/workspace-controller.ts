@@ -1443,6 +1443,16 @@ export class WorkspaceController {
     return true;
   }
 
+  /** On a factory (BLG-1766): the pick of the member whose turn is next. An agent that can't read the session gets the recent conversation (withCarry). */
+  setPick(channel: string, pick: { readonly agent?: AgentRef | undefined; readonly model?: string | undefined; readonly effort?: string | null | undefined }): void {
+    const ws = this.inChannel(channel);
+    if (!ws) return;
+    this.deps.manager.setAgent(ws.id, pick.agent);
+    this.deps.manager.setModel(ws.id, pick.model);
+    this.deps.manager.setEffort(ws.id, pick.effort as Workspace['effort']);
+    this.show();
+  }
+
   /**
    * A message as its run starts: after a quiet switch (BLG-592) the first run carries the recent
    * conversation the new agent can't read, once (without the message itself, `requestId`'s).
