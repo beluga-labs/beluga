@@ -408,6 +408,7 @@ export const PHONE: Record<Method, Side> = {
   'slack.pause': 'mac',
   'slack.channels': 'mac',
   'slack.setReplies': 'mac',
+  'slack.endSummary': 'mac',
   'slack.setRunMentionsOn': 'mac',
   // Factories (BLG-1521): the phone reads them and answers what waits on you (a knock, a join request); the rest is the Mac's.
   'factory.list': 'phone',
@@ -530,6 +531,9 @@ export const PHONE: Record<Method, Side> = {
   'chats.resolve': 'phone',
   // A copy of your chat for another person's agent: only from the Mac's composer, after Share copy (BLG-152).
   'chats.snapshot': 'mac',
+  'chats.knock': 'phone',
+  'chats.cancelKnock': 'phone',
+  'chats.answerKnock': 'phone',
   'assistant.newChat': 'phone',
   'assistant.ask': 'phone',
   'assistant.sources': 'mac',

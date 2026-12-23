@@ -229,7 +229,8 @@ thread starts the work, the earlier ask loses its 🙋: the later one shows the 
 **Replies** (`report.ts`, `launch.ts`). The thread stays quiet. Beluga is where you follow the
 work; the thread hears only what matters:
 
-1. **"On it"** when the work starts (the bot's first reply), with an **Open in Beluga** link.
+1. **"On it"** when the work starts (the bot's first reply), with a link that says whose
+   Beluga has the chat: **Open in Mia's Beluga** (just **Open in Beluga** on a factory).
 2. **One short summary** when the first ask's work is done: Claude's answer, cut to about 700
    characters, with the link for the rest. When the chat started threads to do the work, the
    summary waits until they are done (and the chat had a moment to take their result), and says
@@ -239,15 +240,29 @@ work; the thread hears only what matters:
 4. **A later mention in the thread** runs in the same chat. Its end moves the reaction and posts
    nothing. A mention that asks for a reply in words ("let me know", "reply here", "report
    back") gets its answer in the thread.
-5. **When the work ends, one question.** A merge in the chat, in one of its worktrees or in one of
-   its threads at any depth, or the chat archived or deleted, asks once: **Send a summary of this
-   chat to Slack #channel?** with **Send** and **No**. After a merge it shows in the conversation
-   you merged from; after an archive or a delete, wherever you are. It also waits in NeedsYou and
-   on your phone. A chat already asked at its merge isn't asked again when it is archived; moving
-   it to another computer isn't an end. On **Send**, Beluga copies the chat's work (each ask and
-   answer, across its threads) and a small model writes 2 to 4 plain sentences in the
-   background. The bot posts them in the thread, also when the chat was deleted meanwhile. When
-   the model can't, the thread gets the plain line ("Merged into `main` (#412).").
+5. **Before the work ends, one question.** Merging, archiving or deleting a chat started from
+   Slack (or merging one of its worktrees or threads) asks first whether its thread gets a summary
+   (`offers.ts`, `endings.ts`):
+   - **In the app**, the dialog of that action has a card with Slack's mark and a switch, off
+     at first: **Send a summary to #channel**, with what then happens as steps. A merge button with no dialog of its own opens one only for work from Slack.
+   - **Ordered from a chat** (`merge_worktree`, `archive_chat`, `delete_chat`, `archive_worktree`,
+     `thread_archive`, `thread_delete`), a card with **Send** and **Skip** shows in that chat, and
+     on your phone. Skip, or no answer in time, goes on without a summary.
+   - **A typed command, After Deploy or an external agent** asks in the chat that is about to go.
+   - **A merge Beluga could not ask about first** (on GitHub, from the phone) asks right after it,
+     in the chat it merged in.
+
+   One answer counts for the whole end: an archive after a merge asks nothing again. A new mention
+   in the thread makes a new question possible. What Beluga cleans up by itself, and a move to
+   another computer, ask nothing.
+
+   With a yes, the chat leaves the sidebar at once. Beluga then reads the chat and its threads (from
+   disk when they aren't open), a small model writes 2 to 4 plain sentences, the bot posts them, and
+   only then is the chat archived or deleted. When the model can't, the thread gets the plain line
+   ("Merged into `main` (#412)."). Each step is kept in `~/.beluga/slack-endings.json`, so a restart
+   finishes it. The post is marked with its id (Slack's `metadata`), and before any second try Beluga
+   looks for that mark in the thread, so it is never posted twice. When the post fails, the chat
+   comes back to the sidebar with the reason in it, and nothing was archived or deleted.
 6. **On a factory**, nobody there can decide for you, so the thread hears the first summary,
    and no question or merge line at the end. A later mention that asks for a reply in words gets one,
    as on your computer. When the factory took the mention because your
@@ -256,6 +271,9 @@ work; the thread hears only what matters:
 Everyone in the channel reads the thread, and a thread can try to make an agent repeat something
 secret. An answer that holds a key (`shared/key-detect.ts`) is never posted: the reply says only
 "Done", with the link.
+
+**Open in Mia's Beluga** opens the chat only for Mia. A friend who clicks it can knock, and the owner decides
+(docs/network.md, "Knocking on a chat"). Others are told it is on someone else's computer.
 
 **Replies to Slack** (right-click the chat in the sidebar) turns a chat's replies off or on
 (`slack.setReplies`). Its reaction goes on either way.

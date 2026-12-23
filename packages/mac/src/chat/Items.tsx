@@ -44,6 +44,7 @@ import { type TurnPart, workingPhase } from './live-tail.js';
 import { Shimmer } from './steps/StepRow.js';
 import { useMentionWorld } from './Mention.js';
 import { type TaskView, isFinal } from '@beluga/core/gateway/model.js';
+import { ChatKnockCard } from '../network/ChatKnock.js';
 import { TaskCard } from '../gateway/TaskCard.js';
 import { SlotWaitNotice } from './SlotWait.js';
 import { continuedWords, stalledChats } from './stalled-chats.js';
@@ -359,12 +360,14 @@ export const SystemRow = memo(function SystemRow({ item }: { item: SystemItem })
   return (
     <ActionsContext items={() => messageItems({ ...menu, text: item.text })}>
         {/* A teammate knocking on this worktree (BLG-416): its card while it waits, then the line. */}
+        <ChatKnockCard id={item.id.startsWith('chat-knock-') ? item.id.slice('chat-knock-'.length) : ''}>
         <KnockCard id={item.id.startsWith('wt-knock-') ? item.id.slice('wt-knock-'.length) : ''} text={item.text}>
           <div className={cx(s.system, item.level === 'warn' && s.systemWarn, item.level === 'error' && s.systemError)}>
             {/* Core words ("beluga") in this app's; a line quoting what someone said stays as written. */}
             <Markdown text={item.said ? item.text : brandText(item.text)} />
           </div>
         </KnockCard>
+        </ChatKnockCard>
     </ActionsContext>
   );
 });

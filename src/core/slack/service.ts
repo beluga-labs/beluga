@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { type SlackSaved, loadSlack, saveSlack, withReplies, withThread } from './files.js';
+import { type SlackSaved, loadSlack, saveSlack, withEnd, withReplies, withThread } from './files.js';
 import { type Progress, Reactions, type SlackMsg, missingScopes } from './reactions.js';
 import type { ComputerKind } from './listen-policy.js';
 import { DEFAULT_LISTENERS } from './listen-policy.js';
 import { SLACK_PAUSE_FOREVER, SLACK_CONNECT_PREFIX as CONNECT_PREFIX, type SlackAction, type SlackLink, type SlackMention } from './model.js';
 import { CLAIM, ClaimMsg, FriendFrame, KEYS, KeysMsg, type Me, type MentionRef, PREFS, PrefsMsg, TAKE, TakeMsg, type TeamApp, mentionId } from './protocol.js';
-import { STARTED as STARTED_EVENT, SlackRoster } from './roster.js';
+import { END_SUMMARY, STARTED as STARTED_EVENT, SlackRoster } from './roster.js';
 import { SlackSocket, type SocketLike, type SocketState } from './socket.js';
 import { SlackError, SlackWeb } from './web.js';
 import { type Outcome, type WorkPorts, esc, projectFor, startHere, threadHome, threadKey, verify } from './work.js';
@@ -476,10 +476,41 @@ export class SlackService {
     this.publish();
   }
 
-  /** Say something in a thread by where it is (a chat's end summary: the chat may be gone by now). */
-  async postIn(where: { readonly channel: string; readonly thread: string }, text: string): Promise<void> {
-    if (!this.web) return;
-    await this.web.post(where.channel, text, { thread: where.thread }).catch((e) => this.log(`report: ${String(e)}`));
+  /** Your name in Slack, as this computer's chat links say whose it is (none on a factory: it's nobody's own). */
+  ownerName(): string | undefined {
+    return this.deps.factoryHere ? undefined : this.saved.me?.name;
+  }
+
+  /** Whether `chat` may still be offered a summary at its end: its thread hears it, and nobody answered yet. On a factory nobody can answer. */
+  endOffered(chat: string): boolean {
+    const mine = Object.values(this.saved.threads).filter((t) => t.chat === chat);
+    return Boolean(this.saved.app) && !this.deps.factoryHere && mine.length > 0 && !mine.some((t) => t.quiet || t.end);
+  }
+
+  /** Whether a summary at its end was agreed to, and not begun yet. */
+  endAgreed(chat: string): boolean {
+    return Object.values(this.saved.threads).some((t) => t.chat === chat && t.end === 'send');
+  }
+
+  /** Keep what was answered about a chat's summary (undefined: it may be offered again). */
+  setEnd(chat: string, end: 'send' | 'done' | undefined): void {
+    this.save({ ...this.saved, threads: withEnd(this.saved.threads, chat, end) });
+    this.publish();
+  }
+
+  /** Post a chat's end summary where its thread is, marked with `id`. Throws when Slack didn't take it. */
+  async postEnd(where: { readonly channel: string; readonly thread: string }, text: string, id: string): Promise<void> {
+    if (!this.web) throw new Error('Beluga isn’t connected to Slack');
+    await this.web.post(where.channel, text, { thread: where.thread, metadata: { event_type: END_SUMMARY, event_payload: { id } } });
+  }
+
+  /** Whether the end summary marked `id` is in its thread, among the messages since `since` (ms). */
+  async hasEnd(where: { readonly channel: string; readonly thread: string }, id: string, since: number): Promise<boolean> {
+    if (!this.web) throw new Error('Beluga isn’t connected to Slack');
+    // Slack's clock and this one differ a little.
+    const oldest = String(Math.floor((since - 10 * 60_000) / 1000));
+    const said = await this.web.replies(where.channel, where.thread, 200, oldest);
+    return said.some((m) => m.metadata?.event_type === END_SUMMARY && m.metadata.event_payload['id'] === id);
   }
 
   /** Say something in the thread a chat was started from (unless its replies are off). */
@@ -806,7 +837,7 @@ export class SlackService {
   }
 
   /** What every start shares, here or on a factory: follow-ups, the thread's chat, files, names. */
-  private workPorts(msg: SlackMsg): Pick<WorkPorts, 'follow' | 'threadChat' | 'remember' | 'files' | 'chatLink' | 'names' | 'channelName' | 'log'> {
+  private workPorts(msg: SlackMsg): Pick<WorkPorts, 'follow' | 'threadChat' | 'remember' | 'files' | 'chatLink' | 'owner' | 'names' | 'channelName' | 'log'> {
     const web = this.web;
     return {
       follow: (chat, text, ask) => this.deps.follow(chat, text, msg, ask),
@@ -814,6 +845,7 @@ export class SlackService {
       remember: (key, chat, last) => this.save({ ...this.saved, threads: withThread(this.saved.threads, key, chat, this.now, last) }),
       ...(this.deps.saveImage && web ? { files: { download: (url: string, max: number) => web.download(url, max), saveImage: this.deps.saveImage, maxImageBytes: this.deps.maxImageBytes ?? 3_800_000 } } : {}),
       chatLink: this.deps.chatLink,
+      ...(this.ownerName() ? { owner: this.ownerName()! } : {}),
       names: (u) => this.userName(u),
       channelName: (c) => this.channelName(c),
       log: (line) => this.log(line),
@@ -979,6 +1011,7 @@ export class SlackService {
         ...(this.offer && this.offer.expires >= this.now ? { offer: { team: this.offer.app.teamName, me: this.offer.me.name, from: this.offer.fromName } } : {}),
         ...(app && this.missing.length ? { update: { missing: this.missing, appUrl: this.appId ? `https://api.slack.com/apps/${this.appId}/app-manifest` : 'https://api.slack.com/apps' } } : {}),
         ...(app ? { chats: Object.fromEntries(Object.values(this.saved.threads).map((t) => [t.chat, !t.quiet])) } : {}),
+        ...(app ? { ends: [...new Set(Object.values(this.saved.threads).map((t) => t.chat))].filter((c) => this.endOffered(c)) } : {}),
         ...(this.saved.runOn !== 'mine' ? { runOn: this.saved.runOn } : {}),
       },
     });

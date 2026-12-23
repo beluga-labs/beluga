@@ -1,5 +1,6 @@
 import { type ThreadMessage, askLine, followBrief, plainText, projectHint, slackBrief, withoutMention } from './brief.js';
 import { likelyProjects } from './likely.js';
+import { openLink } from './report.js';
 import { type FilePorts, NO_FILES, type ThreadFiles, fileLabels, readThreadFiles, sharedText } from './thread-files.js';
 import type { SlackMention } from './model.js';
 import { type Me, type MentionRef, type TeamApp, mentionId } from './protocol.js';
@@ -39,6 +40,8 @@ export interface WorkPorts {
   readonly files?: FilePorts;
   /** A link that opens a chat in Beluga. */
   readonly chatLink: (chat: string) => string | undefined;
+  /** Whose computer the chats are on, for their links (none on a factory). */
+  readonly owner?: string;
   /** This computer, by name ("Mia's MacBook Pro"). */
   readonly computer: string;
   /** This computer's address on your network: the bot's reply keeps it, so a later mention finds the thread's chat here. */
@@ -175,7 +178,7 @@ export async function startHere(p: WorkPorts, m: MentionRef, v: Verified): Promi
   };
   const open = (chat: string): string => {
     const link = p.chatLink(chat);
-    return link ? ` (<${link}|open in Beluga>)` : '';
+    return link ? ` (${openLink(link, p.owner, 'open')})` : '';
   };
   // Only Beluga's own replies stay out: another app's post (an alert the thread is about) is context.
   const isBot = (x: SlackMessage): boolean => x.user === p.app.botUser;
