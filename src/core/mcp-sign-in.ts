@@ -68,6 +68,8 @@ async function wait(agent: McpBackend, row: McpServerRow, deps: McpSignInDeps): 
   const done = await Promise.race([agent.mcpSignedIn?.(row.name) ?? Promise.resolve(undefined), late]).finally(() => clearTimeout(timer));
   if (done === 'waiting') return { ok: true, text: `The sign-in page is open in the browser. Still waiting for the user to finish signing in to ${row.label}: ask them to, then call mcp_sign_in again.` };
   if (done) return signedIn(row);
+  // It was connected before: without tools after a sign-in either, it may have none, and trying again would never end.
+  if (row.status === 'connected') return { ok: false, text: `${row.label} is connected but still lists no tools: the sign-in wasn’t finished, or it has no tools. Don’t start another one unless the user asks.` };
   return { ok: false, text: `The sign-in to ${row.label} didn’t finish (it timed out or was closed). Call mcp_sign_in again to start over.` };
 }
 

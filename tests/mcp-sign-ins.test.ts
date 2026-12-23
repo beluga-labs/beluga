@@ -23,6 +23,12 @@ describe('withMainMcp', () => {
     expect(withMainMcp(sub, main, NOW)).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'linear|1': lent('main', 10) }, mcpOAuthClientConfig: { 'linear|1': { clientSecret: 'c' } } });
   });
 
+  // Some servers end a client's older sign-in when it signs in again: one made there with Main's client would end Main's.
+  it('never lends the client Main registered', () => {
+    const main: StoreDoc = { mcpOAuth: { 'a|1': { ...server('main', 10), clientId: 'main-client', clientSecret: 's', redirectUri: 'http://localhost:3118/callback' } } };
+    expect(withMainMcp({}, main, NOW)).toEqual({ mcpOAuth: { 'a|1': lent('main', 10) } });
+  });
+
   it('never lends a sign-in that has expired: only Main can refresh it', () => {
     const sub: StoreDoc = { claudeAiOauth: LOGIN };
     expect(withMainMcp(sub, { mcpOAuth: { 'a|1': server('main', 4) } }, NOW)).toBe(sub);
@@ -32,6 +38,9 @@ describe('withMainMcp', () => {
     const main: StoreDoc = { mcpOAuth: { 'a|1': server('main-a', 20), 'b|2': server('main-b', 20) } };
     const sub: StoreDoc = { claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('old-a', 10), 'b|2': server('sub-b', 10) } };
     expect(withMainMcp(sub, main, NOW)).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('main-a', 20), 'b|2': server('sub-b', 10) } });
+    // A server that doesn't say when a token ends: Main's other one is the newer.
+    const noEnd = (token: string) => ({ ...lent(token, 0), expiresAt: undefined });
+    expect(withMainMcp({ mcpOAuth: { 'a|1': noEnd('old') } }, { mcpOAuth: { 'a|1': { ...noEnd('new'), refreshToken: 'r' } } }, NOW)).toEqual({ mcpOAuth: { 'a|1': noEnd('new') } });
   });
 
   it('takes the refresh token back out of a whole copy an older Beluga made, also once Main’s sign-in has expired', () => {
@@ -108,6 +117,17 @@ describe('shareMcpSignIns on a Mac', () => {
     expect(kc.items[keychainService(dir)]).toEqual({ claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': lent('main', 20) } });
     kc.items[keychainService(dir)] = { claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': server('made-there', 10) } };
     expect(await share()).toBe('same');
+  });
+
+  it('a sign-in made there while Main had no store stays once Main has one', async () => {
+    const dir = tmp();
+    const made = { claudeAiOauth: LOGIN, mcpOAuth: { 'a|1': server('made-there', 10) } };
+    const kc = keychain({ [keychainService(dir)]: made });
+    const share = () => shareMcpSignIns(dir, { platform: 'darwin', now: () => NOW, run: kc.run, env, mainDir: tmp() });
+    await share();
+    kc.items[keychainService()] = { mcpOAuth: { 'a|1': server('main', 20) } };
+    await share();
+    expect(kc.items[keychainService(dir)]).toEqual(made);
   });
 
   it('writes nothing when there is nothing new, or the added one isn’t signed in yet', async () => {

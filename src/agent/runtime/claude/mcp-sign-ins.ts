@@ -66,11 +66,13 @@ export function withMainMcp(sub: StoreDoc, main: StoreDoc, now: number, firstTim
   const lent = Object.entries(mainTokens).flatMap(([key, m]) => {
     const s = subTokens[key];
     if (!hasToken(m, 'accessToken') && !hasToken(m, 'refreshToken')) return [];
-    const newer = !hasToken(s, 'accessToken') || expiry(m) > expiry(s);
-    const copy = hasToken(s, 'refreshToken') && (s.refreshToken === m.refreshToken || (firstTime && newer));
-    if (hasToken(s, 'refreshToken') && !copy) return [];
-    if (newer && hasToken(m, 'accessToken') && expiry(m) > now) return [[key, withoutRefresh(m)] as const];
-    return copy ? [[key, withoutRefresh(s)] as const] : [];
+    const own = hasToken(s, 'refreshToken');
+    // Lent before and ending together (or neither says when): Main's is the one it uses now.
+    const newer = !hasToken(s, 'accessToken') || expiry(m) > expiry(s) || (expiry(m) === expiry(s) && m.accessToken !== s.accessToken && !own);
+    const copy = own && (s.refreshToken === m.refreshToken || (firstTime && newer));
+    if (own && !copy) return [];
+    if (newer && hasToken(m, 'accessToken') && expiry(m) > now) return [[key, accessOnly(m)] as const];
+    return copy ? [[key, accessOnly(s)] as const] : [];
   });
   const mainClients = isRecord(main[CLIENTS]) ? main[CLIENTS] : {};
   const subClients = isRecord(sub[CLIENTS]) ? sub[CLIENTS] : {};
@@ -83,7 +85,12 @@ export function withMainMcp(sub: StoreDoc, main: StoreDoc, now: number, firstTim
   };
 }
 
-function withoutRefresh({ refreshToken: _, ...access }: Entry): Entry {
+/**
+ * A sign-in without what only its own store may use: the refresh token, and the client registered
+ * for it. Some servers end a client's older sign-in when it signs in again, so one made on the
+ * added subscription with Main's client would end Main's: it registers its own.
+ */
+function accessOnly({ refreshToken: _r, clientId: _i, clientSecret: _s, redirectUri: _u, ...access }: Entry): Entry {
   return access;
 }
 
@@ -209,14 +216,14 @@ export async function shareMcpSignIns(dir: string, opts: ShareOptions = {}): Pro
   const to = addedStore(dir, opts);
   if (!from || !to?.write) return 'skipped';
   const main = await from.read();
-  if (!main) return 'skipped';
+  if (main === undefined) return 'skipped';
   return withStoreLock(dir, opts.sleep ?? sleep, async () => {
     const sub = await to.read();
     // Not signed in there yet: its store is made by its own sign-in, never here.
     if (!sub) return 'skipped';
     const mark = path.join(dir, LENT);
     const firstTime = !existsSync(mark);
-    const merged = withMainMcp(sub, main, (opts.now ?? Date.now)(), firstTime);
+    const merged = withMainMcp(sub, main ?? {}, (opts.now ?? Date.now)(), firstTime);
     if (merged !== sub && !(await to.write!(merged))) return 'skipped';
     if (firstTime) await fs.writeFile(mark, '');
     return merged === sub ? 'same' : 'copied';
