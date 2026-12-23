@@ -2531,6 +2531,12 @@ export class WorkspaceManager {
     this.patchRecord(id, { subscription });
   }
 
+  /** Its files are (partly) someone's below Full trust (WorkspaceRecord.othersFiles). */
+  setOthersFiles(id: string): void {
+    this.require(id);
+    this.patchRecord(id, { othersFiles: true });
+  }
+
   /** An external agent started this chat. */
   setStartedBy(id: string, agent: { readonly id: string; readonly name: string }): void {
     this.require(id);

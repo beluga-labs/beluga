@@ -2129,6 +2129,8 @@ export class Workbench {
    * that out first (once: it's remembered for the next ones).
    */
   onWorktreeCreated(ws: Workspace): void {
+    // Kept on the fork itself: what it was forked from can be deleted.
+    if (ws.forkedFrom && this.othersWrite(ws)) this.manager.setOthersFiles(ws.id);
     // Still there (not deleted while Claude looked): the list, or its folder if the list is mid-refresh.
     const setup = (): void => {
       if (!this.deps.store.getState().prefs.autoSetup || !(this.manager.find(ws.id) || existsSync(ws.path))) return;
@@ -2364,12 +2366,11 @@ export class Workbench {
         if (!value) return 'Give the whole setup command.';
         if (!this.manager.list.some((p) => p.id === project.id)) return 'That project is gone.';
         if (value === this.manager.scripts(project.id).setup?.command) return `The setup is already \`${value}\`.`;
-        const acting = actingVia();
-        const agent = askedOf ?? (acting && externalRequester(acting.id));
-        const saidYes = agent !== undefined && this.deps.externalLevel?.(agent) !== 'full';
-        this.remember(project.id, { setup: value, skipSetup: undefined, setupTrouble: undefined, setupAsks: (!saidYes && this.othersWrite(ws)) || undefined }, ['setup']);
+        const saidYes = askedOf !== undefined && this.deps.externalLevel?.(askedOf) !== 'full';
+        const asks = !saidYes && this.othersWrite(ws);
+        this.remember(project.id, { setup: value, skipSetup: undefined, setupTrouble: undefined, setupAsks: asks || undefined }, ['setup']);
         this.deps.toast(`Setup for ${project.name} is now \`${value}\`: ${why}`, 'success');
-        return `Saved: new worktrees of ${project.name} run \`${value}\` (with "My agent asks before commands" on, the owner is asked before it first runs by itself).`;
+        return `Saved: new worktrees of ${project.name} run \`${value}\` (${asks ? '' : 'with "My agent asks before commands" on, '}the owner is asked before it first runs by itself).`;
       },
       // B22-111: a task whose work isn't checked in by its agent (pending changes, or Straight to its branch with none of its own).
       ...(ws.plasticTask && (ws.plasticTask.pendingMode || !ws.branch)

@@ -1056,7 +1056,8 @@ export class FriendShares implements FriendSharing {
       let ws = project.workspaces.find((w) => w.kind === 'worktree' && !w.archived && w.plasticTask?.from === from);
       if (!ws) {
         // Their changeset is their code: your .env files only come in if you fully trust them (as a handoff's).
-        ws = await ctl.manager.plasticTaskFrom(project.id, shared.name, { branch: from }, {}, trustOf(this.state, owner) === 'full');
+        const full = trustOf(this.state, owner) === 'full';
+        ws = await ctl.manager.plasticTaskFrom(project.id, shared.name, { branch: from }, full ? {} : { othersFiles: true }, full);
         await ctl.refresh();
       }
       ctl.open(ws.id);

@@ -235,8 +235,7 @@ describe('setup and run scripts', () => {
     // Set by your agent among files of someone below Full trust (a fork of theirs too): it asks, though you're asked nothing else.
     kay.session.setPrefs({ selfApproval: 'never' });
     const theirs = await kay.workspaces.createWorktree(id, 'theirs');
-    const records = (kay.workspaces as unknown as { patchRecord(id: string, p: object): void });
-    records.patchRecord(theirs.id, { othersFiles: true });
+    kay.workspaces.setOthersFiles(theirs.id);
     const forked = await kay.workspaces.fork(theirs.id, 'forked');
     kay.bench.setupForRun(forked.id)!.set('touch .theirs', 'more');
     const five = await kay.session.workspaces!.newWorktree(id, 'five');
