@@ -116,7 +116,6 @@ function AccessControl({ side }: { readonly side: AccessSide & { readonly factor
   const control = accessControl(side);
   const icon = ACCESS_ICON[control.access];
   const set = (access: Access): void => void call('factory.access.set', [side.factory.id, side.item.item, access], access === 'private' ? (control.asAdmin ? `Private now: only ${control.asAdmin} and the admins see it.` : 'Private now: only you and the factory’s admins see it.') : undefined);
-  const shown = { pending };
   if (!control.mayChange) {
     return (
       <Tip label={control.tip}>
@@ -127,17 +126,13 @@ function AccessControl({ side }: { readonly side: AccessSide & { readonly factor
     );
   }
   return (
-    // The tooltip goes around the menu, not inside it: the menu's trigger must be the button itself to open.
-    <Tip label={shown.pending ? `Making it ${control.label} on the factory…` : control.tip}>
-      <span style={{ display: 'inline-flex' }}>
-        <ActionsDropdown items={accessMenu(control, set)}>
-          <Button size="small" icon={icon} data-access={control.access} data-pending={shown.pending || undefined} aria-busy={shown.pending} aria-label={`Who can see and edit it: ${control.label}${shown.pending ? ', saving' : ''}`}>
-            {control.label}
-            <Icon name="chevronDown" size={10} />
-          </Button>
-        </ActionsDropdown>
-      </span>
-    </Tip>
+    // A plain title, not a Tip: a Tip stays over the menu's first row.
+    <ActionsDropdown items={accessMenu(control, set)}>
+      <Button size="small" icon={icon} title={pending ? `Making it ${control.label} on the factory…` : control.tip} data-access={control.access} data-pending={pending || undefined} aria-busy={pending} aria-label={`Who can see and edit it: ${control.label}${pending ? ', saving' : ''}`}>
+        {control.label}
+        <Icon name="chevronDown" size={10} />
+      </Button>
+    </ActionsDropdown>
   );
 }
 

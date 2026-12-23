@@ -176,13 +176,14 @@
 /* The computer or factory a page is on: a step before the title, as a project's name is (layout/Toolbar.module.css .crumb). */
 .place {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 4px;
   color: var(--text-3);
   font-weight: 500;
   white-space: nowrap;
 }
 .place .mark {
+  align-self: center;
   margin-top: 0;
 }
 .place::after {

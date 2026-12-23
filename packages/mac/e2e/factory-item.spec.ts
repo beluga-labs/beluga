@@ -120,7 +120,10 @@ test('Knock, an open chat, Private and the model selector’s accounts', async (
   // Its model isn't on This Mac: the message waits for an agent you pick, never sent to your own Claude by itself.
   await expect(agent).toContainText('Pick an agent');
   await page.keyboard.press('Enter');
-  await expect(page.locator('main button[data-runs-on-phase="failed"]')).toBeVisible();
+  // A dialog asks which one (#983); Cancel leaves the message in the box.
+  const ask = page.getByRole('alertdialog', { name: /qwen3-coder:30b isn’t on This/ });
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Cancel' }).click();
   await expect(composer(page)).toHaveValue('and rollbacks?');
   // The agents are This Mac's now, and one can be picked.
   await agent.click();

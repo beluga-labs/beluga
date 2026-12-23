@@ -20,6 +20,7 @@ import { projectHere } from './move-targets.js';
 import { clientOf } from './start-there.js';
 import { useMachines } from './use-machines.js';
 import c from './machines.module.css';
+import { useFactoryItem } from '../factory/item/use-factory-item.js';
 
 /**
  * A worktree that runs on another computer of yours (BLG-1466), on its page here: a line above the
@@ -43,6 +44,7 @@ function useRemoteWorktree(): { readonly id: string; readonly name: string } | u
 }
 
 export function RunsThereStrip() {
+  const item = useFactoryItem();
   const { home } = useBeluga();
   const machineId = useMachine();
   const ws = useRemoteWorktree();
@@ -65,7 +67,9 @@ export function RunsThereStrip() {
   const online = machine.status === 'online';
   const ask = (): void => putMove(key, { machine: machine.id, machineName: machine.name, wsId: ws.id, wsName: ws.name, phase: 'waiting' });
   const cancel = (): void => putMove(key, undefined);
-  const { title, sub, action } = stripWords(machine, move, here, online, { ask, cancel });
+  const words = stripWords(machine, move, here, online, { ask, cancel });
+  // Someone else's on a factory isn't moved away from here: its ••• has Copy (continue-on.ts).
+  const { title, sub, action } = item && !item.mine && !move ? { ...words, action: undefined } : words;
 
   return (
     <div className={c.runsThere} role="status" aria-label={`Runs on ${machine.name}`}>

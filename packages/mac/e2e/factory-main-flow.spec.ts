@@ -61,7 +61,8 @@ test('join from the invite, run a chat there on its local model, see it queued, 
   await openQueue(page);
   const mine = page.locator('[data-factory-queue] [data-queue-item]', { hasText: 'Check the disk on the factory' });
   await expect(mine).toBeVisible({ timeout: 30_000 });
-  await expect(mine).toContainText('You · qwen3-coder:30b on build-box · running');
+  // "started just now", then "running for 1m".
+  await expect(mine).toContainText(/You · qwen3-coder:30b on build-box · (started|running)/);
   await page.screenshot({ path: shot('03-queue') });
 
   // Theo's Claimed add-auth: watch-only; Knock asks him.
