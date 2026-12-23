@@ -2654,6 +2654,11 @@ export class WorkspaceManager {
     this.patchRecord(id, { kept: why ? { why, at: Date.now() } : undefined });
   }
 
+  /** Somebody took a run's copy over: a worktree like any other from now on. */
+  notRunCopy(id: string): void {
+    if (this.find(id)) this.patchRecord(id, { runCopy: undefined });
+  }
+
   /** Keep: Beluga never puts it away by itself. Off takes back a Keep asked any way. */
   setStay(id: string, on: boolean): void {
     const ws = this.require(id);

@@ -878,8 +878,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.copies.ready': 'drive',
   'machines.copies.run': 'drive',
   'machines.copies.remove': 'drive',
-  'machines.runs.remove': 'refuse',
-  'machines.runs.leave': 'refuse',
+  'machines.runs.remove': 'drive',
+  'machines.runs.leave': 'drive',
   'machines.runThere': 'drive',
   // A job your agent on another device of yours hands to a chat here, and its answer (BLG-1420).
   'machines.ask': 'drive',

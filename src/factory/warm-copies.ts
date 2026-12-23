@@ -16,7 +16,8 @@ import { KEPT_ASKED } from './residue.js';
  * The place's side of run_on_place: one warm copy for each worktree that runs commands here. The
  * copy stays after a run, so the next one sends and rebuilds only what changed. It goes when nobody
  * used it for WARM_MS, when its worktree goes on the computer it came from, or when its owner says
- * so. One that `keep` was asked for stays until its owner deletes it.
+ * so. One that `keep` was asked for stays as that run left it until its owner deletes it: a rerun gets
+ * another copy. One that somebody took over here (Keep, Archive, an agent in it) is theirs from then on.
  *
  * A copy belongs to who asked for it (`owner`): nobody else's ask ever finds it.
  */
@@ -26,6 +27,7 @@ export const WARM_MS = 60 * 60_000;
 /** How often what is due, or could not be deleted before, is looked at. */
 export const SWEEP_MS = 5 * 60_000;
 /** What the copy was made from is not here any more: ask again from the start. */
+export const COPY_STOPPED = 'Stopped: its chat was archived or deleted';
 export const COPY_AGAIN = 'That copy changed meanwhile: send it again';
 
 /** What travels: only what was missing. */
@@ -74,11 +76,15 @@ export interface WarmCopiesDeps {
   readonly exec: (cwd: string, command: string, timeoutSec: number | undefined, signal: AbortSignal) => Promise<ShellReply>;
   /** What a command left running in the folder is stopped. */
   readonly stopLeft: (dir: string) => Promise<unknown>;
-  /** Deleted for good (its branch and folder). Throws when it could not. */
-  readonly remove: (id: string) => Promise<void>;
+  /** Deleted for good: its folder and `branch`, whatever a command there checked out. Throws when it could not. */
+  readonly remove: (id: string, branch: string) => Promise<void>;
+  /** Somebody here took it over (Keep, Archive, an agent works in it): no copy any more. */
+  readonly taken: (id: string) => boolean;
+  /** It is a worktree like any other from now on. */
+  readonly letGo: (id: string) => void;
   readonly markKept: (id: string, why: string) => void;
   /** Worktrees here that were made as copies: one the book does not know was cut off as it was made. */
-  readonly marked: () => readonly string[];
+  readonly marked: () => ReadonlyArray<{ readonly id: string; readonly branch: string }>;
   readonly now?: () => number;
   readonly log?: (line: string) => void;
 }
@@ -86,7 +92,7 @@ export interface WarmCopiesDeps {
 const hashOf = (f: ScratchFile): string => createHash('sha1').update(Buffer.from(f.data, 'base64')).digest('hex');
 export const scratchNotes = (files: readonly ScratchFile[]): ScratchNote[] => files.map((f) => ({ path: f.path, hash: hashOf(f) }));
 const keyOf = (owner: string, source: string): string => createHash('sha256').update(JSON.stringify([owner, source])).digest('hex').slice(0, 24);
-/** A kept copy no run could bring up to date: it stays, and no run finds it. */
+/** A kept copy's key: its owner finds it, and no run does. */
 const oldKey = (key: string): string => `${key}:old`;
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'work';
@@ -101,6 +107,8 @@ export class WarmCopies {
   /** Being made or run in this process: a sweep leaves them. */
   private readonly active = new Set<string>();
   private readonly making = new Set<string>();
+  /** Counts up when a worktree's chat goes there: runs that came before it never start. */
+  private readonly ended = new Map<string, number>();
   /** Asked to go while it ran. */
   private readonly leaving = new Set<string>();
 
@@ -129,18 +137,31 @@ export class WarmCopies {
     const parsed = CopyPackage.safeParse(this.deps.take(ask.token));
     if (!parsed.success) throw new Error('What came over isn’t a copy this Beluga can read (update Beluga on both computers)');
     const pkg = parsed.data;
+    const key = keyOf(owner, ask.source);
+    const era = this.ended.get(key) ?? 0;
     const projectId = await this.deps.ready(ask.project);
     const root = this.rootOf(projectId);
-    const key = keyOf(owner, ask.source);
     // Held before it waits its turn: a run before it may let go of the snapshot this one builds on.
     if (pkg.git) await holdSnapshot(root, key, ask.snap, pkg.git).catch((err: unknown) => Promise.reject(/prerequisite|bad object|unresolved|missing/i.test(errorText(err)) ? new Error(COPY_AGAIN) : err));
     else if (!(await holds(root, key, ask.snap))) throw new Error(COPY_AGAIN);
-    return this.inLine(key, () => this.runNow(key, projectId, root, ask, pkg));
+    return this.inLine(key, async () => {
+      try {
+        if ((this.ended.get(key) ?? 0) !== era) throw new Error(COPY_STOPPED);
+        return await this.runNow(key, projectId, root, ask, pkg);
+      } finally {
+        // No copy builds on what it held (it failed, or its copy is kept).
+        if (!this.waiting(key) && !this.records.some((r) => r.key === key)) await dropHeld(root, key).catch(() => undefined);
+      }
+    });
   }
 
-  /** Delete this worktree's copies here, one that runs now too (its command stops). `id`: only that one. → how many went. */
+  /**
+   * Delete this worktree's copies here, one that runs now too (its command stops, and those that wait
+   * never start). `id`: only that one. → how many went.
+   */
   async remove(owner: string, source: string, opts: { readonly id?: string; readonly kept?: boolean } = {}): Promise<number> {
     const key = keyOf(owner, source);
+    if (opts.id === undefined) this.ended.set(key, (this.ended.get(key) ?? 0) + 1);
     const mine = this.records.filter((r) => (r.key === key || r.key === oldKey(key)) && (opts.id === undefined || r.id === opts.id) && (opts.kept === true || r.state !== 'kept'));
     let went = 0;
     for (const r of mine) {
@@ -158,16 +179,22 @@ export class WarmCopies {
   /** What is due goes; what could not go before is tried again; what a crash left goes too. */
   async sweep(): Promise<number> {
     const now = this.now();
-    const known = new Set(this.records.map((r) => r.id));
     const due = this.records.filter((r) => !this.active.has(r.id) && r.state !== 'kept' && (r.state !== 'warm' || now - r.usedAt >= WARM_MS));
-    for (const r of due) await this.drop(r);
+    let went = 0;
+    for (const { id } of due) {
+      // As it is now: a run may have taken it while the one before it was deleted.
+      const r = this.records.find((x) => x.id === id);
+      if (!r || this.active.has(id) || (r.state === 'warm' && now - r.usedAt < WARM_MS)) continue;
+      if (this.deps.taken(id)) await this.release(r);
+      else await this.drop(r);
+      went++;
+    }
     // A kept one its owner put away here by hand is theirs: only forgotten, never deleted.
     const gone = this.records.filter((r) => r.state === 'kept' && !this.active.has(r.id) && !this.deps.pathOf(r.id));
     if (gone.length) this.save(this.records.filter((r) => !gone.includes(r)));
-    for (const r of gone) if (!r.key.endsWith(':old')) await dropHeld(r.root, r.key).catch(() => undefined);
     // While one is made here it has its mark and is not in the book yet.
-    if (!this.making.size) for (const id of this.deps.marked()) if (!known.has(id) && !this.records.some((r) => r.id === id)) await this.deps.remove(id).catch((err: unknown) => this.deps.log?.(`run copies: couldn't delete ${id}: ${errorText(err)}`));
-    return due.length;
+    if (!this.making.size) for (const { id, branch } of this.deps.marked()) if (!this.records.some((r) => r.id === id) && !this.deps.taken(id)) await this.deps.remove(id, branch).catch((err: unknown) => this.deps.log?.(`run copies: couldn't delete ${id}: ${errorText(err)}`));
+    return went;
   }
 
   /** Sweep now and then on. → stop. */
@@ -188,11 +215,11 @@ export class WarmCopies {
     if (this.leaving.has(rec.id)) stop.abort();
     try {
       if (!dir) throw new Error('Its copy went away before the command ran');
-      this.put({ ...rec, snap: ask.snap, state: rec.state === 'kept' ? 'kept' : 'running', usedAt: this.now() });
+      this.put({ ...rec, snap: ask.snap, state: 'running', usedAt: this.now() });
       this.scratchAs(dir, ask.scratch, pkg.scratch);
       const reply = await this.deps.exec(dir, ask.command, ask.timeoutSec, stop.signal);
       const got = ask.artifacts?.length ? await collectArtifacts(dir, ask.artifacts) : undefined;
-      return { ...reply, ...(got ? { artifacts: got.files, ...(got.skipped.length ? { skipped: got.skipped } : {}) } : {}), ...(this.leaving.has(rec.id) ? {} : { copy: this.leftAs(rec, ask.keep === true) }) };
+      return { ...reply, ...(got ? { artifacts: got.files, ...(got.skipped.length ? { skipped: got.skipped } : {}) } : {}), ...(this.leaving.has(rec.id) ? {} : { copy: this.leftAs(rec.id, ask.keep === true) }) };
     } finally {
       if (dir) await this.deps.stopLeft(dir).catch(() => undefined);
       await this.settle(rec, ask);
@@ -206,19 +233,20 @@ export class WarmCopies {
     const now = this.records.find((r) => r.id === rec.id);
     if (!now) return;
     if (this.leaving.delete(rec.id)) return this.drop(now);
-    const kept = rec.state === 'kept' || ask.keep === true;
-    this.put({ ...now, state: kept ? 'kept' : 'warm', usedAt: this.now() });
-    if (kept && rec.state !== 'kept') this.deps.markKept(rec.id, KEPT_ASKED);
+    const kept = ask.keep === true;
+    this.put({ ...now, ...(kept ? { key: oldKey(now.key) } : {}), state: kept ? 'kept' : 'warm', usedAt: this.now() });
+    if (kept) this.deps.markKept(rec.id, KEPT_ASKED);
   }
 
-  private leftAs(rec: CopyRecord, keep: boolean): CopyLeft {
-    return keep || rec.state === 'kept' ? { id: rec.id, state: 'kept' } : { id: rec.id, state: 'warm', until: this.now() + WARM_MS };
+  private leftAs(id: string, keep: boolean): CopyLeft {
+    return keep ? { id, state: 'kept' } : { id, state: 'warm', until: this.now() + WARM_MS };
   }
 
   /** This key's copy brought to the snapshot; a new one when there is none, or it can't be. */
   private async copyAt(key: string, projectId: string, root: string, ask: CopyRunAsk): Promise<CopyRecord> {
     const at = this.live(key);
-    if (at) {
+    if (at && this.deps.taken(at.rec.id)) await this.release(at.rec);
+    else if (at) {
       this.active.add(at.rec.id);
       try {
         await bringTo(at.dir, at.rec.branch, ask.snap);
@@ -227,9 +255,7 @@ export class WarmCopies {
       } catch (err) {
         this.deps.log?.(`run copies: ${at.rec.id} couldn't be brought up to date, making a new one: ${errorText(err)}`);
         this.active.delete(at.rec.id);
-        // One its owner keeps is never deleted for this: it stays, under a key no run finds.
-        if (at.rec.state === 'kept') this.put({ ...at.rec, key: oldKey(key) });
-        else await this.drop(at.rec, { held: false });
+        await this.drop(at.rec, { held: false });
       }
     }
     return this.makeCopy(key, projectId, root, ask);
@@ -254,6 +280,7 @@ export class WarmCopies {
         this.active.delete(rec.id);
         await this.drop(rec);
       } else await tryGit(root, ['branch', '-D', branch]);
+      if (/git-lfs|smudge filter lfs/i.test(errorText(err))) throw new Error('This work has Git LFS files that only the computer it comes from has, and Beluga can’t send those. Push them to origin, then run it again');
       throw err;
     } finally {
       this.making.delete(branch);
@@ -275,13 +302,19 @@ export class WarmCopies {
   private async drop(rec: CopyRecord, opts: { readonly held?: boolean } = {}): Promise<void> {
     this.put({ ...rec, state: 'going' });
     try {
-      await this.deps.remove(rec.id);
+      await this.deps.remove(rec.id, rec.branch);
     } catch (err) {
       this.deps.log?.(`run copies: couldn't delete ${rec.id}, trying again later: ${errorText(err)}`);
       return;
     }
     if (opts.held !== false && !rec.key.endsWith(':old')) await dropHeld(rec.root, rec.key).catch(() => undefined);
     this.save(this.records.filter((r) => r.id !== rec.id));
+  }
+
+  /** Somebody here took it over: Beluga forgets it was a copy, and deletes nothing. */
+  private async release(rec: CopyRecord): Promise<void> {
+    this.save(this.records.filter((r) => r.id !== rec.id));
+    this.deps.letGo(rec.id);
   }
 
   private live(key: string): { readonly rec: CopyRecord; readonly dir: string } | undefined {

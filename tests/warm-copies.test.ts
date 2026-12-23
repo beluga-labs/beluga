@@ -51,7 +51,7 @@ function setup() {
   const trees = tmp('trees');
   const live = new Map<string, string>();
   const clock = { now: 1_000_000 };
-  const place = { exec: (async () => OK) as Exec, removeFails: false, made: 0, kept: [] as string[] };
+  const place: { exec: Exec; removeFails: boolean; made: number; kept: string[]; taken: Set<string>; removing?: (id: string) => Promise<void> } = { exec: (async () => OK) as Exec, removeFails: false, made: 0, kept: [] as string[], taken: new Set<string>() };
   const transfers = new MoveTransfers();
   const file = path.join(tmp('book'), 'run-copies.json');
   const open = (): WarmCopies =>
@@ -69,13 +69,17 @@ function setup() {
       take: (token) => transfers.take(token),
       exec: (cwd, _c, _t, signal) => place.exec(cwd, signal),
       stopLeft: async () => undefined,
-      remove: async (id) => {
+      taken: (id) => place.taken.has(id),
+      letGo: () => undefined,
+      remove: async (id, branch) => {
         if (place.removeFails) throw new Error('busy');
+        await place.removing?.(id);
+        expect(branch).toMatch(/^beluga-run\//);
         git(there, 'worktree', 'remove', '--force', live.get(id)!);
         live.delete(id);
       },
       markKept: (id) => void place.kept.push(id),
-      marked: () => [...live.keys()],
+      marked: () => [...live.keys()].map((id) => ({ id, branch: 'beluga-run/x' })),
       now: () => clock.now,
     });
   const at = { copies: open() };
@@ -239,10 +243,13 @@ describe('whose copy it is, and when it goes', () => {
     expect(s.live.size).toBe(0);
   });
 
-  it('kept: stays past its time and past its chat, until its owner deletes it', async () => {
+  it('kept: a rerun leaves it as it was, and it stays past its time and its chat, until its owner deletes it', async () => {
     const s = setup();
+    s.place.exec = async (cwd) => (writeFileSync(path.join(cwd, 'look.txt'), 'at me'), OK);
     await s.run({ keep: true });
-    expect(await s.run()).toMatchObject({ copy: { id: 'wt-1', state: 'kept' } });
+    s.place.exec = async () => OK;
+    expect(await s.run()).toMatchObject({ copy: { id: 'wt-2', state: 'warm' } });
+    expect(readFileSync(path.join(s.copy(), 'look.txt'), 'utf8')).toBe('at me');
     s.clock.now += WARM_MS * 10;
     await s.at.copies.sweep();
     expect(await s.at.copies.remove('member:kay', 'w1')).toBe(0);
@@ -251,13 +258,49 @@ describe('whose copy it is, and when it goes', () => {
     expect(s.live.size).toBe(0);
   });
 
-  it('deleted while it runs: the command stops and the copy goes', async () => {
+  it('one somebody took over here is never deleted nor run in again', async () => {
+    const s = setup();
+    await s.run();
+    s.place.taken.add('wt-1');
+    expect(await s.run()).toMatchObject({ copy: { id: 'wt-2' } });
+    s.place.taken.add('wt-2');
+    s.clock.now += WARM_MS;
+    await s.at.copies.sweep();
+    await s.at.copies.sweep();
+    expect(s.live.size).toBe(2);
+  });
+
+  it('a sweep never deletes one a run took while it deleted another', async () => {
+    const s = setup();
+    await s.run({}, 'member:theo');
+    await s.run();
+    s.clock.now += WARM_MS;
+    let done!: () => void;
+    s.place.exec = () => new Promise((r) => (done = () => r(OK)));
+    let rerun: Promise<unknown> | undefined;
+    s.place.removing = async () => {
+      if (rerun) return;
+      rerun = s.run();
+      await waitFor(() => s.at.copies.busy === 1);
+    };
+    await s.at.copies.sweep();
+    expect([...s.live.keys()]).toEqual(['wt-2']);
+    done();
+    await rerun;
+  });
+
+  it('deleted while it runs: the command stops, one that waits never starts, and the copy goes', async () => {
     const s = setup();
     s.place.exec = (_cwd, signal) => new Promise((r) => signal.addEventListener('abort', () => r({ ok: true, exitCode: 143, output: '' })));
     const run = s.run();
     await waitFor(() => s.at.copies.busy === 1);
+    s.write('a.txt', 'next');
+    const waits = expect(s.run()).rejects.toThrow('Stopped');
+    await waitFor(() => git(s.there, 'for-each-ref', 'refs/beluga/run').split('\n').length === 2);
     expect(await s.at.copies.remove('member:kay', 'w1')).toBe(1);
     expect((await run)?.copy).toBeUndefined();
+    await waits;
+    expect(git(s.there, 'for-each-ref', 'refs/beluga')).toBe('');
     expect(s.live.size).toBe(0);
   });
 });
@@ -274,9 +317,10 @@ describe('its chat put away here', () => {
     await runs.gone('w1');
     await runs.gone('chat2');
     expect(calls).toEqual([['box', 'machines.copies.remove', [{ source: 'w1' }]]]);
-    expect(waitingNeeds(store.getState()).map((n) => n.actions.map((a) => [a.method, a.args]))).toEqual([[['machines.runs.remove', ['box:w2']], ['machines.runs.leave', ['box:w2']]]]);
+    expect(waitingNeeds(store.getState()).map((n) => n.actions.map((a) => [a.method, a.args]))).toEqual([[['machines.runs.remove', ['box:w2:c2']], ['machines.runs.leave', ['box:w2:c2']]]]);
     // It could not be deleted now: it is still asked about.
-    await expect(runs.remove('box:w2')).rejects.toThrow('offline');
+    await expect(runs.remove('box:w2:c2')).rejects.toThrow('offline');
+    expect(calls.at(-1)).toEqual(['box', 'machines.copies.remove', [{ source: 'w2', id: 'c2', kept: true }]]);
     expect(waitingNeeds(store.getState())).toHaveLength(1);
     runs.back('chat2');
     expect(waitingNeeds(store.getState())).toHaveLength(0);

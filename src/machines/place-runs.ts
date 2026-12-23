@@ -6,7 +6,7 @@ import { isSecretPath } from '../core/shares.js';
 import { bundleSnapshot, commitsToAsk, takeSnapshot } from '../factory/copy-git.js';
 import { MEMBER_REFUSED } from '../factory/member-coverage.js';
 import type { RunThereResult } from '../factory/run-there.js';
-import { COPY_AGAIN, type CopyPackage, type CopyReady, type CopyRunAsk, scratchNotes } from '../factory/warm-copies.js';
+import { COPY_AGAIN, COPY_STOPPED, type CopyPackage, type CopyReady, type CopyRunAsk, scratchNotes } from '../factory/warm-copies.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import type { PlaceRun } from '../shared/place-runs.js';
 import { type MoveCaller, sendOver } from './move-plan.js';
@@ -21,9 +21,10 @@ import { type MoveCaller, sendOver } from './move-plan.js';
 /** Getting the project ready there (a first clone, its setup) can take this long. */
 const READY_MS = 30 * 60_000;
 const DEFAULT_RUN_SEC = 120;
+/** The run before it in the same copy: up to a command's longest time. */
+const TURN_MS = 60 * 60_000;
 const CALL_MS = 10 * 60_000;
-/** A run may wait for the one before it in the same copy. */
-export const copyCallMs = (method: string, timeoutSec = DEFAULT_RUN_SEC): number => (method === 'machines.copies.ready' ? READY_MS : method === 'machines.copies.run' ? timeoutSec * 1000 + READY_MS : CALL_MS);
+export const copyCallMs = (method: string, timeoutSec = DEFAULT_RUN_SEC): number => (method === 'machines.copies.ready' ? READY_MS : method === 'machines.copies.run' ? timeoutSec * 1000 + READY_MS + TURN_MS : CALL_MS);
 
 export interface RunOpts {
   readonly keep?: boolean;
@@ -45,6 +46,8 @@ export interface SendCopyDeps {
   readonly placeName: string;
   /** This computer, as the place names it. */
   readonly from: string;
+  /** False once its chat was put away here: then nothing starts there. */
+  readonly wanted?: () => boolean;
   readonly sendPackage: (pkg: CopyPackage) => { readonly token: string; readonly chunks: number };
 }
 
@@ -74,6 +77,7 @@ export async function runInCopy(d: SendCopyDeps, tree: SourceTree, project: { re
     const packed = d.sendPackage(pkg);
     await sendOver(d.local, d.remote, 'workspaces', packed, () => undefined, d.placeName);
     const ask: CopyRunAsk = { source: tree.id, project, name: tree.name, from: d.from, snap, token: packed.token, scratch, command, ...(o.keep ? { keep: true } : {}), ...(o.timeoutSec ? { timeoutSec: o.timeoutSec } : {}), ...(o.artifacts?.length ? { artifacts: [...o.artifacts] } : {}) };
+    if (d.wanted?.() === false) throw new Error(COPY_STOPPED);
     try {
       const r = (await d.remote.call('machines.copies.run', ask)) as RunThereResult;
       return secretsLeft ? { ...r, secretsLeft } : r;
@@ -132,7 +136,10 @@ export class PlaceRuns {
       const now = this.rows.find((r) => r.id === id);
       if (!now) return;
       const { copy: _was, ...rest } = now;
-      this.put({ ...rest, ...(now.at === at ? { state } : {}), ...(copy ? { copy } : {}) });
+      const row: PlaceRun = { ...rest, ...(now.at === at ? { state } : {}), ...(copy ? { copy } : {}) };
+      // A kept copy stays as that run left it, so it keeps its own row; the next run gets another copy and row.
+      if (copy?.state === 'kept' && now.at === at) this.save([...this.rows.filter((r) => r.id !== id), { ...row, id: `${id}:${copy.id}` }]);
+      else this.put(row);
     };
     try {
       const r = await work();
@@ -144,11 +151,16 @@ export class PlaceRuns {
     }
   }
 
+  /** Whether this worktree's run there is still one of a chat here. */
+  has(placeId: string, source: string): boolean {
+    return this.rows.some((r) => r.id === `${placeId}:${source}`);
+  }
+
   /** Delete the copy there, a kept one too: the owner asked. */
   async remove(id: string): Promise<void> {
     const row = this.rows.find((r) => r.id === id);
     if (!row) return;
-    await this.deps.callPlace(row.placeId, 'machines.copies.remove', [{ source: row.source, kept: true }]);
+    await this.deps.callPlace(row.placeId, 'machines.copies.remove', [{ source: row.source, ...(row.copy ? { id: row.copy.id } : {}), kept: true }]);
     this.drop(id);
   }
 

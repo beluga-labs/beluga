@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { currentAsker } from '../core/client-context.js';
 import { belugaHome } from '../core/home.js';
@@ -5,6 +6,7 @@ import type { Session } from '../core/session.js';
 import { worktreeMover } from '../core/worktree-move.js';
 import { type CopyReady, type CopyReadyAsk, type CopyRunAsk, type CopyRunResult, WarmCopies } from '../factory/warm-copies.js';
 import { askedByOf } from '../shared/asked-by.js';
+import { tryGit } from '../workspaces/git.js';
 import { within } from '../workspaces/bounded-run.js';
 import { closeLeftovers } from '../workspaces/leftovers.js';
 import { CLOSE_LEFTOVERS_MS } from '../workspaces/manager.js';
@@ -24,6 +26,17 @@ const all = new WeakMap<object, WarmCopies>();
 
 function workspacesOf(session: Session): Workspace[] {
   return session.store.getState().projects.flatMap((p) => p.workspaces);
+}
+
+/** A copy goes with its own branch only: one a command there checked out (main) is the project's. */
+async function removeCopy(session: Session, id: string, branch: string): Promise<void> {
+  const ctl = session.workspaces;
+  const at = ctl?.manager.find(id);
+  if (at && existsSync(at.path)) await tryGit(at.path, ['symbolic-ref', 'HEAD', `refs/heads/${branch}`]);
+  await ctl?.refresh();
+  const now = ctl?.manager.find(id);
+  if (now?.branch && now.branch !== branch) throw new Error(`it is on ${now.branch}, not on its own branch`);
+  await removeHere(session, id);
 }
 
 /** Deleted for good; one that is gone already is fine. */
@@ -48,7 +61,7 @@ export function warmCopiesOf(session: Session, opts: { readonly home?: string; r
     rootOf: (projectId) => store.getState().projects.find((p) => p.id === projectId)?.root,
     create: async (projectId, name, branch, from) => {
       const asker = currentAsker();
-      const ws = await ctl().manager.createWorktreeOn(projectId, name, branch, { runCopy: { from }, ...(asker ? { askedBy: asker } : {}) });
+      const ws = await ctl().manager.createWorktreeOn(projectId, name, branch, { runCopy: { from, branch }, ...(asker ? { askedBy: asker } : {}) });
       await ctl().refresh();
       return ws.id;
     },
@@ -59,9 +72,14 @@ export function warmCopiesOf(session: Session, opts: { readonly home?: string; r
     take: (token) => worktreeMover(store, ctl()).takePackage(token),
     exec: (cwd, command, timeoutSec, signal) => execHere({ command, cwd, ...(timeoutSec ? { timeoutSec } : {}) }, { store, maxSeconds: COPY_MAX_SECONDS, signal }),
     stopLeft: (dir) => within<unknown>(closeLeftovers(dir), CLOSE_LEFTOVERS_MS, () => undefined),
-    remove: (id) => removeHere(session, id),
+    remove: (id, branch) => removeCopy(session, id, branch),
+    taken: (id) => {
+      const ws = session.workspaces?.manager.find(id);
+      return Boolean(ws && (ws.archived || ws.stay || ws.kept || ws.sessionId));
+    },
+    letGo: (id) => session.workspaces?.manager.notRunCopy(id),
     markKept: (id, why) => ctl().manager.markKept(id, why),
-    marked: () => workspacesOf(session).filter((w) => w.runCopy).map((w) => w.id),
+    marked: () => workspacesOf(session).flatMap((w) => (w.runCopy ? [{ id: w.id, branch: w.runCopy.branch }] : [])),
     ...(opts.log ? { log: opts.log } : {}),
   });
   all.set(session, made);

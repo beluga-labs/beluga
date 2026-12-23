@@ -153,6 +153,9 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
     const passed = await run('sh check.sh');
     expect(passed).toMatchObject({ exitCode: 0, output: 'right\n', copy: { id: failed.copy!.id } });
     await poll(async () => inCopy().length === 1, 30_000);
+    // A command that leaves the copy on the project's own branch: that branch must outlive the copy.
+    const root = projectsThere().find((p) => p.id === factoryProject)!.root;
+    expect(await run('git -C "$(git rev-parse --git-common-dir)/.." branch precious && git checkout -q -f precious')).toMatchObject({ exitCode: 0, copy: { id: passed.copy!.id } });
     // Nobody's row on the factory, and the branch never reached origin.
     expect(await itemIds()).not.toContain(passed.copy!.id);
     expect(execFileSync('git', ['ls-remote', '--heads', 'origin'], { cwd: wt.path, encoding: 'utf8' })).not.toContain('try-report');
@@ -160,6 +163,7 @@ describe.skipIf(!real)('a real headless factory and a member with no computers',
     await poll(async () => runs().some((r) => r.state === 'passed' && r.copy?.id === passed.copy!.id), 30_000);
     await mia.client.call('workspaces.archive', wt.id);
     await poll(async () => inCopy().length === 0 && runs().every((r) => r.workspaceId !== wt.id), 60_000);
+    expect(existsSync(root) ? execFileSync('git', ['-c', 'safe.directory=*', 'branch', '--list', 'precious', 'beluga-run/*'], { cwd: root, encoding: 'utf8' }).trim() : 'precious').toBe('precious');
   }, 180_000);
 
   it('run_on_place: a chat with no worktree runs its file there, for longer than a usual call takes', async () => {
