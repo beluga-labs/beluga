@@ -17,12 +17,6 @@
 }
 .shell {
   position: relative;
-  overflow: hidden;
-  border-radius: 18px;
-  background: rgba(30, 30, 34, 0.95);
-  box-shadow:
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.24),
-    0 4px 14px rgba(0, 0, 0, 0.24);
   opacity: 0;
   transform: translateY(12px) scale(0.4);
   transition:
@@ -40,6 +34,26 @@
     opacity 120ms ease,
     transform var(--dur-spring) var(--ease-spring);
 }
+/* Its outline (PillShape.tsx), and what's in it. */
+.shape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 3px 7px rgba(0, 0, 0, 0.26));
+}
+.shape path {
+  fill: rgba(30, 30, 34, 0.96);
+  stroke: rgba(255, 255, 255, 0.2);
+  stroke-width: 0.6px;
+}
+.inside {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 15px;
+}
 /* It grows as fast as the words come, so its edge never cuts the newest letter. */
 .there.open:not(.done) .shell {
   transition:
@@ -54,7 +68,7 @@
   top: 0;
   left: 50%;
   width: 87px;
-  height: 32px;
+  height: 30px;
   overflow: hidden;
   transform: translateX(-50%);
   transition:
@@ -72,7 +86,7 @@
   position: absolute;
   top: 0;
   left: 50%;
-  height: 32px;
+  height: 30px;
   padding: 0;
   background: none;
   box-shadow: none;

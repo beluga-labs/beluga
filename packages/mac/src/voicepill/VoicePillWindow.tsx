@@ -7,6 +7,7 @@ import { HOLD_MS } from '../lib/dictation-model.js';
 import { cancelDictation, dictateThrough, dictateTo, dictationWave, type DictationState, finishDictation, getDictation, gettingLine, startDictation, stopDictation, useDictation } from '../lib/dictation.js';
 import { usePrefs } from '../lib/prefs.js';
 import { VoicePill } from '../voice/VoicePill.js';
+import { PillShape, TAB } from './PillShape.js';
 import { Teleprompter } from './Teleprompter.js';
 import s from './voicepill.module.css';
 
@@ -194,10 +195,12 @@ export function VoicePillWindow() {
 
 /** The words drift away when you've been quiet this long, and come back with the next one. */
 const QUIET_MS = 2_600;
-/** Its shape: a round mark, the bars alone, or the bars with one line of words right under them. */
+/** Its size: a round mark, the bars alone, or the bars in a tab on one line of words (PillShape.tsx). */
 const ROUND = 36;
-const BARS = { width: 119, height: 32 };
-const OPEN = 56;
+const BARS = { width: TAB, height: 30 };
+const OPEN = 54;
+/** Narrower than this it stays one plain shape: shoulders this small are only bumps. */
+const SHOULDERS = TAB + 56;
 /** The room beside the words, and before what it says at the end (after its mark). */
 const SIDES = 40;
 const MARK = 58;
@@ -241,6 +244,8 @@ export function PillView({ state: d, there, said, onCopy, onDrop }: PillProps) {
   return (
     <div className={cx(s.stage, there && s.there, Boolean(said) && s.done, open && s.open, asks && s.asks)} role="status">
       <div className={s.shell} style={{ width, height }}>
+        <PillShape shoulders={open && !said && width >= SHOULDERS} />
+        <div className={s.inside}>
         <div className={s.lead}>
           <VoicePill levels={dictationWave} listening={d.kind === 'listening'} className={s.bars} />
           <span className={s.mark} aria-hidden="true">
@@ -252,6 +257,7 @@ export function PillView({ state: d, there, said, onCopy, onDrop }: PillProps) {
           <Teleprompter key={`n${Boolean(said)}`} text={kept.current.news} quiet fromStart={Boolean(said)} away={!news || asks} onWidth={(w) => setWide((x) => (x.news === w ? x : { ...x, news: w }))} />
         </div>
         {d.kind === 'kept' ? <Keep words={d.words} onCopy={onCopy} onDrop={onDrop} onTall={setTall} /> : null}
+        </div>
       </div>
     </div>
   );
