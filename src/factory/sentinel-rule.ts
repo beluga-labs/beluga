@@ -69,6 +69,36 @@ export const actorOf = (s: Actor): string => (s.team ? `${TEAM}${s.id}:${memberO
 /** The asker its runs' chats and worktrees carry. */
 export const askerFor = (s: Actor & Pick<Sentinel, 'name'>): AskedBy | undefined => (s.team ? { kind: 'member', id: actorOf(s), name: s.name.slice(0, 80), sentinel: true } : s.askedBy?.kind === 'member' ? { ...s.askedBy, sentinel: true } : undefined);
 
+interface Made {
+  readonly id: string;
+  readonly askedBy?: unknown;
+  readonly chat?: string;
+  readonly thread?: { readonly parent: string };
+  readonly forkedFrom?: string;
+}
+
+/**
+ * The sentinel's asker behind a chat or worktree: its own, or that of the chat it works for, that
+ * started it or that it was forked from (what is in it came from there, whoever's it says it is).
+ */
+export function sentinelBehind(projects: ReadonlyArray<{ readonly workspaces: readonly Made[] }>, channel: string, only: (by: AskedBy) => boolean = () => true): AskedBy | undefined {
+  const all = new Map(projects.flatMap((p) => p.workspaces).map((w) => [w.id, w]));
+  const seen = new Set<string>();
+  const queue = [channel.replace(/^ws:/, '')];
+  for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+    const w = all.get(id);
+    if (!w || seen.has(id)) continue;
+    seen.add(id);
+    const by = askedByOf(w.askedBy);
+    if (by?.sentinel && only(by)) return by;
+    for (const from of [w.chat, w.thread?.parent.replace(/^ws:/, ''), w.forkedFrom]) if (from) queue.push(from);
+  }
+  return undefined;
+}
+
+/** An unlocked sentinel's chat, or one that came from it: anyone may have written what the agent reads there. */
+export const teamBehind = (projects: ReadonlyArray<{ readonly workspaces: readonly Made[] }>, channel: string): AskedBy | undefined => sentinelBehind(projects, channel, (by) => teamOf(by.id) !== undefined);
+
 /** The sentinel (and its owner then) an asker is, when it's one on the factory's accounts. */
 export function teamOf(askerId: string | undefined): { readonly sentinel: string; readonly owner: string } | undefined {
   if (!askerId?.startsWith(TEAM)) return undefined;

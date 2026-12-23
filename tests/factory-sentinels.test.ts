@@ -50,7 +50,7 @@ async function twoOnAFactory() {
     unlocked: (id) => box.factory!.policy.unlocked!(id),
     scope: (member) => (member ? { kind: 'member', id: member, name: member } : 'nobody'),
     wake: { refusal: () => undefined, deliver: async () => 'm', wait: async () => ({ state: 'answered' }) },
-    mayWake: () => 'a sentinel wakes only its owner’s own chats',
+    mayWake: (member) => (member === alice.identity.peerId ? undefined : 'a sentinel wakes only its owner’s own chats'),
   });
   serveFactorySentinels(box.session, box.store, there, box.factory!);
   const mirrorOf = (at: typeof alice) => {
@@ -138,10 +138,10 @@ describe('two members of a factory', () => {
     const hers = await runOnce(() => mine.call('sentinel.run', [made.id]));
     expect(madeAs.at(-1)).toMatchObject({ id: aliceId });
 
-    // Only she unlocks it, and not while it reaches what stays hers.
+    // Only she unlocks it, and not while it writes in a chat of hers.
     await expect(screenB.call('factory.access.set', fid, { kind: 'sentinel', id: made.id }, 'open')).rejects.toThrow(/isn’t on this factory/);
-    await mine.call('sentinel.update', [made.id, { steps: [...draft.steps!, { kind: 'trigger', name: 'Then', sentinelId: secret.id }] } as never]);
-    await expect(mine.setLock(made.id, true)).rejects.toThrow(/“Her own” work together/);
+    await mine.call('sentinel.update', [made.id, { steps: [...draft.steps!, { kind: 'chat', name: 'Tell me', to: `${box.identity.peerId}/ws:hers`, text: 'hi' }] } as never]);
+    await expect(mine.setLock(made.id, true)).rejects.toThrow(/“Tell me” in “Nightly check” writes in a chat of yours/);
     expect(there.need(made.id).team).toBeUndefined();
     await mine.call('sentinel.update', [made.id, { steps: draft.steps! } as never]);
     await mine.setLock(made.id, true);
@@ -174,7 +174,7 @@ describe('two members of a factory', () => {
     // Not his: to delete it, to lock it, to put it back on her accounts, or to reach her locked one through it.
     await expect(theirs.call('sentinel.remove', [made.id])).rejects.toThrow(/another member’s/);
     await expect(screenB.call('factory.access.set', fid, { kind: 'sentinel', id: made.id }, 'private')).rejects.toThrow(/Only its owner locks/);
-    await expect(theirs.call('sentinel.update', [made.id, { accounts: 'owner' }])).rejects.toThrow(/Lock it first/);
+    await expect(theirs.call('sentinel.update', [made.id, { accounts: 'owner' }])).rejects.toThrow(/Lock “Our check” first/);
     await expect(theirs.call('sentinel.update', [made.id, { steps: [{ kind: 'trigger', sentinelId: secret.id }] }])).rejects.toThrow(new RegExp(`no sentinel ${secret.id}`));
     const inIt = there.forRun('ws:x', box.identity.peerId, bob.identity.peerId)!.tools;
     expect(inIt.list()).toContain('Our check');
@@ -183,7 +183,8 @@ describe('two members of a factory', () => {
     // A copy he makes is his, on his own accounts.
     const copy = (await screenB.call('sentinel.duplicate', made.id)) as Sentinel;
     expect(there.need(copy.id)).toMatchObject({ askedBy: { id: bob.identity.peerId }, paused: true });
-    expect(there.need(copy.id).team).toBeUndefined();
+    // On the factory's accounts until he has looked at what others wrote.
+    expect(there.need(copy.id).team).toBe(true);
 
     // Locked: he only follows it again, and what he had of its insides goes from his copy.
     await mine.setLock(made.id, false);

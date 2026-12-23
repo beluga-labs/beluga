@@ -31,8 +31,7 @@ import { Sentinels, type SentinelsDeps } from './sentinels.js';
 import { existsSync } from 'node:fs';
 import { runAsAsker } from '../client-context.js';
 import { factoriesOf, factoryExtensionOf, memberPolicyOf } from '../../factory/host.js';
-import { accountOf, askerFor, memberOf, teamOf } from '../../factory/sentinel-rule.js';
-import { askedByOf } from '../../shared/asked-by.js';
+import { accountOf, askerFor, memberOf, teamBehind } from '../../factory/sentinel-rule.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
 import { stepAgent } from './model.js';
 import { ownWorkOf } from '../../machines/own-work.js';
@@ -116,8 +115,6 @@ function modelHere(store: Store): NonNullable<SentinelsDeps['ready']> {
   };
 }
 
-const askerOfChat = (store: Store, channel: string) => askedByOf(store.getState().projects.flatMap((p) => p.workspaces).find((w) => channel === `ws:${w.id}`)?.askedBy);
-
 /**
  * On a factory (docs/factory.md, Sentinels): a sentinel is the member's who made it. Its chats and
  * worktrees are theirs and Private, its steps run on what they picked with their sign-in, git name
@@ -136,8 +133,8 @@ function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'as' | '
       return look(accountOf(s), s.id, choice, memberOf(s));
     },
     scope: (member, channel) => {
-      const made = askerOfChat(store, channel);
-      if (made && teamOf(made.id)) return made;
+      const made = teamBehind(store.getState().projects, channel);
+      if (made) return made;
       return member ? { kind: 'member', id: member, name: factoriesOf(session)[0]?.members.find((m) => m.peerId === member)?.name ?? member } : 'nobody';
     },
     // Only its owner's own work, or work they were let in to: every chat here looks like this Beluga's own.

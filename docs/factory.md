@@ -817,8 +817,10 @@ change it at the same time: the second one is told, and nothing is lost without 
   Claude; if the factory has none, that step's next fallback takes over. Anyone there may write what
   it does, so it never runs as you.
 - **What it ran before stays yours.** The team reads the runs made since you unlocked it.
-- **It works only with what is unlocked too.** Two sentinels that run each other are both locked or
-  both unlocked. One that writes in a chat of yours stays locked. Beluga says which link to take out.
+- **Sentinels that work together go together.** If one starts another, unlocking or locking one does
+  the same to the other: Beluga names it first. One that writes in a chat of yours stays locked.
+- **A copy** of it is its maker's own, but also stays on the factory's accounts until they take it to
+  theirs.
 - **A chat it made keeps to it.** Whoever writes there, the agent reaches this sentinel only: not the
   writer's other sentinels, and nobody's computer.
 - **Locked again,** members still follow it, without its insides. A run that waited its turn doesn't

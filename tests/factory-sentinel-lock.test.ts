@@ -54,8 +54,16 @@ function factory(more: Partial<SentinelsDeps> = {}) {
     make: (name: string, steps: SentinelDraft['steps'], draft: Partial<SentinelDraft> = {}): Sentinel => runAsAsker(alice, () => s.create({ name, projectId: 'p', steps, ...draft })),
     change: (who: typeof alice | typeof bob, id: string, patch: SentinelPatch) => runAsAsker(who, () => s.update(id, patch)),
     // As the service does it (factory/service.ts setAccess).
-    unlock: (id: string) => (s.unlock(id), void open.add(id)),
-    lock: (id: string) => (open.delete(id), s.locked(id)),
+    unlock: (id: string): void => {
+      const all = [id, ...s.linked(id).map((x) => x.id)];
+      s.unlock(...all);
+      for (const x of all) open.add(x);
+    },
+    lock: (id: string): void => {
+      const all = [id, ...s.linked(id).map((x) => x.id)];
+      for (const x of all) open.delete(x);
+      s.locked(...all);
+    },
     hold: () => {
       let go!: () => void;
       const wait = new Promise<void>((r) => (go = r));
@@ -93,28 +101,30 @@ describe('locking and unlocking a sentinel', () => {
     expect(f.ran.map((r) => r.account)).toEqual([alice.id, 'factory']);
   });
 
-  it('a locked and an unlocked one never feed each other, whichever names the other', async () => {
+  it('ones that work together are locked, unlocked and taken back as one; a locked and an unlocked one never feed each other', async () => {
     const f = factory();
     const shared = f.make('Shared', [sh('shared')]);
     const feeds = f.make('Her report', [sh('report'), { kind: 'trigger', name: 'Then', sentinelId: shared.id }]);
-    expect(() => f.unlock(shared.id)).toThrow(/“Her report” work together/);
-    f.change(alice, feeds.id, { steps: [sh('report')] });
+    const after = f.make('After it', [sh('after')], { trigger: { kind: 'after', sentinelId: shared.id, on: 'success' } });
+    const alone = f.make('Alone', [sh('x')]);
+    for (const x of [shared, after]) f.s.pause(x.id, false);
     f.unlock(shared.id);
-    // Neither way, once one is unlocked.
-    expect(() => f.change(alice, feeds.id, { steps: [{ kind: 'trigger', name: 'Then', sentinelId: shared.id }] })).toThrow(/work together/);
-    expect(() => f.change(alice, feeds.id, { trigger: { kind: 'after', sentinelId: shared.id, on: 'success' } })).toThrow(/work together/);
-    expect(() => f.change(bob, shared.id, { trigger: { kind: 'after', sentinelId: feeds.id, on: 'success' } })).toThrow(/no sentinel/);
-    // Both unlocked, they may.
-    f.unlock(feeds.id);
-    f.change(bob, feeds.id, { steps: [sh('report'), { kind: 'trigger', name: 'Then', sentinelId: shared.id }] });
-    f.s.pause(shared.id, false);
+    expect([shared, feeds, after, alone].map((x) => f.s.need(x.id).team ?? false)).toEqual([true, true, true, false]);
     f.s.start(feeds.id, 'you');
-    await f.ended(shared.id, 1);
-    // One locked again: the link hands nothing over any more.
-    f.lock(feeds.id);
+    await f.ended(after.id, 1);
+    expect(f.ran.map((r) => [r.command, r.account])).toEqual([['report', 'factory'], ['shared', 'factory'], ['after', 'factory']]);
+
+    // No link across, whichever names the other; and a teammate learns nothing of what is locked.
+    expect(() => f.change(alice, alone.id, { trigger: { kind: 'after', sentinelId: shared.id, on: 'success' } })).toThrow(/can’t work together/);
+    expect(() => f.change(alice, shared.id, { trigger: { kind: 'after', sentinelId: alone.id, on: 'success' } })).toThrow(/can’t work together/);
+    expect(() => f.change(bob, shared.id, { trigger: { kind: 'after', sentinelId: alone.id, on: 'success' } })).toThrow(/no sentinel/);
+
+    f.lock(after.id);
+    f.change(alice, feeds.id, { accounts: 'owner' });
+    expect([shared, feeds, after].map((x) => f.s.need(x.id).team ?? false)).toEqual([false, false, false]);
     f.s.start(feeds.id, 'you');
-    await f.ended(feeds.id, 2);
-    expect(f.s.runsOf(shared.id)).toHaveLength(1);
+    await f.ended(after.id, 2);
+    expect(f.ran.slice(3).map((r) => r.account)).toEqual([alice.id, alice.id, alice.id]);
   });
 
   it('a webhook’s address that others knew ends as it’s locked', () => {
@@ -124,7 +134,9 @@ describe('locking and unlocking a sentinel', () => {
     const secrets = (f.s as unknown as { secrets: Record<string, string>; signingSecrets: Record<string, string> });
     f.s.rotateSecret(hook.id);
     const known = [secrets.secrets[hook.id], secrets.signingSecrets[hook.id]];
-    expect(f.lock(hook.id)).toBe(true);
+    // Also when nothing starts from it as it's locked: it may be a webhook again later.
+    f.change(bob, hook.id, { trigger: { kind: 'manual' } });
+    f.lock(hook.id);
     expect(secrets.secrets[hook.id]).not.toBe(known[0]);
     expect(secrets.signingSecrets[hook.id]).not.toBe(known[1]);
   });
@@ -141,13 +153,16 @@ describe('locking and unlocking a sentinel', () => {
     const mac = factory();
     await expect(mac.s.mover.land({ ...clean, sentinel: { ...clean.sentinel, team: true } }, 'p', 'build-box')).rejects.toThrow(/Use My Accounts/);
     expect(mac.ran).toEqual([]);
+    // Nor by a copy of it, hers or a teammate's.
+    const copy = runAsAsker(alice, () => f.s.duplicate(one.id));
+    await expect(f.s.mover.pack(copy.id)).rejects.toThrow(/Use My Accounts/);
     f.change(alice, one.id, { accounts: 'owner' });
     expect((await f.s.mover.pack(one.id)).sentinel.team).toBeUndefined();
   });
 
   it('a teammate’s agent hears of no run from before, and one in an unlocked sentinel’s own chat reaches only that one', async () => {
     let chat = '';
-    const f = factory({ scope: (m, channel) => (channel === chat ? askerFor(f.s.need('One'))! : m ? { kind: 'member', id: m, name: m } : 'nobody') });
+    const f = factory({ scope: (m, channel) => (channel === chat ? { kind: 'member', id: `team:${f.s.need('One').id}:${alice.id}`, name: 'One', sentinel: true } : m ? { kind: 'member', id: m, name: m } : 'nobody') });
     const one = f.make('One', [sh('x')]);
     f.make('Hers', [sh('x')]);
     const before = f.s.start(one.id, 'you').id;
@@ -162,6 +177,10 @@ describe('locking and unlocking a sentinel', () => {
     const there = f.s.forRun(chat, 'self', alice.id)!.tools;
     expect(there.list()).toContain('One');
     expect(there.list()).not.toContain('Hers');
+    // Once she took it back, what an old chat still holds can't change it.
+    f.lock(one.id);
+    f.change(alice, one.id, { accounts: 'owner' });
+    expect(f.s.forRun(chat, 'self', alice.id)!.tools.list()).not.toContain('One');
     expect(() => there.create({ name: 'New', trigger: { kind: 'manual' }, steps: [] } as never)).toThrow(/makes no others/);
   });
 

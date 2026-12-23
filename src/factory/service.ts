@@ -222,9 +222,14 @@ export class FactoryHere {
     const w = this.who();
     // Unlocked, a sentinel leaves its owner's accounts before anyone else can change it.
     const was = item.kind === 'sentinel' ? this.access.ownedSentinel(item.id) : undefined;
-    if (was?.owner === w.peer && access === 'open') this.opts.sentinels?.()?.unlock(was.id);
+    const here = was?.owner === w.peer && (access === 'open') !== (was.access === 'open') ? this.opts.sentinels?.() : undefined;
+    if (!was || !here) return this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
+    // The ones it works together with go with it: one locked and one not would feed each other.
+    const others = here.linked(was.id);
+    if (access === 'open') here.unlock([was.id, ...others]);
     const now = this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
-    if (was?.access === 'open' && access !== 'open') this.opts.sentinels?.()?.locked(was.id);
+    for (const id of others) if (access === 'open' || this.access.ownedSentinel(id)?.access === 'open') this.access.set(this.opts.state(), w.peer, w.admin, { kind: 'sentinel', id }, access === 'open' ? 'open' : 'claimed');
+    if (access !== 'open') here.locked([was.id, ...others]);
     return now;
   }
 

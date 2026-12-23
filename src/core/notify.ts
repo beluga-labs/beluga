@@ -1,3 +1,4 @@
+import { sentinelBehind } from '../factory/sentinel-rule.js';
 import type { AskedBy } from '../shared/asked-by.js';
 import type { NotifySettings } from './settings.js';
 import { type DomainState, type LogItem, type Store, isRunning } from './store.js';
@@ -624,7 +625,7 @@ export class Notifier {
       // whose link just went can't hear it, so it rings here after all (BLG-1426): a question never goes silent.
       const elsewhere = ringsElsewhere(state, channel);
       // A factory member away past the set time: their admins hear that it waits (never of a sentinel's run: what it says is its owner's).
-      if (!elsewhere && askedBy?.kind === 'member' && !askedBy.sentinel && !e.quiet && this.deps.toAdmins) {
+      if (!elsewhere && askedBy?.kind === 'member' && !(channel && sentinelBehind(state.projects, channel)) && !e.quiet && this.deps.toAdmins) {
         const note = combine([e], prefs, prefs.popup !== false && prefs.needsYou !== false);
         if (this.deps.toAdmins(askedBy, { ...note, title: `Waits for ${askedBy.name}: ${note.title}` })) continue;
       }

@@ -1,3 +1,4 @@
+import { sentinelBehind } from '../factory/sentinel-rule.js';
 import { actingVia, asActingAgent } from './acting-agent.js';
 import { writeLockGate } from '../workspaces/plastic-locks.js';
 import { runCm } from '../workspaces/plastic.js';
@@ -302,6 +303,8 @@ interface Lane {
   runMember?: string;
   /** On a factory: whose account the current run (or the last one) is on, whoever joined it since ('' the factory's own). */
   turnOf?: string;
+  /** The member whose message started the current run (none: a sentinel's step, a run that goes on). */
+  startedBy?: string | undefined;
   /** What the current run works with: its runtime, and the endpoint of a factory item on a local model (see runModel). */
   runOn?: Pick<RunModel, 'runtime' | 'target'>;
   /** The folder the current run works in (its commands' times are kept for that project, BLG-1378). */
@@ -1820,7 +1823,10 @@ export class AgentHost {
   /** Another member's turn runs in this conversation: `requestId`'s message never joins it, as it would run on that member's account (BLG-1766). */
   private othersTurn(lane: Lane, requestId: string): boolean {
     const member = this.requestMembers.get(requestId);
-    return Boolean(this.nextTurn && lane.current && !lane.current.signal.aborted && member !== undefined && lane.turnOf !== undefined && member !== lane.turnOf);
+    if (!this.nextTurn || !lane.current || lane.current.signal.aborted) return false;
+    // A sentinel's own step in its chat: it is on the sentinel's accounts, never in a turn a member started.
+    if (member === undefined) return lane.startedBy !== undefined && sentinelBehind(this.store.getState().projects, lane.channel) !== undefined;
+    return lane.turnOf !== undefined && member !== lane.turnOf;
   }
 
   /** On a factory: told whose message is next in a conversation, before its run reads the account and model (factory/runs-here.ts). */
@@ -1831,7 +1837,9 @@ export class AgentHost {
 
   /** Whose turn starts: the message's sender, or (a run that goes on, a compaction) whoever's the last run here was. */
   private beginTurn(lane: Lane, head: Waiting | undefined): void {
-    if (this.nextTurn) lane.turnOf = this.nextTurn(lane.channel, head && this.requestMembers.get(head.body.requestId), lane.turnOf);
+    if (!this.nextTurn) return;
+    lane.startedBy = head && this.requestMembers.get(head.body.requestId);
+    lane.turnOf = this.nextTurn(lane.channel, lane.startedBy, lane.turnOf);
   }
 
   /**

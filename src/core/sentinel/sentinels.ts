@@ -95,6 +95,7 @@ import { THE_COMPUTER, THIS_COMPUTER } from '../../shared/assistant.js';
 import { subscribedModels } from '../../shared/subscriptions.js';
 import { currentAsker, runAsAsker } from '../client-context.js';
 import { actorOf, memberOf, sameOwner, teamOf } from '../../factory/sentinel-rule.js';
+import { linkedWith, namedBy } from './links.js';
 import { tileSentinels } from './move.js';
 import { type AskedBy, askedByOf } from '../../shared/asked-by.js';
 import { FactoryAgent, type RunsWith } from '../../shared/factory.js';
@@ -199,7 +200,7 @@ const startOfDay = (at: number): number => {
 
 const CHANGED_HANDS = 'it was locked or unlocked while this run waited';
 /** Two linked sentinels, one locked and one not. */
-const notAlike = (a: Pick<Sentinel, 'name' | 'team'>, b: Pick<Sentinel, 'name' | 'team'>): string => `“${a.name}” and “${b.name}” work together, so both are locked or both unlocked: take the link between them out first`;
+const notAlike = (a: Pick<Sentinel, 'name'>, b: Pick<Sentinel, 'name'>): string => `“${a.name}” and “${b.name}” can’t work together while one is locked and the other isn’t: lock or unlock both first`;
 
 /** On a factory: the member whose sentinels an agent reaches; nobody, when no member asked. */
 export type Scope = AskedBy | 'nobody';
@@ -473,34 +474,48 @@ export class Sentinels {
 
   /** The sentinels a sentinel names: what starts it, what its steps and its tables' buttons run. */
   private linksOf(s: Pick<Sentinel, 'steps' | 'trigger'>): Sentinel[] {
-    const named = [s.trigger.kind === 'after' ? s.trigger.sentinelId : undefined, ...s.steps.flatMap((st) => (st.kind === 'trigger' ? [st.sentinelId] : st.kind === 'measure' ? st.metrics.flatMap((m) => (m.columns ?? []).map((c) => (c.type === 'action' ? c.sentinel : undefined))) : []))];
-    return named.flatMap((ref) => (ref ? (this.get(ref) ?? []) : []));
+    return namedBy(s).flatMap((ref) => this.get(ref) ?? []);
   }
 
-  /**
-   * Its owner unlocks it: from now it runs on the factory's accounts (Sentinel.team). What ties it to
-   * what stays theirs (a chat, a sentinel it runs or that runs it) has to go first, and is named.
-   */
-  unlock(ref: string): Sentinel {
+  /** Its owner's others that it works together with: they are locked and unlocked as one. */
+  linked(ref: string): Sentinel[] {
     const s = this.need(ref);
-    if (s.team && this.deps.unlocked?.(s.id)) return s;
-    const chat = s.steps.find((st) => st.kind === 'chat');
-    if (chat) throw new Error(`“${chat.name}” writes in a chat of yours, so it can’t be unlocked: take that step out first`);
-    const tied = [...this.linksOf(s), ...this.items.filter((x) => this.linksOf(x).some((l) => l.id === s.id))].find((x) => x.id !== s.id && sameOwner(x, s) && !this.deps.unlocked?.(x.id));
-    if (tied) throw new Error(notAlike({ ...s, team: true }, tied));
-    const next: Sentinel = { ...s, team: true, updatedAt: this.now() };
-    this.replace(next);
-    this.changedHands(next);
-    return next;
+    return linkedWith(this.items.filter((x) => sameOwner(x, s)), s.id);
   }
 
-  /** Its owner locked it again: what others knew of it ends. → its webhook's address is a new one. */
-  locked(ref: string): boolean {
-    const s = this.need(ref);
-    this.changedHands(s);
-    if (s.trigger.kind !== 'webhook') return false;
-    this.rotateSecret(s.id);
-    return true;
+  /** Their owner unlocks these: from now they run on the factory's accounts (Sentinel.team). All of them, or none. */
+  unlock(...ids: readonly string[]): void {
+    const all = ids.map((id) => this.need(id));
+    for (const s of all) {
+      const chat = s.steps.find((st) => st.kind === 'chat');
+      if (chat) throw new Error(`“${chat.name}” in “${s.name}” writes in a chat of yours, so it can’t be unlocked: take that step out first`);
+    }
+    for (const s of all) {
+      if (s.team && this.deps.unlocked?.(s.id)) continue;
+      const next: Sentinel = { ...s, team: true, updatedAt: this.now() };
+      this.replace(next);
+      this.changedHands(next);
+    }
+  }
+
+  /** Their owner locked these again: what others knew of them ends. A webhook address anyone may have read is a new one, also when nothing starts from it now. */
+  locked(...ids: readonly string[]): void {
+    for (const id of ids) {
+      const s = this.need(id);
+      this.changedHands(s);
+      if (this.secrets[s.id] || this.signingSecrets[s.id]) this.newSecrets(s.id);
+    }
+  }
+
+  /** Its owner takes it back to their own accounts, with what it works together with. */
+  private takeBack(s: Sentinel): void {
+    for (const one of [s, ...this.linked(s.id)]) {
+      if (!one.team) continue;
+      const { team: _t, ...rest } = one;
+      const next: Sentinel = { ...rest, updatedAt: this.now() };
+      this.replace(next);
+      this.changedHands(next);
+    }
   }
 
   /**
@@ -643,8 +658,14 @@ export class Sentinels {
   update(ref: string, patch: SentinelPatch): Sentinel {
     const was = this.need(ref);
     const by = currentAsker();
+    if (patch.accounts) {
+      const { accounts: _a, base: _b, ...more } = patch;
+      const open = [was, ...this.linked(was.id)].find((s) => this.deps.unlocked?.(s.id));
+      if (open) throw new Error(`Lock “${open.name}” first: while others can change it, it runs on the factory’s accounts`);
+      this.takeBack(was);
+      return Object.keys(more).length ? this.update(was.id, more) : this.need(was.id);
+    }
     if (patch.base !== undefined && patch.base !== was.updatedAt && was.changedBy && was.changedBy.id !== by?.id) throw new Error(`${was.changedBy.name} changed “${was.name}” a moment ago, so this wasn’t saved. Look at it as it is now, and change it again`);
-    if (patch.accounts && this.deps.unlocked?.(was.id)) throw new Error('Lock it first: while others can change it, it runs on the factory’s accounts');
     const access = patch.access ?? was.access;
     const steps = patch.steps ? this.stepsOf(patch.steps, access) : was.steps;
     if (patch.steps) this.checkChats(steps, was);
@@ -661,7 +682,7 @@ export class Sentinels {
     if (past) throw new Error(past);
     const next: Sentinel = {
       ...rest,
-      ...(team && !patch.accounts ? { team } : {}),
+      ...(team ? { team } : {}),
       ...this.changer(by),
       ...(patch.name !== undefined ? { name: oneLine(patch.name, 80) || was.name } : {}),
       ...(patch.icon ? { icon: patch.icon } : {}),
@@ -677,7 +698,6 @@ export class Sentinels {
       updatedAt: this.now(),
     };
     this.checkOwners(next);
-    if (patch.accounts) this.changedHands(next);
     // Another trigger (or another project's GitHub, Stripe, board) watches from now: what the old one saw doesn't apply.
     if (triggerChanged || projectId !== was.projectId) this.forgetCursor(next.id);
     this.replace(next);
@@ -822,10 +842,14 @@ export class Sentinels {
   rotateSecret(ref: string): WebhookAddress {
     const s = this.need(ref);
     if (s.trigger.kind !== 'webhook') throw new Error(`“${s.name}” doesn’t start from a webhook`);
-    this.secrets = { ...this.secrets, [s.id]: newSecret() };
-    this.signingSecrets = { ...this.signingSecrets, [s.id]: newSecret() };
-    this.save();
+    this.newSecrets(s.id);
     return this.webhookUrl(s.id);
+  }
+
+  private newSecrets(id: string): void {
+    this.secrets = { ...this.secrets, [id]: newSecret() };
+    this.signingSecrets = { ...this.signingSecrets, [id]: newSecret() };
+    this.save();
   }
 
   /** Something an event trigger saw: a run, unless it's paused, or a run of its own (or of a sentinel that led to it) made it. */
@@ -885,8 +909,8 @@ export class Sentinels {
 
   duplicate(ref: string): Sentinel {
     const s = this.need(ref);
-    // A copy is whoever makes it's own, on their accounts: paused, for them to look at first.
-    const { id: _id, createdAt: _c, updatedAt: _u, pausedWhy: _w, lastScheduledAt: _l, recipe: _r, team: _t, changedBy: _b, projectId, askedBy: was, ...rest } = s;
+    // A copy is its maker's own, paused. Of one others could change, it stays on the factory's accounts too, until they have looked and take it to theirs.
+    const { id: _id, createdAt: _c, updatedAt: _u, pausedWhy: _w, lastScheduledAt: _l, recipe: _r, changedBy: _b, projectId, askedBy: was, ...rest } = s;
     const askedBy = currentAsker() ?? was;
     const at = this.now();
     const copy: Sentinel = { ...rest, ...(askedBy ? { askedBy } : {}), ...(projectId ? { projectId } : {}), id: short('sn'), name: `${s.name} copy`.slice(0, 80), paused: true, failures: 0, createdAt: at, updatedAt: at };
@@ -1130,7 +1154,7 @@ export class Sentinels {
     const dashboard = building ? this.dashboards.get(building) : undefined;
     if (dashboard) return { tools: this.toolsFor(undefined, undefined, (id) => this.madeFor(dashboard.id, id), undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, dashboard.id, undefined, scope), brief: dashboardAskBrief(this.seenOn(dashboard, scope), this.metricList((s) => this.within(s, scope)), mine, RECIPES), inRun: false };
     // The Sentinel chat (§12): how Sentinel works, and all of it as it is now.
-    if (isSentinelChat(channel)) return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelChatBrief([...mine, ...(this.guests?.state().items ?? [])], this.dashboards.list().map((d) => this.seenOn(d, scope)), this.metricList((s) => this.within(s, scope)), RECIPES, (sn) => this.lastLine(sn)) + this.factoryLine(), inRun: false };
+    if (isSentinelChat(channel)) return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelChatBrief([...mine, ...(this.guests?.state().items ?? [])], this.dashboards.list().map((d) => this.seenOn(d, scope)), this.metricList((s) => this.within(s, scope)), RECIPES, (sn) => this.lastLine(sn, scope)) + this.factoryLine(), inRun: false };
     return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelNote() + this.factoryLine(), inRun: false };
   }
 
@@ -1151,8 +1175,8 @@ export class Sentinels {
   }
 
   /** A sentinel's last run and next one, in a few words (sentinel_list, the chat's material). */
-  private lastLine(s: Sentinel): string {
-    const last = lastRunOf(this.state(), s.id);
+  private lastLine(s: Sentinel, scope?: Scope): string {
+    const last = this.runsFor(s, scope)[0];
     const next = s.from ? this.guests?.state().nextAt[s.id] : this.nextAtOf(s);
     return `${last ? ` · last run ${last.state}${last.headline ? `: ${last.headline}` : ''}` : ' · never ran'}${next ? ` · next ${new Date(next).toLocaleString()}` : ''}`;
   }
@@ -2578,7 +2602,8 @@ export class Sentinels {
     if (scope === 'nobody') return false;
     // One on the factory's accounts reaches itself, and what its owner unlocked too: its prompt may be anyone's.
     const team = teamOf(scope.id);
-    if (team) return s.id === team.sentinel || (memberOf(s) === team.owner && this.deps.unlocked?.(s.id) === true);
+    // Not once its owner took it back: an old chat of it may still hold what others wrote.
+    if (team) return s.team === true && (s.id === team.sentinel || (memberOf(s) === team.owner && this.deps.unlocked?.(s.id) === true));
     return memberOf(s) === scope.id || this.deps.unlocked?.(s.id) === true;
   };
 

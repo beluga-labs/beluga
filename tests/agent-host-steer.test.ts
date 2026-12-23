@@ -190,6 +190,24 @@ describe('members of a factory in one chat (BLG-1766)', () => {
     runAsAsker({ kind: 'member', id: 'ada', name: 'ada' }, () => t.h.turnFor('room', () => expect(turn).toBe('ada')));
     expect(turn).toBe('bo');
   });
+
+  it('a sentinel’s next step never joins a member’s turn in its chat: it waits, and runs as the sentinel', async () => {
+    const b = backend({ followUps: true });
+    const t = host(b.agent);
+    let turn = '';
+    t.h.attachTurns((_channel, member) => (turn = member ?? ''));
+    t.store.dispatch({ type: 'projects', projects: [{ id: 'chats', name: 'Chats', root: '', workspaces: [{ id: 'room', name: 'run', path: '/r', kind: 'chat', createdAt: 0, askedBy: { kind: 'member', id: 'team:sn_1:ada', name: 'Ours', sentinel: true } }] } as never] });
+    await runAsAsker({ kind: 'member', id: 'ada', name: 'ada' }, () => (t.h.markYours('r1'), t.ask('r1', 'slow')));
+    await waitFor(() => Boolean(b.live.finish));
+    expect(turn).toBe('ada');
+    // What the sentinel asks has no member: a teammate may have written it.
+    await t.ask('r2', 'the next step', true);
+    expect([...b.steered, ...b.followed]).toEqual([]);
+    b.live.finish!();
+    await waitFor(() => b.prompts.includes('the next step'));
+    expect(turn).toBe('');
+    await t.h.idle('room');
+  });
 });
 
 describe('Steer on a queued message', () => {

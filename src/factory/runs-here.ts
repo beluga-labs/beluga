@@ -260,23 +260,22 @@ export class FactoryRuns implements FactoryExtension {
    * A run's git as the member whose turn it is: their name on every commit, their GitHub token (else
    * the factory's). The factory's own work: its token only, with the author the computer has.
    */
-  gitEnv(channel: string): Readonly<Record<string, string>> | undefined {
+  gitEnv(channel: string, owner = this.turnOf(channel)): Readonly<Record<string, string>> | undefined {
     const git = this.deps.git;
-    const owner = this.turnOf(channel);
     if (!git || owner === undefined) return undefined;
     if (owner) return ownerGitEnv(owner, git.book, git.helper).env;
     const token = git.book.token(FACTORY_GIT);
     return token ? credentialEnv(token, git.helper) : undefined;
   }
 
-  /** Beluga's own git in a folder (git-as.ts): as the member asking (their Push button), else as its item's owner. */
+  /** Beluga's own git in a folder (git-as.ts): as the member asking (their Push button), else as its item's owner. What a sentinel commits, pushes and merges is the sentinel's, whoever wrote in its chat last. */
   gitAs(cwd: string): Readonly<Record<string, string>> | undefined {
     const git = this.deps.git;
     const inside = (dir: string): boolean => dir !== '' && (cwd === dir || cwd.startsWith(dir + path.sep));
     const ws = this.deps.store.getState().projects.flatMap((p) => p.workspaces).filter((w) => w.kind !== 'main' && inside(w.path)).sort((a, b) => b.path.length - a.path.length)[0];
     if (!git || !ws) return undefined;
     const asker = (this.deps.asker ?? memberAsking)();
-    return asker && !teamOf(asker) ? ownerGitEnv(asker, git.book, git.helper).env : this.gitEnv(`ws:${ws.id}`);
+    return asker && !teamOf(asker) ? ownerGitEnv(asker, git.book, git.helper).env : this.sentinelMade(ws.id) ? this.gitEnv(`ws:${ws.id}`, this.ownerOf(`ws:${ws.id}`)) : this.gitEnv(`ws:${ws.id}`);
   }
 
   /** Members whose work was refused by GitHub for want of a sign-in, until they have one. */
@@ -567,9 +566,13 @@ export class FactoryRuns implements FactoryExtension {
     return next;
   }
 
-  private askerOfItem = (id: string) => askedByOf(this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id)?.askedBy);
+  private askerOfItem(id: string): ReturnType<typeof askedByOf> {
+    return askedByOf(this.deps.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id)?.askedBy);
+  }
 
-  private sentinelMade = (id: string): boolean => this.askerOfItem(id)?.sentinel === true;
+  private sentinelMade(id: string): boolean {
+    return this.askerOfItem(id)?.sentinel === true;
+  }
 
   /** Whose daily limit on the factory's key a run counts to: whose turn it is; an unlocked sentinel's, its owner's. */
   private payerOf(channel: string): string | undefined {

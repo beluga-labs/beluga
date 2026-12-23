@@ -45,13 +45,18 @@ export class FactorySentinels {
   }
 
   /** Its owner locked it: its webhook's address is new, and what waited on the other side doesn't start. */
-  locked(id: string): void {
-    this.deps.sentinels.locked(id);
+  locked(ids: readonly string[]): void {
+    this.deps.sentinels.locked(...ids);
+  }
+
+  /** Its owner's others that are locked and unlocked with it. */
+  linked(id: string): string[] {
+    return this.deps.sentinels.linked(id).map((s) => s.id);
   }
 
   /** Its owner unlocks it: it runs on the factory's accounts from its next run. */
-  unlock(id: string): void {
-    this.deps.sentinels.unlock(id);
+  unlock(ids: readonly string[]): void {
+    this.deps.sentinels.unlock(...ids);
   }
 
   owners(): Array<{ readonly id: string; readonly owner: string }> {

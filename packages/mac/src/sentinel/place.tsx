@@ -5,6 +5,7 @@ import { Icon } from '../components/Icon.js';
 import { type ActionItem } from '../components/SpecMenu.js';
 import { Select } from '../components/Select.js';
 import { Button, Tip } from '../components/ui.js';
+import { linkedWith } from '@beluga/core/sentinel/links.js';
 import { openSheet } from '../lib/sheets.js';
 import { withoutOwn } from './step-models.js';
 import { useFactories } from '../factory/join/factories.js';
@@ -47,19 +48,24 @@ const SEES = {
 export function useLock(): (item: Sentinel) => (() => void) | undefined {
   const call = useFactoryCall();
   const factories = useFactories();
+  const items = useApp((st) => st.sentinel.items);
   return (item) => {
     const { from } = item;
     if (!from?.mine) return undefined;
+    // What it works together with goes with it.
+    const others = linkedWith(items.filter((s) => s.from?.mine && s.from.factory === from.factory), item.id).map((s) => `“${s.name}”`);
+    const all = [`“${item.name}”`, ...others];
+    const names = all.length === 1 ? all[0]! : `${all.slice(0, -1).join(', ')} and ${all.at(-1)!}`;
     const set = (access: SentinelAccess, said: string): void => void call('factory.access.set', [from.factory, { kind: 'sentinel', id: item.id }, access], said);
-    if (from.access === 'open') return () => set('claimed', `“${item.name}” is locked: only you change it now${item.trigger.kind === 'webhook' ? '. Its address is a new one: copy it again to whoever posts to it' : ''}`);
+    if (from.access === 'open') return () => set('claimed', `${names} ${others.length ? 'are' : 'is'} locked: only you change ${others.length ? 'them' : 'it'} now${item.trigger.kind === 'webhook' ? '. Its address is a new one: copy it again to whoever posts to it' : ''}`);
     const without = withoutOwn(item, factories.find((f) => f.id === from.factory));
     return () =>
       openSheet({
         kind: 'confirm',
         title: `Unlock “${item.name}”?`,
-        message: `Everyone on ${from.name} can then change it, run it and read what it does. It stops using your sign-ins: “Your Claude” becomes ${from.name}’s own, and so does GitHub.${without.length ? ` ${from.name} has no ${without.join(' or ')} of its own yet, so pick another model for those steps.` : ''} Its runs until now stay yours.`,
+        message: `Everyone on ${from.name} can then change it, run it and read what it does. It stops using your sign-ins: “Your Claude” becomes ${from.name}’s own, and so does GitHub.${without.length ? ` ${from.name} has no ${without.join(' or ')} of its own yet, so pick another model for those steps.` : ''} Its runs until now stay yours.${others.length ? ` It works together with ${others.join(', ')}, which ${others.length === 1 ? 'is' : 'are'} unlocked too.` : ''}`,
         confirm: 'Unlock',
-        run: () => set('open', `Everyone on ${from.name} can change “${item.name}” now`),
+        run: () => set('open', `Everyone on ${from.name} can change ${names} now`),
       });
   };
 }
@@ -190,7 +196,7 @@ export function AccountsBanner({ item, save }: { item: Sentinel; save: (patch: {
     <div className={s.banner} data-tone="info" role="status" data-testid="sentinel-team-accounts">
       <Icon name="lock" size={14} />
       <span className={s.bannerText}>
-        Locked again. Others could change it before, so it still runs on {from.name}’s own accounts. Look over its steps; then it can use yours.
+        Others could change this before, so it runs on {from.name}’s own accounts, not yours. Look over its steps; then it can use yours.
       </span>
       <Button size="small" onClick={() => save({ accounts: 'owner' })}>
         Use My Accounts
