@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { Session } from '../core/session.js';
+import { claudeVoice } from '../agent/claude-voice.js';
 import { sharedVoice } from '../core/voice.js';
 import { ON_MAINS, readPowerSource } from '../core/power-source.js';
 import type { Args, Method } from './api.js';
@@ -30,4 +31,9 @@ export const VOICE_HANDLERS = {
     await writeFile(file, bytes, { mode: 0o600 });
     return sharedVoice().transcribe(file, a);
   },
+  'voice.claude': () => claudeVoice().status(),
+  'voice.claudeStart': (_s, language) => claudeVoice().start(language),
+  'voice.claudeWords': (_s, id) => claudeVoice().words(id),
+  'voice.claudeStop': (_s, id) => claudeVoice().stop(id),
+  'voice.claudeCancel': () => claudeVoice().cancel(),
 } satisfies VoiceHandlers;

@@ -931,6 +931,11 @@ export const PHONE: Record<Method, Side> = {
   'voice.prepare': 'mac',
   'voice.transcribe': 'mac',
   'voice.load': 'mac',
+  'voice.claude': 'mac',
+  'voice.claudeStart': 'mac',
+  'voice.claudeWords': 'mac',
+  'voice.claudeStop': 'mac',
+  'voice.claudeCancel': 'mac',
   // Calls (BLG-706): the Mac's window makes the sound. The phone answers one on your Mac, declines
   // it, or hangs up; starting one, muting, sharing and the WebRTC setup are the Mac's.
   'calls.start': 'mac',

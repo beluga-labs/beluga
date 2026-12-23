@@ -1,10 +1,11 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { TranscriptView, VoiceMacView } from '@beluga/companion/protocol.js';
+import { claudeVoiceLanguage, triesClaude } from '@beluga/shared/claude-voice.js';
 import { suggestVoice, VOICE_MODELS, type VoiceModelId, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { insertText } from '../chat/paste-paths.js';
 import { inApp } from './boot.js';
-import { getPrefs, usePrefs, type UiPrefs } from './prefs.js';
+import { getPrefs, setPrefs, usePrefs, type UiPrefs } from './prefs.js';
 import { joinPhrases, PhraseCutter, PHRASE_RATE, promptFrom, Resampler } from '@beluga/shared/voice-phrases.js';
 import { cleanWords, DICTATION_MAX_SECONDS, dictationAudio, HOLD_MS, matchesAccel, parseAccel, spoken, wavFromFloats } from './dictation-model.js';
 import { isRecording } from './shortcuts.js';
@@ -17,6 +18,10 @@ import { microphoneSettings, thisComputer } from './os-words.js';
  * your Mac engine), in order, while you keep talking; so when you stop, the words are ready. They go
  * in at the cursor of the box you were in, to read over; or, with Send right away, they're sent.
  *
+ * Signed in to Claude, Claude Code's own dictation writes it down instead (src/agent/claude-voice.ts):
+ * it listens beside the window, which keeps its own recording, so when Claude hears nothing or fails,
+ * the computer's own model writes down the same words.
+ *
  * The shortcut: hold it and talk, let go to write it in; or tap it, talk, then ↩ (or the shortcut
  * again). ⌘↩ writes it in and sends it whatever the setting; esc throws it away. "From any app"
  * registers it with macOS, so it brings Beluga forward and listens from wherever you are.
@@ -27,6 +32,8 @@ export interface Phrase {
   readonly id: number;
   readonly status: 'writing' | 'done' | 'failed';
   readonly text?: string;
+  /** The words so far, still changing (Claude's). */
+  readonly live?: boolean;
 }
 
 export type DictationState =
@@ -101,7 +108,7 @@ function pickTarget(prefer?: HTMLTextAreaElement | null): Target | undefined {
 
 /** The model the setting means: Parakeet only for a language it knows (never for 'auto', which may be Turkish). */
 export function voiceModelOf(p: Pick<UiPrefs, 'voiceModel' | 'voiceLanguage'>): VoiceModelId {
-  const m: VoiceModelId = p.voiceModel === 'suggested' ? (suggestVoice({ macVoice: true, language: p.voiceLanguage }) === 'mac-fast' ? 'parakeet' : 'whisper-turbo') : p.voiceModel;
+  const m: VoiceModelId = p.voiceModel === 'suggested' || p.voiceModel === 'claude' ? (suggestVoice({ macVoice: true, language: p.voiceLanguage }) === 'mac-fast' ? 'parakeet' : 'whisper-turbo') : p.voiceModel;
   return voiceKnows(m, p.voiceLanguage) ? m : 'whisper-turbo';
 }
 
@@ -125,6 +132,63 @@ async function modelReady(model: VoiceModelId): Promise<boolean> {
     if (state.kind !== 'getting') return false;
     v = (await api.voice.models()) as VoiceMacView;
   }
+}
+
+/* ---------- Claude's own dictation ---------- */
+
+const WORDS_EVERY_MS = 250;
+/** Claude listening now: its id, asking for its words, and the phrases cut meanwhile (for when it fails). */
+let claude: { readonly id: string; readonly ask: () => void; readonly held: Array<{ from: number; to: number }> } | undefined;
+
+/** Claude listens from here on, or not (signed out, no subscription, it failed): the computer's own model then. */
+async function startClaude(): Promise<string | undefined> {
+  const p = getPrefs();
+  const its = { model: p.voiceModel, mic: p.voiceMic, language: p.voiceLanguage, locale: navigator.language };
+  // Only in the app: a browser's microphone may be on another computer than Beluga.
+  if (!inApp() || !triesClaude(its)) return undefined;
+  const language = claudeVoiceLanguage(its.language, its.locale) as Parameters<SocketClient['api']['voice']['claudeStart']>[0];
+  return ((client!.api.voice.claudeStart(language) as Promise<{ id: string }>).then((r) => r.id, () => undefined));
+}
+
+function followClaude(id: string): void {
+  const mine = run;
+  let asked = 0;
+  // Asked as the sound comes in, not by a timer: a window behind others has slow ones, and Claude
+  // stops listening when nobody asks.
+  const ask = (): void => {
+    if (Date.now() - asked < WORDS_EVERY_MS) return;
+    asked = Date.now();
+    void (client!.api.voice.claudeWords(id) as Promise<{ text: string; listening: boolean }>).then(
+      (w) => {
+        if (mine !== run || state.kind !== 'listening') return;
+        if (w.text) phrases = [{ id: 0, status: 'done', text: w.text, live: true }];
+        showPhrases();
+        // It stopped by itself (a minute of silence): what it has goes in. With nothing heard, go on:
+        // the recording here is written down at the end.
+        if (!w.listening && w.text) void finishDictation();
+      },
+      () => undefined,
+    );
+  };
+  claude = { id, ask, held: [] };
+}
+
+/** Stopped: Claude's words; when it has none but you spoke, the recording goes to the computer's own model. */
+async function claudeWrites(c: NonNullable<typeof claude>, send: boolean): Promise<void> {
+  const mine = run;
+  const text = await (client!.api.voice.claudeStop(c.id) as Promise<{ text: string }>).then((r) => cleanWords(r.text), () => '');
+  if (mine !== run) return;
+  if (text) {
+    phrases = [{ id: 0, status: 'done', text }];
+    return showPhrases();
+  }
+  phrases = [];
+  if (!c.held.length) return showPhrases();
+  const model = voiceModelOf(getPrefs());
+  set({ kind: 'getting', model, progress: 0 });
+  if (!(await modelReady(model)) || mine !== run) return;
+  set({ kind: 'writing', phrases, send });
+  for (const h of c.held) writeDown(h.from, h.to);
 }
 
 /* ---------- The waveform (read by the strip's canvas at its own pace, not through React) ---------- */
@@ -205,15 +269,26 @@ function writeDown(from: number, to: number): void {
   });
 }
 
+/** The first time Claude writes it down, say where what you say goes, and how to keep it here. */
+function sayOnce(): void {
+  if (getPrefs().voiceClaudeTold) return;
+  setPrefs({ voiceClaudeTold: true });
+  client?.store.dispatch({ type: 'toast', text: `Claude writes down what you say now, so the sound goes to Anthropic. To keep it on ${thisComputer()}, pick another model in Settings › Voice.`, level: 'info' });
+}
+
 /** Start listening, into the box you're in (or `prefer`). */
 export async function startDictation(prefer?: HTMLTextAreaElement | null): Promise<void> {
   if (state.kind !== 'off' || !client) return;
   into = pickTarget(prefer);
   if (!into) return set({ kind: 'off', error: 'Open a chat to speak into' });
   const model = voiceModelOf(getPrefs());
-  set({ kind: 'getting', model, progress: 0 });
+  const starting = { kind: 'getting', model, progress: 0 } as const;
+  set(starting);
+  const id = await startClaude();
+  // Esc, or a new one, while it opened.
+  if (getDictation() !== starting) return;
   try {
-    if (!(await modelReady(model))) return;
+    if (!id && !(await modelReady(model))) return;
   } catch (e) {
     return set({ kind: 'off', error: `Couldn’t get ${VOICE_MODELS[model].label}: ${errorText(e)}` });
   }
@@ -237,6 +312,7 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null): Promi
       if (wave.length > WAVE_KEEP) wave = wave.slice(-WAVE_KEEP);
     };
     node.onaudioprocess = (e) => {
+      claude?.ask();
       const at16 = resample.push(e.inputBuffer.getChannelData(0));
       const room = Math.min(at16.length, samples.length - heard);
       samples.set(at16.subarray(0, room), heard);
@@ -245,15 +321,22 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null): Promi
         const last = wave[wave.length - 1];
         if (last) last.cut = true;
         // A phrase of noise (a click, a cough) isn't worth writing down.
-        if (cut.speechMs >= 200) writeDown(cut.start, cut.end);
+        if (cut.speechMs < 200) continue;
+        if (claude) claude.held.push({ from: cut.start, to: cut.end });
+        else writeDown(cut.start, cut.end);
       }
     };
     source.connect(node);
     node.connect(ctx.destination);
     rec = { stream, ctx, node, timer: setTimeout(() => void finishDictation(), DICTATION_MAX_SECONDS * 1000) };
     set({ kind: 'listening', since: Date.now(), phrases: [] });
+    if (id) {
+      followClaude(id);
+      sayOnce();
+    }
   } catch (e) {
     stopRecording();
+    if (id) void client.api.voice.claudeCancel().catch(() => undefined);
     const denied = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
     set({ kind: 'off', error: denied ? `Beluga can’t use the microphone: allow it in ${microphoneSettings()}` : `Couldn’t start listening: ${errorText(e)}` });
   }
@@ -273,9 +356,22 @@ export async function finishDictation(opts: { send?: boolean } = {}): Promise<vo
   const target = into;
   const last = cutter?.end();
   cutter = undefined;
-  if (last && last.speechMs >= 200) writeDown(last.start, last.end);
+  const c = claude;
+  claude = undefined;
+  if (last && last.speechMs >= 200) {
+    if (c) c.held.push({ from: last.start, to: last.end });
+    else writeDown(last.start, last.end);
+  }
   const p = getPrefs();
   set({ kind: 'writing', phrases: phrasesNow(), send: opts.send ?? p.voiceSend });
+  if (c) {
+    try {
+      await claudeWrites(c, opts.send ?? p.voiceSend);
+    } catch (e) {
+      if (mine === run) set({ kind: 'off', error: `Couldn’t write that down: ${errorText(e)}` });
+      return;
+    }
+  }
   await queue;
   const now = getDictation();
   if (mine !== run || now.kind !== 'writing') return;
@@ -294,6 +390,9 @@ export async function finishDictation(opts: { send?: boolean } = {}): Promise<vo
 
 export function cancelDictation(): void {
   stopRecording();
+  // Also one still opening: its microphone never outlives this.
+  if (claude || state.kind === 'getting') void client?.api.voice.claudeCancel().catch(() => undefined);
+  claude = undefined;
   run++;
   cutter = undefined;
   phrases = [];

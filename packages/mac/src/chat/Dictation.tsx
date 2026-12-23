@@ -143,7 +143,7 @@ function Transcript({ phrases, listening }: { readonly phrases: readonly Phrase[
               /^\s+$/.test(w) ? (
                 w
               ) : (
-                <span key={i} className={s.word} style={{ animationDelay: `${Math.min(i, 40) * 22}ms` }}>
+                <span key={i} className={s.word} style={p.live ? undefined : { animationDelay: `${Math.min(i, 40) * 22}ms` }}>
                   {w}
                 </span>
               ),

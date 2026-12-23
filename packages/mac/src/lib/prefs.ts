@@ -162,8 +162,10 @@ export interface UiPrefs {
   readonly maxFire: FireLook;
   /** The menu-bar whale: what its number counts and when it spouts (Settings › Menu Bar). */
   readonly menuBar: MenuBarLook;
-  /** Settings › Voice (BLG-146): the model that writes down what you say ('suggested': Beluga picks for the language). */
-  readonly voiceModel: 'suggested' | 'whisper-turbo' | 'parakeet';
+  /** Settings › Voice (BLG-146): what writes down what you say ('suggested': Claude when it can, else the model for the language). */
+  readonly voiceModel: 'suggested' | 'claude' | 'whisper-turbo' | 'parakeet';
+  /** You were told once that Claude writes it down, so what you say goes to Anthropic. */
+  readonly voiceClaudeTold: boolean;
   /** The language you speak ('auto': the model tells). */
   readonly voiceLanguage: string;
   /** The talk shortcut, as an accelerator ('Alt+Space'; '' : none). */
@@ -280,6 +282,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   maxFire: DEFAULT_FIRE,
   menuBar: DEFAULT_MENU_BAR,
   voiceModel: 'suggested',
+  voiceClaudeTold: false,
   voiceLanguage: 'auto',
   voiceShortcut: 'Alt+Space',
   voiceSend: false,

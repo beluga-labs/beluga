@@ -553,6 +553,7 @@ export class DaemonServer {
     // A browser's session can't mint, revoke or move browser sessions: a stolen cookie can't outlive its revoke.
     if (client.kind === 'web' && WEB_ADMIN.has(method)) return { t: 'result', id, ok: false, error: 'Browsers are let in and revoked from the Beluga app or `beluga web` on the computer Beluga runs on' };
     // Your app driving this computer: what src/machines/coverage.ts refuses it (BLG-776).
+    if (client.kind === 'web' && method.startsWith('voice.claude')) return { t: 'result', id, ok: false, error: 'Claude’s dictation listens on the computer Beluga runs on, not in a browser' };
     if (client.kind === 'machine' && machineRefuses(method)) return { t: 'result', id, ok: false, error: MACHINE_REFUSED };
     // A factory's member (BLG-1523): what they may do there, and on whose items.
     const peer = memberOf(client);
