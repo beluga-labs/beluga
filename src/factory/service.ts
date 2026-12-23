@@ -228,7 +228,7 @@ export class FactoryHere {
     const others = here.linked(was.id);
     if (access === 'open') here.unlock([was.id, ...others]);
     const now = this.access.set(this.opts.state(), w.peer, w.admin, item, access, letIn);
-    for (const id of others) if (access === 'open' || this.access.ownedSentinel(id)?.access === 'open') this.access.set(this.opts.state(), w.peer, w.admin, { kind: 'sentinel', id }, access === 'open' ? 'open' : 'claimed');
+    for (const id of others) if (access === 'open' || this.access.ownedSentinel(id)?.access === 'open') this.access.set(this.opts.state(), w.peer, w.admin, { kind: 'sentinel', id }, access);
     if (access !== 'open') here.locked([was.id, ...others]);
     return now;
   }

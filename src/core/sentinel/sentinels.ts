@@ -198,6 +198,7 @@ const startOfDay = (at: number): number => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 
+const LOOK_OVER = 'Look over its steps: others could change it';
 const CHANGED_HANDS = 'it was locked or unlocked while this run waited';
 /** Two linked sentinels, one locked and one not. */
 const notAlike = (a: Pick<Sentinel, 'name'>, b: Pick<Sentinel, 'name'>): string => `“${a.name}” and “${b.name}” can’t work together while one is locked and the other isn’t: lock or unlock both first`;
@@ -507,12 +508,15 @@ export class Sentinels {
     }
   }
 
-  /** Its owner takes it back to their own accounts, with what it works together with. */
+  /**
+   * Its owner looked it over and takes it back to their own accounts. What it works together with comes
+   * too, but paused: they looked at this one, and others could change those as well.
+   */
   private takeBack(s: Sentinel): void {
     for (const one of [s, ...this.linked(s.id)]) {
       if (!one.team) continue;
       const { team: _t, ...rest } = one;
-      const next: Sentinel = { ...rest, updatedAt: this.now() };
+      const next: Sentinel = { ...rest, ...(one.id === s.id ? {} : { paused: true, pausedWhy: LOOK_OVER }), updatedAt: this.now() };
       this.replace(next);
       this.changedHands(next);
     }

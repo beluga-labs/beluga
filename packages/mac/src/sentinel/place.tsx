@@ -191,14 +191,27 @@ export function FollowedBanner({ item }: { item: Sentinel }) {
  */
 export function AccountsBanner({ item, save }: { item: Sentinel; save: (patch: { accounts: 'owner' }) => void }) {
   const { from } = item;
+  const items = useApp((st) => st.sentinel.items);
   if (!from?.mine || from.access === 'open' || !item.team) return null;
+  // What it works together with comes too: paused, as this page showed only this one.
+  const others = linkedWith(items.filter((x) => x.from?.mine && x.from.factory === from.factory), item.id).filter((x) => x.team);
+  const take = (): void => {
+    if (!others.length) return save({ accounts: 'owner' });
+    openSheet({
+      kind: 'confirm',
+      title: `Use your accounts for “${item.name}”?`,
+      message: `It works together with ${others.map((x) => `“${x.name}”`).join(', ')}, which others could change too. ${others.length === 1 ? 'That one uses your accounts too, but is' : 'Those use your accounts too, but are'} paused until you have looked and turn ${others.length === 1 ? 'it' : 'them'} on.`,
+      confirm: 'Use My Accounts',
+      run: () => save({ accounts: 'owner' }),
+    });
+  };
   return (
     <div className={s.banner} data-tone="info" role="status" data-testid="sentinel-team-accounts">
       <Icon name="lock" size={14} />
       <span className={s.bannerText}>
         Others could change this before, so it runs on {from.name}’s own accounts, not yours. Look over its steps; then it can use yours.
       </span>
-      <Button size="small" onClick={() => save({ accounts: 'owner' })}>
+      <Button size="small" onClick={take}>
         Use My Accounts
       </Button>
     </div>

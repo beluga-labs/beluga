@@ -1,5 +1,6 @@
 import type { SentinelTools } from '../../agent/types.js';
 import type { SentinelGuests } from './guests.js';
+import { linkedWith } from './links.js';
 import { type RunSummary, type Sentinel, type SentinelDraft, type SentinelPatch, firstLine, scheduleSentence } from './model.js';
 import type { SentinelTest } from './preview.js';
 import { sentinelMaterial } from './prompt.js';
@@ -77,8 +78,10 @@ export function withGuests(tools: SentinelTools, d: GuestToolsDeps): SentinelToo
       if (!s) return tools.update(ref, given);
       watched();
       const { unlocked, ...change } = given;
+      const also = unlocked === undefined ? [] : linkedWith(d.guests.state().items.filter((x) => x.from?.mine && x.from.factory === s.from?.factory), s.id).map((x) => `“${x.name}”`);
       if (unlocked !== undefined) await d.guests.setLock(s.id, unlocked);
-      const lock = unlocked === undefined ? '' : unlocked ? ` Unlocked: everyone on ${s.from?.name} can change it and run it, on the factory’s own accounts.` : ' Locked: only its owner changes it now. It stays on the factory’s accounts until they pick theirs on its page.';
+      const with_ = also.length ? ` So ${also.length === 1 ? 'is' : 'are'} ${also.join(', ')}, which it works together with: say so.` : '';
+      const lock = unlocked === undefined ? '' : unlocked ? ` Unlocked: everyone on ${s.from?.name} can change it and run it, on the factory’s own accounts.${with_}` : ` Locked: only its owner changes it now.${with_} It stays on the factory’s accounts until they pick theirs on its page.`;
       if (!Object.keys(change).length) return `“${s.name}” (\`sentinel:${s.id}\`):${lock || ' nothing changed.'}`;
       const next = (await d.guests.call('sentinel.update', [s.id, d.patch(change) as never])) as Sentinel;
       return `Changed “${next.name}” on ${s.from?.name} (${Object.keys(change).join(', ')}): ${scheduleSentence(next.trigger)}; ${next.steps.length} ${next.steps.length === 1 ? 'step' : 'steps'}. ${next.paused ? 'It is paused.' : 'It stays on: its next run uses the change.'}${lock} \`sentinel:${s.id}\``;

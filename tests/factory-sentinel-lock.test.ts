@@ -122,6 +122,9 @@ describe('locking and unlocking a sentinel', () => {
     f.lock(after.id);
     f.change(alice, feeds.id, { accounts: 'owner' });
     expect([shared, feeds, after].map((x) => f.s.need(x.id).team ?? false)).toEqual([false, false, false]);
+    // She looked at one: the others, which a teammate could change too, wait for her.
+    expect([feeds, shared, after].map((x) => f.s.need(x.id).pausedWhy ?? '')).toEqual(['', expect.stringMatching(/Look over/), expect.stringMatching(/Look over/)]);
+    for (const x of [shared, after]) f.s.pause(x.id, false);
     f.s.start(feeds.id, 'you');
     await f.ended(after.id, 2);
     expect(f.ran.slice(3).map((r) => r.account)).toEqual([alice.id, alice.id, alice.id]);

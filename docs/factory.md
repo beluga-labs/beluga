@@ -818,7 +818,8 @@ change it at the same time: the second one is told, and nothing is lost without 
   it does, so it never runs as you.
 - **What it ran before stays yours.** The team reads the runs made since you unlocked it.
 - **Sentinels that work together go together.** If one starts another, unlocking or locking one does
-  the same to the other: Beluga names it first. One that writes in a chat of yours stays locked.
+  the same to the other: Beluga names it first. Taken back to your accounts, the one you looked at goes
+  on, and the others wait, paused, until you turn them on. One that writes in a chat of yours stays locked.
 - **A copy** of it is its maker's own, but also stays on the factory's accounts until they take it to
   theirs.
 - **A chat it made keeps to it.** Whoever writes there, the agent reaches this sentinel only: not the
