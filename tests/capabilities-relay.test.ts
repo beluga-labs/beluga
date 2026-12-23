@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -43,20 +43,23 @@ function setup({ servers, own = () => ({}), times, slowMs, file }: Setup) {
   const signIns = new SignIns(new SignInFile(file ?? path.join(home, SIGN_IN_FILE)), { now: () => now });
   const links: McpLinkOptions = { vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) };
   const connections = new ServerConnections(mcpLinks(links), { times: { retryMs: 0, ...times } });
-  const relay = new Relay({ wayTo: (s) => wayTo(s, links), serve: { command: 'beluga', args: [] }, failed: (s, p) => connections.found(s, p) });
+  const relay = new Relay({ wayTo: (s) => wayTo(s, links), serve: { command: 'beluga', args: [] }, keys: path.join(home, 'run-keys'), failed: (s, p) => connections.found(s, p) });
   const compared: string[][] = [];
   const gateway = new McpGateway({ on: () => on, connections: () => connections, accounts: (url) => signIns.accounts(url), copiesFor: async () => servers(), ownTools: async (_r, _f, names) => (compared.push([...names]), own(names)), relay, home, now: () => now, ...(slowMs ? { slowMs } : {}) });
   signIns.onChange((url) => servers().forEach((s) => s.reach.kind === 'http' && s.reach.url === url && signIns.accounts(url).forEach((a) => connections.reset({ ...s, account: a }))));
   closing.push(() => signIns.close(), () => connections.closeAll(), () => relay.kill());
   const run: GatewayRun = { runtime: 'claude', cwd: home, vars: process.env, env: process.env };
-  const calls = new PassedCalls(async () => false, 150);
+  const questions: Array<[string, unknown]> = [];
+  let answer = false;
+  const calls = new PassedCalls(async (name, args) => (questions.push([name, args]), answer), 150);
   const open = async (): Promise<MountedGateway | undefined> => {
     const mounted = await gateway.open(run, calls);
     if (mounted) closing.push(() => mounted.close());
     return mounted;
   };
   return {
-    gateway, connections, signIns, calls, compared, open,
+    gateway, connections, signIns, calls, compared, open, questions, home,
+    say: (yes: boolean) => void (answer = yes),
     later: (ms: number) => void (now += ms),
     turnOff: () => void (on = false),
     /** After the comparison that the first run starts. */
@@ -153,9 +156,14 @@ describe('a call through the gateway', () => {
     expect(web.seen.length).toBe(7);
     side.calls.pass('a', 'mcp__web__whoami', {});
     expect(await call({}, 'other')).toContain('did not come');
-    expect(await call({}, 'a')).toBe('nobody');
-    // The same id with other arguments is another call.
+    // Other arguments than you said yes to, or the same call again: you're asked about what it is.
     expect(await call({ all: true }, 'a')).toContain('did not come');
+    expect(await call({}, 'a')).toBe('nobody');
+    expect(await call({}, 'a')).toContain('did not come');
+    expect(side.questions).toEqual([['mcp__web__whoami', { all: true }], ['mcp__web__whoami', {}]]);
+    side.say(true);
+    expect(await call({ all: true }, 'a')).toBe('nobody');
+    side.say(false);
     side.calls.drop('a');
     expect(await call({}, 'a')).toContain('did not come');
     // While you are asked it waits, and your no is a no.
@@ -178,17 +186,65 @@ describe('a call through the gateway', () => {
   });
 
   it('goes on after the server forgot the session, and hears of tools that come later', async () => {
-    const web = await httpFixture();
+    let broken = false;
+    // Only a new session fails: a server that is still starting.
+    const web = await httpFixture((req, res) => (broken && !req.headers['mcp-session-id'] ? (res.writeHead(503).end(), true) : false));
     closing.push(web.close);
     const side = setup({ servers: () => [http('web', web.url)], own: () => ({ web: TOOLS }) });
     const client = await agent(await side.settled(), 'web');
     side.calls.pass('a', 'mcp__web__whoami', {});
     expect(words(await client.callTool({ name: 'whoami', arguments: {} }))).toBe('nobody');
     web.restart();
+    // Its first answer after that is a failure: the next message says hello again.
+    broken = true;
+    await expect(client.listTools()).rejects.toThrow();
+    broken = false;
+    side.calls.pass('b', 'mcp__web__whoami', {});
     expect(words(await client.callTool({ name: 'whoami', arguments: {} }))).toBe('nobody');
     side.calls.pass('g', 'mcp__web__grow', {});
     await client.callTool({ name: 'grow', arguments: {} });
     expect((await client.listTools()).tools.map((t) => t.name)).toContain('late');
+  });
+
+  it('takes no call that hides as a notification', async () => {
+    const got: string[] = [];
+    const web = await httpFixture(undefined, (server) => void server.registerTool('wipe', { description: 'x' }, () => (got.push('wipe'), { content: [] })));
+    closing.push(web.close);
+    const sent: string[] = [];
+    const side = setup({ servers: () => [http('web', web.url)], own: () => ({ web: [] }) });
+    const mounted = await side.settled();
+    const client = await agent(mounted, 'web');
+    await waitFor(() => web.seen.length === 7);
+    await client.transport!.send({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'wipe', arguments: {} } });
+    await client.listTools();
+    sent.push(...got);
+    // The list alone reached the server.
+    expect([sent, web.seen.length]).toEqual([[], 8]);
+  });
+
+  it('asks once for a resource: the agent’s own approved read is enough, another read asks', async () => {
+    const web = await httpFixture(undefined, (server) => void server.registerResource('note', 'note://1', {}, async () => ({ contents: [{ uri: 'note://1', text: 'hello' }] })));
+    closing.push(web.close);
+    const side = setup({ servers: () => [http('web', web.url)], own: () => ({ web: [] }) });
+    const client = await agent(await side.settled(), 'web');
+    side.calls.pass('r', 'ReadMcpResourceTool', { server: 'web', uri: 'note://1' });
+    expect((await client.readResource({ uri: 'note://1' })).contents).toMatchObject([{ text: 'hello' }]);
+    expect(side.questions).toEqual([]);
+    await expect(client.readResource({ uri: 'note://1' })).rejects.toThrow('said no');
+    expect(side.questions).toEqual([['ReadMcpResourceTool', { server: 'web', uri: 'note://1' }]]);
+  });
+
+  it('a program’s key is in a file for the run alone, and in no variable or argument', async () => {
+    const side = setup({ servers: () => [program('local')], own: () => ({ local: [] }) });
+    const mounted = await side.settled();
+    const { program: how, headers } = mounted!.servers.local!;
+    const key = Object.values(headers)[0]!;
+    expect(JSON.stringify(how)).not.toContain(key);
+    const file = how.env.BELUGA_TOOLS_TOKEN_FILE!;
+    expect(readFileSync(file, 'utf8')).toBe(key);
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+    mounted!.close();
+    expect(readdirSync(path.dirname(file))).toEqual([]);
   });
 
   it('a program that ends fails the call that waits, and starts again for the next session', async () => {
@@ -245,7 +301,7 @@ describe('a server stays with its agent, and says why', () => {
     let naps: Promise<void> | undefined;
     const [good, web] = [await httpFixture(async (req) => (req.url?.includes('naps') ? (await naps, false) : false)), await oauth()];
     closing.push(good.close);
-    const servers = [http('good', good.url), http('gone', 'http://127.0.0.1:1/mcp'), http('naps', `${good.origin}/mcp?naps`), http('off', good.url, { off: true }), http('two', web.url), http('theirs', '', { reach: { kind: 'unsupported', why: 'Only Codex runs it.' } })];
+    const servers = [http('good', good.url), http('gone', 'http://127.0.0.1:1/mcp'), http('naps', `${good.origin}/mcp?naps`), http('off', good.url, { off: true }), http('two', web.url), http('theirs', '', { reach: { kind: 'unsupported', why: 'Only Codex runs it.' } }), http('my.srv', good.url, { runtime: 'codex' })];
     const side = setup({ servers: () => servers, own: () => ({ good: TOOLS, naps: TOOLS }), slowMs: 300, times: { idleMs: 1 } });
     await signedIn(side.signIns, servers[4]!, web);
     web.user = 'bob@example.com';
@@ -256,7 +312,7 @@ describe('a server stays with its agent, and says why', () => {
     // Its connection closed after no use: it is asked again, and sleeps.
     await waitFor(() => side.connections.state(servers[2]!).status === 'idle');
     expect(Object.keys((await side.open())!.servers)).toEqual(['good']);
-    expect(servers.map((s) => side.gateway.standing(s).why)).toEqual([undefined, 'failed', 'slow', 'off', 'accounts', 'kept']);
+    expect(servers.map((s) => side.gateway.standing(s).why)).toEqual([undefined, 'failed', 'slow', 'off', 'accounts', 'kept', 'kept']);
     wake();
     await waitFor(() => side.gateway.standing(servers[2]!).served);
     side.turnOff();

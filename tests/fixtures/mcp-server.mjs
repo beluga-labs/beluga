@@ -30,6 +30,7 @@ else {
   server.registerTool('fail', { description: 'Fails' }, () => ({ ...text('It failed.'), isError: true }));
   server.registerTool('stall', { description: 'Never answers' }, () => new Promise(() => {}));
   server.registerTool('die', { description: 'Ends the server' }, () => process.exit(1));
+  server.registerResource('note', 'note://1', {}, () => ({ contents: [{ uri: 'note://1', text: 'A note.' }] }));
   server.registerTool('grow', { description: 'Adds a tool' }, () => {
     server.registerTool('late', { description: 'Came later' }, () => text('late'));
     return text('grown');

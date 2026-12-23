@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 /** Models that make the calls a test gives them, one a turn, then say "done": what stands behind a real Claude Code or Codex. */
 
 export interface ScriptedCall {
+  /** Empty: one of the agent's own tools. */
   readonly server: string;
   readonly tool: string;
   readonly args: Record<string, unknown>;
@@ -46,7 +47,7 @@ export function claudeModel(calls: readonly ScriptedCall[]): Promise<FakeModel> 
     const id = `toolu_${n}`;
     if (call) n++;
     say('message_start', { message: { id: `m${n}`, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } } });
-    say('content_block_start', { index: 0, content_block: call ? { type: 'tool_use', id, name: `mcp__${plain(call.server)}__${call.tool}`, input: {} } : { type: 'text', text: '' } });
+    say('content_block_start', { index: 0, content_block: call ? { type: 'tool_use', id, name: call.server ? `mcp__${plain(call.server)}__${call.tool}` : call.tool, input: {} } : { type: 'text', text: '' } });
     say('content_block_delta', { index: 0, delta: call ? { type: 'input_json_delta', partial_json: JSON.stringify(call.args) } : { type: 'text_delta', text: 'done' } });
     say('content_block_stop', { index: 0 });
     say('message_delta', { delta: { stop_reason: call ? 'tool_use' : 'end_turn' }, usage: { output_tokens: 1 } });
@@ -61,7 +62,7 @@ export function codexModel(calls: readonly ScriptedCall[]): Promise<FakeModel> {
     const call = calls[n];
     const id = `r${n++}`;
     say('response.created', { response: { id } });
-    const item = call ? { type: 'function_call', id: `f${id}`, call_id: `call_${id}`, namespace: `mcp__${call.server}`, name: call.tool, arguments: JSON.stringify(call.args) } : { type: 'message', id: `m${id}`, role: 'assistant', content: [{ type: 'output_text', text: 'done' }] };
+    const item = call ? { type: 'function_call', id: `f${id}`, call_id: `call_${id}`, ...(call.server ? { namespace: `mcp__${call.server}` } : {}), name: call.tool, arguments: JSON.stringify(call.args) } : { type: 'message', id: `m${id}`, role: 'assistant', content: [{ type: 'output_text', text: 'done' }] };
     say('response.output_item.done', { output_index: 0, item });
     say('response.completed', { response: { id, usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } });
   });

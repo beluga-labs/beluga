@@ -129,6 +129,23 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
     expect([one, two].map((x) => x.signIns.accounts(f.url).map((y) => y.name))).toEqual([['Work'], ['Work']]);
   });
 
+  it('never writes over a sign-in it cannot read', async () => {
+    const { signIns } = open();
+    await signIn(signIns);
+    const whole = JSON.parse(readFileSync(file, 'utf8')) as { accounts: object[] };
+    const newer = { ...whole.accounts[0], id: 'newer', added: 'yesterday' };
+    writeFileSync(file, JSON.stringify({ v: 1, accounts: [...whole.accounts, newer] }));
+    signIns.rename(signIns.accounts(f.url)[0]!.id, 'Work');
+    expect((JSON.parse(readFileSync(file, 'utf8')) as { accounts: object[] }).accounts).toEqual([{ ...whole.accounts[0], name: 'Work' }, newer]);
+    for (const text of ['{"v":2,"accounts":[]}', '{"v":1,']) {
+      writeFileSync(file, text);
+      expect(signIns.accounts(f.url)).toEqual([]);
+      expect(await signIn(signIns)).toBe(false);
+      expect(signIns.lastError(f.url)).toContain('can’t read its sign-ins');
+      expect(readFileSync(file, 'utf8')).toBe(text);
+    }
+  });
+
   it('a sign-in made while an old token is refused stays', async () => {
     const { signIns, connections } = open();
     await signIn(signIns);

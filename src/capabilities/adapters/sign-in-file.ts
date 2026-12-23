@@ -27,14 +27,21 @@ export const Account = z.object({
   added: z.number(),
 });
 export type Account = z.infer<typeof Account>;
-const File = z.object({ v: z.literal(1), accounts: z.array(Account) });
+const File = z.object({ v: z.literal(1), accounts: z.array(z.unknown()) });
+
+/** What the file holds. `odd`: entries this Beluga can't read, as a newer one wrote them: kept as they are. */
+interface Held {
+  readonly accounts: readonly Account[];
+  readonly odd: readonly unknown[];
+}
+const NONE: Held = { accounts: [], odd: [] };
 
 /** Another Beluga holds the file only to rewrite it: a moment. */
 const EDIT_WAIT_MS = 5_000;
 
 /** Two Belugas may use the file at once: it's read again when it changed, and each edit is made on what it holds by then. */
 export class SignInFile {
-  private list: readonly Account[] = [];
+  private held: Held | undefined = NONE;
   private seen?: string;
 
   constructor(private readonly file: string) {}
@@ -42,10 +49,10 @@ export class SignInFile {
   accounts(): readonly Account[] {
     const now = versionOf(this.file);
     if (now !== this.seen) {
-      this.list = now === undefined ? [] : read(this.file);
+      this.held = now === undefined ? NONE : read(this.file);
       this.seen = now;
     }
-    return this.list;
+    return this.held?.accounts ?? [];
   }
 
   /** Change the accounts, atomically, readable only by you. `change` gets them as they are now. */
@@ -53,12 +60,14 @@ export class SignInFile {
     withLockNow(`${this.file}.lock`, EDIT_WAIT_MS, () => {
       this.seen = undefined;
       const before = this.accounts();
+      if (!this.held) throw new Error(`Beluga can’t read its sign-ins (${this.file}), so it changes nothing there. Move that file away to start again.`);
+      const { odd } = this.held;
       const after = change(before);
       if (after === before) return;
       const tmp = `${this.file}.${process.pid}.tmp`;
-      writeFileSync(tmp, `${JSON.stringify({ v: 1, accounts: after }, null, 2)}\n`, { mode: 0o600 });
+      writeFileSync(tmp, `${JSON.stringify({ v: 1, accounts: [...after, ...odd] }, null, 2)}\n`, { mode: 0o600 });
       renameSync(tmp, this.file);
-      this.list = after;
+      this.held = { accounts: after, odd };
       this.seen = versionOf(this.file);
     });
   }
@@ -78,11 +87,14 @@ function versionOf(file: string): string | undefined {
   }
 }
 
-function read(file: string): readonly Account[] {
+/** Undefined: there is something, and it can't be read. It must not be written over. */
+function read(file: string): Held | undefined {
   try {
     const parsed = File.safeParse(JSON.parse(readFileSync(file, 'utf8')));
-    return parsed.success ? parsed.data.accounts : [];
-  } catch {
-    return [];
+    if (!parsed.success) return undefined;
+    const each = parsed.data.accounts.map((raw) => ({ raw, account: Account.safeParse(raw).data }));
+    return { accounts: each.flatMap((e) => (e.account ? [e.account] : [])), odd: each.flatMap((e) => (e.account ? [] : [e.raw])) };
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? NONE : undefined;
   }
 }

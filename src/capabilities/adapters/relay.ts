@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -28,6 +30,8 @@ export interface RelayDeps {
   readonly wayTo: (server: McpServer) => Way;
   /** Starts this Beluga's own `mcp-serve`, for an agent that keeps a server as a program. */
   readonly serve: ServeCommand;
+  /** Where a run's key is kept for `mcp-serve`: agents may not read there, and a program's variables show in the list of processes. */
+  readonly keys: string;
   /** The server refused or failed while an agent used it. */
   readonly failed?: (server: McpServer, problem: ServerError) => void;
 }
@@ -39,11 +43,14 @@ interface Mounted {
 }
 
 const KEY = 'x-beluga-run';
+/** A server that forgot the session gets this long to give a new one. */
+const HELLO_MS = 30_000;
 /** One message at most (an image comes as base64). */
 const BODY_MAX = 64 * 1024 * 1024;
 
 export class Relay {
   private readonly runs = new Map<string, Mounted>();
+  private readonly files = new Set<string>();
   private listening?: Promise<string>;
   private server?: http.Server;
   private readonly onExit = (): void => this.kill();
@@ -59,11 +66,18 @@ export class Relay {
     const run: Mounted = { list, calls, pipes: new Map() };
     this.runs.set(key, run);
     const { command, args } = this.deps.serve;
-    const served = (n: number): ServedServer => ({ url: `${base}/mcp/${n}`, headers: { [KEY]: key }, program: { command, args: [...args, 'mcp-serve', String(n)], env: { BELUGA_TOOLS_URL: base, BELUGA_TOOLS_TOKEN: key } } });
+    const file = path.join(this.deps.keys, randomUUID());
+    if (list.some((s) => s.server.reach.kind === 'stdio')) {
+      mkdirSync(this.deps.keys, { recursive: true, mode: 0o700 });
+      writeFileSync(file, key, { mode: 0o600, flag: 'wx' });
+      this.files.add(file);
+    }
+    const served = (n: number): ServedServer => ({ url: `${base}/mcp/${n}`, headers: { [KEY]: key }, program: { command, args: [...args, 'mcp-serve', String(n)], env: { BELUGA_TOOLS_URL: base, BELUGA_TOOLS_TOKEN_FILE: file } } });
     return {
       servers: Object.fromEntries(list.map((s, n) => [s.name, served(n)])),
       close: () => {
         this.runs.delete(key);
+        this.forget(file);
         for (const pipe of run.pipes.values()) void pipe.close();
         run.pipes.clear();
       },
@@ -75,10 +89,15 @@ export class Relay {
     process.off('exit', this.onExit);
     for (const run of this.runs.values()) for (const pipe of run.pipes.values()) pipe.kill();
     this.runs.clear();
+    for (const file of this.files) this.forget(file);
     this.server?.closeAllConnections();
     this.server?.close();
     this.server = undefined;
     this.listening = undefined;
+  }
+
+  private forget(file: string): void {
+    if (this.files.delete(file)) rmSync(file, { force: true });
   }
 
   private listen(): Promise<string> {
@@ -126,6 +145,8 @@ class Pipe {
   private way?: Way;
   private hello?: JSONRPCRequest;
   private greeted = false;
+  /** The server forgot the session: nothing goes on before it has a new one. */
+  private stale = false;
   private over = false;
   private again?: Promise<void>;
   /** Asked by the agent and not answered yet, with the mark its progress comes under. */
@@ -164,6 +185,9 @@ class Pipe {
   }
 
   private async toServer(msg: JSONRPCMessage): Promise<void> {
+    // A call without an id is no notification: it would pass by the approvals.
+    if (isJSONRPCNotification(msg) && !msg.method.startsWith('notifications/')) return;
+    if (isJSONRPCNotification(msg) && msg.method === 'notifications/cancelled') this.asked.delete(msg.params?.requestId as RequestId);
     if (isJSONRPCRequest(msg)) {
       const no = await this.refusal(msg).catch(() => 'Beluga could not ask about it.');
       if (no && msg.method === 'tools/call') return void this.agent.send({ jsonrpc: '2.0', id: msg.id, result: { isError: true, content: [{ type: 'text', text: no }] } }).catch(() => undefined);
@@ -218,28 +242,49 @@ class Pipe {
 
   private async send(msg: JSONRPCMessage): Promise<void> {
     if (this.over || !this.way) throw new Error('The connection is closed.');
+    if (this.stale) await this.renewed();
     const { way } = this;
     try {
       await way.transport.send(msg);
     } catch (err) {
       // The server forgot the session, as after a restart: said hello again, it takes the same message.
       if (!(err instanceof StreamableHTTPError && err.code === 404 && this.greeted)) throw err;
-      if (this.way === way) this.again ??= this.renew().finally(() => (this.again = undefined));
-      await this.again;
+      if (this.way === way) this.stale = true;
+      if (this.stale) await this.renewed();
       await this.way.transport.send(msg);
     }
   }
 
+  /** Once for all that wait for it. It failed: whoever comes next tries again. */
+  private renewed(): Promise<void> {
+    this.again ??= this.renew().finally(() => (this.again = undefined));
+    return this.again;
+  }
+
   private async renew(): Promise<void> {
-    const old = this.way;
-    this.way = undefined;
-    void old?.transport.close().catch(() => undefined);
+    const old = this.way?.transport;
+    // Its end is not the end of the agent's session.
+    if (old) old.onclose = () => undefined;
+    void old?.close().catch(() => undefined);
     await this.open();
     const id = `beluga-${randomUUID()}`;
-    const answered = new Promise<JSONRPCMessage>((resolve) => this.own.set(id, resolve));
-    await this.way!.transport.send({ ...this.hello!, id });
-    this.settle(await answered);
+    let timer: NodeJS.Timeout | undefined;
+    const answered = new Promise<JSONRPCMessage>((resolve, reject) => {
+      this.own.set(id, resolve);
+      timer = setTimeout(() => reject(new Error('The server did not answer in time.')), HELLO_MS);
+    });
+    answered.catch(() => undefined);
+    try {
+      await this.way!.transport.send({ ...this.hello!, id });
+      const said = await answered;
+      if (!isJSONRPCResultResponse(said)) throw new Error('The server refused a new session.');
+      this.settle(said);
+    } finally {
+      clearTimeout(timer);
+      this.own.delete(id);
+    }
     await this.way!.transport.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    this.stale = false;
   }
 
   private async toAgent(raw: JSONRPCMessage): Promise<void> {

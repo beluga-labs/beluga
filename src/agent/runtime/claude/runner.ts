@@ -288,12 +288,14 @@ function showThinking(q: unknown): void {
   }
 }
 
-/** What the run's own check let through goes on through Beluga's gateway too. It may still be asked about after this (canUseTool). */
+/** What Beluga's own check let through may go on through its gateway. With no word from it, only what canUseTool says after counts. */
 function withPassed(passed: PassedCalls, check: HookCallback): HookCallback {
   return async (hookInput, id, how) => {
     const said = await check(hookInput, id, how);
-    const no = 'hookSpecificOutput' in said && said.hookSpecificOutput?.hookEventName === 'PreToolUse' && said.hookSpecificOutput.permissionDecision === 'deny';
-    if (hookInput.hook_event_name === 'PreToolUse' && !no) passed.pass(hookInput.tool_use_id, hookInput.tool_name, hookInput.tool_input);
+    if (hookInput.hook_event_name !== 'PreToolUse') return said;
+    const decided = 'hookSpecificOutput' in said && said.hookSpecificOutput?.hookEventName === 'PreToolUse' ? said.hookSpecificOutput.permissionDecision : undefined;
+    if (decided === 'allow') passed.pass(hookInput.tool_use_id, hookInput.tool_name, hookInput.tool_input);
+    else if (decided !== 'deny') passed.see(hookInput.tool_use_id, hookInput.tool_name, hookInput.tool_input);
     return said;
   };
 }
@@ -433,7 +435,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const tooled: AgentRunInput = input.mcpTools ? { ...input, mcpTools: withChrome(input.mcpTools, { launch: browser, servers: () => q.mcpServerStatus(), reconnect: (name) => q.reconnectMcpServer(name), enable: (name) => q.toggleMcpServer(name, true) }) } : input;
       const failure = (end: RunEnd): RunFailedError => new RunFailedError(withSignInHint(classifyRun(end), launchEnv, inheritsDaemonEnv(input) || Boolean(signInEnv)));
       // Your MCP servers, those that Beluga reaches for this run in place of Claude Code's own copies (agent/mcp-gateway.ts).
-      const passed = new PassedCalls((server, uri) => input.canUseTool('ReadMcpResourceTool', { server, uri }));
+      const passed = new PassedCalls(async (name, args) => !(await gateTool(name, args, input, policy)));
       const ownVars = { ...process.env, ...input.env };
       const mounts = own && !input.lean;
       const gateway = mounts ? await input.mcpGateway?.({ runtime: 'claude', cwd, vars: ownVars, env: launchEnv ?? process.env }, passed).catch(() => undefined) : undefined;

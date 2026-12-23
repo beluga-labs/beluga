@@ -27,7 +27,7 @@ import { ELICITATION, mcpToolCallOf } from './tool-questions.js';
 import { CODEX_USAGE_AGENT, type CodexRateLimits, fromRateLimits } from './rate-limits.js';
 import { findCodex } from './app-server.js';
 import { CodexMcp, serverEntries } from './mcp.js';
-import { type MountedGateway, PassedCalls } from '../../mcp-gateway.js';
+import { type MountedGateway, PassedCalls, READ } from '../../mcp-gateway.js';
 import { type MappedPrompt, mapSlash } from './skills.js';
 import { claudeHome } from '../../../core/claude-code/launch.js';
 
@@ -191,7 +191,8 @@ export function toCodexModelChoices(models: readonly Model[]) {
 function notePassed(passed: PassedCalls, method: string, params: Record<string, unknown>): void {
   const item = params.item as { readonly type?: string; readonly id?: string; readonly server?: string; readonly tool?: string; readonly arguments?: unknown } | undefined;
   if (item?.type !== 'mcpToolCall' || !item.id) return;
-  if (method === 'item/started') passed.pass(item.id, toolName(normalizeServer(String(item.server)), normalizeServer(String(item.tool))), item.arguments);
+  if (method === 'item/started' && item.tool === 'read_mcp_resource') passed.pass(item.id, READ, { server: item.server, uri: (item.arguments as { readonly uri?: unknown } | undefined)?.uri });
+  else if (method === 'item/started') passed.pass(item.id, toolName(normalizeServer(String(item.server)), normalizeServer(String(item.tool))), item.arguments);
   else if (method === 'item/completed') passed.drop(item.id);
 }
 
@@ -278,7 +279,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
       const mounted = await host().mount(suites, (name, args) => gateTool(name, args, input, policy));
       let conn: CodexConnection | undefined;
       // Your servers through Beluga (agent/mcp-gateway.ts): Codex says each call before it makes it, and asks about some.
-      const passed = new PassedCalls(async () => true);
+      const passed = new PassedCalls(async (name, args) => !(await gateTool(name, args, input, policy)));
       let gateway: MountedGateway | undefined;
       let served: Record<string, unknown> | undefined;
       // Codex's sub-agents (BLG-519): rows and steps on the request's card, as Claude's are.
@@ -354,7 +355,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
             // own servers never ask here: Codex approves their calls, and ToolHost's gate judges each one.
             const call = method === ELICITATION && trustRow(origin, input.scope).yourTools ? mcpToolCallOf(params) : undefined;
             if (call) {
-              const answer = passed.hold(call.name, call.args);
+              const answer = passed.hold(toolName(normalizeServer(call.server), normalizeServer(call.tool)), call.args);
               const denied = await gateTool(call.name, call.args, input, policy);
               answer(!denied);
               return denied ? { action: 'decline' } : { action: 'accept', content: {} };

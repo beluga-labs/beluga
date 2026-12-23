@@ -39,47 +39,51 @@ export interface CopiedTool {
 }
 
 interface Passed {
-  readonly id: string;
   readonly name: string;
   readonly args: string;
-  /** You're being asked: not yet. */
-  readonly held: boolean;
-  /** The arguments it ran with: the same id runs nothing else. */
-  ran?: string;
+  /** Ready to run, once. 'asked': you have the question before you. 'seen': its agent named it, and nothing let it through. */
+  state: 'ready' | 'asked' | 'seen' | 'ran';
 }
 
 /** An agent's word that a call goes ahead can come a moment after the call. */
 const WAIT_MS = 3_000;
+/** Every agent's reading of a resource goes by Claude Code's name for it here. */
+export const READ = 'ReadMcpResourceTool';
+const READ_WAIT_MS = 500;
 
 /**
- * The calls of a run that passed its approvals. The way to a served server is open to any program
- * that finds its key (Claude Code has it on its command line), so a call that isn't here is refused.
+ * The calls of a run that passed its approvals. Another program may find the key to a served server
+ * (Claude Code has it on its command line), so what counts is this list: each call runs once, with the
+ * arguments that were let through, and any other is refused, or asked about as what it is.
  */
 export class PassedCalls {
   private readonly calls = new Map<string, Passed>();
   private readonly waiting = new Set<() => void>();
 
   constructor(
-    /** Asks you about reading a resource that no approval was seen for, as when a message names it. */
-    readonly mayRead: (server: string, uri: string) => Promise<boolean> = async () => false,
+    /** Asks you, as for a call of the agent's own. */
+    private readonly ask: (name: string, args: Record<string, unknown>) => Promise<boolean> = async () => false,
     private readonly waitMs = WAIT_MS,
   ) {}
 
+  /** Let through, with these arguments. */
   pass(id: string, name: string, args: unknown): void {
-    this.calls.set(id, { id, name, args: canonical(args), held: false });
-    this.tell();
+    this.set(id, name, args, 'ready');
   }
 
-  /** You're asked about this call now: it waits for your answer. How to give it. */
+  /** The agent means to make this call. Its own rules may still let it run, or ask you. */
+  see(id: string, name: string, args: unknown): void {
+    this.set(id, name, args, 'seen');
+  }
+
+  /** You're asked about this call now. How to give your answer. */
   hold(name: string, args: unknown): (yes: boolean) => void {
     const key = canonical(args);
-    const call = [...this.calls.values()].find((c) => c.name === name && c.args === key && !c.held && c.ran === undefined);
-    if (!call) return () => undefined;
-    this.calls.set(call.id, { ...call, held: true });
+    const call = [...this.calls.values()].find((c) => c.name === name && c.args === key && c.state === 'ready');
+    if (call) call.state = 'asked';
     return (yes) => {
-      if (!this.calls.has(call.id)) return;
-      if (yes) this.calls.set(call.id, call);
-      else this.calls.delete(call.id);
+      if (!call || call.state !== 'asked') return;
+      call.state = yes ? 'ready' : 'seen';
       this.tell();
     };
   }
@@ -95,32 +99,59 @@ export class PassedCalls {
     const until = Date.now() + this.waitMs;
     for (;;) {
       if (this.take(name, canonical(args), id)) return true;
+      // The agent did name this call. A hook of yours changed its arguments since, or it comes again: you decide on what it is now.
+      const known = id === undefined ? undefined : this.calls.get(id);
+      if (known?.name === name && known.state !== 'asked') return this.ask(name, record(args));
       const left = until - Date.now();
       if (left <= 0) return false;
-      await new Promise<void>((resolve) => {
-        const done = (): void => {
-          clearTimeout(timer);
-          this.waiting.delete(done);
-          resolve();
-        };
-        const timer = setTimeout(done, left);
-        this.waiting.add(done);
-      });
+      await this.news(left);
     }
   }
 
-  private take(name: string, args: string, id: string | undefined): boolean {
-    // A hook of yours may change the arguments after Beluga saw them: with the call's own id, they needn't be the same.
-    const call = id !== undefined ? this.calls.get(id) : [...this.calls.values()].find((c) => c.name === name && c.args === args);
-    if (!call || call.name !== name || call.held || (call.ran !== undefined && call.ran !== args)) return false;
-    call.ran = args;
+  /** Whether a resource may be read: the agent's tool for it passed, or you say so now (as when a message of yours names it). */
+  async mayRead(server: string, uri: string): Promise<boolean> {
+    const args = { server, uri };
+    const until = Date.now() + Math.min(READ_WAIT_MS, this.waitMs);
+    while (!this.take(READ, canonical(args), undefined)) {
+      const left = until - Date.now();
+      if (left <= 0) return this.ask(READ, args);
+      await this.news(left);
+    }
     return true;
+  }
+
+  /** Until a call is let through, or this long. */
+  private news(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const done = (): void => {
+        clearTimeout(timer);
+        this.waiting.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      this.waiting.add(done);
+    });
+  }
+
+  private take(name: string, args: string, id: string | undefined): boolean {
+    const fits = (c: Passed | undefined): c is Passed => c?.name === name && c.args === args && c.state === 'ready';
+    const call = id !== undefined ? this.calls.get(id) : [...this.calls.values()].find(fits);
+    if (!fits(call)) return false;
+    call.state = 'ran';
+    return true;
+  }
+
+  private set(id: string, name: string, args: unknown, state: Passed['state']): void {
+    this.calls.set(id, { name, args: canonical(args), state });
+    this.tell();
   }
 
   private tell(): void {
     for (const done of [...this.waiting]) done();
   }
 }
+
+const record = (args: unknown): Record<string, unknown> => (args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {});
 
 /** The same value written one way, whatever the order of its keys. */
 export function canonical(value: unknown): string {

@@ -98,7 +98,7 @@ interface Reached {
 
 function start(host: Host, signIns: SignIns, sources: CatalogSources, { links, copiesFor, ownTools, open = (real) => real }: Reached): Running {
   const on = (): boolean => experimentOn(host.store.getState().prefs.experiments, 'mcpGateway');
-  const relay = new Relay({ wayTo: (s) => wayTo(s, links), serve: selfServeCommand(), failed: (s, problem) => own.connections?.found(s, problem) });
+  const relay = new Relay({ wayTo: (s) => wayTo(s, links), serve: selfServeCommand(), keys: path.join(belugaHome(), 'run-keys'), failed: (s, problem) => own.connections?.found(s, problem) });
   const gateway = new McpGateway({ on, connections: () => own.connections, accounts: sources.accounts, copiesFor, ownTools, relay, home: links.home });
   const own: OwnConnections = new OwnConnections({
     on,

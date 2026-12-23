@@ -14,6 +14,7 @@ export type Verdict = { readonly how: 'same' | 'alone' } | { readonly how: 'diff
 export function standingOf(server: McpServer, accounts: number, found: Found | undefined, verdict: Verdict | undefined): Standing {
   if (server.off) return { served: false, why: 'off' };
   if (server.reach.kind === 'unsupported') return { served: false, why: 'kept', words: server.reach.why };
+  if (server.runtime === 'codex' && !/^[\w-]+$/.test(server.name)) return { served: false, why: 'kept', words: 'Codex can’t take a change for one chat to a server with this name.' };
   if (accounts > 1) return { served: false, why: 'accounts' };
   if (!found) return { served: false, why: 'checking' };
   if ('problem' in found) return { served: false, why: found.problem, ...(found.words ? { words: found.words } : {}) };
