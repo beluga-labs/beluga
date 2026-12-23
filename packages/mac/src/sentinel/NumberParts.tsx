@@ -50,7 +50,7 @@ export function NumberTile({ w, note, selected, onClick, className, spark = true
             <Icon name={w.change === 'no change' ? 'minus' : 'up'} size={10} className={up || w.change === 'no change' ? undefined : v.down} />
             {/* "+$232 (+7.3%)": in two parts, so a narrow tile can keep the first. */}
             {w.change.replace(/ \([^)]*\)$/, '')}
-            {/ \([^)]*\)$/.test(w.change) ? <span className={n.pct}>{/\(([^)]*)\)$/.exec(w.change)![1]}</span> : null}
+            {/ \([^)]*\)$/.test(w.change) ? <span className={n.pct}> {/\(([^)]*)\)$/.exec(w.change)![1]}</span> : null}
           </span>
         ) : null}
         <span className={cx(v.tileHint, n.vs)}>{w.vs}</span>

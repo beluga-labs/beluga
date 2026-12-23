@@ -250,12 +250,12 @@ test('a sentinel’s Numbers: tiles with their change, compare, a chart over tim
   await expect(numbers.getByRole('listitem')).toHaveCount(3);
   const revenue = numbers.locator('[data-metric="revenue"]');
   await expect(revenue).toContainText('$3,412');
-  await expect(revenue).toContainText('+$232 (+7.3%)');
+  await expect(revenue).toContainText('+$232 +7.3%');
   await expect(revenue.locator('[data-tone="good"]')).toBeVisible();
   // Fewer failed payments is good: down from 3 to 1 shows green.
   await expect(numbers.locator('[data-metric="failed-payments"] [data-tone="good"]')).toContainText('−2');
   await numbers.getByRole('tab', { name: 'Last week' }).click();
-  await expect(revenue).toContainText('+$602 (+21.4%)');
+  await expect(revenue).toContainText('+$602 +21.4%');
   await expect(revenue).toContainText('vs last week');
   await numbers.getByRole('tab', { name: 'Previous' }).click();
   await revenue.getByRole('button').click();
