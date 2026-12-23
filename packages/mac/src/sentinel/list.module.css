@@ -10,7 +10,7 @@
 /* ---------- needs you: one card, a line each */
 
 .needs {
-  margin: 4px 0 14px;
+  margin-bottom: 14px;
   border-radius: 12px;
   background: var(--bg-raised);
   box-shadow: 0 0 0 1px var(--hairline);
@@ -433,6 +433,13 @@
   }
 }
 @media (max-width: 700px) {
+  /* A half hour is too small to tap there: the counts stay, the marks go. */
+  .stripBody {
+    display: none;
+  }
+  .strip {
+    padding-bottom: 10px;
+  }
   .needText {
     flex-direction: column;
     gap: 0;

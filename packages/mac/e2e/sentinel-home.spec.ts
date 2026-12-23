@@ -32,7 +32,7 @@ async function openSentinel(page: Page): Promise<void> {
 
 /** Sentinel's place in the bar of the sidebar's bottom card. */
 const place = (page: Page) => sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Sentinel/ });
-/** The page's switch: the dashboards, or the sentinels. */
+/** The page's tabs: the dashboards, or the sentinels. */
 const show = (page: Page, what: 'Sentinels' | 'Dashboards') => main(page).getByRole('tablist', { name: 'Show', exact: true }).getByRole('tab', { name: what }).click();
 /** Ask Your Agent: the chat beside the page. */
 const ask = (page: Page) => main(page).getByRole('button', { name: 'Ask Your Agent', exact: true }).click();
@@ -55,6 +55,14 @@ test('Sentinel opens on the dashboard you looked at last, with what needs you ab
   await page.goto('/');
   await sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Chats/ }).click();
   await place(page).click();
+  await expect(dashboard.getByRole('button', { name: 'Dashboard: Revenue' })).toBeVisible();
+  // Tabs, from the keyboard too: the arrows go between them.
+  const tab = (name: string) => main(page).getByRole('tablist', { name: 'Show', exact: true }).getByRole('tab', { name });
+  await tab('Dashboards').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(tab('Sentinels')).toBeFocused();
+  await expect(main(page).getByRole('region', { name: 'Watching' })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
   await expect(dashboard.getByRole('button', { name: 'Dashboard: Revenue' })).toBeVisible();
   // A mark beside its name opens the sentinel that fills it; the sidebar's All Sentinels, the list.
   await dashboard.getByRole('group', { name: 'Filled by' }).getByRole('button', { name: /^Stripe revenue/ }).click();
