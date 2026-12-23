@@ -51,6 +51,9 @@ export const FACTORY_API = {
   // terminal here (you type any password into it) → { host, key }, the terminal's key.
   'factory.repair': { args: z.tuple([fid, z.object({ host: z.string().trim().max(255).regex(/^[A-Za-z0-9_][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$/), size: z.object({ cols: z.number().int().min(1).max(1000), rows: z.number().int().min(1).max(500) }).optional() }).strict().optional()]) },
 
+  // A factory that can't be reached: turn Tailscale on here when that's why, and link again now. → { login? }, a page to open to log in.
+  'factory.connect': { args: z.tuple([fid]) },
+
   // ---- who may see and work on an item
   // Open, Claimed or Private, and whom its owner lets in.
   'factory.access.set': { args: z.tuple([fid, ItemRef, Access, z.array(PeerId).max(100).optional()]) },

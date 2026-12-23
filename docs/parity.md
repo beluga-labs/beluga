@@ -686,6 +686,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.rename` | Rename a factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.setIcon` | A factory's icon (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.repair` | ✓ Settings › Your Computers › a factory that's offline › Repair Over SSH… (admins): one ssh command in a terminal in the sheet puts back the version an interrupted update left aside and starts Beluga there |
+| `factory.connect` | ✓ A factory that can't be reached › the strip above the message box, or Settings › Your Computers › the factory: Turn On Tailscale, Log In, Open Tailscale or Try Again, by why it can't. The phone says why (Work › the factory) and has no button |
 | `factory.update` | Update Beluga on the factory (admins). Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.access.set` | An item's access: Open, Claimed or Private, and whom its owner lets in. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.knock` | Knock on a claimed or private item. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |

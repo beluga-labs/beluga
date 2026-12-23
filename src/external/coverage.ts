@@ -432,6 +432,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'factory.setIcon': { refused: FACTORY_UPKEEP },
   'factory.update': { refused: FACTORY_UPKEEP },
   'factory.repair': { refused: FACTORY_UPKEEP },
+  'factory.connect': { refused: FACTORY_UPKEEP },
   'factory.access.set': 'gated',
   'factory.knock': 'gated',
   'factory.knock.answer': { refused: APPROVALS },

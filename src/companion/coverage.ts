@@ -422,6 +422,7 @@ export const PHONE: Record<Method, Side> = {
   'factory.setIcon': 'mac',
   'factory.update': 'mac',
   'factory.repair': 'mac',
+  'factory.connect': 'mac',
   'factory.access.set': 'mac',
   'factory.knock': 'mac',
   'factory.knock.answer': 'phone',

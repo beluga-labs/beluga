@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FactoryAway } from './factory-away.js';
 
 /**
  * A factory (BLG-1521): one always-on computer that runs Beluga and that a team works on together.
@@ -497,6 +498,8 @@ export const FactoryView = z
     online: z.boolean(),
     /** Offline because its link dropped and your Beluga is linking again (BLG-1677): the app says Reconnecting. */
     reconnecting: z.boolean().optional(),
+    /** Why it can't be reached, once your Beluga knows (shared/factory-away.ts). Said here, never by the factory. */
+    away: FactoryAway.optional(),
     version: z.string().max(40),
     you: z
       .object({

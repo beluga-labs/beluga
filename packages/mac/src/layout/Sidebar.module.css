@@ -401,6 +401,21 @@
   margin-left: 2px;
 }
 
+/* A factory that can't be reached: a few words and an icon where its dot was. */
+.away {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 2px;
+  color: var(--text-3);
+  font-size: 0.88rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.awayWhy {
+  color: var(--warn);
+}
+
 .fold {
   color: var(--text-2);
   font-size: 0.94rem;

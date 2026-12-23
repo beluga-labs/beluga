@@ -593,6 +593,17 @@
   color: var(--text);
   font-weight: 600;
 }
+/* A factory that can't be reached (factory/item/AwayStrip.tsx): why, then what goes on, on two lines. */
+.awayWords {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.awayIcon {
+  display: inline-flex;
+  color: var(--warn);
+}
 .runsThereSub {
   color: var(--text-3);
 }

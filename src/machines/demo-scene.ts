@@ -1,10 +1,11 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
 import { belugaHome } from '../core/home.js';
 import { DEMO_FACTORY_CODE, DEMO_FACTORY_LINK, DEMO_FACTORY_WAIT_CODE, DEMO_FACTORY_PEOPLE, DEMO_PC, type OneYouScene, demoFactory } from './demo.js';
 import type { FactoryHost } from '../factory/host.js';
 import { type Access, type FactoryView, type SetupChecklist, type ItemRef, type Owned, type QueueItem, type Role, type Runner, type RunsWith, mayChangeRole, normalizeJoin } from '../shared/factory.js';
+import { FactoryAway } from '../shared/factory-away.js';
 import type { UpdateAnswer } from './versions.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
 
@@ -17,6 +18,14 @@ import { YOUR_COMPUTER } from '../shared/assistant.js';
 export const oneYouScene = (): boolean => belugaEnv('DEMO_SCENE') === 'one-you';
 
 export const DEMO_OFFLINE_FILE = 'demo-offline';
+
+/** The demo's factory while that file is there: its text may be why (shared/factory-away.ts), else it says Reconnecting. */
+function demoAway(view: FactoryView): FactoryView {
+  const file = path.join(belugaHome(), DEMO_OFFLINE_FILE);
+  if (!existsSync(file)) return view;
+  const why = FactoryAway.safeParse(readFileSync(file, 'utf8').trim());
+  return { ...view, online: false, reconnecting: true, ...(why.success ? { away: why.data } : {}) };
+}
 /** Your Windows PC runs an older Beluga once `demo-pc-older` is in the demo's home (BLG-1433): Update It plays out there. */
 export const DEMO_PC_OLDER_FILE = 'demo-pc-older';
 
@@ -179,6 +188,12 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         updateLooks = 0;
         return { state: step.kind === 'file' ? 'sending' : 'restarting', words: step.kind === 'file' ? 'Sending beluga-server-pre-linux-x64.tar.gz…' : 'Installing the latest release; Beluga there restarts by itself.', progress: 0 };
       }
+      case 'factory.connect':
+        setTimeout(() => {
+          rmSync(path.join(belugaHome(), DEMO_OFFLINE_FILE), { force: true });
+          onChange?.(list());
+        }, 3_000).unref?.();
+        return {};
       case 'factory.repair': {
         // Its Beluga stopped (the demo-offline file): the terminal says what a repair does, and it's back a moment later.
         const view = need(id);
@@ -281,7 +296,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         return { ok: true };
     }
   };
-  const list = (): FactoryView[] => (joined ? [existsSync(path.join(belugaHome(), DEMO_OFFLINE_FILE)) ? { ...joined, online: false, reconnecting: true } : joined] : []);
+  const list = (): FactoryView[] => (joined ? [demoAway(joined)] : []);
   return {
     list,
     ownsUpdate: true,
