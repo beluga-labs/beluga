@@ -15,7 +15,7 @@ import { useOwnerWhy } from '../factory/item/use-factory-item.js';
 import { useFactories } from '../factory/join/factories.js';
 import { keepPick, readPick } from '../factory/item/runs-with-pick.js';
 import { useFactoryHere } from '../factory/item/use-factory-item.js';
-import { missingWords } from './moved-agent.js';
+import type { MovedPick } from './moved-agent.js';
 import { carriedAgent, fitOn, pickOnFactory, settleAgent } from './settle-agent.js';
 
 /**
@@ -38,15 +38,18 @@ export function useContinueOn(ws: Workspace | undefined, { onPick }: { readonly 
   const name = ws.name;
   const goes = ws.kind === 'worktree' ? 'its branch, changes and conversation' : 'its conversation and files';
 
-  const go = async (target: MoveTarget, opts: { readonly wait?: boolean; readonly commit?: boolean; readonly arrive?: ContinueOnInput['arrive'] }): Promise<void> => {
+  const go = async (target: MoveTarget, opts: { readonly wait?: boolean; readonly commit?: boolean; readonly arrive?: ContinueOnInput['arrive']; /** The agent you picked for it there. */ readonly agent?: MovedPick }): Promise<void> => {
     toast(home, opts.wait ? `${name} continues on ${target.place.name} once its agent’s turn ends` : `Continuing ${name} on ${target.place.name}…`, 'info');
     let land: ReturnType<typeof landing> | undefined;
     try {
       const to = await where.clientFor(target);
       // Its agent goes along, never swapped for another by itself (moved-agent.ts).
       const factory = factoryOf(target, factories);
-      const fit = factory ? { pick: pickOnFactory(opts.arrive?.runsWith, undefined, factory, home) } : fitOn(carriedAgent(ws, client.store.getState(), factoryHere), to);
-      if ('missing' in fit) throw new Error(`${missingWords(fit.missing, target.place.name)}. Choose ${target.place.name} under the message box, then the agent beside it`);
+      const fit = factory ? { pick: pickOnFactory(opts.arrive?.runsWith, undefined, factory, home) } : opts.agent ? { pick: opts.agent } : fitOn(carriedAgent(ws, client.store.getState(), factoryHere), to);
+      if ('missing' in fit) {
+        openSheet({ kind: 'pick_agent', missing: fit.missing, place: target.place.name, client: to, run: (agent) => void go(target, { ...opts, agent }) });
+        return;
+      }
       land = landing(home, { client: to, ...(target.machine ? { machine: target.machine.id } : {}) }, { id: ws.id, ...(where.from.id ? { machine: where.from.id } : {}) });
       const made = await continueOn({
         ...continueOnInput(where, target, to, ws.id, (project) => where.projectOn(target, to, project, () => undefined), opts),

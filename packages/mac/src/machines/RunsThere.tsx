@@ -7,6 +7,11 @@ import { Button } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
 import { type UiStore, toast, useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
+import { openSheet } from '../lib/sheets.js';
+import type { FactoryView } from '@beluga/shared/factory.js';
+import { useFactories } from '../factory/join/factories.js';
+import type { Fit, MovedPick } from './moved-agent.js';
+import { carriedAgent, fitOn, settleAgent } from './settle-agent.js';
 import { sameDeep } from '../lib/stable.js';
 import { MachineMark } from './MachineMark.js';
 import { seenAgo } from './model.js';
@@ -102,22 +107,46 @@ function stripWords(machine: MachineView, move: MoveHere | undefined, here: stri
 export function useMoveHereRunner(home: SocketClient, windowUi: UiStore): void {
   const machines = useMachines(home);
   const moves = useMoves();
+  const factories = useFactories();
   useEffect(() => {
     const online = new Set(machines.filter((m) => m.status === 'online').map((m) => m.id));
     for (const move of dueMoves(moves, online)) {
       const machine = machines.find((m) => m.id === move.machine);
-      if (machine) void runMove(home, windowUi, machine, move);
+      if (machine) void runMove({ home, windowUi, machine, factory: factories.find((f) => f.id.startsWith(machine.id)) }, move);
     }
-  }, [machines, moves, home, windowUi]);
+  }, [machines, moves, home, windowUi, factories]);
 }
 
-async function runMove(home: SocketClient, windowUi: UiStore, machine: MachineView, move: MoveHere): Promise<void> {
+interface MoveFrom {
+  readonly home: SocketClient;
+  readonly windowUi: UiStore;
+  readonly machine: MachineView;
+  /** That computer as a factory, when it is one. */
+  readonly factory: FactoryView | undefined;
+}
+
+/** Can it go on here as it is? Undefined: that computer doesn't list it yet, so the move itself says. */
+function fitHere(from: SocketClient, { home, factory }: MoveFrom, wsId: string): Fit | undefined {
+  const st = from.store.getState();
+  const ws = st.projects.flatMap((p) => p.workspaces).find((w) => w.id === wsId);
+  return ws && fitOn(carriedAgent(ws, st, factory), home);
+}
+
+/** `picked`: the agent you picked for it here. */
+async function runMove(at: MoveFrom, move: MoveHere, picked?: MovedPick): Promise<void> {
+  const { home, windowUi, machine } = at;
   const key = moveKey(move.machine, move.wsId);
   const here = upFirst(thisComputer());
   const step = (words: string): void => putMove(key, { ...move, phase: 'moving', words });
   step(`Reaching ${machine.name}…`);
   try {
     const from = await clientOf(machine, { home, windowUi });
+    const fit = picked ? { pick: picked } : fitHere(from, at, move.wsId);
+    if (fit && 'missing' in fit) {
+      putMove(key, undefined);
+      openSheet({ kind: 'pick_agent', missing: fit.missing, place: here, client: home, run: (pick) => void runMove(at, move, pick) });
+      return;
+    }
     await continueOn({
       from,
       to: home,
@@ -129,6 +158,8 @@ async function runMove(home: SocketClient, windowUi: UiStore, machine: MachineVi
       onStep: step,
       // Its strip opens it here (above), before the one there is archived and its page gone.
       onLanded: async (made) => {
+        // Before the one there is archived: if its agent can't be set, the move is taken back and it stays there.
+        if (fit) await settleAgent(home, made, fit.pick);
         await home.call('workspaces.load', made).catch(() => undefined);
         putMove(key, { ...move, phase: 'done', made });
       },
