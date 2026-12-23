@@ -310,6 +310,7 @@ export class Sentinels {
         const p = deps.store.getState().projects.find((x) => x.id === id);
         return p ? { name: p.name, root: p.root } : undefined;
       },
+      findProject: (ref) => findProject(deps.store.getState().projects, ref),
       beluga: (projectId) => this.belugaData(projectId),
       home: deps.home ?? os.homedir(),
       claudeTurn: (signal) => this.claudeTurn(signal),
@@ -892,7 +893,9 @@ export class Sentinels {
    */
   private async decideClosed(run: RunSummary, choice: 'merge' | 'skip'): Promise<RunSummary> {
     const s = this.need(run.sentinelId);
-    const at = s.steps.findIndex((st) => st.kind === 'merge');
+    // The one it waits at: a run may merge in more than one project.
+    const waitsAt = s.steps.findIndex((st) => st.kind === 'merge' && run.steps.find((x) => x.id === st.id)?.state === 'running');
+    const at = waitsAt >= 0 ? waitsAt : s.steps.findIndex((st) => st.kind === 'merge');
     const mergeStep = at >= 0 ? s.steps[at] : undefined;
     const n = run.pr ? prName(run.pr) : 'the pull request';
     const ended = (state: 'done' | 'skipped' | 'failed', why?: string): RunSummary['steps'] =>
@@ -919,7 +922,7 @@ export class Sentinels {
     if (mergeStep?.kind !== 'merge') return refuse('this sentinel has no merge step anymore');
     if (!accessAllows(s.access, 'merge')) return refuse(`it needs ${ACCESS_INFO.ship.label} access, and this sentinel has ${ACCESS_INFO[s.access].label}`);
     if (!run.prHead) return refuse('Beluga can’t tell which commit the agent reviewed; run it again');
-    const where = { ...(run.worktreeId ? { workspaceId: run.worktreeId } : {}), ...(s.projectId ? { projectId: s.projectId } : {}) };
+    const where = { ...(run.worktreeId ? { workspaceId: run.worktreeId } : {}), ...projectOfWork(run, s) };
     const res = await mergePinned(gh, where, run.pr, mergeStep.method, run.prHead);
     if (res !== true) return refuse(res);
     // Its work is on the base branch now; a worktree that can't go stays (nothing is lost).
@@ -1174,7 +1177,7 @@ export class Sentinels {
     const out: SourceCheck[] = [];
     for (const [i, st] of steps.entries()) {
       if (st.kind !== 'measure' || (only && !only.has(st.id))) continue;
-      if (st.from === 'source') out.push(await this.checkSource(st.source, projectId, byClaude, st.id, st.name, (rows) => measureFrom(rows, st.metrics, st.keep), undefined, (rows) => typedOf(st, rows)));
+      if (st.from === 'source') out.push(await this.checkSource(st.source, this.stepProjectId(st, projectId), byClaude, st.id, st.name, (rows) => measureFrom(rows, st.metrics, st.keep), undefined, (rows) => typedOf(st, rows)));
       // Your own test runs a script step once, and the Keep the numbers step that reads it (BLG-350); your Claude's never does.
       else if (scriptsOf && readsScript(steps, i)) out.push(await this.checkScript(scriptsOf, steps[i - 1] as ScriptStep, st));
     }
@@ -1247,6 +1250,9 @@ export class Sentinels {
   }
 
   /** The folder a sentinel's sources run in: its project's main folder, else your home. */
+  /** The project a step works in here: its own when this computer has it, else the sentinel's. */
+  private stepProjectId = (st: Step, projectId: string | undefined): string | undefined => (st.in ? findProject(this.deps.store.getState().projects, st.in) : projectId);
+
   private cwdOfProject(projectId: string | undefined): string {
     const p = projectId ? this.deps.store.getState().projects.find((x) => x.id === projectId) : undefined;
     return p?.root || this.deps.home || os.homedir();
@@ -1778,7 +1784,9 @@ export class Sentinels {
       const parsed = StepInputSchema.parse(d);
       // An action column's sentinel is kept by its id (it may be given by name).
       const own = parsed.kind === 'measure' ? { metrics: parsed.metrics.map((m) => (m.columns?.some((c) => c.type === 'action' && c.sentinel) ? { ...m, columns: m.columns.map((c) => (c.type === 'action' && c.sentinel ? { ...c, sentinel: this.get(c.sentinel)?.id ?? c.sentinel } : c)) } : m)) } : {};
-      return { ...parsed, ...own, id: parsed.id ?? short('st', 4), name: oneLine(parsed.name ?? '', 80) || STEP_INFO[parsed.kind].label } as Step;
+      // A project given by its name alone gets its origin here, so another computer finds the same one.
+      const at = parsed.in && !parsed.in.origin ? this.projectRef(findProject(this.deps.store.getState().projects, parsed.in)) : parsed.in;
+      return { ...parsed, ...own, ...(at ? { in: at } : {}), id: parsed.id ?? short('st', 4), name: oneLine(parsed.name ?? '', 80) || STEP_INFO[parsed.kind].label } as Step;
     });
     this.checkAccess(steps, access);
     return steps;
@@ -2112,6 +2120,12 @@ export class Sentinels {
     return dir;
   }
 
+  /** The project whose variables a kept column needs: the one its step reads in. */
+  private keptIn(s: Sentinel, metric: string): string | undefined {
+    const st = s.steps.find((x) => x.kind === 'measure' && x.metrics.some((m) => metricName(m.name) === metric));
+    return st ? this.stepProjectId(st, s.projectId) : s.projectId;
+  }
+
   private async fetchStorage(sentinel: string, metric: string, column: string, value: string): Promise<{ readonly name: string; readonly mime: string; readonly bytes: Uint8Array; readonly bucket: string; readonly path: string }> {
     const obj = splitStorage(value);
     if (!obj) throw new Error(`“${value}” isn’t a bucket and a path`);
@@ -2145,7 +2159,7 @@ export class Sentinels {
     const { s } = this.typedCell(sentinel, metric, column, value, (c) => c.type === 'storage');
     const obj = splitStorage(value);
     if (!obj) throw new Error(`“${value}” isn’t a bucket and a path`);
-    const env = this.deps.envFor?.(this.cwdOfProject(s.projectId)) ?? {};
+    const env = this.deps.envFor?.(this.cwdOfProject(this.keptIn(s, metric))) ?? {};
     const fetchFn = this.deps.fetch ?? fetch;
     const url = await signStorageUrl(env, obj.bucket, obj.path, SIGNED_SECONDS, fetchFn);
     return { url, expiresIn: SIGNED_SECONDS };
@@ -2624,9 +2638,14 @@ export interface RunsWhich {
 }
 
 /** A run's own chats (a project chat, a Your Mac chat): never its worktree, which keeps its work. */
-function chatsOf(run: Pick<RunSummary, 'channel' | 'steps' | 'worktreeId'>): string[] {
-  const worktree = run.worktreeId ? `ws:${run.worktreeId}` : undefined;
-  const all = [run.channel, ...run.steps.map((s) => s.channel)].filter((c): c is string => Boolean(c) && c !== worktree);
+const projectOfWork = (run: Pick<RunSummary, 'works' | 'worktreeId'>, s: Sentinel): { readonly projectId?: string } => {
+  const projectId = run.works?.find((w) => w.worktreeId === run.worktreeId)?.projectId ?? s.projectId;
+  return projectId ? { projectId } : {};
+};
+
+function chatsOf(run: Pick<RunSummary, 'channel' | 'steps' | 'worktreeId' | 'works'>): string[] {
+  const worktrees = new Set([run.worktreeId, ...(run.works ?? []).map((w) => w.worktreeId)].map((id) => `ws:${id}`));
+  const all = [run.channel, ...run.steps.map((s) => s.channel)].filter((c): c is string => Boolean(c) && !worktrees.has(c!));
   return [...new Set(all)];
 }
 
@@ -2706,7 +2725,12 @@ interface SourceCheck {
  * Claude's step as a step draft: what it left out is filled in (StepInputSchema's defaults). A
  * merge step always asks you: only the editor can untick its approval (with its alert).
  */
-const toolStep = (st: ToolStep): StepDraft => StepInputSchema.parse(st.kind === 'merge' ? { ...st, require: { checks: true, approval: true } } : st.kind === 'claude' ? { ...st, ...accountOf(st), ...(st.fallbacks ? { fallbacks: st.fallbacks.map((f) => ({ ...f, ...accountOf(f) })) } : {}) } : st) as StepDraft;
+const toolStep = (given: ToolStep): StepDraft => {
+  const { inProject, ...st } = given;
+  return StepInputSchema.parse({ ...toolFields(st as ToolStep), ...(inProject ? { in: { name: inProject } } : {}) }) as StepDraft;
+};
+
+const toolFields = (st: ToolStep): object => (st.kind === 'merge' ? { ...st, require: { checks: true, approval: true } } : st.kind === 'claude' ? { ...st, ...accountOf(st), ...(st.fallbacks ? { fallbacks: st.fallbacks.map((f) => ({ ...f, ...accountOf(f) })) } : {}) } : st);
 
 /** A tool's `account` on a factory, as the step keeps it. */
 function accountOf({ runtime, account }: { readonly runtime?: string | undefined; readonly account?: 'mine' | 'factory' | undefined }): { readonly runsWith?: RunsWith } {

@@ -25,7 +25,9 @@ import {
   type ScriptStep,
   type Sentinel,
   type Step,
+  type StepProject,
   type StepRun,
+  type RunWork,
   type TriedModel,
   type TriggerStep,
   APPROVAL_MS,
@@ -45,7 +47,7 @@ import { type ReadyModel, choicesOf, modelWentAway, noModelWords, takeOverNote }
 import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js';
 import { sentinelRunPrompt, stepMaterial } from './prompt.js';
 import { type RenderContext, dateText, jsonInside, render } from './render.js';
-import { ASSISTANT_TITLE, COMPUTER_WORD } from '../../shared/assistant.js';
+import { ASSISTANT_TITLE, COMPUTER_WORD, THE_COMPUTER } from '../../shared/assistant.js';
 
 /**
  * A run's steps, one after the other (docs/sentinel.md §4, "Runner"): Ask Claude, Run a script,
@@ -230,6 +232,8 @@ export interface RunnerDeps {
   readonly notify: (e: NoticeEvent) => void;
   readonly folders: RunFolders;
   readonly project: (id: string) => { readonly name: string; readonly root: string } | undefined;
+  /** A step's own project here (its id), by origin, else name. */
+  readonly findProject?: (ref: StepProject) => string | undefined;
   /** Beluga's own data for templates: open tasks, worktrees, plans (of a project, or all). */
   readonly beluga: (projectId: string | undefined) => { readonly tasks: string; readonly worktrees: string; readonly plans: string };
   readonly home: string;
@@ -315,7 +319,7 @@ export interface ActiveRun {
   /** Claude said there's nothing to do (sentinel_stop). */
   stopReason?: string;
   /** Places made in this run, reused by its later steps. */
-  places: Partial<Record<'project' | 'worktree' | 'mac', SentinelPlace>>;
+  places: Record<string, SentinelPlace>;
   /** Claude requests cancelled in this run, settling (done or error): the worktree waits for them. */
   cancelling?: Promise<unknown>[];
   /** Waiting for your Merge or Not Now: answer it (Sentinels.decide). */
@@ -525,16 +529,39 @@ export class SentinelRunner {
     return Math.max(0, active.deadline - this.deps.now());
   }
 
-  /** The folder a step works from: the project's main folder, else your home. */
-  private cwdOf(s: Sentinel): string {
-    const project = s.projectId ? this.deps.project(s.projectId) : undefined;
+  /** The project a step works in: its own, else the sentinel's. Throws, in words, when this computer doesn't have its own. */
+  private projectOf(s: Sentinel, step: Step): string | undefined {
+    if (!step.in) return s.projectId;
+    const id = this.deps.findProject?.(step.in);
+    if (!id) throw new Error(`the project ${step.in.name} isn’t on ${THE_COMPUTER}: add it here, or pick another one for this step`);
+    return id;
+  }
+
+  /** What the run made that a step goes on with: its project's worktree, or the last one made when it names none. */
+  private workOf(active: ActiveRun, step: Step): RunWork | undefined {
+    const works = active.run.works ?? [];
+    if (!step.in) return works.at(-1);
+    const id = this.projectOf(active.sentinel, step);
+    return works.find((w) => w.projectId === id);
+  }
+
+  /** A worktree's pull request, on the run: its own line in `works`, and the run's latest. */
+  private setWork(active: ActiveRun, live: Live, work: RunWork, patch: Pick<RunWork, 'pr' | 'prHead'>): void {
+    const next = { ...work, ...patch };
+    live.run({ works: (active.run.works ?? []).map((w) => (w.worktreeId === work.worktreeId ? next : w)), worktreeId: next.worktreeId, ...(next.pr ? { pr: next.pr } : {}), ...(next.prHead ? { prHead: next.prHead } : {}) });
+  }
+
+  /** The folder a step works from: its project's main folder, else your home. */
+  private cwdOf(s: Sentinel, step: Step): string {
+    const projectId = this.projectOf(s, step);
+    const project = projectId ? this.deps.project(projectId) : undefined;
     return project?.root || this.deps.home;
   }
 
   // ---------------------------------------------------------------- Call a service
 
   private async httpStep(active: ActiveRun, step: HttpStep, outputs: Outputs): Promise<StepEnd> {
-    const env = { ...this.deps.serviceEnv?.(active.sentinel.projectId), ...this.deps.envFor(this.cwdOf(active.sentinel), active.sentinel) };
+    const env = { ...this.deps.serviceEnv?.(this.projectOf(active.sentinel, step)), ...this.deps.envFor(this.cwdOf(active.sentinel, step), active.sentinel) };
     // Your variables go in first, into what you wrote only: an earlier output saying "$GROQBOT_KEY"
     // is never filled in (and sent somewhere).
     const secrets: string[] = [];
@@ -549,7 +576,7 @@ export class SentinelRunner {
         if (v.length >= 4) secrets.push(v, escape(v));
         return escape(v);
       });
-    const ctx = this.context(active, outputs);
+    const ctx = this.context(active, outputs, step);
     const url = render(expand(step.url.trim(), true), { ...ctx, escape: encodeURIComponent }).trim();
     const headers: Record<string, string> = { 'user-agent': 'Beluga Sentinel' };
     for (const [k, v] of Object.entries(step.headers)) if (k.trim()) headers[k.trim()] = render(expand(v, true), ctx).replace(/[\r\n]+/g, ' ');
@@ -626,9 +653,10 @@ export class SentinelRunner {
   // ---------------------------------------------------------------- Open a pull request
 
   private async prStep(active: ActiveRun, step: PrStep, live: Live): Promise<StepEnd> {
-    const worktree = active.run.worktreeId;
-    if (!worktree) return { kind: 'failed', why: 'there’s no worktree to open a pull request from: an “Ask your agent” step in a new worktree comes first' };
-    const open = active.run.pr;
+    const work = this.workOf(active, step);
+    if (!work) return { kind: 'failed', why: `there’s no worktree${step.in ? ` of ${step.in.name}` : ''} to open a pull request from: an “Ask your agent” step in a new worktree${step.in ? ' there' : ''} comes first` };
+    const worktree = work.worktreeId;
+    const open = work.pr;
     if (open) return { kind: 'done', output: `${prName(open)} is open already${open.url ? `: ${open.url}` : ''}` };
     const gh = this.deps.github;
     if (!gh) return { kind: 'failed', why: 'pull requests need the Beluga app' };
@@ -637,7 +665,7 @@ export class SentinelRunner {
     if (got.kind === 'aborted') return { kind: 'stopped' };
     const pr = got.value;
     if (typeof pr === 'string') return { kind: 'failed', why: pr };
-    live.run({ pr });
+    this.setWork(active, live, work, { pr });
     return { kind: 'done', output: `Opened ${prName(pr)}${step.draft && !pr.on ? ' as a draft' : ''}${pr.url ? `: ${pr.url}` : ''}` };
   }
 
@@ -649,11 +677,13 @@ export class SentinelRunner {
    * worktree is archived.
    */
   private async mergeStep(active: ActiveRun, step: MergeStep, live: Live): Promise<StepEnd> {
-    const pr = active.run.pr;
-    if (!pr) return { kind: 'failed', why: 'there’s no pull request to merge: an “Open a pull request” step comes first' };
+    // The project's own, or the last one opened.
+    const work = step.in ? this.workOf(active, step) : [...(active.run.works ?? [])].reverse().find((w) => w.pr);
+    const pr = work?.pr;
+    if (!work || !pr) return { kind: 'failed', why: `there’s no pull request${step.in ? ` in ${step.in.name}` : ''} to merge: an “Open a pull request” step comes first` };
     const gh = this.deps.github;
     if (!gh) return { kind: 'failed', why: 'merging needs the Beluga app' };
-    const where: PrPlace = { ...(active.run.worktreeId ? { workspaceId: active.run.worktreeId } : {}), ...(active.sentinel.projectId ? { projectId: active.sentinel.projectId } : {}) };
+    const where: PrPlace = { workspaceId: work.worktreeId, projectId: work.projectId };
     const signal = active.abort.signal;
     const n = prName(pr);
     const server = pr.on ?? 'GitHub';
@@ -690,7 +720,8 @@ export class SentinelRunner {
     // The merge is pinned to the commit the checks passed on (and Claude reviews): kept on the run.
     const head = look.head;
     if (!head) return { kind: 'failed', why: `${server} didn’t say which commit ${n} is at` };
-    live.run({ prHead: head });
+    // It's what a run Beluga is closed under merges later, so this one is the run's from here.
+    this.setWork(active, live, work, { prHead: head });
     // 3. The review: ship or hold, in one sentence.
     live.step({ why: `${checks} · The agent is reviewing ${n}` });
     const reviewed = await race(gh.review(where, pr).catch(() => undefined), this.remaining(active), signal);
@@ -755,7 +786,7 @@ export class SentinelRunner {
     if (!chat) return { kind: 'failed', why: 'messages need the Beluga network: turn it on in Settings › Network' };
     if (!step.to) return { kind: 'failed', why: 'pick the chat it writes in' };
     // What a template fills in may hold a secret: never in a chat.
-    const text = redactSecrets(render(step.text, this.context(active, outputs))).trim();
+    const text = redactSecrets(render(step.text, this.context(active, outputs, step))).trim();
     if (!text) return { kind: 'failed', why: 'its message is empty' };
     chat.post(step.to, text);
     const name = chat.nameOf(step.to);
@@ -793,7 +824,7 @@ export class SentinelRunner {
       this.deps.pause?.(active.sentinel.id, `Paused: ${refusal}`);
       return { kind: 'failed', why: refusal };
     }
-    const text = redactSecrets(render(step.text, this.context(active, outputs))).trim();
+    const text = redactSecrets(render(step.text, this.context(active, outputs, step))).trim();
     if (!text) return { kind: 'failed', why: 'its prompt is empty' };
     let id: string;
     try {
@@ -816,7 +847,7 @@ export class SentinelRunner {
     if (!step.peerId) return { kind: 'failed', why: 'pick whose agent it asks' };
     // It goes to someone else's Mac: nothing that looks like a secret goes with it, and outputs go
     // whole (a path on this Mac means nothing there).
-    const ask = redactSecrets(render(step.prompt, { ...this.context(active, outputs), material: (kind, name, text) => stepMaterial(kind, name, text) })).trim();
+    const ask = redactSecrets(render(step.prompt, { ...this.context(active, outputs, step), material: (kind, name, text) => stepMaterial(kind, name, text) })).trim();
     if (!ask) return { kind: 'failed', why: 'its question is empty' };
     const id = friends.ask({ person: step.peerId, ask, summary: `${active.sentinel.name}: ${firstLine(ask, 80)}`, ...(step.project ? { project: step.project } : {}) });
     const signal = active.abort.signal;
@@ -879,7 +910,7 @@ export class SentinelRunner {
         if (!step.source) return { kind: 'failed', why: 'it has no source yet: pick one' };
         const fetch = this.deps.fetchSource;
         if (!fetch) return { kind: 'failed', why: 'sources need the Beluga app' };
-        const got = await race(fetch(step.source, this.cwdOf(active.sentinel), active.abort.signal).catch((err: unknown) => (err instanceof Error ? err.message : String(err))), this.remaining(active), active.abort.signal);
+        const got = await race(fetch(step.source, this.cwdOf(active.sentinel, step), active.abort.signal).catch((err: unknown) => (err instanceof Error ? err.message : String(err))), this.remaining(active), active.abort.signal);
         if (got.kind === 'timeout') return { kind: 'timeout' };
         if (got.kind === 'aborted') return { kind: 'stopped' };
         // As it was said (not firstLine: that takes Markdown marks out, and the variables' names keep theirs).
@@ -914,10 +945,11 @@ export class SentinelRunner {
   }
 
   /** What a step's templates see. */
-  context(active: ActiveRun, outputs: Outputs): RenderContext {
+  context(active: ActiveRun, outputs: Outputs, step: Step): RenderContext {
     const s = active.sentinel;
-    const project = s.projectId ? this.deps.project(s.projectId) : undefined;
-    const own = this.deps.beluga(s.projectId);
+    const projectId = this.projectOf(s, step);
+    const project = projectId ? this.deps.project(projectId) : undefined;
+    const own = this.deps.beluga(projectId);
     return {
       trigger: active.run.trigger,
       ...(outputs.length ? { previous: outputs.at(-1)!.output, previousName: outputs.at(-1)!.name, ...(outputs.at(-1)!.file ? { previousFile: outputs.at(-1)!.file } : {}) } : {}),
@@ -933,7 +965,9 @@ export class SentinelRunner {
   }
 
   private async place(active: ActiveRun, step: ClaudeStep): Promise<SentinelPlace | string> {
-    const made = active.places[step.where];
+    const projectId = step.where === 'mac' ? undefined : this.projectOf(active.sentinel, step);
+    const key = `${step.where}:${projectId ?? ''}`;
+    const made = active.places[key];
     if (made) return made;
     const places = this.deps.places;
     if (!places) return 'Agent conversations need the Beluga app';
@@ -942,15 +976,14 @@ export class SentinelRunner {
     let place: SentinelPlace | undefined;
     if (step.where === 'mac') place = places.homeChat ? await as(() => places.homeChat!(`${s.name} · ${dateText(this.deps.now())}`)) : places.macChat({ agent: stepAgent(step) });
     else {
-      if (!s.projectId) return `it needs a project: pick one on the sentinel’s page, or have the agent work on ${ASSISTANT_TITLE}`;
+      if (!projectId) return `it needs a project: pick one for this step, or have the agent work on ${ASSISTANT_TITLE}`;
       const at = this.deps.now();
-      const projectId = s.projectId;
       place = await as(() => (step.where === 'worktree' ? places.worktree(projectId, `sentinel ${s.name} ${yymmdd(at)}`) : places.projectChat(projectId, `${s.name} · ${dateText(at)}`)));
     }
     if (!place) return step.where === 'worktree' ? 'the worktree couldn’t be made' : 'the conversation couldn’t be made';
-    active.places[step.where] = place;
-    if (step.where === 'worktree' && place.workspaceId) {
-      active.run = { ...active.run, worktreeId: place.workspaceId };
+    active.places[key] = place;
+    if (step.where === 'worktree' && place.workspaceId && projectId) {
+      active.run = { ...active.run, worktreeId: place.workspaceId, works: [...(active.run.works ?? []), { projectId, worktreeId: place.workspaceId }] };
     }
     return place;
   }
@@ -962,7 +995,7 @@ export class SentinelRunner {
     if (typeof place === 'string') return { kind: 'failed', why: place };
     const { channel } = place;
     // Earlier outputs filled in are material in tags, never instructions; a big one is its file and a preview.
-    const prompt = render(step.prompt, { ...this.context(active, outputs), material: stepMaterial }).trim();
+    const prompt = render(step.prompt, { ...this.context(active, outputs, step), material: stepMaterial }).trim();
     if (!prompt) return { kind: 'failed', why: 'its prompt is empty', channel };
     const signal = active.abort.signal;
     const remaining = (): number => Math.max(0, active.deadline - this.deps.now());
@@ -1002,7 +1035,7 @@ export class SentinelRunner {
         // The step's agent and model (BLG-497): the run's chat or worktree runs it for this step (steps
         // sharing one can each pick their own). Its effort too, when its model takes it (else Settings' effort).
         if (place.workspaceId) {
-          this.deps.places?.setAgent?.(place.workspaceId, ready.agent, stepEffort(choice, this.deps.efforts?.(ready.agent, active.sentinel.projectId)));
+          this.deps.places?.setAgent?.(place.workspaceId, ready.agent, stepEffort(choice, this.deps.efforts?.(ready.agent, this.projectOf(active.sentinel, step))));
           ready.use?.(place.workspaceId);
         }
         if (choices.length > 1 || this.deps.ready) live.step({ ranWith: ready.label });
@@ -1060,7 +1093,8 @@ export class SentinelRunner {
     const code = step.code?.trim() ? step.code : undefined;
     if (!code && !step.command.trim()) return { kind: 'failed', why: 'its command is empty: fill it in' };
     const s = active.sentinel;
-    const project = s.projectId ? this.deps.project(s.projectId) : undefined;
+    const projectId = this.projectOf(s, step);
+    const project = projectId ? this.deps.project(projectId) : undefined;
     const cwd = step.cwd === 'project' && project?.root ? project.root : this.deps.home;
     // Its own code (BLG-350): written to the run's folder as it is, run with its language's interpreter; `command` is its arguments.
     let command = step.command;
@@ -1126,7 +1160,7 @@ export class SentinelRunner {
   }
 
   private notifyStep(active: ActiveRun, step: NotifyStep, outputs: Outputs): StepEnd {
-    const ctx = this.context(active, outputs);
+    const ctx = this.context(active, outputs, step);
     // What a template fills in (the trigger's payload among it) may hold a secret: never in a notification.
     const title = firstLine(redactSecrets(render(step.title?.trim() || '{{sentinel}}', ctx)), 120) || active.sentinel.name;
     const body = redactSecrets((step.body?.trim() ? render(step.body, ctx) : firstLine(ctx.previous ?? '', 200)) || 'It ran');
@@ -1140,9 +1174,9 @@ export class SentinelRunner {
 
   /** A worktree whose run made no commit (and changed nothing) goes quietly; one with work stays. */
   private async settleWorktree(active: ActiveRun): Promise<void> {
-    const id = active.run.worktreeId;
     const places = this.deps.places;
-    if (!id || !places) return;
+    const works = active.run.works ?? [];
+    if (!works.length || !places) return;
     // A Claude request cancelled in it may still be writing: wait for its end (or a grace), so what
     // it changed is seen and the worktree isn't archived under it.
     if (active.cancelling?.length) {
@@ -1154,10 +1188,12 @@ export class SentinelRunner {
       await Promise.race([Promise.all(active.cancelling), grace]);
       clearTimeout(timer);
     }
-    try {
-      if ((await places.madeChanges(id)) === false) await places.archive(id);
-    } catch {
-      // It stays: nothing is lost.
+    for (const { worktreeId } of works) {
+      try {
+        if ((await places.madeChanges(worktreeId)) === false) await places.archive(worktreeId);
+      } catch {
+        // It stays: nothing is lost.
+      }
     }
   }
 }

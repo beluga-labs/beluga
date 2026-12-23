@@ -131,10 +131,26 @@ export type Trigger = ScheduleTrigger | OnceTrigger | ManualTrigger | AfterTrigg
 export const STEP_KINDS = ['claude', 'script', 'notify', 'http', 'pr', 'merge', 'message', 'chat', 'friend', 'trigger', 'measure'] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
+/** A project a step works in, as any computer finds it: by its origin, else its name (an id is one computer's own). */
+export interface StepProject {
+  readonly name: string;
+  readonly origin?: string;
+}
+
 interface StepBase {
   readonly id: string;
   /** What the window shows ("Read what changed"); `{{steps.<name>}}` finds its output by it. */
   readonly name: string;
+  /** The project it works in, when that isn't the sentinel's own: one run can work in several. */
+  readonly in?: StepProject;
+}
+
+/** What a run made in one project: a worktree, and the pull request from it. */
+export interface RunWork {
+  readonly projectId: string;
+  readonly worktreeId: string;
+  readonly pr?: Run['pr'];
+  readonly prHead?: string;
 }
 
 export type ClaudeWhere = 'project' | 'worktree' | 'mac';
@@ -536,8 +552,10 @@ export interface Run {
   readonly steps: readonly StepRun[];
   /** The last Claude step's conversation. */
   readonly channel?: string;
-  /** The worktree a Claude step made (later steps share it). */
+  /** The worktree a Claude step made last (later steps in its project share it). */
   readonly worktreeId?: string;
+  /** Every worktree it made, one a project at most, in the order it made them; `worktreeId` and `pr` are the last one it worked on. */
+  readonly works?: readonly RunWork[];
   /** Its pull request, or a Plastic review (`label` "review 22", `on` "Plastic"; see runner.ts PrRef). */
   readonly pr?: { readonly number: number; readonly url: string; readonly label?: string; readonly on?: string };
   /** The pull request's head commit its checks passed on and Claude reviewed: the merge is pinned to it. */
@@ -962,7 +980,7 @@ export function sentinelOwnerOf(state: SentinelState, workspaceId: string): Sent
   const channel = `ws:${workspaceId}`;
   for (let i = state.runs.length - 1; i >= 0; i--) {
     const r = state.runs[i]!;
-    if (r.worktreeId === workspaceId || r.channel === channel || r.steps.some((s) => s.channel === channel)) return sentinelById(state, r.sentinelId);
+    if (r.worktreeId === workspaceId || r.works?.some((w) => w.worktreeId === workspaceId) || r.channel === channel || r.steps.some((s) => s.channel === channel)) return sentinelById(state, r.sentinelId);
   }
   return undefined;
 }
@@ -998,6 +1016,7 @@ export function sentinelChannels(state: SentinelState): ReadonlyMap<string, Sent
     add(r.channel);
     for (const s of r.steps) add(s.channel);
     if (r.worktreeId) add(`ws:${r.worktreeId}`);
+    for (const w of r.works ?? []) add(`ws:${w.worktreeId}`);
   }
   // The chat where your Claude changes it (sentinel.ask): the sentinel's page shows it.
   for (const [id, ask] of Object.entries(state.asks ?? {})) {
@@ -1096,7 +1115,9 @@ const stable = (v: unknown): string =>
   Array.isArray(v) ? `[${v.map(stable).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().filter((k) => (v as Record<string, unknown>)[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v);
 
 /** Who or what a step reaches (a chat, a friend, another sentinel; the sentinels its table's action buttons run). */
-const stepTargets = (st: Step): string[] =>
+const stepTargets = (st: Step): string[] => [...(st.in ? [`project:${st.in.origin ?? st.in.name}`] : []), ...reaches(st)];
+
+const reaches = (st: Step): string[] =>
   st.kind === 'message'
     ? [`message:${st.to}`]
     : st.kind === 'chat'

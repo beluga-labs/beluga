@@ -21,6 +21,7 @@ const TOOL_METRIC = MetricSpecSchema.extend({ unit: z.string().regex(/^(count|pe
 
 const stepId = z.string().max(40).optional().describe('Keep a step’s id (from sentinel_get) when you keep or edit that step');
 const stepName = z.string().max(80);
+const inProject = z.string().max(200).optional().describe('The name of the project this step works in, when it is not the sentinel’s own: one sentinel can work in several (change two repositories, open a pull request in each)');
 
 const TOOL_TRIGGER = z
   .discriminatedUnion('kind', [
@@ -46,13 +47,13 @@ const toolModel = {
 };
 
 const TOOL_STEP = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('claude'), id: stepId, name: stepName, prompt: z.string().min(1).max(20_000).describe('What the agent does each run; may use {{date}}, {{project}}, {{tasks}}, {{previous}}'), where: z.enum(['project', 'worktree', 'mac']).describe(`project: reads only (briefs, triage); worktree: changes code; mac: about ${THE_COMPUTER} itself`), ...toolModel, fallbacks: z.array(z.object(toolModel)).max(MAX_FALLBACKS).optional().describe('Tried in this order when the model above can’t run (down, signed out, at its limit). For "use Qwen, else Gemma, else my Claude": the step’s own model is Qwen, and these are Gemma and Claude. Each step has its own') }),
-  z.object({ kind: z.literal('script'), id: stepId, name: stepName, command: z.string().min(1).max(4000), cwd: z.enum(['project', 'home']).optional(), timeoutSec: z.number().int().min(1).max(3600).optional() }),
-  z.object({ kind: z.literal('notify'), id: stepId, name: stepName, title: z.string().max(200).optional(), body: z.string().max(4000).optional(), phone: z.boolean().optional() }),
+  z.object({ kind: z.literal('claude'), id: stepId, name: stepName, inProject, prompt: z.string().min(1).max(20_000).describe('What the agent does each run; may use {{date}}, {{project}}, {{tasks}}, {{previous}}'), where: z.enum(['project', 'worktree', 'mac']).describe(`project: reads only (briefs, triage); worktree: changes code; mac: about ${THE_COMPUTER} itself`), ...toolModel, fallbacks: z.array(z.object(toolModel)).max(MAX_FALLBACKS).optional().describe('Tried in this order when the model above can’t run (down, signed out, at its limit). For "use Qwen, else Gemma, else my Claude": the step’s own model is Qwen, and these are Gemma and Claude. Each step has its own') }),
+  z.object({ kind: z.literal('script'), id: stepId, name: stepName, inProject, command: z.string().min(1).max(4000), cwd: z.enum(['project', 'home']).optional(), timeoutSec: z.number().int().min(1).max(3600).optional() }),
+  z.object({ kind: z.literal('notify'), id: stepId, name: stepName, inProject, title: z.string().max(200).optional(), body: z.string().max(4000).optional(), phone: z.boolean().optional() }),
   z.object({
     kind: z.literal('http'),
     id: stepId,
-    name: stepName,
+    name: stepName, inProject,
     method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).optional(),
     url: z.string().max(2000).describe('May be $VAR (Settings › Environment), like $SLACK_WEBHOOK_URL'),
     headers: z.record(z.string().max(200), z.string().max(4000)).optional().describe('Secrets only as $VAR: "Bearer $GROQBOT_KEY"'),
@@ -60,19 +61,19 @@ const TOOL_STEP = z.discriminatedUnion('kind', [
     timeoutSec: z.number().int().min(1).max(600).optional(),
     preset: z.enum(['groqbot', 'slack', 'discord', 'url']).optional(),
   }),
-  z.object({ kind: z.literal('pr'), id: stepId, name: stepName, draft: z.boolean().optional() }).describe('Opens a pull request from the worktree an earlier agent step (where: worktree) made; needs work access'),
-  z.object({ kind: z.literal('merge'), id: stepId, name: stepName, require: z.object({ checks: z.literal(true), approval: z.boolean() }).optional(), method: z.enum(['squash', 'merge']).optional() }).describe('Merges that pull request once the checks pass, a review says ship and the user approves; needs ship access'),
-  z.object({ kind: z.literal('message'), id: stepId, name: stepName, to: z.string().regex(/^(dm|group):[\w-]{1,80}$/).describe('dm:<peerId> or group:<id>'), text: z.string().min(1).max(8000) }),
+  z.object({ kind: z.literal('pr'), id: stepId, name: stepName, inProject, draft: z.boolean().optional() }).describe('Opens a pull request from the worktree an earlier agent step (where: worktree) made; needs work access'),
+  z.object({ kind: z.literal('merge'), id: stepId, name: stepName, inProject, require: z.object({ checks: z.literal(true), approval: z.boolean() }).optional(), method: z.enum(['squash', 'merge']).optional() }).describe('Merges that pull request once the checks pass, a review says ship and the user approves; needs ship access'),
+  z.object({ kind: z.literal('message'), id: stepId, name: stepName, inProject, to: z.string().regex(/^(dm|group):[\w-]{1,80}$/).describe('dm:<peerId> or group:<id>'), text: z.string().min(1).max(8000) }),
   z
-    .object({ kind: z.literal('chat'), id: stepId, name: stepName, to: z.string().min(1).max(400).describe('The chat that gets the prompt. Use "this chat" for the chat you are in. For another chat of the user, use its ref: "<owner>/ws:<id>"'), text: z.string().min(1).max(20_000).describe('The prompt the chat’s agent gets, as if the user sent it') })
+    .object({ kind: z.literal('chat'), id: stepId, name: stepName, inProject, to: z.string().min(1).max(400).describe('The chat that gets the prompt. Use "this chat" for the chat you are in. For another chat of the user, use its ref: "<owner>/ws:<id>"'), text: z.string().min(1).max(20_000).describe('The prompt the chat’s agent gets, as if the user sent it') })
     .describe('Wake one of the user’s own chats. The step sends the prompt to the chat, waits for the answer, and keeps the first line of the answer. The step does not accept a chat that is shared with a contributor.'),
-  z.object({ kind: z.literal('friend'), id: stepId, name: stepName, peerId: z.string().min(1).max(80), prompt: z.string().min(1).max(20_000), project: z.string().max(200).optional() }),
-  z.object({ kind: z.literal('trigger'), id: stepId, name: stepName, sentinelId: z.string().min(1).max(80) }),
+  z.object({ kind: z.literal('friend'), id: stepId, name: stepName, inProject, peerId: z.string().min(1).max(80), prompt: z.string().min(1).max(20_000), project: z.string().max(200).optional() }),
+  z.object({ kind: z.literal('trigger'), id: stepId, name: stepName, inProject, sentinelId: z.string().min(1).max(80) }),
   z
     .object({
       kind: z.literal('measure'),
       id: stepId,
-      name: stepName,
+      name: stepName, inProject,
       from: z.enum(['previous', 'source', 'claude']).describe('previous: the step before’s output (a number, JSON, CSV, "name: value" lines); source: a view source run here (sqlite, postgres, http, command); claude: what the agent step before kept with sentinel_measure'),
       source: TOOL_SOURCE.optional().describe('For from: source, the same JSON a view’s source takes; secrets only as $VAR'),
       metrics: z.array(TOOL_METRIC).max(40).optional().describe('Each: name (subscribers), label, pick (a JSON path like $.items[0].statistics.subscriberCount, or a column), unit (count, currency:USD, percent, ms, bytes, plain), better (up, down, none), kind (number, or rows for a table). None: every top-level number'),
