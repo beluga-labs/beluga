@@ -8,7 +8,8 @@ import { namingFor } from '../shared/naming.js';
 import { hasWords } from '../shared/words.js';
 import type { CopyKind } from '../shared/worktree-copy.js';
 import type { AskedBy } from '../shared/asked-by.js';
-import { currentAsker } from './client-context.js';
+import { actingRun } from './acting-run.js';
+import { currentAsker, currentMaker } from './client-context.js';
 import { existsSync, mkdirSync } from 'node:fs';
 import type { ArchiveManifest, ArchivePhase, ArchivePreview } from '../workspaces/archive.js';
 import { type LeavePreview, NOTHING_OPEN } from '../workspaces/leftovers.js';
@@ -843,8 +844,11 @@ export class WorkspaceController {
    * thread of another device's work is that device's too.
    */
   private askedFor(thread?: ThreadRecord): AskedBy | undefined {
-    const asker = currentAsker();
+    const asker = currentMaker();
     if (asker) return asker;
+    // A run that acts for nobody (a factory's): what it makes belongs with the chat it runs in.
+    const run = currentAsker() ? actingRun() : undefined;
+    if (run && !thread) return this.deps.manager.find(run.channel.slice(WS_PREFIX.length))?.askedBy;
     if (!thread?.parent.startsWith(WS_PREFIX)) return undefined;
     return this.deps.manager.find(thread.parent.slice(WS_PREFIX.length))?.askedBy;
   }

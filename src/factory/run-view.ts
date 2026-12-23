@@ -1,6 +1,6 @@
 import type { RunView } from '../core/chat-links/run-view.js';
 import { PRIVATE_TITLE } from '../core/chat-links/private-title.js';
-import { runAsAsker } from '../core/client-context.js';
+import { NOBODY, runAsAsker } from '../core/client-context.js';
 import type { DomainState, Store } from '../core/store.js';
 import { isAssistant } from '../shared/assistant.js';
 import { maySee } from '../shared/factory.js';
@@ -14,8 +14,6 @@ import { veilOf } from './private-items.js';
  * not Private, and its own chat.
  */
 
-/** Asks the member rules as somebody who is no member: no peer id reads like this. */
-export const NOBODY = 'nobody';
 const NO_MEMBER = 'On a factory, only a turn that one member started can do that.';
 const WS = 'ws:';
 
@@ -29,7 +27,7 @@ export function runViewOf(session: { readonly store: Pick<Store, 'getState'> }, 
     return who !== undefined && rules().isMember(who) ? who : undefined;
   };
   const hidden = (): ReadonlySet<string> => {
-    const out = new Set(rules().hidden(member() ?? NOBODY));
+    const out = new Set(rules().hidden(member() ?? NOBODY.id));
     // Its own chat, and what is one with it: the run has that conversation already.
     const all = whole().projects.flatMap((p) => p.workspaces);
     const own = all.find((w) => `${WS}${w.id}` === here);
@@ -64,7 +62,7 @@ export function runViewOf(session: { readonly store: Pick<Store, 'getState'> }, 
       if (method === 'session.submit' && item?.access === 'open') return undefined;
       return item?.owner === FACTORY_OWNER && under(id) ? undefined : NO_MEMBER;
     },
-    asMember: (work) => runAsAsker({ kind: 'member', id: member() ?? NOBODY, name: '' }, work),
+    asMember: (work) => runAsAsker({ ...NOBODY, id: member() ?? NOBODY.id }, work),
     titleIn: (channel, shownIn, title) => (readersSee(rules(), channel, shownIn) ? title : PRIVATE_TITLE),
   };
 }

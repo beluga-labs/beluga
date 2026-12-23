@@ -65,6 +65,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
       session.store.dispatch({ type: 'system', text: line, channel });
       session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId);
     },
+    actedFor: (requestId) => session.host.actedFor(requestId),
     leaving: (id) => controller.isLeaving(id),
     goWith: (child, parent) => controller.goWith(child, parent),
     // The app's own Archive, Delete and Restore: the threads under it go and come back with it (family.ts).

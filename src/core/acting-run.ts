@@ -17,4 +17,6 @@ const acting = new AsyncLocalStorage<ActingRun>();
 
 export const asActingRun = <T>(run: ActingRun, work: () => T): T => acting.run(run, work);
 
+export const outsideRun = <T>(work: () => T): T => acting.exit(work);
+
 export const actingRun = (): ActingRun | undefined => acting.getStore();

@@ -57,6 +57,8 @@ export interface ThreadServiceDeps {
   /** Whether a runtime takes a message into a running turn (undefined: your default agent's). */
   readonly canSteer: (runtime: string | undefined) => boolean;
   /** Run a parent with its batch of results. The chat shows `line` first. */
+  /** On a factory: whom the turn that answered a request acted for. */
+  readonly actedFor?: (requestId: string) => string | undefined;
   readonly wake: (channel: string, prompt: string, line: string, requestId: string, member: string | undefined) => void;
   /** Whether a Your Mac chat still exists. */
   readonly hasMacChat: (channel: string) => boolean;
@@ -142,7 +144,7 @@ export class ThreadService {
     return {
       start: async (input) => {
         if (reached()) throw new Error(RUN_STOPPED);
-        return this.start(channel, input, reached, acts());
+        return this.start(channel, input, reached, acts(), view);
       },
       status: (input) => this.status(channel, input, view),
       message: (input) => {
@@ -152,6 +154,8 @@ export class ThreadService {
       stop: (input) => {
         // A thread on another place (BLG-1683): stopped there, if it's this chat's.
         const away = this.away.find(input.id);
+        const refused = away && channel.startsWith(WS) ? view?.refuses('threads.stop', channel.slice(WS.length)) : undefined;
+        if (refused) return Promise.reject(new Error(refused));
         if (away) return away.parent === channel ? this.away.stop(away.id, 'agent') : Promise.reject(new Error(`Thread "${input.id}" is not under this chat.`));
         return this.stopThreads(channel, input, view);
       },
@@ -223,9 +227,9 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_start
 
-  private start(parent: string, input: ThreadStartInput, reached: () => boolean, member: string | undefined): Promise<string> {
+  private start(parent: string, input: ThreadStartInput, reached: () => boolean, member: string | undefined, view?: RunView): Promise<string> {
     if (!input.key) return this.startNow(parent, input, reached, member);
-    const existing = this.nodes().find((n) => n.thread.parent === parent && n.thread.key === input.key);
+    const existing = this.nodes().find((n) => n.thread.parent === parent && n.thread.key === input.key && view?.sees(n.channel) !== false);
     if (existing) return Promise.resolve(`This key already has thread "${existing.id}". Beluga started no second run. Use thread_status to see its state.`);
     const slot = `${parent}\0${input.key}`;
     const running = this.starting.get(slot);
@@ -676,12 +680,13 @@ export class ThreadService {
     }
     // Owed: the parent gets it, unless its side stopped it, or a person's Stop on the tree did (written before the final event, also when the turn just ended by itself). A person's turn: nothing new is owed, and a result on its way stays on its way.
     const delivered = owedTurn ? by === 'person' || (end.state === 'stopped' && by === 'agent') : (thread.outcome?.delivered ?? true);
+    const actsFor = this.deps.actedFor?.(action.requestId);
     // A turn that ended on its own means someone carried the thread on: the old stop no longer holds.
     const { stopped: _stopped, ...rest } = open;
     const next: ThreadRecord = {
       ...(end.state === 'stopped' ? open : rest),
       owed: thread.owed.filter((r) => !ending.has(r)),
-      outcome: { state: end.state, summary: this.handed(end.summary, action.channel, thread.parent), at: action.ts, delivered },
+      outcome: { state: end.state, summary: this.handed(end.summary, action.channel, thread.parent), at: action.ts, delivered, ...(actsFor !== undefined ? { actsFor } : {}) },
       ...(end.state === 'stopped' && !by ? { stopped: { by: 'person' as const, at: action.ts } } : {}),
     };
     this.deps.setThread(id, next);

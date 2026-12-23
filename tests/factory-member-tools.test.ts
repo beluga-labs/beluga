@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -46,6 +47,8 @@ interface Turn {
   readonly asker: string | undefined;
   readonly tools: ChatTools;
   readonly threads: ThreadTools;
+  /** Work done as one of the run's tools does it. */
+  readonly within: <T>(work: () => T) => T;
   readonly end: (answer?: string) => void;
 }
 
@@ -103,7 +106,7 @@ async function scene() {
         new Promise<string>((resolve, reject) => {
           input.signal.addEventListener('abort', () => reject(new Error('stopped')));
           input.onSteer?.(Object.assign(() => true, { status: () => ({ lastEventAt: Date.now(), between: false }) }) as never);
-          turns.push({ channel: input.channel!, prompt: input.prompt, asker: currentAsker()?.id, tools: input.chatTools!, threads: input.threadTools!, end: (answer = 'done') => resolve(answer) });
+          turns.push({ channel: input.channel!, prompt: input.prompt, asker: currentAsker()?.id, tools: input.chatTools!, threads: input.threadTools!, within: AsyncLocalStorage.snapshot(), end: (answer = 'done') => resolve(answer) });
         }),
     }),
     shares: {} as never,
@@ -347,6 +350,8 @@ describe('an agent’s tools on a factory', () => {
     await t.host.idle(`ws:${OPEN}`);
     const clicked = await t.ask(t.bob, OPEN, false);
     expect(await t.titles(clicked)).toEqual(['open chat', 'watched chat']);
+    // It asks as nobody too, not as whoever's request happened to be handled.
+    expect(clicked.asker).toBe('nobody');
     clicked.end();
     await t.host.idle(`ws:${OPEN}`);
     // Named by who sends it (a Slack mention): it acts for them.
@@ -392,22 +397,24 @@ describe('an agent’s tools on a factory', () => {
     const mac = new MacAssistant({ store: t.store, dir: path.join(t.box.dir, 'mac'), selfId: () => t.self, viewIn: t.viewIn, archiveWorktree: async (id: string) => (t.done.push(`archive ${id}`), true) } as never);
     t.put(item(tree, 'bob-tree', t.bob, { kind: 'worktree' }), item(kid, 'hidden thread', t.carol, { thread: { parent: `ws:${tree}`, parentTitle: 'x', root: `ws:${tree}`, depth: 1, task: 'x', startedAt: 1, owed: [] } }));
     t.set(kid, 'private');
-    await t.ask(t.bob, BOBS);
-    const tools = mac.tools(`ws:${BOBS}`);
-    const why = await refusal(() => tools.archiveWorktree({ worktree: tree, confirmed: true }));
+    const { within } = await t.ask(t.bob, BOBS);
+    const archive = (worktree: string) => within(() => mac.tools(`ws:${BOBS}`).archiveWorktree({ worktree, confirmed: true }));
+    const why = await refusal(() => archive(tree));
     expect(why).toMatch(/The user can do it in the app/);
     expect(why).not.toMatch(/hidden thread/);
-    expect((await refusal(() => tools.archiveWorktree({ worktree: 'layoffs-tree' }))).replace('layoffs-tree', 'X')).toBe((await refusal(() => tools.archiveWorktree({ worktree: 'nope' }))).replace('nope', 'X'));
+    expect((await refusal(() => archive('layoffs-tree'))).replace('layoffs-tree', 'X')).toBe((await refusal(() => archive('nope'))).replace('nope', 'X'));
     expect(t.done).toEqual([]);
     t.put(item(tree, 'bob-tree', t.bob, { kind: 'worktree' }));
-    await tools.archiveWorktree({ worktree: tree, confirmed: true });
+    await archive(tree);
     expect(t.done).toEqual([`archive ${tree}`]);
   }, 60_000);
 
   it('list_work and the board’s names leave another’s private work out', async () => {
     const t = await scene();
     const turn = await t.ask(t.bob, BOBS);
-    const view = t.viewIn(`ws:${BOBS}`)!;
+    const view = turn.within(() => t.viewIn(`ws:${BOBS}`))!;
+    // Asked by no run (a terminal's leftover, a timer): what nobody may see.
+    expect(listWork(t.viewIn(`ws:${OPEN}`)!.state())).not.toMatch(/bob notes|layoffs|carol notes/);
     const work = listWork(view.state());
     expect(work).toContain('watched chat');
     expect(work).not.toMatch(/layoffs|carol notes/);

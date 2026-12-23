@@ -73,7 +73,7 @@ import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { agentForAsk } from './gateway/serve.js';
 import { type ActingRun, actingRun, asActingRun } from './acting-run.js';
 import type { ActsKept } from '../factory/acts-book.js';
-import { currentAsker, fromMachine, runAsAsker } from './client-context.js';
+import { NOBODY, currentAsker, fromMachine, runAsAsker } from './client-context.js';
 import type { AskCard } from '../machines/factory-asks.js';
 import { goesOnFor, takeGoesOn } from '../factory/member-turn.js';
 import { buildPreviewAppend } from '../agent/preview-prompt.js';
@@ -519,6 +519,8 @@ export class AgentHost {
   private readonly requestMembers = new Map<string, string>();
   /** On a factory: the member a request no member wrote acts for (undefined: none), as noted when it was sent (see noteActs). `cause`: only who set it going. */
   private readonly requestActs = new Map<string, { readonly member: string | undefined; readonly cause?: true }>();
+  /** On a factory: the run that each request went to, for whom it acted (see actedFor). */
+  private readonly runActs = new Map<string, ActingRun>();
   /** Members' names by their id, as their link's certificate gave them. */
   private readonly memberNames = new Map<string, string>();
   /** Each run's working folder, by request: a picture its answer names by a wrong path is looked for there (BLG-1299). */
@@ -2074,11 +2076,12 @@ export class AgentHost {
     lane.currentRequest = { id: body.requestId, controller };
     lane.runFrom = from;
     lane.runMember = this.requestMembers.get(body.requestId);
-    const acts: ActingRun = { channel: body.channel, member: this.actsFor(lane, body) };
-    const view = this.deps.runView?.(body.channel, () => acts.member);
-    acts.view = view;
-    lane.acts = acts;
-    this.deps.actsKept?.set(body.channel, acts.member);
+    const acts = this.actIn(lane, this.actsFor(lane, body));
+    const { view } = acts;
+    this.runActs.set(body.requestId, acts);
+    this.forgetOldest(this.runActs);
+    /** The factory's own user wrote it, at the factory. */
+    const own = this.yourRequests.has(body.requestId) && !this.requestMembers.has(body.requestId);
     lane.runOn = { runtime: localRun?.runtime ?? (other && named ? named : (this.deps.agentRef?.(body.channel) ?? CLAUDE_AGENT)).runtime, ...(localRun ? { target: localRun.target } : {}) };
     const chain = this.links.chainOf(body);
     lane.chain = chain;
@@ -2289,7 +2292,7 @@ export class AgentHost {
       const fixedVars = new Set(['PATH', ...Object.keys(ownVars)]);
       lane.runKeys = yours ? this.chatKeys(body.channel) : undefined;
       lane.liveVars = undefined;
-      const final = await Promise.race([gone, exited, outsideYourHand(() => this.asActing(acts, () => agent.run(scoped({
+      const final = await Promise.race([gone, exited, outsideYourHand(() => this.asActing(acts, own, () => agent.run(scoped({
         ...(scratch ? { scratchDir: scratch } : {}),
         ...this.links.linkOf(body.channel),
         ...(board?.tools ? { board: board.tools, ...(checking ? { boardCheckOnly: true } : {}) } : {}),
@@ -2511,8 +2514,12 @@ export class AgentHost {
     const setup = worktree && channel.startsWith('ws:') ? this.deps.setup?.(channel) : undefined;
     const requestId = `term-${randomUUID()}`;
     this.deps.questions.track(requestId, this.selfId, channel);
+    // On a factory it acts for the member who opens it, and what goes on here after it for them too.
+    const by = currentAsker();
+    const opener = by?.kind === 'member' && !teamBehind(this.store.getState().projects, channel) ? by.id : undefined;
+    const acts = this.actIn(this.lane(channel), opener);
     // Its account and git are read as it launches: the member's who opens it.
-    return this.turnFor(channel, () => agent.terminal!(
+    return this.turnFor(channel, () => this.asActing(acts, by === undefined, () => agent.terminal!(
       {
         terminal: true,
         ...this.links.linkOf(channel),
@@ -2541,7 +2548,7 @@ export class AgentHost {
         env: { ...this.deps.envFor?.(channel, place.cwd), ...this.ownerEnv?.(channel), ...(phone?.env ?? {}), ...tag },
       },
       sink,
-    ));
+    )));
   }
 
   /**
@@ -2610,6 +2617,7 @@ export class AgentHost {
   private joinsRun(lane: Lane, body: BodyOf<'agent_request'>): void {
     if (this.requestMembers.get(body.requestId) !== lane.runMember) lane.runMember = undefined;
     if (lane.acts && this.actsFor(lane, body) !== lane.acts.member) this.actsForNobody(lane);
+    if (lane.acts) this.runActs.set(body.requestId, lane.acts);
   }
 
   /** On a factory: `member` is who a request that no member wrote acts for: the one the run that sent it acts for. */
@@ -2690,21 +2698,36 @@ export class AgentHost {
 
   /**
    * On a factory: a run made as the member it acts for, so that what its tools make is theirs. It can start
-   * as another member's turn ends, whose request would else still count as the one being handled. A
-   * sentinel's run keeps the asker it was made with (it says so of what it makes).
+   * as another member's turn ends, whose request would else still count as the one being handled. `own`:
+   * the factory's own user wrote it. A sentinel's run keeps the asker it was made with (it says so of what
+   * it makes).
    */
-  private asActing<T>(acts: ActingRun, run: () => T): T {
+  private asActing<T>(acts: ActingRun, own: boolean, run: () => T): T {
     if (!this.deps.runView) return run();
     const { member, channel } = acts;
     const work = (): T => asActingRun(acts, run);
-    return member === undefined || sentinelBehind(this.store.getState().projects, channel) ? work() : runAsAsker({ kind: 'member', id: member, name: this.memberNames.get(member) ?? '' }, work);
+    if (sentinelBehind(this.store.getState().projects, channel)) return work();
+    return runAsAsker(member !== undefined ? { kind: 'member', id: member, name: this.memberNames.get(member) ?? '' } : own ? undefined : NOBODY, work);
   }
 
-  /** On a factory: what the run in `channel` may see now, or the last one there could (tools outside chat-links ask it). */
+  /** What a run in `channel` may see on a factory, asked by one of its tools; what nobody's may, when no run asks. Undefined: no factory. */
   viewIn(channel: string): RunView | undefined {
-    // The run that asks, when it is one: a run left behind never sees what the one after it may.
     const asks = actingRun();
-    return asks?.channel === channel ? asks.view : this.lanes.get(channel)?.acts?.view;
+    return asks?.channel === channel ? asks.view : this.deps.runView?.(channel, () => undefined);
+  }
+
+  /** On a factory: whom the turn that answered a request acted for, as it ended (undefined: nobody). */
+  actedFor(requestId: string): string | undefined {
+    return this.runActs.get(requestId)?.member;
+  }
+
+  /** What acts in this conversation from now on: a run, or the agent's own terminal. */
+  private actIn(lane: Lane, member: string | undefined): ActingRun {
+    const acts: ActingRun = { channel: lane.channel, member };
+    acts.view = this.deps.runView?.(lane.channel, () => acts.member);
+    lane.acts = acts;
+    this.deps.actsKept?.set(lane.channel, member);
+    return acts;
   }
 
   /** Settle the run's own chat, where the app lets its member settle it. */

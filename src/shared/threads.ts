@@ -26,6 +26,8 @@ export interface ThreadOutcome {
   readonly at: number;
   /** The parent has it, or was never owed it (a person's turn). False: it still has to reach the parent. */
   readonly delivered: boolean;
+  /** On a factory: the member that the turn acted for (unset: nobody). */
+  readonly actsFor?: string;
 }
 
 /**

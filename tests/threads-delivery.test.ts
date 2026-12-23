@@ -96,8 +96,9 @@ describe('one wake for close results', () => {
   });
 
   it('on a factory, a thread acts for whoever its starter acted for, and so does the wake; for nobody when they differ', async () => {
-    const t = setup();
-    const start = async (member: string): Promise<{ channel: string; request: string }> => {
+    const acted = new Map<string, string>();
+    const t = setup(undefined, undefined, { actedFor: (id) => acted.get(id) });
+    const start = async (member: string, turnFor = member): Promise<{ channel: string; request: string }> => {
       let now: string | undefined = member;
       const going = t.service.forRun('ws:root', () => now)!.start({ task: member });
       // The run that asked is no longer one member's by the time the thread is made.
@@ -105,6 +106,7 @@ describe('one wake for close results', () => {
       await going;
       const ask = t.asks.at(-1)!;
       expect(ask.member).toBe(member);
+      acted.set(ask.id, turnFor);
       return { channel: ask.channel, request: ask.id };
     };
     const a = await start('bob');
@@ -115,6 +117,11 @@ describe('one wake for close results', () => {
     for (const k of [b, c]) t.finish(k.channel, k.request);
     await waitFor(() => t.wakes.length === 2);
     expect(t.wakes[1]!.member).toBeUndefined();
+    // Another member's words were in its last turn.
+    const d = await start('bob', 'carol');
+    t.finish(d.channel, d.request);
+    await waitFor(() => t.wakes.length === 3);
+    expect(t.wakes[2]!.member).toBeUndefined();
   });
 
   it('a failed turn and a stopped turn report their state', async () => {
