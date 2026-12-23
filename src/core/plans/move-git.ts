@@ -25,12 +25,14 @@ export async function localBranches(root: string, branches: readonly string[]): 
 
 /**
  * Send them off: pushed to origin, or bundled. `cm`: a Plastic project's (no git), whose branches
- * are on its server already (each turn checks in there): the server is the origin.
+ * are on its server already (each turn checks in there): the server is the origin. `noPush`: always
+ * bundled, so nothing appears on origin that you didn't push.
  */
-export async function sendBranches(root: string, branches: readonly string[], cm?: CmRunner): Promise<PlanBranches | undefined> {
+export async function sendBranches(root: string, branches: readonly string[], cm?: CmRunner, opts: { readonly noPush?: boolean } = {}): Promise<PlanBranches | undefined> {
   if (cm) return branches.length ? { branches: [...branches], via: 'origin' } : undefined;
   const here = await localBranches(root, branches);
   if (!here.length) return undefined;
+  if (opts.noPush) return bundled(root, here, await hasRemote(root), 'What its branch adds is too big to send over the link. Beluga pushed nothing: push the branch to origin yourself, then run it again');
   if (await hasRemote(root)) {
     try {
       await git(root, ['push', 'origin', ...here.map((b) => `refs/heads/${b}:refs/heads/${b}`)], PUSH_MS);
@@ -65,7 +67,7 @@ export async function onOrigin(root: string, here: readonly string[]): Promise<s
 }
 
 /** The branches as a bundle. `hasOrigin`: the other computer fetches from the same origin, so what origin has stays out. */
-async function bundled(root: string, here: readonly string[], hasOrigin: boolean): Promise<PlanBranches> {
+async function bundled(root: string, here: readonly string[], hasOrigin: boolean, tooBig = 'Its branches are too big to send over the link: give the project an origin (a GitHub repo) and move it again'): Promise<PlanBranches> {
   const dir = mkdtempSync(path.join(tmpdir(), 'beluga-move-'));
   try {
     const file = path.join(dir, 'plan.bundle');
@@ -77,7 +79,7 @@ async function bundled(root: string, here: readonly string[], hasOrigin: boolean
       const fresh = theirs.length ? Number((await git(root, ['rev-list', '--count', ...here, ...theirs])).trim()) : 0;
       if (theirs.length) await git(root, ['bundle', 'create', file, ...(fresh ? [...here, ...theirs] : ['-1', ...here])], PUSH_MS);
     }
-    if (statSync(file).size > MAX_BUNDLE) throw new Error('Its branches are too big to send over the link: give the project an origin (a GitHub repo) and move it again');
+    if (statSync(file).size > MAX_BUNDLE) throw new Error(tooBig);
     return { branches: here, via: 'bundle', bundle: readFileSync(file).toString('base64') };
   } finally {
     rmSync(dir, { recursive: true, force: true });

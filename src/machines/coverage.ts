@@ -876,6 +876,11 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.download.thumb': 'drive',
   // A command your agent on another device of yours runs here, as you (BLG-1414).
   'machines.exec': 'drive',
+  'machines.copies.ready': 'drive',
+  'machines.copies.run': 'drive',
+  'machines.copies.remove': 'drive',
+  'machines.runs.remove': 'drive',
+  'machines.runs.leave': 'drive',
   'machines.runThere': 'drive',
   // A job your agent on another device of yours hands to a chat here, and its answer (BLG-1420).
   'machines.ask': 'drive',
