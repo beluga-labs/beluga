@@ -310,6 +310,11 @@ kept as tightly as who may open a terminal on it.
   project, else the one Run New Work On names, else the one that holds the asks duty): another
   computer that gets it passes it on, unread, over the network's channel between your own computers,
   which only your computers can open. A scheduled sentinel kept on more than one computer runs on one.
+- **You can answer a friend's ask on another computer of yours.** The card goes, over that same
+  channel, to the computers you use. The computer the ask runs on still decides: your trust, rules and
+  secret checks there apply first, it takes an answer only from a computer it sent the card to, and
+  only the first. An Always writes its rule there. A card that expires, is taken back, or loses its
+  computer never counts as an answer. A secret's card carries its path and label, never what's in it.
 - **Where a computer of yours is dialed** is a small DHT record under a key only your identity
   derives (`beluga-where-v1`): its device id, name and companion address, nothing else. Anyone without
   your key can't find or read it.

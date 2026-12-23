@@ -624,6 +624,14 @@ Code: `src/machines/net-start.ts` (with which key and as which computer), `src/c
   with the named project, else the one Run New Work On names, else the duty's holder, passed on over the
   channel between your computers, and each ask runs once), and telling your phones what friends say
   (`phones`). Never your identity and never delivering a message: every computer does those.
+- What a friend's ask waits for you to allow shows on the computer you use, wherever the ask runs
+  (`src/core/gateway/own-approvals.ts`). The computer it runs on shows its own card and sends it
+  (`gw.wait`) to your linked computers used in the last 3 minutes (`used` in `own.here`) and to those
+  that can't tell; with none known to be in use, to all. It looks again every 10 seconds while the card waits.
+  Your answer goes back (`gw.answer`), the first one counts, and the card is taken back everywhere
+  (`gw.over`). The card names the computer the ask runs on. A computer on an older Beluga (no `shows`
+  in `own.here`) is never sent one, and asks that run on it show only there. Your phone hears of it
+  once, from the computer it runs on.
 - From before (BLG-796 to BLG-1440): Always On, its handover, the lease, the replicas and the friends
   mirror are gone. Once the network runs on a computer with the account's key, the files only they used
   (`always-on.json`, `standin-settings.json`, `friends-mirror.json`, `always-on-standby/`,

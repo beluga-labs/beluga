@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CLAIM, FWD, OwnAsks } from '../src/core/gateway/own-asks.js';
-import { askGoesTo, runsScheduled } from '../src/machines/own-work.js';
+import { IN_USE_MS, askGoesTo, askShowsOn, runsScheduled } from '../src/machines/own-work.js';
 
 /** Work only one computer of yours does (BLG-1486): scheduled sentinels and friends' asks, over the duties' holder. */
 
@@ -35,6 +35,20 @@ describe("a friend's ask on your computers", () => {
     expect(askGoesTo({ self: A, here, siblings, holder: B, project: 'nope', runOn: '2'.repeat(16) })).toBe(C);
     expect(askGoesTo({ self: A, here, siblings, holder: B, runOn: 'here' })).toBe(B);
     expect(askGoesTo({ self: A, here, siblings: new Map(), holder: undefined })).toBe(A);
+  });
+
+  it('shows what it waits for on the computers in use, and on all when none is known to be', () => {
+    const now = 10 * IN_USE_MS;
+    const used = now - 60_000;
+    const idle = now - 2 * IN_USE_MS;
+    const on = (here: number | undefined, b: object, c: object) => askShowsOn({ used: here }, new Map([[B, b], [C, c]]), now);
+    expect(on(idle, { used, shows: true }, { used: idle, shows: true })).toEqual([B]);
+    expect(on(used, { used: idle, shows: true }, { used: idle, shows: true })).toEqual([]);
+    // One that can't tell may be the one you're at.
+    expect(on(used, { used: idle, shows: true }, { shows: true })).toEqual([C]);
+    expect(on(idle, { used: idle, shows: true }, { shows: true })).toEqual([B, C]);
+    // An older Beluga in use can't show it: every one that can does.
+    expect(on(idle, { used }, { used: idle, shows: true })).toEqual([C]);
   });
 
   it('is passed to that computer once, and what follows for it goes there too', () => {

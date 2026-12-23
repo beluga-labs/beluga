@@ -35,6 +35,8 @@ export const OwnHere = z.object({
   linked: z.array(z.string().min(1).max(200)).max(5_000).default([]),
   /** When someone last used its keyboard or mouse (ms, to the minute; none: it can't tell, or an older Beluga). Slack mentions go to the one used last. */
   used: z.number().int().nonnegative().optional(),
+  /** It shows what waits for you on your other computers (BLG-1786); none: an older Beluga. */
+  shows: z.boolean().optional(),
 });
 export type OwnHere = z.infer<typeof OwnHere>;
 
@@ -75,6 +77,24 @@ export function askGoesTo(p: AskPlace): string {
     if (picked) return picked;
   }
   return p.holder !== undefined && all.has(p.holder) ? p.holder : p.self;
+}
+
+/**
+ * How lately a computer was used to count as the one in use. What another says of itself is up to
+ * about two minutes old (looked at each minute, kept to the minute, said every 15 seconds).
+ */
+export const IN_USE_MS = 3 * 60_000;
+
+/**
+ * Which other computers of yours show what a friend's ask on this one waits for (BLG-1786): those in
+ * use now, and those that can't tell. With none known to be in use, all of them. An older Beluga
+ * can't show it, so it never counts as the one in use.
+ */
+export function askShowsOn(here: Pick<OwnHere, 'used'>, siblings: ReadonlyMap<string, Pick<OwnHere, 'used' | 'shows'>>, now: number): string[] {
+  const inUse = (h: Pick<OwnHere, 'used'>): boolean => h.used !== undefined && now - h.used < IN_USE_MS;
+  const able = [...siblings].filter(([, h]) => h.shows);
+  const known = inUse(here) || able.some(([, h]) => inUse(h));
+  return able.filter(([, h]) => !known || h.used === undefined || inUse(h)).map(([addr]) => addr);
 }
 
 /** What OwnWork needs of this computer's network (net/mesh/mesh.ts, wired in own-work-launch.ts). */
@@ -138,6 +158,11 @@ export class OwnWork {
   /** Where a friend's ask naming `project` goes (an address; this computer's own when here). */
   askTarget(project?: string): string {
     return askGoesTo({ self: this.self, here: this.opts.here(), siblings: this.theirs, holder: this.opts.port.duties.holder(ASKS_DUTY), project, runOn: this.opts.runOn() });
+  }
+
+  /** The other computers of yours that show what waits for you here, now. */
+  askShowsOn(): string[] {
+    return askShowsOn(this.opts.here(), this.theirs, Date.now());
   }
 
   /** Another computer of yours that is linked to `peerId` now and said so. */
