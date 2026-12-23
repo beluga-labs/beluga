@@ -486,7 +486,8 @@ member, and no argument of a tool changes it:
 
 - A message a member wrote: that member.
 - A message or a thread that an agent sent: the member that agent's run acted for.
-- A run that goes on, or a notice from Beluga: the member the last run in that chat acted for.
+- A run that goes on, or a notice from Beluga: the member the last run in that chat acted for, also after a
+  restart (`src/factory/acts-book.ts`). Nobody, when another member's work or click set it going.
 - A sentinel's step: the sentinel's owner. An unlocked sentinel's: nobody.
 - A run with the words of two members in it: nobody.
 

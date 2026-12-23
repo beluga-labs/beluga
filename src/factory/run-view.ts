@@ -36,6 +36,16 @@ export function runViewOf(session: { readonly store: Pick<Store, 'getState'> }, 
     if (own) for (const w of all) if (w.id === own.id || w.id === own.chat || w.chat === (own.chat ?? own.id)) out.delete(w.id);
     return out;
   };
+  /** The run's own chat, or one that it started (a thread under it). */
+  const under = (id: string): boolean => {
+    const all = whole().projects.flatMap((p) => p.workspaces);
+    const seen = new Set<string>();
+    for (let at: string | undefined = id; at !== undefined && !seen.has(at); at = all.find((w) => w.id === at)?.thread?.parent.replace(/^ws:/, '')) {
+      if (`${WS}${at}` === here) return true;
+      seen.add(at);
+    }
+    return false;
+  };
   const sees = (channel: string): boolean => {
     if (channel === here) return true;
     // Your Mac's chats and the Sentinel chats have no owner to ask about: the factory's own user has them, from one of theirs.
@@ -50,9 +60,9 @@ export function runViewOf(session: { readonly store: Pick<Store, 'getState'> }, 
       const who = member();
       if (who !== undefined) return rules().refuses(who, method, [id]);
       const item = rules().owned?.(id);
-      // Nobody's word: a message where everyone may write, and the factory's own work on itself.
+      // Nobody's word: a message where everyone may write, and the factory's own work on itself and on what it started.
       if (method === 'session.submit' && item?.access === 'open') return undefined;
-      return item?.owner === FACTORY_OWNER && `${WS}${id}` === here ? undefined : NO_MEMBER;
+      return item?.owner === FACTORY_OWNER && under(id) ? undefined : NO_MEMBER;
     },
     asMember: (work) => runAsAsker({ kind: 'member', id: member() ?? NOBODY, name: '' }, work),
     titleIn: (channel, shownIn, title) => (readersSee(rules(), channel, shownIn) ? title : PRIVATE_TITLE),

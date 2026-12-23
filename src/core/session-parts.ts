@@ -13,6 +13,7 @@ import { threadsOf } from './threads/launch.js';
 import { selfControlFor } from './chat-links/self-control.js';
 import { memberPolicyOf } from '../factory/host.js';
 import { runViewOf } from '../factory/run-view.js';
+import { actsKeptOf } from '../factory/acts-book.js';
 import { needTriage } from './triage/launch.js';
 import type { ModelChoice } from './work-store.js';
 import { WorkspaceController } from './workspace-controller.js';
@@ -315,8 +316,9 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       }),
       sentinelChat: (channel, from) => sentinelOf(session)?.chatPlace(channel, from),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
-      threads: (channel, acts) => threadsOf(session)?.forRun(channel, acts),
+      threads: (channel, acts, view) => threadsOf(session)?.forRun(channel, acts, view),
       runView: (channel, acts) => runViewOf(session, channel, acts),
+      actsKept: actsKeptOf(session),
       ...selfControlParts(session, workspaces),
       settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
       appContext: (channel) => appContextsOf(session).take(channel),
@@ -437,7 +439,7 @@ const runsWell = (command: readonly string[] | undefined, env: Readonly<Record<s
   });
 
 /** Beluga controls itself: your own agent merges, sets Full Autopilot, puts chats away and restores a chat it messages, as you do in the app. */
-function selfControlParts(session: Session, ctl: WorkspaceController | undefined): Pick<ConstructorParameters<typeof AgentHost>[0], 'selfControl' | 'restoreChat'> {
+export function selfControlParts(session: Session, ctl: WorkspaceController | undefined): Pick<ConstructorParameters<typeof AgentHost>[0], 'selfControl' | 'restoreChat'> {
   if (!ctl) return {};
   return {
     selfControl: (channel, view) =>

@@ -23,7 +23,7 @@ export interface RunView {
 }
 
 /** The app's own methods that the tools of a run stand for: the factory's owner rule is asked about them. */
-export type RunMethod = 'session.submit' | 'session.setAutopilot' | 'workspaces.merge' | 'workspaces.archive' | 'workspaces.restore' | 'workspaces.remove' | 'workspaces.rename' | 'triage.settle';
+export type RunMethod = 'session.submit' | 'session.setAutopilot' | 'workspaces.merge' | 'workspaces.archive' | 'workspaces.restore' | 'workspaces.remove' | 'workspaces.rename' | 'triage.settle' | 'threads.stop';
 
 /** Makes the view of a run in `channel`; `acts` is read again at each use, as a run can stop being one member's. */
 export type RunViews = (channel: string, acts: () => string | undefined) => RunView | undefined;

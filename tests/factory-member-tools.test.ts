@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentPlace, AgentRunInput, ChatTools, ThreadTools } from '../src/agent/types.js';
 import { AgentHost } from '../src/core/agent-host.js';
-import { selfControlFor } from '../src/core/chat-links/self-control.js';
-import { listWork } from '../src/core/assistant/assistant.js';
+import { MacAssistant, listWork } from '../src/core/assistant/assistant.js';
 import { PRIVATE_TITLE } from '../src/core/chat-links/private-title.js';
-import { runAsAsker } from '../src/core/client-context.js';
+import { currentAsker, runAsAsker } from '../src/core/client-context.js';
+import { selfControlParts } from '../src/core/session-parts.js';
+import { ThreadService } from '../src/core/threads/service.js';
+import { actsBook } from '../src/factory/acts-book.js';
 import { runViewOf } from '../src/factory/run-view.js';
 import type { LogItem } from '../src/core/store.js';
 import type { BodyOf } from '../src/protocol.js';
@@ -39,7 +42,10 @@ const refusal = (work: () => unknown): Promise<string> => Promise.resolve().then
 interface Turn {
   readonly channel: string;
   readonly prompt: string;
+  /** Whose what the run makes is (client-context.ts). */
+  readonly asker: string | undefined;
   readonly tools: ChatTools;
+  readonly threads: ThreadTools;
   readonly end: (answer?: string) => void;
 }
 
@@ -52,10 +58,38 @@ async function scene() {
   const self = box.identity.peerId;
   const done: string[] = [];
   const turns: Turn[] = [];
-  const threads: Array<{ readonly channel: string; readonly acts: () => string | undefined }> = [];
 
   const session = Object.assign(box.session, { selfId: self });
-  const host: AgentHost = new AgentHost({
+  const spaces = () => store.getState().projects.flatMap((p) => p.workspaces);
+  const started: Array<{ readonly channel: string; readonly member: string | undefined }> = [];
+  const threads = new ThreadService({
+    store,
+    selfId: () => self,
+    projects: () => store.getState().projects,
+    find: (id: string) => spaces().find((w) => w.id === id),
+    setThread: () => undefined,
+    newChat: async (_p: string, title: string, o: { thread: unknown }) => (put(item('chat-0000aaaa', title, carol, { thread: o.thread })), spaces().find((w) => w.id === 'chat-0000aaaa')),
+    followPick: () => undefined,
+    ask: (_prompt: string, channel: string, _id: string, o: { member: string | undefined }) => void started.push({ channel, member: o.member }),
+    stopRun: () => undefined,
+    archive: async (id: string) => (done.push(`archive ${id}`), true),
+    canSteer: () => true,
+    terminalDriving: () => false,
+    hasMacChat: () => true,
+  } as never);
+  net.cleanup(() => threads.stop());
+  const ctl = {
+    askEndSummary: async () => undefined,
+    merge: async (id: string) => (done.push(`merge ${id}`), { ok: true }),
+    renameByAgent: async (_id: string, name: string) => name,
+    archive: async (id: string) => (done.push(`archive ${id}`), true),
+    restore: async (id: string) => void done.push(`restore ${id}`),
+    restoreForMessage: async (id: string) => void done.push(`restore ${id}`),
+    remove: async (id: string) => (done.push(`remove ${id}`), true),
+    deleteLoss: async () => ({ files: 0, unpushed: 0 }),
+  };
+  Object.assign(session, { setAutopilot: (ch: string, on: boolean) => void done.push(`autopilot ${ch} ${on}`) });
+  const newHost = (): AgentHost => new AgentHost({
     store,
     selfId: () => self,
     send: ((body: { kind: string }) => {
@@ -69,7 +103,7 @@ async function scene() {
         new Promise<string>((resolve, reject) => {
           input.signal.addEventListener('abort', () => reject(new Error('stopped')));
           input.onSteer?.(Object.assign(() => true, { status: () => ({ lastEventAt: Date.now(), between: false }) }) as never);
-          turns.push({ channel: input.channel!, prompt: input.prompt, tools: input.chatTools!, end: (answer = 'done') => resolve(answer) });
+          turns.push({ channel: input.channel!, prompt: input.prompt, asker: currentAsker()?.id, tools: input.chatTools!, threads: input.threadTools!, end: (answer = 'done') => resolve(answer) });
         }),
     }),
     shares: {} as never,
@@ -82,27 +116,20 @@ async function scene() {
     refreshUsage: async () => undefined,
     workspaces: { place: (channel: string) => ({ cwd: `/tmp/${channel}`, additionalDirectories: [], autoEdit: true, onSession: () => undefined }) as unknown as AgentPlace, ensureLoaded: () => undefined, inChannel: () => undefined, agentIn: () => undefined, refreshWorkspace: async () => undefined, savedHistory: () => undefined, manager: { list: [] } } as never,
     runView: (channel, acts) => runViewOf(session, channel, acts),
-    threads: (channel, acts) => (threads.push({ channel, acts }), {} as ThreadTools),
+    threads: (channel, acts, view) => threads.forRun(channel, acts, view),
+    actsKept: actsBook(box.dir, () => 1),
+    ...selfControlParts(session as never, ctl as never),
     settleAfterRun: (channel) => void done.push(`settle ${channel}`),
-    restoreChat: async (id) => void done.push(`restore ${id}`),
-    selfControl: (channel, view) =>
-      selfControlFor(channel, {
-        state: () => view?.state() ?? store.getState(),
-        whole: () => store.getState(),
-        ...(view ? { mayNot: view.refuses } : {}),
-        selfId: () => self,
-        merge: async (id) => (done.push(`merge ${id}`), { ok: true } as never),
-        setAutopilot: (ch, on) => void done.push(`autopilot ${ch} ${on}`),
-        rename: async (_id, name) => name,
-        archive: async (id) => (done.push(`archive ${id}`), true),
-        restore: async (id) => void done.push(`restore ${id}`),
-        remove: async (id) => (done.push(`remove ${id}`), true),
-        deleteLoss: async () => ({ files: 0, unpushed: 0 }),
-        refuses: (method, id) => (view ? view.refuses(method, id) : undefined),
-      }),
   });
-  Object.assign(session, { host });
-  host.attachTurns((channel, member, goesOn) => member ?? goesOn ?? box.factory!.policy.owned!(channel.slice(3))?.owner);
+  let host!: AgentHost;
+  /** Beluga starts (again): what it knew only in memory is gone. */
+  const boot = (): void => {
+    host = newHost();
+    host.attachTurns((channel, member, goesOn) => member ?? goesOn ?? box.factory!.policy.owned!(channel.slice(3))?.owner);
+    Object.assign(session, { host });
+  };
+  store.dispatch({ type: 'prefs', prefs: { agentThreads: true } } as never);
+  boot();
 
   const put = (...more: object[]): void =>
     store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'app', root: '/tmp/app', base: 'main', workspaces: [
@@ -128,20 +155,25 @@ async function scene() {
     await waitFor(() => turns.slice(from).some((t) => t.channel === `ws:${channel}`));
     return turns.slice(from).find((t) => t.channel === `ws:${channel}`)!;
   };
-  /** A member writes in a chat from their app (undefined: Beluga itself sends its agent on) → the turn it starts. */
-  const ask = async (who: Who | undefined, channel: string, prompt = 'go', extra: object = {}): Promise<Turn> => {
-    const from = turns.length;
+  /** A message that waits in the chat, or starts its turn. `hand`: from their app. */
+  const queue = async (who: Who | undefined, channel: string, hand = true, extra: object = {}): Promise<string> => {
     const requestId = randomUUID();
-    const body = { kind: 'agent_request' as const, requestId, prompt, viaAgent: false, channel: `ws:${channel}`, urgent: false, plan: false, ...extra };
     await runAsAsker(who && asker(who), async () => {
-      if (who) host.markYours(requestId);
-      await host.onAgentRequest(self, body);
+      if (who && hand) host.markYours(requestId);
+      await host.onAgentRequest(self, { kind: 'agent_request', requestId, prompt: 'go', viaAgent: false, channel: `ws:${channel}`, urgent: false, plan: false, ...extra });
     });
+    return requestId;
+  };
+  /** A member writes in a chat from their app (undefined: Beluga itself sends its agent on) → the turn it starts. */
+  const ask = async (who: Who | undefined, channel: string, hand = true): Promise<Turn> => {
+    const from = turns.length;
+    await queue(who, channel, hand);
     return next(channel, from);
   };
   const ref = (id: string): string => `${self}/ws:${id}`;
   const titles = async (t: Turn): Promise<string[]> => data(await t.tools.list({})).chats.map((x) => x.title).sort();
-  return { box, store, host, self, alice, bob, carol, done, turns, threads, ask, next, ref, titles, set, put, session };
+  const viewIn = (channel: string) => host.viewIn(channel);
+  return { box, store, get host() { return host; }, boot, viewIn, self, alice, bob, carol, done, turns, started, queue, ask, next, ref, titles, set, put, session };
 }
 
 const BOB_SEES = ['bob notes', 'let in chat', 'open chat', 'watched chat'];
@@ -247,14 +279,17 @@ describe('an agent’s tools on a factory', () => {
     (await t.ask(t.bob, OPEN)).end();
     const on = await t.ask(undefined, OPEN);
     expect(await t.titles(on)).toEqual(BOB_SEES);
-    // Whoever the thread tools of this run start works for him too.
-    expect(t.threads.at(-1)!.acts()).toBe(t.bob.id);
     // Carol answers a question of that run: her words are in it now.
     t.store.dispatch({ type: 'question_add', question: { qid: 'q1', channel: `ws:${OPEN}`, requestId: 'r', question: { kind: 'question', questions: [] }, askedAt: 1 } } as never);
     runAsAsker(asker(t.carol), () => t.host.answeredBy('q1'));
     expect(await t.titles(on)).toEqual(['open chat', 'watched chat']);
     on.end();
     expect(await t.titles(await t.ask(undefined, OPEN))).toEqual(['open chat', 'watched chat']);
+    // A thread that a run starts works for whom the run does.
+    await on.threads.start({ task: 'look', where: 'read' });
+    expect(t.started.at(-1)!.member).toBeUndefined();
+    await (await t.ask(t.bob, BOBS)).threads.start({ task: 'look', where: 'read' });
+    expect(t.started.at(-1)!.member).toBe(t.bob.id);
   }, 60_000);
 
   it('a thread’s turn acts for whom it was started, also after a restart; a sentinel’s for its owner; an unlocked one’s for nobody', async () => {
@@ -281,10 +316,98 @@ describe('an agent’s tools on a factory', () => {
     }
   }, 60_000);
 
+  it('a message that waited behind another member’s turn runs as its own writer: what its agent makes is theirs', async () => {
+    const t = await scene();
+    const carols = await t.ask(t.carol, OPEN);
+    const from = t.turns.length;
+    await t.queue(t.bob, OPEN);
+    // However many requests come meanwhile.
+    for (let i = 0; i < 600; i++) (t.host.noteActs(`other-${i}`, undefined), runAsAsker(asker(t.alice), () => t.host.markYours(`theirs-${i}`)));
+    carols.end();
+    const bobs = await t.next(OPEN, from);
+    expect([carols.asker, bobs.asker]).toEqual([t.carol.id, t.bob.id]);
+    expect(await t.titles(bobs)).toEqual(BOB_SEES);
+  }, 60_000);
+
+  it('goes on for the same member after a restart, and never for another', async () => {
+    const t = await scene();
+    const bobs = await t.ask(t.bob, BOBS);
+    const from = t.turns.length;
+    // Bob's agent wrote last in Carol's chat: that run was for Bob, whoever's chat it is.
+    await bobs.tools.send(t.ref(OPEN), 'look', {});
+    (await t.next(OPEN, from)).end();
+    await t.host.idle(`ws:${OPEN}`);
+    t.boot();
+    expect(await t.titles(await t.ask(undefined, OPEN))).toEqual(BOB_SEES);
+  }, 60_000);
+
+  it('a message that isn’t marked as a member’s own acts for nobody when it isn’t theirs whose work goes on', async () => {
+    const t = await scene();
+    (await t.ask(t.carol, OPEN)).end();
+    await t.host.idle(`ws:${OPEN}`);
+    const clicked = await t.ask(t.bob, OPEN, false);
+    expect(await t.titles(clicked)).toEqual(['open chat', 'watched chat']);
+    clicked.end();
+    await t.host.idle(`ws:${OPEN}`);
+    // Named by who sends it (a Slack mention): it acts for them.
+    const from = t.turns.length;
+    const requestId = randomUUID();
+    t.host.noteActs(requestId, t.bob.id);
+    await t.host.onAgentRequest(t.self, { kind: 'agent_request', requestId, prompt: 'go', viaAgent: false, channel: `ws:${OPEN}`, urgent: false, plan: false });
+    expect(await t.titles(await t.next(OPEN, from))).toEqual(BOB_SEES);
+  }, 60_000);
+
+  it('a sentinel’s chat where another member wrote last doesn’t go on for its owner', async () => {
+    const t = await scene();
+    const watch = 'chat-000000b3';
+    t.put(item(watch, 'watcher', undefined, { askedBy: asker(t.bob, { sentinel: true }) }));
+    t.set(watch, 'open');
+    (await t.ask(t.carol, watch)).end();
+    expect(await t.titles(await t.ask(undefined, watch))).not.toContain('bob notes');
+  }, 60_000);
+
+  it('the thread tools leave out a thread the member can’t see, and end only what is theirs', async () => {
+    const t = await scene();
+    const [hidden, shown, kid] = ['chat-000000b1', 'chat-000000b2', 'chat-000000b3'];
+    const thread = (parent: string) => ({ parent: `ws:${parent}`, parentTitle: 'x', root: `ws:${OPEN}`, depth: 1, task: 'the quince task', startedAt: 1, owed: [], outcome: { state: 'done', summary: 'the quince answer', at: 2, delivered: true } });
+    t.put(item(hidden, 'hidden thread', t.carol, { thread: thread(OPEN) }), item(shown, 'carol thread', t.carol, { thread: thread(OPEN) }));
+    t.set(hidden, 'private');
+    const { threads } = await t.ask(t.bob, OPEN);
+    expect(await threads.status({})).toMatch(/carol thread/);
+    expect(await threads.status({})).not.toMatch(/hidden thread/);
+    const none = (await refusal(() => threads.status({ id: NOWHERE }))).replace(NOWHERE, 'X');
+    for (const does of [() => threads.status({ id: hidden }), () => threads.message({ id: hidden, text: 'hi' }), () => threads.archive({ id: hidden }), () => threads.stop({ id: hidden }), () => threads.remove({ id: hidden })]) expect((await refusal(does)).replace(hidden, 'X')).toBe(none);
+    for (const does of [() => threads.archive({ id: shown }), () => threads.stop({ id: shown })]) expect(await refusal(does)).toMatch(/another member/);
+    // What goes with it counts too, and isn't named.
+    t.put(item(shown, 'bob thread', t.bob, { thread: thread(OPEN) }), item(kid, 'hidden kid', t.carol, { thread: thread(shown) }));
+    t.set(kid, 'private');
+    expect(await refusal(() => threads.archive({ id: shown }))).toMatch(/The user can do it in the app/);
+    expect(t.done).toEqual([]);
+  }, 60_000);
+
+  it('archive_worktree finds what the member sees, and never takes or names a hidden thread', async () => {
+    const t = await scene();
+    const tree = 'wt-0000000000bb';
+    const kid = 'chat-000000bb';
+    const mac = new MacAssistant({ store: t.store, dir: path.join(t.box.dir, 'mac'), selfId: () => t.self, viewIn: t.viewIn, archiveWorktree: async (id: string) => (t.done.push(`archive ${id}`), true) } as never);
+    t.put(item(tree, 'bob-tree', t.bob, { kind: 'worktree' }), item(kid, 'hidden thread', t.carol, { thread: { parent: `ws:${tree}`, parentTitle: 'x', root: `ws:${tree}`, depth: 1, task: 'x', startedAt: 1, owed: [] } }));
+    t.set(kid, 'private');
+    await t.ask(t.bob, BOBS);
+    const tools = mac.tools(`ws:${BOBS}`);
+    const why = await refusal(() => tools.archiveWorktree({ worktree: tree, confirmed: true }));
+    expect(why).toMatch(/The user can do it in the app/);
+    expect(why).not.toMatch(/hidden thread/);
+    expect((await refusal(() => tools.archiveWorktree({ worktree: 'layoffs-tree' }))).replace('layoffs-tree', 'X')).toBe((await refusal(() => tools.archiveWorktree({ worktree: 'nope' }))).replace('nope', 'X'));
+    expect(t.done).toEqual([]);
+    t.put(item(tree, 'bob-tree', t.bob, { kind: 'worktree' }));
+    await tools.archiveWorktree({ worktree: tree, confirmed: true });
+    expect(t.done).toEqual([`archive ${tree}`]);
+  }, 60_000);
+
   it('list_work and the board’s names leave another’s private work out', async () => {
     const t = await scene();
     const turn = await t.ask(t.bob, BOBS);
-    const view = t.host.viewIn(`ws:${BOBS}`)!;
+    const view = t.viewIn(`ws:${BOBS}`)!;
     const work = listWork(view.state());
     expect(work).toContain('watched chat');
     expect(work).not.toMatch(/layoffs|carol notes/);

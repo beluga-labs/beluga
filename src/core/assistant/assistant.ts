@@ -1,4 +1,4 @@
-import { familyAtWork } from '../threads/family.js';
+import { familyAtWork, familyIds } from '../threads/family.js';
 import { WORK_RULE } from '../../agent/prompt.js';
 import { randomBytes } from 'node:crypto';
 import { isReportChat } from '../../shared/chat-work.js';
@@ -16,6 +16,7 @@ import { tilde } from '../paths.js';
 import { planTitle } from '../plans/model.js';
 import { boardName, reposOf } from '../board/model.js';
 import { busyChannels } from '../board/work.js';
+import { hiddenGoes } from '../chat-links/put-away.js';
 import type { RunView } from '../chat-links/run-view.js';
 import { type DomainState, type LogItem, type Store, settleRun } from '../store.js';
 import { chatsWithThreadsWorking } from '../threads/model.js';
@@ -636,9 +637,14 @@ export class MacAssistant {
       archiveWorktree: async ({ worktree, confirmed }) => {
         if (!this.deps.archiveWorktree) throw new Error('Archiving needs the Beluga app');
         const { ws, project } = this.worktree(worktree, chat);
-        const refused = chat ? this.deps.viewIn?.(chat)?.refuses('workspaces.archive', ws.id) : undefined;
-        if (refused) throw new Error(refused);
         const state = this.deps.store.getState();
+        const view = chat ? this.deps.viewIn?.(chat) : undefined;
+        // Its threads go with it: each one is the member's to archive too.
+        for (const id of view ? [ws.id, ...familyIds(state.projects.flatMap((p) => p.workspaces), ws.id)] : []) {
+          if (!view!.sees(`ws:${id}`)) throw new Error(hiddenGoes(ws.name));
+          const refused = view!.refuses('workspaces.archive', id);
+          if (refused) throw new Error(refused);
+        }
         const threads = familyAtWork(state, ws.id);
         if (!confirmed && (busyChannels(state.log).has(`ws:${ws.id}`) || threads.length)) {
           const who = [...(busyChannels(state.log).has(`ws:${ws.id}`) ? [`Claude is still working in "${ws.name}".`] : []), ...(threads.length ? [`These threads of "${ws.name}" work or wait for the owner: ${threads.map((w) => `"${w.name}"`).join(', ')}.`] : [])];
