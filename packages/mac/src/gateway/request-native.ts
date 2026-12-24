@@ -1,4 +1,3 @@
-import { unread } from '../chat/read-whole.js';
 import { untag } from '@beluga/machines/attention.js';
 import { machineClientOf } from '../machines/pane-clients.js';
 import { useEffect, useSyncExternalStore } from 'react';
@@ -64,8 +63,8 @@ export async function runRequestAction(client: SocketClient, action: RequestActi
   const say = (text: string, level: 'info' | 'success' | 'error' = 'info'): void => void client.store.dispatch({ type: 'toast', text, level });
   const step = outsideStep(action, known, task);
   if (step.kind === 'gone') return say('That request was already answered');
-  // A big file over 2 GB (BLG-1294): sent only from its card, with the size typed; a command to read whole, only once it was. A notification's yes opens it.
-  if (step.kind === 'answer' && step.answer !== 'no' && known && ((known.transfer && known.transfer.tier !== 'ask') || unread(known))) return openWhere(client, known.channel);
+  // A big file over 2 GB (BLG-1294): sent only from its card, with the size typed. A notification's yes opens it.
+  if (step.kind === 'answer' && step.answer !== 'no' && known?.transfer && known.transfer.tier !== 'ask') return openWhere(client, known.channel);
   if (step.kind === 'review') {
     if (step.task) openRequest(step.task);
     // Your own Claude's approval: the conversation it holds up, where its card is.

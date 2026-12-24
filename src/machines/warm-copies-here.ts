@@ -105,7 +105,7 @@ const readying = (session: Session): Readying => readyingOf(session, () => machi
 
 export async function copyReady(session: Session, ask: CopyReadyAsk): Promise<CopyReady> {
   readying(session).expectSay(ask.project.origin);
-  const there = await warmCopiesOf(session).ready(owner(), ask);
+  const there = await warmCopiesOf(session).ready(owner(), ask).finally(() => readying(session).expectSay(ask.project.origin, true));
   const setup = readying(session).setupHeldAt(ask.project.origin);
   return { ...there, ...(setup ? { setup } : {}) };
 }

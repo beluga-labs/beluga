@@ -161,9 +161,14 @@ export class Readying {
     return run;
   }
 
-  /** The computer that has this project made ready here says next whether its owner allowed the setup (say): the card waits for that a moment. */
-  expectSay(origin: string): void {
-    this.expected.set(origin, this.now() + SAY_MS);
+  /**
+   * The computer that has this project made ready here says next whether its owner allowed the setup
+   * (say): the card waits for that a moment. `answered`: it has its answer, so its word is due now
+   * (before that, a first clone and an agent that looks can take minutes).
+   */
+  expectSay(origin: string, answered = false): void {
+    for (const o of [...this.expected.keys()]) if (sameRepo(o, origin)) this.expected.delete(o);
+    this.expected.set(origin, answered ? this.now() + SAY_MS : Infinity);
   }
 
   /** The setup of the project at `origin` that waits for a yes, or didn't run and why. */

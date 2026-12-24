@@ -4,11 +4,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentBackend } from '../src/agent/types.js';
+import { waitingNeeds } from '../src/companion/needs-you.js';
 import { asActingAgent } from '../src/core/acting-agent.js';
+import { runCommand } from '../src/core/commands.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { externalRequester } from '../src/core/trust.js';
+import { WORK_ROWS } from '../src/external/adapters/tools/work.js';
+import { unread } from '../packages/mac/src/chat/read-whole.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { TerminalManager } from '../src/terminal/index.js';
@@ -220,6 +224,39 @@ describe('a setup command starts by itself only with a yes to that exact command
     expect(o.cards[1]).toMatchObject({ command: './y.sh', whole: true });
     o.bench.setScript(o.id, 'setup', '');
     expect(o.workspaces.scripts(o.id).setup).toBeUndefined();
+  });
+
+  it('the card shows each character that a person can’t see, on every screen, and /yes never allows it', async () => {
+    const o = await owner();
+    const unseen = ['\u200b', '\u034f', '\u17b4', '\u180b', '\ufff9', '\u00a0', '\u3000', '\u{e0061}', '\u{1d173}'];
+    const command = `sh scripts/set${unseen.join('')}up.sh a\tb\n./x.sh`;
+    await o.found(command);
+    await o.next();
+    const shown = `sh scripts/set${unseen.map((c) => `\\u{${c.codePointAt(0)!.toString(16)}}`).join('')}up.sh a\tb↵\n./x.sh`;
+    expect(o.store.getState().approvals[0]!.detail).toBe(shown);
+    expect(waitingNeeds(o.store.getState())[0]!.detail).toContain(shown);
+    // It names no card, and this one can be another chat's.
+    const toasts: string[] = [];
+    o.session.intents.subscribe((i) => void (i.type === 'toast' && toasts.push(i.text)));
+    for (const word of ['yes', 'y', 'always', 'a']) runCommand(o.session, word, []);
+    expect([o.store.getState().approvals.length, o.starts]).toEqual([1, []]);
+    expect(toasts).toEqual(Array(4).fill('Open its card to allow this command'));
+    o.answer('yes');
+    await waitFor(() => o.starts.length === 1);
+    expect(o.starts).toEqual([command]);
+    await o.found('./y.sh');
+    await o.next();
+    runCommand(o.session, 'no', []);
+    expect(o.store.getState().approvals).toEqual([]);
+  });
+
+  it('an external agent’s card to clear a command says so, and can be allowed', () => {
+    const card = WORK_ROWS.find((r) => r.name === 'project_set_script')!.card!;
+    for (const command of ['', '  ']) {
+      const { wants, detail } = card({ kind: 'setup', command }, 'app');
+      expect([wants, unread({ id: 'c', detail, whole: true })]).toEqual(['clear the setup command of app', false]);
+    }
+    expect(unread({ id: 'c', ...card({ kind: 'run', command: './x.sh' }, 'app'), whole: true })).toBe(true);
   });
 
   it('a yes from the owner’s other computer stands for the card, never for a No here or for someone else’s files', async () => {

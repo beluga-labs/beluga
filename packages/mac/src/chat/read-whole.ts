@@ -5,8 +5,8 @@ import type { Approval } from '@beluga/core/store.js';
 const read = new Set<string>();
 const listeners = new Set<() => void>();
 
-type Asked = Pick<Approval, 'id' | 'whole' | 'factory'>;
-export const readsWhole = (a: Asked): boolean => Boolean(a.whole || a.factory);
+type Asked = Pick<Approval, 'id' | 'detail' | 'whole' | 'factory'>;
+export const readsWhole = (a: Asked): boolean => Boolean(a.detail && (a.whole || a.factory));
 /** No yes yet, from no screen, key or notification: the end of its command wasn't in view. */
 export const unread = (a: Asked): boolean => readsWhole(a) && !read.has(a.id);
 

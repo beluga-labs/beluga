@@ -277,6 +277,22 @@ describe('a run on a pretend computer', () => {
     await waitFor(() => cards.length === 3);
   });
 
+  it('waits for that yes however long its agent looks, and under whatever address the project came before', async () => {
+    let now = 1_000;
+    const cards: string[] = [];
+    const c = computer({ tools: { node: 'v20.1.0' }, now: () => now, workOutSetup: async () => ((now += 60_000), 'npm ci'), setupAsks: () => true, setupTakesYes: () => true, setupHeld: async (_p, command) => (cards.push(command), 'no') });
+    const r = new Readying(c.deps);
+    r.expectSay('https://github.com/Kayra/bob-api.git', true);
+    const origin = 'git@github.com:Kayra/bob-api.git';
+    r.expectSay(origin);
+    const { id } = r.start(origin);
+    await waitFor(() => r.status(id)!.state === 'done');
+    r.expectSay(origin, true);
+    expect(r.say(id, 'npm ci', true)).toBe(true);
+    await waitFor(() => !r.status(id)!.setupRunning);
+    expect([cards, r.status(id)!.setup]).toEqual([[], 'npm ci']);
+  });
+
   it('keeps a run whose card waits however many others come, and one whose shell could not start is over', async () => {
     const origins = ['git@github.com:k/a.git', 'git@github.com:k/b.git'];
     let allow!: () => void;

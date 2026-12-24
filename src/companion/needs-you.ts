@@ -15,7 +15,6 @@ import { firstLine, isToldOf, sentinelById } from '../core/sentinel/model.js';
 import { type PlanView as PlanProgress, planView } from '../core/plans/progress.js';
 import { type NeedsYou, Topic } from './protocol.js';
 import { withoutMirrors } from '../machines/attention.js';
-import { exactText } from '../shared/exact-text.js';
 import { factoryNeeds } from '../factory/needs.js';
 import { questionSteps } from './question-steps.js';
 import { laterUntil, mutedChat } from '../core/triage/facts.js';
@@ -72,7 +71,7 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     kind: a.kind === 'chain' ? 'decision' : a.kind === 'request' ? 'request' : 'approval',
     title: clip(a.title, 500),
     // What saying yes means comes first, in plain words; then exactly what it would touch, as it is (no Markdown taken out).
-    ...(a.detail || a.why ? { detail: clip([a.why, a.detail ? (a.whole || a.factory ? exactText(a.detail) : a.detail) : undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your computer, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
+    ...(a.detail || a.why ? { detail: clip([a.why, a.detail || undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your computer, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
     // What a factory's agent asks for (BLG-1703), or a command the yes covers for good, is read exactly, and whole, before a yes.
     ...(a.factory || a.whole ? { readFirst: true } : {}),
     from,

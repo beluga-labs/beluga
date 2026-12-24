@@ -69,6 +69,7 @@ function NeedsYou() {
             {a.title}
           </div>
           {/* A factory's agent asks (BLG-1701), or the yes covers this command for good: exactly what for, wherever it can be allowed. */}
+          {readsWhole(a) && a.why ? <p className={s.needWhy}>{a.why}</p> : null}
           {readsWhole(a) ? <WholeDetail approval={a} /> : null}
           <div className={s.needActions}>
             <ApprovalActions approval={a} />

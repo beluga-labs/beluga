@@ -2,7 +2,6 @@ import { type ReactNode, useLayoutEffect, useMemo, useRef, useState, useSyncExte
 import { type Approval, channelOf } from '@beluga/core/store.js';
 import { currentQuestion } from '@beluga/ui/collab-actions.js';
 import { chosenOf } from '@beluga/shared/question-group.js';
-import { exactText } from '@beluga/shared/exact-text.js';
 import { TRUST_INFO } from '@beluga/core/trust.js';
 import { defaultAgentOf } from '@beluga/protocol.js';
 import { Icon } from '../components/Icon.js';
@@ -176,8 +175,8 @@ function Detail({ text }: { text: string }) {
 }
 
 /**
- * What a factory's agent asks for (BLG-1701), or a command the yes covers for good: never cut, its line
- * breaks shown. One taller than its box scrolls, and there is no yes until its end was in view.
+ * What a factory's agent asks for (BLG-1701), or a command the yes covers for good: never cut.
+ * One taller than its box scrolls, and there is no yes until its end was in view.
  */
 export function WholeDetail({ approval: a }: { approval: Approval }) {
   const box = useRef<HTMLPreElement>(null);
@@ -193,8 +192,8 @@ export function WholeDetail({ approval: a }: { approval: Approval }) {
   }, [a.id]);
   return (
     <div className={s.detailWrap}>
-      <pre ref={box} tabIndex={waits ? 0 : undefined} className={cx(s.detail, s.detailWhole, 'selectable')} onScroll={look}>
-        {exactText(a.detail)}
+      <pre ref={box} tabIndex={waits ? 0 : undefined} className={cx(s.detail, 'selectable')} onScroll={look}>
+        {a.detail}
       </pre>
       {waits ? <span className={s.hint}>There is more below. Scroll to the end to allow it.</span> : null}
     </div>
