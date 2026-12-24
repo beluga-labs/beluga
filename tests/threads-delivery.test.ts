@@ -14,7 +14,7 @@ interface Wake {
   readonly prompt: string;
   readonly line: string;
   readonly requestId: string;
-  readonly yours: boolean;
+  readonly own: boolean;
   /** What the record said when the run began. */
   readonly saved: readonly boolean[];
 }
@@ -46,16 +46,16 @@ function setup(chats = new Map<string, Workspace>(), store = freshStore(), over:
     stopRun: () => undefined,
     runsAgent: () => true,
     canSteer: () => true,
-    wake: (channel, prompt, line, requestId, yours) => void wakes.push({ channel, prompt, line, requestId, yours, saved: [...chats.values()].flatMap((w) => (w.thread?.outcome ? [w.thread.outcome.delivered] : [])) }),
+    wake: (channel, prompt, line, requestId, own) => void wakes.push({ channel, prompt, line, requestId, own, saved: [...chats.values()].flatMap((w) => (w.thread?.outcome ? [w.thread.outcome.delivered] : [])) }),
     wakeMs: WAKE_MS,
     hasMacChat: () => true,
     terminalDriving: (channel) => driven.has(channel),
     ...over,
   };
   const service = new ThreadService(deps);
-  const tools = (channel = 'ws:root', yours = false) => service.forRun(channel, () => yours)!;
-  const start = async (task: string, channel = 'ws:root', yours = false): Promise<{ id: string; channel: string; request: string }> => {
-    const answer = await tools(channel, yours).start({ task, title: task });
+  const tools = (channel = 'ws:root') => service.forRun(channel)!;
+  const start = async (task: string, channel = 'ws:root'): Promise<{ id: string; channel: string; request: string }> => {
+    const answer = await tools(channel).start({ task, title: task });
     const id = /thread "([^"]+)"/.exec(answer)![1]!;
     return { id, channel: `ws:${id}`, request: asks.at(-1)!.id };
   };
@@ -95,13 +95,16 @@ describe('one wake for close results', () => {
     expect(t.wakes[0]!.prompt).toContain(`Result of ${kids[1]!.channel}`);
   });
 
-  it('the turn that results start is your own word only when each thread was (core/main-folder.ts)', async () => {
-    for (const [other, yours] of [[true, true], [false, false]] as const) {
-      const t = setup();
-      const kids = [await t.start('a', 'ws:root', true), await t.start('b', 'ws:root', other)];
+  it('the turn that results start is your own word only when each result was, as its turn ended', async () => {
+    for (const both of [true, false]) {
+      const own = new Set<string>();
+      const t = setup(undefined, undefined, { saidByOwn: (id) => own.has(id) });
+      const kids = [await t.start('a'), await t.start('b')];
+      own.add(kids[0]!.request);
+      if (both) own.add(kids[1]!.request);
       for (const k of kids) t.finish(k.channel, k.request);
       await waitFor(() => t.wakes.length > 0);
-      expect(t.wakes[0]!.yours).toBe(yours);
+      expect(t.wakes[0]!.own).toBe(both);
     }
   });
 

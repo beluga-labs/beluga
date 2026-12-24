@@ -155,7 +155,7 @@ export class MainSync {
     if (holder) throw new Error(`${this.deps.manager.find(holder)?.name ?? 'A task'} has the main folder now (turns): give it back first`);
     this.exclusive.add(projectId);
     try {
-      return await job();
+      return await this.deps.manager.mainUse.change(this.project(projectId).root, job);
     } finally {
       this.exclusive.delete(projectId);
     }
@@ -362,7 +362,7 @@ export class MainSync {
     const project = this.project(projectId);
     const line = project.sync;
     if (!line?.upstream || !line.local || line.behind <= 0 || line.ahead > 0 || line.operation) return;
-    if (this.exclusive.has(projectId) || this.deps.manager.turnLine(project.root).holder) return;
+    if (this.exclusive.has(projectId) || this.deps.manager.turnLine(project.root).holder || this.deps.manager.mainUse.busy(project.root)) return;
     const outcome = await this.alone(projectId, () => sync.updateDefault(project.root, project.base, { fetch: false }));
     await this.deps.refresh();
     if (outcome.kind === 'updated') this.deps.toast(`${outcome.branch} updated on its own${outcome.commits ? ` (${plural(outcome.commits, 'new commit')})` : ''}`, 'success');

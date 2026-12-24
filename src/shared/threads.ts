@@ -26,6 +26,8 @@ export interface ThreadOutcome {
   readonly at: number;
   /** The parent has it, or was never owed it (a person's turn). False: it still has to reach the parent. */
   readonly delivered: boolean;
+  /** Only your own word went into it (agent-host.ts saidByOwn), kept as the turn ended. Unset: not known to, so the turn it starts isn't yours either. */
+  readonly own?: true;
 }
 
 /**
@@ -67,14 +69,12 @@ export interface ThreadRecord {
   readonly key?: string;
   /** A read-only chat (thread_start where=read): questions only, whatever folder it is in. */
   readonly readOnly?: true;
-  /** Your own run started it: not a sentinel's (nor what that led to), an agent's outside Beluga, a plan being made or its checker (agent-host.ts ownWord). Unset: not known to be, so it never works freely (core/main-folder.ts). */
-  readonly yours?: true;
   /** Requests whose results the parent is owed. A person's turn is not in it. */
   readonly owed: readonly string[];
   readonly outcome?: ThreadOutcome;
   readonly stopped?: { readonly by: 'person' | 'agent'; readonly at: number };
   /** Its owed turn stopped on your usage limit: Beluga's auto-continue sends it on at `at`. `summary`: the limit's words, the result if it does not. */
-  readonly limit?: { readonly at: number; readonly summary: string };
+  readonly limit?: { readonly at: number; readonly summary: string; readonly own?: true };
   /**
    * The parent went and this thread stayed (it could not go with it, or a person kept it, before
    * threads followed their chat): it stands on its own, with parentTitle as words and no link.
@@ -185,8 +185,6 @@ export interface AwayThread {
   readonly startedAt: number;
   /** Running there until its turn ends (or the place says it's gone). */
   readonly state: 'running' | ThreadEnd;
-  readonly outcome?: { readonly summary: string; readonly at: number; readonly delivered: boolean };
+  readonly outcome?: { readonly summary: string; readonly at: number; readonly delivered: boolean; readonly own?: true };
   readonly stopped?: { readonly by: 'person' | 'agent'; readonly at: number };
-  /** Your own run started it (see ThreadRecord.yours). */
-  readonly yours?: true;
 }

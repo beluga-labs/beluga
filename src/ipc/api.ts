@@ -405,7 +405,8 @@ export const API = {
   // `id`: the id it gets, chosen by the screen that shows it as being made already (BLG-942; taken only when free).
   // `land`: Straight to main, its work lands on its base in the main folder each time its agent's turn ends (no PR).
   // `pending`: a Plastic task in pending changes mode or not (unset: the project's default; docs/plastic.md, Pending changes).
-  'workspaces.startWorktree': args(id, str, opt(z.object({ base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), places: opt(PlaceMentions), ...OwnPick }))),
+  // `own`: from your Beluga on another computer only, whose run that is your own word starts it (agent-host.ts ownWord).
+  'workspaces.startWorktree': args(id, str, opt(z.object({ own: opt(bool), base: opt(z.string().min(1).max(250)), name: opt(z.string().max(200)), plan: opt(bool), tasks: opt(bool), quiet: opt(bool), agent: opt(AgentRef), terminal: opt(bool), id: opt(WorktreeId), vars: opt(EnvRows), land: opt(bool), pending: opt(bool), copy: opt(CopyKindArg), starters: StarterPicks, runsWith: opt(RunsWith), bring: opt(Bring), places: opt(PlaceMentions), ...OwnPick }))),
   // What a new worktree can start from: → { base: the default, branches: default first, then newest }.
   'workspaces.branches': args(id),
   /** Take Over Here (BLG-1340): work another device of yours asked for becomes this computer's own. */

@@ -556,7 +556,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
       // A child thread (core/threads) a stop reached is not sent on; one it sends on owes that turn to its parent.
       const auto = new AutoContinue({
         store,
-        ask: (prompt, channel) => sendAutomatic(session, () => session.askOwnClaude(prompt, channel, true)),
+        ask: (prompt, channel) => sendAutomatic(session, () => session.continueOwn(prompt, channel)),
         warn: (text) => console.warn(text),
         skip: (channel) => threadsOf(session)?.skipsContinue(channel) ?? false,
         sent: (channel, requestId) => threadsOf(session)?.limitContinued(channel, requestId),

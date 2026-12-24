@@ -31,8 +31,7 @@ const Saved = z.array(
       model: z.string().max(200).optional(),
       startedAt: z.number(),
       state: z.enum(['running', 'done', 'failed', 'stopped', 'interrupted']),
-      outcome: z.object({ summary: z.string(), at: z.number(), delivered: z.boolean() }).optional(),
-      yours: z.literal(true).optional().catch(undefined),
+      outcome: z.object({ summary: z.string(), at: z.number(), delivered: z.boolean(), own: z.literal(true).optional().catch(undefined) }).optional(),
       stopped: z.object({ by: z.enum(['person', 'agent']), at: z.number() }).optional(),
     })
     .passthrough(),
@@ -45,7 +44,7 @@ export interface AwayFollowDeps {
   readonly file?: string;
   /** The parent chat is at work now: its results wait. */
   readonly busy: (parent: string) => boolean;
-  readonly wake: (parent: string, prompt: string, line: string, requestId: string, yours: boolean) => void;
+  readonly wake: (parent: string, prompt: string, line: string, requestId: string, own: boolean) => void;
   readonly pollMs?: number;
   readonly now?: () => number;
 }
@@ -136,7 +135,7 @@ export class AwayFollower {
     if (turn.running || !turn.end) return;
     const end = threadEndOf(turn.end.status, turn.end.text);
     if (!end) return;
-    this.set(t.id, { state: t.stopped && end.state === 'failed' ? 'stopped' : end.state, outcome: { summary: end.summary, at: this.now(), delivered: false } });
+    this.set(t.id, { state: t.stopped && end.state === 'failed' ? 'stopped' : end.state, outcome: { summary: end.summary, at: this.now(), delivered: false, ...(turn.end.own ? { own: true as const } : {}) } });
   }
 
   /** Each parent at rest gets its ended threads' answers, in one message. */
@@ -149,7 +148,7 @@ export class AwayFollower {
       const results = mine.map((t) => ({ id: t.id, title: `${t.title} (on ${t.placeName})`, agent: t.agent ?? 'default agent', state: t.state as Exclude<AwayThread['state'], 'running'>, summary: t.outcome!.summary }));
       this.list = this.list.map((t) => (mine.includes(t) ? { ...t, outcome: { ...t.outcome!, delivered: true } } : t));
       this.save();
-      this.deps.wake(parent, threadBatchPrompt(results), threadBatchLine(results), randomUUID(), mine.every((t) => t.yours));
+      this.deps.wake(parent, threadBatchPrompt(results), threadBatchLine(results), randomUUID(), mine.every((t) => t.outcome!.own));
     }
     // A person's Stop: nothing wakes the parent; the record says it ended.
     for (const t of this.list.filter((x) => x.stopped?.by === 'person' && x.state !== 'running' && x.outcome && !x.outcome.delivered)) this.set(t.id, { outcome: { ...t.outcome!, delivered: true } });

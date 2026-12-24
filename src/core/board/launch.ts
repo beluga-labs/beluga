@@ -81,9 +81,10 @@ export function launchBoard(host: BoardHost): () => void {
     ...(session.workspaces ? { controller: session.workspaces } : {}),
     selfId: () => session.selfId,
     selfName: () => store.getState().self?.name ?? store.getState().network.self?.name ?? 'You',
-    askClaude: (prompt, channel, shown) => session.askOwnClaude(prompt, channel, false, shown ?? true),
+    askClaude: (prompt, channel, shown, own) => session.askOwnClaude(prompt, channel, false, shown ?? true, undefined, undefined, own),
     // A started task's run ended or asks (BLG-1258): Beluga's notice, never a message from you.
-    notifyStarter: (prompt, channel, mark) => void session.noticeToOwnClaude(prompt, channel, mark),
+    notifyStarter: (prompt, channel, mark, own) => void session.noticeToOwnClaude(prompt, channel, mark, own),
+    saidByOwn: (channel, requestId) => (requestId === undefined ? session.host.saysOwn(channel) : session.host.saidByOwn(requestId)),
     // A blocked task's last blocker is Done (B2-154): its idle chat gets a turn, the way a message you send does.
     wake: (prompt, channel, notice) => void session.noticeToOwnClaude(prompt, channel, notice),
     ...(session.draftsTasks ? { draftTask: (text: string, ctx: DraftContext) => session.draftTask(text, ctx) } : {}),

@@ -3,6 +3,7 @@ import { isSecretPath } from '../../../core/shares.js';
 import { isExternalRequester } from '../../../core/trust.js';
 import { API, type Method } from '../../../ipc/api.js';
 import { reachesProject, type Grant } from '../../domain/grant.js';
+import { guardWords } from '../../domain/guard-settings.js';
 import type { ExternalTool } from '../../domain/tools.js';
 import type { FamilyMember } from '../../ports/family.js';
 import { ToolRefusal } from '../../domain/decide.js';
@@ -158,7 +159,7 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
         // What a dialog showed a person is for that dialog to say.
         if ((args.options as { told?: unknown } | undefined)?.told !== undefined) return { denial: 'capability_denied', message: 'Only Beluga’s own dialog can say what a person was told. Leave options.told out.' };
         const resolved = row.takes ? withFamily(target(row, args, grant), row.takes(args, calls), grant) : target(row, args, grant);
-        return 'denial' in resolved || !row.wants ? resolved : { ...resolved, wants: fill(row.wants, args, calls) };
+        return 'denial' in resolved || !row.wants ? resolved : { ...resolved, wants: wantsOf(row, row.wants, args, calls) };
       },
       run: async (args, grant) => {
         // A card can wait for minutes: what goes along is looked at again.
@@ -189,6 +190,12 @@ export function withoutSecrets(value: unknown): unknown {
 }
 
 /** A card's words with the arguments in: one line, short, scrubbed. A cut says so, and the card's detail has the whole. */
+/** What the card's title says; a settings change names each guard it touches, before the rest (its detail can be cut). */
+function wantsOf(row: MethodRow, words: string, args: Record<string, unknown>, calls: MethodCalls): string {
+  const guards = row.method === 'session.setPrefs' ? guardWords(args.patch) : '';
+  return guards ? `change what guards you: ${guards}. All of it: ${fill(words, args, calls)}` : fill(words, args, calls);
+}
+
 function fill(words: string, args: Record<string, unknown>, calls: MethodCalls): string {
   return words.replace(/\{(\w+)\}/g, (_all, param: string) => {
     const value = args[param];

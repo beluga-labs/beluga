@@ -212,8 +212,8 @@ export interface WorkspaceRecord {
   readonly sessionDir?: string;
   /** Another agent started this chat through the thread tools (core/threads). Its harness stays in `agent`. */
   readonly thread?: ThreadRecord;
-  /** Its last run wasn't your own word (a friend's, a sentinel's prompt…; core/agent-host.ts ownWord): what Beluga sends on there isn't either, also after a restart. */
-  readonly notYours?: true;
+  /** Its last run was your own word (core/agent-host.ts ownWord), so Beluga may continue it as one, also after a restart. 'all': so was each run in it. Unset: not known to be. */
+  readonly ownRuns?: 'all' | 'last';
   /** Archived because this chat (its id) was: restoring that chat restores it too. Unset: archived on its own. */
   readonly archivedWith?: string;
   /** A conversation started for one job: 'sync_main' is Claude bringing the main folder up to date. */

@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -27,11 +27,9 @@ interface Opts {
   readonly freely?: boolean;
   readonly place?: Partial<AgentPlace>;
   readonly deps?: Partial<AgentHostDeps>;
-  /** The chat's record, as an earlier Beluga left it. */
-  readonly known?: { notYours?: boolean };
 }
 
-function setup({ freely = true, place = {}, deps = {}, known = {} }: Opts = {}) {
+function setup({ freely = true, place = {}, deps = {} }: Opts = {}) {
   const cwd = mkdtempSync(path.join(os.tmpdir(), 'beluga-main-folder-'));
   const other = mkdtempSync(path.join(os.tmpdir(), 'beluga-main-other-'));
   const runs: AgentRunInput[] = [];
@@ -41,7 +39,7 @@ function setup({ freely = true, place = {}, deps = {}, known = {} }: Opts = {}) 
       return 'done';
     },
   };
-  const record: { notYours?: boolean } = known;
+  const record: { ownRuns?: 'all' | 'last' | undefined } = {};
   const store = new Store(initialState('room', 'auto', { ...(freely ? { mainFolderChats: 'free' as const } : {}) }));
   const host = new AgentHost({
     store,
@@ -52,7 +50,7 @@ function setup({ freely = true, place = {}, deps = {}, known = {} }: Opts = {}) 
     sharing: { recipients: () => [], sharedFor: () => undefined, canPost: () => true } as never,
     people: {} as never,
     questions: { track: () => undefined, ask: async () => ({ kind: 'skip' }), cancelAll: () => undefined, cancelChannel: () => undefined } as never,
-    workspaces: { noteOwnWord: (_c: string, own: boolean) => void (record.notYours = !own), place: () => ({ cwd, additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: 'app' }, movesFor: [cwd, other], ...place }), refreshWorkspace: async () => undefined, inChannel: () => record, agentIn: () => undefined, manager: { list: [] } } as never,
+    workspaces: { noteOwnRuns: (_c: string, runs?: 'all' | 'last') => void (record.ownRuns = runs), ownRunsIn: () => record.ownRuns, place: () => ({ cwd, additionalDirectories: [], autoEdit: false, onSession: () => undefined, askOnly: { project: 'app' }, movesFor: [cwd, other], ...place }), refreshWorkspace: async () => undefined, inChannel: () => record, agentIn: () => undefined, manager: { list: [] } } as never,
     toast: () => undefined,
     system: () => undefined,
     approvalTimeoutMs: () => 60_000,
@@ -65,10 +63,11 @@ function setup({ freely = true, place = {}, deps = {}, known = {} }: Opts = {}) 
     return runs[0]!;
   };
   const ask = async (from = ME, more: Partial<BodyOf<'agent_request'>> = {}): Promise<AgentRunInput> => {
+    host.markOwn('r1');
     void host.onAgentRequest(from, { kind: 'agent_request', requestId: 'r1', prompt: 'hello', viaAgent: false, channel: CHAT, urgent: false, plan: false, ...more });
     return first();
   };
-  return { cwd, other, host, store, record, first, ask };
+  return { cwd, other, host, store, first, ask };
 }
 
 /** A step of that run, judged as every runner judges it (the policy they make from its place). */
@@ -118,8 +117,7 @@ describe('chats in a main folder', () => {
     expect(refused(await factory.ask())).toBe(true);
   });
 
-  it('Work freely never reaches a run made to only read: a read-only thread another run started, a folder tasks take turns in, a plan being made, a plan’s checker, a sentinel’s step or prompt, updating main', async () => {
-    expect(refused(await setup({ place: { askOnly: { project: 'app', stays: true } } }).ask())).toBe(true);
+  it('Work freely never reaches a run made to only read: a folder tasks take turns in, a plan being made, a plan’s checker, a sentinel’s step or prompt, updating main', async () => {
     expect(refused(await setup({ place: { askOnly: { project: 'app', shared: true } } }).ask())).toBe(true);
     expect(refused(await setup().ask(ME, { plan: true }))).toBe(true);
     expect(refused(await setup({ deps: { plans: () => ({ tools: {} as never, checker: true, opener: true }) } }).ask())).toBe(true);
@@ -143,6 +141,7 @@ describe('chats in a main folder', () => {
     };
     const t = setup({ deps: { agent: () => agent } });
     const send = (requestId: string, more: Partial<BodyOf<'agent_request'>> = {}) => t.host.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt: requestId, viaAgent: false, channel: CHAT, urgent: false, plan: false, ...more });
+    t.host.markOwn('mine');
     void send('mine');
     await waitFor(() => runs.length === 1);
     expect(runs[0]!.place!.askOnly).toBeUndefined();
@@ -154,78 +153,48 @@ describe('chats in a main folder', () => {
     expect(joined).toEqual([]);
     expect(runs[0]!.signal.aborted).toBe(false);
     // Yours still does, until you set Questions only.
+    t.host.markOwn('mine too');
     await send('mine too');
     expect(joined).toEqual(['mine too']);
     t.store.dispatch({ type: 'prefs', prefs: { mainFolderChats: 'questions' } });
+    t.host.markOwn('after');
     await send('after');
     expect(joined).toEqual(['mine too']);
-  });
-
-  it('what a sentinel’s run sends to another chat stays questions only there', async () => {
-    const runs: AgentRunInput[] = [];
-    const agent: AgentBackend = { run: async (input) => (runs.push(input), 'done') };
-    const t = setup({ deps: { agent: () => agent, sentinel: (channel) => ({ tools: {} as never, brief: '', inRun: channel === 'ws:watch' }) } });
-    const send = (requestId: string, channel: string, chainId: string) => t.host.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt: requestId, viaAgent: false, channel, urgent: false, plan: false, origin: { ...FROM_CHAT, chainId, messageId: requestId } });
-    await send('step', 'ws:watch', 'c1');
-    await send('sent on', CHAT, 'c1');
-    await send('from your own chat', CHAT, 'c2');
-    await waitFor(() => runs.length === 3);
-    expect(runs.map((r) => Boolean(r.place!.askOnly))).toEqual([true, true, false]);
   });
 
   it('your own read-only thread runs commands and writes outside the project, never a project’s file with its file tools', async () => {
     const t = setup();
     const kept = [t.cwd, t.other];
-    const u = setup({ place: { cwd: t.cwd, movesFor: undefined, askOnly: { project: 'app', stays: true, frees: { keeps: kept } } } });
+    const u = setup({ place: { cwd: t.cwd, movesFor: undefined, askOnly: { project: 'app', stays: true, keeps: kept } } });
     const run = await u.ask();
     for (const command of COMMANDS) expect(judge(run, 'Bash', { command }), command).toBe('ask');
     for (const file of [path.join(os.tmpdir(), 'note.txt'), path.join(t.cwd, '.beluga', 'scratch', 'report.md')]) expect(judge(run, 'Write', { file_path: file }), file).toBe('ask');
     for (const file of [path.join(t.cwd, 'a.txt'), path.join(t.other, 'a.txt'), path.join(t.cwd, '.beluga', 'scratch', '..', '..', 'a.txt')]) for (const tool of ['Write', 'Edit']) expect(judge(run, tool, { file_path: file }), file).toBe('deny');
     expect(run.continueInWorktree).toBeUndefined();
-    // Made to only read by another person's or agent's run, or with the default: refused as before.
-    expect(refused(await setup({ freely: false, place: { askOnly: { project: 'app', stays: true, frees: { keeps: kept } } } }).ask())).toBe(true);
+    // A project can carry its scratch folder as a link to its own files.
+    mkdirSync(path.join(t.other, '.beluga'));
+    symlinkSync('..', path.join(t.other, '.beluga', 'scratch'), 'junction');
+    expect(judge({ ...run, place: { ...run.place!, cwd: t.other } }, 'Write', { file_path: path.join(t.other, '.beluga', 'scratch', 'a.txt') })).toBe('deny');
+    // With the default: refused as before.
+    expect(refused(await setup({ freely: false, place: { askOnly: { project: 'app', stays: true, keeps: kept } } }).ask())).toBe(true);
   });
 
-  it('a run knows whether what it starts is your own word: not after a sentinel’s prompt, nor in what Beluga sends on from it, until you write', async () => {
-    const said: boolean[] = [];
-    const runs: AgentRunInput[] = [];
-    let yours: () => boolean = () => false;
-    const agent: AgentBackend = { run: async (input) => (runs.push(input), said.push(yours()), 'done') };
-    const t = setup({ deps: { agent: () => agent, threads: (_channel, own) => ((yours = own), {} as never) } });
-    const send = async (requestId: string, more: Partial<BodyOf<'agent_request'>> = {}) => {
-      const n = runs.length;
-      await t.host.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt: requestId, viaAgent: false, channel: CHAT, urgent: false, plan: false, ...more });
-      await waitFor(() => runs.length === n + 1 && !t.host.runningIn(CHAT));
-    };
-    await send('yours');
-    await send('a plan', { plan: true });
-    await send('sentinel', { origin: FROM_SENTINEL });
-    await send('a thread’s result');
-    t.host.markYours('typed');
-    await send('typed');
-    t.host.markNotYours('from a guarded run');
-    await send('from a guarded run');
-    expect(said).toEqual([true, false, false, false, true, false]);
-    expect(runs.map((r) => !r.place!.askOnly)).toEqual(said);
-    // What the prompted run sent to another chat, with its chain.
-    await t.host.onAgentRequest(ME, { kind: 'agent_request', requestId: 'on', prompt: 'on', viaAgent: false, channel: 'ws:next', urgent: false, plan: false, origin: { ...FROM_CHAT, messageId: 'on' } });
-    await waitFor(() => runs.length === 7);
-    expect(runs[6]!.place!.askOnly).toBeDefined();
-    // After a restart, what Beluga sends on there is still what the last run was.
-    const { record } = t;
-    expect(record.notYours).toBe(true);
-    expect(refused(await setup({ known: record }).ask())).toBe(true);
-  });
-
-  it('what a plan being made sends to another chat, and a job from another device, stay questions only', async () => {
+  it('a chain is your own word while each run in it is: not after a sentinel’s step, a plan being made or someone else’s message', async () => {
     const runs: AgentRunInput[] = [];
     const agent: AgentBackend = { run: async (input) => (runs.push(input), 'done') };
-    const t = setup({ deps: { agent: () => agent } });
-    const send = (requestId: string, channel: string, chainId: string, plan = false) => t.host.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt: requestId, viaAgent: false, channel, urgent: false, plan, origin: { ...FROM_CHAT, chainId, messageId: requestId } });
-    await send('plan', 'ws:planning', 'p1', true);
-    await send('sent on', CHAT, 'p1');
-    await send('job', 'ws:job', 'device:other:r1');
-    await waitFor(() => runs.length === 3);
-    expect(runs.every((r) => r.place!.askOnly)).toBe(true);
+    const t = setup({ deps: { agent: () => agent, sentinel: (channel) => ({ tools: {} as never, brief: '', inRun: channel === 'ws:watch' }) } });
+    /** Your own word starts a run in `channel` with a chain, which then sends to the main folder's chat. */
+    const follows = async (channel: string, chainId: string, plan = false): Promise<boolean> => {
+      const send = async (requestId: string, to: string, planned: boolean) => {
+        const n = runs.length;
+        await t.host.onAgentRequest(ME, { kind: 'agent_request', requestId, prompt: requestId, viaAgent: false, channel: to, urgent: false, plan: planned, origin: { ...FROM_CHAT, chainId, messageId: requestId } });
+        await waitFor(() => runs.length === n + 1 && !t.host.runningIn(to));
+      };
+      t.host.markOwn(chainId);
+      await send(chainId, channel, plan);
+      await send(`${chainId}-on`, CHAT, false);
+      return !runs.at(-1)!.place!.askOnly;
+    };
+    expect([await follows('ws:mine', 'c1'), await follows('ws:watch', 'c2'), await follows('ws:planning', 'c3', true)]).toEqual([true, false, false]);
   });
 });

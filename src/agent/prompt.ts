@@ -630,6 +630,7 @@ export function buildMainFolderAppend(project: string, canMove: boolean): string
     `You are in the main folder of ${project}, and your user lets you work freely here: you can run commands and change files.`,
     'It is their own checkout, on the branch they have open, and they may have uncommitted work in it. Never discard or overwrite',
     'work you did not make, and switch branches, commit or push here only when the request asks for it.',
+    'Another chat may work in this folder at the same time: read a file again before you change it, and leave changes you did not make.',
     canMove
       ? 'For a code change, a worktree is still the better place: call mcp__beluga__work_in_project first, unless the user wants the change made here.'
       : 'For a code change, a worktree is still the better place: suggest one, unless the user wants the change made here.',

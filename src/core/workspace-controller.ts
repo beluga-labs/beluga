@@ -103,7 +103,7 @@ export interface ControllerDeps {
    * as your message instead of the prompt (a handoff's prompt carries the conversation, BLG-506).
    */
   /** `shown`: the message is in the conversation already under this request id (see showAsk). */
-  readonly askClaude: (prompt: string, channel: string, opts?: { readonly echo?: boolean | string; readonly shown?: string; readonly terminal?: boolean }) => void;
+  readonly askClaude: (prompt: string, channel: string, opts?: { readonly echo?: boolean | string; readonly shown?: string; readonly terminal?: boolean; /** It is your own word (agent-host.ts ownWord), said by who knows. */ readonly own?: boolean }) => void;
   /**
    * Beluga itself asks your agent in `channel` (Session.noticeToOwnClaude): `line` shows as a small line of
    * Beluga's, never as your message, and the prompt says Beluga sent it. Unset: askClaude with no echo.
@@ -856,10 +856,20 @@ export class WorkspaceController {
     this.publish();
   }
 
-  /** Keep whether a conversation's last run was your own word (WorkspaceRecord.notYours). */
-  noteOwnWord(channel: string, own: boolean): void {
+  /** A run (or its agent's terminal, while `still`) works freely in a main folder: Beluga changes nothing there until it leaves (workspaces/folder-use.ts). */
+  worksFreely(dir: string, channel: string, still?: () => boolean): Promise<() => void> {
+    return this.deps.manager.mainUse.enter(dir, channel, this.inChannel(channel)?.name ?? 'a chat', still);
+  }
+
+  /** Keep what a conversation's runs were (WorkspaceRecord.ownRuns). */
+  noteOwnRuns(channel: string, runs: Workspace['ownRuns']): void {
     const id = workspaceIdOf(channel);
-    if (id) this.deps.manager.noteOwnWord(id, own);
+    if (id) this.deps.manager.noteOwnRuns(id, runs);
+  }
+
+  ownRunsIn(channel: string): Workspace['ownRuns'] {
+    const id = workspaceIdOf(channel);
+    return id ? this.deps.manager.find(id)?.ownRuns : undefined;
   }
 
   /** A chat's thread record (core/threads): saved at once, and on every screen at once. */
@@ -1368,9 +1378,9 @@ export class WorkspaceController {
     return Boolean(project && (project.plastic?.native || this.deps.manager.takesTurns(project.id) || project.workspaces.some((w) => w.turn && !w.archived)));
   }
 
-  /** Where a read-only thread never writes a file: every project's main folder, and the folder it reads unless that is a chat's own. */
+  /** Where a read-only thread never writes a file: every project's main folder and worktrees, and the folder it reads unless that is a chat's own. */
   private keptFrom(ws: Workspace): readonly string[] {
-    const roots = this.deps.manager.list.flatMap((p) => (p.root ? [p.root] : []));
+    const roots = [this.deps.manager.worktreesDir, ...this.deps.manager.list.flatMap((p) => [...(p.root ? [p.root] : []), ...p.workspaces.filter((w) => w.kind === 'worktree' && !w.archived).map((w) => w.path)])];
     return this.deps.manager.ownsFolder(ws) ? roots : [ws.path, ...roots];
   }
 
@@ -1378,7 +1388,7 @@ export class WorkspaceController {
   private askOnlyOf(ws: Workspace): NonNullable<AgentPlace['askOnly']> {
     const project = this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path));
     const shared = project && this.sharesMainFolder(project.root);
-    return { project: project?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true, ...(ws.thread.yours ? { frees: { keeps: this.keptFrom(ws) } } : {}) } : {}), ...(shared ? { shared: true } : {}) };
+    return { project: project?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true, keeps: this.keptFrom(ws) } : {}), ...(shared ? { shared: true } : {}) };
   }
 
   /** The folder Beluga made for a chat with no project (AgentPlace.ownFolder): not one that is a project's main folder, or in one. */
@@ -1971,7 +1981,7 @@ export class WorkspaceController {
    * name comes, so a caller that only wants the id needn't wait for the model). `land`: Straight to
    * main, its work lands on its base in the main folder each time its agent's turn ends.
    */
-  async startWorktree(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; /** Told why it couldn’t be made (the toast says it too). */ failed?: (why: string) => void; land?: boolean; pending?: boolean; copy?: CopyKind; starters?: readonly string[] } & OwnPick = {}): Promise<Workspace | undefined> {
+  async startWorktree(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; /** Told why it couldn’t be made (the toast says it too). */ failed?: (why: string) => void; land?: boolean; pending?: boolean; copy?: CopyKind; starters?: readonly string[]; /** Its first message is your own word (agent-host.ts ownWord). */ own?: boolean } & OwnPick = {}): Promise<Workspace | undefined> {
     // Turns in the main folder (BLG-1068): no worktree; the task takes its turn there.
     if (this.deps.manager.takesTurns(projectId)) return this.startTurnTask(projectId, firstMessage, nameTask, opts);
     const text = firstMessage.trim();
@@ -1999,7 +2009,7 @@ export class WorkspaceController {
     const terminal = opts.terminal && !opts.plan && !opts.tasks;
     // Stopped from its card while git made it: its words went back in the box, nothing is asked.
     const stopped = Boolean(ws && step && !step.finish());
-    if (ws && text && !stopped) this.deps.askClaude(said, channel, shown || terminal ? { ...(shown ? { shown } : {}), ...(terminal ? { terminal } : {}) } : undefined);
+    if (ws && text && !stopped) this.deps.askClaude(said, channel, shown || terminal || opts.own ? { ...(shown ? { shown } : {}), ...(terminal ? { terminal } : {}), ...(opts.own ? { own: true } : {}) } : undefined);
     if (ws && proper) {
       if (opts.nameLater) void this.renameWhenNamed(ws.id, proper);
       else await this.renameWhenNamed(ws.id, proper);
@@ -3830,7 +3840,7 @@ export class WorkspaceController {
    * message shown at once and held (with a card saying it waits) until it gets the main folder,
    * which is at once when you have it.
    */
-  private async startTurnTask(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; id?: string; starters?: readonly string[] } & OwnPick): Promise<Workspace | undefined> {
+  private async startTurnTask(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; id?: string; starters?: readonly string[]; own?: boolean } & OwnPick): Promise<Workspace | undefined> {
     const text = firstMessage.trim();
     const named = opts.name?.trim();
     const proper = named || !text ? undefined : nameTask(firstMessage, this.worktreeNameRule(projectId), projectId).catch(() => undefined);
@@ -3848,7 +3858,7 @@ export class WorkspaceController {
       const said = this.withStarters(projectId, firstMessage, opts.starters);
       const shown = this.deps.showAsk ? this.deps.showAsk(said, channel) : undefined;
       this.heldAsks.hold(ws.id, {
-        go: keepProjects(() => this.deps.askClaude(said, channel, shown ? { shown } : undefined)),
+        go: keepProjects(() => this.deps.askClaude(said, channel, { ...(shown ? { shown } : {}), ...(opts.own ? { own: true } : {}) })),
         drop: () => this.deps.store.dispatch({ type: 'system', channel, text: 'Its task went before it got the main folder, so this wasn’t sent to its agent.' }),
       });
     }

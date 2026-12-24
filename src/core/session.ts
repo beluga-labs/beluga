@@ -68,7 +68,7 @@ import { createRoomBridge } from './agent-bridge.js';
 import { createSessionParts } from './session-parts.js';
 import { type Intent, IntentBus } from './intents.js';
 import { AttentionRegistry } from './attention.js';
-import { currentAsker, currentClient } from './client-context.js';
+import { currentAsker, currentClient, fromMachineAgent } from './client-context.js';
 import { ATTACHMENT_SHARE } from './attachments.js';
 import { Notifier } from './notify.js';
 import { Workbench } from './workbench.js';
@@ -752,12 +752,15 @@ export class Session {
   }
 
   /** Ask an agent (ours or a peer's) to do something. Returns the request id. */
-  /** `chain`: the chain your own agent sent it on in (see AgentRequestBody.chain). */
-  requestAgent(target: string, prompt: string, viaAgent: boolean, channel = 'room', urgent = false, project?: string, requestId: string = randomUUID(), agent?: AgentRef, via: MessageVia | undefined = actingVia(), chain?: ChatChain): string {
+  /** `chain`: the chain your own agent sent it on in (see AgentRequestBody.chain). `own`: it is your own word, though not typed (AgentHost.ownWord). */
+  requestAgent(target: string, prompt: string, viaAgent: boolean, channel = 'room', urgent = false, project?: string, requestId: string = randomUUID(), agent?: AgentRef, via: MessageVia | undefined = actingVia(), chain?: ChatChain, own = false): string {
     const plan = this.store.getState().planMode[channel] === true;
     this.questions.track(requestId, target, channel);
     // The message you just sent from a screen (core/by-hand.ts): its run uses Claude in Chrome as usual. Before it's sent: the run may start at once.
-    if (target === this.selfId && !via && !chain && takeYourHand(prompt)) this.host.markYours(requestId);
+    if (target === this.selfId && !via && !chain) {
+      if (own || this.typed(prompt, requestId)) this.host.markOwn(requestId);
+      if (takeYourHand(prompt)) this.host.markYours(requestId);
+    }
     // "@lucebox": your agent is told what each place it mentions is. Before it's sent, as above.
     // Never for words you didn't write (another chat's agent, an MCP App, a notice of Beluga's): they don't say where you want something run.
     if (target === this.selfId && !viaAgent && !via && !chain && !this.notYourWords.delete(requestId)) {
@@ -772,6 +775,11 @@ export class Session {
     }
     this.send({ kind: 'agent_request', requestId, prompt: prompt.slice(0, MAX_TEXT), viaAgent, channel, urgent, plan, ...(project ? { project: project.slice(0, 80) } : {}), ...(via ? { via } : {}), ...named, ...(chain ? { chain } : {}) }, { to: target });
     return requestId;
+  }
+
+  /** Whether you typed these words on a screen, here or on another device of yours: not what your agent on another device sent, nor a request known not to be your words. */
+  typed(prompt: string, requestId?: string): boolean {
+    return isYourHand(prompt) && !fromMachineAgent() && !(requestId !== undefined && this.notYourWords.has(requestId));
   }
 
   /** What your agent is told of the places the words mention: as they came with the message, else as known here. */
@@ -793,6 +801,7 @@ export class Session {
    */
   private holdWhileMaking(prompt: string, channel: string, urgent: boolean, terminal: boolean, id: string | undefined): boolean {
     const ctl = this.workspaces;
+    const own = this.typed(prompt);
     // A task waiting for its turn in the main folder (BLG-1068): held too, with no card (it can wait for hours; its banner says so).
     const waiting = ctl?.waitingForTurn(channel);
     if (ctl && waiting) {
@@ -800,7 +809,7 @@ export class Session {
       const requestId = this.showAsk(prompt, channel);
       if (id) this.sentById.set(id, requestId);
       ctl.holdAsk(channel, {
-        go: keepProjects(() => void (terminal ? this.startInTerminal(prompt, channel, requestId) : this.askOwnClaude(prompt, channel, urgent, false, requestId))),
+        go: keepProjects(() => void (terminal ? this.startInTerminal(prompt, channel, requestId) : this.askOwnClaude(prompt, channel, urgent, false, requestId, undefined, own))),
         drop: () => this.toast(`${waiting.name} went before it got the main folder, so your message wasn’t sent`, 'warn'),
       });
       return true;
@@ -815,7 +824,7 @@ export class Session {
     ctl.holdAsk(channel, {
       go: keepProjects(() => {
         if (step && !step.finish()) return;
-        void (terminal ? this.startInTerminal(prompt, channel, requestId) : this.askOwnClaude(prompt, channel, urgent, false, requestId));
+        void (terminal ? this.startInTerminal(prompt, channel, requestId) : this.askOwnClaude(prompt, channel, urgent, false, requestId, undefined, own));
       }),
       drop: () => (step ? step.fail('The worktree couldn’t be made, so this wasn’t sent to your agent.') : this.toast('The worktree couldn’t be made, so your message wasn’t sent', 'warn')),
     });
@@ -827,9 +836,10 @@ export class Session {
    * someone shared with you) theirs. `echo: false` leaves the prompt out of the chat (it's there already);
    * a string shows that instead (a short line for a long brief: Claude still gets the whole prompt).
    * Returns the request's id (undefined when you can't ask there). `shown`: the message is in the
-   * chat already, under this request id (see showAsk), so it isn't drawn again.
+   * chat already, under this request id (see showAsk), so it isn't drawn again. `vouched`: it is your
+   * own word though you didn't type it (AgentHost.ownWord): only for a sender that knows.
    */
-  askOwnClaude(prompt: string, channel: string, urgent = false, echo: boolean | string = true, shown?: string, chain?: ChatChain): string | undefined {
+  askOwnClaude(prompt: string, channel: string, urgent = false, echo: boolean | string = true, shown?: string, chain?: ChatChain, vouched = false): string | undefined {
     const shared = this.sharing.sharedFor(channel);
     if (shared && shared.role !== 'contribute') {
       this.toast(`You can follow ${shared.name}, but not ask its agent. Ask the owner to let you contribute`, 'warn');
@@ -838,11 +848,13 @@ export class Session {
     // Load the saved conversation first, so what's said now is kept with it.
     if (!shared && channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
     const requestId = shown ?? randomUUID();
+    // Said now: what is held or brought first is asked later, outside your hand.
+    const own = vouched || this.typed(prompt, requestId);
     const bring = shared ? undefined : takeProjects(prompt);
     const ahead = this.bringing.get(channel);
     if (!shared && (bring || ahead)) {
       if (echo && !shown) this.sendChat(typeof echo === 'string' ? echo : prompt, false, channel, requestId);
-      this.askOnceBrought(prompt, channel, urgent, requestId, chain, bring, ahead);
+      this.askOnceBrought(prompt, channel, urgent, requestId, chain, bring, ahead, own);
       return requestId;
     }
     // A pending changes task in a Plastic main folder (B22-41) waits its turn there: shown now, asked once its turn begins.
@@ -850,7 +862,7 @@ export class Session {
     if (waits) {
       if (echo && !shown) this.sendChat(typeof echo === 'string' ? echo : prompt, false, channel, requestId);
       this.workspaces!.holdAsk(channel, {
-        go: () => void this.askOwnClaude(prompt, channel, urgent, false, requestId, chain),
+        go: () => void this.askOwnClaude(prompt, channel, urgent, false, requestId, chain, own),
         drop: () => this.toast(`${waits.name} went before it got the main folder, so your message wasn’t sent`, 'warn'),
       });
       return requestId;
@@ -860,7 +872,12 @@ export class Session {
     const running = !shared && this.host.runningIn(channel);
     if (!shared && (echo || shown)) void this.workspaces?.snapshotPrompt(channel, requestId, { running });
     if (echo && !shown) this.sendChat(typeof echo === 'string' ? echo : prompt, false, channel, requestId, urgent && running, !urgent && running);
-    return this.requestAgent(shared ? shared.owner : this.selfId, prompt, false, channel, urgent, undefined, requestId, undefined, actingVia(), shared ? undefined : chain);
+    return this.requestAgent(shared ? shared.owner : this.selfId, prompt, false, channel, urgent, undefined, requestId, undefined, actingVia(), shared ? undefined : chain, own);
+  }
+
+  /** Beluga goes on with a chat's last run (a limit that reset, a sign-in): your own word when that run was. */
+  continueOwn(prompt: string, channel: string, urgent = true): string | undefined {
+    return this.askOwnClaude(prompt, channel, urgent, true, undefined, undefined, this.host.continuesOwn(channel));
   }
 
   /**
@@ -868,7 +885,7 @@ export class Session {
    * shows at once with that as its first step, and its agent is asked when it's done, in the order
    * they were written. A project that can't come: the card says why and what to do, and nobody is asked.
    */
-  private askOnceBrought(prompt: string, channel: string, urgent: boolean, requestId: string, chain: ChatChain | undefined, bring: Bringing | undefined, ahead: Promise<boolean> | undefined): void {
+  private askOnceBrought(prompt: string, channel: string, urgent: boolean, requestId: string, chain: ChatChain | undefined, bring: Bringing | undefined, ahead: Promise<boolean> | undefined, own: boolean): void {
     const names = bring?.names ?? this.bringingNames.get(channel) ?? [];
     this.bringingNames.set(channel, names);
     const step = this.host.beforeRuns.start(channel, requestId, prompt, { tool: 'get_project', input: { name: names.join(', ') } });
@@ -886,7 +903,7 @@ export class Session {
       if (!step.finish()) return true;
       if (note) this.host.noteFor(requestId, note);
       void this.workspaces?.snapshotPrompt(channel, requestId, { running: this.host.runningIn(channel) });
-      this.requestAgent(this.selfId, prompt, false, channel, urgent, undefined, requestId, undefined, via, chain);
+      this.requestAgent(this.selfId, prompt, false, channel, urgent, undefined, requestId, undefined, via, chain, own);
       return true;
     })()
       .catch((err: unknown) => {
@@ -906,8 +923,9 @@ export class Session {
    * (BLG-1258): a notice line in the chat, Beluga's and never yours, then a turn whose prompt says
    * Beluga sent it. Returns the request's id (undefined when the chat isn't yours to ask in).
    * A plain line instead of a mark: any other notice of Beluga's (a task's blockers are Done, B2-154).
+   * `own`: only your own word went into what it tells (AgentHost.saidByOwn).
    */
-  noticeToOwnClaude(prompt: string, channel: string, mark: TaskRunMark | string): string | undefined {
+  noticeToOwnClaude(prompt: string, channel: string, mark: TaskRunMark | string, own = false): string | undefined {
     if (this.sharing.sharedFor(channel)) return undefined;
     if (channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
     const requestId = randomUUID();
@@ -915,7 +933,7 @@ export class Session {
     else this.store.dispatch({ type: 'system', id: `${TASK_RUN_ID}${requestId}`, ts: Date.now(), channel, text: taskRunText(mark), taskRun: mark });
     this.host.markFromBeluga(requestId);
     this.notYourWords.add(requestId);
-    return this.requestAgent(this.selfId, prompt, false, channel, false, undefined, requestId);
+    return this.requestAgent(this.selfId, prompt, false, channel, false, undefined, requestId, undefined, undefined, undefined, own);
   }
 
   /**

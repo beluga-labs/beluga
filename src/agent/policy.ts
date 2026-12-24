@@ -898,13 +898,16 @@ function writesInProject(toolName: string, input: Record<string, unknown>, ctx: 
 function writesInKept(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): boolean {
   if (!ctx.keeps?.length) return false;
   const target = writtenBy(toolName, input, ctx);
-  return target !== undefined && ctx.keeps.some((root) => within(root, target)) && !within(path.join(ctx.cwd, SCRATCH_DIR), target);
+  if (target === undefined || !ctx.keeps.some((root) => within(root, target))) return false;
+  // A project can carry `.beluga/scratch` as a link to its own files: then it is no scratch folder.
+  const scratch = path.join(ctx.cwd, SCRATCH_DIR);
+  return realOf(scratch) !== path.join(realOf(ctx.cwd), SCRATCH_DIR) || !within(scratch, target);
 }
 
 /** The file a call writes: a file tool's, or where a friend's file is saved. */
 function writtenBy(toolName: string, input: Record<string, unknown>, ctx: PolicyContext): string | undefined {
   const field = WRITE_TOOLS[toolName];
-  if (field) return resolveTarget(ctx.cwd, input[field]);
+  if (field) return resolveTarget(ctx.cwd, typeof input[field] === 'string' ? expandHome(input[field]) : input[field]);
   return toolName === 'mcp__beluga__get_peer_file' && typeof input.save_to === 'string' ? resolveTarget(ctx.cwd, expandHome(input.save_to)) : undefined;
 }
 

@@ -482,7 +482,7 @@ describe('approvals stay a person\'s', () => {
     const answer = vi.fn();
     const session = {
       store: { getState: () => ({ questions: [question] }) },
-      host: { externalRunChannels: (requester: string) => (requester === externalRequester('g') ? ['ws:w1'] : []) },
+      host: { worksFreelyIn: () => false, othersWroteIn: () => undefined, externalRunChannels: (requester: string) => (requester === externalRequester('g') ? ['ws:w1'] : []) },
       questions: { answer },
     } as unknown as Session;
     const port = sessionControl(session);

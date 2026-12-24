@@ -10,6 +10,7 @@ import { runtimeChoices } from '../shared/agent-runtimes.js';
 import type { SessionOptions, Session } from './session.js';
 import { appContextsOf } from '../mcp-apps/contexts.js';
 import { threadsOf } from './threads/launch.js';
+import { askedByRun } from '../workspaces/folder-use.js';
 import { selfControlFor } from './chat-links/self-control.js';
 import { factoryChatsThere } from '../factory/chats-there.js';
 import { memberPolicyOf } from '../factory/host.js';
@@ -144,7 +145,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         // A kept scratch project moved: its notes on the board go with it.
         onProjectMoved: (from, to) => boardOf(session)?.projectMoved(from, to),
         intend: (intent) => session.intend(intent),
-        askClaude: (prompt, channel, o) => (o?.terminal ? session.startInTerminal(prompt, channel, o.shown) : session.askOwnClaude(prompt, channel, false, o?.echo ?? true, o?.shown)),
+        askClaude: (prompt, channel, o) => (o?.terminal ? session.startInTerminal(prompt, channel, o.shown) : session.askOwnClaude(prompt, channel, false, o?.echo ?? true, o?.shown, undefined, o?.own)),
         noticeClaude: (prompt, channel, line) => void session.noticeToOwnClaude(prompt, channel, line),
         showAsk: (prompt, channel) => session.showAsk(prompt, channel),
         beforeRun: (channel, requestId, prompt, step) => session.host.beforeRuns.start(channel, requestId, prompt, step),
@@ -186,6 +187,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         toast: (text, level) => session.toast(text, level),
         intend: (intent) => session.intend(intent),
         askClaude: (prompt, channel) => session.askOwnClaude(prompt, channel),
+        continueClaude: (prompt, channel) => session.continueOwn(prompt, channel, false),
         savedChats: (loaded) => assistantOf(session)?.savedChats(loaded) ?? [],
         loadSavedChat: (id) => assistantOf(session)?.loadSaved(id),
         setPrefs: (prefs) => session.setPrefs(prefs),
@@ -448,7 +450,7 @@ function selfControlParts(session: Session, ctl: WorkspaceController | undefined
         state: () => session.store.getState(),
         selfId: () => session.selfId,
         // Asked in the chat that ordered it, before anything happens (core/slack/endings.ts).
-        merge: async (id, o) => (await ctl.askEndSummary(id, 'merge', channel), ctl.merge(id, o)),
+        merge: async (id, o) => (await ctl.askEndSummary(id, 'merge', channel), askedByRun(channel, () => ctl.merge(id, o))),
         setAutopilot: (c, on) => session.setAutopilot(c, on),
         rename: (id, name) => ctl.renameByAgent(id, name),
         archive: async (id) => (await ctl.askEndSummary(id, 'archive', channel), ctl.archive(id)),

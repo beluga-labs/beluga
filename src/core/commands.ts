@@ -300,7 +300,7 @@ export function runCommand(session: Session, name: string, args: readonly string
       // Load the saved conversation first, so the line is kept with it (as askOwnClaude does).
       if (!shared && channel.startsWith('ws:')) session.workspaces?.ensureLoaded(channel.slice(3));
       if (!shared || shared.role === 'contribute') session.sendChat(what ? `Visualize ${what}` : 'Visualize this', false, channel);
-      session.askOwnClaude(visualizePrompt(what), channel, false, false);
+      session.askOwnClaude(visualizePrompt(what), channel, false, false, undefined, undefined, session.typed(raw ?? ''));
       return;
     }
     case 'plan': {

@@ -435,8 +435,7 @@ export class WorktreeMover {
     const wasIn = (at.tree ?? at.talk)[0]!;
     if (session) m.sessionMovedHere(ws.id, session, ws.path, wasIn);
     if (pkg.steps) this.places.steps?.keepMoved(pkg.steps);
-    // Whose run started it, on the other computer, isn't known here: it stays questions only (core/main-folder.ts).
-    if (pkg.thread) m.setThread(ws.id, { ...pkg.thread, yours: undefined, owed: [], parentGone: true });
+    if (pkg.thread) m.setThread(ws.id, { ...pkg.thread, owed: [], parentGone: true });
     const inScratch = (d: string): string => `${d}${d.includes('\\') ? '\\' : '/'}${SCRATCH_DIR.split('/').join(d.includes('\\') ? '\\' : '/')}`;
     const move = relocate({
       folders: [

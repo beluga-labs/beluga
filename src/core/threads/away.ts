@@ -32,6 +32,8 @@ export interface AwayStartInput {
   readonly prompt: string;
   readonly agent?: AgentRef;
   readonly readOnly: boolean;
+  /** A run that is your own word starts it (agent-host.ts ownWord). */
+  readonly own?: boolean;
 }
 
 /** Start the thread on `place` → what it is now, kept by the caller. */
@@ -40,7 +42,7 @@ export async function startAwayThread(places: TaskPlaces, place: TaskPlace, inpu
   if (!place.online) throw new Error(`${place.name} is offline now. Places: ${places.names().join(', ')}. Start it here, or again when ${place.name} is back.`);
   const runsWith = place.kind === 'factory' ? places.defaultRunsWith(place, input.agent?.model) : undefined;
   const model = checkModel(places, place, input.agent, runsWith);
-  const worktree = await places.start(place, { project: input.projectId, name: input.title, prompt: input.prompt, ...(input.agent ? { agent: input.agent } : {}), ...(runsWith ? { runsWith } : {}) });
+  const worktree = await places.start(place, { project: input.projectId, name: input.title, prompt: input.prompt, ...(input.agent ? { agent: input.agent } : {}), ...(runsWith ? { runsWith } : {}), ...(input.own ? { own: true } : {}) });
   return { id: `away:${randomUUID()}`, parent: input.parent, place: place.id, placeName: place.name, worktree, title: input.title, task: input.task, ...(input.agent ? { agent: input.agent.label } : {}), ...(model ? { model } : {}), startedAt: now, state: 'running' };
 }
 
@@ -56,16 +58,17 @@ export interface AwayTurn {
   /** Its agent is at work or waits for someone now. */
   readonly running: boolean;
   /** Its latest turn that ended: when, its event (done, error, denied) and its text. */
-  readonly end?: { readonly at: number; readonly status: string; readonly text: string };
+  /** `own`: only your own word went into it there (agent-host.ts saidByOwn). */
+  readonly end?: { readonly at: number; readonly status: string; readonly text: string; readonly own?: true };
   /** There's no such chat there any more. */
   readonly gone?: true;
 }
 
 /** The latest ended agent card in `channel` among `items` (newest last). */
-export function lastEnd(items: readonly LogItem[], channel: string): AwayTurn['end'] {
+export function lastEnd(items: readonly LogItem[], channel: string, own: (requestId: string) => boolean = () => false): AwayTurn['end'] {
   for (let i = items.length - 1; i >= 0; i--) {
     const l = items[i]!;
-    if (l.type === 'agent' && l.channel === channel && !isRunning(l.status)) return { at: l.endTs ?? l.ts, status: l.status, text: l.text };
+    if (l.type === 'agent' && l.channel === channel && !isRunning(l.status)) return { at: l.endTs ?? l.ts, status: l.status, text: l.text, ...(own(l.requestId) ? { own: true as const } : {}) };
   }
   return undefined;
 }
