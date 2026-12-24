@@ -231,8 +231,9 @@ describe('an agent’s tools on a factory', () => {
     expect(there.prompt).not.toMatch(/bob notes|layoffs/);
     // Bob's agent sent it, so it acts for Bob there, in Carol's chat too.
     expect(await t.titles(there)).toEqual(BOB_SEES);
-    there.end('seen');
-    expect(JSON.parse(await turn.tools.wait(message_id, 20))).toMatchObject({ state: 'answered', answer: 'seen' });
+    there.end(`seen in ${SECRET}`);
+    // As read_chat gives it, with no word of a chat he can't see.
+    expect(JSON.parse(await turn.tools.wait(message_id, 20))).toMatchObject({ state: 'answered', answer: 'seen in private' });
 
     // Bob's agent sent from the open chat to his own: Carol's next run there can't wait on it.
     const again = await t.ask(t.bob, OPEN);
