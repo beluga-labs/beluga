@@ -56,6 +56,9 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+.detailWhole {
+  max-height: 50vh;
+}
 .actions {
   display: flex;
   align-items: center;

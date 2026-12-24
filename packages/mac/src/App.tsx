@@ -34,6 +34,7 @@ import { ErrorLine } from './lib/error-line.js';
 import { NativeSheets } from './dialogs/native/WorkSheets.js';
 import { JoinSheet } from './dialogs/JoinSheet.js';
 import { NetworkSheets } from './network/NetworkSheets.js';
+import { unread } from './chat/read-whole.js';
 import { FactoryJoinSheet } from './factory/join/JoinFactory.js';
 import { openNet } from './network/net-sheets.js';
 import { MessageBanner } from './network/MessageBanner.js';
@@ -111,7 +112,9 @@ function useShortcuts() {
       const shortcut = state.approvals[0] && !typingIn(e.target) ? shortcutFor(bindings, e, APPROVAL_SHORTCUTS) : undefined;
       // A big file over 2 GB (BLG-1294) is only sent from its card, with the size typed: a shortcut can only decline it.
       const typedOnly = state.approvals[0]?.transfer && state.approvals[0].transfer.tier !== 'ask';
-      const answer = typedOnly && shortcut !== 'approve-no' ? undefined : shortcut;
+      // A command to read whole first (read-whole.ts): a key can only decline it until its end was in view.
+      const noYes = typedOnly || (state.approvals[0] && unread(state.approvals[0]));
+      const answer = noYes && shortcut !== 'approve-no' ? undefined : shortcut;
       if (answer && state.approvals[0]) {
         e.preventDefault();
         // A .env file's "always" stays in its project when it has one.

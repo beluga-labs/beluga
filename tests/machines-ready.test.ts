@@ -277,6 +277,25 @@ describe('a run on a pretend computer', () => {
     await waitFor(() => cards.length === 3);
   });
 
+  it('keeps a run whose card waits however many others come, and one whose shell could not start is over', async () => {
+    const origins = ['git@github.com:k/a.git', 'git@github.com:k/b.git'];
+    let allow!: () => void;
+    const card = new Promise<undefined>((resolve) => (allow = () => resolve(undefined)));
+    let fails = 0;
+    const over: Partial<ReadyDeps> = { setupHeld: (p) => (p === 'a' ? card : Promise.resolve(undefined)), origin: async (root) => origins.find((o) => o.includes(`${root.slice(-2)}.git`)) };
+    const c = computer({ tools: { node: 'v20.1.0' }, ...over });
+    for (const id of ['a', 'b']) c.projects.push({ id, name: id, root: `/w/${id}` });
+    const r = new Readying({ ...c.deps, sh: async (command, opts) => (command.endsWith('npm ci') && fails-- > 0 ? Promise.reject(new Error('spawn ENOMEM')) : c.deps.sh(command, opts)) });
+    const waits = r.start(origins[0]!).id;
+    await waitFor(() => r.status(waits)?.state === 'done');
+    for (let n = 0; n < 25; n++) await settled(r, r.start(origins[1]!).id, ['done']);
+    allow();
+    expect(await settled(r, waits, ['done'])).toMatchObject({ setup: 'npm ci' });
+    fails = 1;
+    expect((await settled(r, r.start(origins[1]!).id, ['failed'])).state).toBe('failed');
+    expect(await settled(r, r.start(origins[1]!).id, ['done'])).toMatchObject({ setup: 'npm ci' });
+  });
+
   it('is ready while its setup still runs: the work starts, its setup is held for the worktree, and progress shows the step (BLG-1457)', async () => {
     let finish!: () => void;
     const held: Array<{ projectId: string; done: Promise<void> }> = [];

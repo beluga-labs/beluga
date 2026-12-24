@@ -235,10 +235,12 @@ export class Readying {
   private set(run: ReadyRun): void {
     this.runs.delete(run.id);
     this.runs.set(run.id, run);
-    while (this.runs.size > KEEP_RUNS) {
-      const oldest = this.runs.keys().next().value!;
-      this.runs.delete(oldest);
-      this.askers.delete(oldest);
+    // One at work stays: its card can wait for minutes while other projects are used here.
+    for (const old of [...this.runs.keys()]) {
+      if (this.runs.size <= KEEP_RUNS) break;
+      if (old === run.id || this.busy.has(old)) continue;
+      this.runs.delete(old);
+      this.askers.delete(old);
     }
   }
 
@@ -251,7 +253,7 @@ export class Readying {
   private fail(id: string, step: StepId, error: string, fix?: { words: string; command?: string }): void {
     const run = this.runs.get(id);
     if (!run) return;
-    this.set({ ...withStep(run, step, { state: 'failed', error, ...(fix ? { fix } : {}) }), state: 'failed' });
+    this.set({ ...withStep(run, step, { state: 'failed', error, ...(fix ? { fix } : {}) }), state: 'failed', setupRunning: false, setupHeld: undefined });
   }
 
   /** The folder and the clone (or the project already here), then the tools. */

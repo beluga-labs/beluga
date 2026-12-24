@@ -1979,7 +1979,7 @@ export class Workbench {
     let asking = this.askingSetup.get(key);
     if (!asking) {
       const name = this.manager.list.find((p) => p.id === projectId)?.name ?? 'the project';
-      const always = `runs this exact command in each new worktree of ${name}, and in its main folder when ${THIS_COMPUTER} is made ready for it, with no more questions`;
+      const always = `runs this exact command in each new worktree of ${name}, and in its main folder when ${THIS_COMPUTER}, or another computer you run something on, is made ready for it, with no more questions`;
       const now = ask.main ? ` It runs in the main folder of ${name} on ${THIS_COMPUTER} now.` : '';
       const does = `${keeps ? `Allow ${always}.` : `Allow runs it this time only. Always allow ${always}.`}${now}`;
       let unanswered = false;
@@ -2495,9 +2495,10 @@ export class Workbench {
       // Choosing a setup yourself overrides one learned as unneeded; either one is no longer Claude's.
       const claudes = (this.manager.yourScripts(projectId).byClaude ?? []).filter((k) => k !== kind);
       const learned = { ...(kind === 'setup' ? { skipSetup: undefined, setupTrouble: undefined, setupAsks: undefined } : {}), byClaude: claudes.length ? claudes : undefined };
-      // An external agent's setup is one an agent found: it asks before it first runs, a shared one too.
+      // An external agent's setup is one an agent found: it asks before it first runs, and it
+      // never goes in beluga.json, where it would apply without that yes.
       const agent = kind === 'setup' && value ? actingVia() : undefined;
-      if (team) this.manager.setScripts(projectId, { [kind]: value }, { inRepo: true });
+      if (team && !agent) this.manager.setScripts(projectId, { [kind]: value }, { inRepo: true });
       if (agent) this.remember(projectId, { setup: value, skipSetup: undefined, setupTrouble: undefined, setupAsks: this.below(agent) }, ['setup']);
       else if (team) this.manager.setScripts(projectId, { [kind]: undefined, ...learned });
       else this.manager.setScripts(projectId, { [kind]: value, ...learned });
@@ -2505,7 +2506,7 @@ export class Workbench {
       void this.deps.controller.refresh();
       const label = kind === 'setup' ? 'Setup' : 'Run';
       const root = this.manager.list.find((x) => x.id === projectId)?.root;
-      this.deps.toast(value ? `${label}: ${value}${team ? ` (saved to ${root ? projectFileName(root) : PROJECT_FILES[0]})` : ''}` : `${label} command cleared`, 'success');
+      this.deps.toast(value ? `${label}: ${value}${team && !agent ? ` (saved to ${root ? projectFileName(root) : PROJECT_FILES[0]})` : ''}` : `${label} command cleared`, 'success');
     } catch (err) {
       this.deps.toast(err instanceof Error ? err.message : String(err), 'error');
     }

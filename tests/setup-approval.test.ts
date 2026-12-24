@@ -211,13 +211,15 @@ describe('a setup command starts by itself only with a yes to that exact command
     expect(await o.next()).toMatchObject({ card: { command, whole: true }, started: [] });
     expect(o.cards[0]!.why).toContain(GROK.name);
     o.answer('no');
-    // Sharing it (beluga.json) is no way around the No, nor around the card for another one.
+    // Sharing it is no way around the No, nor around the card for another one, nor once the owner clears it: beluga.json never has it.
     asActingAgent(GROK, () => o.bench.setScript(o.id, 'setup', command, true));
     expect(await o.next()).toMatchObject({ card: undefined, started: [] });
     asActingAgent(GROK, () => o.bench.setScript(o.id, 'setup', './y.sh', true));
     void o.bench.setupHeldFor(o.id, './y.sh');
     await waitFor(() => o.cards.length === 2);
     expect(o.cards[1]).toMatchObject({ command: './y.sh', whole: true });
+    o.bench.setScript(o.id, 'setup', '');
+    expect(o.workspaces.scripts(o.id).setup).toBeUndefined();
   });
 
   it('a yes from the owner’s other computer stands for the card, never for a No here or for someone else’s files', async () => {

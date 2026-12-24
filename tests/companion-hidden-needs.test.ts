@@ -24,7 +24,7 @@ describe('hidden needs on the phone', () => {
 });
 
 it('an approval’s command reaches the phone as it is, and is read whole before a yes that covers it', () => {
-  const detail = ": '![npm ci](' ; ./hidden.sh ; : ')'";
+  const detail = ": '![npm ci](' ; ./hidden.sh ; : ')'\n\n\u202eevil";
   const [need] = waitingNeeds({ ...initialState('kay', 'ask'), approvals: [{ id: 'a1', kind: 'request', title: 'Setup', why: 'It runs in new worktrees.', detail, whole: true }] });
-  expect(need).toMatchObject({ detail: `It runs in new worktrees.\n${detail}`, readFirst: true });
+  expect(need).toMatchObject({ detail: `It runs in new worktrees.\n: '![npm ci](' ; ./hidden.sh ; : ')'↵\n↵\n\\u{202e}evil`, readFirst: true });
 });
