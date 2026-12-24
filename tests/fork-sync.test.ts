@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type ForkSyncOutcome, MainSync } from '../src/core/main-sync.js';
 import { type ForkOf, type GhRunner, fetchFork, mergeUpstream, parseForkJson } from '../src/workspaces/github.js';
+import { FolderUse } from '../src/workspaces/folder-use.js';
 
 const KAY = { host: 'github.com', owner: 'kay', repo: 'app', url: 'https://github.com/kay/app' };
 const FORK_JSON = JSON.stringify({ fork: true, default_branch: 'main', parent: { name: 'app', default_branch: 'trunk', owner: { login: 'rstagi' } } });
@@ -80,6 +81,7 @@ function mainSync(gh: GhRunner, root = tmp, fork: ForkOf | null = FORK) {
   const forks: Array<ForkOf | undefined> = [];
   const sync = new MainSync({
     manager: {
+      mainUse: new FolderUse(),
       remoteOf: async () => 'git@github.com:kay/app.git',
       repoProject: () => ({ id: 'p', root, base: 'origin/main', ...(fork ? { fork } : {}) }),
       setFetchState: () => undefined,
