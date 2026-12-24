@@ -264,6 +264,9 @@ describe('the terminal’s turns, back in the chat', () => {
     appendFileSync(file, '2}\n');
     expect(tail.read()).toBe(true);
     expect(tail.lines).toEqual(['{"a":1}', '{"b":2}']);
+    // A turn you stopped with Esc is over, though it has no finished answer.
+    const cut = (l: object): boolean => (appendFileSync(file, `${JSON.stringify(l)}\n`), tail.read(), tail.turnCut);
+    expect([cut({ type: 'user', message: { content: 'go' } }), cut({ type: 'user', message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] } }), cut({ type: 'user', message: { content: 'go on' } })]).toEqual([false, true, false]);
   });
 
   it('finds Claude Code’s transcript under any spelling of the folder', () => {

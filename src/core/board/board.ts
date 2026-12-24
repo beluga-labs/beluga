@@ -1,5 +1,3 @@
-import { actingVia } from '../acting-agent.js';
-import { fromMachineAgent } from '../client-context.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync, renameSync } from 'node:fs';
 import path from 'node:path';
@@ -76,14 +74,6 @@ import { THIS_COMPUTER } from '../../shared/assistant.js';
  * into the shared state for every screen. Every change says who made it and goes into the
  * task's activity; brief edits keep their revisions. Without a folder (tests) it stays in memory.
  */
-
-/** Your agent's name on what a run of its that is your own word writes (see Issue.own): made anew for each write, so no other write has it. */
-const ownActors = new WeakSet<Actor>();
-export function asOwnActor(by: Actor): Actor {
-  const own = { ...by };
-  ownActors.add(own);
-  return own;
-}
 
 export interface BoardDeps {
   readonly store: Store;
@@ -424,7 +414,6 @@ export class Board {
       createdAt: at,
       updatedAt: at,
       createdBy: by,
-      ...(by.kind !== 'beluga' && (origin === 'manual' || origin === 'claude') && !input.github && this.isOwn(by) ? { own: true as const } : {}),
       ...(isOpen(status) ? {} : { closedAt: at }),
       origin,
     };
@@ -1189,8 +1178,7 @@ export class Board {
     }
     this.meta(projects);
     for (const i of issues) {
-      const { own: _own, ...theirs } = i;
-      const issue: Issue = { ...theirs, rank: this.lastRank(i.status), proof: landProof(i.proof, i.id, this.deps.dir, files) };
+      const issue: Issue = { ...i, rank: this.lastRank(i.status), proof: landProof(i.proof, i.id, this.deps.dir, files) };
       this.issues = [...this.issues, issue];
       this.deps.store.dispatch({ type: 'board_issue', issue });
     }
@@ -1222,7 +1210,7 @@ export class Board {
   adoptTeam(input: Omit<Issue, 'key' | 'number' | 'rank' | 'revisions' | 'worktrees' | 'proof' | 'updatedAt'>, teamNumber?: number): Issue {
     if (this.issues.some((i) => i.id === input.id)) return this.need(input.id);
     // On this repo's own board here (a teammate's boards are theirs).
-    const { board: _theirs, own: _own, ...task } = input as typeof input & { board?: string };
+    const { board: _theirs, ...task } = input as typeof input & { board?: string };
     const boardId = input.projectId;
     const project = this.projectFor(boardId);
     // The number the team gave it (the same on every Mac, BLG-1059); none yet: this board's next.
@@ -1563,12 +1551,6 @@ export class Board {
     return { id: short('a'), at, by, kind, text, ...(body ? { body } : {}), ...(assignee !== undefined ? { assignee } : {}), ...(change ?? {}) };
   }
 
-  /** Whether this writer is you, here, or a run that is your own word (asOwnActor). What Beluga notes by itself says nothing of anyone's. */
-  private isOwn(by: Actor): boolean {
-    if (by.kind === 'beluga' || ownActors.has(by)) return true;
-    return by.kind === 'person' && by.id === this.deps.store.getState().selfId && !actingVia() && !fromMachineAgent();
-  }
-
   /** Replace a task with changes and activity (`replaceLast`: instead of its last line), tell every screen, and save. */
   private change(issue: Issue, patch: Partial<{ -readonly [K in keyof Issue]: Issue[K] }>, activity: readonly Activity[], touch = true, replaceLast = false, origin?: 'team'): Issue {
     const at = this.now();
@@ -1582,8 +1564,6 @@ export class Board {
       if (isOpen(status)) delete merged.closedAt;
       else merged.closedAt = at;
     }
-    // The first words of anyone else in it end that (Issue.own); a draft's are written from yours.
-    if (origin === 'team' || patch.github || patch.link || !(issue.drafting || activity.every((a) => this.isOwn(a.by)))) delete merged.own;
     if (patch.title !== undefined && issue.autoTitle && !('autoTitle' in patch)) delete merged.autoTitle;
     const next = { ...(merged as unknown as Issue), activity: [...(replaceLast ? issue.activity.slice(0, -1) : issue.activity), ...activity].slice(-KEEP_ACTIVITY), updatedAt: touch ? at : issue.updatedAt };
     this.issues = this.issues.map((i) => (i.id === issue.id ? next : i));

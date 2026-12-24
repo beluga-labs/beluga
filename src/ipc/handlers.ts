@@ -8,7 +8,6 @@ import { heavyStatus, runHeavyNow } from '../workspaces/heavy-work.js';
 import { saveProjectPlanDone } from '../workspaces/scripts.js';
 import { git, tryGit } from '../workspaces/git.js';
 import { byYourHand } from '../core/by-hand.js';
-import { fromMachineAgent } from '../core/client-context.js';
 import { type WorktreeMover, worktreeMover } from '../core/worktree-move.js';
 import type { Session } from '../core/session.js';
 import type { EnvVar } from '../shared/env-vars.js';
@@ -222,7 +221,7 @@ export const HANDLERS = {
     if (!ws || ws.archived) return { running: false, gone: true };
     const channel = `ws:${id}`;
     const live = liveFrom(s.store.getState());
-    const end = lastEnd(s.store.getState().log, channel, (id) => s.host.saidByOwn(id)) ?? lastEnd(ctl(s)!.manager.loadHistory<LogItem>(id), channel);
+    const end = lastEnd(s.store.getState().log, channel) ?? lastEnd(ctl(s)!.manager.loadHistory<LogItem>(id), channel);
     return { running: live.busy(channel) || live.asking(channel), ...(end ? { end } : {}) };
   },
   'host.cancelQueued': (s, requestId) => s.host.cancelQueued(requestId),
@@ -327,7 +326,7 @@ export const HANDLERS = {
     // Why it couldn't be made goes back to the screen that asked (the Mac draws no toasts).
     let why: string | undefined;
     try {
-      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => withPlaces(text, opts?.places, () => bringFirst(s, text, opts?.bring, () => ctl(s)?.startWorktree(projectId, text, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.pending !== undefined ? { pending: opts.pending } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), ...keptFirst(s, opts?.runsWith), ...(opts?.own && fromMachineAgent() ? { own: true } : {}), nameLater: true, failed: (w: string) => (why = w) })))))?.id;
+      const id = (maybeStatsOf(s)?.prompt(`new-worktree:${projectId}`, text, opts?.agent?.runtime), await byYourHand(text, () => withPlaces(text, opts?.places, () => bringFirst(s, text, opts?.bring, () => ctl(s)?.startWorktree(projectId, text, (prompt, rule, project) => s.nameTask(prompt, rule, project), { ...(opts?.base ? { base: opts.base } : {}), ...(opts?.name ? { name: opts.name } : {}), ...(opts?.plan ? { plan: true } : {}), ...(opts?.tasks ? { tasks: true } : {}), ...(opts?.quiet ? { quiet: true } : {}), ...(opts?.agent ? { agent: opts.agent } : {}), ...(opts?.terminal ? { terminal: true } : {}), ...(opts?.id ? { id: opts.id } : {}), ...(opts?.land ? { land: true } : {}), ...(opts?.pending !== undefined ? { pending: opts.pending } : {}), ...(opts?.copy ? { copy: opts.copy } : {}), ...(opts?.starters ? { starters: opts.starters } : {}), ...ownPick(opts), ...keptFirst(s, opts?.runsWith), nameLater: true, failed: (w: string) => (why = w) })))))?.id;
       if (!id && why) throw new Error(why);
       if (id && preset && opts?.id === id) s.env.listInExample(id, vars);
       else if (id && vars.length) s.env.keepPasted({ workspaceId: id }, vars);

@@ -113,7 +113,8 @@ export class ThreadService {
       ...(deps.places ? { places: deps.places } : {}),
       ...(deps.awayFile ? { file: deps.awayFile } : {}),
       busy: (parent) => this.liveMap().has(parent),
-      wake: deps.wake,
+      // From another computer or a factory: never known to be your own word.
+      wake: (parent, prompt, line, requestId) => deps.wake(parent, prompt, line, requestId, false),
       ...(deps.awayPollMs !== undefined ? { pollMs: deps.awayPollMs } : {}),
     });
     this.delivery = new ThreadDelivery({
@@ -254,7 +255,7 @@ export class ThreadService {
       const base = input.agent ? { runtime: input.agent.runtime, label: input.agent.runtime } : chosenAgent(this.deps.store.getState().prefs);
       const agent = input.agent || model ? ({ ...base, ...(model ? { model } : {}) } as AgentRef) : undefined;
       const title = input.title?.trim() || input.task.replace(/\s+/g, ' ').trim().slice(0, 60);
-      const t = await startAwayThread(this.deps.places!, there, { parent, task: input.task, projectId: where.projectId, title, prompt: threadTaskPrompt(from.title, input.task), ...(agent ? { agent } : {}), readOnly: where.kind === 'read', own });
+      const t = await startAwayThread(this.deps.places!, there, { parent, task: input.task, projectId: where.projectId, title, prompt: threadTaskPrompt(from.title, input.task), ...(agent ? { agent } : {}), readOnly: where.kind === 'read' });
       this.away.add(t);
       return awayStartedWords(t);
     }

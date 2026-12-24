@@ -38,8 +38,6 @@ export interface SentinelDelivery {
   /** One of your own chats: a ref (`<owner>/<channel>`) or a channel of yours. */
   readonly channel: string;
   readonly text: string;
-  /** The message is one you scheduled yourself (sentinel/by-hand.ts): its run is your own word. */
-  readonly own?: boolean;
 }
 
 /** What became of a sentinel's prompt: `channel` is where it went. */
@@ -89,8 +87,6 @@ export interface ChatSendDeps {
   readonly queuedFromChats: (channel: string) => number;
   /** Undefined: the chat did not take it. `member`: on a factory, the member whose agent sent it (its run is on their account). */
   readonly deliver: (body: BodyOf<'agent_request'>, steer: boolean, member?: { readonly id: string; readonly name: string }) => Promise<Delivered | undefined>;
-  /** This message is your own word (agent-host.ts ownWord). */
-  readonly markOwn?: (requestId: string) => void;
   /** A message for a chat another person shared with you, to their computer. False: it did not go. */
   readonly deliverTo: (owner: string, body: BodyOf<'agent_request'>) => boolean;
   readonly agentIn: (channel: string) => AgentRef;
@@ -135,8 +131,6 @@ interface SentMessage {
  * What a refusal that ends the chain tells the agent (BLG-1029: agents retried these): plainly, that
  * nothing went, that retrying never helps, and to stop. Never a time to try again.
  */
-/** How the chain of a job from another device of yours begins (deliverFromDevice). */
-export const DEVICE_CHAIN = 'device:';
 const STOP = 'Not sent, and a retry is refused too: do not send it again, with this tool or another way, and end your turn now. Your user has been told.';
 /** Refusals that end the chain: no "try again after". */
 const ENDS_CHAIN: ReadonlySet<SendRefusal> = new Set(['hop_limit', 'chain_limit', 'target_rate', 'chain_stopped']);
@@ -450,7 +444,6 @@ export class ChatSendService {
       plan: state.planMode[target] === true,
       origin: { ref: `${self}/${source}`, title: name, agent: SENTINEL_AGENT, chainId, hop: decision.hop, messageId: decision.messageId, sentinel: { id: delivery.sentinel.id, name, run: delivery.run } },
     };
-    if (delivery.own) this.deps.markOwn?.(decision.messageId);
     const message: SentMessage = { source, owner: self, target, title: chat.title ?? target, fromSentinel: true, delivered: { delivery: 'queued' } };
     this.keep(decision.messageId, message);
     const delivered = await this.deps.deliver(request, false);
@@ -472,7 +465,7 @@ export class ChatSendService {
     const self = this.deps.selfId();
     const { chat, remote, target } = this.targetOf(state, self, `${self}/${delivery.channel}`);
     if (remote) throw refused('not_yours');
-    const source = `${DEVICE_CHAIN}${delivery.from.id}`;
+    const source = `device:${delivery.from.id}`;
     const chainId = `${source}:${delivery.requestId}`;
     const asked = randomUUID();
     const ask = { requestId: chainId, messageId: asked, source, target, chainId, hop: 0, queued: this.deps.queuedFromChats(target), now: this.now() };

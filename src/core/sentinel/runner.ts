@@ -186,7 +186,7 @@ export interface SentinelWake {
   /** Why a sentinel may not wake this chat (it is not yours alone), in words; undefined when it may. */
   readonly refusal: (to: string) => string | undefined;
   /** Send the prompt into the chat → its message id. A run's step delivers once. Throws in words. */
-  deliver(input: { readonly sentinel: { readonly id: string; readonly name: string }; readonly run: string; readonly step: string; readonly to: string; readonly text: string; /** You wrote and scheduled this very message yourself (by-hand.ts). */ readonly own: boolean }): Promise<string>;
+  deliver(input: { readonly sentinel: { readonly id: string; readonly name: string }; readonly run: string; readonly step: string; readonly to: string; readonly text: string }): Promise<string>;
   /** Until the turn it started ends, `ms` pass, or `signal` aborts: its state, and its answer once it ended. */
   wait(messageId: string, ms: number, signal: AbortSignal): Promise<ChatOutcome>;
 }
@@ -245,8 +245,6 @@ export interface RunnerDeps {
   readonly github?: SentinelGitHub;
   readonly chat?: SentinelChat;
   readonly wake?: SentinelWake;
-  /** Whether you wrote and scheduled its one message yourself (by-hand.ts). */
-  readonly byHand?: (sentinel: Sentinel) => boolean;
   /** Why this sentinel may not wake that chat, beside what `wake` says (a factory's member: only their own work). */
   readonly mayWake?: (sentinel: Sentinel, to: string) => string | undefined;
   /** Pause the sentinel, with why (a chat step's chat that is not yours alone). */
@@ -832,7 +830,7 @@ export class SentinelRunner {
     if (!text) return { kind: 'failed', why: 'its prompt is empty' };
     let id: string;
     try {
-      id = await chats.deliver({ sentinel: { id: active.sentinel.id, name: active.sentinel.name }, run: active.run.id, step: step.id, to: step.to, text, own: this.deps.byHand?.(active.sentinel) ?? false });
+      id = await chats.deliver({ sentinel: { id: active.sentinel.id, name: active.sentinel.name }, run: active.run.id, step: step.id, to: step.to, text });
     } catch (err) {
       return { kind: 'failed', why: `the chat did not take it: ${err instanceof Error ? err.message : String(err)}` };
     }

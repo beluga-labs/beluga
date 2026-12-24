@@ -121,7 +121,7 @@ export class AgentTerminals {
     const live = channel.startsWith('ws:') ? this.live.get(channel.slice(3)) : undefined;
     if (!live) return false;
     this.sync(live.wsId);
-    return (live.tail !== undefined && live.tail.lines.length > 0 && !live.tail.turnEnded) || this.now - live.pty.lastOutputAt < MOVED_MS;
+    return (live.tail !== undefined && live.tail.lines.length > 0 && !live.tail.turnEnded && !live.tail.turnCut) || this.now - live.pty.lastOutputAt < MOVED_MS;
   }
 
   /** May this member type in the terminal under `key`: any that isn't an agent's another member opened. */

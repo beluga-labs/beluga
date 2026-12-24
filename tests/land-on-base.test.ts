@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -96,6 +96,20 @@ describe('landOnto', () => {
     commit(tree, 'b.txt', 'theirs\n');
     writeFileSync(path.join(main, 'b.txt'), 'mine\n');
     expect(await landOnto(main, tree, 'main')).toEqual({ ok: false, reason: 'dirty', files: ['b.txt'] });
+  });
+
+  it('git refuses the merge at its last step: the main folder is as it was, your own work too, and it lands the next time', async () => {
+    const { main, tree } = repo();
+    commit(tree, 'a.txt', 'one\n2\nthree\n');
+    commit(tree, 'b.txt', 'new\n');
+    writeFileSync(path.join(main, 'mine.txt'), 'mine\n');
+    const hook = path.join(main, '.git', 'hooks', 'reference-transaction');
+    writeFileSync(hook, '#!/bin/sh\n[ "$1" = prepared ] && grep -q refs/heads/main && exit 1\nexit 0\n', { mode: 0o755 });
+    await expect(landOnto(main, tree, 'main')).rejects.toThrow();
+    expect(sh(main, 'status', '--porcelain')).toBe('?? mine.txt');
+    expect(read(main, 'a.txt')).toBe('one\ntwo\nthree\n');
+    rmSync(hook);
+    expect(await landOnto(main, tree, 'main')).toEqual({ ok: true, landed: 2 });
   });
 
   it('the main folder on another branch: says so', async () => {

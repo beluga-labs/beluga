@@ -33,19 +33,20 @@ const STEERING_MS = 8_000;
 /**
  * Steer: Claude reads this now. Interrupts a long command (a test run) or a turn gone quiet so it
  * does; the row says "Steering…" until the message leaves the queue for the chat. `blocked`: why
- * it can't (someone else's message), shown in its tooltip and said when clicked.
+ * it can't (someone else's message), shown in its tooltip and said when clicked. `endsRun`: Send now,
+ * which ends the open run and its background work first.
  */
-function SteerButton({ steering, blocked, steerKey, onSteer }: { steering: boolean; blocked?: string; steerKey?: string; onSteer: () => void }) {
+function SteerButton({ steering, blocked, steerKey, endsRun, onSteer }: { steering: boolean; blocked?: string; steerKey?: string; endsRun?: boolean; onSteer: () => void }) {
   const { client } = useBeluga();
   return (
-    <Tip label={blocked ?? (steering ? 'Steering: sending it to your agent now' : 'Steer: your agent reads this after its current step, without stopping it')} keys={blocked ? undefined : steerKey}>
+    <Tip label={blocked ?? (steering ? 'Steering: sending it to your agent now' : endsRun ? 'Send now: ends the open run and its background work, then runs this' : 'Steer: your agent reads this after its current step, without stopping it')} keys={blocked || endsRun ? undefined : steerKey}>
       <button
         type="button"
         className={cx(s.now, (blocked || steering) && s.nowOff, steering && s.steering)}
         aria-disabled={Boolean(blocked || steering)}
         onClick={() => (blocked ? toast(client, blocked, 'warn') : steering ? undefined : onSteer())}
       >
-        {steering ? 'Steering…' : 'Steer'}
+        {steering ? 'Steering…' : endsRun ? 'Send now' : 'Steer'}
       </button>
     </Tip>
   );
@@ -111,7 +112,7 @@ export function QueueTray({ queue, selfName, onEdit, channel: given }: { queue: 
         <Icon name="clock" size={12} />
         <span className={s.title}>Queued</span>
         <span className={s.count}>{queue.length}</span>
-        <span className={s.note}>{queue[0]?.slotWait ? slotWaitNote(queue[0].slotWait) : 'runs after the current task, in this order'}</span>
+        <span className={s.note}>{queue[0]?.slotWait ? slotWaitNote(queue[0].slotWait) : queue[0]?.endsRun ? 'waits for the open run and its background work; Send now ends them' : 'runs after the current task, in this order'}</span>
       </header>
       <ol className={s.list}>
         {queue.map((q, i) => {
@@ -159,7 +160,7 @@ export function QueueTray({ queue, selfName, onEdit, channel: given }: { queue: 
                     />
                   )}
                   <Act icon="x" label="Remove from the queue" onClick={() => call(api.host.cancelQueued(q.requestId))} />
-                  <SteerButton steering={steering.has(q.requestId)} steerKey={steerKey} onSteer={() => steer(q.requestId)} />
+                  <SteerButton steering={steering.has(q.requestId)} steerKey={steerKey} endsRun={q.endsRun ?? false} onSteer={() => steer(q.requestId)} />
                 </span>
               ) : (
                 <span className={s.acts}>

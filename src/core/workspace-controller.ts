@@ -1984,7 +1984,7 @@ export class WorkspaceController {
    * name comes, so a caller that only wants the id needn't wait for the model). `land`: Straight to
    * main, its work lands on its base in the main folder each time its agent's turn ends.
    */
-  async startWorktree(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; /** Told why it couldn’t be made (the toast says it too). */ failed?: (why: string) => void; land?: boolean; pending?: boolean; copy?: CopyKind; starters?: readonly string[]; /** Its first message is your own word (agent-host.ts ownWord). */ own?: boolean } & OwnPick = {}): Promise<Workspace | undefined> {
+  async startWorktree(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; tasks?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; terminal?: boolean; id?: string; /** Told why it couldn’t be made (the toast says it too). */ failed?: (why: string) => void; land?: boolean; pending?: boolean; copy?: CopyKind; starters?: readonly string[] } & OwnPick = {}): Promise<Workspace | undefined> {
     // Turns in the main folder (BLG-1068): no worktree; the task takes its turn there.
     if (this.deps.manager.takesTurns(projectId)) return this.startTurnTask(projectId, firstMessage, nameTask, opts);
     const text = firstMessage.trim();
@@ -2012,7 +2012,7 @@ export class WorkspaceController {
     const terminal = opts.terminal && !opts.plan && !opts.tasks;
     // Stopped from its card while git made it: its words went back in the box, nothing is asked.
     const stopped = Boolean(ws && step && !step.finish());
-    if (ws && text && !stopped) this.deps.askClaude(said, channel, shown || terminal || opts.own ? { ...(shown ? { shown } : {}), ...(terminal ? { terminal } : {}), ...(opts.own ? { own: true } : {}) } : undefined);
+    if (ws && text && !stopped) this.deps.askClaude(said, channel, shown || terminal ? { ...(shown ? { shown } : {}), ...(terminal ? { terminal } : {}) } : undefined);
     if (ws && proper) {
       if (opts.nameLater) void this.renameWhenNamed(ws.id, proper);
       else await this.renameWhenNamed(ws.id, proper);
@@ -3843,7 +3843,7 @@ export class WorkspaceController {
    * message shown at once and held (with a card saying it waits) until it gets the main folder,
    * which is at once when you have it.
    */
-  private async startTurnTask(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; id?: string; starters?: readonly string[]; own?: boolean } & OwnPick): Promise<Workspace | undefined> {
+  private async startTurnTask(projectId: string, firstMessage: string, nameTask: NameTask, opts: { base?: string; name?: string; plan?: boolean; quiet?: boolean; nameLater?: boolean; agent?: AgentRef; id?: string; starters?: readonly string[] } & OwnPick): Promise<Workspace | undefined> {
     const text = firstMessage.trim();
     const named = opts.name?.trim();
     const proper = named || !text ? undefined : nameTask(firstMessage, this.worktreeNameRule(projectId), projectId).catch(() => undefined);
@@ -3861,7 +3861,7 @@ export class WorkspaceController {
       const said = this.withStarters(projectId, firstMessage, opts.starters);
       const shown = this.deps.showAsk ? this.deps.showAsk(said, channel) : undefined;
       this.heldAsks.hold(ws.id, {
-        go: keepProjects(() => this.deps.askClaude(said, channel, { ...(shown ? { shown } : {}), ...(opts.own ? { own: true } : {}) })),
+        go: keepProjects(() => this.deps.askClaude(said, channel, shown ? { shown } : undefined)),
         drop: () => this.deps.store.dispatch({ type: 'system', channel, text: 'Its task went before it got the main folder, so this wasn’t sent to its agent.' }),
       });
     }

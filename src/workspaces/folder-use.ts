@@ -6,6 +6,7 @@ import path from 'node:path';
  * Who works in a project's main folder now: a run of yours that works freely there (Settings ›
  * Agent › Chats in a main folder), or Beluga changing its files (a merge, an update, a task's turn).
  * Never both: Beluga puts files back as they were when a merge stops, over what a run just wrote.
+ * Nor two of Beluga's changes at once: git refuses the second halfway, with its files there already.
  */
 
 interface OpenRun {
@@ -59,12 +60,18 @@ export class FolderUse {
     while (outsideRun(() => this.busy(root))) await new Promise<void>((r) => setTimeout(r, LOOK_MS).unref());
   }
 
-  /** Change the files of `root`, or say why not now. */
+  /** Change the files of `root` once the changes asked for before it there are over, or say why not now. A job never asks for another change of the same folder: it would wait for itself. */
   async change<T>(root: string, job: () => Promise<T>): Promise<T> {
-    const why = this.busy(root);
-    if (why) throw new FolderInUseByRun(why);
-    const work = job();
-    this.changes.set(work, real(root));
+    const free = (): void => {
+      const why = this.busy(root);
+      if (why) throw new FolderInUseByRun(why);
+    };
+    free();
+    const at = real(root);
+    const before = [...this.changes].filter(([, other]) => overlaps(other, at)).map(([job]) => job);
+    // Asked again after the wait: a run may have come meanwhile, and it goes first.
+    const work = before.length ? Promise.allSettled(before).then(() => (free(), job())) : job();
+    this.changes.set(work, at);
     try {
       return await work;
     } finally {

@@ -16,7 +16,7 @@ import { threadEndOf } from '../threads/model.js';
 import { type Action, type LogItem, type Store, busyChannels, workEnded } from '../store.js';
 import type { Workspace } from '../../workspaces/types.js';
 import type { WorkspaceController, WorktreeEvent } from '../workspace-controller.js';
-import { Board, type IssuePatch, type NewIssue, asOwnActor, newIssueId } from './board.js';
+import { Board, type IssuePatch, type NewIssue, newIssueId } from './board.js';
 import type { IssuePr, LandState } from './model.js';
 import { agentLabel, agentName } from '../../shared/agent-label.js';
 import { type AgentRef, defaultAgentOf } from '../../protocol.js';
@@ -46,16 +46,13 @@ export interface BoardWorkDeps {
   readonly controller?: WorkspaceController;
   readonly selfId: () => string;
   readonly selfName: () => string;
-  /** Ask your Claude in a conversation (`ws:<id>`); `shown`: what the conversation shows you asked, when not the prompt itself; `own`: it is your own word (agent-host.ts ownWord). */
-  readonly askClaude: (prompt: string, channel: string, shown?: string, own?: boolean) => void;
+  /** Ask your Claude in a conversation (`ws:<id>`); `shown`: what the conversation shows you asked, when not the prompt itself. */
+  readonly askClaude: (prompt: string, channel: string, shown?: string) => void;
   /**
    * A task a chat started ended its run or asks something (BLG-1258): Beluga's notice in that chat,
    * never a message from you, and a turn for its agent marked as from Beluga (none: nobody is told).
-   * `own`: only your own word went into what it says.
    */
-  readonly notifyStarter?: (prompt: string, channel: string, mark: TaskRunMark, own: boolean) => void;
-  /** Whether a turn's answer, or what a chat's run says now, is your own word's (agent-host.ts saidByOwn, saysOwn). None: it isn't. */
-  readonly saidByOwn?: (channel: string, requestId?: string) => boolean;
+  readonly notifyStarter?: (prompt: string, channel: string, mark: TaskRunMark) => void;
   /** A blocked task's last blocker is Done (B2-154): Beluga's `notice` line in its chat, and a turn for its agent marked as from Beluga (none: nobody is woken). */
   readonly wake?: (prompt: string, channel: string, notice: string) => void;
   /** Your Claude writes a task from a description (none: the first line is the title). */
@@ -531,7 +528,7 @@ export class BoardWork {
    * with `claude`, your Claude starts on the task there with its brief. → the workspace's id.
    * The worktree runs `opts.agent`, else the task's own agent, else your default (BLG-497).
    */
-  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode; /** A Plastic task: its work as pending changes in the main folder (true), or on its own branch (false). Unset: the project's default. */ readonly pending?: boolean; /** Straight to main (true) or its own branch (false): where its work goes each time its agent finishes. Unset: the project's When done default. */ readonly land?: boolean; /** With `claude`: your own words for its agent, after the brief. */ readonly note?: string; /** The start that set the task preparing (B2-155): it may go on. */ readonly preparing?: boolean; /** The starter prompts the box left on, by id (unset: the project's that are on; BLG-1510). */ readonly starters?: readonly string[]; /** Where it runs (BLG-1666): a place's name or id, or `here` (none: here). */ readonly place?: string; /** On a factory: what it runs with (none: your default there). */ readonly runsWith?: RunsWith; /** With `claude`: you start it, or a run that is your own word does. It counts when nobody else wrote in the task (onlyOwnIn). */ readonly own?: boolean } = {}): Promise<string> {
+  async start(ref: string, opts: { /** Who started it from another screen: an external agent, with its own label. */ readonly by?: Actor; readonly claude?: boolean; readonly base?: string; readonly quiet?: boolean; readonly agent?: AgentRef; /** What your Claude is told instead of working the task through (it implies `claude`), and the line the conversation shows for it. */ readonly prompt?: (issue: Issue, ws: Workspace) => string; readonly shown?: string; /** With `claude`: Plan First or Advanced Planning, set in the worktree before its agent gets the brief. */ readonly mode?: StartMode; /** A Plastic task: its work as pending changes in the main folder (true), or on its own branch (false). Unset: the project's default. */ readonly pending?: boolean; /** Straight to main (true) or its own branch (false): where its work goes each time its agent finishes. Unset: the project's When done default. */ readonly land?: boolean; /** With `claude`: your own words for its agent, after the brief. */ readonly note?: string; /** The start that set the task preparing (B2-155): it may go on. */ readonly preparing?: boolean; /** The starter prompts the box left on, by id (unset: the project's that are on; BLG-1510). */ readonly starters?: readonly string[]; /** Where it runs (BLG-1666): a place's name or id, or `here` (none: here). */ readonly place?: string; /** On a factory: what it runs with (none: your default there). */ readonly runsWith?: RunsWith } = {}): Promise<string> {
     const controller = this.deps.controller;
     if (!controller) throw new Error('Worktrees need a project folder');
     // Claude still writing it: its worktree is named after, and Claude starts with, the real words.
@@ -550,7 +547,6 @@ export class BoardWork {
     // An external start making its worktree (B2-155) holds the task as a worktree would.
     if (issue.starting?.state === 'preparing' && !opts.preparing) throw new Error(`${issue.key} is being started already: its worktree is being made`);
     // The project's task name rule, else `{key} {title}` (on Plastic, `{key}`).
-    const onlyOwn = this.onlyOwnIn(issue);
     const project = controller.manager?.list?.find((p) => p.id === issue.projectId);
     const rule = namingFor(this.deps.store.getState().prefs, project).taskName?.value;
     const name = slugify(taskNameText(rule, issue, Boolean(project && onPlastic(project)))).slice(0, 48) || issue.key.toLowerCase();
@@ -587,13 +583,8 @@ export class BoardWork {
     // Your starter prompts for this project go with its agent's first message (BLG-1510).
     const starters = pickStarters(this.deps.store.getState().prefs.starters, { project: project?.name }, opts.starters);
     if (opts.prompt) this.deps.askClaude(withStarters(opts.prompt(this.board.need(issue.id), ws), starters), `${WS}${ws.id}`, opts.shown);
-    else if (opts.claude) this.deps.askClaude(withStarters(withNote(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name), mode), opts.note), starters), `${WS}${ws.id}`, undefined, opts.own && onlyOwn);
+    else if (opts.claude) this.deps.askClaude(withStarters(withNote(startPrompt(this.board.need(issue.id), along.map((w) => this.repoName(w.projectId) ?? w.name), mode), opts.note), starters), `${WS}${ws.id}`);
     return ws.id;
-  }
-
-  /** Whether only you, and runs that are your own word, wrote in a task: not a friend, an external agent, a tracker or a sentinel's run. */
-  onlyOwnIn(issue: Issue): boolean {
-    return issue.own === true && !issue.github && !issue.link;
   }
 
   private needPlaces(): TaskPlaces {
@@ -824,13 +815,13 @@ export class BoardWork {
    * own runs, and a friend's you let use the board: `friend`). Planning (plan mode), Claude defines
    * the task the plan is for; it goes on the board when you approve the plan (`planApproved`), never before.
    */
-  forRun(channel: string, from: string, opts: { readonly plan?: boolean; readonly friend?: BoardFriend; readonly own?: () => boolean } = {}): RunBoard | undefined {
+  forRun(channel: string, from: string, opts: { readonly plan?: boolean; readonly friend?: BoardFriend } = {}): RunBoard | undefined {
     if (from !== this.deps.selfId()) return opts.friend?.id === from ? this.forFriend(channel, opts.friend) : undefined;
     const own = opts.plan ? undefined : this.runBrief(channel);
     const issue = own ? own.current : channel.startsWith(WS) ? issueForWorkspace(this.board.state(), channel.slice(WS.length)) : undefined;
     // Plan mode lasts until you approve the plan: the same run then does the work, out of it.
     let approved = false;
-    const tools = this.toolsFor(channel, issue, () => Boolean(opts.plan) && !approved, undefined, undefined, opts.own);
+    const tools = this.toolsFor(channel, issue, () => Boolean(opts.plan) && !approved);
     const parallel = this.parallelNote(channel, issue);
     const projectId = this.runProject(channel, issue);
     const boardId = issue ? boardOf(issue) : projectId;
@@ -1108,7 +1099,7 @@ export class BoardWork {
         // Its blockers closed during this turn (or while a card waited in it): the wake comes now, once.
         const later = issueForWorkspaceOf(this.board, action.channel ?? '');
         if (later && this.wakeLater.has(later.id)) this.wakeFree(later);
-        this.tellStarter(action.channel, end.state === 'done' ? 'done' : end.state === 'failed' ? 'failed' : 'stopped', end.summary, action.requestId);
+        this.tellStarter(action.channel, end.state === 'done' ? 'done' : end.state === 'failed' ? 'failed' : 'stopped', end.summary);
         return;
       }
       case 'question_add':
@@ -1214,7 +1205,7 @@ export class BoardWork {
    * A run in a task's worktree ended or asks something: the chat that started it with task_start
    * hears of it, once each. By that chat's channel, so a restart or a new session there doesn't lose it.
    */
-  private tellStarter(channel: string | undefined, outcome: TaskRunOutcome, detail: string, requestId?: string): void {
+  private tellStarter(channel: string | undefined, outcome: TaskRunOutcome, detail: string): void {
     if (!channel?.startsWith(WS)) return;
     const id = channel.slice(WS.length);
     const here = this.deps.controller?.manager?.find?.(id) ?? this.workspaces().find((w) => w.id === id);
@@ -1225,7 +1216,7 @@ export class BoardWork {
       if (!parent || parent.archived) return;
     }
     const key = issueForWorkspace(this.board.state(), id)?.key ?? here.name;
-    this.deps.notifyStarter?.(startedTaskPrompt(key, id, TASK_RUN_WORDS[outcome], detail), from, { key, worktree: id, outcome, ...(detail.trim() ? { said: detail.trim().slice(0, TASK_RUN_SAID_MAX) } : {}) }, this.deps.saidByOwn?.(channel, requestId) ?? false);
+    this.deps.notifyStarter?.(startedTaskPrompt(key, id, TASK_RUN_WORDS[outcome], detail), from, { key, worktree: id, outcome, ...(detail.trim() ? { said: detail.trim().slice(0, TASK_RUN_SAID_MAX) } : {}) });
   }
 
   /** Worktrees renamed (a small model named them): tasks titled after them follow, and a Plastic task's tasks its branch. */
@@ -1281,15 +1272,14 @@ export class BoardWork {
     return { kind: 'claude', owner: this.deps.selfId(), ownerName: this.deps.selfName(), agent: this.agentIn(undefined), external: agent };
   }
 
-  private toolsFor(channel: string, initial: Issue | undefined, planning: () => boolean, home?: FriendHome, external?: { readonly by: Actor; readonly name: string; readonly visible: (issue: Issue) => boolean }, own: () => boolean = () => false): BoardTools {
+  private toolsFor(channel: string, initial: Issue | undefined, planning: () => boolean, home?: FriendHome, external?: { readonly by: Actor; readonly name: string; readonly visible: (issue: Issue) => boolean }): BoardTools {
     const board = this.board;
     // The task this conversation is doing: the one it started with, the one task_define opens during
     // the run, or the one its worktree has now (a plan approved mid-run, a task linked meanwhile), so
     // the calls after it (no key) reach it instead of failing.
     let defined: Issue | undefined;
     const doing = (): Issue | undefined => defined ?? initial ?? issueForWorkspaceOf(board, channel);
-    const by = (): Actor => (own() ? asOwnActor(actor()) : actor());
-    const actor = (): Actor => external?.by ?? (home ? { ...this.myClaude(channel), for: { id: home.friend.id, name: home.friend.name.slice(0, 64) } } : this.myClaude(channel));
+    const by = (): Actor => external?.by ?? (home ? { ...this.myClaude(channel), for: { id: home.friend.id, name: home.friend.name.slice(0, 64) } } : this.myClaude(channel));
     const state = (): ReturnType<Board['state']> => board.state();
     // A friend's run (BLG-701) reaches its repo's board only, and never a private task.
     const reachable = (issue: Issue): boolean => !home || (!issue.private && (boardOf(issue) === home.boardId || issue.projectId === home.projectId));
@@ -1458,7 +1448,7 @@ export class BoardWork {
         const issue = pick(key);
         const away = o?.place && o.place.trim().toLowerCase() !== 'here' ? needPlace(this.needPlaces(), o.place) : 'here';
         if (away !== 'here') return this.startOnFor(issue, away, o?.model, by());
-        const wsId = await this.start(issue.id, { claude: true, quiet: true, own: own(), by: by(), ...(o?.model ? { agent: this.withModel(issue, o.model) } : {}) });
+        const wsId = await this.start(issue.id, { claude: true, quiet: true, by: by(), ...(o?.model ? { agent: this.withModel(issue, o.model) } : {}) });
         const started = this.workspaces().find((w) => w.id === wsId);
         const repos = reposOf(state(), boardOf(issue));
         const inRepo = repos.length > 1 || issue.projectId !== wsProject() ? ` in ${named(issue.projectId)}` : '';

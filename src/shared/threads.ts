@@ -185,6 +185,6 @@ export interface AwayThread {
   readonly startedAt: number;
   /** Running there until its turn ends (or the place says it's gone). */
   readonly state: 'running' | ThreadEnd;
-  readonly outcome?: { readonly summary: string; readonly at: number; readonly delivered: boolean; readonly own?: true };
+  readonly outcome?: { readonly summary: string; readonly at: number; readonly delivered: boolean };
   readonly stopped?: { readonly by: 'person' | 'agent'; readonly at: number };
 }

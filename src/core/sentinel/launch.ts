@@ -436,7 +436,7 @@ function chat(session: Session, store: Store): SentinelChat {
 function wake(session: Session, store: Store): SentinelWake {
   return {
     refusal: (to) => wakeRefusal(store.getState(), to),
-    deliver: async (input) => (await session.host.chatSends.deliverFromSentinel({ sentinel: input.sentinel, run: input.run, step: input.step, channel: input.to, text: input.text, own: input.own })).messageId,
+    deliver: async (input) => (await session.host.chatSends.deliverFromSentinel({ sentinel: input.sentinel, run: input.run, step: input.step, channel: input.to, text: input.text })).messageId,
     wait: (messageId, ms, signal) => session.host.chatSends.outcome(messageId, ms, signal),
   };
 }

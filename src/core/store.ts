@@ -149,6 +149,8 @@ export type LogItem =
       readonly origin?: ChatOrigin;
       /** Queued only because your Claude works in as many other conversations as it may at once. */
       readonly slotWait?: SlotWait;
+      /** Queued beside a run that Send now would end, with its background work. */
+      readonly endsRun?: true;
       /** BLG-1422: Beluga asked (a task-run notice, drawn as its own row): never in your queue, never your message. */
       readonly fromBeluga?: true;
       /** When it left the queue (it waited its turn): where the chat draws it and the message it answers (see shared/claude-notices.ts asSent). */
@@ -912,7 +914,7 @@ export type Action =
   | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; deployed?: DeployedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
   | { type: 'shell'; item: ShellItem }
   /** `itemId` (stamped before reducing) names the chat item a new run creates. */
-  | { type: 'agent_event'; owner: string; requestId: string; requester: string; event: AgentEventKind; text: string; ts: number; channel?: string; itemId?: string; slotWait?: SlotWait; agent?: AgentRef; via?: MessageVia; fromChat?: { origin: ChatOrigin; text: string }; ran?: RanOn }
+  | { type: 'agent_event'; owner: string; requestId: string; requester: string; event: AgentEventKind; text: string; ts: number; channel?: string; itemId?: string; slotWait?: SlotWait; endsRun?: true; agent?: AgentRef; via?: MessageVia; fromChat?: { origin: ChatOrigin; text: string }; ran?: RanOn }
   /** One owner's waiting requests in a conversation, in their new order (see orderQueued). */
   | { type: 'queue_order'; owner: string; ids: readonly string[] }
   | { type: 'projects'; projects: readonly Project[]; groups?: readonly ProjectGroup[]; order?: readonly string[]; hidden?: readonly string[] }
@@ -1281,7 +1283,7 @@ function reduceAgent(state: DomainState, raw: Extract<Action, { type: 'agent_eve
   };
   // A new step starts with no count; a count says how far the step it's on has got.
   // Waiting for a free Claude lasts until anything else is said about it (it starts, goes back in line, is dropped).
-  const { progress: was, between: wasBetween, betweenAt: wasAt, slotWait: _slot, ...rest } = base as typeof base & { progress?: string; between?: 'thinking' | 'writing'; betweenAt?: number; slotWait?: SlotWait };
+  const { progress: was, between: wasBetween, betweenAt: wasAt, slotWait: _slot, endsRun: _ends, ...rest } = base as typeof base & { endsRun?: true; progress?: string; between?: 'thinking' | 'writing'; betweenAt?: number; slotWait?: SlotWait };
   const progress = a.event === 'progress' ? a.text.slice(0, 40) : a.event === 'tool' || a.event === 'done' || a.event === 'error' ? undefined : was;
   // What it does after its step: a turn starting or an empty progress (the step's tools returned) is thinking, words are writing; a step (or its count) ends that.
   // A sub-agent it launched still at work keeps it in its step (an older runner says its tools returned while one runs).
@@ -1319,6 +1321,7 @@ function reduceAgent(state: DomainState, raw: Extract<Action, { type: 'agent_eve
     ...(a.event === 'tool' ? { stepAt: a.ts } : {}),
     ...(a.event === 'queued' && a.text ? { prompt: a.text } : {}),
     ...(a.event === 'queued' && a.slotWait ? { slotWait: a.slotWait } : {}),
+    ...(a.event === 'queued' && a.endsRun ? { endsRun: true as const } : {}),
     ...(existing?.status === 'queued' && a.event !== 'queued' ? { queuedUntil: a.ts } : {}),
     // Any event may name the agent (the first one an older card saw may not have).
     ...(a.agent ? { agent: a.agent } : {}),

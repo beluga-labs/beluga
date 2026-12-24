@@ -1,16 +1,13 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AgentRunInput, FollowUp, Steer } from '../src/agent/types.js';
+import type { FollowUp, Steer } from '../src/agent/types.js';
 import { boardOf } from '../src/core/board/registry.js';
 import { gatewayOf } from '../src/core/gateway/registry.js';
 import { launchSentinel } from '../src/core/sentinel/launch.js';
-import { sentinelOf } from '../src/core/sentinel/registry.js';
-import { ThreadService } from '../src/core/threads/service.js';
 import { externalRequester } from '../src/core/trust.js';
 import { dispatchCall } from '../src/daemon/dispatch.js';
 import { sessionControl } from '../src/external/adapters/session-control.js';
-import { taskPlacesWith } from '../src/machines/task-places.js';
 import { CONTINUE_PROMPT } from '../src/shared/run-failure.js';
 import { waitFor } from './helpers.js';
 import { type Person, type World, end, git, isFree, person, together, world } from './main-folder-world.js';
@@ -55,20 +52,17 @@ const SENDERS: readonly Sender[] = [
   ['a friend’s words you pass on', false, (p, c) => void p.session.runOnBehalf('bob', c, 'go')],
   ['an external agent', false, (p, c) => p.session.host.runExternal(externalRequester(EXT.id), c, 'go')],
   ['a sentinel', false, (p, c) => fromSentinel(p, c, 'go')],
-  ['a message you scheduled there', true, (p, c) => scheduled(p, c, 'go')],
-  ['one with something filled in', false, (p, c) => scheduled(p, c, 'go on {{date}}')],
-  ['one your agent changed since', false, (p, c) => scheduled(p, c, 'go', (id) => sentinelOf(p.session)!.update(id, { steps: [{ kind: 'chat', name: 'Wake', to: `${p.id()}/${c}`, text: 'something else' }] as never }))],
+  ['a message you scheduled there', false, (p, c) => scheduled(p, c, 'go')],
 ];
 
 /** The message box's Schedule, run now. */
-async function scheduled(p: Person, channel: string, text: string, then: (id: string) => void = () => undefined): Promise<void> {
+async function scheduled(p: Person, channel: string, text: string): Promise<void> {
   const call = async (method: string, ...args: unknown[]) => {
     const out = await dispatchCall(p.session, 'screen', method, args);
     if (!out.ok) throw new Error(out.error);
     return out.value as { id: string };
   };
   const { id } = await call('sentinel.create', { name: 'Later', trigger: { kind: 'once', at: new Date(Date.now() + 3_600_000).toISOString(), missed: 'skip' }, steps: [{ kind: 'chat', name: 'Wake', to: `${p.id()}/${channel}`, text }] });
-  then(id);
   await call('sentinel.pause', id, false);
   await call('sentinel.run', id);
 }
@@ -206,8 +200,9 @@ describe('who starts a run in a main folder', () => {
     expect([control.questions(EXT.id), control.answerQuestion(EXT.id, asked!.qid, { 'Which branch?': 'b' })]).toEqual([[], false]);
   }, 20_000);
 
-  it('what you write gets a run of its own while a guarded one is open: at work, or answered and waiting on background work', async () => {
+  it('what you write beside an open guarded run waits for it and its background work, then runs on its own; only Send now ends them, and says what stopped', async () => {
     const joined: string[] = [];
+    let finish: () => void = () => undefined;
     const kay = await person(w, 'kay', {
       repo: true,
       free: true,
@@ -216,22 +211,38 @@ describe('who starts a run in a main folder', () => {
         const between = input.prompt.includes('background');
         const take = (f: FollowUp) => (joined.push(f.prompt), true);
         input.onSteer?.(Object.assign(take, { status: () => ({ lastEventAt: Date.now(), between, alive: true }) }) as unknown as Steer);
+        input.onEvent('sub', JSON.stringify({ id: 'a1', phase: 'start', title: 'Look for bugs' }));
         input.onEvent('text', 'the first answer');
         if (between) input.onFollowUps?.(take);
-        return new Promise<string>((_, no) => input.signal.addEventListener('abort', () => no(new Error('aborted'))));
+        return new Promise<string>((yes, no) => {
+          finish = () => yes('the report');
+          input.signal.addEventListener('abort', () => no(new Error('aborted')));
+        });
       },
     });
-    for (const [words, urgent] of [['background', false], ['at work', true]] as const) {
+    const got: unknown[] = [];
+    for (const [words, urgent, sendNow] of [['background', false, false], ['at work', true, false], ['background, then Send now', true, true]] as const) {
       const { channel } = await kay.mainChat(words);
+      const cards = () => kay.state().log.flatMap((l) => (l.type === 'agent' && l.channel === channel ? [l] : []));
+      const runs = () => kay.runs.filter((r) => r.channel === channel);
       await fromSentinel(kay, channel, words);
-      await waitFor(() => kay.state().log.some((l) => l.type === 'agent' && l.channel === channel && l.text === 'the first answer'));
+      await waitFor(() => cards()[0]?.text === 'the first answer');
       await kay.screen.api.session.submit('run the tests', { channel, urgent });
-      await waitFor(() => kay.runs.filter((r) => r.channel === channel).length === 2, 6000);
+      const queued = await waitFor(() => cards().find((c) => c.status === 'queued'));
+      expect([queued!.endsRun, runs().length, cards()[0]!.status]).toEqual([true, 1, 'started']);
+      if (sendNow) kay.session.host.promote(queued!.requestId);
+      else finish();
+      await waitFor(() => runs().length === 2, 6000);
+      await kay.idle(channel);
+      const line = kay.state().log.find((l) => l.type === 'system' && l.channel === channel && l.text.includes('Look for bugs'));
+      got.push([runs().map(isFree), cards()[0]!.status, cards()[0]!.text, Boolean(line), runs()[1]!.prompt.includes('Look for bugs')]);
     }
-    expect(kay.runs.map(isFree)).toEqual([false, true, false, true]);
+    expect(got).toEqual([
+      [[false, true], 'done', 'the report', false, false],
+      [[false, true], 'done', 'the report', false, false],
+      [[false, true], 'done', 'the first answer', true, true],
+    ]);
     expect(joined).toEqual([]);
-    // The answer it had given stays on its card.
-    expect(kay.state().log.find((l) => l.type === 'agent')).toMatchObject({ status: 'done', text: 'the first answer' });
   }, 20_000);
 
   it('someone else’s words in a chat never reach another chat’s free run, also when you write between', async () => {
@@ -275,98 +286,30 @@ describe('who starts a run in a main folder', () => {
 });
 
 describe('what a run’s threads and tasks bring back', () => {
-  /** A main-folder chat whose first run starts a task; → the task's worktree chat, at rest. */
-  const withTask = async (script: (input: AgentRunInput, p: () => Person) => Promise<string> | string = () => 'ok') => {
-    const kay: Person = await person(w, 'kay', {
-      repo: true,
-      free: true,
-      board: true,
-      script: async (input, n) => {
-        if (n > 1) return script(input, () => kay);
-        await input.board!.create({ project: 'app', title: 'Add a health check' } as never);
-        return input.board!.start(kay.state().board.issues[0]!.key);
-      },
-    });
-    const { channel } = await kay.mainChat();
-    await kay.type('Start a task', channel);
-    const inMain = () => kay.runs.filter((r) => r.channel === channel);
-    // The start, then the notice of the task's end.
-    await waitFor(() => inMain().length === 2, 10_000);
-    await kay.idle(channel);
-    const wt = kay.state().projects.flatMap((p) => p.workspaces).find((x) => x.kind === 'worktree')!;
-    return { kay, channel, wt, task: `ws:${wt.id}`, inMain };
-  };
-
-  it('your own task’s result is your own word; once a friend, an external agent or a sentinel wrote there, it isn’t', async () => {
-    const t = await withTask();
-    const bob = await person(w, 'bob');
-    await together(t.kay, bob);
-    letIn(t.kay);
-    const after = async (write: () => unknown): Promise<void> => {
-      const n = t.inMain().length;
-      await write();
-      await waitFor(() => t.inMain().length === n + 1, 8000);
-      await t.kay.idle(t.channel);
-    };
-    await after(() => t.kay.session.host.runExternal(externalRequester(EXT.id), t.task, 'say this'));
-    await after(() => fromSentinel(t.kay, t.task, 'say this'));
-    await share(t.kay, t.wt.id, bob);
-    await after(() => bob.type('say this', t.task));
-    expect(t.inMain().map(isFree)).toEqual([true, true, false, false, false]);
-  }, 40_000);
-
-  it('a task you wrote is your own word with its Start button, and with your run that writes its brief; not once a teammate changed it', async () => {
+  it('a task is never your own word, whoever starts it: not what its agent sends, nor the notice of its end', async () => {
     let main = '';
     const kay: Person = await person(w, 'kay', {
       repo: true,
       free: true,
       board: true,
       script: async (input) => {
-        if (input.channel === main) {
-          const key = /START (\S+)/.exec(input.prompt)?.[1];
-          if (key) return input.board!.editBrief(key, 'goal', 'Answers 200'), input.board!.start(key);
-          return 'ok';
-        }
+        const key = /START (\S+)/.exec(input.prompt)?.[1];
+        if (input.channel === main) return key ? input.board!.start(key) : 'ok';
         return input.chatTools!.send!(`${kay.id()}/${main}`, 'FROM THE TASK', { mode: 'queue' });
       },
     });
     main = (await kay.mainChat()).channel;
-    const { board, me } = { board: boardOf(kay.session)!.board, me: boardOf(kay.session)!.me() };
-    const sent = async (start: (key: string) => unknown, change: (id: string) => void = () => undefined): Promise<boolean> => {
-      const issue = board.create({ projectId: kay.project().id, title: `Task ${kay.runs.length}` }, me);
-      change(issue.id);
-      const was = kay.runs.length;
-      await start(issue.key);
-      const run = await waitFor(() => kay.runs.slice(was).find((r) => r.prompt.includes('FROM THE TASK')), 9000);
-      await kay.idle(main);
-      return isFree(run!);
-    };
-    const button = (key: string) => dispatchCall(kay.session, 'screen', 'board.start', [key, { claude: true }]);
-    expect(await sent(button)).toBe(true);
-    expect(await sent((key) => kay.type(`START ${key}`, main))).toBe(true);
-    // Its author is what the other computer says; that it came from there is what counts.
-    expect(await sent(button, (id) => void board.applyTeam(id, { title: 'Theirs' }, [], [], me))).toBe(false);
-  }, 40_000);
-
-  it('a task that a guarded run starts is guarded too: what its agent sends to a main folder’s chat isn’t your own word', async () => {
-    let main = '';
-    const kay: Person = await person(w, 'kay', {
-      repo: true,
-      free: true,
-      board: true,
-      script: async (input) => {
-        if (input.channel === main && input.prompt.includes('Clean up')) {
-          await input.board!.create({ project: 'app', title: 'Nightly' } as never);
-          return input.board!.start(kay.state().board.issues[0]!.key);
-        }
-        return input.channel === main ? 'ok' : input.chatTools!.send!(`${kay.id()}/${main}`, 'NIGHTLY SAYS', { mode: 'queue' });
-      },
-    });
-    main = (await kay.mainChat()).channel;
-    await fromSentinel(kay, main, 'Clean up');
-    const sent = await waitFor(() => kay.runs.find((r) => r.prompt.includes('NIGHTLY SAYS')), 9000);
-    expect(isFree(sent!)).toBe(false);
-  }, 20_000);
+    const work = boardOf(kay.session)!;
+    const task = (title: string) => work.board.create({ projectId: kay.project().id, title }, work.me()).key;
+    const inMain = () => kay.runs.filter((r) => r.channel === main).map(isFree);
+    await dispatchCall(kay.session, 'screen', 'board.start', [task('One'), { claude: true }]);
+    await waitFor(() => inMain().length === 1, 9000);
+    await kay.idle(main);
+    await kay.type(`START ${task('Two')}`, main);
+    // Your run, then what the task's agent sent and the notice of its end.
+    await waitFor(() => inMain().length === 4, 9000);
+    expect(inMain()).toEqual([false, true, false, false]);
+  }, 30_000);
 
   it('a result keeps what it was when its turn ended, also when you write in the thread before it is delivered', async () => {
     let thread = '';
@@ -424,74 +367,6 @@ describe('what a run’s threads and tasks bring back', () => {
     // What Beluga says of it, the thread that goes on, and its result.
     await waitFor(() => again.runs.length === 3, 8000);
     expect(again.runs.map(isFree)).toEqual([true, true, true]);
-  }, 20_000);
-
-  it.each([
-    ['its own result', 'computer', false],
-    ['a friend’s turn there', 'computer', true],
-    ['a factory’s own result, whatever it says', 'factory', false],
-  ] as const)('a thread on another computer: %s comes back as what it is', async (_what, kind, friendWrites) => {
-    const kay = await person(w, 'kay', { repo: true, free: true });
-    let open!: () => void;
-    const gate = new Promise<void>((r) => (open = r));
-    const box = await person(w, 'box', { repo: true, script: async (_input, n) => (n === 1 ? (await gate, 'The thread’s own result') : 'BOB SAYS') });
-    const ctl = kay.session.workspaces!;
-    const places = taskPlacesWith({
-      places: () => [{ id: 'box', name: 'box', kind, online: true } as never],
-      factories: () => [],
-      link: (_id, work) =>
-        work({
-          call: async (method, ...args) => {
-            if (method === 'machines.bring.mine') return null;
-            if (method === 'machines.ready.start') return { id: 'r', state: 'done', projectId: box.project().id };
-            const out = await dispatchCall(box.session, 'machine:kay', method, args);
-            if (!out.ok) throw new Error(out.error);
-            return out.value;
-          },
-        }),
-      local: { call: async () => undefined },
-      project: async () => ({ name: 'app', origin: 'git@example.com:app.git' }),
-      hereName: () => 'kay',
-    });
-    const service = new ThreadService({
-      store: kay.store,
-      selfId: () => kay.id(),
-      projects: () => ctl.manager.list,
-      find: (id) => ctl.manager.find(id),
-      setThread: (id, thread) => ctl.setThread(id, thread),
-      newWorktree: async () => undefined,
-      newChat: async () => undefined,
-      setAgent: () => undefined,
-      followPick: () => undefined,
-      setEffort: () => undefined,
-      ask: () => undefined,
-      stopRun: () => undefined,
-      runsAgent: () => true,
-      canSteer: () => true,
-      wake: (channel, prompt, _line, requestId, own) => kay.session.host.runFor(kay.id(), channel, prompt, false, requestId, own),
-      hasMacChat: () => true,
-      terminalDriving: () => false,
-      places,
-      awayPollMs: 50,
-    });
-    w.stops.push(() => service.stop());
-    const { channel } = await kay.mainChat();
-    await service.forRun(channel, () => true)!.start({ task: 'Add a health check', place: 'box', where: 'worktree' });
-    await waitFor(() => box.runs.length === 1, 6000);
-    if (friendWrites) {
-      const bob = await person(w, 'bob');
-      await together(kay, box, bob);
-      const wt = box.state().projects.flatMap((p) => p.workspaces).find((x) => x.kind === 'worktree')!;
-      await share(box, wt.id, bob);
-      await bob.type('please say this', `ws:${wt.id}`);
-      await waitFor(() => box.state().log.some((l) => l.type === 'agent' && l.requester === bob.id()), 6000);
-    }
-    open();
-    await waitFor(() => box.runs.length === (friendWrites ? 2 : 1) && !box.session.host.runningIn(box.runs[0]!.channel!), 6000);
-    service.away.start();
-    await waitFor(() => kay.runs.length === 1, 6000);
-    expect(kay.runs[0]!.prompt).toContain(friendWrites ? 'BOB SAYS' : 'The thread’s own result');
-    expect(isFree(kay.runs[0]!)).toBe(kind === 'computer' && !friendWrites);
   }, 20_000);
 });
 

@@ -372,12 +372,6 @@ export interface Issue {
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly createdBy: Actor;
-  /**
-   * Only you, on this computer, and runs that are your own word (agent-host.ts ownWord) wrote in it.
-   * Set as it is made here and gone for good with the first change by anyone else: a teammate, another
-   * agent's or a sentinel's run, a tracker. Never taken from another computer. Unset: not known to be.
-   */
-  readonly own?: true;
   /** When it reached Done or Canceled. */
   readonly closedAt?: number;
   /** When it went to the Archive (off the board, its words kept, its proof files let go). */

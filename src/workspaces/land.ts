@@ -76,6 +76,19 @@ export async function landOnto(mainDir: string, worktreeDir: string, target?: st
   const mine = changedFiles(await git(mainDir, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all']));
   const overlap = [...new Set(mine.filter((f) => touched.has(f)))];
   if (overlap.length) return { ok: false, reason: 'dirty', files: overlap };
-  await git(mainDir, ['merge', '--ff-only', '--no-edit', tip]);
+  try {
+    await git(mainDir, ['merge', '--ff-only', '--no-edit', tip]);
+  } catch (err) {
+    await putBack(mainDir, tip, [...touched]).catch(() => undefined);
+    throw err;
+  }
   return { ok: true, landed: ahead };
+}
+
+/** Git writes the files first and moves the branch last, so a merge it refuses at the end (a commit of yours came between) leaves them: of `files`, the ones exactly as in `tip` go back to what the branch has. One that differs is yours. */
+async function putBack(mainDir: string, tip: string, files: readonly string[]): Promise<void> {
+  const list = async (args: readonly string[]): Promise<Set<string>> => new Set(lines(await git(mainDir, ['--no-optional-locks', 'diff', '--name-only', '--no-renames', '-z', ...args])));
+  const [unlikeTip, unlikeHead] = await Promise.all([list([tip]), list(['HEAD'])]);
+  const left = files.filter((f) => !unlikeTip.has(f) && unlikeHead.has(f));
+  if (left.length) await git(mainDir, ['--literal-pathspecs', 'restore', '--source=HEAD', '--staged', '--worktree', '--', ...left]);
 }

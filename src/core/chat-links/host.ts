@@ -59,7 +59,6 @@ export interface HostChatLinksDeps {
   readonly send: (body: BodyInput, to: string) => boolean;
   /** The factories you're in, whose chats the tools reach too. */
   readonly factories?: FactoryChats;
-  readonly markOwn?: ChatSendDeps['markOwn'];
   readonly askChain: ChatSendDeps['askChain'];
   readonly cancelChain: ChatSendDeps['cancelChain'];
   /** Refuse a request: its card says why. */
@@ -90,7 +89,6 @@ export class HostChatLinks {
       agentIn: (channel) => this.agentIn(channel),
       terminalDriving: (channel) => deps.terminalDriving?.(channel) ?? false,
       load: deps.load,
-      ...(deps.markOwn ? { markOwn: deps.markOwn } : {}),
       ...(deps.restore ? { restore: deps.restore } : {}),
       ...(deps.factories ? { factories: deps.factories } : {}),
       system: (channel, text, level) => deps.store.dispatch({ type: 'system', channel, level, text }),

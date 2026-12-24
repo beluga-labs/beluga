@@ -27,8 +27,6 @@ export interface AwayStart {
   readonly prompt: string;
   readonly agent?: AgentRef;
   readonly runsWith?: RunsWith;
-  /** A run that is your own word starts it (agent-host.ts ownWord). */
-  readonly own?: boolean;
 }
 
 /** How this daemon reaches places (machines/task-places.ts; tests fake the link). */
@@ -50,7 +48,7 @@ export interface TaskPlaces {
   /** Its worktree there brought here (Continue On ▸ This Mac) → its id here. */
   moveHere(place: TaskPlace, worktree: string): Promise<string>;
   /** How a chat's latest turn stands there (BLG-1683: a thread started there). */
-  turn?(place: TaskPlace, worktree: string): Promise<{ readonly running: boolean; readonly end?: { readonly at: number; readonly status: string; readonly text: string; readonly own?: true }; readonly gone?: true }>;
+  turn?(place: TaskPlace, worktree: string): Promise<{ readonly running: boolean; readonly end?: { readonly at: number; readonly status: string; readonly text: string }; readonly gone?: true }>;
   /** Stop its run there. */
   stopRun?(place: TaskPlace, worktree: string): Promise<void>;
 }

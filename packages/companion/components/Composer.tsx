@@ -73,7 +73,7 @@ export function QueueTray({ queue, onSteer, onRemove }: { readonly queue: readon
             Queued · {queue.length}
           </T>
           <T v="caption" numberOfLines={1} style={{ flex: 1 }}>
-            {open ? (queue[0]?.waiting ? 'waiting for a free agent' : 'after what your agent is doing') : chatMentionsAsTitles(queue[0]!.text)}
+            {open ? (queue[0]?.waiting ? 'waiting' : 'after what your agent is doing') : chatMentionsAsTitles(queue[0]!.text)}
           </T>
           {open ? <ChevronDown color={color.text3} size={15} /> : <ChevronUp color={color.text3} size={15} />}
         </Press>

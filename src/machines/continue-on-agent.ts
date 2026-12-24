@@ -10,7 +10,6 @@ import { elsewhere } from '../shared/places.js';
 import { machinesOf } from './registry.js';
 import type { RunThereResult } from '../factory/run-there.js';
 import { olderThere, runThereWords } from '../factory/run-there-here.js';
-import { BELUGA_ITSELF } from '../core/client-context.js';
 import { ranWords, runOnPlace } from './run-on-place.js';
 import { runOnPlaceDeps } from './run-on-place-deps.js';
 
@@ -37,7 +36,7 @@ export function localCaller(session: Session): MoveCaller {
   return {
     call: async (method, ...args) => {
       const { dispatchCall } = await import('../daemon/dispatch.js');
-      const out = await dispatchCall(session, BELUGA_ITSELF, method, args);
+      const out = await dispatchCall(session, 'agent-continue-on', method, args);
       if (!out.ok) throw new Error(out.error);
       return out.value;
     },

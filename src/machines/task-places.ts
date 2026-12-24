@@ -64,7 +64,7 @@ export function taskPlacesWith(d: TaskPlacesDeps): TaskPlaces {
       if (!project) throw new Error('Its project isn’t on this computer');
       return d.link(place.id, async (remote) => {
         const there = await readyThere(remote, place.name, project, sleep, d.pollMs);
-        const opts = { name: req.name, ...(req.agent ? { agent: req.agent } : {}), ...(req.runsWith ? { runsWith: req.runsWith } : {}), ...(req.own ? { own: true } : {}) };
+        const opts = { name: req.name, ...(req.agent ? { agent: req.agent } : {}), ...(req.runsWith ? { runsWith: req.runsWith } : {}) };
         const id = (await remote.call('workspaces.startWorktree', there, req.prompt, opts)) as string | undefined;
         if (!id) throw new Error(`The worktree wasn’t made on ${place.name}`);
         return id;
