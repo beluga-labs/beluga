@@ -7,6 +7,7 @@ import { AgentHost } from '../src/core/agent-host.js';
 import { MacAssistant, listWork } from '../src/core/assistant/assistant.js';
 import { PRIVATE_TITLE } from '../src/core/chat-links/private-title.js';
 import { byYourHand, takeYourHand } from '../src/core/by-hand.js';
+import { chatHits, chatRows } from '../src/core/chat-links/transcript.js';
 import { currentAsker, runAsAsker } from '../src/core/client-context.js';
 import { selfControlParts } from '../src/core/session-parts.js';
 import { ThreadService } from '../src/core/threads/service.js';
@@ -445,6 +446,20 @@ describe('an agent’s tools on a factory', () => {
     expect(work).not.toMatch(/layoffs|carol notes/);
     expect(view.asMember(() => t.box.factory!.view()).items.map((i) => i.title).sort()).toEqual(BOB_SEES);
     turn.end();
+  }, 60_000);
+
+  it('a list and a search make the member’s state one time, however many chats there are', async () => {
+    const t = await scene();
+    t.put(...Array.from({ length: 1000 }, (_, i) => item(`chat-1${String(i).padStart(7, '0')}`, `chat ${i}`, i % 4 ? t.carol : t.bob)));
+    const view = runViewOf(t.session, `ws:${BOBS}`, () => t.bob.id)!;
+    let made = 0;
+    const deps = { state: () => (made++, view.state()), requester: t.self, here: `ws:${BOBS}`, chain: () => ({ chainId: 'c', hop: 0 }), only: view.sees };
+    const at = performance.now();
+    expect(chatRows(deps, { limit: 200 })).toHaveLength(200);
+    expect(made).toBe(1);
+    expect(chatHits(deps, 'quince', {})).toHaveLength(3);
+    expect(made).toBe(2);
+    if (process.env.PERF) console.log('ms', performance.now() - at);
   }, 60_000);
 
   it('a computer that is no factory has no view: its runs see all of its owner’s chats', () => {
