@@ -179,6 +179,7 @@ export const MACHINE_HANDLERS = {
   'machines.ready.start': (s, origin, name, plastic) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name, plastic, memberAsking()),
   'machines.ready.status': (s, id) => readyingOf(s).status(id) ?? null,
   'machines.ready.install': (s, id) => readyingOf(s).install(id),
+  'machines.ready.say': (s, id, command, yes) => readyingOf(s).say(id, command, yes),
   // Whose it is comes from the link's certificate, as above.
   'machines.bring.next': (s, id) => bringReceiverOf(s).next(memberAsking(), id),
   'machines.bring.put': (s, id, piece) => bringReceiverOf(s).put(memberAsking(), id, piece),

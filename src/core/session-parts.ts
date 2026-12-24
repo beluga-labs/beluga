@@ -188,7 +188,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         savedChats: (loaded) => assistantOf(session)?.savedChats(loaded) ?? [],
         loadSavedChat: (id) => assistantOf(session)?.loadSaved(id),
         setPrefs: (prefs) => session.setPrefs(prefs),
-        confirm: (title, detail, channel, more) => session.host.ask('request', title, detail, undefined, channel, more ? { why: more.why, onExpired: more.onUnanswered, onFull: more.onUnanswered } : {}),
+        confirm: (title, detail, channel, more) => session.host.ask('request', title, detail, undefined, channel, more ? { why: more.why, ...(more.whole ? { whole: true } : {}), onExpired: more.onUnanswered, onFull: more.onUnanswered } : {}),
         open: opts.open,
         listModels: async () => (await session.backend?.listModels?.()) as readonly ModelChoice[] | undefined,
         ...(opts.updateAgent ? { updateAgent: opts.updateAgent } : {}),
@@ -332,7 +332,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       phone: (scratchDir) => companionOf(session)?.control.toolsFor(scratchDir),
       callNotes: () => callNotesToolsOf(session),
       phoneUse: () => companionOf(session)?.control.useLevel() ?? 'off',
-      setup: (channel, askedOf) => workbench?.setupForRun(channel.slice(3), askedOf),
+      setup: (channel) => workbench?.setupForRun(channel.slice(3)),
       terminalDriving: (channel) => agentTerms?.driving(channel) ?? false,
       // An answer's pictures from this Mac reach the friends who read it (they saw only names before).
       shareImages: answerImages({

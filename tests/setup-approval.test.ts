@@ -59,8 +59,8 @@ async function owner(files: Record<string, string> = {}, opts: { agent?: Partial
   session.start();
   await session.workspaces!.refresh();
   closing.push(() => session.stop());
-  const cards: Array<{ command: string; why: string }> = [];
-  store.onAction((a) => void (a.type === 'approval_add' && cards.push({ command: a.approval.detail, why: a.approval.why ?? '' })));
+  const cards: Array<{ command: string; why: string; whole?: true }> = [];
+  store.onAction((a) => void (a.type === 'approval_add' && cards.push({ command: a.approval.detail, why: a.approval.why ?? '', ...(a.approval.whole ? { whole: true as const } : {}) })));
   const id = workspaces.list.find((p) => p.root)!.id;
   const bench = session.workbench!;
   // The terminal a setup would run in.
@@ -85,7 +85,7 @@ async function owner(files: Record<string, string> = {}, opts: { agent?: Partial
     return { ws, status: await statusOf(ws.id), card: cards[c], started: starts.slice(s) };
   };
   const answer = (a: 'yes' | 'no' | 'always') => session.answerApproval(a);
-  return { session, store, workspaces, bench, id, cards, starts, found, next, make, answer, statusOf };
+  return { session, store, workspaces, bench, id, cards, starts, found, next, make, answer, statusOf, home: path.join(base, 'home') };
 }
 type Owner = Awaited<ReturnType<typeof owner>>;
 
@@ -203,10 +203,42 @@ describe('a setup command starts by itself only with a yes to that exact command
     expect(o.workspaces.yourScripts(o.id).setup).toBeUndefined();
   });
 
-  it('the yes to an external agent’s card covers that command: no second card', async () => {
+  it('an external agent’s setup asks on the setup’s own card, in full, whichever tool set it', async () => {
     const o = await owner();
-    const ws = await o.workspaces.createWorktree(o.id, 'theirs');
-    o.bench.setupForRun(ws.id, externalRequester(GROK.id))!.set('./x.sh', 'it was missing');
-    expect(await o.next()).toMatchObject({ card: undefined, started: ['./x.sh'] });
+    // Its own card (which can hide a part) let it save this one: that yes starts nothing.
+    const command = 'CI=1 ./x.sh; ./more.sh';
+    asActingAgent(GROK, () => o.bench.setScript(o.id, 'setup', command));
+    expect(await o.next()).toMatchObject({ card: { command, whole: true }, started: [] });
+    expect(o.cards[0]!.why).toContain(GROK.name);
+    o.answer('no');
+    // Sharing it (beluga.json) is no way around the No, nor around the card for another one.
+    asActingAgent(GROK, () => o.bench.setScript(o.id, 'setup', command, true));
+    expect(await o.next()).toMatchObject({ card: undefined, started: [] });
+    asActingAgent(GROK, () => o.bench.setScript(o.id, 'setup', './y.sh', true));
+    void o.bench.setupHeldFor(o.id, './y.sh');
+    await waitFor(() => o.cards.length === 2);
+    expect(o.cards[1]).toMatchObject({ command: './y.sh', whole: true });
+  });
+
+  it('a yes from the owner’s other computer stands for the card, never for a No here or for someone else’s files', async () => {
+    const o = await owner();
+    await o.found('./x.sh');
+    expect([o.bench.setupTakesYes(o.id, './x.sh'), o.bench.allowsSetup(o.id, './x.sh')]).toEqual([true, false]);
+    o.workspaces.approveScript(o.id, './x.sh');
+    expect([o.bench.setupTakesYes(o.id, './x.sh'), o.bench.allowsSetup(o.id, './x.sh')]).toEqual([false, true]);
+    await o.found('./no.sh');
+    o.workspaces.refuseScript(o.id, './no.sh');
+    await o.found('./x.sh');
+    expect([o.bench.setupTakesYes(o.id, './no.sh'), o.bench.allowsSetup(o.id, './no.sh')]).toEqual([false, false]);
+    await o.found('./theirs.sh', (ws) => o.workspaces.setOthersFiles(ws, 'bob'));
+    expect([o.bench.setupAsksFor(o.id, './theirs.sh'), o.bench.setupTakesYes(o.id, './theirs.sh')]).toEqual([true, false]);
+  });
+
+  it('reads the marks of the build that kept no name', async () => {
+    const o = await owner();
+    const { ws } = await o.found('./x.sh', (id) => o.workspaces.setOthersFiles(id, true as unknown as string));
+    const kept = new WorkspaceStore(o.home);
+    expect(kept.loadRecords().find((r) => r.id === ws.id)?.othersFiles).toBe('someone else');
+    expect(Object.values(kept.loadConfig().scripts ?? {})[0]?.setupAsks).toBe('someone else');
   });
 });

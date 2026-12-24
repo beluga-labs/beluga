@@ -86,7 +86,7 @@ export interface WorkbenchDeps {
   /** Ask you before something runs by itself the first time (e.g. a repo's own setup command). */
   /** `channel`: the conversation it's about (a worktree's), so its notification opens there and not Your Mac. */
   /** `why`: what a yes does, shown above the detail. `onUnanswered`: nobody answered (it expired, or too many cards wait), so its 'no' is nobody's. */
-  readonly confirm?: (title: string, detail: string, channel?: string, more?: { readonly why: string; readonly onUnanswered: () => void }) => Promise<'yes' | 'no' | 'always'>;
+  readonly confirm?: (title: string, detail: string, channel?: string, more?: { readonly why: string; readonly whole?: true; readonly onUnanswered: () => void }) => Promise<'yes' | 'no' | 'always'>;
   /** Open a URL or a file with the system's default app. */
   readonly open?: (target: string) => void;
   /** Models your Claude Code offers (asked at start, and again once Claude Code moved to a newer one). */
@@ -382,6 +382,8 @@ interface SetupAsk {
   readonly from: string;
   /** Someone below Full trust whose files are behind it. */
   readonly who?: string;
+  /** It would run in the project's main folder, not in a worktree. */
+  readonly main?: true;
 }
 
 /**
@@ -1970,18 +1972,21 @@ export class Workbench {
     if (!this.deps.confirm) return held('unanswered');
     held('asking');
     // Worktrees made together share one question.
-    const key = `${projectId}\n${command}`;
+    const who = ask.who ?? this.copiedFrom(projectId);
+    const keeps = ask.source === 'claude' && !who && this.deps.store.getState().prefs.selfApproval === 'never';
+    // A yes that counts once is for the place its card names.
+    const key = `${projectId}\n${command}${ask.main && !keeps ? '\nmain' : ''}`;
     let asking = this.askingSetup.get(key);
     if (!asking) {
-      const who = ask.who ?? this.copiedFrom(projectId);
-      const keeps = ask.source === 'claude' && !who && this.deps.store.getState().prefs.selfApproval === 'never';
       const name = this.manager.list.find((p) => p.id === projectId)?.name ?? 'the project';
-      const always = `runs this exact command in each new worktree of ${name}, with no more questions`;
-      const does = keeps ? `Allow ${always}.` : `Allow runs it this time only. Always allow ${always}.`;
+      const always = `runs this exact command in each new worktree of ${name}, and in its main folder when ${THIS_COMPUTER} is made ready for it, with no more questions`;
+      const now = ask.main ? ` It runs in the main folder of ${name} on ${THIS_COMPUTER} now.` : '';
+      const does = `${keeps ? `Allow ${always}.` : `Allow runs it this time only. Always allow ${always}.`}${now}`;
       let unanswered = false;
       asking = this.deps
         .confirm(ask.title, command, ws ? `ws:${ws.id}` : undefined, {
           why: `${ask.from}${who ? ` Files from ${who} are behind it, so read it first.` : ''} ${does} If you say no, it never runs by itself.`,
+          whole: true,
           onUnanswered: () => void (unanswered = true),
         })
         .then((answer) => {
@@ -2008,14 +2013,43 @@ export class Workbench {
    * Asks you about an agent's command as a worktree's does. → undefined: yes; else why not, in words.
    */
   async setupHeldFor(projectId: string, command: string): Promise<string | undefined> {
-    const project = this.manager.list.find((p) => p.id === projectId);
-    if (!project) return 'The project is gone';
-    const setup = this.manager.scripts(projectId).setup;
-    const ask = this.setupAsk(project, command, setup?.command === command ? setup.source : 'claude');
-    // The project's own file: having the project made ready here runs it, unless you said no or it's a friend's copy.
-    if (ask.source !== 'claude' && !this.copiedFrom(projectId) && this.setupGate(ask) !== 'no') return undefined;
+    const ask = this.mainAsk(projectId, command);
+    if (!ask) return 'The project is gone';
+    if (this.mainGate(ask) === 'start') return undefined;
     const held = await this.askSetup(ask);
     return held && (held.why === 'no' ? 'You said no to this command' : 'It needs your yes, and nobody answered');
+  }
+
+  /** Whether setupHeldFor would ask you. */
+  setupAsksFor(projectId: string, command: string): boolean {
+    const ask = this.mainAsk(projectId, command);
+    return ask !== undefined && this.mainGate(ask) === 'ask';
+  }
+
+  /**
+   * Whether a yes you gave on another computer of yours can stand for the card here (run_on_place): it
+   * would ask, and nobody else's files are behind the command. A No you said here wins.
+   */
+  setupTakesYes(projectId: string, command: string): boolean {
+    return this.setupAsksFor(projectId, command) && !this.mainAsk(projectId, command)?.who && !this.copiedFrom(projectId);
+  }
+
+  /** Whether you allowed this exact setup command here: what goes along when this computer has another one run something. */
+  allowsSetup(projectId: string, command: string): boolean {
+    const setup = this.manager.scripts(projectId).setup;
+    return !this.manager.isScriptRefused(projectId, command) && (this.manager.isScriptApproved(projectId, command) || (setup?.source === 'yours' && setup.command === command));
+  }
+
+  private mainAsk(projectId: string, command: string): SetupAsk | undefined {
+    const project = this.manager.list.find((p) => p.id === projectId);
+    const setup = this.manager.scripts(projectId).setup;
+    return project && { ...this.setupAsk(project, command, setup?.command === command ? setup.source : 'claude'), main: true };
+  }
+
+  /** As setupGate, but the project's own file runs when the project is made ready here, unless you said no or it's a friend's copy. */
+  private mainGate(ask: SetupAsk): 'start' | 'ask' | 'no' {
+    const gate = this.setupGate(ask);
+    return gate === 'ask' && ask.source !== 'claude' && !this.copiedFrom(ask.projectId) ? 'start' : gate;
   }
 
   /** Remember a project's setup for you (a command an agent or Beluga found, or none), so the next worktree gets it right. */
@@ -2191,12 +2225,16 @@ export class Workbench {
    * way past the card. `acting`: the external agent it's being made for.
    */
   private whose(ws: Workspace, acting?: { readonly id: string; readonly name: string }): string | undefined {
-    const below = (a: { readonly id: string; readonly name: string } | undefined): string | undefined => (a && this.deps.externalLevel?.(externalRequester(a.id)) !== 'full' ? a.name : undefined);
     const now = this.manager.find(ws.id) ?? ws;
     // Who is in a chat works in its worktree too.
     const chat = now.chat ? this.manager.find(now.chat) : undefined;
     const parent = now.forkedFrom ? this.manager.find(now.forkedFrom) : undefined;
-    return now.othersFiles ?? below(acting) ?? below(now.startedByAgent) ?? chat?.othersFiles ?? below(chat?.startedByAgent) ?? (parent && this.whose(parent));
+    return now.othersFiles ?? this.below(acting) ?? this.below(now.startedByAgent) ?? chat?.othersFiles ?? this.below(chat?.startedByAgent) ?? (parent && this.whose(parent));
+  }
+
+  /** An external agent's name, when it is below Full trust. */
+  private below(agent: { readonly id: string; readonly name: string } | undefined): string | undefined {
+    return agent && this.deps.externalLevel?.(externalRequester(agent.id)) !== 'full' ? agent.name : undefined;
   }
 
   /** The friend below Full trust whose project this is your copy of, by name. */
@@ -2457,11 +2495,13 @@ export class Workbench {
       // Choosing a setup yourself overrides one learned as unneeded; either one is no longer Claude's.
       const claudes = (this.manager.yourScripts(projectId).byClaude ?? []).filter((k) => k !== kind);
       const learned = { ...(kind === 'setup' ? { skipSetup: undefined, setupTrouble: undefined, setupAsks: undefined } : {}), byClaude: claudes.length ? claudes : undefined };
-      if (team) {
-        this.manager.setScripts(projectId, { [kind]: value }, { inRepo: true });
-        this.manager.setScripts(projectId, { [kind]: undefined, ...learned });
-      } else this.manager.setScripts(projectId, { [kind]: value, ...learned });
-      if (kind === 'setup' && value) this.manager.forgetRefusal(projectId, value);
+      // An external agent's setup is one an agent found: it asks before it first runs, a shared one too.
+      const agent = kind === 'setup' && value ? actingVia() : undefined;
+      if (team) this.manager.setScripts(projectId, { [kind]: value }, { inRepo: true });
+      if (agent) this.remember(projectId, { setup: value, skipSetup: undefined, setupTrouble: undefined, setupAsks: this.below(agent) }, ['setup']);
+      else if (team) this.manager.setScripts(projectId, { [kind]: undefined, ...learned });
+      else this.manager.setScripts(projectId, { [kind]: value, ...learned });
+      if (kind === 'setup' && value && !agent) this.manager.forgetRefusal(projectId, value);
       void this.deps.controller.refresh();
       const label = kind === 'setup' ? 'Setup' : 'Run';
       const root = this.manager.list.find((x) => x.id === projectId)?.root;
@@ -2474,10 +2514,10 @@ export class Workbench {
   /**
    * A run of your own Claude in a worktree: what the project's setup is, and a way for Claude to
    * change it when it finds it incomplete (it had to install something the setup didn't). What it
-   * sets is kept as yours, marked as Claude's: it asks you before it first runs. `askedOf`: the
-   * external agent whose run it is; below Full trust you said yes to this command on a card already.
+   * sets is kept as yours, marked as Claude's: it asks you before it first runs, also when an
+   * external agent's card asked you to let it set one (only the setup's own card counts as the yes).
    */
-  setupForRun(wsId: string, askedOf?: string): SetupTools | undefined {
+  setupForRun(wsId: string): SetupTools | undefined {
     const ws = this.manager.find(wsId);
     const project = ws ? this.manager.list.find((p) => p.id === ws.projectId) : undefined;
     if (!ws || ws.kind === 'main' || !project?.root) return undefined;
@@ -2496,8 +2536,6 @@ export class Workbench {
         if (!value) return 'Give the whole setup command.';
         if (!this.manager.list.some((p) => p.id === project.id)) return 'That project is gone.';
         if (mentionsSecret(value)) return 'Not saved: a setup command must not name a .env file, a key or another secret.';
-        const saidYes = askedOf !== undefined && this.deps.externalLevel?.(askedOf) !== 'full';
-        if (saidYes) this.manager.approveScript(project.id, value);
         if (this.manager.isScriptRefused(project.id, value)) return 'Not saved: the owner said no to this command. Do not set it again.';
         const had = this.manager.yourScripts(project.id);
         if (value === this.manager.scripts(project.id).setup?.command) return `The setup is already \`${value}\`.`;
@@ -2505,7 +2543,7 @@ export class Workbench {
         const who = this.whose(ws) ?? (had.setup && value.includes(had.setup) ? had.setupAsks : undefined);
         this.remember(project.id, { setup: value, skipSetup: undefined, setupTrouble: undefined, setupAsks: who }, ['setup']);
         this.deps.toast(`Setup for ${project.name} is now \`${value}\`: ${why}`, 'success');
-        return `Saved: new worktrees of ${project.name} run \`${value}\`${saidYes ? '' : ', once the owner says yes to this command'}.`;
+        return `Saved: new worktrees of ${project.name} run \`${value}\`, once the owner says yes to this command.`;
       },
       // B22-111: a task whose work isn't checked in by its agent (pending changes, or Straight to its branch with none of its own).
       ...(ws.plasticTask && (ws.plasticTask.pendingMode || !ws.branch)

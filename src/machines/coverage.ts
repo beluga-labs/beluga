@@ -855,6 +855,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'machines.ready.start': 'drive',
   'machines.ready.status': 'drive',
   'machines.ready.install': 'drive',
+  'machines.ready.say': 'drive',
   'machines.bring.next': 'drive',
   'machines.bring.put': 'drive',
   // Asked by your app when work comes back to a computer of yours.

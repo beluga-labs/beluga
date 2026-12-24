@@ -326,6 +326,8 @@ export interface Approval {
   readonly detail: string;
   /** In plain words, what saying yes means (a secret: what the file is, what your agent would see); shown above `detail`. */
   readonly why?: string;
+  /** Every screen shows `detail` as it is and in full: the yes covers exactly that command. */
+  readonly whole?: true;
   /** A secret's project, or the project your agent wants your Chrome in, by name: "Always for <project>" is offered. */
   readonly project?: string;
   /** When it was asked, and how long it waits before it's declined (screens show a countdown). */

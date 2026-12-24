@@ -106,7 +106,7 @@ export function ApprovalCard({ approvals, lead, button }: { approvals: readonly 
         {button}
       </div>
       {first.why ? <p className={s.why}>{first.why}</p> : null}
-      {first.detail && first.kind !== 'transfer' ? <Detail key={first.id} text={first.detail} whole={Boolean(first.factory)} /> : null}
+      {first.detail && first.kind !== 'transfer' ? <Detail key={first.id} text={first.detail} whole={Boolean(first.factory || first.whole)} /> : null}
       {first.kind === 'secret' && !first.once ? <div className={s.hint}>Beluga asks this even when your agent skips permissions. Change it in Settings › Environment.</div> : null}
       {first.kind === 'transfer' ? (
         // A big file (BLG-1294): its own card, keyed so a typed confirm never carries over to the next one.
@@ -122,7 +122,7 @@ export function ApprovalCard({ approvals, lead, button }: { approvals: readonly 
             <li key={a.id} className={s.other}>
               <span className={s.otherText}>
                 <span className={s.otherTitle}>{brandText(a.title)}</span>
-                {a.detail && a.factory ? <Detail text={a.detail} whole /> : a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
+                {a.detail && (a.factory || a.whole) ? <Detail text={a.detail} whole /> : a.detail ? <code className={s.otherDetail}>{a.detail}</code> : null}
               </span>
               <ApprovalActions approval={a} primary={false} />
             </li>
@@ -158,7 +158,7 @@ const SHORT_DETAIL = 160;
 function Detail({ text, whole = false }: { text: string; whole?: boolean }) {
   const [open, setOpen] = useState(false);
   const firstLine = text.split('\n')[0] ?? '';
-  // `whole`: what a factory's agent asks for is never cut, so nothing you allow is out of sight (BLG-1701).
+  // `whole`: what a factory's agent asks for (BLG-1701), or a command the yes covers for good, is never cut, so nothing you allow is out of sight.
   const long = !whole && (text.length > SHORT_DETAIL || text.includes('\n'));
   const shown = open || !long ? text : `${firstLine.slice(0, SHORT_DETAIL)}…`;
   return (

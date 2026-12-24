@@ -5,6 +5,7 @@ import type { SentId } from '../shared/bring.js';
 import { commitAll, tryGit } from '../workspaces/git.js';
 import { GUID, changesetGuid, changesetHere } from '../workspaces/plastic-shelve.js';
 import { branchWithSpace, pendingFiles, shareableBranch } from '../workspaces/plastic-tasks.js';
+import { nameOfMark } from '../workspaces/store.js';
 import type { Workspace } from '../workspaces/types.js';
 import { currentAsker } from './client-context.js';
 import { MoveTransfers } from './move-transfer.js';
@@ -130,7 +131,7 @@ const Thread = z
 const Package = z
   .object({
     version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7)]),
-    ws: z.object({ name: z.string().min(1).max(200), othersFiles: z.string().max(200).optional(), branch: z.union([Branch, z.literal('')]), agent: z.unknown().optional(), model: z.string().max(100).optional(), baseCs: z.number().int().min(0).optional(), baseGuid: Guid.optional(), effort: z.string().max(20).nullable().optional(), named: z.literal(true).optional() }),
+    ws: z.object({ name: z.string().min(1).max(200), othersFiles: z.preprocess((v) => (v === undefined ? v : nameOfMark(v)), z.string().max(200).optional()), branch: z.union([Branch, z.literal('')]), agent: z.unknown().optional(), model: z.string().max(100).optional(), baseCs: z.number().int().min(0).optional(), baseGuid: Guid.optional(), effort: z.string().max(20).nullable().optional(), named: z.literal(true).optional() }),
     history: z.array(z.object({ id: z.string(), channel: z.string(), type: z.string() }).passthrough()).max(50_000),
     git: z.union([z.object({ branches: z.array(Branch).max(1), via: z.literal('origin') }), z.object({ branches: z.array(Branch).max(1), via: z.literal('bundle'), bundle: z.string() })]),
     project: z.object({ name: z.string(), origin: z.string().optional() }),

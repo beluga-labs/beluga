@@ -340,12 +340,12 @@ export function credentialFileOf(toolName: string, input: Record<string, unknown
 
 /**
  * Files that make something run later, as you: git hooks and config, Claude Code's settings and MCP
- * servers, editor tasks, direnv, npm scripts, make, shell start-up files, login items, CI (BLG-413).
+ * servers, editor tasks, direnv, npm scripts, a project's setup and run commands, make, shell start-up files, login items, CI (BLG-413).
  * Changing one from someone else's request asks you every time, so "may edit files" never quietly
  * becomes "may run commands".
  */
 const CODE_DIRS = new Set(['.git', '.githooks', '.husky', '.claude', '.vscode', '.idea', '.devcontainer']);
-const CODE_FILES = /^(\.mcp\.json|\.envrc|package\.json|makefile|gnumakefile|justfile|\.pre-commit-config\.ya?ml|\.zshrc|\.zshenv|\.zprofile|\.zlogin|\.bashrc|\.bash_profile|\.profile|.+\.command)$/;
+const CODE_FILES = /^(\.mcp\.json|\.envrc|package\.json|(?:beluga|klaud|conductor)\.json|makefile|gnumakefile|justfile|\.pre-commit-config\.ya?ml|\.zshrc|\.zshenv|\.zprofile|\.zlogin|\.bashrc|\.bash_profile|\.profile|.+\.command)$/;
 const CODE_PATHS = /(^|\/)(library\/launch(agents|daemons)|\.github\/workflows)(\/|$)/;
 const runsCodeAt = (p: string): boolean => {
   const segments = p.split(/[\\/]/).filter(Boolean).map((s) => s.toLowerCase());
