@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { belugaHomeDir, realOf } from '../../../core/shares.js';
 import { SCRATCH_DIR } from '../../../shared/scratch-dir.js';
-import type { AgentPlace, AgentRunInput } from '../../types.js';
+import type { AgentPlace, AgentRunInput, OwnFolder } from '../../types.js';
 import type { AskForApproval } from './protocol.js';
 
 /**
@@ -188,6 +188,8 @@ export interface ConfinementPlace {
   readonly written?: readonly string[];
   /** `cwd` is a main folder your own run works freely in (freePlace): it may write its .git too, as in a worktree. */
   readonly worksInMain?: boolean;
+  /** `cwd` is the folder Beluga made for this chat alone (AgentPlace.ownFolder): your own run writes in it, anyone else's only reads it. */
+  readonly ownFolder?: OwnFolder;
   /** Your own MCP servers in ~/.codex/config.toml, switched off when the row says so. */
   readonly yourServers?: readonly string[];
   readonly home?: string;
@@ -244,7 +246,8 @@ export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', pl
   const home = place.home ?? os.homedir();
   const roots = [...new Set([cwd, ...place.folders, ...(place.written ?? [])].map((p) => path.resolve(p)))];
   const worktrees = place.writable.map((p) => path.resolve(p));
-  const writable = new Set([...worktrees, ...(place.written ?? []).map((p) => path.resolve(p))]);
+  const ownFolder = row.origin === 'own' ? place.ownFolder : undefined;
+  const writable = new Set([...worktrees, ...(ownFolder ? [path.resolve(cwd)] : []), ...(place.written ?? []).map((p) => path.resolve(p))]);
   const filesystem: Record<string, string> = {};
   // Your home out of reach first (a friend reaching only shared folders); git still reads its config.
   if (row.home === 'denied') {
@@ -262,7 +265,10 @@ export function codexConfinement(origin: RunOrigin, scope: 'folder' | 'full', pl
     for (const glob of [...SECRET_GLOBS, '.*_history']) filesystem[`${kept}/**/${glob}`] = 'deny';
   }
   for (const root of roots) filesystem[root] = writable.has(root) ? 'write' : 'read';
+  // A project cloned into the chat's folder, or a worktree's .git there: Beluga runs git in them, so a config the run wrote would run outside the sandbox.
+  for (const kept of ownFolder?.keep ?? []) filesystem[path.resolve(kept)] = 'read';
   for (const root of roots) for (const glob of SECRET_GLOBS) filesystem[`${root}/**/${glob}`] = 'deny';
+  // Not for a chat's own folder: it is no worktree, and a .git pointer left there could name any folder (all of ~/.beluga).
   if (row.origin === 'own') Object.assign(filesystem, gitDirRules(worktrees, place.worksInMain ? path.resolve(cwd) : undefined));
   // Linux cannot reopen read-only descendants of a denied home. Start restricted runs from
   // system-tool reads instead; only the declared folders and git config expose user files.

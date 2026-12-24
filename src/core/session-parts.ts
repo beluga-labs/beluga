@@ -11,6 +11,7 @@ import type { SessionOptions, Session } from './session.js';
 import { appContextsOf } from '../mcp-apps/contexts.js';
 import { threadsOf } from './threads/launch.js';
 import { selfControlFor } from './chat-links/self-control.js';
+import { factoryChatsThere } from '../factory/chats-there.js';
 import { memberPolicyOf } from '../factory/host.js';
 import { isFactoryHome } from '../factory/runs-here.js';
 import { needTriage } from './triage/launch.js';
@@ -229,6 +230,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         fixRun: (dir, failed, output) => session.fixRun(dir, failed, output),
         workOutScripts: (dir, want) => (session.worksOutScripts ? session.workOutScripts(dir, want) : undefined),
         hasClaude: () => session.hasAgent,
+        externalLevel: (requester) => session.host.externalLevel(requester),
       });
     }
     const questions = new QuestionBroker({
@@ -317,6 +319,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
       isFactory: () => isFactoryHome(belugaHome()),
       threads: (channel, yours) => threadsOf(session)?.forRun(channel, yours),
+      factoryChats: factoryChatsThere(session),
       ...selfControlParts(session, workspaces),
       settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
       appContext: (channel) => appContextsOf(session).take(channel),
@@ -331,7 +334,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       phone: (scratchDir) => companionOf(session)?.control.toolsFor(scratchDir),
       callNotes: () => callNotesToolsOf(session),
       phoneUse: () => companionOf(session)?.control.useLevel() ?? 'off',
-      setup: (channel) => workbench?.setupForRun(channel.slice(3)),
+      setup: (channel, askedOf) => workbench?.setupForRun(channel.slice(3), askedOf),
       terminalDriving: (channel) => agentTerms?.driving(channel) ?? false,
       // An answer's pictures from this Mac reach the friends who read it (they saw only names before).
       shareImages: answerImages({
