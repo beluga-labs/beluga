@@ -155,15 +155,19 @@ export class MainSync {
 
   /** The main folder for the step that changes its files, never while the network is asked: a merge or a run there would wait for that. The job reads the folder's state itself: it may have waited. */
   private hold<T>(projectId: string, job: () => Promise<T>): Promise<T> {
-    return this.deps.manager.mainUse.change(this.project(projectId).root, job);
+    return this.deps.manager.mainUse.change(this.project(projectId).root, () => (this.notInTurn(projectId), job()));
+  }
+
+  /** A task holds the main folder (turns, BLG-1068): it's on that task's branch, not yours. */
+  private notInTurn(projectId: string): void {
+    const holder = this.deps.manager.turnLine(this.project(projectId).root).holder;
+    if (holder) throw new Error(`${this.deps.manager.find(holder)?.name ?? 'A task'} has the main folder now (turns): give it back first`);
   }
 
   /** As `changing`, for a job that takes the folder itself (`hold`) once it has what it needs from the network. */
   private async alone<T>(projectId: string, job: () => Promise<T>): Promise<T> {
     if (this.exclusive.has(projectId)) throw new Error('Beluga is already updating this project’s main folder');
-    // A task holds the main folder (turns, BLG-1068): it's on that task's branch, not yours.
-    const holder = this.deps.manager.turnLine(this.project(projectId).root).holder;
-    if (holder) throw new Error(`${this.deps.manager.find(holder)?.name ?? 'A task'} has the main folder now (turns): give it back first`);
+    this.notInTurn(projectId);
     const why = this.deps.manager.mainUse.busy(this.project(projectId).root);
     if (why) throw new FolderInUseByRun(why);
     this.exclusive.add(projectId);
@@ -483,8 +487,7 @@ export class MainSync {
     const project = this.project(projectId);
     const { ws, outcome } = await this.alone(projectId, async () => {
       const failed = await sync.fetchDefault(project.root, project.base);
-      const moved = await this.hold(projectId, () => this.deps.manager.moveChangesToWorktree(projectId, name));
-      return failed ? { ...moved, outcome: failed } : moved;
+      return this.hold(projectId, () => this.deps.manager.moveChangesToWorktree(projectId, name, failed));
     });
     await this.deps.refresh();
     this.report(outcome, ` · your changes are in ${ws.name}`);

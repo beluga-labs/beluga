@@ -143,6 +143,40 @@ describe('the main folder while Beluga waits for the network', () => {
     await change;
     expect([(await job).kind, head(repo)]).toEqual(['elsewhere', was]);
   });
+
+  it.each([
+    ['Move to Worktree', () => ctl.mainSync.moveAndUpdate(pid())],
+    ['Stash and Update', () => ctl.mainSync.stashAndUpdate(pid())],
+  ] as const)('%s changes nothing once a task took its turn there meanwhile: your edit comes back with the folder', async (_what, start) => {
+    mgr.setCopy(pid(), 'turns');
+    await ctl.refresh();
+    const task = (await ctl.startWorktree(pid(), 'Do the task', async () => 'the-task', { quiet: true, name: 'the-task' }))!;
+    await waitFor(() => mgr.turnLine(repo).holder === task.id, 6000);
+    writeFileSync(path.join(repo, 'task.txt'), 'the task’s\n');
+    expect(await ctl.giveTurnBack(task.id)).toBe(true);
+    writeFileSync(path.join(repo, 'notes.txt'), fileWith({ 11: 'mine' }));
+    teammatePushes({ 0: 'a' }, 'mate 1');
+    const slow = gated('exec git-upload-pack "$@"');
+    git(repo, 'config', 'remote.origin.uploadpack', slow.file);
+    const job = start().then(() => 'done', (err: Error) => err.message);
+    await slow.began();
+    expect(await ctl.takeTurn(task.id)).toBe(true);
+    slow.open();
+    expect(await job).toContain('the-task has the main folder now');
+    expect(readFileSync(path.join(repo, 'task.txt'), 'utf8')).toBe('the task’s\n');
+    expect(await ctl.giveTurnBack(task.id)).toBe(true);
+    expect([readFileSync(path.join(repo, 'notes.txt'), 'utf8'), existsSync(path.join(repo, 'task.txt')), stashes(repo)]).toEqual([fileWith({ 11: 'mine' }), false, '']);
+  });
+
+  it('Move to Worktree with a fetch that fails: your changes move, and main stays where it was', async () => {
+    teammatePushes({ 0: 'a' }, 'mate 1');
+    git(repo, 'fetch', '-q', 'origin');
+    git(repo, 'config', 'remote.origin.uploadpack', '/usr/bin/false');
+    writeFileSync(path.join(repo, 'mine.txt'), 'mine\n');
+    const was = head(repo);
+    const { wsId, outcome } = await ctl.mainSync.moveAndUpdate(pid());
+    expect([outcome.kind, head(repo), existsSync(path.join(mgr.find(wsId)!.path, 'mine.txt'))]).toEqual(['fetch_failed', was, true]);
+  });
 });
 
 describe('Update main', () => {

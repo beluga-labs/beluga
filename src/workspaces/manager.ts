@@ -1329,10 +1329,11 @@ export class WorkspaceManager {
   /**
    * "Move my changes to a new worktree": a worktree from the main folder's current commit gets
    * its uncommitted changes (stash, apply there), so the main folder is clean; then the default
-   * branch fast-forwards to what was fetched last (main-sync.ts fetches first). If the changes can't
+   * branch fast-forwards to what was fetched last (main-sync.ts fetches first; `failed`: that
+   * fetch did, and the branch stays where it is). If the changes can't
    * land in the worktree, they go back and nothing moves.
    */
-  async moveChangesToWorktree(projectId: string, name = 'changes-from-main'): Promise<{ ws: Workspace; outcome: sync.UpdateOutcome }> {
+  async moveChangesToWorktree(projectId: string, name = 'changes-from-main', failed?: sync.UpdateOutcome): Promise<{ ws: Workspace; outcome: sync.UpdateOutcome }> {
     const project = this.repoProject(projectId);
     const operation = await sync.operationIn(project.root);
     if (operation) throw new WorkspaceError(`A ${operation} is in progress in the main folder. Finish or abort it first.`);
@@ -1345,7 +1346,7 @@ export class WorkspaceManager {
       if (this.find(ws.id)) await this.remove(ws.id).catch(() => undefined);
       throw err;
     }
-    const outcome = await sync.updateDefault(project.root, project.base, { fetch: false });
+    const outcome = failed ?? (await sync.updateDefault(project.root, project.base, { fetch: false }));
     await this.refresh();
     return { ws: this.find(ws.id) ?? ws, outcome };
   }
@@ -2941,8 +2942,11 @@ export class WorkspaceManager {
     const to = id ? this.records.find((r) => r.id === id && r.turn && r.projectRoot === root) : undefined;
     if (id && !to?.turn) throw new WorkspaceError('That task doesn’t take turns in this main folder');
     const owner = (task?: string): TurnOwner => (task ? { task } : { you: true });
-    await this.mainUse.change(root, () => hand(root, { from: owner(line.holder), to: owner(id), ...(to?.turn ? { branch: to.turn.branch, base: to.turn.base } : {}) }));
-    this.turns.give(root, id, opts.requeue === true && Boolean(line.holder) && this.records.some((r) => r.id === line.holder));
+    await this.mainUse.change(root, async () => {
+      await hand(root, { from: owner(line.holder), to: owner(id), ...(to?.turn ? { branch: to.turn.branch, base: to.turn.base } : {}) });
+      // Within the change: what waits for the folder asks who holds it as soon as this is over.
+      this.turns.give(root, id, opts.requeue === true && Boolean(line.holder) && this.records.some((r) => r.id === line.holder));
+    });
     await this.refresh();
   }
 
