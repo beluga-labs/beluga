@@ -1,4 +1,4 @@
-import { fromPhone } from '../core/client-context.js';
+import { byYourself, fromPhone } from '../core/client-context.js';
 import { busyChannels } from '../core/board/work.js';
 import { sentinelChatChannel } from '../core/sentinel/model.js';
 import { needSentinel } from '../core/sentinel/registry.js';
@@ -26,10 +26,16 @@ const HERE = {
   // On a factory, what its runs run with is kept by its id (BLG-1572).
   'sentinel.create': (s, draft, runsWith) => {
     const made = needSentinel(s).create(draft);
+    if (byYourself()) needSentinel(s).madeByHand(made.id);
     keepRunsWith(s, `sentinel:${made.id}`, runsWith);
     return made;
   },
-  'sentinel.update': (s, id, patch) => needSentinel(s).update(id, patch),
+  'sentinel.update': (s, id, patch) => {
+    const wasYours = byYourself() && needSentinel(s).byHand(id);
+    const next = needSentinel(s).update(id, patch);
+    if (wasYours) needSentinel(s).madeByHand(next.id);
+    return next;
+  },
   'sentinel.remove': (s, id) => needSentinel(s).remove(id),
   'sentinel.runDelete': (s, id, what) => needSentinel(s).runDelete(id, what),
   'sentinel.duplicate': (s, id) => needSentinel(s).duplicate(id),

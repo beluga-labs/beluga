@@ -146,7 +146,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         onProjectMoved: (from, to) => boardOf(session)?.projectMoved(from, to),
         intend: (intent) => session.intend(intent),
         askClaude: (prompt, channel, o) => (o?.terminal ? session.startInTerminal(prompt, channel, o.shown) : session.askOwnClaude(prompt, channel, false, o?.echo ?? true, o?.shown, undefined, o?.own)),
-        noticeClaude: (prompt, channel, line) => void session.noticeToOwnClaude(prompt, channel, line),
+        noticeClaude: (prompt, channel, line, own) => void session.noticeToOwnClaude(prompt, channel, line, own),
         showAsk: (prompt, channel) => session.showAsk(prompt, channel),
         beforeRun: (channel, requestId, prompt, step) => session.host.beforeRuns.start(channel, requestId, prompt, step),
         planHere: (channel) => void needPlans(session).here(channel),
@@ -338,6 +338,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       phoneUse: () => companionOf(session)?.control.useLevel() ?? 'off',
       setup: (channel, askedOf) => workbench?.setupForRun(channel.slice(3), askedOf),
       terminalDriving: (channel) => agentTerms?.driving(channel) ?? false,
+      terminalWorking: (channel) => agentTerms?.working(channel) ?? false,
       // An answer's pictures from this Mac reach the friends who read it (they saw only names before).
       shareImages: answerImages({
         selfId: () => session.selfId,

@@ -207,12 +207,18 @@ export class ThreadService {
     const at = Date.now();
     for (const n of this.nodes()) {
       if (!n.thread.owed.length || live.has(n.channel)) continue;
-      this.deps.setThread(n.id, { ...n.thread, owed: [], outcome: { state: 'interrupted', summary: 'Beluga stopped during this turn, so the turn did not finish. Beluga did not start it again. Use thread_message to continue it.', at, delivered: Boolean(n.thread.stopped) } });
+      this.deps.setThread(n.id, { ...n.thread, owed: [], outcome: { state: 'interrupted', summary: 'Beluga stopped during this turn, so the turn did not finish. Beluga did not start it again. Use thread_message to continue it.', at, delivered: Boolean(n.thread.stopped), ...this.ownSoFar(n) } });
     }
     this.releaseLimits();
     this.delivery.recover();
     // Threads on other places go on being followed after a restart (BLG-1683).
     this.away.start();
+  }
+
+  /** Beluga's own words on a turn it lost: your own word when each run there was, as the chat's record has it. */
+  private ownSoFar(n: ThreadNode): { own?: true } {
+    const runs = this.deps.find(n.id)?.ownRuns;
+    return runs === 'all' ? { own: true } : {};
   }
 
   stop(): void {
@@ -688,7 +694,8 @@ export class ThreadService {
     const now = Date.now();
     for (const n of owing) {
       if (live.has(n.channel)) continue;
-      const next = settleStale(n.thread, (id) => requestEnd(log, n.channel, id), now);
+      const settled = settleStale(n.thread, (id) => requestEnd(log, n.channel, id), now);
+      const next = settled.outcome?.state === 'interrupted' && settled.outcome !== n.thread.outcome ? { ...settled, outcome: { ...settled.outcome, ...this.ownSoFar(n) } } : settled;
       this.deps.setThread(n.id, next);
       if (isReportable(next)) this.delivery.resultSaved(next.parent);
     }

@@ -38,6 +38,8 @@ export interface SentinelDelivery {
   /** One of your own chats: a ref (`<owner>/<channel>`) or a channel of yours. */
   readonly channel: string;
   readonly text: string;
+  /** The message is one you scheduled yourself (sentinel/by-hand.ts): its run is your own word. */
+  readonly own?: boolean;
 }
 
 /** What became of a sentinel's prompt: `channel` is where it went. */
@@ -87,6 +89,8 @@ export interface ChatSendDeps {
   readonly queuedFromChats: (channel: string) => number;
   /** Undefined: the chat did not take it. `member`: on a factory, the member whose agent sent it (its run is on their account). */
   readonly deliver: (body: BodyOf<'agent_request'>, steer: boolean, member?: { readonly id: string; readonly name: string }) => Promise<Delivered | undefined>;
+  /** This message is your own word (agent-host.ts ownWord). */
+  readonly markOwn?: (requestId: string) => void;
   /** A message for a chat another person shared with you, to their computer. False: it did not go. */
   readonly deliverTo: (owner: string, body: BodyOf<'agent_request'>) => boolean;
   readonly agentIn: (channel: string) => AgentRef;
@@ -446,6 +450,7 @@ export class ChatSendService {
       plan: state.planMode[target] === true,
       origin: { ref: `${self}/${source}`, title: name, agent: SENTINEL_AGENT, chainId, hop: decision.hop, messageId: decision.messageId, sentinel: { id: delivery.sentinel.id, name, run: delivery.run } },
     };
+    if (delivery.own) this.deps.markOwn?.(decision.messageId);
     const message: SentMessage = { source, owner: self, target, title: chat.title ?? target, fromSentinel: true, delivered: { delivery: 'queued' } };
     this.keep(decision.messageId, message);
     const delivered = await this.deps.deliver(request, false);

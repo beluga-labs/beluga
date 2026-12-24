@@ -9,6 +9,7 @@ import type { Action, Store } from '../store.js';
 import { filterIssues, isOpen } from '../board/model.js';
 import { describeList } from '../board/prompt.js';
 import { planPlaces, planTitle } from '../plans/model.js';
+import { ByHand } from './by-hand.js';
 import { dueNow, nextRunAt } from './clock.js';
 import { delayWords, failedOnNetwork, MODEL_RETRY_DELAYS_MS, retryDelay, WAKE_SETTLE_MS } from './retry.js';
 import { NO_MODEL, failedOnModel } from './fallback.js';
@@ -240,6 +241,8 @@ export class Sentinels {
   private readonly waiters: Array<() => void> = [];
   private readonly offs: Array<() => void> = [];
   private lastTick: number | undefined;
+  /** The messages you scheduled yourself. */
+  private readonly hand: ByHand;
   /** When the tick last saw the Mac wake: due runs wait WAKE_SETTLE_MS from here for the network. */
   private wokeAt: number | undefined;
   /** Scheduled runs that failed on the network, by sentinel: the try it's on, and when the next starts. */
@@ -316,6 +319,7 @@ export class Sentinels {
     }, deps.saveDelayMs ?? 300);
     this.chats = new SentinelChats({ store: deps.store, dir: deps.dir, selfId: deps.selfId, now: this.now });
     this.syncOutputs(undefined, false);
+    this.hand = new ByHand(deps.dir);
     this.runner = new SentinelRunner({
       now: this.now,
       ...(deps.claude ? { claude: deps.claude } : {}),
@@ -337,6 +341,7 @@ export class Sentinels {
       ...(deps.github ? { github: deps.github } : {}),
       ...(deps.chat ? { chat: deps.chat } : {}),
       ...(deps.wake ? { wake: deps.wake } : {}),
+      byHand: (s) => this.hand.holds(s),
       ...(deps.mayWake ? { mayWake: (s: Sentinel, to: string) => deps.mayWake!(actorOf(s), to) } : {}),
       pause: (id, why) => {
         const was = this.items.find((i) => i.id === id);
@@ -658,6 +663,17 @@ export class Sentinels {
       const refusal = st.to ? (this.deps.wake.refusal(st.to) ?? this.deps.mayWake?.(actorOf(s), st.to)) : undefined;
       if (refusal) throw new Error(capitalFirst(refusal));
     }
+  }
+
+  /** You made or changed it yourself, on a screen (sentinel/by-hand.ts). */
+  madeByHand(id: string): void {
+    this.hand.made(this.need(id), this.items);
+  }
+
+  /** Whether it is a message you scheduled yourself, as you wrote it. */
+  byHand(id: string): boolean {
+    const s = this.items.find((i) => i.id === id);
+    return s !== undefined && this.hand.holds(s);
   }
 
   /** Change a sentinel; it saves at once (the page has no Save button). */

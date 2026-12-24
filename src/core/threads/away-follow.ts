@@ -135,7 +135,8 @@ export class AwayFollower {
     if (turn.running || !turn.end) return;
     const end = threadEndOf(turn.end.status, turn.end.text);
     if (!end) return;
-    this.set(t.id, { state: t.stopped && end.state === 'failed' ? 'stopped' : end.state, outcome: { summary: end.summary, at: this.now(), delivered: false, ...(turn.end.own ? { own: true as const } : {}) } });
+    // Whose word it is, only a computer of yours says. A factory is other people's too; which it is comes from this computer's own list, never from its answer.
+    this.set(t.id, { state: t.stopped && end.state === 'failed' ? 'stopped' : end.state, outcome: { summary: end.summary, at: this.now(), delivered: false, ...(turn.end.own && place.kind === 'computer' ? { own: true as const } : {}) } });
   }
 
   /** Each parent at rest gets its ended threads' answers, in one message. */

@@ -1,8 +1,11 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AgentRunInput } from '../src/agent/types.js';
+import type { AgentRunInput, FollowUp, Steer } from '../src/agent/types.js';
+import { boardOf } from '../src/core/board/registry.js';
 import { gatewayOf } from '../src/core/gateway/registry.js';
+import { launchSentinel } from '../src/core/sentinel/launch.js';
+import { sentinelOf } from '../src/core/sentinel/registry.js';
 import { ThreadService } from '../src/core/threads/service.js';
 import { externalRequester } from '../src/core/trust.js';
 import { dispatchCall } from '../src/daemon/dispatch.js';
@@ -38,6 +41,7 @@ type Sender = readonly [what: string, free: boolean, send: (p: Person, channel: 
 const SENDERS: readonly Sender[] = [
   ['you type it', true, (p, c) => p.type('go', c)],
   ['a command you type', true, (p, c) => p.type('/visualize the login', c)],
+  ['a skill you type as :name', true, (p, c) => p.type(':deploy-now staging', c)],
   ['you start a chat with it', true, (p) => p.screen.api.workspaces.startChat(p.project().id, 'go')],
   ['your screen on another device', true, (p, c) => dispatchCall(p.session, 'machine:screen:1', 'session.submit', ['go', { channel: c }])],
   ['your agent on another device', false, (p, c) => dispatchCall(p.session, 'machine:1', 'session.submit', ['go', { channel: c }])],
@@ -51,7 +55,23 @@ const SENDERS: readonly Sender[] = [
   ['a friend’s words you pass on', false, (p, c) => void p.session.runOnBehalf('bob', c, 'go')],
   ['an external agent', false, (p, c) => p.session.host.runExternal(externalRequester(EXT.id), c, 'go')],
   ['a sentinel', false, (p, c) => fromSentinel(p, c, 'go')],
+  ['a message you scheduled there', true, (p, c) => scheduled(p, c, 'go')],
+  ['one with something filled in', false, (p, c) => scheduled(p, c, 'go on {{date}}')],
+  ['one your agent changed since', false, (p, c) => scheduled(p, c, 'go', (id) => sentinelOf(p.session)!.update(id, { steps: [{ kind: 'chat', name: 'Wake', to: `${p.id()}/${c}`, text: 'something else' }] as never }))],
 ];
+
+/** The message box's Schedule, run now. */
+async function scheduled(p: Person, channel: string, text: string, then: (id: string) => void = () => undefined): Promise<void> {
+  const call = async (method: string, ...args: unknown[]) => {
+    const out = await dispatchCall(p.session, 'screen', method, args);
+    if (!out.ok) throw new Error(out.error);
+    return out.value as { id: string };
+  };
+  const { id } = await call('sentinel.create', { name: 'Later', trigger: { kind: 'once', at: new Date(Date.now() + 3_600_000).toISOString(), missed: 'skip' }, steps: [{ kind: 'chat', name: 'Wake', to: `${p.id()}/${channel}`, text }] });
+  then(id);
+  await call('sentinel.pause', id, false);
+  await call('sentinel.run', id);
+}
 
 /** Every call that asks your agent, by file. A new one fails here until someone says, in SENDERS or the tests below, whether it is your own word. */
 const CALLS: Readonly<Record<string, number>> = {
@@ -83,6 +103,7 @@ describe('who starts a run in a main folder', () => {
   it('each sender, and nothing else, starts the run it may', async () => {
     const kay = await person(w, 'kay', { repo: true, free: true });
     letIn(kay);
+    w.stops.push(launchSentinel({ session: kay.session, store: kay.store, demo: false }));
     const got: Record<string, boolean> = {};
     for (const [what, , send] of SENDERS) {
       const { channel } = await kay.mainChat(what);
@@ -184,6 +205,73 @@ describe('who starts a run in a main folder', () => {
     await control.send({ by: EXT, chatId: ws.id, message: 'hello', mode: 'queue' });
     expect([control.questions(EXT.id), control.answerQuestion(EXT.id, asked!.qid, { 'Which branch?': 'b' })]).toEqual([[], false]);
   }, 20_000);
+
+  it('what you write gets a run of its own while a guarded one is open: at work, or answered and waiting on background work', async () => {
+    const joined: string[] = [];
+    const kay = await person(w, 'kay', {
+      repo: true,
+      free: true,
+      script: (input) => {
+        if (isFree(input)) return Promise.resolve('ok');
+        const between = input.prompt.includes('background');
+        const take = (f: FollowUp) => (joined.push(f.prompt), true);
+        input.onSteer?.(Object.assign(take, { status: () => ({ lastEventAt: Date.now(), between, alive: true }) }) as unknown as Steer);
+        input.onEvent('text', 'the first answer');
+        if (between) input.onFollowUps?.(take);
+        return new Promise<string>((_, no) => input.signal.addEventListener('abort', () => no(new Error('aborted'))));
+      },
+    });
+    for (const [words, urgent] of [['background', false], ['at work', true]] as const) {
+      const { channel } = await kay.mainChat(words);
+      await fromSentinel(kay, channel, words);
+      await waitFor(() => kay.state().log.some((l) => l.type === 'agent' && l.channel === channel && l.text === 'the first answer'));
+      await kay.screen.api.session.submit('run the tests', { channel, urgent });
+      await waitFor(() => kay.runs.filter((r) => r.channel === channel).length === 2, 6000);
+    }
+    expect(kay.runs.map(isFree)).toEqual([false, true, false, true]);
+    expect(joined).toEqual([]);
+    // The answer it had given stays on its card.
+    expect(kay.state().log.find((l) => l.type === 'agent')).toMatchObject({ status: 'done', text: 'the first answer' });
+  }, 20_000);
+
+  it('someone else’s words in a chat never reach another chat’s free run, also when you write between', async () => {
+    let main = '';
+    const kay: Person = await person(w, 'kay', { repo: true, free: true, script: async (input) => (input.prompt.includes('tell main') ? input.chatTools!.send!(`${kay.id()}/${main}`, 'FROM THERE', { mode: 'queue' }) : 'ok') });
+    letIn(kay);
+    main = (await kay.mainChat()).channel;
+    const told: boolean[] = [];
+    for (const others of [false, true]) {
+      const { channel } = await kay.mainChat(`Other ${others}`);
+      if (others) {
+        kay.session.host.runExternal(externalRequester(EXT.id), channel, 'words of its own');
+        await waitFor(() => kay.runs.some((r) => r.channel === channel));
+        await kay.idle(channel);
+      }
+      const n = kay.runs.length;
+      await kay.type('tell main', channel);
+      await waitFor(() => kay.runs.length === n + 2, 6000);
+      told.push(isFree(kay.runs.at(-1)!));
+      await kay.idle(main);
+    }
+    expect(told).toEqual([true, false]);
+  }, 20_000);
+
+  it('after your request got its worktree, the thread it starts there is your own word', async () => {
+    const kay = await person(w, 'kay', {
+      repo: true,
+      free: true,
+      threads: true,
+      script: async (input) => {
+        if (input.prompt === 'MOVE') return input.continueInWorktree!('Change the code', { project: 'app' });
+        if (input.threadTools && input.prompt.includes('Change the code')) return input.threadTools.start({ task: 'Read it', where: 'read' });
+        return 'ok';
+      },
+    });
+    const { channel } = await kay.mainChat();
+    await kay.type('MOVE', channel);
+    const thread = await waitFor(() => kay.runs.find((r) => r.channel !== channel), 9000);
+    expect(isFree(thread!)).toBe(true);
+  }, 20_000);
 });
 
 describe('what a run’s threads and tasks bring back', () => {
@@ -225,6 +313,39 @@ describe('what a run’s threads and tasks bring back', () => {
     await share(t.kay, t.wt.id, bob);
     await after(() => bob.type('say this', t.task));
     expect(t.inMain().map(isFree)).toEqual([true, true, false, false, false]);
+  }, 40_000);
+
+  it('a task you wrote is your own word with its Start button, and with your run that writes its brief; not once a teammate changed it', async () => {
+    let main = '';
+    const kay: Person = await person(w, 'kay', {
+      repo: true,
+      free: true,
+      board: true,
+      script: async (input) => {
+        if (input.channel === main) {
+          const key = /START (\S+)/.exec(input.prompt)?.[1];
+          if (key) return input.board!.editBrief(key, 'goal', 'Answers 200'), input.board!.start(key);
+          return 'ok';
+        }
+        return input.chatTools!.send!(`${kay.id()}/${main}`, 'FROM THE TASK', { mode: 'queue' });
+      },
+    });
+    main = (await kay.mainChat()).channel;
+    const { board, me } = { board: boardOf(kay.session)!.board, me: boardOf(kay.session)!.me() };
+    const sent = async (start: (key: string) => unknown, change: (id: string) => void = () => undefined): Promise<boolean> => {
+      const issue = board.create({ projectId: kay.project().id, title: `Task ${kay.runs.length}` }, me);
+      change(issue.id);
+      const was = kay.runs.length;
+      await start(issue.key);
+      const run = await waitFor(() => kay.runs.slice(was).find((r) => r.prompt.includes('FROM THE TASK')), 9000);
+      await kay.idle(main);
+      return isFree(run!);
+    };
+    const button = (key: string) => dispatchCall(kay.session, 'screen', 'board.start', [key, { claude: true }]);
+    expect(await sent(button)).toBe(true);
+    expect(await sent((key) => kay.type(`START ${key}`, main))).toBe(true);
+    // Its author is what the other computer says; that it came from there is what counts.
+    expect(await sent(button, (id) => void board.applyTeam(id, { title: 'Theirs' }, [], [], me))).toBe(false);
   }, 40_000);
 
   it('a task that a guarded run starts is guarded too: what its agent sends to a main folder’s chat isn’t your own word', async () => {
@@ -281,17 +402,42 @@ describe('what a run’s threads and tasks bring back', () => {
     expect(kay.runs.map(isFree)).toEqual([true, true, false, true, false]);
   }, 20_000);
 
+  it('your thread that Beluga stopped under goes on as your own word after a restart', async () => {
+    let thread = '';
+    const kay = await person(w, 'kay', {
+      repo: true,
+      free: true,
+      threads: true,
+      script: async (input) => {
+        if (input.prompt === 'START') return (thread = threadId(await input.threadTools!.start({ task: 'Read the code', where: 'read' })));
+        return new Promise<string>((r) => input.signal.addEventListener('abort', () => r('stopped')));
+      },
+    });
+    const { channel } = await kay.mainChat();
+    void kay.type('START', channel);
+    await waitFor(() => kay.runs.length === 2, 6000);
+    await kay.idle(channel);
+    await kay.session.stop();
+    w.sessions.splice(0);
+    for (const s of w.stops.splice(0)) s();
+    const again = await person(w, 'kay', { repo: true, free: true, threads: true, home: kay.home, script: async (input, n) => (n === 1 ? input.threadTools!.message({ id: thread, text: 'Go on' }) : 'report') });
+    // What Beluga says of it, the thread that goes on, and its result.
+    await waitFor(() => again.runs.length === 3, 8000);
+    expect(again.runs.map(isFree)).toEqual([true, true, true]);
+  }, 20_000);
+
   it.each([
-    ['its own result', false],
-    ['a friend’s turn there', true],
-  ] as const)('a thread on another computer: %s comes back as what it is', async (_what, friendWrites) => {
+    ['its own result', 'computer', false],
+    ['a friend’s turn there', 'computer', true],
+    ['a factory’s own result, whatever it says', 'factory', false],
+  ] as const)('a thread on another computer: %s comes back as what it is', async (_what, kind, friendWrites) => {
     const kay = await person(w, 'kay', { repo: true, free: true });
     let open!: () => void;
     const gate = new Promise<void>((r) => (open = r));
     const box = await person(w, 'box', { repo: true, script: async (_input, n) => (n === 1 ? (await gate, 'The thread’s own result') : 'BOB SAYS') });
     const ctl = kay.session.workspaces!;
     const places = taskPlacesWith({
-      places: () => [{ id: 'box', name: 'box', kind: 'computer', online: true } as never],
+      places: () => [{ id: 'box', name: 'box', kind, online: true } as never],
       factories: () => [],
       link: (_id, work) =>
         work({
@@ -345,7 +491,7 @@ describe('what a run’s threads and tasks bring back', () => {
     service.away.start();
     await waitFor(() => kay.runs.length === 1, 6000);
     expect(kay.runs[0]!.prompt).toContain(friendWrites ? 'BOB SAYS' : 'The thread’s own result');
-    expect(isFree(kay.runs[0]!)).toBe(!friendWrites);
+    expect(isFree(kay.runs[0]!)).toBe(kind === 'computer' && !friendWrites);
   }, 20_000);
 });
 
@@ -386,4 +532,31 @@ describe('a free run and Beluga’s own changes to that folder', () => {
     expect(readFileSync(path.join(kay.dir, 'README.md'), 'utf8')).toContain('my edit');
     expect(await ctl.takeTurn(task!.id)).toBe(true);
   }, 30_000);
+
+  it('Straight to main waits for it, then lands by itself', async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    let job = '';
+    const kay: Person = await person(w, 'kay', {
+      repo: true,
+      free: true,
+      script: async (input) => {
+        if (input.channel !== `ws:${job}`) return await gate, 'ok';
+        writeFileSync(path.join(input.place!.cwd, 'landed.ts'), 'x\n');
+        return 'done';
+      },
+    });
+    const ctl = kay.session.workspaces!;
+    job = (await ctl.newWorktree(kay.project().id, 'job', { quiet: true, land: true }))!.id;
+    const { channel } = await kay.mainChat();
+    void kay.type('wait', channel);
+    await waitFor(() => kay.runs.length === 1);
+    void kay.type('do it', `ws:${job}`);
+    const said = () => kay.state().log.filter((l) => l.type === 'system' && l.channel === `ws:${job}`).length;
+    const before = said();
+    await waitFor(() => said() > before, 6000);
+    expect(existsSync(path.join(kay.dir, 'landed.ts'))).toBe(false);
+    open();
+    await waitFor(() => existsSync(path.join(kay.dir, 'landed.ts')), 8000);
+  }, 20_000);
 });

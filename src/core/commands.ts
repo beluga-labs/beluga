@@ -341,16 +341,17 @@ export function runCommand(session: Session, name: string, args: readonly string
     default: {
       // Claude Code's own commands (/context, /rewind…) do nothing as a message: say what Beluga has instead.
       // …unless a skill or command of your own has that name: then it's yours.
+      const typed = session.typed(raw ?? '');
       const instead = builtInInstead(name);
       if (instead) {
         void session.ownSkill(name, channel).then((own) => {
-          if (own && raw) session.askOwnClaude(raw.trim().replace(/^:/, '/'), channel);
+          if (own && raw) session.askOwnClaude(raw.trim().replace(/^:/, '/'), channel, false, true, undefined, undefined, typed);
           else session.toast(instead, 'info');
         });
         return;
       }
       if (raw && channel !== 'room' && session.workspaces?.inChannel(channel)) {
-        session.askOwnClaude(raw.trim().replace(/^:/, '/'), channel);
+        session.askOwnClaude(raw.trim().replace(/^:/, '/'), channel, false, true, undefined, undefined, typed);
         return;
       }
       session.toast(`Unknown command /${name}. Type /help (or // to send a message starting with /)`, 'warn');

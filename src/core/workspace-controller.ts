@@ -108,7 +108,7 @@ export interface ControllerDeps {
    * Beluga itself asks your agent in `channel` (Session.noticeToOwnClaude): `line` shows as a small line of
    * Beluga's, never as your message, and the prompt says Beluga sent it. Unset: askClaude with no echo.
    */
-  readonly noticeClaude?: (prompt: string, channel: string, line: string) => void;
+  readonly noticeClaude?: (prompt: string, channel: string, line: string, own?: boolean) => void;
   /** Generate a title from recent chat content with a separate side call. */
   readonly titleChat?: (content: string, channel?: string) => Promise<string | undefined>;
   /** Plan with Tasks in a conversation: an empty draft plan, written from what's said there next (throws where plans can't be made). */
@@ -193,6 +193,8 @@ export interface ContinueOptions {
   readonly base?: string;
   readonly name?: string;
   readonly after?: Promise<void>;
+  /** Whether the run that asked for it was your own word (agent-host.ts ownWord), asked once `after` resolved: then the run that goes on is too. */
+  readonly own?: () => boolean;
   /** Who goes on there (BLG-506); unset: the conversation's own agent. */
   readonly agent?: AgentRef;
   /** A chat: the project its worktree is in (its id or name; unset: the chat's own). */
@@ -536,6 +538,7 @@ export class WorkspaceController {
         }),
       target: (ws) => deps.manager.mergeTarget(ws),
       hasPr: (id) => deps.store.getState().prs[id]?.state === 'OPEN',
+      mainFree: (ws) => deps.manager.mainUse.whenFree(ws.projectRoot),
       toast: deps.toast,
       askClaude: (prompt, channel) => deps.askClaude(prompt, channel),
       ensureLoaded: (id) => this.ensureLoaded(id),
@@ -857,8 +860,8 @@ export class WorkspaceController {
   }
 
   /** A run (or its agent's terminal, while `still`) works freely in a main folder: Beluga changes nothing there until it leaves (workspaces/folder-use.ts). */
-  worksFreely(dir: string, channel: string, still?: () => boolean): Promise<() => void> {
-    return this.deps.manager.mainUse.enter(dir, channel, this.inChannel(channel)?.name ?? 'a chat', still);
+  worksFreely(dir: string, channel: string, still?: () => boolean, working?: () => boolean): Promise<() => void> {
+    return this.deps.manager.mainUse.enter(dir, channel, this.inChannel(channel)?.name ?? 'a chat', still, working);
   }
 
   /** Keep what a conversation's runs were (WorkspaceRecord.ownRuns). */
@@ -2096,7 +2099,7 @@ export class WorkspaceController {
     // The task is often word-for-word what you asked last, already in the conversation: start
     // Claude with it without showing it a second time.
     const repeat = Boolean(task) && asked?.type === 'chat' && sameText(asked.text, task!);
-    if (chat) return this.attachTo(source, project, name, proper, { task, repeat, about, base: opts.base, after: opts.after, agent: opts.agent, quiet: opts.quiet });
+    if (chat) return this.attachTo(source, project, name, proper, { task, repeat, about, base: opts.base, after: opts.after, own: opts.own, agent: opts.agent, quiet: opts.quiet });
     this.deps.store.dispatch({ type: 'system', channel: from, text: "Moving to a new worktree…" });
     this.saver.flush(); // the copy gets everything said so far
     const fromName = this.nameIn(id);
@@ -2138,7 +2141,7 @@ export class WorkspaceController {
     project: { id: string; name: string; base: string },
     name: string,
     proper: Promise<string | undefined> | undefined,
-    opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; agent?: AgentRef | undefined; quiet?: boolean | undefined },
+    opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; own?: (() => boolean) | undefined; agent?: AgentRef | undefined; quiet?: boolean | undefined },
   ): Promise<Workspace | undefined> {
     const channel = `${WS_PREFIX}${source.id}`;
     this.deps.store.dispatch({ type: 'system', channel, text: `Making a worktree in ${project.name}…` });
@@ -2180,7 +2183,7 @@ export class WorkspaceController {
       const text = goesOn ? first : this.handedOff(fromName, channel, prompt);
       const line = `Beluga asked the agent to go on in ${project.name}: ${opts.task ? clipLine(opts.task) : 'the task so far'}`;
       if (!this.inChannel(channel)) return;
-      if (this.deps.noticeClaude) this.deps.noticeClaude(text, channel, line);
+      if (this.deps.noticeClaude) this.deps.noticeClaude(text, channel, line, opts.own?.() ?? false);
       else this.deps.askClaude(text, channel, { echo: false });
     })();
     return wt;

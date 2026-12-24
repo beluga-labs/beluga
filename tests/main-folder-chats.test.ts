@@ -63,7 +63,7 @@ function setup({ freely = true, place = {}, deps = {} }: Opts = {}) {
     return runs[0]!;
   };
   const ask = async (from = ME, more: Partial<BodyOf<'agent_request'>> = {}): Promise<AgentRunInput> => {
-    host.markOwn('r1');
+    if (!more.origin?.sentinel) host.markOwn('r1');
     void host.onAgentRequest(from, { kind: 'agent_request', requestId: 'r1', prompt: 'hello', viaAgent: false, channel: CHAT, urgent: false, plan: false, ...more });
     return first();
   };
@@ -175,6 +175,9 @@ describe('chats in a main folder', () => {
     mkdirSync(path.join(t.other, '.beluga'));
     symlinkSync('..', path.join(t.other, '.beluga', 'scratch'), 'junction');
     expect(judge({ ...run, place: { ...run.place!, cwd: t.other } }, 'Write', { file_path: path.join(t.other, '.beluga', 'scratch', 'a.txt') })).toBe('deny');
+    expect(judge(run, 'Write', { file_path: `~/${path.relative(os.homedir(), path.join(t.other, 'a.txt'))}` })).toBe('deny');
+    // Only there: for any other run "~" stays what it was, a name in its folder (a plan's chat then writes no home file by it).
+    expect(judge({ ...run, place: { ...run.place!, keeps: undefined, movesFor: [t.cwd] } as never }, 'Write', { file_path: '~/.ssh/id_rsa' })).toBe('deny');
     // With the default: refused as before.
     expect(refused(await setup({ freely: false, place: { askOnly: { project: 'app', stays: true, keeps: kept } } }).ask())).toBe(true);
   });

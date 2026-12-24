@@ -1,3 +1,4 @@
+import { byYourself } from '../core/client-context.js';
 import { isSecretPath } from '../core/shares.js';
 import { needBoard } from '../core/board/registry.js';
 import { syncOf } from '../core/board/sync/sync.js';
@@ -76,7 +77,7 @@ export const BOARD_HANDLERS = {
   },
   'board.remove': (s, ref) => needBoard(s).board.remove(ref),
   'board.setAgent': (s, ref, agent) => needBoard(s).setAgent(ref, agent ?? null),
-  'board.start': (s, ref, opts) => needBoard(s).start(ref, opts ?? {}),
+  'board.start': (s, ref, opts) => needBoard(s).start(ref, { ...opts, own: byYourself() }),
   'board.moveTo': (s, ref, place, runsWith) => needBoard(s).moveTo(ref, place, runsWith ? { runsWith } : {}),
   'board.archive': (s, ref) => {
     const work = needBoard(s);

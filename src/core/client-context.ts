@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { AskedBy } from '../shared/asked-by.js';
+import { actingVia } from './acting-agent.js';
 
 /**
  * Which client's request the core is working on right now (kept across awaits), so what it
@@ -20,6 +21,12 @@ export const fromPhone = (): boolean => currentClient()?.startsWith('phone:') ??
  * milestone), not a screen of yours there: such a link offers nothing a screen can do (daemon/clients.ts).
  */
 export const fromMachineAgent = (): boolean => fromMachine() && !currentClient()!.startsWith(MACHINE_SCREEN);
+
+/** Whether a click on a screen of yours asked for this, here or on another device: not an external agent, your Beluga on another computer, or something that just happens. */
+export const byYourself = (): boolean => currentClient() !== undefined && currentClient() !== BELUGA_ITSELF && !fromMachineAgent() && !actingVia();
+
+/** This Beluga calling its own API (machines/continue-on-agent.ts localCaller). */
+export const BELUGA_ITSELF = 'agent-continue-on';
 
 /** How the id of your app's screen on another computer begins. */
 export const MACHINE_SCREEN = 'machine:screen:';
