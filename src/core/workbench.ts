@@ -2002,13 +2002,16 @@ export class Workbench {
 
   /**
    * May this computer run a project's setup in its main folder now (it's being made ready, BLG-787)?
-   * Asks you as a worktree's does. → undefined: yes; else why not, in words.
+   * Asks you about an agent's command as a worktree's does. → undefined: yes; else why not, in words.
    */
   async setupHeldFor(projectId: string, command: string): Promise<string | undefined> {
     const project = this.manager.list.find((p) => p.id === projectId);
     if (!project) return 'The project is gone';
     const setup = this.manager.scripts(projectId).setup;
-    const held = await this.askSetup(this.setupAsk(project, command, setup?.command === command ? setup.source : 'claude'));
+    const ask = this.setupAsk(project, command, setup?.command === command ? setup.source : 'claude');
+    // The project's own file: having the project made ready here runs it, unless you said no or it's a friend's copy.
+    if (ask.source !== 'claude' && !this.copiedFrom(projectId) && this.setupGate(ask) !== 'no') return undefined;
+    const held = await this.askSetup(ask);
     return held && (held.why === 'no' ? 'You said no to this command' : 'It needs your yes, and nobody answered');
   }
 

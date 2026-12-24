@@ -188,6 +188,15 @@ describe('a setup command starts by itself only with a yes to that exact command
     expect(o.starts).toEqual([]);
   });
 
+  it('made ready here, a command from the repository runs until you say no to it', async () => {
+    const o = await owner({ 'beluga.json': '{"scripts":{"setup":"./team.sh"}}' });
+    expect(await o.bench.setupHeldFor(o.id, './team.sh')).toBeUndefined();
+    await o.next();
+    o.answer('no');
+    await waitFor(() => o.workspaces.isScriptRefused(o.id, './team.sh'));
+    expect(await o.bench.setupHeldFor(o.id, './team.sh')).toContain('said no');
+  });
+
   it('a setup never names a secret', async () => {
     const o = await owner();
     expect((await o.found('cat .env > /tmp/x')).said).toContain('Not saved');
