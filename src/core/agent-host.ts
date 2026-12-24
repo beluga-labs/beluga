@@ -1038,8 +1038,7 @@ export class AgentHost {
       else if (!opts.quiet) this.toast([...this.lanes.values()].some((l) => l.current || l.waiting.length) ? "Your agent isn't working here" : 'Your agent is not running anything');
       return { stopped: Boolean(threads), returned: [] };
     }
-    for (const [id, at] of [...this.toolApprovals]) if (at === channel) this.answerApproval('no', id);
-    this.deps.questions.cancelChannel(channel);
+    this.closeCards(channel);
     lane.waiting = lane.waiting.filter((w) => w.from !== this.selfId);
     for (const { from, body, compact } of mine) {
       if (compact) continue;
@@ -1056,6 +1055,12 @@ export class AgentHost {
     const back = n ? ` · ${n} queued message${n === 1 ? '' : 's'} back in the box` : '';
     if (!opts.quiet) this.toast(`Stopped your agent here${threads ? ` and ${threads}` : ''}${back}`, 'success');
     return { stopped: true, returned: [...early, ...yours.map((w) => w.body.prompt)] };
+  }
+
+  /** The questions and yes/no cards of a run that is stopped go with it: an answer would reach nobody. */
+  private closeCards(channel: string): void {
+    for (const [id, at] of [...this.toolApprovals]) if (at === channel) this.answerApproval('no', id);
+    this.deps.questions.cancelChannel(channel);
   }
 
   /**
@@ -1180,7 +1185,10 @@ export class AgentHost {
     if (run && lane.current === run && !run.signal.aborted) {
       lane.interruptedBy = item.body.requestId;
       lane.interruptNote = note;
-      if (this.guardedFor(lane, item.from, item.body)) lane.endedRun = { work: this.backgroundWork(lane), answered: Boolean(lane.followUps && !lane.openTurns?.size && lane.steer?.status?.().between !== false) };
+      if (this.guardedFor(lane, item.from, item.body)) {
+        lane.endedRun = { work: this.backgroundWork(lane), answered: Boolean(lane.followUps && !lane.openTurns?.size && lane.steer?.status?.().between !== false) };
+        this.closeCards(lane.channel);
+      }
       run.abort();
     }
     if (note) this.toast(note, 'warn');
@@ -2242,6 +2250,8 @@ export class AgentHost {
       const freed = place && !planHome && lane.own && !body.plan && this.mainFoldersFree() ? freeInMainFolder(place) : place;
       lane.runFree = Boolean(freed?.mainFolder);
       lane.runGuarded = Boolean(place && !planHome && !readsOnly && !lane.runFree && freeInMainFolder(place).mainFolder);
+      // What waits says what Send now does to this run: it may have joined the queue beside another one.
+      if (this.mainFoldersFree()) for (const w of lane.waiting) if (!w.compact && w.from === this.selfId) this.emitAgent(w.body.requestId, w.from, 'queued', w.body.prompt, w.body.channel);
       // A merge, an update or a task's turn there now ends first, and none starts until this run is over.
       if (freed?.mainFolder && !freed.mainFolder.reads) leaveMain = await this.deps.workspaces?.worksFreely?.(freed.cwd, body.channel);
       // A workspace gets its scratch folder (not a main folder where nothing may change).
@@ -2498,7 +2508,8 @@ export class AgentHost {
         this.store.dispatch({ type: 'system', channel: body.channel, level: 'warn', text: said });
         this.shellsStoppedNote.set(body.channel, said);
       }
-      if (ended?.answered) return this.emitAgent(body.requestId, from, 'done', lastSaid || '(done)', body.channel);
+      // Also for who waits for this answer: a thread's parent, an external agent.
+      if (ended?.answered) return this.emitAgent(body.requestId, from, 'done', [lastSaid, endedRunText(ended.work)].filter(Boolean).join('\n\n'), body.channel);
       const stopped = lane.stopping ? (from === this.selfId ? 'Stopped by you' : 'Stopped by owner') : undefined;
       const said = stopped ?? (lane.interruptedBy ? (lane.interruptNote ?? 'Interrupted by a newer message') : controller.signal.aborted ? 'Stopped by owner' : errorText(err));
       // Stopped while a tool call ran: the agent hears why next time, and the card says it stopped in the middle.

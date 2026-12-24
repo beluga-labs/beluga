@@ -9,6 +9,7 @@ import { type PushMainOutcome, pushDefault, pushWords } from '../workspaces/push
 import { type CmRunner, dropReviewWorkspace, plasticCheckin, plasticReviewStatus, plasticStatus, plasticUpdate, requestPlasticReview, runCm } from '../workspaces/plastic.js';
 import { headOf } from '../workspaces/plastic-tasks.js';
 import * as sync from '../workspaces/sync.js';
+import { FolderInUseByRun } from '../workspaces/folder-use.js';
 import type { Project, Workspace } from '../workspaces/types.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
 import { belugaHome } from './home.js';
@@ -147,15 +148,27 @@ export class MainSync {
     return this.deps.manager.repoProject(projectId);
   }
 
-  /** Run one change to a project's main folder at a time (a double click, or two windows, wait their turn: no). */
+  /** Change the files of a project's main folder, one such job at a time (a double click, or two windows, wait their turn: no). */
+  private changing<T>(projectId: string, job: () => Promise<T>): Promise<T> {
+    return this.alone(projectId, () => this.hold(projectId, job));
+  }
+
+  /** The main folder for the step that changes its files, never while the network is asked: a merge or a run there would wait for that. The job reads the folder's state itself: it may have waited. */
+  private hold<T>(projectId: string, job: () => Promise<T>): Promise<T> {
+    return this.deps.manager.mainUse.change(this.project(projectId).root, job);
+  }
+
+  /** As `changing`, for a job that takes the folder itself (`hold`) once it has what it needs from the network. */
   private async alone<T>(projectId: string, job: () => Promise<T>): Promise<T> {
     if (this.exclusive.has(projectId)) throw new Error('Beluga is already updating this project’s main folder');
     // A task holds the main folder (turns, BLG-1068): it's on that task's branch, not yours.
     const holder = this.deps.manager.turnLine(this.project(projectId).root).holder;
     if (holder) throw new Error(`${this.deps.manager.find(holder)?.name ?? 'A task'} has the main folder now (turns): give it back first`);
+    const why = this.deps.manager.mainUse.busy(this.project(projectId).root);
+    if (why) throw new FolderInUseByRun(why);
     this.exclusive.add(projectId);
     try {
-      return await this.deps.manager.mainUse.change(this.project(projectId).root, job);
+      return await job();
     } finally {
       this.exclusive.delete(projectId);
     }
@@ -245,7 +258,7 @@ export class MainSync {
     const ws = this.deps.manager.find(landed[0]!);
     const came = landed.flatMap((id) => this.deps.manager.find(id)?.carried?.files ?? []);
     // A cm that fails is a Needs You too (B22-105): swallowed, the main folder stayed behind and nothing said so.
-    const out = await this.alone(project.id, () => this.deps.manager.followMain(project.root, ws?.base ?? project.base, came)).catch((err: unknown) => ({
+    const out = await this.changing(project.id, () => this.deps.manager.followMain(project.root, ws?.base ?? project.base, came)).catch((err: unknown) => ({
       kind: 'failed' as const,
       message: `The main folder couldn’t take ${ws?.name ?? 'a task'}’s merged work: ${err instanceof Error ? err.message : String(err)}`,
     }));
@@ -363,7 +376,7 @@ export class MainSync {
     const line = project.sync;
     if (!line?.upstream || !line.local || line.behind <= 0 || line.ahead > 0 || line.operation) return;
     if (this.exclusive.has(projectId) || this.deps.manager.turnLine(project.root).holder || this.deps.manager.mainUse.busy(project.root)) return;
-    const outcome = await this.alone(projectId, () => sync.updateDefault(project.root, project.base, { fetch: false }));
+    const outcome = await this.changing(projectId, () => sync.updateDefault(project.root, project.base, { fetch: false }));
     await this.deps.refresh();
     if (outcome.kind === 'updated') this.deps.toast(`${outcome.branch} updated on its own${outcome.commits ? ` (${plural(outcome.commits, 'new commit')})` : ''}`, 'success');
   }
@@ -376,11 +389,15 @@ export class MainSync {
     return this.alone(projectId, () => this.doUpdate(projectId, '', opts.quiet));
   }
 
+  private async updateGitMain(project: Project): Promise<sync.UpdateOutcome> {
+    return (await sync.fetchDefault(project.root, project.base)) ?? this.hold(project.id, () => sync.updateDefault(project.root, project.base, { fetch: false, carry: true }));
+  }
+
   private async doUpdate(projectId: string, extra = '', quiet = false): Promise<sync.UpdateOutcome> {
     const project = this.project(projectId);
     this.deps.manager.setFetchState(projectId, { fetching: true });
     this.deps.publish();
-    const outcome = await (project.plastic?.native ? this.updatePlasticMain(project) : onPlastic(project) ? plasticUpdate(project.root, project.base, project.plastic?.branch, this.cm) : sync.updateDefault(project.root, project.base, { carry: true })).catch((err: unknown): sync.UpdateOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
+    const outcome = await (project.plastic?.native || onPlastic(project) ? this.hold(projectId, () => (project.plastic?.native ? this.updatePlasticMain(project) : plasticUpdate(project.root, project.base, project.plastic?.branch, this.cm))) : this.updateGitMain(project)).catch((err: unknown): sync.UpdateOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
     this.tried.set(projectId, this.now);
     this.deps.manager.setFetchState(projectId, outcome.kind === 'fetch_failed' ? { fetchError: { reason: outcome.reason, message: outcome.message, at: this.now } } : {});
     // Plastic: where main stands now (at head after an update, unless someone checked in meanwhile).
@@ -433,7 +450,7 @@ export class MainSync {
       this.deps.manager.setFetchState(projectId, { fetching: true });
       this.deps.publish();
       // A Plastic-mode project has nothing that's only here: what's checked in is on the server.
-      const outcome = await (project.plastic?.native ? Promise.resolve<PushMainOutcome>({ kind: 'nothing', branch: project.base, upstream: `Plastic ${project.base}` }) : onPlastic(project) ? plasticCheckin(project.root, project.base, project.plastic?.branch, this.cm) : pushDefault(project.root, project.base)).catch((err: unknown): PushMainOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
+      const outcome = await (project.plastic?.native ? Promise.resolve<PushMainOutcome>({ kind: 'nothing', branch: project.base, upstream: `Plastic ${project.base}` }) : onPlastic(project) ? this.hold(projectId, () => plasticCheckin(project.root, project.base, project.plastic?.branch, this.cm)) : pushDefault(project.root, project.base, (job) => this.hold(projectId, job))).catch((err: unknown): PushMainOutcome => ({ kind: 'failed', message: err instanceof Error ? err.message : String(err) }));
       this.tried.set(projectId, this.now);
       this.deps.manager.setFetchState(projectId, {});
       if (onPlastic(project)) await this.askPlastic(project, { quiet: true });
@@ -447,7 +464,10 @@ export class MainSync {
   /** "Stash, update, and put them back". */
   async stashAndUpdate(projectId: string): Promise<sync.StashUpdateOutcome> {
     const project = this.project(projectId);
-    const outcome = await this.alone(projectId, () => sync.stashAndUpdate(project.root, project.base));
+    const outcome = await this.alone(projectId, async (): Promise<sync.StashUpdateOutcome> => {
+      const failed = await sync.fetchDefault(project.root, project.base);
+      return failed ? { ...failed, restored: true } : this.hold(projectId, () => sync.stashAndUpdate(project.root, project.base, { fetch: false }));
+    });
     await this.deps.refresh();
     if (outcome.restored) this.report(outcome, outcome.kind === 'updated' || outcome.kind === 'up_to_date' ? ' · your changes are back' : '');
     return outcome;
@@ -455,12 +475,17 @@ export class MainSync {
 
   /** Check in only the named main-folder paths of a Plastic project (manager.checkinMain), never while an update runs there. */
   checkinMain(projectId: string, paths: readonly string[], comment: string): ReturnType<WorkspaceManager['checkinMain']> {
-    return this.alone(projectId, () => this.deps.manager.checkinMain(projectId, paths, comment));
+    return this.changing(projectId, () => this.deps.manager.checkinMain(projectId, paths, comment));
   }
 
   /** "Move my changes to a new worktree", then update main. The new worktree opens. */
   async moveAndUpdate(projectId: string, name?: string): Promise<{ wsId: string; outcome: sync.UpdateOutcome }> {
-    const { ws, outcome } = await this.alone(projectId, () => this.deps.manager.moveChangesToWorktree(projectId, name));
+    const project = this.project(projectId);
+    const { ws, outcome } = await this.alone(projectId, async () => {
+      const failed = await sync.fetchDefault(project.root, project.base);
+      const moved = await this.hold(projectId, () => this.deps.manager.moveChangesToWorktree(projectId, name));
+      return failed ? { ...moved, outcome: failed } : moved;
+    });
     await this.deps.refresh();
     this.report(outcome, ` · your changes are in ${ws.name}`);
     if (outcome.kind !== 'updated' && outcome.kind !== 'up_to_date') this.deps.toast(`Your changes are in the worktree ${ws.name}`, 'success');
@@ -475,20 +500,20 @@ export class MainSync {
   async switchToDefault(projectId: string, mode: 'clean' | 'stash' | 'move'): Promise<{ kind: 'switched' | 'dirty' | 'failed' | 'conflicts'; files?: readonly string[]; message?: string; wsId?: string }> {
     const project = this.project(projectId);
     if (mode === 'move') {
-      const { ws, branch } = await this.alone(projectId, () => this.deps.manager.moveBranchToWorktree(projectId));
+      const { ws, branch } = await this.changing(projectId, () => this.deps.manager.moveBranchToWorktree(projectId));
       await this.deps.refresh();
       this.deps.toast(`The main folder is on ${branch}; ${ws.branch ?? ws.name} and its changes are in the worktree ${ws.name}`, 'success');
       return { kind: 'switched', wsId: ws.id };
     }
     if (mode === 'stash') {
-      const out = await this.alone(projectId, () => sync.stashAndSwitch(project.root, project.base));
+      const out = await this.changing(projectId, () => sync.stashAndSwitch(project.root, project.base));
       await this.deps.refresh();
       if (out.kind !== 'switched' && !out.restored) return { kind: 'conflicts', files: out.conflicts ?? [], message: `Couldn’t switch to ${project.sync?.branch ?? 'the default branch'}, and putting your changes back conflicted. They’re safe in the stash “${out.stash?.message}”.` };
       if (out.kind === 'switched' && !out.restored) return { kind: 'conflicts', files: out.conflicts ?? [], message: `Switched to ${out.branch}, but your changes conflicted with it. They’re kept in the stash “${out.stash?.message}”.` };
       if (out.kind === 'switched') this.deps.toast(`The main folder is on ${out.branch}, with your changes`, 'success');
       return out;
     }
-    const out = await this.alone(projectId, () => sync.switchToDefault(project.root, project.base));
+    const out = await this.changing(projectId, () => sync.switchToDefault(project.root, project.base));
     await this.deps.refresh();
     if (out.kind === 'switched') this.deps.toast(`The main folder is on ${out.branch}`, 'success');
     return out;

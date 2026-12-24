@@ -145,7 +145,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         // A kept scratch project moved: its notes on the board go with it.
         onProjectMoved: (from, to) => boardOf(session)?.projectMoved(from, to),
         intend: (intent) => session.intend(intent),
-        askClaude: (prompt, channel, o) => (o?.terminal ? session.startInTerminal(prompt, channel, o.shown) : session.askOwnClaude(prompt, channel, false, o?.echo ?? true, o?.shown, undefined, o?.own)),
+        askClaude: (prompt, channel, o) => (o?.terminal ? session.startInTerminal(prompt, channel, o.shown) : session.askOwnClaude(prompt, channel, false, o?.echo ?? true, o?.shown)),
         noticeClaude: (prompt, channel, line, own) => void session.noticeToOwnClaude(prompt, channel, line, own),
         showAsk: (prompt, channel) => session.showAsk(prompt, channel),
         beforeRun: (channel, requestId, prompt, step) => session.host.beforeRuns.start(channel, requestId, prompt, step),

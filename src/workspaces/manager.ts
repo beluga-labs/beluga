@@ -1329,7 +1329,8 @@ export class WorkspaceManager {
   /**
    * "Move my changes to a new worktree": a worktree from the main folder's current commit gets
    * its uncommitted changes (stash, apply there), so the main folder is clean; then the default
-   * branch fast-forwards. If the changes can't land in the worktree, they go back and nothing moves.
+   * branch fast-forwards to what was fetched last (main-sync.ts fetches first). If the changes can't
+   * land in the worktree, they go back and nothing moves.
    */
   async moveChangesToWorktree(projectId: string, name = 'changes-from-main'): Promise<{ ws: Workspace; outcome: sync.UpdateOutcome }> {
     const project = this.repoProject(projectId);
@@ -1344,7 +1345,7 @@ export class WorkspaceManager {
       if (this.find(ws.id)) await this.remove(ws.id).catch(() => undefined);
       throw err;
     }
-    const outcome = await sync.updateDefault(project.root, project.base);
+    const outcome = await sync.updateDefault(project.root, project.base, { fetch: false });
     await this.refresh();
     return { ws: this.find(ws.id) ?? ws, outcome };
   }

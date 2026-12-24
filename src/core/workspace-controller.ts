@@ -103,7 +103,7 @@ export interface ControllerDeps {
    * as your message instead of the prompt (a handoff's prompt carries the conversation, BLG-506).
    */
   /** `shown`: the message is in the conversation already under this request id (see showAsk). */
-  readonly askClaude: (prompt: string, channel: string, opts?: { readonly echo?: boolean | string; readonly shown?: string; readonly terminal?: boolean; /** It is your own word (agent-host.ts ownWord), said by who knows. */ readonly own?: boolean }) => void;
+  readonly askClaude: (prompt: string, channel: string, opts?: { readonly echo?: boolean | string; readonly shown?: string; readonly terminal?: boolean }) => void;
   /**
    * Beluga itself asks your agent in `channel` (Session.noticeToOwnClaude): `line` shows as a small line of
    * Beluga's, never as your message, and the prompt says Beluga sent it. Unset: askClaude with no echo.

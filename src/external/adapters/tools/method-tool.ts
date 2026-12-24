@@ -189,13 +189,13 @@ export function withoutSecrets(value: unknown): unknown {
   return Object.fromEntries(Object.entries(held).filter(([key]) => !(secret && key === 'diff')).map(([key, v]) => [key, withoutSecrets(v)]));
 }
 
-/** A card's words with the arguments in: one line, short, scrubbed. A cut says so, and the card's detail has the whole. */
 /** What the card's title says; a settings change names each guard it touches, before the rest (its detail can be cut). */
 function wantsOf(row: MethodRow, words: string, args: Record<string, unknown>, calls: MethodCalls): string {
   const guards = row.method === 'session.setPrefs' ? guardWords(args.patch) : '';
   return guards ? `change what guards you: ${guards}. All of it: ${fill(words, args, calls)}` : fill(words, args, calls);
 }
 
+/** A card's words with the arguments in: one line, short, scrubbed. A cut says so, and the card's detail has the whole. */
 function fill(words: string, args: Record<string, unknown>, calls: MethodCalls): string {
   return words.replace(/\{(\w+)\}/g, (_all, param: string) => {
     const value = args[param];

@@ -235,14 +235,52 @@ describe('who starts a run in a main folder', () => {
       await waitFor(() => runs().length === 2, 6000);
       await kay.idle(channel);
       const line = kay.state().log.find((l) => l.type === 'system' && l.channel === channel && l.text.includes('Look for bugs'));
-      got.push([runs().map(isFree), cards()[0]!.status, cards()[0]!.text, Boolean(line), runs()[1]!.prompt.includes('Look for bugs')]);
+      // Who waits for that run (a thread's parent, the CLI) reads that it was ended, and what stopped.
+      const text = cards()[0]!.text;
+      got.push([runs().map(isFree), cards()[0]!.status, text.split('\n')[0], text.includes('Look for bugs'), Boolean(line), runs()[1]!.prompt.includes('Look for bugs')]);
     }
     expect(got).toEqual([
-      [[false, true], 'done', 'the report', false, false],
-      [[false, true], 'done', 'the report', false, false],
-      [[false, true], 'done', 'the first answer', true, true],
+      [[false, true], 'done', 'the report', false, false, false],
+      [[false, true], 'done', 'the report', false, false, false],
+      [[false, true], 'done', 'the first answer', true, true, true],
     ]);
     expect(joined).toEqual([]);
+  }, 20_000);
+
+  it('a waiting message says Send now while, and only while, that ends the open run; the cards of a run it ends go', async () => {
+    const ends: Array<() => void> = [];
+    const kay = await person(w, 'kay', {
+      repo: true,
+      free: true,
+      script: (input) => {
+        if (input.prompt.includes('guarded')) void input.askUser!({ kind: 'question', questions: [{ question: 'Which?', header: 'Pick', options: [{ label: 'a', description: '' }, { label: 'b', description: '' }], multiSelect: false }] }).catch(() => undefined);
+        return new Promise<string>((yes, no) => {
+          ends.push(() => yes('ok'));
+          input.signal.addEventListener('abort', () => no(new Error('aborted')));
+        });
+      },
+    });
+    const { channel } = await kay.mainChat();
+    const label = (words: string) => kay.state().log.flatMap((l) => (l.type === 'agent' && l.status === 'queued' && l.prompt === words ? [l] : []))[0];
+    const running = (n: number) => waitFor(() => kay.runs.length === n, 6000);
+    void kay.type('mine', channel);
+    await running(1);
+    await fromSentinel(kay, channel, 'guarded');
+    await kay.type('first', channel);
+    await kay.type('second', channel);
+    await waitFor(() => label('second'), 6000);
+    expect([label('first')!.endsRun, label('second')!.endsRun]).toEqual([undefined, undefined]);
+    ends[0]!();
+    await running(2);
+    await waitFor(() => label('first')!.endsRun && label('second')!.endsRun);
+    await waitFor(() => kay.state().questions.length === 1);
+    kay.session.host.promote(label('first')!.requestId);
+    await running(3);
+    expect([kay.state().questions.length, label('second')!.endsRun]).toEqual([0, undefined]);
+    ends[2]!();
+    await running(4);
+    ends[3]!();
+    await kay.idle(channel);
   }, 20_000);
 
   it('someone else’s words in a chat never reach another chat’s free run, also when you write between', async () => {
