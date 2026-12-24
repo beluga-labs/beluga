@@ -85,8 +85,8 @@ export interface WorkbenchDeps {
   readonly setPrefs: (prefs: Partial<Prefs>) => void;
   /** Ask you before something runs by itself the first time (e.g. a repo's own setup command). */
   /** `channel`: the conversation it's about (a worktree's), so its notification opens there and not Your Mac. */
-  /** `onUnanswered`: nobody answered (it expired, or too many cards wait), so its 'no' is nobody's. */
-  readonly confirm?: (title: string, detail: string, channel?: string, onUnanswered?: () => void) => Promise<'yes' | 'no' | 'always'>;
+  /** `why`: what a yes does, shown above the detail. `onUnanswered`: nobody answered (it expired, or too many cards wait), so its 'no' is nobody's. */
+  readonly confirm?: (title: string, detail: string, channel?: string, more?: { readonly why: string; readonly onUnanswered: () => void }) => Promise<'yes' | 'no' | 'always'>;
   /** Open a URL or a file with the system's default app. */
   readonly open?: (target: string) => void;
   /** Models your Claude Code offers (asked at start, and again once Claude Code moved to a newer one). */
@@ -1980,7 +1980,10 @@ export class Workbench {
       const does = keeps ? `Allow ${always}.` : `Allow runs it this time only. Always allow ${always}.`;
       let unanswered = false;
       asking = this.deps
-        .confirm(ask.title, `${command}\n\n${ask.from}${who ? ` Files from ${who} are behind it, so read it first.` : ''} ${does} If you say no, it never runs by itself.`, ws ? `ws:${ws.id}` : undefined, () => (unanswered = true))
+        .confirm(ask.title, command, ws ? `ws:${ws.id}` : undefined, {
+          why: `${ask.from}${who ? ` Files from ${who} are behind it, so read it first.` : ''} ${does} If you say no, it never runs by itself.`,
+          onUnanswered: () => void (unanswered = true),
+        })
         .then((answer) => {
           if (unanswered) return 'unanswered' as const;
           if (answer === 'no') {

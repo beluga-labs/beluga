@@ -188,7 +188,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         savedChats: (loaded) => assistantOf(session)?.savedChats(loaded) ?? [],
         loadSavedChat: (id) => assistantOf(session)?.loadSaved(id),
         setPrefs: (prefs) => session.setPrefs(prefs),
-        confirm: (title, detail, channel, onUnanswered) => session.host.ask('request', title, detail, undefined, channel, onUnanswered ? { onExpired: onUnanswered, onFull: onUnanswered } : {}),
+        confirm: (title, detail, channel, more) => session.host.ask('request', title, detail, undefined, channel, more ? { why: more.why, onExpired: more.onUnanswered, onFull: more.onUnanswered } : {}),
         open: opts.open,
         listModels: async () => (await session.backend?.listModels?.()) as readonly ModelChoice[] | undefined,
         ...(opts.updateAgent ? { updateAgent: opts.updateAgent } : {}),

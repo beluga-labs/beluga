@@ -186,7 +186,7 @@ describe('setup and run scripts', () => {
     const ws = await kay.session.workspaces!.newWorktree(id, 'learn');
     // A new command: it asks, and yours stays until you say yes.
     await waitFor(() => kay.state().approvals.length === 1, 8000);
-    expect(kay.state().approvals[0]?.detail).toMatch(/^touch \.ready\n/);
+    expect(kay.state().approvals[0]?.detail).toBe('touch .ready');
     expect(kay.state().setup[ws!.id]?.status).toBe('failed');
     expect(kay.workspaces.scripts(id).setup).toEqual({ command: 'echo nope && exit 2', source: 'yours' });
     kay.session.answerApproval('yes');

@@ -59,8 +59,8 @@ async function owner(files: Record<string, string> = {}, opts: { agent?: Partial
   session.start();
   await session.workspaces!.refresh();
   closing.push(() => session.stop());
-  const cards: string[] = [];
-  store.onAction((a) => void (a.type === 'approval_add' && cards.push(a.approval.detail)));
+  const cards: Array<{ command: string; why: string }> = [];
+  store.onAction((a) => void (a.type === 'approval_add' && cards.push({ command: a.approval.detail, why: a.approval.why ?? '' })));
   const id = workspaces.list.find((p) => p.root)!.id;
   const bench = session.workbench!;
   // The terminal a setup would run in.
@@ -134,9 +134,9 @@ describe('a setup command starts by itself only with a yes to that exact command
     const one = await o.next();
     if (!asks) return expect(one).toMatchObject({ card: undefined, started: [command] });
     expect(one.started).toEqual([]);
-    expect(one.card!.split('\n')[0]).toBe(command);
+    expect(one.card!.command).toBe(command);
     expect(one.status).toContain('waits for the owner');
-    if (who) expect(one.card!.toLowerCase()).toContain(who.toLowerCase());
+    if (who) expect(one.card!.why.toLowerCase()).toContain(who.toLowerCase());
     // Your yes starts it; the next worktree asks again only when a yes counts once.
     o.answer('yes');
     await waitFor(() => o.starts.length === 1);
@@ -184,7 +184,7 @@ describe('a setup command starts by itself only with a yes to that exact command
     const { ws } = await o.next();
     await waitFor(() => o.store.getState().approvals.length === 0);
     expect(await o.statusOf(ws.id)).toContain('nobody answered');
-    expect((await o.next()).card).toContain('./x.sh');
+    expect((await o.next()).card?.command).toBe('./x.sh');
     expect(o.starts).toEqual([]);
   });
 
