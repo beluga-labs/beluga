@@ -124,6 +124,7 @@ const WAYS: ReadonlyArray<{ way: string; files?: Record<string, string>; agent?:
     asks: true,
     who: 'bob',
   },
+  { way: 'an external agent set it with set_project_setup, in a worktree of yours', first: (o) => asActingAgent(GROK, () => o.found('./x.sh')), command: './x.sh', asks: true, who: GROK.name },
   { way: 'you set it yourself', first: (o) => o.bench.setScript(o.id, 'setup', './mine.sh'), command: './mine.sh', asks: false },
   { way: "the repository's beluga.json", files: { 'beluga.json': '{"scripts":{"setup":"./team.sh"}}' }, command: './team.sh', asks: true },
   { way: "Beluga's guess", files: LOCK, command: 'npm install', asks: false },
@@ -226,9 +227,9 @@ describe('a setup command starts by itself only with a yes to that exact command
     expect(o.workspaces.scripts(o.id).setup).toBeUndefined();
   });
 
-  it('the card shows each character that a person can’t see, on every screen, and /yes never allows it', async () => {
+  it('the card shows each character that a person can’t see, or can take for another, on every screen, and /yes never allows it', async () => {
     const o = await owner();
-    const unseen = ['\u200b', '\u034f', '\u17b4', '\u180b', '\ufff9', '\u00a0', '\u3000', '\u{e0061}', '\u{1d173}'];
+    const unseen = ['\u200b', '\u034f', '\u17b4', '\u180b', '\ufff9', '\u00a0', '\u3000', '\u{e0061}', '\u{1d173}', '\ufffc', '\ue000', '\u1c8a', '\u0455'];
     const command = `sh scripts/set${unseen.join('')}up.sh a\tb\n./x.sh`;
     await o.found(command);
     await o.next();

@@ -55,7 +55,7 @@ import type { ReactionEvent } from '../shared/reactions.js';
 import type { WrittenBy } from '../shared/written-by.js';
 import { INBOX_NEW_CHATS_DEFAULT, type InboxNewChats } from '../shared/inbox-order.js';
 import { WRITING_STYLE_DEFAULT } from '../shared/writing-style.js';
-import { exactText } from '../shared/exact-text.js';
+import { exactCommand, exactText } from '../shared/exact-text.js';
 import { type ChatReactAction, reactOnLog } from './chat-reactions.js';
 
 export type { CompactMark, ContextInfo } from './context-log.js';
@@ -1524,7 +1524,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'approval_add':
       return {
         ...state,
-        approvals: [...state.approvals, { ...action.approval, title: clean(action.approval.title), detail: (action.approval.whole || action.approval.factory ? exactText : clean)(action.approval.detail) }],
+        approvals: [...state.approvals, { ...action.approval, title: clean(action.approval.title), detail: (action.approval.whole ? exactCommand : action.approval.factory ? exactText : clean)(action.approval.detail) }],
       };
     case 'approval_remove':
       return { ...state, approvals: state.approvals.filter((a) => a.id !== action.id) };

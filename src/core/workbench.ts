@@ -2540,8 +2540,8 @@ export class Workbench {
         if (this.manager.isScriptRefused(project.id, value)) return 'Not saved: the owner said no to this command. Do not set it again.';
         const had = this.manager.yourScripts(project.id);
         if (value === this.manager.scripts(project.id).setup?.command) return `The setup is already \`${value}\`.`;
-        // One that builds on a command from someone else's files is still theirs.
-        const who = this.whose(ws) ?? (had.setup && value.includes(had.setup) ? had.setupAsks : undefined);
+        // One that an external agent sets, or that builds on a command from someone else's files, is still theirs.
+        const who = this.whose(ws, actingVia()) ?? (had.setup && value.includes(had.setup) ? had.setupAsks : undefined);
         this.remember(project.id, { setup: value, skipSetup: undefined, setupTrouble: undefined, setupAsks: who }, ['setup']);
         this.deps.toast(`Setup for ${project.name} is now \`${value}\`: ${why}`, 'success');
         return `Saved: new worktrees of ${project.name} run \`${value}\`, once the owner says yes to this command.`;
