@@ -22,6 +22,7 @@ import type { Action, LogItem, Store } from '../store.js';
 import { clean, peerName } from '../store.js';
 import { trustOf } from '../trust.js';
 import { type FriendShareInput, type FriendSharing, historyFor, saidBy } from '../workspace-sharing.js';
+import { insideFolder } from '../../agent/policy.js';
 import { COPY_TTL_MS, cloneFrom, cloneFromBundle, cloneUrl, copiesHome, copyTarget, packProject } from './copy.js';
 import { ShareCourier, type ShareMesh } from './courier.js';
 import { type CarryNote, type CarryPicks, CarryPicksStore, type CarryPreview, carryPreview } from './carry.js';
@@ -284,6 +285,10 @@ export class FriendShares implements FriendSharing {
     this.knocks.start();
     this.publishGrants();
     this.publishReceived(true);
+    // Copies made before Beluga kept whose they are.
+    for (const { owner, copy } of Object.values(this.received)) {
+      if (copy?.state === 'ready' && copy.path && insideFolder(this.opts.copies ?? copiesHome(), copy.path)) session.workspaces?.manager.noteCopiedFrom(copy.path, owner);
+    }
     this.publishFolders();
     this.resync();
     this.syncFolders();
@@ -1030,6 +1035,7 @@ export class FriendShares implements FriendSharing {
     const ctl = this.opts.session.workspaces;
     const projectId = ctl?.manager.addProject(dest);
     await ctl?.refresh();
+    ctl?.manager.noteCopiedFrom(ctl.manager.list.find((p) => p.id === projectId)?.root ?? dest, owner);
     // A code-only copy of a Plastic project: its tasks leave the art out too.
     if (projectId && codeOnly) ctl?.manager.setCopy(projectId, 'lean');
     this.setCopy(owner, id, { state: 'ready', path: dest, ...(projectId ? { projectId } : {}) });
@@ -1057,7 +1063,7 @@ export class FriendShares implements FriendSharing {
       if (!ws) {
         // Their changeset is their code: your .env files only come in if you fully trust them (as a handoff's).
         const full = trustOf(this.state, owner) === 'full';
-        ws = await ctl.manager.plasticTaskFrom(project.id, shared.name, { branch: from }, full ? {} : { othersFiles: true }, full);
+        ws = await ctl.manager.plasticTaskFrom(project.id, shared.name, { branch: from }, full ? {} : { othersFiles: rec.ownerName }, full);
         await ctl.refresh();
       }
       ctl.open(ws.id);
@@ -1078,7 +1084,7 @@ export class FriendShares implements FriendSharing {
       }
       // Their branch is their code: your .env files and the setup only come in if you fully trust them (as a handoff's).
       const full = trustOf(this.state, owner) === 'full';
-      ws = await ctl.manager.createWorktreeOn(project.id, shared.name, branch, full ? {} : { othersFiles: true }, { copyEnv: full });
+      ws = await ctl.manager.createWorktreeOn(project.id, shared.name, branch, full ? {} : { othersFiles: rec.ownerName }, { copyEnv: full });
       await ctl.refresh();
       if (full) this.opts.session.workbench?.onWorktreeCreated(ws);
     }
@@ -1264,7 +1270,7 @@ export class FriendShares implements FriendSharing {
       const session = got.meta.sessionId ? { forkFromSession: got.meta.sessionId } : {};
       // Their code: your .env files and the setup only come in if you fully trust them (as a handoff's).
       const full = trustOf(this.state, from) === 'full';
-      const extra = { ...session, ...(full ? {} : { othersFiles: true as const }) };
+      const extra = { ...session, ...(full ? {} : { othersFiles: rec.ownerName }) };
       let ws: Workspace;
       const at = got.meta.plastic;
       if (at) {

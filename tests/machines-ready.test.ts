@@ -121,6 +121,7 @@ describe('a run on a pretend computer', () => {
         return { id: 'p-new' };
       },
       workOutSetup: async () => 'npm ci',
+      setupHeld: async () => undefined,
       gh: async () => 'signed_in',
       system: async () => ({ platform: 'linux', pkg: 'apt', sudo: false, nvm: false }),
       ...over,
@@ -200,6 +201,15 @@ describe('a run on a pretend computer', () => {
     expect(done.steps.find((s) => s.id === 'setup')).toMatchObject({ state: 'failed', error: 'Failed: make: command not found' });
     expect(troubles).toEqual(['`make setup` failed on build-box (make: command not found)']);
     expect(readyLine(done)).toBe('build-box is ready, without its setup');
+  });
+
+  it('is ready without its setup when that may not run there, and nothing of it runs', async () => {
+    const c = computer({ tools: { node: 'v20.1.0' }, workOutSetup: async () => 'make setup', setupHeld: async () => 'You said no to this command' });
+    const r = new Readying(c.deps);
+    const id = r.start('git@github.com:Kayra/bob-api.git').id;
+    await waitFor(() => r.status(id)!.state === 'done' && !r.status(id)!.setupRunning);
+    expect(r.status(id)!.steps.find((s) => s.id === 'setup')).toMatchObject({ state: 'skipped', detail: 'You said no to this command' });
+    expect(c.ran.some((cmd) => cmd.includes('make setup'))).toBe(false);
   });
 
   it('is ready while its setup still runs: the work starts, its setup is held for the worktree, and progress shows the step (BLG-1457)', async () => {

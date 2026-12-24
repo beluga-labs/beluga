@@ -39,8 +39,6 @@ const ALWAYS_OK = new Set([
   'Skill',
   // work_in_project is only offered in chats, and decides who must confirm itself.
   ...['send_chat', 'list_peers', 'list_peer_files', 'read_peer_file', 'write_report', 'work_in_project'].map((n) => `mcp__beluga__${n}`),
-  // set_project_setup: only your own worktree runs have it. An external agent's below Full trust asks you each time (agent-host's authorizeTool).
-  'mcp__beluga__set_project_setup',
   // user_computer: only a member's own run on a factory has it, and that member's computer decides each request (machines/factory-asks.ts).
   'mcp__beluga__user_computer',
   // set_checkin_message: only a Plastic task's own runs have it; it only keeps a message on the task (B22-111).
@@ -774,6 +772,8 @@ function decideToolPlain(toolName: string, input: Record<string, unknown>, ctx: 
   if (toolName === 'mcp__beluga__continue_on') return ctx.yourRun ? 'allow' : 'deny';
   // run_there (BLG-1538): a copy of your worktree runs one command on your factory, as you; your own run only, never a secret.
   if (toolName === 'mcp__beluga__run_there') return !ctx.yourRun || (typeof input.command === 'string' && mentionsSecret(input.command)) ? 'deny' : 'allow';
+  // set_project_setup: what each new worktree runs, judged as those; only your own worktree runs have it. An external agent's below Full trust asks you each time (agent-host's authorizeTool).
+  if (toolName === 'mcp__beluga__set_project_setup') return typeof input.command === 'string' && mentionsSecret(input.command) ? 'deny' : 'allow';
   // run_on_place (BLG-1668): the same, on any place of your user's; its artifacts never a secret.
   if (toolName === 'mcp__beluga__run_on_place') return !ctx.yourRun || (typeof input.command === 'string' && mentionsSecret(input.command)) || (Array.isArray(input.artifacts) && input.artifacts.some((a) => typeof a !== 'string' || mentionsSecret(a))) ? 'deny' : 'allow';
   // Switching this chat's model or Runs With by saying so (BLG-1571): your own run, and the tools check the turn's owner again.
@@ -1022,7 +1022,7 @@ const onlyBelugaPrivate = (forms: readonly string[]): boolean => forms.some(isOn
 
 /** The command or script a tool call runs, here, on a friend's computer or for a view. */
 function commandOf(toolName: string, input: Record<string, unknown>, cwd: string): string | undefined {
-  if (SHELL_TOOLS.has(toolName) || toolName === 'mcp__beluga__run_on' || toolName === 'mcp__beluga__run_on_peer') return typeof input.command === 'string' ? input.command : undefined;
+  if (SHELL_TOOLS.has(toolName) || toolName === 'mcp__beluga__run_on' || toolName === 'mcp__beluga__run_on_peer' || toolName === 'mcp__beluga__set_project_setup') return typeof input.command === 'string' ? input.command : undefined;
   if (toolName !== 'mcp__beluga_view__show' || !input.view || typeof input.view !== 'object') return undefined;
   const { source } = input.view as Record<string, unknown>;
   const parsed = SourceSchema.safeParse(source);

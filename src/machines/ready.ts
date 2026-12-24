@@ -71,8 +71,10 @@ export interface ReadyDeps {
   readonly addProject: (dir: string) => Promise<{ readonly id: string } | { readonly error: string }>;
   /** Its setup worked out for this system and kept here → the command (none: it needs none). */
   readonly workOutSetup: (projectId: string, system: string) => Promise<string | undefined>;
-  /** Setup failed here: what it should be on this system, kept here (`none`: it needs none; undefined: no answer). */
-  readonly fixSetup?: (projectId: string, failed: string, output: string, system: string) => Promise<{ readonly command: string } | { readonly none: true } | undefined>;
+  /** Asks for a yes to run that setup here, when it needs one → undefined: it may run; else why not, in words. */
+  readonly setupHeld: (projectId: string, command: string) => Promise<string | undefined>;
+  /** Setup failed here: what it should be on this system, kept here (`none`: it needs none; `held`: why it may not run; undefined: no answer). */
+  readonly fixSetup?: (projectId: string, failed: string, output: string, system: string) => Promise<{ readonly command: string } | { readonly none: true } | { readonly held: string } | undefined>;
   /** Setup can't be made to work here: new worktrees skip it, and their agent is told these words. */
   readonly setupTrouble?: (projectId: string, words: string) => void;
   readonly gh: () => Promise<'signed_in' | 'signed_out' | 'missing'>;
@@ -330,6 +332,10 @@ export class Readying {
       this.set({ ...this.step(id, 'setup', { state: 'skipped', label: 'No setup needed' }), state: 'done' });
       return;
     }
+    // The work starts meanwhile: a card may wait for its answer, or have nobody to answer it.
+    this.set({ ...this.step(id, 'setup', { state: 'active', label: `Setup: ${command}`, detail: 'Waits for your yes' }), state: 'done', setupRunning: true });
+    const held = await this.deps.setupHeld(run.projectId!, command);
+    if (held) return this.setupNotRun(id, command, held);
     let ended!: () => void;
     const done = new Promise<void>((resolve) => (ended = resolve));
     let current = command;
@@ -346,6 +352,7 @@ export class Readying {
         this.set({ ...this.step(id, 'setup', { state: 'skipped', label: 'No setup needed', detail: undefined }), state: 'done', setupRunning: false });
         return;
       }
+      if (fix && 'held' in fix) return this.setupNotRun(id, command, `It failed. For another command: ${fix.held}`);
       if (fix) {
         current = fix.command;
         const second = await this.runSetup(id, fix.command);
@@ -395,6 +402,11 @@ export class Readying {
     const out = withoutMarks(ran.out);
     const last = (lastLine(progress) ?? out.trim().split('\n').filter(Boolean).pop())?.slice(0, 200);
     return { ok: ran.code === 0, out, ...(last ? { last } : {}) };
+  }
+
+  /** Its setup may not run here: the project is ready without it, and says why. */
+  private setupNotRun(id: string, command: string, why: string): void {
+    this.set({ ...this.step(id, 'setup', { state: 'skipped', label: `Setup did not run: ${command}`, detail: why }), state: 'done', setupRunning: false });
   }
 
   private setupDone(id: string, command: string): void {
@@ -530,6 +542,7 @@ export function realReadyDeps(s: Session, name: () => string): ReadyDeps {
     },
     setCopy: (projectId, mode) => s.workspaces?.manager.setCopy(projectId, mode),
     workOutSetup: async (projectId, system) => s.workbench?.workOutFor(projectId, system),
+    setupHeld: async (projectId, command) => s.workbench?.setupHeldFor(projectId, command),
     fixSetup: async (projectId, failed, output, system) => s.workbench?.fixSetupFor(projectId, failed, output, system),
     setupTrouble: (projectId, words) => s.workbench?.setupTroubleFor(projectId, words),
     holdSetup: (projectId, setup) => s.workbench?.holdProjectSetup(projectId, setup),
