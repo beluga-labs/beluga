@@ -10,16 +10,19 @@ import { Tip } from '../../components/ui.js';
 import { useApp } from '../../lib/beluga.js';
 import { useDark } from '../../lib/use-dark.js';
 import { Creature, coatStyle, swatchOf } from './Creature.js';
+import { Arrival, Bowl, Sea } from './Fall.js';
 import { HowITalk } from './HowITalk.js';
 import { heard, namedProject } from './heard.js';
 import { IDEAS } from './ideas.js';
-import { Leap } from './Leap.js';
 import { roll, surprise } from './LookPicker.js';
 import { useMakeOne } from './make-one.js';
-import { Water } from './Water.js';
 import s from './new.module.css';
 
 const LOOK = 'sentinel-new-look';
+/** When somebody who leaves is out of sight (leap.module.css). */
+const UNDER_MS = 440;
+/** When the first one is down: it flaps until then. */
+const DOWN_MS = 1_060;
 /** The one after or before it, round and round. */
 const beside = <T,>(all: readonly T[], now: T, by: 1 | -1): T => all[(all.indexOf(now) + by + all.length) % all.length]!;
 const title = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
@@ -38,8 +41,9 @@ export function NewOne({ projectId, first, children }: { projectId?: string | un
   const others = useMemo(() => items.map(botOf), [items]);
   const dark = useDark();
   const [who, setWho] = useState(() => roll(others));
-  // Counts who came up: a look you pick changes in place, another one leaps out of the water.
+  // Counts who came down: a look you pick changes in place, somebody else drops in when this one is under.
   const [turn, setTurn] = useState(0);
+  const [going, setGoing] = useState(false);
   const [words, setWords] = useState('');
   const [shown, setShown] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -52,14 +56,27 @@ export function NewOne({ projectId, first, children }: { projectId?: string | un
   const wears = who.wears ?? wearsFor(shown ?? words) ?? 'nothing';
   const me = { ...who, wears };
   useEffect(() => box.current?.focus(), []);
+  const [down, setDown] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setDown(true), DOWN_MS);
+    return () => clearTimeout(t);
+  }, []);
 
   const change = (patch: Partial<typeof who>): void => setWho((was) => ({ ...was, ...patch }));
-  /** Somebody else altogether: this one goes under, the next comes up. */
+  /** Somebody else altogether: this one goes under, the next falls in. */
   const another = (): void => {
-    setWho((was) => ({ ...roll([...others, was]), ...surprise(was) }));
-    setTurn((n) => n + 1);
     box.current?.focus();
+    if (!going) setGoing(true);
   };
+  useEffect(() => {
+    if (!going) return;
+    const t = setTimeout(() => {
+      setWho((was) => ({ ...roll([...others, was]), ...surprise(was) }));
+      setTurn((n) => n + 1);
+      setGoing(false);
+    }, UNDER_MS);
+    return () => clearTimeout(t);
+  }, [going]);
   const say = (text: string): void => {
     setWords(text);
     setShown(undefined);
@@ -76,36 +93,40 @@ export function NewOne({ projectId, first, children }: { projectId?: string | un
   return (
     <div className={s.page} style={coatStyle(who.tint, dark)} data-testid={first ? 'sentinel-first' : 'sentinel-new'}>
       <section className={s.sea} aria-label="Who it is" data-perk>
-        <Water />
-        <div className={s.scene}>
-          <div className={s.guest}>
-            <Tip label="Another animal" side="left">
-              <button type="button" className={s.turn} aria-label="The animal before" onClick={() => change(((species) => ({ species, tint: SPECIES_TINT[species] }))(beside(SPECIES, who.species, -1)))}>
-                <Icon name="back" size={16} />
-              </button>
-            </Tip>
-            <span className={s.swims}>
-              <Leap key={turn} leaving={busy}>
-                <Creature bot={me} mood={words.trim() || shown ? 'happy' : 'idle'} size={236} label={SPECIES_LABEL[who.species]} />
-              </Leap>
+        <Sea>
+          <div className={s.scene}>
+            <span className={s.beside}>
+              <Bowl size={92} />
             </span>
-            <Tip label="Another animal" side="right">
-              <button type="button" className={s.turn} aria-label="The next animal" onClick={() => change(((species) => ({ species, tint: SPECIES_TINT[species] }))(beside(SPECIES, who.species, 1)))}>
-                <Icon name="chevronRight" size={16} />
-              </button>
-            </Tip>
+            <div className={s.guest}>
+              <Tip label="Another animal" side="left">
+                <button type="button" className={s.turn} aria-label="The animal before" onClick={() => change(((species) => ({ species, tint: SPECIES_TINT[species] }))(beside(SPECIES, who.species, -1)))}>
+                  <Icon name="back" size={16} />
+                </button>
+              </Tip>
+              <span className={s.swims}>
+                <Arrival key={turn} again={turn > 0} leaving={busy || going}>
+                  <Creature bot={me} mood={!down ? 'working' : words.trim() || shown ? 'happy' : 'idle'} size={236} label={SPECIES_LABEL[who.species]} />
+                </Arrival>
+              </span>
+              <Tip label="Another animal" side="right">
+                <button type="button" className={s.turn} aria-label="The next animal" onClick={() => change(((species) => ({ species, tint: SPECIES_TINT[species] }))(beside(SPECIES, who.species, 1)))}>
+                  <Icon name="chevronRight" size={16} />
+                </button>
+              </Tip>
+            </div>
+            <div className={s.says}>
+              <p className={s.hello}>
+                Hi, I’m <Named name={who.name} onChange={(name) => change({ name })} />.
+                {first ? <span> I’m a small helper that works while you don’t.</span> : null}
+              </p>
+              <p className={s.asks}>What can I do for you?</p>
+              <p key={who.manner} className={s.manner}>
+                {manner.me}
+              </p>
+            </div>
           </div>
-          <div className={s.says}>
-            <p className={s.hello}>
-              Hi, I’m <Named name={who.name} onChange={(name) => change({ name })} />.
-              {first ? <span> I’m a small helper that works while you don’t.</span> : null}
-            </p>
-            <p className={s.asks}>What can I do for you?</p>
-            <p key={who.manner} className={s.manner}>
-              {manner.me}
-            </p>
-          </div>
-        </div>
+        </Sea>
       </section>
       <div className={s.looks} role="group" aria-label="Its look">
         <span className={s.tints} role="radiogroup" aria-label="Colour">

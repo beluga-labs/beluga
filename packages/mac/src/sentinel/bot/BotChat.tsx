@@ -21,7 +21,9 @@ import { useDark } from '../../lib/use-dark.js';
 import { useClock } from '../../lib/window-active.js';
 import { AtAGlance } from './AtAGlance.js';
 import { Creature, CreatureFace, coatStyle } from './Creature.js';
+import { Falling } from './Fall.js';
 import { glanceOf } from './glance.js';
+import { Leap } from './Leap.js';
 import { LookPicker } from './LookPicker.js';
 import { useMood } from './use-mood.js';
 import { Water } from './Water.js';
@@ -35,6 +37,7 @@ import s from './bot.module.css';
 export function BotChat({ item }: { item: Sentinel }) {
   const channel = botChannel(item.id);
   const me = botOf(item);
+  const building = useBuilding(item);
   const speaker = useMemo(
     () => ({
       name: me.name,
@@ -52,6 +55,11 @@ export function BotChat({ item }: { item: Sentinel }) {
       <SpeakerContext.Provider value={speaker}>
         <div className={v.chat} data-drop-zone>
           <ChatLog key={channel} channel={channel} empty={<Meet item={item} />} />
+          {building ? (
+            <Falling bot={me} size={138}>
+              {me.name} is on the way
+            </Falling>
+          ) : null}
           <Attention channel={channel} planInChat />
           <Waking item={item} />
           <Composer />
@@ -61,12 +69,19 @@ export function BotChat({ item }: { item: Sentinel }) {
   );
 }
 
+/** It has no job yet and works on that: it is still falling (Fall.tsx). */
+const useBuilding = (item: Sentinel): boolean => useMood(item) === 'working' && isNewborn(item);
+
 /** Its face (click it to change how it looks), its name (renamed in place), what it does and when it does it next. */
 export function BotHead({ item }: { item: Sentinel }) {
   const a = useSentinelActions();
   const actions = useActions();
   const me = botOf(item);
   const mood = useMood(item);
+  const building = useBuilding(item);
+  // It was on its way as you watched: it comes down into its own water.
+  const [fell, setFell] = useState(building);
+  if (building && !fell) setFell(true);
   const now = useClock(true, 30_000);
   const items = useApp((st) => st.sentinel.items);
   const others = useMemo(() => items.filter((x) => x.id !== item.id).map(botOf), [items, item.id]);
@@ -100,7 +115,15 @@ export function BotHead({ item }: { item: Sentinel }) {
       <Water />
       <LookPicker bot={me} others={others} disabled={theirs} onChange={(bot) => void a.act(() => a.update(item.id, { bot }))}>
         <button type="button" className={s.portrait} aria-label={`Change who ${me.name} is`} title={theirs ? undefined : 'Its name, look and personality'} disabled={theirs}>
-          <Creature bot={me} mood={mood} size={62} />
+          {building ? null : fell ? (
+            <span className={s.dropsIn}>
+              <Leap way="drops">
+                <Creature bot={me} mood={mood} size={62} />
+              </Leap>
+            </span>
+          ) : (
+            <Creature bot={me} mood={mood} size={62} />
+          )}
           {theirs ? null : (
             <span className={s.brush} aria-hidden="true">
               <Icon name="palette" size={10} />

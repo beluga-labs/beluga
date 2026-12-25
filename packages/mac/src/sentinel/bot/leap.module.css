@@ -160,6 +160,153 @@
   }
 }
 
+/* ---------- or out of the sky (Fall.tsx) ---------- */
+
+.across:is([data-way='falls'], [data-way='drops']):not([data-leaving]) {
+  animation: none;
+}
+/* It falls and we fall with it, so it stays where it is and rocks. Then the sea is there: in, and up again as a cork does. */
+.across[data-way='falls']:not([data-leaving]) .up {
+  animation: falls 1.72s var(--late, 0s) both;
+}
+@keyframes falls {
+  0% {
+    transform: translateY(-360px);
+    animation-timing-function: cubic-bezier(0.2, 0.75, 0.4, 1);
+  }
+  21% {
+    transform: translateY(-46px);
+    animation-timing-function: ease-in-out;
+  }
+  38% {
+    transform: translateY(-64px);
+    animation-timing-function: ease-in-out;
+  }
+  50% {
+    transform: translateY(-54px);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.7);
+  }
+  62% {
+    transform: translateY(var(--dip, 40px));
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.5, 1);
+  }
+  68% {
+    transform: translateY(calc(var(--dip, 40px) * 1.45));
+    animation-timing-function: cubic-bezier(0.45, 0, 0.4, 1);
+  }
+  82% {
+    transform: translateY(calc(var(--dip, 40px) * -0.42));
+    animation-timing-function: ease-in-out;
+  }
+  92% {
+    transform: translateY(calc(var(--dip, 40px) * 0.12));
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    transform: none;
+  }
+}
+.across[data-way='falls']:not([data-leaving]) .lean {
+  animation: rocks 1.72s var(--late, 0s) both;
+}
+@keyframes rocks {
+  0% {
+    transform: rotate(calc(var(--way) * -18deg));
+    animation-timing-function: ease-out;
+  }
+  20% {
+    transform: rotate(calc(var(--way) * 12deg));
+    animation-timing-function: ease-in-out;
+  }
+  36% {
+    transform: rotate(calc(var(--way) * -11deg));
+    animation-timing-function: ease-in-out;
+  }
+  50% {
+    transform: rotate(calc(var(--way) * 7deg));
+    animation-timing-function: ease-in;
+  }
+  61% {
+    transform: rotate(calc(var(--way) * 19deg)) scale(0.97, 1.05);
+    animation-timing-function: ease-out;
+  }
+  68% {
+    transform: rotate(calc(var(--way) * 5deg)) scale(1.08, 0.9);
+    animation-timing-function: ease-in-out;
+  }
+  82% {
+    transform: rotate(calc(var(--way) * -9deg)) scale(0.985, 1.03);
+    animation-timing-function: ease-in-out;
+  }
+  92% {
+    transform: rotate(calc(var(--way) * 3deg));
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    transform: none;
+  }
+}
+/* The next one: the sea is there already. */
+.across[data-way='drops']:not([data-leaving]) .up {
+  animation: drops 0.96s both;
+}
+@keyframes drops {
+  0% {
+    transform: translateY(var(--sky-high, -330px));
+    animation-timing-function: cubic-bezier(0.45, 0.1, 0.9, 0.75);
+  }
+  31% {
+    transform: translateY(var(--dip, 38px));
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.5, 1);
+  }
+  44% {
+    transform: translateY(calc(var(--dip, 38px) * 1.45));
+    animation-timing-function: cubic-bezier(0.45, 0, 0.4, 1);
+  }
+  69% {
+    transform: translateY(calc(var(--dip, 38px) * -0.42));
+    animation-timing-function: ease-in-out;
+  }
+  86% {
+    transform: translateY(calc(var(--dip, 38px) * 0.12));
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    transform: none;
+  }
+}
+.across[data-way='drops']:not([data-leaving]) .lean {
+  animation: dropLean 0.96s both;
+}
+@keyframes dropLean {
+  0% {
+    transform: rotate(calc(var(--way) * -10deg));
+    animation-timing-function: ease-in;
+  }
+  31% {
+    transform: rotate(calc(var(--way) * 20deg)) scale(0.97, 1.05);
+    animation-timing-function: ease-out;
+  }
+  44% {
+    transform: rotate(calc(var(--way) * 5deg)) scale(1.08, 0.9);
+    animation-timing-function: ease-in-out;
+  }
+  69% {
+    transform: rotate(calc(var(--way) * -9deg)) scale(0.985, 1.03);
+    animation-timing-function: ease-in-out;
+  }
+  86% {
+    transform: rotate(calc(var(--way) * 3deg));
+    animation-timing-function: ease-in-out;
+  }
+  100% {
+    transform: none;
+  }
+}
+.across[data-way='falls'] .bob {
+  animation-delay: calc(1.72s + var(--late, 0s));
+}
+
 /* ---------- and under again ---------- */
 
 .across[data-leaving] {
@@ -269,6 +416,18 @@
   left: 38%;
   --when: calc(var(--dive) * 0.6);
 }
+.splash[data-when='land'] {
+  bottom: 14px;
+  left: 50%;
+  scale: var(--big, 2.2);
+  --when: var(--hits, 1s);
+}
+[data-small] > .splash[data-when='land'] {
+  --big: 0.85;
+}
+.splash[data-when='land'] :is(i, b) {
+  animation-duration: 0.62s;
+}
 /* From around it, not all from one point. */
 .splash i {
   position: absolute;
@@ -312,11 +471,11 @@
 /* Without motion it is there, and then it isn't. */
 :root[data-motion='reduce'] .pond,
 :root[data-motion='reduce'] .pond * {
-  animation: none;
+  animation: none !important;
 }
 :root[data-motion='reduce'] .across,
 :root[data-motion='reduce'] .across * {
-  animation: none;
+  animation: none !important;
 }
 :root[data-motion='reduce'] .pond[data-leaving] {
   opacity: 0;
@@ -327,7 +486,7 @@
   .pond *,
   .across,
   .across * {
-    animation: none;
+    animation: none !important;
   }
   .pond[data-leaving] {
     opacity: 0;

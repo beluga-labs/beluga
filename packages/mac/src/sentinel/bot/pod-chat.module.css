@@ -1,23 +1,7 @@
-/* The chat with all of them (PodChat.tsx): each one's page, with everybody on it. */
-.school {
-  flex: none;
-  align-self: flex-end;
-  display: flex;
-  align-items: flex-end;
-  margin-right: 10px;
-}
-.school > * + * {
-  margin-left: -12px;
-}
-@container bothead (max-width: 760px) {
-  .school > :nth-child(n + 4) {
-    display: none;
-  }
-}
-@container bothead (max-width: 480px) {
-  .school > :nth-child(n + 2) {
-    display: none;
-  }
+/* The chat with all of them (PodChat.tsx): each one's page, with everybody in the water under it (swimmers.module.css). */
+.head {
+  background: none;
+  box-shadow: inset 0 -1px var(--hairline);
 }
 .name {
   font-size: 17px;
@@ -71,28 +55,6 @@
   width: min(620px, 100%);
   margin: auto;
   padding: 24px 0;
-}
-.sea {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  width: 100%;
-  height: 178px;
-  padding-bottom: 12px;
-  border-radius: 24px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--coat) var(--sky, 20%), var(--bg-raised));
-}
-:root[data-theme='dark'] .sea {
-  --sky: 13%;
-  --swell: 17%;
-}
-.sea > span {
-  position: relative;
-}
-.sea > span + span {
-  margin-left: -14px;
 }
 .asks {
   display: flex;

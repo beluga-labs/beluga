@@ -130,6 +130,9 @@ test('a new chat with everyone: a few things to ask, and a tap sends one', async
   await starts.getByRole('button', { name: 'What needs me first?' }).click();
   await expect(chat).toContainText('What needs me first right now');
   await expect(starts).toHaveCount(0);
+  // All of them swim under it; one you click has you in its own chat. (They never hold still, so no real click here.)
+  await chat.getByRole('group', { name: 'Your whales' }).getByRole('button', { name: /: Morning brief/ }).dispatchEvent('click');
+  await expect(main(page).getByRole('textbox', { name: 'What it does' })).toHaveValue('Morning brief');
 });
 
 test('a tile takes another shape by dragging its corner', async ({ page }) => {

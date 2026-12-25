@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { botOf } from '@beluga/core/sentinel/bot.js';
 import { FIRST_SENTINEL_CHAT, sentinelChatOf, sentinelChatTitle } from '@beluga/core/sentinel/model.js';
 import { channelOf } from '@beluga/core/store.js';
 import { activityOf } from '@beluga/ui/workspace-models.js';
@@ -14,19 +13,15 @@ import { useActions } from '../../lib/actions.js';
 import { useApi, useApp } from '../../lib/beluga.js';
 import { openSheet } from '../../lib/sheets.js';
 import { sameDeep } from '../../lib/stable.js';
-import { useDark } from '../../lib/use-dark.js';
 import { PickMenu } from '../../tasks/PickMenu.js';
 import { useSentinelActions } from '../use-sentinel.js';
-import { Creature, coatStyle } from './Creature.js';
-import { Water } from './Water.js';
+import { PodSea } from './Swimmers.js';
 import v from '../../views/views.module.css';
 import b from './bot.module.css';
 import s from './pod-chat.module.css';
 
 /** The water they are all in: nobody's own colour. */
 const SEA = 'lagoon';
-/** As many as swim beside each other without a crowd. */
-const SHOWN = 5;
 
 /** What to ask everybody, as it is said on the button, and in full. */
 const ASKS: ReadonlyArray<{ readonly label: string; readonly say: string; readonly some?: boolean }> = [
@@ -37,9 +32,10 @@ const ASKS: ReadonlyArray<{ readonly label: string; readonly say: string; readon
 ];
 
 /**
- * The chat with all of them at once, a page like each one's own (BotChat.tsx): who is here on top, in
- * one water, then the conversation. Your agent answers for the pod: it knows each one and what they
- * found, and can make, change and turn on whichever you ask it to.
+ * The chat with all of them at once, a page like each one's own (BotChat.tsx): the conversation, and
+ * under it the sea they all swim in, with the message box afloat on it (Swimmers.tsx). Your agent
+ * answers for the pod: it knows each one and what they found, and can make, change and turn on
+ * whichever you ask it to.
  */
 export function PodChat() {
   const channel = channelOf(useApp((st) => st.view));
@@ -56,38 +52,38 @@ export function PodChat() {
     }),
     [],
   );
-  // The ones that are up, first.
-  const school = useMemo(() => [...items].sort((x, y) => Number(x.paused) - Number(y.paused)).slice(0, SHOWN).map(botOf), [items]);
+  const has = useApp((st) => st.log.some((l) => l.channel === channel));
+  const busy = useApp((st) => activityOf(st.log, channel).running);
   return (
     <div className={b.talk} data-sentinel-chat={id} data-testid="sentinel-pod-chat">
-      <Head id={id} channel={channel} school={school} count={items.length} />
+      <Head id={id} channel={channel} count={items.length} has={has} busy={busy} />
       <SpeakerContext.Provider value={speaker}>
         <div className={v.chat} data-drop-zone>
-          <ChatLog key={channel} channel={channel} empty={<Meet school={school} />} />
+          <ChatLog key={channel} channel={channel} empty={<Meet someone={items.length > 0} />} />
           <Attention channel={channel} planInChat />
-          <Composer />
+          <PodSea items={items} busy={busy} roomy={!has} tint={SEA}>
+            <Composer />
+          </PodSea>
         </div>
       </SpeakerContext.Provider>
     </div>
   );
 }
 
-type School = ReadonlyArray<ReturnType<typeof botOf>>;
-
-function Head({ id, channel, school, count }: { id: string; channel: string; school: School; count: number }) {
+function Head({ id, channel, count, has, busy }: { id: string; channel: string; count: number; has: boolean; busy: boolean }) {
   const actions = useActions();
   const api = useApi();
   const a = useSentinelActions();
-  const dark = useDark();
   const chats = useApp((st) => st.sentinel.chats?.chats ?? [], sameDeep);
   // The chats' names, from what you wrote first in each (picked as text, so streaming doesn't redraw the bar).
   const titles = useApp((st) => JSON.stringify(chats.map((c) => sentinelChatTitle(c.channel, st.log))));
   const names = useMemo(() => JSON.parse(titles) as string[], [titles]);
-  const has = useApp((st) => st.log.some((l) => l.channel === channel));
-  const busy = useApp((st) => activityOf(st.log, channel).running);
   const name = names[chats.findIndex((c) => c.id === id)] ?? 'New chat';
   const show = (chat?: string): void => actions.run({ type: 'view', view: { kind: 'sentinel_chat', ...(chat ? { chat } : {}) } });
+  // One nobody wrote in yet is as new as it gets.
+  const unused = useApp((st) => chats.find((c) => !st.log.some((l) => l.channel === c.channel))?.id);
   const fresh = async (): Promise<void> => {
+    if (unused) return (void a.act(() => api.sentinel.chatOpen(unused)), show(unused));
     const made = await a.act(() => api.sentinel.chatNew());
     if (made) show(made.id);
   };
@@ -109,16 +105,7 @@ function Head({ id, channel, school, count }: { id: string; channel: string; sch
     },
   ];
   return (
-    <header className={b.head} style={coatStyle(SEA, dark)} data-perk>
-      <Water />
-      {/* Before the first word they are in the middle of the page. */}
-      {school.length && has ? (
-        <span className={s.school}>
-          {school.map((bot, i) => (
-            <Creature key={i} bot={bot} size={i ? 42 : 52} />
-          ))}
-        </span>
-      ) : null}
+    <header className={`${b.head} ${s.head}`}>
       <div className={b.who}>
         <span className={s.name}>Everyone</span>
         <span className={s.sub}>{busy ? 'Thinking…' : count ? `Ask all ${count} at once` : 'Nobody here yet'}</span>
@@ -149,27 +136,14 @@ function Head({ id, channel, school, count }: { id: string; channel: string; sch
   );
 }
 
-/** Before anyone wrote in it: all of them, looking your way, and a few things to ask. */
-function Meet({ school }: { school: School }) {
+/** Before anyone wrote in it: a few things to ask, over the water they swim in. */
+function Meet({ someone }: { someone: boolean }) {
   const actions = useActions();
-  const dark = useDark();
-  // The middle one is nearest, the ones beside it a little behind.
-  const across = [3, 1, 0, 2, 4].flatMap((i) => (school[i] ? [{ bot: school[i], size: [148, 112, 112, 84, 84][i]!, at: i }] : []));
   return (
-    <div className={s.meet} data-testid="sentinel-starts" data-perk>
-      {across.length ? (
-        <div className={s.sea} style={coatStyle(SEA, dark)}>
-          <Water />
-          {across.map((x) => (
-            <span key={x.at} style={{ zIndex: 5 - x.at }}>
-              <Creature bot={x.bot} size={x.size} mood="happy" />
-            </span>
-          ))}
-        </div>
-      ) : null}
-      <h2 className={b.meetTitle}>{school.length ? 'What do you want to know?' : 'Who do you need?'}</h2>
+    <div className={s.meet} data-testid="sentinel-starts">
+      <h2 className={b.meetTitle}>{someone ? 'What do you want to know?' : 'Who do you need?'}</h2>
       <div className={s.asks} role="group" aria-label="Things to ask">
-        {ASKS.filter((x) => school.length || !x.some).map((x) => (
+        {ASKS.filter((x) => someone || !x.some).map((x) => (
           <button key={x.label} type="button" className={b.start} onClick={() => actions.submit(x.say)}>
             {x.label}
           </button>

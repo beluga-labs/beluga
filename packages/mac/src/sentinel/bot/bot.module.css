@@ -71,6 +71,12 @@
 .portrait:focus-visible {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
 }
+/* It fell all the way here. */
+.dropsIn {
+  display: block;
+  --sky-high: -84px;
+  --dip: 11px;
+}
 /* It can look otherwise: always there, small. */
 .brush {
   position: absolute;
@@ -109,6 +115,8 @@
   field-sizing: content;
 }
 .name {
+  /* Not of the line under it, which may be shorter. */
+  max-width: min(340px, 56cqw);
   align-self: flex-start;
   font-size: 17px;
   font-weight: 660;

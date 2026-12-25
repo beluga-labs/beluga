@@ -21,7 +21,7 @@ const DROPS: ReadonlyArray<readonly [x: number, y: number, size: number, late: n
   [70, 24, 4, 30],
 ];
 
-const Splash = ({ when }: { when: 'up' | 'down' | 'under' }) => (
+export const Splash = ({ when }: { when: 'up' | 'down' | 'under' | 'land' }) => (
   <span className={s.splash} data-when={when} aria-hidden="true">
     {DROPS.map(([x, y, size, late]) => (
       <i key={x} style={{ '--x': `${x}px`, '--y': `${-y}px`, '--size': `${size}px`, '--late': `${late}ms` } as CSSProperties}>
@@ -31,10 +31,14 @@ const Splash = ({ when }: { when: 'up' | 'down' | 'under' }) => (
   </span>
 );
 
-/** What leaps: the way across, up and down, and how it leans into it, each on its own, so the path is an arc. `left`: it goes to the left. */
-export function Leap({ children, leaving, left }: { children: ReactNode; leaving?: boolean; left?: boolean }) {
+/**
+ * What leaps: the way across, up and down, and how it leans into it, each on its own, so the path is
+ * an arc. `left`: it goes to the left. Or it comes from above (Fall.tsx): it falls a while and the
+ * sea comes to it, or it drops into water that is there.
+ */
+export function Leap({ children, leaving, left, way = 'leaps' }: { children: ReactNode; leaving?: boolean; left?: boolean; way?: 'leaps' | 'falls' | 'drops' }) {
   return (
-    <span className={s.across} data-leaving={leaving || undefined} style={{ '--way': left ? -1 : 1 } as CSSProperties}>
+    <span className={s.across} data-way={way} data-leaving={leaving || undefined} style={{ '--way': left ? -1 : 1 } as CSSProperties}>
       <span className={s.up}>
         <span className={s.lean}>
           <span className={s.bob}>{children}</span>

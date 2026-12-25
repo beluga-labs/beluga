@@ -29,9 +29,6 @@
   --sky: 14%;
   --swell: 19%;
 }
-.sea > svg {
-  height: 74px;
-}
 .scene {
   position: relative;
   display: flex;
@@ -41,7 +38,12 @@
   max-width: 860px;
   min-height: 264px;
   margin: 0 auto;
-  padding: 22px 24px 36px;
+  padding: 22px 24px 34px;
+}
+.beside {
+  flex: none;
+  align-self: flex-end;
+  margin: 0 2px 5px 0;
 }
 .guest {
   flex: none;
@@ -65,9 +67,16 @@
   background: none;
   color: var(--text-2);
   cursor: default;
+  /* There when it is. */
+  animation: there 0.3s 1.3s var(--ease-out) both;
   transition:
     background var(--dur-fast),
     scale var(--dur-fast) var(--ease-out);
+}
+@keyframes there {
+  from {
+    opacity: 0;
+  }
 }
 .turn:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--bg-raised) 70%, transparent);
@@ -79,14 +88,15 @@
 /* What it says, out of its mouth. */
 .says {
   position: relative;
+  z-index: 2;
   align-self: center;
   max-width: 370px;
-  margin-bottom: 34px;
+  margin-bottom: 38px;
   padding: 16px 22px 18px;
   border-radius: 22px 22px 22px 6px;
   background: var(--bg-raised);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
-  animation: said 0.36s 0.62s var(--ease-spring) both;
+  animation: said 0.36s 1.3s var(--ease-spring) both;
   transform-origin: 0 100%;
 }
 @keyframes said {
@@ -415,11 +425,12 @@
     border-radius: 22px;
   }
 }
-:root[data-motion='reduce'] .says {
+:root[data-motion='reduce'] :is(.says, .turn) {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .says {
+  .says,
+  .turn {
     animation: none;
   }
 }

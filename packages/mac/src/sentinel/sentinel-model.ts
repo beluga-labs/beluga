@@ -44,7 +44,7 @@ import {
   stepRefusal,
   triggerAvailable,
 } from '../../../../src/core/sentinel/model.js';
-import { botOf } from '../../../../src/core/sentinel/bot.js';
+import { botOf, isNewborn } from '../../../../src/core/sentinel/bot.js';
 import { agentForChoice } from '../../../../src/ui/agent-choice.js';
 import type { IconName } from '../components/Icon.js';
 import { dateLocale } from '../i18n/index.js';
@@ -961,7 +961,8 @@ export function needsOf(state: SentinelState, scope?: string): Need[] {
     else if (!s.paused && troubleOf(state, s)) out.push({ kind: 'trouble', key: `s:${s.id}`, sentinel: s, title: `${botOf(s).name} can’t watch`, detail: troubleOf(state, s)! });
   }
   for (const s of items) {
-    if (s.from?.edit !== false && s.paused && !s.pausedWhy && !lastRunOf(state, s.id)) out.push({ kind: 'draft', key: `s:${s.id}`, sentinel: s, title: `${botOf(s).name} is ready: look it over`, detail: [scheduleSentence(s.trigger, nameOf), doesLine(s)].join(' · ') });
+    // Without a job there is nothing to turn on: it is still being told, in its chat.
+    if (s.from?.edit !== false && s.paused && !s.pausedWhy && !isNewborn(s) && !lastRunOf(state, s.id)) out.push({ kind: 'draft', key: `s:${s.id}`, sentinel: s, title: `${botOf(s).name} is ready: look it over`, detail: [scheduleSentence(s.trigger, nameOf), doesLine(s)].join(' · ') });
   }
   return out;
 }

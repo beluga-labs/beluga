@@ -487,7 +487,8 @@ test('the Dashboard: a picture for each question (numbers, a goal, lines, bars, 
   await expect(board.locator('[data-kind="output"]')).toHaveCount(0);
   await expect(board.locator('[data-kind="goal"]')).toContainText('85%');
   await expect(board.locator('[data-kind="next"]')).toContainText('Morning brief');
-  await expect(board.locator('[data-kind="says"]')).toContainText('3 commits landed');
+  // Its last words: what its run found, or what it thought of by itself since.
+  await expect(board.locator('[data-kind="says"]')).toContainText(/3 commits landed|Two pull requests wait/);
   await shoot(page, 'dashboard');
   await main(page).getByRole('button', { name: /^Compare: / }).click();
   await page.getByRole('menu', { name: /^Compare: / }).getByText('vs last week').click();
