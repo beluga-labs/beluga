@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { currentAsker } from '../core/client-context.js';
+import { currentAsker, currentMaker } from '../core/client-context.js';
 import { belugaHome } from '../core/home.js';
 import type { Session } from '../core/session.js';
 import { worktreeMover } from '../core/worktree-move.js';
@@ -61,7 +61,7 @@ export function warmCopiesOf(session: Session, opts: { readonly home?: string; r
     ready: (project) => readyThere(localCaller(session), 'that computer', project, sleep),
     rootOf: (projectId) => store.getState().projects.find((p) => p.id === projectId)?.root,
     create: async (projectId, name, branch, from) => {
-      const asker = currentAsker();
+      const asker = currentMaker();
       const ws = await ctl().manager.createWorktreeOn(projectId, name, branch, { runCopy: { from, branch }, ...(asker ? { askedBy: asker } : {}) });
       await ctl().refresh();
       return ws.id;

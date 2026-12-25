@@ -278,6 +278,9 @@ The owner can also let specific people in.
 
 Admins see every knock. An admin can also answer it.
 
+**Agents on the factory** follow the same permissions. When you write in a chat, its agent finds and reads
+the chats that you can see, and writes in, merges or archives only what you can.
+
 Only the owner, the people the owner lets in, or an admin can stop, archive, merge, move or type
 in a terminal on an item. The other buttons stay, and their tooltip says who can use them.
 

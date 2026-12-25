@@ -479,6 +479,22 @@ the people the owner lets in, or an admin may act on one that people can't edit.
 is kept in the factory's folder, readable only by its user. A member's screen never gets another
 member's Private item.
 
+**The tools of an agent on a factory.** A run there acts for one member, and its tools find, read and
+search the chats that this member's app shows, no others (`src/factory/run-view.ts`). Sending, merging,
+archiving, restoring, deleting, settling and Full Autopilot pass the same check as the member's own
+click. A chat the member can't see has the same answer as one that does not exist. The daemon sets the
+member, and no argument of a tool changes it:
+
+- A message that a member wrote, or that their own agent sent from their computer: that member.
+- A message or a thread that an agent sent: the member that agent's run acted for.
+- A run that goes on, or a notice from Beluga: the member the last run in that chat acted for, also after a
+  restart (`src/factory/acts-book.ts`). Nobody, when another member's work or click set it going.
+- A sentinel's step: the sentinel's owner. An unlocked sentinel's: nobody.
+- A run with the words of two members in it: nobody.
+
+A run that acts for nobody sees what isn't Private, and its own chat. These rules are for Beluga's
+own tools: every run on a factory is one Linux user (see the next paragraph).
+
 **A member's agent and the factory's chats.** The chat tools of a member's own agent (`list_chats`,
 `read_chat`, `search_chats`, `send_to_chat`) reach the factory's chats over the member's link. They show no
 card, as between chats on one computer. The factory answers each call (`src/factory/chats-here.ts`) from the

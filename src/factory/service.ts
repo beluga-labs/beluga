@@ -192,6 +192,7 @@ export class FactoryHere {
       if (this.door.gone(peer)) return 'Your Tailscale login is no longer in the company’s tailnet.';
       return memberRefuses(this.opts.state(), this.access, { method, args, peer, admin: this.members.isAdmin(peer) });
     },
+    isMember: (peer) => Boolean(this.members.get(peer)) && !this.door.gone(peer),
     // An admin sees every chat and worktree; a sentinel is its owner's alone (admins pause or delete it by its row).
     hidden: (peer) => (this.members.isAdmin(peer) ? this.access.hiddenFromAdmin(this.opts.state(), peer) : this.access.hiddenFrom(this.opts.state(), peer)),
     admins: () => this.members.admins().map((m) => m.peerId),

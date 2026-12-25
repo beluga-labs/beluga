@@ -13,6 +13,8 @@ import { threadsOf } from './threads/launch.js';
 import { selfControlFor } from './chat-links/self-control.js';
 import { factoryChatsThere } from '../factory/chats-there.js';
 import { memberPolicyOf } from '../factory/host.js';
+import { runViewOf } from '../factory/run-view.js';
+import { actsKeptOf } from '../factory/acts-book.js';
 import { needTriage } from './triage/launch.js';
 import type { ModelChoice } from './work-store.js';
 import { WorkspaceController } from './workspace-controller.js';
@@ -315,7 +317,9 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       }),
       sentinelChat: (channel, from) => sentinelOf(session)?.chatPlace(channel, from),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
-      threads: (channel) => threadsOf(session)?.forRun(channel),
+      threads: (channel, acts, view) => threadsOf(session)?.forRun(channel, acts, view),
+      runView: (channel, acts) => runViewOf(session, channel, acts),
+      actsKept: actsKeptOf(session),
       factoryChats: factoryChatsThere(session),
       ...selfControlParts(session, workspaces),
       settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
@@ -437,12 +441,14 @@ const runsWell = (command: readonly string[] | undefined, env: Readonly<Record<s
   });
 
 /** Beluga controls itself: your own agent merges, sets Full Autopilot, puts chats away and restores a chat it messages, as you do in the app. */
-function selfControlParts(session: Session, ctl: WorkspaceController | undefined): Pick<ConstructorParameters<typeof AgentHost>[0], 'selfControl' | 'restoreChat'> {
+export function selfControlParts(session: Session, ctl: WorkspaceController | undefined): Pick<ConstructorParameters<typeof AgentHost>[0], 'selfControl' | 'restoreChat'> {
   if (!ctl) return {};
   return {
-    selfControl: (channel) =>
+    selfControl: (channel, view) =>
       selfControlFor(channel, {
-        state: () => session.store.getState(),
+        state: () => view?.state() ?? session.store.getState(),
+        whole: () => session.store.getState(),
+        ...(view ? { mayNot: view.refuses } : {}),
         selfId: () => session.selfId,
         // Asked in the chat that ordered it, before anything happens (core/slack/endings.ts).
         merge: async (id, o) => (await ctl.askEndSummary(id, 'merge', channel), ctl.merge(id, o)),

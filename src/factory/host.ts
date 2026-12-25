@@ -165,6 +165,8 @@ export function factoryCall(session: object, method: Exclude<FactoryMethod, 'fac
 export interface MemberPolicy {
   /** Why `peer` may not make this call, or undefined. */
   readonly refuses: (peer: string, method: string, args: readonly unknown[]) => string | undefined;
+  /** Still a member here, and let in: one who left has no access of their own. */
+  readonly isMember: (peer: string) => boolean;
   /** The workspace and plan ids `peer` may not see. */
   readonly hidden: (peer: string) => ReadonlySet<string>;
   /** Whose work a worktree is: the member whose .env files it may get (undefined: nobody's). */
