@@ -1,5 +1,6 @@
 import { inOtherChannel } from '../core/channel.js';
 import { shortBranch } from '../shared/branch-label.js';
+import { FolderUse } from './folder-use.js';
 import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
 import { type LandResult, type TurnDecided, changedFiles, landOnto } from './land.js';
@@ -261,6 +262,8 @@ const plasticBase = (base?: string): { base?: string } => (base?.startsWith('/')
 const PLAN_LIST = 10;
 
 export class WorkspaceManager {
+  /** Your runs that work freely in main folders, and Beluga's own changes there. */
+  readonly mainUse = new FolderUse();
   private records: WorkspaceRecord[];
   private config: ProjectsConfig;
   private projects: Project[] = [];
@@ -1210,7 +1213,7 @@ export class WorkspaceManager {
     const { root } = this.repoProject(projectId);
     const base = await this.baseOf(root);
     const target = base.startsWith('origin/') ? base.slice('origin/'.length) : base === 'HEAD' ? undefined : base;
-    const res = await g.mergeInto(root, branch, target);
+    const res = await this.mainUse.change(root, () => g.mergeInto(root, branch, target));
     await this.refresh();
     return res;
   }
@@ -1326,9 +1329,11 @@ export class WorkspaceManager {
   /**
    * "Move my changes to a new worktree": a worktree from the main folder's current commit gets
    * its uncommitted changes (stash, apply there), so the main folder is clean; then the default
-   * branch fast-forwards. If the changes can't land in the worktree, they go back and nothing moves.
+   * branch fast-forwards to what was fetched last (main-sync.ts fetches first; `failed`: that
+   * fetch did, and the branch stays where it is). If the changes can't
+   * land in the worktree, they go back and nothing moves.
    */
-  async moveChangesToWorktree(projectId: string, name = 'changes-from-main'): Promise<{ ws: Workspace; outcome: sync.UpdateOutcome }> {
+  async moveChangesToWorktree(projectId: string, name = 'changes-from-main', failed?: sync.UpdateOutcome): Promise<{ ws: Workspace; outcome: sync.UpdateOutcome }> {
     const project = this.repoProject(projectId);
     const operation = await sync.operationIn(project.root);
     if (operation) throw new WorkspaceError(`A ${operation} is in progress in the main folder. Finish or abort it first.`);
@@ -1341,7 +1346,7 @@ export class WorkspaceManager {
       if (this.find(ws.id)) await this.remove(ws.id).catch(() => undefined);
       throw err;
     }
-    const outcome = await sync.updateDefault(project.root, project.base);
+    const outcome = failed ?? (await sync.updateDefault(project.root, project.base, { fetch: false }));
     await this.refresh();
     return { ws: this.find(ws.id) ?? ws, outcome };
   }
@@ -1717,6 +1722,11 @@ export class WorkspaceManager {
   /** Whether a chat's folder is its own, made by Beluga for it alone (not a folder of yours it reads). */
   ownsFolder(ws: Pick<Workspace, 'kind' | 'path' | 'projectRoot'>): boolean {
     return ws.kind === 'chat' && ws.projectRoot === '' && this.isChatScratch(ws.path);
+  }
+
+  /** Where Beluga makes the projects' worktrees. */
+  get worktreesDir(): string {
+    return this.store.workspacesDir;
   }
 
   /** Whether a chat's folder is the one made for this very chat (ownsFolder also takes another chat's folder it was started in). */
@@ -2603,6 +2613,12 @@ export class WorkspaceManager {
     this.patchRecord(id, { thread });
   }
 
+  /** Keep what a conversation's runs were (WorkspaceRecord.ownRuns); written only when it changed. */
+  noteOwnRuns(id: string, ownRuns: WorkspaceRecord['ownRuns']): void {
+    const rec = this.records.find((r) => r.id === id);
+    if (rec && rec.ownRuns !== ownRuns) this.patchRecord(id, { ownRuns });
+  }
+
   /** Pick the thinking effort for one workspace's conversation (null: Auto here; undefined: Settings'). */
   setEffort(id: string, effort: Effort | null | undefined): void {
     this.require(id);
@@ -2926,8 +2942,11 @@ export class WorkspaceManager {
     const to = id ? this.records.find((r) => r.id === id && r.turn && r.projectRoot === root) : undefined;
     if (id && !to?.turn) throw new WorkspaceError('That task doesn’t take turns in this main folder');
     const owner = (task?: string): TurnOwner => (task ? { task } : { you: true });
-    await hand(root, { from: owner(line.holder), to: owner(id), ...(to?.turn ? { branch: to.turn.branch, base: to.turn.base } : {}) });
-    this.turns.give(root, id, opts.requeue === true && Boolean(line.holder) && this.records.some((r) => r.id === line.holder));
+    await this.mainUse.change(root, async () => {
+      await hand(root, { from: owner(line.holder), to: owner(id), ...(to?.turn ? { branch: to.turn.branch, base: to.turn.base } : {}) });
+      // Within the change: what waits for the folder asks who holds it as soon as this is over.
+      this.turns.give(root, id, opts.requeue === true && Boolean(line.holder) && this.records.some((r) => r.id === line.holder));
+    });
     await this.refresh();
   }
 
@@ -3480,6 +3499,10 @@ export class WorkspaceManager {
    */
   async merge(id: string, task?: string, force = false): Promise<KeptMergeResult> {
     const ws = this.require(id);
+    return this.mainUse.change(ws.projectRoot, () => this.mergeHere(ws, task, force));
+  }
+
+  private async mergeHere(ws: Workspace, task: string | undefined, force: boolean): Promise<KeptMergeResult> {
     if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}, so there is nothing to merge: check its work in from the main folder`);
     const branch = ws.branch;
     if (ws.kind !== 'worktree' || !branch) throw new WorkspaceError('Only worktrees can be merged');
@@ -3552,6 +3575,11 @@ export class WorkspaceManager {
     const ws = this.require(id);
     // In the main folder itself (B22-41): nothing to put anywhere; its turn's end says which files are its.
     if (inMainFolder(ws) && !ws.archived) return this.endMainTurn(id).then((decided): LandResult => ({ ok: true, landed: 0, pending: true, ...decided }));
+    return this.mainUse.change(ws.projectRoot, () => this.landHere(ws, message, task, quiet));
+  }
+
+  private async landHere(ws: Workspace, message: string, task: string | undefined, quiet: boolean): Promise<LandResult> {
+    const { id } = ws;
     if (ws.plasticTask?.pendingMode && !ws.archived) {
       // A file that still has the markers Beluga wrote is never put in the main folder.
       const marked = this.stillMarked(ws);

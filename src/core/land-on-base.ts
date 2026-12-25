@@ -1,6 +1,7 @@
 import { shortBranch } from '../shared/branch-label.js';
 import type { LandState } from './board/model.js';
 import type { LandResult } from '../workspaces/land.js';
+import { FolderInUseByRun } from '../workspaces/folder-use.js';
 import { type Workspace, inMainFolder } from '../workspaces/types.js';
 import { titleOfBranch } from '../workspaces/pr.js';
 import { PUT_IN_MAIN } from './branch-state.js';
@@ -94,6 +95,8 @@ export interface LanderDeps {
   readonly solvePlastic?: (id: string) => Promise<unknown>;
   /** A turn of yours ended well in this worktree (whether or not anything lands). */
   readonly turnEnded?: (id: string) => void;
+  /** Resolves once no run of yours works in the main folder it lands in (workspaces/folder-use.ts). */
+  readonly mainFree?: (ws: Workspace) => Promise<void>;
   /**
    * Its task still waits on a blocker or an open criterion (B2-156): why, and its turn's end lands
    * nothing (the board records it). Undefined: it lands. Only a turn's end asks: a person's land never does.
@@ -113,6 +116,9 @@ export interface LanderDeps {
 export class Lander {
   private lastLog: readonly LogItem[];
   private readonly landing = new Set<string>();
+  /** Worktrees that land once no run works in the main folder. */
+  private readonly waiting = new Set<string>();
+  private stopped = false;
   /** Worktrees whose conflict Beluga is handing to their agent: no turn is queued yet. */
   private readonly solving = new Set<string>();
   /** Worktrees whose agent was asked to rebase after a conflict: a second conflict in a row stops there. */
@@ -129,6 +135,7 @@ export class Lander {
   }
 
   stop(): void {
+    this.stopped = true;
     this.unsubscribe();
   }
 
@@ -188,6 +195,7 @@ export class Lander {
       // Said to the caller too: an agent that landed it must not start the same solve again (B2-131).
       return this.say(ws, result, into) && !result.ok && (result.reason === 'conflict' || result.reason === 'dirty' || result.reason === 'moved') ? { ...result, solving: true } : result;
     } catch (err) {
+      if (err instanceof FolderInUseByRun) return this.landLater(ws, into, err.message), undefined;
       const why = `Couldn’t land on ${into}: ${err instanceof Error ? err.message : String(err)}`;
       this.deps.toast(why, 'error');
       // In its chat too, with where its work is (B22-12): a toast is gone in seconds.
@@ -198,6 +206,29 @@ export class Lander {
     } finally {
       this.landing.delete(id);
     }
+  }
+
+  /** A run of yours works in the main folder: it lands by itself once that is over, unless its own turn's end (or a pull request, a hold, an archive) says otherwise by then. */
+  private landLater(ws: Workspace, into: string, why: string): void {
+    const text = `Not on ${into} yet: ${why.split('. ')[0]}. It lands by itself when that is over.`;
+    this.deps.toast(text, 'info');
+    if (this.waiting.has(ws.id)) return;
+    this.waiting.add(ws.id);
+    this.deps.ensureLoaded(ws.id);
+    this.deps.store.dispatch({ type: 'system', channel: `${WS}${ws.id}`, text });
+    void (this.deps.mainFree?.(ws) ?? Promise.reject(new Error('no word of it'))).then(
+      () => {
+        this.waiting.delete(ws.id);
+        const now = this.deps.find(ws.id);
+        const working = this.deps.store.getState().log.slice(-RECENT).some((l) => l.type === 'agent' && l.channel === `${WS}${ws.id}` && isRunning(l.status));
+        // At work again: that turn's end lands it.
+        if (this.stopped || !now?.landOnBase || now.archived || this.deps.hasPr(now.id) || working) return;
+        const held = this.deps.held?.(now.id);
+        if (held) this.sayHeld(now, held);
+        else void this.land(now.id);
+      },
+      () => this.waiting.delete(ws.id),
+    );
   }
 
   /** → whether a conflict went to the task's agent. */

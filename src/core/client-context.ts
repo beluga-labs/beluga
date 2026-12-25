@@ -15,6 +15,15 @@ export const currentClient = (): string | undefined => current.getStore();
 /** The phone's link calls as `phone:<device>` (companion/host.ts): whether this request is the phone's. */
 export const fromPhone = (): boolean => currentClient()?.startsWith('phone:') ?? false;
 
+/**
+ * Your Beluga on another computer calling on its own (a thread its agent starts here, a plan's
+ * milestone), not a screen of yours there: such a link offers nothing a screen can do (daemon/clients.ts).
+ */
+export const fromMachineAgent = (): boolean => fromMachine() && !currentClient()!.startsWith(MACHINE_SCREEN);
+
+/** How the id of your app's screen on another computer begins. */
+export const MACHINE_SCREEN = 'machine:screen:';
+
 /** Your app on another computer driving this one (daemon/clients.ts, BLG-803): whether this request is its. */
 export const fromMachine = (): boolean => currentClient()?.startsWith('machine:') ?? false;
 

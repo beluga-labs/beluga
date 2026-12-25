@@ -108,7 +108,7 @@ export interface ControllerDeps {
    * Beluga itself asks your agent in `channel` (Session.noticeToOwnClaude): `line` shows as a small line of
    * Beluga's, never as your message, and the prompt says Beluga sent it. Unset: askClaude with no echo.
    */
-  readonly noticeClaude?: (prompt: string, channel: string, line: string) => void;
+  readonly noticeClaude?: (prompt: string, channel: string, line: string, own?: boolean) => void;
   /** Generate a title from recent chat content with a separate side call. */
   readonly titleChat?: (content: string, channel?: string) => Promise<string | undefined>;
   /** Plan with Tasks in a conversation: an empty draft plan, written from what's said there next (throws where plans can't be made). */
@@ -193,6 +193,8 @@ export interface ContinueOptions {
   readonly base?: string;
   readonly name?: string;
   readonly after?: Promise<void>;
+  /** Whether the run that asked for it was your own word (agent-host.ts ownWord), asked once `after` resolved: then the run that goes on is too. */
+  readonly own?: () => boolean;
   /** Who goes on there (BLG-506); unset: the conversation's own agent. */
   readonly agent?: AgentRef;
   /** A chat: the project its worktree is in (its id or name; unset: the chat's own). */
@@ -536,6 +538,7 @@ export class WorkspaceController {
         }),
       target: (ws) => deps.manager.mergeTarget(ws),
       hasPr: (id) => deps.store.getState().prs[id]?.state === 'OPEN',
+      mainFree: (ws) => deps.manager.mainUse.whenFree(ws.projectRoot),
       toast: deps.toast,
       askClaude: (prompt, channel) => deps.askClaude(prompt, channel),
       ensureLoaded: (id) => this.ensureLoaded(id),
@@ -854,6 +857,22 @@ export class WorkspaceController {
     if (!this.deps.manager.find(id)?.askedBy) return;
     this.deps.manager.clearAskedBy(id);
     this.publish();
+  }
+
+  /** A run (or its agent's terminal, while `still`) works freely in a main folder: Beluga changes nothing there until it leaves (workspaces/folder-use.ts). */
+  worksFreely(dir: string, channel: string, still?: () => boolean, working?: () => boolean): Promise<() => void> {
+    return this.deps.manager.mainUse.enter(dir, channel, this.inChannel(channel)?.name ?? 'a chat', still, working);
+  }
+
+  /** Keep what a conversation's runs were (WorkspaceRecord.ownRuns). */
+  noteOwnRuns(channel: string, runs: Workspace['ownRuns']): void {
+    const id = workspaceIdOf(channel);
+    if (id) this.deps.manager.noteOwnRuns(id, runs);
+  }
+
+  ownRunsIn(channel: string): Workspace['ownRuns'] {
+    const id = workspaceIdOf(channel);
+    return id ? this.deps.manager.find(id)?.ownRuns : undefined;
   }
 
   /** A chat's thread record (core/threads): saved at once, and on every screen at once. */
@@ -1326,7 +1345,7 @@ export class WorkspaceController {
       ...(at === ws ? this.ownFolderOf(ws) : {}),
       ...(ws.turn && ws.turnAt === 'holding' ? { turn: { branch: ws.turn.branch } } : {}),
       // A project's main folder is questions only: work happens in worktrees (a chat's own, once it has one).
-      ...(ws.askOnly && at === ws ? { askOnly: { project: this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path))?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true } : {}) } } : {}),
+      ...(ws.askOnly && at === ws ? { askOnly: this.askOnlyOf(ws) } : {}),
       // A chat changes no project's main folder: it works in worktrees, which it gets itself (work_in_project).
       ...(this.attaches(ws) ? { movesFor: this.deps.manager.list.filter((p) => p.root && p.id !== CHATS_PROJECT).map((p) => p.root) } : {}),
       // Only a session its own runtime made: another runtime's id is never fed to this one.
@@ -1354,6 +1373,25 @@ export class WorkspaceController {
       // A plan's conversation, wherever it is (a main folder, a worktree, a chat in no project).
       ...(this.fixups.has(ws.id) ? { fixup: this.fixups.get(ws.id)! } : {}),
     };
+  }
+
+  /** Whether tasks work in this project's main folder too, in turns (Turns in the main folder, a Plastic project). */
+  sharesMainFolder(root: string): boolean {
+    const project = this.deps.manager.list.find((p) => p.root === root);
+    return Boolean(project && (project.plastic?.native || this.deps.manager.takesTurns(project.id) || project.workspaces.some((w) => w.turn && !w.archived)));
+  }
+
+  /** Where a read-only thread never writes a file: every project's main folder and worktrees, and the folder it reads unless that is a chat's own. */
+  private keptFrom(ws: Workspace): readonly string[] {
+    const roots = [this.deps.manager.worktreesDir, ...this.deps.manager.list.flatMap((p) => [...(p.root ? [p.root] : []), ...p.workspaces.filter((w) => w.kind === 'worktree' && !w.archived).map((w) => w.path)])];
+    return this.deps.manager.ownsFolder(ws) ? roots : [ws.path, ...roots];
+  }
+
+  /** A main folder's questions-only place: whose folder it is, whether the chat is a read-only thread, and whether tasks work in that folder too. */
+  private askOnlyOf(ws: Workspace): NonNullable<AgentPlace['askOnly']> {
+    const project = this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path));
+    const shared = project && this.sharesMainFolder(project.root);
+    return { project: project?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true, keeps: this.keptFrom(ws) } : {}), ...(shared ? { shared: true } : {}) };
   }
 
   /** The folder Beluga made for a chat with no project (AgentPlace.ownFolder): not one that is a project's main folder, or in one. */
@@ -2061,7 +2099,7 @@ export class WorkspaceController {
     // The task is often word-for-word what you asked last, already in the conversation: start
     // Claude with it without showing it a second time.
     const repeat = Boolean(task) && asked?.type === 'chat' && sameText(asked.text, task!);
-    if (chat) return this.attachTo(source, project, name, proper, { task, repeat, about, base: opts.base, after: opts.after, agent: opts.agent, quiet: opts.quiet });
+    if (chat) return this.attachTo(source, project, name, proper, { task, repeat, about, base: opts.base, after: opts.after, own: opts.own, agent: opts.agent, quiet: opts.quiet });
     this.deps.store.dispatch({ type: 'system', channel: from, text: "Moving to a new worktree…" });
     this.saver.flush(); // the copy gets everything said so far
     const fromName = this.nameIn(id);
@@ -2103,7 +2141,7 @@ export class WorkspaceController {
     project: { id: string; name: string; base: string },
     name: string,
     proper: Promise<string | undefined> | undefined,
-    opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; agent?: AgentRef | undefined; quiet?: boolean | undefined },
+    opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; own?: (() => boolean) | undefined; agent?: AgentRef | undefined; quiet?: boolean | undefined },
   ): Promise<Workspace | undefined> {
     const channel = `${WS_PREFIX}${source.id}`;
     this.deps.store.dispatch({ type: 'system', channel, text: `Making a worktree in ${project.name}…` });
@@ -2145,7 +2183,7 @@ export class WorkspaceController {
       const text = goesOn ? first : this.handedOff(fromName, channel, prompt);
       const line = `Beluga asked the agent to go on in ${project.name}: ${opts.task ? clipLine(opts.task) : 'the task so far'}`;
       if (!this.inChannel(channel)) return;
-      if (this.deps.noticeClaude) this.deps.noticeClaude(text, channel, line);
+      if (this.deps.noticeClaude) this.deps.noticeClaude(text, channel, line, opts.own?.() ?? false);
       else this.deps.askClaude(text, channel, { echo: false });
     })();
     return wt;

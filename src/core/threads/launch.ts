@@ -52,16 +52,17 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
       // Shown as an agent's message. The run stays viaAgent false: that flag means a friend's agent, and Codex then gives it a friend's sandbox.
       session.sendChat(o.shown, true, channel, requestId, o.urgent && session.host.runningIn(channel));
       // Into its lane at once (not on the next turn, as requestAgent is), so a Stop on its queued row always finds it.
-      if (o.urgent) session.requestAgent(session.selfId, prompt, false, channel, true, undefined, requestId);
-      else session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId);
+      if (o.urgent) session.requestAgent(session.selfId, prompt, false, channel, true, undefined, requestId, undefined, undefined, undefined, o.own);
+      else session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId, o.own);
     },
+    saidByOwn: (requestId) => session.host.saidByOwn(requestId),
     handed: (text, from, to, asks) => handBetween(manager.list, text, from, to, asks),
     stopRun: (channel) => void session.host.stopRun(channel, { quiet: true }),
     runsAgent: (agent) => session.runsAgent(agent),
     canSteer: (runtime) => session.canSteer(runtime),
-    wake: (channel, prompt, line, requestId) => {
+    wake: (channel, prompt, line, requestId, own) => {
       session.store.dispatch({ type: 'system', text: line, channel });
-      session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId);
+      session.host.runFor(session.selfId, channel, prompt, session.store.getState().planMode[channel] === true, requestId, own);
     },
     leaving: (id) => controller.isLeaving(id),
     goWith: (child, parent) => controller.goWith(child, parent),

@@ -31,7 +31,7 @@ export function runToolSuites(input: AgentRunInput, bridge: RoomBridge, shelf: V
   const task = input.taskTools ? createTaskTools(input.taskTools) : undefined;
   // A lean run on a local endpoint (agent/lean-run.ts): the chat, reports, files and the compact board; leanRun already left the other groups out.
   if (input.lean) {
-    const room = createRoomTools(bridge, askOnly || input.place?.movesFor ? input.continueInWorktree : undefined, undefined, input.dialogue, isYourRun(input));
+    const room = createRoomTools(bridge, askOnly || input.place?.mainFolder || input.place?.movesFor ? input.continueInWorktree : undefined, undefined, input.dialogue, isYourRun(input));
     return {
       beluga: { ...room, tools: room.tools.filter((t) => LEAN_ROOM_TOOLS.has(t.name)) },
       ...(task ? { beluga_task: task } : {}),
@@ -43,7 +43,7 @@ export function runToolSuites(input: AgentRunInput, bridge: RoomBridge, shelf: V
     };
   }
   return {
-    beluga: createRoomTools(bridge, askOnly || input.place?.movesFor ? input.continueInWorktree : undefined, askOnly ? undefined : input.setup, input.dialogue, isYourRun(input)),
+    beluga: createRoomTools(bridge, askOnly || input.place?.mainFolder || input.place?.movesFor ? input.continueInWorktree : undefined, askOnly ? undefined : input.setup, input.dialogue, isYourRun(input)),
     ...(task ? { beluga_task: task } : {}),
     // Your own runs get the task board (core/board): the task they're doing, and tools to keep it true.
     ...(input.board ? { beluga_board: createBoardTools(input.board, { checkOnly: Boolean(input.boardCheckOnly) }) } : {}),

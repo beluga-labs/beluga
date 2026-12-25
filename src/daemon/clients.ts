@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { MACHINE_SCREEN } from '../core/client-context.js';
 import type { ClientKind } from '../ipc/client.js';
 import type { Cap, DaemonFrame } from '../ipc/protocol.js';
 import type { AskedBy } from '../shared/asked-by.js';
@@ -23,8 +24,8 @@ export class ClientRegistry {
   private readonly changeListeners = new Set<(count: number) => void>();
 
   add(info: Omit<ConnectedClient, 'id' | 'lastActive'>): ConnectedClient {
-    // Your app driving this computer is `machine:<id>`, so what it causes knows (client-context.ts fromMachine).
-    const client: ConnectedClient = { ...info, id: info.kind === 'machine' ? `machine:${randomUUID()}` : randomUUID(), lastActive: Date.now() };
+    // Your app driving this computer is `machine:<id>`, so what it causes knows (client-context.ts fromMachine, fromMachineAgent).
+    const client: ConnectedClient = { ...info, id: info.kind === 'machine' ? `${info.caps.length ? MACHINE_SCREEN : 'machine:'}${randomUUID()}` : randomUUID(), lastActive: Date.now() };
     this.clients.set(client.id, client);
     this.changed();
     return client;

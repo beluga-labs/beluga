@@ -10,9 +10,11 @@ import { runtimeChoices } from '../shared/agent-runtimes.js';
 import type { SessionOptions, Session } from './session.js';
 import { appContextsOf } from '../mcp-apps/contexts.js';
 import { threadsOf } from './threads/launch.js';
+import { askedByRun } from '../workspaces/folder-use.js';
 import { selfControlFor } from './chat-links/self-control.js';
 import { factoryChatsThere } from '../factory/chats-there.js';
 import { memberPolicyOf } from '../factory/host.js';
+import { isFactoryHome } from '../factory/runs-here.js';
 import { needTriage } from './triage/launch.js';
 import type { ModelChoice } from './work-store.js';
 import { WorkspaceController } from './workspace-controller.js';
@@ -144,7 +146,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         onProjectMoved: (from, to) => boardOf(session)?.projectMoved(from, to),
         intend: (intent) => session.intend(intent),
         askClaude: (prompt, channel, o) => (o?.terminal ? session.startInTerminal(prompt, channel, o.shown) : session.askOwnClaude(prompt, channel, false, o?.echo ?? true, o?.shown)),
-        noticeClaude: (prompt, channel, line) => void session.noticeToOwnClaude(prompt, channel, line),
+        noticeClaude: (prompt, channel, line, own) => void session.noticeToOwnClaude(prompt, channel, line, own),
         showAsk: (prompt, channel) => session.showAsk(prompt, channel),
         beforeRun: (channel, requestId, prompt, step) => session.host.beforeRuns.start(channel, requestId, prompt, step),
         planHere: (channel) => void needPlans(session).here(channel),
@@ -185,6 +187,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         toast: (text, level) => session.toast(text, level),
         intend: (intent) => session.intend(intent),
         askClaude: (prompt, channel) => session.askOwnClaude(prompt, channel),
+        continueClaude: (prompt, channel) => session.continueOwn(prompt, channel, false),
         savedChats: (loaded) => assistantOf(session)?.savedChats(loaded) ?? [],
         loadSavedChat: (id) => assistantOf(session)?.loadSaved(id),
         setPrefs: (prefs) => session.setPrefs(prefs),
@@ -316,7 +319,8 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       }),
       sentinelChat: (channel, from) => sentinelOf(session)?.chatPlace(channel, from),
       plans: (channel, from, chain) => plansOf(session)?.forRun(channel, from, chain),
-      threads: (channel) => threadsOf(session)?.forRun(channel),
+      isFactory: () => isFactoryHome(belugaHome()),
+      threads: (channel, yours) => threadsOf(session)?.forRun(channel, yours),
       factoryChats: factoryChatsThere(session),
       ...selfControlParts(session, workspaces),
       settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
@@ -334,6 +338,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       phoneUse: () => companionOf(session)?.control.useLevel() ?? 'off',
       setup: (channel, askedOf) => workbench?.setupForRun(channel.slice(3), askedOf),
       terminalDriving: (channel) => agentTerms?.driving(channel) ?? false,
+      terminalWorking: (channel) => agentTerms?.working(channel) ?? false,
       // An answer's pictures from this Mac reach the friends who read it (they saw only names before).
       shareImages: answerImages({
         selfId: () => session.selfId,
@@ -446,7 +451,7 @@ function selfControlParts(session: Session, ctl: WorkspaceController | undefined
         state: () => session.store.getState(),
         selfId: () => session.selfId,
         // Asked in the chat that ordered it, before anything happens (core/slack/endings.ts).
-        merge: async (id, o) => (await ctl.askEndSummary(id, 'merge', channel), ctl.merge(id, o)),
+        merge: async (id, o) => (await ctl.askEndSummary(id, 'merge', channel), askedByRun(channel, () => ctl.merge(id, o))),
         setAutopilot: (c, on) => session.setAutopilot(c, on),
         rename: (id, name) => ctl.renameByAgent(id, name),
         archive: async (id) => (await ctl.askEndSummary(id, 'archive', channel), ctl.archive(id)),

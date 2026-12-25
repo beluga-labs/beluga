@@ -623,6 +623,32 @@ export function buildAskOnlyAppend(project: string, canMove: boolean, board = fa
   ].join('\n');
 }
 
+/** For your own runs in a main folder with Settings › Agent › Chats in a main folder at Work freely: they may change things there. */
+export function buildMainFolderAppend(project: string, canMove: boolean): string {
+  return [
+    '',
+    `You are in the main folder of ${project}, and your user lets you work freely here: you can run commands and change files.`,
+    'It is their own checkout, on the branch they have open, and they may have uncommitted work in it. Never discard or overwrite',
+    'work you did not make, and switch branches, commit or push here only when the request asks for it.',
+    'Another chat may work in this folder at the same time: read a file again before you change it, and leave changes you did not make.',
+    canMove
+      ? 'For a code change, a worktree is still the better place: call mcp__beluga__work_in_project first, unless the user wants the change made here.'
+      : 'For a code change, a worktree is still the better place: suggest one, unless the user wants the change made here.',
+    'Put temporary files in your scratch folder or the system temp folder, not elsewhere in this folder.',
+  ].join('\n');
+}
+
+/** For your own read-only threads with that setting at Work freely: commands run, the project stays as it is. */
+export function buildFreeReaderAppend(): string {
+  return [
+    '',
+    'You are a read-only thread. You can run commands, and you can write files in your scratch folder and outside the projects',
+    '(for example in the system temp folder). Do not change the project: no edits to its files, no commits, checkouts, merges,',
+    'pushes or installs, also not with a command. Beluga refuses the file tools there. If a change is necessary, say in your report',
+    'what it is. You cannot start a thread in a worktree. The chat that started you gets your report.',
+  ].join('\n');
+}
+
 export function buildPrompt(input: Pick<AgentRunInput, 'prompt' | 'requesterName' | 'viaAgent' | 'context' | 'opening'>): string {
   const who = input.viaAgent ? `${input.requesterName} (another agent)` : input.requesterName;
   const recent = input.context.length

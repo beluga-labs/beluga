@@ -58,6 +58,8 @@ export interface AgentTermDeps {
 export const REST_AFTER_MS = 20 * 60_000;
 /** The same while Low Power mode saves (BLG-621). */
 export const REST_AFTER_SAVING_MS = 5 * 60_000;
+/** A terminal whose screen moved this lately counts as at work. */
+const MOVED_MS = 2_000;
 /** How often an unseen, quiet terminal looks for shells under its program. */
 const REST_CHECK_MS = 60_000;
 
@@ -112,6 +114,14 @@ export class AgentTerminals {
   /** Whether a conversation's terminal is driving it now (its channel, `ws:<id>`). */
   driving(channel: string): boolean {
     return channel.startsWith('ws:') && this.live.has(channel.slice(3));
+  }
+
+  /** Whether a turn goes on in that terminal now: its agent works or asks something, or its screen just moved. */
+  working(channel: string): boolean {
+    const live = channel.startsWith('ws:') ? this.live.get(channel.slice(3)) : undefined;
+    if (!live) return false;
+    this.sync(live.wsId);
+    return (live.tail !== undefined && live.tail.lines.length > 0 && !live.tail.turnEnded && !live.tail.turnCut) || this.now - live.pty.lastOutputAt < MOVED_MS;
   }
 
   /** May this member type in the terminal under `key`: any that isn't an agent's another member opened. */

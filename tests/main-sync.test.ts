@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -10,7 +10,7 @@ import { defaultBase } from '../src/workspaces/git.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { classifyFetchError, dirtyFiles, fetchRemote, filesInTheWay, parseSymref, stashDrop, stashPush, updateDefault } from '../src/workspaces/sync.js';
-import { screenOver } from './helpers.js';
+import { screenOver, waitFor } from './helpers.js';
 
 /**
  * Update main against real repositories: a bare origin, the project's main folder, and a
@@ -96,6 +96,86 @@ describe('the default branch', () => {
     expect(learned).toBe('origin/master');
     expect(parseSymref('ref: refs/heads/trunk\tHEAD\nabc123\tHEAD\n')).toBe('trunk');
     expect(parseSymref('abc\tHEAD')).toBeUndefined();
+  });
+});
+
+describe('the main folder while Beluga waits for the network', () => {
+  /** A script git runs that says it began and goes on once `open` is called. */
+  const gated = (then: string) => {
+    const [began, go, file] = [path.join(base, 'began'), path.join(base, 'go'), path.join(base, 'slow')];
+    writeFileSync(file, `#!/bin/sh\ntouch '${began}'\nwhile [ ! -e '${go}' ]; do sleep 0.05; done\n${then}\n`, { mode: 0o755 });
+    return { file, began: () => waitFor(() => existsSync(began), 6000), open: () => writeFileSync(go, '') };
+  };
+
+  it.each([
+    ['Update main', () => ctl.mainSync.update(pid())],
+    ['Stash, update', () => ctl.mainSync.stashAndUpdate(pid())],
+    ['Move my changes', () => ctl.mainSync.moveAndUpdate(pid()).then((r) => r.outcome)],
+    ['Push main', () => ctl.mainSync.push(pid())],
+  ] as const)('%s leaves it free for a merge meanwhile', async (what, start) => {
+    const slow = gated(what === 'Push main' ? 'exit 0' : 'exec git-upload-pack "$@"');
+    if (what === 'Push main') {
+      git(repo, 'commit', '-q', '--allow-empty', '-m', 'mine');
+      renameSync(slow.file, path.join(repo, '.git', 'hooks', 'pre-push'));
+    } else {
+      teammatePushes({ 0: 'a' }, 'mate 1');
+      writeFileSync(path.join(repo, 'mine.txt'), 'mine\n');
+      git(repo, 'config', 'remote.origin.uploadpack', slow.file);
+    }
+    const job = start();
+    await slow.began();
+    const merged = await Promise.race([mgr.mainUse.change(repo, async () => 'merged'), new Promise((r) => setTimeout(() => r('waits'), 1000))]);
+    slow.open();
+    expect([merged, (await job).kind]).toEqual(['merged', what === 'Push main' ? 'pushed' : 'updated']);
+  });
+
+  it('Push main reads the branch again after it waited for the folder', async () => {
+    teammatePushes({ 0: 'a' }, 'mate 1');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'mine');
+    let open!: () => void;
+    const change = mgr.mainUse.change(repo, () => new Promise<void>((r) => (open = r)));
+    const job = ctl.mainSync.push(pid());
+    await waitFor(() => head(repo, 'origin/main') === head(mate), 6000);
+    await new Promise((r) => setTimeout(r, 200));
+    git(repo, 'switch', '-q', '-c', 'side');
+    const was = head(repo);
+    open();
+    await change;
+    expect([(await job).kind, head(repo)]).toEqual(['elsewhere', was]);
+  });
+
+  it.each([
+    ['Move to Worktree', () => ctl.mainSync.moveAndUpdate(pid())],
+    ['Stash and Update', () => ctl.mainSync.stashAndUpdate(pid())],
+  ] as const)('%s changes nothing once a task took its turn there meanwhile: your edit comes back with the folder', async (_what, start) => {
+    mgr.setCopy(pid(), 'turns');
+    await ctl.refresh();
+    const task = (await ctl.startWorktree(pid(), 'Do the task', async () => 'the-task', { quiet: true, name: 'the-task' }))!;
+    await waitFor(() => mgr.turnLine(repo).holder === task.id, 6000);
+    writeFileSync(path.join(repo, 'task.txt'), 'the task’s\n');
+    expect(await ctl.giveTurnBack(task.id)).toBe(true);
+    writeFileSync(path.join(repo, 'notes.txt'), fileWith({ 11: 'mine' }));
+    teammatePushes({ 0: 'a' }, 'mate 1');
+    const slow = gated('exec git-upload-pack "$@"');
+    git(repo, 'config', 'remote.origin.uploadpack', slow.file);
+    const job = start().then(() => 'done', (err: Error) => err.message);
+    await slow.began();
+    expect(await ctl.takeTurn(task.id)).toBe(true);
+    slow.open();
+    expect(await job).toContain('the-task has the main folder now');
+    expect(readFileSync(path.join(repo, 'task.txt'), 'utf8')).toBe('the task’s\n');
+    expect(await ctl.giveTurnBack(task.id)).toBe(true);
+    expect([readFileSync(path.join(repo, 'notes.txt'), 'utf8'), existsSync(path.join(repo, 'task.txt')), stashes(repo)]).toEqual([fileWith({ 11: 'mine' }), false, '']);
+  });
+
+  it('Move to Worktree with a fetch that fails: your changes move, and main stays where it was', async () => {
+    teammatePushes({ 0: 'a' }, 'mate 1');
+    git(repo, 'fetch', '-q', 'origin');
+    git(repo, 'config', 'remote.origin.uploadpack', '/usr/bin/false');
+    writeFileSync(path.join(repo, 'mine.txt'), 'mine\n');
+    const was = head(repo);
+    const { wsId, outcome } = await ctl.mainSync.moveAndUpdate(pid());
+    expect([outcome.kind, head(repo), existsSync(path.join(mgr.find(wsId)!.path, 'mine.txt'))]).toEqual(['fetch_failed', was, true]);
   });
 });
 

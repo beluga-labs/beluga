@@ -196,6 +196,8 @@ export const Settings = z.object({
   autoContinue: z.boolean().default(true),
   /** A friend's (or an external agent's) request wants to edit outside your shared folders: ask you, or refuse it. */
   outsideEdits: z.enum(['ask', 'never']).catch('ask').default('ask'),
+  /** Your own runs in a project's main folder: questions only, or free to work there (core/main-folder.ts). */
+  mainFolderChats: z.enum(['questions', 'free']).catch('questions').default('questions'),
   /** Chats it's off in (the limit card's "Not in this chat"). */
   autoContinueOff: z.array(z.string().max(200)).max(AUTO_CONTINUE_OFF_MAX).catch([]).default([]),
   /** "Not this session": limit resumes due at or before this time (epoch ms) aren't sent; 0: none. */

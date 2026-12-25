@@ -46,8 +46,10 @@ export interface ThreadServiceDeps {
   /** The subscription picked in the parent chat, for the thread too (a fork keeps its source's the same way). */
   readonly followPick: (id: string, parent: string) => void;
   readonly setEffort: (id: string, effort: Effort) => void;
-  /** Send a prompt under `requestId`. The chat shows `shown` as sent by an agent. */
-  readonly ask: (prompt: string, channel: string, requestId: string, opts: { readonly urgent: boolean; readonly shown: string }) => void;
+  /** Send a prompt under `requestId`. The chat shows `shown` as sent by an agent. `own`: a run that is your own word sent it. */
+  readonly ask: (prompt: string, channel: string, requestId: string, opts: { readonly urgent: boolean; readonly shown: string; readonly own: boolean }) => void;
+  /** Whether only your own word went into a turn's answer (agent-host.ts). None: it isn't known to. */
+  readonly saidByOwn?: (requestId: string) => boolean;
   /** One chat's words as another can use them: the scratch files they name, kept for it (handed-files.ts). `asks`: they say what to do, so they stay as written. */
   readonly handed?: (text: string, from: string, to: string, asks?: boolean) => string;
   readonly stopRun: (channel: string) => void;
@@ -55,7 +57,8 @@ export interface ThreadServiceDeps {
   /** Whether a runtime takes a message into a running turn (undefined: your default agent's). */
   readonly canSteer: (runtime: string | undefined) => boolean;
   /** Run a parent with its batch of results. The chat shows `line` first. */
-  readonly wake: (channel: string, prompt: string, line: string, requestId: string) => void;
+  /** `own`: only your own word went into each result it tells of (ThreadOutcome.own), so the turn it starts is too. */
+  readonly wake: (channel: string, prompt: string, line: string, requestId: string, own: boolean) => void;
   /** Whether a Your Mac chat still exists. */
   readonly hasMacChat: (channel: string) => boolean;
   /** A person's agent terminal has this chat: a run there is refused until it closes. */
@@ -110,7 +113,8 @@ export class ThreadService {
       ...(deps.places ? { places: deps.places } : {}),
       ...(deps.awayFile ? { file: deps.awayFile } : {}),
       busy: (parent) => this.liveMap().has(parent),
-      wake: deps.wake,
+      // From another computer or a factory: never known to be your own word.
+      wake: (parent, prompt, line, requestId) => deps.wake(parent, prompt, line, requestId, false),
       ...(deps.awayPollMs !== undefined ? { pollMs: deps.awayPollMs } : {}),
     });
     this.delivery = new ThreadDelivery({
@@ -132,19 +136,20 @@ export class ThreadService {
   }
 
   /** The tools for one run, bound to its chat. A parent is a workspace chat or a Your Mac chat: never the room or a chat with friends. */
-  forRun(channel: string): ThreadTools | undefined {
+  /** `own`: whether what the run does now is still your own word (agent-host.ts); left out, it isn't. */
+  forRun(channel: string, own: () => boolean = () => false): ThreadTools | undefined {
     if (!channel.startsWith(WS) && !isAssistant(channel)) return undefined;
     const born = this.stopCounts.get(channel) ?? 0;
     const reached = (): boolean => (this.stopCounts.get(channel) ?? 0) !== born;
     return {
       start: async (input) => {
         if (reached()) throw new Error(RUN_STOPPED);
-        return this.start(channel, input, reached);
+        return this.start(channel, input, reached, own());
       },
       status: (input) => this.status(channel, input),
       message: (input) => {
         if (reached()) throw new Error(RUN_STOPPED);
-        return this.message(channel, input);
+        return this.message(channel, input, own());
       },
       stop: (input) => {
         // A thread on another place (BLG-1683): stopped there, if it's this chat's.
@@ -203,12 +208,18 @@ export class ThreadService {
     const at = Date.now();
     for (const n of this.nodes()) {
       if (!n.thread.owed.length || live.has(n.channel)) continue;
-      this.deps.setThread(n.id, { ...n.thread, owed: [], outcome: { state: 'interrupted', summary: 'Beluga stopped during this turn, so the turn did not finish. Beluga did not start it again. Use thread_message to continue it.', at, delivered: Boolean(n.thread.stopped) } });
+      this.deps.setThread(n.id, { ...n.thread, owed: [], outcome: { state: 'interrupted', summary: 'Beluga stopped during this turn, so the turn did not finish. Beluga did not start it again. Use thread_message to continue it.', at, delivered: Boolean(n.thread.stopped), ...this.ownSoFar(n) } });
     }
     this.releaseLimits();
     this.delivery.recover();
     // Threads on other places go on being followed after a restart (BLG-1683).
     this.away.start();
+  }
+
+  /** Beluga's own words on a turn it lost: your own word when each run there was, as the chat's record has it. */
+  private ownSoFar(n: ThreadNode): { own?: true } {
+    const runs = this.deps.find(n.id)?.ownRuns;
+    return runs === 'all' ? { own: true } : {};
   }
 
   stop(): void {
@@ -220,20 +231,20 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_start
 
-  private start(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
-    if (!input.key) return this.startNow(parent, input, reached);
+  private start(parent: string, input: ThreadStartInput, reached: () => boolean, own: boolean): Promise<string> {
+    if (!input.key) return this.startNow(parent, input, reached, own);
     const existing = this.nodes().find((n) => n.thread.parent === parent && n.thread.key === input.key);
     if (existing) return Promise.resolve(`This key already has thread "${existing.id}". Beluga started no second run. Use thread_status to see its state.`);
     const slot = `${parent}\0${input.key}`;
     const running = this.starting.get(slot);
     if (running) return running;
-    const job = this.startNow(parent, input, reached).finally(() => this.starting.delete(slot));
+    const job = this.startNow(parent, input, reached, own).finally(() => this.starting.delete(slot));
     this.starting.set(slot, job);
     return job;
   }
 
 
-  private async startNow(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
+  private async startNow(parent: string, input: ThreadStartInput, reached: () => boolean, own: boolean): Promise<string> {
     const from = this.parentOf(parent);
     const plan = this.planFor(parent, input.plan);
     const where = this.resolveWhere(parent, from, input);
@@ -292,7 +303,7 @@ export class ThreadService {
     if (input.agent?.effort) this.deps.setEffort(child.id, input.agent.effort);
     const channel = `${WS}${child.id}`;
     if (plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
-    this.send(threadTaskPrompt(from.title, this.handed(input.task, parent, channel, true), where.kind === 'worktree'), channel, requestId, false, input.task);
+    this.send(threadTaskPrompt(from.title, this.handed(input.task, parent, channel, true), where.kind === 'worktree'), channel, requestId, false, input.task, own);
     const harness = agent?.label ?? 'your default agent';
     return `Started thread "${child.id}" (${harness}, ${where.kind === 'read' ? 'read-only chat' : `worktree ${child.branch ?? child.name}`}${plan ? ', plan mode' : ''}). Its result comes back to this chat when its turn ends${base && !input.base ? `, and its commits are merged into this chat's branch ${base}` : ''}. You can end your turn now.`;
   }
@@ -460,17 +471,17 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_message
 
-  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string | Promise<string> {
+  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }, own: boolean): string | Promise<string> {
     const n = this.need(caller, input.id);
     const ws = this.deps.find(n.id);
     // Archived: Beluga restores it first (with the threads that went with it), as the app's Restore does.
-    if (ws?.archived) return this.restoreThen(n.id, () => this.message(caller, input));
+    if (ws?.archived) return this.restoreThen(n.id, () => this.message(caller, input, own));
     const steer = input.mode === 'steer';
     if (steer && !this.deps.canSteer(ws?.agent?.runtime)) throw new Error(`${ws?.agent?.label ?? 'This agent'} cannot steer. Use mode "queue": it reads the message when its turn ends.`);
     const requestId = randomUUID();
     const { stopped: _stopped, ...thread } = n.thread;
     this.deps.setThread(n.id, { ...thread, owed: [...n.thread.owed, requestId] });
-    this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), steer), n.channel, requestId, steer, input.text);
+    this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), steer), n.channel, requestId, steer, input.text, own);
     return steer ? `Steered into thread "${n.id}": its agent gets the message now.` : `Queued for thread "${n.id}": its agent reads the message when its current turn ends. The result comes back to this chat.`;
   }
 
@@ -561,9 +572,9 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ helpers
 
-  private send(prompt: string, channel: string, requestId: string, urgent: boolean, shown: string): void {
+  private send(prompt: string, channel: string, requestId: string, urgent: boolean, shown: string, own: boolean): void {
     this.sent.add(requestId);
-    this.deps.ask(prompt, channel, requestId, { urgent, shown });
+    this.deps.ask(prompt, channel, requestId, { urgent, shown, own });
   }
 
   /** The thread `id`, if it is under `caller`. A chat reaches only the threads under it. */
@@ -650,9 +661,11 @@ export class ThreadService {
     const owedTurn = thread.owed.some((r) => ending.has(r)) || thread.limit !== undefined;
     const by = thread.stopped?.by;
     const { limit: _limit, ...open } = thread;
+    // As it ends: what is written there while the result waits changes nothing about it.
+    const own = this.deps.saidByOwn?.(action.requestId) ? { own: true as const } : {};
     const resumeAt = owedTurn && !by ? this.limitResume(action.channel, action.text, action.ts) : undefined;
     if (resumeAt !== undefined) {
-      this.deps.setThread(id, { ...open, owed: thread.owed.filter((r) => !ending.has(r)), limit: { at: resumeAt, summary: this.handed(end.summary, action.channel, thread.parent) } });
+      this.deps.setThread(id, { ...open, owed: thread.owed.filter((r) => !ending.has(r)), limit: { at: resumeAt, summary: this.handed(end.summary, action.channel, thread.parent), ...own } });
       return;
     }
     // Owed: the parent gets it, unless its side stopped it, or a person's Stop on the tree did (written before the final event, also when the turn just ended by itself). A person's turn: nothing new is owed, and a result on its way stays on its way.
@@ -662,7 +675,7 @@ export class ThreadService {
     const next: ThreadRecord = {
       ...(end.state === 'stopped' ? open : rest),
       owed: thread.owed.filter((r) => !ending.has(r)),
-      outcome: { state: end.state, summary: this.handed(end.summary, action.channel, thread.parent), at: action.ts, delivered },
+      outcome: { state: end.state, summary: this.handed(end.summary, action.channel, thread.parent), at: action.ts, delivered, ...own },
       ...(end.state === 'stopped' && !by ? { stopped: { by: 'person' as const, at: action.ts } } : {}),
     };
     this.deps.setThread(id, next);
@@ -682,7 +695,8 @@ export class ThreadService {
     const now = Date.now();
     for (const n of owing) {
       if (live.has(n.channel)) continue;
-      const next = settleStale(n.thread, (id) => requestEnd(log, n.channel, id), now);
+      const settled = settleStale(n.thread, (id) => requestEnd(log, n.channel, id), now);
+      const next = settled.outcome?.state === 'interrupted' && settled.outcome !== n.thread.outcome ? { ...settled, outcome: { ...settled.outcome, ...this.ownSoFar(n) } } : settled;
       this.deps.setThread(n.id, next);
       if (isReportable(next)) this.delivery.resultSaved(next.parent);
     }
@@ -704,7 +718,7 @@ export class ThreadService {
       const limit = n.thread.limit;
       if (!limit || autoContinueFor(prefs, n.channel, limit.at, now).kind === 'scheduled') continue;
       const { limit: _limit, ...thread } = n.thread;
-      const next: ThreadRecord = { ...thread, outcome: { state: 'failed', summary: limit.summary, at: now, delivered: false } };
+      const next: ThreadRecord = { ...thread, outcome: { state: 'failed', summary: limit.summary, at: now, delivered: false, ...(limit.own ? { own: true as const } : {}) } };
       this.deps.setThread(n.id, next);
       if (isReportable(next)) this.delivery.resultSaved(next.parent);
     }

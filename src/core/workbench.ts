@@ -77,6 +77,8 @@ export interface WorkbenchDeps {
   readonly intend: (intent: Intent) => void;
   /** Ask your Claude in a workspace conversation. */
   readonly askClaude: (prompt: string, channel: string) => void;
+  /** Go on with a chat's last run (Session.continueOwn). Unset: askClaude. */
+  readonly continueClaude?: (prompt: string, channel: string) => void;
   /** What Your Mac's chats outside `loaded` said, read from disk for a search (unset: there is no Your Mac). */
   readonly savedChats?: (loaded: ReadonlySet<string>) => ReadonlyArray<{ readonly channel: string; readonly items: readonly LogItem[] }>;
   /** Bring a Your Mac chat with nothing in the log back from disk, before opening it. */
@@ -901,7 +903,7 @@ export class Workbench {
       this.deps.toast(message, 'warn');
       return { ok: false, message };
     }
-    this.deps.askClaude(CONTINUE_PROMPT, channel);
+    (this.deps.continueClaude ?? this.deps.askClaude)(CONTINUE_PROMPT, channel);
     const message = 'Signed in: Claude goes on where it left off';
     this.deps.toast(message, 'success');
     return { ok: true, message };

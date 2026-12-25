@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { FolderUse } from '../src/workspaces/folder-use.js';
 
 /**
  * Update main on its own (Settings › Workspaces): after a fetch finds new commits, main
@@ -25,6 +26,7 @@ function make(opts: { on?: boolean; line?: Line; holder?: string } = {}) {
   const toasts: string[] = [];
   const sync = new MainSync({
     manager: {
+      mainUse: new FolderUse(),
       list: [project],
       repoProject: () => project,
       setFetchState: () => undefined,

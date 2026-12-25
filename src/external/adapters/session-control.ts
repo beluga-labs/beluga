@@ -178,12 +178,14 @@ export function sessionControl(session: Session, opts: { readonly runCap?: (agen
     interrupt: (by, chatId) => session.host.interruptExternal(externalRequester(by.id), channelOf(chatId)),
     rename: (chatId, name) => session.workspaces?.renameChat(chatId, name) ?? Promise.resolve(),
     startedBy: (chatId) => session.workspaces?.manager.find(chatId)?.startedByAgent?.id,
-    questions: (agentId) => open().filter((q) => asks(q, agentId)),
+    // Never what a run that works freely in a main folder asks you: an agent's answer there would steer it.
+    questions: (agentId) => open().filter((q) => asks(q, agentId) && !session.host.worksFreelyIn(channelOf(q.chatId))),
     checkPick,
     checkReady,
     answerQuestion: (agentId, questionId, answers) => {
-      const question = open().find((q) => q.id === questionId && asks(q, agentId));
+      const question = open().find((q) => q.id === questionId && asks(q, agentId) && !session.host.worksFreelyIn(channelOf(q.chatId)));
       if (!question) return false;
+      session.host.othersWroteIn(channelOf(question.chatId));
       session.questions.answer(question.id, { kind: 'answers', answers: { ...answers } });
       return true;
     },

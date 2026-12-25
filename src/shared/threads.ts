@@ -26,6 +26,8 @@ export interface ThreadOutcome {
   readonly at: number;
   /** The parent has it, or was never owed it (a person's turn). False: it still has to reach the parent. */
   readonly delivered: boolean;
+  /** Only your own word went into it (agent-host.ts saidByOwn), kept as the turn ended. Unset: not known to, so the turn it starts isn't yours either. */
+  readonly own?: true;
 }
 
 /**
@@ -72,7 +74,7 @@ export interface ThreadRecord {
   readonly outcome?: ThreadOutcome;
   readonly stopped?: { readonly by: 'person' | 'agent'; readonly at: number };
   /** Its owed turn stopped on your usage limit: Beluga's auto-continue sends it on at `at`. `summary`: the limit's words, the result if it does not. */
-  readonly limit?: { readonly at: number; readonly summary: string };
+  readonly limit?: { readonly at: number; readonly summary: string; readonly own?: true };
   /**
    * The parent went and this thread stayed (it could not go with it, or a person kept it, before
    * threads followed their chat): it stands on its own, with parentTitle as words and no link.

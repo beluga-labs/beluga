@@ -554,6 +554,7 @@ function Lists({ model }: { model: HomeModel }) {
   const { project, worktrees, archived } = model;
   // A plan's own conversation is listed under Plans, not as a question.
   const planHomes = new Set(usePlans().plans.map((p) => p.home));
+  const free = useApp((st) => st.prefs.mainFolderChats === 'free');
   const asks = model.asks.filter((w) => !planHomes.has(`ws:${w.id}`));
   // What moves the work first (tasks, plans, worktrees, then GitHub's pull requests and issues); the
   // project's environment and history after, as what you look up rather than act on.
@@ -594,7 +595,7 @@ function Lists({ model }: { model: HomeModel }) {
         <Section
           title="Questions"
           count={asks.length}
-          hint="Asked in the main folder: your agent only reads there"
+          hint={free ? 'Chats in the main folder' : 'Asked in the main folder: your agent only reads there'}
         >
           {asks.map((w) => (
             <Row key={w.id} ws={w} ask />
