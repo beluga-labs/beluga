@@ -5,7 +5,7 @@ import type { Approval, DomainState, TransferAsk } from '../core/store.js';
 import { transmitLabel } from '../shared/transfer-policy.js';
 import { alwaysChoices } from '../core/approval-choices.js';
 import { chatKnockSees, chatKnockWords } from '../core/friend-share-store.js';
-import { OFFER_DETAIL, knockWords, offerWords } from '../core/team/model.js';
+import { OFFER_DETAIL, type TeamAssignment, givenNeedId, knockWords, offerWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantedKeys } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import type { TaskView as GwTask } from '../core/gateway/model.js';
@@ -509,22 +509,26 @@ function teamOfferItems(state: DomainState): NeedsYou[] {
     }));
 }
 
-/** A teammate gave you a task (BLG-223): it waits until you've seen it. */
+/** The tasks teammates gave you (BLG-223), one item per teammate however many they gave: it waits until you've seen it. */
 function assignedItems(state: DomainState): NeedsYou[] {
-  return state.team.assigned.flatMap((a) => {
-    const topic = taskTopic(a.issueId);
-    return [
-      {
-        id: `team-task:${a.issueId}`,
-        kind: 'request' as const,
-        title: clip(`${a.by} gave you ${a.key}: ${a.title}`, 500),
-        detail: 'It’s in your tasks, on your board for this repository.',
-        from: clip(a.by, 100),
-        ...(topic ? { topic } : {}),
-        askedAt: a.at,
-        actions: [{ label: 'Got It', tone: 'main' as const, method: 'team.ackAssignment', args: [a.issueId] }],
-      },
-    ];
+  const byGiver = new Map<string, TeamAssignment[]>();
+  for (const a of state.team.assigned) byGiver.set(a.byId, [...(byGiver.get(a.byId) ?? []), a]);
+  return [...byGiver].map(([byId, given]) => {
+    const last = given.at(-1)!;
+    const one = given.length === 1;
+    const topic = one ? taskTopic(last.issueId) : 'tasks';
+    const id = givenNeedId(byId);
+    return {
+      id,
+      kind: 'request' as const,
+      title: clip(one ? `${last.by} gave you ${last.key}: ${last.title}` : `${last.by} gave you ${given.length} tasks`, 500),
+      detail: one ? 'It’s in your tasks, on your board for this repository.' : given.map((a) => `${a.key}: ${clip(a.title, 200)}`).reverse().join('\n'),
+      from: clip(last.by, 100),
+      ...(topic ? { topic } : {}),
+      askedAt: Math.max(...given.map((a) => a.at)),
+      // needs.dismiss on this id is seeing them all (ipc/put-away.ts), so the next one they give shows again.
+      actions: [{ label: 'Got It', tone: 'main' as const, method: 'needs.dismiss', args: [id] }],
+    };
   });
 }
 
@@ -806,6 +810,17 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
 export function neededNow(state: DomainState): NeedsYou[] {
   return allNeeds(state).filter((n) => !inLater(state, n));
 }
+
+const putsAway = (a: NeedsYou['actions'][number]): boolean => a.method === 'needs.dismiss';
+
+/** Only news: every button it has just puts it away (Got It). Mark All Read takes these. */
+export const isOnlyNews = (n: Pick<NeedsYou, 'actions'>): boolean => n.actions.length > 0 && n.actions.every(putsAway);
+
+/**
+ * Has a button of its own that puts it away and answers nobody (Got It, Not Now on work ready to
+ * pick up). Clear All takes these; an approval, a question or a request stays until you answer it.
+ */
+export const canPutAway = (n: Pick<NeedsYou, 'actions'>): boolean => n.actions.some(putsAway);
 
 /**
  * What a phone hears of as new: what waits for you and wasn't `seen` before (none on the first call,

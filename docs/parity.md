@@ -111,7 +111,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `welcome` | sheet |
 | `settings` | Settings window |
 | `model` | model picker / sheet |
-| `inbox` | notification centre under the toolbar bell: the same filters and groups, click to go there, hover for read/unread and ×, Mark all read, Clear all |
+| `inbox` | notification centre under the toolbar bell: the same filters and groups, click to go there, hover for read/unread and ×, Mark all read (Got It cards too), Clear all (all but what needs your answer) |
 | `person` | the room card (`RoomPeerCard`), beside their row in Friends (a friend in your room, or Not friends yet) or the room popover's people: Message / Ask Your Agent / Run / Follow / Files buttons, their trust as a line with “Change in their card…” (a friend: their conversation's Info, the one place trust is set) or “Add as a friend”, Remove with an alert; you are your account card (name, who may use your agent), from the room popover. Right-click: Trust (read-only), Change in Their Card… / Add as Friend, and the same actions |
 | `confirm` | sheet |
 | `project` | sheet and right-click menu |
@@ -924,7 +924,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `triage.mute` | ✓ Mute (BLG-76), with `chatCategories` on or off: the card above the message box (a question, a plan, an approval) › Mute. The chat's cards, its threads' cards and a plan's question card give way to a chip ("1 waiting · Show"), and its asks go quiet everywhere: in the bell already read, no desktop notice, no corner pop-up, no phone push (a reminder you set there, and the end of a run you asked for from a phone, still reach you). Nothing ends it but Unmute. Not for a conversation with no record of its own (the room, Your Mac, a friend's messages, a project's main folder, a sentinel's chat): Settings › Notifications › Show the card above the message box turns the card off everywhere |
 | `triage.unmute` | ✓ Unmute (BLG-76): the chip in the muted card's place › Unmute |
 | `team.answer` | ✓ the offer strip on a project's home and at the top of its Tasks (Team Up; ••• › Not Now, or Take Back while you wait for them); project ••• › Invite to Team ▸ (friends with the repository who aren't on the team, BLG-510); project ••• › Team Up With ▸ when it has no team yet (friends with the repository, even after Not Now, BLG-1039); the phone's card (Team Up / Not Now) |
-| `team.ackAssignment` | ✓ Got It on the strip a task a teammate gave you shows on its page; the phone's card (Got It) |
+| `team.ackAssignment` | ✓ Got It on the strip a task a teammate gave you shows on its page (the bell's and the phone's one card per teammate use `needs.dismiss`) |
 | `team.sharePlan` | ✓ a plan's ••• › Share Plan with Team / Stop Sharing with Team (only when a project of it is worked on as a team) |
 | `team.reviewPlan` | ✓ a teammate's shared plan (Plans › Shared by Your Team): Approve, Comment, and Suggest a Change… on a task or milestone; the phone's card (Approve, or words as a comment) |
 | `team.applySuggestion` | ✓ Apply on a suggestion in Team Reviews on your plan's page; the phone's card (Apply) |
