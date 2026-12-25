@@ -59,6 +59,8 @@ const ALWAYS_OK = new Set([
   // sentinel_test and sentinel_try_source only read: a database read-only, a file, an address without your
   // variables; a command (or an address carrying a $VAR) waits for your yes.
   ...['sentinel_stop', 'sentinel_tell_user', 'sentinel_ask_user', 'sentinel_conclude', 'sentinel_think_again', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_update', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_pause', 'sentinel_resume', 'sentinel_variables', 'sentinel_runs', 'sentinel_remove', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`),
+  // Beluga itself, for a sentinel (external/domain/inside.ts): each tool it calls has its own rule and its own card.
+  ...['beluga_find', 'beluga_call'].map((n) => `mcp__beluga_app__${n}`),
   // Dashboards and numbers (core/sentinel, §10): only your own runs have them; they arrange your
   // dashboards' tiles and read the numbers (a tile removed takes nothing kept with it).
   ...['sentinel_measure', 'dashboard_list', 'dashboard_create', 'dashboard_update', 'dashboard_add_tile', 'dashboard_update_tile', 'dashboard_move_tile', 'dashboard_remove_tile', 'metric_list', 'metric_read', 'dashboard_remove'].map((n) => `mcp__beluga_dashboard__${n}`),

@@ -16,6 +16,7 @@ import { TRACE_FIELD_KEY, TRACE_FIELD_MAX, TRACE_PROVIDER_IDS, type TraceProvide
 import type { Project, Workspace } from '../workspaces/types.js';
 import { varsElsewhere } from './env-elsewhere.js';
 import { belugaHome } from './home.js';
+import { findProject } from './sentinel/find-project.js';
 import type { Store } from './store.js';
 import { hasDatabase } from './views/database-url.js';
 
@@ -601,12 +602,18 @@ export class EnvVars {
    * The names it can use: its own, its project's (the main folder's .env too, when it loads) and yours.
    * Never a value. For your agent (`claude`) the .env counts only where it may read it, as in envFor.
    */
-  sentinelNames(id: string, projectId?: string, opts: { readonly claude?: boolean } = {}): SentinelEnvNames {
+  sentinelNames(id: string, projectId?: string, opts: { readonly claude?: boolean; readonly uses?: ReadonlyArray<{ readonly name: string; readonly origin?: string }> | undefined } = {}): SentinelEnvNames {
     const project = this.project(projectId);
-    const saved = project ? this.data.projects[project.root] : undefined;
-    const dotenv = loadsDotenv(saved) && (!opts.claude || saved?.dotenv === true || this.data.claudeDotenv || Boolean(saved?.claudeDotenv));
-    const keys = project ? [...new Set([...Object.keys(saved?.vars ?? {}), ...(dotenv ? Object.keys(readDotenv(project.root)) : [])])] : [];
-    return { own: Object.keys(this.data.sentinels[id]?.vars ?? {}), ...(project ? { project: { name: project.name, keys } } : {}), yours: Object.keys(this.data.global) };
+    const keysOf = (root: string): string[] => {
+      const saved = this.data.projects[root];
+      const dotenv = loadsDotenv(saved) && (!opts.claude || saved?.dotenv === true || this.data.claudeDotenv || Boolean(saved?.claudeDotenv));
+      return [...new Set([...Object.keys(saved?.vars ?? {}), ...(dotenv ? Object.keys(readDotenv(root)) : [])])];
+    };
+    const uses = (opts.uses ?? []).map((u) => {
+      const here = this.project(findProject(this.projects, u));
+      return { name: here?.name ?? u.name, ...(u.origin ? { origin: u.origin } : {}), here: here !== undefined, keys: here ? keysOf(here.root) : [] };
+    });
+    return { own: Object.keys(this.data.sentinels[id]?.vars ?? {}), ...(project ? { project: { name: project.name, keys: keysOf(project.root) } } : {}), ...(uses.length ? { uses } : {}), yours: Object.keys(this.data.global) };
   }
 
   /** Set one of a sentinel's own variables; none given: it goes. */

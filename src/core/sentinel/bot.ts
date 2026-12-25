@@ -1,5 +1,6 @@
 import { CREATURE_TINTS, type Mood, SPECIES, SPECIES_TINT, wearsFor } from '../../shared/creature.js';
 import { newName } from './bot-names.js';
+import { MANNERS, mannerOf } from './personality.js';
 import { type Bot, type BotAsk, type RunSummary, type Sentinel, type SentinelState, type Trigger, isLive, lastRunOf, sentinelChatChannel, sentinelChatOf } from './model.js';
 
 /**
@@ -23,8 +24,13 @@ function rarest<T>(all: readonly T[], used: readonly T[], from: number): T {
   return turned.reduce((best, x) => (count(x) < count(best) ? x : best));
 }
 
-/** Who a new sentinel is: a name nobody here has, the species and colour there are fewest of, and what suits its job. `job`: none yet, it dresses when it has one (`dressed`). */
+/** Who a new sentinel is: its face, and the personality there are fewest of here. */
 export function newBot(id: string, others: readonly Bot[], job?: string): Bot {
+  return { ...newFace(id, others, job), manner: rarest(MANNERS, others.map(mannerOf), (hashOf(id) >>> 4) % MANNERS.length) };
+}
+
+/** What it is called and how it looks: a name nobody here has, the species and colour there are fewest of, and what suits its job. `job`: none yet, it dresses when it has one (`dressed`). */
+function newFace(id: string, others: readonly Bot[], job?: string): Bot {
   const h = hashOf(id);
   const name = newName(h, others.map((b) => b.name));
   const species = rarest(SPECIES, others.map((b) => b.species), (h >>> 8) % SPECIES.length);
@@ -37,14 +43,14 @@ export function newBot(id: string, others: readonly Bot[], job?: string): Bot {
 export const dressed = (bot: Bot, job: string): Bot => (bot.wears ? bot : { ...bot, wears: wearsFor(job) ?? 'nothing' });
 
 /** Who a sentinel is; one from an older Beluga (a factory's, say) has the same face everywhere, worked out from its id. */
-export const botOf = (s: Pick<Sentinel, 'id' | 'bot'>): Bot => s.bot ?? newBot(s.id, []);
+export const botOf = (s: Pick<Sentinel, 'id' | 'bot'>): Bot => s.bot ?? newFace(s.id, []);
 
-/** Sentinels from before they had characters get one each, oldest first; the rest stay the same objects. */
+/** Sentinels from before they had characters get one each, oldest first, and talk as they did; the rest stay the same objects. */
 export function withBots(items: readonly Sentinel[]): Sentinel[] {
   const made = new Map<string, Bot>();
   const known: Bot[] = items.flatMap((s) => (s.bot ? [s.bot] : []));
   for (const s of [...items].filter((x) => !x.bot).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))) {
-    const bot = newBot(s.id, known, s.name);
+    const bot = newFace(s.id, known, s.name);
     known.push(bot);
     made.set(s.id, bot);
   }

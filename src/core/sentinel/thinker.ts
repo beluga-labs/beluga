@@ -1,3 +1,4 @@
+import { mannerLines } from './personality.js';
 import { runAsAsker } from '../client-context.js';
 import { nextDayAt, timeText, wallTime } from './clock.js';
 import { botChannel, botOf, isNewborn } from './bot.js';
@@ -283,6 +284,7 @@ export class Thinker {
       metrics: deps.numbers(s),
       talk: deps.talk(botChannel(s.id), TALK_LINES),
       learned: s.learned ?? [],
+      manner: mannerLines(botOf(s)),
       ahead: mind.moments.map((m) => momentLine(m, metrics, tz)),
       thoughts: mind.thoughts.slice(-6).map((t) => `${timeText(t.at, tz)} (${t.did}): ${t.words}`),
     });

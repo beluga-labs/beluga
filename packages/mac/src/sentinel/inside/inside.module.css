@@ -558,3 +558,10 @@
 .hood:hover {
   color: var(--text);
 }
+.also {
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+  text-wrap: pretty;
+}

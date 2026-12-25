@@ -89,6 +89,8 @@ export const NO_ENV_KEYS: EnvKeys = { global: [], projects: {}, worktrees: {} };
 export interface SentinelEnvNames {
   readonly own: readonly string[];
   readonly project?: { readonly name: string; readonly keys: readonly string[] };
+  /** More projects it may use the variables of (`here`: this computer has it). */
+  readonly uses?: ReadonlyArray<{ readonly name: string; readonly origin?: string; readonly here: boolean; readonly keys: readonly string[] }>;
   readonly yours: readonly string[];
   /** It lives somewhere else (a factory's name): it uses the variables there, and holds none of its own here. */
   readonly livesOn?: string;

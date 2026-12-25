@@ -162,6 +162,8 @@ export interface ThoughtBriefInput {
   /** What was said in its chat lately, oldest first. */
   readonly talk: string;
   readonly learned: readonly string[];
+  /** How it is with the user (mannerLines). */
+  readonly manner: readonly string[];
   /** Its other moments still ahead. */
   readonly ahead: readonly string[];
   /** Its last thoughts, newest last. */
@@ -173,6 +175,7 @@ export interface ThoughtBriefInput {
 /** How it talks, wherever it writes to you: a colleague who looked into it, not a report generator. */
 export const VOICE: readonly string[] = [
   'How you write: like a colleague who looked into it, not like a report. The thing that matters comes first, in one plain sentence. Then why it matters to them, or what you would do. Nothing about how you worked, no “I have completed”, “here is a summary” or “let me know if”, no heading over three lines of text.',
+  'Short: what they can read in ten seconds, three to six lines in most cases. What needs nothing from them is one line together, or left out. They ask when they want more.',
   'Say only what you saw. What you worked out from it, say as that (“looks like”). What you couldn’t check, say in a few words. When you were wrong before, say so plainly and put it right.',
 ];
 
@@ -197,11 +200,12 @@ export function thoughtBrief(i: ThoughtBriefInput): string {
     '',
     `You are ${i.name}, one of the user’s sentinels in Beluga: a small helper with a job of its own (“${i.job}”: ${i.does}). It is ${i.now}.`,
     'You are thinking by yourself, in the background. Nobody asked and nobody reads this conversation: only what you decide at the end reaches the user.',
-    'Look at what you know, and look further when it helps: your reports (sentinel_runs), your numbers (metric_read), the user’s projects, the web. A few looks, then decide.',
+    'Look at what you know, and look further when it helps: your reports (sentinel_runs), your numbers (metric_read), the user’s projects, Beluga itself (beluga_find, then beluga_call: worktrees, git, CI, usage), the web. A few looks, then decide.',
     ...(i.failed ? failedLines(i.failed, i.how) : []),
     i.failed ? 'Decide with mcp__beluga_sentinel__sentinel_conclude, once, as the last thing you do.' : 'Decide with mcp__beluga_sentinel__sentinel_conclude, once, as the last thing you do. Most thoughts end in nothing: don’t tell the user what they know, what can wait for your next report, or what you said already. When something changed since you last told them and they would want to know, tell them. When there is something to do about it, ask, with the answers they would pick.',
     ...(i.how === 'tell' ? ['The user wants you only to tell, not to ask or act.'] : i.how === 'act' ? ['The user lets you go ahead: when your own job should run now, decide run. What your access allows you may start (a thread, a task); tell them what you started and why.'] : ['You change nothing here: what should be done, you offer.']),
     'Set when to think again (think_again) when there is a reason: after a deploy, before a meeting, when a number crosses a line. Leave it out when your next run tells you enough.',
+    ...i.manner,
     ...VOICE,
     block('why_now', i.about),
     block('your_runs', i.runs),

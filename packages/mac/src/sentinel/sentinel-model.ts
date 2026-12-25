@@ -172,14 +172,14 @@ export const inScope = (s: Pick<Sentinel, 'projectId' | 'from'>, scope: string |
 export const ON_FACTORY = 'on:';
 
 /** The list's sentinels: in the scope, watching or paused, matching the filter (name, trigger, steps). */
-export function filterSentinels(items: readonly Sentinel[], opts: { readonly scope?: string; readonly show: Show; readonly query?: string }): Sentinel[] {
+export function filterSentinels(items: readonly Sentinel[], opts: { readonly scope?: string; readonly show: Show; readonly query?: string; /** More words it is found by (the projects it works in). */ readonly alsoBy?: (s: Sentinel) => readonly string[] }): Sentinel[] {
   const q = opts.query?.trim().toLowerCase();
   return items.filter((s) => {
     if (!inScope(s, opts.scope)) return false;
     if (opts.show === 'watching' && s.paused) return false;
     if (opts.show === 'paused' && !s.paused) return false;
     if (!q) return true;
-    const words = [botOf(s).name, s.name, scheduleSentence(s.trigger), ...s.steps.map((st) => `${st.name} ${STEP_INFO[st.kind].label}`)].join(' ').toLowerCase();
+    const words = [botOf(s).name, s.name, ...(opts.alsoBy?.(s) ?? []), scheduleSentence(s.trigger), ...s.steps.map((st) => `${st.name} ${STEP_INFO[st.kind].label}`)].join(' ').toLowerCase();
     return words.includes(q);
   });
 }

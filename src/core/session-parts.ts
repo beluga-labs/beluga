@@ -1,3 +1,5 @@
+import type { AskOwner } from '../external/adapters/mcp-tools.js';
+import { externalOf } from '../external/registry.js';
 import { TransferRegistry } from './transfer/registry.js';
 import { execFile } from 'node:child_process';
 import { removeSubscriptionHome, shareSignIns, subscriptionEnv } from '../agent/runtime/subscription-home.js';
@@ -313,7 +315,8 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         // A sentinel's own chat gets its project's variables, and it and its runs what the sentinel holds itself.
         const its = sentinelOf(session)?.varsIn(channel);
         const where = channel.startsWith('ws:') ? { workspaceId: channel.slice(3), dir } : its?.projectId ? { projectId: its.projectId } : { dir };
-        return { ...ghRepoEnv(dir), ...env.envFor(where, { claude: true }), ...its?.vars };
+        const used = [...(its?.uses ?? [])].reverse().map((projectId) => env.envFor({ projectId }, { claude: true }));
+        return { ...Object.assign({}, ...used), ...ghRepoEnv(dir), ...env.envFor(where, { claude: true }), ...its?.vars };
       },
       dotenvAccess: env.dotenvAccess,
       stopTests: (dir) => stopTestProcesses(dir),
@@ -323,6 +326,14 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),
       // A run of a standby copy is that Sentinels' (a factory that covers for its members' computers).
+      appTools: (app) => {
+        // Its card is in its own chat, with its name on it.
+        const ask: AskOwner = (title, detail, once, _card, signal) => {
+          let full = false;
+          return session.host.ask('tool', title, detail, undefined, app.channel, { once, call: true, asker: app.name, ...(signal ? { signal } : {}), onFull: () => (full = true) }).then((answer) => (full ? 'full' : answer));
+        };
+        return externalOf(session)?.insideTools({ id: app.id, name: app.name, may: app.may }, ask);
+      },
       sentinel: (channel, from, member, requestId) => (coverHereOf(session)?.engine.runsIn(channel) ? coverHereOf(session)!.engine : sentinelOf(session))?.forRun(channel, from, member, turnOf(requestId)),
       sentinelRights: (channel, requestId) => sentinelOf(session)?.rightsOf(channel, turnOf(requestId)),
       shareFolders: () => ({

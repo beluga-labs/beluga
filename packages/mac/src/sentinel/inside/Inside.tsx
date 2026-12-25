@@ -5,6 +5,7 @@ import { IconButton } from '../../components/ui.js';
 import { AccountsBanner } from '../place.js';
 import { VariablesCard } from '../VariablesCard.js';
 import { coatStyle } from '../bot/Creature.js';
+import { HowITalk } from '../bot/HowITalk.js';
 import { useDark } from '../../lib/use-dark.js';
 import { Days } from './Days.js';
 import { Keeps } from './Keeps.js';
@@ -17,7 +18,7 @@ import s from './inside.module.css';
 
 /**
  * A sentinel's own page, beside its chat (docs/sentinel-bots.md): it tells you about itself. What it
- * does as a story, how the last weeks were, what is on its mind, where it checks with you, how it
+ * does as a story, how the last weeks were, how it is with you, what is on its mind, where it checks with you, how it
  * reaches you, and what it remembers. Everything saves at once. The parts it is built from are one step further, Under the Hood.
  */
 export function Inside({ item, save, close, onHood }: { item: Sentinel; save: (patch: SentinelPatch) => void; close: () => void; onHood: (part: 'steps' | 'runs' | 'memory' | 'limits', stepId?: string) => void }) {
@@ -33,6 +34,10 @@ export function Inside({ item, save, close, onHood }: { item: Sentinel; save: (p
         <AccountsBanner item={item} save={save} />
         <Story item={item} save={save} onStep={(id) => onHood('steps', id)} />
         <Days item={item} />
+        <section className={s.block} aria-label="How I am">
+          <h3 className={s.title}>How I am</h3>
+          <HowITalk bot={me} onPick={(manner) => save({ bot: { manner } })} />
+        </section>
         <OnMind item={item} save={save} />
         <Reach item={item} save={save} />
         <Tells item={item} save={save} />
@@ -41,6 +46,7 @@ export function Inside({ item, save, close, onHood }: { item: Sentinel; save: (p
         <section className={s.block} aria-label="What I can use">
           <h3 className={s.title}>What I can use</h3>
           <VariablesCard item={item} />
+          {item.from ? null : <p className={s.also}>I can also look around Beluga itself and change things in it for you: settings, worktrees, git, checks. When it is risky, I ask you first.</p>}
         </section>
         <button type="button" className={s.hood} onClick={() => onHood('steps')}>
           <Icon name="wrench" size={13} />

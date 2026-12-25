@@ -1,3 +1,4 @@
+import type { Manner } from './personality.js';
 import type { AgentRef } from '../../protocol.js';
 import { KNOWN_RUNTIMES } from '../../shared/agent-runtimes.js';
 import { EFFORTS, type Effort } from '../../shared/settings-schema.js';
@@ -165,6 +166,11 @@ export interface StepProject {
   readonly name: string;
   readonly origin?: string;
 }
+
+/** Whether two mean the same project: by origin when both have one, else by name. */
+export const sameProject = (a: StepProject, b: StepProject): boolean => (a.origin && b.origin ? a.origin === b.origin : a.name === b.name);
+/** The most projects one may use the variables of. */
+export const USES_AT_MOST = 20;
 
 interface StepBase {
   readonly id: string;
@@ -506,6 +512,8 @@ export interface Bot {
   readonly visits?: boolean;
   /** What it does when it notices something by itself (bot-notice.ts; unset: suggest). */
   readonly initiative?: Initiative;
+  /** How it is with you: one of the ready personalities (personality.ts; unset: friendly). */
+  readonly manner?: Manner;
   /** How often it thinks by itself (unset: never, as one from before it could). */
   readonly thinks?: Thinks;
   /** It says the start of what it writes to you aloud, on your computer (unset: it doesn't). */
@@ -557,8 +565,10 @@ export interface Sentinel {
   readonly learned?: readonly string[];
   /** An icon name the screens know ("calendar", "wrench"…). */
   readonly icon: string;
-  /** The project it works in; none: Your Mac. */
+  /** Where a step works that names no project itself; none: Your Mac. */
   readonly projectId?: string;
+  /** More projects whose environment variables it may use, as any computer finds them. */
+  readonly uses?: readonly StepProject[];
   /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it. */
   readonly askedBy?: AskedBy;
   /**
@@ -625,6 +635,8 @@ export interface SentinelDraft {
   readonly name: string;
   readonly icon?: string;
   readonly projectId?: string | null;
+  /** More projects whose variables it may use, the whole list. */
+  readonly uses?: readonly StepProject[];
   readonly trigger?: Trigger;
   readonly steps?: readonly StepDraft[];
   readonly access?: Access;
@@ -1376,9 +1388,11 @@ const triggerTarget = (t: Trigger): string => {
  * another kind or target. A change to the name, the schedule's times, a prompt or Notify doesn't;
  * removing a step doesn't either.
  */
-export function claudeWidened(was: Pick<Sentinel, 'steps' | 'access'> & Partial<Pick<Sentinel, 'projectId' | 'trigger'>>, next: Pick<Sentinel, 'steps' | 'access'> & Partial<Pick<Sentinel, 'projectId' | 'trigger'>>): boolean {
+export function claudeWidened(was: Pick<Sentinel, 'steps' | 'access'> & Partial<Pick<Sentinel, 'projectId' | 'trigger' | 'uses'>>, next: Pick<Sentinel, 'steps' | 'access'> & Partial<Pick<Sentinel, 'projectId' | 'trigger' | 'uses'>>): boolean {
   if (RANK[next.access] > RANK[was.access]) return true;
   if ((next.projectId ?? '') !== (was.projectId ?? '')) return true;
+  // One more project's keys in its hands.
+  if (next.uses?.some((u) => !was.uses?.some((x) => sameProject(x, u)))) return true;
   if (was.trigger && next.trigger && triggerTarget(was.trigger) !== triggerTarget(next.trigger)) return true;
   const before = new Set(was.steps.filter(isGuarded).map(stepContent));
   if (next.steps.some((st) => isGuarded(st) && !before.has(stepContent(st)))) return true;

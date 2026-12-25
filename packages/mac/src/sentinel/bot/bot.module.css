@@ -414,6 +414,9 @@
   overflow-y: auto;
   scrollbar-width: none;
 }
+:is(.lookSpecies, .lookTints)[hidden] {
+  display: none;
+}
 .lookOne {
   display: grid;
   place-items: center;

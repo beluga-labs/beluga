@@ -171,35 +171,8 @@
   gap: 8px;
   margin-bottom: 12px;
 }
-/* The picker keeps its words; the find field gives way. */
-.bar > * {
-  flex-shrink: 0;
-}
-.bar > .find {
+.find {
   flex-shrink: 1;
-}
-.pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: var(--control-h-small);
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--control-radius-small);
-  background: var(--control);
-  box-shadow: var(--control-bezel);
-  font: inherit;
-  font-size: var(--control-text-small);
-  color: var(--text);
-  white-space: nowrap;
-  cursor: default;
-}
-.pick:hover {
-  background: var(--control-hover);
-}
-.pick[data-state='open'],
-.pick:active {
-  background: var(--control-press);
 }
 .count {
   color: var(--text-3);
@@ -208,15 +181,14 @@
 .find {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex: 1000 1 120px;
-  max-width: 220px;
-  min-width: 0;
-  height: 26px;
-  padding: 0 9px;
-  border: 1px solid var(--hairline);
-  border-radius: 7px;
+  gap: 7px;
+  flex: 0 1 210px;
+  min-width: 130px;
+  height: 40px;
+  padding: 0 13px;
+  border-radius: 14px;
   background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline);
   color: var(--text-3);
 }
 .find input {
@@ -230,7 +202,7 @@
   color: var(--text);
 }
 .find:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .nothing {

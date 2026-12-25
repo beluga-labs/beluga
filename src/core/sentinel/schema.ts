@@ -5,9 +5,10 @@ import { COLUMN_ENCODINGS, COLUMN_KINDS, FILES_KEEP_MAX } from './columns.js';
 import { COMPARE } from './metrics.js';
 import { MAX_FALLBACKS } from './fallback.js';
 import { RunsWith } from '../../shared/factory.js';
-import { ACCESS, BELUGA_EVENTS, INITIATIVES, LEARNED_AT_MOST, LEARNED_MAX, THINKS, KEEP_CHATS, BETTER, SCRIPT_CODE_MAX, SCRIPT_LANGUAGES, GITHUB_EVENTS, MEASURE_FROM, METRIC_KINDS, NOTIFY_WHERE, ROWS_KEPT, SCHEDULE_EVERY, SENTRY_EVENTS, STRIPE_EVENTS, COMPUTER_EVENTS } from './model.js';
+import { ACCESS, BELUGA_EVENTS, INITIATIVES, LEARNED_AT_MOST, LEARNED_MAX, THINKS, USES_AT_MOST, KEEP_CHATS, BETTER, SCRIPT_CODE_MAX, SCRIPT_LANGUAGES, GITHUB_EVENTS, MEASURE_FROM, METRIC_KINDS, NOTIFY_WHERE, ROWS_KEPT, SCHEDULE_EVERY, SENTRY_EVENTS, STRIPE_EVENTS, COMPUTER_EVENTS } from './model.js';
 import { CREATURE_TINTS, SPECIES, WEARS, lookOf } from '../../shared/creature.js';
 import { BOT_NAME_MAX } from './bot.js';
+import { MANNERS } from './personality.js';
 
 /**
  * Sentinels as zod checks: what the API takes (sentinel-api.ts), what sentinel.json holds, and
@@ -153,14 +154,17 @@ export const LimitsSchema = z.object({
 });
 
 /** What a sentinel is called and how it looks. */
-export const BotSchema = z.object({ name: z.string().trim().min(1).max(BOT_NAME_MAX), species: z.enum(SPECIES), tint: z.enum(CREATURE_TINTS), wears: z.enum(WEARS).optional(), voice: z.boolean().optional(), visits: z.boolean().optional(), initiative: z.enum(INITIATIVES).optional(), thinks: z.enum(THINKS).optional() });
+export const BotSchema = z.object({ name: z.string().trim().min(1).max(BOT_NAME_MAX), species: z.enum(SPECIES), tint: z.enum(CREATURE_TINTS), wears: z.enum(WEARS).optional(), voice: z.boolean().optional(), visits: z.boolean().optional(), initiative: z.enum(INITIATIVES).optional(), thinks: z.enum(THINKS).optional(), manner: z.enum(MANNERS).optional() });
 /** One that was kept, here or by a newer Beluga: a look this one doesn't know is drawn plainer, and its name stays. */
-export const SavedBotSchema = z.object({ name: BotSchema.shape.name, species: z.string(), tint: z.string(), wears: z.string().optional(), voice: z.boolean().optional().catch(undefined), visits: z.boolean().optional().catch(undefined), initiative: z.enum(INITIATIVES).optional().catch(undefined), thinks: z.enum(THINKS).optional().catch(undefined) }).transform(({ name, wears, voice, visits, initiative, thinks, ...look }) => {
+export const SavedBotSchema = z.object({ name: BotSchema.shape.name, species: z.string(), tint: z.string(), wears: z.string().optional(), voice: z.boolean().optional().catch(undefined), visits: z.boolean().optional().catch(undefined), initiative: z.enum(INITIATIVES).optional().catch(undefined), thinks: z.enum(THINKS).optional().catch(undefined), manner: z.enum(MANNERS).optional().catch(undefined) }).transform(({ name, wears, voice, visits, initiative, thinks, manner, ...look }) => {
   const known = lookOf({ ...look, wears });
-  return { name, species: known.species, tint: known.tint, ...(wears === undefined ? {} : { wears: known.wears }), ...(voice ? { voice } : {}), ...(visits === undefined ? {} : { visits }), ...(initiative === undefined ? {} : { initiative }), ...(thinks === undefined ? {} : { thinks }) };
+  return { name, species: known.species, tint: known.tint, ...(wears === undefined ? {} : { wears: known.wears }), ...(voice ? { voice } : {}), ...(visits === undefined ? {} : { visits }), ...(initiative === undefined ? {} : { initiative }), ...(thinks === undefined ? {} : { thinks }), ...(manner === undefined ? {} : { manner }) };
 });
 /** Days it keeps its runs; 0: everything. */
 const remember = z.number().int().min(0).max(3650);
+
+/** Projects whose variables it may use. */
+const uses = z.array(z.object({ name: z.string().min(1).max(200), origin: z.string().max(500).optional() })).max(USES_AT_MOST);
 
 /** What it learned about you, one line each. */
 const learned = z.array(z.string().trim().min(1).max(LEARNED_MAX)).max(LEARNED_AT_MOST);
@@ -169,6 +173,7 @@ export const SentinelDraftSchema = z.object({
   name: z.string().trim().min(1).max(80),
   icon: z.string().min(1).max(40).optional(),
   projectId: id.nullable().optional(),
+  uses: uses.optional(),
   trigger: TriggerSchema.optional(),
   steps: z.array(StepInputSchema).max(20).optional(),
   access: z.enum(ACCESS).optional(),
@@ -194,6 +199,7 @@ export const SavedSentinelSchema = z
     learned: learned.optional().catch(undefined),
     icon: z.string().default('eye'),
     projectId: id.optional(),
+    uses: uses.optional().catch(undefined),
     trigger: TriggerSchema,
     steps: z.array(StepInputSchema.and(z.object({ id: z.string().min(1), name: z.string() }))).default([]),
     access: z.enum(ACCESS).default('look'),

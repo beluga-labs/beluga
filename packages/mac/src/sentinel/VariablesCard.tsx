@@ -1,8 +1,12 @@
 import { type ClipboardEvent, type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
-import type { Sentinel } from '@beluga/core/sentinel/model.js';
+import { type Sentinel, type StepProject, sameProject } from '@beluga/core/sentinel/model.js';
 import { type SentinelEnvNames, envKeyProblem, parseEnvText } from '@beluga/shared/env-vars.js';
 import { Icon } from '../components/Icon.js';
+import { ProjectIcon } from '../components/ProjectIcon.js';
+import { useApp } from '../lib/beluga.js';
 import { openSheet } from '../lib/sheets.js';
+import { PickMenu } from '../tasks/PickMenu.js';
+import { picksProject } from './step-parts.js';
 import { useSentinelActions } from './use-sentinel.js';
 import s from './variables-card.module.css';
 
@@ -15,10 +19,9 @@ export function VariablesCard({ item }: { readonly item: Sentinel }) {
   const { api, act } = useSentinelActions();
   const [names, setNames] = useState<SentinelEnvNames>();
   const [adding, setAdding] = useState(false);
+  const usesKey = JSON.stringify(item.uses ?? []);
   useEffect(() => {
     let alive = true;
-    setNames(undefined);
-    setAdding(false);
     api.envGet(item.id).then(
       (got) => alive && setNames(got),
       () => alive && setNames({ own: [], yours: [] }),
@@ -26,7 +29,7 @@ export function VariablesCard({ item }: { readonly item: Sentinel }) {
     return () => {
       alive = false;
     };
-  }, [api, item.id, item.projectId]);
+  }, [api, item.id, item.projectId, usesKey]);
   const save = useCallback(
     async (key: string, value: string | null): Promise<boolean> => {
       const next = await act(() => api.envSet(item.id, key, value));
@@ -48,9 +51,7 @@ export function VariablesCard({ item }: { readonly item: Sentinel }) {
   if (names.livesOn) return <p className={s.line}>I live on {names.livesOn} and use the variables there. An admin sets them on the factory’s page.</p>;
   return (
     <div className={s.root} data-testid="sentinel-variables">
-      <p className={s.line} title={alsoNames(names)}>
-        {alsoWords(names)}
-      </p>
+      <Projects item={item} names={names} />
       {names.own.length ? (
         <ul className={s.rows}>
           {names.own.map((key) => (
@@ -132,13 +133,54 @@ function AddRow({ taken, save, close }: { readonly taken: readonly string[]; rea
 }
 
 const count = (n: number): string => `${n} variable${n === 1 ? '' : 's'}`;
+/** Their names, for a chip's tooltip. */
+const listed = (keys: readonly string[]): string | undefined => keys.slice(0, 40).join(', ') || undefined;
 
-/** What it has without any of its own, in one line. */
-function alsoWords({ project, yours }: SentinelEnvNames): string {
-  if (project?.keys.length) return `I have ${project.name}’s ${count(project.keys.length)} too${yours.length ? ', and yours' : ''}.`;
-  if (yours.length) return `I have your ${count(yours.length)} too.`;
-  return project ? `I get ${project.name}’s variables too, when it has some.` : 'I get your variables too, when you add some in Settings.';
+/** Whose variables it may use beside its own: yours, always, and those of the projects you let it. It belongs to none of them. */
+function Projects({ item, names }: { readonly item: Sentinel; readonly names: SentinelEnvNames }) {
+  const { act, update } = useSentinelActions();
+  const all = useApp((st) => st.projects);
+  const projects = all.filter((p) => p.root && !p.error);
+  const home = projects.find((p) => p.id === item.projectId);
+  const uses = item.uses ?? [];
+  const refOf = (p: (typeof projects)[number]): StepProject => ({ name: p.name, ...(p.origin ? { origin: p.origin } : {}) });
+  const has = (p: (typeof projects)[number]): boolean => p.id === home?.id || uses.some((u) => sameProject(u, refOf(p)));
+  const toggle = (p: (typeof projects)[number]): void => {
+    // The one its steps work in by themselves: they keep it by name, and it is a project like the others.
+    if (p.id === home?.id) return void act(() => update(item.id, { projectId: null, steps: item.steps.map((st) => (st.in || !picksProject(st) ? st : { ...st, in: refOf(p) })) }));
+    void act(() => update(item.id, { uses: has(p) ? uses.filter((u) => !sameProject(u, refOf(p))) : [...uses, refOf(p)] }));
+  };
+  const chip = (key: string, name: string, keys: readonly string[], id: string | undefined, off: (() => void) | undefined) => (
+    <li key={key} className={s.chip} title={listed(keys)}>
+      {id ? <ProjectIcon id={id} name={name} size={16} /> : <Icon name="person" size={13} />}
+      <span>{name}</span>
+      <small>{keys.length || 'none yet'}</small>
+      {off ? (
+        <button type="button" aria-label={`Stop using ${name}’s`} title={`Stop using ${name}’s`} onClick={off}>
+          <Icon name="x" size={10} />
+        </button>
+      ) : null}
+    </li>
+  );
+  return (
+    <>
+      <p className={s.line}>I belong to you, not to one project. I may use the environment variables of these:</p>
+      <ul className={s.chips} aria-label="Whose variables I may use">
+        {chip('yours', 'Yours', names.yours, undefined, undefined)}
+        {home ? chip(home.id, home.name, names.project?.keys ?? [], home.id, () => toggle(home)) : null}
+        {(names.uses ?? []).map((u) => {
+          const p = projects.find((x) => sameProject(refOf(x), u));
+          return chip(u.name, u.name, u.keys, p?.id, () => void act(() => update(item.id, { uses: uses.filter((x) => !sameProject(x, u)) })));
+        })}
+        <li>
+          <PickMenu<string> label="Projects whose variables I may use" choices={projects.map((p) => ({ value: p.id, label: p.name, mark: <ProjectIcon id={p.id} name={p.name} size={16} /> }))} multiple chosen={projects.filter(has).map((p) => p.id)} onPick={(id) => toggle(projects.find((p) => p.id === id)!)}>
+            <button type="button" className={s.pick}>
+              <Icon name="plus" size={11} />
+              A Project’s
+            </button>
+          </PickMenu>
+        </li>
+      </ul>
+    </>
+  );
 }
-
-/** Their names, for the line's tooltip. */
-const alsoNames = ({ project, yours }: SentinelEnvNames): string | undefined => [...new Set([...(project?.keys ?? []), ...yours])].slice(0, 40).join(', ') || undefined;

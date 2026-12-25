@@ -91,7 +91,7 @@ export function BotHead({ item }: { item: Sentinel }) {
   return (
     <header className={s.head} data-perk>
       <LookPicker bot={me} others={others} disabled={theirs} onChange={(bot) => void a.act(() => a.update(item.id, { bot }))}>
-        <button type="button" className={s.portrait} aria-label={`Change who ${me.name} is`} title={theirs ? undefined : 'Its name, shape and colour'} disabled={theirs}>
+        <button type="button" className={s.portrait} aria-label={`Change who ${me.name} is`} title={theirs ? undefined : 'Its name, look and personality'} disabled={theirs}>
           <Creature bot={me} mood={mood} size={72} />
           {theirs ? null : (
             <span className={s.brush} aria-hidden="true">

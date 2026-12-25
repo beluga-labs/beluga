@@ -44,7 +44,7 @@ const IDEAS: ReadonlyArray<{ readonly label: string; readonly icon: IconName; re
 ];
 
 /**
- * Making a sentinel: you meet the next one (or pick its name, shape and colour), and say what it should do. Your words are all it needs;
+ * Making a sentinel: you meet the next one (or pick its name, look and personality), and say what it should do. Your words are all it needs;
  * under them it says what it heard, and nothing runs before you turn it on. `first`: nobody is here
  * yet, so the page says what they are. `children`: more ways in, under the ideas.
  */
@@ -100,7 +100,7 @@ export function NewOne({ projectId, first, children, onClose }: { projectId?: st
           <LookPicker bot={who} others={others} align="center" onChange={(bot) => setWho((was) => ({ ...was, ...bot }))}>
             <button ref={change} type="button" className={s.change}>
               <Icon name="palette" size={12} />
-              Name, Shape and Colour
+              Name, Look and Personality
             </button>
           </LookPicker>
           <IconButton size="small" icon="refresh" label="Meet Another One" onClick={another} />

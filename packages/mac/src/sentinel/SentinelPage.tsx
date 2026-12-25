@@ -26,7 +26,6 @@ import { PipelineCard } from './SentinelCards.js';
 import { DataCard } from './DataCard.js';
 import { NumbersCard } from './NumbersCard.js';
 import {
-  MAC_SCOPE,
   NOTIFY_LABEL,
   PAUSE_AFTER_CHOICES,
   PER_DAY_CHOICES,
@@ -52,7 +51,6 @@ import t from '../tasks/tasks.module.css';
 import s from './sentinel.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { primaryKey } from '../lib/shortcuts-model.js';
-import { ASSISTANT_TITLE } from '@beluga/shared/assistant.js';
 import { useOpenFolderLabel } from '../lib/remote-open.js';
 
 /**
@@ -221,7 +219,6 @@ function Properties({ item, save }: { item: Sentinel; save: (patch: SentinelPatc
   const a = useSentinelActions();
   const all = useApp((st) => st.projects);
   const { entries, valueOf, choiceOf } = useStepModels(item);
-  const projects = all.filter((p) => p.root && !p.error);
   const plastic = Boolean(all.find((p) => p.id === item.projectId)?.plastic);
   // The one every agent step shares; undefined when they differ.
   const picks = new Set(item.steps.flatMap((x) => (x.kind === 'claude' ? [valueOf(x)] : [])));
@@ -231,15 +228,6 @@ function Properties({ item, save }: { item: Sentinel; save: (patch: SentinelPatc
   const pauseAfter: number[] = PAUSE_AFTER_CHOICES.includes(item.limits.pauseAfter) ? [...PAUSE_AFTER_CHOICES] : [...PAUSE_AFTER_CHOICES, item.limits.pauseAfter].sort((x, y) => x - y);
   return (
     <section className={b.limits} aria-label="Limits">
-      <Prop label="Project">
-        <Select
-          label="Project"
-          size="small"
-          value={item.projectId ?? MAC_SCOPE}
-          options={[{ value: MAC_SCOPE, label: ASSISTANT_TITLE }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
-          onChange={(v) => save({ projectId: v === MAC_SCOPE ? null : v })}
-        />
-      </Prop>
       {item.from?.mine ? (
         <Prop label="Who sees it">
           <WhoSees item={item} />

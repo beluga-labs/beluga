@@ -116,8 +116,9 @@ import { type AskedBy, askedByOf } from '../../shared/asked-by.js';
 import { FactoryAgent, type RunsWith } from '../../shared/factory.js';
 import type { SentinelGuests } from './guests.js';
 import { withGuests } from './guest-tools.js';
-import { sameRepo } from '../../shared/repo-key.js';
-import { awayWords } from './model.js';
+
+import { type StepProject, awayWords, sameProject } from './model.js';
+import { findProject } from './find-project.js';
 import type { ProjectRef, SentinelChange, SentinelSyncPort } from './account-sync.js';
 
 /**
@@ -131,7 +132,7 @@ import type { ProjectRef, SentinelChange, SentinelSyncPort } from './account-syn
 export interface SentinelVars {
   readonly of: (sentinelId: string) => Readonly<Record<string, string>>;
   /** `claude`: for your agent, which sees a .env's names only where it may read the file. */
-  readonly names: (sentinelId: string, projectId?: string, opts?: { readonly claude?: boolean }) => SentinelEnvNames;
+  readonly names: (sentinelId: string, projectId?: string, opts?: { readonly claude?: boolean; readonly uses?: readonly StepProject[] | undefined }) => SentinelEnvNames;
   readonly set: (sentinelId: string, key: string, value: string | undefined) => void;
   readonly forget: (sentinelId: string) => void;
 }
@@ -261,6 +262,8 @@ export interface RunSentinel {
   readonly starts?: { readonly channel: string };
   /** A factory runs it for a computer that is off: the tasks and plans here aren't that computer's. */
   readonly covered?: true;
+  /** What it may do in Beluga itself, and where its cards show (none: nothing, on a factory). */
+  readonly app?: { readonly id: string; readonly name: string; readonly may: 'looks' | 'trusted' | 'full'; readonly channel: string };
   /** You didn't ask for this turn in so many words (a run, a result that came back, a turn it started itself): the sentinel whatever it makes counts as (shared/sentinel-mark.ts). */
   readonly mark?: SentinelMark;
 }
@@ -496,7 +499,7 @@ export class Sentinels {
     for (const item of this.items) this.ensureSecret(item);
     // What an event trigger reads with: yours, the project's, then the sentinel's own.
     const sources = deps.triggers;
-    const triggerEnv = sources?.env && ((projectId: string | undefined, id?: string) => ({ ...sources.env!(projectId), ...(id ? deps.vars?.of(id) : {}) }));
+    const triggerEnv = sources?.env && ((projectId: string | undefined, id?: string) => ({ ...Object.assign({}, ...this.usedProjects(this.items.find((x) => x.id === id)).reverse().map((p) => sources.env!(p))), ...sources.env!(projectId), ...(id ? deps.vars?.of(id) : {}) }));
     this.triggers = deps.triggers
       ? new Triggers({
           deps: { ...deps.triggers, ...(triggerEnv ? { env: triggerEnv } : {}), store: deps.store, selfId: deps.selfId, now: deps.triggers.now ?? this.now },
@@ -782,6 +785,7 @@ export class Sentinels {
       ...(draft.remember !== undefined ? { remember: draft.remember } : steps.length ? { remember: autoRemember(trigger) } : {}),
       icon: draft.icon ?? 'eye',
       ...(projectId ? { projectId } : {}),
+      ...(draft.uses?.length ? { uses: this.usable(draft.uses, projectId, askedBy !== undefined) } : {}),
       ...(askedBy ? { askedBy } : {}),
       // A new Plastic sentinel leaves Beluga's own check-ins out unless told otherwise; one saved before keeps firing on them (B22-51).
       trigger,
@@ -802,6 +806,21 @@ export class Sentinels {
     this.put(item);
     this.voice.hello(item);
     return item;
+  }
+
+  /** The projects it may use the variables of, each once, its own left out. On a factory those are the admins' to give: a member's gets its own project's only. */
+  private usable(uses: readonly StepProject[], projectId: string | undefined, theirs: boolean): StepProject[] {
+    if (uses.length && (theirs || this.deps.unlocked)) throw new Error('On a factory it uses its own project’s variables: an admin sets them on the factory’s page');
+    const home = this.projectRef(projectId);
+    const { projects } = this.deps.store.getState();
+    const known = uses.map((u) => this.projectRef(findProject(projects, u)) ?? u);
+    return known.filter((u, i) => !(home && sameProject(home, u)) && known.findIndex((x) => sameProject(x, u)) === i);
+  }
+
+  /** The projects a sentinel uses the variables of, beside the one it works in: those that are here. */
+  private usedProjects(s: Pick<Sentinel, 'uses' | 'askedBy' | 'team'> | undefined): string[] {
+    if (!s?.uses || s.askedBy || s.team || this.deps.covers) return [];
+    return s.uses.flatMap((u) => findProject(this.deps.store.getState().projects, u) ?? []);
   }
 
   /** Listening to a computer is for the one it was made on, by the person whose computer it is, and never in a folder of secrets. */
@@ -854,7 +873,7 @@ export class Sentinels {
     const past = newMoment ? pastOnce(patch.trigger, this.now()) : undefined;
     if (past) throw new Error(past);
     if (patch.trigger) this.checkListens(patch.trigger, was.askedBy);
-    const named: Bot = { ...botOf(was), ...(patch.bot?.species ? { species: patch.bot.species } : {}), ...(patch.bot?.tint ? { tint: patch.bot.tint } : {}), ...(patch.bot?.wears ? { wears: patch.bot.wears } : {}), ...(patch.bot?.visits !== undefined ? { visits: patch.bot.visits } : {}), ...(patch.bot?.initiative ? { initiative: patch.bot.initiative } : {}), ...(patch.bot?.thinks ? { thinks: patch.bot.thinks } : {}), ...(patch.bot?.voice !== undefined ? { voice: patch.bot.voice } : {}), name: oneLine(patch.bot?.name ?? '', BOT_NAME_MAX) || botOf(was).name };
+    const named: Bot = { ...botOf(was), ...(patch.bot?.species ? { species: patch.bot.species } : {}), ...(patch.bot?.tint ? { tint: patch.bot.tint } : {}), ...(patch.bot?.wears ? { wears: patch.bot.wears } : {}), ...(patch.bot?.visits !== undefined ? { visits: patch.bot.visits } : {}), ...(patch.bot?.initiative ? { initiative: patch.bot.initiative } : {}), ...(patch.bot?.thinks ? { thinks: patch.bot.thinks } : {}), ...(patch.bot?.manner ? { manner: patch.bot.manner } : {}), ...(patch.bot?.voice !== undefined ? { voice: patch.bot.voice } : {}), name: oneLine(patch.bot?.name ?? '', BOT_NAME_MAX) || botOf(was).name };
     const firstJob = !was.steps.length && steps.length > 0 && was.remember === undefined;
     const job = patch.name !== undefined ? oneLine(patch.name, 80) || was.name : was.name;
     const next: Sentinel = {
@@ -867,6 +886,7 @@ export class Sentinels {
       ...(patch.remember !== undefined ? { remember: patch.remember } : firstJob ? { remember: autoRemember(patch.trigger ?? was.trigger) } : {}),
       ...(patch.learned ? { learned: learnedOf(patch.learned) } : {}),
       ...(projectId ? { projectId } : {}),
+      ...(patch.uses || (was.uses && projectId !== was.projectId) ? { uses: this.usable(patch.uses ?? was.uses ?? [], projectId, was.askedBy !== undefined) } : {}),
       ...(patch.trigger ? { trigger: patch.trigger } : {}),
       steps,
       access,
@@ -1104,7 +1124,7 @@ export class Sentinels {
     const askedBy = currentAsker() ?? was;
     const at = this.now();
     const id = short('sn');
-    const copy: Sentinel = { ...rest, ...(askedBy ? { askedBy } : {}), ...(projectId ? { projectId } : {}), id, bot: newBot(id, this.items.map(botOf), s.name), name: `${s.name} copy`.slice(0, 80), paused: true, failures: 0, createdAt: at, updatedAt: at };
+    const copy: Sentinel = { ...rest, ...(askedBy ? { askedBy } : {}), ...(projectId ? { projectId } : {}), id, bot: { ...newBot(id, this.items.map(botOf), s.name), ...(s.bot?.manner ? { manner: s.bot.manner } : {}) }, name: `${s.name} copy`.slice(0, 80), paused: true, failures: 0, createdAt: at, updatedAt: at };
     this.items = [...this.items, copy];
     this.put(copy);
     this.voice.hello(copy);
@@ -1374,9 +1394,9 @@ export class Sentinels {
     const scope: Scope | undefined = !this.deps.scope ? undefined : its ? (its.team ? { kind: 'member', id: actorOf(its), name: its.name } : (its.askedBy ?? 'nobody')) : this.deps.scope(member, channel);
     const mine = scope === undefined ? this.items : this.items.filter((s) => this.within(s, scope));
     // A thought: it reads, may start what its access allows, and decides. It changes no sentinel and no board.
-    if (active?.claude && isThought(active)) return { tools: this.thinkingTools(active, scope), dashboard: lookingDashboards(this.dashboardTools(undefined, undefined, undefined, scope)), brief: this.deps.covers ? this.coveredBrief(active) : active.claude.brief, inRun: true, access: active.sentinel.access, mark: { id: active.sentinel.id }, ...(this.deps.covers ? { covered: true } : this.startsFor(active)) };
+    if (active?.claude && isThought(active)) return { tools: this.thinkingTools(active, scope), dashboard: lookingDashboards(this.dashboardTools(undefined, undefined, undefined, scope)), brief: this.deps.covers ? this.coveredBrief(active) : active.claude.brief, inRun: true, access: active.sentinel.access, mark: { id: active.sentinel.id }, ...this.appFor(active.sentinel, 'looks'), ...(this.deps.covers ? { covered: true } : this.startsFor(active)) };
     if (active?.claude && this.deps.covers) return { tools: lookingTools(this.toolsFor(active, undefined, undefined, undefined, false, undefined, scope), COVERED), dashboard: lookingDashboards(this.dashboardTools(active, undefined, undefined, scope), COVERED), brief: this.coveredBrief(active), inRun: true, covered: true, access: active.sentinel.access, mark: { id: active.sentinel.id, runId: active.run.id } };
-    if (active?.claude) return { tools: this.toolsFor(active, undefined, undefined, undefined, false, undefined, scope), dashboard: this.dashboardTools(active, undefined, undefined, scope), brief: active.claude.brief, inRun: true, access: active.sentinel.access, mark: { id: active.sentinel.id, runId: active.run.id }, ...this.startsFor(active) };
+    if (active?.claude) return { tools: this.toolsFor(active, undefined, undefined, undefined, false, undefined, scope), dashboard: this.dashboardTools(active, undefined, undefined, scope), brief: active.claude.brief, inRun: true, access: active.sentinel.access, mark: { id: active.sentinel.id, runId: active.run.id }, ...this.appFor(active.sentinel, active.sentinel.access === 'look' ? 'looks' : 'trusted'), ...this.startsFor(active) };
     // Whose word it goes on: only yours turns a sentinel on, runs a paused one or changes what one knows of you.
     const word = this.wordOf(channel, turn);
     const seen = wordFields(word);
@@ -1406,7 +1426,7 @@ export class Sentinels {
       const looks = word?.rights === RIGHTS.looks;
       const only = looks || (word?.rights === RIGHTS.unasked && own.access === 'look');
       const tiles = this.dashboardTools(undefined, undefined, undefined, scope);
-      return { tools: this.toolsFor(undefined, own.from ? undefined : own.id, undefined, undefined, false, channel, scope, word), dashboard: looks ? lookingDashboards(tiles) : tiles, brief: brief + this.factoryLine(), inRun: false, access: own.access, ...seen, ...(only ? { onlyLooks: true } : {}) };
+      return { tools: this.toolsFor(undefined, own.from ? undefined : own.id, undefined, undefined, false, channel, scope, word), dashboard: looks ? lookingDashboards(tiles) : tiles, brief: brief + this.factoryLine(), inRun: false, access: own.access, ...seen, ...this.appFor(own, !word || word.rights === RIGHTS.asked ? 'full' : word.rights === RIGHTS.follows ? 'trusted' : 'looks'), ...(only ? { onlyLooks: true } : {}) };
     }
     // The Sentinel chat (§12): how Sentinel works, and all of it as it is now.
     if (isSentinelChat(channel)) return { tools: this.toolsFor(undefined, undefined, undefined, undefined, false, channel, scope, word), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelChatBrief([...mine, ...(this.guests?.state().items ?? [])], this.dashboards.list().map((d) => this.seenOn(d, scope)), this.metricList((s) => this.within(s, scope)), RECIPES, (sn) => this.lastLine(sn, scope)) + this.factoryLine(), inRun: false, ...seen };
@@ -1663,7 +1683,9 @@ export class Sentinels {
   private envIn(cwd: string, sentinelId?: string, sentinel?: Sentinel): Record<string, string> {
     // A script there asks for the time as on its own computer.
     const tz = this.deps.covers && sentinelId ? this.tzOf(sentinelId) : undefined;
-    return { ...(this.deps.envFor?.(cwd, sentinel) ?? {}), ...(tz ? { TZ: tz } : {}), ...(sentinelId ? this.deps.vars?.of(sentinelId) : {}) };
+    // Those of the projects it may use come first: where two have the same name, the folder it works in says which.
+    const used = this.usedProjects(sentinel ?? this.items.find((x) => x.id === sentinelId)).reverse().map((id) => this.deps.envFor?.(this.cwdOfProject(id), sentinel) ?? {});
+    return { ...Object.assign({}, ...used), ...(this.deps.envFor?.(cwd, sentinel) ?? {}), ...(tz ? { TZ: tz } : {}), ...(sentinelId ? this.deps.vars?.of(sentinelId) : {}) };
   }
 
   /** What a sentinel says, or what is said of it, with none of its own variables' values in it, nor anything that looks like a key. */
@@ -1678,7 +1700,7 @@ export class Sentinels {
   /** The names of the variables a sentinel can use, never a value (sentinel.envGet, its page, its agent). */
   envNames(ref: string): SentinelEnvNames {
     const s = this.seen(ref);
-    const names = this.deps.vars?.names(s.id, s.projectId) ?? { own: [], yours: [] };
+    const names = this.deps.vars?.names(s.id, s.projectId, { uses: s.uses }) ?? { own: [], yours: [] };
     return s.from ? { ...names, own: [], livesOn: s.from.name } : names;
   }
 
@@ -1699,11 +1721,11 @@ export class Sentinels {
   }
 
   /** What a conversation's commands get beside your variables: a sentinel's own chat its project's and its own, its run at work its own. */
-  varsIn(channel: string): { readonly projectId?: string; readonly vars: Readonly<Record<string, string>> } | undefined {
+  varsIn(channel: string): { readonly projectId?: string; /** More projects, whose variables come under all others. */ readonly uses?: readonly string[]; readonly vars: Readonly<Record<string, string>> } | undefined {
     const own = sentinelOfBotChannel(this.items, channel);
-    if (own) return { ...(own.projectId ? { projectId: own.projectId } : {}), vars: this.deps.vars?.of(own.id) ?? {} };
+    if (own) return { ...(own.projectId ? { projectId: own.projectId } : {}), uses: this.usedProjects(own), vars: this.deps.vars?.of(own.id) ?? {} };
     const active = [...this.active.values()].find((a) => a.claude?.channel === channel);
-    return active && { vars: this.deps.vars?.of(active.sentinel.id) ?? {} };
+    return active && { uses: this.usedProjects(active.sentinel), vars: this.deps.vars?.of(active.sentinel.id) ?? {} };
   }
 
   /** A script step run once for a test, and what the Keep the numbers step after it would keep from what it printed. */
@@ -2011,6 +2033,12 @@ export class Sentinels {
     return target.name;
   }
 
+  /** Beluga itself in its hands (external/domain/inside.ts), with its cards in its own chat. Yours only, on your own computer: never a member's, a team's or a copy's on a factory. */
+  private appFor(s: Sentinel, may: NonNullable<RunSentinel['app']>['may']): Pick<RunSentinel, 'app'> {
+    if (this.deps.scope || this.deps.covers || s.askedBy || s.team || s.from) return {};
+    return { app: { id: `sentinel:${s.id}`, name: botOf(s).name, may, channel: botChannel(s.id) } };
+  }
+
   /** A run's last step output (the first 16 KB), from its folder. */
   private lastOutput(run: Pick<Run, 'id' | 'steps'>): string | undefined {
     for (let i = run.steps.length; i >= 1; i--) {
@@ -2071,13 +2099,14 @@ export class Sentinels {
     return {
       ...(p.name !== undefined ? { name: p.name } : {}),
       ...(p.project !== undefined ? { projectId: p.project } : {}),
+      ...(p.uses ? { uses: p.uses.map((name) => ({ name })) } : {}),
       ...(trigger ? { trigger } : {}),
       ...(p.steps ? { steps: p.steps.map((st) => toolStep(st.kind === 'trigger' ? { ...st, sentinelId: idOf(st.sentinelId) } : st)) } : {}),
       ...(p.access ? { access: p.access } : {}),
       ...(p.limits ? { limits: p.limits } : {}),
       ...(p.notify ? { notify: p.notify } : {}),
       ...(p.keepChats ? { keepChats: p.keepChats } : {}),
-      ...(p.called ? { bot: { name: p.called } } : {}),
+      ...(p.called || p.personality ? { bot: { ...(p.called ? { name: p.called } : {}), ...(p.personality ? { manner: p.personality } : {}) } } : {}),
       ...(p.remember !== undefined ? { remember: p.remember } : {}),
       ...(p.learned ? { learned: p.learned } : {}),
     };
@@ -3333,9 +3362,13 @@ export class Sentinels {
       variables: (ref: string) => {
         const s = need(ref);
         if (external) throw new Error('Only the user, or their own agent, sees the names of a sentinel’s variables');
-        const names = this.deps.vars?.names(s.id, s.projectId, { claude: true }) ?? { own: [], yours: [] };
+        const names = this.deps.vars?.names(s.id, s.projectId, { claude: true, uses: s.uses }) ?? { own: [], yours: [] };
         // On a factory, its project's and everyone's are the admins' to see.
-        return variablesLine(s, scope === undefined ? names : { own: names.own, yours: [] });
+        if (scope !== undefined) return variablesLine(s, { own: names.own, yours: [] });
+        const had = new Set([s.projectId, ...this.usedProjects(s)]);
+        const others = this.deps.store.getState().projects.filter((p) => p.root && !had.has(p.id));
+        const elsewhere = this.deps.vars?.names(s.id, undefined, { claude: true, uses: others.map((p) => this.projectRef(p.id)!) }).uses?.filter((u) => u.keys.length) ?? [];
+        return variablesLine(s, names, elsewhere);
       },
       runs: (ref: string) => {
         const s = need(ref);
@@ -3443,14 +3476,16 @@ const wordFields = (word: TurnWord | undefined): Pick<RunSentinel, 'mark' | 'una
   word === undefined || word.rights === RIGHTS.asked ? {} : { ...(word.mark ? { mark: word.mark } : {}), ...(word.rights <= RIGHTS.unasked ? { unasked: true } : {}) };
 
 /** The variables a sentinel can use, by name, for its agent. */
-function variablesLine(s: Sentinel, { own, project, yours }: SentinelEnvNames): string {
+function variablesLine(s: Sentinel, { own, project, uses = [], yours }: SentinelEnvNames, elsewhere: ReadonlyArray<{ readonly name: string; readonly keys: readonly string[] }> = []): string {
   const names = (keys: readonly string[]): string => (keys.length ? keys.map((k) => `$${k}`).join(', ') : 'none');
   return [
     `Variables “${s.name}” can use, by name (a value is never shown; use $NAME in a command, a script or a header):`,
     `- its own: ${names(own)}`,
     ...(project ? [`- ${project.name}’s: ${names(project.keys)} (its scripts and sources may get more, from the project’s .env)`] : []),
+    ...uses.map((u) => `- ${u.name}’s, which it may use: ${u.here ? names(u.keys) : 'that project isn’t on this computer'}`),
     `- the user’s: ${names(yours)}`,
-    'Only the user adds one: on its page (About › What I can use), or for a project in Settings › Environment. When one is missing, say which name you need.',
+    ...(elsewhere.length ? ['Not in its hands, but in other projects of the user’s:', ...elsewhere.slice(0, 12).map((u) => `- ${u.name}: ${names(u.keys.slice(0, 30))}`), 'When its job needs one of those, ask the user whether it may use that project’s variables, saying which and why. On their yes: sentinel_update with uses.'] : []),
+    'Only the user adds a new one: on its page (About › What I can use), or for a project in Settings › Environment. When one is missing everywhere, say which name you need.',
   ].join('\n');
 }
 
@@ -3559,12 +3594,13 @@ export function fromToolDraft(d: ToolDraft): SentinelDraft {
   return {
     name: d.name,
     ...(d.project ? { projectId: d.project } : {}),
+    ...(d.uses?.length ? { uses: d.uses.map((name) => ({ name })) } : {}),
     trigger: d.trigger,
     steps: d.steps.map(toolStep),
     ...(d.access ? { access: d.access } : {}),
     ...(d.notify ? { notify: d.notify } : {}),
     ...(d.keepChats ? { keepChats: d.keepChats } : {}),
-    ...(d.called ? { bot: { name: d.called } } : {}),
+    ...(d.called || d.personality ? { bot: { ...(d.called ? { name: d.called } : {}), ...(d.personality ? { manner: d.personality } : {}) } } : {}),
     ...(d.remember !== undefined ? { remember: d.remember } : {}),
   };
 }
@@ -3599,9 +3635,3 @@ export function sinceOf(text: string, now: number): number | undefined {
   return Number.isFinite(at) ? at : undefined;
 }
 
-/** The project here that is the same as another computer's: the same origin, else the same name. */
-function findProject(projects: readonly { readonly id: string; readonly name: string; readonly origin?: string }[], ref: ProjectRef): string | undefined {
-  const origin = ref.origin;
-  const byOrigin = origin ? projects.find((p) => p.origin && sameRepo(p.origin, origin)) : undefined;
-  return (byOrigin ?? projects.find((p) => p.name.toLowerCase() === ref.name.toLowerCase()))?.id;
-}
