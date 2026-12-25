@@ -460,7 +460,7 @@ export function useNotificationTaps(client: SocketClient, ui: UiStore, actions: 
       // One of your computers' (BLG-790): read there, and opened there in the pane.
       const { machine, id: channel } = untag(tagged);
       if (machine) {
-        void machineClientOf(machine)?.api.inbox.read(channel ? { channel } : {});
+        if (channel) void machineClientOf(machine)?.api.inbox.read({ channel });
         const page = channel ? pageOfChannel(channel) : undefined;
         return page ? actions.run({ type: 'view', view: onMachine(machine, page) }) : ui.patch({ notices: true });
       }

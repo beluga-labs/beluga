@@ -951,8 +951,8 @@ Your phone shows your factories under **Work**. It shows each factory's members,
 plans, its queue, and what each one runs with.
 
 Your phone also shows the things that wait for you as **Needs You** items: a knock on your item,
-a join request (for an admin), a question a run parked, a result from a sentinel, and a health
-problem, and your work that is **Ready to pick up**. You can answer a knock and a join request
+a join request (for an admin), a question a run parked, a result from a sentinel, and your work
+that is **Ready to pick up**. A health problem sends no notification: it shows on the factory's page. You can answer a knock and a join request
 there, and press **Continue Here** to move your work to your computer. You can also use **Continue Here With…**
 and turn an item's **Run Unattended** switch on or off.
 
