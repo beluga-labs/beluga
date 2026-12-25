@@ -278,12 +278,3 @@
   font-size: 0.85em;
   white-space: nowrap;
 }
-.worktreePick {
-  min-width: 0;
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.worktreePick:hover {
-  color: var(--text);
-}
