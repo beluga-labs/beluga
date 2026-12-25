@@ -1033,7 +1033,7 @@ export class SentinelRunner {
     }
     const release = turn.value;
     try {
-      const brief = active.brief ?? sentinelRunPrompt({ sentinel: active.sentinel, trigger: active.run.trigger, steps: outputs, minutesLeft: remaining() / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(active.sentinel.id)?.vars ?? {}) });
+      const brief = active.brief ?? sentinelRunPrompt({ sentinel: active.sentinel, trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(active.sentinel.id), steps: outputs, minutesLeft: remaining() / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(active.sentinel.id)?.vars ?? {}) });
       // Known before the run starts, so the run is told what it is (Sentinels.forRun).
       active.claude = { stepId: step.id, channel, brief };
       // On the run from now, not from the step's end: what its agent causes while it works is the run's

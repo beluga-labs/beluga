@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { timeText } from './clock.js';
+import { LATE_AFTER_MS, LateSchema, lateLines } from './late.js';
 import { formatMetric } from './metrics.js';
 import { TOOL_PATCH_SHAPE } from './tool-draft.js';
-import { type MetricSeries, type Mind, type Moment, type Sentinel, type Thought, type Thinks, THOUGHT_DID, firstLine } from './model.js';
+import { type Late, type MetricSeries, type Mind, type Moment, type Sentinel, type Thought, type Thinks, THOUGHT_DID, firstLine } from './model.js';
 
 /**
  * How a sentinel thinks by itself (docs/sentinel-bots.md, It thinks). It sets itself moments: a
@@ -49,10 +50,20 @@ export function freeAt(mind: Mind, thinks: Thinks, now: number, soon = false): n
   return lately.length < perDay ? after : Math.max(after, lately[lately.length - perDay]!.at + DAY);
 }
 
-/** The moment that has come (the oldest first), when it may think now; none: nothing to think about yet. */
-export function dueMoment(mind: Mind, thinks: Thinks, now: number): Moment | undefined {
-  if (freeAt(mind, thinks, now) > now) return undefined;
-  return mind.moments.filter((m) => m.at !== undefined && m.at <= now).sort((a, b) => a.at! - b.at!)[0];
+/** The moments that have come (the oldest first), when it may think now: one thought is for all of them. */
+export function dueMoments(mind: Mind, thinks: Thinks, now: number): readonly Moment[] {
+  if (freeAt(mind, thinks, now) > now) return [];
+  return mind.moments.filter((m) => m.at !== undefined && m.at <= now).sort((a, b) => a.at! - b.at!);
+}
+
+/** What it thinks about when they have come: the line that is kept, how late the first is, and what its agent is told when that is more. */
+export function aboutMoments(due: readonly Moment[], now: number, awakeSince: number, tz?: string): { readonly line: string; readonly brief?: string; readonly late?: Late } {
+  const first = due[0]!;
+  const late: Late | undefined = now - first.at! > LATE_AFTER_MS ? { at: first.at!, why: first.at! < awakeSince ? 'away' : 'held' } : undefined;
+  const line = due.map((m) => m.why).join('; ');
+  if (due.length === 1 && !late) return { line };
+  const all = due.length === 1 ? line : ['You set yourself these moments, and all of them have come:', ...due.map((m) => `- ${timeText(m.at!, tz)}: ${m.why}`)].join('\n');
+  return { line, brief: [all, ...(late ? lateLines(late, now, tz) : [])].join('\n'), ...(late ? { late } : {}) };
 }
 
 /** Numbers it waits for that are there now: their moments come at once. */
@@ -240,7 +251,7 @@ export function momentLine(m: Moment, metrics: Readonly<Record<string, MetricSer
 
 const Kept = z.object({
   moments: z.array(z.object({ id: z.string(), why: z.string(), setAt: z.number(), at: z.number().optional(), when: z.object({ metric: z.string(), is: z.enum(['above', 'below']), value: z.number() }).optional() }).catch(null as never)).catch([]),
-  thoughts: z.array(z.object({ id: z.string(), at: z.number(), about: z.string(), words: z.string(), did: z.enum(THOUGHT_DID), looked: z.array(z.string()).optional().catch(undefined), ms: z.number().optional().catch(undefined) }).catch(null as never)).catch([]),
+  thoughts: z.array(z.object({ id: z.string(), at: z.number(), about: z.string(), words: z.string(), did: z.enum(THOUGHT_DID), looked: z.array(z.string()).optional().catch(undefined), ms: z.number().optional().catch(undefined), late: LateSchema.optional().catch(undefined) }).catch(null as never)).catch([]),
 });
 
 /** A saved mind, what of it reads. */
@@ -248,7 +259,7 @@ export function mindIn(raw: unknown): Mind | undefined {
   const got = Kept.safeParse(raw);
   if (!got.success) return undefined;
   const moments = got.data.moments.filter((m) => m && (m.at !== undefined || m.when)).map(({ at, when, ...m }): Moment => ({ ...m, ...(at === undefined ? {} : { at }), ...(when ? { when } : {}) }));
-  const thoughts = got.data.thoughts.filter(Boolean).map(({ looked, ms, ...t }): Thought => ({ ...t, ...(looked ? { looked } : {}), ...(ms === undefined ? {} : { ms }) }));
+  const thoughts = got.data.thoughts.filter(Boolean).map(({ looked, ms, late, ...t }): Thought => ({ ...t, ...(looked ? { looked } : {}), ...(ms === undefined ? {} : { ms }), ...(late ? { late: late as Late } : {}) }));
   return moments.length || thoughts.length ? { moments, thoughts } : undefined;
 }
 

@@ -489,6 +489,8 @@ export interface Thought {
   readonly looked?: readonly string[];
   /** How long it took. */
   readonly ms?: number;
+  /** It meant to look earlier. */
+  readonly late?: Late;
 }
 
 /** What is on its mind: the moments ahead, and its last thoughts (the newest last). */
@@ -700,6 +702,14 @@ export interface StepRun {
   readonly tried?: readonly TriedModel[];
 }
 
+/** It came later than it was meant to (late.ts): when that was, how many times it missed if more than one, and why. */
+export interface Late {
+  readonly at: number;
+  readonly times?: number;
+  /** `away`: the computer was off or asleep. `held`: it was on, and something else kept it (your plan, a question still open). */
+  readonly why: 'away' | 'held';
+}
+
 export interface RunTrigger {
   readonly kind: TriggerKind;
   /** What fired, in words ("Every day at 7:00", "you pressed Run"). */
@@ -711,6 +721,8 @@ export interface RunTrigger {
   readonly retryOf?: string;
   /** The schedule's slot it ran for: a slot runs once, on whichever computer (cover.ts). */
   readonly slot?: number;
+  /** It should have run earlier. */
+  readonly late?: Late;
 }
 
 export interface Run {

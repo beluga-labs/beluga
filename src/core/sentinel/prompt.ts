@@ -1,8 +1,9 @@
 import type { Dashboard } from './dashboard-model.js';
-import { ACCESS_INFO, type Access, type Recipe, type Sentinel, STEP_INFO, type StepKind, accessNeeded, scheduleSentence, sentinelLabel, stepAvailable, stepSentence } from './model.js';
+import { ACCESS_INFO, type Access, type Late, type Recipe, type Sentinel, STEP_INFO, type StepKind, accessNeeded, scheduleSentence, sentinelLabel, stepAvailable, stepSentence } from './model.js';
 import { ASSISTANT_TITLE, COMPUTER_WORD, THE_COMPUTER } from '../../shared/assistant.js';
 import { botRunLines } from './bot-prompt.js';
 import { botOf } from './bot.js';
+import { lateLines } from './late.js';
 
 /**
  * Sentinels in Claude's words (built like board/prompt.ts: short lines, material in tags it
@@ -68,7 +69,10 @@ const ACCESS_WORDS: Readonly<Record<Access, string>> = {
 
 export interface RunBriefInput {
   readonly sentinel: Sentinel;
-  readonly trigger: { readonly summary: string; readonly payload?: unknown };
+  readonly trigger: { readonly summary: string; readonly payload?: unknown; readonly late?: Late };
+  /** For the times in it: now, and the time zone its days are in. */
+  readonly now?: number;
+  readonly tz?: string | undefined;
   /** Earlier steps' outputs (the first part of each; a big one on disk as its `file`). */
   readonly steps: ReadonlyArray<{ readonly name: string; readonly output: string; readonly file?: string }>;
   /** Minutes left of the run's time limit. */
@@ -91,6 +95,7 @@ export function sentinelRunPrompt(input: RunBriefInput): string {
     `What it does: ${s.steps.map((st) => `${st.name} (${stepSentence(st)})`).join(' → ')}.`,
     'Nobody is watching this conversation while it runs: don’t ask the user questions here, decide and say what you decided.',
     ...botRunLines(s, input.variables),
+    ...(input.trigger.late ? lateLines(input.trigger.late, input.now ?? Date.now(), input.tz) : []),
     '<sentinel_trigger>',
     fence(input.trigger.summary),
     ...(payload ? [fence(payload)] : []),

@@ -5,8 +5,8 @@ import { botChannel, botOf, isNewborn } from './bot.js';
 import type { BotVoice } from './bot-voice.js';
 import type { SentinelChats } from './chat.js';
 import type { RunFolders } from './files.js';
-import { ASK_HOLDS_MS, type Decision, type Failed, type MomentInput, PLAN_FULL, allowed, doesLine, dueMoment, freeAt, metMoments, momentLine, momentOf, neverIdle, refused, thoughtBrief, undecided, withMoment, withThought, withoutMoment } from './mind.js';
-import { type MetricSeries, type Mind, type Moment, type Run, type Sentinel, type Thinking, type Thinks, firstLine } from './model.js';
+import { ASK_HOLDS_MS, type Decision, type Failed, type MomentInput, PLAN_FULL, allowed, aboutMoments, doesLine, dueMoments, freeAt, metMoments, momentLine, momentOf, neverIdle, refused, thoughtBrief, undecided, withMoment, withThought, withoutMoment } from './mind.js';
+import { type Late, type MetricSeries, type Mind, type Moment, type Run, type Sentinel, type Thinking, type Thinks, firstLine } from './model.js';
 import type { ActiveRun, SentinelPlaces, SentinelRunner } from './runner.js';
 
 /**
@@ -19,6 +19,8 @@ import type { ActiveRun, SentinelPlaces, SentinelRunner } from './runner.js';
 const THINK_MINUTES = 6;
 /** One that couldn't be finished (no model, no network) is tried again after this. */
 const AGAIN_MS = 2 * 3_600_000;
+/** Moments that come together start at most so many thoughts at once. */
+const AT_ONCE = 3;
 const TALK_LINES = 12;
 const RUN_LINES = 8;
 
@@ -28,12 +30,17 @@ export interface GoingThought extends ActiveRun {
   readonly how: 'tell' | 'suggest' | 'act';
   /** The failed run it thinks about. */
   readonly failed?: Failed;
+  readonly late?: Late;
+  /** It is for moments of its own, which stay set until it ends. */
+  readonly set?: boolean;
   decision?: Decision;
   moments: Moment[];
 }
 
 export interface ThinkerDeps {
   readonly now: () => number;
+  /** Since when Beluga has been on without a gap: a moment before that was missed. */
+  readonly awakeSince: () => number;
   readonly items: () => readonly Sentinel[];
   readonly chats: SentinelChats;
   readonly voice: BotVoice;
@@ -74,6 +81,9 @@ interface About {
   readonly line: string;
   readonly brief?: string;
   readonly failed?: Failed;
+  readonly late?: Late;
+  /** Its moments this is for: they are done when it ends, so closing Beluga in the middle loses none. */
+  readonly moments?: readonly string[];
 }
 
 export class Thinker {
@@ -112,10 +122,10 @@ export class Thinker {
       const had = this.deps.chats.mindOf(s.id);
       const mind = neverIdle(had, this.deps.newId('mo'), now, nextDayAt(now, 9, this.deps.tz?.(s.id)));
       if (mind !== had) this.deps.chats.setMind(s.id, mind);
-      const due = this.holds(s, now) ? undefined : dueMoment(mind, this.pace(s), now);
-      if (!due) continue;
-      this.deps.chats.setMind(s.id, withoutMoment(mind, due.id));
-      void this.think(s, { line: due.why });
+      const due = this.holds(s, now) ? [] : dueMoments(mind, this.pace(s), now);
+      // After a night the whole pod has something to look at: a few at a time, the others on the next looks.
+      if (!due.length || this.going.size >= AT_ONCE) continue;
+      void this.think(s, { ...aboutMoments(due, now, this.deps.awakeSince(), this.deps.tz?.(s.id)), moments: due.map((m) => m.id) });
     }
   }
 
@@ -203,6 +213,8 @@ export class Thinker {
     const g = this.going.get(id);
     if (!g || g.abort.signal.aborted) return;
     g.abort.abort();
+    // Its own moments are still set: only what came some other way is set again.
+    if (g.set) return;
     const at = this.deps.now();
     this.deps.chats.setMind(id, withMoment(this.deps.chats.mindOf(id), { id: this.deps.newId('mo'), why: firstLine(g.run.trigger.summary, 160), setAt: at, at }));
   }
@@ -214,7 +226,7 @@ export class Thinker {
     const id = deps.newId('th');
     const sentinel: Sentinel = { ...s, access: how === 'act' && !deps.covers ? s.access : 'look', steps: [{ id: 'think', kind: 'claude', name: 'Think', where: 'mac', prompt: 'Think now, then decide.' }], limits: { ...s.limits, minutes: THINK_MINUTES } };
     const run: Run = { id, sentinelId: s.id, by: 'schedule', trigger: { kind: 'manual', summary: firstLine(about.line, 200) }, state: 'running', startedAt: since, headline: '', steps: [{ id: 'think', state: 'waiting' }], tasks: [] };
-    const g: GoingThought = { thinks: true, how, ...(about.failed ? { failed: about.failed } : {}), moments: [], run, sentinel, abort: new AbortController(), deadline: since + THINK_MINUTES * 60_000, places: {}, brief: this.brief(s, about, how, since) };
+    const g: GoingThought = { thinks: true, how, ...(about.failed ? { failed: about.failed } : {}), ...(about.late ? { late: about.late } : {}), ...(about.moments?.length ? { set: true } : {}), moments: [], run, sentinel, abort: new AbortController(), deadline: since + THINK_MINUTES * 60_000, places: {}, brief: this.brief(s, about, how, since) };
     this.going.set(s.id, g);
     deps.shows(s.id, { since });
     let ended: Run | undefined;
@@ -228,7 +240,10 @@ export class Thinker {
     deps.folders.remove(id);
     const now = deps.items().find((x) => x.id === s.id);
     if (!this.closed && now) {
-      if (!g.abort.signal.aborted) this.came(now, g, about.line, ended);
+      if (!g.abort.signal.aborted) {
+        if (about.moments?.length) deps.chats.setMind(s.id, about.moments.reduce(withoutMoment, deps.chats.mindOf(s.id)));
+        this.came(now, g, about.line, ended);
+      }
       // Paused in the middle of it: the failure is still told.
       else if (g.failed) deps.failedUntold(s.id, g.failed.runId);
     }
@@ -254,7 +269,7 @@ export class Thinker {
     const failed = !d && ended?.state !== 'done';
     const words = failed ? (g.failed ? 'I couldn’t find out why.' : 'I couldn’t finish this thought. I’ll come back to it.') : deps.clean(s.id, d?.thought ?? undecided(ended?.steps[0]?.output));
     const looked = ended?.steps[0]?.looked;
-    let mind: Mind = withThought(deps.chats.mindOf(s.id), { id: g.run.id, at, about: firstLine(about, 200), words, did: failed ? 'failed' : (d?.decide ?? 'nothing'), ms: at - g.run.startedAt, ...(looked?.length ? { looked } : {}) });
+    let mind: Mind = withThought(deps.chats.mindOf(s.id), { id: g.run.id, at, about: firstLine(about, 200), words, did: failed ? 'failed' : (d?.decide ?? 'nothing'), ms: at - g.run.startedAt, ...(looked?.length ? { looked } : {}), ...(g.late ? { late: g.late } : {}) });
     for (const m of g.moments) mind = withMoment(mind, m);
     if (failed && !g.failed) mind = withMoment(mind, { id: deps.newId('mo'), why: firstLine(about, 160), setAt: at, at: at + AGAIN_MS });
     deps.chats.setMind(s.id, mind);
@@ -293,7 +308,7 @@ export class Thinker {
       talk: deps.talk(botChannel(s.id), TALK_LINES),
       learned: s.learned ?? [],
       manner: mannerLines(botOf(s)),
-      ahead: mind.moments.map((m) => momentLine(m, metrics, tz)),
+      ahead: mind.moments.filter((m) => !about.moments?.includes(m.id)).map((m) => momentLine(m, metrics, tz)),
       thoughts: mind.thoughts.slice(-6).map((t) => `${timeText(t.at, tz)} (${t.did}): ${t.words}`),
     });
   }

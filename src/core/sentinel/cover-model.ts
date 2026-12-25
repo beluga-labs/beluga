@@ -1,3 +1,4 @@
+import { LateSchema } from './late.js';
 import { z } from 'zod';
 import { RunsWith } from '../../shared/factory.js';
 import type { MetricMeta } from './metric-files.js';
@@ -112,7 +113,7 @@ const RunHome = z.object({
   id: z.string().regex(/^run_[a-z0-9_]{1,76}$/),
   sentinelId: id,
   by: z.string().max(100),
-  trigger: z.object({ kind: z.string().max(40), summary: cut(2000), slot: Ts.optional(), thought: cut(2000).optional(), retryOf: z.string().max(80).optional() }),
+  trigger: z.object({ kind: z.string().max(40), summary: cut(2000), slot: Ts.optional(), thought: cut(2000).optional(), retryOf: z.string().max(80).optional(), late: LateSchema.optional().catch(undefined) }),
   state: z.enum(['needs-you', 'done', 'skipped', 'failed', 'stopped']),
   startedAt: z.number(),
   endedAt: z.number().optional(),

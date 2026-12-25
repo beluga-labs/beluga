@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { botChannel } from '../src/core/sentinel/bot.js';
-import { type Decision, PACE, dueMoment, freeAt, metMoments, mindIn, momentOf, neverIdle, refused, withMoment } from '../src/core/sentinel/mind.js';
+import { type Decision, PACE, aboutMoments, dueMoments, freeAt, metMoments, mindIn, momentOf, neverIdle, refused, withMoment } from '../src/core/sentinel/mind.js';
 import type { MetricSeries, Mind, Moment, Thought } from '../src/core/sentinel/model.js';
 import { brief, setup, until } from './sentinel-fakes.js';
 
@@ -23,11 +23,46 @@ describe('when it thinks', () => {
     expect(freeAt(day, 'free', NOW)).toBeLessThanOrEqual(NOW);
   });
 
-  it('about the moment that came first; a number it waits for makes one come', () => {
-    expect(dueMoment(mind({ moments: [moment('b', NOW - 1), moment('a', NOW - 5), moment('c', NOW + 5)] }), 'calm', NOW)?.id).toBe('a');
+  it('about the moments that came, all in one; a number it waits for makes one come', () => {
+    expect(dueMoments(mind({ moments: [moment('b', NOW - 1), moment('a', NOW - 5), moment('c', NOW + 5)] }), 'calm', NOW).map((m) => m.id)).toEqual(['a', 'b']);
     const waits = mind({ moments: [{ id: 'm', why: 'too many refunds', setAt: 0, when: { metric: 'refunds', is: 'above', value: 3 } }] });
     expect(metMoments(waits, { refunds }, NOW).moments[0]!.at).toBe(NOW);
     expect(metMoments({ ...waits, moments: [{ ...waits.moments[0]!, when: { metric: 'refunds', is: 'above', value: 4 } }] }, { refunds }, NOW).moments[0]!.at).toBeUndefined();
+  });
+
+  it('one it couldn’t look at in time is looked at later, and it knows when, how late and why', () => {
+    expect(aboutMoments([moment('card', NOW - 60_000, 'See if the card went through')], NOW, NOW - HOUR)).toEqual({ line: 'See if the card went through' });
+    const off = aboutMoments([moment('card', NOW - 5 * HOUR, 'See if the card went through'), moment('b', NOW - HOUR, 'Look at signups')], NOW, NOW - 60_000);
+    expect(off.late).toEqual({ at: NOW - 5 * HOUR, why: 'away' });
+    expect(off.brief).toContain('See if the card went through');
+    expect(off.brief).toContain('Look at signups');
+    expect(off.brief).toContain('was off or asleep then');
+    expect(off.brief).toContain('5 hours later');
+    // It was on, and something else held it.
+    expect(aboutMoments([moment('card', NOW - 5 * HOUR)], NOW, NOW - 9 * HOUR).late?.why).toBe('held');
+  });
+
+  it('asleep over a moment and a run: both are done once when it is back, and told they are late', async () => {
+    let now = new Date(2026, 9, 28, 6, 0).getTime();
+    const s = setup({ now: () => now });
+    const made = s.sentinels.create({ ...brief, bot: { thinks: 'calm' } });
+    s.sentinels.pause(made.id, false);
+    s.sentinels.tick();
+    // Two days go by with the computer closed: two mornings, and the moment it had set itself.
+    now += 2 * 24 * HOUR + 4 * HOUR;
+    s.sentinels.tick();
+    now += 60_000;
+    s.sentinels.tick();
+    // Each is done once, however many times it was missed, and its agent hears about the delay.
+    await until(() => s.asked.length === 2);
+    const told = s.asked.map((x) => s.sentinels.forRun(x.channel, 'p-me')!.brief!);
+    expect(told.every((x) => x.includes('You are late') && x.includes('was off or asleep then'))).toBe(true);
+    expect(told.filter((x) => x.includes('You are thinking by yourself'))).toHaveLength(1);
+    expect(s.sentinels.runsOf(made.id).map((r) => r.trigger.late)).toMatchObject([{ why: 'away', times: 3 }]);
+    // The moment is done only when its thought is.
+    const moments = () => s.store.getState().sentinel.chats!.chats.find((c) => c.sentinelId === made.id)!.mind!.moments;
+    expect(moments()).toHaveLength(1);
+    s.sentinels.stopAll();
   });
 
   it('takes a time ahead or a number it keeps, and says why not', () => {

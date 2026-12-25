@@ -318,6 +318,8 @@ export class Sentinels {
   private lastTick: number | undefined;
   /** When the tick last saw the Mac wake: due runs wait WAKE_SETTLE_MS from here for the network. */
   private wokeAt: number | undefined;
+  /** Since when it has looked at the clock without a gap: what should have come before that was missed. */
+  private awakeSince: number | undefined;
   /** Scheduled runs that failed on the network, by sentinel: the try it's on, and when the next starts. */
   private readonly retries = new Map<string, { readonly attempt: number; readonly at?: number; readonly retryOf?: string }>();
   private closed = false;
@@ -470,6 +472,7 @@ export class Sentinels {
     });
     this.thinker = new Thinker({
       now: this.now,
+      awakeSince: () => this.awakeSince ?? this.now(),
       items: () => this.items,
       chats: this.chats,
       voice: this.voice,
@@ -1309,6 +1312,7 @@ export class Sentinels {
     const woke = this.lastTick !== undefined && now - this.lastTick > 3 * every;
     this.lastTick = now;
     if (woke) this.wokeAt = now;
+    if (woke || this.awakeSince === undefined) this.awakeSince = now;
     const seenAt = this.wokeAt;
     // Just woke: Wi-Fi and DNS take a moment, so what's due waits (and isn't late for the wait).
     const settling = seenAt !== undefined && now < seenAt + (this.deps.wakeSettleMs ?? WAKE_SETTLE_MS);
@@ -1343,7 +1347,7 @@ export class Sentinels {
       try {
         // A new slot is a fresh start: a retry still waiting for the last one is dropped.
         this.retries.delete(s.id);
-        this.start(moved.id, 'schedule', { kind: 'schedule', summary: due.late ? `${sentence} (caught up: ${THE_COMPUTER} was asleep or Beluga was closed)` : sentence, slot: due.slot });
+        this.start(moved.id, 'schedule', { kind: 'schedule', summary: due.late ? `${sentence} (caught up: ${THE_COMPUTER} was asleep or Beluga was closed)` : sentence, slot: due.slot, ...(due.late ? { late: { at: due.slot, why: 'away' as const, ...(due.missed > 1 ? { times: due.missed } : {}) } } : {}) });
       } catch {
         // Deleted or paused meanwhile.
       }

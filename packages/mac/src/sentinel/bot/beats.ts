@@ -1,5 +1,6 @@
-import { type RunSummary, type Sentinel, type Thought, scheduleSentence } from '@beluga/core/sentinel/model.js';
-import { durationText } from '../sentinel-model.js';
+import { type Late, type RunSummary, type Sentinel, type Thought, scheduleSentence } from '@beluga/core/sentinel/model.js';
+import { dateLocale } from '../../i18n/index.js';
+import { clockOf, durationText } from '../sentinel-model.js';
 import { firstPersonThen } from '../inside/tell.js';
 
 /**
@@ -21,6 +22,12 @@ export interface Beat {
   readonly mark: 'woke' | 'did' | 'failed' | 'end';
 }
 
+/** "7:00", or "Friday 7:00" when it was another day. */
+const wasAt = (late: Late, now: number): string => (new Date(late.at).toDateString() === new Date(now).toDateString() ? clockOf(late.at) : `${new Date(late.at).toLocaleDateString(dateLocale(), { weekday: 'long' })} ${clockOf(late.at)}`);
+const HELD: Readonly<Record<Late['why'], string>> = { away: 'the computer was off', held: 'I couldn’t get to it' };
+/** That it came later than it was meant to, and why. */
+export const lateWords = (late: Late, now: number): string => `I meant to look at ${wasAt(late, now)}, but ${HELD[late.why]}`;
+
 const small = (text: string): string => (/^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
 
 /** What started a run, in its words. */
@@ -30,6 +37,7 @@ export function wokeBy(run: RunSummary, item: Pick<Sentinel, 'trigger'>, nameOf:
   if (run.by === 'you') return 'You asked me to';
   if (run.by === 'phone') return 'You asked me to, from your phone';
   if (run.by === 'claude') return 'We talked, and I had a look';
+  if (run.trigger.late) return `${lateWords(run.trigger.late, run.startedAt)}${(run.trigger.late.times ?? 1) > 1 ? `, ${run.trigger.late.times} times in all` : ''}. So I did it as soon as I could`;
   if (run.by === 'schedule' && (item.trigger.kind === 'schedule' || item.trigger.kind === 'once')) return `It was time: ${small(scheduleSentence(item.trigger, nameOf))}`;
   return run.trigger.summary || 'Something happened';
 }
@@ -76,7 +84,7 @@ const CAME: Readonly<Record<Thought['did'], string>> = {
 export function howIThought(t: Thought): Beat[] {
   const began = t.at - (t.ms ?? 0);
   return [
-    { key: 'woke', at: began, text: t.about, mark: 'woke' },
+    { key: 'woke', at: began, text: t.about, ...(t.late ? { note: lateWords(t.late, began) } : {}), mark: 'woke' },
     { key: 'looked', text: t.looked?.length ? 'I had a look around' : 'I went over what I know', ...(t.ms ? { note: durationText(t.ms) } : {}), ...(t.looked?.length ? { looked: t.looked } : {}), mark: 'did' },
     { key: 'end', at: t.at, text: CAME[t.did], mark: 'end' },
   ];

@@ -121,6 +121,16 @@ It waits when your plan's five-hour window is 80% used, while it runs, and while
 
 A thought changes no sentinel, itself neither, and no dashboard. With **Tell you** and **Ask you what to do** it only looks. With **Get going** it has the sentinel's own access.
 
+### Late
+
+A look is never skipped because the computer was off, asleep, or Beluga was closed (`late.ts`).
+
+- **A moment** that came in the meantime is thought about as soon as it can be. Several are one thought. A moment is done when its thought ends, so closing Beluga in the middle loses none.
+- **A run** on a schedule is caught up once, however many times it was missed (`missed: 'catch-up'`, the default). Only a schedule set to skip leaves a line instead.
+- **It knows.** Its agent is told when it meant to look, how much later it is now, how many times it missed, and why (`RunTrigger.late`, `Thought.late`; a script reads it in `SENTINEL_TRIGGER`). So it looks at the whole time in between, leaves out what is over, and says that it is late when that matters.
+- **You see it** in How I Did It: “I meant to look at 7:00, but the computer was off.”
+- When the whole pod has something to look at after a night, at most three think at once, and runs wait their turn as always.
+
 ### It mends itself
 
 A failed run is always looked into first, whether or not the sentinel thinks by itself (`Thinker.failed`). Its agent reads what the run left, finds the cause, and does the first of these that fits:
