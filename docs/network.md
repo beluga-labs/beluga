@@ -172,6 +172,8 @@ another member of it, before any shared friend. It is on the network as a relay 
 1. Direct over the DHT: the same Wi-Fi, or a hole punched through both routers.
 2. A tunnel through a factory you're both in. A factory locked to a tailnet is reached at its tailnet door.
 3. A tunnel through someone linked directly to both of you: a shared group first, then any friend.
+   When you only know the other person's account address, the tunnel goes on a link to one of their
+   computers. Each try takes the next computer, until one that keeps the account address open answers.
 
 A relayed link tries a direct one every minute, and moves to it without going offline. So two people on
 phone hotspots or strict networks need one thing they share: a factory, or a friend who is online.
