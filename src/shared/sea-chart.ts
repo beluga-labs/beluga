@@ -95,3 +95,44 @@ export function seaBars(values: readonly number[], box: SeaBox): ReadonlyArray<{
 
 /** The value nearest to a place across: what a pointer or a finger is at. */
 export const nearestTo = (at: readonly SeaPoint[], x: number): SeaPoint => at.reduce((best, p) => (Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best));
+
+// ---------------------------------------------------------------- its colours, where CSS can't mix them
+
+type Rgb = readonly [number, number, number];
+const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as unknown as Rgb;
+const hexOf = (c: Rgb): string => `#${c.map((x) => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, '0')).join('')}`;
+/** `a` over `b`, `much` of it (0 to 1). */
+export const mixed = (a: string, b: string, much: number): string => {
+  const [x, y] = [rgb(a), rgb(b)];
+  return hexOf(x.map((v, i) => v * much + y[i]! * (1 - much)) as unknown as Rgb);
+};
+
+/** A coat a little clearer: over so much room a quiet colour would read as grey. */
+function clear(hex: string, dark: boolean): string {
+  const [r, g, b] = rgb(hex).map((x) => x / 255) as unknown as Rgb;
+  const [hi, lo] = [Math.max(r, g, b), Math.min(r, g, b)];
+  const l = (hi + lo) / 2;
+  const d = hi - lo;
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  const h = !d ? 0 : hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const s2 = Math.min(0.85, s * 1.35 + 0.03);
+  const l2 = dark ? Math.max(0.5, Math.min(0.74, l)) : Math.max(0.68, l);
+  const c = (1 - Math.abs(2 * l2 - 1)) * s2;
+  const x = c * (1 - Math.abs((h % 2) - 1));
+  const m = l2 - c / 2;
+  const [p, q, t] = h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x] : h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x];
+  return hexOf([(p + m) * 255, (q + m) * 255, (t + m) * 255]);
+}
+
+export interface SeaColors {
+  readonly water: string;
+  readonly behind: string;
+  readonly line: string;
+  readonly bar: string;
+  readonly newest: string;
+}
+/** The water of a coat on a card (sea.module.css says the same in CSS). */
+export function seaColors(coat: { readonly body: string; readonly line: string }, card: string, dark: boolean): SeaColors {
+  const own = clear(coat.body, dark);
+  return { water: mixed(own, card, dark ? 0.38 : 0.52), behind: mixed(own, card, dark ? 0.19 : 0.26), line: coat.line, bar: mixed(own, card, dark ? 0.44 : 0.58), newest: dark ? mixed(own, card, 0.8) : own };
+}

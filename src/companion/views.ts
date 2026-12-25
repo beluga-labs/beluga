@@ -33,7 +33,7 @@ import { planOwnerOf } from '../core/plans/owner.js';
 import { boardOptions, branchState, notOnPr, worktreeTasks } from '../core/branch-state.js';
 import { worktreeSharedWith } from '../ui/worktree-share.js';
 import { type RunSummary, type Sentinel, type SentinelState, activeSentinelChat, awayWords, chatSchedules, firstLine, isLive, isSentinelChat, lastRunOf, pausedWords, runsOf, scheduleSentence, sentinelById, sentinelChatTitle } from '../core/sentinel/model.js';
-import { type Dashboard, type Tile, metricOf, outputLook, tileColumns, tileCompare, tileDays, tileLines, tileMetrics, tileParts, tileOutput, tileStateIn, tileTitle } from '../core/sentinel/dashboard-model.js';
+import { type Dashboard, type Tile, autoTiles, metricOf, outputLook, tileColumns, tileCompare, tileDays, tileLines, tileMetrics, tileParts, tileOutput, tileStateIn, tileTitle } from '../core/sentinel/dashboard-model.js';
 import { documentMime, isDocumentKind, storageName, storageSources } from '../core/sentinel/columns.js';
 import { sentinelGraph } from '../core/sentinel/workflow.js';
 import { widgetSnapshot } from '../core/sentinel/widgets.js';
@@ -565,7 +565,7 @@ function turnOf(state: DomainState, item: LogItem, outputs: readonly OutputView[
     const edit = who === 'you' && !steer && !item.via && !item.fromApp ? editOf(state, item.channel, item.text, prose) : undefined;
     const reactions = reactableChannel(item.channel) ? chipsView(state, chatReactions(item), me) : undefined;
     const bot = item.bot ? sentinelOfBotChannel(state.sentinel.items, item.channel) : undefined;
-    return { id: item.id, who, name: clip(bot ? botOf(bot).name : who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}), ...(item.bot?.thought ? { thought: clip(item.bot.thought, 300) } : {}) };
+    return { id: item.id, who, name: clip(bot ? botOf(bot).name : who === 'you' && !item.by ? myName(state) : item.byAgent ? item.name : writer.name, 100), ...(who === 'claude' ? { agent: item.agent ?? CLAUDE_AGENT } : {}), ...(item.via ? { via: clip(item.via.name, 80) } : item.fromApp ? { via: clip(`the ${item.fromApp} app`, 80) } : {}), prose, ts: item.ts, ...(steer && who === 'you' ? { steer: { request: clip(steer.request, 200), waiting: steer.waiting } } : {}), ...(edit ? { edit } : {}), ...(reactableChannel(item.channel) ? { reactable: true } : {}), ...(reactions ? { reactions } : {}), ...(item.bot?.thought ? { thought: clip(item.bot.thought, 300) } : {}), ...(item.bot?.mended && bot && bot.updatedAt <= item.ts ? { mended: clip(bot.id, 200) } : {}) };
   }
   if (item.type === 'system') {
     // Earlier lines of a shared workspace's conversation ("bob: …") read as that person's turn.
@@ -1489,9 +1489,30 @@ function sentinelSummary(state: DomainState, s: SentinelState, sn: Sentinel): Se
     ...(next !== undefined && !sn.paused ? { nextAt: Math.round(next) } : {}),
     live: s.runs.some((r) => r.sentinelId === sn.id && isLive(r.state)),
     bot: botView(state, sn),
+    ...numberOf(s, sn),
     // A teammate's you only follow has no conversation of yours.
     ...(sn.from?.edit === false ? {} : lastSaid(state, sn)),
   };
+}
+
+/** The first number a sentinel keeps, as its row shows it. */
+function numberOf(s: SentinelState, sn: Sentinel): Pick<SentinelSummary, 'number'> {
+  const m = Object.values(s.metrics?.[sn.id] ?? {}).find((x) => x.kind === 'number' && x.points.length > 0);
+  const last = m?.points.at(-1);
+  if (!m || !last) return {};
+  const d = deltaOf(m.points, 'previous', m.better);
+  const change = changeText(d, m.unit);
+  return { number: { label: clip(m.label, 100), value: clip(formatMetric(last.value, m.unit), 60), ...(change ? { change: clip(change, 60) } : {}), tone: d?.tone ?? 'none', trend: m.points.slice(-30).map((p) => p.value) } };
+}
+
+/** What it keeps, as widgets: made as a dashboard's first ones are (autoTiles). */
+function ownTiles(state: DomainState, sn: Sentinel, ctx?: ViewContext): DashboardTileView[] {
+  const s = state.sentinel;
+  const kept = Object.values(s.metrics?.[sn.id] ?? {});
+  if (!kept.length) return [];
+  let n = 0;
+  const d: Dashboard = { id: 'its', name: sn.name, compare: 'previous', createdAt: 0, updatedAt: 0, tiles: autoTiles(kept, () => `its-${n++}`) };
+  return d.tiles.slice(0, 12).map((t) => tileView(s, d, t, ctx, (x) => botView(state, x)));
 }
 
 /** A sentinel's own conversation, and the last thing said in it. */
@@ -1569,7 +1590,52 @@ function homeNumbers(s: SentinelState): SentinelsView['numbers'] {
 const ON_THE_PHONE: Readonly<Partial<Record<Tile['kind'], string>>> = { goal: 'number', share: 'table', rank: 'table', days: 'series', status: 'text', says: 'text', next: 'text' };
 
 /** A tile with what it shows worked out (a number's change for every compare; a chart's series; a table's first rows). */
-function tileView(s: SentinelState, d: Dashboard, t: Tile, ctx?: ViewContext): DashboardTileView {
+function tileView(s: SentinelState, d: Dashboard, t: Tile, ctx?: ViewContext, mood?: MoodOf): DashboardTileView {
+  const tile = olderTile(s, d, t, ctx);
+  return { ...tile, ...lookOfTile(s, t, mood ?? ((sn) => botWith(sn, 'idle'))) };
+}
+
+type MoodOf = (sn: Sentinel) => BotView;
+/** Who it is, in a mood that is known here. */
+const botWith = (sn: Sentinel, mood: BotView['mood']): BotView => {
+  const me = botOf(sn);
+  return { name: clip(me.name, 40), species: me.species, tint: me.tint, ...(me.wears && me.wears !== 'nothing' ? { wears: me.wears } : {}), mood: sn.paused ? 'asleep' : mood };
+};
+
+/** What a tile really is, and who keeps it, for a phone that draws it so (1.84). */
+function lookOfTile(s: SentinelState, t: Tile, bot: MoodOf): Partial<DashboardTileView> {
+  const sn = sentinelById(s, t.metric?.sentinelId ?? t.metrics?.[0]?.sentinelId ?? t.sentinelId ?? t.step?.sentinelId ?? '');
+  const who = { look: t.kind, name: clip(tileTitle(s, t), 100), ...(sn ? { bot: bot(sn) } : {}) };
+  const m = tileMetrics(s, t)[0];
+  if (t.kind === 'goal') {
+    const now = m?.points.at(-1)?.value;
+    return { ...who, ...(m && now !== undefined && t.goal ? { goal: { share: Math.round((now / t.goal) * 1000) / 1000, of: clip(formatMetric(t.goal, m.unit), 60) } } : {}) };
+  }
+  if (t.kind === 'share' || t.kind === 'rank') {
+    const parts = tileParts(s, t).slice(0, 12);
+    const whole = t.kind === 'share' ? parts.reduce((n, p) => n + p.value, 0) : Math.max(0, ...parts.map((p) => Math.abs(p.value)));
+    return { ...who, parts: parts.map((p) => ({ label: clip(p.label, 100), value: clip(formatMetric(p.value, m?.unit ?? 'plain'), 60), share: Math.round((Math.abs(p.value) / (whole || 1)) * 1000) / 1000 })) };
+  }
+  if (t.kind === 'status') {
+    const all = s.items.filter((x) => !t.sentinelId || x.id === t.sentinelId);
+    const went = (x: Sentinel): boolean[] => runsOf(s, x.id).filter((r) => r.state === 'done' || r.state === 'failed').slice(0, 6).map((r) => r.state === 'done').reverse();
+    const wrong = all.flatMap((x) => {
+      const last = lastRunOf(s, x.id);
+      const why = x.away ? awayWords(x.away) : (pausedWords(x) ?? s.troubles?.[x.id] ?? (!x.paused && last?.state === 'failed' ? firstLine(last.headline, 300) : undefined));
+      const topic = sentinelTopic(x.id);
+      return why && topic ? [{ name: clip(x.name, 100), why: clip(why, 300), topic }] : [];
+    });
+    return { ...who, pod: all.slice(0, 24).flatMap((x) => { const topic = sentinelTopic(x.id); return topic ? [{ bot: bot(x), topic, name: clip(x.name, 100), runs: went(x) }] : []; }), wrong: wrong.slice(0, 6) };
+  }
+  if (t.kind === 'next') {
+    const next = s.items.flatMap((x) => { const topic = sentinelTopic(x.id); const at = s.nextAt[x.id]; return at !== undefined && !x.paused && topic ? [{ bot: bot(x), topic, name: clip(x.name, 100), at: Math.round(at) }] : []; });
+    return { ...who, next: next.sort((a, b) => a.at - b.at).slice(0, 6) };
+  }
+  return who;
+}
+
+/** A tile as a phone from before 1.84 draws it. */
+function olderTile(s: SentinelState, d: Dashboard, t: Tile, ctx?: ViewContext): DashboardTileView {
   const state = tileStateIn(s, t);
   const ms = tileMetrics(s, t);
   const sentinelId = t.metric?.sentinelId ?? t.metrics?.[0]?.sentinelId ?? t.sentinelId;
@@ -1712,6 +1778,7 @@ export function sentinelPageView(state: DomainState, id: string, ctx?: ViewConte
   const sn = s.enabled ? sentinelById(s, id) : undefined;
   const summary = sn ? sentinelSummary(state, s, sn) : undefined;
   if (!sn || !summary) return undefined;
+  const tiles = ownTiles(state, sn, ctx);
   return {
     ...summary,
     steps: sn.steps.slice(0, 40).map((st) => ({ kind: st.kind, name: clip(st.name, 100) })),
@@ -1721,6 +1788,7 @@ export function sentinelPageView(state: DomainState, id: string, ctx?: ViewConte
     needsYou: needsYou(state)
       .filter((n) => n.topic === summary.topic)
       .slice(0, 10),
+    ...(tiles.length ? { tiles } : {}),
     // Its workflow, as the Mac's Steps › Graph draws it (step cards say what each does, never a key: headers by name only).
     ...(sn.steps.length ? { graph: clip(JSON.stringify(sentinelGraph(sn, { items: s.items, ...(lastRunOf(s, sn.id) ? { run: lastRunOf(s, sn.id)! } : {}), ...(s.dashboards ? { dashboards: s.dashboards } : {}) })), 200_000) } : {}),
   };

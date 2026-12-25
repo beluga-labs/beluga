@@ -313,6 +313,15 @@ its job, when it runs, and whether it is asleep (Turn On is over the message box
 phone does not know is drawn plainer. An older Mac sends none of it, and the list looks as it did.
 The phone's words are the Mac's: **Pod** and **a whale** (BLG-1819); topics, methods and ids keep `sentinel`. A tile of
 a kind this phone has no drawing for comes as a number, a chart, rows or words (`ON_THE_PHONE` in `views.ts`).
+Beside that `kind`, a tile says what it really is (`look`, BLG-1829), who keeps it (`bot`), and what a drawing needs: a
+goal's `share`, the `parts` of a ring or a ranking, the `pod` with how each one's last runs went and who is `wrong`, who is
+`next`. This phone draws it as the board does (`components/Widgets.tsx`, `Sea.tsx`; the geometry is
+`src/shared/sea-chart.ts`): a finger on a wide number's water reads what it was then. The pod's page has who needs you,
+everyone at once, and each whale in its own water with its first `number`. A whale's page has it in person, its own
+widgets (`SentinelPageView.tiles`), and its data as before. What it mended about itself has Put It Back in its chat
+(`TurnView.mended`, `sentinel.putBack`). Making a whale, its steps and its look stay on the computer.
+The Home screen widgets are the same pictures: the app works them out as plain shapes (`lib/widget-art.ts`) and Android
+only paints them (`SeaPaint.kt`), once for light and once for dark, so they also change over at night.
 1.44 (BLG-172) brings child threads to the phone (`SINCE.threads`). With Agent threads on, each row of
 Work shows its chat's harness mark (`ConvSummary.harness`). A thread has no row in Work or Home, as in the Mac's
 sidebar: its chat's row stands for it, works while it works and needs you when it does. A kept thread is a row of its

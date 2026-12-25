@@ -578,6 +578,8 @@ export const TurnView = z.object({
   reactable: z.boolean().optional(),
   /** 1.84: a sentinel's message: the thought that led to it, in a line. */
   thought: z.string().max(400).optional(),
+  /** 1.84: it says what it changed about itself: the sentinel to undo that on (`sentinel.putBack`), while nothing changed since. */
+  mended: z.string().max(200).optional(),
   /**
    * 1.34 (BLG-466): where a dialogue between agents begins (core/dialogues view.ts, in words): its
    * topic, who talks, turn n of the cap, the budget left, and whether Stop / Continue apply now.
@@ -1215,6 +1217,8 @@ export const SentinelSummary = z.object({
   chat: Topic.optional(),
   said: z.object({ text: z.string().max(300), at: ts, you: z.boolean() }).optional(),
   unread: z.number().int().min(0).optional(),
+  /** 1.84: the first number it keeps, with how it moved and its last points. */
+  number: z.object({ label: z.string().max(100), value: z.string().max(60), change: z.string().max(60).optional(), tone: z.union([z.enum(['good', 'bad', 'flat', 'none']), z.string().max(10)]), trend: z.array(z.number()).max(40) }).optional(),
 });
 export type SentinelSummary = z.infer<typeof SentinelSummary>;
 
@@ -1273,6 +1277,8 @@ export const SentinelPageView = SentinelSummary.extend({
   needsYou: z.array(NeedsYou).max(10),
   /** 1.25 (BLG-352): its workflow as a `beluga-graph` (JSON): what starts it, its steps, where results land, its last run's states. */
   graph: z.string().max(200_000).optional(),
+  /** 1.84: what it keeps, as its widgets draw it (its numbers, days, tables). */
+  tiles: z.array(z.lazy(() => DashboardTileView)).max(12).optional(),
 });
 export type SentinelPageView = z.infer<typeof SentinelPageView>;
 
@@ -1341,6 +1347,23 @@ export const DashboardTileView = z.object({
   text: z.string().max(2000).optional(),
   runId: z.string().max(200).optional(),
   at: ts.optional(),
+  /**
+   * 1.84 (BLG-1829): what it really is, for a phone that draws it so (goal, share, rank, days, status,
+   * says, next); `kind` stays what an older one draws. `name`: its title without what an older phone
+   * needs told in it. `bot`: who keeps it, drawn in it.
+   */
+  look: z.string().max(20).optional(),
+  name: z.string().max(100).optional(),
+  bot: BotView.optional(),
+  /** A goal: how much of it is reached (1: all), and what it is. */
+  goal: z.object({ share: z.number(), of: z.string().max(60) }).optional(),
+  /** Parts of a whole, or a ranking: each with its value in words and its share of the most (rank) or of all (share). */
+  parts: z.array(z.object({ label: z.string().max(100), value: z.string().max(60), share: z.number() })).max(12).optional(),
+  /** Everyone, each with how its last runs went (true: well), oldest first; who needs a look and why. */
+  pod: z.array(z.object({ bot: BotView, topic: Topic, name: z.string().max(100), runs: z.array(z.boolean()).max(6) })).max(24).optional(),
+  wrong: z.array(z.object({ name: z.string().max(100), why: z.string().max(300), topic: Topic })).max(6).optional(),
+  /** Who runs next, soonest first. */
+  next: z.array(z.object({ bot: BotView, topic: Topic, name: z.string().max(100), at: ts })).max(6).optional(),
 });
 export type DashboardTileView = z.infer<typeof DashboardTileView>;
 

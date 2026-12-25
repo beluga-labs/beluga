@@ -1,5 +1,6 @@
 import type { ConvView, NeedsYou, SentinelPageView, SentinelRunView, SentinelSummary, SentinelsView, Topic } from '../protocol';
-import { type DemoNumbers, makeNumbers, numbersOf } from './dashboard';
+import { type DemoNumbers, firstNumber, makeNumbers, numbersOf, ownTiles } from './dashboard';
+import { faceOf } from './faces';
 
 /**
  * The demo Mac's sentinels (1.21), as src/core/sentinel/demo.ts seeds the Mac's: a Morning brief
@@ -100,23 +101,6 @@ export function makeSentinels(): DemoSentinels {
 
 const isLive = (state: string): boolean => state === 'queued' || state === 'running' || state === 'needs-you';
 
-/** Who each one is (the computer picks them: src/core/sentinel/bot.ts). */
-const FACES: ReadonlyArray<readonly [name: string, species: string, tint: string, wears?: string]> = [
-  ['Juno', 'narwhal', 'lilac', 'glasses'],
-  ['Pebble', 'sperm', 'sand', 'hardhat'],
-  ['Baffin', 'beluga', 'sage'],
-  ['Dune', 'orca', 'coal', 'headphones'],
-  ['Bay', 'blue', 'navy'],
-  ['Barnaby', 'bottlenose', 'lagoon', 'propeller'],
-  ['Wren', 'grey', 'moss'],
-  ['Isla', 'river', 'rose', 'captain'],
-];
-const faceOf = (s: DemoSentinel, all: readonly DemoSentinel[]): NonNullable<SentinelSummary['bot']> => {
-  const [name, species, tint, wears] = FACES[all.indexOf(s) % FACES.length]!;
-  const state = s.runs[0]?.state;
-  return { name, species, tint, ...(wears ? { wears } : {}), mood: state === 'needs-you' ? 'asking' : state === 'running' ? 'working' : s.summary.pausedWhy ? 'sorry' : s.summary.paused ? 'asleep' : 'idle' };
-};
-
 /** Each one's own conversation (1.84): what its last runs brought back, as it says it. */
 export function botConvs(d: DemoSentinels): ConvView[] {
   return d.items.map((s): ConvView => {
@@ -153,12 +137,13 @@ export function sentinelsView(d: DemoSentinels): SentinelsView {
     .sort((a, b) => b.at - a.at)
     .slice(0, 20);
   // The Sentinel chat's open conversation (1.23): the demo world's `conv:sentinel-chat:main`.
-  return { enabled: true, sentinels: d.items.map(summaryOf), recent, ...numbersOf(d.numbers, d.items), chat: { topic: 'conv:sentinel-chat:main', title: 'What did my whales find this week?', last: 'A good week, with one thing to look at: Site speed slowed for a day after Tuesday’s deploy.', lastAt: Date.now() - 49 * 60_000, working: false } };
+  return { enabled: true, sentinels: d.items.map((s, i) => ({ ...summaryOf(s, i, d.items), ...firstNumber(d.numbers, s.summary.id) })), recent, ...numbersOf(d.numbers, d.items), chat: { topic: 'conv:sentinel-chat:main', title: 'What did my whales find this week?', last: 'A good week, with one thing to look at: Site speed slowed for a day after Tuesday’s deploy.', lastAt: Date.now() - 49 * 60_000, working: false } };
 }
 
 export function sentinelPage(d: DemoSentinels, topic: Topic, needs: readonly NeedsYou[]): SentinelPageView | undefined {
   const s = d.items.find((x) => x.summary.topic === topic);
-  return s ? { ...summaryOf(s, 0, d.items), steps: s.steps, runs: s.runs.slice(0, 30).map(runView), needsYou: needs.filter((n) => n.topic === topic) } : undefined;
+  const tiles = s ? ownTiles(d.numbers, d.items, s.summary.id) : [];
+  return s ? { ...summaryOf(s, 0, d.items), ...firstNumber(d.numbers, s.summary.id), ...(tiles.length ? { tiles } : {}), steps: s.steps, runs: s.runs.slice(0, 30).map(runView), needsYou: needs.filter((n) => n.topic === topic) } : undefined;
 }
 
 /** The merge waiting for you, as views.ts sentinelItems makes it. */

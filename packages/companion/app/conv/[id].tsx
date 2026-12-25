@@ -24,7 +24,7 @@ import { Header, Screen, useScrolled } from '../../components/Screen';
 import { EditPromptSheet } from '../../components/EditPrompt';
 import { AgentPickerSheet } from '../../components/AgentPicker';
 import { agentMark, markIcon, markOfName, runtimeMark } from '../../components/AgentMark';
-import { Avatar, Card, IconBadge, More, Press, T, type Tone, haptic } from '../../components/ui';
+import { Avatar, Button, Card, IconBadge, More, Press, T, type Tone, haptic } from '../../components/ui';
 import { Creature } from '../../components/Creature';
 import { sentinelHref } from '../../components/Sentinels';
 import { ago, useComputer, useComputerWords, useSupports, useView, useVisibleNeeds } from '../../lib/hooks';
@@ -688,6 +688,29 @@ function AsleepBar({ bot }: { readonly bot: NonNullable<ConvView['bot']> }) {
 }
 
 /** An agent's turn, under its name with its mark (BLG-498: the agent the Mac sends; an older Mac's, by the name, else the conversation's runtime). */
+/** Under a change a whale made to itself: the way back, until something else changed it. */
+function PutBack({ id }: { id: string }) {
+  const [state, setState] = useState<'ask' | 'busy' | 'done'>('ask');
+  if (state === 'done') return <T v="caption">It is as it was.</T>;
+  return (
+    <View style={{ alignSelf: 'flex-start' }}>
+      <Button
+        label={state === 'busy' ? 'Putting it back…' : 'Put It Back'}
+        Icon={Undo2}
+        quiet
+        disabled={state === 'busy'}
+        onPress={() => {
+          setState('busy');
+          void store.call(calls.sentinelPutBack(id), { queue: false }).then(
+            () => setState('done'),
+            (e: Error) => (setState('ask'), store.toast({ text: e.message, tone: 'error' })),
+          );
+        }}
+      />
+    </View>
+  );
+}
+
 function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips, bot }: { bot?: BotView | undefined; t: TurnView; all: OutputView[]; onAgent: (a: SubAgentView) => void; topic: Topic; runtime?: string | undefined; chatLinks: boolean; chips?: React.ReactNode }) {
   // A chat it names by its ref is the chat's chip, as on the Mac; with the Mac's chat links off, words as before.
   const chats = useSupports('chatLinks') && chatLinks;
@@ -716,6 +739,7 @@ function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips, bot }: 
         </T>
       ) : null}
       {t.prose.text ? <Prose prose={t.prose} at={{ topic, turn: t.id }} tasks chats={chats} /> : null}
+      {t.mended ? <PutBack id={t.mended} /> : null}
       {chips}
       {working ? <LivePanel t={t} /> : <StepsFold t={t} />}
       {t.subagents?.length ? (

@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { ChevronDown, ChevronRight, CirclePause, FileText, MessageSquare, Monitor, Play, Power, TriangleAlert } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NeedsStack } from '../../components/Needs';
@@ -13,13 +13,14 @@ import { nextText, runStateOf, sentinelIcon, stepIcon } from '../../components/S
 import { Button, Card, Hairline, haptic, IconBadge, More, Pill, Press, T, toneBg, toneInk } from '../../components/ui';
 import { ago, useSupports, useView, useVisibleNeeds, useComputerWords } from '../../lib/hooks';
 import { calls } from '../../lib/link/calls';
-import type { SentinelPageView, SentinelRunView, Topic } from '../../lib/link/protocol';
+import type { BotView, SentinelPageView, SentinelRunView, Topic } from '../../lib/link/protocol';
 import { openOnMac } from '../../lib/mac';
 import { store } from '../../lib/store';
 import { color } from '../../lib/theme';
 import { KeptData } from '../../components/KeptData';
 import { convHref } from '../../components/Conv';
-import { Creature } from '../../components/Creature';
+import { Tiles } from '../../components/Dashboard';
+import { Shore } from '../../components/Sea';
 
 /** "2 min 12 s", "48 s". */
 const took = (r: SentinelRunView): string | undefined => {
@@ -36,6 +37,50 @@ const words = (md: string): string => md.replace(/```[\s\S]*?(```|$)/g, '(code)'
  * Merge, and its last 30 runs, live. Run Now is the one button; Pause / Turn On are under •••. A
  * run's report opens in the reader, or (a Mac that keeps it in memory only) unfolds here as text.
  */
+/** It, in its water, with what it found last; and what you do with it: talk, or have it run. */
+function Hero({ s, bot, running, onRun, onWake }: { s: SentinelPageView; bot: BotView; running: boolean; onRun: () => void; onWake: () => void }) {
+  const [w, setW] = useState(0);
+  const said = s.said && !s.said.you ? s.said : s.last ? { text: s.last.headline, at: s.last.at } : undefined;
+  const mine = !s.sharedBy || Boolean(s.unlocked);
+  const when = s.live ? 'At it now' : s.paused ? 'Asleep: nothing runs until you wake it' : s.nextAt ? `${s.sentence} · next at ${nextText(s.nextAt)}` : s.sentence;
+  return (
+    <View style={{ paddingHorizontal: 16, gap: 12 }}>
+      <View onLayout={(e) => setW(Math.floor(e.nativeEvent.layout.width))} style={{ height: 236, borderRadius: 24, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: color.card, borderWidth: 1, borderColor: color.hairline }}>
+        {w ? <Shore w={w} h={44} size={150} bots={[{ bot, key: s.id, label: bot.name }]} /> : null}
+        <View pointerEvents="none" style={{ padding: 16, gap: 4 }}>
+          <T v="callout" c={color.text} style={{ fontWeight: '600' }}>
+            {s.name}
+          </T>
+          <T v="caption" numberOfLines={2}>
+            {[when, s.runsOn ? `${s.sharedBy ? `shared by ${s.sharedBy}, ` : ''}on ${s.runsOn}` : undefined].filter(Boolean).join(' · ')}
+          </T>
+          {said ? (
+            <Text numberOfLines={3} style={{ marginTop: 6, fontSize: 19, lineHeight: 24, fontWeight: '700', letterSpacing: -0.4, color: color.text }}>
+              {said.text.split('\n')[0]}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        {s.chat ? (
+          <View style={{ flex: 1 }}>
+            <Button label="Talk" Icon={MessageSquare} onPress={() => router.push(convHref(s.chat!) as never)} />
+          </View>
+        ) : null}
+        {!mine ? null : s.paused ? (
+          <View style={{ flex: 1 }}>
+            <Button label="Wake Up" Icon={Power} quiet={Boolean(s.chat)} onPress={onWake} />
+          </View>
+        ) : (
+          <View style={{ flex: 1 }}>
+            <Button label={running ? 'Starting…' : 'Run Now'} Icon={Play} quiet={Boolean(s.chat)} disabled={running || s.live} onPress={onRun} />
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
+
 export default function SentinelPage() {
   const w = useComputerWords();
   const { scrolled, onScroll } = useScrolled();
@@ -100,14 +145,14 @@ export default function SentinelPage() {
       <Header
         scrolled={scrolled}
         back
-        eyebrow={s ? (s.bot ? s.name : (s.project ?? w.Your)) : 'Pod'}
+        eyebrow={s ? (s.bot ? 'Pod' : (s.project ?? w.Your)) : 'Pod'}
         title={s?.bot?.name ?? s?.name ?? 'Pod'}
-        subtitle={s?.sentence}
+        {...(s?.bot ? {} : { subtitle: s?.sentence })}
         at={view?.at}
-        lead={s?.bot ? <Creature bot={s.bot} size={48} /> : Icon ? <IconBadge Icon={s?.paused ? CirclePause : Icon} tone={s?.paused ? 'plain' : 'sky'} size={32} /> : undefined}
+        lead={s?.bot ? undefined : Icon ? <IconBadge Icon={s?.paused ? CirclePause : Icon} tone={s?.paused ? 'plain' : 'sky'} size={32} /> : undefined}
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            {s?.paused ? <Pill label="Paused" /> : null}
+            {s?.paused ? <Pill label={s.bot ? 'Asleep' : 'Paused'} /> : null}
             <More onPress={() => setMenu(true)} label="Whale options" />
           </View>
         }
@@ -119,6 +164,7 @@ export default function SentinelPage() {
           </T>
         ) : (
           <Animated.View entering={FadeIn.duration(220)} style={{ gap: 14 }}>
+            {s.bot ? <Hero s={s} bot={s.bot} running={running} onRun={() => void runNow()} onWake={() => pause(false)} /> : null}
             {s.pausedWhy ? (
               <Card tone="rose" style={{ marginHorizontal: 16, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                 <CirclePause color={toneInk('rose')} size={18} />
@@ -135,13 +181,13 @@ export default function SentinelPage() {
               </Card>
             ) : null}
 
-            <View style={{ paddingHorizontal: 16, gap: 8 }}>
+            {s.bot ? null : <View style={{ paddingHorizontal: 16, gap: 8 }}>
               {s.sharedBy && !s.unlocked ? null : <Button label={running ? 'Starting…' : 'Run Now'} Icon={Play} disabled={running || s.live} onPress={() => void runNow()} />}
               <T v="caption" style={{ textAlign: 'center' }}>
                 {s.runsOn ? `${s.sharedBy ? `Shared by ${s.sharedBy}, on` : 'On'} ${s.runsOn} · ` : ''}
                 {s.live ? 'A run is going now' : s.paused ? 'Paused: it runs only when you press Run' : s.nextAt ? `Next at ${nextText(s.nextAt)}` : last && s.last ? `Last ran ${ago(s.last.at)} ago` : 'It hasn’t run yet'}
               </T>
-            </View>
+            </View>}
 
             {needs.length ? (
               <View style={{ gap: 8 }}>
@@ -149,6 +195,15 @@ export default function SentinelPage() {
                   Waiting for you
                 </T>
                 <NeedsStack items={needs} />
+              </View>
+            ) : null}
+
+            {s.tiles?.length ? (
+              <View style={{ gap: 10, marginTop: 4 }}>
+                <T v="heading" style={{ paddingHorizontal: 20 }}>
+                  What I keep
+                </T>
+                <Tiles tiles={s.tiles} compare="previous" />
               </View>
             ) : null}
 
