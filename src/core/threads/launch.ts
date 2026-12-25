@@ -82,6 +82,7 @@ export function launchThreads(session: Session, opts: { readonly wakeMs?: number
     },
     terminalDriving: (channel) => session.agentTerms?.driving(channel) ?? false,
     sentinelChat: (channel) => sentinelOf(session)?.threadParent(channel),
+    sentinelStarts: (channel) => sentinelOf(session)?.startsWith(channel),
     hasMacChat: (channel) => Boolean(assistantOf(session)?.chats().chats.some((c) => c.channel === channel)),
     ...(opts.wakeMs !== undefined ? { wakeMs: opts.wakeMs } : {}),
     // A thread on one of your computers or a factory (BLG-1667): the board's place path.

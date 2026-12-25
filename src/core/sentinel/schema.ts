@@ -154,11 +154,13 @@ export const LimitsSchema = z.object({
 });
 
 /** What a sentinel is called and how it looks. */
-export const BotSchema = z.object({ name: z.string().trim().min(1).max(BOT_NAME_MAX), species: z.enum(SPECIES), tint: z.enum(CREATURE_TINTS), wears: z.enum(WEARS).optional(), voice: z.boolean().optional(), visits: z.boolean().optional(), initiative: z.enum(INITIATIVES).optional(), thinks: z.enum(THINKS).optional(), manner: z.enum(MANNERS).optional() });
+/** What it thinks with (minds.ts). */
+const MindsSchema = z.object({ thoughts: ModelChoiceSchema.optional().catch(undefined), work: ModelChoiceSchema.optional().catch(undefined) });
+export const BotSchema = z.object({ name: z.string().trim().min(1).max(BOT_NAME_MAX), species: z.enum(SPECIES), tint: z.enum(CREATURE_TINTS), wears: z.enum(WEARS).optional(), voice: z.boolean().optional(), visits: z.boolean().optional(), initiative: z.enum(INITIATIVES).optional(), thinks: z.enum(THINKS).optional(), manner: z.enum(MANNERS).optional(), minds: MindsSchema.optional() });
 /** One that was kept, here or by a newer Beluga: a look this one doesn't know is drawn plainer, and its name stays. */
-export const SavedBotSchema = z.object({ name: BotSchema.shape.name, species: z.string(), tint: z.string(), wears: z.string().optional(), voice: z.boolean().optional().catch(undefined), visits: z.boolean().optional().catch(undefined), initiative: z.enum(INITIATIVES).optional().catch(undefined), thinks: z.enum(THINKS).optional().catch(undefined), manner: z.enum(MANNERS).optional().catch(undefined) }).transform(({ name, wears, voice, visits, initiative, thinks, manner, ...look }) => {
+export const SavedBotSchema = z.object({ name: BotSchema.shape.name, species: z.string(), tint: z.string(), wears: z.string().optional(), voice: z.boolean().optional().catch(undefined), visits: z.boolean().optional().catch(undefined), initiative: z.enum(INITIATIVES).optional().catch(undefined), thinks: z.enum(THINKS).optional().catch(undefined), manner: z.enum(MANNERS).optional().catch(undefined), minds: MindsSchema.optional().catch(undefined) }).transform(({ name, wears, voice, visits, initiative, thinks, manner, minds, ...look }) => {
   const known = lookOf({ ...look, wears });
-  return { name, species: known.species, tint: known.tint, ...(wears === undefined ? {} : { wears: known.wears }), ...(voice ? { voice } : {}), ...(visits === undefined ? {} : { visits }), ...(initiative === undefined ? {} : { initiative }), ...(thinks === undefined ? {} : { thinks }), ...(manner === undefined ? {} : { manner }) };
+  return { name, species: known.species, tint: known.tint, ...(wears === undefined ? {} : { wears: known.wears }), ...(voice ? { voice } : {}), ...(visits === undefined ? {} : { visits }), ...(initiative === undefined ? {} : { initiative }), ...(thinks === undefined ? {} : { thinks }), ...(manner === undefined ? {} : { manner }), ...(minds === undefined ? {} : { minds }) };
 });
 /** Days it keeps its runs; 0: everything. */
 const remember = z.number().int().min(0).max(3650);

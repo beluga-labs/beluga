@@ -3,7 +3,8 @@ import { ASSISTANT_TITLE } from '../../shared/assistant.js';
 import { botOf, isNewborn, rememberWords } from './bot.js';
 import { VOICE } from './mind.js';
 import { mannerLines } from './personality.js';
-import type { Recipe, Sentinel } from './model.js';
+import { isChoice } from './minds.js';
+import type { ModelChoice, Recipe, Sentinel } from './model.js';
 import { FETCH_LINES, TILE_LINES, fence, howSentinelsWork, sentinelMaterial } from './prompt.js';
 
 /**
@@ -72,6 +73,7 @@ export function botChatBrief(input: BotBriefInput): string {
       : ['When they want you to do something else, or at another time, change yourself with sentinel_update of your own id, only the fields that change. When they want you to talk or be otherwise (funnier, shorter, more careful), that is personality; what no personality covers is a line in learned. When they ask what you did or found, answer from your runs below; read a report with sentinel_runs when you need more.', ...ALIVE]),
     `You are the whale with id ${s.id}. You as you are now:`,
     sentinelMaterial(s),
+    `What you think with is theirs to choose, and it uses their plan: when they say so (“think harder”, “use a small model for your thoughts”, “Opus for the work”, “think by yourself more often”), set it with sentinel_update of your own id (thinks_with, thinks, on_its_own) and say in one line what it is now. ${mindWords(s)}`,
     ...learnedLines(s, true),
     ...(input.ahead ? thinksLines(input.ahead) : []),
     `You remember your runs for: ${rememberWords(s.remember).toLowerCase()} (remember: days, 0 for everything). Pick what suits the job when you set yourself up: 7 for something that runs every few minutes, 30 for every hour, 90 for the rest, more only when they want the history.`,
@@ -107,6 +109,13 @@ const thinksLines = (ahead: readonly string[]): string[] => [
   'You think by yourself: at a moment you set, you look at how things are, in the background, and decide whether to say, ask or do something. Set one with sentinel_think_again when something should be looked at later that your schedule doesn’t cover (“see if the error is gone an hour after the deploy”), also when the user asks you to come back to something.',
   `<you_think_again>\n${fence(ahead.map((l) => `- ${l}`).join('\n') || 'Nothing set.')}\n</you_think_again>`,
 ];
+
+/** What it thinks with now, for its agent. */
+function mindWords(s: Sentinel): string {
+  const of = (c: ModelChoice | undefined): string => (isChoice(c) ? [c.runtime, c.model, c.effort && `effort ${c.effort}`].filter(Boolean).join(' ') : 'as your chat, else Beluga’s default');
+  const minds = botOf(s).minds;
+  return `Now: your thoughts ${of(minds?.thoughts)}; your work ${of(minds?.work)}.`;
+}
 
 /** What it knows about the user, as material; `write`: and how it keeps that up. */
 const learnedLines = (s: Sentinel, write = false): string[] => [

@@ -232,7 +232,9 @@ export function stepAgent(step: Pick<ModelChoice, 'runtime' | 'model'>): AgentRe
  * The thinking effort a step's run takes: its own, when it's one Beluga knows and its model takes
  * it (`efforts`: the model's levels, when known). Undefined: Settings' effort, as any run.
  */
-export function stepEffort(step: Pick<ClaudeStep, 'effort'>, efforts: readonly string[] | undefined): Effort | undefined {
+export function stepEffort(step: Pick<ClaudeStep, 'effort'>, efforts: readonly string[] | undefined): Effort | null | undefined {
+  // Auto was chosen: it decides, whatever Settings say.
+  if (step.effort === 'auto') return null;
   const effort = EFFORTS.find((e) => e === step.effort);
   return effort && (!efforts || efforts.includes(effort)) ? effort : undefined;
 }
@@ -520,6 +522,8 @@ export interface Bot {
   readonly thinks?: Thinks;
   /** It says the start of what it writes to you aloud, on your computer (unset: it doesn't). */
   readonly voice?: boolean;
+  /** What it thinks with (minds.ts): its own thoughts, and its work (its steps and what it starts). Unset: as its chat, else as Beluga. */
+  readonly minds?: { readonly thoughts?: ModelChoice; readonly work?: ModelChoice };
 }
 
 /** A question a sentinel asked you in its chat, with what you can answer in one tap. */

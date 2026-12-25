@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { ACCESS, BELUGA_EVENTS, GITHUB_EVENTS, KEEP_CHATS, LEARNED_AT_MOST, LEARNED_MAX, NOTIFY_WHERE, SENTRY_EVENTS, STRIPE_EVENTS, USES_AT_MOST } from './model.js';
+import { EFFORTS } from '../../shared/settings-schema.js';
+import { ACCESS, BELUGA_EVENTS, GITHUB_EVENTS, INITIATIVES, KEEP_CHATS, LEARNED_AT_MOST, LEARNED_MAX, NOTIFY_WHERE, SENTRY_EVENTS, STRIPE_EVENTS, THINKS, USES_AT_MOST } from './model.js';
 import { SOURCE_KINDS } from '../../shared/view-spec.js';
 import { ComputerTriggerSchema, LimitsSchema, MetricSpecSchema, OnceTriggerSchema, ScheduleTriggerSchema } from './schema.js';
 import { ASSISTANT_TITLE, THE_COMPUTER } from '../../shared/assistant.js';
@@ -106,6 +107,9 @@ export const ToolDraftSchema = z.object(TOOL_DRAFT_SHAPE);
 export type ToolDraft = z.infer<typeof ToolDraftSchema>;
 export type ToolStep = z.infer<typeof TOOL_STEP>;
 
+/** An agent, model and effort as the user names them (minds.ts); null: the default. */
+const NAMED_CHOICE = z.object({ agent: z.string().max(64).optional(), model: z.string().max(200).optional(), effort: z.enum(['auto', ...EFFORTS]).optional() }).nullable();
+
 /** sentinel_update: only what changes. Steps are the whole new list, in order. */
 export const TOOL_PATCH_SHAPE = {
   unlocked: z.boolean().optional().describe('For one on a factory, only when the user asks: true unlocks it, so everyone there can edit and run it (on the factory’s own accounts, never the user’s); false locks it, so only its owner does'),
@@ -121,6 +125,13 @@ export const TOOL_PATCH_SHAPE = {
   called: TOOL_DRAFT_SHAPE.called,
   personality: TOOL_DRAFT_SHAPE.personality,
   remember: TOOL_DRAFT_SHAPE.remember,
+  thinks_with: z
+    .object({ talk: NAMED_CHOICE, thoughts: NAMED_CHOICE, work: NAMED_CHOICE })
+    .partial()
+    .optional()
+    .describe('What it thinks with, only when the user says so (“think harder”, “use a small model for your thoughts”, “Opus for the work”): talk (its chat with the user, from the next message), thoughts (what it thinks by itself in the background, also about a failed run), work (its steps that name no model, and the threads it starts). Each: agent, model and effort by name, only what they said; null: Beluga’s default again'),
+  thinks: z.enum(THINKS).optional().describe('How often it thinks by itself, only when the user says so: off (never), calm (three times a day at most), free (twelve at most)'),
+  on_its_own: z.enum(INITIATIVES).optional().describe('What it does when it notices something by itself, only when the user says so: tell, suggest (asks what to do), act (goes ahead, within its access)'),
   learned: z.array(z.string().trim().min(1).max(LEARNED_MAX)).max(LEARNED_AT_MOST).optional().describe('What this whale knows about the user, the whole list, one short line each (“Wants short reports”, “Off on Fridays”). Only what the user said or showed in a chat, never what a run read'),
 };
 

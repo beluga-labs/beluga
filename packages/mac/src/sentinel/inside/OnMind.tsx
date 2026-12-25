@@ -112,7 +112,7 @@ export function OnMind({ item, save }: { item: Sentinel; save: (patch: SentinelP
       <p className={s.means}>{PACE_SAYS[pace]}</p>
       <Choice label="When something comes up, I" value={how} options={WAYS} onPick={(initiative) => save({ bot: { initiative } })} />
       <Example item={item} how={how} />
-      {picks.size ? (
+      {item.from && picks.size ? (
         <div className={f.choice}>
           <span>I think with</span>
           <Select label="Agent and model" size="small" value={picks.size === 1 ? [...picks][0]! : 'mixed'} placeholder="Several" options={entries} onChange={(v) => save({ steps: withModel(item.steps, choiceOf(v)) })} />

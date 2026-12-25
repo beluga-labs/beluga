@@ -6,6 +6,7 @@ import type { BotVoice } from './bot-voice.js';
 import type { SentinelChats } from './chat.js';
 import type { RunFolders } from './files.js';
 import { ASK_HOLDS_MS, type Decision, type Failed, type MomentInput, PLAN_FULL, allowed, aboutMoments, doesLine, dueMoments, freeAt, metMoments, momentLine, momentOf, neverIdle, refused, thoughtBrief, undecided, withMoment, withThought, withoutMoment } from './mind.js';
+import { thoughtFields } from './minds.js';
 import { type Late, type MetricSeries, type Mind, type Moment, type Run, type Sentinel, type Thinking, type Thinks, firstLine } from './model.js';
 import type { ActiveRun, SentinelPlaces, SentinelRunner } from './runner.js';
 
@@ -224,7 +225,9 @@ export class Thinker {
     const how = botOf(s).initiative ?? 'suggest';
     const since = deps.now();
     const id = deps.newId('th');
-    const sentinel: Sentinel = { ...s, access: how === 'act' && !deps.covers ? s.access : 'look', steps: [{ id: 'think', kind: 'claude', name: 'Think', where: 'mac', prompt: 'Think now, then decide.' }], limits: { ...s.limits, minutes: THINK_MINUTES } };
+    // Its own thoughts have a choice of their own; what is chosen for its work isn't meant for them.
+    const { minds: _minds, ...bot } = botOf(s);
+    const sentinel: Sentinel = { ...s, bot, access: how === 'act' && !deps.covers ? s.access : 'look', steps: [{ id: 'think', kind: 'claude', name: 'Think', where: 'mac', prompt: 'Think now, then decide.', ...thoughtFields(botOf(s)) }], limits: { ...s.limits, minutes: THINK_MINUTES } };
     const run: Run = { id, sentinelId: s.id, by: 'schedule', trigger: { kind: 'manual', summary: firstLine(about.line, 200) }, state: 'running', startedAt: since, headline: '', steps: [{ id: 'think', state: 'waiting' }], tasks: [] };
     const g: GoingThought = { thinks: true, how, ...(about.failed ? { failed: about.failed } : {}), ...(about.late ? { late: about.late } : {}), ...(about.moments?.length ? { set: true } : {}), moments: [], run, sentinel, abort: new AbortController(), deadline: since + THINK_MINUTES * 60_000, places: {}, brief: this.brief(s, about, how, since) };
     this.going.set(s.id, g);

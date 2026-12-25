@@ -12,7 +12,11 @@ import { describeList } from '../board/prompt.js';
 import { planPlaces, planTitle } from '../plans/model.js';
 import { dayStart, dueNow, nextRunAt, timeText } from './clock.js';
 import { delayWords, failedOnNetwork, MODEL_RETRY_DELAYS_MS, retryDelay, WAKE_SETTLE_MS } from './retry.js';
+import type { AgentRef } from '../../protocol.js';
+import { EFFORTS, chosenAgent } from '../settings.js';
 import { NO_MODEL, failedOnModel } from './fallback.js';
+import { type NamedChoice, choiceNamed, mindsOf, withNamed } from './minds.js';
+import type { ModelChoice } from './model.js';
 import type { AgentPlace } from '../../agent/types.js';
 import { SentinelChats } from './chat.js';
 import { runBehind, saidByYou, startOfTurn, wokenBy } from './run-behind.js';
@@ -881,7 +885,7 @@ export class Sentinels {
     const past = newMoment ? pastOnce(patch.trigger, this.now()) : undefined;
     if (past) throw new Error(past);
     if (patch.trigger) this.checkListens(patch.trigger, was.askedBy);
-    const named: Bot = { ...botOf(was), ...(patch.bot?.species ? { species: patch.bot.species } : {}), ...(patch.bot?.tint ? { tint: patch.bot.tint } : {}), ...(patch.bot?.wears ? { wears: patch.bot.wears } : {}), ...(patch.bot?.visits !== undefined ? { visits: patch.bot.visits } : {}), ...(patch.bot?.initiative ? { initiative: patch.bot.initiative } : {}), ...(patch.bot?.thinks ? { thinks: patch.bot.thinks } : {}), ...(patch.bot?.manner ? { manner: patch.bot.manner } : {}), ...(patch.bot?.voice !== undefined ? { voice: patch.bot.voice } : {}), name: oneLine(patch.bot?.name ?? '', BOT_NAME_MAX) || botOf(was).name };
+    const named: Bot = { ...botOf(was), ...(patch.bot?.species ? { species: patch.bot.species } : {}), ...(patch.bot?.tint ? { tint: patch.bot.tint } : {}), ...(patch.bot?.wears ? { wears: patch.bot.wears } : {}), ...(patch.bot?.visits !== undefined ? { visits: patch.bot.visits } : {}), ...(patch.bot?.initiative ? { initiative: patch.bot.initiative } : {}), ...(patch.bot?.thinks ? { thinks: patch.bot.thinks } : {}), ...(patch.bot?.manner ? { manner: patch.bot.manner } : {}), ...(patch.bot?.voice !== undefined ? { voice: patch.bot.voice } : {}), ...(patch.bot?.minds ? { minds: mindsOf(patch.bot.minds) } : {}), name: oneLine(patch.bot?.name ?? '', BOT_NAME_MAX) || botOf(was).name };
     const firstJob = !was.steps.length && steps.length > 0 && was.remember === undefined;
     const job = patch.name !== undefined ? oneLine(patch.name, 80) || was.name : was.name;
     const next: Sentinel = {
@@ -1636,7 +1640,7 @@ export class Sentinels {
    */
   claudeUpdate(ref: string, patch: ToolPatch, opts: { readonly unwatched?: boolean } = {}): { readonly sentinel: Sentinel; readonly paused: boolean } {
     const was = this.need(ref);
-    const next = this.update(was.id, this.fromToolPatch(patch));
+    const next = this.update(was.id, this.fromToolPatch(patch, was));
     // Paused already (after failures, say): it now says Claude changed it, so Resume runs nothing new unseen.
     if (!opts.unwatched || !claudeWidened(was, next)) return { sentinel: next, paused: false };
     const paused: Sentinel = { ...next, paused: true, pausedWhy: CLAUDE_CHANGED, updatedAt: this.now() };
@@ -2224,10 +2228,40 @@ export class Sentinels {
     this.deps.store.dispatch({ type: 'sentinel_ask', id, ask });
   }
 
+  /** What it talks with in its own chat, said in words: as if picked in its message box, from the next message. */
+  private talkWith(s: Sentinel, named: NamedChoice | null): void {
+    const channel = botChannel(s.id);
+    if (named === null) {
+      this.chats.pickAgent(channel, undefined);
+      return void this.chats.pickEffort(channel, undefined);
+    }
+    const st = this.deps.store.getState();
+    const c = choiceNamed(st, named, chosenAgent(st.prefs).runtime);
+    if (c.runtime) this.chats.pickAgent(channel, { runtime: c.runtime as AgentRef['runtime'], label: st.runtimes.find((r) => r.id === c.runtime)?.label ?? c.runtime, ...(c.model ? { model: c.model } : {}) });
+    const effort = EFFORTS.find((e) => e === c.effort);
+    if (c.effort) this.chats.pickEffort(channel, effort ?? null);
+  }
+
+  /** What an agent this chat or run of a sentinel's starts runs with (a thread that names no model): what you chose for its work. */
+  startsWith(channel: string): ModelChoice | undefined {
+    const its = [...this.active.values()].find((a) => a.claude?.channel === channel)?.sentinel ?? sentinelOfBotChannel(this.items, channel);
+    return its?.bot?.minds?.work;
+  }
+
   /** Claude's patch as a sentinel patch: its project and other sentinels by name. */
-  private fromToolPatch(p: ToolPatch): SentinelPatch {
+  private fromToolPatch(p: ToolPatch, was?: Sentinel): SentinelPatch {
     const idOf = (ref: string): string => this.get(ref)?.id ?? ref;
     const trigger = p.trigger?.kind === 'after' ? { ...p.trigger, sentinelId: idOf(p.trigger.sentinelId) } : p.trigger;
+    const thinks = p.thinks_with;
+    const chosen = (c: NamedChoice | null | undefined, had: ModelChoice | undefined): ModelChoice | undefined => (c === undefined ? had : c === null ? undefined : withNamed(had, c, this.deps.store.getState(), chosenAgent(this.deps.store.getState().prefs).runtime));
+    const had = was?.bot?.minds;
+    const bot: Partial<Bot> = {
+      ...(p.called ? { name: p.called } : {}),
+      ...(p.personality ? { manner: p.personality } : {}),
+      ...(p.thinks ? { thinks: p.thinks } : {}),
+      ...(p.on_its_own ? { initiative: p.on_its_own } : {}),
+      ...(thinks?.thoughts !== undefined || thinks?.work !== undefined ? { minds: { thoughts: chosen(thinks.thoughts, had?.thoughts), work: chosen(thinks.work, had?.work) } as Bot['minds'] & object } : {}),
+    };
     return {
       ...(p.name !== undefined ? { name: p.name } : {}),
       ...(p.project !== undefined ? { projectId: p.project } : {}),
@@ -2238,7 +2272,7 @@ export class Sentinels {
       ...(p.limits ? { limits: p.limits } : {}),
       ...(p.notify ? { notify: p.notify } : {}),
       ...(p.keepChats ? { keepChats: p.keepChats } : {}),
-      ...(p.called || p.personality ? { bot: { ...(p.called ? { name: p.called } : {}), ...(p.personality ? { manner: p.personality } : {}) } } : {}),
+      ...(Object.keys(bot).length ? { bot } : {}),
       ...(p.remember !== undefined ? { remember: p.remember } : {}),
       ...(p.learned ? { learned: p.learned } : {}),
     };
@@ -3462,13 +3496,16 @@ export class Sentinels {
         if (active && active.sentinel.id === need(ref).id) throw new Error('This run is that whale’s: it can’t change itself while it runs');
         // What it knows about you comes from you: what a run read can't write it.
         if (given.learned && (active || external || unasked)) throw new Error('Only the user, or their own agent in one of their chats, changes what a whale knows about them');
+        // It uses their plan, and how far it goes by itself is their word: nothing a run read decides that.
+        if ((given.thinks_with || given.thinks || given.on_its_own) && (active || external || unasked)) throw new Error('Only the user decides what a whale thinks with, how often, and what it does by itself: offer it with sentinel_ask_user');
         if (given.unlocked !== undefined) throw new Error('Only a whale on a factory is locked or unlocked, by its owner: from its page, or their own agent on their computer');
         const said = (s: Sentinel, paused: boolean): string => {
           const changed = Object.keys(patch).filter((k) => patch[k as keyof ToolPatch] !== undefined);
           return `Changed “${s.name}” (${changed.join(', ') || 'nothing'}): ${scheduleSentence(s.trigger, (id) => this.get(id)?.name)}; ${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}.${paused ? ' It changed what it can do, so it is paused now: the user turns it on again from its page (say so).' : s.paused ? ' It is paused: the user turns it on from its page, or you do with sentinel_resume when they ask.' : ' It stays on: its next run uses the change.'}${heedPlan(s)} \`sentinel:${s.id}\``;
         };
         const was = need(ref);
-        const next = this.fromToolPatch(patch);
+        const next = this.fromToolPatch(patch, was);
+        if (given.thinks_with?.talk !== undefined) this.talkWith(was, given.thinks_with.talk);
         const steps = next.steps ? this.stepsOf(next.steps, next.access ?? was.access) : undefined;
         const moved = next.projectId !== undefined;
         // The sources it adds or changes (all of them in another project) run once before it's saved.

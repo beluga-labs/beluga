@@ -121,6 +121,16 @@ It waits when your plan's five-hour window is 80% used, while it runs, and while
 
 A thought changes no sentinel, itself neither, and no dashboard. With **Tell you** and **Ask you what to do** it only looks. With **Get going** it has the sentinel's own access.
 
+### What it thinks with
+
+A whale has an agent, a model and a thinking effort for each of three things (`minds.ts`, `Bot.minds`; About › **What I think with**):
+
+- **Talking with you**: what is picked in its chat, as in any other chat.
+- **My own thoughts**: what it thinks by itself, and the look into a failed run.
+- **My work**: its steps that name no model of their own, and the threads it starts.
+
+Nothing chosen: as its chat, else Beluga's default. A choice that is gone or signed out gives way to the default, and the run says which model did it. You can say it in its chat too (“think harder”, “use a small model for your thoughts”, “think by yourself more often”): `sentinel_update` takes `thinks_with`, `thinks` and `on_its_own`. Only you decide this, as it uses your plan: a run, a thought or an outside agent can't change it.
+
 ### Late
 
 A look is never skipped because the computer was off, asleep, or Beluga was closed (`late.ts`).

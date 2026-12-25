@@ -43,6 +43,7 @@ import {
   stepEffort,
 } from './model.js';
 import type { Row, Source } from '../../shared/view-spec.js';
+import { withWork } from './minds.js';
 import { type ReadyModel, choicesOf, modelWentAway, noModelWords, takeOverNote, withPick } from './fallback.js';
 import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js';
 import { asSentinel } from './acting.js';
@@ -123,7 +124,7 @@ export interface SentinelPlaces {
    * The agent a run's own chat or worktree runs for the next step (BLG-497); undefined: your default.
    * `effort`: the step's thinking effort (undefined: Settings' effort).
    */
-  setAgent?(workspaceId: string, agent: AgentRef | undefined, effort?: Effort): void;
+  setAgent?(workspaceId: string, agent: AgentRef | undefined, effort?: Effort | null): void;
 }
 
 /** A pull request as GitHub sees it now (for the merge gate, §5). */
@@ -1080,9 +1081,10 @@ export class SentinelRunner {
     }
   }
 
-  /** The step with an agent and model: its own, else the ones picked in its sentinel's own chat (fallback.ts withPick). */
+  /** The step with an agent and model: its own, else the ones chosen for its sentinel's work (minds.ts), else those picked in its chat (fallback.ts withPick). */
   private picked(sentinel: Sentinel, step: ClaudeStep): ClaudeStep {
-    return withPick(step, this.deps.pick?.(sentinel.id));
+    const chosen = withWork(step, sentinel);
+    return chosen === step ? withPick(step, this.deps.pick?.(sentinel.id)) : chosen;
   }
 
   /** One of a step's models as it stands now; without a look (no `ready`), it's tried as it is. */

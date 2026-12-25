@@ -16,7 +16,8 @@ import { familyIds } from './family.js';
 import { type Action, type Store, isRunning } from '../store.js';
 import { ThreadDelivery, type ParentPlace } from './delivery.js';
 import type { TaskPlaces } from '../board/task-places.js';
-import { chosenAgent } from '../settings.js';
+import { EFFORTS, chosenAgent } from '../settings.js';
+import type { ModelChoice } from '../sentinel/model.js';
 import { HERE_ONLY, awayPlace, awayStartedWords, elsewhere, awayStatusLines, startAwayThread } from './away.js';
 import { AwayFollower } from './away-follow.js';
 import { type ThreadLive, type ThreadNode, capSummary, deriveThreadState, isDescendant, isReportable, requestEnd, settleStale, stopOrder, subtree, threadAsks, threadEndOf, threadLimitProblem, threadMessagePrompt, threadTaskPrompt } from './model.js';
@@ -61,6 +62,8 @@ export interface ThreadServiceDeps {
   readonly hasMacChat: (channel: string) => boolean;
   /** The sentinel whose own chat this is (none: another chat, or the sentinel is gone): what it is called, and its project. */
   readonly sentinelChat?: (channel: string) => SentinelParent | undefined;
+  /** What an agent this sentinel's chat or run starts runs with, when it names none (minds.ts; none: your default). */
+  readonly sentinelStarts?: (channel: string) => ModelChoice | undefined;
   /** A person's agent terminal has this chat: a run there is refused until it closes. */
   readonly terminalDriving: (channel: string) => boolean;
   /** A person's archive or delete of this chat is under way: results wait to see how it ends. */
@@ -276,8 +279,23 @@ export class ThreadService {
   }
 
 
-  private async startNow(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
+  /** A sentinel's thread that names no agent or model runs with what its owner chose for its work, while that is here. */
+  private withItsChoice(parent: string, input: ThreadStartInput): ThreadStartInput {
+    const its = input.agent || input.model ? undefined : this.deps.sentinelStarts?.(parent);
+    if (!its || !(its.runtime || its.model || its.effort)) return input;
+    const effort = EFFORTS.find((e) => e === its.effort);
+    const agent = { runtime: its.runtime ?? chosenAgent(this.deps.store.getState().prefs).runtime, ...(its.model ? { model: its.model } : {}), ...(effort ? { effort } : {}) };
+    try {
+      this.resolveAgent({ channel: parent }, agent.runtime, agent.model, agent.effort);
+      return { ...input, agent };
+    } catch {
+      return input;
+    }
+  }
+
+  private async startNow(parent: string, call: ThreadStartInput, reached: () => boolean): Promise<string> {
     const from = this.parentOf(parent);
+    const input = this.withItsChoice(parent, call);
     const plan = this.planFor(parent, input.plan);
     const where = this.resolveWhere(parent, from, input);
     // On another computer or a factory (BLG-1667): started there, the way a chat starts there.

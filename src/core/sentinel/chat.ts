@@ -370,11 +370,11 @@ export class SentinelChats {
     return true;
   }
 
-  /** Pick how hard a chat's agent thinks (null: Auto). → false: no such chat. */
-  pickEffort(channel: string, effort: Effort | null): boolean {
+  /** Pick how hard a chat's agent thinks (null: Auto; undefined: Settings' again). → false: no such chat. */
+  pickEffort(channel: string, effort: Effort | null | undefined): boolean {
     const id = this.madeFor(channel);
     if (!id) return false;
-    this.patch(id, (c) => ({ ...c, effort }));
+    this.patch(id, ({ effort: _effort, ...rest }) => ({ ...rest, ...(effort === undefined ? {} : { effort }) }));
     return true;
   }
 

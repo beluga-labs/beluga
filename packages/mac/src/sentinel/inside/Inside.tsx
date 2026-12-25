@@ -15,6 +15,7 @@ import { OnMind } from './OnMind.js';
 import { Reach } from './Reach.js';
 import { Story } from './Story.js';
 import { Tells } from './Tells.js';
+import { ThinksWith } from './ThinksWith.js';
 import s from './inside.module.css';
 
 /**
@@ -40,6 +41,7 @@ export function Inside({ item, save, close, onHood }: { item: Sentinel; save: (p
           <HowITalk bot={me} onPick={(manner) => save({ bot: { manner } })} />
         </section>
         <OnMind item={item} save={save} />
+        {item.from ? null : <ThinksWith item={item} save={save} />}
         <Reach item={item} save={save} />
         <Tells item={item} save={save} />
         <Knows item={item} save={save} />
