@@ -83,7 +83,7 @@ export function peerTools(port: PeersPort): ExternalToolDef[] {
         resolve: (a, g) => {
           const found = port.setup(String(a.worktree));
           if (!found) return { denial: 'not_found', message: 'No such worktree.' };
-          return { target: `project:${found.projectId}`, inScope: reachesProject(g, found.projectId), detail: `The command that runs in each new worktree: ${untrusted(String(a.command), CARD_DETAIL_MAX).text}` };
+          return { target: `project:${found.projectId}`, inScope: reachesProject(g, found.projectId), wants: 'set the setup command of new worktrees (you’re asked again before it first runs)', detail: String(a.command), whole: true };
         },
       },
     ]),

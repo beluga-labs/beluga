@@ -346,6 +346,16 @@ export interface ReadyRun {
    * own setup waits for this one.
    */
   readonly setupRunning?: boolean;
+  /** Its setup waits for a yes, or (`why`) didn't run. */
+  readonly setupHeld?: Omit<SetupWaits, 'run'>;
+}
+
+/** A setup that didn't start on another computer: `why` once it's over, else it waits for the owner's yes. */
+export interface SetupWaits {
+  /** The readiness run it belongs to. */
+  readonly run: string;
+  readonly command: string;
+  readonly why?: string;
 }
 
 export const firstSteps = (project: string, plastic = false): ReadyStep[] => [

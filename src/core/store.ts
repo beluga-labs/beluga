@@ -55,6 +55,7 @@ import type { ReactionEvent } from '../shared/reactions.js';
 import type { WrittenBy } from '../shared/written-by.js';
 import { INBOX_NEW_CHATS_DEFAULT, type InboxNewChats } from '../shared/inbox-order.js';
 import { WRITING_STYLE_DEFAULT } from '../shared/writing-style.js';
+import { exactCommand, exactText } from '../shared/exact-text.js';
 import { type ChatReactAction, reactOnLog } from './chat-reactions.js';
 
 export type { CompactMark, ContextInfo } from './context-log.js';
@@ -326,6 +327,8 @@ export interface Approval {
   readonly detail: string;
   /** In plain words, what saying yes means (a secret: what the file is, what your agent would see); shown above `detail`. */
   readonly why?: string;
+  /** Every screen shows `detail` as it is and in full: the yes covers exactly that command. */
+  readonly whole?: true;
   /** A secret's project, or the project your agent wants your Chrome in, by name: "Always for <project>" is offered. */
   readonly project?: string;
   /** When it was asked, and how long it waits before it's declined (screens show a countdown). */
@@ -1524,7 +1527,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'approval_add':
       return {
         ...state,
-        approvals: [...state.approvals, { ...action.approval, title: clean(action.approval.title), detail: clean(action.approval.detail) }],
+        approvals: [...state.approvals, { ...action.approval, title: clean(action.approval.title), detail: (action.approval.whole ? exactCommand : action.approval.factory ? exactText : clean)(action.approval.detail) }],
       };
     case 'approval_remove':
       return { ...state, approvals: state.approvals.filter((a) => a.id !== action.id) };

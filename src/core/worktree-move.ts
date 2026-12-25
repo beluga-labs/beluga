@@ -5,6 +5,7 @@ import type { SentId } from '../shared/bring.js';
 import { commitAll, tryGit } from '../workspaces/git.js';
 import { GUID, changesetGuid, changesetHere } from '../workspaces/plastic-shelve.js';
 import { branchWithSpace, pendingFiles, shareableBranch } from '../workspaces/plastic-tasks.js';
+import { nameOfMark } from '../workspaces/store.js';
 import type { Workspace } from '../workspaces/types.js';
 import { currentAsker, currentMaker } from './client-context.js';
 import { MoveTransfers } from './move-transfer.js';
@@ -78,7 +79,7 @@ export interface WorktreePackage {
   /** 6: a pending changes task's with a shelve instead of the files (one that reads 3 or 5 would lay empty files). 7: a Straight to P task's (`pending.straight`; one that reads 6 would make a pending changes task of it). */
   readonly version: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   /** `baseCs`: a Plastic task's, the changeset of its base it began at (for "behind"), and its GUID (another server numbers it another way). */
-  readonly ws: { readonly name: string; readonly branch: string; readonly agent?: AgentRef; readonly model?: string; readonly baseCs?: number; readonly baseGuid?: string; readonly effort?: Workspace['effort']; readonly named?: true };
+  readonly ws: { readonly name: string; readonly branch: string; readonly othersFiles?: string; readonly agent?: AgentRef; readonly model?: string; readonly baseCs?: number; readonly baseGuid?: string; readonly effort?: Workspace['effort']; readonly named?: true };
   readonly history: readonly LogItem[];
   readonly git: PlanBranches;
   readonly project: { readonly name: string; readonly origin?: string };
@@ -130,7 +131,7 @@ const Thread = z
 const Package = z
   .object({
     version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7)]),
-    ws: z.object({ name: z.string().min(1).max(200), branch: z.union([Branch, z.literal('')]), agent: z.unknown().optional(), model: z.string().max(100).optional(), baseCs: z.number().int().min(0).optional(), baseGuid: Guid.optional(), effort: z.string().max(20).nullable().optional(), named: z.literal(true).optional() }),
+    ws: z.object({ name: z.string().min(1).max(200), othersFiles: z.preprocess((v) => (v === undefined ? v : nameOfMark(v)), z.string().max(200).optional()), branch: z.union([Branch, z.literal('')]), agent: z.unknown().optional(), model: z.string().max(100).optional(), baseCs: z.number().int().min(0).optional(), baseGuid: Guid.optional(), effort: z.string().max(20).nullable().optional(), named: z.literal(true).optional() }),
     history: z.array(z.object({ id: z.string(), channel: z.string(), type: z.string() }).passthrough()).max(50_000),
     git: z.union([z.object({ branches: z.array(Branch).max(1), via: z.literal('origin') }), z.object({ branches: z.array(Branch).max(1), via: z.literal('bundle'), bundle: z.string() })]),
     project: z.object({ name: z.string(), origin: z.string().optional() }),
@@ -358,7 +359,9 @@ export class WorktreeMover {
   /** Its name and what it runs on. `talk`: the conversation, whose agent it is. */
   private about(ws: Workspace, talk: Workspace): Omit<WorktreePackage['ws'], 'branch' | 'baseCs'> {
     const { agent = ws.agent, model = ws.model, effort = ws.effort } = talk;
-    return { name: ws.name, ...(agent ? { agent } : {}), ...(model ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(ws.nameSetByUser ? { named: true } : {}) };
+    // Whose files they are goes along: its people, and its chat's, stay here.
+    const othersFiles = ws.othersFiles ?? talk.othersFiles;
+    return { ...(othersFiles ? { othersFiles: othersFiles.slice(0, 200) } : {}), name: ws.name, ...(agent ? { agent } : {}), ...(model ? { model } : {}), ...(effort !== undefined ? { effort } : {}), ...(ws.nameSetByUser ? { named: true } : {}) };
   }
 
   /** All of a conversation besides its branch: its words, its scratch folders, and `more` (the version 5 fields). */
@@ -561,7 +564,8 @@ export class WorktreeMover {
     try {
       // On a factory (BLG-1536): the member who moved it owns it there (their link says who, never the caller).
       const asker = currentMaker();
-      const extra = { continuedFrom: from, carryFrom: agentThere(from, copy), ...(asker ? { askedBy: asker } : {}), ...(pkg.ws.agent ? { agent: pkg.ws.agent as AgentRef } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}), ...(pkg.ws.effort !== undefined ? { effort: pkg.ws.effort } : {}), ...(pkg.ws.named ? { name: pkg.ws.name, nameSetByUser: true } : {}) };
+      const othersFiles = pkg.ws.othersFiles ?? copy?.of;
+      const extra = { continuedFrom: from, ...(othersFiles ? { othersFiles } : {}), carryFrom: agentThere(from, copy), ...(asker ? { askedBy: asker } : {}), ...(pkg.ws.agent ? { agent: pkg.ws.agent as AgentRef } : {}), ...(pkg.ws.model ? { model: pkg.ws.model } : {}), ...(pkg.ws.effort !== undefined ? { effort: pkg.ws.effort } : {}), ...(pkg.ws.named ? { name: pkg.ws.name, nameSetByUser: true } : {}) };
       const sent = pkg.pending ? new Map(pkg.pending.files.map((f) => [f.path, f.data ?? ''])) : undefined;
       // The changesets by GUID first: a replicated server numbers them its own way.
       const ws =

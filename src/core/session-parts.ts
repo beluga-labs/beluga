@@ -190,7 +190,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         savedChats: (loaded) => assistantOf(session)?.savedChats(loaded) ?? [],
         loadSavedChat: (id) => assistantOf(session)?.loadSaved(id),
         setPrefs: (prefs) => session.setPrefs(prefs),
-        confirm: (title, detail, channel) => session.ask('request', title, detail, undefined, channel),
+        confirm: (title, detail, channel, more) => session.host.ask('request', title, detail, undefined, channel, more ? { why: more.why, ...(more.whole ? { whole: true } : {}), onExpired: more.onUnanswered, onFull: more.onUnanswered } : {}),
         open: opts.open,
         listModels: async () => (await session.backend?.listModels?.()) as readonly ModelChoice[] | undefined,
         ...(opts.updateAgent ? { updateAgent: opts.updateAgent } : {}),
@@ -231,6 +231,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         fixRun: (dir, failed, output) => session.fixRun(dir, failed, output),
         workOutScripts: (dir, want) => (session.worksOutScripts ? session.workOutScripts(dir, want) : undefined),
         hasClaude: () => session.hasAgent,
+        externalLevel: (requester) => session.host.externalLevel(requester),
       });
     }
     const questions = new QuestionBroker({

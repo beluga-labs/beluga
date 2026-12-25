@@ -130,6 +130,8 @@ export function pullName(pull: { readonly number: number; readonly title?: strin
 
 /** How many folders made by hand a conversation's record remembers (the newest). */
 const MADE_WORKTREES_KEPT = 20;
+/** Commands you said yes (and no) to, kept per project. */
+const KEPT_SCRIPTS = 20;
 
 /**
  * Canonical path: resolves symlinks (macOS /var → /private/var) and, via the native call,
@@ -1525,7 +1527,7 @@ export class WorkspaceManager {
     await g.excludeProjectDir(dir);
     await copyEnvFiles(root, dir);
     const base = pull.base && (await g.isCommit(root, `refs/remotes/origin/${pull.base}`)) ? `origin/${pull.base}` : project.base;
-    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: root, name: s, path: dir, kind: 'worktree', branch, base, createdAt: Date.now(), envSnapshot: await envSnapshot(dir) };
+    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: root, name: s, path: dir, kind: 'worktree', branch, base, createdAt: Date.now(), ...(pull.fork ? { othersFiles: `the fork behind pull request #${pull.number}` } : {}), envSnapshot: await envSnapshot(dir) };
     this.saveRecord(record);
     const status = await g.status(dir, base).catch(() => undefined);
     return this.adopt(project, { ...record, projectId: project.id, external: false, ...(status ? { status } : {}) });
@@ -1828,6 +1830,7 @@ export class WorkspaceManager {
       ...(made.plasticTask ? { plasticTask: made.plasticTask } : {}),
       // A fork of work another device asked for is that device's too (BLG-1340).
       ...(source.askedBy ? { askedBy: source.askedBy } : {}),
+      ...(source.othersFiles ? { othersFiles: source.othersFiles } : {}),
       // A member's own env files came along: still not the project's.
       ...(source.envSent ? { envSent: source.envSent } : {}),
       ...(made.copy ? { copy: made.copy, ...(made.copiedAt ? { copiedAt: made.copiedAt } : {}), ...(made.leftOut ? { leftOut: made.leftOut } : {}) } : {}),
@@ -2539,6 +2542,12 @@ export class WorkspaceManager {
     this.patchRecord(id, { subscription });
   }
 
+  /** Its files are (partly) those of `who`, someone below Full trust (WorkspaceRecord.othersFiles). */
+  setOthersFiles(id: string, who: string): void {
+    this.require(id);
+    this.patchRecord(id, { othersFiles: who });
+  }
+
   /** An external agent started this chat. */
   setStartedBy(id: string, agent: { readonly id: string; readonly name: string }): void {
     this.require(id);
@@ -2977,10 +2986,40 @@ export class WorkspaceManager {
   }
 
   approveScript(projectId: string, command: string): void {
+    this.forgetRefusal(projectId, command);
+    this.keepScript('approvedScripts', projectId, command);
+  }
+
+  /** Whether you said no to this exact command: it doesn't run by itself, nor asks again. */
+  isScriptRefused(projectId: string, command: string): boolean {
     const project = this.projects.find((p) => p.id === projectId);
-    if (!project?.root) return;
-    const list = this.config.approvedScripts?.[project.root] ?? [];
-    this.config = { ...this.config, approvedScripts: { ...(this.config.approvedScripts ?? {}), [project.root]: [...new Set([...list, commandHash(command)])].slice(-20) } };
+    return Boolean(project?.root && this.config.refusedScripts?.[project.root]?.includes(commandHash(command)));
+  }
+
+  refuseScript(projectId: string, command: string): void {
+    this.keepScript('refusedScripts', projectId, command);
+  }
+
+  /** You changed your mind about a command you said no to: it can ask again. */
+  forgetRefusal(projectId: string, command: string): void {
+    const root = this.projects.find((p) => p.id === projectId)?.root;
+    if (!root || !this.isScriptRefused(projectId, command)) return;
+    this.config = { ...this.config, refusedScripts: { ...this.config.refusedScripts, [root]: this.config.refusedScripts![root]!.filter((h) => h !== commandHash(command)) } };
+    this.store.saveConfig(this.config);
+  }
+
+  private keepScript(list: 'approvedScripts' | 'refusedScripts', projectId: string, command: string): void {
+    const root = this.projects.find((p) => p.id === projectId)?.root;
+    if (!root) return;
+    this.config = { ...this.config, [list]: { ...this.config[list], [root]: [...new Set([...(this.config[list]?.[root] ?? []), commandHash(command)])].slice(-KEPT_SCRIPTS) } };
+    this.store.saveConfig(this.config);
+  }
+
+  /** The project in `root` is your copy of one this friend shared (ProjectScripts.copiedFrom). */
+  noteCopiedFrom(root: string, peerId: string): void {
+    const had = this.config.scripts?.[root] ?? {};
+    if (had.copiedFrom) return;
+    this.config = { ...this.config, scripts: { ...this.config.scripts, [root]: { ...had, copiedFrom: peerId } } };
     this.store.saveConfig(this.config);
   }
 

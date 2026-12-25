@@ -945,6 +945,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'machines.placement': 'covered',
   'machines.ports': 'covered',
   'machines.ready.install': { refused: COMPUTER_INSTALL },
+  'machines.ready.say': { refused: COMPUTER_INSTALL },
   'machines.setup.paste': { refused: SIGN_IN },
   'machines.setup.start': { refused: COMPUTER_SETUP },
   'machines.setup.status': { refused: COMPUTER_SETUP },

@@ -70,10 +70,10 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     // Agents hit a limit on messages to each other: your decision, with its own words on the buttons.
     kind: a.kind === 'chain' ? 'decision' : a.kind === 'request' ? 'request' : 'approval',
     title: clip(a.title, 500),
-    // What saying yes means comes first, in plain words; then exactly what it would touch.
-    ...(a.detail || a.why ? { detail: clip([a.why, a.detail ? (a.factory ? a.detail : plainLine(a.detail, 64_000)) : undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your computer, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
-    // What a factory's agent asks for is read exactly, and whole, before a yes (BLG-1703).
-    ...(a.factory ? { readFirst: true } : {}),
+    // What saying yes means comes first, in plain words; then exactly what it would touch, as it is (no Markdown taken out).
+    ...(a.detail || a.why ? { detail: clip([a.why, a.detail || undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your computer, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
+    // What a factory's agent asks for (BLG-1703), or a command the yes covers for good, is read exactly, and whole, before a yes.
+    ...(a.factory || a.whole ? { readFirst: true } : {}),
     from,
     ...(topic ? { topic } : {}),
     ...(a.askedAt !== undefined ? { askedAt: a.askedAt } : {}),
