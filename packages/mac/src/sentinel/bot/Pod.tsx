@@ -167,7 +167,7 @@ function Awake({ item, state, now, share }: { item: Sentinel; state: SentinelSta
   const about = glanceOf(state, item, now);
   const thinking = state.thinking?.[item.id] !== undefined;
   const theirs = item.from?.edit === false;
-  const counts = about?.kind === 'number' || (about?.kind === 'bars' && !said) || about?.kind === 'steps';
+  const counts = about?.kind === 'number' || (about?.kind === 'bars' && (about.kept || !said)) || about?.kind === 'steps';
   // A number says it all; else its last words, on a line or two.
   const words = isNewborn(item) ? 'What should I do for you?' : thinking ? 'Thinking…' : counts ? undefined : said ? splitSaid(plainOf(said.text)).main : last ? headlineOf(last) : undefined;
   return (

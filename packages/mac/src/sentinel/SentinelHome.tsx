@@ -19,6 +19,7 @@ import { Board } from './DashboardPage.js';
 import { HomeHead, type HomeTab } from './HomeHead.js';
 import { RunStrip } from './RunStrip.js';
 import { coatStyle } from './bot/Creature.js';
+import { Moved } from './bot/Moved.js';
 import { Pod } from './bot/Pod.js';
 import { useDark } from '../lib/use-dark.js';
 import { NewOne } from './bot/NewOne.js';
@@ -198,6 +199,7 @@ function Lived({ state, query }: { state: SentinelState; query: string }) {
   const shown = filterSentinels(state.items, { show: 'all', query, alsoBy: nameIn });
   return (
     <>
+      {query ? null : <Moved items={state.items} />}
       <section aria-label="Watching">
         {!shown.length ? (
           <div className={s.nothing}>{`Nobody called “${query}”.`}</div>

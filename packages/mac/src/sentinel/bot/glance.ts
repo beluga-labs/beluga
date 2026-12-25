@@ -8,7 +8,7 @@ import { headlineOf, whenText } from '../sentinel-model.js';
  */
 export type Glance =
   | { readonly kind: 'number'; readonly label: string; readonly value: string; readonly change?: string; readonly tone: 'good' | 'bad' | 'none'; readonly points: readonly number[] }
-  | { readonly kind: 'bars'; readonly label: string; readonly value: string; readonly bars: ReadonlyArray<{ readonly key: string; readonly value: number }> }
+  | { readonly kind: 'bars'; /** What it keeps, not how often it was called. */ readonly kept?: true; readonly label: string; readonly value: string; readonly bars: ReadonlyArray<{ readonly key: string; readonly value: number }> }
   | { readonly kind: 'runs'; readonly runs: ReadonlyArray<{ readonly id: string; readonly tone: 'ok' | 'error' | 'muted' | 'live' | 'waits'; readonly label: string }> }
   | { readonly kind: 'steps'; readonly steps: ReadonlyArray<{ readonly id: string; readonly name: string; readonly state: 'done' | 'now' | 'ahead' }> };
 
@@ -47,7 +47,7 @@ export function glanceOf(state: Pick<SentinelState, 'runs' | 'metrics' | 'live'>
   const series = metrics.find((m) => m.kind === 'series' && (m.series?.length ?? 0) > 1);
   if (series?.series) {
     const bars = series.series.slice(-BARS).map((p, i) => ({ key: `${i}${p.x}`, value: p.y }));
-    return { kind: 'bars', label: series.label, value: formatMetric(bars.at(-1)!.value, series.unit), bars };
+    return { kind: 'bars', kept: true, label: series.label, value: formatMetric(bars.at(-1)!.value, series.unit), bars };
   }
   // One that something starts: how busy its days were.
   if (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once' && mine.length > 1 && last?.state !== 'needs-you' && last?.state !== 'failed') {
