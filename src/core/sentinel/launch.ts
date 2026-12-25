@@ -37,7 +37,8 @@ import { readKept, stillThere } from '../../factory/cover-kept.js';
 import { coverHomeOf } from '../../factory/cover-home.js';
 import { COVER_HOLD_MS } from './cover.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
-import { stepAgent } from './model.js';
+import { type Sentinel, stepAgent } from './model.js';
+import { launchWhales, sharedWhaleDeps } from '../friend-share/whale-launch.js';
 import { ownWorkOf } from '../../machines/own-work.js';
 import { keepWidgetSnapshot } from './widgets.js';
 import path from 'node:path';
@@ -114,12 +115,16 @@ export function launchSentinel(host: SentinelHost): () => void {
       return key ? { STRIPE_EARNINGS_KEY: key } : {};
     },
   };
+  const shared = sharedWhaleDeps(session);
+  const factoryHas = host.demo || onAFactory ? undefined : heldAtFirst(session, belugaHome());
   const sentinels = new Sentinels({
     ...parts,
     // A factory that covers for this computer may have run what is due (BLG-1810): asked first. Until its part here is up, for a moment, all wait.
-    ...(host.demo || onAFactory ? {} : { held: heldAtFirst(session, belugaHome()) }),
+    ...(onAFactory ? {} : { held: (s: Sentinel) => (factoryHas?.(s) ?? false) || shared.held(s), sharedIn: shared.sharedIn }),
   });
   attachSentinel(session, sentinels);
+  // Whales shared with friends: yours that a friend has too, and theirs you accepted. A factory's are its members', never a friend's.
+  const stopWhales = onAFactory ? () => undefined : launchWhales({ session, store, sentinels, demo: host.demo });
   // On a factory: standby copies of its members' own sentinels, for while their computers are off.
   const stopCover = onAFactory ? launchCoverHere(session, parts, belugaHome()) : () => undefined;
   // The same sentinels on every computer of yours (BLG-1499): never the demo's.
@@ -128,6 +133,7 @@ export function launchSentinel(host: SentinelHost): () => void {
   // The boards' tiles for the desktop: macOS's widgets (BLG-309) and the tiles that lie there. Never the demo's.
   const stopWidgets = !host.demo && hasDesktop ? keepWidgetSnapshot(store, path.join(belugaHome(), 'widgets'), (id) => store.getState().projects.find((p) => p.id === id)?.root) : () => undefined;
   return () => {
+    stopWhales();
     stopCover();
     stopSync();
     stopWidgets();
@@ -240,10 +246,11 @@ function keepInStep(session: Session, sentinels: Sentinels): () => void {
  * read-only by itself (a database, a file, an address without your variables); a command, or an
  * address that would carry one of your variables, waits for your yes (Run Now, or a view's Run).
  */
-async function sourceRows(source: Source, cwd: string, _signal: AbortSignal, opts?: { readonly byClaude?: boolean; readonly vars?: Readonly<Record<string, string>> }): Promise<{ readonly rows: readonly import('../../shared/view-spec.js').Row[]; readonly columns: readonly string[] } | { readonly needsYes: string } | string> {
+async function sourceRows(source: Source, cwd: string, _signal: AbortSignal, opts?: { readonly byClaude?: boolean; readonly vars?: Readonly<Record<string, string>>; readonly bare?: boolean }): Promise<{ readonly rows: readonly import('../../shared/view-spec.js').Row[]; readonly columns: readonly string[] } | { readonly needsYes: string } | string> {
   // Its own variables, and its project's that an address names: only then is what comes back its alone.
-  const vars = { ...namedVars(source, cwd), ...opts?.vars };
-  const got = await fetchSource(source, { offset: 0, limit: 5000 }, { cwd, confirm: !opts?.byClaude, fresh: true, ...(Object.keys(vars).length ? { vars } : {}) });
+  if (opts?.bare && 'cwd' in source && source.cwd) return 'a friend’s whale reads nothing from a folder it names here';
+  const vars = { ...(opts?.bare ? {} : namedVars(source, cwd)), ...opts?.vars };
+  const got = await fetchSource(source, { offset: 0, limit: 5000 }, { cwd, confirm: !opts?.byClaude, fresh: true, ...(Object.keys(vars).length ? { vars } : {}), ...(opts?.bare ? { bare: true } : {}) });
   if ('needsApproval' in got) return opts?.byClaude ? { needsYes: got.what } : `it needs your yes first: ${got.what}`;
   if ('notKept' in got) return 'nothing came back';
   return { rows: got.rows, columns: got.columns };

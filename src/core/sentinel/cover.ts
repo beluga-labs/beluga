@@ -84,13 +84,13 @@ export interface CoverContext {
   readonly elsewhere?: (id: string) => boolean;
 }
 
-const LOCAL_FILE: ReadonlySet<string> = new Set(['file', 'folder', 'sqlite']);
+export const LOCAL_FILE: ReadonlySet<string> = new Set(['file', 'folder', 'sqlite']);
 /** A folder of this computer, written out. */
-const HOME_PATH = /(?:^|[\s"'`=(:])~\/|\$HOME\b|\$\{HOME\}|\/Users\/|\/home\/[\w.-]+\/|\b[A-Za-z]:\\/;
+export const HOME_PATH = /(?:^|[\s"'`=(:])~\/|\$HOME\b|\$\{HOME\}|\/Users\/|\/home\/[\w.-]+\/|\b[A-Za-z]:\\/;
 /** Something that runs on this computer. */
-const LOCAL_HOST = /\b(?:https?|postgres(?:ql)?|wss?):\/\/(?:[^/\s@]*@)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[\w-]+\.local)\b/i;
+export const LOCAL_HOST = /\b(?:https?|postgres(?:ql)?|wss?):\/\/(?:[^/\s@]*@)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[\w-]+\.local)\b/i;
 /** Beluga's own data in a template, or its tools by name: the tasks, plans and chats are this computer's. */
-const BELUGA_OWN = /\{\{\s*(?:tasks|worktrees|plans)\s*\}\}|\b(?:task|thread|plan|chat|board)_[a-z]+\b/i;
+export const BELUGA_OWN = /\{\{\s*(?:tasks|worktrees|plans)\s*\}\}|\b(?:task|thread|plan|chat|board)_[a-z]+\b/i;
 
 /** Whether it does something on its own (Run Now and other sentinels aside): it has a trigger, or it thinks. */
 const startsItself = (s: Sentinel): boolean => s.trigger.kind !== 'manual' || (s.bot?.thinks ?? 'off') !== 'off';
@@ -114,7 +114,7 @@ export function whyStays(s: Sentinel, ctx: Omit<CoverContext, 'items'>): string 
       break;
     default:
   }
-  if (s.askedBy || s.from || s.team) return 'It is not one of your own here';
+  if (s.askedBy || s.from || s.team || s.friend) return 'It is not one of your own here';
   if (ctx.elsewhere?.(s.id)) return 'Another computer of yours runs it too, and can’t tell the factory when it is on';
   for (const st of s.steps) {
     const why = whyStepStays(s, st, ctx, mine);

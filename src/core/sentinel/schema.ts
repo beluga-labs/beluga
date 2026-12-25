@@ -200,6 +200,8 @@ export const SavedSentinelSchema = z
     icon: z.string().default('eye'),
     projectId: id.optional(),
     uses: uses.optional().catch(undefined),
+    // Never dropped when it doesn't read: without it, a friend's whale would run with all your variables.
+    friend: z.object({ id: z.string().min(1).max(80), name: z.string().max(200) }).optional(),
     trigger: TriggerSchema,
     steps: z.array(StepInputSchema.and(z.object({ id: z.string().min(1), name: z.string() }))).default([]),
     access: z.enum(ACCESS).default('look'),

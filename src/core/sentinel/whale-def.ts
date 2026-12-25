@@ -1,0 +1,292 @@
+import { z } from 'zod';
+import { CREATURE_TINTS, SPECIES, WEARS } from '../../shared/creature.js';
+import { BOT_NAME_MAX, botOf } from './bot.js';
+import { BELUGA_OWN, HOME_PATH, LOCAL_FILE, LOCAL_HOST } from './cover.js';
+import { mendOf } from './mend.js';
+import { ACCESS, ACCESS_INFO, type MeasureStep, STEP_INFO, type Sentinel, type Step, type Trigger, scheduleSentence } from './model.js';
+import { variablesOf } from './move.js';
+import { MANNERS } from './personality.js';
+import { LimitsSchema, StepInputSchema, TriggerSchema } from './schema.js';
+
+/**
+ * A whale shared with a friend (docs/sentinel-bots.md, Shared with a friend): the part of it that is
+ * one for both, how two people's changes become one, and which of them a computer may use before its
+ * owner said yes. Everything here is pure and browser-safe; what arrives is read with these schemas.
+ */
+
+/** A shared whale's definition, as JSON, at most. */
+export const WHALE_DEF_MAX = 400_000;
+
+export const WHALE_FIELDS = ['name', 'icon', 'look', 'trigger', 'steps', 'access', 'limits', 'paused', 'project'] as const;
+export type WhaleField = (typeof WHALE_FIELDS)[number];
+
+const ProjectSchema = z.object({ name: z.string().min(1).max(200), origin: z.string().max(500).optional() });
+
+/** What is one for both: never a chat, what it knows about a person, how it reaches them, or a variable's value. */
+export const WhaleDefSchema = z.object({
+  name: z.string().min(1).max(80),
+  icon: z.string().min(1).max(40),
+  look: z.object({ name: z.string().min(1).max(BOT_NAME_MAX), species: z.enum(SPECIES), tint: z.enum(CREATURE_TINTS), wears: z.enum(WEARS).optional(), manner: z.enum(MANNERS).optional() }),
+  trigger: TriggerSchema,
+  steps: z.array(StepInputSchema.and(z.object({ id: z.string().min(1).max(40), name: z.string().max(80) }))).min(1).max(20).refine((steps) => new Set(steps.map((x) => x.id)).size === steps.length, 'Two steps with one id'),
+  access: z.enum(ACCESS),
+  limits: LimitsSchema,
+  paused: z.boolean(),
+  project: ProjectSchema.optional(),
+});
+
+export interface WhaleDef extends Pick<Sentinel, 'name' | 'icon' | 'trigger' | 'steps' | 'access' | 'limits' | 'paused'> {
+  readonly look: Pick<ReturnType<typeof botOf>, 'name' | 'species' | 'tint' | 'wears' | 'manner'>;
+  readonly project?: { readonly name: string; readonly origin?: string };
+}
+
+/** When a field was changed, by whom, and the change it was made on top of. */
+const StampSchema = z.object({ at: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1), by: z.string().max(64), was: z.number().int().min(0).optional() });
+export type Stamp = z.infer<typeof StampSchema>;
+export type Stamps = Readonly<Partial<Record<WhaleField, Stamp>>>;
+export const StampsSchema = z.object(Object.fromEntries(WHALE_FIELDS.map((f) => [f, StampSchema.optional()])) as Record<WhaleField, z.ZodOptional<typeof StampSchema>>);
+
+/** A definition in one order of keys, with nothing else in it: two that say the same are the same text. */
+/** As it goes over the link (the schema's own type is a mutable one). */
+export const wireDef = (d: WhaleDef): z.infer<typeof WhaleDefSchema> => d as unknown as z.infer<typeof WhaleDefSchema>;
+export const readDef = (raw: unknown): WhaleDef => WhaleDefSchema.parse(raw) as unknown as WhaleDef;
+
+/** A sentinel's shared part. A factory's account for a step is its owner's own business. */
+export function defOf(s: Sentinel, project?: WhaleDef['project']): WhaleDef {
+  const { name, species, tint, wears, manner } = botOf(s);
+  return readDef({
+    name: s.name,
+    icon: s.icon,
+    look: { name, species, tint, ...(wears ? { wears } : {}), ...(manner ? { manner } : {}) },
+    trigger: s.trigger,
+    steps: s.steps.map((st) => (st.kind === 'claude' ? withoutAccount(st) : st)),
+    access: s.access,
+    limits: s.limits,
+    paused: s.paused,
+    ...(project ? { project } : {}),
+  });
+}
+
+function withoutAccount({ runsWith: _r, fallbacks, ...st }: Extract<Step, { kind: 'claude' }>): Step {
+  return { ...st, ...(fallbacks ? { fallbacks: fallbacks.map(({ runsWith: _w, ...f }) => f) } : {}) };
+}
+
+export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** The fields two definitions differ in. */
+export const differs = (a: WhaleDef, b: WhaleDef): WhaleField[] => WHALE_FIELDS.filter((f) => !same(a[f], b[f]));
+
+const withField = (d: WhaleDef, from: WhaleDef, f: WhaleField): WhaleDef => {
+  if (f !== 'project') return { ...d, [f]: from[f] };
+  const { project: _p, ...rest } = d;
+  return from.project ? { ...rest, project: from.project } : rest;
+};
+export const withFields = (d: WhaleDef, from: WhaleDef, fields: readonly WhaleField[]): WhaleDef => readDef(fields.reduce((x, f) => withField(x, from, f), d));
+
+// ---------------------------------------------------------------- two people change it
+
+/** The changes one person made, each stamped later than what it replaces, whatever the two clocks say. */
+export const stamped = (stamps: Stamps, fields: readonly WhaleField[], by: string, now: number): Stamps => ({ ...stamps, ...Object.fromEntries(fields.map((f) => [f, { at: Math.max(now, (stamps[f]?.at ?? 0) + 1), by, was: stamps[f]?.at ?? 0 }])) });
+
+const later = (a: Stamp | undefined, b: Stamp | undefined): boolean => (a?.at ?? 0) > (b?.at ?? 0) || (a !== undefined && b !== undefined && a.at === b.at && a.by > b.by);
+
+export interface Versioned {
+  readonly def: WhaleDef;
+  readonly stamps: Stamps;
+}
+export interface Merged extends Versioned {
+  /** The fields that came from the other side. */
+  readonly took: readonly WhaleField[];
+  /** Of those, the ones that take the place of a change here the other side hadn't seen. */
+  readonly over: readonly WhaleField[];
+  /** The other side lacks something that is here. */
+  readonly ahead: boolean;
+}
+
+/** One version out of two: field by field, the later change. Both sides come to the same. */
+export function mergeWhale(mine: Versioned, theirs: Versioned): Merged {
+  const took = WHALE_FIELDS.filter((f) => later(theirs.stamps[f], mine.stamps[f]));
+  const over = took.filter((f) => mine.stamps[f] !== undefined && mine.stamps[f].by !== theirs.stamps[f]!.by && theirs.stamps[f]!.was !== mine.stamps[f].at && !same(mine.def[f], theirs.def[f]));
+  return {
+    def: withFields(mine.def, theirs.def, took),
+    stamps: { ...mine.stamps, ...Object.fromEntries(took.map((f) => [f, theirs.stamps[f]])) },
+    took,
+    over,
+    ahead: WHALE_FIELDS.some((f) => later(mine.stamps[f], theirs.stamps[f])),
+  };
+}
+
+// ---------------------------------------------------------------- the line: at once, or after a yes
+
+/** The parts of a step that run nothing and reach nowhere. Any other part, and one a later Beluga adds, waits. */
+const HARMLESS: ReadonlySet<string> = new Set(['name', 'timeoutSec']);
+const HARMLESS_IN: Partial<Record<Step['kind'], ReadonlySet<string>>> = { notify: new Set(['title', 'body', 'phone']) };
+
+/** How a number is shown, not where it comes from. */
+const shownAs = (was: MeasureStep, next: MeasureStep): MeasureStep['metrics'] =>
+  was.metrics.map((m) => {
+    const n = next.metrics.find((x) => x.name === m.name);
+    if (!n) return m;
+    const { label: _l, unit: _u, better: _b, ...how } = m;
+    return { ...how, ...(n.label !== undefined ? { label: n.label } : {}), ...(n.unit ? { unit: n.unit } : {}), ...(n.better ? { better: n.better } : {}) };
+  });
+
+/** The step its owner said yes to, with what the change has that is harmless. */
+function stepUsed(was: Step, next: Step | undefined): Step {
+  if (!next || next.kind !== was.kind) return was;
+  const harmless = Object.fromEntries(Object.entries(next).filter(([k]) => HARMLESS.has(k) || HARMLESS_IN[was.kind]?.has(k)));
+  return { ...was, ...harmless, ...(was.kind === 'measure' ? { metrics: shownAs(was, next as MeasureStep) } : {}) } as Step;
+}
+
+/** Only the time differs: the same clock, set otherwise. */
+const onlyTimes = (a: Trigger, b: Trigger): boolean => a.kind === b.kind && (a.kind === 'schedule' || a.kind === 'once');
+
+export interface WhaleLine {
+  /** What this computer goes by now. */
+  readonly use: WhaleDef;
+  /** What waits for its owner's yes, in words after "change …"; none: `use` is the newest. */
+  readonly waits: readonly string[];
+}
+
+/**
+ * What a computer uses of a definition the other person may have changed. `agreed`: what its owner
+ * said yes to. `trusts`: they trust that friend fully, so all of it counts at once. Else whatever this
+ * computer would execute or reach (a step, a prompt, an address, a trigger, the access, the project)
+ * stays as agreed until they tap Use It. The name, the look, the times, the limits, whether it sleeps
+ * and what it tells count at once.
+ */
+export function whaleLine(agreed: WhaleDef, newest: WhaleDef, trusts: boolean): WhaleLine {
+  if (trusts) return { use: newest, waits: [] };
+  const use = readDef({
+    ...agreed,
+    name: newest.name,
+    icon: newest.icon,
+    look: newest.look,
+    limits: newest.limits,
+    paused: newest.paused,
+    trigger: onlyTimes(agreed.trigger, newest.trigger) ? newest.trigger : agreed.trigger,
+    steps: agreed.steps.map((st) => stepUsed(st, newest.steps.find((x) => x.id === st.id))),
+  });
+  return { use, waits: same(use, newest) ? [] : changesIn(use, newest) };
+}
+
+const asSentinel = (d: WhaleDef): Sentinel => ({ id: '', icon: d.icon, name: d.name, trigger: d.trigger, steps: d.steps, access: d.access, limits: d.limits, notify: 'off', paused: d.paused, failures: 0, createdAt: 0, updatedAt: 0 });
+
+/** What differs, in Beluga's own words, each after "change …". */
+export function changesIn(was: WhaleDef, next: WhaleDef): string[] {
+  const said = [
+    ...(was.name !== next.name ? [`what I am for (“${next.name}”)`] : []),
+    ...(!same(was.look, next.look) ? [was.look.name !== next.look.name ? `my name (${next.look.name})` : was.look.manner !== next.look.manner ? 'how I talk' : 'how I look'] : []),
+    ...mendOf(asSentinel(was), asSentinel(next)).changes.filter((c) => !c.startsWith('when I run')),
+    ...(!same(was.trigger, next.trigger) ? [`when I run (${lower(scheduleSentence(next.trigger))} instead of ${lower(scheduleSentence(was.trigger))})`] : []),
+    ...(was.access !== next.access ? [`my access (${ACCESS_INFO[next.access].label} instead of ${ACCESS_INFO[was.access].label})`] : []),
+    ...(!same(was.project, next.project) ? [`the project I work in (${next.project?.name ?? 'none'})`] : []),
+  ];
+  return said.length || same(was, next) ? said : ['how I work'];
+}
+const lower = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
+
+/** Before and after, side by side, for the card with Use It: only what differs and would run here. */
+export interface BeforeAfter {
+  readonly what: string;
+  readonly was?: string;
+  readonly now?: string;
+}
+const SHOWN_MAX = 4_000;
+const clip = (t: string): string => (t.length > SHOWN_MAX ? `${t.slice(0, SHOWN_MAX)}\n… (${t.length - SHOWN_MAX} more characters)` : t);
+
+export function beforeAfter(was: WhaleDef, next: WhaleDef): BeforeAfter[] {
+  const ids = [...new Set([...was.steps, ...next.steps].map((x) => x.id))];
+  const steps = ids.flatMap((id): BeforeAfter[] => {
+    const [a, b] = [was.steps.find((x) => x.id === id), next.steps.find((x) => x.id === id)];
+    return same(a, b) ? [] : [{ what: (b ?? a)!.name, ...(a ? { was: clip(stepText(a)) } : {}), ...(b ? { now: clip(stepText(b)) } : {}) }];
+  });
+  const order = !steps.length && !same(was.steps, next.steps) ? [{ what: 'The order', was: was.steps.map((x) => x.name).join('\n'), now: next.steps.map((x) => x.name).join('\n') }] : [];
+  return [
+    ...(same(was.trigger, next.trigger) ? [] : [{ what: 'When', was: triggerText(was.trigger), now: triggerText(next.trigger) }]),
+    ...(was.access === next.access ? [] : [{ what: 'Access', was: ACCESS_INFO[was.access].label, now: ACCESS_INFO[next.access].label }]),
+    ...(same(was.project, next.project) ? [] : [{ what: 'Project', was: was.project?.name ?? 'None', now: next.project?.name ?? 'None' }]),
+    ...steps,
+    ...order,
+  ];
+}
+
+const triggerText = (t: Trigger): string => (t.kind === 'schedule' || t.kind === 'once' || t.kind === 'manual' ? scheduleSentence(t) : `${scheduleSentence(t)}\n${rest(t, ['kind'])}`);
+const rest = (x: object, not: readonly string[]): string => Object.entries(x).flatMap(([k, v]) => (not.includes(k) || v === undefined || v === '' ? [] : [`${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`])).join('\n');
+
+/** All of a step a person must see to know what it does: every field that isn't its id, name or kind. */
+export function stepText(st: Step): string {
+  const main = st.kind === 'claude' ? st.prompt : st.kind === 'script' ? [st.command, st.code].filter(Boolean).join('\n\n') : st.kind === 'http' ? `${st.method} ${st.url}` : '';
+  const left = rest(st, ['id', 'name', 'kind', ...(st.kind === 'claude' ? ['prompt'] : st.kind === 'script' ? ['command', 'code'] : st.kind === 'http' ? ['method', 'url'] : [])]);
+  return [main, left].filter(Boolean).join('\n\n') || STEP_INFO[st.kind].label;
+}
+
+// ---------------------------------------------------------------- where it can run
+
+/** An address inside one home's or office's network. */
+const PRIVATE_HOST = /\bhttps?:\/\/(?:[^/\s@]*@)?(?:10\.\d|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|\[f[cd])/i;
+const ITS_BROWSER = /claude[- ]in[- ]chrome|\b(?:my|the user[’']s) (?:own )?(?:browser|chrome)\b/i;
+/** Beluga's own data filled in: the tasks and chats of the computer it runs on, never another person's. */
+const OWN_DATA = /\{\{\s*(?:tasks|worktrees|plans)\s*\}\}/i;
+
+/** Why only the computer it was made on can do this one, after "it …"; undefined: a friend's can too. */
+export function onlyAtHome(d: WhaleDef): string | undefined {
+  switch (d.trigger.kind) {
+    case 'computer':
+      return 'listens to that computer';
+    case 'webhook':
+      return 'is called at an address on that computer';
+    case 'beluga':
+      return 'watches what happens in Beluga there';
+    case 'after':
+      return 'runs after another whale there';
+    case 'stripe':
+      return 'uses the Stripe connection there';
+    case 'plastic':
+      return 'watches a Plastic project there';
+    default:
+  }
+  if (LOCAL_HOST.test(JSON.stringify(d.trigger))) return 'watches something that runs on that computer';
+  for (const st of d.steps) {
+    const text = JSON.stringify(st).replace(/\\n/g, ' ');
+    if (st.kind === 'chat') return 'writes in a chat there';
+    if (st.kind === 'message' || st.kind === 'friend') return 'writes to people as its owner';
+    if (st.kind === 'trigger') return 'starts another whale there';
+    if (st.kind === 'measure' && st.source && LOCAL_FILE.has(st.source.kind)) return 'reads files on that computer';
+    if ((st.kind === 'claude' && BELUGA_OWN.test(st.prompt)) || OWN_DATA.test(text)) return 'works with the tasks and chats there';
+    if (st.kind === 'claude' && ITS_BROWSER.test(st.prompt)) return 'uses the browser that is signed in there';
+    if (HOME_PATH.test(text)) return 'uses files on that computer';
+    if (LOCAL_HOST.test(text) || PRIVATE_HOST.test(text)) return 'uses something on the network there';
+  }
+  return undefined;
+}
+
+export interface WhaleNeeds {
+  /** Variables, by name. */
+  readonly variables: readonly string[];
+  readonly programs: readonly string[];
+  /** Signed in to GitHub (gh). */
+  readonly github: boolean;
+  readonly projects: ReadonlyArray<{ readonly name: string; readonly origin?: string }>;
+}
+
+const PROGRAMS = ['gh', 'git', 'node', 'npm', 'npx', 'python3', 'ruby', 'perl', 'jq', 'curl', 'docker', 'psql', 'sqlite3', 'ffmpeg', 'bun', 'deno', 'go', 'cargo'] as const;
+const INTERPRETER: Readonly<Record<string, string>> = { python: 'python3', node: 'node', ruby: 'ruby', perl: 'perl', zsh: 'zsh', bash: 'bash' };
+/** What Beluga itself gives a step. */
+const GIVEN = /^SENTINEL_/;
+const IN_CODE = /process\.env\.([A-Z][A-Z0-9_]{2,})|process\.env\[['"]([A-Z][A-Z0-9_]{2,})['"]\]|os\.environ(?:\.get\(|\[)\s*['"]([A-Z][A-Z0-9_]{2,})['"]|os\.getenv\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]|ENV\[['"]([A-Z][A-Z0-9_]{2,})['"]\]/g;
+
+/** What it needs at a place, by name only. */
+export function whaleNeeds(d: WhaleDef): WhaleNeeds {
+  const scripts = d.steps.flatMap((st) => (st.kind === 'script' ? [`${st.command}\n${st.code ?? ''}`] : st.kind === 'measure' && st.source?.kind === 'command' ? [st.source.command] : []));
+  const text = scripts.join('\n');
+  // One a script sets itself isn't one it needs.
+  const sets = (n: string): boolean => new RegExp(`(?:^|[\\s;&(])(?:export\\s+|local\\s+|readonly\\s+)?${n}=|\\bfor\\s+${n}\\s+in\\b|\\bread\\s+(?:-\\w+\\s+)*${n}\\b`, 'm').test(text);
+  const inCode = [...text.matchAll(IN_CODE)].map((m) => m.slice(1).find(Boolean)!);
+  const variables = [...new Set([...variablesOf(asSentinel(d)), ...inCode, ...(d.trigger.kind === 'sentry' ? ['SENTRY_TOKEN'] : [])])].filter((n) => !GIVEN.test(n) && !sets(n)).sort();
+  const named = PROGRAMS.filter((p) => new RegExp(`(?:^|[\\s;&|(\`])${p}(?=\\s|$)`, 'm').test(text));
+  const sources = d.steps.flatMap((st) => (st.kind === 'measure' && st.source?.kind === 'postgres' ? ['psql'] : []));
+  const languages = d.steps.flatMap((st) => (st.kind === 'script' && st.code?.trim() && st.language && INTERPRETER[st.language] ? [INTERPRETER[st.language]!] : []));
+  const github = d.trigger.kind === 'github' || d.steps.some((st) => st.kind === 'pr' || st.kind === 'merge') || named.includes('gh');
+  const projects = [...(d.project ? [d.project] : []), ...d.steps.flatMap((st) => (st.in ? [st.in] : []))];
+  return { variables, programs: [...new Set([...named, ...languages, ...sources, ...(github ? ['gh'] : [])])], github, projects: projects.filter((p, i) => projects.findIndex((x) => x.name === p.name) === i) };
+}

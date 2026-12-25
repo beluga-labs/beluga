@@ -99,7 +99,7 @@ export class Thinker {
 
   /** How often it thinks: never one another device or a factory's member asked for (its owner isn't here to hear it). */
   pace(s: Sentinel): Thinks {
-    return (s.askedBy && !this.deps.covers) || s.team || s.from || isNewborn(s) ? 'off' : (botOf(s).thinks ?? 'off');
+    return (s.askedBy && !this.deps.covers) || s.team || s.from || s.friend || isNewborn(s) ? 'off' : (botOf(s).thinks ?? 'off');
   }
 
   /** How full a plan counts that can't be read: yours has room; that of a member whose computer is off is left alone. */
@@ -168,6 +168,7 @@ export class Thinker {
   now(s: Sentinel): void {
     if (!this.deps.able()) throw new Error('Thinking needs the Beluga app with your agent on');
     if (s.from) throw new Error(`${botOf(s).name} lives on ${s.from.name}, and thinks there`);
+    if (s.friend) throw new Error(`${botOf(s).name} thinks on ${s.friend.name}’s computer`);
     if (this.going.has(s.id)) throw new Error(`${botOf(s).name} is thinking already`);
     if (this.deps.busy(s.id)) throw new Error(`${botOf(s).name} is at work: ask again when it is done`);
     void this.think(s, { line: 'You asked me to think', brief: 'The user asked you to think now: how things are, and whether there is something for them.' });
@@ -224,7 +225,7 @@ export class Thinker {
     const how = botOf(s).initiative ?? 'suggest';
     const since = deps.now();
     const id = deps.newId('th');
-    const sentinel: Sentinel = { ...s, access: how === 'act' && !deps.covers ? s.access : 'look', steps: [{ id: 'think', kind: 'claude', name: 'Think', where: 'mac', prompt: 'Think now, then decide.' }], limits: { ...s.limits, minutes: THINK_MINUTES } };
+    const sentinel: Sentinel = { ...s, access: how === 'act' && !deps.covers && !s.friend ? s.access : 'look', steps: [{ id: 'think', kind: 'claude', name: 'Think', where: 'mac', prompt: 'Think now, then decide.' }], limits: { ...s.limits, minutes: THINK_MINUTES } };
     const run: Run = { id, sentinelId: s.id, by: 'schedule', trigger: { kind: 'manual', summary: firstLine(about.line, 200) }, state: 'running', startedAt: since, headline: '', steps: [{ id: 'think', state: 'waiting' }], tasks: [] };
     const g: GoingThought = { thinks: true, how, ...(about.failed ? { failed: about.failed } : {}), ...(about.late ? { late: about.late } : {}), ...(about.moments?.length ? { set: true } : {}), moments: [], run, sentinel, abort: new AbortController(), deadline: since + THINK_MINUTES * 60_000, places: {}, brief: this.brief(s, about, how, since) };
     this.going.set(s.id, g);

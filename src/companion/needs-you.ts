@@ -6,7 +6,9 @@ import type { Approval, DomainState, TransferAsk } from '../core/store.js';
 import { transmitLabel } from '../shared/transfer-policy.js';
 import { alwaysChoices } from '../core/approval-choices.js';
 import { chatKnockSees, chatKnockWords } from '../core/friend-share-store.js';
-import { OFFER_DETAIL, knockWords, offerWords } from '../core/team/model.js';
+import { offerSees, offerWords, varAskSees, varAskWords, waitsWords } from '../core/friend-share/whale-model.js';
+import { changeWords } from '../core/sentinel/mend.js';
+import { OFFER_DETAIL, knockWords, offerWords as teamUpWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantedKeys } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import type { TaskView as GwTask } from '../core/gateway/model.js';
@@ -499,7 +501,7 @@ function teamOfferItems(state: DomainState): NeedsYou[] {
     .map((o) => ({
       id: `team:${o.peerId}:${o.projectId}`,
       kind: 'request' as const,
-      title: clip(`${offerWords(o)}. ${o.state === 'invited' && o.team?.length ? 'Join?' : 'Team up?'}`, 500),
+      title: clip(`${teamUpWords(o)}. ${o.state === 'invited' && o.team?.length ? 'Join?' : 'Team up?'}`, 500),
       detail: OFFER_DETAIL,
       from: clip(o.name, 100),
       askedAt: o.at,
@@ -569,6 +571,59 @@ function chatKnockItems(state: DomainState): NeedsYou[] {
       ],
     };
   });
+}
+
+/** Whales shared with friends: one they offer, a change of theirs that would run here, a variable they lack. No code and no value: names and words. */
+function whaleItems(state: DomainState): NeedsYou[] {
+  const { offers, shares, asks } = state.whales;
+  return [
+    ...offers.map((o) => ({
+      id: `whale-offer:${o.id}`,
+      kind: 'request' as const,
+      title: clip(offerWords(o), 500),
+      detail: clip(offerSees(o), 64_000),
+      from: clip(o.name, 100),
+      askedAt: o.at,
+      actions: [
+        { label: 'Accept', tone: 'main' as const, method: 'sentinel.shareAnswer', args: [o.id, true] },
+        { label: 'Decline', tone: 'danger' as const, method: 'sentinel.shareAnswer', args: [o.id, false] },
+      ],
+    })),
+    ...shares.flatMap((x) => {
+      const topic = sentinelTopic(x.sentinelId);
+      const whale = sentinelById(state.sentinel, x.sentinelId);
+      if (!x.waits || x.waits.later || !whale) return [];
+      return [{
+        id: `whale-change:${x.id}`,
+        kind: 'request' as const,
+        title: clip(waitsWords(x, botOf(whale).name), 500),
+        detail: clip(`They want to change ${changeWords(x.waits.changes)}. Until you say yes, your computer goes on as before. Your computer shows both side by side.`, 64_000),
+        from: clip(x.name, 100),
+        ...(topic ? { topic } : {}),
+        askedAt: x.waits.at,
+        actions: [
+          { label: 'Use It', tone: 'main' as const, method: 'sentinel.shareUse', args: [x.sentinelId, true] },
+          { label: 'Not Now', tone: 'plain' as const, method: 'sentinel.shareUse', args: [x.sentinelId, false] },
+        ],
+      }];
+    }),
+    ...asks.map((a) => {
+      const topic = sentinelTopic(a.sentinelId);
+      return {
+        id: `whale-var:${a.id}`,
+        kind: 'request' as const,
+        title: clip(varAskWords(a), 500),
+        detail: clip(varAskSees(a), 64_000),
+        from: clip(a.name, 100),
+        ...(topic ? { topic } : {}),
+        askedAt: a.at,
+        actions: [
+          { label: 'Send It', tone: 'main' as const, method: 'sentinel.shareSend', args: [a.id, true] },
+          { label: 'Don’t Send', tone: 'danger' as const, method: 'sentinel.shareSend', args: [a.id, false] },
+        ],
+      };
+    }),
+  ];
 }
 
 /** "Send 1 Key", "Send 14 Keys". */
@@ -805,6 +860,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...assignedItems(state),
     ...worktreeKnockItems(state),
     ...chatKnockItems(state),
+    ...whaleItems(state),
     ...teamEnvItems(state),
     ...teamEnvOfferItems(state),
     ...teamShareItems(state),

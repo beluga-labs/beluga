@@ -49,6 +49,8 @@ export interface BotVoiceDeps {
   readonly mended: (sentinelId: string, yes: boolean) => void;
   /** You want to see that change first. */
   readonly shows: (sentinelId: string, said: string) => void;
+  /** You answered what a friend's whale lacks here. */
+  readonly shared?: (sentinelId: string, choice: string) => void;
   /** There is a desktop here to put a tile on (not on a server). */
   readonly desktop?: true;
   /** Your agent, asked in a conversation; `shown`: your words as the chat shows them. */
@@ -181,7 +183,7 @@ export class BotVoice {
   }
 
   /** One question with answers to tap; a new one takes the place of an older one. `quiet`: it isn't notified (it comes with others from while you were away). */
-  asks(s: Sentinel, input: { readonly at?: number; readonly quiet?: boolean; readonly text: string; readonly choices: readonly string[]; readonly runId?: string; readonly offer?: 'tile' | 'mend'; readonly does?: Readonly<Record<string, string>>; readonly metric?: string; readonly thought?: string; readonly thoughtId?: string }): BotAsk | undefined {
+  asks(s: Sentinel, input: { readonly at?: number; readonly quiet?: boolean; readonly text: string; readonly choices: readonly string[]; readonly runId?: string; readonly offer?: 'tile' | 'mend' | 'whale'; readonly does?: Readonly<Record<string, string>>; readonly metric?: string; readonly thought?: string; readonly thoughtId?: string }): BotAsk | undefined {
     if (this.mute(s)) {
       if (!this.deps.kept || input.offer || input.does) return undefined;
       const at = this.deps.now();
@@ -224,6 +226,10 @@ export class BotVoice {
       done();
       if (!first) return (this.deps.mended(sentinelId, false), this.says(s, 'All right, I leave it as it is.', { kind: 'note' }));
       return this.deps.mended(sentinelId, true);
+    }
+    if (ask.offer === 'whale') {
+      done();
+      return this.deps.shared?.(sentinelId, choice);
     }
     if (ask.does && !ask.does[choice]) {
       done();

@@ -63,7 +63,8 @@ const Package = z
  * One others could change stays on its factory: on another computer it would run there, on its
  * owner's account, and its sources are tried as it lands. Its owner looks it over first.
  */
-function onlyItsOwners(s: Pick<Sentinel, 'name' | 'team'>): void {
+function onlyItsOwners(s: Pick<Sentinel, 'name' | 'team' | 'friend'>): void {
+  if (s.friend) throw new Error(`${s.friend.name} shares this whale with you: it stays on this computer`);
   if (s.team) throw new Error(`Others could change “${s.name}”, so it stays on the factory for now: lock it, look over its steps and click Use My Accounts, then move it`);
 }
 

@@ -531,7 +531,8 @@ export interface BotAsk {
   /** The run that asked. */
   readonly runId?: string;
   /** Beluga's own offer: the first choice does this at once, with no agent. `mend`: the change it wants to make to itself. */
-  readonly offer?: 'tile' | 'mend';
+  /** `whale`: a friend's whale lacks something here (core/friend-share/whales.ts). */
+  readonly offer?: 'tile' | 'mend' | 'whale';
   /** Something it noticed: what its agent is asked, by the answer you tap; an answer that isn't here is only an answer. */
   readonly does?: Readonly<Record<string, string>>;
   /** The number it is about, shown with it. */
@@ -590,6 +591,12 @@ export interface Sentinel {
   readonly away?: { readonly name: string; readonly origin?: string };
   /** It lives and runs on a factory you're in (factory/sentinel-mirror.ts): this is this computer's copy of it. */
   readonly from?: SentinelFrom;
+  /**
+   * A friend's, shared with you (core/friend-share/whales.ts): this is your live copy of it. It runs
+   * here only while their computer is away, and never with a variable of yours but its own. It stays
+   * on the copy also after the sharing ended.
+   */
+  readonly friend?: { readonly id: string; readonly name: string };
   readonly trigger: Trigger;
   readonly steps: readonly Step[];
   readonly access: Access;
@@ -766,6 +773,8 @@ export interface Run {
   readonly putAway?: true;
   /** A factory ran it while this computer was off (cover.ts). */
   readonly on?: { readonly factory: string; /** Documents that stayed there: too big to come along. */ readonly without?: readonly string[] };
+  /** A friend's computer ran it (a whale shared with them, or theirs): who. */
+  readonly ranBy?: { readonly id: string; readonly name: string };
   /** You deleted its conversations (BLG-577): put away too, and its page says you did. */
   readonly chatDeleted?: true;
   /** You asked to delete it, and a conversation of it has threads: those were archived, and the run stays. */
