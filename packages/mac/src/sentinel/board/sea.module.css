@@ -210,10 +210,11 @@
 .rises[data-small] {
   right: 9px;
 }
+/* From past the words: through the number it would look crossed out. */
 .goal {
   position: absolute;
   right: 0;
-  left: 0;
+  left: 54%;
   border-top: 1.5px dashed color-mix(in srgb, var(--coat-line) 62%, transparent);
 }
 .goal b {

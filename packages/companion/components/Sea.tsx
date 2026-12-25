@@ -119,7 +119,7 @@ export function Tank({ share, of, bot, w, h, whale }: { share: number; of?: stri
   return (
     <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, width: w, height: h }}>
       {of && share < 1 ? (
-        <View style={{ position: 'absolute', left: 0, right: 0, top: h * (1 - THERE), borderTopWidth: 1.5, borderStyle: 'dashed', borderColor: c.line, opacity: 0.6 }} />
+        <View style={{ position: 'absolute', left: w * 0.54, right: 0, top: h * (1 - THERE), borderTopWidth: 1.5, borderStyle: 'dashed', borderColor: c.line, opacity: 0.6 }} />
       ) : null}
       {of && share < 1 ? (
         <Text style={{ ...type.caption, position: 'absolute', right: 12, top: h * (1 - THERE) - 20, fontWeight: '600', color: color.text2 }}>{of}</Text>
