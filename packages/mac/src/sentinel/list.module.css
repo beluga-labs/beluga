@@ -9,89 +9,7 @@
 
 /* ---------- needs you: one card, a line each */
 
-.needs {
-  margin-bottom: 14px;
-  border-radius: 12px;
-  background: var(--bg-raised);
-  box-shadow: 0 0 0 1px var(--hairline);
-}
-.need {
-  --tint: var(--accent);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 37px;
-  padding: 3px 7px 3px 12px;
-}
-.need + .need {
-  border-top: 1px solid var(--hairline);
-}
-.need[data-kind='draft'],
-.need[data-kind='changed'] {
-  --tint: var(--merged);
-}
-.need[data-kind='failing'],
-.need[data-kind='trouble'] {
-  --tint: var(--error);
-}
-.needFace {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-}
 /* The answers of a question stand on its line, not under it. */
-.need > [role='group'] {
-  flex: none;
-  margin: 0;
-}
-.needText {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  border: 0;
-  padding: 0;
-  background: none;
-  font: inherit;
-  text-align: left;
-  color: var(--text);
-  cursor: default;
-}
-.needText strong {
-  flex: none;
-  max-width: 60%;
-  font-weight: 570;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.needText span {
-  min-width: 0;
-  color: var(--text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.needMore {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  width: 100%;
-  height: 30px;
-  padding: 0 12px 0 36px;
-  border: 0;
-  border-top: 1px solid var(--hairline);
-  background: none;
-  font: inherit;
-  font-size: 12px;
-  color: var(--text-2);
-  cursor: default;
-}
-.needMore:hover {
-  color: var(--text);
-}
 
 /* ---------- the day's strip */
 
@@ -231,15 +149,5 @@
   }
   .strip {
     padding-bottom: 10px;
-  }
-  .needText {
-    flex-direction: column;
-    gap: 0;
-  }
-  .needText strong {
-    max-width: 100%;
-  }
-  .needText span {
-    width: 100%;
   }
 }

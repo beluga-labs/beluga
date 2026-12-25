@@ -1,57 +1,5 @@
-/* The pod (Pod.tsx): every sentinel as itself, free on the page (no boxes), with what it said last. */
+/* The pod (Pod.tsx): every sentinel as itself. */
 
-/* ---------- the way in ---------- */
-
-.tell {
-  flex: 1 1 320px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 5px 7px 5px 16px;
-  border-radius: 14px;
-  background: var(--bg-raised);
-  box-shadow:
-    0 0 0 1px var(--hairline),
-    0 1px 3px rgba(0, 0, 0, 0.04);
-  transition: box-shadow var(--dur) var(--ease-out);
-}
-.tell:focus-within {
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent),
-    0 6px 20px -8px rgba(0, 0, 0, 0.16);
-}
-.tellText {
-  flex: 1;
-  min-width: 0;
-  max-height: 160px;
-  padding: 6px 0;
-  border: 0;
-  outline: none;
-  resize: none;
-  field-sizing: content;
-  background: none;
-  font: inherit;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--text);
-}
-.tellText::placeholder {
-  color: var(--text-3);
-}
-.tellSend:not(:disabled) {
-  color: var(--accent);
-}
-.tell[data-large] {
-  width: 100%;
-  max-width: 600px;
-  margin: 26px auto 0;
-  padding: 10px 10px 10px 18px;
-  border-radius: 18px;
-}
-.tell[data-large] .tellText {
-  font-size: 15px;
-}
 
 /* ---------- each one ---------- */
 
@@ -81,8 +29,8 @@
     translate var(--dur) var(--ease-out);
 }
 :root[data-theme='dark'] .card {
-  --swell: 11%;
-  --wash: 18%;
+  --swell: 18%;
+  --wash: 24%;
 }
 .rows > .card {
   flex: 1 1 calc((100% - (var(--share) - 1) * 12px) / var(--share) - 0.5px);
@@ -118,10 +66,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.project {
-  flex: none;
-  display: inline-flex;
-}
 .unread {
   position: absolute;
   top: -2px;
@@ -144,121 +88,119 @@
 
 .waits {
   display: flex;
-  align-items: stretch;
-  gap: 18px;
-  min-height: 158px;
-  padding: 14px 20px 16px 14px;
+  flex-direction: column;
   overflow: hidden;
 }
-.water {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 52px;
-  pointer-events: none;
+/* Its own water, with what it asks over it. The answers stand on the plain floor below, where nothing hides them. */
+.sea {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  min-height: 172px;
+  padding: 14px 20px 0 16px;
+  overflow: hidden;
+  --swell: 34%;
+  background: color-mix(in srgb, var(--coat) var(--sky, 20%), var(--card));
 }
-.water path {
-  fill: color-mix(in srgb, var(--coat) var(--swell, 20%), transparent);
+:root[data-theme='dark'] .sea {
+  --sky: 17%;
+  --swell: 21%;
 }
 .stage {
   position: relative;
   flex: none;
-  align-self: flex-end;
-  margin-bottom: 6px;
+  margin-bottom: 9px;
 }
 .asks {
   position: relative;
+  align-self: stretch;
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  justify-content: center;
   gap: 7px;
+  padding-bottom: 34px;
 }
 .names {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 7px;
 }
 .names strong {
   flex: none;
 }
-.names time {
-  flex: none;
-  margin-left: auto;
-  font-size: 11.5px;
-  color: var(--text-3);
-}
-.why {
-  display: -webkit-box;
-  overflow: hidden;
+.names strong {
   font-size: 13px;
-  line-height: 1.45;
-  color: var(--text-2);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  font-weight: 590;
+  letter-spacing: -0.004em;
+  color: var(--text);
+}
+.names .job {
+  font-size: 13px;
 }
 .main {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 16.5px;
-  font-weight: 600;
-  letter-spacing: -0.014em;
-  line-height: 1.32;
+  font-size: 20px;
+  font-weight: 660;
+  letter-spacing: -0.021em;
+  line-height: 1.22;
   color: var(--text);
-  text-wrap: pretty;
+  text-wrap: balance;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
 .card[data-alone] .main {
-  font-size: 19px;
+  font-size: 24px;
 }
-/* What it has behind it, step by step. */
-.trail {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 1px 0 0;
-  padding: 0;
-  list-style: none;
+.why {
+  overflow: hidden;
   font-size: 13px;
   color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.trail li {
+/* What is behind it already. */
+.trail {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.trail > span {
+  display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+  font-size: 12px;
+  font-weight: 540;
+  color: var(--text);
 }
 .trail svg {
   color: var(--ok);
 }
-/* The answers stand on the card's floor, whatever is over them. */
-.asks > :last-child {
-  margin-top: auto;
-  padding-top: 5px;
-}
-.card[data-need='failing'] .water path {
-  fill: color-mix(in srgb, var(--error) 9%, transparent);
-}
-.settle {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
+.waits > [role='group'] {
+  padding: 11px 12px 12px;
 }
 
-/* ---------- who is at its job ---------- */
+/* ---------- who is at its job: a widget ---------- */
 
 .awake {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px 14px 9px 12px;
+  min-height: 188px;
+  overflow: hidden;
 }
 .top {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
+  padding: 13px 16px 0 13px;
 }
 .small {
   position: relative;
@@ -268,63 +210,143 @@
   flex: 1;
   display: flex;
   flex-direction: column;
+  gap: 1px;
 }
 .shows {
+  position: relative;
+  z-index: 1;
   flex: 1;
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
+  align-items: flex-end;
   gap: 10px;
   min-width: 0;
-  padding-left: 3px;
+  padding: 9px 13px 7px 17px;
+}
+.shows > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.shows > ol {
+  align-self: flex-start;
 }
 .words {
   display: -webkit-box;
-  margin-bottom: auto;
+  align-self: flex-start;
   overflow: hidden;
-  font-size: 14px;
-  line-height: 1.42;
+  font-size: 15px;
+  font-weight: 540;
+  letter-spacing: -0.008em;
+  line-height: 1.34;
   color: var(--text);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
-.foot {
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  padding-left: 3px;
-  color: var(--text-3);
+.awake > .shallow {
+  height: 40px;
 }
-.next {
-  flex: 1;
-  min-width: 0;
+.awake:has(> .shallow) .shows {
+  padding-bottom: 14px;
+}
+.wake {
+  flex: none;
+  height: 32px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 16px;
+  outline: none;
+  background: color-mix(in srgb, var(--coat) 34%, var(--card));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 590;
+  color: var(--text);
+  cursor: default;
+  transition:
+    background var(--dur-fast),
+    scale var(--dur-fast) var(--ease-out);
+}
+.wake:hover {
+  background: color-mix(in srgb, var(--coat) 52%, var(--card));
+}
+.wake:active {
+  scale: 0.96;
+}
+.wake:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+/* Run it now, with when it does so by itself around and beside it. */
+.runs {
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+}
+.when {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 20px;
+  height: 22px;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
-.next > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.when > button {
+  position: absolute;
+  right: -2px;
+  opacity: 0;
 }
-.next > svg {
+.when > :first-child {
+  transition: opacity var(--dur-fast);
+}
+.card:hover .when > :first-child,
+.when:focus-within > :first-child {
+  opacity: 0;
+}
+.card:hover .when > button,
+.when > button:focus-visible {
+  opacity: 1;
+}
+.play {
+  position: relative;
   flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  outline: none;
+  background: color-mix(in srgb, var(--coat) 26%, var(--card));
+  color: var(--text);
+  cursor: default;
+  transition:
+    background var(--dur-fast),
+    scale var(--dur-fast) var(--ease-out);
 }
-.ring {
-  width: 15px;
-  height: 15px;
+.play:hover {
+  background: color-mix(in srgb, var(--coat) 44%, var(--card));
+}
+.play:active {
+  scale: 0.94;
+}
+.play:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.play > svg:first-child {
+  position: absolute;
+  inset: 0;
   fill: none;
-  stroke-width: 2.6;
+  stroke-width: 2.4;
   transform: rotate(-90deg);
 }
-.ring circle {
-  stroke: color-mix(in srgb, var(--text) 10%, transparent);
+.play circle {
+  stroke: transparent;
 }
-.ring circle + circle {
+.play circle + circle {
   stroke: var(--coat-line);
   stroke-linecap: round;
 }
@@ -339,7 +361,7 @@
   border-radius: 16px;
   background: none;
 }
-.awake[data-asleep] :is(.words, .shows) {
+.awake[data-asleep] .words {
   color: var(--text-2);
 }
 .bunk .who strong {
@@ -353,13 +375,12 @@
 }
 
 @container podpage (max-width: 520px) {
-  .waits {
-    flex-direction: column;
-    gap: 6px;
+  .sea {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 0;
   }
-  .stage {
-    align-self: flex-start;
+  .asks {
+    padding-bottom: 6px;
   }
 }
-
-/* ---------- nobody yet ---------- */

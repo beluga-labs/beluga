@@ -466,8 +466,8 @@ export function Toolbar() {
     );
   }
 
-  // Sentinel is one page (BLG-300): its list, its board and its chat say Sentinel, with how it's doing.
-  if (view.kind === 'sentinel' || view.kind === 'dashboard' || (view.kind === 'sentinel_chat' && !view.about)) {
+  // The pod's two halves say Pod, with how it's doing.
+  if (view.kind === 'sentinel' || view.kind === 'dashboard') {
     return <Shell headerRef={headerRef} title={<span className={s.name}>Pod</span>} subtitle={<span className={s.meta}>{sentinelSubtitle(state.sentinel)}</span>} />;
   }
 
@@ -479,8 +479,10 @@ export function Toolbar() {
         headerRef={headerRef}
         title={
           <>
-            <span className={s.crumb}>Pod</span>
-            <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'Pod'} · Run` : item ? botOf(item).name : 'Pod'}</span>
+            <button type="button" className={cx(s.crumb, s.crumbTo)} title="All Whales" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel' } })}>
+              Pod
+            </button>
+            <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'A whale'} · Run` : item ? botOf(item).name : 'Everyone'}</span>
           </>
         }
       />

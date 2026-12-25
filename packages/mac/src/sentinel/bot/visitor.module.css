@@ -12,38 +12,24 @@
 .visitor > * {
   pointer-events: auto;
 }
-/* It looks at what it says: turned to the left while it is here. */
 .body {
   flex: none;
+  margin: 0 -14px -14px -22px;
   padding: 0;
   border: 0;
   outline: none;
   background: none;
   cursor: default;
-  transform: scaleX(-1);
-  animation: swimIn 1s cubic-bezier(0.22, 1, 0.36, 1) both;
-  filter: drop-shadow(0 5px 7px rgb(0 0 0 / 0.16));
-}
-@keyframes swimIn {
-  from {
-    transform: translateX(190px) scaleX(-1) rotate(-7deg);
-  }
-  55% {
-    transform: translateX(-6px) translateY(-7px) scaleX(-1) rotate(4deg);
-  }
-  to {
-    transform: scaleX(-1);
-  }
 }
 .says {
-  width: 318px;
-  margin-bottom: 38px;
-  padding: 11px 10px 12px 15px;
+  width: 344px;
+  margin-bottom: 62px;
+  padding: 12px 12px 13px 16px;
   border-radius: 18px 18px 5px 18px;
   background: var(--bg-raised);
   box-shadow: var(--shadow-pop);
   transform-origin: 100% 100%;
-  animation: says 0.4s 0.52s var(--ease-spring) both;
+  animation: says 0.36s 0.76s var(--ease-spring) both;
 }
 @keyframes says {
   from {
@@ -80,19 +66,35 @@
 }
 .words {
   display: -webkit-box;
-  margin: 1px 6px 0 0;
+  margin: 3px 6px 0 0;
   overflow: hidden;
-  font-size: 13.5px;
-  line-height: 1.45;
+  font-size: 17.5px;
+  font-weight: 650;
+  letter-spacing: -0.018em;
+  line-height: 1.24;
   color: var(--text);
   overflow-wrap: anywhere;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.why {
+  display: -webkit-box;
+  margin: 5px 6px 0 0;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
   text-wrap: pretty;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 2;
 }
-/* Off it goes, the way it came, looking ahead again. */
+.says > [role='group'] {
+  margin-top: 11px;
+}
+/* It has said it, and dives (Leap.tsx). */
 .visitor[data-leaving] .says {
-  animation: hush 0.2s var(--ease-out) forwards;
+  animation: hush 0.15s var(--ease-out) forwards;
 }
 @keyframes hush {
   to {
@@ -100,25 +102,10 @@
     transform: scale(0.92);
   }
 }
-.visitor[data-leaving] .body {
-  animation: swimOff 0.85s cubic-bezier(0.5, 0, 0.8, 0.4) forwards;
-}
-@keyframes swimOff {
-  from {
-    transform: scaleX(-1);
-  }
-  24% {
-    transform: scaleX(1) rotate(-3deg);
-  }
-  to {
-    transform: translateX(210px) scaleX(1) rotate(3deg);
-  }
-}
-:root[data-motion='reduce'] :is(.body, .says) {
+:root[data-motion='reduce'] .says {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .body,
   .says {
     animation: none;
   }

@@ -9,12 +9,12 @@ test('one comes by with what it asks: a tap answers it, and among the sentinels 
   await places.getByRole('button', { name: /^Chats/ }).click();
   const visit = page.getByTestId('sentinel-visit');
   // The newest question first, with the number it is about.
-  await expect(visit).toContainText('Shall I write them a short note?', { timeout: 20_000 });
+  await expect(visit).toContainText('Shall I write to that customer?', { timeout: 20_000 });
   await expect(visit).toContainText('Failed payments');
   await visit.getByRole('button', { name: 'Leave It' }).click();
   await expect(visit).toHaveCount(0);
   // Then the next one, until you go where they all are.
   await expect(visit).toContainText('after a deploy', { timeout: 20_000 });
-  await places.getByRole('button', { name: /^Sentinel/ }).click();
+  await places.getByRole('button', { name: /^Pod/ }).click();
   await expect(visit).toHaveCount(0);
 });

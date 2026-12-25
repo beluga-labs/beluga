@@ -410,17 +410,17 @@ function seedVoices(sentinels: Sentinels, travel: (msAgo: number) => void, askin
   const broke = (lastNight?.endedAt ?? Date.now()) + 38_000;
   if (nightly && lastNight) {
     travel(Date.now() - broke);
-    sentinels.voice.thought(nightly, 'The webhook test fails for a real reason: since Tuesday’s change, a webhook that is sent twice charges twice. The other 23 tests pass.\n\nI’m off until that is fixed. The place is `src/webhooks.ts`, where it no longer looks for the event’s id before it charges.', NIGHTLY_THOUGHT, 'th_5', undefined, lastNight.id);
+    sentinels.voice.thought(nightly, 'Since Tuesday, a webhook that is sent twice charges twice. The other 23 tests pass.\n\nI’m off until that is fixed. The place is `src/webhooks.ts`, where it no longer looks for the event’s id before it charges.', NIGHTLY_THOUGHT, 'th_5', undefined, lastNight.id);
   }
   travel(6 * MIN);
   const s = sentinels.need(asking);
-  sentinels.voice.asks(s, { text: 'The site went down twice this week, each time right after a deploy. Shall I check it every minute for an hour after each one?', choices: ['Yes, Watch Deploys', 'No, Leave It'], thought: 'Both times it was right after a deploy. An extra look then would catch it early.' });
+  sentinels.voice.asks(s, { text: 'The site went down twice this week, each time right after a deploy. Shall I watch it closely after each deploy?', choices: ['Yes, Watch Deploys', 'No, Leave It'], thought: 'A closer look right after a deploy would catch it early.' });
   // One thought along: what it found, and what it could do about it.
   const money = sentinels.list().find((x) => x.recipe === 'stripe-revenue');
   if (money) {
     travel(2 * MIN);
     sentinels.demoSet(money.id, { learned: ['Wants the number first, then why', 'Is off on Fridays'] });
-    sentinels.voice.asks(money, { text: 'Two of the declined cards this week are the same customer, and they renew tomorrow. Shall I write them a short note?', choices: ['Draft the Note', 'Show Me Who', 'Leave It'], metric: 'failed-payments', thoughtId: 'th_3', thought: 'The same card twice, and it renews tomorrow. Better a note today than a lost customer.' });
+    sentinels.voice.asks(money, { text: 'Two of the declined cards this week are the same customer, and they renew tomorrow. Shall I write to that customer?', choices: ['Draft the Note', 'Show Me Who', 'Leave It'], metric: 'failed-payments', thoughtId: 'th_3', thought: 'The same card twice, and it renews tomorrow. Better a note today than a lost customer.' });
   }
   travel(0);
   // What is on their minds (mind.ts): the moments they set themselves, and what they thought lately.

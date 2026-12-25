@@ -10,7 +10,7 @@ import { useApi, useApp } from '../lib/beluga.js';
 import { RunsOnLabel } from '../chat/RunsOn.js';
 import { useSentinelMoveTo } from './move-to.js';
 import { useActions } from '../lib/actions.js';
-import { AskPanel } from './SentinelChat.js';
+import { SidePanel } from './SidePanel.js';
 import { botOf } from '@beluga/core/sentinel/bot.js';
 import { Inside } from './inside/Inside.js';
 import { goToStep, wantsStep } from './step-parts.js';
@@ -87,9 +87,9 @@ function Page({ item }: { item: Sentinel }) {
         <>
           <BotChat item={item} />
           {details ? (
-            <AskPanel label={`${botOf(item).name}’s details`} keep="sentinel.details.width" wide={DETAILS_WIDTH}>
+            <SidePanel label={`${botOf(item).name}’s details`} keep="sentinel.details.width" wide={DETAILS_WIDTH}>
               <Details item={item} close={() => a.open(item.id)} />
-            </AskPanel>
+            </SidePanel>
           ) : null}
         </>
       )}

@@ -182,7 +182,7 @@ function placeholderOf(state: AppState, ui: { pending?: { kind: string; projectI
     const own = state.sentinel.items.find((x) => x.id === v.id);
     if (own) return isNewborn(own) ? `Tell ${botOf(own).name} what to do…` : `Message ${botOf(own).name}: “make it weekly”, “why did it fail?”…`;
   }
-  if (v.kind === 'sentinel_chat') return 'Ask for a dashboard, a watcher or a pipeline: “chart my signups”, “tell me when my site is down”…';
+  if (v.kind === 'sentinel_chat') return 'Ask everyone: “what did you find?”, “who can watch my site?”…';
   if (v.kind === 'workspace') {
     const ws = state.projects.flatMap((x) => x.workspaces).find((w) => w.id === v.id);
     if (ws?.turn && ws.turnAt !== 'holding') return 'Write to it: its agent reads this when it gets the main folder…';

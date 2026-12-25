@@ -1186,10 +1186,10 @@ export function createMockBackend(bridge: RoomBridge, pace = 1): AgentBackend {
     // Building a dashboard (its Describe it): the numbers that match the words, as tiles.
     if (input.dashboardTools?.building) return mockDashboardAsk(input, input.dashboardTools, input.dashboardTools.building, pace);
     // The Sentinel chat: it reads Sentinel and acts on the sentinel the words name.
-    if (input.sentinelTools && /You are the Sentinel chat/.test(input.sentinelBrief ?? '')) return mockSentinelChat(input, input.sentinelTools, input.dashboardTools, pace);
+    if (input.sentinelTools && /You are the pod chat/.test(input.sentinelBrief ?? '')) return mockSentinelChat(input, input.sentinelTools, input.dashboardTools, pace);
     // A sentinel's own chat (docs/sentinel-bots.md): it answers as itself, and sets itself up from what you say.
     if (input.sentinelTools?.decide) return mockThought(input, input.sentinelTools, pace);
-    if (input.sentinelTools?.asking && /^\s*You are .+?, an? .+?: one of the user’s sentinels/.test(input.sentinelBrief ?? '')) return mockBot(input, input.sentinelTools, input.sentinelTools.asking, pace);
+    if (input.sentinelTools?.asking && /^\s*You are .+?, an? .+?: one of the user’s whales/.test(input.sentinelBrief ?? '')) return mockBot(input, input.sentinelTools, input.sentinelTools.asking, pace);
     // Changing a sentinel (sentinel.ask): it reads the words, fills the sentinel in with its tools.
     if (input.sentinelTools?.asking) return mockSentinelAsk(input, input.sentinelTools, input.sentinelTools.asking, pace);
     // chatPlans: "turn this into a plan" (or "close the plan and open a new one") in a project chat.

@@ -1,54 +1,25 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { botOf } from '@beluga/core/sentinel/bot.js';
 import { RunsOnRow } from '../../chat/RunsOn.js';
-import { Icon, type IconName } from '../../components/Icon.js';
+import { Icon } from '../../components/Icon.js';
 import { ProjectIcon } from '../../components/ProjectIcon.js';
 import { Button, IconButton } from '../../components/ui.js';
 import { useApp } from '../../lib/beluga.js';
 import { openSheet } from '../../lib/sheets.js';
 import { Creature } from './Creature.js';
 import { heard, namedProject } from './heard.js';
+import { IDEAS } from './ideas.js';
 import { LookPicker, roll } from './LookPicker.js';
 import { useMakeOne } from './make-one.js';
 import s from './new.module.css';
 
-/** What people ask for, by what starts it. Point at one and the box shows how it is said; a click writes it there. */
-const IDEAS: ReadonlyArray<{ readonly label: string; readonly icon: IconName; readonly all: ReadonlyArray<{ readonly label: string; readonly say: string }> }> = [
-  {
-    label: 'At a time',
-    icon: 'clock',
-    all: [
-      { label: 'A morning brief', say: 'Every weekday at 8, tell me what changed in my projects and what needs me first' },
-      { label: 'The week, summed up', say: 'Every Friday at 16:00, sum up the week: what shipped, what is stuck and what is next' },
-      { label: 'Tidy my tasks', say: 'Every Monday at 9, look through my open tasks and tell me which are done, stale or stuck' },
-    ],
-  },
-  {
-    label: 'When something happens',
-    icon: 'bolt',
-    all: [
-      { label: 'My site goes down', say: 'When my website stops answering, tell me at once, and again when it is back' },
-      { label: 'The tests fail', say: 'When the tests fail on GitHub, find out why, fix it and open a pull request for me' },
-      { label: 'A file lands in Downloads', say: 'When a PDF lands in Downloads, tell me in one line what it is and where it belongs' },
-    ],
-  },
-  {
-    label: 'To keep a number',
-    icon: 'chartLine',
-    all: [
-      { label: 'Revenue, each day', say: 'Every morning at 8, keep yesterday’s Stripe revenue and show it on my dashboard' },
-      { label: 'How fast my site is', say: 'Every hour, measure how fast my home page loads and show it on my desktop' },
-      { label: 'Stars on GitHub', say: 'Every day at 18:00, keep how many GitHub stars my repository has' },
-    ],
-  },
-];
-
 /**
- * Making a sentinel: you meet the next one (or pick its name, look and personality), and say what it should do. Your words are all it needs;
- * under them it says what it heard, and nothing runs before you turn it on. `first`: nobody is here
- * yet, so the page says what they are. `children`: more ways in, under the ideas.
+ * The first one, with nobody here yet: you meet it (or pick its name, look and personality), read
+ * what they are, and say what it should do. Your words are all it needs; under them it says what it
+ * heard, and nothing runs before you turn it on. `children`: more ways in, under the ideas. The next
+ * ones wait at the top of the pod (Newcomer.tsx).
  */
-export function NewOne({ projectId, first, children, onClose }: { projectId?: string | undefined; first?: boolean; children?: ReactNode; onClose?: () => void }) {
+export function NewOne({ children }: { children?: ReactNode }) {
   const make = useMakeOne();
   const items = useApp((st) => st.sentinel.items);
   const all = useApp((st) => st.projects);
@@ -64,8 +35,8 @@ export function NewOne({ projectId, first, children, onClose }: { projectId?: st
   const change = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   const got = heard(words);
-  // The project is in your words, or the one you came from; nobody is asked for it.
-  const project = namedProject(words, projects) ?? projects.find((p) => p.id === projectId);
+  // The project is in your words; nobody is asked for it.
+  const project = namedProject(words, projects);
   useEffect(() => box.current?.focus(), []);
   // Another one swims in: never the one you just passed by.
   const another = (): void => {
@@ -87,8 +58,7 @@ export function NewOne({ projectId, first, children, onClose }: { projectId?: st
     void make({ words, projectId: project?.id, bot: who }).finally(() => setBusy(false));
   };
   return (
-    <div className={s.page} data-testid={first ? 'sentinel-first' : 'sentinel-new'}>
-      {onClose ? <IconButton icon="x" label="Close" className={s.close} onClick={onClose} /> : null}
+    <div className={s.page} data-testid="sentinel-first">
       <div className={s.who}>
         {/* A click on it opens what the button under it opens; the same click closes it. */}
         <div className={s.stage} onPointerDown={() => (wasOpen.current = change.current?.getAttribute('aria-expanded') === 'true')} onClick={() => wasOpen.current || change.current?.click()}>
@@ -106,8 +76,8 @@ export function NewOne({ projectId, first, children, onClose }: { projectId?: st
           <IconButton size="small" icon="refresh" label="Meet Another One" onClick={another} />
         </div>
       </div>
-      <h1 className={s.title}>{first ? 'Someone to keep an eye on things' : `What should ${who.name} do?`}</h1>
-      <p className={s.line}>{first ? `This is ${who.name}. Say what you want done: ${who.name} sets itself up, works while you don’t, and tells you what it found.` : `Say it in your own words. ${who.name} sets itself up and shows you the plan.`}</p>
+      <h1 className={s.title}>Someone to keep an eye on things</h1>
+      <p className={s.line}>This is {who.name}. Say what you want done: {who.name} sets itself up, works while you don’t, and tells you what it found.</p>
       <div className={s.box}>
         <textarea
           ref={box}

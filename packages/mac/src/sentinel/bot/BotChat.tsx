@@ -17,10 +17,14 @@ import { LockButton, PlaceTag, useShareItem } from '../place.js';
 import { NOTIFY_LABEL, nextText, troubleOf } from '../sentinel-model.js';
 import { useNameDraft } from '../use-draft.js';
 import { useRunsFolder, useSentinelActions } from '../use-sentinel.js';
+import { useDark } from '../../lib/use-dark.js';
 import { useClock } from '../../lib/window-active.js';
-import { Creature, CreatureFace } from './Creature.js';
+import { AtAGlance } from './AtAGlance.js';
+import { Creature, CreatureFace, coatStyle } from './Creature.js';
+import { glanceOf } from './glance.js';
 import { LookPicker } from './LookPicker.js';
 import { useMood } from './use-mood.js';
+import { Water } from './Water.js';
 import v from '../../views/views.module.css';
 import s from './bot.module.css';
 
@@ -87,12 +91,16 @@ export function BotHead({ item }: { item: Sentinel }) {
         ...(item.from?.mine === false ? [] : [{ label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(item, () => a.openList()) }]),
       ];
   const thinking = useApp((st) => st.sentinel.thinking?.[item.id] !== undefined);
+  const dark = useDark();
+  const state = useApp((st) => st.sentinel);
+  const about = glanceOf(state, item, now);
   const when = thinking ? 'Thinking…' : isNewborn(item) ? 'No job yet' : scheduleSentence(item.trigger, (id) => items.find((x) => x.id === id)?.name);
   return (
-    <header className={s.head} data-perk>
+    <header className={s.head} style={coatStyle(me.tint, dark)} data-perk>
+      <Water />
       <LookPicker bot={me} others={others} disabled={theirs} onChange={(bot) => void a.act(() => a.update(item.id, { bot }))}>
         <button type="button" className={s.portrait} aria-label={`Change who ${me.name} is`} title={theirs ? undefined : 'Its name, look and personality'} disabled={theirs}>
-          <Creature bot={me} mood={mood} size={72} />
+          <Creature bot={me} mood={mood} size={96} />
           {theirs ? null : (
             <span className={s.brush} aria-hidden="true">
               <Icon name="palette" size={11} />
@@ -132,11 +140,15 @@ export function BotHead({ item }: { item: Sentinel }) {
               }}
             />
           )}
-          <span>{when}</span>
-          {next !== undefined && !item.paused ? <span className={s.next}>next {nextText(next, now)}</span> : null}
+          <span title={next !== undefined && !item.paused ? `Next ${nextText(next, now)}` : undefined}>{when}</span>
         </span>
       </div>
       <span className={s.grow} />
+      {about?.kind === 'number' || about?.kind === 'bars' ? (
+        <span className={s.glance}>
+          <AtAGlance of={about} big />
+        </span>
+      ) : null}
       {item.from ? (
         <>
           <PlaceTag item={item} lock={false} />
@@ -149,14 +161,14 @@ export function BotHead({ item }: { item: Sentinel }) {
       )}
       {theirs || isNewborn(item) ? null : (
         <Tip label={item.paused ? 'Once now, even though it sleeps' : 'Once now, whatever its schedule'}>
-          <Button size="small" icon="play" disabled={mood === 'working'} onClick={() => void a.runNow(item)}>
+          <Button size="large" icon="play" disabled={mood === 'working'} onClick={() => void a.runNow(item)}>
             Run Now
           </Button>
         </Tip>
       )}
       {theirs ? null : (
         <Tip label="Its steps, runs, memory and limits">
-          <Button size="small" icon="panelRight" aria-pressed={details} onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel_page', id: item.id, ...(details ? {} : { details: true }) } })}>
+          <Button size="large" icon="panelRight" aria-pressed={details} onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel_page', id: item.id, ...(details ? {} : { details: true }) } })}>
             Details
           </Button>
         </Tip>
@@ -193,7 +205,7 @@ function Waking({ item }: { item: Sentinel }) {
       <span className={s.wakingText}>
         {stopped ? <strong>{item.pausedWhy}.</strong> : changed ? <strong>What {me} may do has changed.</strong> : <strong>{me} is asleep.</strong>} {stopped ? 'Fix what it needs, then wake it.' : changed ? 'Look it over in Details, then turn it on.' : 'Nothing runs until you turn it on.'}
       </span>
-      <Button size="small" variant="primary" icon="play" onClick={() => void a.setPaused(item, false)}>
+      <Button size="large" variant="primary" icon="play" onClick={() => void a.setPaused(item, false)}>
         {stopped ? 'Resume' : 'Turn On'}
       </Button>
     </div>
@@ -228,10 +240,10 @@ function Plan({ item }: { item: Sentinel }) {
       <div className={s.planFoot}>
         <span className={s.wakingText}>Nothing runs until you turn {me} on. Not right? Say what to change.</span>
         {/* Something has to post to it: the steps for that. */}
-        <Button size="small" onClick={() => (item.trigger.kind === 'webhook' ? a.openDetails(item.id) : void a.runNow(item))}>
+        <Button size="large" onClick={() => (item.trigger.kind === 'webhook' ? a.openDetails(item.id) : void a.runNow(item))}>
           {item.trigger.kind === 'webhook' ? 'Connect It' : 'Try It Once'}
         </Button>
-        <Button size="small" variant="primary" icon="play" onClick={() => void a.setPaused(item, false)}>
+        <Button size="large" variant="primary" icon="play" onClick={() => void a.setPaused(item, false)}>
           Turn On
         </Button>
       </div>

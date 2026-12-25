@@ -1,0 +1,241 @@
+/* The next one, waiting at the top of the pod (Newcomer.tsx): a line of it until you turn to it. */
+.card {
+  --card: var(--bg-raised);
+  --grow: 0.36s cubic-bezier(0.3, 0.9, 0.3, 1);
+  container: newcomer / inline-size;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  margin-bottom: 12px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--coat) 14%, var(--card));
+  box-shadow: 0 0 0 1px var(--hairline);
+  cursor: default;
+}
+:root[data-theme='dark'] .card {
+  --swell: 19%;
+}
+.card > svg {
+  height: 40px;
+}
+.card[data-open] > svg {
+  height: 50px;
+}
+/* Drawn once at its full size, and scaled: growing costs no layout inside it. */
+.guest {
+  position: relative;
+  flex: none;
+  align-self: stretch;
+  width: 96px;
+  min-height: 62px;
+  transition: width var(--grow);
+}
+.card[data-open] .guest {
+  width: 196px;
+}
+.size {
+  position: absolute;
+  bottom: 5px;
+  left: 16px;
+  transform-origin: 0 100%;
+  scale: 0.46;
+  transition: scale var(--grow), translate var(--grow);
+}
+.card[data-open] .size {
+  scale: 1;
+  translate: 4px -6px;
+}
+.talk {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 10px 10px 0;
+  transition: padding var(--grow);
+}
+.card[data-open] .talk {
+  padding: 15px 18px 17px 0;
+}
+.fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--grow),
+    opacity 0.2s;
+}
+.fold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.card[data-open] .fold {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+/* Open, its rings and menus are not cut. */
+.card[data-open] .fold > div {
+  overflow: visible;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 10px;
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 21px;
+  font-weight: 670;
+  letter-spacing: -0.022em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pill,
+.idea {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 14px;
+  outline: none;
+  background: color-mix(in srgb, var(--card) 78%, transparent);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 530;
+  white-space: nowrap;
+  color: var(--text);
+  cursor: default;
+  transition:
+    background var(--dur-fast),
+    scale var(--dur-fast) var(--ease-out);
+}
+:root[data-theme='dark'] :is(.pill, .idea) {
+  background: color-mix(in srgb, var(--text) 11%, transparent);
+}
+.pill:is(:hover, [data-state='open']),
+.idea:is(:hover, :focus-visible) {
+  background: var(--card);
+}
+:root[data-theme='dark'] :is(.pill:is(:hover, [data-state='open']), .idea:is(:hover, :focus-visible)) {
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+}
+.pill:active,
+.idea:active {
+  scale: 0.97;
+}
+.pill svg,
+.idea svg {
+  color: var(--text-2);
+}
+.box {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 5px 5px 5px 16px;
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--hairline-strong);
+  transition: box-shadow var(--dur) var(--ease-out);
+}
+.box:focus-within {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 65%, transparent);
+}
+.words {
+  flex: 1;
+  min-width: 0;
+  max-height: 180px;
+  min-height: 32px;
+  padding: 5px 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  field-sizing: content;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text);
+}
+.words::placeholder {
+  color: var(--text-3);
+}
+/* An idea pointed at, as it would be said. */
+.words[data-shown]::placeholder {
+  color: var(--text-2);
+}
+.go {
+  flex: none;
+  height: 32px;
+  border-radius: 10px;
+  font-weight: 590;
+}
+.heard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 20px;
+  margin: 9px 0 0;
+  padding-left: 2px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.heard > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.heard > [data-quiet] {
+  color: var(--text-2);
+}
+.runsOn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.ideas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding-top: 11px;
+}
+.link {
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-2);
+  cursor: default;
+}
+.link:hover {
+  color: var(--text);
+}
+@container newcomer (max-width: 620px) {
+  .pill {
+    display: none;
+  }
+  .guest,
+  .card[data-open] .guest {
+    width: 84px;
+  }
+  .card[data-open] .size {
+    scale: 0.5;
+  }
+}
+:root[data-motion='reduce'] .card * {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card * {
+    transition: none;
+  }
+}

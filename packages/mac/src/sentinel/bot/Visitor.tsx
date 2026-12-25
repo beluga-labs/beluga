@@ -5,22 +5,23 @@ import { IconButton } from '../../components/ui.js';
 import { useApp } from '../../lib/beluga.js';
 import { useWindowActive } from '../../lib/window-active.js';
 import { useSentinelActions } from '../use-sentinel.js';
-import { Answers, ThoughtLine } from './BotMessage.js';
-import { Creature } from './Creature.js';
+import { Answers } from './BotMessage.js';
 import { Found } from './Found.js';
+import { splitSaid } from './glance.js';
+import { Pond } from './Leap.js';
+import { OUT_MS } from './pond-shape.js';
 import { useSpeaksUp } from './speak.js';
 import { type Visit, amongThem, nextVisit } from './visits.js';
 import s from './visitor.module.css';
 
 /**
- * One of them comes by (docs/sentinel-bots.md, Alive): it swims into the corner of the window,
- * wherever you are, says one line with what it is about, and takes a tap for an answer. One at a
+ * One of them comes by (docs/sentinel-bots.md, Alive): it leaps out of a pond in the corner of
+ * the window, wherever you are, says one line with what it is about, and takes a tap for an answer. One at a
  * time. With nobody there to see it, it waits until you are back; during Do Not Disturb it stays
  * away. What you don't answer is still in its chat and in Needs You.
  */
 const NEWS_MS = 9_000;
 const ASK_MS = 45_000;
-const LEAVE_MS = 850;
 const BETWEEN_MS = 1_400;
 const BEEN = 'sentinel.visits';
 const KEPT = 200;
@@ -68,7 +69,7 @@ export function Visitor() {
     const t = setTimeout(() => {
       setVisit(undefined);
       setLeaving(false);
-    }, LEAVE_MS);
+    }, OUT_MS);
     return () => clearTimeout(t);
   }, [leaving]);
   return visit ? <Comes key={visit.key} visit={visit} leaving={leaving} here={here} leave={() => setLeaving(true)} /> : null;
@@ -95,6 +96,9 @@ function Comes({ visit, leaving, here, leave }: { visit: Visit; leaving: boolean
   }, [settled]);
   if (!item) return null;
   const me = botOf(item);
+  // The question, or the point of the news; under it one reason. The rest is in its chat.
+  const said = splitSaid(visit.text);
+  const why = visit.thought ? splitSaid(visit.thought).first : visit.askId ? undefined : said.rest;
   return (
     <aside className={s.visitor} data-leaving={leaving || undefined} data-testid="sentinel-visit" aria-label={`${me.name} came by`} onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}>
       <div
@@ -110,13 +114,13 @@ function Comes({ visit, leaving, here, leave }: { visit: Visit; leaving: boolean
           <span>{item.name}</span>
           <IconButton size="small" icon="x" label={`Bye, ${me.name}`} onClick={leave} />
         </header>
-        {visit.thought ? <ThoughtLine text={visit.thought} /> : null}
-        <p className={s.words}>{visit.text}</p>
+        <p className={s.words}>{said.main}</p>
+        {why ? <p className={s.why}>{why}</p> : null}
         <Found item={item} {...(visit.runId ? { runId: visit.runId } : {})} {...(visit.metric ? { metric: visit.metric } : {})} most={2} />
         {visit.askId ? <Answers sentinel={item} askId={visit.askId} /> : null}
       </div>
       <button type="button" className={s.body} aria-label={`Open ${me.name}`} onClick={() => a.open(item.id)}>
-        <Creature bot={me} mood={leaving ? 'working' : visit.askId ? 'asking' : 'happy'} size={122} />
+        <Pond bot={me} mood={visit.askId && !leaving ? 'asking' : 'happy'} leaving={leaving} />
       </button>
     </aside>
   );

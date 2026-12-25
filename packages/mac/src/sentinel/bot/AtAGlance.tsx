@@ -2,11 +2,24 @@ import type { Glance } from './glance.js';
 import { RUNS_SHOWN } from './glance.js';
 import s from './glance.module.css';
 
-/** A sentinel's picture (glance.ts), in its own colours. `big`: with room for more of it. */
-export function AtAGlance({ of: g, big, onRun }: { of: Glance; big?: boolean; onRun?: (id: string) => void }) {
+/** The same thing under two names is said once. */
+const same = (a: string, b: string | undefined): boolean => b !== undefined && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** A sentinel's picture (glance.ts), in its own colours. `big`: all of it on one line; else the value, over its Floor. `said`: what is written over it already. */
+export function AtAGlance({ of: g, big, said, onRun }: { of: Glance; big?: boolean; said?: string; onRun?: (id: string) => void }) {
+  if (!big && (g.kind === 'number' || g.kind === 'bars'))
+    return (
+      <span className={s.value}>
+        {same(g.label, said) ? null : <span className={s.label}>{g.label}</span>}
+        <span>
+          <strong>{g.value}</strong>
+          {g.kind === 'number' && g.change ? <b data-tone={g.tone}>{g.change}</b> : null}
+        </span>
+      </span>
+    );
   if (g.kind === 'number')
     return (
-      <div className={s.number} data-big={big || undefined}>
+      <div className={s.number} data-big>
         <span className={s.label}>{g.label}</span>
         <strong>{g.value}</strong>
         {g.change ? <b data-tone={g.tone}>{g.change}</b> : null}
@@ -16,7 +29,7 @@ export function AtAGlance({ of: g, big, onRun }: { of: Glance; big?: boolean; on
   if (g.kind === 'bars') {
     const most = Math.max(1, ...g.bars.map((b) => b.value));
     return (
-      <div className={s.number} data-big={big || undefined}>
+      <div className={s.number} data-big>
         <span className={s.label}>{g.label}</span>
         <strong>{g.value}</strong>
         <span className={s.bars} aria-hidden="true">
@@ -38,16 +51,31 @@ export function AtAGlance({ of: g, big, onRun }: { of: Glance; big?: boolean; on
         ))}
       </ol>
     );
+  const failed = g.runs.length - 1 - g.runs.findLastIndex((r) => r.tone !== 'error');
   return (
-    <div className={s.runs} role="group" aria-label="Its last runs">
+    <div className={s.runs} data-big={big || undefined} role="group" aria-label="Its last runs">
       {/* Room for the ones to come, so a new one doesn't start in the middle of nowhere. */}
-      {Array.from({ length: Math.max(0, RUNS_SHOWN - g.runs.length) }, (_, i) => (
+      {Array.from({ length: big ? 0 : Math.max(0, RUNS_SHOWN - g.runs.length) }, (_, i) => (
         <i key={i} aria-hidden="true" />
       ))}
       {g.runs.map((r) => (
         <button key={r.id} type="button" tabIndex={-1} data-tone={r.tone} aria-label={r.label} title={r.label} onClick={(e) => (e.stopPropagation(), onRun?.(r.id))} />
       ))}
+      {big && failed > 1 ? <span className={s.streak}>Failed {failed} times in a row</span> : null}
     </div>
+  );
+}
+
+/** Where its number came from, from edge to edge: what a widget stands on. */
+export function Floor({ of: g }: { of: Extract<Glance, { kind: 'number' | 'bars' }> }) {
+  if (g.kind === 'number') return <span className={s.floor}>{g.points.length > 2 ? <Trend points={g.points} /> : null}</span>;
+  const most = Math.max(1, ...g.bars.map((b) => b.value));
+  return (
+    <span className={s.floor} data-bars="" aria-hidden="true">
+      {g.bars.map((b) => (
+        <i key={b.key} data-none={b.value ? undefined : ''} style={{ height: `${Math.max(7, (b.value / most) * 100)}%` }} />
+      ))}
+    </span>
   );
 }
 

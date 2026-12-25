@@ -35,8 +35,8 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   const sheet = page.getByRole('dialog', { name: 'Join a Factory' });
   await sheet.getByRole('button', { name: 'Join', exact: true }).click();
   await sheet.getByRole('button', { name: 'Done' }).click();
-  await sidebar.getByRole('button', { name: /^Sentinel/ }).click();
-  await main(page).getByRole('tab', { name: 'Pod' }).click();
+  await sidebar.getByRole('button', { name: /^Pod/ }).click();
+  await main(page).getByRole('tab', { name: 'Whales' }).click();
   const mine = inPod(page, 'Nightly build and tests');
   await expect(mine).toContainText('build-box', { timeout: 8_000 });
   await expect(inPod(page, 'Preview deploys')).toHaveCount(0);

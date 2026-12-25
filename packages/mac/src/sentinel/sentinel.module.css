@@ -936,100 +936,6 @@ button.link:hover {
   gap: 6px;
 }
 
-/* ---------------------------------------------------------------- the Sentinel chat (§12) */
-
-.chatTab {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-.chatBar {
-  container: chatbar / inline-size;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  padding: 10px 8px 10px 14px;
-  border-bottom: 1px solid var(--hairline);
-  flex-shrink: 0;
-}
-.chatName {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: var(--control-h-small);
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--control-radius-small);
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  max-width: 340px;
-  min-width: 0;
-  flex: 0 1 auto;
-}
-.chatName span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-button.chatName:hover {
-  background: var(--bg-hover);
-}
-.chatName svg {
-  color: var(--text-3);
-  flex-shrink: 0;
-}
-.chatBusy {
-  flex: none;
-  font-size: 11.5px;
-  color: var(--text-3);
-  white-space: nowrap;
-}
-
-/* Ask Sentinel's name, before the chat's own (the panel beside Sentinel's page). */
-.chatTitle {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.chatTitle svg {
-  color: var(--subagent);
-}
-.chatTitle + .chatName {
-  font-weight: 500;
-  color: var(--text-2);
-}
-/* "Your Agent" always shows (BLG-590): a narrow panel shortens the chat's name instead. */
-.chatTitle + .chatName {
-  flex-shrink: 1;
-}
-
-/* The empty chat's starts: what it makes, picked by kind, then a few examples as pills. */
-.starts {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  max-width: 520px;
-  margin-top: 14px;
-}
-.starts [role='group'] {
-  justify-content: center;
-}
-.startsLine {
-  margin: 10px 0 0;
-  font-size: 12.5px;
-  color: var(--text-2);
-  text-align: center;
-}
-
 /* ---------------------------------------------------------------- a Claude step's session, in its run (BLG-330) */
 
 .session {
@@ -1107,17 +1013,6 @@ button.chatName:hover {
   color: var(--text-3);
   white-space: nowrap;
 }
-.sideWord[data-need='merge'] {
-  color: var(--accent);
-}
-.sideWord[data-need='failing'],
-.sideWord[data-need='trouble'] {
-  color: var(--error);
-}
-.sideWord[data-need='draft'],
-.sideWord[data-need='changed'] {
-  color: var(--merged);
-}
 .sideOpen {
   position: absolute;
   right: 4px;
@@ -1143,29 +1038,34 @@ button.chatName:hover {
   font-size: 0.92em;
 }
 
-/* What it does, after its name in the sidebar. */
-/* Its name, then its job while there is room to read some of it: a cut "Fi…" says nothing, so it goes under the edge. */
+/* Its name, and its job (or what it is at now) under it. */
+.sideRow.sideRow {
+  height: 42px;
+  gap: 9px;
+  border-radius: 9px;
+}
 .sideWho {
   display: flex;
-  flex-wrap: wrap;
-  height: 1lh;
-  overflow: hidden;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
 }
 .sideWho > span {
-  max-width: 100%;
   overflow: hidden;
+  line-height: 16px;
   text-overflow: ellipsis;
 }
-.sideJob {
-  flex: 1 1 58px;
-  min-width: 58px;
-  margin-left: 6px;
-  line-height: inherit;
-  font-size: 0.92em;
-  font-weight: 400;
+.sideWho > span:first-child {
+  font-weight: 540;
+}
+.sideWho > .sideJob {
+  font-size: 0.88em;
+  line-height: 15px;
   color: var(--text-3);
 }
-/* Its face stands in the 16 pt place of a row's icon, a little wider than it. */
-.sideFace {
-  margin: 0 3px 0 -3px;
+.sideJob[data-live] {
+  color: var(--claude, var(--accent));
+}
+.sideRow > :first-child:has(.sideFace) {
+  width: 28px;
 }

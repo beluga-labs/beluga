@@ -18,7 +18,7 @@ export function FirstMeeting() {
     actions.run({ type: 'view', view: { kind: 'sentinel_chat', chat: active } });
   };
   return (
-    <NewOne first>
+    <NewOne>
       <button type="button" className={s.link} data-lead onClick={() => talk(SUGGEST)}>
         <Icon name="sparkles" size={12} />
         Suggest some for me

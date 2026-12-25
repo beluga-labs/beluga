@@ -116,7 +116,7 @@ export function neverIdle(mind: Mind, id: string, now: number, nextMorning: numb
 export const DECIDE_SHAPE = {
   thought: z.string().trim().min(1).max(THOUGHT_MAX).describe('One line as you think it, first person: what you saw and why you do this (“The weather turned since I told them. They would want to know before they leave.”). It shows, small, over what you say'),
   decide: z.enum(['nothing', 'tell', 'ask', 'run']).describe('nothing (most of the time); tell: a message; ask: a question with answers to tap; run: do your own job now'),
-  say: z.string().max(4000).optional().describe('For tell and ask: the words the user gets, short, plain, in the first person'),
+  say: z.string().max(4000).optional().describe('For tell and ask: the words the user gets, short, plain, in the first person. An ask ends with its question, ten words at most, clear without the rest'),
   answers: z.array(z.string().min(1).max(60)).max(4).optional().describe('For ask: two to four answers to tap, what you would do yourself first'),
   think_again: z.array(MomentInput).max(MOMENTS_MAX).optional().describe('When to think again and about what; none: your other moments, or in a week'),
 };
@@ -176,6 +176,7 @@ export interface ThoughtBriefInput {
 export const VOICE: readonly string[] = [
   'How you write: like a colleague who looked into it, not like a report. The thing that matters comes first, in one plain sentence. Then why it matters to them, or what you would do. Nothing about how you worked, no “I have completed”, “here is a summary” or “let me know if”, no heading over three lines of text.',
   'Short: what they can read in ten seconds, three to six lines in most cases. What needs nothing from them is one line together, or left out. They ask when they want more.',
+  'The first sentence of a report, and of bad news, is the whole point in ten words or fewer: it stands alone on a card, a phone and a row. A question is the last sentence, ten words at most, and can be understood without the ones before it: “Shall I write to that customer?”, not “Shall I do that for them?”.',
   'Say only what you saw. What you worked out from it, say as that (“looks like”). What you couldn’t check, say in a few words. When you were wrong before, say so plainly and put it right.',
 ];
 

@@ -1,26 +1,23 @@
 import { useMemo } from 'react';
 import { botChannel, botOf, isNewborn } from '@beluga/core/sentinel/bot.js';
-import { CLAUDE_CHANGED, type RunSummary, type Sentinel, type SentinelState, firstLine, lastRunOf, scheduleSentence } from '@beluga/core/sentinel/model.js';
+import { type Sentinel, type SentinelState, lastRunOf, scheduleSentence } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../../components/Icon.js';
-import { ProjectIcon } from '../../components/ProjectIcon.js';
 import { ActionsContext } from '../../components/SpecMenu.js';
-import { Button, IconButton, Tip, cx } from '../../components/ui.js';
+import { IconButton, Tip, cx } from '../../components/ui.js';
 import { useApp } from '../../lib/beluga.js';
 import { useDark } from '../../lib/use-dark.js';
 import { ago } from '../../tasks/tasks-model.js';
 import { PlaceTag, useShareItem } from '../place.js';
 import { TRIGGER_ICON, headlineOf, needsOf, nextText, type Need } from '../sentinel-model.js';
-import { projectsOf } from '../step-parts.js';
 import { sentinelMenu, useSentinelActions } from '../use-sentinel.js';
-import { Answers } from './BotMessage.js';
-import { AtAGlance } from './AtAGlance.js';
+import { AtAGlance, Floor } from './AtAGlance.js';
 import { Creature, coatStyle } from './Creature.js';
 import { glanceOf, splitSaid } from './glance.js';
 import { fitting, sharesOf, useWidth } from './rows.js';
-import { useLastSaid, useMood } from './use-mood.js';
+import { useMood } from './use-mood.js';
+import { Settle, plainOf, useOwnWords, useWaiting } from './Waiting.js';
+import { Water } from './Water.js';
 import s from './pod.module.css';
-
-type Projects = ReadonlyArray<{ readonly id: string; readonly name: string }>;
 
 /** The least a card can be wide, and the room between two. */
 const BIG = 430;
@@ -33,14 +30,14 @@ const FEW = 2;
  * right there. The ones that are awake are small: a picture of what they do, and when they are next.
  * The sleeping ones are a line of faces. Every row is full, whatever the window's width.
  */
-export function Pod({ items, state, now, projects }: { items: readonly Sentinel[]; state: SentinelState; now: number; projects: Projects }) {
+export function Pod({ items, state, now }: { items: readonly Sentinel[]; state: SentinelState; now: number }) {
   const { waiting, awake, asleep } = useMemo(() => {
     const needs = new Map(needsOf(state).map((n) => [n.sentinel.id, n]));
     const soon = (x: Sentinel): number => state.nextAt[x.id] ?? Infinity;
     const calls = (x: Sentinel): boolean => needs.has(x.id);
     const asleep = items.filter((x) => !calls(x) && x.paused);
     return {
-      waiting: items.filter(calls).map((x) => ({ item: x, need: needs.get(x.id)! })),
+      waiting: [...needs.values()].filter((n) => items.some((x) => x.id === n.sentinel.id)).map((need) => ({ item: need.sentinel, need })),
       // One or two that sleep lie down among the others; more have rows of their own.
       awake: [...items.filter((x) => !calls(x) && !x.paused).sort((x, y) => soon(x) - soon(y)), ...(asleep.length <= FEW ? asleep : [])],
       asleep: asleep.length <= FEW ? [] : asleep,
@@ -62,7 +59,7 @@ export function Pod({ items, state, now, projects }: { items: readonly Sentinel[
       {awake.length ? (
         <div className={s.rows} role="list" aria-label="Awake">
           {awake.map((item, i) => (
-            <Awake key={item.id} item={item} state={state} now={now} projects={projects} share={small[i] ?? 1} />
+            <Awake key={item.id} item={item} state={state} now={now} share={small[i] ?? 1} />
           ))}
         </div>
       ) : null}
@@ -119,59 +116,47 @@ const Unread = ({ item }: { item: Sentinel }) => {
   ) : null;
 };
 
-/** One that waits for you: what it asks, large; why, small; what it is about, as a picture; and the answers. */
+/** One that waits for you: it, in its own water, with what it asks and one picture of what it is about; under it, the answers. */
 function Waits({ item, need, state, now, share }: { item: Sentinel; need: Need; state: SentinelState; now: number; share: number }) {
   const a = useSentinelActions();
   const me = botOf(item);
   const mood = useMood(item);
-  const last = lastRunOf(state, item.id);
-  const said = useOwnWords(item, last);
-  const ask = need.kind === 'ask' ? need.ask : undefined;
-  // It says itself why it stopped, when it looked into it.
-  const { main, rest } = splitSaid(need.kind === 'failing' && said && said.at >= (last?.endedAt ?? 0) ? plainOf(said.text) : need.kind === 'draft' ? 'I’m ready. Look me over, and turn me on.' : need.detail);
-  const review = need.kind === 'merge' ? need.run.steps.find((x) => x.state === 'running')?.why : undefined;
-  // Only what helps to answer: the number it asks about, or how often it went wrong.
-  const about = ask ? (ask.metric ? glanceOf(state, item, now, ask.metric) : undefined) : need.kind === 'failing' ? glanceOf(state, item, now) : undefined;
-  const asks = /\?["”]?$/.test(main);
-  const why = ask?.thought ?? rest;
-  const at = ask?.at ?? (need.kind === 'merge' ? need.run.waitingSince : last?.endedAt);
+  const w = useWaiting(item, need, state, now);
   return (
     <Card item={item} state={state} need={need.kind} share={share} className={s.waits}>
-      <Water />
-      <span className={s.stage}>
-        <Creature bot={me} mood={mood} size={share === 1 ? 172 : 148} />
-        <Unread item={item} />
-      </span>
-      <div className={s.asks}>
-        <span className={s.names}>
-          <strong>{me.name}</strong>
-          <span className={s.job}>{item.name}</span>
-          <PlaceTag item={item} />
-          {at ? <time>{ago(at, now)}</time> : null}
+      <div className={s.sea}>
+        <Water />
+        <span className={s.stage}>
+          <Creature bot={me} mood={mood} size={share === 1 ? 160 : 132} />
         </span>
-        {/* What leads to a question comes before it; what adds to a statement, after. */}
-        {why && asks ? <span className={s.why}>{why}</span> : null}
-        <span className={s.main}>{main}</span>
-        {why && !asks ? <span className={s.why}>{why}</span> : null}
-        {review ? (
-          <ul className={s.trail} aria-label="What is done">
-            {[...item.steps.filter((_, i) => last?.steps[i]?.state === 'done').map((x) => x.name), review.replace(/ · .*$/, '')].map((x) => (
-              <li key={x}>
-                <Icon name="check" size={11} />
-                {x}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {about ? <AtAGlance of={about} big onRun={a.openRun} /> : null}
-        <Settle need={need} />
+        <div className={s.asks} title={w.at ? ago(w.at, now) : undefined}>
+          <span className={s.names}>
+            <strong>{me.name}</strong>
+            {isNewborn(item) ? null : <span className={s.job}>{item.name}</span>}
+            <PlaceTag item={item} />
+          </span>
+          <span className={s.main}>{w.main}</span>
+          {w.why ? <span className={s.why}>{w.why}</span> : null}
+          {w.done ? (
+            <span className={s.trail} role="list" aria-label="What is done">
+              {w.done.map((x) => (
+                <span key={x} role="listitem">
+                  <Icon name="check" size={11} />
+                  {x}
+                </span>
+              ))}
+            </span>
+          ) : null}
+          {w.about ? <AtAGlance of={w.about} big onRun={a.openRun} /> : null}
+        </div>
       </div>
+      <Settle need={need} />
     </Card>
   );
 }
 
-/** One at its job: what it brings back as a picture, when it is next, and the two things people do with it. */
-function Awake({ item, state, now, projects, share }: { item: Sentinel; state: SentinelState; now: number; projects: Projects; share: number }) {
+/** One at its job, as a widget: it, the number it keeps, and where that came from as the floor it swims on. */
+function Awake({ item, state, now, share }: { item: Sentinel; state: SentinelState; now: number; share: number }) {
   const a = useSentinelActions();
   const me = botOf(item);
   const mood = useMood(item);
@@ -180,15 +165,14 @@ function Awake({ item, state, now, projects, share }: { item: Sentinel; state: S
   const about = glanceOf(state, item, now);
   const thinking = state.thinking?.[item.id] !== undefined;
   const theirs = item.from?.edit === false;
+  const counts = about?.kind === 'number' || (about?.kind === 'bars' && !said) || about?.kind === 'steps';
   // A number says it all; else its last words, on a line or two.
-  const words = isNewborn(item) ? 'What should I do for you?' : thinking ? 'Thinking…' : about && about.kind !== 'runs' && !(about.kind === 'bars' && said) ? undefined : said ? splitSaid(plainOf(said.text)).main : last ? headlineOf(last) : undefined;
-  const works = projectsOf(item, projects).flatMap((id) => projects.find((p) => p.id === id) ?? []);
-  const stop = (run: () => void) => (e: React.MouseEvent) => (e.stopPropagation(), run());
+  const words = isNewborn(item) ? 'What should I do for you?' : thinking ? 'Thinking…' : counts ? undefined : said ? splitSaid(plainOf(said.text)).main : last ? headlineOf(last) : undefined;
   return (
     <Card item={item} state={state} share={share} className={s.awake}>
       <span className={s.top}>
         <span className={s.small}>
-          <Creature bot={me} mood={mood} size={66} />
+          <Creature bot={me} mood={mood} size={70} />
           <Unread item={item} />
         </span>
         <span className={s.who}>
@@ -196,38 +180,22 @@ function Awake({ item, state, now, projects, share }: { item: Sentinel; state: S
           <span className={s.job}>{isNewborn(item) ? 'New' : item.name}</span>
         </span>
         <PlaceTag item={item} />
-        {works.slice(0, 2).map((p) => (
-          <Tip key={p.id} label={`Works in ${p.name}`}>
-            <span className={s.project}>
-              <ProjectIcon id={p.id} name={p.name} size={14} />
-            </span>
-          </Tip>
-        ))}
       </span>
       <span className={s.shows}>
-        {words ? <span className={s.words}>{words}</span> : null}
-        {about ? <AtAGlance of={about} onRun={a.openRun} /> : null}
-      </span>
-      <span className={s.foot}>
-        <Next item={item} state={state} now={now} />
-        {theirs || isNewborn(item) ? null : item.paused ? (
-          <Button size="small" onClick={stop(() => void a.setPaused(item, false))}>
-            Wake
-          </Button>
+        {counts ? <AtAGlance of={about} said={item.name} /> : <span className={s.words}>{words}</span>}
+        {isNewborn(item) || theirs || mood === 'working' ? null : item.paused ? (
+          <Wake item={item} />
         ) : (
-          <>
-            <IconButton size="small" icon="play" label="Run Now" disabled={mood === 'working'} onClick={stop(() => void a.runNow(item))} />
-            <IconButton size="small" icon="pause" label={`Let ${me.name} Sleep`} onClick={stop(() => void a.setPaused(item, true))} />
-          </>
+          <Runs item={item} state={state} now={now} />
         )}
       </span>
+      {about?.kind === 'number' || about?.kind === 'bars' ? <Floor of={about} /> : <Water className={s.shallow} />}
     </Card>
   );
 }
 
 /** One that sleeps: its face and name. Point at it to wake it. */
 function Asleep({ item, state, share }: { item: Sentinel; state: SentinelState; share: number }) {
-  const a = useSentinelActions();
   const me = botOf(item);
   return (
     <Card item={item} state={state} share={share} className={s.bunk}>
@@ -236,82 +204,44 @@ function Asleep({ item, state, share }: { item: Sentinel; state: SentinelState; 
         <strong>{me.name}</strong>
         <span className={s.job}>{item.name}</span>
       </span>
-      {item.from?.edit === false ? null : (
-        <Button size="small" onClick={(e: React.MouseEvent) => (e.stopPropagation(), void a.setPaused(item, false))}>
-          Wake
-        </Button>
-      )}
+      {item.from?.edit === false ? null : <Wake item={item} />}
     </Card>
   );
 }
 
-/** Its own last words, unless a run has found something since (one that only keeps a number says nothing in its chat). */
-function useOwnWords(item: Sentinel, last: RunSummary | undefined): { readonly text: string; readonly at: number } | undefined {
-  const said = useLastSaid(item.id);
-  return said && !said.you && !(last?.endedAt && last.state === 'done' && last.endedAt > said.at + 60_000) ? said : undefined;
-}
-
-/** The first line of a message with its marks taken off. */
-const plainOf = (text: string): string => firstLine(text, 280).replace(/[*_`]+/g, '');
-
-/** When it is next: a ring that closes as the time comes, or what it waits for. */
-function Next({ item, state, now }: { item: Sentinel; state: SentinelState; now: number }) {
-  const next = state.nextAt[item.id];
-  const last = lastRunOf(state, item.id);
-  if (item.paused) return <span className={s.next}>Asleep</span>;
-  if (next === undefined) {
-    return (
-      <span className={s.next}>
-        <Icon name={TRIGGER_ICON[item.trigger.kind]} size={12} />
-        <span>{isNewborn(item) ? 'No job yet' : scheduleSentence(item.trigger, (id) => state.items.find((x) => x.id === id)?.name)}</span>
-      </span>
-    );
-  }
-  const from = last?.startedAt ?? next - 86_400_000;
-  const gone = Math.min(1, Math.max(0, (now - from) / Math.max(1, next - from)));
+function Wake({ item }: { item: Sentinel }) {
+  const a = useSentinelActions();
   return (
-    <span className={s.next} title={`Next ${nextText(next, now)}`}>
-      <svg className={s.ring} viewBox="0 0 16 16" aria-hidden="true">
-        <circle cx="8" cy="8" r="6" />
-        <circle cx="8" cy="8" r="6" pathLength={100} strokeDasharray={`${Math.max(3, gone * 100)} 100`} />
-      </svg>
-      <span>{nextText(next, now)}</span>
-    </span>
+    <button type="button" className={s.wake} onClick={(e) => (e.stopPropagation(), void a.setPaused(item, false))}>
+      Wake
+    </button>
   );
 }
 
-/** The water a waiting one floats on: one slow swell in its own colour. */
-const Water = () => (
-  <svg className={s.water} viewBox="0 0 600 60" preserveAspectRatio="none" aria-hidden="true">
-    <path d="M0 26C70 8 130 8 200 22S340 44 420 28 540 8 600 20V60H0Z" />
-    <path d="M0 40C90 26 150 28 230 38S380 52 460 40 560 28 600 36V60H0Z" />
-  </svg>
-);
-
-/** What it needs from you, answered in place. */
-function Settle({ need }: { need: Need }) {
+/** Run it now; the ring around it closes as its next time comes, and says when. Point at the time to let it sleep instead. */
+function Runs({ item, state, now }: { item: Sentinel; state: SentinelState; now: number }) {
   const a = useSentinelActions();
-  if (need.kind === 'ask') return <Answers sentinel={need.sentinel} askId={need.ask.id} />;
-  const stop = (run: () => void) => (e: React.MouseEvent) => (e.stopPropagation(), run());
-  if (need.kind === 'merge') {
-    const { run } = need;
-    return (
-      <span className={s.settle}>
-        <Button size="small" variant="merge" icon="merge" onClick={stop(() => void a.act(() => a.api.decide(run.id, 'merge'), run.pr ? `Merged #${run.pr.number}` : 'Merged'))}>
-          Merge
-        </Button>
-        <Button size="small" onClick={stop(() => void a.act(() => a.api.decide(run.id, 'skip'), run.pr ? `#${run.pr.number} stays open` : 'Not now'))}>
-          Not Now
-        </Button>
-      </span>
-    );
-  }
-  if (need.kind === 'trouble' || isNewborn(need.sentinel)) return null;
+  const me = botOf(item);
+  const next = state.nextAt[item.id];
+  const last = lastRunOf(state, item.id);
+  const from = last?.startedAt ?? (next ?? now) - 86_400_000;
+  const gone = next === undefined ? 0 : Math.min(1, Math.max(0, (now - from) / Math.max(1, next - from)));
+  const starts = scheduleSentence(item.trigger, (id) => state.items.find((x) => x.id === id)?.name);
   return (
-    <span className={s.settle}>
-      <Button size="small" icon="play" onClick={stop(() => void a.setPaused(need.sentinel, false))}>
-        {need.sentinel.pausedWhy && need.sentinel.pausedWhy !== CLAUDE_CHANGED ? 'Resume' : 'Turn On'}
-      </Button>
+    <span className={s.runs}>
+      <span className={s.when}>
+        {next === undefined ? <Icon name={TRIGGER_ICON[item.trigger.kind]} size={13} /> : <span>{nextText(next, now).replace('tomorrow ', '')}</span>}
+        <IconButton size="small" icon="pause" label={`Let ${me.name} Sleep`} onClick={(e: React.MouseEvent) => (e.stopPropagation(), void a.setPaused(item, true))} />
+      </span>
+      <Tip label={`Run Now · ${next === undefined ? starts : `next ${nextText(next, now)}`}`}>
+        <button type="button" className={s.play} aria-label="Run Now" onClick={(e) => (e.stopPropagation(), void a.runNow(item))}>
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <circle cx="18" cy="18" r="16.5" />
+            {gone ? <circle cx="18" cy="18" r="16.5" pathLength={100} strokeDasharray={`${Math.max(3, gone * 100)} 100`} /> : null}
+          </svg>
+          <Icon name="play" size={14} />
+        </button>
+      </Tip>
     </span>
   );
 }

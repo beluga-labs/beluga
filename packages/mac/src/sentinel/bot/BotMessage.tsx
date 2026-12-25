@@ -1,16 +1,18 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import type { LogItem } from '@beluga/core/store.js';
 import { botOf, sentinelOfBotChannel } from '@beluga/core/sentinel/bot.js';
-import type { RunSummary, Sentinel, Thought } from '@beluga/core/sentinel/model.js';
+import { type RunSummary, type Sentinel, type Thought, firstLine } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../../components/Icon.js';
-import { Button } from '../../components/ui.js';
+import { Button, IconButton } from '../../components/ui.js';
 import { Markdown } from '../../chat/Markdown.js';
 import { useApp } from '../../lib/beluga.js';
 import { durationText } from '../sentinel-model.js';
 import { useSentinelActions } from '../use-sentinel.js';
 import { CoveredMark } from '../CoveredMark.js';
-import { CreatureFace } from './Creature.js';
+import { CreatureFace, coatStyle } from './Creature.js';
+import { Cta, Ctas } from './Ctas.js';
 import { Found } from './Found.js';
+import { splitSaid } from './glance.js';
 import { HowIDidIt, HowIThought } from './How.js';
 import c from '../../chat/chat.module.css';
 import s from './bot.module.css';
@@ -23,15 +25,52 @@ import s from './bot.module.css';
 type Said = Extract<LogItem, { type: 'chat' }>;
 
 const time = (ts: number): string => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const date = (ts: number): string => (new Date(ts).toDateString() === new Date().toDateString() ? time(ts) : new Date(ts).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }));
 const day = (ts: number): string => (new Date(ts).toDateString() === new Date().toDateString() ? time(ts) : `${new Date(ts).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${time(ts)}`);
+
+/** Its newest report in this chat: that one is open, those before it are a line each. Read from the end, where it is. */
+const newestReport = (log: readonly LogItem[], channel: string): string | undefined => {
+  for (let i = log.length - 1; i >= 0; i--) {
+    const l = log[i]!;
+    if (l.type === 'chat' && l.channel === channel && l.bot?.kind === 'run') return l.id;
+  }
+  return undefined;
+};
+
+/** What it said, its point first and large, the rest under it. A report that is all one block stays as it is written. */
+const headed = (text: string): { readonly head?: string; readonly rest: string } => {
+  const [first = '', ...more] = text.trim().split('\n');
+  return /^([-*>|`#]|\d+[.)]\s)/.test(first) || first.length > HEAD_MOST ? { rest: text } : { head: first, rest: more.join('\n').trim() };
+};
+const HEAD_MOST = 130;
 
 export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
   const sentinel = useApp((st) => sentinelOfBotChannel(st.sentinel.items, item.channel));
   const thought = useApp((st) => (item.bot?.thoughtId ? st.sentinel.chats?.chats.find((x) => x.channel === item.channel)?.mind?.thoughts.find((t) => t.id === item.bot!.thoughtId) : undefined));
   const [why, setWhy] = useState(false);
   const run = useApp((st) => (item.bot?.runId ? st.sentinel.runs.find((r) => r.id === item.bot!.runId) : undefined));
+  const report = item.bot?.kind === 'run';
+  // Its hello too, once it has something to show for itself.
+  const past = useApp((st) => ((report || item.bot?.kind === 'hello') && item.channel !== undefined ? newestReport(st.log, item.channel) : undefined));
+  const older = past !== undefined && past !== item.id;
+  const [opened, setOpened] = useState(false);
   if (!sentinel) return null;
   const me = botOf(sentinel);
+  const asks = item.bot?.kind === 'ask' ? splitSaid(item.text) : undefined;
+  const said = asks ? { head: asks.main, rest: '' } : report || item.bot?.thoughtId ? headed(item.text) : { rest: item.text };
+  if (older && !opened && run?.state !== 'needs-you') {
+    return (
+      <div className={`${c.message} ${s.past}`} data-bot-message="run" data-older="">
+        <div className={c.gutter} />
+        <button type="button" className={s.older} aria-expanded={false} onClick={() => setOpened(true)}>
+          <i data-tone={run?.state === 'failed' ? 'error' : undefined} style={coatStyle(me.tint, false)} aria-hidden="true" />
+          <span>{plainLine(said.head ?? splitSaid(item.text).first ?? item.text)}</span>
+          <time title={day(item.ts)}>{date(item.ts)}</time>
+          <Icon name="chevronRight" size={10} />
+        </button>
+      </div>
+    );
+  }
   const mood = item.bot?.kind === 'ask' ? 'asking' : run?.state === 'failed' ? 'sorry' : run?.state === 'needs-you' ? 'asking' : 'idle';
   return (
     <div className={`${c.message} ${c.agent}`} data-bot-message={item.bot?.kind}>
@@ -45,19 +84,34 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
           <span className={c.author}>{me.name}</span>
           <span className={c.time}>{day(item.ts)}</span>
           <CoveredMark run={run} />
+          {older ? <IconButton size="small" icon="chevronUp" label="Fold It Away" onClick={() => setOpened(false)} /> : null}
         </div>
         {item.bot?.thought ? <ThoughtLine text={item.bot.thought} {...(thought ? { open: why, onOpen: () => setWhy(!why) } : {})} /> : null}
         {thought && why && !run ? <HowIThought thought={thought} when={day(item.ts)} /> : null}
-        <Folded>
-          <Markdown text={item.text} tasks />
-        </Folded>
-        {item.bot?.kind === 'run' || item.bot?.metric ? <Found item={sentinel} {...(item.bot.runId ? { runId: item.bot.runId } : {})} {...(item.bot.metric ? { metric: item.bot.metric } : {})} /> : null}
-        {item.bot?.kind === 'ask' ? <Answers sentinel={sentinel} askId={item.bot.askId} /> : null}
-        {run && (item.bot?.kind === 'run' || item.bot?.thoughtId) ? <RunFoot item={sentinel} run={run} when={day(item.ts)} after={thought} open={why} onOpen={setWhy} /> : null}
+        {asks?.rest ? <Markdown text={asks.rest} tasks /> : null}
+        {said.head ? (
+          <div className={s.point}>
+            <Markdown text={said.head} tasks />
+          </div>
+        ) : null}
+        {said.rest ? (
+          <Folded>
+            <Markdown text={said.rest} tasks />
+          </Folded>
+        ) : null}
+        {report || item.bot?.metric ? <Found item={sentinel} {...(item.bot?.runId ? { runId: item.bot.runId } : {})} {...(item.bot?.metric ? { metric: item.bot.metric } : {})} /> : null}
+        {item.bot?.kind === 'ask' ? (
+          <div className={s.taps}>
+            <Answers sentinel={sentinel} askId={item.bot.askId} />
+          </div>
+        ) : null}
+        {run && (report || item.bot?.thoughtId) ? <RunFoot item={sentinel} run={run} when={day(item.ts)} after={thought} open={why} onOpen={setWhy} /> : null}
       </div>
     </div>
   );
 });
+
+const plainLine = (text: string): string => firstLine(text, 200).replace(/[*_`]+/g, '');
 
 /** Why it says this now: the thought that led to it, small, over its words. `onOpen`: how it got to it is a click away. */
 export function ThoughtLine({ text, open, onOpen }: { text: string; open?: boolean; onOpen?: () => void }) {
@@ -105,13 +159,13 @@ function RunFoot({ item, run, when, after, open, onOpen }: { item: Sentinel; run
   return (
     <>
       {run.state === 'needs-you' ? (
-        <div className={s.answers}>
-          <Button size="small" variant="merge" icon="merge" onClick={() => void a.act(() => a.api.decide(run.id, 'merge'), run.pr ? `Merged #${run.pr.number}` : 'Merged')}>
-            Merge
-          </Button>
-          <Button size="small" onClick={() => void a.act(() => a.api.decide(run.id, 'skip'), run.pr ? `#${run.pr.number} stays open` : 'Not now')}>
-            Not Now
-          </Button>
+        <div className={s.taps}>
+          <Ctas>
+            <Cta main tone="merge" icon="merge" onTap={() => void a.act(() => a.api.decide(run.id, 'merge'), run.pr ? `Merged #${run.pr.number}` : 'Merged')}>
+              Merge
+            </Cta>
+            <Cta onTap={() => void a.act(() => a.api.decide(run.id, 'skip'), run.pr ? `#${run.pr.number} stays open` : 'Not now')}>Not Now</Cta>
+          </Ctas>
         </div>
       ) : null}
       <div className={s.foot}>
@@ -129,7 +183,7 @@ function RunFoot({ item, run, when, after, open, onOpen }: { item: Sentinel; run
 }
 
 /** The answers, while the question is open; once it is, nothing (what you said is the next message). */
-export function Answers({ sentinel, askId, small }: { sentinel: Sentinel; askId: string | undefined; small?: boolean }) {
+export function Answers({ sentinel, askId, size = 'large' }: { sentinel: Sentinel; askId: string | undefined; size?: 'large' | 'slim' | 'small' }) {
   const a = useSentinelActions();
   const [sent, setSent] = useState(false);
   const ask = useApp((st) => st.sentinel.chats?.chats.find((x) => x.sentinelId === sentinel.id)?.ask);
@@ -138,10 +192,20 @@ export function Answers({ sentinel, askId, small }: { sentinel: Sentinel; askId:
     setSent(true);
     void a.act(() => a.api.answer(sentinel.id, ask.id, choice)).finally(() => setSent(false));
   };
+  if (size !== 'small')
+    return (
+      <Ctas label={ask.text} slim={size === 'slim'}>
+        {ask.choices.map((choice, i) => (
+          <Cta key={choice} main={i === 0} disabled={sent} onTap={() => answer(choice)}>
+            {choice}
+          </Cta>
+        ))}
+      </Ctas>
+    );
   return (
     <div className={s.answers} role="group" aria-label={ask.text}>
-      {ask.choices.map((choice, i) => (
-        <Button key={choice} size="small" variant={i === 0 && !small ? 'primary' : 'plain'} disabled={sent} onClick={(e: React.MouseEvent) => (e.stopPropagation(), answer(choice))}>
+      {ask.choices.map((choice) => (
+        <Button key={choice} size="small" disabled={sent} onClick={(e: React.MouseEvent) => (e.stopPropagation(), answer(choice))}>
           {choice}
         </Button>
       ))}

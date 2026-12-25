@@ -1,0 +1,103 @@
+/* The chat with all of them (PodChat.tsx): each one's page, with everybody on it. */
+.school {
+  flex: none;
+  align-self: flex-end;
+  display: flex;
+  align-items: flex-end;
+  margin-right: 10px;
+}
+.school > * + * {
+  margin-left: -17px;
+}
+@container bothead (max-width: 760px) {
+  .school > :nth-child(n + 4) {
+    display: none;
+  }
+}
+@container bothead (max-width: 480px) {
+  .school > :nth-child(n + 2) {
+    display: none;
+  }
+}
+.name {
+  font-size: 24px;
+  font-weight: 680;
+  letter-spacing: -0.024em;
+  line-height: 31px;
+}
+.sub {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-2);
+  cursor: default;
+}
+.pick > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pick:is(:hover, [data-state='open'], :focus-visible) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+/* Who answers here: their mark, where one's face is in its own chat. */
+.mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--info, var(--accent)) 16%, var(--bg-raised));
+  color: var(--text);
+}
+.meet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(620px, 100%);
+  margin: auto;
+  padding: 24px 0;
+}
+.sea {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 178px;
+  padding-bottom: 12px;
+  border-radius: 24px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--coat) var(--sky, 20%), var(--bg-raised));
+}
+:root[data-theme='dark'] .sea {
+  --sky: 13%;
+  --swell: 17%;
+}
+.sea > span {
+  position: relative;
+}
+.sea > span + span {
+  margin-left: -14px;
+}
+.asks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}

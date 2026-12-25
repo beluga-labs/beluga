@@ -63,11 +63,11 @@ export function glanceOf(state: Pick<SentinelState, 'runs' | 'metrics' | 'live'>
   return { kind: 'runs', runs: mine.slice(-RUNS_SHOWN).map((r) => ({ id: r.id, tone: toneOf(r), label: `${whenText(r.startedAt, now)} · ${RUN_STATE_INFO[r.state].label} · ${headlineOf(r)}` })) };
 }
 
-/** What it said, with the one thing that matters set apart: its question, else its first sentence. */
-export function splitSaid(text: string): { readonly main: string; readonly rest?: string } {
+/** What it said, with the one thing that matters set apart: its question, else its first sentence. `first`: how it begins. */
+export function splitSaid(text: string): { readonly main: string; readonly rest?: string; readonly first?: string } {
   const plain = text.replace(/\s+/g, ' ').trim();
   const parts = plain.split(/(?<=[.!?…])\s+(?=[\p{Lu}\d“"$])/u);
-  if (parts.length < 2) return { main: plain };
-  if (/\?["”]?$/.test(parts.at(-1)!)) return { main: parts.at(-1)!, rest: parts.slice(0, -1).join(' ') };
-  return { main: parts[0]!, rest: parts.slice(1).join(' ') };
+  if (parts.length < 2) return { main: plain, ...(plain ? { first: plain } : {}) };
+  if (/\?["”]?$/.test(parts.at(-1)!)) return { main: parts.at(-1)!, rest: parts.slice(0, -1).join(' '), first: parts[0]! };
+  return { main: parts[0]!, rest: parts.slice(1).join(' '), first: parts[0]! };
 }

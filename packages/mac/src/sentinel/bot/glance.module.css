@@ -70,6 +70,67 @@
   background: var(--coat-line);
   box-shadow: 0 0 0 2px var(--card, var(--bg-raised));
 }
+/* On a widget: the value alone, its picture is the floor below (Floor). */
+.value {
+  display: flex;
+  flex-direction: column;
+}
+.value > span:last-child {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+.value strong {
+  font-size: 32px;
+  font-weight: 680;
+  letter-spacing: -0.038em;
+  line-height: 1.12;
+  font-variant-numeric: tabular-nums;
+}
+.value b {
+  font-size: 13px;
+  font-weight: 620;
+  color: var(--text-3);
+}
+.value b[data-tone='good'] {
+  color: var(--ok);
+}
+.value b[data-tone='bad'] {
+  color: var(--error);
+}
+.floor {
+  display: block;
+  height: 58px;
+}
+.floor .trend {
+  height: 100%;
+  margin: 0;
+}
+.floor .trend i {
+  display: none;
+}
+.floor .trend path:last-child {
+  stroke-width: 2.4;
+}
+.floor[data-bars] {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  padding: 0 6px;
+}
+.floor[data-bars] i {
+  flex: 1;
+  border-radius: 5px 5px 0 0;
+  background: color-mix(in srgb, var(--coat) 62%, transparent);
+}
+.floor[data-bars] i:last-child {
+  background: var(--coat-line);
+}
+.floor[data-bars] i[data-none] {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
 /* With room: all on one line, the picture at its end. */
 .number[data-big] {
   display: flex;
@@ -131,6 +192,19 @@
   border-radius: 5px;
   background: color-mix(in srgb, var(--text) 4%, transparent);
   transition: transform var(--dur-fast) var(--ease-out);
+}
+.runs > .streak {
+  flex: none;
+  max-width: none;
+  height: auto;
+  margin-left: 5px;
+  background: none;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.runs[data-big] > :not(.streak) {
+  max-width: 24px;
+  height: 14px;
 }
 .runs > button:hover {
   transform: scaleY(1.18);

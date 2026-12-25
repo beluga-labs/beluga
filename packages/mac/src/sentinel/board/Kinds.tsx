@@ -213,7 +213,7 @@ export function Says({ item, state, small }: { item: Sentinel; state: SentinelSt
       <div>
         {rest && ask ? <small>{rest}</small> : null}
         <p>{main}</p>
-        {ask ? <Answers sentinel={item} askId={ask.id} small /> : at ? <time>{ago(at)}</time> : null}
+        {ask ? <Answers sentinel={item} askId={ask.id} size="small" /> : at ? <time>{ago(at)}</time> : null}
       </div>
     </div>
   );

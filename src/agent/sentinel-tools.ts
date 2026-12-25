@@ -58,7 +58,7 @@ export function createSentinelToolDefs(sentinel: SentinelTools) {
           tool(
             'sentinel_ask_user',
             'Ask the user one thing they must decide, as this whale: it shows in its chat, and on their phone, with your answers as buttons. It does not wait: finish this run, and their answer is dealt with in the chat. A new question takes the place of one still open.',
-            { question: z.string().min(1).max(400), answers: z.array(z.string().min(1).max(60)).min(2).max(4).describe('What they can tap: short, each one a clear choice (“Restart it”, “Leave it”)'), because: BECAUSE },
+            { question: z.string().min(1).max(400).describe('What led to it in a sentence, if they need it, then the question: ten words at most, clear by itself (“Shall I restart the site?”)'), answers: z.array(z.string().min(1).max(60)).min(2).max(4).describe('What they can tap: short, each one a clear choice (“Restart it”, “Leave it”)'), because: BECAUSE },
             (a) => guarded(() => askUser(a.question, a.answers, a.because)),
           ),
         ]

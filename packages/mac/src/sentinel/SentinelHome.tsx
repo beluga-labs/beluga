@@ -1,20 +1,17 @@
-import { usePhoneLayout } from '../lib/phone-layout.js';
 import { RemoteList } from '../machines/RemoteList.js';
 import { remoteDashboards, remoteSentinels } from '../machines/remote-work.js';
 import { useComputerSources } from '../factory/sidebar/use-sidebar-work.js';
 import { SharedByTeam } from './place.js';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { FIRST_SENTINEL_CHAT, MAX_RUN_AT_ONCE, type Sentinel, type SentinelState, sentinelChatChannel } from '@beluga/core/sentinel/model.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { MAX_RUN_AT_ONCE, type Sentinel, type SentinelState } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../components/Icon.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
-import { Button, Empty, IconButton, Tip } from '../components/ui.js';
+import { Button, Empty, IconButton } from '../components/ui.js';
 import { projectsOf } from './step-parts.js';
 import { useActions } from '../lib/actions.js';
-import { useApi, useApp, useBeluga } from '../lib/beluga.js';
-import { settleInto } from '../lib/nav.js';
-import type { View } from '@beluga/core/store.js';
-import { isShortcut, shortcutKeys } from '../lib/shortcuts.js';
-import { currentSheet, openSheet } from '../lib/sheets.js';
+import { useApp } from '../lib/beluga.js';
+import { isShortcut } from '../lib/shortcuts.js';
+import { currentSheet } from '../lib/sheets.js';
 import { useClock } from '../lib/window-active.js';
 import { closeGallery, openGallery, useGallery } from './board/gallery.js';
 import { WidgetGallery } from './board/WidgetGallery.js';
@@ -24,11 +21,11 @@ import { RunStrip } from './RunStrip.js';
 import { coatStyle } from './bot/Creature.js';
 import { Pod } from './bot/Pod.js';
 import { useDark } from '../lib/use-dark.js';
-import { TellNew } from './bot/TellNew.js';
+import { Newcomer } from './bot/Newcomer.js';
 import { CoverSetting } from './CoverSetting.js';
 import { FirstMeeting } from './bot/FirstMeeting.js';
-import { NewOne } from './bot/NewOne.js';
-import { AskPanel, SentinelChat } from './SentinelChat.js';
+import { PodChat } from './bot/PodChat.js';
+import { SidePanel } from './SidePanel.js';
 import { filterSentinels } from './sentinel-model.js';
 import { lastDashboard, showDashboard, useRunsFolder, useSentinelActions, useSentinelState, useShownDashboard } from './use-sentinel.js';
 import s from './home.module.css';
@@ -37,48 +34,26 @@ import { useOpenFolderLabel } from '../lib/remote-open.js';
 
 /**
  * Sentinel (docs/sentinel-bots.md): two halves, each a tab. Sentinels: every one you have as itself
- * (bot/Pod.tsx), who waits for you first, with a box to say what a new one should do, and the day's
- * runs on a strip. Dashboards: the numbers they keep, as pictures. Asking your agent about
- * all of it opens the Sentinel chat as a panel beside the page, where its approvals show too. With
- * none yet, the page is the first meeting: say what you want, and the first one takes it.
+ * (bot/Pod.tsx), who waits for you first, under the next one, which waits for its job
+ * (bot/Newcomer.tsx), and the day's runs on a strip. Dashboards: the numbers they keep, as pictures.
+ * The chat about all of it is a page of its own. With none
+ * yet, the page is the first meeting: say what you want, and the first one takes it.
  *
  * The views `sentinel`, `dashboard` and `sentinel_chat` all land here (old links, ⌘K and Back keep
- * working): `dashboard` picks the board, `sentinel_chat` opens the panel on that chat. The page
+ * working): `dashboard` picks the board, `sentinel_chat` opens that chat. The page
  * stays mounted between them, so the board and the find field stay as you left them.
  */
-
 
 export function SentinelHome() {
   const state = useSentinelState();
   const view = useApp((st) => st.view);
   const actions = useActions();
-  const asking = view.kind === 'sentinel_chat';
-  const active = useApp((st) => st.sentinel.chats?.active ?? FIRST_SENTINEL_CHAT);
-  // Sentinels do, dashboards show: one at a time, as the view says (the chat beside it keeps the one you were on).
-  const board = view.kind === 'dashboard' ? (view.id ?? '') : asking ? view.board : undefined;
+  // Sentinels do, dashboards show: one at a time, as the view says.
+  const board = view.kind === 'dashboard' ? (view.id ?? '') : undefined;
   const tab: HomeTab = board === undefined ? 'sentinels' : 'dashboards';
-  /** One of the two, as a view: the page alone, or with the chat beside it. */
-  const viewOf = (next: HomeTab, id: string | undefined, chat: string | undefined): View => {
-    if (chat !== undefined) return { kind: 'sentinel_chat', chat, ...(next === 'dashboards' ? { board: id ?? '' } : {}) };
-    return next === 'dashboards' ? { kind: 'dashboard', ...(id ? { id } : {}) } : { kind: 'sentinel' };
-  };
-  const go = (next: HomeTab, id?: string): void => actions.run({ type: 'view', view: viewOf(next, id, asking ? (view.chat ?? active) : undefined) });
-  // Once you ask, Ask Sentinel stays docked on the right until you close it.
-  const docked = useAskDocked();
-  const phone = usePhoneLayout();
+  const go = (next: HomeTab, id?: string): void => actions.run({ type: 'view', view: next === 'dashboards' ? { kind: 'dashboard', ...(id ? { id } : {}) } : { kind: 'sentinel' } });
   const any = state.items.length > 0;
-  const making = any && view.kind === 'sentinel' && Boolean(view.making);
-  // The last sentinel just went (deleted, with the chat docked beside the list): back to the first
-  // visit, not into a conversation that was only open beside the page.
-  const hadAny = useRef(any);
-  useLayoutEffect(() => {
-    const emptied = hadAny.current && !any;
-    hadAny.current = any;
-    if (emptied && asking) return void actions.run({ type: 'view', view: { kind: 'sentinel' } });
-    if (asking) setAskDocked(true);
-    // Not on a phone (BLG-8): there it would cover the page you came to see; it opens when you ask.
-    else if (docked && !phone && any && (view.kind === 'sentinel' || view.kind === 'dashboard')) settleInto(() => actions.run({ type: 'view', view: viewOf(tab, board, active) }));
-  }, [view, docked, any, phone]);
+  const [query, setQuery] = useState('');
   // The widgets, beside the board they are for; they go when you leave it.
   const galleryFor = useGallery();
   const shownBoard = useShownDashboard();
@@ -89,113 +64,106 @@ export function SentinelHome() {
   // A dashboard with a colour has it on its ground, a breath of it.
   const dark = useDark();
   const wash = tab === 'dashboards' ? state.dashboards?.find((x) => x.id === shownBoard)?.tint : undefined;
-  const close = (): void => {
-    setAskDocked(false);
-    settleInto(() => actions.run({ type: 'view', view: viewOf(tab, board, undefined) }));
-  };
 
   if (!state.enabled) return <Empty icon="sentinel" title="Your pod needs the Beluga app" detail={`Your whales run on ${thisComputer()}, as you: open the Beluga app to make one.`} />;
-  // Nothing set up yet: the conversation is the page (BLG-590). Once your agent makes the first
-  // sentinel, the page shows it and the chat moves aside, docked on the right.
-  if (!any && asking) {
+  // The chat about all of them is a page of its own, as each one's is.
+  if (view.kind === 'sentinel_chat') {
     return (
-      <div className={s.home} data-asking>
-        <div className={s.middle} data-testid="sentinel-first-chat">
-          <SentinelChat key={view.chat ?? 'main'} onClose={() => actions.run({ type: 'view', view: { kind: 'sentinel' } })} />
-        </div>
+      <div className={s.home}>
+        <PodChat key={view.chat ?? 'main'} />
       </div>
     );
   }
   return (
-    <div className={s.home} data-asking={asking || undefined}>
+    <div className={s.home}>
       <div className={s.main}>
         {any ? (
           <HomeHead tab={tab} onTab={go}>
-            <HeadActions tab={tab} />
+            {tab === 'dashboards' ? <AddWidgets /> : <PodTools state={state} query={query} onQuery={setQuery} />}
           </HomeHead>
         ) : null}
         {/* Each half starts at its top. */}
-        <div key={making ? 'making' : tab} className={s.page} {...(wash ? { style: { ...coatStyle(wash, dark), '--canvas': 'color-mix(in srgb, var(--coat) 11%, var(--bg-sunken))' } as React.CSSProperties } : {})}>
-          {!any ? <FirstMeeting /> : making ? <NewOne projectId={view.kind === 'sentinel' ? view.projectId : undefined} onClose={() => go('sentinels')} /> : tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} />}
+        <div key={tab} className={s.page} {...(wash ? { style: { ...coatStyle(wash, dark), '--canvas': 'color-mix(in srgb, var(--coat) 11%, var(--bg-sunken))' } as React.CSSProperties } : {})}>
+          {!any ? <FirstMeeting /> : tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} query={query} />}
         </div>
       </div>
       {gallery ? (
-        <AskPanel key="widgets" label="Widgets" keep="sentinel.widgets.width" wide={404}>
+        <SidePanel key="widgets" label="Widgets" keep="sentinel.widgets.width" wide={404}>
           <WidgetGallery d={gallery} />
-        </AskPanel>
-      ) : asking ? (
-        <AskPanel key="chat">
-          <SentinelChat key={view.chat ?? 'main'} onClose={close} />
-        </AskPanel>
+        </SidePanel>
       ) : null}
     </div>
   );
-}
-
-/** Whether Ask Sentinel is docked beside the page: once you ask, until you close it (kept on this Mac). The dashboards have the whole width before that. */
-const DOCKED = 'sentinel.ask.docked';
-const dockListeners = new Set<() => void>();
-const readDocked = (): boolean => {
-  try {
-    return localStorage.getItem(DOCKED) === '1';
-  } catch {
-    return false;
-  }
-};
-function setAskDocked(on: boolean): void {
-  if (readDocked() === on) return;
-  try {
-    localStorage.setItem(DOCKED, on ? '1' : '0');
-  } catch {
-    // Not kept: it still follows now.
-  }
-  for (const l of [...dockListeners]) l();
-}
-const useAskDocked = (): boolean =>
-  useSyncExternalStore((l) => {
-    dockListeners.add(l);
-    return () => void dockListeners.delete(l);
-  }, readDocked);
-
-/** Open the Sentinel chat beside the page, and send it this (when there's something to send). */
-function useAsk(): (text?: string) => void {
-  const api = useApi();
-  const { client } = useBeluga();
-  const actions = useActions();
-  const active = useApp((st) => st.sentinel.chats?.active ?? FIRST_SENTINEL_CHAT);
-  return (text) => {
-    const said = text?.trim();
-    if (said) void api.session.submit(said, { channel: sentinelChatChannel(active) });
-    const now = client.store.getState().view;
-    actions.run({ type: 'view', view: { kind: 'sentinel_chat', chat: active, ...(now.kind === 'dashboard' ? { board: now.id ?? '' } : {}) } });
-  };
 }
 
 // ---------------------------------------------------------------- lived in
 
 type Go = (tab: HomeTab, board?: string) => void;
 
-/** What you can do on this half: ask your agent (while its chat is closed), and the one main action. */
-function HeadActions({ tab }: { tab: HomeTab }) {
-  const ask = useAsk();
-  const a = useSentinelActions();
-  const making = useApp((st) => st.view.kind === 'sentinel' && Boolean(st.view.making));
-  const asking = useApp((st) => st.view.kind === 'sentinel_chat');
+/** The dashboards' one main action. A new whale has no button up here: the next one waits at the top of the pod (Newcomer.tsx). */
+function AddWidgets() {
   const dashboard = useShownDashboard();
   const adding = useGallery() !== undefined;
+  if (!dashboard) return null;
+  return (
+    <Button variant="primary" size="small" icon="plus" aria-pressed={adding} onClick={() => (adding ? closeGallery() : openGallery(dashboard))}>
+      Add Widgets
+    </Button>
+  );
+}
+
+/** Finding one, and what is for all of them. */
+function PodTools({ state, query, onQuery }: { state: SentinelState; query: string; onQuery: (query: string) => void }) {
+  const a = useSentinelActions();
+  const folder = useRunsFolder();
+  const find = useRef<HTMLInputElement>(null);
+  // ⌘F finds, ⌘N makes one.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || currentSheet()) return;
+      const typing = (e.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"], [role="menu"], [role="listbox"], [role="combobox"], [role="dialog"]');
+      if (isShortcut('page-filter', e) && !typing) {
+        e.preventDefault();
+        find.current?.focus();
+        find.current?.select();
+      } else if (isShortcut('page-new', e) && (!typing || e.metaKey || e.ctrlKey || e.altKey)) {
+        e.preventDefault();
+        e.stopPropagation();
+        a.openNew();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+  // On another computer: its runs folder in your editor over Remote-SSH, else its path copied (BLG-852).
+  const runsFolder = useOpenFolderLabel('Open the Runs Folder', 'Copy the Runs Folder’s Path');
+  const more: ActionItem[] = [
+    {
+      label: 'Run at Once',
+      icon: 'claude',
+      submenu: Array.from({ length: MAX_RUN_AT_ONCE }, (_, i) => i + 1).map((n) => ({ label: n === 1 ? '1 at a time' : `${n} at once`, checked: state.runAtOnce === n, onSelect: () => void a.act(() => a.api.setRunAtOnce(n)) })),
+      onSelect: () => undefined,
+    },
+    ...(folder ? [{ label: runsFolder, icon: 'folder' as const, hint: 'Each run’s outputs and report', onSelect: () => a.openFolder(folder) }] : []),
+  ];
   return (
     <>
-      {making ? null : tab === 'sentinels' ? (
-        <Tip label="Say what it should do; it sets itself up" keys={shortcutKeys('page-new')}>
-          <Button variant="primary" size="small" icon="plus" onClick={() => a.openNew()}>
-            New Whale
-          </Button>
-        </Tip>
-      ) : dashboard ? (
-        <Button variant="primary" size="small" icon="plus" aria-pressed={adding} onClick={() => (adding ? closeGallery() : openGallery(dashboard))}>
-          Add Widgets
-        </Button>
-      ) : null}
+      <label className={s.find}>
+        <Icon name="search" size={12} />
+        <input
+          ref={find}
+          value={query}
+          onChange={(e) => onQuery(e.target.value)}
+          placeholder="Find a whale"
+          aria-label="Find a whale"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') (onQuery(''), (e.target as HTMLInputElement).blur());
+          }}
+        />
+      </label>
+      <ActionsDropdown items={more}>
+        <IconButton size="small" icon="more" label="More for Your Pod" />
+      </ActionsDropdown>
     </>
   );
 }
@@ -217,75 +185,23 @@ function Dashboards({ state, board, go }: { state: SentinelState; board: string 
   );
 }
 
-function Lived({ state }: { state: SentinelState }) {
+function Lived({ state, query }: { state: SentinelState; query: string }) {
   const allProjects = useApp((st) => st.projects);
   const projects = useMemo(() => allProjects.filter((p) => p.root && !p.error), [allProjects]);
   const a = useSentinelActions();
-  const folder = useRunsFolder();
   const now = useClock(true, 30_000);
-  const [query, setQuery] = useState('');
-  const find = useRef<HTMLInputElement>(null);
-
-  // ⌘F finds, ⌘N makes a sentinel.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.defaultPrevented || currentSheet()) return;
-      const typing = (e.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable="true"], [role="menu"], [role="listbox"], [role="combobox"], [role="dialog"]');
-      if (isShortcut('page-filter', e) && !typing) {
-        e.preventDefault();
-        find.current?.focus();
-        find.current?.select();
-      } else if (isShortcut('page-new', e) && (!typing || e.metaKey || e.ctrlKey || e.altKey)) {
-        e.preventDefault();
-        e.stopPropagation();
-        a.openNew();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
 
   // Yours, not a project's: finding one by a project it works in is a matter of typing its name.
   const nameIn = (x: Sentinel): readonly string[] => projectsOf(x, projects).flatMap((id) => projects.find((p) => p.id === id)?.name ?? []);
   const shown = filterSentinels(state.items, { show: 'all', query, alsoBy: nameIn });
-  // A sentinel on a computer: its runs folder in your editor over Remote-SSH, else its path copied (BLG-852).
-  const runsFolder = useOpenFolderLabel('Open the Runs Folder', 'Copy the Runs Folder’s Path');
-  const more: ActionItem[] = [
-    {
-      label: 'Run at Once',
-      icon: 'claude',
-      submenu: Array.from({ length: MAX_RUN_AT_ONCE }, (_, i) => i + 1).map((n) => ({ label: n === 1 ? '1 at a time' : `${n} at once`, checked: state.runAtOnce === n, onSelect: () => void a.act(() => a.api.setRunAtOnce(n)) })),
-      onSelect: () => undefined,
-    },
-    ...(folder ? [{ label: runsFolder, icon: 'folder' as const, hint: 'Each run’s outputs and report', onSelect: () => a.openFolder(folder) }] : []),
-  ];
   return (
     <>
-      <div className={s.bar}>
-        <TellNew />
-        <label className={s.find}>
-          <Icon name="search" size={12} />
-          <input
-            ref={find}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Find a whale"
-            aria-label="Find a whale"
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') (setQuery(''), (e.target as HTMLInputElement).blur());
-            }}
-          />
-        </label>
-        <ActionsDropdown items={more}>
-          <IconButton size="small" icon="more" label="More for Your Pod" />
-        </ActionsDropdown>
-      </div>
-
+      {query ? null : <Newcomer />}
       <section aria-label="Watching">
         {!shown.length ? (
           <div className={s.nothing}>{`Nobody called “${query}”.`}</div>
         ) : (
-          <Pod items={shown} state={state} now={now} projects={projects} />
+          <Pod items={shown} state={state} now={now} />
         )}
       </section>
       {query ? null : <RunStrip state={state} now={now} a={a} />}
