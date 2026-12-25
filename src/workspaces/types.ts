@@ -1,3 +1,4 @@
+import type { MainWrites } from '../agent/main-writes.js';
 import type { AgentRef } from '../protocol.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { ThreadRecord } from '../shared/threads.js';
@@ -176,6 +177,8 @@ export interface WorkspaceRecord {
   readonly handedTo?: string;
   /** Came from a friend's handoff (their name). */
   readonly handedFrom?: string;
+  /** A chat in a project's main folder: what the owner approved it to change there, when it was started (agent/main-writes.ts). */
+  readonly mainWrites?: MainWrites;
   /** An external agent started it: its grant's id and name, for the label and for what it may do here. */
   readonly startedByAgent?: { readonly id: string; readonly name: string };
   /** A mention of Beluga in Slack started it (BLG-1512): where it was asked ("#general", or a direct message), for its row's mark. */
