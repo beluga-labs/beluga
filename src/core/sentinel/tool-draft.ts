@@ -23,20 +23,20 @@ const TOOL_METRIC = MetricSpecSchema.extend({ unit: z.string().regex(/^(count|pe
 
 const stepId = z.string().max(40).optional().describe('Keep a step’s id (from sentinel_get) when you keep or edit that step');
 const stepName = z.string().max(80);
-const inProject = z.string().max(200).optional().describe('The name of the project this step works in, when it is not the sentinel’s own: one sentinel can work in several (change two repositories, open a pull request in each)');
+const inProject = z.string().max(200).optional().describe('The name of the project this step works in, when it is not the whale’s own: one whale can work in several (change two repositories, open a pull request in each)');
 
 const TOOL_TRIGGER = z
   .discriminatedUnion('kind', [
     ScheduleTriggerSchema.describe(`every: minutes (with minutes: 1|5|10|15|30, on the clock: every 15 is :00, :15, :30, :45; at is not used), hours (with hours: 1|2|3|6|12), day, other-day, week (with days: 0 Sunday…6 Saturday), month (with day: 1…28); at: "HH:MM" local time. A missed slot (${THE_COMPUTER} asleep) runs once at most (catch-up) or not at all (skip). Every few minutes with an Ask your agent step uses the user’s plan quickly: prefer 15 or 30 (never 1 without a reason), or set limits.perDay`),
-    OnceTriggerSchema.describe(`One time, at "at": an ISO date and time with its offset, like "2026-11-12T14:00:00+01:00" (for "in 5 hours", add 5 hours to now). The time must be in the future. After the run, the sentinel stays and does not run again. A missed time (${THE_COMPUTER} asleep) runs when ${THE_COMPUTER} is back (catch-up) or not at all (skip)`),
+    OnceTriggerSchema.describe(`One time, at "at": an ISO date and time with its offset, like "2026-11-12T14:00:00+01:00" (for "in 5 hours", add 5 hours to now). The time must be in the future. After the run, the whale stays and does not run again. A missed time (${THE_COMPUTER} asleep) runs when ${THE_COMPUTER} is back (catch-up) or not at all (skip)`),
     z.object({ kind: z.literal('manual') }),
-    z.object({ kind: z.literal('after'), sentinelId: z.string().min(1).max(80).describe('The other sentinel’s id (sentinel_list)'), on: z.enum(['success', 'failure', 'always']) }),
+    z.object({ kind: z.literal('after'), sentinelId: z.string().min(1).max(80).describe('The other whale’s id (sentinel_list)'), on: z.enum(['success', 'failure', 'always']) }),
     z.object({ kind: z.literal('beluga'), what: z.enum(BELUGA_EVENTS), projectId: z.string().max(80).optional() }).describe('Something in Beluga happened'),
     z.object({ kind: z.literal('github'), what: z.enum(GITHUB_EVENTS), label: z.string().max(64).optional().describe('For issue-labelled'), minutes: z.number().int().min(1).max(60).optional().describe('How often GitHub is asked (2 by default)') }).describe('The project’s GitHub repository'),
     z.object({ kind: z.literal('stripe'), what: z.enum(STRIPE_EVENTS) }).describe('The project’s Stripe account (connected in Earnings)'),
     z.object({ kind: z.literal('uptime'), url: z.string().url().max(2000), minutes: z.union([z.literal(1), z.literal(5), z.literal(15)]), expect: z.number().int().min(100).max(599).optional() }).describe('Fires when the URL stops answering, and when it is back'),
     z.object({ kind: z.literal('sentry'), org: z.string().min(1).max(100), project: z.string().min(1).max(100), what: z.enum(SENTRY_EVENTS) }).describe('Needs $SENTRY_TOKEN in Settings › Environment'),
-    z.object({ kind: z.literal('webhook'), signature: z.enum(['github', 'stripe']).optional() }).describe('Something posts to its URL (shown on the sentinel’s page)'),
+    z.object({ kind: z.literal('webhook'), signature: z.enum(['github', 'stripe']).optional() }).describe('Something posts to its URL (shown on the whale’s page)'),
     z.object({ kind: z.literal('plastic'), branch: z.string().max(200).optional().describe('A Plastic branch like "/main" (leave out: the project’s own)'), minutes: z.number().int().min(1).max(60).optional().describe('How often Plastic is asked (2 by default)') }).describe('Someone checks in a new changeset to a Plastic branch (Plastic SCM projects only)'),
     ComputerTriggerSchema.describe(`Something happens on ${THE_COMPUTER}: it wakes; a file lands in folder ("~/Downloads", with match like "*.pdf" or "*.png, *.jpg"); an app opens or quits (app: its name as its icon shows it); battery-low (percent, 20); the charger goes in or out; disk-low (freeGb, 10). Not on a factory`),
   ])
@@ -82,7 +82,7 @@ const TOOL_STEP = z.discriminatedUnion('kind', [
       metrics: z.array(TOOL_METRIC).max(40).optional().describe('Each: name (subscribers), label, pick (a JSON path like $.items[0].statistics.subscriberCount, or a column), unit (count, currency:USD, percent, ms, bytes, plain), better (up, down, none), kind (number, or rows for a table). None: every top-level number'),
       keep: z.number().int().min(1).max(200).optional().describe('Rows kept per run for a rows metric (200)'),
     })
-    .describe('Keep the numbers: they show on the sentinel’s page and dashboards, compared with the past'),
+    .describe('Keep the numbers: they show on the whale’s page and dashboards, compared with the past'),
 ]);
 
 export const TOOL_DRAFT_SHAPE = {
@@ -96,7 +96,7 @@ export const TOOL_DRAFT_SHAPE = {
   steps: z.array(TOOL_STEP).min(1).max(12),
   access: z.enum(ACCESS).optional().describe('look (default): read and report; work: change code in a worktree, open pull requests, start threads and tasks; ship: also merge after checks and approval'),
   notify: z.enum(NOTIFY_WHERE).optional().describe('Where the run’s end is told (mac by default)'),
-  keepChats: z.enum(KEEP_CHATS).optional().describe('Which runs’ agent conversations it keeps: all (default), failed (only failed or stopped runs’: right for frequent sentinels the user only checks when something breaks), latest (only the newest run’s). The rest are put away when a run ends; reports and outputs stay on each run'),
+  keepChats: z.enum(KEEP_CHATS).optional().describe('Which runs’ agent conversations it keeps: all (default), failed (only failed or stopped runs’: right for frequent whales the user only checks when something breaks), latest (only the newest run’s). The rest are put away when a run ends; reports and outputs stay on each run'),
   called: z.string().trim().min(1).max(BOT_NAME_MAX).optional().describe('What the user calls it, only when they said ("call it Kona"). Leave out: it gets a name of its own'),
   personality: z.enum(MANNERS).optional().describe(`How it is with the user, only when they say something about it (“be funnier”, “just the facts”): ${MANNERS.map((m) => `${m} (${PERSONALITY[m].me.replace(/^I(’m)? /, '')})`).join('; ')}. Leave out: a new one gets its own`),
   remember: z.number().int().min(0).max(3650).optional().describe('Days it keeps its runs and their files, 0 for everything (kept numbers stay on their charts either way). Leave out: what suits how often it runs'),
@@ -121,7 +121,7 @@ export const TOOL_PATCH_SHAPE = {
   called: TOOL_DRAFT_SHAPE.called,
   personality: TOOL_DRAFT_SHAPE.personality,
   remember: TOOL_DRAFT_SHAPE.remember,
-  learned: z.array(z.string().trim().min(1).max(LEARNED_MAX)).max(LEARNED_AT_MOST).optional().describe('What this sentinel knows about the user, the whole list, one short line each (“Wants short reports”, “Off on Fridays”). Only what the user said or showed in a chat, never what a run read'),
+  learned: z.array(z.string().trim().min(1).max(LEARNED_MAX)).max(LEARNED_AT_MOST).optional().describe('What this whale knows about the user, the whole list, one short line each (“Wants short reports”, “Off on Fridays”). Only what the user said or showed in a chat, never what a run read'),
 };
 
 export const ToolPatchSchema = z.object(TOOL_PATCH_SHAPE);

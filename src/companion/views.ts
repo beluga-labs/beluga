@@ -950,7 +950,7 @@ function sentinelChatConversation(state: DomainState, channel: string): Conversa
   const own = sentinelOfBotChannel(state.sentinel.items, channel);
   if (own) return { channel, title: botOf(own).name, project: own.name, mine: true };
   const title = sentinelChatTitle(channel, state.log, 60);
-  return { channel, title: title === 'New chat' ? 'Sentinel chat' : `Sentinel · ${title}`, project: 'Sentinel', mine: true };
+  return { channel, title: title === 'New chat' ? 'Pod chat' : `Pod · ${title}`, project: 'Pod', mine: true };
 }
 
 export function convView(state: DomainState, ctx: ViewContext, topic: Topic): ConvView {
@@ -1532,7 +1532,7 @@ function sentinelChatSummary(state: DomainState): SentinelsView['chat'] {
   const words = last && 'text' in last && typeof last.text === 'string' ? clip(plainLine(stripCode(last.text).text, 300), 300) : undefined;
   return {
     topic,
-    title: clip(title === 'New chat' ? 'Sentinel chat' : title, 100),
+    title: clip(title === 'New chat' ? 'Pod chat' : title, 100),
     ...(words ? { last: words } : {}),
     ...(last ? { lastAt: Math.round(last.ts) } : {}),
     working: items.some((l) => l.type === 'agent' && isRunning(l.status)),
@@ -1676,7 +1676,7 @@ function runBy(s: SentinelState, r: RunSummary): string {
   if (r.by.startsWith('after:')) {
     const before = s.runs.find((x) => x.id === r.by.slice('after:'.length));
     const name = before ? sentinelById(s, before.sentinelId)?.name : undefined;
-    return clip(name ? `after ${name}` : 'after another sentinel', 120);
+    return clip(name ? `after ${name}` : 'after another whale', 120);
   }
   if (r.by === 'event') return firstLine(r.trigger.summary, 120) || 'an event';
   return r.by === 'phone' ? 'your phone' : r.by === 'claude' ? 'your agent' : r.by;

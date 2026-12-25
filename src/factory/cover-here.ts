@@ -419,7 +419,7 @@ export class CoverHere {
       return own.length ? [{ id, numbers: own }] : [];
     });
     const pkg: CoverPackageOf = { v: 1, has: [...packed], runs, numbers };
-    return this.transfers.send(pkg, 'What your sentinels did');
+    return this.transfers.send(pkg, 'What your whales did');
   }
 
   chunk = (token: string, n: number): string => this.transfers.chunk(token, n);

@@ -132,12 +132,12 @@ const WORDS: Readonly<Record<SendRefusal, string>> = {
   pair_rate: 'this chat sent that shared chat too many messages in a short time. Not sent: do not retry it in this turn. Sends between your own chats have no such limit.',
   target_rate: `that shared chat got too many messages in a short time. ${STOP}`,
   queue_full: 'too many messages wait at that chat already. Not sent: do not retry it in this turn.',
-  not_yours: 'a sentinel sends only to your own chats, not to a chat another person shared with you.',
-  shared_contributor: 'that chat is shared with a contributor, and a sentinel wakes only a chat that is yours alone.',
+  not_yours: 'a whale sends only to your own chats, not to a chat another person shared with you.',
+  shared_contributor: 'that chat is shared with a contributor, and a whale wakes only a chat that is yours alone.',
 };
 
 const BELUGA_AGENT: AgentRef = { runtime: 'beluga', label: 'Beluga' };
-const SENTINEL_AGENT: AgentRef = { runtime: 'beluga', label: 'Sentinel' };
+const SENTINEL_AGENT: AgentRef = { runtime: 'beluga', label: 'Pod' };
 
 export class ChatSendService {
   private guard: GuardState = NO_SENDS;

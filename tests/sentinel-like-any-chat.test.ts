@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EnvVars } from '../src/core/env-vars.js';
+import { runAsAsker } from '../src/core/client-context.js';
 import { botChannel } from '../src/core/sentinel/bot.js';
 import { belugaEvent, remembered } from '../src/core/sentinel/triggers/beluga.js';
 import { RIGHTS, type SentinelTurn, type SentinelVars } from '../src/core/sentinel/sentinels.js';
@@ -275,7 +276,7 @@ describe('its own variables', () => {
     s.sentinels.start(made.id, 'you');
     await until(() => s.ran.length > 0);
     expect(s.ran[0]!.env).toMatchObject({ GREETING: 'its-secret', BASE: 'yes' });
-    expect(s.sentinels.varsIn(botChannel(made.id))).toEqual({ projectId: 'api', vars: { GREETING: 'its-secret' } });
+    expect(s.sentinels.varsIn(botChannel(made.id))).toEqual({ projectId: 'api', uses: [], vars: { GREETING: 'its-secret' } });
     // Names on a screen and to its agent; the value nowhere but where it is kept, and masked with your other secrets.
     expect(await s.sentinels.forRun(botChannel(made.id), ME)!.tools.variables(made.id)).toContain('$GREETING');
     expect(JSON.stringify([s.store.getState(), s.sentinels.envNames(made.id), s.sentinels.forRun(botChannel(made.id), ME)!.brief])).not.toContain('its-secret');
@@ -283,6 +284,25 @@ describe('its own variables', () => {
     expect(() => s.sentinels.envSet(made.id, 'not a name', 'x')).toThrow('letters, digits and _');
     s.sentinels.remove(made.id);
     expect(env.sentinelVars(made.id)).toEqual({});
+  });
+
+  it('it is tied to no project: it may use the variables of any, its own project’s first; on a factory it may not', async () => {
+    const vars: SentinelVars = { of: () => ({ OWN: 'its' }), names: () => ({ own: [], yours: [] }), set: () => undefined, forget: () => undefined };
+    const s = setup({ vars, envFor: (cwd): Record<string, string> => (cwd.includes('land') ? { SHARED: 'landing', ONLY: 'landing', OWN: 'landing' } : { SHARED: 'api' }) });
+    const steps = [{ kind: 'script', name: 'Run', command: 'true', timeoutSec: 60 }] as never;
+    const made = s.sentinels.create({ name: 'Both', projectId: 'api', uses: [{ name: 'landing' }, { name: 'bob-api' }, { name: 'landing' }], steps });
+    expect(made.uses?.map((u) => u.name)).toEqual(['landing']);
+    s.sentinels.start(made.id, 'you');
+    await until(() => s.ran.length === 1);
+    expect(s.ran[0]!.env).toMatchObject({ SHARED: 'api', ONLY: 'landing', OWN: 'its' });
+    expect(s.sentinels.varsIn(botChannel(made.id))?.uses).toEqual(['land']);
+    // One that names none, as all were before, gets what it got.
+    const plain = s.sentinels.create({ name: 'One', projectId: 'api', steps });
+    expect(plain.uses).toBeUndefined();
+    s.sentinels.start(plain.id, 'you');
+    await until(() => s.ran.length === 2);
+    expect(s.ran[1]!.env).not.toHaveProperty('ONLY');
+    expect(() => runAsAsker({ id: 'mia', name: 'Mia', kind: 'member' } as never, () => s.sentinels.create({ name: 'Theirs', uses: [{ name: 'landing' }], steps }))).toThrow('an admin sets them');
   });
 
   it('its values never show in what a run says, wherever it prints them', async () => {

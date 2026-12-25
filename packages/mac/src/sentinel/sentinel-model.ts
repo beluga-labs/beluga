@@ -288,7 +288,7 @@ export function byWords(run: Pick<RunSummary, 'by' | 'trigger'>, state: Pick<Sen
     default: {
       const before = state.runs.find((r) => r.id === run.by.slice('after:'.length));
       const name = before ? state.items.find((s) => s.id === before.sentinelId)?.name : undefined;
-      return name ? `after ${name}` : 'after another sentinel';
+      return name ? `after ${name}` : 'after another whale';
     }
   }
 }
@@ -296,7 +296,7 @@ export function byWords(run: Pick<RunSummary, 'by' | 'trigger'>, state: Pick<Sen
 /** Under a run's title: "Nightly tests · ran by schedule · Fri 2:00 · 4 min 12 s". */
 export function runLine(run: RunSummary, name: string | undefined, state: Pick<SentinelState, 'items' | 'runs'>, now: number): string {
   const took = run.endedAt !== undefined ? durationText(run.endedAt - run.startedAt) : `${durationText(now - run.startedAt)} so far`;
-  return [name ?? 'A sentinel', `ran by ${byWords(run, state)}`, whenText(run.startedAt, now), took].join(' · ');
+  return [name ?? 'A whale', `ran by ${byWords(run, state)}`, whenText(run.startedAt, now), took].join(' · ');
 }
 
 /** The history's dot strip: up to the last 30 runs, oldest first, each with its tone. */
@@ -401,7 +401,7 @@ const TRIGGER_HINT: Readonly<Record<TriggerKind, string>> = {
   schedule: 'Every few minutes or hours, every day, week or month',
   once: 'One time, at a moment you pick',
   manual: 'Run Now, here or from your phone',
-  after: 'When another sentinel’s run ends',
+  after: 'When another whale’s run ends',
   beluga: 'A task is done, a pull request opens, an agent finishes…',
   github: 'An issue, a pull request, a failed workflow or deployment',
   stripe: 'A failed payment, a subscription, a dispute, a refund',
@@ -515,7 +515,7 @@ export const GITHUB_MINUTES: readonly number[] = [1, 2, 5, 15, 30, 60];
 export const UPTIME_MINUTES: ReadonlyArray<UptimeTrigger['minutes']> = [1, 5, 15];
 export const SIGNATURES: ReadonlyArray<{ readonly value: 'none' | NonNullable<WebhookTrigger['signature']>; readonly label: string; readonly description: string }> = [
   { value: 'none', label: 'None', description: 'The secret in the URL is the check' },
-  { value: 'github', label: 'GitHub', description: 'X-Hub-Signature-256, with this sentinel’s signing secret (Copy Secret)' },
+  { value: 'github', label: 'GitHub', description: 'X-Hub-Signature-256, with this whale’s signing secret (Copy Secret)' },
   { value: 'stripe', label: 'Stripe', description: 'Stripe-Signature, with STRIPE_WEBHOOK_SECRET from Settings › Environment' },
 ];
 
@@ -553,7 +553,7 @@ export function eventSentence(t: Trigger, where: { readonly project?: string; re
         ? `Beluga reads ${t.org}/${t.project}’s unresolved issues every 2 minutes with $SENTRY_TOKEN. ${t.what === 'spike' ? 'An issue Sentry calls escalating, or with 5 times the events of the hour before (10 at least), starts a run once.' : t.what === 'regression' ? 'An issue that came back after it was resolved starts a run once.' : 'An issue first seen after it was turned on starts a run.'}`
         : 'Say which Sentry organization and project, as in the address of its issues page (sentry.io/organizations/<org>/projects/<project>).';
     case 'webhook':
-      return 'Each post starts a run with what was posted, while this sentinel is on.';
+      return 'Each post starts a run with what was posted, while this whale is on.';
     case 'plastic':
       return `Beluga asks Plastic about ${t.branch?.trim() || where.branch || 'the project’s branch'} ${every(t.minutes ?? 2)} with cm. Each new changeset starts a run with its number, who checked it in and its comment. What was there before it was on never fires.`;
     case 'computer':
@@ -714,7 +714,7 @@ export function newStep(kind: StepKind): StepDraft {
     case 'friend':
       return { kind: 'friend', name: 'Ask a friend’s agent', peerId: '', prompt: '' };
     case 'trigger':
-      return { kind: 'trigger', name: 'Run another sentinel', sentinelId: '' };
+      return { kind: 'trigger', name: 'Run another whale', sentinelId: '' };
     case 'measure':
       return { kind: 'measure', name: 'Keep the numbers', from: 'previous', metrics: [] };
   }
@@ -784,7 +784,7 @@ export function describedName(text: string): string {
     .slice(0, 5)
     .join(' ')
     .replace(/(\s+(and|or|the|a|an|to|of|with|for))+$/i, '');
-  return words ? (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 80) : 'New sentinel';
+  return words ? (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 80) : 'New whale';
 }
 
 export interface AskLine {
@@ -813,8 +813,8 @@ export function namedLine(text: string, nameOf: (id: string) => string | undefin
 
 /** A tool step in plain words ("mcp__beluga_sentinel__sentinel_update" → "changing the sentinel"). */
 function toolWords(line: string): string {
-  if (/sentinel_update/.test(line)) return 'changing the sentinel';
-  if (/sentinel_get|sentinel_list/.test(line)) return 'reading the sentinel';
+  if (/sentinel_update/.test(line)) return 'changing the whale';
+  if (/sentinel_get|sentinel_list/.test(line)) return 'reading the whale';
   return line.replace(/^mcp__\w+__/, '').slice(0, 120);
 }
 

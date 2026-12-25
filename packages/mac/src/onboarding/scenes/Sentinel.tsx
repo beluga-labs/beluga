@@ -56,7 +56,7 @@ export function Sentinel() {
   };
   return (
     <div className={`${t.stage} ${n.sea}`} style={coatStyle(x.bot.tint, dark)}>
-      <div className={n.pod} role="radiogroup" aria-label="Sentinels">
+      <div className={n.pod} role="radiogroup" aria-label="Pod">
         {TOUR_SENTINELS.map((one, i) => (
           <button key={one.id} type="button" role="radio" aria-checked={i === at} aria-label={`${one.bot.name}: ${one.job}`} className={n.one} onClick={() => pick(i)}>
             <Creature bot={one.bot} size={58} mood={i === at ? 'happy' : 'idle'} still />

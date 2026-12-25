@@ -230,7 +230,7 @@ const MAX_SENTINELS = 200;
 /** How long one source may take when it's checked or tested (it's a run's step otherwise). */
 const CHECK_MS = 120_000;
 /** A step that isn't a source's, in a test run, says this. */
-export const NOT_IN_TEST = 'not run in a test: it runs when the sentinel is on, or on Run Now';
+export const NOT_IN_TEST = 'not run in a test: it runs when the whale is on, or on Run Now';
 /** The runs that count toward runs per day. */
 const COUNTS_PER_DAY: ReadonlySet<Run['state']> = new Set(['running', 'done', 'failed', 'stopped']);
 
@@ -611,7 +611,7 @@ export class Sentinels {
     const by = currentAsker();
     const stranger = by?.kind === 'member' && by.id !== memberOf(s);
     for (const other of this.linksOf(s)) {
-      if (!sameOwner(other, s) || (stranger && this.deps.unlocked?.(other.id) !== true)) throw new Error(`There's no sentinel ${other.id}`);
+      if (!sameOwner(other, s) || (stranger && this.deps.unlocked?.(other.id) !== true)) throw new Error(`There's no whale ${other.id}`);
       if (!this.alike(s, other)) throw new Error(notAlike(s, other));
     }
   }
@@ -703,7 +703,7 @@ export class Sentinels {
 
   need(ref: string): Sentinel {
     const s = this.get(ref);
-    if (!s) throw new Error(`There's no sentinel ${ref}`);
+    if (!s) throw new Error(`There's no whale ${ref}`);
     return s;
   }
 
@@ -733,7 +733,7 @@ export class Sentinels {
   runGet(runId: string): RunDetail {
     const live = [...this.active.values()].find((a) => a.run.id === runId);
     const summary = live ? toSummary(live.run) : this.runs.find((r) => r.id === runId);
-    if (!summary) throw new Error('That run is gone (only the last 200 of each sentinel are kept)');
+    if (!summary) throw new Error('That run is gone (only the last 200 of each whale are kept)');
     const sentinel = this.items.find((s) => s.id === summary.sentinelId);
     const saved = this.folders.read(runId, 'trigger.json');
     let payload: unknown;
@@ -762,7 +762,7 @@ export class Sentinels {
 
   /** A new sentinel, paused until you Turn It On. */
   create(draft: SentinelDraft, by: { readonly madeBy?: string } = {}): Sentinel {
-    if (this.items.length >= MAX_SENTINELS) throw new Error(`Up to ${MAX_SENTINELS} sentinels: delete one you don’t need first`);
+    if (this.items.length >= MAX_SENTINELS) throw new Error(`Up to ${MAX_SENTINELS} whales: delete one you don’t need first`);
     const at = this.now();
     const past = pastOnce(draft.trigger, at);
     if (past) throw new Error(past);
@@ -778,7 +778,7 @@ export class Sentinels {
     this.checkListens(trigger, askedBy);
     const item: Sentinel = {
       id,
-      name: oneLine(draft.name, 80) || 'New sentinel',
+      name: oneLine(draft.name, 80) || 'New whale',
       // A new one thinks by itself, a few times a day at most; one from before does once you say so.
       bot: { ...face, thinks: 'calm', ...draft.bot, ...(draft.bot?.name ? { name: oneLine(draft.bot.name, BOT_NAME_MAX) || face.name } : {}) },
       ...(by.madeBy ? { madeBy: by.madeBy } : {}),
@@ -827,7 +827,7 @@ export class Sentinels {
   /** Listening to a computer is for the one it was made on, by the person whose computer it is, and never in a folder of secrets. */
   private checkListens(t: Trigger, askedBy: AskedBy | undefined): void {
     if (t.kind !== 'computer') return;
-    if (this.deps.unlocked || askedBy) throw new Error('A sentinel listens to a computer only from that computer: make it there');
+    if (this.deps.unlocked || askedBy) throw new Error('A whale listens to a computer only from that computer: make it there');
     const refused = t.folder?.trim() ? this.deps.folderRefusal?.(t.folder) : undefined;
     if (refused) throw new Error(refused);
   }
@@ -1278,8 +1278,8 @@ export class Sentinels {
       end('failed', `${mergeStep?.name ?? 'Merge'}: ${firstLine(why, 100)}`, why);
       throw new Error(capitalFirst(why));
     };
-    if (mergeStep?.kind !== 'merge') return refuse('this sentinel has no merge step anymore');
-    if (!accessAllows(s.access, 'merge')) return refuse(`it needs ${ACCESS_INFO.ship.label} access, and this sentinel has ${ACCESS_INFO[s.access].label}`);
+    if (mergeStep?.kind !== 'merge') return refuse('this whale has no merge step anymore');
+    if (!accessAllows(s.access, 'merge')) return refuse(`it needs ${ACCESS_INFO.ship.label} access, and this whale has ${ACCESS_INFO[s.access].label}`);
     if (!run.prHead) return refuse('Beluga can’t tell which commit the agent reviewed; run it again');
     const where = { ...(run.worktreeId ? { workspaceId: run.worktreeId } : {}), ...projectOfWork(run, s, this.mergesIn(s, at)) };
     const res = await mergePinned(gh, where, run.pr, mergeStep.method, run.prHead);
@@ -1519,13 +1519,13 @@ export class Sentinels {
     const own = sentinelOfBotChannel(this.everyone(), channel);
     if (own) return { title: botOf(own).name, ...(own.projectId ? { projectId: own.projectId } : {}) };
     const chat = sentinelChatOf(channel);
-    return chat && this.chats.has(chat) ? { title: 'the Sentinel chat' } : undefined;
+    return chat && this.chats.has(chat) ? { title: 'the pod chat' } : undefined;
   }
 
   /** That one can live on a factory, told to an agent whose user is in one. */
   private factoryLine(): string {
     const names = this.guests?.factories() ?? [];
-    return names.length ? `\nThe user is in ${names.length === 1 ? 'the factory' : 'the factories'} ${names.join(', ')}: an always-on computer their team shares. sentinel_create with on: "<its name>" makes a sentinel that lives there and runs while this computer is off; its results come back to the user’s Sentinel page. Each agent step can name its own model and its fallbacks.` : '';
+    return names.length ? `\nThe user is in ${names.length === 1 ? 'the factory' : 'the factories'} ${names.join(', ')}: an always-on computer their team shares. sentinel_create with on: "<its name>" makes a whale that lives there and runs while this computer is off; its results come back to the user’s Pod page. Each agent step can name its own model and its fallbacks.` : '';
   }
 
   /** An external agent's sentinel and dashboard tools: the lists show only what `visible` holds. They never turn one on, and run only one that is on. */
@@ -1709,7 +1709,7 @@ export class Sentinels {
   envSet(ref: string, key: string, value: string | null): SentinelEnvNames {
     const s = this.seen(ref);
     if (s.from) throw new Error(`“${s.name}” lives on ${s.from.name}: it uses the variables there. Its admins set them on the factory’s page`);
-    if (!this.deps.vars) throw new Error('A sentinel’s own variables need the Beluga app');
+    if (!this.deps.vars) throw new Error('A whale’s own variables need the Beluga app');
     this.deps.vars.set(s.id, key.trim(), value ?? undefined);
     return this.envNames(ref);
   }
@@ -1717,7 +1717,7 @@ export class Sentinels {
   /** One of yours, those on a factory included. */
   private seen(ref: string): Sentinel {
     const s = this.everyone().find((x) => x.id === ref);
-    if (!s) throw new Error('That sentinel is gone');
+    if (!s) throw new Error('That whale is gone');
     return s;
   }
 
@@ -2038,10 +2038,10 @@ export class Sentinels {
   private chained(target: Sentinel, from: Pick<Run, 'id' | 'chain'>, by: Sentinel, trigger: RunTrigger): RunSummary {
     // As each is now, and as the run was: one that began before it was unlocked hands nothing over after.
     const now = this.items.find((x) => x.id === by.id) ?? by;
-    if (!this.alike(by, target) || !this.alike(now, target)) throw new Error(sameOwner(by, target) ? notAlike(now, target) : `There's no sentinel ${target.id}`);
+    if (!this.alike(by, target) || !this.alike(now, target)) throw new Error(sameOwner(by, target) ? notAlike(now, target) : `There's no whale ${target.id}`);
     const chain = [...(from.chain ?? []), by.id];
     if (chain.includes(target.id)) throw new Error(`“${target.name}” led to this run: starting it again would run them in a loop`);
-    if (chain.length >= MAX_CHAIN) throw new Error(`${MAX_CHAIN} sentinels ran each other in a row: “${target.name}” doesn’t start`);
+    if (chain.length >= MAX_CHAIN) throw new Error(`${MAX_CHAIN} whales ran each other in a row: “${target.name}” doesn’t start`);
     return this.start(target.id, `after:${from.id}`, trigger, chain);
   }
 
@@ -2408,7 +2408,7 @@ export class Sentinels {
    */
   async runDelete(runId: string, what: RunDeleteWhat): Promise<RunDeleted> {
     const run = this.runs.find((r) => r.id === runId);
-    if (!run) throw new Error('That run is gone (only the last 200 of each sentinel are kept)');
+    if (!run) throw new Error('That run is gone (only the last 200 of each whale are kept)');
     if (isLive(run.state)) throw new Error(run.state === 'needs-you' ? 'This run waits for you: Merge it or Not Now first' : 'This run is still going: stop it first');
     const places = this.deps.places;
     const chats = run.chatDeleted ? [] : projectFirst(chatsOf(run));
@@ -2515,7 +2515,7 @@ export class Sentinels {
   private checkAccess(steps: readonly Step[], access: Sentinel['access']): void {
     for (const st of steps) {
       const where = st.kind === 'claude' ? st.where : undefined;
-      if (!accessAllows(access, st.kind, where)) throw new Error(`“${st.name}” needs ${ACCESS_INFO[accessNeeded(st.kind, where)].label} access; this sentinel has ${ACCESS_INFO[access].label}`);
+      if (!accessAllows(access, st.kind, where)) throw new Error(`“${st.name}” needs ${ACCESS_INFO[accessNeeded(st.kind, where)].label} access; this whale has ${ACCESS_INFO[access].label}`);
     }
   }
 
@@ -2658,7 +2658,7 @@ export class Sentinels {
     const kept = alike.length === 1 ? alike[0] : undefined;
     if (!kept) throw new Error(alike.length > 1 ? `Several of ${m.label}’s rows look like that one: run it from ${THE_COMPUTER}` : `That row isn’t in ${m.label}’s latest rows any more: refresh and try again`);
     const target = this.need(col.sentinel);
-    if (!this.alike(s, target)) throw new Error(sameOwner(s, target) ? notAlike(s, target) : `There's no sentinel ${col.sentinel}`);
+    if (!this.alike(s, target)) throw new Error(sameOwner(s, target) ? notAlike(s, target) : `There's no whale ${col.sentinel}`);
     const words = col.button?.trim() || col.label?.trim() || `Run ${target.name}`;
     return this.start(target.id, by, { kind: 'manual', summary: `You pressed “${words}” on a row of ${m.label}`, payload: { row: kept, sentinel: s.name, metric: m.label } }, [s.id]);
   }
@@ -2772,7 +2772,7 @@ export class Sentinels {
   /** A run's file as the viewer reads it: a report or a step's output redacted as everywhere, a document as kept. */
   runFile(runId: string, name: string, max = 20 * 1024 * 1024): DocumentRead {
     const r = this.runs.find((x) => x.id === runId);
-    if (!r) throw new Error('That run is gone (only the last 200 of each sentinel are kept)');
+    if (!r) throw new Error('That run is gone (only the last 200 of each whale are kept)');
     const bytes = this.folders.readListed(runId, name);
     if (!bytes) throw new Error(`${name} is no longer kept`);
     const doc = name.startsWith(`${FILES_DIR}/`);
@@ -2897,7 +2897,7 @@ export class Sentinels {
   /** metric_list: each sentinel's numbers, with their last value. */
   private metricList(visible: (sentinel: Sentinel) => boolean = () => true, external = false): string {
     const items = [...this.items, ...(external ? [] : (this.guests?.state().items ?? []))].filter((i) => this.metricsOf(i.id) && visible(i));
-    if (!items.length) return 'No numbers kept yet: a sentinel keeps them with a Keep the numbers step.';
+    if (!items.length) return 'No numbers kept yet: a whale keeps them with a Keep the numbers step.';
     return items
       .map((i) => {
         const lines = Object.values(this.metricsOf(i.id)!).map((m) => {
@@ -3116,7 +3116,7 @@ export class Sentinels {
         const at = places.get(t.id);
         const refs = t.metric ? [t.metric] : (t.metrics ?? []);
         const stepName = t.step ? this.known(t.step.sentinelId)?.steps.find((x) => x.id === t.step!.stepId)?.name : undefined;
-        const what = t.kind === 'divider' ? `“${t.title ?? ''}”` : t.kind === 'text' ? `${this.known(t.sentinelId ?? '')?.name ?? 'a sentinel that’s gone'} (${t.text ?? 'headline'})` : t.step ? `${this.known(t.step.sentinelId)?.name ?? 'gone'}, step “${stepName ?? 'gone'}” (${t.step.stepId})` : refs.map((r) => `${this.known(r.sentinelId)?.name ?? 'gone'}/${r.metric}`).join(', ');
+        const what = t.kind === 'divider' ? `“${t.title ?? ''}”` : t.kind === 'text' ? `${this.known(t.sentinelId ?? '')?.name ?? 'a whale that’s gone'} (${t.text ?? 'headline'})` : t.step ? `${this.known(t.step.sentinelId)?.name ?? 'gone'}, step “${stepName ?? 'gone'}” (${t.step.stepId})` : refs.map((r) => `${this.known(r.sentinelId)?.name ?? 'gone'}/${r.metric}`).join(', ');
         const cols = t.columns?.length ? `, columns ${t.columns.map((c) => `${c.key}${c.hidden ? ' (hidden)' : c.label ? ` as “${c.label}”` : ''}`).join(', ')}` : '';
         return `  - ${t.id}: ${TILE_INFO[t.kind].label.toLowerCase()} ${what}${t.title ? ` titled “${t.title}”` : ''}, ${t.width} wide${t.height === 2 ? ', tall' : ''}${at && t.row !== undefined ? `, at column ${at.col}, row ${at.row}` : ''}${t.chart && t.kind === 'series' ? `, ${t.chart}` : ''}${t.compare ? `, ${COMPARE_WORDS[t.compare]}` : ''}${cols}`;
       });
@@ -3134,7 +3134,7 @@ export class Sentinels {
               const m: Measured = { name: metricName(name), value: n, ...(u?.success ? { unit: u.data as MetricUnit } : {}), ...(label?.trim() ? { label: oneLine(label, 80) } : {}) };
               active.measured = [...(active.measured ?? []).filter((x) => x.name !== m.name), m];
               const keeps = active.sentinel.steps.some((st) => st.kind === 'measure' && st.from === 'claude');
-              return `Noted ${m.label ?? labelOf(m.name)} = ${formatMetric(n, m.unit)}.${keeps ? ' The Keep the numbers step keeps it when you’re done.' : ' This sentinel has no Keep the numbers step from the agent, so it isn’t kept: say so in your report.'}`;
+              return `Noted ${m.label ?? labelOf(m.name)} = ${formatMetric(n, m.unit)}.${keeps ? ' The Keep the numbers step keeps it when you’re done.' : ' This whale has no Keep the numbers step from the agent, so it isn’t kept: say so in your report.'}`;
             },
           }
         : {}),
@@ -3151,7 +3151,7 @@ export class Sentinels {
       remove: (dashboard: string) => {
         const d = this.dashboards.need(dashboard);
         this.dashboards.remove(d.id);
-        return `Deleted the dashboard “${d.name}”. Its numbers stay with their sentinels.`;
+        return `Deleted the dashboard “${d.name}”. Its numbers stay with their whales.`;
       },
       moveTile: (dashboard: string, tileId: string, to: number | { readonly col: number; readonly row: number }) => {
         const d = this.dashboards.moveTile(dashboard, tileId, to);
@@ -3219,7 +3219,7 @@ export class Sentinels {
     return (ref) => {
       const mine = this.items.filter((s) => this.within(s, scope));
       const s = named(mine, ref) ?? (copies ? this.guests?.find(ref) : undefined);
-      if (!s) throw new Error(`There's no sentinel ${ref}`);
+      if (!s) throw new Error(`There's no whale ${ref}`);
       return s;
     };
   }
@@ -3230,8 +3230,8 @@ export class Sentinels {
     const need = this.needFor(scope, false);
     /** What the agent makes is its member's, on a factory. */
     const asOwner = <T>(fn: () => T): T => {
-      if (scope === 'nobody') throw new Error('Nobody of this factory asked for that: a sentinel here belongs to the member who asks for it in a chat');
-      if (scope !== undefined && teamOf(scope.id)) throw new Error('An unlocked sentinel makes no others: make one from your own chat');
+      if (scope === 'nobody') throw new Error('Nobody of this factory asked for that: a whale here belongs to the member who asks for it in a chat');
+      if (scope !== undefined && teamOf(scope.id)) throw new Error('An unlocked whale makes no others: make one from your own chat');
       return scope === undefined ? fn() : runAsAsker(scope, fn);
     };
     const thisChat = <S extends { readonly kind: string; readonly to?: string }>(steps: readonly S[]): S[] => withThisChat(steps, this.deps.selfId(), here);
@@ -3301,7 +3301,7 @@ export class Sentinels {
       },
       test: async (ref: string) => {
         const s = need(ref);
-        if (active?.sentinel.id === s.id) throw new Error('This run is that sentinel’s: it can’t test itself');
+        if (active?.sentinel.id === s.id) throw new Error('This run is that whale’s: it can’t test itself');
         const t = await this.test(s.id, 'claude');
         return `${t.text}${t.runId ? `\n\nThis test is in “${s.name}”’s history (\`sentinel:${s.id}\`); it ${s.paused ? 'stays paused' : 'is on'}.` : ''}`;
       },
@@ -3316,7 +3316,7 @@ export class Sentinels {
       // Your own agent in a chat you watch runs a paused one too (it stays paused); a sentinel run or an external agent runs only one that is on.
       run: (ref: string) => {
         const s = need(ref);
-        if (active?.sentinel.id === s.id) throw new Error('This run is that sentinel’s: it can’t start itself');
+        if (active?.sentinel.id === s.id) throw new Error('This run is that whale’s: it can’t start itself');
         if (unasked && word?.by === s.id) throw new Error('The user did not ask for this turn: it can’t start itself from here. They can ask for it in this chat, and it runs when it is due');
         if (s.paused && unwatched) throw new Error(`“${s.name}” is paused: only the user, or their agent in one of their chats, runs a paused one`);
         const run = this.start(s.id, 'claude', undefined, undefined, !unwatched);
@@ -3332,9 +3332,9 @@ export class Sentinels {
       // Turning one on: your own agent in a chat you watch, yes; a sentinel run (what it read could steer it) or an external agent, never.
       resume: (ref: string) => {
         const was = need(ref);
-        if (active) throw new Error('A sentinel run can’t turn a sentinel on: the user does, or their agent in one of their chats');
-        if (external) throw new Error('Only the user, or their own agent, turns a sentinel on');
-        if (unasked) throw new Error('The user did not ask for this turn, so it can’t turn a sentinel on: ask them, and do it when they say so');
+        if (active) throw new Error('A whale run can’t turn a whale on: the user does, or their agent in one of their chats');
+        if (external) throw new Error('Only the user, or their own agent, turns a whale on');
+        if (unasked) throw new Error('The user did not ask for this turn, so it can’t turn a whale on: ask them, and do it when they say so');
         if (!was.paused) return `“${was.name}” is on already`;
         const s = this.pause(was.id, false);
         const next = this.nextAtOf(s);
@@ -3346,10 +3346,10 @@ export class Sentinels {
       },
       update: (ref: string, given: ToolPatch) => {
         const patch: ToolPatch = given.steps ? { ...given, steps: thisChat(given.steps) } : given;
-        if (active && active.sentinel.id === need(ref).id) throw new Error('This run is that sentinel’s: it can’t change itself while it runs');
+        if (active && active.sentinel.id === need(ref).id) throw new Error('This run is that whale’s: it can’t change itself while it runs');
         // What it knows about you comes from you: what a run read can't write it.
-        if (given.learned && (active || external || unasked)) throw new Error('Only the user, or their own agent in one of their chats, changes what a sentinel knows about them');
-        if (given.unlocked !== undefined) throw new Error('Only a sentinel on a factory is locked or unlocked, by its owner: from its page, or their own agent on their computer');
+        if (given.learned && (active || external || unasked)) throw new Error('Only the user, or their own agent in one of their chats, changes what a whale knows about them');
+        if (given.unlocked !== undefined) throw new Error('Only a whale on a factory is locked or unlocked, by its owner: from its page, or their own agent on their computer');
         const said = (s: Sentinel, paused: boolean): string => {
           const changed = Object.keys(patch).filter((k) => patch[k as keyof ToolPatch] !== undefined);
           return `Changed “${s.name}” (${changed.join(', ') || 'nothing'}): ${scheduleSentence(s.trigger, (id) => this.get(id)?.name)}; ${s.steps.length} ${s.steps.length === 1 ? 'step' : 'steps'}.${paused ? ' It changed what it can do, so it is paused now: the user turns it on again from its page (say so).' : s.paused ? ' It is paused: the user turns it on from its page, or you do with sentinel_resume when they ask.' : ' It stays on: its next run uses the change.'}${heedPlan(s)} \`sentinel:${s.id}\``;
@@ -3376,14 +3376,14 @@ export class Sentinels {
       },
       remove: (ref: string) => {
         const s = need(ref);
-        if (active?.sentinel.id === s.id) throw new Error('This run is that sentinel’s: it can’t delete itself');
+        if (active?.sentinel.id === s.id) throw new Error('This run is that whale’s: it can’t delete itself');
         this.ownersOnly(s, scope);
         this.remove(s.id);
         return `Deleted “${s.name}”. Its past runs’ reports go with the next clean-up.`;
       },
       variables: (ref: string) => {
         const s = need(ref);
-        if (external) throw new Error('Only the user, or their own agent, sees the names of a sentinel’s variables');
+        if (external) throw new Error('Only the user, or their own agent, sees the names of a whale’s variables');
         const names = this.deps.vars?.names(s.id, s.projectId, { claude: true, uses: s.uses }) ?? { own: [], yours: [] };
         // On a factory, its project's and everyone's are the admins' to see.
         if (scope !== undefined) return variablesLine(s, { own: names.own, yours: [] });
@@ -3405,7 +3405,7 @@ export class Sentinels {
         if (which.before !== undefined && before === undefined) throw new Error(`“${which.before}” isn’t a time: say a date (2026-10-01) or how long ago (7d, 2 weeks)`);
         if (which.state !== undefined && !(RUN_STATES as readonly string[]).includes(which.state)) throw new Error(`A run’s state is one of ${RUN_STATES.join(', ')}`);
         if (!which.runs?.length && which.state === undefined && before === undefined) throw new Error('Say which runs: their ids, a state, or before when (all of them: before "0d")');
-        if (active?.sentinel.id === s.id) throw new Error('This run is that sentinel’s: ask from another conversation');
+        if (active?.sentinel.id === s.id) throw new Error('This run is that whale’s: ask from another conversation');
         this.ownersOnly(s, scope);
         const { deleted: n, archived } = await this.runsDelete(s.id, { ...(which.runs ? { runs: which.runs } : {}), ...(which.state ? { state: which.state as RunSummary['state'] } : {}), ...(before !== undefined ? { before } : {}) }, what);
         const kept = archived ? `The agent chat of ${archived} run${archived === 1 ? ' has' : 's has'} threads, so Beluga archived that chat with its threads and deleted nothing of ${archived === 1 ? 'that run' : 'those runs'}. The user can restore it, or delete it in Overview.` : '';
@@ -3476,7 +3476,7 @@ const isThought = (a: ActiveRun): a is GoingThought => 'thinks' in a;
 /** What a turn it started itself gets when it tries to change something. */
 const ONLY_LOOKS = 'You started this turn yourself, so it only looks: nothing changes. Offer what you would do with sentinel_ask_user, and do it when the user taps it';
 /** What a run gets on a factory that covers for a computer: that computer's sentinels, boards and tasks aren't here. */
-const COVERED = 'This run is on a factory while the user’s own computer is off. It makes no tasks and threads, and changes no sentinel or dashboard: put what should be done in the report';
+const COVERED = 'This run is on a factory while the user’s own computer is off. It makes no tasks and threads, and changes no whale or dashboard: put what should be done in the report';
 const refuses = (why: string) => (): never => {
   throw new Error(why);
 };

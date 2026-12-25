@@ -512,9 +512,9 @@ export class SentinelRunner {
 
   /** Why a step can't run in this run: a later phase's, or more than the sentinel's access allows. */
   private refusal(sentinel: Sentinel, step: Step): string | undefined {
-    if (!stepAvailable(step.kind)) return `${STEP_INFO[step.kind].label} isn’t available yet: it comes with the next part of Sentinel`;
+    if (!stepAvailable(step.kind)) return `${STEP_INFO[step.kind].label} isn’t available yet: it comes with the next version`;
     const where = step.kind === 'claude' ? step.where : undefined;
-    if (!accessAllows(sentinel.access, step.kind, where)) return `it needs ${ACCESS_INFO[accessNeeded(step.kind, where)].label} access, and this sentinel has ${ACCESS_INFO[sentinel.access].label}`;
+    if (!accessAllows(sentinel.access, step.kind, where)) return `it needs ${ACCESS_INFO[accessNeeded(step.kind, where)].label} access, and this whale has ${ACCESS_INFO[sentinel.access].label}`;
     return undefined;
   }
 
@@ -959,9 +959,9 @@ export class SentinelRunner {
   // ---------------------------------------------------------------- Run another sentinel
 
   private triggerStep(active: ActiveRun, step: TriggerStep, outputs: Outputs): StepEnd {
-    if (!step.sentinelId) return { kind: 'failed', why: 'pick the sentinel it runs' };
+    if (!step.sentinelId) return { kind: 'failed', why: 'pick the whale it runs' };
     const start = this.deps.startOther;
-    if (!start) return { kind: 'failed', why: 'running another sentinel needs the Beluga app' };
+    if (!start) return { kind: 'failed', why: 'running another whale needs the Beluga app' };
     const name = start(step.sentinelId, active, outputs.at(-1)?.output);
     return { kind: 'done', output: `Started “${name}”` };
   }
@@ -1002,7 +1002,7 @@ export class SentinelRunner {
     else {
       if (!projectId) return `it needs a project: pick one for this step, or have the agent work on ${ASSISTANT_TITLE}`;
       const at = this.deps.now();
-      place = await as(() => (step.where === 'worktree' ? places.worktree(projectId, `sentinel ${s.name} ${yymmdd(at, tz)}`) : places.projectChat(projectId, `${s.name} · ${dateText(at, tz)}`)));
+      place = await as(() => (step.where === 'worktree' ? places.worktree(projectId, `whale ${s.name} ${yymmdd(at, tz)}`) : places.projectChat(projectId, `${s.name} · ${dateText(at, tz)}`)));
     }
     if (!place) return step.where === 'worktree' ? 'the worktree couldn’t be made' : 'the conversation couldn’t be made';
     active.places[key] = place;
@@ -1107,11 +1107,11 @@ export class SentinelRunner {
       (active.cancelling ??= []).push(settled);
     };
     if (answer.kind === 'timeout') {
-      cancel('Stopped by Beluga: the sentinel’s time limit');
+      cancel('Stopped by Beluga: the whale’s time limit');
       return { kind: 'timeout', channel };
     }
     if (answer.kind === 'aborted') {
-      cancel('Stopped by you: the sentinel’s run was stopped');
+      cancel('Stopped by you: the whale’s run was stopped');
       return { kind: 'stopped', channel };
     }
     const said = answer.value;

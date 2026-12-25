@@ -148,9 +148,9 @@ function AfterControls({ t, item, items, save }: { t: AfterTrigger; item: Sentin
       <div className={s.controlRow}>
         <span className={s.controlLabel}>After</span>
         {others.length ? (
-          <Select label="After which sentinel" size="small" value={t.sentinelId} placeholder="Pick a sentinel" options={others} onChange={(sentinelId) => save({ trigger: { ...t, sentinelId } })} />
+          <Select label="After which whale" size="small" value={t.sentinelId} placeholder="Pick a whale" options={others} onChange={(sentinelId) => save({ trigger: { ...t, sentinelId } })} />
         ) : (
-          <span className={s.hint}>There’s no other sentinel yet to follow.</span>
+          <span className={s.hint}>There’s no other whale yet to follow.</span>
         )}
       </div>
       <div className={s.controlRow}>
@@ -580,7 +580,7 @@ function NotifyFields({ step, change }: { step: NotifyStep; change: (patch: Part
     <>
       <div className={s.field}>
         <span className={s.fieldLabel}>Title</span>
-        <TextInput value={title.text} onChange={title.change} onBlur={title.flush} placeholder="{{sentinel}} (the sentinel’s name)" aria-label="Title" />
+        <TextInput value={title.text} onChange={title.change} onBlur={title.flush} placeholder="{{sentinel}} (the whale’s name)" aria-label="Title" />
       </div>
       <div className={s.field}>
         <span className={s.fieldLabel}>Says</span>
@@ -698,7 +698,7 @@ function MergeFields({ step, change }: { step: MergeStep; change: (patch: Partia
     openSheet({
       kind: 'confirm',
       title: 'Merge without asking?',
-      message: 'This sentinel will merge its pull request by itself once every check passes and the agent’s review says ship. A hold still asks you. You can turn asking back on here any time.',
+      message: 'This whale will merge its pull request by itself once every check passes and the agent’s review says ship. A hold still asks you. You can turn asking back on here any time.',
       confirm: 'Merge Without Asking',
       destructive: true,
       run: () => change({ require: { checks: true, approval: false } }),
@@ -785,7 +785,7 @@ function TriggerFields({ step, item, change }: { step: TriggerStep; item: Sentin
     <>
       <div className={s.controlRow}>
         <span className={s.controlLabel}>Runs</span>
-        {others.length ? <Select label="Which sentinel" size="small" value={step.sentinelId} placeholder="Pick a sentinel" options={others} onChange={(sentinelId) => change({ sentinelId })} /> : <span className={s.hint}>There’s no other sentinel yet.</span>}
+        {others.length ? <Select label="Which whale" size="small" value={step.sentinelId} placeholder="Pick a whale" options={others} onChange={(sentinelId) => change({ sentinelId })} /> : <span className={s.hint}>There’s no other whale yet.</span>}
       </div>
       <p className={s.hint}>It starts that one with this run’s last output and goes on without waiting for it. A paused one doesn’t start.</p>
     </>

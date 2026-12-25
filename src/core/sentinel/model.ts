@@ -1263,7 +1263,7 @@ export const TRIGGER_INFO: Readonly<Record<TriggerKind, { readonly label: string
   schedule: { label: 'On a schedule', phase: 1 },
   once: { label: 'One time', phase: 1 },
   manual: { label: 'Only when you press Run', phase: 1 },
-  after: { label: 'After another sentinel', phase: 2 },
+  after: { label: 'After another whale', phase: 2 },
   beluga: { label: 'When something happens in Beluga', phase: 3 },
   github: { label: 'When something happens on GitHub', phase: 3 },
   stripe: { label: 'When something happens in Stripe', phase: 3 },
@@ -1284,7 +1284,7 @@ export const STEP_INFO: Readonly<Record<StepKind, { readonly label: string; read
   message: { label: 'Message a chat', hint: 'A friend or a group, as you', needs: 'look', phase: 2 },
   chat: { label: 'Wake one of your chats', hint: 'Sends a prompt into one of your own chats and keeps the answer’s first line', needs: 'look', phase: 5 },
   friend: { label: 'Ask a friend’s agent', hint: 'As you; their trust applies', needs: 'look', phase: 2 },
-  trigger: { label: 'Run another sentinel', hint: 'Starts it with this run’s last output', needs: 'look', phase: 2 },
+  trigger: { label: 'Run another whale', hint: 'Starts it with this run’s last output', needs: 'look', phase: 2 },
   measure: { label: 'Keep the numbers', hint: 'Numbers or rows from the step before, a source, or the agent, kept over time', needs: 'look', phase: 5 },
 }, (v) => ({ label: v, hint: '', needs: 'ship', phase: 5 }));
 
@@ -1315,7 +1315,7 @@ export function pausedWords(s: Pick<Sentinel, 'paused' | 'pausedWhy'>): string |
 }
 
 /** The banner on a sentinel Claude changed. */
-export const CLAUDE_CHANGED_BANNER = 'Your agent changed what this sentinel can do. Turn On to let it run.';
+export const CLAUDE_CHANGED_BANNER = 'Your agent changed what this whale can do. Turn On to let it run.';
 
 /** Steps whose change by Claude pauses the sentinel (they run things, call out, or ship). */
 export const GUARDED_STEPS: ReadonlySet<StepKind> = new Set(['script', 'http', 'pr', 'merge', 'chat']);
@@ -1557,7 +1557,7 @@ export function scheduleSentence(trigger: Trigger, nameOf: (id: string) => strin
       return 'Only when you press Run';
     case 'after': {
       const name = nameOf(trigger.sentinelId);
-      const other = name ? `“${name}”` : 'another sentinel';
+      const other = name ? `“${name}”` : 'another whale';
       return trigger.on === 'success' ? `After ${other} succeeds` : trigger.on === 'failure' ? `After ${other} fails` : `After ${other} runs`;
     }
     case 'beluga':
@@ -1670,7 +1670,7 @@ export function stepSentence(step: Step, nameOf: (id: string) => string | undefi
     }
     case 'trigger': {
       const name = nameOf(step.sentinelId);
-      return name ? `Runs “${name}”` : 'Runs another sentinel';
+      return name ? `Runs “${name}”` : 'Runs another whale';
     }
     case 'measure': {
       const names = step.metrics.map((m) => m.label || m.name).filter(Boolean);

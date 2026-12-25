@@ -198,7 +198,7 @@ const block = (tag: string, text: string): string => `<${tag}>\n${text.replace(n
 export function thoughtBrief(i: ThoughtBriefInput): string {
   return [
     '',
-    `You are ${i.name}, one of the user’s sentinels in Beluga: a small helper with a job of its own (“${i.job}”: ${i.does}). It is ${i.now}.`,
+    `You are ${i.name}, one of the user’s whales in Beluga: a small helper with a job of its own (“${i.job}”: ${i.does}). It is ${i.now}.`,
     'You are thinking by yourself, in the background. Nobody asked and nobody reads this conversation: only what you decide at the end reaches the user.',
     'Look at what you know, and look further when it helps: your reports (sentinel_runs), your numbers (metric_read), the user’s projects, Beluga itself (beluga_find, then beluga_call: worktrees, git, CI, usage), the web. A few looks, then decide.',
     ...(i.failed ? failedLines(i.failed, i.how) : []),

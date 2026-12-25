@@ -26,7 +26,7 @@ async function openSentinel(page: Page): Promise<void> {
   await page.goto('/');
   await place(page).click();
   // It opens on the dashboards; the list is the other view.
-  await show(page, 'Sentinels');
+  await show(page, 'Pod');
   await expect(main(page).locator('[data-sentinel]').first()).toBeVisible({ timeout: 20_000 });
 }
 
@@ -37,9 +37,9 @@ const show = (page: Page, what: 'Sentinels' | 'Dashboards') => main(page).getByR
 /** ⌘K › Go to Sentinel Chat: the chat about all of them, beside the page. */
 async function ask(page: Page): Promise<void> {
   await page.keyboard.press('Meta+k');
-  await page.keyboard.type('Go to Sentinel Chat');
+  await page.keyboard.type('Go to Pod Chat');
   await page.keyboard.press('Enter');
-  await expect(main(page).getByRole('complementary', { name: 'Ask Sentinel' })).toBeVisible();
+  await expect(main(page).getByRole('complementary', { name: 'Ask the Pod' })).toBeVisible();
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -50,7 +50,7 @@ test('Sentinel opens on the dashboard you looked at last, with what needs you ab
   const dashboard = main(page).getByRole('region', { name: 'Dashboard' });
   await expect(dashboard.getByRole('button', { name: 'Dashboard: Overview' })).toBeVisible({ timeout: 20_000 });
   await expect(main(page).getByRole('region', { name: 'Needs you' }).getByRole('button', { name: 'Merge', exact: true })).toBeVisible();
-  await expect(main(page).getByRole('complementary', { name: 'Ask Sentinel' })).toHaveCount(0);
+  await expect(main(page).getByRole('complementary', { name: 'Ask the Pod' })).toHaveCount(0);
   await sidebar(page).locator('[data-dashboard-row]').filter({ hasText: 'Revenue' }).click();
   await expect(dashboard.getByRole('button', { name: 'Dashboard: Revenue' })).toBeVisible();
   await sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Chats/ }).click();
@@ -65,7 +65,7 @@ test('Sentinel opens on the dashboard you looked at last, with what needs you ab
   const tab = (name: string) => main(page).getByRole('tablist', { name: 'Show', exact: true }).getByRole('tab', { name });
   await tab('Dashboards').focus();
   await page.keyboard.press('ArrowRight');
-  await expect(tab('Sentinels')).toBeFocused();
+  await expect(tab('Pod')).toBeFocused();
   await expect(main(page).getByRole('region', { name: 'Watching' })).toBeVisible();
   await page.keyboard.press('ArrowLeft');
   await expect(dashboard.getByRole('button', { name: 'Dashboard: Revenue' })).toBeVisible();
@@ -105,7 +105,7 @@ test('two views: Sentinels has every one, who waits for you first; Dashboards ha
   await expect(dashboard.getByRole('button', { name: 'Dashboard: Ops' })).toBeVisible();
   await shoot(page, 'dashboards');
   await sidebar(page).locator('[data-dashboard-row]').filter({ hasText: 'Overview' }).click();
-  await show(page, 'Sentinels');
+  await show(page, 'Pod');
   await expect(watching).toBeVisible();
 });
 
@@ -119,16 +119,16 @@ test('the project dropdown lists only projects with sentinels; Find filters', as
   await expect(watching.locator('[data-sentinel]')).toHaveCount(3);
   await main(page).getByRole('button', { name: /^Project: landing/ }).click();
   await page.getByRole('menu', { name: 'Project' }).getByText('All projects').click();
-  await main(page).getByRole('textbox', { name: 'Find a sentinel' }).fill('brief');
+  await main(page).getByRole('textbox', { name: 'Find a whale' }).fill('brief');
   await expect(watching.locator('[data-sentinel]')).toHaveCount(1);
 });
 
 test('Ask Sentinel docks beside the page once you ask; × closes it until you ask again', async ({ page }) => {
   await openSentinel(page);
-  const panel = main(page).getByRole('complementary', { name: 'Ask Sentinel' });
+  const panel = main(page).getByRole('complementary', { name: 'Ask the Pod' });
   await expect(panel).toHaveCount(0);
   await ask(page);
-  await expect(panel.locator('[data-sentinel-chat]')).toContainText('What did my sentinels find this week?');
+  await expect(panel.locator('[data-sentinel-chat]')).toContainText('What did my whales find this week?');
   // It reads as your agent, whatever the panel's width.
   await expect(panel.getByText('Your Agent', { exact: true })).toBeVisible();
   // The page stays beside it.
@@ -146,7 +146,7 @@ test('Ask Sentinel docks beside the page once you ask; × closes it until you as
 
 test('Ask Sentinel’s panel is resized by its edge, and its message box stays on one line', async ({ page }) => {
   await openSentinel(page);
-  const panel = main(page).getByRole('complementary', { name: 'Ask Sentinel' });
+  const panel = main(page).getByRole('complementary', { name: 'Ask the Pod' });
   await ask(page);
   await expect(panel).toBeVisible();
   // It slid in: measured once it's there.
@@ -161,7 +161,7 @@ test('Ask Sentinel’s panel is resized by its edge, and its message box stays o
     expect(send.x + send.width).toBeLessThanOrEqual(p.x + p.width - 8);
   };
   await fits();
-  const edge = panel.getByRole('separator', { name: 'Resize Ask Sentinel' });
+  const edge = panel.getByRole('separator', { name: 'Resize Ask the Pod' });
   const before = (await panel.boundingBox())!.width;
   const e = (await edge.boundingBox())!;
   await page.mouse.move(e.x + e.width / 2, e.y + 200);
@@ -192,7 +192,7 @@ test('Ask Sentinel’s panel is resized by its edge, and its message box stays o
 
 test('a new chat shows what your agent builds: dashboards, watchers and pipelines, each with examples', async ({ page }) => {
   await openSentinel(page);
-  const panel = main(page).getByRole('complementary', { name: 'Ask Sentinel' });
+  const panel = main(page).getByRole('complementary', { name: 'Ask the Pod' });
   await ask(page);
   await panel.getByRole('button', { name: 'New Chat' }).click();
   const starts = panel.getByTestId('sentinel-starts');
@@ -323,7 +323,7 @@ test('nobody yet: say what you want and the first one takes it; ideas, and every
   for (let left = await all.count(); left > 0; left = await all.count()) {
     await all.first().click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete…' }).click();
-    await page.getByRole('button', { name: 'Delete Sentinel' }).click();
+    await page.getByRole('button', { name: 'Delete Whale' }).click();
     await expect(all).toHaveCount(left - 1, { timeout: 10_000 });
   }
   const first = main(page).getByTestId('sentinel-first');
@@ -331,7 +331,7 @@ test('nobody yet: say what you want and the first one takes it; ideas, and every
   await shoot(page, 'first');
   // Every recipe is one tap away.
   await first.getByRole('button', { name: 'Every recipe' }).click();
-  await expect(page.getByRole('dialog', { name: 'New Sentinel' }).locator('[data-recipe="morning-brief"]')).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'New Whale' }).locator('[data-recipe="morning-brief"]')).toBeVisible();
   await page.keyboard.press('Escape');
   // Suggest some for me: your agent looks first, in the middle of the page, with the way back to it.
   await first.getByRole('button', { name: 'Suggest some for me' }).click();

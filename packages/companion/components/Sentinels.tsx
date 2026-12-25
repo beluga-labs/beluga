@@ -12,6 +12,7 @@ import { Creature } from './Creature';
 import { ProjectMark } from './ProjectMark';
 import { SentinelIdeas } from './SentinelIdeas';
 import { Card, Hairline, IconBadge, Pill, Press, T, type Tone, toneBg, toneInk } from './ui';
+import { WhaleTail } from './WhaleTail';
 
 /**
  * Sentinel on the phone (BLG-237, docs/sentinel.md §4): your watchers as the Mac's list shows them,
@@ -21,7 +22,7 @@ import { Card, Hairline, IconBadge, Pill, Press, T, type Tone, toneBg, toneInk }
 
 /** A sentinel's icon by the name the Mac gives it; one the phone doesn't know is the shield. */
 const ICONS: Record<string, LucideIcon> = { calendar: Calendar, wrench: Wrench, check: Check, globe: Globe, clock: Clock, hand: Hand, bell: Bell, shield: Shield, merge: GitMerge, pr: GitPullRequest, chat: MessageSquare, users: Users, terminal: Terminal, file: FileText, bot: Bot, alert: TriangleAlert, refresh: RefreshCw, tag: Tag, issue: CircleDot, pulse: Activity, coin: Coins, eye: Eye, claude: SquareTerminal, play: Play, gauge: Gauge, graph: Network };
-export const sentinelIcon = (name: string): LucideIcon => ICONS[name] ?? Shield;
+export const sentinelIcon = (name: string): LucideIcon => ICONS[name] ?? WhaleTail;
 
 /** A run's state as a pill: the Mac's words (RUN_STATE_INFO) in the phone's pastels. */
 const RUN: Record<string, { label: string; tone: Tone; Icon: LucideIcon }> = {
@@ -128,14 +129,14 @@ export function SentinelsList() {
   if (!on) {
     return (
       <Card style={{ marginHorizontal: 16, padding: 18 }}>
-        <T v="heading">Sentinel needs a newer Beluga</T>
+        <T v="heading">Your pod needs a newer Beluga</T>
         <T v="callout" style={{ marginTop: 4 }}>
-          Update Beluga on {w.your} to see your sentinels here.
+          Update Beluga on {w.your} to see your whales here.
         </T>
       </Card>
     );
   }
-  if (!view) return <T v="callout" style={{ paddingHorizontal: 20 }}>Loading your sentinels…</T>;
+  if (!view) return <T v="callout" style={{ paddingHorizontal: 20 }}>Loading your whales…</T>;
   const list = view.data.sentinels;
   if (!list.length && view.data.enabled) return <SentinelIdeas chat={view.data.chat?.topic} />;
   if (!list.length) {
@@ -143,7 +144,7 @@ export function SentinelsList() {
       <Card style={{ marginHorizontal: 16, padding: 18 }}>
         <T v="heading">Nothing watching yet</T>
         <T v="callout" style={{ marginTop: 4 }}>
-          {view.data.enabled ? `A sentinel runs your agent, a script or a service on a schedule or when something happens, and leaves a report. Make one in Sentinel on ${w.your}.` : `Sentinel runs in the Beluga app on ${w.your}.`}
+          {view.data.enabled ? `A whale runs your agent, a script or a service on a schedule or when something happens, and leaves a report. Make one in Pod on ${w.your}.` : `Your pod runs in the Beluga app on ${w.your}.`}
         </T>
       </Card>
     );
@@ -175,7 +176,7 @@ export function SentinelsList() {
         </Animated.View>
       ))}
       <T v="caption" c={color.text3} style={{ textAlign: 'center', paddingHorizontal: 24 }}>
-        New sentinels and their steps are made on {w.your}.
+        New whales and their steps are made on {w.your}.
       </T>
     </View>
   );
@@ -204,12 +205,12 @@ export function SentinelHome() {
     ? `${fresh.length} ran since you looked${failed ? ` · ${failed} failed` : ''}`
     : [watching ? `${watching} watching` : 'All paused', live ? 'one running now' : next ? `next at ${nextText(next)}` : undefined].filter(Boolean).join(' · ');
   return (
-    <Press scaleTo={0.985} onPress={() => router.push('/sentinels' as never)} accessibilityLabel={`Sentinel, ${caption}`} style={{ marginHorizontal: 16, marginTop: 28 }}>
+    <Press scaleTo={0.985} onPress={() => router.push('/sentinels' as never)} accessibilityLabel={`Pod, ${caption}`} style={{ marginHorizontal: 16, marginTop: 28 }}>
       <Card style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <IconBadge Icon={Shield} tone={failed ? 'rose' : 'sky'} />
+        <IconBadge Icon={WhaleTail} tone={failed ? 'rose' : 'sky'} />
         <View style={{ flex: 1 }}>
           <T v="heading" numberOfLines={1}>
-            Sentinel
+            Pod
           </T>
           <T v="caption" numberOfLines={1}>
             {caption}

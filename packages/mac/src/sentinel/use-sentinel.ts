@@ -64,7 +64,7 @@ export function useSentinelActions() {
           kind: 'confirm',
           title: `Delete “${s.name}”?`,
           message: 'It stops watching, and a run going now stops. Its past runs’ reports go with the next clean-up. This can’t be undone.',
-          confirm: 'Delete Sentinel',
+          confirm: 'Delete Whale',
           destructive: true,
           run: () => void act(() => api.sentinel.remove(s.id), `Deleted ${s.name}`).then(() => after?.()),
         }),

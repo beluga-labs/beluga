@@ -133,7 +133,7 @@ export function placeName(state: DomainState, channel: string): string {
   if (isAssistant(channel)) return ASSISTANT_TITLE;
   if (isSentinelChat(channel)) {
     const own = sentinelOfBotChannel(state.sentinel.items, channel);
-    return own ? `${botOf(own).name}’s chat` : 'the Sentinel chat';
+    return own ? `${botOf(own).name}’s chat` : 'the pod chat';
   }
   // A friends' chat (your Claude acts there when you ask it, BLG-207).
   if (channel.startsWith('dm:')) return `your chat with ${state.network.friends.find((f) => f.peerId === channel.slice(3))?.name ?? 'a friend'}`;

@@ -131,7 +131,7 @@ export class AccessBook {
   private setSentinel(by: string, ref: string, access: Access): OwnedItem {
     const s = this.sentinelOf(ref, 'sentinel');
     if (!s || (s.owner !== by && this.ownedSentinel(ref)?.access === 'private')) throw new AccessError(NOT_HERE);
-    if (s.owner !== by) throw new AccessError('Only its owner locks or unlocks a sentinel, and decides who sees it');
+    if (s.owner !== by) throw new AccessError('Only its owner locks or unlocks a whale, and decides who sees it');
     this.put(s.id, { access, letIn: [] });
     return { owner: by, access, letIn: [] };
   }

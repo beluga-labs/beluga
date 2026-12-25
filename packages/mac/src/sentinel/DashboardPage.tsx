@@ -73,8 +73,8 @@ function NoBoard({ children }: { children?: React.ReactNode }) {
           <i data-wide="" />
           <i />
         </span>
-        <strong>Your sentinels’ results, in one place</strong>
-        <span>Revenue, open pull requests, how fast your site answers, who runs next. Each tile changes when its sentinel runs.</span>
+        <strong>Your whales’ results, in one place</strong>
+        <span>Revenue, open pull requests, how fast your site answers, who runs next. Each tile changes when its whale runs.</span>
         <Button variant="primary" icon="plus" onClick={() => openSheet({ kind: 'new_dashboard' })}>
           Pick a Dashboard
         </Button>
@@ -142,7 +142,7 @@ function Page({ d, all, onPick, scope, children }: { d: Dashboard; all: readonly
         openSheet({
           kind: 'confirm',
           title: `Delete “${d.name}”?`,
-          message: 'Its tiles go; the numbers stay with their sentinels, and other dashboards keep theirs.',
+          message: 'Its tiles go; the numbers stay with their whales, and other dashboards keep theirs.',
           confirm: 'Delete Dashboard',
           destructive: true,
           run: () => void a.act(() => api.dashboard.remove(d.id), `Deleted ${d.name}`),
@@ -188,7 +188,7 @@ function Page({ d, all, onPick, scope, children }: { d: Dashboard; all: readonly
             {refreshLine(refreshing)}
           </span>
         ) : (
-          <Tip label={sentinels.length ? `Run its ${sentinels.length === 1 ? 'sentinel' : `${sentinels.length} sentinels`} now, one at a time` : 'Its sentinels are paused or gone'}>
+          <Tip label={sentinels.length ? `Run its ${sentinels.length === 1 ? 'whale' : `${sentinels.length} whales`} now, one at a time` : 'Its whales are paused or gone'}>
             <IconButton size="small" icon="refresh" label="Refresh" disabled={!sentinels.length} onClick={() => void a.act(() => api.dashboard.refresh(d.id))} />
           </Tip>
         )}

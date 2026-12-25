@@ -117,7 +117,7 @@ export function NewOne({ projectId, first, children, onClose }: { projectId?: st
           maxLength={8000}
           placeholder={shown ?? 'Every weekday at 8, tell me what changed and what needs me first…'}
           data-shown={shown !== undefined || undefined}
-          aria-label="What should a new sentinel do?"
+          aria-label="What should a new whale do?"
           onChange={(e) => setWords(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

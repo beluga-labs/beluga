@@ -114,7 +114,7 @@ export interface ThreadRunOptions {
 
 
 /** What a sentinel's run gets when it tries to put a thread away. */
-const RUN_KEEPS = 'A sentinel’s run does not archive or delete threads: the user does that, or asks for it in the sentinel’s own chat.';
+const RUN_KEEPS = 'A whale’s run does not archive or delete threads: the user does that, or asks for it in the whale’s own chat.';
 
 interface Waiter {
   readonly check: () => void;

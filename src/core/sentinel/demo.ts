@@ -519,7 +519,7 @@ function seedChat(store: Store): void {
   const channel = sentinelChatChannel(FIRST_SENTINEL_CHAT);
   const asked = Date.now() - 50 * MIN;
   const items: LogItem[] = [
-    { id: 'demo-sentinel-chat-asked', type: 'chat', channel, from: selfId, name: me, text: 'What did my sentinels find this week?', ts: asked, byAgent: false },
+    { id: 'demo-sentinel-chat-asked', type: 'chat', channel, from: selfId, name: me, text: 'What did my whales find this week?', ts: asked, byAgent: false },
     {
       id: 'demo-sentinel-chat-answer',
       type: 'agent',

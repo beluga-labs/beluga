@@ -94,7 +94,7 @@ export function SentinelHome() {
     settleInto(() => actions.run({ type: 'view', view: viewOf(tab, board, undefined) }));
   };
 
-  if (!state.enabled) return <Empty icon="sentinel" title="Sentinel needs the Beluga app" detail={`Sentinels run on ${thisComputer()}, as you: open the Beluga app to make one.`} />;
+  if (!state.enabled) return <Empty icon="sentinel" title="Your pod needs the Beluga app" detail={`Your whales run on ${thisComputer()}, as you: open the Beluga app to make one.`} />;
   // Nothing set up yet: the conversation is the page (BLG-590). Once your agent makes the first
   // sentinel, the page shows it and the chat moves aside, docked on the right.
   if (!any && asking) {
@@ -188,7 +188,7 @@ function HeadActions({ tab }: { tab: HomeTab }) {
       {making ? null : tab === 'sentinels' ? (
         <Tip label="Say what it should do; it sets itself up" keys={shortcutKeys('page-new')}>
           <Button variant="primary" size="small" icon="plus" onClick={() => a.openNew()}>
-            New Sentinel
+            New Whale
           </Button>
         </Tip>
       ) : dashboard ? (
@@ -269,15 +269,15 @@ function Lived({ state }: { state: SentinelState }) {
             ref={find}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Find a sentinel"
-            aria-label="Find a sentinel"
+            placeholder="Find a whale"
+            aria-label="Find a whale"
             onKeyDown={(e) => {
               if (e.key === 'Escape') (setQuery(''), (e.target as HTMLInputElement).blur());
             }}
           />
         </label>
         <ActionsDropdown items={more}>
-          <IconButton size="small" icon="more" label="More for Sentinel" />
+          <IconButton size="small" icon="more" label="More for Your Pod" />
         </ActionsDropdown>
       </div>
 
@@ -311,7 +311,7 @@ function RemoteSentinels() {
     ],
     [sources],
   );
-  return <RemoteList title="Sentinels on your computers" rows={sentinels} />;
+  return <RemoteList title="Whales on your computers" rows={sentinels} />;
 }
 
 function RemoteDashboards() {

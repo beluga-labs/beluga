@@ -302,7 +302,7 @@ const tileSentinel = (t: Tile): string | undefined => t.metric?.[0] ?? t.metrics
 function tileTitle(n: DemoNumbers, t: Tile, sentinels: readonly { summary: { id: string; name: string } }[]): string {
   if (t.title) return t.title;
   if (t.kind === 'divider') return '';
-  if (t.kind === 'text') return sentinels.find((s) => s.summary.id === t.sentinelId)?.summary.name ?? 'A sentinel';
+  if (t.kind === 'text') return sentinels.find((s) => s.summary.id === t.sentinelId)?.summary.name ?? 'A whale';
   const ms = tileMetrics(n, t);
   return ms.length ? ms.map((m) => m.label).join(' and ') : (t.metric ?? t.metrics?.[0])?.[1] ?? t.kind;
 }

@@ -87,7 +87,7 @@ export class SentinelMover {
 
   private need(id: string): Sentinel {
     const s = this.port.get(id);
-    if (!s) throw new Error(`There's no sentinel ${id}`);
+    if (!s) throw new Error(`There's no whale ${id}`);
     return s;
   }
 
@@ -134,14 +134,14 @@ export class SentinelMover {
     };
   }
 
-  packOut = async (id: string): Promise<{ readonly token: string; readonly chunks: number }> => this.transfers.send(await this.pack(id), 'This sentinel');
+  packOut = async (id: string): Promise<{ readonly token: string; readonly chunks: number }> => this.transfers.send(await this.pack(id), 'This whale');
   chunk = (token: string, n: number): string => this.transfers.chunk(token, n);
   receive = (token: string, n: number, total: number, data: string): void => this.transfers.receive(token, n, total, data);
 
   /** Every piece is in: landed here (see land). */
   landIn(token: string, projectId: string | null, from: string): Promise<SentinelLanding> {
     const pkg = Package.safeParse(this.transfers.take(token));
-    if (!pkg.success) throw new Error('What came over isn’t a sentinel this Beluga can read (update Beluga on both computers)');
+    if (!pkg.success) throw new Error('What came over isn’t a whale this Beluga can read (update Beluga on both computers)');
     return this.land(pkg.data as unknown as SentinelPackage, projectId ?? undefined, from);
   }
 
@@ -153,13 +153,13 @@ export class SentinelMover {
     const was = sent.sentinel;
     onlyItsOwners(was);
     // Its own runs and files only, under names that are one sentinel's: a package can't write over what is here already.
-    if (!SENTINEL_ID.test(was.id)) throw new Error('What came over isn’t a sentinel this Beluga can read');
+    if (!SENTINEL_ID.test(was.id)) throw new Error('What came over isn’t a whale this Beluga can read');
     const runs = sent.runs.filter((r) => r.sentinelId === was.id && RUN_ID.test(r.id) && !this.port.hasRun(r.id));
     const own = new Set(runs.map((r) => r.id));
     const files = Object.fromEntries(Object.entries(sent.files).flatMap(([id, named]) => (own.has(id) ? [[id, Object.fromEntries(Object.entries(named).filter(([name]) => LANDED_FILE.test(name)))]] : [])));
     const pkg: SentinelPackage = { ...sent, runs, files };
     if (this.port.get(was.id)) throw new Error(`“${was.name}” is here already`);
-    if (this.port.count() >= this.port.max) throw new Error(`Up to ${this.port.max} sentinels here: delete one you don’t need first`);
+    if (this.port.count() >= this.port.max) throw new Error(`Up to ${this.port.max} whales here: delete one you don’t need first`);
     if (projectId && !this.store.getState().projects.some((p) => p.id === projectId)) throw new Error('That project isn’t here');
     const at = this.now();
     const { projectId: _p, pausedWhy: _w, askedBy: hadAsker, team: _t, changedBy: _b, ...rest } = was;

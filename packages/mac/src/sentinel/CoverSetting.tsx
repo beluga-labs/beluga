@@ -41,7 +41,7 @@ export function CoverSetting() {
     asked !== undefined && asked !== picked
       ? asked ? `Asking ${place}…` : 'Turning it off…'
       : !now
-        ? can ? `${place} runs your sentinels while ${thisComputer()} sleeps or is off, on your own sign-in there. What they did is here when you are back.` : factories.map(whyNot).find(Boolean)
+        ? can ? `${place} runs your whales while ${thisComputer()} sleeps or is off, on your own sign-in there. What they did is here when you are back.` : factories.map(whyNot).find(Boolean)
         : cover?.state === 'cant' ? cover.why : cover?.state === 'covering' ? `${place} is finishing what it started. It comes back here by itself.` : `${place} takes over when ${thisComputer()} sleeps or is off, and gives everything back.`;
   return (
     <>

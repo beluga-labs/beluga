@@ -200,7 +200,7 @@ export class SentinelChats {
     // The same limit as Your Mac's chats (Settings › Agent › Open chats; 0: no limit).
     const limit = this.deps.store.getState().prefs.chatLimit;
     const general = this.list.chats.filter((c) => !c.bot).length;
-    if (!chatFits(general, limit)) throw new Error(chatLimitMessage(general, limit, 'Sentinel chats'));
+    if (!chatFits(general, limit)) throw new Error(chatLimitMessage(general, limit, 'Pod chats'));
     let id = '';
     do id = randomBytes(5).toString('hex');
     while (this.has(id) || id === FIRST_SENTINEL_CHAT);

@@ -400,7 +400,7 @@ describe('what can go wrong between the two', () => {
     p.pref.v = '';
     await p.on(at('02T09:20'));
     expect(p.runs(s.id)).toEqual([]);
-    expect(p.home.shown()).toMatchObject({ state: 'ending', ending: expect.stringContaining('1 sentinel') });
+    expect(p.home.shown()).toMatchObject({ state: 'ending', ending: expect.stringContaining('1 whale') });
     expect(p.sentinels.start(s.id, 'you').state).toBe('running');
     await p.settled();
     // It answers: its run is taken, the copy is deleted, and nothing waits any more.

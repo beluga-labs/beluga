@@ -207,7 +207,7 @@ export function tileOf(input: TileInput): Tile {
   switch (t.kind) {
     case 'number':
     case 'table':
-      if (!t.metric) throw new Error(`A ${t.kind === 'number' ? 'number' : 'table'} tile needs its metric (a sentinel and a metric’s name)`);
+      if (!t.metric) throw new Error(`A ${t.kind === 'number' ? 'number' : 'table'} tile needs its metric (a whale and a metric’s name)`);
       // An empty list gives the columns back to the rows.
       return { ...base, metric: t.metric, ...(t.kind === 'table' && t.columns?.length ? { columns: t.columns.map((c) => ({ key: c.key, ...(c.label?.trim() ? { label: oneLine(c.label, 80) } : {}), ...(c.hidden ? { hidden: true } : {}) })) } : {}) };
     case 'series': {
@@ -217,7 +217,7 @@ export function tileOf(input: TileInput): Tile {
       return { ...base, ...(metrics.length === 1 && !t.metrics?.length ? { metric: metrics[0]! } : { metrics }), chart: t.chart ?? 'line' };
     }
     case 'goal':
-      if (!t.metric || !t.goal) throw new Error('A goal tile needs its number (a sentinel and a metric’s name) and the goal, a number over 0');
+      if (!t.metric || !t.goal) throw new Error('A goal tile needs its number (a whale and a metric’s name) and the goal, a number over 0');
       return { ...base, metric: t.metric, goal: t.goal };
     case 'share':
     case 'rank': {
@@ -225,10 +225,10 @@ export function tileOf(input: TileInput): Tile {
       return { ...base, ...(t.metrics?.length ? { metrics: t.metrics } : { metric: t.metric! }), ...(t.by ? { by: t.by } : {}), ...(t.of ? { of: t.of } : {}) };
     }
     case 'days':
-      if (!t.metric && !t.sentinelId) throw new Error('A days tile needs a number, or a sentinel whose runs it shows');
+      if (!t.metric && !t.sentinelId) throw new Error('A days tile needs a number, or a whale whose runs it shows');
       return { ...base, ...(t.metric ? { metric: t.metric } : { sentinelId: t.sentinelId! }) };
     case 'says':
-      if (!t.sentinelId) throw new Error('It needs the sentinel that speaks');
+      if (!t.sentinelId) throw new Error('It needs the whale that speaks');
       return { ...base, sentinelId: t.sentinelId };
     case 'status':
       return { ...base, ...(t.sentinelId ? { sentinelId: t.sentinelId } : {}) };
@@ -237,9 +237,9 @@ export function tileOf(input: TileInput): Tile {
     case 'output':
       if (t.step) return { ...base, step: t.step, ...(t.show && t.show !== 'auto' ? { show: t.show } : {}) };
       if (t.metric) return { ...base, metric: t.metric, ...(t.show && t.show !== 'auto' ? { show: t.show } : {}) };
-      throw new Error('An output tile needs its step (a sentinel and one of its steps) or an output metric');
+      throw new Error('An output tile needs its step (a whale and one of its steps) or an output metric');
     case 'text':
-      if (!t.sentinelId) throw new Error('A text tile needs its sentinel');
+      if (!t.sentinelId) throw new Error('A text tile needs its whale');
       return { ...base, sentinelId: t.sentinelId, text: t.text ?? 'headline' };
     case 'divider':
       return { ...base, width: 6 };

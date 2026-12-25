@@ -79,10 +79,10 @@ export function NewSentinelSheet({ projectId, way: first = 'recipe', close }: { 
   const projectName = project === MAC_SCOPE ? ASSISTANT_TITLE : projects.find((p) => p.id === project)?.name;
   return (
     <FormSheet
-      title="New Sentinel"
+      title="New Whale"
       icon="sentinel"
       intro="A new one gets a name, a look and a chat of its own. It starts asleep: nothing runs until you turn it on."
-      submitLabel={way === 'build' ? 'Make Sentinel' : 'Pick a Recipe'}
+      submitLabel={way === 'build' ? 'Make Whale' : 'Pick a Recipe'}
       canSubmit={way === 'build' && Boolean(name.trim())}
       width={640}
       onCancel={close}
@@ -116,7 +116,7 @@ export function NewSentinelSheet({ projectId, way: first = 'recipe', close }: { 
               ).map(([label, list]) =>
                 list.length ? (
                   <div key={label}>
-                    {label !== 'Recipes' ? <div className={s.recipeGroup}>Numbers: they show on the sentinel’s page and your Dashboard</div> : null}
+                    {label !== 'Recipes' ? <div className={s.recipeGroup}>Numbers: they show on the whale’s page and your Dashboard</div> : null}
                     <div className={s.recipes} role="list" aria-label={label}>
                       {list.map((r) => (
                         <button key={r.id} type="button" role="listitem" className={s.recipe} aria-busy={busy === r.id} disabled={Boolean(busy)} onClick={() => void pick(r)} data-recipe={r.id}>

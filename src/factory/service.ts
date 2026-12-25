@@ -440,7 +440,7 @@ export class FactoryHere {
       const access = this.access.ownedSentinel(s.id)?.access ?? 'private';
       const owner = live.has(s.owner) ? s.owner : this.members.admins()[0]?.peerId;
       if (!owner || (s.owner !== peer && access === 'private' && !admin)) return [];
-      return [{ item: { kind: 'sentinel', id: s.id }, title: (s.name || 'Sentinel').slice(0, 200), ...(s.project ? { project: s.project.slice(0, 200) } : {}), owned: { owner, access, letIn: [] }, running: s.running }];
+      return [{ item: { kind: 'sentinel', id: s.id }, title: (s.name || 'Whale').slice(0, 200), ...(s.project ? { project: s.project.slice(0, 200) } : {}), owned: { owner, access, letIn: [] }, running: s.running }];
     });
   }
 

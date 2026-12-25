@@ -23,7 +23,7 @@ export function TellNew({ projectId }: { projectId?: string }) {
         value={words}
         rows={1}
         placeholder="Tell a new one what to do: “every Friday, sum up the week”…"
-        aria-label="What should a new sentinel do?"
+        aria-label="What should a new whale do?"
         onChange={(e) => setWords(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

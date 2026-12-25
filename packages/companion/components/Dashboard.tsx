@@ -263,9 +263,9 @@ function TextTile({ t }: { readonly t: DashboardTileView }) {
             </T>
           )}
           {sentinel ? (
-            <Press haptics={false} onPress={() => (haptic.tap(), router.push(sentinelPath(sentinel) as never))} accessibilityLabel={`Open ${t.sentinel ?? 'the sentinel'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
+            <Press haptics={false} onPress={() => (haptic.tap(), router.push(sentinelPath(sentinel) as never))} accessibilityLabel={`Open ${t.sentinel ?? 'the whale'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
               <T v="caption" c={color.info} style={{ fontWeight: '600' }}>
-                Open {t.sentinel ?? 'the sentinel'}
+                Open {t.sentinel ?? 'the whale'}
               </T>
               <ChevronRight color={color.info} size={14} />
             </Press>
@@ -317,9 +317,9 @@ function OutputTile({ t }: { readonly t: DashboardTileView }) {
       )}
       {o?.cut ? <T v="caption">Shortened: the run on {w.your} has all of it.</T> : null}
       {sentinel ? (
-        <Press haptics={false} onPress={() => (haptic.tap(), router.push(sentinelPath(sentinel) as never))} accessibilityLabel={`Open ${t.sentinel ?? 'the sentinel'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
+        <Press haptics={false} onPress={() => (haptic.tap(), router.push(sentinelPath(sentinel) as never))} accessibilityLabel={`Open ${t.sentinel ?? 'the whale'}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}>
           <T v="caption" c={color.info} style={{ fontWeight: '600' }}>
-            {t.sentinel ?? 'Its sentinel'}
+            {t.sentinel ?? 'Its whale'}
           </T>
           <ChevronRight color={color.info} size={14} />
         </Press>
@@ -454,7 +454,7 @@ export function SentinelChatRow() {
         Chat
       </T>
       <Card style={{ marginHorizontal: 16 }}>
-        <Row first Icon={MessagesSquare} tone="lavender" label={chat.title} sub={chat.working ? 'Your agent is working…' : (chat.last ?? 'Ask about your sentinels, or tell your agent what to watch')} onPress={() => router.push(convHref(chat.topic) as never)} />
+        <Row first Icon={MessagesSquare} tone="lavender" label={chat.title} sub={chat.working ? 'Your agent is working…' : (chat.last ?? 'Ask about your whales, or tell your agent what to watch')} onPress={() => router.push(convHref(chat.topic) as never)} />
       </Card>
     </View>
   );

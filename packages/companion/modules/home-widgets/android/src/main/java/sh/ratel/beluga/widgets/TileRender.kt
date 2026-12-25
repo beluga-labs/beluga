@@ -96,7 +96,7 @@ object TileRender {
       v.setViewVisibility(R.id.beluga_changes, View.GONE)
       v.setViewVisibility(R.id.beluga_space, View.GONE)
       v.setViewVisibility(R.id.beluga_text, View.VISIBLE)
-      v.setTextViewText(R.id.beluga_text, tile.text ?: "Nothing yet: it shows after its sentinel runs.")
+      v.setTextViewText(R.id.beluga_text, tile.text ?: "Nothing yet: it shows after its whale runs.")
       if (tile.text == null) ink(c, v, R.id.beluga_text, R.color.beluga_widget_text2)
       v.setInt(R.id.beluga_text, "setMaxLines", when (size) { Size.SMALL -> 5; Size.WIDE -> 4; Size.LARGE -> 16 })
       return v

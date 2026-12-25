@@ -311,6 +311,8 @@ topic), `said` (the last thing it said) and `unread`. That conversation's view h
 its job, when it runs, and whether it is asleep (Turn On is over the message box then). A question it asked is a
 `decision` on Home, `sentinel-ask:<id>`, with its answers (`sentinel.answer`). An animal, a colour or a hat this
 phone does not know is drawn plainer. An older Mac sends none of it, and the list looks as it did.
+The phone's words are the Mac's: **Pod** and **a whale** (BLG-1819); topics, methods and ids keep `sentinel`. A tile of
+a kind this phone has no drawing for comes as a number, a chart, rows or words (`ON_THE_PHONE` in `views.ts`).
 1.44 (BLG-172) brings child threads to the phone (`SINCE.threads`). With Agent threads on, each row of
 Work shows its chat's harness mark (`ConvSummary.harness`). A thread has no row in Work or Home, as in the Mac's
 sidebar: its chat's row stands for it, works while it works and needs you when it does. A kept thread is a row of its

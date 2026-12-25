@@ -468,7 +468,7 @@ export function Toolbar() {
 
   // Sentinel is one page (BLG-300): its list, its board and its chat say Sentinel, with how it's doing.
   if (view.kind === 'sentinel' || view.kind === 'dashboard' || (view.kind === 'sentinel_chat' && !view.about)) {
-    return <Shell headerRef={headerRef} title={<span className={s.name}>Sentinel</span>} subtitle={<span className={s.meta}>{sentinelSubtitle(state.sentinel)}</span>} />;
+    return <Shell headerRef={headerRef} title={<span className={s.name}>Pod</span>} subtitle={<span className={s.meta}>{sentinelSubtitle(state.sentinel)}</span>} />;
   }
 
   if (view.kind === 'sentinel_page' || view.kind === 'sentinel_run' || view.kind === 'sentinel_chat') {
@@ -479,8 +479,8 @@ export function Toolbar() {
         headerRef={headerRef}
         title={
           <>
-            <span className={s.crumb}>Sentinel</span>
-            <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'Sentinel'} · Run` : item ? botOf(item).name : 'Sentinel'}</span>
+            <span className={s.crumb}>Pod</span>
+            <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'Pod'} · Run` : item ? botOf(item).name : 'Pod'}</span>
           </>
         }
       />

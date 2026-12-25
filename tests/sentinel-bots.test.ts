@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { botChannel, botChatId, botOf, forgottenRuns, moodOf, withBots } from '../src/core/sentinel/bot.js';
 import { GIVEN_NAME_MAX, NAMES_THERE_ARE, newName } from '../src/core/sentinel/bot-names.js';
+import { mannerOf } from '../src/core/sentinel/personality.js';
 import { lookedAt } from '../src/core/sentinel/looked.js';
 import type { RunSummary, Sentinel } from '../src/core/sentinel/model.js';
 import { Dashboards } from '../src/core/sentinel/dashboards.js';
@@ -131,7 +132,7 @@ describe('its own chat', () => {
     // What a run says by itself is bounded, and it still can't turn anything on.
     for (let i = 0; i < 3; i++) run.tools.tell!(`note ${i}`);
     expect(() => run.tools.tell!('one more')).toThrow('already');
-    expect(() => run.tools.resume(made.id)).toThrow('can’t turn a sentinel on');
+    expect(() => run.tools.resume(made.id)).toThrow('can’t turn a whale on');
   });
 
   it('one made in its chat knows who made it, and starts asleep', async () => {
@@ -157,18 +158,24 @@ describe('what it remembers', () => {
     expect(forgottenRuns([{ id: 'a', remember: 0 }], runs, 100 * DAY)).toEqual([]);
   });
 
-  it('a file from before has its sentinels with all their runs, and no days set', () => {
+  it('a folder from before opens with everything as it was: on or paused, every run, no days set, no personality, its dashboard', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'bots-'));
     dirs.push(dir);
     const item = { id: 'sn_old', name: 'Morning brief', icon: 'calendar', trigger: { kind: 'schedule', every: 'day', at: '07:00' }, steps: [], paused: false, createdAt: 1, updatedAt: 1, lastScheduledAt: 5 };
     const runs = Array.from({ length: 40 }, (_, i) => ({ id: `r${i}`, sentinelId: 'sn_old', by: 'schedule', trigger: { kind: 'schedule', summary: '' }, state: 'done', startedAt: i, endedAt: i, headline: 'ok', steps: [], tasks: [] }));
     writeFileSync(path.join(dir, 'sentinel.json'), JSON.stringify({ version: 1, items: [item], runs }));
+    const board = { id: 'd1', name: 'Overview', tiles: [{ id: 't1', kind: 'output', step: { sentinelId: 'sn_old', stepId: 'st1' }, width: 3 }, { id: 't2', kind: 'number', metric: { sentinelId: 'sn_old', metric: 'n' }, width: 1 }], createdAt: 1, updatedAt: 1 };
+    writeFileSync(path.join(dir, 'dashboards.json'), JSON.stringify({ version: 1, made: true, dashboards: [board] }));
     const s = setup({ dir, now: () => 400 * DAY });
     s.sentinels.tick();
     const now = s.sentinels.need('sn_old');
     expect(now).toMatchObject({ name: 'Morning brief', paused: false, updatedAt: 1 });
     expect(now.bot?.name).toBeTruthy();
     expect(now.remember).toBeUndefined();
+    // It talks as it did until you pick another way.
+    expect(now.bot?.manner).toBeUndefined();
+    expect(mannerOf(now.bot!)).toBe('friendly');
+    expect(s.sentinels.dashboards.list()).toMatchObject([board]);
     expect(s.sentinels.runsOf('sn_old').filter((r) => r.headline === 'ok')).toHaveLength(40);
     s.sentinels.stopAll();
   });
@@ -224,7 +231,7 @@ describe('how it looks', () => {
   it('puts on what suits its first job, and what you chose stays', () => {
     const s = setup();
     const { steps, ...rest } = brief;
-    const made = s.sentinels.create({ ...rest, name: 'New sentinel', steps: [] });
+    const made = s.sentinels.create({ ...rest, name: 'New whale', steps: [] });
     expect(made.bot!.wears).toBeUndefined();
     expect(s.sentinels.update(made.id, { name: 'Fix the failing tests', steps }).bot).toEqual({ ...made.bot, wears: 'hardhat' });
     // Later jobs change nothing on it; you do.

@@ -45,7 +45,7 @@ export const TOUR_COPY: Readonly<Partial<Record<Step, TourCopy>>> = {
   },
   sentinel: {
     title: 'Have someone keep an eye on things.',
-    body: 'Tell a sentinel what you want in one sentence. It works while you don’t, and comes to you when there is something to decide.',
+    body: 'Tell a whale what you want in one sentence. It works while you don’t, and comes to you when there is something to decide.',
     hint: 'Pick one, then tap an answer.',
   },
   earnings: {

@@ -4,6 +4,7 @@ import { withDiscovery } from '../src/external/adapters/tools/discover.js';
 import { insideTool, looksOnly } from '../src/external/domain/inside.js';
 import { EXTERNAL_TOOLS, TOOL_ACCESS } from '../src/external/domain/tools.js';
 import { ExternalService } from '../src/external/service.js';
+import { runAsAsker } from '../src/core/client-context.js';
 import { botChannel } from '../src/core/sentinel/bot.js';
 import { brief, setup, until } from './sentinel-fakes.js';
 
@@ -47,7 +48,8 @@ describe('Beluga itself in a sentinel’s hands', () => {
     s.sentinels.think(made.id);
     await until(() => s.asked.length === 1);
     expect(s.sentinels.forRun(s.asked[0]!.channel, 'p-me')!.app).toMatchObject({ may: 'looks' });
-    const theirs = s.sentinels.create(brief, { askedBy: { id: 'mia', name: 'Mia' } } as never);
-    if (theirs.askedBy) expect(s.sentinels.forRun(botChannel(theirs.id), 'p-me')!.app).toBeUndefined();
+    const theirs = runAsAsker({ id: 'mia', name: 'Mia', kind: 'member' } as never, () => s.sentinels.create(brief));
+    expect(theirs.askedBy).toBeTruthy();
+    expect(s.sentinels.forRun(botChannel(theirs.id), 'p-me')!.app).toBeUndefined();
   });
 });

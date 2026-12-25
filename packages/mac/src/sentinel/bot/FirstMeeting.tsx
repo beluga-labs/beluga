@@ -5,7 +5,7 @@ import { useApi, useApp } from '../../lib/beluga.js';
 import { NewOne } from './NewOne.js';
 import s from './new.module.css';
 
-const SUGGEST = 'I’m new to Sentinel. Look at my projects and what they use, and suggest three helpers I could have, each in one plain line. Set them up when I say yes.';
+const SUGGEST = 'I’m new to this. Look at my projects and what they use, and suggest three helpers I could have, each in one plain line. Set them up when I say yes.';
 
 /** Nobody here yet: the page to make one, with what they are, and your agent to suggest a few. */
 export function FirstMeeting() {

@@ -161,7 +161,7 @@ export function whatIsCovered(ctx: CoverContext): { readonly goes: readonly Sent
         .map(({ id, how }) => ({ how, to: find(id) }))
         .find(({ to }) => !to || to.paused || why.has(to.id));
       if (!bound) continue;
-      why.set(s.id, bound.to ? `${bound.how} “${bound.to.name}”, which ${bound.to.paused ? 'is paused' : `waits for ${YOUR_COMPUTER}`}` : 'It works with a sentinel that is gone');
+      why.set(s.id, bound.to ? `${bound.how} “${bound.to.name}”, which ${bound.to.paused ? 'is paused' : `waits for ${YOUR_COMPUTER}`}` : 'It works with a whale that is gone');
       grew = true;
     }
   }

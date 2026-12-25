@@ -35,7 +35,7 @@ async function openList(page: Page): Promise<void> {
   await page.goto('/');
   await sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Sentinel/ }).click();
   // It opens on the dashboards; the list is the other view.
-  await main(page).getByRole('tablist', { name: 'Show', exact: true }).getByRole('tab', { name: 'Sentinels' }).click();
+  await main(page).getByRole('tablist', { name: 'Show', exact: true }).getByRole('tab', { name: 'Pod' }).click();
   await expect(main(page).locator('[data-sentinel]').first()).toBeVisible({ timeout: 20_000 });
 }
 
@@ -52,7 +52,7 @@ test('the pod shows the demo’s sentinels, who waits for you first, each with i
   await expect(waiting.locator('[data-need="ask"]').filter({ hasText: 'after a deploy' })).toContainText('Yes, Watch Deploys');
   // The demo's run going now says what it does.
   await expect(inPod(page, 'Watch the web')).toContainText('Turn it into tasks…');
-  const find = main(page).getByRole('textbox', { name: 'Find a sentinel' });
+  const find = main(page).getByRole('textbox', { name: 'Find a whale' });
   await find.fill('nightly');
   await expect(all).toHaveCount(1);
   // By what you call it too.
@@ -196,7 +196,7 @@ test('phase 2’s steps on a page: a service with its preset, and a merge that a
 
 test('tell a new one what to do: it is there at once, sets itself up in its chat, and sleeps until you turn it on', async ({ page }) => {
   await openList(page);
-  const box = main(page).getByRole('textbox', { name: 'What should a new sentinel do?' });
+  const box = main(page).getByRole('textbox', { name: 'What should a new whale do?' });
   await box.fill('Every weekday at 8, read yesterday’s commits and open issues, write me a brief, and make tasks for anything urgent');
   await box.press('Enter');
   await expect(main(page).locator('[data-sentinel-page]')).toBeVisible();
@@ -214,7 +214,7 @@ test('tell a new one what to do: it is there at once, sets itself up in its chat
 
 test('New Sentinel: you meet the next one, an idea fills the box, and the same one sets itself up where you said', async ({ page }) => {
   await openList(page);
-  await main(page).getByRole('button', { name: 'New Sentinel' }).first().click();
+  await main(page).getByRole('button', { name: 'New Whale' }).first().click();
   const making = main(page).getByTestId('sentinel-new');
   const title = making.getByRole('heading', { level: 1 });
   const first = await title.textContent();
@@ -236,7 +236,7 @@ test('New Sentinel: you meet the next one, an idea fills the box, and the same o
   await making.getByRole('button', { name: 'A file lands in Downloads' }).click();
   await expect(making.getByRole('status')).toContainText('When a PDF lands in Downloads');
   await shoot(page, 'new-page');
-  await making.getByRole('textbox', { name: 'What should a new sentinel do?' }).fill('Every Monday, sum up the week in bob-api');
+  await making.getByRole('textbox', { name: 'What should a new whale do?' }).fill('Every Monday, sum up the week in bob-api');
   await expect(making.getByRole('status')).toContainText('Every Monday');
   // The project is in the words: nobody is asked for it.
   await expect(making.getByRole('status')).toContainText('in bob-api');
@@ -327,9 +327,9 @@ test('a webhook: the steps to connect it, with its URL and secret to copy; Rotat
 test('a recipe: the twelve to start from, Nightly tests made with the sentinel that fixes it, turned on', async ({ page }) => {
   await openList(page);
   const before = await main(page).locator('[data-sentinel]').count();
-  await main(page).getByRole('button', { name: 'New Sentinel' }).first().click();
+  await main(page).getByRole('button', { name: 'New Whale' }).first().click();
   await main(page).getByRole('button', { name: 'Every recipe' }).click();
-  const sheet = page.getByRole('dialog', { name: 'New Sentinel' });
+  const sheet = page.getByRole('dialog', { name: 'New Whale' });
   await sheet.getByRole('tab', { name: /Recipe/ }).click();
   const recipes = sheet.getByRole('list', { name: 'Recipes', exact: true });
   await expect(recipes.getByRole('listitem')).toHaveCount(12);
@@ -462,7 +462,7 @@ test('one Sentinel row, one page: the old Dashboard and Chat links land on it', 
   await expect(main(page).locator('[data-sentinel-chat]')).toBeVisible();
   // The sidebar's Sentinel row stays selected with the chat open.
   await expect(sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Sentinel/ })).toHaveAttribute('aria-current', /.+/);
-  await main(page).getByRole('complementary', { name: 'Ask Sentinel' }).getByRole('button', { name: 'Close' }).click();
+  await main(page).getByRole('complementary', { name: 'Ask the Pod' }).getByRole('button', { name: 'Close' }).click();
   await expect(main(page).locator('[data-sentinel-chat]')).toHaveCount(0);
   // ⌘K › Go to Dashboard still works: it lands on the page, the board in view.
   await page.keyboard.press('Meta+k');
@@ -474,7 +474,7 @@ test('one Sentinel row, one page: the old Dashboard and Chat links land on it', 
 /** ⌘K › Go to Sentinel Chat: the chat about all of them, beside the page. */
 async function askSentinel(page: Page): Promise<void> {
   await page.keyboard.press('Meta+k');
-  await page.keyboard.type('Go to Sentinel Chat');
+  await page.keyboard.type('Go to Pod Chat');
   await page.keyboard.press('Enter');
 }
 
@@ -689,14 +689,14 @@ test('the Sentinel chat: its own conversation about all of Sentinel; a delete yo
   await askSentinel(page);
   await expect(chat).toBeVisible();
   // The demo's short exchange.
-  await expect(chat).toContainText('What did my sentinels find this week?');
+  await expect(chat).toContainText('What did my whales find this week?');
   await expect(chat).toContainText('Site speed slowed');
   await shoot(page, 'chat');
   // Quiet: it isn't one of the sidebar's chats, nor in Unread.
-  await expect(sidebar(page)).not.toContainText('What did my sentinels find');
+  await expect(sidebar(page)).not.toContainText('What did my whales find');
   // Ask it to delete a sentinel: your own agent does what you said, with no card (a friend's or an outside agent's asks).
   const box = chat.getByRole('textbox').last();
-  await box.fill('Delete the Site speed sentinel');
+  await box.fill('Delete the Site speed whale');
   await box.press('Enter');
   await expect(chat).toContainText('Deleted “Site speed”.', { timeout: 30_000 });
   await expect(chat.getByRole('alertdialog', { name: 'Approval needed' })).toHaveCount(0);

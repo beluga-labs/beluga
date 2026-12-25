@@ -17,7 +17,7 @@ describe('the time limit', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(s.asked).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(s.cancelled).toEqual([[s.asked[0]!.requestId, 'Stopped by Beluga: the sentinel’s time limit']]);
+    expect(s.cancelled).toEqual([[s.asked[0]!.requestId, 'Stopped by Beluga: the whale’s time limit']]);
     expect(s.sentinels.runGet(run.id).run).toMatchObject({ state: 'failed', why: 'timed out', headline: 'Timed out after 10 min' });
   });
 });

@@ -104,7 +104,7 @@ export function BoardGrid({ d, state, tiles: only, projects = [], still }: { d: 
       {lift || guest || only || still ? null : (
         <button type="button" className={n.addCell} data-first={d.tiles.length ? undefined : ''} style={d.tiles.length && add ? ({ '--col': add.col + 1, '--row': add.row + 1 } as React.CSSProperties) : undefined} onClick={() => openGallery(d.id)} aria-label="Add a widget here">
           <Icon name="plus" size={14} />
-          <span>{d.tiles.length ? 'Add' : 'Pick a widget from your sentinels'}</span>
+          <span>{d.tiles.length ? 'Add' : 'Pick a widget from your whales'}</span>
         </button>
       )}
     </div>

@@ -241,7 +241,7 @@ async function make(home: SocketClient, client: SocketClient, projectId: string 
     case 'sentinel': {
       const draft = { ...what.draft, projectId: projectId ?? null } as never;
       const made = (await (what.runsWith ? client.call('sentinel.create', draft, what.runsWith) : client.call('sentinel.create', draft))) as { id: string } | undefined;
-      if (!made?.id) throw new Error('The sentinel wasn’t made there');
+      if (!made?.id) throw new Error('The whale wasn’t made there');
       if (what.then) await client.call('sentinel.create', { ...what.then.draft, projectId: projectId ?? null, trigger: { kind: 'after', sentinelId: made.id, on: what.then.on } } as never, ...(what.runsWith ? [what.runsWith] : []));
       if (factory?.sentinels) {
         // On a factory: its page is your own, where its copy is; your agent sets it up from there, beside it.
@@ -289,7 +289,7 @@ async function sendQueued(client: SocketClient, home: SocketClient, page: View, 
  * failure keeps the page with Try Again, which reaches the computer first.
  */
 export async function startThere(d: StartDeps, machine: MachineView, project: { readonly id: string; readonly name: string } | undefined, what: WorkToStart, how?: StartHow): Promise<boolean> {
-  const words = what.kind === 'worktree' ? 'a worktree' : what.kind === 'chat' ? 'a chat' : what.kind === 'plan' ? 'a plan' : 'a sentinel';
+  const words = what.kind === 'worktree' ? 'a worktree' : what.kind === 'chat' ? 'a chat' : what.kind === 'plan' ? 'a plan' : 'a whale';
   const id = how?.id ?? newStartId();
   // Try Again keeps what you added meanwhile (read when it's clicked), and its place.
   const retry = how ? () => void startThere(d, machine, project, what, { ...how, id, reach: true, queued: startOf(id)?.queued ?? [] }) : undefined;

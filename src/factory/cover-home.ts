@@ -684,7 +684,7 @@ export class CoverHome {
     const waits = new Set(came.filter(({ s, run }) => run.state === 'needs-you' || this.deps.port.chats.askOf(s.id)?.runId === run.id).map(({ s }) => s.name));
     const names = [...new Set((failed.length ? failed : said).map(({ s }) => s.name))];
     const body = `${said.length === 1 ? '1 run' : `${said.length} runs`}${failed.length ? `, ${failed.length} failed` : ''}: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}${waits.size ? `. ${[...waits].slice(0, 2).join(' and ')} ${waits.size === 1 ? 'waits' : 'wait'} for your answer` : ''}`;
-    this.deps.notify({ kind: waits.size ? 'needsYou' : failed.length ? 'problems' : 'done', tag: 'sentinel', title: `Your sentinels went on while ${THIS_COMPUTER} was off`, body, key: `sentinel-cover:${said.at(-1)!.run.id}`, ...(failed.length || waits.size ? {} : { quiet: true }) });
+    this.deps.notify({ kind: waits.size ? 'needsYou' : failed.length ? 'problems' : 'done', tag: 'sentinel', title: `Your whales went on while ${THIS_COMPUTER} was off`, body, key: `sentinel-cover:${said.at(-1)!.run.id}`, ...(failed.length || waits.size ? {} : { quiet: true }) });
   }
 
   // ---- shown and kept
@@ -719,7 +719,7 @@ export class CoverHome {
     const name = this.view(b.factory)?.name ?? 'The factory before';
     const n = b.holds.filter((h) => on.has(h)).length;
     const till = new Date(b.until).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
-    return { factory: b.factory, words: `${name} may still run ${n === 1 ? '1 sentinel that changes something: it waits' : `${n} sentinels that change something: they wait`} here until ${name} has answered, or until ${till}. Run Now works` };
+    return { factory: b.factory, words: `${name} may still run ${n === 1 ? '1 whale that changes something: it waits' : `${n} whales that change something: they wait`} here until ${name} has answered, or until ${till}. Run Now works` };
   }
 
   private keep(patch: Partial<CoverKept>): void {

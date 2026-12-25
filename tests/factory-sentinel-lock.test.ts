@@ -117,7 +117,7 @@ describe('locking and unlocking a sentinel', () => {
     // No link across, whichever names the other; and a teammate learns nothing of what is locked.
     expect(() => f.change(alice, alone.id, { trigger: { kind: 'after', sentinelId: shared.id, on: 'success' } })).toThrow(/can’t work together/);
     expect(() => f.change(alice, shared.id, { trigger: { kind: 'after', sentinelId: alone.id, on: 'success' } })).toThrow(/can’t work together/);
-    expect(() => f.change(bob, shared.id, { trigger: { kind: 'after', sentinelId: alone.id, on: 'success' } })).toThrow(/no sentinel/);
+    expect(() => f.change(bob, shared.id, { trigger: { kind: 'after', sentinelId: alone.id, on: 'success' } })).toThrow(/no whale/);
 
     f.lock(after.id);
     f.change(alice, feeds.id, { accounts: 'owner' });

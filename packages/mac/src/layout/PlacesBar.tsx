@@ -38,7 +38,7 @@ export function PlacesBar() {
         <Badge count={news} urgent={overview.urgent} />
       </Place>
       {work ? <Place icon="task" label="Work" hint={work.hint} selected={mode === 'work'} onClick={pick('work', work.open)} /> : null}
-      <Place icon="sentinel" label="Sentinel" hint={sentinel.tip} selected={mode === 'sentinel'} said={sentinel.mark && MARK_WORDS[sentinel.mark]} mark={sentinel.mark} onClick={pick('sentinel', go('dashboard'))}>
+      <Place icon="sentinel" label="Pod" hint={sentinel.tip} selected={mode === 'sentinel'} said={sentinel.mark && MARK_WORDS[sentinel.mark]} mark={sentinel.mark} onClick={pick('sentinel', go('dashboard'))}>
         {sentinel.mark ? <Mark mark={sentinel.mark} /> : null}
       </Place>
       <Place icon="folder" label="Files" hint={files.hint} selected={mode === 'files'} said={files.count ? `${files.count} new` : undefined} onClick={pick('files', go('files'))}>

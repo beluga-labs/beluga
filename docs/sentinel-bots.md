@@ -1,4 +1,6 @@
-# Sentinels as bots — design (BLG-1790)
+# Your pod: whales that work for you — design (BLG-1790)
+
+> **The words (BLG-1819).** People see **Pod** (the place, and all of them together) and **a whale** (one of them; dolphins are small whales). The code, the files in `~/.beluga/sentinel`, the API (`sentinel.*`), the agents' tools (`sentinel_*`) and the links (`sentinel:<id>`) keep the older word, so nothing kept or shared had to change. ⌘K, Settings' search and your agent still understand “sentinel”. This document says sentinel where it speaks of the code.
 
 A sentinel is a small companion that works for you. It has a face, a name and a chat of its own. You tell it what you want in plain words, and it sets itself up. It reports back in its chat, asks when it needs you, and sleeps until you turn it on. Its steps, runs, data and limits are one level deeper, in **Details**.
 
@@ -9,14 +11,16 @@ The engine did not change. Triggers, steps, runs, kept numbers, access, limits, 
 | Field | What it is |
 |---|---|
 | `name` | What it does ("Morning brief"). As before |
-| `bot` | What you call it, and how it looks: `{ name, species, tint, wears? }` |
+| `bot` | What you call it, how it looks and how it is with you: `{ name, species, tint, wears?, manner? }` |
 | `madeBy` | The sentinel whose chat made it |
+| `uses` | More projects whose variables it may use (none: its steps' own) |
 | `remember` | Days it keeps its runs (none or 0: everything) |
 
 - **Names.** Each one gets two words: a made-up way of being, and a name (Combobulating Bob, Plucky Doris). `bot-names.ts` has 72 ways and 80 names, which make 5,587 pairs of 18 characters at most. Nobody here has the same pair, and while there are enough words, nobody shares one of the two. Click the name to change it. Your agent finds a sentinel by what it does, by its whole name, or by one word of it (“ask Bob”) while only one answers to it. A name a sentinel has stays.
-- **Looks.** Nineteen whales and dolphins, fourteen quiet colours, and eleven small things to wear. A new one gets the animal there are fewest of, in that animal's own colour unless many here have it. The small palette on its portrait opens the picker (`LookPicker.tsx`): its name, its shape, its colour and what it wears, with **Another Name** and **Surprise Me**. The New Sentinel page has the same picker, so you can choose before it exists.
+- **Looks.** Nineteen whales and dolphins, fourteen quiet colours, and eleven small things to wear. A new one gets the animal there are fewest of, in that animal's own colour unless many here have it. The small palette on its portrait opens the picker (`LookPicker.tsx`): its name, its shape, its colour and what it wears, with **Another Name** and **Surprise Me**. The New Whale page has the same picker, so you can choose before it exists.
 - **What it wears** suits its job, by the words the job is told in: a hard hat for tests, headphones for an uptime watch, glasses for a brief (`wearsFor`). A new one puts it on when it gets its first job. After that only you change it.
 - **From before.** A sentinel made before this gets a character when Beluga starts. Nothing else about it changes: not its steps, schedule, on or paused state, runs, numbers, or `updatedAt`. The character is worked out from its id, so your other computers give it the same one.
+- **Its personality** (`personality.ts`). Ten ready ones, picked and never written: Friendly, To the point, Cheerful, Calm, Careful, Curious, Coach, Dry, Cheeky, Storyteller. Each is known by the same news told its way, so the picker shows it speaking, not a description. A new sentinel gets the one fewest have. One from before has none, which is Friendly: it talks as it did. It says how it is in About › **How I am**, where one click changes it, and its agent goes by it in everything it writes (`mannerLines`): the tone and what it notices, never the facts. When something is broken, every personality is plain first.
 - **On an older factory.** A copy with no `bot` gets one from its id (`botOf`).
 
 The code is in `src/core/sentinel/bot.ts` (pure and browser-safe).
@@ -169,9 +173,21 @@ In a Sentinel chat, a turn is yours when the chat shows the message as said by y
 
 **Its voice** (`bot/speak.ts`, `bot/spoken.ts`). With `bot.voice` on, your computer reads aloud the first sentence or two of what the sentinel writes in its chat: what it says by itself, and its answers. It says only what is new while the window is open, one message at a time, and nothing under Do Not Disturb.
 
+**It belongs to no project.** A sentinel works in all of them: each step may name the project it works in, and `projectId` is only where a step works that names none. In About › **What I can use** you add the variables of any project (`uses`, 20 at most). They come after its own and its steps' project's, and before yours, so a name that two projects have keeps the meaning it had. Only you add one. An agent sees the names and which project each is from. A sentinel on a factory uses the variables there.
+
+**Beluga itself** (`src/external/domain/inside.ts`, `src/agent/app-tools.ts`). A sentinel can look at the app and change things in it: settings, projects, worktrees, pull requests, usage and the rest. It uses two tools, `beluga_find` and `beluga_call`, over the same registry an agent from outside gets, with the same classes, approval cards and log.
+
+| Turn | What it may do to Beluga |
+| --- | --- |
+| You asked in its chat | What your own agent may, with the same questions for what is risky |
+| It follows from what you asked, or a run with Work or Ship access | What a trusted agent may: the rest asks you |
+| A run with Look access, or a thought of its own | It only looks |
+
+It cannot turn a sentinel on, approve a merge, answer for you or change its own rights this way: those tools are left out by name, new ones too. A factory's members and a stand-in on a factory get none of it.
+
 ### While your computer is off
 
-**Keep them going when this Mac is off**, at the end of the Sentinels page, lets a factory you are signed in on run your sentinels meanwhile, thinking included. It shows only to someone in a factory: without one, nothing in Sentinel speaks of factories. When your computer is back, what they did is in their own chats, runs and numbers, at the time it happened. Only a small factory icon says where. What the factory could not do for lack of something, your computer does then. How it works: [Factories](factory.md).
+**Keep them going when this Mac is off**, at the end of the Pod page, lets a factory you are signed in on run your sentinels meanwhile, thinking included. It shows only to someone in a factory: without one, nothing in the pod speaks of factories. When your computer is back, what they did is in their own chats, runs and numbers, at the time it happened. Only a small factory icon says where. What the factory could not do for lack of something, your computer does then. How it works: [Factories](factory.md).
 
 ## 4. Safety
 
@@ -220,11 +236,11 @@ A webhook's fields are steps to follow (`WebhookFields.tsx`). You say what posts
 
 ## 7. The window
 
-- **Sentinels** is the pod: each one as itself, with its name, what it does, and the last thing it said. Who waits for you is first, with the answer right there. The sleeping ones are last.
+- **Whales** is the pod (`bot/Pod.tsx`): each one as itself, on a row that fills the page's width, so nothing is left empty (`rows.ts` gives each row two, three or four, and the ones with more to show more room). A card shows the picture of what it keeps before any words (`glance.ts`: a line, a ring, days, or how its runs went), one short line, and its next button. Who waits for you is first, with the answer right there. The sleeping ones are last.
 - **A sentinel** opens on its chat.
 - **Details**, beside the chat, opens **About** (`inside/`): the sentinel tells you about itself. What it does as a short story, how the last weeks were (a bubble a day), what is on its mind, when it checks with you (its work as a line of real things, and you standing where it hands over: Look, Work, Ship), how it reaches you (a small desk: the corner, a notification, your phone, its voice, each a switch where you would see it), what it knows about you and what it remembers. It doesn't ask for a project: a sentinel works in all of them.
 - **Under the Hood**, at its foot, has Steps, Runs, Memory and Limits. Everything the old page had is there.
-- The chat about all of Sentinel is at ⌘K › Go to Sentinel Chat.
+- The chat about the whole pod is at ⌘K › Go to Pod Chat.
 
 **In the welcome.** The tour's Sentinel step (`onboarding/scenes/Sentinel.tsx`) shows the same thing small: pick one of five characters, see what it was told in one sentence, how it swims off to do it, and what it comes back with to tap.
 
@@ -234,7 +250,7 @@ When a sentinel has a question or news, it swims into the corner of the window, 
 
 ### Making one
 
-**New Sentinel** (or ⌘N) opens a page of its own (`bot/NewOne.tsx`). You meet the next one, and a click brings another. There is one question and one box. Your words are all it needs:
+**New Whale** (or ⌘N) opens a page of its own (`bot/NewOne.tsx`). You meet the next one, and a click brings another. There is one question and one box. Your words are all it needs:
 
 - Under the box it says what it heard, in your words: when it starts, and the project you named (`bot/heard.ts`). Nobody is asked for a project.
 - With more than one computer there is one more thing to pick: which one it runs on.
@@ -245,6 +261,10 @@ Then you are in its chat, where it sets itself up. Before it is turned on, a car
 
 ## 8. Dashboards
 
+- **What a tile can be.** Number, goal (a ring on its way), chart, parts (a ring) and largest first (bars), days (a calendar), table, how the runs went, a whale speaking, who runs next, and a heading (`tileParts`, `tileDays`, `tileLines` in `dashboard-model.ts`, pure). A raw answer or a long report is not for a dashboard: it stays in the chat of who fetched it. A tile of one from before keeps working, and the picker has them folded away under **Its raw answers**.
+- **Ready ones.** **New Dashboard** offers Money, My Site, Audience, Code and Today (`dashboard-recipes.ts`), drawn small as they will look, or an empty one. A ready one uses the sentinels you have and makes what is missing, asleep.
+- **Its colour.** A dashboard can have one of the pod's quiet colours. It washes the page and leads its charts.
+- **Full Screen** shows it alone and large, for a screen on a wall (`board/Wall.tsx`). Escape leaves.
 - **Moving a tile.** Take it anywhere but its buttons. A copy follows the pointer, the others glide out of the way, and its place shows where it lands. Escape puts it back. ⌥ and an arrow moves the one in focus (`board/`).
 - **Its shape.** Each kind of tile comes in two or three shapes, like Small, Wide and Large (`widget-offers.ts`). Drag the corner to go from one to the next, or pick one in its menu. A tile with an older size keeps it until you pick a shape.
 - **Who fills it** is the face in its corner. A click opens that sentinel's chat.
@@ -267,8 +287,8 @@ What nobody offers yet, you say in the box under them: your agent adds it, and s
 
 ## 9. The phone
 
-From 1.84 (`SINCE.bots`) the phone's Sentinel list shows each one with its character, its name and its last words, and opens its chat. A question it asked is on the phone's Home with its answers. Its steps and runs are one tap further. An older computer sends no `bot`, and the phone shows the list it had.
+From 1.84 (`SINCE.bots`) the phone's Pod list shows each one with its character, its name and its last words, and opens its chat. A question it asked is on the phone's Home with its answers. Its steps and runs are one tap further. An older computer sends no `bot`, and the phone shows the list it had.
 
 ## 10. Names in the code
 
-The window says **Sentinel** for the section and calls each one by its name. The code keeps `sentinel` everywhere and says `bot` for the character, its chat and its voice.
+The window says **Pod** for the section, **whale** for one, and calls each by its name. The code keeps `sentinel` everywhere and says `bot` for the character, its chat and its voice.

@@ -81,12 +81,12 @@ export function placeOf(state: DomainState, view: View | undefined): string | un
     case 'team_plan':
       return `Shared plan · ${state.team.plans.find((p) => p.owner === view.owner && p.id === view.id)?.title ?? 'from a teammate'}`;
     case 'sentinel':
-      return 'Sentinel';
+      return 'Pod';
     case 'sentinel_page':
-      return ((item) => (item ? botOf(item).name : 'Sentinel'))(state.sentinel.items.find((i) => i.id === view.id));
+      return ((item) => (item ? botOf(item).name : 'Pod'))(state.sentinel.items.find((i) => i.id === view.id));
     case 'sentinel_run': {
       const run = state.sentinel.runs.find((r) => r.id === view.runId);
-      return state.sentinel.items.find((i) => i.id === run?.sentinelId)?.name ?? 'Sentinel';
+      return state.sentinel.items.find((i) => i.id === run?.sentinelId)?.name ?? 'Pod';
     }
     case 'project':
       return projectName(state, view.id);

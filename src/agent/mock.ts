@@ -767,7 +767,7 @@ async function mockDashboardAsk(input: AgentRunInput, tools: NonNullable<AgentRu
     tools.addTile(id, { kind: 'series', width: 3, metrics: [{ sentinel: tiles[0].sentinel, metric: tiles[0].metric }] });
   }
   await sleep(300 * pace, input.signal);
-  return tiles.length ? `Added ${tiles.map((t) => t.label).join(', ')}${compare ? `, compared with ${compare === 'day' ? 'yesterday' : `last ${compare}`}` : ''}.` : 'There are no numbers kept yet: a sentinel with a Keep the numbers step keeps them.';
+  return tiles.length ? `Added ${tiles.map((t) => t.label).join(', ')}${compare ? `, compared with ${compare === 'day' ? 'yesterday' : `last ${compare}`}` : ''}.` : 'There are no numbers kept yet: a whale with a Keep the numbers step keeps them.';
 }
 
 /**
@@ -823,10 +823,10 @@ async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRu
     input.onEvent('tool', 'mcp__beluga_dashboard__dashboard_remove');
     if (!(await input.canUseTool('mcp__beluga_dashboard__dashboard_remove', { dashboard: d.id }))) return `You said no, so “${d.name}” stays.`;
     dash.remove(d.id);
-    return `Deleted the dashboard “${d.name}”. Its numbers stay with their sentinels.`;
+    return `Deleted the dashboard “${d.name}”. Its numbers stay with their whales.`;
   }
   if (/\b(delete|remove)\b/.test(said)) {
-    if (!target) return `Which one? You have ${items.map((x) => x.name).join(', ') || 'no sentinels yet'}.`;
+    if (!target) return `Which one? You have ${items.map((x) => x.name).join(', ') || 'no whales yet'}.`;
     await sleep(400 * pace, input.signal);
     input.onEvent('tool', 'mcp__beluga_sentinel__sentinel_remove');
     if (!(await input.canUseTool('mcp__beluga_sentinel__sentinel_remove', { id: target.id }))) return `You said no, so “${target.name}” keeps watching.`;
@@ -850,7 +850,7 @@ async function mockSentinelChat(input: AgentRunInput, tools: NonNullable<AgentRu
   const on = items.filter((x) => x.state === 'watching');
   const off = items.filter((x) => x.state !== 'watching');
   return [
-    `${on.length} of your ${items.length} sentinels are watching${off.length ? `; ${off.map((x) => x.name).join(', ')} ${off.length === 1 ? 'is' : 'are'} paused` : ''}.`,
+    `${on.length} of your ${items.length} whales are watching${off.length ? `; ${off.map((x) => x.name).join(', ')} ${off.length === 1 ? 'is' : 'are'} paused` : ''}.`,
     '',
     ...on.slice(0, 6).map((x) => `- **${x.name}** · ${x.when.toLowerCase()} \`sentinel:${x.id}\``),
     '',

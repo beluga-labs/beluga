@@ -48,8 +48,8 @@ export function SentinelSidebar() {
   const groups = useMemo(() => sentinelRunGroups({ items, runs }), [items, runs]);
   const list = useApp((s) => s.view.kind === 'sentinel' || (s.view.kind === 'sentinel_chat' && !s.view.about && s.view.board === undefined));
   const folded = usePrefs().folded;
-  if (!enabled) return <div className={x.sideNone}>Sentinel needs the Beluga app</div>;
-  if (!groups.length) return <div className={x.sideNone}>No sentinels yet</div>;
+  if (!enabled) return <div className={x.sideNone}>Your pod needs the Beluga app</div>;
+  if (!groups.length) return <div className={x.sideNone}>No whales yet</div>;
   const needs = new Map(needsOf(state).map((n) => [n.sentinel.id, n]));
   const waiting = groups.filter((g) => needs.has(g.sentinel.id));
   const on = groups.filter((g) => !needs.has(g.sentinel.id) && !g.sentinel.paused);
@@ -64,9 +64,9 @@ export function SentinelSidebar() {
           {waiting.map(row)}
         </Section>
       ) : null}
-      <Section id="sentinel-list" title="Sentinels" count={groups.length} action={<IconButton size="small" icon="plus" label="New Sentinel" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel', making: true } })} />}>
-        <div role="group" aria-label="Sentinels and their runs">
-          <Row icon={<Icon name="rows" size={14} />} label="All Sentinels" selected={list} data-all-sentinels="" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel' } })} />
+      <Section id="sentinel-list" title="Pod" count={groups.length} action={<IconButton size="small" icon="plus" label="New Whale" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel', making: true } })} />}>
+        <div role="group" aria-label="Whales and their runs">
+          <Row icon={<Icon name="rows" size={14} />} label="All Whales" selected={list} data-all-sentinels="" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel' } })} />
           {on.map(row)}
           {paused.length ? (
             <Row

@@ -32,8 +32,8 @@ export const NAMES_A_RUN: ReadonlySet<string> = new Set(['sentinel.stop', 'senti
 /** The factory's own settings and its one Sentinel chat. */
 const FOR_ADMINS: ReadonlySet<string> = new Set(['sentinel.setRunAtOnce', 'sentinel.chatNew', 'sentinel.chatOpen', 'sentinel.chatClear', 'sentinel.chatDelete']);
 
-export const SENTINEL_NOT_HERE = 'That sentinel isn’t on this factory.';
-export const SENTINEL_NOT_YOURS = 'That is another member’s sentinel, and it is locked: only they change it or run it. An admin can pause or delete it.';
+export const SENTINEL_NOT_HERE = 'That whale isn’t on this factory.';
+export const SENTINEL_NOT_YOURS = 'That is another member’s whale, and it is locked: only they change it or run it. An admin can pause or delete it.';
 
 /** Why `peer` may not make this `sentinel.*` call; undefined: they may. `target`: the sentinel its first argument names (itself or one of its runs). */
 export function sentinelRefuses(c: { readonly method: string; readonly args: readonly unknown[]; readonly peer: string; readonly admin: boolean }, target: OwnedSentinel | undefined): string | undefined {

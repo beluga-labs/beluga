@@ -100,22 +100,22 @@ export default function SentinelPage() {
       <Header
         scrolled={scrolled}
         back
-        eyebrow={s ? (s.bot ? s.name : (s.project ?? w.Your)) : 'Sentinel'}
-        title={s?.bot?.name ?? s?.name ?? 'Sentinel'}
+        eyebrow={s ? (s.bot ? s.name : (s.project ?? w.Your)) : 'Pod'}
+        title={s?.bot?.name ?? s?.name ?? 'Pod'}
         subtitle={s?.sentence}
         at={view?.at}
         lead={s?.bot ? <Creature bot={s.bot} size={48} /> : Icon ? <IconBadge Icon={s?.paused ? CirclePause : Icon} tone={s?.paused ? 'plain' : 'sky'} size={32} /> : undefined}
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             {s?.paused ? <Pill label="Paused" /> : null}
-            <More onPress={() => setMenu(true)} label="Sentinel options" />
+            <More onPress={() => setMenu(true)} label="Whale options" />
           </View>
         }
       />
       <ScrollView onScroll={onScroll} scrollEventThrottle={32} contentContainerStyle={{ paddingTop: 6, paddingBottom: insets.bottom + 40, gap: 14 }}>
         {!s ? (
           <T v="callout" style={{ textAlign: 'center', marginTop: 40, paddingHorizontal: 24 }}>
-            {on ? 'Opening the sentinel…' : `Update Beluga on ${w.your} to see your sentinels here.`}
+            {on ? 'Opening the whale…' : `Update Beluga on ${w.your} to see your whales here.`}
           </T>
         ) : (
           <Animated.View entering={FadeIn.duration(220)} style={{ gap: 14 }}>

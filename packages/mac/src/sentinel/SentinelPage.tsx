@@ -61,8 +61,8 @@ import { useOpenFolderLabel } from '../lib/remote-open.js';
 export function SentinelPage({ id }: { id: string }) {
   const state = useSentinelState();
   const item = state.items.find((x) => x.id === id);
-  if (!state.enabled) return <Empty icon="sentinel" title="Sentinel needs the Beluga app" />;
-  if (!item) return <Empty icon="sentinel" title="This sentinel isn’t here anymore" detail="It may have been deleted." />;
+  if (!state.enabled) return <Empty icon="sentinel" title="Your pod needs the Beluga app" />;
+  if (!item) return <Empty icon="sentinel" title="This whale isn’t here anymore" detail="It may have been deleted." />;
   return <Page item={item} />;
 }
 

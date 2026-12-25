@@ -20,7 +20,7 @@ async function shoot(page: Page, el: ReturnType<Page['locator']>, name: string) 
 async function open(page: Page, job: string) {
   await page.goto('/');
   await page.getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Sentinel/ }).click();
-  await main(page).getByRole('tab', { name: 'Sentinels' }).click();
+  await main(page).getByRole('tab', { name: 'Pod' }).click();
   await expect(main(page).locator('[data-sentinel]').first()).toBeVisible({ timeout: 20_000 });
   await openOne(page, job);
   await details(page, 'Steps');

@@ -14,7 +14,7 @@ const LINE_MAX = 120;
 const OWN: Readonly<Record<string, string>> = {
   sentinel_runs: 'Looked back at my last runs',
   sentinel_get: 'Looked at how I am set up',
-  sentinel_list: 'Looked at the other sentinels',
+  sentinel_list: 'Looked at the other whales',
   sentinel_try_source: 'Tried where a number comes from',
   sentinel_measure: 'Kept what I measured',
   sentinel_think_again: 'Set myself a time to look again',

@@ -4,7 +4,8 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DASHBOARD_TOOL_NAMES, createDashboardToolDefs } from '../src/agent/dashboard-tools.js';
 import { decideTool } from '../src/agent/policy.js';
-import { tileState } from '../src/core/sentinel/dashboard-model.js';
+import { tileDays, tileParts, tileState } from '../src/core/sentinel/dashboard-model.js';
+import { DASHBOARD_RECIPES } from '../src/core/sentinel/dashboard-recipes.js';
 import { Dashboards } from '../src/core/sentinel/dashboards.js';
 import { MetricFiles } from '../src/core/sentinel/metric-files.js';
 import {
@@ -281,6 +282,39 @@ describe('dashboards', () => {
   });
 });
 
+describe('ready dashboards and their pictures', () => {
+  it('each uses the ones you have, makes the rest asleep, and every number it names is one they keep', () => {
+    const s = setup();
+    for (const r of DASHBOARD_RECIPES) {
+      const d = s.sentinels.newDashboard(r.name, r.id);
+      expect(d.tint).toBe(r.tint);
+      expect(d.tiles).toHaveLength(r.tiles.length);
+      for (const t of d.tiles) {
+        for (const ref of [t.metric, ...(t.metrics ?? [])].flatMap((x) => x ?? [])) {
+          const steps = s.sentinels.need(ref.sentinelId).steps.flatMap((st) => (st.kind === 'measure' ? st.metrics.map((m) => m.name) : []));
+          expect(steps, `${r.id}: ${ref.metric}`).toContain(ref.metric);
+        }
+      }
+    }
+    const { items } = s.store.getState().sentinel;
+    expect(items.every((i) => i.paused)).toBe(true);
+    expect(new Set(items.map((i) => i.recipe)).size).toBe(items.length);
+    expect(() => s.sentinels.newDashboard('X', 'nope')).toThrow('no ready dashboard');
+  });
+
+  it('parts: rows counted by what repeats, or added up; days: from Monday, with the bad ones', () => {
+    const rows = [{ plan: 'Pro', who: 'a', paid: 20 }, { plan: 'Team', who: 'b', paid: 90 }, { plan: 'Pro', who: 'c', paid: 20 }];
+    const s = { metrics: { a: { jobs: { name: 'jobs', label: 'Jobs', kind: 'rows', unit: 'plain', points: [], rows } } }, runs: [{ sentinelId: 'a', state: 'failed', startedAt: new Date(2026, 9, 7, 9).getTime() }, { sentinelId: 'a', state: 'done', startedAt: new Date(2026, 9, 7, 12).getTime() }] } as never;
+    const metric = { sentinelId: 'a', metric: 'jobs' };
+    expect(tileParts(s, { kind: 'share', metric, by: 'plan' })).toEqual([{ label: 'Pro', value: 2 }, { label: 'Team', value: 1 }]);
+    expect(tileParts(s, { kind: 'rank', metric, by: 'plan', of: 'paid' })).toEqual([{ label: 'Team', value: 90 }, { label: 'Pro', value: 40 }]);
+    const days = tileDays(s, { sentinelId: 'a' }, new Date(2026, 9, 8, 18).getTime(), 2);
+    expect(days).toHaveLength(14);
+    expect(new Date(days[0]!.at).getDay()).toBe(1);
+    expect(days.filter((d) => d.value)).toEqual([{ at: new Date(2026, 9, 7).getTime(), value: 2, bad: true }]);
+  });
+});
+
 describe('beluga_dashboard', () => {
   it('your own runs get the tools, never asking; sentinel_measure only inside a run', async () => {
     const s = setup();
@@ -304,7 +338,7 @@ describe('the dashboard.* API', () => {
     expect(DASHBOARD_HANDLERS['dashboard.addTile'](session, d.id, tile, undefined).tile.kind).toBe('divider');
     expect(DASHBOARD_HANDLERS['dashboard.refresh'](session, d.id)).toEqual({ total: 0 });
     expect(() => parseArgs('dashboard.addTile', [d.id, { kind: 'pie' }])).toThrow();
-    expect(() => SENTINEL_HANDLERS['sentinel.metricRead'](session, 'nope', 'x', undefined)).toThrow("There's no sentinel nope");
+    expect(() => SENTINEL_HANDLERS['sentinel.metricRead'](session, 'nope', 'x', undefined)).toThrow("There's no whale nope");
     const methods = Object.keys(API).filter((m) => m.startsWith('dashboard.') || m === 'sentinel.metricRead');
     expect(methods.filter((m) => PHONE[m as keyof typeof PHONE] === 'phone').sort()).toEqual(['dashboard.refresh', 'sentinel.metricRead']);
   });

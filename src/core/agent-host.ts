@@ -442,7 +442,7 @@ function onLocal<T extends { readonly agent?: AgentRef }>(place: T | undefined, 
 function runTools(tools: BoardTools, forChat: string | undefined): BoardTools {
   const start: BoardTools['start'] = forChat
     ? (key, o) => tools.start(key, { ...o, forChat })
-    : () => Promise.reject(new Error('This only looks: leave the task in Ready for the user to Start. A sentinel starts tasks itself in its runs, with Work access'));
+    : () => Promise.reject(new Error('This only looks: leave the task in Ready for the user to Start. A whale starts tasks itself in its runs, with Work access'));
   return { ...withoutRemoving(tools), start };
 }
 
@@ -472,7 +472,7 @@ function chatVarsOf(byWorktree: Readonly<Record<string, readonly string[]>> | un
 /** Who a Chrome card says wants your Chrome (agent/chrome.ts). */
 function chromeAsker(own: boolean, external: string | undefined, requesterName: string, sentinelRun: boolean | undefined): string {
   if (external) return `${external}, your external agent,`;
-  if (sentinelRun) return 'Your agent (in a Sentinel run)';
+  if (sentinelRun) return 'Your agent (in a whale’s run)';
   return own ? 'Your agent' : `Your agent (working for ${requesterName})`;
 }
 

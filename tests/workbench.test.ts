@@ -351,7 +351,7 @@ describe('models, usage, space and search', () => {
     kay.store.dispatch({ type: 'sentinel_put', item });
     kay.store.dispatch({ type: 'log_upsert', channel: botChannel(item.id), items: [{ id: 'm', type: 'chat', channel: botChannel(item.id), from: 'k', name: 'kay', text: 'The checkout test is flaky', ts: 5, byAgent: true }] });
     kay.bench.search('flaky');
-    expect(kay.state().search.hits[0]).toMatchObject({ place: 'Sentinel › Misty · Nightly tests', title: 'Misty · Nightly tests' });
+    expect(kay.state().search.hits[0]).toMatchObject({ place: 'Pod › Misty · Nightly tests', title: 'Misty · Nightly tests' });
   });
 
   it("doesn't find a deleted workspace's conversation, even one still open", async () => {

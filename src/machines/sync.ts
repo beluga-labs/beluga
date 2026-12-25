@@ -199,7 +199,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   earningsCurrency: 'Earnings currency',
   sameEnvOnDevices: 'Your devices keep the same .env files and variables',
   standbyComputers: 'Computers on your friends network while your devices sleep',
-  coverFactory: 'The factory that keeps your sentinels going',
+  coverFactory: 'The factory that keeps your whales going',
 };
 
 const MAX_CONFLICTS = 20;

@@ -2504,7 +2504,7 @@ export class Workbench {
       const items = state.log.filter((l) => l.channel === channel);
       const sentinel = sentinelTitle(channel);
       const title = ws ? ws.name : shared ? shared.name : isAssistant(channel) ? assistantChatTitle(channel, items) : sentinel;
-      sources.push({ channel, place: ws ? placeOf(ws) : shared ? shared.name : channel === 'room' ? 'Group chat' : isAssistant(channel) ? macChatPlace(channel, items) : sentinel ? `Sentinel › ${sentinel}` : channel, items, archived: ws?.archived, ...(title ? { title } : {}) });
+      sources.push({ channel, place: ws ? placeOf(ws) : shared ? shared.name : channel === 'room' ? 'Group chat' : isAssistant(channel) ? macChatPlace(channel, items) : sentinel ? `Pod › ${sentinel}` : channel, items, archived: ws?.archived, ...(title ? { title } : {}) });
     }
     for (const ws of this.manager.list.flatMap((p) => p.workspaces)) {
       const channel = `ws:${ws.id}`;

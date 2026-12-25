@@ -135,12 +135,12 @@ export const TILE_INFO: Readonly<Record<TileKind, { readonly label: string; read
   rank: { label: 'A ranking', hint: 'The largest first, each with its bar' },
   days: { label: 'Days', hint: 'A calendar: each day as strong as its number' },
   status: { label: 'Status', hint: 'How the last runs of each went' },
-  says: { label: 'What it says', hint: 'A sentinel with its last words, and its question if it has one' },
+  says: { label: 'What it says', hint: 'A whale with its last words, and its question if it has one' },
   next: { label: 'Coming up', hint: 'Who runs next, and when' },
-  series: { label: 'A series', hint: 'Numbers over time, or an array a sentinel kept, as lines, areas or bars' },
-  table: { label: 'A table', hint: 'The rows a sentinel kept last' },
+  series: { label: 'A series', hint: 'Numbers over time, or an array a whale kept, as lines, areas or bars' },
+  table: { label: 'A table', hint: 'The rows a whale kept last' },
   output: { label: 'An output', hint: 'A step’s latest export: what the agent wrote, or a service’s answer' },
-  text: { label: 'Text', hint: 'A sentinel’s last headline or report' },
+  text: { label: 'Text', hint: 'A whale’s last headline or report' },
   divider: { label: 'A divider', hint: 'A title across the grid' },
 }, (v) => ({ label: v, hint: '' }));
 
@@ -484,7 +484,7 @@ export function tileTitle(s: Pick<SentinelState, 'metrics' | 'items'>, t: Tile):
   if (t.kind === 'divider') return '';
   if (t.kind === 'next') return 'Coming up';
   if (t.kind === 'status' && !t.sentinelId) return 'How everyone is doing';
-  if (t.kind === 'text' || t.kind === 'says' || t.kind === 'status' || (t.kind === 'days' && !t.metric)) return s.items.find((i) => i.id === t.sentinelId)?.name ?? 'A sentinel';
+  if (t.kind === 'text' || t.kind === 'says' || t.kind === 'status' || (t.kind === 'days' && !t.metric)) return s.items.find((i) => i.id === t.sentinelId)?.name ?? 'A whale';
   if (t.kind === 'output' && t.step) {
     const sn = s.items.find((i) => i.id === t.step!.sentinelId);
     const st = sn?.steps.find((x) => x.id === t.step!.stepId);

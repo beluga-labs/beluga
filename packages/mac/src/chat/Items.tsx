@@ -416,7 +416,7 @@ function FromChatCard({ origin, text }: { origin: ChatOrigin; text: string }) {
           {origin.sentinel ? (
             <div className={s.fromChatHead}>
               <Icon name="sentinel" size={11} />
-              From Sentinel {origin.sentinel.name}
+              From a Whale {origin.sentinel.name}
             </div>
           ) : (
             <div className={s.fromChatHead}>

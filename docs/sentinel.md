@@ -1,10 +1,10 @@
-# Sentinel — design (BLG-236)
+# The pod's engine (Sentinel) — design (BLG-236)
 
 Sentinel watches so you don't have to. A **sentinel** is one watcher: it runs **when** something is due or happens, does a short list of **steps** (ask the agent, run a script, call a service, open a pull request, merge, notify, message), and leaves a **report**. Every day at seven, the agent reads what changed and writes a brief for your phone. When CI fails, the agent fixes it and opens a pull request. When Sentry sees a new error, the agent investigates, fixes it, and merges once the checks are green and you've tapped Merge. When a Stripe payment fails, a task appears. A sentinel is yours only: it runs on your Mac, as you, with your agent, your logins and your approvals. Friends never make or run one. It can also live on a factory you're in, and run there while your computer is off ([Factories](factory.md#sentinels-and-follow)).
 
-The window says **Sentinel** (the section) and **a sentinel** (one watcher). The code says `sentinel` too (`src/core/sentinel/`), with `Trigger`, `Step` and `Run`. "Rule", "automation" and "job" don't appear anywhere.
+The window says **Pod** (the section) and **a whale** (one watcher) since BLG-1819; it said Sentinel and a sentinel before, and so does the rest of this document. The code says `sentinel` (`src/core/sentinel/`), with `Trigger`, `Step` and `Run`. "Rule", "automation" and "job" don't appear anywhere.
 
-> **Sentinels are bots now** ([sentinel-bots.md](sentinel-bots.md), BLG-1790): each has a character, a name and a chat of its own, and the window changed with it. This document still holds for the engine (triggers, steps, runs, access, limits, safety, numbers). Where it describes the list, a sentinel's page, New Sentinel or arranging tiles in another way, the newer one is right.
+> **They are whales now** ([sentinel-bots.md](sentinel-bots.md), BLG-1790): each has a character, a name and a chat of its own, and the window changed with it. This document still holds for the engine (triggers, steps, runs, access, limits, safety, numbers). Where it describes the list, a sentinel's page, New Sentinel or arranging tiles in another way, the newer one is right.
 
 This document is the whole design: the section is one page (§10, BLG-300) with what needs you, the board (**At a glance**, §10) and the sentinels, and the Sentinel chat (§12) docked beside it. Each phase is a sub-task of BLG-236 and ships as its own pull request with tests. The phases table is at the end.
 
@@ -105,6 +105,10 @@ The window says it in a sentence under the picker: "Your agent can look and tell
 A Look sentinel's agent can't message your chats, wherever it runs (Your Mac too): a message makes another chat act, with nobody there. A Wake one of your chats step isn't its agent's: you set its chat and its words, so it needs only Look.
 
 The agent's own permissions are yours: with *Approvals › Ask me* a sentinel's run can stop on an approval card like any run of yours, and the card reaches the phone; unanswered, it expires as "no" after five minutes and the run fails with "needed an approval". The sentinel's page says so, with a link to Settings. The default (`selfApproval: 'never'`) doesn't ask.
+
+### Its projects (`uses`, BLG-1817)
+
+A sentinel is tied to no project. `projectId` is where a step works that names none, and each step may name its own. `uses` lists more projects whose variables it may use; the order is its own, then its step's project's, then `uses`, then yours. It is only for sentinels on your own computer. See [Your pod §3](sentinel-bots.md).
 
 ### Limits (`limits`)
 
@@ -276,6 +280,8 @@ Built in, each `{ id, name, icon, line, sentinel: SentinelDraft, then? }` (`then
 
 A sentinel watches passively: on a schedule, on a hook, on a trigger. Most of what it brings back is worth seeing at a glance: a number and how it moved, a series, a table, an agent session's result, an API's answer. So **Sentinel itself has a dashboard**: one place under Sentinel where you pick up anything a run produced, fully arranged by you, or by the agent when you ask. There is no separate Dashboard section: the window says **Sentinel › Dashboard**; the code says `metric` and `dashboard`.
 
+> **Since BLG-1818** a dashboard has more kinds of tiles, ready ones to start from, a colour of its own and a full screen, and no longer shows raw answers by itself: see [Your pod §8](sentinel-bots.md). **What came back** is in each one's own chat, not on the dashboard.
+
 ### Two views (BLG-1763)
 
 **Sentinels do, dashboards show.** The page has two tabs across its top (`HomeHead.tsx`; at their end the tab's one main action, Add Widgets or New Sentinel), and it opens on **Dashboards** (BLG-1769): the one you looked at last, kept on this computer. Every way in goes there (the sidebar's place, Go › Sentinel, a widget's link); ⌘K › Go to Sentinels and the sidebar's **All Sentinels** go to the list.
@@ -341,7 +347,13 @@ A dashboard is a grid of six columns. Every tile can be retitled, resized (width
 | **number** | a metric's last value, its change against the last value or a pinned period, a sparkline | Compare (the dashboard's, or pinned) |
 | **series** | one or several metrics over time, or a `series` metric's latest array | Draw as line, area or bar; Compare |
 | **table** | a `rows` metric's latest rows, a page at a time | — |
-| **output** | a step's export: an agent step's final result (rendered Markdown) or a Call a service step's response (a JSON tree, or a table when it's a list of objects), always the latest run's, with a link to that run | Show as (Markdown · tree · table · text) |
+| **goal** | a number on its way to one you set | The goal |
+| **share** · **rank** | the parts of a whole, as a ring · the largest first, as bars | Which column, how many |
+| **days** | a calendar of a number, or of a sentinel's runs | — |
+| **status** | how the last runs went, of one or all | — |
+| **says** | a sentinel with its last words, and its question | — |
+| **next** | who runs next | — |
+| **output** (not offered first) | a step's export: an agent step's final result (rendered Markdown) or a Call a service step's response (a JSON tree, or a table when it's a list of objects), always the latest run's, with a link to that run | Show as (Markdown · tree · table · text) |
 | **text** | a sentinel's last headline or its last report | Shows |
 | **divider** | a title across the grid | — |
 

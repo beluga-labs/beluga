@@ -42,7 +42,7 @@ const KINDS: ReadonlyArray<{ value: Kind; label: string; icon: Parameters<typeof
 function leadsFor(has: boolean): Starter[] {
   return [
     { label: 'Suggest Some for Me', icon: 'sparkles', prompt: 'Look at my projects and what they use, and suggest three things you could build for me (a dashboard, a watcher or a pipeline), each in one plain line. Set them up when I say yes.' },
-    ...(has ? [{ label: 'What Did They Find?', icon: 'sentinel', prompt: 'What did my sentinels find this week? Lead with anything that needs me.' } satisfies Starter] : []),
+    ...(has ? [{ label: 'What Did They Find?', icon: 'sentinel', prompt: 'What did my whales find this week? Lead with anything that needs me.' } satisfies Starter] : []),
   ];
 }
 
@@ -126,7 +126,7 @@ const REDOCK_MS = 600;
  * page making room, and the conversation goes on there.
  */
 /** `keep`, `wide`: where its width is kept and what it is at first (a sentinel's Details have their own). */
-export function AskPanel({ children, label = 'Ask Sentinel', keep: key = WIDTH, wide = WIDTH_DEFAULT }: { children: React.ReactNode; label?: string; keep?: string; wide?: number }) {
+export function AskPanel({ children, label = 'Ask the Pod', keep: key = WIDTH, wide = WIDTH_DEFAULT }: { children: React.ReactNode; label?: string; keep?: string; wide?: number }) {
   const panel = useRef<HTMLElement>(null);
   const [opening, setOpening] = useState(() => Date.now() - closedAt > REDOCK_MS);
   useEffect(() => () => void (closedAt = Date.now()), []);
@@ -211,7 +211,7 @@ export function SentinelChat({ onClose }: { onClose?: () => void }) {
         openSheet({
           kind: 'confirm',
           title: `Delete “${name}”?`,
-          message: 'Its messages and the agent’s memory of it go for good. Your sentinels and dashboards stay as they are.',
+          message: 'Its messages and the agent’s memory of it go for good. Your whales and dashboards stay as they are.',
           confirm: 'Delete Chat',
           destructive: true,
           run: () =>

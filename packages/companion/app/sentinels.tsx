@@ -21,7 +21,7 @@ export default function Sentinels() {
   );
   return (
     <Screen>
-      <Header scrolled={scrolled} back title="Sentinel" />
+      <Header scrolled={scrolled} back title="Pod" />
       <ScrollView onScroll={onScroll} scrollEventThrottle={32} contentContainerStyle={{ paddingTop: 8, paddingBottom: insets.bottom + 40 }}>
         <View style={{ gap: 22 }}>
           <DashboardRows />

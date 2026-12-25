@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { openOnMac } from '../../lib/mac';
 import { KeyboardLift } from '../../components/KeyboardLift';
-import { Infinity as Always, CircleSlash, EyeOff, MessageSquare, Monitor, Shield, Workflow } from 'lucide-react-native';
+import { Infinity as Always, CircleSlash, EyeOff, MessageSquare, Monitor, Workflow } from 'lucide-react-native';
 import { useState } from 'react';
 import { Platform, ScrollView, TextInput, View } from 'react-native';
 import { chatHref, convHref } from '../../components/Conv';
@@ -13,6 +13,7 @@ import { calls } from '../../lib/link/calls';
 import type { HomeView } from '../../lib/link/protocol';
 import { store } from '../../lib/store';
 import { color } from '../../lib/theme';
+import { WhaleTail } from '../../components/WhaleTail';
 
 /**
  * One needs-you item, read whole: the "•••" of a card. Approve and Decline on top; then the
@@ -58,9 +59,9 @@ export default function Need() {
               {opens ? (
                 <Row
                   first={!always}
-                  Icon={opens.startsWith('plan:') ? Workflow : opens.startsWith('sentinel:') ? Shield : MessageSquare}
+                  Icon={opens.startsWith('plan:') ? Workflow : opens.startsWith('sentinel:') ? WhaleTail : MessageSquare}
                   tone="sky"
-                  label={opens.startsWith('plan:') ? 'Open the plan' : opens.startsWith('sentinel:') ? 'Open the sentinel' : 'Open the conversation'}
+                  label={opens.startsWith('plan:') ? 'Open the plan' : opens.startsWith('sentinel:') ? 'Open the whale' : 'Open the conversation'}
                   onPress={() => {
                     const t = opens;
                     close(() => router.push(t.startsWith('plan:') ? `/plan/${t.slice(5)}` : t.startsWith('sentinel:') ? `/sentinel/${encodeURIComponent(t.slice(9))}` : t.startsWith('chat:') ? chatHref(t) : (convHref(t, on) as never)));

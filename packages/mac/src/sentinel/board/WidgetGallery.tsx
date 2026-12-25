@@ -79,7 +79,7 @@ export function WidgetGallery({ d }: { d: Dashboard }) {
           </div>
         </>
       ) : (
-        <p className={s.nothing}>Your sentinels have nothing to show yet. Say below what you want to see, and one is set up for it.</p>
+        <p className={s.nothing}>Your whales have nothing to show yet. Say below what you want to see, and one is set up for it.</p>
       )}
       <Ask d={d} />
     </div>

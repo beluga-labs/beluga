@@ -1072,7 +1072,7 @@ export class DemoTransport implements Transport {
       // ---- Sentinel (1.21): Run Now, Pause / Turn On, a run's report, Merge / Not Now
       case 'sentinel.run': {
         const s = sentinelOf(this.sentinels, str(0));
-        if (!s) return this.frames.emit({ t: 'result', id, ok: false, error: 'No such sentinel' });
+        if (!s) return this.frames.emit({ t: 'result', id, ok: false, error: 'No such whale' });
         const run = { id: `run_${Math.random().toString(36).slice(2, 10)}`, by: 'your phone', state: 'running', headline: '', startedAt: Date.now(), step: s.steps[0]?.name ?? 'Starting' };
         s.runs.unshift(run);
         this.touch(s.summary.topic, 'sentinels');
@@ -1141,7 +1141,7 @@ export class DemoTransport implements Transport {
       // ---- Kept data (BLG-392): each number's history as CSV, each run's report, streamed by ref as the Mac does
       case 'sentinel.dataList': {
         const sn = this.sentinels.items.find((x) => x.summary.id === str(0));
-        if (!sn) return this.frames.emit({ t: 'result', id, ok: false, error: 'No such sentinel' });
+        if (!sn) return this.frames.emit({ t: 'result', id, ok: false, error: 'No such whale' });
         const offer = (ref: string, name: string, mime: string, text: string): string => (this.world.files.set(ref, { view: { ref, name, kind: 'text' }, mime, text }), ref);
         const metrics = this.sentinels.numbers.metrics
           .filter((m) => m.sentinelId === sn.summary.id)

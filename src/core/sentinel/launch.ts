@@ -187,7 +187,7 @@ function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'as' | '
     // Only its owner's own work, or work they were let in to: every chat here looks like this Beluga's own.
     mayWake: (member, to) => {
       const id = /ws:([\w-]+)$/.exec(to)?.[1];
-      return !member || (id && memberPolicyOf(session)?.worksIn?.(member, id)) ? undefined : 'a sentinel wakes only its owner’s own chats';
+      return !member || (id && memberPolicyOf(session)?.worksIn?.(member, id)) ? undefined : 'a whale wakes only its owner’s own chats';
     },
     // Whose it is hears of it on their own computer (factory/sentinel-mirror.ts): never on whichever app is linked here.
     notify: (e, s) => {
@@ -288,7 +288,7 @@ function triggers(session: Session, store: Store): Omit<TriggerDeps, 'store' | '
 /** A folder a sentinel may not watch: one that keeps secrets, or Beluga's own. */
 function folderRefusal(folder: string): string | undefined {
   const dir = folderPath(folder, homedir());
-  return isSecretPath(dir) || isSecretPath(path.join(dir, 'x')) ? `${path.basename(dir)} keeps private files: a sentinel can’t watch it` : undefined;
+  return isSecretPath(dir) || isSecretPath(path.join(dir, 'x')) ? `${path.basename(dir)} keeps private files: a whale can’t watch it` : undefined;
 }
 
 /** A Cloudflare quick tunnel to the webhook server, handed out once its name answers. */

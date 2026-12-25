@@ -649,7 +649,7 @@ function FromChatCard({ origin, topic, turn, chats }: { origin: NonNullable<Turn
           From
         </T>
         {origin.sentinel ? (
-          <T v="caption">Sentinel {origin.sentinel}</T>
+          <T v="caption">Pod {origin.sentinel}</T>
         ) : (
           <>
             {on && ref ? <InlineThing el={{ kind: 'chat', ref }} /> : <T v="caption">{origin.title}</T>}
