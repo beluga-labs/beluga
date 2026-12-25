@@ -19,7 +19,7 @@ const ADD = '\u0000add';
  * in the way goes to the nearest free spot, the others stay put. Drag an edge or the corner for a
  * size. With `tiles`, only those are shown (one project's part of the board), in order and in place.
  */
-export function BoardGrid({ d, state, tiles: only, projects = [] }: { d: Dashboard; state: SentinelState; tiles?: readonly Tile[]; projects?: ReadonlyArray<{ readonly id: string; readonly name: string }> }) {
+export function BoardGrid({ d, state, tiles: only, projects = [], still }: { d: Dashboard; state: SentinelState; tiles?: readonly Tile[]; /** To look at: nothing moves, nothing is added. */ still?: boolean; projects?: ReadonlyArray<{ readonly id: string; readonly name: string }> }) {
   const api = useApi();
   const a = useSentinelActions();
   const grid = useRef<HTMLDivElement>(null);
@@ -93,15 +93,15 @@ export function BoardGrid({ d, state, tiles: only, projects = [] }: { d: Dashboa
   const inOrder = only ?? (guest ? [...d.tiles, guest.tile] : d.tiles);
   const now = new Map(shown.map((t) => [t.id, t]));
   return (
-    <div ref={grid} className={n.grid} data-grid="" role="list" aria-label={`${d.name}’s tiles`} {...(only ? {} : { onPointerDown })}>
+    <div ref={grid} className={n.grid} data-grid="" role="list" aria-label={`${d.name}’s tiles`} {...(only || still ? {} : { onPointerDown })}>
       {inOrder.map((t) => {
         const p = places.get(t.id);
-        return <TileCell key={t.id} d={d} tile={sized?.id === t.id ? now.get(t.id)! : t} state={state} source={sources.get(t.id)} movable={!only} col={p && p.col + 1} row={p && p.row + 1} lifted={lift?.id === t.id || t.id === INCOMING} onSize={onSize} onStep={onStep} />;
+        return <TileCell key={t.id} d={d} tile={sized?.id === t.id ? now.get(t.id)! : t} state={state} source={sources.get(t.id)} movable={!only && !still} col={p && p.col + 1} row={p && p.row + 1} lifted={lift?.id === t.id || t.id === INCOMING} onSize={onSize} onStep={onStep} />;
       })}
       {slots.map((c) => (
         <div key={`${c.col}:${c.row}`} className={n.slot} style={{ '--col': c.col + 1, '--row': c.row + 1 } as React.CSSProperties} aria-hidden="true" />
       ))}
-      {lift || guest || only ? null : (
+      {lift || guest || only || still ? null : (
         <button type="button" className={n.addCell} data-first={d.tiles.length ? undefined : ''} style={d.tiles.length && add ? ({ '--col': add.col + 1, '--row': add.row + 1 } as React.CSSProperties) : undefined} onClick={() => openGallery(d.id)} aria-label="Add a widget here">
           <Icon name="plus" size={14} />
           <span>{d.tiles.length ? 'Add' : 'Pick a widget from your sentinels'}</span>

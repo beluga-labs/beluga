@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { activityOf } from '@beluga/ui/workspace-models.js';
-import { type Dashboard, type Tile, dashboardMarkdown, dashboardSentinels } from '@beluga/core/sentinel/dashboard-model.js';
+import { type Dashboard, type Tile, dashboardMarkdown, dashboardSentinels, tileSentinelOf } from '@beluga/core/sentinel/dashboard-model.js';
 import { COMPARE, COMPARE_WORDS, type Compare } from '@beluga/core/sentinel/metrics.js';
 import { botOf } from '@beluga/core/sentinel/bot.js';
 import type { SentinelState } from '@beluga/core/sentinel/model.js';
@@ -15,11 +15,12 @@ import { openSheet } from '../lib/sheets.js';
 import { PickMenu } from '../tasks/PickMenu.js';
 import { CreatureFace } from './bot/Creature.js';
 import { BoardGrid } from './board/BoardGrid.js';
-import { openGallery } from './board/gallery.js';
+import { Wall } from './board/Wall.js';
+import { CREATURE_TINTS, coatOf } from '@beluga/shared/creature.js';
+import { useDark } from '../lib/use-dark.js';
 import { tileSource } from './board/tile-source.js';
 import { draftsOf, refreshLine, tileWords } from './numbers-model.js';
 import { askLine, inScope, namedLine } from './sentinel-model.js';
-import { ProjectIcon } from '../components/ProjectIcon.js';
 import { useSentinelActions, useSentinelState } from './use-sentinel.js';
 import { DashGlyph } from './DashGlyph.js';
 import { FedBy } from './FedBy.js';
@@ -31,7 +32,7 @@ import n from './numbers.module.css';
  * sentinels keep or bring back, as tiles: numbers with their change, series, tables, a step's
  * latest output, a headline or a report. Tiles sit in a grid of six columns, picked up anywhere on
  * them and sized by their edges (board/BoardGrid.tsx); each shows who fills it, and they can be
- * grouped by project. The
+ * grouped by who fills them. The
  * board picker goes between boards; compare sets every tile at once; Refresh runs the sentinels it
  * draws from one at a time; Add takes a description or lets you pick. Everything saves at once.
  */
@@ -41,7 +42,7 @@ export function Board({ id, onPick, scope, children }: { id?: string; onPick: (i
   const state = useSentinelState();
   const all = state.dashboards ?? [];
   const current = all.find((d) => d.id === id) ?? all[0];
-  if (!current) return <NoBoard onPick={onPick}>{children}</NoBoard>;
+  if (!current) return <NoBoard>{children}</NoBoard>;
   return (
     <Page key={current.id} d={current} all={all} onPick={onPick} {...(scope ? { scope } : {})}>
       {children}
@@ -60,15 +61,7 @@ const readGrouped = (): boolean => {
 };
 
 /** No dashboard yet: what goes here, and the first tile (its dashboard is made for it). Your sentinels stay one switch away. */
-function NoBoard({ onPick, children }: { onPick: (id: string) => void; children?: React.ReactNode }) {
-  const api = useApi();
-  const a = useSentinelActions();
-  const add = async (): Promise<void> => {
-    const d = await a.act(() => api.dashboard.create('Overview'));
-    if (!d) return;
-    onPick(d.id);
-    openGallery(d.id);
-  };
+function NoBoard({ children }: { children?: React.ReactNode }) {
   return (
     <section className={n.glance} aria-label="Dashboard">
       <div className={n.noBoard} data-testid="board-empty">
@@ -81,9 +74,9 @@ function NoBoard({ onPick, children }: { onPick: (id: string) => void; children?
           <i />
         </span>
         <strong>Your sentinels’ results, in one place</strong>
-        <span>Revenue, open pull requests, how fast your site answers, what your agent wrote this morning. Each tile updates when its sentinel runs.</span>
-        <Button variant="primary" icon="plus" onClick={() => void add()}>
-          Add the First Widget
+        <span>Revenue, open pull requests, how fast your site answers, who runs next. Each tile changes when its sentinel runs.</span>
+        <Button variant="primary" icon="plus" onClick={() => openSheet({ kind: 'new_dashboard' })}>
+          Pick a Dashboard
         </Button>
       </div>
       {children}
@@ -123,15 +116,23 @@ function Page({ d, all, onPick, scope, children }: { d: Dashboard; all: readonly
   const state = useSentinelState();
   const refreshing = state.refreshing?.[d.id];
   const now = useClock(true, 30_000);
+  const dark = useDark();
   const [renaming, setRenaming] = useState(false);
   const save = (patch: Args<'dashboard.update'>[1]): void => void a.act(() => api.dashboard.update(d.id, patch));
   const sentinels = dashboardSentinels(d).filter((sid) => state.items.some((i) => i.id === sid && !i.paused));
   const copyMarkdown = (): void => void copyText(dashboardMarkdown(d, (tile) => tileWords(state, d, tile))).then(() => toast(client, `Copied ${d.name} as Markdown`, 'success'));
-  const newBoard = (): void => void a.act(() => api.dashboard.create(`Dashboard ${all.length + 1}`)).then((x) => x && onPick(x.id));
+  const newBoard = (): void => openSheet({ kind: 'new_dashboard' });
+  const [wall, setWall] = useState(false);
   const more: ActionItem[] = [
     { label: 'Rename…', icon: 'pencil', onSelect: () => setRenaming(true) },
     { label: 'Copy as Markdown', icon: 'copy', onSelect: copyMarkdown },
-    { label: 'Group by Project', icon: 'folder', checked: grouped, hint: 'Each project’s tiles under its name (drag tiles in the board as one)', onSelect: () => group(!grouped) },
+    {
+      label: 'Colour',
+      icon: 'palette',
+      onSelect: () => undefined,
+      submenu: [{ label: 'Of who fills each tile', checked: !d.tint, onSelect: () => save({ tint: null }) }, ...CREATURE_TINTS.map((x, i) => ({ label: x.charAt(0).toUpperCase() + x.slice(1), swatch: coatOf(x, dark).body, ...(i ? {} : { separate: true }), checked: d.tint === x, onSelect: () => save({ tint: x }) }))],
+    },
+    { label: 'Group by Who Fills It', icon: 'rows', checked: grouped, hint: 'Each one’s tiles under its name (drag tiles in the board as one)', onSelect: () => group(!grouped) },
     { label: 'New Dashboard', icon: 'plus', separate: true, onSelect: newBoard },
     {
       label: 'Delete Dashboard…',
@@ -191,10 +192,12 @@ function Page({ d, all, onPick, scope, children }: { d: Dashboard; all: readonly
             <IconButton size="small" icon="refresh" label="Refresh" disabled={!sentinels.length} onClick={() => void a.act(() => api.dashboard.refresh(d.id))} />
           </Tip>
         )}
+        <IconButton size="small" icon="expand" label="Full Screen" onClick={() => setWall(true)} />
         <ActionsDropdown items={more}>
           <IconButton size="small" icon="more" label={`More for ${d.name}`} />
         </ActionsDropdown>
       </div>
+      {wall ? <Wall d={d} state={state} close={() => setWall(false)} /> : null}
       <AskLine d={d} />
       {scope ? (
         <BoardGrid d={d} state={state} projects={projects} tiles={d.tiles.filter((x) => x.kind !== 'divider' && inScope({ projectId: tileSource(state, x, projects)?.id }, scope) && tileSource(state, x, projects))} />
@@ -269,29 +272,36 @@ function AskLine({ d }: { d: Dashboard }) {
   );
 }
 
-/** Tiles under their project's name (the board's own order inside each); dividers are left out, and tiles aren't dragged here. */
+/** Tiles under the name of who fills them (the board's own order inside each); dividers are left out, and tiles aren't dragged here. */
 function GroupedGrid({ d, state, projects }: { d: Dashboard; state: SentinelState; projects: ReadonlyArray<{ readonly id: string; readonly name: string }> }) {
-  const groups = new Map<string, { id?: string; name: string; tiles: Tile[] }>();
+  const a = useSentinelActions();
+  const groups = new Map<string, Tile[]>();
   for (const tile of d.tiles) {
     if (tile.kind === 'divider') continue;
-    const p: { readonly id?: string; readonly name: string } = tileSource(state, tile, projects) ?? { name: 'Gone' };
-    const key = p.id ?? p.name;
-    const g = groups.get(key) ?? { ...(p.id ? { id: p.id } : {}), name: p.name, tiles: [] };
-    g.tiles.push(tile);
-    groups.set(key, g);
+    const id = tileSentinelOf(tile) ?? '';
+    groups.set(id, [...(groups.get(id) ?? []), tile]);
   }
   return (
     <>
-      {[...groups.values()].map((g) => (
-        <div key={g.id ?? g.name} className={n.tileGroup} role="group" aria-label={g.name}>
-          <div className={n.tileGroupHead}>
-            {g.id ? <ProjectIcon id={g.id} name={g.name} size={14} /> : <Icon name="laptop" size={13} />}
-            {g.name}
+      {[...groups].map(([id, tiles]) => {
+        const item = state.items.find((x) => x.id === id);
+        const name = item ? botOf(item).name : 'Everyone';
+        return (
+          <div key={id} className={n.tileGroup} role="group" aria-label={item?.name ?? name}>
+            <div className={n.tileGroupHead}>
+              {item ? <CreatureFace bot={botOf(item)} mood="idle" size={22} /> : null}
+              {item ? (
+                <button type="button" className={n.groupName} onClick={() => a.open(item.id)}>
+                  {name}
+                </button>
+              ) : (
+                name
+              )}
+            </div>
+            <BoardGrid d={d} state={state} tiles={tiles} projects={projects} />
           </div>
-          <BoardGrid d={d} state={state} tiles={g.tiles} projects={projects} />
-        </div>
-      ))}
+        );
+      })}
     </>
   );
 }
-

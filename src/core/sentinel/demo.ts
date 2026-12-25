@@ -638,7 +638,7 @@ function seedNumbers(sentinels: Sentinels, travel: (msAgo: number) => void, api:
   });
   sentinels.pause(signups.id, false);
 
-  // ---- The dashboards, before the numbers come (so none is made for you): Overview (every kind of tile), Revenue, Ops
+  // ---- The dashboards, before the numbers come (so none is made for you): one with a bit of everything, one for the money, one to keep an eye on things
   const d = sentinels.dashboards;
   const add = (id: string, tile: Parameters<typeof d.addTile>[1]): void => void d.addTile(id, tile);
   const m = (sentinelId: string, metric: string) => ({ sentinelId, metric });
@@ -648,32 +648,29 @@ function seedNumbers(sentinels: Sentinels, travel: (msAgo: number) => void, api:
   add(overview.id, { kind: 'number', metric: m(yt.id, 'subscribers'), compare: 'week' });
   add(overview.id, { kind: 'number', metric: m(speed.id, 'home'), title: 'Site speed' });
   add(overview.id, { kind: 'number', metric: m(stripe.id, 'failed-payments') });
-  add(overview.id, { kind: 'number', metric: m(stripe.id, 'new-subscriptions') });
-  add(overview.id, { kind: 'number', metric: m(yt.id, 'views') });
+  add(overview.id, { kind: 'goal', width: 2, metric: m(stripe.id, 'revenue'), goal: 4000, title: 'Today’s goal' });
   add(overview.id, { kind: 'series', width: 3, chart: 'area', metrics: [m(stripe.id, 'revenue')], title: 'Revenue over time' });
   add(overview.id, { kind: 'series', width: 3, chart: 'bar', metric: m(signups.id, 'signups-by-day') });
-  add(overview.id, { kind: 'divider', title: 'What came back' });
-  add(overview.id, { kind: 'output', width: 3, height: 2, step: briefStep, title: 'This morning’s brief' });
-  add(overview.id, { kind: 'output', width: 3, height: 2, step: { sentinelId: yt.id, stepId: yt.steps[0]!.id }, title: 'YouTube’s answer' });
-  add(overview.id, { kind: 'table', width: 4, metric: m(jobs.id, 'last-jobs') });
-  add(overview.id, { kind: 'text', width: 2, sentinelId: stripe.id });
-  const revenue = d.create('Revenue', [], { compare: 'previous' });
-  add(revenue.id, { kind: 'number', metric: m(stripe.id, 'revenue') });
-  add(revenue.id, { kind: 'number', metric: m(stripe.id, 'new-subscriptions') });
-  add(revenue.id, { kind: 'number', metric: m(stripe.id, 'failed-payments') });
-  add(revenue.id, { kind: 'number', metric: m(yt.id, 'subscribers'), compare: 'week' });
-  add(revenue.id, { kind: 'number', metric: m(yt.id, 'views') });
-  add(revenue.id, { kind: 'number', metric: m(speed.id, 'home'), title: 'Site speed' });
-  add(revenue.id, { kind: 'series', width: 3, chart: 'area', metrics: [m(stripe.id, 'revenue')], title: 'Revenue this week' });
-  add(revenue.id, { kind: 'series', width: 3, chart: 'line', metrics: [m(yt.id, 'subscribers')] });
-  add(revenue.id, { kind: 'divider', title: 'What the agent said' });
-  add(revenue.id, { kind: 'text', width: 3, sentinelId: stripe.id, text: 'report' });
-  add(revenue.id, { kind: 'table', width: 3, metric: m(jobs.id, 'last-jobs') });
-  const ops = d.create('Ops', [], { compare: 'day' });
-  add(ops.id, { kind: 'number', metric: m(speed.id, 'home'), title: 'Home page' });
-  add(ops.id, { kind: 'number', metric: m(stripe.id, 'failed-payments') });
-  add(ops.id, { kind: 'series', width: 3, chart: 'line', metrics: [m(speed.id, 'home')], title: 'Load time' });
-  add(ops.id, { kind: 'table', width: 3, metric: m(jobs.id, 'last-jobs') });
+  add(overview.id, { kind: 'divider', title: 'Everyone at work' });
+  add(overview.id, { kind: 'status', width: 4, height: 2 });
+  add(overview.id, { kind: 'next', width: 2, height: 2 });
+  add(overview.id, { kind: 'share', width: 2, height: 2, metric: m(jobs.id, 'last-jobs'), by: 'status', title: 'How jobs end' });
+  add(overview.id, { kind: 'rank', width: 2, height: 2, metric: m(signups.id, 'signups-by-day'), title: 'Best days' });
+  add(overview.id, { kind: 'days', width: 2, height: 2, metric: m(speed.id, 'home'), title: 'Speed, day by day' });
+  add(overview.id, { kind: 'says', width: 6, sentinelId: briefStep.sentinelId });
+  const revenue = d.create('Revenue', [], { compare: 'previous', tint: 'sage' });
+  add(revenue.id, { kind: 'goal', width: 2, metric: m(stripe.id, 'revenue'), goal: 5000, title: 'Today’s goal' });
+  add(revenue.id, { kind: 'number', width: 2, metric: m(stripe.id, 'new-subscriptions') });
+  add(revenue.id, { kind: 'number', width: 2, metric: m(stripe.id, 'failed-payments') });
+  add(revenue.id, { kind: 'series', width: 4, chart: 'area', metrics: [m(stripe.id, 'revenue')], title: 'Revenue this week' });
+  add(revenue.id, { kind: 'rank', width: 2, metric: m(signups.id, 'signups-by-day'), title: 'Best days for signups' });
+  add(revenue.id, { kind: 'says', width: 6, sentinelId: stripe.id });
+  const ops = d.create('Ops', [], { compare: 'day', tint: 'lagoon' });
+  add(ops.id, { kind: 'number', width: 2, metric: m(speed.id, 'home'), title: 'Home page' });
+  add(ops.id, { kind: 'series', width: 4, chart: 'line', metrics: [m(speed.id, 'home')], title: 'Load time' });
+  add(ops.id, { kind: 'table', width: 4, metric: m(jobs.id, 'last-jobs') });
+  add(ops.id, { kind: 'share', width: 2, height: 2, metric: m(jobs.id, 'last-jobs'), by: 'status', title: 'How jobs end' });
+  add(ops.id, { kind: 'status', width: 4, height: 2 });
 
   const st = stripe.steps.map((x) => x.id);
   const ys = yt.steps.map((x) => x.id);

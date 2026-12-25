@@ -33,7 +33,7 @@ import { planOwnerOf } from '../core/plans/owner.js';
 import { boardOptions, branchState, notOnPr, worktreeTasks } from '../core/branch-state.js';
 import { worktreeSharedWith } from '../ui/worktree-share.js';
 import { type RunSummary, type Sentinel, type SentinelState, activeSentinelChat, awayWords, chatSchedules, firstLine, isLive, isSentinelChat, lastRunOf, pausedWords, runsOf, scheduleSentence, sentinelById, sentinelChatTitle } from '../core/sentinel/model.js';
-import { type Dashboard, type Tile, metricOf, outputLook, tileColumns, tileCompare, tileMetrics, tileOutput, tileStateIn, tileTitle } from '../core/sentinel/dashboard-model.js';
+import { type Dashboard, type Tile, metricOf, outputLook, tileColumns, tileCompare, tileDays, tileLines, tileMetrics, tileParts, tileOutput, tileStateIn, tileTitle } from '../core/sentinel/dashboard-model.js';
 import { documentMime, isDocumentKind, storageName, storageSources } from '../core/sentinel/columns.js';
 import { sentinelGraph } from '../core/sentinel/workflow.js';
 import { widgetSnapshot } from '../core/sentinel/widgets.js';
@@ -1566,6 +1566,8 @@ function homeNumbers(s: SentinelState): SentinelsView['numbers'] {
   return items.length ? { dashboard: { id: clip(d.id, 200), name: clip(d.name, 100), topic }, items } : undefined;
 }
 
+const ON_THE_PHONE: Readonly<Partial<Record<Tile['kind'], string>>> = { goal: 'number', share: 'table', rank: 'table', days: 'series', status: 'text', says: 'text', next: 'text' };
+
 /** A tile with what it shows worked out (a number's change for every compare; a chart's series; a table's first rows). */
 function tileView(s: SentinelState, d: Dashboard, t: Tile, ctx?: ViewContext): DashboardTileView {
   const state = tileStateIn(s, t);
@@ -1577,10 +1579,26 @@ function tileView(s: SentinelState, d: Dashboard, t: Tile, ctx?: ViewContext): D
   const owner = sentinelOfTile ? sentinelById(s, sentinelOfTile) : undefined;
   const ownerTopic = owner ? sentinelTopic(owner.id) : undefined;
   // A series of numbers over time keeps the phone's `chart` kind (an older phone draws it as before).
-  const kind = t.kind === 'series' && !ms.some((x) => x.kind === 'series') ? 'chart' : t.kind;
+  // The newer ones as the kinds it draws: a goal is a number, parts a table, days a chart, the rest words.
+  const kind = t.kind === 'series' && !ms.some((x) => x.kind === 'series') ? 'chart' : ON_THE_PHONE[t.kind] ?? t.kind;
   const base: DashboardTileView = { id: clip(t.id, 200), kind, width: Math.min(3, t.width), ...(t.width > 3 ? { span: t.width } : {}), ...(t.height === 2 ? { tall: true } : {}), title: clip(tileTitle(s, t), 100), state, ...(owner ? { sentinel: clip(owner.name, 100) } : sn ? { sentinel: clip(sn.name, 100) } : {}), ...(ownerTopic ? { topic: ownerTopic } : topic ? { topic } : {}), ...(t.compare ? { pinned: t.compare } : {}) };
   if (state === 'gone') return base;
   const m = ms[0];
+  if (t.kind === 'share' || t.kind === 'rank') {
+    const parts = tileParts(s, t);
+    const all = parts.reduce((n, p) => n + p.value, 0) || 1;
+    return { ...base, table: { columns: ['', t.kind === 'share' ? 'Share' : clip(m?.label ?? 'How much', 80)], rows: parts.slice(0, 20).map((p) => [clip(p.label, 300), t.kind === 'share' ? `${Math.round((p.value / all) * 100)}%` : clip(formatMetric(p.value, m?.unit ?? 'plain'), 300)]), total: parts.length } };
+  }
+  if (t.kind === 'days') {
+    const days = tileDays(s, t, Date.now(), 3).filter((x) => x.at <= Date.now());
+    return { ...base, chart: { kind: 'bar', unit: m?.unit ?? 'count', series: [{ label: base.title, points: days.map((x, i) => [i, x.value ?? 0] as [number, number]) }], labels: days.map((x) => new Date(x.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })) } };
+  }
+  const told = tileLines(s, t, Date.now());
+  if (told) return { ...base, text: clip(told.slice(0, 12).join('\n'), 2000) };
+  if (t.kind === 'goal' && m) {
+    const at = m.points.at(-1);
+    return { ...base, ...(at ? { title: clip(`${base.title}: ${Math.round((at.value / t.goal!) * 100)}% of ${formatMetric(t.goal!, m.unit)}`, 100), value: clip(formatMetric(at.value, m.unit), 60), at: Math.round(at.at), runId: clip(at.runId, 200) } : {}), trend: m.points.slice(-30).map((p) => p.value) };
+  }
   if (t.kind === 'number' && m) {
     const last = m.points.at(-1);
     const deltas = Object.fromEntries(

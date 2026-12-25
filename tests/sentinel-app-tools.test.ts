@@ -11,7 +11,7 @@ import { brief, setup, until } from './sentinel-fakes.js';
 
 const ran = vi.fn();
 const def = (name: ExternalToolDef['name'], description: string): ExternalToolDef => ({ name, description, inputSchema: {}, resolve: () => ({ target: '', inScope: true, wants: description }), run: (args) => (ran(name, args), { ok: name }) });
-const DEFS = [def('session_set_prefs', 'change your Beluga settings, like the dark theme'), def('session_heavy_work', 'what tests and builds this computer gets')];
+const DEFS = [def('session_set_prefs', 'change your Beluga settings, like the dark theme'), def('git_commit_show', 'a commit and what it changed')];
 const service = () => new ExternalService({ inside: { all: withDiscovery([], DEFS), looks: withDiscovery([], DEFS.filter((d) => looksOnly(d.name))) } });
 
 describe('Beluga itself in a sentinel’s hands', () => {

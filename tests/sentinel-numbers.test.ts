@@ -299,7 +299,7 @@ describe('the dashboard.* API', () => {
     const s = setup();
     const session = {} as Session;
     attachSentinel(session, s.sentinels);
-    const d = DASHBOARD_HANDLERS['dashboard.create'](session, 'Ops');
+    const d = DASHBOARD_HANDLERS['dashboard.create'](session, 'Ops', undefined);
     const [, tile] = parseArgs('dashboard.addTile', [d.id, { kind: 'divider', title: 'Ops' }]);
     expect(DASHBOARD_HANDLERS['dashboard.addTile'](session, d.id, tile, undefined).tile.kind).toBe('divider');
     expect(DASHBOARD_HANDLERS['dashboard.refresh'](session, d.id)).toEqual({ total: 0 });

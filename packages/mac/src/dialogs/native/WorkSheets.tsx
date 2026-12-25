@@ -6,6 +6,7 @@ import { EnvironmentSheet, WorktreeEnvSheet } from '../EnvironmentSheet.js';
 import { NewTaskSheet } from '../../tasks/NewTaskSheet.js';
 import { BoardSheet } from '../../tasks/boards.js';
 import { NewSentinelSheet } from '../../sentinel/NewSentinelSheet.js';
+import { NewDashboardSheet } from '../../sentinel/board/NewDashboardSheet.js';
 import { ScheduleSheet } from '../../chat/ScheduleSheet.js';
 import { DocumentSheet } from '../../sentinel/DocumentSheet.js';
 import { DataSheet } from '../../sentinel/DataSheet.js';
@@ -232,6 +233,8 @@ export function NativeSheets() {
       return <WorktreeEnvSheet key={sheet.workspaceId} workspaceId={sheet.workspaceId} close={close} />;
     case 'new_plan':
       return <NewPlanSheet {...(sheet.projectId ? { projectId: sheet.projectId } : {})} close={close} />;
+    case 'new_dashboard':
+      return <NewDashboardSheet close={close} />;
     case 'new_sentinel':
       return <NewSentinelSheet {...(sheet.projectId ? { projectId: sheet.projectId } : {})} {...(sheet.way ? { way: sheet.way } : {})} close={close} />;
     case 'schedule':

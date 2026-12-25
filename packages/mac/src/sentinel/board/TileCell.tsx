@@ -4,6 +4,7 @@ import { COMPARE, COMPARE_LABEL, COMPARE_WORDS, type Compare } from '@beluga/cor
 import { type MetricSeries, type Sentinel, type SentinelState, lastRunOf } from '@beluga/core/sentinel/model.js';
 import { botOf } from '@beluga/core/sentinel/bot.js';
 import type { Args } from '@beluga/ipc/api.js';
+import { type CreatureTint, coatOf } from '@beluga/shared/creature.js';
 import { Markdown } from '../../chat/Markdown.js';
 import { Icon } from '../../components/Icon.js';
 import { type ActionItem, ActionsDropdown } from '../../components/SpecMenu.js';
@@ -12,18 +13,21 @@ import { useApi } from '../../lib/beluga.js';
 import { inApp } from '../../lib/boot.js';
 import { SHOW_TILE } from '../../lib/widget-links.js';
 import { ago } from '../../tasks/tasks-model.js';
-import { CreatureFace } from '../bot/Creature.js';
+import { CreatureFace, coatStyle } from '../bot/Creature.js';
+import { useDark } from '../../lib/use-dark.js';
+import { Days, Goal, Next, Rank, Says, Share, Status } from './Kinds.js';
 import { FillChart, MetricChart, NumberTile, RowsTable, SeriesChart } from '../NumberParts.js';
 import { jsonFence, numberWords, outputTable, tileCaption, tileNote } from '../numbers-model.js';
 import { nearestShape, shapeOf, shapesFor } from '@beluga/core/sentinel/widget-offers.js';
 import { goToStep, stepOfTile } from '../step-parts.js';
-import { TINTS, setTintChoice, tintChoiceOf, useProjectTint } from '../tint.js';
 import { useSentinelActions, useSentinelState } from '../use-sentinel.js';
 import { GAP } from './grid.js';
 import type { TileSource } from './tile-source.js';
 import n from '../numbers.module.css';
 
 const noop = (): void => undefined;
+/** A tile nobody in particular fills, on a board with no colour of its own. */
+const PLAIN: CreatureTint = 'steel';
 const SHOW_WORDS: Readonly<Record<OutputShow, string>> = { auto: 'As it reads', markdown: 'Markdown', tree: 'A JSON tree', table: 'A table', text: 'Plain text' };
 
 export interface TileCellProps {
@@ -48,11 +52,13 @@ export type TileSize = { readonly w: TileWidth; readonly h: TileHeight };
  * its edges to drag for a size. Drawn again only when something of it changes, never while a tile moves.
  */
 export const TileCell = memo(function TileCell({ d, tile, state, source, movable, col, row, lifted, onSize, onStep }: TileCellProps) {
-  // Its project's soft wash, changeable from ⋯ › Tint.
-  const tint = useProjectTint(source?.id, source?.name ?? '');
   const feeder = source?.sentinel;
+  // The board's own colour, else that of who fills it: what is drawn in the tile is drawn with it.
+  const tint = d.tint ?? (feeder ? botOf(feeder).tint : PLAIN);
+  const coat = coatStyle(tint, useDark());
   const place = col !== undefined && row !== undefined ? ({ '--col': col, '--row': row } as React.CSSProperties) : undefined;
-  const mark = feeder ? <Filler sentinel={feeder} where={source.name} state={state} /> : null;
+  // One that speaks is there in person already.
+  const mark = feeder && tile.kind !== 'says' ? <Filler sentinel={feeder} where={source.name} state={state} /> : null;
   const api = useApi();
   const a = useSentinelActions();
   const [renaming, setRenaming] = useState(false);
@@ -107,13 +113,6 @@ export const TileCell = memo(function TileCell({ d, tile, state, source, movable
     ...(tile.kind === 'series' ? CHART_TILE_KINDS.map((k, i) => ({ label: k === 'line' ? 'Draw lines' : k === 'area' ? 'Draw areas' : 'Draw bars', ...(i ? {} : { separate: true }), checked: (tile.chart ?? 'line') === k, onSelect: () => update({ chart: k }) })) : []),
     ...(tile.kind === 'output' ? OUTPUT_SHOWS.map((k, i) => ({ label: SHOW_WORDS[k], ...(i ? {} : { separate: true }), checked: (tile.show ?? 'auto') === k, onSelect: () => update({ show: k }) })) : []),
     ...(tile.kind === 'text' ? [{ label: 'Its last headline', separate: true, checked: tile.text !== 'report', onSelect: () => update({ text: 'headline' }) }, { label: 'Its last report', checked: tile.text === 'report', onSelect: () => update({ text: 'report' }) }] : []),
-    ...(source?.id
-      ? [
-          { label: 'Tint from its icon', separate: true, checked: tintChoiceOf(source.id) === 'auto', onSelect: () => setTintChoice(source.id!, 'auto') },
-          ...TINTS.map((t) => ({ label: t.label, swatch: t.color, checked: tintChoiceOf(source.id!) === t.id, onSelect: () => setTintChoice(source.id!, t.id) })),
-          { label: 'No tint', checked: tintChoiceOf(source.id) === 'none', onSelect: () => setTintChoice(source.id!, 'none') },
-        ]
-      : []),
     ...(output?.runId ? [{ label: 'Open the Run', icon: 'arrowRight' as const, separate: true, onSelect: () => a.openRun(output.runId) }] : []),
     ...(feeds && sentinelId ? [{ label: `Open Its Step, “${feeds.name}”`, icon: 'wrench' as const, ...(output?.runId ? {} : { separate: true }), onSelect: () => (goToStep(sentinelId, feeds.id), a.openDetails(sentinelId)) }] : []),
   ];
@@ -234,7 +233,7 @@ export const TileCell = memo(function TileCell({ d, tile, state, source, movable
     </div>
   );
   return (
-    <div ref={cellRef} {...own} className={n.cell} data-shown={shown || undefined} data-kind={tile.kind} data-w={size.w} data-h={size.h} data-sizing={sizing ? '' : undefined} data-state={cap.state} data-tinted={!tint ? undefined : source?.id && tintChoiceOf(source.id) !== 'auto' ? 'picked' : ''} aria-label={cap.title} style={{ ...place, ...(tint ? ({ '--tint': tint } as React.CSSProperties) : {}) }}>
+    <div ref={cellRef} {...own} className={n.cell} data-shown={shown || undefined} data-kind={tile.kind} data-w={size.w} data-h={size.h} data-sizing={sizing ? '' : undefined} data-state={cap.state} aria-label={cap.title} style={{ ...place, ...coat }}>
       {tile.kind === 'number' ? null : head}
       <div className={n.cellBody}>
         <TileBody d={d} tile={tile} state={state} compare={compare} note={note} lead={tile.kind === 'number' ? mark : null} more={tile.kind === 'number' ? more : null} titleInput={tile.kind === 'number' ? titleInput : null} />
@@ -247,14 +246,15 @@ export const TileCell = memo(function TileCell({ d, tile, state, source, movable
 /** A tile as it would be on the board, before it is there: the gallery's previews, laid out at their real size and scaled down. It only shows: nothing in it can be pressed. */
 export function WidgetFace({ d, item, tile, width, height, scale }: { d: Dashboard; item: Sentinel; tile: Tile; width: number; height: number; scale: number }) {
   const state = useSentinelState();
+  const dark = useDark();
   const cap = tileCaption(state, tile);
   const face = <CreatureFace bot={botOf(item)} mood={item.paused ? 'asleep' : 'idle'} size={20} />;
   return (
     <div data-widget-face="" className={n.widgetFace} style={{ width, height, transform: `scale(${scale})` }} inert>
-      <div className={n.cell} data-kind={tile.kind} data-w={tile.width} data-h={tile.height ?? 1} data-state={cap.state}>
+      <div className={n.cell} data-kind={tile.kind} data-w={tile.width} data-h={tile.height ?? 1} data-state={cap.state} style={coatStyle(d.tint ?? botOf(item).tint, dark)}>
         {tile.kind === 'number' ? null : (
           <div className={n.cellHead}>
-            {face}
+            {tile.kind === 'says' ? null : face}
             <span className={n.cellTitle}>{cap.title}</span>
           </div>
         )}
@@ -282,6 +282,7 @@ function Filler({ sentinel, where, state }: { sentinel: Sentinel; where: string;
 
 function TileBody({ d, tile, state, compare, note, lead, more, titleInput }: { d: Dashboard; tile: Tile; state: SentinelState; compare: Compare; note: string | undefined; lead?: React.ReactNode; more: React.ReactNode; titleInput?: React.ReactNode }) {
   const a = useSentinelActions();
+  const colors = useTileColors(d, tile, state);
   if (tile.kind === 'number') {
     const m = metricOf(state, tile.metric);
     if (!m)
@@ -292,16 +293,26 @@ function TileBody({ d, tile, state, compare, note, lead, more, titleInput }: { d
           {more}
         </div>
       );
-    return <NumberFit m={m} compare={compare} title={tileCaption(state, tile).title} note={note} lead={lead} more={more} titleInput={titleInput} onRun={(runId) => a.openRun(runId)} />;
+    return <NumberFit m={m} colors={colors} compare={compare} title={tileCaption(state, tile).title} note={note} lead={lead} more={more} titleInput={titleInput} onRun={(runId) => a.openRun(runId)} />;
   }
   const tall = tile.height === 2;
+  if (tile.kind === 'goal') return <Goal tile={tile} state={state} />;
+  if (tile.kind === 'share') return <Share tile={tile} state={state} tint={d.tint} />;
+  if (tile.kind === 'rank') return <Rank tile={tile} state={state} />;
+  if (tile.kind === 'days') return <Days tile={tile} state={state} />;
+  if (tile.kind === 'status') return <Status tile={tile} state={state} />;
+  if (tile.kind === 'next') return <Next tile={tile} state={state} />;
+  if (tile.kind === 'says') {
+    const item = state.items.find((x) => x.id === tile.sentinelId);
+    return item ? <Says item={item} state={state} small={!tall} /> : <div className={n.quiet}>gone</div>;
+  }
   if (tile.kind === 'series') {
     const ms = tileMetrics(state, tile);
     if (!ms.length) return <div className={n.quiet}>{note ?? 'gone'}</div>;
     const height = (tile.width === 1 ? 140 : 200) + (tall ? 200 : 0);
     // A series metric draws its latest array; numbers draw their points over time.
-    if (ms[0]!.kind === 'series') return <SeriesChart metric={ms[0]!} kind={tile.chart ?? 'bar'} height={height} />;
-    return <MetricChart series={ms} kind={tile.chart ?? 'line'} height={height} onRun={(runId) => a.openRun(runId)} />;
+    if (ms[0]!.kind === 'series') return <SeriesChart metric={ms[0]!} kind={tile.chart ?? 'bar'} height={height} colors={colors} />;
+    return <MetricChart series={ms} kind={tile.chart ?? 'line'} height={height} colors={colors} onRun={(runId) => a.openRun(runId)} />;
   }
   if (tile.kind === 'table') {
     const m = metricOf(state, tile.metric);
@@ -312,12 +323,22 @@ function TileBody({ d, tile, state, compare, note, lead, more, titleInput }: { d
   return <TextTile tile={tile} state={state} />;
 }
 
+/** The lines of a tile's chart: its own colour first, then others that stay apart from it. */
+function useTileColors(d: Dashboard, tile: Tile, state: SentinelState): readonly string[] {
+  const dark = useDark();
+  const sid = tile.metric?.sentinelId ?? tile.metrics?.[0]?.sentinelId;
+  const feeder = state.items.find((x) => x.id === sid);
+  const first = d.tint ?? (feeder ? botOf(feeder).tint : PLAIN);
+  return useMemo(() => [first, ...LINES.filter((x) => x !== first)].map((x) => coatOf(x, dark).line), [first, dark]);
+}
+const LINES: readonly CreatureTint[] = ['navy', 'clay', 'moss', 'plum', 'lagoon', 'butter', 'rose', 'steel'];
+
 /**
  * A number that fits its tile: the value, its change and a sparkline when small; given more room
  * (taller or wider), its points over time fill the rest and the sparkline steps aside. The value
  * grows with the tile.
  */
-function NumberFit({ m, compare, title, note, lead, more, titleInput, onRun }: { m: MetricSeries; compare: Compare; title: string; note: string | undefined; lead?: React.ReactNode; more: React.ReactNode; titleInput?: React.ReactNode; onRun: (runId: string) => void }) {
+function NumberFit({ m, colors, compare, title, note, lead, more, titleInput, onRun }: { m: MetricSeries; colors: readonly string[]; compare: Compare; title: string; note: string | undefined; lead?: React.ReactNode; more: React.ReactNode; titleInput?: React.ReactNode; onRun: (runId: string) => void }) {
   const [filled, setFilled] = useState(false);
   const series = useMemo(() => [m], [m]);
   return (
@@ -325,7 +346,7 @@ function NumberFit({ m, compare, title, note, lead, more, titleInput, onRun }: {
       <NumberTile w={numberWords(m, compare, title)} spark={!filled} lead={lead} label={titleInput} {...(note ? { note } : {})}>
         {more}
       </NumberTile>
-      <FillChart series={series} onRun={onRun} onFit={setFilled} />
+      <FillChart series={series} colors={colors} onRun={onRun} onFit={setFilled} min={36} />
     </div>
   );
 }

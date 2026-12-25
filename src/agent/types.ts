@@ -335,13 +335,17 @@ export interface SentinelTools {
 
 /** A tile as Claude gives it (dashboard_add_tile): sentinels by id or name, a step by its id or name. */
 export interface ToolTile {
-  readonly kind: 'number' | 'series' | 'table' | 'output' | 'text' | 'divider';
+  readonly kind: import('../core/sentinel/dashboard-model.js').TileKind;
   readonly width?: 1 | 2 | 3 | 4 | 6;
   readonly height?: 1 | 2;
   readonly title?: string;
   readonly sentinel?: string;
   readonly metric?: string;
   readonly metrics?: ReadonlyArray<{ readonly sentinel: string; readonly metric: string }>;
+  /** What a goal tile is on its way to; the columns a share or a rank reads. */
+  readonly goal?: number;
+  readonly by?: string;
+  readonly of?: string;
   readonly chart?: 'line' | 'area' | 'bar';
   /** An output tile's step (its id or name). */
   readonly step?: string;

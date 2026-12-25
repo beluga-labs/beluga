@@ -66,11 +66,11 @@ export function NumberTile({ w, note, selected, onClick, className, spark = true
 }
 
 /** Some metrics over time, as the chat's chart; a click on a point hears its run. */
-export function MetricChart({ series, kind = 'line', height = 220, onRun }: { series: readonly MetricSeries[]; kind?: 'line' | 'area' | 'bar'; height?: number; onRun?: (runId: string) => void }) {
+export function MetricChart({ series, kind = 'line', height = 220, colors, onRun }: { series: readonly MetricSeries[]; kind?: 'line' | 'area' | 'bar'; height?: number; colors?: readonly string[] | undefined; onRun?: (runId: string) => void }) {
   const view = useMemo(() => {
-    const r = readView(chartViewOf(series, kind, height));
+    const r = readView({ ...chartViewOf(series, kind, height), ...(colors ? { colors } : {}) });
     return r.ok ? r.view : undefined;
-  }, [series, kind, height]);
+  }, [series, kind, height, colors]);
   if (!view) return null;
   return <ChartBody view={view} kind={kind} {...(onRun ? { onRun } : {})} />;
 }
@@ -87,11 +87,11 @@ function ChartBody({ view, kind, onRun }: { view: View; kind: 'line' | 'area' | 
 }
 
 /** A series metric's latest array, as the chat's chart (each point's label along the bottom). */
-export function SeriesChart({ metric, kind = 'bar', height = 220 }: { metric: MetricSeries; kind?: 'line' | 'area' | 'bar'; height?: number }) {
+export function SeriesChart({ metric, kind = 'bar', height = 220, colors }: { metric: MetricSeries; kind?: 'line' | 'area' | 'bar'; height?: number; colors?: readonly string[] | undefined }) {
   const view = useMemo(() => {
-    const r = readView(seriesViewOf(metric, kind, height));
+    const r = readView({ ...seriesViewOf(metric, kind, height), ...(colors ? { colors } : {}) });
     return r.ok ? r.view : undefined;
-  }, [metric, kind, height]);
+  }, [metric, kind, height, colors]);
   if (!view) return null;
   return <ChartBody view={view} kind={kind} />;
 }
@@ -127,7 +127,7 @@ const AXES_FROM = 260;
  * its box and draws to fit, and draws nothing when there's too little room for a chart to read.
  * `onFit` hears whether it drew, so the tile can drop its sparkline then.
  */
-export function FillChart({ series, kind = 'area', onRun, onFit, min = 64 }: { series: readonly MetricSeries[]; kind?: 'line' | 'area' | 'bar'; onRun?: (runId: string) => void; onFit?: (fits: boolean) => void; min?: number }) {
+export function FillChart({ series, kind = 'area', onRun, onFit, min = 64, colors }: { series: readonly MetricSeries[]; colors?: readonly string[] | undefined; kind?: 'line' | 'area' | 'bar'; onRun?: (runId: string) => void; onFit?: (fits: boolean) => void; min?: number }) {
   const box = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
   const [narrow, setNarrow] = useState(false);
@@ -155,7 +155,7 @@ export function FillChart({ series, kind = 'area', onRun, onFit, min = 64 }: { s
     <div ref={box} className={n.fill} data-fits={fits || undefined}>
       {/* Laid over its box, so the chart never makes the tile taller than its row. */}
       {fits ? (
-        <div className={n.fillIn}>{small ? <AreaFill values={series[0]!.points.map((p) => p.value)} /> : <MetricChart series={series} kind={kind} height={drawn} {...(onRun ? { onRun } : {})} />}</div>
+        <div className={n.fillIn}>{small ? <AreaFill values={series[0]!.points.map((p) => p.value)} /> : <MetricChart series={series} kind={kind} height={drawn} colors={colors} {...(onRun ? { onRun } : {})} />}</div>
       ) : null}
     </div>
   );
@@ -167,11 +167,18 @@ function AreaFill({ values }: { values: readonly number[] }) {
   const lo = Math.min(...values);
   const hi = Math.max(...values);
   const span = hi - lo || 1;
-  const pts = values.map((v, i) => `${(i / (values.length - 1)) * 100},${100 - ((v - lo) / span) * 86 - 7}`);
+  const at = values.map((v, i) => [(i / (values.length - 1)) * 100, 100 - ((v - lo) / span) * 82 - 9] as const);
+  // Soft bends, never past a point: what lies between two is between them.
+  const line = at.reduce((d, [x, y], i) => {
+    if (!i) return `M${x.toFixed(2)},${y.toFixed(2)}`;
+    const [px, py] = at[i - 1]!;
+    const mid = ((px + x) / 2).toFixed(2);
+    return `${d}C${mid},${py.toFixed(2)} ${mid},${y.toFixed(2)} ${x.toFixed(2)},${y.toFixed(2)}`;
+  }, '');
   return (
     <svg className={n.areaFill} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <polygon points={`0,100 ${pts.join(' ')} 100,100`} className={n.areaFillArea} />
-      <polyline points={pts.join(' ')} className={n.areaFillLine} vectorEffect="non-scaling-stroke" />
+      <path d={`${line}V100H0Z`} className={n.areaFillArea} />
+      <path d={line} className={n.areaFillLine} vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }

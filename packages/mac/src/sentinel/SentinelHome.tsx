@@ -20,15 +20,16 @@ import { closeGallery, openGallery, useGallery } from './board/gallery.js';
 import { WidgetGallery } from './board/WidgetGallery.js';
 import { Board } from './DashboardPage.js';
 import { HomeHead, type HomeTab } from './HomeHead.js';
-import { NeedsYou } from './NeedsYou.js';
 import { RunStrip } from './RunStrip.js';
+import { coatStyle } from './bot/Creature.js';
 import { Pod } from './bot/Pod.js';
+import { useDark } from '../lib/use-dark.js';
 import { TellNew } from './bot/TellNew.js';
 import { CoverSetting } from './CoverSetting.js';
 import { FirstMeeting } from './bot/FirstMeeting.js';
 import { NewOne } from './bot/NewOne.js';
 import { AskPanel, SentinelChat } from './SentinelChat.js';
-import { filterSentinels, needsOf } from './sentinel-model.js';
+import { filterSentinels } from './sentinel-model.js';
 import { lastDashboard, showDashboard, useRunsFolder, useSentinelActions, useSentinelState, useShownDashboard } from './use-sentinel.js';
 import s from './home.module.css';
 import { thisComputer } from '../lib/os-words.js';
@@ -37,7 +38,7 @@ import { useOpenFolderLabel } from '../lib/remote-open.js';
 /**
  * Sentinel (docs/sentinel-bots.md): two halves, each a tab. Sentinels: every one you have as itself
  * (bot/Pod.tsx), who waits for you first, with a box to say what a new one should do, and the day's
- * runs on a strip. Dashboards: what they bring back, under what needs you. Asking your agent about
+ * runs on a strip. Dashboards: the numbers they keep, as pictures. Asking your agent about
  * all of it opens the Sentinel chat as a panel beside the page, where its approvals show too. With
  * none yet, the page is the first meeting: say what you want, and the first one takes it.
  *
@@ -46,8 +47,6 @@ import { useOpenFolderLabel } from '../lib/remote-open.js';
  * stays mounted between them, so the board and the find field stay as you left them.
  */
 
-/** On the dashboards, what needs you takes this many lines at most. */
-const NEEDS_FIRST = 2;
 
 export function SentinelHome() {
   const state = useSentinelState();
@@ -87,6 +86,9 @@ export function SentinelHome() {
   useEffect(() => {
     if (galleryFor && (tab !== 'dashboards' || (shownBoard && shownBoard !== galleryFor))) closeGallery();
   }, [galleryFor, tab, shownBoard]);
+  // A dashboard with a colour has it on its ground, a breath of it.
+  const dark = useDark();
+  const wash = tab === 'dashboards' ? state.dashboards?.find((x) => x.id === shownBoard)?.tint : undefined;
   const close = (): void => {
     setAskDocked(false);
     settleInto(() => actions.run({ type: 'view', view: viewOf(tab, board, undefined) }));
@@ -113,7 +115,7 @@ export function SentinelHome() {
           </HomeHead>
         ) : null}
         {/* Each half starts at its top. */}
-        <div key={making ? 'making' : tab} className={s.page}>
+        <div key={making ? 'making' : tab} className={s.page} {...(wash ? { style: { ...coatStyle(wash, dark), '--canvas': 'color-mix(in srgb, var(--coat) 11%, var(--bg-sunken))' } as React.CSSProperties } : {})}>
           {!any ? <FirstMeeting /> : making ? <NewOne projectId={view.kind === 'sentinel' ? view.projectId : undefined} onClose={() => go('sentinels')} /> : tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} />}
         </div>
       </div>
@@ -209,7 +211,6 @@ function Dashboards({ state, board, go }: { state: SentinelState; board: string 
   }, [current?.id]);
   return (
     <>
-      <NeedsYou needs={needsOf(state)} a={a} most={NEEDS_FIRST} onAll={() => go('sentinels')} />
       <Board {...(current ? { id: current.id } : {})} onPick={(id) => go('dashboards', id)} />
       <RemoteDashboards />
     </>

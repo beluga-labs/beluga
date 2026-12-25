@@ -266,6 +266,9 @@ export const TileInputSchema = z.object({
   title: z.string().max(80).optional(),
   metric: MetricRefSchema.optional(),
   metrics: z.array(MetricRefSchema).max(8).optional(),
+  goal: z.number().positive().finite().optional(),
+  by: z.string().min(1).max(80).optional(),
+  of: z.string().min(1).max(80).optional(),
   chart: z.enum(CHART_TILE_KINDS).optional(),
   step: StepRefSchema.optional(),
   show: z.enum(OUTPUT_SHOWS).optional(),
@@ -281,7 +284,7 @@ export const TileInputSchema = z.object({
 /** A tile's change: anything but its id and kind (compare null: the dashboard's again). */
 export const TilePatchSchema = TileInputSchema.omit({ id: true, kind: true }).extend({ compare: z.enum(COMPARE).nullable().optional() }).partial();
 
-export const DashboardPatchSchema = z.object({ name: z.string().trim().min(1).max(60).optional(), compare: z.enum(COMPARE).optional() });
+export const DashboardPatchSchema = z.object({ name: z.string().trim().min(1).max(60).optional(), compare: z.enum(COMPARE).optional(), tint: z.enum(CREATURE_TINTS).nullable().optional() });
 
 export const SavedDashboardSchema = z
   .object({
@@ -289,6 +292,7 @@ export const SavedDashboardSchema = z
     name: z.string().min(1).max(60),
     compare: z.enum(COMPARE).default('previous'),
     tiles: z.array(TileInputSchema.extend({ id: z.string().min(1).max(40), width: TileWidthSchema.default(1) })).default([]),
+    tint: z.enum(CREATURE_TINTS).optional().catch(undefined),
     auto: z.boolean().optional(),
     createdAt: z.number(),
     updatedAt: z.number(),

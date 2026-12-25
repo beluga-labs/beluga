@@ -158,13 +158,16 @@ const DATA_LINES = [
 /** The tiles Claude can put on a dashboard, and how they're given to dashboard_add_tile. */
 export const TILE_LINES = [
   'Tiles (mcp__beluga_dashboard__dashboard_add_tile with the dashboard’s id, then the tile): number (sentinel and metric: its value and',
-  'its change against the last one, or a pinned compare; 1 wide), series (metrics: [{ sentinel, metric }] over time, or one series metric',
-  'whose array it draws; chart: line | area | bar; 3 wide), table (a rows metric; 3 wide), output (a step’s latest export: sentinel and',
-  'step, the step’s id or name, for an agent step’s result or a Call a service step’s answer; or an output metric; show: auto | markdown |',
-  'tree | table | text), text (a sentinel’s last headline or report), divider (a title across the grid). Every tile takes a title, width',
-  '1 | 2 | 3 | 4 | 6 (columns of six) and height 1 | 2 (tall). compare pins a number or series to previous | day | week | month; otherwise',
-  'it follows the dashboard’s. dashboard_update_tile, dashboard_move_tile and dashboard_remove_tile change what is there (tile ids from',
-  'dashboard_list). Tiles never carry a query, a URL or a key: those stay on the sentinel.',
+  'how it changed; 1 wide), goal (the same with goal: a ring on its way to it; 2), series (metrics: [{ sentinel, metric }] over time, or',
+  'one series metric; chart: line | area | bar; 3), share (a ring of parts) and rank (largest first): both of several numbers, a series,',
+  'or a rows metric (by: the column that names the parts, of: the one that says how much, else they are counted; 2), days (a calendar of',
+  'a number, or of a sentinel’s runs; 3), status (how the last runs went, of one sentinel or all; 3), says (a sentinel with its last',
+  'words and its question; 2), next (who runs next; 2), table (a rows metric; 3), divider (a title). Pick the picture that answers the',
+  'question: a goal for “are we there yet”, a share for “what is it made of”, a rank for “which is the most”, days for “how regular”.',
+  'Every tile takes a title, width 1 | 2 | 3 | 4 | 6 (columns of six) and height 1 | 2 (share, rank, days, status and next want 2). compare',
+  'pins a number or series to previous | day | week | month. dashboard_update_tile, dashboard_move_tile and dashboard_remove_tile change',
+  'what is there (ids from dashboard_list); dashboard_update gives a board a colour. Tiles never carry a query, a URL or a key. What a',
+  'step answered and long reports stay in the sentinel’s own chat: output and text tiles only when the user asks for them on a board.',
 ];
 
 /** When nothing fetches what the user wants yet: a draft sentinel that does, then the tile. */

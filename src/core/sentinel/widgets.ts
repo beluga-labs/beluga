@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Store } from '../store.js';
 import { readProjectIcon } from '../project-icons.js';
-import { type Dashboard, type Tile, metricOf, tileCompare, tileMetrics, tileOutput, tileStateIn, tileTitle, TILE_STATE_WORDS } from './dashboard-model.js';
+import { type Dashboard, type Tile, metricOf, tileCompare, tileMetrics, tileOutput, tileStateIn, tileTitle, TILE_STATE_WORDS, tileDays, tileLines } from './dashboard-model.js';
 import { formatMetric, metricWords } from './metrics.js';
 import { botOf } from './bot.js';
 import type { Bot, SentinelState } from './model.js';
@@ -154,6 +154,17 @@ function widgetTile(s: SentinelState, d: Dashboard, t: Tile, projectOf: (project
       ...(pts.length ? { from: day(pts[0]!.at), to: day(pts.at(-1)!.at), at: pts.at(-1)!.at } : {}),
     };
   }
+  if (t.kind === 'goal') {
+    const m = metricOf(s, t.metric);
+    const now = m?.points.at(-1);
+    return { ...base, kind: 'number', ...(m && now ? { value: formatMetric(now.value, m.unit), change: `${Math.round((now.value / t.goal!) * 100)}% of ${formatMetric(t.goal!, m.unit)}`, points: m.points.slice(-40).map((p) => p.value), at: now.at } : {}) };
+  }
+  if (t.kind === 'days') {
+    const days = tileDays(s, t, Date.now(), 4).filter((x) => x.at <= Date.now());
+    return { ...base, kind: 'chart', points: days.map((x) => x.value ?? 0), ...(days.length ? { from: day(days[0]!.at), to: day(days.at(-1)!.at) } : {}) };
+  }
+  const told = tileLines(s, t, Date.now());
+  if (told) return { ...base, kind: 'text', text: told.slice(0, 8).join('\n') };
   if (t.kind === 'table') {
     const m = metricOf(s, t.metric);
     const rows = m?.rows ?? [];

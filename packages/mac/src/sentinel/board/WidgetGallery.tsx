@@ -72,9 +72,10 @@ export function WidgetGallery({ d }: { d: Dashboard }) {
           </div>
           <div key={current.item.id} className={s.body}>
             <About item={current.item} />
-            {current.offers.map((o) => (
+            {current.offers.filter((o) => !o.raw).map((o) => (
               <Offer key={o.id} d={d} offer={o} item={current.item} />
             ))}
+            <Raw d={d} offers={current.offers.filter((o) => o.raw)} item={current.item} />
           </div>
         </>
       ) : (
@@ -82,6 +83,21 @@ export function WidgetGallery({ d }: { d: Dashboard }) {
       )}
       <Ask d={d} />
     </div>
+  );
+}
+
+/** What a step answered word for word, and whole reports: they live in its chat, and are here for who wants them on a board. */
+function Raw({ d, offers, item }: { d: Dashboard; offers: readonly WidgetOffer[]; item: Sentinel }) {
+  const [open, setOpen] = useState(false);
+  if (!offers.length) return null;
+  return (
+    <>
+      <button type="button" className={s.raw} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Icon name={open ? 'chevronDown' : 'chevronRight'} size={10} />
+        Its raw answers
+      </button>
+      {open ? offers.map((o) => <Offer key={o.id} d={d} offer={o} item={item} />) : null}
+    </>
   );
 }
 
@@ -102,7 +118,7 @@ function About({ item }: { item: Sentinel }) {
 /** A column's width a preview is laid out at, before it is scaled to the panel: a board's in a usual window. */
 const COLUMN = 172;
 /** How tall a tile of each kind is on the board, normal and tall. */
-const tallOf = (tile: Pick<Tile, 'kind'>, h: 1 | 2): number => (tile.kind === 'number' || (tile.kind === 'text' && h === 1) ? (h === 1 ? 118 : 250) : h === 1 ? 264 : 440);
+const tallOf = (tile: Pick<Tile, 'kind'>, h: 1 | 2): number => (tile.kind === 'goal' || tile.kind === 'says' ? (h === 1 ? 140 : 264) : tile.kind === 'share' || tile.kind === 'rank' || tile.kind === 'days' || tile.kind === 'status' || tile.kind === 'next' ? 290 : tile.kind === 'number' || (tile.kind === 'text' && h === 1) ? (h === 1 ? 118 : 250) : h === 1 ? 264 : 440);
 
 function Offer({ d, offer, item }: { d: Dashboard; offer: WidgetOffer; item: Sentinel }) {
   const api = useApi();

@@ -1,6 +1,8 @@
 import { tool, toolSuite } from './tool-kit.js';
 import { z } from 'zod';
 import type { DashboardTools, ToolTile } from './types.js';
+import { TILE_INFO, TILE_KINDS } from '../core/sentinel/dashboard-model.js';
+import { CREATURE_TINTS } from '../shared/creature.js';
 
 /**
  * Dashboards and numbers as Claude's tools (server `beluga_dashboard`, docs/sentinel.md §10), in
@@ -20,9 +22,12 @@ const TILE = {
   width: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(6)]).optional().describe('Columns of six: a number 1, a series, table or output 3 (4 or 6 for wide ones)'),
   height: z.union([z.literal(1), z.literal(2)]).optional().describe('2: tall, twice the room (a long report, a big chart)'),
   title: z.string().max(80).optional().describe('Its own title (a divider’s words); the metric’s label when none'),
-  sentinel: sentinel.optional().describe('A number’s, series’, table’s, output’s or text tile’s sentinel'),
+  sentinel: sentinel.optional().describe('The sentinel a tile draws from: a number’s, table’s or goal’s, the one that speaks (says), whose days or runs it shows (days, status; status without one shows all)'),
   metric: metric.optional().describe('A number’s, table’s or output’s metric; a series tile’s series metric (its kept array)'),
   metrics: z.array(z.object({ sentinel, metric })).max(8).optional().describe('A series tile’s metrics over time, one or several'),
+  goal: z.number().positive().optional().describe('A goal tile: the number it is on its way to. Ask the user for it, or say which one you took'),
+  by: z.string().min(1).max(80).optional().describe('A share or rank of rows: the column that names the parts (found when left out)'),
+  of: z.string().min(1).max(80).optional().describe('A share or rank of rows: the column of numbers that says how much (left out: the first one, or how often each part comes)'),
   chart: z.enum(['line', 'area', 'bar']).optional().describe('How a series tile draws'),
   step: z.string().min(1).max(80).optional().describe('An output tile’s step: its id or name (an Ask Claude, Call a service or Run a script step); it shows that step’s latest output'),
   show: z.enum(['auto', 'markdown', 'tree', 'table', 'text']).optional().describe('How an output tile shows it: auto, Markdown, a JSON tree, a table, or plain text'),
@@ -37,7 +42,7 @@ const TILE = {
 };
 
 /** `chart` is what a series tile was called: still taken. */
-const KIND = z.preprocess((v) => (v === 'chart' ? 'series' : v), z.enum(['number', 'series', 'table', 'output', 'text', 'divider']));
+const KIND = z.preprocess((v) => (v === 'chart' ? 'series' : v), z.enum(TILE_KINDS));
 
 function guarded(fn: () => string): Promise<{ content: Array<{ type: 'text'; text: string }>; isError?: boolean }> {
   try {
@@ -62,11 +67,11 @@ export function createDashboardToolDefs(d: DashboardTools) {
       : []),
     tool('dashboard_list', 'The user’s dashboards, each with its tiles (their ids, what each shows, how wide) and what it compares with.', {}, () => guarded(() => d.list())),
     tool('dashboard_create', 'Make a new, empty dashboard (a tab on Sentinel’s Dashboard), then add tiles to it.', { name: z.string().trim().min(1).max(60) }, (a) => guarded(() => d.create(a.name))),
-    tool('dashboard_update', 'Rename a dashboard, or change what every tile on it compares with.', { dashboard, name: z.string().trim().min(1).max(60).optional(), compare: compare.optional() }, ({ dashboard: ref, ...patch }) => guarded(() => d.update(ref, patch))),
+    tool('dashboard_update', 'Rename a dashboard, give it another colour, or change what every tile on it compares with.', { dashboard, name: z.string().trim().min(1).max(60).optional(), compare: compare.optional(), colour: z.enum(CREATURE_TINTS).optional().describe('Its own colour') }, ({ dashboard: ref, colour, ...patch }) => guarded(() => d.update(ref, { ...patch, ...(colour ? { tint: colour } : {}) }))),
     tool('dashboard_remove', 'Delete a dashboard (only when the user asks): its tiles go, the numbers stay with their sentinels.', { dashboard }, (a) => guarded(() => d.remove(a.dashboard))),
     tool(
       'dashboard_add_tile',
-      'Add a tile to a dashboard: kind number (a sentinel’s metric: its value, change and sparkline), series (metrics over time, or a series metric’s array; lines, areas or bars), table (a rows metric), output (a step’s latest export: what an Ask Claude step wrote, or a Call a service step’s answer; or an output metric), text (a sentinel’s last headline or report) or divider (a title). Tiles name a sentinel and a metric or step only, never a query, a URL or a key.',
+`Add a tile to a dashboard. Kinds: ${TILE_KINDS.map((k) => `${k} (${TILE_INFO[k].hint.replace(/^./, (c) => c.toLowerCase())})`).join('; ')}. Tiles name a sentinel and what it keeps, never a query, a URL or a key. A dashboard is for what is read at a glance: numbers, goals, shares, trends, days. Leave raw answers and long reports (output, text) in the sentinel’s chat unless the user asks for them here.`,
       { dashboard, kind: KIND, ...TILE },
       ({ dashboard: ref, ...t }) => guarded(() => d.addTile(ref, t as ToolTile)),
     ),

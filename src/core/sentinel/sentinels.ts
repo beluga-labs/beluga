@@ -119,6 +119,7 @@ import { withGuests } from './guest-tools.js';
 
 import { type StepProject, awayWords, sameProject } from './model.js';
 import { findProject } from './find-project.js';
+import { DASHBOARD_RECIPES } from './dashboard-recipes.js';
 import type { ProjectRef, SentinelChange, SentinelSyncPort } from './account-sync.js';
 
 /**
@@ -1966,6 +1967,24 @@ export class Sentinels {
     this.tellEnd(s, toSummary(run), paused);
   }
 
+  /** A dashboard: empty, or a ready one with who fills it (dashboard-recipes.ts). One of yours that does the job is used; another is made, asleep. */
+  newDashboard(name: string, recipe?: string): Dashboard {
+    const r = recipe === undefined ? undefined : DASHBOARD_RECIPES.find((x) => x.id === recipe);
+    if (recipe !== undefined && !r) throw new Error('There is no ready dashboard of that name');
+    if (!r) return this.dashboards.create(name);
+    const who = new Map<string, string>();
+    for (const id of new Set(r.tiles.flatMap((x) => x.of ?? []))) {
+      const have = this.items.find((s) => s.recipe === id && !s.askedBy) ?? this.create(RECIPES.find((x) => x.id === id)!.sentinel);
+      who.set(id, have.id);
+    }
+    const d = this.dashboards.create(name, [], { tint: r.tint });
+    for (const { of, metric, metrics, ...tile } of r.tiles) {
+      const sentinelId = of && who.get(of);
+      this.dashboards.addTile(d.id, { ...tile, ...(sentinelId ? (metric ? { metric: { sentinelId, metric } } : metrics ? { metrics: metrics.map((m) => ({ sentinelId, metric: m })) } : { sentinelId }) : {}) });
+    }
+    return this.dashboards.need(d.id);
+  }
+
   /** A failed run it said nothing of after all: told in Beluga's words. */
   private failedUntold(id: string, runId: string): void {
     this.chats.settles(id);
@@ -3083,7 +3102,10 @@ export class Sentinels {
       ...(t.chart ? { chart: t.chart } : {}),
       ...(t.kind === 'output' && t.sentinel && t.step ? { step: stepRef(t.sentinel, t.step) } : {}),
       ...(t.show ? { show: t.show } : {}),
-      ...(t.kind === 'text' && t.sentinel ? { sentinelId: need(t.sentinel).id } : {}),
+      ...(t.sentinel && !t.metric && !t.step ? { sentinelId: need(t.sentinel).id } : {}),
+      ...(t.goal ? { goal: t.goal } : {}),
+      ...(t.by ? { by: t.by } : {}),
+      ...(t.of ? { of: t.of } : {}),
       ...(t.text ? { text: t.text } : {}),
       ...(t.compare ? { compare: t.compare } : {}),
       ...(t.columns ? { columns: [...t.columns] } : {}),

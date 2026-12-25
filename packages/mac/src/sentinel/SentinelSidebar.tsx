@@ -5,7 +5,8 @@ import { shownChannel } from '@beluga/core/store.js';
 import { Icon } from '../components/Icon.js';
 import { Dot, IconButton, cx } from '../components/ui.js';
 import { useActions } from '../lib/actions.js';
-import { useApi, useApp } from '../lib/beluga.js';
+import { useApp } from '../lib/beluga.js';
+import { openSheet } from '../lib/sheets.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
 import { runChatOf, sentinelRunGroups } from '../layout/places-model.js';
 import { Row, Section } from '../layout/sidebar-parts.js';
@@ -86,12 +87,10 @@ export function SentinelSidebar() {
 /** Your dashboards, above the sentinels that feed them: a place of their own, not part of one. */
 function DashboardRows() {
   const actions = useActions();
-  const api = useApi();
-  const a = useSentinelActions();
   const dashboards = useApp((s) => s.sentinel.dashboards);
   const shown = useShownDashboard();
   const open = (id?: string): void => actions.run({ type: 'view', view: { kind: 'dashboard', ...(id ? { id } : {}) } });
-  const add = (): void => void a.act(() => api.dashboard.create(dashboards?.length ? `Dashboard ${dashboards.length + 1}` : 'Overview')).then((d) => d && open(d.id));
+  const add = (): void => openSheet({ kind: 'new_dashboard' });
   return (
     <Section id="sentinel-dashboards" title="Dashboards" action={<IconButton size="small" icon="plus" label="New Dashboard" onClick={add} />}>
       {dashboards?.length ? (

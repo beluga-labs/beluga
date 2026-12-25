@@ -5,6 +5,7 @@ import type { z } from 'zod';
 import { readJson, writeJson } from '../../net/mesh/files.js';
 import { type Dashboard, DEFAULT_WIDTH, MAX_DASHBOARDS, MAX_TILES, type MetricInfo, type Tile, autoTiles, moveTile, placeTile } from './dashboard-model.js';
 import type { Compare } from './metrics.js';
+import type { CreatureTint } from '../../shared/creature.js';
 import { DashboardFileSchema, SavedDashboardSchema, TileInputSchema, type TilePatchSchema } from './schema.js';
 
 /**
@@ -51,19 +52,20 @@ export class Dashboards {
     return d;
   }
 
-  create(name: string, tiles: readonly Tile[] = [], extra: Partial<Pick<Dashboard, 'auto' | 'compare'>> = {}): Dashboard {
+  create(name: string, tiles: readonly Tile[] = [], extra: Partial<Pick<Dashboard, 'auto' | 'compare' | 'tint'>> = {}): Dashboard {
     if (this.items.length >= MAX_DASHBOARDS) throw new Error(`Up to ${MAX_DASHBOARDS} dashboards: delete one you don’t need first`);
     const at = this.now();
-    const d: Dashboard = { id: short('db'), name: oneLine(name, 60) || 'Dashboard', compare: extra.compare ?? 'previous', tiles: tiles.slice(0, MAX_TILES), ...(extra.auto ? { auto: true } : {}), createdAt: at, updatedAt: at };
+    const d: Dashboard = { id: short('db'), name: oneLine(name, 60) || 'Dashboard', compare: extra.compare ?? 'previous', tiles: tiles.slice(0, MAX_TILES), ...(extra.tint ? { tint: extra.tint } : {}), ...(extra.auto ? { auto: true } : {}), createdAt: at, updatedAt: at };
     this.items = [...this.items, d];
     this.made = true;
     this.save();
     return d;
   }
 
-  update(ref: string, patch: { readonly name?: string; readonly compare?: Compare }): Dashboard {
-    const was = this.need(ref);
-    return this.replace({ ...was, ...(patch.name !== undefined ? { name: oneLine(patch.name, 60) || was.name } : {}), ...(patch.compare ? { compare: patch.compare } : {}) });
+  update(ref: string, patch: { readonly name?: string; readonly compare?: Compare; readonly tint?: CreatureTint | null }): Dashboard {
+    const { tint, ...was } = this.need(ref);
+    const colour = patch.tint === undefined ? tint : (patch.tint ?? undefined);
+    return this.replace({ ...was, ...(colour ? { tint: colour } : {}), ...(patch.name !== undefined ? { name: oneLine(patch.name, 60) || was.name } : {}), ...(patch.compare ? { compare: patch.compare } : {}) });
   }
 
   remove(ref: string): void {
@@ -214,6 +216,24 @@ export function tileOf(input: TileInput): Tile {
       if (!metrics.length) throw new Error('A series tile needs one metric or more');
       return { ...base, ...(metrics.length === 1 && !t.metrics?.length ? { metric: metrics[0]! } : { metrics }), chart: t.chart ?? 'line' };
     }
+    case 'goal':
+      if (!t.metric || !t.goal) throw new Error('A goal tile needs its number (a sentinel and a metric’s name) and the goal, a number over 0');
+      return { ...base, metric: t.metric, goal: t.goal };
+    case 'share':
+    case 'rank': {
+      if (!t.metric && !t.metrics?.length) throw new Error(`A ${t.kind} tile needs what it is made of: several numbers (metrics), or one metric that keeps rows or a series`);
+      return { ...base, ...(t.metrics?.length ? { metrics: t.metrics } : { metric: t.metric! }), ...(t.by ? { by: t.by } : {}), ...(t.of ? { of: t.of } : {}) };
+    }
+    case 'days':
+      if (!t.metric && !t.sentinelId) throw new Error('A days tile needs a number, or a sentinel whose runs it shows');
+      return { ...base, ...(t.metric ? { metric: t.metric } : { sentinelId: t.sentinelId! }) };
+    case 'says':
+      if (!t.sentinelId) throw new Error('It needs the sentinel that speaks');
+      return { ...base, sentinelId: t.sentinelId };
+    case 'status':
+      return { ...base, ...(t.sentinelId ? { sentinelId: t.sentinelId } : {}) };
+    case 'next':
+      return base;
     case 'output':
       if (t.step) return { ...base, step: t.step, ...(t.show && t.show !== 'auto' ? { show: t.show } : {}) };
       if (t.metric) return { ...base, metric: t.metric, ...(t.show && t.show !== 'auto' ? { show: t.show } : {}) };
