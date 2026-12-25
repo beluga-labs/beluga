@@ -479,6 +479,10 @@ export interface Thought {
   readonly about: string;
   readonly words: string;
   readonly did: (typeof THOUGHT_DID)[number];
+  /** What it looked at before it decided, one line each (looked.ts). */
+  readonly looked?: readonly string[];
+  /** How long it took. */
+  readonly ms?: number;
 }
 
 /** What is on its mind: the moments ahead, and its last thoughts (the newest last). */
@@ -535,6 +539,8 @@ export interface BotMark {
   readonly metric?: string;
   /** The thought that led to it, in a line: why you hear this now. */
   readonly thought?: string;
+  /** That thought, while it is kept (Mind.thoughts): how it got there. */
+  readonly thoughtId?: string;
 }
 
 export interface Sentinel {
@@ -674,6 +680,8 @@ export interface StepRun {
   readonly why?: string;
   /** The model that did it, by name ("Qwen3 Coder on lucebox"), when Beluga knows it. */
   readonly ranWith?: string;
+  /** What its agent looked at and did, one line each (looked.ts): how it got there, after its chat is gone too. */
+  readonly looked?: readonly string[];
   /** The models before it that could not. */
   readonly tried?: readonly TriedModel[];
 }
@@ -685,6 +693,8 @@ export interface RunTrigger {
   readonly payload?: unknown;
   /** It started itself: the thought that led to it. */
   readonly thought?: string;
+  /** The failed run it tries again, once: a retry isn't tried again itself. */
+  readonly retryOf?: string;
   /** The schedule's slot it ran for: a slot runs once, on whichever computer (cover.ts). */
   readonly slot?: number;
 }

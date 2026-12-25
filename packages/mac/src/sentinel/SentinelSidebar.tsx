@@ -153,10 +153,10 @@ function SentinelGroup({ sentinel, runs, next, need }: { sentinel: Sentinel; run
       <Row
         icon={<CreatureFace bot={me} mood={sentinel.paused ? 'asleep' : 'idle'} size={20} className={x.sideFace} />}
         label={
-          <>
-            {me.name}
+          <span className={x.sideWho}>
+            <span>{me.name}</span>
             <span className={x.sideJob}>{isNewborn(sentinel) ? 'New' : sentinel.name}</span>
-          </>
+          </span>
         }
         selected={selected}
         className={cx(x.sideRow, sentinel.paused && !need && x.sidePaused)}

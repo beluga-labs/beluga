@@ -32,7 +32,7 @@ export interface TourSentinel {
 export const TOUR_SENTINELS: readonly TourSentinel[] = [
   {
     id: 'brief',
-    bot: { name: 'Orla', species: 'humpback', tint: 'steel', wears: 'glasses' },
+    bot: { name: 'Chipper Orla', species: 'humpback', tint: 'steel', wears: 'glasses' },
     job: 'Morning brief',
     you: 'Every morning at 7, tell me what changed.',
     gotIt: 'Got it. See you at 7:00.',
@@ -46,7 +46,7 @@ export const TOUR_SENTINELS: readonly TourSentinel[] = [
   },
   {
     id: 'ci',
-    bot: { name: 'Kelpie', species: 'commerson', tint: 'coal', wears: 'hardhat' },
+    bot: { name: 'Tinkering Bob', species: 'commerson', tint: 'coal', wears: 'hardhat' },
     job: 'Fixes the build',
     you: 'When the tests fail on GitHub, fix them.',
     gotIt: 'Got it. I’m watching.',
@@ -60,7 +60,7 @@ export const TOUR_SENTINELS: readonly TourSentinel[] = [
   },
   {
     id: 'revenue',
-    bot: { name: 'Luna', species: 'bottlenose', tint: 'lagoon' },
+    bot: { name: 'Fizzy Luna', species: 'bottlenose', tint: 'lagoon' },
     job: 'Daily revenue',
     you: 'Tell me every day what we made.',
     gotIt: 'Got it. I’ll keep the numbers, too.',
@@ -75,7 +75,7 @@ export const TOUR_SENTINELS: readonly TourSentinel[] = [
   },
   {
     id: 'site',
-    bot: { name: 'Cove', species: 'river', tint: 'rose', wears: 'headphones' },
+    bot: { name: 'Vibing Walter', species: 'river', tint: 'rose', wears: 'headphones' },
     job: 'Site watch',
     you: 'Tell me the moment my site goes down.',
     gotIt: 'Got it. I’ll keep an ear out.',
@@ -89,7 +89,7 @@ export const TOUR_SENTINELS: readonly TourSentinel[] = [
   },
   {
     id: 'files',
-    bot: { name: 'Pip', species: 'calf', tint: 'butter', wears: 'propeller' },
+    bot: { name: 'Plumpy Pip', species: 'calf', tint: 'butter', wears: 'propeller' },
     job: 'Sorts my files',
     you: 'When an invoice lands in Downloads, file it.',
     gotIt: 'Got it. I’ll keep an eye on the folder.',

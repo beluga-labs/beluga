@@ -46,6 +46,7 @@ import type { Row, Source } from '../../shared/view-spec.js';
 import { type ReadyModel, choicesOf, modelWentAway, noModelWords, takeOverNote, withPick } from './fallback.js';
 import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js';
 import { asSentinel } from './acting.js';
+import { lookedAt } from './looked.js';
 import { sentinelRunPrompt, stepMaterial } from './prompt.js';
 import { wallOf } from './clock.js';
 import { type RenderContext, dateText, jsonInside, render } from './render.js';
@@ -77,6 +78,8 @@ export interface SentinelClaude {
   quietly?(prompt: string, channel: string, requestId: string): string | undefined;
   /** That request's final message; rejects with what went wrong (an error, a denial). */
   wait(requestId: string): Promise<string>;
+  /** What that request's agent did so far, a line a step (none: not known). */
+  steps?(requestId: string): readonly string[];
   /** Stop it (the run's time limit, or you stopped the run). */
   cancel(requestId: string, note: string): void;
 }
@@ -1041,10 +1044,10 @@ export class SentinelRunner {
       // The first model that can do it does it; the ones that couldn't are kept on the run, with why.
       let broken: string | undefined;
       for (const [at, choice] of choices.entries()) {
-        const looked = await race(this.readyFor(active.sentinel, choice), remaining(), signal);
-        if (looked.kind === 'timeout') return { kind: 'timeout', channel };
-        if (looked.kind === 'aborted') return { kind: 'stopped', channel };
-        const ready = looked.value;
+        const found = await race(this.readyFor(active.sentinel, choice), remaining(), signal);
+        if (found.kind === 'timeout') return { kind: 'timeout', channel };
+        if (found.kind === 'aborted') return { kind: 'stopped', channel };
+        const ready = found.value;
         const pass = (why: string): void => {
           tried.push({ label: ready.label, why: firstLine(this.clean(active.sentinel, why), 200) });
           live.step({ tried: [...tried] });
@@ -1061,6 +1064,8 @@ export class SentinelRunner {
         }
         if (choices.length > 1 || this.deps.ready) live.step({ ranWith: ready.label });
         const said = await this.askOnce(active, claude, broken ? `${takeOverNote(broken)}\n\n${prompt}` : prompt, prompt, channel, remaining);
+        const looked = lookedAt((active.claude?.requestId && claude.steps?.(active.claude.requestId)) || []);
+        if (looked.length) live.step({ looked: looked.map((l) => this.clean(active.sentinel, l)) });
         if (said.kind !== 'failed' || !modelWentAway(said.why)) return said;
         broken = ready.label;
         // The last one: what it said is the failure, as it always was when it's the only one.

@@ -866,7 +866,9 @@ async function mockThought(input: AgentRunInput, tools: NonNullable<AgentRunInpu
   const brief = input.sentinelBrief ?? '';
   const again = { why: 'See if it is still so', in_minutes: 30 * 60 };
   tools.decide!(
-    /Morning brief/.test(brief)
+    /Your own run failed/.test(brief)
+      ? { thought: 'It stopped at the same place twice, so a third try won’t help.', decide: 'tell', say: `I couldn’t do it this time. What stopped me: ${/<why_now>\n[^:]*: (.+)/.exec(brief)?.[1] ?? 'the last step ended early'}` }
+      : /Morning brief/.test(brief)
       ? { thought: 'Two reviews wait since yesterday, and they are at their desk now.', decide: 'tell', say: 'Two pull requests wait for your review since yesterday. The webhook one is small: five minutes.', think_again: [again] }
       : { thought: 'Everything looks as it should. Nothing they need to hear now.', decide: 'nothing', think_again: [again] },
   );

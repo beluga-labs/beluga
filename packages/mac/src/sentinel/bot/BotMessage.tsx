@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import type { LogItem } from '@beluga/core/store.js';
 import { botOf, sentinelOfBotChannel } from '@beluga/core/sentinel/bot.js';
-import type { RunSummary, Sentinel } from '@beluga/core/sentinel/model.js';
+import type { RunSummary, Sentinel, Thought } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../../components/Icon.js';
 import { Button } from '../../components/ui.js';
 import { Markdown } from '../../chat/Markdown.js';
@@ -11,6 +11,7 @@ import { useSentinelActions } from '../use-sentinel.js';
 import { CoveredMark } from '../CoveredMark.js';
 import { CreatureFace } from './Creature.js';
 import { Found } from './Found.js';
+import { HowIDidIt, HowIThought } from './How.js';
 import c from '../../chat/chat.module.css';
 import s from './bot.module.css';
 
@@ -26,6 +27,8 @@ const day = (ts: number): string => (new Date(ts).toDateString() === new Date().
 
 export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
   const sentinel = useApp((st) => sentinelOfBotChannel(st.sentinel.items, item.channel));
+  const thought = useApp((st) => (item.bot?.thoughtId ? st.sentinel.chats?.chats.find((x) => x.channel === item.channel)?.mind?.thoughts.find((t) => t.id === item.bot!.thoughtId) : undefined));
+  const [why, setWhy] = useState(false);
   const run = useApp((st) => (item.bot?.runId ? st.sentinel.runs.find((r) => r.id === item.bot!.runId) : undefined));
   if (!sentinel) return null;
   const me = botOf(sentinel);
@@ -43,24 +46,32 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
           <span className={c.time}>{day(item.ts)}</span>
           <CoveredMark run={run} />
         </div>
-        {item.bot?.thought ? <ThoughtLine text={item.bot.thought} /> : null}
+        {item.bot?.thought ? <ThoughtLine text={item.bot.thought} {...(thought ? { open: why, onOpen: () => setWhy(!why) } : {})} /> : null}
+        {thought && why && !run ? <HowIThought thought={thought} when={day(item.ts)} /> : null}
         <Folded>
           <Markdown text={item.text} tasks />
         </Folded>
         {item.bot?.kind === 'run' || item.bot?.metric ? <Found item={sentinel} {...(item.bot.runId ? { runId: item.bot.runId } : {})} {...(item.bot.metric ? { metric: item.bot.metric } : {})} /> : null}
         {item.bot?.kind === 'ask' ? <Answers sentinel={sentinel} askId={item.bot.askId} /> : null}
-        {run && item.bot?.kind === 'run' ? <RunFoot run={run} /> : null}
+        {run && (item.bot?.kind === 'run' || item.bot?.thoughtId) ? <RunFoot item={sentinel} run={run} when={day(item.ts)} after={thought} open={why} onOpen={setWhy} /> : null}
       </div>
     </div>
   );
 });
 
-/** Why it says this now: the thought that led to it, small, over its words. */
-export function ThoughtLine({ text }: { text: string }) {
+/** Why it says this now: the thought that led to it, small, over its words. `onOpen`: how it got to it is a click away. */
+export function ThoughtLine({ text, open, onOpen }: { text: string; open?: boolean; onOpen?: () => void }) {
   return (
     <p className={s.thought}>
       <i aria-hidden="true" />
-      {text}
+      {onOpen ? (
+        <button type="button" aria-expanded={open} title={open ? 'Fold it away' : 'How I got there'} onClick={onOpen}>
+          {text}
+          <Icon name={open ? 'chevronDown' : 'chevronRight'} size={9} />
+        </button>
+      ) : (
+        text
+      )}
     </p>
   );
 }
@@ -88,7 +99,7 @@ function Folded({ children }: { children: React.ReactNode }) {
   );
 }
 
-function RunFoot({ run }: { run: RunSummary }) {
+function RunFoot({ item, run, when, after, open, onOpen }: { item: Sentinel; run: RunSummary; when: string; after: Thought | undefined; open: boolean; onOpen: (open: boolean) => void }) {
   const a = useSentinelActions();
   const took = run.endedAt ? durationText(run.endedAt - run.startedAt) : undefined;
   return (
@@ -104,14 +115,15 @@ function RunFoot({ run }: { run: RunSummary }) {
         </div>
       ) : null}
       <div className={s.foot}>
-        <button type="button" className={s.link} onClick={() => a.openRun(run.id)}>
-          How I Did It
-          <Icon name="arrowRight" size={10} />
+        <button type="button" className={s.link} aria-expanded={open} onClick={() => onOpen(!open)}>
+          {run.state === 'failed' ? 'What Happened' : 'How I Did It'}
+          <Icon name={open ? 'chevronDown' : 'chevronRight'} size={10} />
         </button>
         {took ? <span>{took}</span> : null}
         {run.pr ? <span>#{run.pr.number}</span> : null}
         {run.tasks.length ? <span>{run.tasks.length === 1 ? '1 task' : `${run.tasks.length} tasks`}</span> : null}
       </div>
+      {open ? <HowIDidIt item={item} run={run} when={when} after={after} /> : null}
     </>
   );
 }

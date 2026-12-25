@@ -15,7 +15,7 @@ import { useOpenFolderLabel } from '../../lib/remote-open.js';
 import { useSentinelMoveTo } from '../move-to.js';
 import { LockButton, PlaceTag, useShareItem } from '../place.js';
 import { NOTIFY_LABEL, nextText, troubleOf } from '../sentinel-model.js';
-import { useDraft } from '../use-draft.js';
+import { useNameDraft } from '../use-draft.js';
 import { useRunsFolder, useSentinelActions } from '../use-sentinel.js';
 import { useClock } from '../../lib/window-active.js';
 import { Creature, CreatureFace } from './Creature.js';
@@ -65,6 +65,7 @@ export function BotHead({ item }: { item: Sentinel }) {
   const mood = useMood(item);
   const now = useClock(true, 30_000);
   const items = useApp((st) => st.sentinel.items);
+  const others = useMemo(() => items.filter((x) => x.id !== item.id).map(botOf), [items, item.id]);
   const next = useApp((st) => st.sentinel.nextAt[item.id]);
   const details = useApp((st) => st.view.kind === 'sentinel_page' && Boolean(st.view.details));
   const folder = useRunsFolder();
@@ -72,14 +73,8 @@ export function BotHead({ item }: { item: Sentinel }) {
   const moveTo = useSentinelMoveTo(item);
   const share = useShareItem();
   const theirs = item.from?.edit === false;
-  const name = useDraft(me.name, (v) => {
-    const said = v.replace(/\s+/g, ' ').trim();
-    if (said && said !== me.name) void a.act(() => a.update(item.id, { bot: { name: said } }));
-  });
-  const job = useDraft(item.name, (v) => {
-    const said = v.replace(/\s+/g, ' ').trim();
-    if (said && said !== item.name) void a.act(() => a.update(item.id, { name: said }));
-  });
+  const name = useNameDraft(me.name, (said) => void a.act(() => a.update(item.id, { bot: { name: said } })));
+  const job = useNameDraft(item.name, (said) => void a.act(() => a.update(item.id, { name: said })));
   const more: ActionItem[] = theirs
     ? share(item)
     : [
@@ -95,9 +90,14 @@ export function BotHead({ item }: { item: Sentinel }) {
   const when = thinking ? 'Thinking…' : isNewborn(item) ? 'No job yet' : scheduleSentence(item.trigger, (id) => items.find((x) => x.id === id)?.name);
   return (
     <header className={s.head} data-perk>
-      <LookPicker item={item} disabled={theirs}>
-        <button type="button" className={s.portrait} aria-label={`Change how ${me.name} looks`} disabled={theirs}>
+      <LookPicker bot={me} others={others} disabled={theirs} onChange={(bot) => void a.act(() => a.update(item.id, { bot }))}>
+        <button type="button" className={s.portrait} aria-label={`Change who ${me.name} is`} title={theirs ? undefined : 'Its name, shape and colour'} disabled={theirs}>
           <Creature bot={me} mood={mood} size={72} />
+          {theirs ? null : (
+            <span className={s.brush} aria-hidden="true">
+              <Icon name="palette" size={11} />
+            </span>
+          )}
         </button>
       </LookPicker>
       <div className={s.who}>

@@ -102,14 +102,15 @@ export class BotVoice {
     this.says(s, report ? (report.length > REPORT_MAX ? `${report.slice(0, REPORT_MAX).trimEnd()}…` : report) : sentence(run.headline || 'Done'), { kind: 'run', runId: run.id, ...(run.trigger.thought ? { thought: run.trigger.thought } : {}) }, at);
   }
 
-  /** It thought, and has something for you: said in its chat, and told where it tells you. */
-  thought(s: Sentinel, text: string, thought: string, key: string, before?: number): void {
+  /** It thought, and has something for you: said in its chat, and told where it tells you. `key`: the thought; `failedRun`: the run it is about, which didn't work. */
+  thought(s: Sentinel, text: string, thought: string, key: string, before?: number, failedRun?: string): void {
     if (this.mute(s) && text) this.deps.kept?.(s, undefined, { at: this.deps.now(), tell: text.slice(0, REPORT_MAX), thought });
     if (this.mute(s) || !text) return;
-    this.says(s, text.slice(0, REPORT_MAX), { kind: 'note', thought }, before);
+    this.says(s, text.slice(0, REPORT_MAX), { kind: 'note', thought, thoughtId: key, ...(failedRun ? { runId: failedRun } : {}) }, before);
     // One from while you were away comes with the others, in one line.
     if (before !== undefined) return;
-    if (s.notify === 'mac' || s.notify === 'both') this.deps.notify({ kind: 'done', tag: 'sentinel', title: botOf(s).name, body: firstLine(text, 240), key, channel: botChannel(s.id) }, s);
+    // That it stopped is told however it tells you.
+    if (failedRun ? s.notify !== 'off' || s.paused : s.notify === 'mac' || s.notify === 'both') this.deps.notify({ kind: failedRun ? 'problems' : 'done', tag: 'sentinel', title: botOf(s).name, body: firstLine(text, 240), key, channel: botChannel(s.id) }, s);
   }
 
   /** A run's agent has something to say now, not at its end. `because`: the thought behind it. → what the agent is told. */
@@ -136,7 +137,7 @@ export class BotVoice {
     if (!n) return;
     chats.notice(s.id, n.key);
     // One that thinks looks at it itself, and comes with what fits: these words are for the others.
-    if (n.ways.length && this.deps.think?.(s, `You noticed this about yourself: ${n.text}`)) return;
+    if (n.ways.length && this.deps.think?.(s, n.text)) return;
     const how = botOf(s).initiative ?? 'suggest';
     const about = { ...(runs[0] ? { runId: runs[0].id } : {}), ...(n.metric ? { metric: n.metric } : {}) };
     if (how === 'tell' || !n.ways.length) return this.says(s, n.text, { kind: 'note', ...about });
@@ -166,7 +167,7 @@ export class BotVoice {
   }
 
   /** One question with answers to tap; a new one takes the place of an older one. `quiet`: it isn't notified (it comes with others from while you were away). */
-  asks(s: Sentinel, input: { readonly at?: number; readonly quiet?: boolean; readonly text: string; readonly choices: readonly string[]; readonly runId?: string; readonly offer?: 'tile'; readonly does?: Readonly<Record<string, string>>; readonly metric?: string; readonly thought?: string }): BotAsk | undefined {
+  asks(s: Sentinel, input: { readonly at?: number; readonly quiet?: boolean; readonly text: string; readonly choices: readonly string[]; readonly runId?: string; readonly offer?: 'tile'; readonly does?: Readonly<Record<string, string>>; readonly metric?: string; readonly thought?: string; readonly thoughtId?: string }): BotAsk | undefined {
     if (this.mute(s)) {
       if (!this.deps.kept || input.offer || input.does) return undefined;
       const at = this.deps.now();
@@ -180,7 +181,7 @@ export class BotVoice {
     if (choices.length < 2) throw new Error('Give two to four different answers to pick from');
     const text = input.text.trim().slice(0, ASK_MAX);
     const ask: BotAsk = { id: short('ask'), text, choices, at: input.at ?? this.deps.now(), ...(input.runId ? { runId: input.runId } : {}), ...(input.offer ? { offer: input.offer } : {}), ...(input.does ? { does: input.does } : {}), ...(input.metric ? { metric: input.metric } : {}), ...(input.thought ? { thought: input.thought } : {}) };
-    this.says(s, text, { kind: 'ask', askId: ask.id, ...(input.runId ? { runId: input.runId } : {}), ...(input.metric ? { metric: input.metric } : {}), ...(input.thought ? { thought: input.thought } : {}) }, ask.at);
+    this.says(s, text, { kind: 'ask', askId: ask.id, ...(input.runId ? { runId: input.runId } : {}), ...(input.metric ? { metric: input.metric } : {}), ...(input.thought ? { thought: input.thought } : {}), ...(input.thoughtId ? { thoughtId: input.thoughtId } : {}) }, ask.at);
     this.deps.chats.setAsk(s.id, ask);
     // What Beluga offers, and what it noticed itself, can wait for you to look; a question from an agent is told.
     if (!input.offer && !input.does && !input.quiet) this.deps.notify({ kind: 'needsYou', tag: 'question', title: `${botOf(s).name} asks`, body: firstLine(text, 240), key: ask.id, need: `sentinel-ask:${ask.id}`, channel: botChannel(s.id) }, s);

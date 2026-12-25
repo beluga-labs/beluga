@@ -5,19 +5,38 @@ import type { RunSummary, Sentinel, Step } from '@beluga/core/sentinel/model.js'
  * the first person, and its last weeks as days. Pure.
  */
 
-/** "Read what changed" as it would say it: "I read what changed"; "Tell me" → "I tell you". */
-export function firstPerson(name: string): string {
+const DEED =
+  /^(re)?(ad|ask|answer|build|call|check|clean|close|collect|compare|copy|count|create|delete|do|draft|fetch|file|find|fix|follow|gather|get|go|keep|list|log|look|make|measure|merge|message|move|notify|note|open|pick|post|pull|push|put|read|remind|remove|reply|report|review|run|save|say|scan|search|see|send|set|show|sort|start|stop|sum|summarize|take|tell|test|tidy|triage|try|turn|update|use|visit|wait|wake|watch|write)$/i;
+const PAST: Readonly<Record<string, string>> = {
+  read: 'read', build: 'built', do: 'did', find: 'found', get: 'got', go: 'went', keep: 'kept', make: 'made', put: 'put', run: 'ran', say: 'said', see: 'saw', send: 'sent', set: 'set',
+  take: 'took', tell: 'told', wake: 'woke', write: 'wrote', stop: 'stopped', scan: 'scanned', log: 'logged', sum: 'summed',
+};
+const pastOf = (deed: string): string => PAST[deed] ?? (/e$/.test(deed) ? `${deed}d` : /[^aeiou]y$/.test(deed) ? `${deed.slice(0, -1)}ied` : `${deed}ed`);
+
+/** A step's name as words between the two of you, its deed first; none: a name that is a thing ("Daily report"). */
+function deedOf(name: string): { readonly words: string; readonly deed?: string } {
   const words = name
     .trim()
     .replace(/\bme\b/g, 'you')
     .replace(/\bmy\b/g, 'your')
     .replace(/[.。]+$/, '');
-  if (!words) return 'I do something';
-  // A name that is a thing, not a deed ("Daily report"), is what it makes.
   const first = words.split(' ')[0]!;
-  const deed = /^(re)?(ad|ask|answer|build|call|check|clean|close|collect|compare|copy|count|create|delete|do|draft|fetch|file|find|fix|follow|gather|get|go|keep|list|log|look|make|measure|merge|message|move|notify|note|open|pick|post|pull|push|put|read|remind|remove|reply|report|review|run|save|say|scan|search|see|send|set|show|sort|start|stop|sum|summarize|take|tell|test|tidy|triage|try|turn|update|use|visit|wait|wake|watch|write)$/i.test(first);
-  const lower = /^[A-Z][a-z]/.test(words) || /^[A-Z]$/.test(first) ? words.charAt(0).toLowerCase() + words.slice(1) : words;
-  return deed ? `I ${lower}` : `I do “${words}”`;
+  if (!DEED.test(first)) return { words };
+  return { words: words.charAt(0).toLowerCase() + words.slice(1), deed: first.toLowerCase() };
+}
+
+/** "Read what changed" as it would say it: "I read what changed"; "Tell me" → "I tell you". */
+export function firstPerson(name: string): string {
+  const { words, deed } = deedOf(name);
+  return !words ? 'I do something' : deed ? `I ${words}` : `I do “${words}”`;
+}
+
+/** The same once it did it: "Count signups" → "I counted signups". `failed`: it only tried. */
+export function firstPersonThen(name: string, failed = false): string {
+  const { words, deed } = deedOf(name);
+  if (!words) return failed ? 'I got stuck' : 'I did something';
+  if (!deed) return failed ? `I got stuck at “${words}”` : `I did “${words}”`;
+  return failed ? `I tried to ${words}` : `I ${pastOf(deed)}${words.slice(deed.length)}`;
 }
 
 /** What a step is about, in one short line under it; none: its name says it all. */

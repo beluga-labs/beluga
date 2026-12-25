@@ -37,9 +37,11 @@ export const PLAN_FULL = 80;
 export const EMPTY_MIND: Mind = { moments: [], thoughts: [] };
 
 /** When it may think next at the earliest. */
-export function freeAt(mind: Mind, thinks: Thinks, now: number): number {
+export function freeAt(mind: Mind, thinks: Thinks, now: number, soon = false): number {
   if (thinks === 'off') return Number.POSITIVE_INFINITY;
-  const { perDay, gap } = PACE[thinks];
+  const { perDay } = PACE[thinks];
+  // Something that can't wait (its own run failed) counts for the day, and needs no pause before it.
+  const gap = soon ? 0 : PACE[thinks].gap;
   const lately = mind.thoughts.filter((t) => now - t.at < DAY).sort((a, b) => a.at - b.at);
   const last = lately.at(-1);
   const after = last ? last.at + gap : 0;
@@ -121,16 +123,28 @@ export const DECIDE_SHAPE = {
 export const DecideSchema = z.object(DECIDE_SHAPE);
 export type Decision = z.infer<typeof DecideSchema>;
 
+/** The run it thinks about, because it failed. */
+export interface Failed {
+  readonly runId: string;
+  /** It was a second try already: there is no third. */
+  readonly retried: boolean;
+  /** It failed too often in a row: it is paused now, until you turn it on again. */
+  readonly stopped?: boolean;
+}
+
 /** What it may decide, by how much you let it do by itself. */
-export function allowed(how: 'tell' | 'suggest' | 'act'): readonly Decision['decide'][] {
+export function allowed(how: 'tell' | 'suggest' | 'act', failed?: Failed): readonly Decision['decide'][] {
+  // Its own run failed: you hear of it, or it tries once more, which it may do unless it only tells.
+  if (failed) return ['tell', ...(how === 'tell' ? [] : (['ask'] as const)), ...(how === 'tell' || failed.retried || failed.stopped ? [] : (['run'] as const))];
   return how === 'tell' ? ['nothing', 'tell'] : how === 'suggest' ? ['nothing', 'tell', 'ask'] : ['nothing', 'tell', 'ask', 'run'];
 }
 
 /** Why a decision can't be taken as given, in words for its agent; none: it can. */
-export function refused(d: Decision, how: 'tell' | 'suggest' | 'act'): string | undefined {
-  if (!allowed(how).includes(d.decide)) return `The user lets you only ${allowed(how).join(', ')}. Decide again`;
+export function refused(d: Decision, how: 'tell' | 'suggest' | 'act', failed?: Failed): string | undefined {
+  const may = allowed(how, failed);
+  if (!may.includes(d.decide)) return failed ? `Your run failed, and the user has to know unless you try again: decide ${may.join(' or ')}` : `The user lets you only ${may.join(', ')}. Decide again`;
   if ((d.decide === 'tell' || d.decide === 'ask') && !d.say?.trim()) return 'Say what the user gets (say)';
-  if (d.decide === 'ask' && new Set((d.answers ?? []).map((a) => a.trim().toLowerCase())).size < 2) return 'Give two to four different answers to tap';
+  if (d.decide === 'ask' && new Set((d.answers ?? []).map((a) => a.replace(/\s+/g, ' ').trim().toLowerCase()).filter(Boolean)).size < 2) return 'Give two to four different answers to tap';
   return undefined;
 }
 
@@ -152,7 +166,28 @@ export interface ThoughtBriefInput {
   readonly ahead: readonly string[];
   /** Its last thoughts, newest last. */
   readonly thoughts: readonly string[];
+  /** It thinks because its own run failed. */
+  readonly failed?: Failed;
 }
+
+/** How it talks, wherever it writes to you: a colleague who looked into it, not a report generator. */
+export const VOICE: readonly string[] = [
+  'How you write: like a colleague who looked into it, not like a report. The thing that matters comes first, in one plain sentence. Then why it matters to them, or what you would do. Nothing about how you worked, no “I have completed”, “here is a summary” or “let me know if”, no heading over three lines of text.',
+  'Say only what you saw. What you worked out from it, say as that (“looks like”). What you couldn’t check, say in a few words. When you were wrong before, say so plainly and put it right.',
+];
+
+/** Its run failed: what it does about that before the user hears of it. */
+const failedLines = (f: Failed, how: 'tell' | 'suggest' | 'act'): string[] => [
+  `Your own run failed (${f.runId}). Read what it left with sentinel_runs, and find out what went wrong before you say anything.`,
+  ...(f.stopped
+    ? ['It happened too often in a row, so you are paused now, until the user turns you on again. Tell them, and what has to be right before they do. Don’t run again.']
+    : f.retried
+      ? ['It was tried again already, so don’t run again.']
+      : how === 'tell'
+        ? []
+        : ['Something that passes by itself (a service that didn’t answer, a page that was slow)? Decide run: you try once more now, and the user hears how that went. Anything that would fail the same way again is not worth a second try.']),
+  'Else tell the user, in words that help: what didn’t happen, why, and the one thing that puts it right. When there is a choice, ask, with what you would do first. Never only the error text.',
+];
 
 const block = (tag: string, text: string): string => `<${tag}>\n${text.replace(new RegExp(`</?${tag}>`, 'gi'), '') || 'Nothing.'}\n</${tag}>`;
 
@@ -163,9 +198,11 @@ export function thoughtBrief(i: ThoughtBriefInput): string {
     `You are ${i.name}, one of the user’s sentinels in Beluga: a small helper with a job of its own (“${i.job}”: ${i.does}). It is ${i.now}.`,
     'You are thinking by yourself, in the background. Nobody asked and nobody reads this conversation: only what you decide at the end reaches the user.',
     'Look at what you know, and look further when it helps: your reports (sentinel_runs), your numbers (metric_read), the user’s projects, the web. A few looks, then decide.',
-    'Decide with mcp__beluga_sentinel__sentinel_conclude, once, as the last thing you do. Most thoughts end in nothing: don’t tell the user what they know, what can wait for your next report, or what you said already. When something changed since you last told them and they would want to know, tell them. When there is something to do about it, ask, with the answers they would pick.',
+    ...(i.failed ? failedLines(i.failed, i.how) : []),
+    i.failed ? 'Decide with mcp__beluga_sentinel__sentinel_conclude, once, as the last thing you do.' : 'Decide with mcp__beluga_sentinel__sentinel_conclude, once, as the last thing you do. Most thoughts end in nothing: don’t tell the user what they know, what can wait for your next report, or what you said already. When something changed since you last told them and they would want to know, tell them. When there is something to do about it, ask, with the answers they would pick.',
     ...(i.how === 'tell' ? ['The user wants you only to tell, not to ask or act.'] : i.how === 'act' ? ['The user lets you go ahead: when your own job should run now, decide run. What your access allows you may start (a thread, a task); tell them what you started and why.'] : ['You change nothing here: what should be done, you offer.']),
     'Set when to think again (think_again) when there is a reason: after a deploy, before a meeting, when a number crosses a line. Leave it out when your next run tells you enough.',
+    ...VOICE,
     block('why_now', i.about),
     block('your_runs', i.runs),
     block('your_numbers', i.metrics),
@@ -188,7 +225,7 @@ export function momentLine(m: Moment, metrics: Readonly<Record<string, MetricSer
 
 const Kept = z.object({
   moments: z.array(z.object({ id: z.string(), why: z.string(), setAt: z.number(), at: z.number().optional(), when: z.object({ metric: z.string(), is: z.enum(['above', 'below']), value: z.number() }).optional() }).catch(null as never)).catch([]),
-  thoughts: z.array(z.object({ id: z.string(), at: z.number(), about: z.string(), words: z.string(), did: z.enum(THOUGHT_DID) }).catch(null as never)).catch([]),
+  thoughts: z.array(z.object({ id: z.string(), at: z.number(), about: z.string(), words: z.string(), did: z.enum(THOUGHT_DID), looked: z.array(z.string()).optional().catch(undefined), ms: z.number().optional().catch(undefined) }).catch(null as never)).catch([]),
 });
 
 /** A saved mind, what of it reads. */
@@ -196,7 +233,7 @@ export function mindIn(raw: unknown): Mind | undefined {
   const got = Kept.safeParse(raw);
   if (!got.success) return undefined;
   const moments = got.data.moments.filter((m) => m && (m.at !== undefined || m.when)).map(({ at, when, ...m }): Moment => ({ ...m, ...(at === undefined ? {} : { at }), ...(when ? { when } : {}) }));
-  const thoughts = got.data.thoughts.filter(Boolean);
+  const thoughts = got.data.thoughts.filter(Boolean).map(({ looked, ms, ...t }): Thought => ({ ...t, ...(looked ? { looked } : {}), ...(ms === undefined ? {} : { ms }) }));
   return moments.length || thoughts.length ? { moments, thoughts } : undefined;
 }
 

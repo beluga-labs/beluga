@@ -17,6 +17,7 @@ import type { AgentPlace } from '../../agent/types.js';
 import { SentinelChats } from './chat.js';
 import { runBehind, saidByYou, startOfTurn, wokenBy } from './run-behind.js';
 import type { SentinelMark } from '../../shared/sentinel-mark.js';
+import { callsIt } from './bot-names.js';
 import { BOT_NAME_MAX, botChannel, botChatId, botOf, forgottenRuns, autoRemember, dressed, newBot, sentinelOfBotChannel, withBots } from './bot.js';
 import { BotVoice } from './bot-voice.js';
 import { momentLine } from './mind.js';
@@ -313,7 +314,7 @@ export class Sentinels {
   /** When the tick last saw the Mac wake: due runs wait WAKE_SETTLE_MS from here for the network. */
   private wokeAt: number | undefined;
   /** Scheduled runs that failed on the network, by sentinel: the try it's on, and when the next starts. */
-  private readonly retries = new Map<string, { readonly attempt: number; readonly at?: number }>();
+  private readonly retries = new Map<string, { readonly attempt: number; readonly at?: number; readonly retryOf?: string }>();
   private closed = false;
   /** Listening for changes your other computers should hear of (BLG-1499, account-sync.ts). */
   private readonly changeWatchers = new Set<(c: SentinelChange) => void>();
@@ -478,7 +479,15 @@ export class Sentinels {
       planUsed: deps.covers ? deps.covers.planUsed : deps.planUsed,
       tz: (id) => this.tzOf(id),
       clean: (id, text) => this.clean(id, text),
-      start: (id, thought) => void this.start(id, 'schedule', { kind: 'manual', summary: 'It decided to run by itself', thought }),
+      start: (id, thought, retryOf) => {
+        try {
+          if (retryOf) return this.again(id, retryOf, thought).state !== 'skipped';
+          return this.start(id, 'schedule', { kind: 'manual', summary: 'It decided to run by itself', thought }).state !== 'skipped';
+        } catch {
+          return false;
+        }
+      },
+      failedUntold: (id, runId) => this.failedUntold(id, runId),
       shows: (id, thinking) => deps.store.dispatch({ type: 'sentinel_thinking', id, ...(thinking ? { thinking } : {}) }),
       newId: short,
       covers: deps.covers !== undefined,
@@ -1153,6 +1162,16 @@ export class Sentinels {
     return toSummary(this.launch(s, run));
   }
 
+  /** A failed run once more, for what it was: started by the same thing, with what came with it, in the same chain. */
+  private again(id: string, runId: string, thought: string): RunSummary {
+    const was = this.runs.find((r) => r.id === runId);
+    if (!was) throw new Error('That run is gone');
+    const kept = this.folders.read(runId, 'trigger.json');
+    const { payload } = (kept ? JSON.parse(kept) : {}) as { readonly payload?: unknown };
+    const { slot: _slot, retryOf: _retryOf, ...trigger } = was.trigger;
+    return this.start(id, was.by, { ...trigger, ...(payload !== undefined ? { payload } : {}), thought, retryOf: runId }, was.chain);
+  }
+
   /** Its runs since its day began: those that ran (or run now), not skipped and queued ones; on a factory that covers, with those its computer had. */
   private ranToday(id: string): { readonly since: number; readonly n: number } {
     const since = dayStart(this.now(), this.tzOf(id));
@@ -1276,6 +1295,7 @@ export class Sentinels {
     if (now - this.prunedAt > PRUNE_EVERY_MS) this.prune();
     if (!settling) this.retryDue(now);
     if (!settling) this.thinker.tick();
+    for (const s of this.items) this.owes(s.id);
     for (const s of this.items) {
       if (s.away || s.paused || (s.trigger.kind !== 'schedule' && s.trigger.kind !== 'once') || this.chatsOff(s) || this.held(s)) continue;
       const tz = this.tzOf(s.id);
@@ -1315,9 +1335,10 @@ export class Sentinels {
         continue;
       }
       if (this.held(s)) continue;
-      this.retries.set(sid, { attempt: r.attempt });
+      const { retryOf } = r;
+      this.retries.set(sid, { attempt: r.attempt, ...(retryOf ? { retryOf } : {}) });
       try {
-        this.start(sid, 'schedule', { kind: 'schedule', ...(s.lastScheduledAt !== undefined ? { slot: s.lastScheduledAt } : {}), summary: `${scheduleSentence(s.trigger)} (try ${r.attempt + 1}: ${lastRunOf(this.state(), sid)?.why?.startsWith(NO_MODEL) ? 'no model could run the last one' : 'the last one couldn’t reach the network'})` });
+        this.start(sid, 'schedule', { kind: 'schedule', ...(retryOf ? { retryOf } : {}), ...(s.lastScheduledAt !== undefined ? { slot: s.lastScheduledAt } : {}), summary: `${scheduleSentence(s.trigger)} (try ${r.attempt + 1}: ${lastRunOf(this.state(), sid)?.why?.startsWith(NO_MODEL) ? 'no model could run the last one' : 'the last one couldn’t reach the network'})` });
       } catch {
         this.retries.delete(sid);
       }
@@ -1340,7 +1361,7 @@ export class Sentinels {
       this.retries.delete(s.id);
       return undefined;
     }
-    this.retries.set(s.id, { attempt: attempt + 1, at: this.now() + wait });
+    this.retries.set(s.id, { attempt: attempt + 1, at: this.now() + wait, ...(run.trigger.retryOf ? { retryOf: run.trigger.retryOf } : {}) });
     return { ...run, headline: `${run.headline} · trying again in ${delayWords(wait)}` };
   }
 
@@ -1879,12 +1900,14 @@ export class Sentinels {
     }
     this.record(run);
     // No model could run it: no fault of the sentinel, so a night without its model server doesn't pause it.
-    const failures = failedOnModel(run) ? s.failures : run.state === 'failed' ? s.failures + 1 : run.state === 'done' || run.state === 'skipped' ? 0 : s.failures;
+    // Its own second try counts with the first.
+    const failures = failedOnModel(run) || (run.state === 'failed' && run.trigger.retryOf) ? s.failures : run.state === 'failed' ? s.failures + 1 : run.state === 'done' || run.state === 'skipped' ? 0 : s.failures;
     const pausing = run.state === 'failed' && s.limits.pauseAfter > 0 && failures >= s.limits.pauseAfter && !s.paused;
     const next: Sentinel = { ...s, failures, ...(pausing ? { paused: true, pausedWhy: `Paused after ${failures} failures in a row` } : {}) };
     if (next.failures !== s.failures || pausing) this.replace(next);
     this.tell(next, run, pausing);
-    this.follow(next, run);
+    // What runs after a failure ran after the first try already.
+    if (run.state !== 'failed' || !run.trigger.retryOf) this.follow(next, run);
     this.extra.delete(sid);
     this.tidyChats(next);
     this.prune();
@@ -1908,10 +1931,36 @@ export class Sentinels {
     }
   }
 
-  /** The run's end, told: failures (and pausing) as problems, a finished run where the sentinel says. */
+  /** A run ended. One that failed, it looks at itself first (thinker.ts): it tries once more, or tells you what is wrong. */
   private tell(s: Sentinel, run: Run, paused: boolean): void {
     for (const w of this.endWatchers) w(s, run);
-    this.voice.ran(s, toSummary(run), paused);
+    if (run.state === 'failed' && !failedOnModel(run) && run.why !== 'usage limit') {
+      // The network's was tried a few times already (retryLater).
+      const step = s.steps.find((st) => run.steps.some((x) => x.id === st.id && x.state === 'failed'))?.name;
+      if (this.thinker.failed(s, { runId: run.id, retried: run.trigger.retryOf !== undefined || (run.by === 'schedule' && failedOnNetwork(run)), stopped: paused, step, why: firstLine(run.why ?? run.headline, 300) })) return;
+    }
+    // Unless it thinks about another failed one right now: that one is told by itself.
+    if ((run.state === 'failed' || run.state === 'done') && !this.thinker.thinking(s.id)) this.chats.settles(s.id);
+    this.tellEnd(s, toSummary(run), paused);
+  }
+
+  /** A failed run it said nothing of after all: told in Beluga's words. */
+  private failedUntold(id: string, runId: string): void {
+    this.chats.settles(id);
+    const s = this.items.find((x) => x.id === id);
+    const run = this.runs.find((r) => r.id === runId);
+    if (s && run) this.tellEnd(s, run, s.paused && (s.pausedWhy?.startsWith('Paused after') ?? false));
+  }
+
+  /** You are still to hear of a failed run, and nothing goes on about it (Beluga was closed in between, or its second try never ended): you do now. */
+  private owes(id: string): void {
+    const owed = this.chats.owedOf(id);
+    if (owed && !this.thinker.thinking(id) && !this.active.has(id) && !this.queued.has(id) && !this.retries.has(id)) this.failedUntold(id, owed);
+  }
+
+  /** The run's end, told: failures (and pausing) as problems, a finished run where the sentinel says. */
+  private tellEnd(s: Sentinel, run: RunSummary, paused: boolean): void {
+    this.voice.ran(s, run, paused);
     if (run.state === 'done') this.voice.offerTile(s);
     this.voice.notices(s, this.runs.filter((r) => r.sentinelId === s.id).slice(-NOTICE_RUNS).reverse(), paused);
     const where = s.notify;
@@ -3490,7 +3539,14 @@ export const TOOK_TOO_LONG = 'The agent took too long';
 /** A sentinel by its id, by its name (what it does), or by what you call it. */
 function named(items: readonly Sentinel[], ref: string): Sentinel | undefined {
   const said = ref.trim().toLowerCase();
-  return items.find((s) => s.id === ref) ?? items.find((s) => s.name.toLowerCase() === said) ?? items.find((s) => s.bot?.name.toLowerCase() === said);
+  const does = items.find((s) => s.id === ref) ?? items.find((s) => s.name.toLowerCase() === said);
+  if (does) return does;
+  // Two you call the same: neither is meant for sure.
+  const whole = items.filter((s) => s.bot?.name.toLowerCase() === said);
+  if (whole.length) return whole.length === 1 ? whole[0] : undefined;
+  // One word of what you call it ("bob") is enough while only one answers to it.
+  const called = items.filter((s) => s.bot && callsIt(s.bot.name, said));
+  return called.length === 1 ? called[0] : undefined;
 }
 
 /** Old runs are looked over this often, besides at each run's end. */

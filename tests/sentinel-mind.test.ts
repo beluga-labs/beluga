@@ -108,22 +108,105 @@ describe('what comes of it', () => {
     expect(looks.run.access).toBe('look');
   });
 
-  it('what it notices by itself, it thinks about first; one that doesn’t think says the ready words', async () => {
-    const twice = async (thinks: 'off' | 'calm') => {
-      const s = setup({ shell: async () => ({ exitCode: 1, output: 'no such table', truncated: false, timedOut: false, ms: 1 }) });
-      const made = s.sentinels.create({ name: 'Signups', trigger: { kind: 'manual' }, bot: { thinks }, steps: [{ kind: 'script', name: 'Count', command: 'count', cwd: 'home', timeoutSec: 10 }] });
-      s.sentinels.pause(made.id, false);
-      for (let i = 1; i <= 2; i++) {
+  it('what it notices by itself, one that doesn’t think says in ready words', async () => {
+    const s = fails('off');
+    await s.run(2);
+    expect(s.chat().ask?.choices).toEqual(['Look Into It', 'Leave It']);
+  });
+});
+
+/** A script that fails `times` times, then works. */
+function fails(thinks: 'off' | 'calm', over: { readonly initiative?: 'tell' | 'suggest'; readonly times?: number } = {}) {
+  let left = over.times ?? 99;
+  const s = setup({ shell: async () => ({ exitCode: left-- > 0 ? 1 : 0, output: 'no such table', truncated: false, timedOut: false, ms: 1 }) });
+  const made = s.sentinels.create({ name: 'Signups', trigger: { kind: 'manual' }, bot: { thinks, initiative: over.initiative ?? 'suggest' }, steps: [{ kind: 'script', name: 'Count', command: 'count', cwd: 'home', timeoutSec: 10 }] });
+  s.sentinels.pause(made.id, false);
+  const runs = () => s.sentinels.runsOf(made.id);
+  const said = () => s.store.getState().log.flatMap((l) => (l.type === 'chat' && l.channel === botChannel(made.id) && l.bot?.kind !== 'hello' ? [l] : []));
+  const thinking = () => s.store.getState().sentinel.thinking?.[made.id] !== undefined;
+  return {
+    ...s,
+    id: made.id,
+    runs,
+    said,
+    chat: () => s.store.getState().sentinel.chats!.chats.find((c) => c.sentinelId === made.id)!,
+    run: async (times = 1) => {
+      for (let i = 1; i <= times; i++) {
         s.sentinels.start(made.id, 'you');
-        await until(() => s.sentinels.runsOf(made.id).filter((r) => r.endedAt).length === i);
+        await until(() => runs().filter((r) => r.endedAt).length === i);
       }
-      return { ...s, ask: s.store.getState().sentinel.chats!.chats.find((c) => c.sentinelId === made.id)!.ask };
-    };
-    const ready = await twice('off');
-    expect(ready.ask?.choices).toEqual(['Look Into It', 'Leave It']);
-    const thinks = await twice('calm');
-    await until(() => thinks.asked.length === 1);
-    expect(thinks.ask).toBeUndefined();
-    expect(thinks.sentinels.forRun(thinks.asked[0]!.channel, 'p-me')!.brief).toContain('the same problem twice in a row');
+    },
+    /** Its agent decides about the thought going on, or ends without. */
+    decides: async (d?: Decision) => {
+      const n = s.asked.length;
+      await until(() => s.asked.length > 0 && thinking());
+      const last = s.asked.at(-1)!;
+      if (d) s.sentinels.forRun(last.channel, 'p-me')!.tools.decide!(d);
+      last.answer('ok');
+      await until(() => !thinking() || s.asked.length > n);
+    },
+  };
+}
+
+describe('when its own run fails', () => {
+  it('finds out why before you hear of it, and says that instead of the error', async () => {
+    const s = fails('calm');
+    await s.run();
+    await until(() => s.asked.length === 1);
+    expect(s.said()).toEqual([]);
+    expect(s.notices).toEqual([]);
+    const { brief: told, tools } = s.sentinels.forRun(s.asked[0]!.channel, 'p-me')!;
+    expect(told).toContain('Your own run failed');
+    expect(() => tools.decide!({ thought: 't', decide: 'nothing' })).toThrow('has to know');
+    await s.decides({ thought: 'The table was renamed this morning.', decide: 'ask', say: 'I couldn’t count signups: the table has a new name. Use that one?', answers: ['Use It', 'Not Now'] });
+    expect(s.said()).toMatchObject([{ text: 'I couldn’t count signups: the table has a new name. Use that one?', bot: { kind: 'ask', runId: s.runs()[0]!.id, thoughtId: s.chat().mind!.thoughts[0]!.id } }]);
+  });
+
+  it('tries once more when that may help, and never a third time', async () => {
+    const s = fails('calm');
+    const pushed = { kind: 'webhook' as const, summary: 'A push', payload: { commit: 'a1c' } };
+    s.sentinels.start(s.id, 'event', pushed);
+    await until(() => s.asked.length === 1);
+    await s.decides({ thought: 'The database was restarting.', decide: 'run' });
+    await until(() => s.runs().filter((r) => r.endedAt).length === 2 && s.asked.length === 2);
+    // The same thing started it, with what came with it.
+    expect(s.sentinels.runGet(s.runs()[0]!.id).run).toMatchObject({ by: 'event', trigger: { ...pushed, retryOf: s.runs()[1]!.id } });
+    expect(s.said()).toEqual([]);
+    expect(s.sentinels.need(s.id).failures).toBe(1);
+    const { tools } = s.sentinels.forRun(s.asked[1]!.channel, 'p-me')!;
+    expect(() => tools.decide!({ thought: 't', decide: 'run' })).toThrow('has to know');
+    await s.decides({ thought: 'Same again.', decide: 'tell', say: 'The database is down since 9. I look again tomorrow.' });
+    expect(s.said()).toMatchObject([{ text: 'The database is down since 9. I look again tomorrow.' }]);
+    expect(s.notices).toMatchObject([{ kind: 'problems', body: 'The database is down since 9. I look again tomorrow.' }]);
+  });
+
+  it('when it has to stop, it says what must be put right before you wake it', async () => {
+    const s = fails('calm');
+    s.sentinels.update(s.id, { limits: { minutes: 5, pauseAfter: 1 } });
+    await s.run();
+    await until(() => s.asked.length === 1);
+    expect(s.sentinels.need(s.id).paused).toBe(true);
+    await s.decides({ thought: 'It won’t work until the table is back.', decide: 'tell', say: 'I stopped: the signups table is gone. Wake me when it is back.' });
+    expect(s.said()).toMatchObject([{ text: 'I stopped: the signups table is gone. Wake me when it is back.' }]);
+    expect(s.notices).toHaveLength(1);
+  });
+
+  it('is never kept from you: no decision, no time to think, or closed in between', async () => {
+    const s = fails('calm');
+    await s.run();
+    await s.decides();
+    expect(s.said()).toMatchObject([{ text: expect.stringContaining('That didn’t work') as string, bot: { kind: 'run' } }]);
+    const full = fails('calm');
+    full.sentinels.chats.setMind(full.id, mind({ thoughts: [3, 2, 1].map((h) => thought(Date.now() - h * HOUR)) }));
+    await full.run();
+    expect(full.said()).toHaveLength(1);
+    // Its second try worked: nothing is owed. Stopped before it ended: the first failure is told.
+    const closed = fails('calm');
+    await closed.run();
+    closed.sentinels.chats.owe(closed.id, closed.runs()[0]!.id);
+    await until(() => closed.asked.length === 1);
+    closed.sentinels.pause(closed.id, true);
+    await until(() => closed.said().length === 1);
+    expect(closed.sentinels.chats.owedOf(closed.id)).toBeUndefined();
   });
 });

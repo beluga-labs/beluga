@@ -170,7 +170,7 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
         endedAt: start + 2 * MIN + i * 7_000,
         headline,
         // The latest run's Claude session, to watch from its run (BLG-330).
-        steps: steps(brief.steps.map((s) => s.id), 'done', start, MIN, i === BRIEFS.length - 1 ? [{ channel: BRIEF_SESSION }] : []).map((s, n) => (quiet && n === 1 ? { ...s, state: 'skipped' } : s)),
+        steps: steps(brief.steps.map((s) => s.id), 'done', start, MIN, [{ ranWith: 'Opus 5.6', looked: BRIEF_LOOKED, ...(i === BRIEFS.length - 1 ? { channel: BRIEF_SESSION } : {}) }]).map((s, n) => (quiet && n === 1 ? { ...s, state: 'skipped' } : s)),
         tasks: [],
         ...(quiet ? { why: 'Nothing changed since Friday' } : {}),
       },
@@ -206,7 +206,7 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
       startedAt: t1,
       endedAt: t1 + 11 * MIN,
       headline: 'Fixed the checkout test that timed out on CI · opened #52',
-      steps: steps(ids, 'done', t1, 3 * MIN),
+      steps: steps(ids, 'done', t1, 3 * MIN, [{ ranWith: 'Opus 5.6', looked: ['Looked at the checks on GitHub', 'Read tests/checkout.test.ts', 'Searched for ‘payment_intent.succeeded’', 'Edited tests/checkout.test.ts (+6 −11)', 'Ran the tests'] }]),
       pr: { number: 52, url: 'https://github.com/acme/bob-api/pull/52' },
       tasks: [],
     },
@@ -225,7 +225,7 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
       startedAt: t2,
       headline: 'Merge the fix for #48?',
       steps: [
-        { id: ids[0]!, state: 'done', startedAt: t2, endedAt: t2 + 9 * MIN },
+        { id: ids[0]!, state: 'done', startedAt: t2, endedAt: t2 + 9 * MIN, ranWith: 'Opus 5.6', looked: ['Looked at the checks on GitHub', 'Read src/users.ts', 'Read src/routes/login.ts', 'Edited src/users.ts (+3 −4)', 'Wrote tests/login-plus-email.test.ts', 'Ran the tests'] },
         { id: ids[1]!, state: 'done', startedAt: t2 + 9 * MIN, endedAt: t2 + 10 * MIN },
         { id: ids[2]!, state: 'running', startedAt: t2 + 10 * MIN, why: 'Checks passed · The agent’s review: ship, a two-line fix with a test' },
         { id: ids[3]!, state: 'waiting' },
@@ -391,14 +391,26 @@ function seed(sentinels: Sentinels, travel: (msAgo: number) => void, api: string
 }
 
 
+const BRIEF_LOOKED = ['Read what changed in the code', 'Looked at the pull requests', 'Looked at the checks on GitHub', 'Looked through your tasks', 'Read src/routes/checkout.ts', 'Looked back at my last runs'];
+const NIGHTLY_THOUGHT = 'It’s the third night with the same test, so it isn’t luck. I looked at what changed.';
+
 /** What each one said in its own chat (docs/sentinel-bots.md): its last few runs, as it would have then; and one question that waits. */
 function seedVoices(sentinels: Sentinels, travel: (msAgo: number) => void, asking: string): void {
   for (const s of sentinels.list()) {
-    const runs = sentinels.runsOf(s.id).filter((r) => r.state !== 'running').slice(0, 4).reverse();
+    // The newest failed night has more to say, below.
+    const runs = sentinels.runsOf(s.id).filter((r) => r.state !== 'running').slice(s.recipe === 'nightly-tests' ? 1 : 0, 4).reverse();
     for (const r of runs) {
       travel(Math.max(0, Date.now() - (r.endedAt ?? r.startedAt)));
       sentinels.voice.ran(s, r);
     }
+  }
+  // The last night that failed: it looked into it, and says what is wrong instead of the error.
+  const nightly = sentinels.list().find((x) => x.recipe === 'nightly-tests');
+  const lastNight = nightly && sentinels.runsOf(nightly.id)[0];
+  const broke = (lastNight?.endedAt ?? Date.now()) + 38_000;
+  if (nightly && lastNight) {
+    travel(Date.now() - broke);
+    sentinels.voice.thought(nightly, 'The webhook test fails for a real reason: since Tuesday’s change, a webhook that is sent twice charges twice. The other 23 tests pass.\n\nI’m off until that is fixed. The place is `src/webhooks.ts`, where it no longer looks for the event’s id before it charges.', NIGHTLY_THOUGHT, 'th_5', undefined, lastNight.id);
   }
   travel(6 * MIN);
   const s = sentinels.need(asking);
@@ -408,7 +420,7 @@ function seedVoices(sentinels: Sentinels, travel: (msAgo: number) => void, askin
   if (money) {
     travel(2 * MIN);
     sentinels.demoSet(money.id, { learned: ['Wants the number first, then why', 'Is off on Fridays'] });
-    sentinels.voice.asks(money, { text: 'Two of the declined cards this week are the same customer, and they renew tomorrow. Shall I write them a short note?', choices: ['Draft the Note', 'Show Me Who', 'Leave It'], metric: 'failed-payments', thought: 'The same card twice, and it renews tomorrow. Better a note today than a lost customer.' });
+    sentinels.voice.asks(money, { text: 'Two of the declined cards this week are the same customer, and they renew tomorrow. Shall I write them a short note?', choices: ['Draft the Note', 'Show Me Who', 'Leave It'], metric: 'failed-payments', thoughtId: 'th_3', thought: 'The same card twice, and it renews tomorrow. Better a note today than a lost customer.' });
   }
   travel(0);
   // What is on their minds (mind.ts): the moments they set themselves, and what they thought lately.
@@ -425,7 +437,7 @@ function seedVoices(sentinels: Sentinels, travel: (msAgo: number) => void, askin
         thoughts: [
           { id: 'th_1', at: now - 26 * HOUR, about: 'See how the week began', words: 'Revenue moves as it does every week. Nothing they need to hear.', did: 'nothing' },
           { id: 'th_2', at: now - 5 * HOUR, about: 'A big plan ended', words: 'One large plan ended, two small ones began. It evens out, I’ll put it in tomorrow’s report.', did: 'nothing' },
-          { id: 'th_3', at: now - 2 * MIN, about: 'The same card was declined twice', words: 'The same card twice, and it renews tomorrow. Better a note today than a lost customer.', did: 'ask' },
+          { id: 'th_3', at: now - 2 * MIN, about: 'The same card was declined twice', words: 'The same card twice, and it renews tomorrow. Better a note today than a lost customer.', did: 'ask', ms: 21_000, looked: ['Looked back at my last runs', 'Looked at the numbers I keep', 'Read stripe.com/docs/declines/codes'] },
         ],
       },
     ],
@@ -433,7 +445,14 @@ function seedVoices(sentinels: Sentinels, travel: (msAgo: number) => void, askin
       sentinels.list().find((x) => x.recipe === 'morning-brief')?.id,
       {
         moments: [{ id: 'mo_review', why: 'See if the review they put off is done', setAt: now, at: at(1, 16) }],
-        thoughts: [{ id: 'th_4', at: now - 3 * HOUR, about: 'After my run', words: 'Bob’s review waits since yesterday, but they are in it right now. No need to say it.', did: 'nothing' }],
+        thoughts: [{ id: 'th_4', at: now - 3 * HOUR, about: 'After my run', words: 'Bob’s review waits since yesterday, but they are in it right now. No need to say it.', did: 'nothing', ms: 14_000, looked: ['Looked back at my last runs', 'Looked at the pull requests'] }],
+      },
+    ],
+    [
+      nightly?.id,
+      {
+        moments: [],
+        thoughts: [{ id: 'th_5', at: broke, about: 'My run didn’t work: FAIL tests/webhooks.test.ts › retries a webhook once', words: NIGHTLY_THOUGHT, did: 'tell', ms: 38_000, looked: ['Looked back at my last runs', 'Read tests/webhooks.test.ts', 'Read src/webhooks.ts', 'Read what changed in the code'] }],
       },
     ],
   ];

@@ -6,6 +6,7 @@ import { Icon, type IconName } from '../../components/Icon.js';
 import { Select } from '../../components/Select.js';
 import { IconButton } from '../../components/ui.js';
 import { CreatureFace } from '../bot/Creature.js';
+import { HowIThought } from '../bot/How.js';
 import { useStepModels, withModel } from '../StepModels.js';
 import { useSentinelActions, useSentinelState } from '../use-sentinel.js';
 import f from './inside.module.css';
@@ -44,6 +45,7 @@ export function OnMind({ item, save }: { item: Sentinel; save: (patch: SentinelP
   const ahead = [...(mind?.moments ?? [])].sort((x, y) => (x.at ?? Number.MAX_SAFE_INTEGER) - (y.at ?? Number.MAX_SAFE_INTEGER));
   const thoughts = [...(mind?.thoughts ?? [])].reverse();
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<string>();
   const { entries, valueOf, choiceOf } = useStepModels(item);
   const picks = new Set(item.steps.flatMap((x) => (x.kind === 'claude' ? [valueOf(x)] : [])));
   const how = me.initiative ?? 'suggest';
@@ -83,8 +85,10 @@ export function OnMind({ item, save }: { item: Sentinel; save: (patch: SentinelP
       {thoughts.length ? (
         <ul className={s.past} aria-label="What I thought lately">
           {thoughts.slice(0, all ? undefined : SHOWN).map((t) => (
-            <li key={t.id} title={`${new Date(t.at).toLocaleString()}: ${t.about}`}>
-              <span>{t.words}</span>
+            <li key={t.id}>
+              <button type="button" aria-expanded={open === t.id} title="How I got there" onClick={() => setOpen(open === t.id ? undefined : t.id)}>
+                {t.words}
+              </button>
               <small>
                 {ago(t.at)}
                 {DID[t.did] ? (
@@ -93,6 +97,7 @@ export function OnMind({ item, save }: { item: Sentinel; save: (patch: SentinelP
                   </b>
                 ) : null}
               </small>
+              {open === t.id ? <HowIThought thought={t} /> : null}
             </li>
           ))}
           {thoughts.length > SHOWN ? (

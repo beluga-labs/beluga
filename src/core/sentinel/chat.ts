@@ -63,6 +63,8 @@ interface Entry {
   readonly offered?: true;
   /** What is on its mind: the moments it set itself, its last thoughts. */
   readonly mind?: Mind;
+  /** A run that failed and that you haven't been told of yet: it thinks about it first, or tries again. */
+  readonly owed?: string;
   /** What it noticed and said, by the notice's key, with when: not said again too soon (bot-notice.ts). */
   readonly noticed?: Readonly<Record<string, number>>;
   /** What you picked in its message box: the agent, its model, and how hard it thinks (null: Auto). */
@@ -166,7 +168,7 @@ export class SentinelChats {
     const chats = raw.filter((c, i) => typeof c?.id === 'string' && SENTINEL_CHAT_ID.test(c.id) && raw.findIndex((x) => x?.id === c.id) === i).map((c): Entry => {
       const ask = askIn(c.ask);
       const mind = mindIn(c.mind);
-      return { id: c.id, createdAt: typeof c.createdAt === 'number' ? c.createdAt : 0, ...(typeof c.bot === 'string' ? { bot: c.bot } : {}), ...(ask ? { ask } : {}), ...(c.offered ? { offered: true as const } : {}), ...(mind ? { mind } : {}), ...noticedIn(c.noticed), ...pickIn(c), ...(typeof c.acting === 'string' ? { acting: c.acting } : {}) };
+      return { id: c.id, createdAt: typeof c.createdAt === 'number' ? c.createdAt : 0, ...(typeof c.bot === 'string' ? { bot: c.bot } : {}), ...(ask ? { ask } : {}), ...(c.offered ? { offered: true as const } : {}), ...(mind ? { mind } : {}), ...noticedIn(c.noticed), ...pickIn(c), ...(typeof c.acting === 'string' ? { acting: c.acting } : {}), ...(typeof c.owed === 'string' ? { owed: c.owed } : {}) };
     });
     return withGeneral(chats, listed?.active, this.now);
   }
@@ -271,6 +273,19 @@ export class SentinelChats {
   setMind(sentinelId: string, mind: Mind): void {
     this.own(sentinelId);
     this.change(sentinelId, (c) => ({ ...c, mind }));
+  }
+
+  owedOf = (sentinelId: string): string | undefined => this.entryOf(sentinelId)?.owed;
+
+  /** You are to hear of this failed run (undefined: you did). Kept on disk, so a quit in between hides nothing. */
+  owe(sentinelId: string, runId: string | undefined): void {
+    this.own(sentinelId);
+    if (this.owedOf(sentinelId) === runId) return;
+    this.change(sentinelId, ({ owed: _was, ...rest }) => ({ ...rest, ...(runId ? { owed: runId } : {}) }));
+  }
+
+  settles(sentinelId: string): void {
+    if (this.owedOf(sentinelId)) this.owe(sentinelId, undefined);
   }
 
   private change(sentinelId: string, next: (c: Entry) => Entry): void {

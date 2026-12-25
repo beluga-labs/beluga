@@ -34,7 +34,7 @@ const ProjectRef = z.object({ name: z.string().min(1).max(200), origin: z.string
 const Choice = z.object({ runtime: z.string().max(60).optional(), model: z.string().max(100).optional(), effort: z.string().max(20).optional(), runsWith: RunsWith.optional() });
 const Line = z.object({ at: z.number(), runId: z.string().max(80) }).passthrough();
 const Moment = z.object({ id, why: z.string().max(400), setAt: z.number(), at: z.number().optional(), when: z.object({ metric: z.string().max(80), is: z.enum(['above', 'below']), value: z.number() }).optional() });
-const Thought = z.object({ id, at: z.number(), about: z.string().max(400), words: z.string().max(2000), did: z.enum(THOUGHT_DID) });
+const Thought = z.object({ id, at: z.number(), about: z.string().max(400), words: z.string().max(2000), did: z.enum(THOUGHT_DID), looked: z.array(z.string().max(400)).max(40).optional().catch(undefined), ms: z.number().optional().catch(undefined) });
 const Numbers = z.object({ name: z.string().min(1).max(200), meta: z.unknown().optional(), lines: z.array(Line).max(20_000) });
 
 /** A standby copy: the sentinel, and what its next run needs. Variables by name only. */
@@ -112,13 +112,13 @@ const RunHome = z.object({
   id: z.string().regex(/^run_[a-z0-9_]{1,76}$/),
   sentinelId: id,
   by: z.string().max(100),
-  trigger: z.object({ kind: z.string().max(40), summary: cut(2000), slot: Ts.optional(), thought: cut(2000).optional() }),
+  trigger: z.object({ kind: z.string().max(40), summary: cut(2000), slot: Ts.optional(), thought: cut(2000).optional(), retryOf: z.string().max(80).optional() }),
   state: z.enum(['needs-you', 'done', 'skipped', 'failed', 'stopped']),
   startedAt: z.number(),
   endedAt: z.number().optional(),
   headline: cut(2000).catch(''),
   steps: z
-    .array(z.object({ id: z.string().max(80), state: z.enum(['waiting', 'running', 'done', 'failed', 'skipped']), startedAt: z.number().optional(), endedAt: z.number().optional(), why: cut(4000).optional(), ranWith: cut(200).optional(), tried: z.array(z.object({ label: cut(200), why: cut(400) })).max(10).optional() }))
+    .array(z.object({ id: z.string().max(80), state: z.enum(['waiting', 'running', 'done', 'failed', 'skipped']), startedAt: z.number().optional(), endedAt: z.number().optional(), why: cut(4000).optional(), ranWith: cut(200).optional(), looked: z.array(cut(160)).max(40).optional().catch(undefined), tried: z.array(z.object({ label: cut(200), why: cut(400) })).max(10).optional() }))
     .max(40),
   pr: z.object({ number: z.number().int().positive(), url: z.string().max(500).regex(/^(?:https:\/\/\S+)?$/), label: cut(80).optional(), on: cut(40).optional() }).optional().catch(undefined),
   prHead: z.string().max(80).optional().catch(undefined),

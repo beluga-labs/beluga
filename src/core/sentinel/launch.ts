@@ -316,6 +316,14 @@ function ownClaude(session: Session, store: Store): SentinelClaude & { close(): 
   return {
     ask: (prompt, channel, shown) => session.askOwnClaude(prompt, channel, false, shown),
     quietly: (prompt, channel, requestId) => session.askOwnClaude(prompt, channel, false, false, requestId),
+    steps: (requestId) => {
+      const { log } = store.getState();
+      for (let i = log.length - 1; i >= 0; i--) {
+        const l = log[i]!;
+        if (l.type === 'agent' && l.requestId === requestId) return l.steps;
+      }
+      return [];
+    },
     wait: (requestId) => new Promise<string>((resolve, reject) => void waits.set(requestId, { resolve, reject })),
     // The wait stays until the request ends (its done or error event), so the run can wait for it
     // before archiving its worktree; one that never says so is let go after a while.

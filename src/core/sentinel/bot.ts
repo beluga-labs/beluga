@@ -1,18 +1,12 @@
 import { CREATURE_TINTS, type Mood, SPECIES, SPECIES_TINT, wearsFor } from '../../shared/creature.js';
+import { newName } from './bot-names.js';
 import { type Bot, type BotAsk, type RunSummary, type Sentinel, type SentinelState, type Trigger, isLive, lastRunOf, sentinelChatChannel, sentinelChatOf } from './model.js';
 
 /**
- * Who a sentinel is (docs/sentinel-bots.md): its character and whale name, the conversation that is
+ * Who a sentinel is (docs/sentinel-bots.md): its character and name, the conversation that is
  * its own, how it looks right now, and how long it remembers. Browser-safe: pure functions.
  */
 
-/** Short, easy to say, from the sea or its shores. One each while there are enough. */
-export const WHALE_NAMES = [
-  'Pearl', 'Echo', 'Kona', 'Moby', 'Luna', 'Pip', 'Nori', 'Koa', 'Finn', 'Isla', 'Reef', 'Juno', 'Skye', 'Tula', 'Bering', 'Marlow',
-  'Sedna', 'Fjord', 'Coral', 'Drift', 'Nilo', 'Calypso', 'Baffin', 'Wren', 'Opal', 'Tasman', 'Pebble', 'Sonny', 'Kelpie', 'Orla', 'Bay', 'Sorrel',
-  'Tidal', 'Mako', 'Ondine', 'Harbor', 'Nerys', 'Lumi', 'Cove', 'Marina', 'Bodhi', 'Shelly', 'Azul', 'Nixie', 'Dune', 'Splash', 'Misty', 'Atlas',
-  'Selkie', 'Puffin', 'Ripple', 'Sailor', 'Cricket', 'Biscay', 'Fathom', 'Laguna', 'Otis', 'Poppy', 'Humphrey', 'Willa', 'Barnaby', 'Umi', 'Kai', 'Nalu',
-] as const;
 export const BOT_NAME_MAX = 24;
 
 /** The same number for the same text on every computer (FNV-1a). */
@@ -32,12 +26,7 @@ function rarest<T>(all: readonly T[], used: readonly T[], from: number): T {
 /** Who a new sentinel is: a name nobody here has, the species and colour there are fewest of, and what suits its job. `job`: none yet, it dresses when it has one (`dressed`). */
 export function newBot(id: string, others: readonly Bot[], job?: string): Bot {
   const h = hashOf(id);
-  const taken = new Set(others.map((b) => b.name.toLowerCase()));
-  const turned = WHALE_NAMES.map((_, i) => WHALE_NAMES[(h + i) % WHALE_NAMES.length]!);
-  const free = turned.find((n) => !taken.has(n.toLowerCase()));
-  let name: string = free ?? turned[0]!;
-  // More sentinels than names: "Pearl 2".
-  for (let n = 2; !free && taken.has(name.toLowerCase()); n++) name = `${turned[0]!} ${n}`;
+  const name = newName(h, others.map((b) => b.name));
   const species = rarest(SPECIES, others.map((b) => b.species), (h >>> 8) % SPECIES.length);
   // Its own colour, unless others here have it more than another.
   const me: Bot = { name, species, tint: rarest(CREATURE_TINTS, others.map((b) => b.tint), CREATURE_TINTS.indexOf(SPECIES_TINT[species])) };

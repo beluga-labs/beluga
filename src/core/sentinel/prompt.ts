@@ -130,7 +130,7 @@ export function sentinelNote(): string {
     '(sentinel_resume) sentinels when the user asks: turn one on only when they asked for that. A change you make keeps it as it was: one that is on',
     'stays on (say so when it now runs something new: a script, a service call, a pull request or a merge step). sentinel_remove deletes one when they ask.',
     'Sentinels can keep numbers, series, rows and outputs (a Keep the numbers step: subscribers, revenue per day, open issues, an API’s answer).',
-    'Each sentinel has a character with a name of its own (Pearl, Echo…) and its own chat, where it reports and where the user talks to it: they may call one by either name.',
+    'Each sentinel has a character with a name of its own (Wobbly Pearl, Noodling Bob…) and its own chat, where it reports and where the user talks to it: they may call one by either name.',
     'metric_list and metric_read(sentinel, name, since) (mcp__beluga_dashboard__*) answer "what were subscribers a month ago"; dashboard_list,',
     'dashboard_create and dashboard_add_tile arrange them on the user’s dashboards (Sentinel › Dashboard). dashboard_remove deletes one when they ask.',
     ...DATA_LINES,

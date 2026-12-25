@@ -36,6 +36,7 @@
   margin: 0 -24px;
 }
 .portrait {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
@@ -55,6 +56,23 @@
 }
 .portrait:focus-visible {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+/* It can look otherwise: always there, small. */
+.brush {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--hairline-strong);
+  color: var(--text-2);
+}
+.portrait:not(:disabled):hover .brush {
+  color: var(--text);
 }
 .who {
   min-width: 0;
@@ -174,6 +192,23 @@
   line-height: 1.45;
   color: color-mix(in srgb, var(--text-2) 70%, var(--text-3));
   text-wrap: pretty;
+}
+.thought button {
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: default;
+}
+.thought button svg {
+  margin-left: 5px;
+  opacity: 0.6;
+}
+.thought button:is(:hover, :focus-visible, [aria-expanded='true']) {
+  color: var(--text);
 }
 .thought i,
 .thought i::before {
@@ -340,6 +375,29 @@
     opacity: 0;
     transform: scale(0.96);
   }
+}
+/* What you call it: a field like the one over its chat, and another name one click away. */
+.lookName {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.lookName input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  outline: none;
+  background: var(--bg-hover);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+.lookName input:focus {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent);
 }
 .lookHead {
   display: flex;

@@ -220,7 +220,18 @@ test('New Sentinel: you meet the next one, an idea fills the box, and the same o
   const first = await title.textContent();
   await making.getByRole('button', { name: 'Meet Another One' }).click();
   await expect(title).not.toHaveText(first!);
+  // Its shape and colour are yours to pick here too, and so is another name.
+  await making.getByRole('button', { name: 'Name, Shape and Colour' }).click();
+  const look = page.getByRole('dialog', { name: /^Who .+ is$/ });
+  await look.getByRole('radio', { name: 'Orca', exact: true }).click();
+  await look.getByRole('radio', { name: 'butter' }).click();
+  const second = await title.textContent();
+  await look.getByRole('button', { name: 'Another Name' }).click();
+  await expect(title).not.toHaveText(second!);
+  await shoot(page, 'new-look');
+  await page.keyboard.press('Escape');
   const who = /What should (.+) do\?/.exec((await title.textContent())!)![1]!;
+  expect(who.split(' ')).toHaveLength(2);
   // An idea is written in the box, not sent; the page says when it hears.
   await making.getByRole('button', { name: 'A file lands in Downloads' }).click();
   await expect(making.getByRole('status')).toContainText('When a PDF lands in Downloads');
@@ -232,8 +243,32 @@ test('New Sentinel: you meet the next one, an idea fills the box, and the same o
   await making.getByRole('button', { name: 'Make It' }).click();
   await expect(main(page).getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(who);
   await expect(main(page).getByText(/^Got it\./)).toBeVisible({ timeout: 30_000 });
+  // The one you picked is the one that is here.
+  await main(page).getByRole('button', { name: `Change who ${who} is` }).click();
+  await expect(look.getByRole('radio', { name: 'Orca', exact: true })).toBeChecked();
+  await expect(look.getByRole('radio', { name: 'butter' })).toBeChecked();
+  await page.keyboard.press('Escape');
   await details(page, 'Limits');
   await expect(main(page).getByRole('combobox', { name: 'Project' })).toContainText('bob-api');
+});
+
+test('How I Did It unfolds under what it said; a failure says what happened and why; a correction starts in the message box', async ({ page }) => {
+  await openList(page);
+  await openOne(page, 'Morning brief');
+  await main(page).getByRole('button', { name: 'How I Did It' }).first().click();
+  const how = main(page).locator('[data-how]');
+  await expect(how).toContainText('It was time: every day at 7:00');
+  await expect(how).toContainText('Looked at the pull requests');
+  await how.getByRole('button', { name: 'That’s Not Right' }).click();
+  await expect(main(page).getByRole('textbox', { name: /Message/ })).toHaveValue(/^What you told me at .+ isn’t right: $/);
+  await how.getByRole('button', { name: 'Every Detail' }).click();
+  await expect(main(page).getByRole('region', { name: 'Steps' })).toBeVisible();
+  await openList(page);
+  await openOne(page, 'Nightly tests');
+  await main(page).getByTitle('How I got there').click();
+  await expect(how).toContainText('Expected 1 charge, got 2');
+  await expect(how).toContainText('I looked into it');
+  await expect(how.getByRole('button', { name: 'Try Again' })).toBeVisible();
 });
 
 test('an event trigger: Uptime guard’s page, its events, and the down-then-back runs', async ({ page }) => {

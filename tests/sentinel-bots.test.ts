@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { botChannel, botChatId, botOf, forgottenRuns, moodOf, withBots } from '../src/core/sentinel/bot.js';
+import { GIVEN_NAME_MAX, NAMES_THERE_ARE, newName } from '../src/core/sentinel/bot-names.js';
+import { lookedAt } from '../src/core/sentinel/looked.js';
 import type { RunSummary, Sentinel } from '../src/core/sentinel/model.js';
 import { Dashboards } from '../src/core/sentinel/dashboards.js';
 import { SavedBotSchema } from '../src/core/sentinel/schema.js';
@@ -27,7 +29,11 @@ describe('who a sentinel is', () => {
     const before = Array.from({ length: 30 }, (_, i) => old(`sn_${i}`, i));
     const after = withBots(before);
     expect(after.map(({ bot: _b, ...rest }) => rest)).toEqual(before);
-    expect(new Set(after.map((s) => s.bot!.name)).size).toBe(30);
+    // Two words each, and no word twice: either one finds it.
+    const words = after.flatMap((s) => s.bot!.name.split(' '));
+    expect(words).toHaveLength(60);
+    expect(new Set(words).size).toBe(60);
+    expect(after.every((s) => s.bot!.name.length <= GIVEN_NAME_MAX)).toBe(true);
     const byId = (items: readonly Sentinel[]) => new Map(items.map((s) => [s.id, s.bot]));
     expect(byId(withBots([...before].reverse()))).toEqual(byId(after));
     // Named once, they stay so.
@@ -42,6 +48,38 @@ describe('who a sentinel is', () => {
     expect(now.id).toBe(made.id);
     expect(now.bot).toEqual({ ...botOf(made), name: 'Kona' });
     expect(now.name).toBe('Morning brief');
+  });
+
+  it('one word of its name is enough, while only one answers to it', () => {
+    const s = setup();
+    const bob = s.sentinels.create({ ...brief, bot: { name: 'Wobbly Bob' } });
+    expect(s.sentinels.get('bob')?.id).toBe(bob.id);
+    s.sentinels.create({ ...brief, name: 'Other', bot: { name: 'Noodling Bob' } });
+    expect(s.sentinels.get('Bob')).toBeUndefined();
+    expect(s.sentinels.get('wobbly')?.id).toBe(bob.id);
+    s.sentinels.create({ ...brief, name: 'Third', bot: { name: 'Wobbly Bob' } });
+    expect(s.sentinels.get('Wobbly Bob')).toBeUndefined();
+  });
+
+  it('there is a name for each of a thousand', () => {
+    const all = Array.from({ length: 1000 }).reduce<string[]>((had, _, i) => [...had, newName(i * 7919, had)], []);
+    expect(new Set(all).size).toBe(1000);
+    expect(NAMES_THERE_ARE).toBeGreaterThan(5000);
+  });
+});
+
+describe('how it got there', () => {
+  it('says what it looked at in words, each once, with no bookkeeping and no key', () => {
+    expect(lookedAt(['ToolSearch', 'mcp__beluga_sentinel__sentinel_runs', 'Read src/server.ts', 'Read src/server.ts', 'WebSearch', 'Read /Users/mia/code/app/a.ts', 'Bash cd app && CI=1 npm test -- login', 'Bash curl https://mia:hunter2@api.acme.com/x?key=abc', 'Bash /opt/bin/deploy web -u mia:hunter2', 'WebFetch https://mia:hunter2@acme.com/a?token=abc', 'mcp__beluga_sentinel__sentinel_conclude'])).toEqual([
+      'Looked back at my last runs',
+      'Read src/server.ts',
+      'Searched the web',
+      'Read ~/code/app/a.ts',
+      'Ran the tests',
+      'Asked api.acme.com',
+      'Ran deploy web',
+      'Read acme.com/a',
+    ]);
   });
 });
 
@@ -63,7 +101,7 @@ describe('its own chat', () => {
   it('a script that keeps a number says nothing each time, only when it fails', async () => {
     let ok = true;
     const s = setup({ shell: async () => ({ exitCode: ok ? 0 : 1, output: ok ? '12' : 'no such table', truncated: false, timedOut: false, ms: 1 }) });
-    const made = s.sentinels.create({ name: 'Signups', trigger: { kind: 'schedule', every: 'minutes', minutes: 5, at: '00:00', missed: 'skip' }, steps: [{ kind: 'script', name: 'Count', command: 'count', cwd: 'home', timeoutSec: 10 }] });
+    const made = s.sentinels.create({ name: 'Signups', bot: { thinks: 'off' }, trigger: { kind: 'schedule', every: 'minutes', minutes: 5, at: '00:00', missed: 'skip' }, steps: [{ kind: 'script', name: 'Count', command: 'count', cwd: 'home', timeoutSec: 10 }] });
     s.sentinels.pause(made.id, false);
     const runs = () => s.sentinels.runsOf(made.id).filter((r) => r.endedAt).length;
     s.sentinels.start(made.id, 'schedule');

@@ -1,14 +1,14 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { botOf, newBot } from '@beluga/core/sentinel/bot.js';
-import { SPECIES_LABEL } from '@beluga/shared/creature.js';
+import { botOf } from '@beluga/core/sentinel/bot.js';
 import { RunsOnRow } from '../../chat/RunsOn.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { ProjectIcon } from '../../components/ProjectIcon.js';
-import { Button, IconButton, Tip } from '../../components/ui.js';
+import { Button, IconButton } from '../../components/ui.js';
 import { useApp } from '../../lib/beluga.js';
 import { openSheet } from '../../lib/sheets.js';
 import { Creature } from './Creature.js';
 import { heard, namedProject } from './heard.js';
+import { LookPicker, roll } from './LookPicker.js';
 import { useMakeOne } from './make-one.js';
 import s from './new.module.css';
 
@@ -43,10 +43,8 @@ const IDEAS: ReadonlyArray<{ readonly label: string; readonly icon: IconName; re
   },
 ];
 
-const roll = (): string => `new-${Math.random().toString(36).slice(2, 12)}`;
-
 /**
- * Making a sentinel: you meet the next one, and say what it should do. Your words are all it needs;
+ * Making a sentinel: you meet the next one (or pick its name, shape and colour), and say what it should do. Your words are all it needs;
  * under them it says what it heard, and nothing runs before you turn it on. `first`: nobody is here
  * yet, so the page says what they are. `children`: more ways in, under the ideas.
  */
@@ -56,18 +54,23 @@ export function NewOne({ projectId, first, children, onClose }: { projectId?: st
   const all = useApp((st) => st.projects);
   const projects = useMemo(() => all.filter((p) => p.root && !p.error), [all]);
   const others = useMemo(() => items.map(botOf), [items]);
-  const [who, setWho] = useState(() => newBot(roll(), others));
+  const [who, setWho] = useState(() => roll(others));
+  // Counts who swam in: a look you pick changes in place.
+  const [turn, setTurn] = useState(0);
   const [words, setWords] = useState('');
   const [shown, setShown] = useState<string>();
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const change = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
   const got = heard(words);
   // The project is in your words, or the one you came from; nobody is asked for it.
   const project = namedProject(words, projects) ?? projects.find((p) => p.id === projectId);
   useEffect(() => box.current?.focus(), []);
   // Another one swims in: never the one you just passed by.
   const another = (): void => {
-    setWho((was) => newBot(roll(), [...others, was]));
+    setWho((was) => roll([...others, was]));
+    setTurn((n) => n + 1);
     box.current?.focus();
   };
   const say = (text: string): void => {
@@ -86,16 +89,23 @@ export function NewOne({ projectId, first, children, onClose }: { projectId?: st
   return (
     <div className={s.page} data-testid={first ? 'sentinel-first' : 'sentinel-new'}>
       {onClose ? <IconButton icon="x" label="Close" className={s.close} onClick={onClose} /> : null}
-      <Tip label={`${who.name} is a ${SPECIES_LABEL[who.species].toLowerCase()}. Click to meet another one`}>
-        <button type="button" className={s.stage} aria-label="Meet Another One" onClick={another}>
-          <span key={`${who.species}${who.tint}${who.name}`} className={s.swim} data-perk>
+      <div className={s.who}>
+        {/* A click on it opens what the button under it opens; the same click closes it. */}
+        <div className={s.stage} onPointerDown={() => (wasOpen.current = change.current?.getAttribute('aria-expanded') === 'true')} onClick={() => wasOpen.current || change.current?.click()}>
+          <span key={turn} className={s.swim} data-perk>
             <Creature bot={who} mood={busy ? 'working' : words.trim() ? 'happy' : 'idle'} size={208} />
           </span>
-          <span className={s.again} aria-hidden="true">
-            <Icon name="refresh" size={13} />
-          </span>
-        </button>
-      </Tip>
+        </div>
+        <div className={s.pick}>
+          <LookPicker bot={who} others={others} align="center" onChange={(bot) => setWho((was) => ({ ...was, ...bot }))}>
+            <button ref={change} type="button" className={s.change}>
+              <Icon name="palette" size={12} />
+              Name, Shape and Colour
+            </button>
+          </LookPicker>
+          <IconButton size="small" icon="refresh" label="Meet Another One" onClick={another} />
+        </div>
+      </div>
       <h1 className={s.title}>{first ? 'Someone to keep an eye on things' : `What should ${who.name} do?`}</h1>
       <p className={s.line}>{first ? `This is ${who.name}. Say what you want done: ${who.name} sets itself up, works while you don’t, and tells you what it found.` : `Say it in your own words. ${who.name} sets itself up and shows you the plan.`}</p>
       <div className={s.box}>

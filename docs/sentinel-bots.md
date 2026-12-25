@@ -13,8 +13,8 @@ The engine did not change. Triggers, steps, runs, kept numbers, access, limits, 
 | `madeBy` | The sentinel whose chat made it |
 | `remember` | Days it keeps its runs (none or 0: everything) |
 
-- **Names.** Each one gets a short name from the sea (Pearl, Echo, Kona). Nobody here has the same one. Click the name to change it. Your agent finds a sentinel by either name.
-- **Looks.** Nineteen whales and dolphins, fourteen quiet colours, and eleven small things to wear. A new one gets the animal there are fewest of, in that animal's own colour unless many here have it. Click it to change any of them, or press **Surprise Me**.
+- **Names.** Each one gets two words: a made-up way of being, and a name (Combobulating Bob, Plucky Doris). `bot-names.ts` has 72 ways and 80 names, which make 5,587 pairs of 18 characters at most. Nobody here has the same pair, and while there are enough words, nobody shares one of the two. Click the name to change it. Your agent finds a sentinel by what it does, by its whole name, or by one word of it (“ask Bob”) while only one answers to it. A name a sentinel has stays.
+- **Looks.** Nineteen whales and dolphins, fourteen quiet colours, and eleven small things to wear. A new one gets the animal there are fewest of, in that animal's own colour unless many here have it. The small palette on its portrait opens the picker (`LookPicker.tsx`): its name, its shape, its colour and what it wears, with **Another Name** and **Surprise Me**. The New Sentinel page has the same picker, so you can choose before it exists.
 - **What it wears** suits its job, by the words the job is told in: a hard hat for tests, headphones for an uptime watch, glasses for a brief (`wearsFor`). A new one puts it on when it gets its first job. After that only you change it.
 - **From before.** A sentinel made before this gets a character when Beluga starts. Nothing else about it changes: not its steps, schedule, on or paused state, runs, numbers, or `updatedAt`. The character is worked out from its id, so your other computers give it the same one.
 - **On an older factory.** A copy with no `bot` gets one from its id (`botOf`).
@@ -58,7 +58,8 @@ Each sentinel has its own conversation, kept with the Sentinel chat's (`src/core
 **What it says without being asked** (`bot-voice.ts`). No agent runs for any of this:
 
 - **Hello**, when it is made with something to do. It says who made it.
-- **What a run found**, or why it failed. A script that keeps a number says nothing each time, because its tile shows it.
+- **What a run found**. A script that keeps a number says nothing each time, because its tile shows it.
+- **Why a run failed**, in Beluga's words, when it doesn't think about it itself (see When its run fails).
 - **A question** with two to four answers to tap. A run asks with `sentinel_ask_user`. The question shows in the chat, in the pod, as a notification and on the phone. Your answer goes to the sentinel's agent as your words, with the question quoted as material.
 - **A word during a run**, with `sentinel_tell_user`: three at most per run.
 - **An offer**, once: when it first keeps numbers that no dashboard shows, it asks where you want them: on your dashboard, on your desktop, or not now. Beluga does that itself when you tap an answer.
@@ -80,6 +81,21 @@ It says one thing at a time, never over a question that waits, and each thing on
 | **Ask you what to do** (the default) | It adds what it could do, as answers to tap. Your tap is what its agent is asked (`BotAsk.does`). An answer like Leave It starts nothing |
 | **Get going** | One that thinks may do what its access allows, and run its own job. One that doesn’t starts to look by itself, once a day at most, and offers the rest |
 
+### How I Did It
+
+Under each message from a run, **How I Did It** (**What Happened** for one that failed) unfolds the way there, right in the chat (`How.tsx`, `beats.ts`):
+
+- what woke it, each thing it did with the time it took and the model, and what it looked at for it (“Looked at the pull requests”, “Read src/webhooks.ts”);
+- for a failure, the reason and the last lines the step printed, then what it found when it looked into it.
+
+A thought over a message opens the same way, and so does each thought in **About › On my mind**.
+
+- **Check Again** asks it, in your words, whether what it said still holds. It looks at the source again, not at its report. A failed run has **Try Again**.
+- **That’s Not Right** starts your correction in the message box. It finds out why, changes how it works, and says in one line what it changed.
+- **Every Detail** opens the run's page: each step's whole output, the agent's session, the report and what it left.
+
+What it looked at is kept as short lines with the run or the thought (`StepRun.looked`, `Thought.looked`, at most 24), made from its agent's steps by `looked.ts`: in plain words. A command is named without what it was given, an address without its sign-in and its query, and its own bookkeeping is left out. So the story is there after the conversation is gone. A run shared with a team doesn't carry these lines, and neither does what the phone gets.
+
 ### It thinks
 
 A sentinel decides itself when to look at something again, and what comes of it (`mind.ts` has the rules, `thinker.ts` gives it the turn).
@@ -100,6 +116,19 @@ How often is yours to choose (`Bot.thinks`):
 It waits when your plan's five-hour window is 80% used, while it runs, and while a question of its waits for you (12 hours at most). Kept on several of your computers, one of them thinks.
 
 A thought changes no sentinel, itself neither, and no dashboard. With **Tell you** and **Ask you what to do** it only looks. With **Get going** it has the sentinel's own access.
+
+**When its run fails** (`Thinker.failed`), it thinks before you hear of it. It reads what the run left, finds the cause, and then does one of these:
+
+- It tries once more now, when the cause passes by itself (a service that didn't answer). The second try gets what the first one got: the same event, with what came with it. Not with **Tell you**, not after a second try, and not after the network's own tries. The second try counts with the first toward pausing.
+- It tells you what didn't happen, why, and what puts it right, or it asks with answers to tap.
+
+When the failure pauses it, it says so in the same message, with what must be right before you wake it.
+
+No failure stays unsaid. The run is kept as owed (`owed` in `chats.json`) until you were told, or its second try worked. Beluga says it in its own words when the sentinel doesn't think, has used up its thoughts for today, has a question open, ends without deciding, or was closed in between. A failure because no model was free is always said that way.
+
+**It checks its own work.** A run's agent goes over each thing it is about to say and makes sure it saw it in that run. It looks a second time at a number that jumped or an answer that came back empty. When it says it will look at something later, it sets a moment for it.
+
+**How it talks** (`VOICE` in `mind.ts`), the same in its chat, its runs and its thoughts: like a colleague who looked into it. What matters comes first, then why, or what it would do. It says what it saw as seen and what it worked out as worked out.
 
 **It thinks along.** In its chat its agent does small, safe things without asking. It offers the rest with `sentinel_ask_user`, so the next step is a tap. It shows a chart, a table or a picture where that says more.
 
