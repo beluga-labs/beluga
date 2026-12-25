@@ -192,8 +192,14 @@ A factory is not a friend. It shows in the places you already use, marked with i
   the Inbox. The factory saves them, so they stay after a restart and on your other computers.
 - **Each member's own Sidebar categories.** One member can have **Settings › Sidebar categories** on
   and another off. Your app tells the factory your choice, with **Settle when a pull request merges**,
-  **Settle idle chats** and the days until a settled chat is archived. They apply to your chats there
-  and never to another member's. A member whose app is too old to say has nothing settled by itself.
+  **Settle idle chats** and the days until a settled chat is archived. They apply to your chats there,
+  and to your own lists only. A member whose app is too old to say has nothing settled by itself.
+- **Chats you were let in to.** Another member's chat or worktree that lets you in is in your **Inbox**,
+  **Working**, **Later** and **Settled** too, by your own settings, with its owner's avatar. It stays in
+  **Others'** under **Factories**. **Settle**, **Un-settle**, **Remind Me Later** and **Show Again Now**
+  there are for you alone: the owner's lists, reminders and notifications don't change. Your settings
+  never archive it. When the owner takes the access back, it leaves your lists. The factory needs a
+  version of Beluga that has this: with an older one, these chats show only under **Factories**.
 - **Runs on.** Starting work on the factory is the same as on This Mac: pick it under **Runs on**.
 - **Work and Sentinel.** The factory's plans are in **Work › Plans**, and its sentinels in
   **Sentinel**, with the same marks. **Work › Queue** shows what runs and waits on the factory.
