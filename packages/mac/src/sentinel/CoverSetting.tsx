@@ -15,18 +15,20 @@ const whyNot = (f: FactoryView): string | undefined => cantCover(f) ?? (f.online
 /**
  * Keep them going when this computer is off (docs/factory.md, While your computer is off): a factory
  * you're in runs your sentinels meanwhile, on your own sign-in there, and gives back what they did.
- * Nothing for someone in no factory.
+ * Someone in no factory never sees it, nor hears that there are factories; one who left theirs neither.
  */
 export function CoverSetting() {
   const factories = useFactories();
-  const picked = useApp((st) => st.prefs.coverFactory ?? '');
+  const kept = useApp((st) => st.prefs.coverFactory ?? '');
+  // One you left is no pick any more.
+  const picked = factories.some((f) => f.id === kept) ? kept : '';
   const cover = useApp((st) => st.sentinel.cover);
   const items = useApp((st) => st.sentinel.items);
   const { api, act } = useSentinelActions();
   // What you just chose, until the factory has answered.
   const [asked, setAsked] = useState<string>();
   const [open, setOpen] = useState(false);
-  if (!factories.length && !picked) return null;
+  if (!factories.length) return null;
   const now = asked ?? picked;
   const can = factories.find((f) => !whyNot(f));
   const set = (id: string): void => {

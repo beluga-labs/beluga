@@ -88,6 +88,9 @@ test('two views: Sentinels has every one, who waits for you first; Dashboards ha
   const watching = main(page).getByRole('region', { name: 'Watching' });
   await expect(watching.locator('[data-sentinel]')).toHaveCount(11);
   await expect(main(page).locator('[data-tile]')).toHaveCount(0);
+  // In no factory, nothing here says there are any.
+  await expect(main(page)).not.toContainText(/factor(y|ies)/i);
+  await expect(main(page).getByRole('switch', { name: /^Keep them going/ })).toHaveCount(0);
   await expect(inPod(page, 'Morning brief')).toContainText('3 commits landed');
   // One with a question has it there, with its answers.
   await expect(inPod(page, 'Stripe revenue').getByRole('button', { name: 'Show Me Who' })).toBeVisible();

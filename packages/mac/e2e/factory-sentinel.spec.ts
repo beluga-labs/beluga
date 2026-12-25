@@ -40,6 +40,8 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   const mine = inPod(page, 'Nightly build and tests');
   await expect(mine).toContainText('build-box', { timeout: 8_000 });
   await expect(inPod(page, 'Preview deploys')).toHaveCount(0);
+  // Only now, in a factory, it is offered to keep them going there.
+  await expect(main(page).getByRole('switch', { name: /^Keep them going/ })).toBeVisible();
   await mine.scrollIntoViewIfNeeded();
   await shoot(page, 'list');
 

@@ -142,7 +142,7 @@ In a Sentinel chat, a turn is yours when the chat shows the message as said by y
 
 ### While your computer is off
 
-**Keep them going when this Mac is off**, at the end of the Sentinels page, lets a factory you are signed in on run your sentinels meanwhile, thinking included. When your computer is back, what they did is in their own chats, runs and numbers, at the time it happened. Only a small factory icon says where. What the factory could not do for lack of something, your computer does then. How it works: [Factories](factory.md).
+**Keep them going when this Mac is off**, at the end of the Sentinels page, lets a factory you are signed in on run your sentinels meanwhile, thinking included. It shows only to someone in a factory: without one, nothing in Sentinel speaks of factories. When your computer is back, what they did is in their own chats, runs and numbers, at the time it happened. Only a small factory icon says where. What the factory could not do for lack of something, your computer does then. How it works: [Factories](factory.md).
 
 ## 4. Safety
 
