@@ -165,6 +165,8 @@ export function factoryCall(session: object, method: Exclude<FactoryMethod, 'fac
 export interface MemberPolicy {
   /** Why `peer` may not make this call, or undefined. */
   readonly refuses: (peer: string, method: string, args: readonly unknown[]) => string | undefined;
+  /** Still a member here, and let in: one who left has no access of their own. */
+  readonly isMember: (peer: string) => boolean;
   /** The workspace and plan ids `peer` may not see. */
   readonly hidden: (peer: string) => ReadonlySet<string>;
   /** Whose work a worktree is: the member whose .env files it may get (undefined: nobody's). */
@@ -177,6 +179,10 @@ export interface MemberPolicy {
   readonly unlocked?: (sentinel: string) => boolean;
   /** Whose Inbox a chat or worktree is in, and how that member sorts theirs (undefined: they haven't said). */
   readonly sorter?: (workspaceId: string) => { readonly peer: string; readonly sorting?: Sorting } | undefined;
+  /** Everyone each chat and worktree is sorted for, by its id: the member it shows as, and whom they let in. */
+  readonly people?: () => ReadonlyMap<string, readonly string[]>;
+  /** How a member sorts their chats (undefined: they haven't said). */
+  readonly sortingFor?: (peer: string) => Sorting | undefined;
   /** The factory's admins (told what waits for a member who's away). */
   readonly admins: () => readonly string[];
   /** A chat's or worktree's owner and access (undefined: not here). */

@@ -827,9 +827,10 @@ export class Session {
    * someone shared with you) theirs. `echo: false` leaves the prompt out of the chat (it's there already);
    * a string shows that instead (a short line for a long brief: Claude still gets the whole prompt).
    * Returns the request's id (undefined when you can't ask there). `shown`: the message is in the
-   * chat already, under this request id (see showAsk), so it isn't drawn again.
+   * chat already, under this request id (see showAsk), so it isn't drawn again. `acts`: on a factory, whom
+   * the turn acts for when that isn't by the message itself (AgentHost.noteActs).
    */
-  askOwnClaude(prompt: string, channel: string, urgent = false, echo: boolean | string = true, shown?: string, chain?: ChatChain): string | undefined {
+  askOwnClaude(prompt: string, channel: string, urgent = false, echo: boolean | string = true, shown?: string, chain?: ChatChain, acts?: { readonly member: string | undefined }): string | undefined {
     const shared = this.sharing.sharedFor(channel);
     if (shared && shared.role !== 'contribute') {
       this.toast(`You can follow ${shared.name}, but not ask its agent. Ask the owner to let you contribute`, 'warn');
@@ -838,6 +839,7 @@ export class Session {
     // Load the saved conversation first, so what's said now is kept with it.
     if (!shared && channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
     const requestId = shown ?? randomUUID();
+    if (acts) this.host.noteActs(requestId, acts.member);
     const bring = shared ? undefined : takeProjects(prompt);
     const ahead = this.bringing.get(channel);
     if (!shared && (bring || ahead)) {

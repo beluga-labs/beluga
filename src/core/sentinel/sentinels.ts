@@ -93,7 +93,7 @@ import { newSecret } from './triggers/webhook.js';
 import { SentinelMover, type SentinelMovePort } from './move-work.js';
 import { THE_COMPUTER, THIS_COMPUTER } from '../../shared/assistant.js';
 import { subscribedModels } from '../../shared/subscriptions.js';
-import { currentAsker, runAsAsker } from '../client-context.js';
+import { NOBODY, currentAsker, runAsAsker } from '../client-context.js';
 import { actorOf, memberOf, sameOwner, teamOf } from '../../factory/sentinel-rule.js';
 import { linkedWith, namedBy } from './links.js';
 import { tileSentinels } from './move.js';
@@ -617,6 +617,7 @@ export class Sentinels {
     const steps = this.stepsOf(draft.steps ?? [], access);
     // Asked over a device link: that device's sentinel (BLG-1340); the draft can't say so itself.
     const askedBy = currentAsker();
+    if (askedBy?.id === NOBODY.id) throw new Error('On a factory, only a turn that one member started can make a sentinel.');
     const item: Sentinel = {
       id: short('sn'),
       name: oneLine(draft.name, 80) || 'New sentinel',

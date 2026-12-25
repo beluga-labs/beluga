@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../src/machines/machines.js';
 import { type RemoteNode } from '../packages/mac/src/machines/remote-nesting.js';
 import type { FactoryView } from '../src/shared/factory.js';
-import { HERE, ME, MINE_ONLY, type PlaceFilter, factorySource, hereShows, placeShows } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
+import { HERE, ME, MINE_ONLY, type PlaceFilter, factorySource, hereShows, inboxShows, placeShows } from '../packages/mac/src/factory/sidebar/sidebar-model.js';
 import { factoryGroupsOf, ownListSources } from '../packages/mac/src/factory/sidebar/factory-groups.js';
 import { factoryInboxRows, factorySecondLine } from '../packages/mac/src/factory/sidebar/factory-inbox.js';
 import { IDLE_SIGNAL } from '../packages/mac/src/layout/attention-model.js';
-import { remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
+import { type RemoteSnapshot, remoteChats, remoteWorkIn, sourcesOf } from '../packages/mac/src/machines/remote-work.js';
 import { meOn } from '../src/shared/factory.js';
 import { factoryMachineId } from '../packages/mac/src/machines/runs-on-model.js';
 import { type PlaceFactory, buildPlaces, placeMachines } from '../src/shared/places.js';
@@ -118,6 +118,39 @@ describe('the sidebar’s Factories section (BLG-1629)', () => {
     });
   });
 
+});
+
+describe('another member’s chat that lets you in is in your category lists', () => {
+  const lists = (you: FactoryView['you'], items = factory.items, snapshot: RemoteSnapshot = src.snapshot) => {
+    const f = { ...factory, items, you, online: true } as unknown as FactoryView;
+    const { source, marks: byId } = factorySource({ ...src, snapshot }, f, YOU);
+    const marks = new Map([...byId].map(([id, m]) => [`${BOX}/${id}`, m]));
+    const [group] = factoryGroupsOf([f], [source], marks, factoryMachineId);
+    const rows = factoryInboxRows([group!], () => IDLE_SIGNAL);
+    return { group: group!, marks: byId, rows, inbox: rows.map((r) => r.node.row.item.id) };
+  };
+  const now: FactoryView['you'] = { peerId: YOU, role: 'member', signIns: [], sortsLetIn: true };
+
+  it('stays its owner’s and in Others, and one that doesn’t let you in stays out', () => {
+    const { group, marks, inbox } = lists(now);
+    expect(inbox).toEqual(['c-mine', 'c-new', 'w-private']);
+    expect(group.others.map((n) => n.row.item.id)).toEqual(['w-mia', 'w-private']);
+    expect(marks.get('w-private')).toMatchObject({ person: MIA, owner: 'Mia', letIn: true });
+    const mark = marks.get('w-private')!;
+    expect([MINE_ONLY, { ...MINE_ONLY, person: ME }, { ...MINE_ONLY, person: MIA }, { ...MINE_ONLY, place: MINI }].map((f) => inboxShows(f, mark))).toEqual([true, false, true, false]);
+    expect(placeShows(MINE_ONLY, mark)).toBe(false);
+  });
+
+  it('leaves when the access goes, and never comes from an older factory, whose record is the owner’s', () => {
+    const out = factory.items.map((it) => ({ ...it, owned: { ...it.owned, letIn: [] } }));
+    expect(lists(now, out).inbox).toEqual(['c-mine', 'c-new']);
+    expect(lists({ peerId: YOU, role: 'member', signIns: [] }).inbox).toEqual(['c-mine', 'c-new']);
+  });
+
+  it('has the same second line as your own: where it lives, and what happened last there', () => {
+    const work = { ...src.snapshot, projects: [{ id: 'p2', name: 'landing', workspaces: [{ id: 'w-private', name: 'pricing', kind: 'worktree' as const, line: 'Three plans, not two' }] }] };
+    expect(lists(now, factory.items, work).rows.map((r) => factorySecondLine(r)).at(-1)).toEqual({ where: 'landing', line: 'Three plans, not two' });
+  });
 });
 
 describe('the second line of your factory chat in the Inbox', () => {
