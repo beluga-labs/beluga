@@ -69,6 +69,7 @@ const CAME: Readonly<Record<Thought['did'], string>> = {
   tell: 'So I told you',
   ask: 'So I asked you',
   run: 'So I did my job',
+  mend: 'So I changed something about myself',
   failed: 'I couldn’t finish this one',
 };
 

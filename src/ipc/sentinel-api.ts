@@ -50,6 +50,7 @@ export const SENTINEL_API = {
   'sentinel.answer': { args: z.tuple([id, id, z.string().min(1).max(60)]) },
   // It thinks now, as you asked (docs/sentinel-bots.md, It thinks): in the background; what comes of it is in its chat.
   'sentinel.think': { args: z.tuple([id]) },
+  'sentinel.putBack': { args: z.tuple([id]) },
   // A moment it set itself to think again, taken back: its id, the moment's.
   'sentinel.momentDrop': { args: z.tuple([id, id]) },
   // A chat's schedules (BLG-399): the sentinels whose chat step wakes it (its channel, or its ref) → ChatSchedule[].

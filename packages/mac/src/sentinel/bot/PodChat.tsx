@@ -115,7 +115,7 @@ function Head({ id, channel, school, count }: { id: string; channel: string; sch
       {school.length && has ? (
         <span className={s.school}>
           {school.map((bot, i) => (
-            <Creature key={i} bot={bot} size={i ? 58 : 74} />
+            <Creature key={i} bot={bot} size={i ? 42 : 52} />
           ))}
         </span>
       ) : null}
@@ -138,7 +138,7 @@ function Head({ id, channel, school, count }: { id: string; channel: string; sch
         </PickMenu>
       ) : null}
       {has ? (
-        <Button size="large" icon="plus" onClick={() => void fresh()}>
+        <Button size="regular" icon="plus" onClick={() => void fresh()}>
           New Chat
         </Button>
       ) : null}

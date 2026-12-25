@@ -467,11 +467,12 @@ export function Toolbar() {
   }
 
   // The pod's two halves say Pod, with how it's doing.
-  if (view.kind === 'sentinel' || view.kind === 'dashboard') {
+  const making = view.kind === 'sentinel' && Boolean(view.making);
+  if ((view.kind === 'sentinel' && !making) || view.kind === 'dashboard') {
     return <Shell headerRef={headerRef} title={<span className={s.name}>Pod</span>} subtitle={<span className={s.meta}>{sentinelSubtitle(state.sentinel)}</span>} />;
   }
 
-  if (view.kind === 'sentinel_page' || view.kind === 'sentinel_run' || view.kind === 'sentinel_chat') {
+  if (making || view.kind === 'sentinel_page' || view.kind === 'sentinel_run' || view.kind === 'sentinel_chat') {
     const run = view.kind === 'sentinel_run' ? state.sentinel.runs.find((r) => r.id === view.runId) : undefined;
     const item = state.sentinel.items.find((x) => x.id === (view.kind === 'sentinel_page' ? view.id : view.kind === 'sentinel_chat' ? view.about : run?.sentinelId));
     return (
@@ -482,7 +483,7 @@ export function Toolbar() {
             <button type="button" className={cx(s.crumb, s.crumbTo)} title="All Whales" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel' } })}>
               Pod
             </button>
-            <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'A whale'} · Run` : item ? botOf(item).name : 'Everyone'}</span>
+            <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'A whale'} · Run` : making ? 'New Whale' : item ? botOf(item).name : 'Everyone'}</span>
           </>
         }
       />

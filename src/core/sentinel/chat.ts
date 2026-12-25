@@ -1,3 +1,4 @@
+import type { MendPatch, MendWas } from './mend.js';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, promises as fs, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -52,6 +53,12 @@ interface Saved {
   readonly runtime?: string;
 }
 
+
+/** A change a sentinel makes to itself after a failed run: offered to you, being tried, or done and still to undo. `at`: when it was changed, so what you change after is never undone with it. */
+export type Mending =
+  | { readonly is: 'offered'; readonly runId: string; readonly say: string; readonly change: MendPatch }
+  | { readonly is: 'tried' | 'done'; readonly runId: string; readonly say: string; readonly was: MendWas; readonly at: number };
+
 interface Entry {
   readonly id: string;
   readonly createdAt: number;
@@ -65,6 +72,8 @@ interface Entry {
   readonly mind?: Mind;
   /** A run that failed and that you haven't been told of yet: it thinks about it first, or tries again. */
   readonly owed?: string;
+  /** The change it makes to itself after a failed run (mend.ts): waiting for your tap, or being tried; or the last one that worked, to undo. */
+  readonly mending?: Mending;
   /** What it noticed and said, by the notice's key, with when: not said again too soon (bot-notice.ts). */
   readonly noticed?: Readonly<Record<string, number>>;
   /** What you picked in its message box: the agent, its model, and how hard it thinks (null: Auto). */
@@ -168,7 +177,7 @@ export class SentinelChats {
     const chats = raw.filter((c, i) => typeof c?.id === 'string' && SENTINEL_CHAT_ID.test(c.id) && raw.findIndex((x) => x?.id === c.id) === i).map((c): Entry => {
       const ask = askIn(c.ask);
       const mind = mindIn(c.mind);
-      return { id: c.id, createdAt: typeof c.createdAt === 'number' ? c.createdAt : 0, ...(typeof c.bot === 'string' ? { bot: c.bot } : {}), ...(ask ? { ask } : {}), ...(c.offered ? { offered: true as const } : {}), ...(mind ? { mind } : {}), ...noticedIn(c.noticed), ...pickIn(c), ...(typeof c.acting === 'string' ? { acting: c.acting } : {}), ...(typeof c.owed === 'string' ? { owed: c.owed } : {}) };
+      return { id: c.id, createdAt: typeof c.createdAt === 'number' ? c.createdAt : 0, ...(typeof c.bot === 'string' ? { bot: c.bot } : {}), ...(ask ? { ask } : {}), ...(c.offered ? { offered: true as const } : {}), ...(mind ? { mind } : {}), ...noticedIn(c.noticed), ...pickIn(c), ...(typeof c.acting === 'string' ? { acting: c.acting } : {}), ...(typeof c.owed === 'string' ? { owed: c.owed } : {}), ...mendingIn(c.mending) };
     });
     return withGeneral(chats, listed?.active, this.now);
   }
@@ -282,6 +291,13 @@ export class SentinelChats {
     this.own(sentinelId);
     if (this.owedOf(sentinelId) === runId) return;
     this.change(sentinelId, ({ owed: _was, ...rest }) => ({ ...rest, ...(runId ? { owed: runId } : {}) }));
+  }
+
+  mendingOf = (sentinelId: string): Mending | undefined => this.entryOf(sentinelId)?.mending;
+
+  setMending(sentinelId: string, mending: Mending | undefined): void {
+    this.own(sentinelId);
+    this.change(sentinelId, ({ mending: _was, ...rest }) => ({ ...rest, ...(mending ? { mending } : {}) }));
   }
 
   settles(sentinelId: string): void {
@@ -505,11 +521,17 @@ function noticedIn(raw: unknown): Pick<Entry, 'noticed'> {
 }
 
 /** A saved question, when it reads. */
+/** A change of its own as it was kept; one that doesn't read is let go, and nothing is changed by it. */
+function mendingIn(raw: Mending | undefined): { mending?: Mending } {
+  if (!raw || typeof raw !== 'object' || typeof raw.runId !== 'string' || typeof raw.say !== 'string' || !['offered', 'tried', 'done'].includes(raw.is)) return {};
+  return raw.is === 'offered' ? (raw.change && typeof raw.change === 'object' ? { mending: raw } : {}) : raw.was && Array.isArray(raw.was.steps) ? { mending: raw } : {};
+}
+
 function askIn(raw: BotAsk | undefined): BotAsk | undefined {
   if (!raw || typeof raw.id !== 'string' || typeof raw.text !== 'string' || typeof raw.at !== 'number' || !Array.isArray(raw.choices)) return undefined;
   const choices = raw.choices.filter((c) => typeof c === 'string' && c.trim());
   const does = Object.entries(raw.does ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string' && choices.includes(e[0]));
-  return choices.length ? { id: raw.id, text: raw.text, choices, at: raw.at, ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}), ...(raw.offer === 'tile' ? { offer: raw.offer } : {}), ...(raw.does ? { does: Object.fromEntries(does) } : {}), ...(typeof raw.metric === 'string' ? { metric: raw.metric } : {}), ...(typeof raw.thought === 'string' ? { thought: raw.thought } : {}) } : undefined;
+  return choices.length ? { id: raw.id, text: raw.text, choices, at: raw.at, ...(typeof raw.runId === 'string' ? { runId: raw.runId } : {}), ...(raw.offer === 'tile' || raw.offer === 'mend' ? { offer: raw.offer } : {}), ...(raw.does ? { does: Object.fromEntries(does) } : {}), ...(typeof raw.metric === 'string' ? { metric: raw.metric } : {}), ...(typeof raw.thought === 'string' ? { thought: raw.thought } : {}) } : undefined;
 }
 
 function readJson<T>(file: string, fallback: T): T {

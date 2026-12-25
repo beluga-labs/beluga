@@ -100,10 +100,10 @@ export function BotHead({ item }: { item: Sentinel }) {
       <Water />
       <LookPicker bot={me} others={others} disabled={theirs} onChange={(bot) => void a.act(() => a.update(item.id, { bot }))}>
         <button type="button" className={s.portrait} aria-label={`Change who ${me.name} is`} title={theirs ? undefined : 'Its name, look and personality'} disabled={theirs}>
-          <Creature bot={me} mood={mood} size={96} />
+          <Creature bot={me} mood={mood} size={62} />
           {theirs ? null : (
             <span className={s.brush} aria-hidden="true">
-              <Icon name="palette" size={11} />
+              <Icon name="palette" size={10} />
             </span>
           )}
         </button>
@@ -155,20 +155,21 @@ export function BotHead({ item }: { item: Sentinel }) {
           <LockButton item={item} />
         </>
       ) : (
+        // Seen on another computer's page: which one. Here it goes without saying.
         <span className={s.where}>
-          <RunsOnLabel tip="It runs on the computer it was made on until you move it." />
+          <RunsOnLabel tip="It lives on this computer until you move it." inBox />
         </span>
       )}
       {theirs || isNewborn(item) ? null : (
         <Tip label={item.paused ? 'Once now, even though it sleeps' : 'Once now, whatever its schedule'}>
-          <Button size="large" icon="play" disabled={mood === 'working'} onClick={() => void a.runNow(item)}>
+          <Button size="regular" icon="play" disabled={mood === 'working'} onClick={() => void a.runNow(item)}>
             Run Now
           </Button>
         </Tip>
       )}
       {theirs ? null : (
         <Tip label="Its steps, runs, memory and limits">
-          <Button size="large" icon="panelRight" aria-pressed={details} onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel_page', id: item.id, ...(details ? {} : { details: true }) } })}>
+          <Button size="regular" icon="panelRight" aria-pressed={details} onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel_page', id: item.id, ...(details ? {} : { details: true }) } })}>
             Details
           </Button>
         </Tip>

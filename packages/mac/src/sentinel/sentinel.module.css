@@ -207,11 +207,10 @@
 }
 .cardTitle {
   margin: 0;
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  font-size: 14px;
+  font-weight: 620;
+  letter-spacing: -0.008em;
+  color: var(--text);
 }
 .sentence {
   margin: 0;
@@ -532,39 +531,49 @@ button.link:hover {
 }
 .run {
   display: grid;
-  grid-template-columns: 112px 120px auto minmax(0, 1fr) 72px;
-  align-items: center;
-  gap: 10px;
-  min-height: 36px;
-  padding: 4px 6px;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 1px 11px;
+  padding: 9px 10px 10px;
   border: 0;
-  border-top: 1px solid var(--hairline);
+  border-radius: 10px;
+  outline: none;
   background: none;
-  text-align: left;
   font: inherit;
   font-size: 12px;
+  text-align: left;
   color: var(--text-2);
-  cursor: pointer;
-}
-.run:first-child {
-  border-top: 0;
+  cursor: default;
 }
 .run:hover {
   background: var(--bg-hover);
-  border-radius: 7px;
 }
-.runWhen {
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
+.run:focus-visible {
+  box-shadow: var(--focus-ring);
 }
-.runBy {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-3);
+.run > i {
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--coat, var(--ok)) 85%, transparent);
+}
+.run > i[data-tone='error'] {
+  background: var(--error);
+}
+.run > i[data-tone='muted'],
+.run > i[data-tone='neutral'] {
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+}
+.run > i[data-tone='claude'],
+.run > i[data-tone='info'] {
+  background: var(--accent);
 }
 .runHeadline {
   overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 540;
+  color: var(--text);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -572,9 +581,16 @@ button.link:hover {
   color: var(--claude);
 }
 .runTook {
-  text-align: right;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
+}
+.runWhen {
+  grid-column: 2 / -1;
+  overflow: hidden;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .empty {
   font-size: 12.5px;
@@ -1012,6 +1028,9 @@ button.link:hover {
   font-variant-numeric: tabular-nums;
   color: var(--text-3);
   white-space: nowrap;
+}
+.sidePlace {
+  color: var(--text-3);
 }
 .sideOpen {
   position: absolute;

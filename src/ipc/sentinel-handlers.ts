@@ -50,6 +50,7 @@ const HERE = {
   'sentinel.moveDrop': (s, id, toFactory) => needSentinel(s).mover.drop(id, toFactory),
   'sentinel.answer': (s, id, ask, choice) => needSentinel(s).voice.answer(id, ask, choice),
   'sentinel.think': (s, id) => needSentinel(s).think(id),
+  'sentinel.putBack': (s, id) => needSentinel(s).putBack(id),
   'sentinel.momentDrop': (s, id, moment) => needSentinel(s).thinker.drop(needSentinel(s).need(id).id, moment),
   'sentinel.forChat': (s, chat) => needSentinel(s).forChat(chat),
   'sentinel.runs': (s, id) => needSentinel(s).runsOf(id),

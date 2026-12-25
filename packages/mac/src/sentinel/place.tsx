@@ -29,8 +29,11 @@ export function PlaceTag({ item, lock = true }: { item: Pick<Sentinel, 'from'>; 
   return (
     <span className={h.place} data-off={off || undefined} data-place={name} title={`${mine ? 'Yours' : `${owner}’s`}, runs on ${name}${item.from.access === 'open' ? '. Unlocked: everyone there can change it' : ''}${off ? `. It can’t be reached now: this is what it last said` : ''}`}>
       <Icon name="factory" size={11} />
-      {name}
-      {mine ? null : ` · ${owner}`}
+      <span>
+        {name}
+        {mine ? null : ` · ${owner}`}
+      </span>
+      {off ? <Icon name="alert" size={10} /> : null}
       {lock && item.from.access === 'open' ? <Icon name="lockOpen" size={10} /> : null}
     </span>
   );

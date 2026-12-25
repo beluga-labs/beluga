@@ -160,6 +160,8 @@ const PATHS = {
   heart: 'M8 13.25S2.75 10.1 2.75 6.4A2.65 2.65 0 0 1 8 5.1a2.65 2.65 0 0 1 5.25 1.3C13.25 10.1 8 13.25 8 13.25z',
   /** The pod (docs/sentinel.md): a whale's tail over the water. */
   sentinel: 'M8 6.2C7.2 4.3 4.8 2.9 1.6 3.1c.5 3.1 2.4 4.9 5 5.4.3 1.2.2 2.3-.3 3.4 M8 6.2c.8-1.9 3.2-3.3 6.4-3.1-.5 3.1-2.4 4.9-5 5.4-.3 1.2-.2 2.3.3 3.4 M2.3 13.3c.95-.8 1.9-.8 2.85 0s1.9.8 2.85 0 1.9-.8 2.85 0 1.9.8 2.85 0',
+  /** Put back as it was. */
+  undo: 'M5.5 3.5L2.5 6.5l3 3 M2.5 6.5h6.75a3.75 3.75 0 0 1 0 7.5H6',
   /** Paused: two bars. */
   pause: 'M5.75 3.75v8.5 M10.25 3.75v8.5',
   /** Labels (core/board/labels.ts): a bug, an exclamation in a ring, sparkles, an open book, a bolt. */

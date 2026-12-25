@@ -31,6 +31,7 @@ const DID: Readonly<Partial<Record<Thought['did'], { readonly icon: IconName; re
   tell: { icon: 'chat', label: 'I told you' },
   ask: { icon: 'hand', label: 'I asked you' },
   run: { icon: 'play', label: 'I did my job' },
+  mend: { icon: 'wrench', label: 'I mended myself' },
 };
 const SHOWN = 3;
 

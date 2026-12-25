@@ -21,7 +21,7 @@ import { RunStrip } from './RunStrip.js';
 import { coatStyle } from './bot/Creature.js';
 import { Pod } from './bot/Pod.js';
 import { useDark } from '../lib/use-dark.js';
-import { Newcomer } from './bot/Newcomer.js';
+import { NewOne } from './bot/NewOne.js';
 import { CoverSetting } from './CoverSetting.js';
 import { FirstMeeting } from './bot/FirstMeeting.js';
 import { PodChat } from './bot/PodChat.js';
@@ -34,8 +34,8 @@ import { useOpenFolderLabel } from '../lib/remote-open.js';
 
 /**
  * Sentinel (docs/sentinel-bots.md): two halves, each a tab. Sentinels: every one you have as itself
- * (bot/Pod.tsx), who waits for you first, under the next one, which waits for its job
- * (bot/Newcomer.tsx), and the day's runs on a strip. Dashboards: the numbers they keep, as pictures.
+ * (bot/Pod.tsx), who waits for you first, the next one among them (bot/NewOne.tsx is where it
+ * starts), and the day's runs on a strip. Dashboards: the numbers they keep, as pictures.
  * The chat about all of it is a page of its own. With none
  * yet, the page is the first meeting: say what you want, and the first one takes it.
  *
@@ -74,17 +74,19 @@ export function SentinelHome() {
       </div>
     );
   }
+  // A new one has a page of its own too, the first and every next.
+  if (!any || (view.kind === 'sentinel' && view.making)) {
+    return <div className={s.home}>{any ? <NewOne {...(view.kind === 'sentinel' && view.projectId ? { projectId: view.projectId } : {})} /> : <FirstMeeting />}</div>;
+  }
   return (
     <div className={s.home}>
       <div className={s.main}>
-        {any ? (
-          <HomeHead tab={tab} onTab={go}>
-            {tab === 'dashboards' ? <AddWidgets /> : <PodTools state={state} query={query} onQuery={setQuery} />}
-          </HomeHead>
-        ) : null}
+        <HomeHead tab={tab} onTab={go}>
+          {tab === 'dashboards' ? <AddWidgets /> : <PodTools state={state} query={query} onQuery={setQuery} />}
+        </HomeHead>
         {/* Each half starts at its top. */}
         <div key={tab} className={s.page} {...(wash ? { style: { ...coatStyle(wash, dark), '--canvas': 'color-mix(in srgb, var(--coat) 11%, var(--bg-sunken))' } as React.CSSProperties } : {})}>
-          {!any ? <FirstMeeting /> : tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} query={query} />}
+          {tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} query={query} />}
         </div>
       </div>
       {gallery ? (
@@ -100,7 +102,7 @@ export function SentinelHome() {
 
 type Go = (tab: HomeTab, board?: string) => void;
 
-/** The dashboards' one main action. A new whale has no button up here: the next one waits at the top of the pod (Newcomer.tsx). */
+/** The dashboards' one main action. A new whale has no button up here: the next one is a card among the others (bot/Pod.tsx). */
 function AddWidgets() {
   const dashboard = useShownDashboard();
   const adding = useGallery() !== undefined;
@@ -196,12 +198,11 @@ function Lived({ state, query }: { state: SentinelState; query: string }) {
   const shown = filterSentinels(state.items, { show: 'all', query, alsoBy: nameIn });
   return (
     <>
-      {query ? null : <Newcomer />}
       <section aria-label="Watching">
         {!shown.length ? (
           <div className={s.nothing}>{`Nobody called “${query}”.`}</div>
         ) : (
-          <Pod items={shown} state={state} now={now} />
+          <Pod items={shown} state={state} now={now} next={!query} />
         )}
       </section>
       {query ? null : <RunStrip state={state} now={now} a={a} />}

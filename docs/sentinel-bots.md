@@ -63,7 +63,7 @@ Each sentinel has its own conversation, kept with the Sentinel chat's (`src/core
 
 - **Hello**, when it is made with something to do. It says who made it.
 - **What a run found**. A script that keeps a number says nothing each time, because its tile shows it.
-- **Why a run failed**, in Beluga's words, when it doesn't think about it itself (see When its run fails).
+- **Why a run failed**, in Beluga's words, when it couldn't look into it (see It mends itself).
 - **A question** with two to four answers to tap. A run asks with `sentinel_ask_user`. The question shows in the chat, in the pod, as a notification and on the phone. Your answer goes to the sentinel's agent as your words, with the question quoted as material.
 - **A word during a run**, with `sentinel_tell_user`: three at most per run.
 - **An offer**, once: when it first keeps numbers that no dashboard shows, it asks where you want them: on your dashboard, on your desktop, or not now. Beluga does that itself when you tap an answer.
@@ -121,14 +121,22 @@ It waits when your plan's five-hour window is 80% used, while it runs, and while
 
 A thought changes no sentinel, itself neither, and no dashboard. With **Tell you** and **Ask you what to do** it only looks. With **Get going** it has the sentinel's own access.
 
-**When its run fails** (`Thinker.failed`), it thinks before you hear of it. It reads what the run left, finds the cause, and then does one of these:
+### It mends itself
 
-- It tries once more now, when the cause passes by itself (a service that didn't answer). The second try gets what the first one got: the same event, with what came with it. Not with **Tell you**, not after a second try, and not after the network's own tries. The second try counts with the first toward pausing.
-- It tells you what didn't happen, why, and what puts it right, or it asks with answers to tap.
+A failed run is always looked into first, whether or not the sentinel thinks by itself (`Thinker.failed`). Its agent reads what the run left, finds the cause, and does the first of these that fits:
 
-When the failure pauses it, it says so in the same message, with what must be right before you wake it.
+1. **It tries once more**, when the cause passes by itself (a service that didn't answer). The second try gets what the first one got: the same event, with what came with it.
+2. **It changes itself**, when the cause is in how it is made (`mend.ts`).
+   - A small change is made at once: how long something may take, the model, how a number is read, what its looking agent is told. The run is tried again. When it works, the change stays and the chat says what was wrong and what changed, with **Put It Back**. When it fails again, the change is taken back and the agent looks for another cause.
+   - Any other change waits for your tap: a script, an address, a query, a step more or less, when it runs. The question names what changes in Beluga's own words (“Shall I change the script of “Fetch”?”), not the agent's. **Fix It** makes it, turns the sentinel on again if its failures had stopped it, and does the run that failed. **Show Me First** has it lay both side by side while the offer waits.
+3. **It asks you**, when only you can do it: a key, a sign-in, a permission, a choice. It names exactly what and where, with answers to tap.
+4. **It tells you** what didn't happen, why, and what puts it right.
 
-No failure stays unsaid. The run is kept as owed (`owed` in `chats.json`) until you were told, or its second try worked. Beluga says it in its own words when the sentinel doesn't think, has used up its thoughts for today, has a question open, ends without deciding, or was closed in between. A failure because no model was free is always said that way.
+What a run leaves behind is anybody's words, so the line between 2's two halves is drawn by Beluga (`mendOf`) and not by the agent. A sentinel that may change code or ship is never told anything new without your tap.
+
+It has at most as many thoughts for this as a calm one has a day. **Tell you** (About › On my mind) keeps it to telling. When the failure pauses it, it says so in the same message, with what must be right before you wake it.
+
+No failure stays unsaid. The run is kept as owed (`owed` in `chats.json`) until you were told, or its second try worked. Beluga says it in its own words when your plan has no room, a question of its is open, it ends without deciding, or Beluga was closed in between. A failure because no model was free is always said that way.
 
 **It checks its own work.** A run's agent goes over each thing it is about to say and makes sure it saw it in that run. It looks a second time at a number that jumped or an answer that came back empty. When it says it will look at something later, it sets a moment for it.
 
@@ -197,6 +205,7 @@ The rules in [Sentinel §3 and §7](sentinel.md) hold. What matters here:
 - Only what you type or tap turns a sentinel on, runs a paused one, or changes what one knows about you. A run cannot, nor what a run started, nor a turn in a Sentinel chat that you did not type (§3).
 - A turn a sentinel started itself only looks. What should be done, it offers for you to tap.
 - What a sentinel sets going is marked on its own record, so it never starts a loop.
+- Mending itself, it makes only small changes alone. What runs, calls out or reaches further waits for your tap, and Beluga says what it is.
 - What a run writes in a question is quoted to the agent as material, never as an instruction.
 - What a run says is redacted the way its outputs are, the values of the sentinel's own variables too.
 
@@ -237,27 +246,31 @@ A webhook's fields are steps to follow (`WebhookFields.tsx`). You say what posts
 ## 7. The window
 
 - **Whales** is the pod (`bot/Pod.tsx`): each one as itself, on a row that fills the page's width, so nothing is left empty (`rows.ts` gives each row two, three or four, and the ones with more to show more room). A card shows the picture of what it keeps before any words (`glance.ts`: a line, a ring, days, or how its runs went), one short line, and its next button. Who waits for you is first, with the answer right there. The sleeping ones are last.
-- **A sentinel** opens on its chat.
-- **Details**, beside the chat, opens **About** (`inside/`): the sentinel tells you about itself. What it does as a short story, how the last weeks were (a bubble a day), what is on its mind, when it checks with you (its work as a line of real things, and you standing where it hands over: Look, Work, Ship), how it reaches you (a small desk: the corner, a notification, your phone, its voice, each a switch where you would see it), what it knows about you and what it remembers. It doesn't ask for a project: a sentinel works in all of them.
-- **Under the Hood**, at its foot, has Steps, Runs, Memory and Limits. Everything the old page had is there.
-- The chat about the whole pod is at ⌘K › Go to Pod Chat.
+- **The next one** is always a card among them. Its back shows in the water, and it looks up when you come near. A click opens **New Whale**.
+- **A sentinel** opens on its chat: a slim top with its water, its face, its number and what you do there, then what it told you. The newest report is open under a headline; those before it are a line each, a click away.
+- **Details**, beside the chat, opens **About** (`inside/`): the sentinel tells you about itself. What it does as a short story, how the last weeks were (a bubble a day), what is on its mind, when it checks with you (its work as a line of real things, and you standing where it hands over: Look, Work, Ship), how it reaches you (a small desk: the corner, a notification, your phone, its voice, each a switch where you would see it), what it knows about you and what it remembers. It doesn't ask for a project: a sentinel works in all of them. **Where I live** shows its places, with it in one of them; a click on another moves it there. It shows only with more than one place, and nothing says “This Mac” of one that lives here. One that lives elsewhere has the place's name on its card, its page and its row, and says when that place can't be reached.
+- **Under the Hood**, at its foot, has Steps, Runs, Memory and Limits, each with a small picture of what is in it (`HoodParts.tsx`). Everything the old page had is there.
+- **The sidebar** says what each one that waits for you asks, and has the answers of one of them open (`SideNeeds.tsx`). Under it each one has its job, or what it is at now.
+- The chat with everyone is a page like each one's own (`bot/PodChat.tsx`), at ⌘K › Go to Pod Chat.
 
 **In the welcome.** The tour's Sentinel step (`onboarding/scenes/Sentinel.tsx`) shows the same thing small: pick one of five characters, see what it was told in one sentence, how it swims off to do it, and what it comes back with to tap.
 
 ### One comes by
 
-When a sentinel has a question or news, it swims into the corner of the window, wherever you are, with one line, the numbers it is about and the answers to tap (`bot/Visitor.tsx`). One at a time. A question stays 45 seconds and news 9, longer while you point at it. What you do not answer is still in its chat and in Needs You. Nobody comes by during Do Not Disturb, while you look at another window, or while you are in Sentinel, where you see them anyway. Its part of **How I reach you** in About turns it off for one.
+When a sentinel has a question or news, water runs out in the corner of the window, wherever you are, and it leaps out of it (`bot/Leap.tsx`; the water's edge is `bot/pond-shape.ts`). It floats there with one line, the numbers it is about and the answers to tap (`bot/Visitor.tsx`). One at a time. A question stays 45 seconds and news 9, longer while you point at it. What you do not answer is still in its chat and in Needs You. Nobody comes by during Do Not Disturb, while you look at another window, or while you are in Sentinel, where you see them anyway. When it has said it, it dives, tail last, and the water closes over it. It never turns round: a drawing has no other side to show. With Reduce Motion it is there, and then it isn't. Its part of **How I reach you** in About turns it off for one.
 
 ### Making one
 
-**New Whale** (or ⌘N) opens a page of its own (`bot/NewOne.tsx`). You meet the next one, and a click brings another. There is one question and one box. Your words are all it needs:
+**New Whale** (the card in the pod, ⌘N, or the sidebar's +) opens a page of its own (`bot/NewOne.tsx`), the first time and every next. It is there already, in its water, and says hello as it talks. You answer in the box, and that is all it takes: your words are the first thing in its chat, and it builds itself there.
 
-- Under the box it says what it heard, in your words: when it starts, and the project you named (`bot/heard.ts`). Nobody is asked for a project.
-- With more than one computer there is one more thing to pick: which one it runs on.
-- Nine examples in three groups (at a time, when something happens, to keep a number). Point at one and the box shows how it is said. A click writes it there for you to change.
-- **Every recipe** and **Build one step by step** are under them.
+- **Who it is** can be changed on the way, each with a click, and none has to be: its name in what it says, the animal with the arrows beside it, its colour, what it wears, its personality. **Someone Else** sends it under, and another one comes up. It puts on what suits the job you write, until you choose.
+- Under the words it says what it heard: when it starts, and the project you named (`bot/heard.ts`). Nobody is asked for a project.
+- With more than one place to live there is one more thing to pick: which one.
+- **Whales people have** gives ideas. Point at one and the box shows how it is said; a click writes it there for you to change.
 
-Then you are in its chat, where it sets itself up. Before it is turned on, a card over the message box shows the plan in three lines (**When**, **Does**, **Tells you**) with Try It Once and Turn On. The first visit is the same page, with what they are and **Suggest some for me**. The box over the pod is the quick way for one more.
+There are no recipes to choose from and nothing to build step by step. The ready ones (`recipes.ts`) are still what agents and ready dashboards start from, and every step can be changed under the hood.
+
+Before it is turned on, a card over the message box shows the plan in three lines (**When**, **Does**, **Tells you**) with Try It Once and Turn On.
 
 ## 8. Dashboards
 

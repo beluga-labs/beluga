@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { botChannel, botOf, isNewborn } from '@beluga/core/sentinel/bot.js';
 import { type Sentinel, type SentinelState, lastRunOf, scheduleSentence } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../../components/Icon.js';
@@ -13,6 +13,7 @@ import { sentinelMenu, useSentinelActions } from '../use-sentinel.js';
 import { AtAGlance, Floor } from './AtAGlance.js';
 import { Creature, coatStyle } from './Creature.js';
 import { glanceOf, splitSaid } from './glance.js';
+import { roll } from './LookPicker.js';
 import { fitting, sharesOf, useWidth } from './rows.js';
 import { useMood } from './use-mood.js';
 import { Settle, plainOf, useOwnWords, useWaiting } from './Waiting.js';
@@ -30,7 +31,7 @@ const FEW = 2;
  * right there. The ones that are awake are small: a picture of what they do, and when they are next.
  * The sleeping ones are a line of faces. Every row is full, whatever the window's width.
  */
-export function Pod({ items, state, now }: { items: readonly Sentinel[]; state: SentinelState; now: number }) {
+export function Pod({ items, state, now, next }: { items: readonly Sentinel[]; state: SentinelState; now: number; /** With the next one among them. */ next: boolean }) {
   const { waiting, awake, asleep } = useMemo(() => {
     const needs = new Map(needsOf(state).map((n) => [n.sentinel.id, n]));
     const soon = (x: Sentinel): number => state.nextAt[x.id] ?? Infinity;
@@ -45,7 +46,7 @@ export function Pod({ items, state, now }: { items: readonly Sentinel[]; state: 
   }, [items, state]);
   const [box, width] = useWidth();
   const big = sharesOf(waiting.length, fitting(width, BIG, GAP));
-  const small = sharesOf(awake.length, fitting(width, SMALL, GAP));
+  const small = sharesOf(awake.length + (next ? 1 : 0), fitting(width, SMALL, GAP));
   const beds = sharesOf(asleep.length, fitting(width, SMALL, GAP));
   return (
     <div ref={box} className={s.pod}>
@@ -56,10 +57,11 @@ export function Pod({ items, state, now }: { items: readonly Sentinel[]; state: 
           ))}
         </div>
       ) : null}
-      {awake.length ? (
+      {awake.length || next ? (
         <div className={s.rows} role="list" aria-label="Awake">
+          {next ? <Next items={items} share={small[0] ?? 1} /> : null}
           {awake.map((item, i) => (
-            <Awake key={item.id} item={item} state={state} now={now} share={small[i] ?? 1} />
+            <Awake key={item.id} item={item} state={state} now={now} share={small[i + (next ? 1 : 0)] ?? 1} />
           ))}
         </div>
       ) : null}
@@ -191,6 +193,28 @@ function Awake({ item, state, now, share }: { item: Sentinel; state: SentinelSta
       </span>
       {about?.kind === 'number' || about?.kind === 'bars' ? <Floor of={about} /> : <Water className={s.shallow} />}
     </Card>
+  );
+}
+
+/** The next one, always there: only its back shows, and it looks up when you come near. A click is where it starts. */
+function Next({ items, share }: { items: readonly Sentinel[]; share: number }) {
+  const a = useSentinelActions();
+  const dark = useDark();
+  const [bot] = useState(() => roll(items.map(botOf)));
+  return (
+    <button type="button" role="listitem" className={cx(s.card, s.nextOne)} style={{ ...coatStyle(bot.tint, dark), '--share': share } as React.CSSProperties} aria-label="New Whale" onClick={() => a.openNew()}>
+      <span className={s.nextWords}>
+        <strong>New Whale</strong>
+        <span>Someone for another job?</span>
+      </span>
+      <span className={s.nextUp}>
+        <Creature bot={bot} mood="idle" size={112} />
+      </span>
+      <Water />
+      <span className={s.nextGo} aria-hidden="true">
+        <Icon name="plus" size={18} />
+      </span>
+    </button>
   );
 }
 

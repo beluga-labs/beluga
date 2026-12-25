@@ -90,7 +90,7 @@ describe('runs per day', () => {
 
 describe('pausing after failures', () => {
   it('three failures in a row pause it, with why and a notification', async () => {
-    const s = setup({ shell: failing });
+    const s = setup({ shell: failing, planUsed: () => 100 });
     const made = s.sentinels.create({ name: 'Nightly', bot: { thinks: 'off' }, projectId: 'api', steps: [{ kind: 'script', command: 'npm test', cwd: 'project', timeoutSec: 5 }] });
     s.sentinels.pause(made.id, false);
     for (let i = 0; i < 3; i++) {

@@ -477,7 +477,7 @@ export interface Moment {
   readonly when?: { readonly metric: string; readonly is: 'above' | 'below'; readonly value: number };
 }
 
-export const THOUGHT_DID = ['nothing', 'tell', 'ask', 'run', 'failed'] as const;
+export const THOUGHT_DID = ['nothing', 'tell', 'ask', 'run', 'mend', 'failed'] as const;
 /** One time it thought: why it did, the thought in a line, and what came of it. */
 export interface Thought {
   readonly id: string;
@@ -528,8 +528,8 @@ export interface BotAsk {
   readonly at: number;
   /** The run that asked. */
   readonly runId?: string;
-  /** Beluga's own offer: the first choice does this at once, with no agent. */
-  readonly offer?: 'tile';
+  /** Beluga's own offer: the first choice does this at once, with no agent. `mend`: the change it wants to make to itself. */
+  readonly offer?: 'tile' | 'mend';
   /** Something it noticed: what its agent is asked, by the answer you tap; an answer that isn't here is only an answer. */
   readonly does?: Readonly<Record<string, string>>;
   /** The number it is about, shown with it. */
@@ -549,6 +549,8 @@ export interface BotMark {
   readonly thought?: string;
   /** That thought, while it is kept (Mind.thoughts): how it got there. */
   readonly thoughtId?: string;
+  /** It put itself right, and says so: this undoes it, while nothing else changed it. */
+  readonly mended?: string;
 }
 
 export interface Sentinel {

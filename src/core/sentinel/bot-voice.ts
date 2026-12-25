@@ -27,6 +27,11 @@ const TILE_YES = 'Put It on My Dashboard';
 const TILE_DESK = 'On My Desktop';
 const TILE_NO = 'Not Now';
 
+/** What you can say to a change it wants to make to itself. */
+export const MEND_YES = 'Fix It';
+export const MEND_SHOW = 'Show Me First';
+export const MEND_NO = 'Leave It';
+
 export interface BotVoiceDeps {
   readonly store: Store;
   readonly chats: SentinelChats;
@@ -40,6 +45,10 @@ export interface BotVoiceDeps {
   readonly onDashboard: (sentinelId: string) => boolean;
   /** Its numbers on a dashboard → the dashboard's name. */
   readonly addTiles: (sentinelId: string, desktop?: boolean) => string;
+  /** You let it make the change it offered (and it runs again), or not. */
+  readonly mended: (sentinelId: string, yes: boolean) => void;
+  /** You want to see that change first. */
+  readonly shows: (sentinelId: string, said: string) => void;
   /** There is a desktop here to put a tile on (not on a server). */
   readonly desktop?: true;
   /** Your agent, asked in a conversation; `shown`: your words as the chat shows them. */
@@ -113,6 +122,11 @@ export class BotVoice {
     if (failedRun ? s.notify !== 'off' || s.paused : s.notify === 'mac' || s.notify === 'both') this.deps.notify({ kind: failedRun ? 'problems' : 'done', tag: 'sentinel', title: botOf(s).name, body: firstLine(text, 240), key, channel: botChannel(s.id) }, s);
   }
 
+  /** It put itself right, and the run that shows it worked: what was wrong and what it changed, with the way back (`key`). */
+  mended(s: Sentinel, runId: string, say: string, key: string): void {
+    this.says(s, `I put it right myself. ${sentence(say)}`, { kind: 'note', runId, mended: key });
+  }
+
   /** A run's agent has something to say now, not at its end. `because`: the thought behind it. → what the agent is told. */
   tell(s: Sentinel, runId: string, text: string, because?: string, at?: number): string {
     const n = this.told.get(runId) ?? 0;
@@ -167,7 +181,7 @@ export class BotVoice {
   }
 
   /** One question with answers to tap; a new one takes the place of an older one. `quiet`: it isn't notified (it comes with others from while you were away). */
-  asks(s: Sentinel, input: { readonly at?: number; readonly quiet?: boolean; readonly text: string; readonly choices: readonly string[]; readonly runId?: string; readonly offer?: 'tile'; readonly does?: Readonly<Record<string, string>>; readonly metric?: string; readonly thought?: string; readonly thoughtId?: string }): BotAsk | undefined {
+  asks(s: Sentinel, input: { readonly at?: number; readonly quiet?: boolean; readonly text: string; readonly choices: readonly string[]; readonly runId?: string; readonly offer?: 'tile' | 'mend'; readonly does?: Readonly<Record<string, string>>; readonly metric?: string; readonly thought?: string; readonly thoughtId?: string }): BotAsk | undefined {
     if (this.mute(s)) {
       if (!this.deps.kept || input.offer || input.does) return undefined;
       const at = this.deps.now();
@@ -184,7 +198,7 @@ export class BotVoice {
     this.says(s, text, { kind: 'ask', askId: ask.id, ...(input.runId ? { runId: input.runId } : {}), ...(input.metric ? { metric: input.metric } : {}), ...(input.thought ? { thought: input.thought } : {}), ...(input.thoughtId ? { thoughtId: input.thoughtId } : {}) }, ask.at);
     this.deps.chats.setAsk(s.id, ask);
     // What Beluga offers, and what it noticed itself, can wait for you to look; a question from an agent is told.
-    if (!input.offer && !input.does && !input.quiet) this.deps.notify({ kind: 'needsYou', tag: 'question', title: `${botOf(s).name} asks`, body: firstLine(text, 240), key: ask.id, need: `sentinel-ask:${ask.id}`, channel: botChannel(s.id) }, s);
+    if (input.offer !== 'tile' && !input.does && !input.quiet) this.deps.notify({ kind: 'needsYou', tag: 'question', title: `${botOf(s).name} asks`, body: firstLine(text, 240), key: ask.id, need: `sentinel-ask:${ask.id}`, channel: botChannel(s.id) }, s);
     return ask;
   }
 
@@ -203,6 +217,14 @@ export class BotVoice {
       this.deps.chats.setAsk(sentinelId, undefined);
       this.deps.store.dispatch({ type: 'chat', id: short('you'), from: this.deps.selfId(), text: choice, ts: this.deps.now(), byAgent: false, channel });
     };
+    if (ask.offer === 'mend') {
+      const first = choice === ask.choices[0];
+      // Shown first: its agent says what would change, and the offer waits as it is.
+      if (choice === MEND_SHOW) return this.deps.shows(sentinelId, choice);
+      done();
+      if (!first) return (this.deps.mended(sentinelId, false), this.says(s, 'All right, I leave it as it is.', { kind: 'note' }));
+      return this.deps.mended(sentinelId, true);
+    }
     if (ask.does && !ask.does[choice]) {
       done();
       return this.says(s, 'All right.', { kind: 'note' });

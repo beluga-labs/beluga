@@ -5,7 +5,6 @@ import { PipelineSheet } from '../../tasks/PipelineSheet.js';
 import { EnvironmentSheet, WorktreeEnvSheet } from '../EnvironmentSheet.js';
 import { NewTaskSheet } from '../../tasks/NewTaskSheet.js';
 import { BoardSheet } from '../../tasks/boards.js';
-import { NewSentinelSheet } from '../../sentinel/NewSentinelSheet.js';
 import { NewDashboardSheet } from '../../sentinel/board/NewDashboardSheet.js';
 import { ScheduleSheet } from '../../chat/ScheduleSheet.js';
 import { DocumentSheet } from '../../sentinel/DocumentSheet.js';
@@ -235,8 +234,6 @@ export function NativeSheets() {
       return <NewPlanSheet {...(sheet.projectId ? { projectId: sheet.projectId } : {})} close={close} />;
     case 'new_dashboard':
       return <NewDashboardSheet close={close} />;
-    case 'new_sentinel':
-      return <NewSentinelSheet {...(sheet.projectId ? { projectId: sheet.projectId } : {})} {...(sheet.way ? { way: sheet.way } : {})} close={close} />;
     case 'schedule':
       return <ScheduleSheet channel={sheet.channel} {...(sheet.prompt ? { prompt: sheet.prompt } : {})} {...(sheet.moment ? { moment: sheet.moment } : {})} {...(sheet.onMade ? { onMade: sheet.onMade } : {})} close={close} />;
     case 'sentinel_data':

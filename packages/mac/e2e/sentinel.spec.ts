@@ -146,7 +146,7 @@ test('a run’s page: the line, the steps, the report', async ({ page }) => {
   await openList(page);
   await openOne(page, 'Morning brief');
   await details(page, 'Runs');
-  await main(page).getByRole('region', { name: 'History' }).locator('[data-run]').filter({ hasText: 'schedule' }).filter({ hasText: 'Done' }).first().click();
+  await main(page).getByRole('region', { name: 'History' }).locator('[data-run]').filter({ hasText: 'schedule' }).filter({ has: page.getByRole('img', { name: 'Done' }) }).first().click();
   await expect(main(page).locator('[data-run-page]')).toBeVisible();
   await expect(main(page).getByText(/^Morning brief · ran by schedule · .+ · .+ s$/)).toBeVisible();
   await expect(main(page).getByRole('region', { name: 'Report' })).toBeVisible();
@@ -163,7 +163,7 @@ test('a run that waits for you: Merge', async ({ page }) => {
   await openList(page);
   await openOne(page, 'Fix what broke');
   await details(page, 'Runs');
-  await main(page).getByRole('region', { name: 'History' }).locator('[data-run]').filter({ hasText: 'Needs you' }).first().click();
+  await main(page).getByRole('region', { name: 'History' }).locator('[data-run]').filter({ has: page.getByRole('img', { name: 'Needs you' }) }).first().click();
   const decide = main(page).getByTestId('sentinel-decide');
   await expect(decide).toContainText('Pull request #53 waits for you');
   await shoot(page, 'merge');
@@ -203,6 +203,7 @@ test('phase 2’s steps on a page: a service with its preset, and a merge that a
 
 test('tell a new one what to do: it is there at once, sets itself up in its chat, and sleeps until you turn it on', async ({ page }) => {
   await openList(page);
+  await main(page).getByRole('listitem', { name: 'New Whale' }).click();
   const box = main(page).getByRole('textbox', { name: 'What should a new whale do?' });
   await box.fill('Every weekday at 8, read yesterday’s commits and open issues, write me a brief, and make tasks for anything urgent');
   await box.press('Enter');
@@ -219,41 +220,44 @@ test('tell a new one what to do: it is there at once, sets itself up in its chat
   await expect(asleep).toHaveCount(0);
 });
 
-test('New Whale: the next one waits at the top, you meet it, an idea fills the box, and the same one sets itself up where you said', async ({ page }) => {
+test('New Whale: the next one is among the others; you change it as you like, and what you say is its first job', async ({ page }) => {
   await openList(page);
-  // It waits at the top of the pod; turned to, the same card grows.
+  await main(page).getByRole('listitem', { name: 'New Whale' }).click();
   const making = main(page).getByTestId('sentinel-new');
-  await making.getByRole('button', { name: 'New Whale' }).click();
-  const title = making.getByRole('heading', { level: 2 });
-  const first = await title.textContent();
-  await making.getByRole('button', { name: 'Meet Another One' }).click();
-  await expect(title).not.toHaveText(first!);
-  // Its shape and colour are yours to pick here too, and so is another name.
-  await making.getByRole('button', { name: 'Name, Look and Personality' }).click();
-  const look = page.getByRole('dialog', { name: /^Who .+ is$/ });
-  await look.getByRole('radio', { name: 'Orca', exact: true }).click();
-  await look.getByRole('radio', { name: 'butter' }).click();
-  const second = await title.textContent();
-  await look.getByRole('button', { name: 'Another Name' }).click();
-  await expect(title).not.toHaveText(second!);
-  await shoot(page, 'new-look');
+  // You can write at once; nothing has to be picked.
+  await expect(making.getByRole('textbox', { name: 'What should a new whale do?' })).toBeFocused();
+  const name = making.getByRole('textbox', { name: 'What you call it' });
+  const first = await name.inputValue();
+  expect(first.split(' ')).toHaveLength(2);
+  await making.getByRole('button', { name: 'Someone Else' }).click();
+  await expect(name).not.toHaveValue(first);
+  const animal = making.getByRole('img');
+  const before = (await animal.getAttribute('aria-label'))!;
+  await making.getByRole('button', { name: 'The next animal' }).click();
+  await expect(animal).not.toHaveAccessibleName(before);
+  const now = (await animal.getAttribute('aria-label'))!;
+  await making.getByRole('radio', { name: 'butter' }).click();
+  await making.getByRole('button', { name: /^Personality/ }).click();
+  await page.getByRole('radiogroup', { name: 'Personality' }).getByRole('radio', { name: 'Dry' }).click();
   await page.keyboard.press('Escape');
-  const who = /What should (.+) do\?/.exec((await title.textContent())!)![1]!;
-  expect(who.split(' ')).toHaveLength(2);
+  await expect(making).toContainText('I keep a straight face.');
+  await name.fill('Quiet Quill');
+  await shoot(page, 'new-look');
   // An idea is written in the box, not sent; it says when it hears.
-  await making.getByRole('button', { name: 'My site goes down' }).click();
+  await making.getByRole('button', { name: 'Watches my site' }).click();
   await expect(making.getByRole('status')).toContainText('When my website stops answering');
   await shoot(page, 'new-page');
   await making.getByRole('textbox', { name: 'What should a new whale do?' }).fill('Every Monday, sum up the week in bob-api');
   await expect(making.getByRole('status')).toContainText('Every Monday');
   // The project is in the words: nobody is asked for it.
   await expect(making.getByRole('status')).toContainText('in bob-api');
-  await making.getByRole('button', { name: 'Make It' }).click();
-  await expect(main(page).getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(who);
+  await making.getByRole('button', { name: 'Send' }).click();
+  // It builds itself in its own chat, as the one you made it.
+  await expect(main(page).getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Quiet Quill');
   await expect(main(page).getByText(/^Got it\./)).toBeVisible({ timeout: 30_000 });
-  // The one you picked is the one that is here.
-  await main(page).getByRole('button', { name: `Change who ${who} is` }).click();
-  await expect(look.getByRole('radio', { name: 'Orca', exact: true })).toBeChecked();
+  await main(page).getByRole('button', { name: 'Change who Quiet Quill is' }).click();
+  const look = page.getByRole('dialog', { name: /^Who .+ is$/ });
+  await expect(look.getByRole('radio', { name: now, exact: true })).toBeChecked();
   await expect(look.getByRole('radio', { name: 'butter' })).toBeChecked();
   await page.keyboard.press('Escape');
 });
@@ -331,47 +335,6 @@ test('a webhook: the steps to connect it, with its URL and secret to copy; Rotat
   await expect(url).not.toHaveValue(before);
   await expect(url).toHaveValue(/\/[0-9a-f]{64}$/);
 });
-
-test('a recipe: the twelve to start from, Nightly tests made with the sentinel that fixes it, turned on', async ({ page }) => {
-  await openList(page);
-  const before = await main(page).locator('[data-sentinel]').count();
-  await main(page).getByRole('button', { name: 'New Whale' }).click();
-  await main(page).getByRole('button', { name: 'Every recipe' }).click();
-  const sheet = page.getByRole('dialog', { name: 'New Whale' });
-  await sheet.getByRole('tab', { name: /Recipe/ }).click();
-  const recipes = sheet.getByRole('list', { name: 'Recipes', exact: true });
-  await expect(recipes.getByRole('listitem')).toHaveCount(12);
-  // And six that keep numbers, apart.
-  await expect(sheet.getByRole('list', { name: 'Keep the numbers' }).getByRole('listitem')).toHaveCount(6);
-  await expect(sheet.locator('[data-recipe="site-speed"]')).toContainText('Every 3 hours');
-  await expect(recipes.locator('[data-recipe="fix-and-ship"]')).toContainText('When Sentry sees a new issue');
-  await expect(recipes.locator('[data-recipe="review-new-prs"]')).toContainText('When a pull request opens');
-  await sheet.getByRole('combobox', { name: 'Project' }).click();
-  await page.getByRole('option', { name: 'bob-api' }).click();
-  await shoot(page, 'recipes');
-  await recipes.locator('[data-recipe="nightly-tests"]').click();
-  // Its page, filled in and paused: Turn On is the main button.
-  await expect(main(page).locator('[data-sentinel-page]')).toBeVisible();
-  await expect(main(page).getByRole('textbox', { name: 'What it does' })).toHaveValue('Nightly tests');
-  await details(page, 'Steps');
-  await expect(main(page).getByTestId('sentinel-sentence')).toHaveText('Every day at 2:00');
-  await expect(main(page).getByRole('region', { name: 'Steps' }).getByRole('textbox', { name: 'Step 1’s name' })).toHaveValue('Run the tests');
-  await main(page).getByRole('button', { name: 'Turn On' }).first().click();
-  await expect(main(page).getByTestId('sentinel-asleep')).toHaveCount(0);
-  await shoot(page, 'recipe-on');
-  // The second sentinel came with it, waiting for the first to fail (paused until you turn it on too).
-  await openList(page);
-  await expect(main(page).locator('[data-sentinel]')).toHaveCount(before + 2);
-  await expect(inPod(page, 'Fix the nightly failure')).toBeVisible();
-  await openOne(page, 'Fix the nightly failure');
-  await details(page, 'Steps');
-  const steps = main(page).getByRole('region', { name: 'Steps' });
-  await expect(steps.locator('[data-step]')).toHaveCount(3);
-  await expect(steps.locator('[data-step="pr"]')).toBeVisible();
-  await shoot(page, 'recipe-after');
-});
-
-// ---------------------------------------------------------------- numbers and dashboards (§10)
 
 test('a sentinel’s Numbers: tiles with their change, compare, a chart over time whose point opens its run', async ({ page }) => {
   await openList(page);

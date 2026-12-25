@@ -588,6 +588,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   // What a sentinel asked: only you answer it, in its chat.
   'sentinel.answer': { refused: APPROVALS },
   'sentinel.think': { refused: APPROVALS },
+  'sentinel.putBack': { refused: APPROVALS },
   'sentinel.momentDrop': { refused: APPROVALS },
   'sentinel.forChat': 'covered',
   'sentinel.runs': 'covered',

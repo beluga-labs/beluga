@@ -217,7 +217,7 @@ test('a tile shows who fills it, and a click on the face opens that one', async 
   await expect(main(page).getByRole('textbox', { name: 'What it does' })).toHaveValue('Stripe revenue');
 });
 
-test('nobody yet: say what you want and the first one takes it; ideas, and every recipe a tap away', async ({ page }) => {
+test('nobody yet: the first one is there, and takes what you say', async ({ page }) => {
   await openSentinel(page);
   const all = main(page).locator('[data-sentinel]');
   // Delete every sentinel, one by one, from its menu.
@@ -228,12 +228,8 @@ test('nobody yet: say what you want and the first one takes it; ideas, and every
     await expect(all).toHaveCount(left - 1, { timeout: 10_000 });
   }
   const first = main(page).getByTestId('sentinel-first');
-  await expect(first).toContainText('Someone to keep an eye on things');
+  await expect(first).toContainText('What can I do for you?');
   await shoot(page, 'first');
-  // Every recipe is one tap away.
-  await first.getByRole('button', { name: 'Every recipe' }).click();
-  await expect(page.getByRole('dialog', { name: 'New Whale' }).locator('[data-recipe="morning-brief"]')).toBeVisible();
-  await page.keyboard.press('Escape');
   // Suggest some for me: your agent looks first, in the middle of the page, with the way back to it.
   await first.getByRole('button', { name: 'Suggest some for me' }).click();
   const chat = main(page).getByTestId('sentinel-pod-chat');
@@ -241,8 +237,8 @@ test('nobody yet: say what you want and the first one takes it; ideas, and every
   await page.getByTitle('All Whales').click();
   await expect(first.getByRole('button', { name: 'Back to your conversation' })).toBeVisible();
   // A first job: it is made, and answers in its own chat.
-  await first.getByRole('button', { name: 'A morning brief' }).click();
-  await first.getByRole('button', { name: 'Make It' }).click();
+  await first.getByRole('button', { name: 'Reads me the morning' }).click();
+  await first.getByRole('button', { name: 'Send' }).click();
   await expect(main(page).getByText(/^Got it\./)).toBeVisible({ timeout: 30_000 });
   await expect(main(page).getByTestId('sentinel-asleep')).toBeVisible();
 });

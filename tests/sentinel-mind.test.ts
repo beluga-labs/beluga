@@ -180,6 +180,49 @@ describe('when its own run fails', () => {
     expect(s.notices).toMatchObject([{ kind: 'problems', body: 'The database is down since 9. I look again tomorrow.' }]);
   });
 
+  it('puts a small thing right by itself, runs again, and says so with a way back', async () => {
+    const s = fails('off', { times: 1 });
+    await s.run();
+    const steps = s.sentinels.need(s.id).steps;
+    await s.decides({ thought: 'The count takes longer now.', decide: 'mend', say: 'The count needs more time than I gave it. I give it a minute now.', change: { steps: [{ ...steps[0], timeoutSec: 60 }] as never } });
+    await until(() => s.runs().filter((r) => r.endedAt).length === 2);
+    expect(s.runs()[0]).toMatchObject({ state: 'done', trigger: { retryOf: s.runs()[1]!.id } });
+    expect(s.sentinels.need(s.id)).toMatchObject({ paused: false, steps: [{ timeoutSec: 60 }] });
+    expect(s.said()[0]).toMatchObject({ text: 'I put it right myself. The count needs more time than I gave it. I give it a minute now.', bot: { mended: s.runs()[1]!.id } });
+    s.sentinels.putBack(s.id);
+    expect(s.sentinels.need(s.id).steps).toEqual(steps);
+    expect(() => s.sentinels.putBack(s.id)).toThrow('changed again since');
+  });
+
+  it('takes a change back that did not help, and looks for another cause', async () => {
+    const s = fails('off');
+    await s.run();
+    const steps = s.sentinels.need(s.id).steps;
+    await s.decides({ thought: 'Too slow.', decide: 'mend', say: 'It needs more time.', change: { steps: [{ ...steps[0], timeoutSec: 60 }] as never } });
+    await until(() => s.asked.length === 2);
+    expect(s.sentinels.need(s.id).steps).toEqual(steps);
+    expect(s.said()).toEqual([]);
+    expect(s.sentinels.forRun(s.asked[1]!.channel, 'p-me')!.brief).toContain('That change is taken back');
+    await s.decides({ thought: 'The key is gone.', decide: 'ask', say: 'I need a new database key. Is it in Settings?', answers: ['I Added It', 'Leave It Out'] });
+    expect(s.said()).toMatchObject([{ bot: { kind: 'ask' } }]);
+  });
+
+  it('asks before it changes what it runs, says itself what that is, and one tap does it', async () => {
+    const s = fails('off', { times: 1 });
+    await s.run();
+    const steps = s.sentinels.need(s.id).steps;
+    await s.decides({ thought: 'The table has a new name.', decide: 'mend', say: 'The signups table has a new name.', change: { steps: [{ ...steps[0], command: 'count users' }] as never } });
+    const ask = s.chat().ask!;
+    expect(ask).toMatchObject({ text: 'The signups table has a new name. Shall I change the script of “Count”?', choices: ['Fix It', 'Show Me First', 'Leave It'], offer: 'mend' });
+    expect(s.sentinels.need(s.id).steps).toEqual(steps);
+    expect(s.runs()).toHaveLength(1);
+    s.sentinels.voice.answer(s.id, ask.id, 'Fix It');
+    await until(() => s.runs().filter((r) => r.endedAt).length === 2);
+    expect(s.sentinels.need(s.id)).toMatchObject({ paused: false, steps: [{ command: 'count users' }] });
+    expect(s.runs()[0]!.state).toBe('done');
+    expect(s.said().some((l) => l.text.startsWith('I put it right myself'))).toBe(true);
+  });
+
   it('when it has to stop, it says what must be put right before you wake it', async () => {
     const s = fails('calm');
     s.sentinels.update(s.id, { limits: { minutes: 5, pauseAfter: 1 } });

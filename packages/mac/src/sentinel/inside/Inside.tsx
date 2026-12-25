@@ -10,6 +10,7 @@ import { useDark } from '../../lib/use-dark.js';
 import { Days } from './Days.js';
 import { Keeps } from './Keeps.js';
 import { Knows } from './Knows.js';
+import { Lives } from './Lives.js';
 import { OnMind } from './OnMind.js';
 import { Reach } from './Reach.js';
 import { Story } from './Story.js';
@@ -42,6 +43,7 @@ export function Inside({ item, save, close, onHood }: { item: Sentinel; save: (p
         <Reach item={item} save={save} />
         <Tells item={item} save={save} />
         <Knows item={item} save={save} />
+        <Lives item={item} />
         <Keeps item={item} save={save} onAll={() => onHood('memory')} />
         <section className={s.block} aria-label="What I can use">
           <h3 className={s.title}>What I can use</h3>

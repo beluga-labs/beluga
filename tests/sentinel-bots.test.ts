@@ -101,7 +101,8 @@ describe('its own chat', () => {
 
   it('a script that keeps a number says nothing each time, only when it fails', async () => {
     let ok = true;
-    const s = setup({ shell: async () => ({ exitCode: ok ? 0 : 1, output: ok ? '12' : 'no such table', truncated: false, timedOut: false, ms: 1 }) });
+    // No room in your plan to look into it: it says what happened as it was.
+    const s = setup({ planUsed: () => 100, shell: async () => ({ exitCode: ok ? 0 : 1, output: ok ? '12' : 'no such table', truncated: false, timedOut: false, ms: 1 }) });
     const made = s.sentinels.create({ name: 'Signups', bot: { thinks: 'off' }, trigger: { kind: 'schedule', every: 'minutes', minutes: 5, at: '00:00', missed: 'skip' }, steps: [{ kind: 'script', name: 'Count', command: 'count', cwd: 'home', timeoutSec: 10 }] });
     s.sentinels.pause(made.id, false);
     const runs = () => s.sentinels.runsOf(made.id).filter((r) => r.endedAt).length;

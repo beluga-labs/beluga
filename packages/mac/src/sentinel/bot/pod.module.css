@@ -351,6 +351,89 @@
   stroke-linecap: round;
 }
 
+/* ---------- the next one ---------- */
+
+.nextOne {
+  display: flex;
+  min-height: 188px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--coat) 17%, var(--card));
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+}
+:root[data-theme='dark'] .nextOne {
+  background: color-mix(in srgb, var(--coat) 13%, var(--card));
+}
+.nextOne > .water,
+.nextOne > svg {
+  z-index: 1;
+  height: 62px;
+}
+.nextWords {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px 18px;
+}
+.nextWords strong {
+  font-size: 19px;
+  font-weight: 670;
+  letter-spacing: -0.02em;
+}
+.nextWords span {
+  font-size: 13px;
+  color: var(--text-2);
+}
+/* Under the water to its eyes; near it, it comes up to see who is there. */
+.nextUp {
+  position: absolute;
+  bottom: 2px;
+  left: 16px;
+  translate: 0 30px;
+  rotate: 4deg;
+  transition:
+    translate 0.5s var(--ease-spring),
+    rotate 0.5s var(--ease-spring);
+}
+.nextOne:is(:hover, :focus-visible) .nextUp {
+  translate: 0 -6px;
+  rotate: -5deg;
+}
+.nextGo {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--control-accent);
+  color: var(--on-accent);
+  transition: scale 0.3s var(--ease-spring);
+}
+.nextOne:hover .nextGo {
+  scale: 1.09;
+}
+.nextOne:active .nextGo {
+  scale: 0.95;
+}
+:root[data-motion='reduce'] :is(.nextUp, .nextGo) {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nextUp,
+  .nextGo {
+    transition: none;
+  }
+}
+
 /* ---------- who sleeps ---------- */
 
 .bunk {

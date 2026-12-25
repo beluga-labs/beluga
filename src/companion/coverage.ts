@@ -985,6 +985,7 @@ export const PHONE: Record<Method, Side> = {
   // What a sentinel asked in its own chat: answered from the phone too (docs/sentinel-bots.md).
   'sentinel.answer': 'phone',
   'sentinel.think': 'mac',
+  'sentinel.putBack': 'mac',
   'sentinel.momentDrop': 'mac',
   'sentinel.forChat': 'phone',
   'sentinel.runs': 'phone',

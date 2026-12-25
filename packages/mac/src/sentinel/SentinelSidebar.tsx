@@ -48,7 +48,7 @@ export function SentinelSidebar() {
   const state = useApp((s) => s.sentinel);
   const { items, runs, nextAt } = state;
   const groups = useMemo(() => sentinelRunGroups({ items, runs }), [items, runs]);
-  const list = useApp((s) => s.view.kind === 'sentinel');
+  const list = useApp((s) => s.view.kind === 'sentinel' && !s.view.making);
   const folded = usePrefs().folded;
   if (!enabled) return <div className={x.sideNone}>Your pod needs the Beluga app</div>;
   if (!groups.length) return <div className={x.sideNone}>No whales yet</div>;
@@ -140,6 +140,7 @@ function SentinelGroup({ sentinel, runs, next }: { sentinel: Sentinel; runs: rea
   const dot = live ? <Dot tone="claude" live /> : last?.state === 'failed' ? <Dot tone="error" /> : null;
   const trailing = (
     <span className={x.sideTrail}>
+      {sentinel.from ? <Icon name="factory" size={11} className={x.sidePlace} /> : null}
       {dot}
       {word ? (
         <span className={x.sideWord}>{word}</span>

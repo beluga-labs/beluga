@@ -422,6 +422,15 @@ function seedVoices(sentinels: Sentinels, travel: (msAgo: number) => void, askin
     sentinels.demoSet(money.id, { learned: ['Wants the number first, then why', 'Is off on Fridays'] });
     sentinels.voice.asks(money, { text: 'Two of the declined cards this week are the same customer, and they renew tomorrow. Shall I write to that customer?', choices: ['Draft the Note', 'Show Me Who', 'Leave It'], metric: 'failed-payments', thoughtId: 'th_3', thought: 'The same card twice, and it renews tomorrow. Better a note today than a lost customer.' });
   }
+  // One that put itself right this morning.
+  const signups = sentinels.list().find((x) => x.name === 'Signups by day');
+  const worked = signups && sentinels.runsOf(signups.id)[0];
+  if (signups && worked) {
+    travel(Math.max(0, Date.now() - (worked.endedAt ?? worked.startedAt) - 1_000));
+    sentinels.voice.mended(signups, worked.id, 'The query was stopped after 30 seconds, because there are more signups now. I give it two minutes.', worked.id);
+    const { steps, trigger, limits, updatedAt } = sentinels.need(signups.id);
+    sentinels.chats.setMending(signups.id, { is: 'done', runId: worked.id, say: '', was: { steps, trigger, limits }, at: updatedAt });
+  }
   travel(0);
   // What is on their minds (mind.ts): the moments they set themselves, and what they thought lately.
   const now = Date.now();

@@ -59,6 +59,8 @@ export interface ThinkerDeps {
   readonly clean: (id: string, text: string) => string;
   /** Do its own job now (`retryOf`: the failed run it tries again) → whether it runs. */
   readonly start: (id: string, thought: string, retryOf?: string) => boolean;
+  /** It changes itself so that this run would have worked: at once, or once you tapped it (mend.ts). → whether it goes on (else the failure is still to tell). */
+  readonly mend: (id: string, m: { readonly failed: Failed; readonly change: NonNullable<Decision['change']>; readonly say: string; readonly thought: string; readonly thoughtId: string }) => boolean;
   /** It said nothing of this failed run after all: Beluga's own words then. */
   readonly failedUntold: (id: string, runId: string) => void;
   readonly shows: (id: string, thinking: Thinking | undefined) => void;
@@ -95,8 +97,11 @@ export class Thinker {
     return this.deps.covers ? 100 : 0;
   }
 
-  private may(s: Sentinel, stopped = false): boolean {
-    return !this.closed && (!s.paused || stopped) && !s.away && this.pace(s) !== 'off' && this.deps.able() && !this.going.has(s.id) && !this.deps.busy(s.id) && this.deps.here(s.id) && (this.deps.planUsed?.(s) ?? this.unknown) < PLAN_FULL;
+  /** Yours, and here to be thought for: whether or not it thinks by itself, a failed run of its is looked into. */
+  private mine = (s: Sentinel): boolean => !((s.askedBy && !this.deps.covers) || s.team || s.from || isNewborn(s));
+
+  private may(s: Sentinel, failed?: { readonly stopped: boolean }): boolean {
+    return !this.closed && (!s.paused || failed?.stopped === true) && !s.away && (failed ? this.mine(s) : this.pace(s) !== 'off') && this.deps.able() && !this.going.has(s.id) && !this.deps.busy(s.id) && this.deps.here(s.id) && (this.deps.planUsed?.(s) ?? this.unknown) < PLAN_FULL;
   }
 
   /** It looks at whose moment has come. */
@@ -131,9 +136,11 @@ export class Thinker {
   /** Its run failed: it finds out why, tries once more or tells you, when it may think now. → whether it does (else you're told as it is). */
   failed(s: Sentinel, f: Failed & { readonly step?: string | undefined; readonly why: string }): boolean {
     const now = this.deps.now();
-    if (this.deps.covers || !this.may(s, f.stopped) || this.holds(s, now) || freeAt(this.deps.chats.mindOf(s.id), this.pace(s), now, true) > now) return false;
+    // One that doesn't think by itself does it for this, as often as a calm one would.
+    const pace = this.pace(s) === 'off' ? 'calm' : this.pace(s);
+    if (this.deps.covers || !this.may(s, { stopped: f.stopped === true }) || this.holds(s, now) || freeAt(this.deps.chats.mindOf(s.id), pace, now, true) > now) return false;
     this.deps.chats.owe(s.id, f.runId);
-    void this.think(s, { line: `My run didn’t work: ${f.why}`, brief: `Your run ${f.runId} failed${f.step ? ` at “${f.step}”` : ''}: ${f.why}`, failed: { runId: f.runId, retried: f.retried, ...(f.stopped ? { stopped: true } : {}) } });
+    void this.think(s, { line: `My run didn’t work: ${f.why}`, brief: `Your run ${f.runId} failed${f.step ? ` at “${f.step}”` : ''}: ${f.why}`, failed: { runId: f.runId, retried: f.retried, ...(f.stopped ? { stopped: true } : {}), ...(f.undone ? { undone: true } : {}) } });
     return true;
   }
 
@@ -257,6 +264,7 @@ export class Thinker {
     const say = deps.clean(s.id, d.say ?? '').trim();
     // A second try that doesn't start leaves the first one's failure to tell; one that runs says how it went.
     if (d.decide === 'run') return deps.start(s.id, words, ofRun) || !ofRun ? undefined : deps.failedUntold(s.id, ofRun);
+    if (d.decide === 'mend') return !g.failed || deps.mend(s.id, { failed: g.failed, change: d.change!, say, thought: words, thoughtId: g.run.id }) ? undefined : deps.failedUntold(s.id, g.failed.runId);
     try {
       if (d.decide === 'tell') deps.voice.thought(s, say, words, g.run.id, undefined, ofRun);
       else if (d.decide === 'ask') deps.voice.asks(s, { text: say, choices: (d.answers ?? []).map((a) => deps.clean(s.id, a)), thought: words, thoughtId: g.run.id, ...(ofRun ? { runId: ofRun } : {}) });

@@ -602,6 +602,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'sentinel.moveDrop': 'drive',
   'sentinel.answer': 'drive',
   'sentinel.think': 'drive',
+  'sentinel.putBack': 'drive',
   'sentinel.momentDrop': 'drive',
   'sentinel.forChat': 'drive',
   'sentinel.runs': 'drive',

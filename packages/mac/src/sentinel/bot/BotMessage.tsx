@@ -57,7 +57,8 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
   if (!sentinel) return null;
   const me = botOf(sentinel);
   const asks = item.bot?.kind === 'ask' ? splitSaid(item.text) : undefined;
-  const said = asks ? { head: asks.main, rest: '' } : report || item.bot?.thoughtId ? headed(item.text) : { rest: item.text };
+  const mended = item.bot?.mended !== undefined;
+  const said = asks ? { head: asks.main, rest: '' } : mended ? ((w) => ({ head: w.main, rest: w.rest ?? '' }))(splitSaid(item.text)) : report || item.bot?.thoughtId ? headed(item.text) : { rest: item.text };
   if (older && !opened && run?.state !== 'needs-you') {
     return (
       <div className={`${c.message} ${s.past}`} data-bot-message="run" data-older="">
@@ -105,6 +106,7 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
             <Answers sentinel={sentinel} askId={item.bot.askId} />
           </div>
         ) : null}
+        {item.bot?.mended ? <PutBack item={sentinel} mended={item.bot.mended} at={item.ts} /> : null}
         {run && (report || item.bot?.thoughtId) ? <RunFoot item={sentinel} run={run} when={day(item.ts)} after={thought} open={why} onOpen={setWhy} /> : null}
       </div>
     </div>
@@ -112,6 +114,21 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
 });
 
 const plainLine = (text: string): string => firstLine(text, 200).replace(/[*_`]+/g, '');
+
+/** Under a change it made to itself: the way back, until you or it changed something since. */
+function PutBack({ item, mended, at }: { item: Sentinel; mended: string; at: number }) {
+  const a = useSentinelActions();
+  const [back, setBack] = useState(false);
+  // Changed again since (that includes this): what to undo is no longer the last thing.
+  if (back || item.updatedAt > at) return null;
+  return (
+    <div className={s.taps} data-mended={mended}>
+      <Button size="regular" icon="undo" onClick={() => void a.act(() => a.api.putBack(item.id), 'It is as it was').then((was) => setBack(was !== undefined))}>
+        Put It Back
+      </Button>
+    </div>
+  );
+}
 
 /** Why it says this now: the thought that led to it, small, over its words. `onOpen`: how it got to it is a click away. */
 export function ThoughtLine({ text, open, onOpen }: { text: string; open?: boolean; onOpen?: () => void }) {

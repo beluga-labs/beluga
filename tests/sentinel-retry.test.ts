@@ -61,7 +61,7 @@ describe('a scheduled run that failed on the network', () => {
 
   it('counts one failure, and tells you, once its tries are used up', async () => {
     let now = new Date(2026, 11, 6, 9, 0).getTime();
-    const s = setup({ now: () => now, shell: async () => said(DNS) });
+    const s = setup({ now: () => now, planUsed: () => 100, shell: async () => said(DNS) });
     const made = s.sentinels.create({ name: 'Translations', bot: { thinks: 'off' }, trigger: brief.trigger, steps: [script] });
     s.sentinels.pause(made.id, false);
     const first = s.sentinels.start(made.id, 'schedule');

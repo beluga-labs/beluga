@@ -225,13 +225,25 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  max-width: 180px;
+  height: 21px;
+  padding: 0 8px 0 7px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   font-size: 11.5px;
-  color: var(--text-3);
+  font-weight: 540;
+  color: var(--text-2);
   white-space: nowrap;
 }
+.place > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* It can't be heard now: said by the mark, not only by a paler colour. */
 .place[data-off] {
-  opacity: 0.6;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  color: var(--warn);
 }
 .shared {
   margin-top: 14px;

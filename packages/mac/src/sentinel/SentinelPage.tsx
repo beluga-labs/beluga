@@ -1,16 +1,19 @@
 import { useRef, useState } from 'react';
-import { ACCESS, ACCESS_INFO, type Access, CLAUDE_CHANGED, CLAUDE_CHANGED_BANNER, DEFAULT_KEEP_CHATS, KEEP_CHATS, KEEP_CHATS_INFO, type KeepChats, FIRST_SENTINEL_CHAT, sentinelChatChannel, NOTIFY_WHERE, type RunSummary, type Sentinel, type SentinelPatch, TIME_LIMITS, accessRank, awayWords, runsOf, scheduleSentence } from '@beluga/core/sentinel/model.js';
+import { ACCESS, ACCESS_INFO, type Access, CLAUDE_CHANGED, CLAUDE_CHANGED_BANNER, DEFAULT_KEEP_CHATS, KEEP_CHATS, KEEP_CHATS_INFO, type KeepChats, FIRST_SENTINEL_CHAT, sentinelChatChannel, NOTIFY_WHERE, RUN_STATE_INFO, type RunSummary, type Sentinel, type SentinelPatch, TIME_LIMITS, accessRank, awayWords, runsOf, scheduleSentence } from '@beluga/core/sentinel/model.js';
 import { activityOf } from '@beluga/ui/workspace-models.js';
 import { recipeById } from '@beluga/core/sentinel/recipes.js';
 import { Icon } from '../components/Icon.js';
 import { Select } from '../components/Select.js';
 import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
-import { Empty, IconButton, Segmented, Tip, cx } from '../components/ui.js';
+import { Empty, IconButton, Tip, cx } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import { RunsOnLabel } from '../chat/RunsOn.js';
 import { useSentinelMoveTo } from './move-to.js';
 import { useActions } from '../lib/actions.js';
+import { type HoodPart, HoodParts } from './HoodParts.js';
+import { useDark } from '../lib/use-dark.js';
 import { SidePanel } from './SidePanel.js';
+import { coatStyle } from './bot/Creature.js';
 import { botOf } from '@beluga/core/sentinel/bot.js';
 import { Inside } from './inside/Inside.js';
 import { goToStep, wantsStep } from './step-parts.js';
@@ -21,7 +24,7 @@ import home from './home.module.css';
 import { useSwipeBack } from '../tasks/use-swipe-back.js';
 import { SwipeBackEdge } from '../tasks/SwipeBackEdge.js';
 import { ago } from '../tasks/tasks-model.js';
-import { ClaudeMark, RunPill } from './marks.js';
+import { ClaudeMark } from './marks.js';
 import { PipelineCard } from './SentinelCards.js';
 import { DataCard } from './DataCard.js';
 import { NumbersCard } from './NumbersCard.js';
@@ -99,14 +102,6 @@ function Page({ item }: { item: Sentinel }) {
 
 const DETAILS_WIDTH = 480;
 
-type Part = 'steps' | 'runs' | 'memory' | 'limits';
-const PARTS: ReadonlyArray<{ readonly value: Part; readonly label: string }> = [
-  { value: 'steps', label: 'Steps' },
-  { value: 'runs', label: 'Runs' },
-  { value: 'memory', label: 'Memory' },
-  { value: 'limits', label: 'Limits' },
-];
-
 /**
  * Beside its chat: what it would tell you about itself (inside/Inside.tsx), and under the hood, for
  * whoever wants them, the parts it is made of.
@@ -114,20 +109,23 @@ const PARTS: ReadonlyArray<{ readonly value: Part; readonly label: string }> = [
 function Details({ item, close }: { item: Sentinel; close: () => void }) {
   const a = useSentinelActions();
   // A step someone asked to see (a dashboard's tile) is under the hood, on the first part.
-  const [part, setPart] = useState<Part | undefined>(() => (wantsStep(item.id) ? 'steps' : undefined));
+  const [part, setPart] = useState<HoodPart | undefined>(() => (wantsStep(item.id) ? 'steps' : undefined));
+  const dark = useDark();
   const save = (patch: SentinelPatch): void => void a.act(() => a.update(item.id, patch));
-  const under = (next: Part, stepId?: string): void => {
+  const under = (next: HoodPart, stepId?: string): void => {
     if (stepId) goToStep(item.id, stepId);
     setPart(next);
   };
   if (!part) return <Inside item={item} save={save} close={close} onHood={under} />;
   return (
-    <div className={b.details}>
+    <div className={b.details} style={coatStyle(botOf(item).tint, dark)}>
       <div className={b.detailsHead}>
-        <IconButton size="small" icon="back" label={`Back to ${botOf(item).name}`} onClick={() => setPart(undefined)} />
-        <Segmented<Part> label="Details" value={part} options={PARTS} onChange={setPart} />
-        <span className={t.grow} />
-        <IconButton size="small" icon="x" label="Close Details" onClick={close} />
+        <div className={b.detailsTitle}>
+          <IconButton size="small" icon="back" label={`Back to ${botOf(item).name}`} onClick={() => setPart(undefined)} />
+          <h2>Under the Hood</h2>
+          <IconButton size="small" icon="x" label="Close Details" onClick={close} />
+        </div>
+        <HoodParts item={item} part={part} onPart={setPart} />
       </div>
       <div className={b.detailsBody} key={part}>
         {part === 'steps' ? (
@@ -200,11 +198,12 @@ function History({ item }: { item: Sentinel }) {
                     }
                   }}
                 >
-                  <span className={s.runWhen}>{whenText(r.startedAt, now)}</span>
-                  <span className={s.runBy}>{byWords(r, state)}</span>
-                  <RunPill state={r.state} />
+                  <i data-tone={RUN_STATE_INFO[r.state].tone} title={RUN_STATE_INFO[r.state].label} aria-label={RUN_STATE_INFO[r.state].label} role="img" />
                   <span className={cx(s.runHeadline, live && s.runLive)}>{live ? `${live}…` : headlineOf(r)}</span>
                   <span className={s.runTook}>{durationText(runDuration(r, now))}</span>
+                  <span className={s.runWhen}>
+                    {whenText(r.startedAt, now)} · {byWords(r, state)}
+                  </span>
                 </button>
               );
             })}
