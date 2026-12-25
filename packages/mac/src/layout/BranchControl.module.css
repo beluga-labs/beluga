@@ -208,3 +208,17 @@
   --divider: var(--hairline-strong);
   background: var(--divider);
 }
+/* A chat's several worktrees (SeveralControl): a worktree's long name never pushes the chat's title away. */
+.several {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Their steps differ, so the button takes none: a plain one that opens the menu. */
+.pickOne {
+  font-weight: 600;
+}
+.pickArrow {
+  margin-left: 7px;
+  vertical-align: -1px;
+}
