@@ -152,7 +152,7 @@ export class TeamAssign implements TeamPart {
       kind: 'needsYou',
       tag: 'task',
       title: `${last.by} gave you ${given.length === 1 ? last.key : `${given.length} tasks`}`,
-      body: given.length === 1 ? last.title : given.map((a) => a.key).join(', '),
+      body: given.length === 1 ? last.title : `${given.slice(0, 5).map((a) => a.key).join(', ')}${given.length > 5 ? ` and ${given.length - 5} more` : ''}`,
       need: givenNeedId(giver),
       key: `team-assign:${giver}:${last.issueId}:${now}`,
     });

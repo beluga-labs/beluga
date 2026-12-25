@@ -155,6 +155,10 @@ function PlanFold({ plan, notices, now, onOpen }: { plan: string; notices: reado
   );
 }
 
+/** A card's tasks: this many at first, and this many more with each Show More. */
+const TASKS_FIRST = 5;
+const TASKS_MORE = 10;
+
 /** What a request is, for its icon. */
 function waitingIcon(w: Waiting): IconName {
   const id = w.item.id;
@@ -184,7 +188,8 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
   const api = useApi();
   const go = useGo();
   const [busy, setBusy] = useState(false);
-  const [listed, setListed] = useState(false);
+  /** How many of its tasks are listed (0: closed). */
+  const [listed, setListed] = useState(0);
   const { item, tasks } = w;
   const answer = (a: WaitingAction): void => {
     setBusy(true);
@@ -200,7 +205,7 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
   const sheet = on ? undefined : w.sheet;
   const open = (): void => {
     // Several tasks behind one card: they're listed right here, each opening its page.
-    if (tasks) return setListed((o) => !o);
+    if (tasks) return setListed((n) => (n ? 0 : TASKS_FIRST));
     if (sheet) openSheet(sheet);
     else if (w.view) (on?.open ?? go)(w.view);
     else return;
@@ -228,7 +233,7 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
   return (
     <ActionsContext items={items}>
       <li className={cx(s.row, s.unread, s.waiting)} data-need={item.id}>
-        <button type="button" className={s.rowMain} onClick={open} disabled={!w.view && !sheet && !tasks} {...(tasks ? { 'aria-expanded': listed } : {})} aria-label={`${item.title}${w.place ? `, in ${w.place}` : ''}`}>
+        <button type="button" className={s.rowMain} onClick={open} disabled={!w.view && !sheet && !tasks} {...(tasks ? { 'aria-expanded': listed > 0 } : {})} aria-label={`${item.title}${w.place ? `, in ${w.place}` : ''}`}>
           <span className={cx(s.tile, s.tone_warn)}>
             <Icon name={waitingIcon(w)} size={14} />
           </span>
@@ -240,7 +245,7 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
         </button>
         {tasks && listed ? (
           <ul className={cx(s.list, s.given)}>
-            {tasks.map((t) => (
+            {tasks.slice(0, listed).map((t) => (
               <li key={t.id} className={s.row}>
                 <button
                   type="button"
@@ -255,6 +260,13 @@ function WaitingRow({ w, now, close, on }: { w: Waiting; now: number; close: () 
                 </button>
               </li>
             ))}
+            {tasks.length > listed ? (
+              <li>
+                <button type="button" className={s.link} onClick={() => setListed((n) => n + TASKS_MORE)}>
+                  Show {Math.min(TASKS_MORE, tasks.length - listed)} more
+                </button>
+              </li>
+            ) : null}
           </ul>
         ) : null}
         <span className={s.answers}>

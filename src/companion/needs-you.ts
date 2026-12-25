@@ -509,6 +509,9 @@ function teamOfferItems(state: DomainState): NeedsYou[] {
     }));
 }
 
+/** Tasks named in a teammate's one card; the rest are a count (opening it lists them all). */
+const GIVEN_NAMED = 5;
+
 /** The tasks teammates gave you (BLG-223), one item per teammate however many they gave: it waits until you've seen it. */
 function assignedItems(state: DomainState): NeedsYou[] {
   const byGiver = new Map<string, TeamAssignment[]>();
@@ -518,11 +521,13 @@ function assignedItems(state: DomainState): NeedsYou[] {
     const one = given.length === 1;
     const topic = one ? taskTopic(last.issueId) : 'tasks';
     const id = givenNeedId(byId);
+    const named = given.slice(-GIVEN_NAMED).reverse().map((a) => `${a.key}: ${clip(a.title, 200)}`);
+    const rest = given.length - named.length;
     return {
       id,
       kind: 'request' as const,
       title: clip(one ? `${last.by} gave you ${last.key}: ${last.title}` : `${last.by} gave you ${given.length} tasks`, 500),
-      detail: one ? 'It’s in your tasks, on your board for this repository.' : given.map((a) => `${a.key}: ${clip(a.title, 200)}`).reverse().join('\n'),
+      detail: one ? 'It’s in your tasks, on your board for this repository.' : [...named, ...(rest ? [`and ${rest} more`] : [])].join('\n'),
       from: clip(last.by, 100),
       ...(topic ? { topic } : {}),
       askedAt: Math.max(...given.map((a) => a.at)),
