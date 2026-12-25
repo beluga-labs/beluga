@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DASHBOARD_TOOL_NAMES, createDashboardToolDefs } from '../src/agent/dashboard-tools.js';
 import { decideTool } from '../src/agent/policy.js';
-import { tileDays, tileParts, tileState } from '../src/core/sentinel/dashboard-model.js';
+import { tileDays, tileParts, tileState, autoTiles } from '../src/core/sentinel/dashboard-model.js';
 import { DASHBOARD_RECIPES } from '../src/core/sentinel/dashboard-recipes.js';
 import { Dashboards } from '../src/core/sentinel/dashboards.js';
 import { MetricFiles } from '../src/core/sentinel/metric-files.js';
@@ -168,7 +168,7 @@ describe('the measure step', () => {
     // The first number made the first dashboard, once.
     expect(st.dashboards).toHaveLength(1);
     expect(st.dashboards![0]).toMatchObject({ name: 'Everything', auto: true, compare: 'previous' });
-    expect(st.dashboards![0]!.tiles.map((t) => t.kind)).toEqual(['number', 'series']);
+    expect(st.dashboards![0]!.tiles.map((t) => t.kind)).toEqual(['status', 'says', 'next', 'series']);
     s.sentinels.dashboards.remove(st.dashboards![0]!.id);
     const again = s.sentinels.start(made.id, 'you');
     await until(() => s.sentinels.runGet(again.id).run.state === 'done');
@@ -242,10 +242,17 @@ describe('dashboards', () => {
     const d = new Dashboards(dir, () => 5, () => void seen++, 0);
     const made = d.autoMake([{ sentinelId: 'sn_a', name: 'subscribers', kind: 'number' }, { sentinelId: 'sn_b', name: 'last-jobs', kind: 'rows' }])!;
     expect(made.tiles.map((t) => [t.kind, t.width])).toEqual([
-      ['number', 1],
-      ['series', 3],
-      ['table', 3],
+      ['status', 2],
+      ['says', 2],
+      ['next', 2],
+      ['series', 6],
+      ['table', 6],
     ]);
+    // However many numbers there are, each row of the board is full.
+    for (const n of [1, 2, 3, 4, 5, 6, 8, 11]) {
+      const tiles = autoTiles(Array.from({ length: n }, (_, i) => ({ sentinelId: 'sn_a', name: `n${i}`, kind: 'number' as const })), () => 't');
+      expect(tiles.reduce((sum, t) => sum + t.width, 0) % 6).toBe(0);
+    }
     const ops = d.create('Ops');
     expect(() => d.addTile(ops.id, { kind: 'number' })).toThrow(/needs its metric/);
     const a = d.addTile('ops', { kind: 'number', metric: { sentinelId: 'sn_a', metric: 'subscribers' } }).tile;
@@ -352,7 +359,7 @@ describe('the dashboard.* API', () => {
     s.sentinels.remove(made.id);
     const st = s.store.getState().sentinel;
     expect(st.metrics?.[made.id]).toBeUndefined();
-    const tile = st.dashboards![0]!.tiles[0]!;
+    const tile = st.dashboards![0]!.tiles.find((t) => t.kind === 'series')!;
     expect(tileState(tile, st.items, () => false)).toBe('gone');
   });
 });

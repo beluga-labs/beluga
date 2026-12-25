@@ -302,6 +302,19 @@ Before it is turned on, a card over the message box shows the plan in three line
 - **Its shape.** Each kind of tile comes in two or three shapes, like Small, Wide and Large (`widget-offers.ts`). Drag the corner to go from one to the next, or pick one in its menu. A tile with an older size keeps it until you pick a shape.
 - **Who fills it** is the face in its corner. A click opens that sentinel's chat.
 
+### How a widget looks
+
+A widget is a small window into its whale's water (`board/Sea.tsx`; the geometry is `src/shared/sea-chart.ts`, the same for the board, the desktop and the phone). One label, one large thing, one quiet line. The picture goes to the edges.
+
+- **A number**: its history is the water's surface, and the whale floats on the newest value. Point at the water and the number is what it was then; click there for that run. Small shows its last days, Wide keeps the water beside the words, Large adds the days and the highest.
+- **A goal** is a tank that fills up. The whale rises with it, and is glad at the top.
+- **Days in a row** (a kept array) are bars that stand in the water, the highest named, the whale on the newest.
+- **How everyone is doing** says it in a sentence (“One needs a look”), names who and why, and has everybody in one sea. Their last runs rise from them as bubbles; one that failed is red.
+- **Coming up** has the next one in person with its time, and the others under it. **What it says** is the whale with its last words, or its question and the answers to tap.
+- A ring, a ranking and a calendar have their whale in the middle, in the lead and on today. What is read rather than looked at (a table, an answer, a report) keeps a plain head.
+
+The whale is a button: it opens its chat. One that waits for your answer has a question mark, once per board. The first dashboard, made when the first number arrives, starts with how everyone is, what was said last and who is next, then every number, and no row ends in a hole (`firstTiles`).
+
 ### Widgets
 
 **Add Widgets** opens the gallery beside the board (`board/WidgetGallery.tsx`). It works as on a phone: each sentinel offers a few widgets of what it keeps and says, drawn with its real numbers. Pick whose, pick the shape, then drag it to its place, or click and it goes to the first free one. While you drag, the board opens the place and the other tiles glide away. Escape puts it back.

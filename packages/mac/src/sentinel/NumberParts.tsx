@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useMemo } from 'react';
 import { type View, readView } from '@beluga/shared/view-spec.js';
 import type { MetricSeries } from '@beluga/core/sentinel/model.js';
 import type { TileColumn } from '@beluga/core/sentinel/dashboard-model.js';
@@ -116,69 +116,5 @@ function TableBody({ view, cell }: { view: View; cell?: DrawCell }) {
     <div className={n.table}>
       <DataTable view={view} data={data} full={false} {...(cell ? { cell } : {})} />
     </div>
-  );
-}
-
-/** From this width a chart has room for its axes. */
-const AXES_FROM = 260;
-
-/**
- * A chart that takes whatever room is left under it (a board tile grown tall or wide): it measures
- * its box and draws to fit, and draws nothing when there's too little room for a chart to read.
- * `onFit` hears whether it drew, so the tile can drop its sparkline then.
- */
-export function FillChart({ series, kind = 'area', onRun, onFit, min = 64, colors }: { series: readonly MetricSeries[]; colors?: readonly string[] | undefined; kind?: 'line' | 'area' | 'bar'; onRun?: (runId: string) => void; onFit?: (fits: boolean) => void; min?: number }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(0);
-  const [narrow, setNarrow] = useState(false);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const measure = (): void => {
-      const r = el.getBoundingClientRect();
-      setHeight(Math.floor(r.height));
-      setNarrow(r.width < AXES_FROM);
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const fits = height >= min && series.some((m) => m.points.length > 1);
-  // The chart engine draws 120 px and up (with its axes); less room than that gets a clean area of the points.
-  // So does a narrow one, where the axes would leave the line no room.
-  const small = height < 138 || narrow;
-  useEffect(() => onFit?.(fits), [fits, onFit]);
-  // Steps of 8 px: a drag across the grid redraws the chart a few times, not on every pixel.
-  const drawn = Math.max(min - 18, Math.floor((height - 18) / 8) * 8);
-  return (
-    <div ref={box} className={n.fill} data-fits={fits || undefined}>
-      {/* Laid over its box, so the chart never makes the tile taller than its row. */}
-      {fits ? (
-        <div className={n.fillIn}>{small ? <AreaFill values={series[0]!.points.map((p) => p.value)} /> : <MetricChart series={series} kind={kind} height={drawn} colors={colors} {...(onRun ? { onRun } : {})} />}</div>
-      ) : null}
-    </div>
-  );
-}
-
-/** A number's points as a soft area that stretches to its box (no axes: for a tile with a little room). */
-function AreaFill({ values }: { values: readonly number[] }) {
-  if (values.length < 2) return null;
-  const lo = Math.min(...values);
-  const hi = Math.max(...values);
-  const span = hi - lo || 1;
-  const at = values.map((v, i) => [(i / (values.length - 1)) * 100, 100 - ((v - lo) / span) * 82 - 9] as const);
-  // Soft bends, never past a point: what lies between two is between them.
-  const line = at.reduce((d, [x, y], i) => {
-    if (!i) return `M${x.toFixed(2)},${y.toFixed(2)}`;
-    const [px, py] = at[i - 1]!;
-    const mid = ((px + x) / 2).toFixed(2);
-    return `${d}C${mid},${py.toFixed(2)} ${mid},${y.toFixed(2)} ${x.toFixed(2)},${y.toFixed(2)}`;
-  }, '');
-  return (
-    <svg className={n.areaFill} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <path d={`${line}V100H0Z`} className={n.areaFillArea} />
-      <path d={line} className={n.areaFillLine} vectorEffect="non-scaling-stroke" />
-    </svg>
   );
 }

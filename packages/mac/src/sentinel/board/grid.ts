@@ -3,6 +3,9 @@ import { GRID_COLUMNS, type TilePlace } from '@beluga/core/sentinel/dashboard-mo
 /** The grid's gap (numbers.module.css .grid), for working out a column's width. */
 export const GAP = 12;
 
+/** A row's height (numbers.module.css .cell): a chart, a number and a whale with room to breathe. */
+export const ROW = 150;
+
 /** The row just under the board's last tile. */
 export const bottomOf = (places: ReadonlyMap<string, TilePlace>): number => Math.max(0, ...[...places.values()].map((p) => p.row + p.h));
 

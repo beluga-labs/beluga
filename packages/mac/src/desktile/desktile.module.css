@@ -7,7 +7,6 @@
   inset: 12px;
   display: flex;
   flex-direction: column;
-  padding: 13px 15px;
   border-radius: 22px;
   overflow: hidden;
   background: var(--bg-raised);
@@ -16,6 +15,19 @@
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
+}
+/* What it shows, over the water its whale swims in. */
+.face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 13px 15px;
+  border-radius: inherit;
+}
+.face > :not(:first-child),
+.face:not([data-drawn]) > :first-child {
+  position: relative;
 }
 .head {
   display: flex;
@@ -66,14 +78,6 @@
   font-weight: 400;
   color: var(--text-3);
 }
-.line {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 52px;
-}
 .text {
   flex: 1;
   min-height: 0;
@@ -95,7 +99,7 @@
   color: var(--text-3);
 }
 .gone {
-  margin: auto 0;
+  margin: auto 15px;
   font-size: 12.5px;
   line-height: 1.4;
   color: var(--text-2);

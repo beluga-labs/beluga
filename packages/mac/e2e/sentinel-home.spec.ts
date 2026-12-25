@@ -68,8 +68,8 @@ test('it opens on the dashboard you looked at last; what needs you is in the sid
   await expect(main(page).getByRole('region', { name: 'Watching' })).toBeVisible();
   await page.keyboard.press('ArrowLeft');
   await expect(dashboard.getByRole('button', { name: 'Dashboard: Revenue' })).toBeVisible();
-  // A mark beside its name opens the sentinel that fills it; the sidebar's All Sentinels, the list.
-  await dashboard.getByRole('group', { name: 'Filled by' }).getByRole('button', { name: /^Stripe revenue/ }).click();
+  // The whale in a widget opens its chat; the sidebar's All Whales, the list.
+  await dashboard.getByRole('button', { name: /^From .+, Stripe revenue/ }).first().click();
   await expect(main(page).getByRole('textbox', { name: 'Name', exact: true })).not.toHaveValue('');
   await expect(main(page).getByRole('textbox', { name: 'What it does' })).toHaveValue('Stripe revenue');
   await sidebar(page).locator('[data-all-sentinels]').click();
@@ -162,9 +162,9 @@ test('a tile takes another shape by dragging its corner', async ({ page }) => {
   await page.mouse.move(again.x + tileBox.width * 1.2, again.y + 4, { steps: 6 });
   await page.mouse.up();
   await expect(tile).toHaveAttribute('data-w', '3');
-  // Wide, the number has its chart beside it; the sparkline steps aside.
-  await expect(tile.locator('[data-look="chart"] [data-fits] svg').first()).toBeVisible();
-  // A long value ("TRY 8,226") shows whole beside its chart: it shrinks to its column, never cut off.
+  // Its history is the water it stands in, whatever its shape.
+  await expect(tile.locator('[data-room] svg path').first()).toBeAttached();
+  // A long value ("TRY 8,226") shows whole: it shrinks to its room, never cut off.
   const clipped = await tile.locator('[data-value]').evaluate(async (el) => {
     (el as HTMLElement).style.setProperty('--chars', '9');
     el.firstChild!.textContent = 'TRY 8,226';
@@ -212,11 +212,11 @@ test('a tile is moved by dragging it; Escape puts it back', async ({ page }) => 
   await expect.poll(() => spot(first)).toBe(there);
 });
 
-test('a tile shows who fills it, and a click on the face opens that one', async ({ page }) => {
+test('a tile shows who fills it, and a click on the whale opens that one', async ({ page }) => {
   await openSentinel(page);
   await show(page, 'Dashboards');
   const glance = main(page).getByRole('region', { name: 'Dashboard' });
-  await glance.locator('[data-tile][data-kind="number"]').filter({ hasText: 'Revenue' }).first().getByRole('button', { name: /^Filled by / }).click();
+  await glance.locator('[data-tile][data-kind="number"]').filter({ hasText: 'Revenue' }).first().getByRole('button', { name: /^From / }).click();
   await expect(main(page).getByRole('textbox', { name: 'What it does' })).toHaveValue('Stripe revenue');
 });
 

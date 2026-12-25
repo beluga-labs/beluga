@@ -482,7 +482,7 @@ test('the Dashboard: a picture for each question (numbers, a goal, lines, bars, 
   // A series over time and a kept array (signups by day, as bars).
   await expect(board.locator('[data-kind="series"]')).toHaveCount(2);
   await expect(board.locator('[data-kind="series"]').nth(1)).toContainText('Signups by day');
-  await expect(board.locator('[data-kind="series"]').nth(1).locator('.recharts-surface')).toBeVisible();
+  await expect(board.locator('[data-kind="series"]').nth(1).getByRole('img', { name: /^Sat|: \d/ })).toBeVisible();
   // No raw answers here: they are in the chat of who fetched them.
   await expect(board.locator('[data-kind="output"]')).toHaveCount(0);
   await expect(board.locator('[data-kind="goal"]')).toContainText('85%');
@@ -492,7 +492,7 @@ test('the Dashboard: a picture for each question (numbers, a goal, lines, bars, 
   await shoot(page, 'dashboard');
   await main(page).getByRole('button', { name: /^Compare: / }).click();
   await page.getByRole('menu', { name: /^Compare: / }).getByText('vs last week').click();
-  await expect(board.locator('[data-kind="number"]').first()).toContainText('vs last week');
+  await expect(board.locator('[data-kind="number"]').first().locator('[title$="vs last week"]')).toBeVisible();
   await main(page).getByRole('button', { name: /^Compare: / }).click();
   await page.getByRole('menu', { name: /^Compare: / }).getByText('vs the run before').click();
   // Refresh runs who fills it, one at a time.
@@ -631,7 +631,7 @@ test('Widgets: say what you want and one is set up for it, or pick what a sentin
   await gallery.locator('[role="tab"][title$="Signups by day"]').click();
   const offer = gallery.locator('[data-offer]').first();
   await offer.getByRole('radio', { name: 'Large' }).click();
-  await expect(offer.locator('.recharts-surface').first()).toBeVisible();
+  await expect(offer.locator('[data-bars] rect').first()).toBeAttached();
   await shoot(page, 'widgets-pick');
   await offer.getByRole('button', { name: /^Add Signups by day/ }).click();
   await expect(board.locator('[data-tile]')).toHaveCount(7);

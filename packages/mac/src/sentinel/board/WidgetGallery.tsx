@@ -9,7 +9,7 @@ import { useApi } from '../../lib/beluga.js';
 import { Creature, CreatureFace } from '../bot/Creature.js';
 import { useSentinelActions, useSentinelState } from '../use-sentinel.js';
 import { closeGallery } from './gallery.js';
-import { GAP } from './grid.js';
+import { GAP, ROW } from './grid.js';
 import { WidgetFace } from './TileCell.js';
 import { useWidgetDrag } from './use-widget-drag.js';
 import n from '../numbers.module.css';
@@ -117,8 +117,10 @@ function About({ item }: { item: Sentinel }) {
 
 /** A column's width a preview is laid out at, before it is scaled to the panel: a board's in a usual window. */
 const COLUMN = 172;
+/** What is read grows with what it holds; the rest is one row of the board, or two. */
+const READ: ReadonlySet<Tile['kind']> = new Set(['table', 'output', 'text']);
 /** How tall a tile of each kind is on the board, normal and tall. */
-const tallOf = (tile: Pick<Tile, 'kind'>, h: 1 | 2): number => (tile.kind === 'goal' || tile.kind === 'says' ? (h === 1 ? 140 : 264) : tile.kind === 'share' || tile.kind === 'rank' || tile.kind === 'days' || tile.kind === 'status' || tile.kind === 'next' ? 290 : tile.kind === 'number' || (tile.kind === 'text' && h === 1) ? (h === 1 ? 118 : 250) : h === 1 ? 264 : 440);
+const tallOf = (tile: Pick<Tile, 'kind'>, h: 1 | 2): number => (READ.has(tile.kind) ? (h === 1 ? 264 : 440) : h === 1 ? ROW : ROW * 2 + GAP);
 
 function Offer({ d, offer, item }: { d: Dashboard; offer: WidgetOffer; item: Sentinel }) {
   const api = useApi();

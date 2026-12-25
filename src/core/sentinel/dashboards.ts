@@ -3,7 +3,7 @@ import { existsSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import type { z } from 'zod';
 import { readJson, writeJson } from '../../net/mesh/files.js';
-import { type Dashboard, DEFAULT_WIDTH, MAX_DASHBOARDS, MAX_TILES, type MetricInfo, type Tile, autoTiles, moveTile, placeTile } from './dashboard-model.js';
+import { type Dashboard, DEFAULT_WIDTH, MAX_DASHBOARDS, MAX_TILES, type MetricInfo, type Tile, firstTiles, moveTile, placeTile } from './dashboard-model.js';
 import type { Compare } from './metrics.js';
 import type { CreatureTint } from '../../shared/creature.js';
 import { DashboardFileSchema, SavedDashboardSchema, TileInputSchema, type TilePatchSchema } from './schema.js';
@@ -134,7 +134,7 @@ export class Dashboards {
   /** The first number arrived: the first dashboard, with every number as a tile (once, ever). */
   autoMake(metrics: readonly MetricInfo[]): Dashboard | undefined {
     if (this.made || this.items.length || !metrics.length) return undefined;
-    return this.create('Everything', autoTiles(metrics, () => short('tl')), { auto: true });
+    return this.create('Everything', firstTiles(metrics, () => short('tl')), { auto: true });
   }
 
   /** Everything written now (on the way out). */

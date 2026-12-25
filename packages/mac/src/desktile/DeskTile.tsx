@@ -1,11 +1,11 @@
 import { type MouseEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 import type { WidgetTile } from '@beluga/core/sentinel/widgets.js';
-import { coatOf } from '@beluga/shared/creature.js';
 import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
 import { nativeMenus, popUpNative } from '../lib/native-menu.js';
 import { useDark } from '../lib/use-dark.js';
-import { CreatureFace } from '../sentinel/bot/Creature.js';
+import { CreatureFace, coatStyle } from '../sentinel/bot/Creature.js';
+import { StillSea } from '../sentinel/board/StillSea.js';
 import { ago } from '../tasks/tasks-model.js';
 import s from './desktile.module.css';
 
@@ -101,13 +101,15 @@ export function Card({ tile, wide }: Shown) {
 
 function Face({ tile, wide }: { tile: WidgetTile; wide: boolean }) {
   const dark = useDark();
-  // Its line is in its sentinel's colour, so you know whose it is from afar.
-  const color = tile.bot ? (dark ? coatOf(tile.bot.tint, true).body : coatOf(tile.bot.tint, false).line) : (tile.tint ?? 'var(--accent)');
+  // It swims in what the tile shows, in its own colour: you know whose it is from afar.
+  const drawn = tile.kind !== 'text' && ((tile.points?.length ?? 0) > 1 || tile.share !== undefined);
+  const mood = tile.note === 'paused' ? 'asleep' : 'idle';
   const quiet = tile.note ?? (tile.change ? tile.vs : undefined);
   return (
-    <>
+    <div className={s.face} style={{ '--cell-bg': 'var(--bg-raised)', ...coatStyle(tile.bot?.tint ?? 'steel', dark) } as React.CSSProperties} data-drawn={drawn || undefined}>
+      {drawn ? <StillSea points={tile.points ?? []} bot={tile.bars ? undefined : tile.bot} mood={mood} whale={wide ? 58 : 46} top={wide ? 74 : 88} share={tile.share} bars={tile.bars} /> : null}
       <header className={s.head}>
-        {tile.bot ? <CreatureFace bot={tile.bot} size={26} mood={tile.note === 'paused' ? 'asleep' : 'idle'} /> : null}
+        {tile.bot && !(drawn && !tile.bars) ? <CreatureFace bot={tile.bot} size={26} mood={mood} /> : null}
         <span className={s.title}>{tile.title}</span>
       </header>
       {tile.value ? <div className={s.value} style={{ '--chars': tile.value.length } as React.CSSProperties}>{tile.value}</div> : null}
@@ -115,12 +117,11 @@ function Face({ tile, wide }: { tile: WidgetTile; wide: boolean }) {
       {tile.kind !== 'text' && (tile.change || quiet) ? (
         <div className={s.change}>
           {tile.change ? <span data-tone={tile.tone}>{wide ? tile.change : tile.change.replace(/ \([^)]*\)$/, '')}</span> : null}
-          {quiet ? <span className={s.quiet}>{quiet}</span> : null}
+          {quiet && (wide || !drawn || tile.note) ? <span className={s.quiet}>{quiet}</span> : null}
         </div>
       ) : null}
-      {tile.kind !== 'text' && (tile.points?.length ?? 0) > 1 ? <Line points={tile.points!} color={color} /> : null}
       {tile.kind === 'text' && tile.at ? <Since at={tile.at} /> : null}
-    </>
+    </div>
   );
 }
 
@@ -132,27 +133,4 @@ function Since({ at }: { at: number }) {
     return () => clearInterval(t);
   }, []);
   return <span className={s.since}>{ago(at, now)}</span>;
-}
-
-const W = 200;
-const H = 56;
-
-/** Its last points, from edge to edge along the bottom. */
-function Line({ points, color }: { points: readonly number[]; color: string }) {
-  const min = Math.min(...points);
-  const span = Math.max(...points) - min || 1;
-  const at = points.map((v, i) => [(i / (points.length - 1)) * W, H - 6 - ((v - min) / span) * (H - 14)] as const);
-  // Through the midpoints, so it bends and never overshoots a value.
-  const d = at.reduce((path, [x, y], i) => {
-    if (!i) return `M${x.toFixed(1)},${y.toFixed(1)}`;
-    const [px, py] = at[i - 1]!;
-    const mx = ((px + x) / 2).toFixed(1);
-    return `${path} C${mx},${py.toFixed(1)} ${mx},${y.toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}`;
-  }, '');
-  return (
-    <svg className={s.line} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true" style={{ color }}>
-      <path d={`${d} L${W},${H} L0,${H} Z`} fill="currentColor" opacity={0.14} />
-      <path d={d} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
 }

@@ -344,7 +344,7 @@ A dashboard is a grid of six columns. Every tile can be retitled, resized (width
 
 | Kind | Shows | Its options |
 |---|---|---|
-| **number** | a metric's last value, its change against the last value or a pinned period, a sparkline | Compare (the dashboard's, or pinned) |
+| **number** | a metric's last value, its change against the last value or a pinned period, and its history as the water its whale swims in (`docs/sentinel-bots.md`, How a widget looks) | Compare (the dashboard's, or pinned) |
 | **series** | one or several metrics over time, or a `series` metric's latest array | Draw as line, area or bar; Compare |
 | **table** | a `rows` metric's latest rows, a page at a time | — |
 | **goal** | a number on its way to one you set | The goal |

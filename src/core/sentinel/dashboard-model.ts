@@ -430,17 +430,34 @@ export interface MetricInfo {
   readonly kind: MetricSeries['kind'];
 }
 
-/** The first dashboard's tiles: every number as a tile, then every table, the charts after (each sentinel's numbers together). What a step answered stays in its sentinel's chat. */
+/** Widths that fill each row of the six columns, the first ones wider: no row ends in a hole. */
+function filled(n: number): TileWidth[] {
+  const row = (k: number): TileWidth[] => (k === 1 ? [6] : k === 2 ? [3, 3] : Array.from({ length: k }, (_, i): TileWidth => (i < GRID_COLUMNS - k ? 2 : 1)));
+  return Array.from({ length: Math.ceil(n / GRID_COLUMNS) }, (_, r) => row(Math.min(GRID_COLUMNS, n - r * GRID_COLUMNS))).flat();
+}
+const halves = (n: number): TileWidth[] => Array.from({ length: n }, (_, i): TileWidth => (n % 2 && i === n - 1 ? 6 : 3));
+
+/** Tiles for what is kept: every number with its history in it, then what comes as days or parts, then tables. */
 export function autoTiles(metrics: readonly MetricInfo[], id: () => string): Tile[] {
-  const numbers = metrics.filter((m) => m.kind === 'number');
-  const tables = metrics.filter((m) => m.kind === 'rows');
-  const bySentinel = [...new Set(numbers.map((m) => m.sentinelId))];
+  const of = (kind: MetricInfo['kind']) => metrics.filter((m) => m.kind === kind);
+  const ref = (m: MetricInfo): MetricRef => ({ sentinelId: m.sentinelId, metric: m.name });
+  const numbers = of('number');
+  const widths = filled(numbers.length);
+  const arrays = of('series');
+  const tables = of('rows');
   return [
-    ...numbers.map((m): Tile => ({ id: id(), kind: 'number', width: 1, metric: { sentinelId: m.sentinelId, metric: m.name } })),
-    ...bySentinel.slice(0, 4).map((sid): Tile => ({ id: id(), kind: 'series', width: 3, chart: 'line', metrics: numbers.filter((m) => m.sentinelId === sid).slice(0, 4).map((m) => ({ sentinelId: sid, metric: m.name })) })),
-    ...metrics.filter((m) => m.kind === 'series').map((m): Tile => ({ id: id(), kind: 'series', width: 3, chart: 'bar', metric: { sentinelId: m.sentinelId, metric: m.name } })),
-    ...tables.map((m): Tile => ({ id: id(), kind: 'table', width: 3, metric: { sentinelId: m.sentinelId, metric: m.name } })),
+    // One or two have the room to show their days.
+    ...numbers.map((m, i): Tile => (widths[i]! >= 3 ? { id: id(), kind: 'series', chart: 'area', width: widths[i]!, metrics: [ref(m)] } : { id: id(), kind: 'number', width: widths[i]!, metric: ref(m) })),
+    ...arrays.map((m, i): Tile => ({ id: id(), kind: 'series', width: halves(arrays.length)[i]!, chart: 'bar', metric: ref(m) })),
+    ...tables.map((m, i): Tile => ({ id: id(), kind: 'table', width: halves(tables.length)[i]!, metric: ref(m) })),
   ].slice(0, MAX_TILES);
+}
+
+/** The first dashboard, made for you: whether all is well, what was said last, who is next; then every number. */
+export function firstTiles(metrics: readonly MetricInfo[], id: () => string): Tile[] {
+  const who = metrics[0]?.sentinelId;
+  const wide = who ? 2 : 3;
+  return [{ id: id(), kind: 'status', width: wide }, ...(who ? [{ id: id(), kind: 'says', width: 2, sentinelId: who } satisfies Tile] : []), { id: id(), kind: 'next', width: wide }, ...autoTiles(metrics, id)].slice(0, MAX_TILES) as Tile[];
 }
 
 /** What a dashboard says as Markdown (Copy as Markdown): each tile's words, numbers as a table. */

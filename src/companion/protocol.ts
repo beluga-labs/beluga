@@ -1394,6 +1394,12 @@ export const WidgetTileView = z.object({
   tone: NumberTone,
   vs: z.string().max(60).optional(),
   points: z.array(z.number()).max(40).optional(),
+  /** 1.84: a goal, how much of it is reached (1: all): drawn as a tank that fills. */
+  share: z.number().optional(),
+  /** 1.84: its points stand beside each other (a day each): bars, not a line. */
+  bars: z.boolean().optional(),
+  /** 1.84: who keeps it, drawn in it. */
+  bot: BotView.optional(),
   from: z.string().max(80).optional(),
   to: z.string().max(80).optional(),
   text: z.string().max(1000).optional(),

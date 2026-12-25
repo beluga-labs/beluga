@@ -9,6 +9,7 @@ import { useWindowActive } from '../../lib/window-active.js';
 import { useSentinelActions } from '../use-sentinel.js';
 import { Creature, coatStyle } from './Creature.js';
 import { Splash } from './Leap.js';
+import { Swell } from './Swell.js';
 import { useMood } from './use-mood.js';
 import s from './swimmers.module.css';
 
@@ -39,17 +40,6 @@ const LEAP_EVERY_MS = [5_000, 11_000] as const;
 /** The first one soon after you come in. */
 const FIRST_LEAP_MS = 1_600;
 
-/** A swell without a seam: the same at its start, half way and end. */
-const swell = (y: number, high: number, shift: number): string =>
-  `M${Array.from({ length: 121 }, (_, i) => `${i * 10} ${(y + high * (Math.sin((i / 30) * 2 * Math.PI + shift) + 0.5 * Math.sin((i / 20) * 2 * Math.PI + 2 * shift))).toFixed(1)}`).join('L')}V60H0Z`;
-const BACK = swell(18, 6.5, 0.4);
-const FRONT = swell(14, 5, 2.6);
-const Swell = ({ d, className }: { d: string; className: string }) => (
-  <svg className={className} viewBox="0 0 1200 60" preserveAspectRatio="none" aria-hidden="true">
-    <path d={d} />
-  </svg>
-);
-
 /** The sea at the foot of the chat: they swim in it, and what you write with floats on it. `tint` is the water's. */
 export function PodSea({ items, busy, roomy, tint, children }: { items: readonly Sentinel[]; busy: boolean; roomy: boolean; tint: Parameters<typeof coatStyle>[0]; children: ReactNode }) {
   const dark = useDark();
@@ -59,11 +49,11 @@ export function PodSea({ items, busy, roomy, tint, children }: { items: readonly
     <div className={s.sea} style={coatStyle(tint, dark)} data-roomy={roomy || undefined}>
       {all.length ? (
         <div className={s.strip} role="group" aria-label="Your whales" data-testid="pod-swimmers">
-          <Swell d={BACK} className={s.back!} />
+          <Swell wave="back" className={s.back!} />
           {all.map((item, i) => (
             <Swimmer key={item.id} item={item} i={i} of={all.length} busy={busy} leap={leaper?.id === item.id ? leaper.n : 0} />
           ))}
-          <Swell d={FRONT} className={s.front!} />
+          <Swell wave="front" className={s.front!} />
         </div>
       ) : null}
       <div className={s.below}>{children}</div>

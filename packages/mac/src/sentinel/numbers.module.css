@@ -109,6 +109,12 @@
   font-weight: 600;
   color: var(--text);
 }
+/* In a widget the card is the frame: no second one in it. */
+.cell .table {
+  margin: 0 -10px;
+  border-radius: 0;
+  box-shadow: none;
+}
 .table {
   --view-surface: var(--bg);
   --view-sunken: color-mix(in srgb, var(--bg-sunken) 70%, var(--bg));
@@ -170,8 +176,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 116px;
-  border-radius: 18px;
+  min-height: 150px;
+  border-radius: 20px;
   background: var(--cell-bg);
   box-shadow: 0 0 0 1px var(--hairline);
   touch-action: none;
@@ -206,7 +212,7 @@
   --h: 2;
 }
 .cell[data-h='2'] {
-  min-height: 242px;
+  min-height: 312px;
 }
 .cell[data-kind='divider'] {
   --w: 6;
@@ -243,7 +249,7 @@
 }
 /* An empty cell of the grid: never seen, it only keeps an empty row its height (tiles snap to the cells). */
 .slot {
-  min-height: 116px;
+  min-height: 150px;
   pointer-events: none;
 }
 /* A lifted tile's place, where it would land: a quiet well its size. What was in it is in the air. */
@@ -315,8 +321,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
-  padding: 6px 6px 0 12px;
+  min-height: 36px;
+  padding: 9px 7px 0 14px;
   cursor: grab;
 }
 .cellTitle {
@@ -324,9 +330,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text);
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--text-2);
 }
 .cellFrom {
   min-width: 0;
@@ -356,6 +362,17 @@
 }
 .cell[data-kind='number'] .cellBody {
   padding: 0;
+}
+/* A picture to its edges: its menu is in its corner, over it. */
+.cell[data-picture] .cellBody {
+  padding: 0;
+  border-radius: inherit;
+}
+.cellCorner {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 2;
 }
 .cell[data-kind='number'] .tile {
   border-radius: 12px;
@@ -555,56 +572,6 @@
 }
 .sectionGap {
   flex: 1;
-}
-.fedBy {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  margin-left: 6px;
-}
-.feeds {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.feed {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 9px;
-  background: none;
-  outline: none;
-  cursor: default;
-}
-.feed:hover {
-  background: var(--bg-hover);
-}
-.feed:focus-visible {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
-}
-.feed[data-paused] {
-  color: var(--text-3);
-}
-.feed[data-bad]::after {
-  content: '';
-  position: absolute;
-  top: -1px;
-  right: -1px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--error);
-  box-shadow: 0 0 0 1.5px var(--canvas, var(--bg));
-}
-.feedMore {
-  margin-left: 6px;
-  font-size: 12px;
-  color: var(--text-3);
 }
 .fresh {
   font-size: 12px;
@@ -870,107 +837,6 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--text-2);
-}
-/* A number that fits its tile: the stat on top, its chart filling what's left; the value grows with the tile. */
-.cell[data-kind='number'] {
-  container-type: inline-size;
-}
-.numberFit {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-/* The stat keeps its height; only the chart takes (or gives up) room. */
-.numberFit > :first-child {
-  flex: none;
-}
-/* Wide and short: the chart beside the number instead of under it. */
-@container (min-width: 340px) {
-  .numberFit {
-    flex-direction: row;
-  }
-  /* As wide as its value needs (a long "TRY 8,226"), never narrower than its share. */
-  .numberFit > :first-child {
-    flex: none;
-    width: clamp(150px, 42%, 260px);
-    min-width: min-content;
-  }
-  .numberFit .fillIn {
-    inset: 10px 12px 8px 0;
-  }
-}
-/*
- * The value grows with the tile but always shows whole: it shrinks to the room it has (the tile's
- * width, or its column beside the chart, less the padding and the sparkline) by its length in
- * characters (--chars, set by NumberTile; about 0.62em each at this weight).
- */
-.numberFit [data-value] {
-  --room: 100cqi;
-  --beside: 80px;
-  --fits: calc((var(--room) - var(--beside)) / (var(--chars, 6) * 0.62));
-  font-size: max(12px, min(clamp(17px, 12cqi, 40px), var(--fits)));
-  white-space: nowrap;
-  transition: font-size 0.15s ease;
-}
-/* With its chart: bigger, but never wider than a narrow tile; no sparkline beside it. */
-.numberFit[data-look='chart'] [data-value] {
-  --beside: 30px;
-  font-size: max(12px, min(clamp(17px, 11cqi, 44px), var(--fits)));
-}
-/* Beside the chart, its column may take up to about 62% of the tile. */
-@container (min-width: 340px) {
-  .numberFit [data-value] {
-    --room: 62cqi;
-  }
-}
-.fill {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  min-width: 0;
-}
-.fillIn {
-  position: absolute;
-  inset: 4px 10px 10px;
-  overflow: hidden;
-}
-.fill[data-fits] {
-  animation: fillIn 0.2s ease;
-}
-@keyframes fillIn {
-  from {
-    opacity: 0;
-  }
-}
-.areaFill {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.areaFillArea {
-  fill: color-mix(in srgb, var(--coat, var(--accent)) 30%, transparent);
-}
-.areaFillLine {
-  fill: none;
-  stroke: var(--coat-line, var(--accent));
-  stroke-width: 1.5;
-}
-
-/* A narrow number: the value has the room; its sparkline steps aside, and its title may take a third line. */
-@container (max-width: 150px) {
-  .numberFit [data-value] ~ * {
-    display: none;
-  }
-  .numberFit [data-value] {
-    --beside: 30px;
-  }
-  .tileLabelText {
-    -webkit-line-clamp: 3;
-  }
-  .pct {
-    display: none;
-  }
 }
 /* Shown from its desktop widget: a ring of the accent for a moment. */
 .cell[data-shown] {
