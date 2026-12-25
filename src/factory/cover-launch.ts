@@ -1,3 +1,4 @@
+import { YOUR_COMPUTER } from '../shared/assistant.js';
 import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import path from 'node:path';
@@ -53,7 +54,7 @@ export function launchCoverHere(session: Session, base: SentinelsDeps, home: str
           const agent = coverAgent(choice);
           const look = factoryExtensionOf(session)?.sentinelModel;
           if (!look) throw new Error('This factory is still starting');
-          if (agent !== 'claude' && agent !== 'codex') return { label: choice.model ?? choice.runtime ?? 'Its model', why: 'It runs on your computer only' };
+          if (agent !== 'claude' && agent !== 'codex') return { label: choice.model ?? choice.runtime ?? 'Its model', why: `It runs on ${YOUR_COMPUTER} only` };
           return look(memberOf(s), s.id, { ...choice, runsWith: { kind: 'mine', agent } }, memberOf(s));
         },
       }),
