@@ -84,6 +84,35 @@ For a factory on Ubuntu, see [What the factory needs on Ubuntu](factory.md#what-
   panel's top right strip while it is open. The window state plugin does not restore decorations
   there. Without a title bar, hovering maximize shows no Windows 11 snap layouts (Win+Z still does).
 
+## The talk shortcut on Linux
+
+The talk shortcut starts dictation from any app. On Linux it works only while Beluga's own
+window has focus.
+
+Why it happens:
+
+- The shortcut is registered with `tauri-plugin-global-shortcut`
+  (`packages/mac/src-tauri/src/voice_pill.rs`).
+- On Linux, that plugin uses the `global-hotkey` crate, version 0.8.0. Its Linux backend grabs
+  keys on the X11 server (`XGrabKey`, in `src/platform_impl/x11/`).
+- On Wayland, Beluga's window is a native Wayland window. An X11 key grab does not see keys
+  pressed in other native Wayland windows.
+
+What works today:
+
+- The talk shortcut in Beluga's own window. It writes into the message box.
+- A key that the window manager binds to a script. Hyprland's `bind` runs a script on any
+  app. This is a separate dictation script, not Beluga's own talk shortcut.
+
+Not fixed yet. Possible fixes:
+
+1. Use the desktop portal, `org.freedesktop.portal.GlobalShortcuts`, on Wayland.
+2. Add a command or socket trigger, so the window manager can bind a key to "start talking".
+
+Recorder: the shortcut recorder refuses Alt with one letter, because that key types a character
+on some keyboards. Ctrl+Alt with a letter is accepted. An older build may refuse Ctrl+Alt+P on a
+keyboard layout where the key types a character. Update to a newer build.
+
 ## Checks and releases
 
 - `ci.yml` runs the types check and the tests on Ubuntu for every pull request. macOS and Windows
