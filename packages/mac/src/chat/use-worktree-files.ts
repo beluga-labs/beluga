@@ -4,6 +4,8 @@ import { useApi, useScopedKey } from '../lib/beluga.js';
 
 /** A list this fresh isn't read again (a file just made shows the next time you type "@"). */
 const FRESH_MS = 5_000;
+/** A very big list is some MB to read again: less often. */
+const freshFor = (list: FileNames): number => (list.files.length > 50_000 ? 60_000 : FRESH_MS);
 /** The last worktree's only: a big one's list is a few MB. */
 let kept: { readonly key: string; readonly at: number; readonly list: FileNames } | undefined;
 
@@ -16,7 +18,7 @@ export function useWorktreeFiles(wsId: string | undefined, want: boolean): FileN
     if (!wsId || !want) return;
     if (kept?.key === key) {
       setLoaded(kept);
-      if (Date.now() - kept.at < FRESH_MS) return;
+      if (Date.now() - kept.at < freshFor(kept.list)) return;
     }
     let live = true;
     api.files.listNames(wsId).then(

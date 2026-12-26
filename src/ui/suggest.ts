@@ -8,7 +8,7 @@ import type { AgentTag } from '../shared/agent-tags.js';
 import { chatMention, parseChatRef } from '../shared/chat-ref.js';
 import type { PlaceTag, TaggedPlace } from '../shared/place-mentions.js';
 import type { TaskMention } from '../shared/task-refs.js';
-import { type Match, type Section, type Tier, MAX_ELSEWHERE_SUGGESTIONS, MAX_TASK_SUGGESTIONS, bestFirst, matchTasks, plain, rank, rankTitles, section } from './mention-rank.js';
+import { type Match, type Section, type Tier, MAX_ELSEWHERE_SUGGESTIONS, MAX_TASK_SUGGESTIONS, bestFirst, type FileIndex, indexFiles, matchTasks, nameOf, plain, rank, rankFiles, rankTitles, section } from './mention-rank.js';
 
 /** What a suggestion is (the list shows its icon). */
 export type SuggestionKind = 'command' | 'skill' | 'claude' | 'person' | 'project' | 'workspace' | 'folder' | 'file' | 'task' | 'chat' | 'option' | 'key' | 'place';
@@ -137,14 +137,13 @@ function pathMentions(token: string, before: string, ctx: SuggestContext): Secti
   const partial = token.slice(dir ? dir.length + 1 : 0);
   const prefix = dir ? `${dir}/` : '';
   // The whole list leaves out what git ignores; a folder's own listing doesn't.
-  const here = ctx.files && !ctx.files.truncated ? inFolder(ctx.files.files, prefix) : (ctx.entries(dir) ?? []).filter((e) => !e.name.startsWith('.'));
+  const here = ctx.files && !ctx.files.truncated ? listed(ctx.files.files, prefix) : (ctx.entries(dir) ?? []).filter((e) => !e.name.startsWith('.'));
   const near = section(offered(partial, here, (e) => [e.name]).slice(0, 40), (e): Suggestion => {
     const label = `@${prefix}${e.name}${e.dir ? '/' : ''}`;
     return { label, hint: e.dir ? 'folder' : 'file', value: `${before}${label}${e.dir ? '' : ' '}`, enter: 'complete', kind: e.dir ? 'folder' : 'file' };
   });
   if (dir || !ctx.files) return near;
-  const found = rankTitles(token, ctx.files.files.filter((p) => p.includes('/')), nameOf)
-    .sort((a, b) => a.tier - b.tier || nameOf(a.item).length - nameOf(b.item).length || a.item.length - b.item.length)
+  const found = rankFiles(token, readyFiles(ctx.files.files).deep)
     .slice(0, MAX_FOUND_FILES)
     // Some file starts with nearly any word: that alone never puts files above people, tasks and chats.
     .map((m) => ({ ...m, tier: m.tier === 0 ? m.tier : (Math.max(m.tier, 2) as Tier) }));
@@ -153,10 +152,24 @@ function pathMentions(token: string, before: string, ctx: SuggestContext): Secti
 }
 /** How many files of other folders the "@" list offers at once. */
 const MAX_FOUND_FILES = 12;
-const nameOf = (file: string): string => file.slice(file.lastIndexOf('/') + 1);
+
+type Listed = ReadonlyArray<{ readonly name: string; readonly dir: boolean }>;
+/** What a list of files is searched by, made once for each list: the files of other folders, and each folder opened so far. */
+const ready = new WeakMap<readonly string[], { readonly deep: FileIndex; readonly folders: Map<string, Listed> }>();
+function readyFiles(files: readonly string[]): { readonly deep: FileIndex; readonly folders: Map<string, Listed> } {
+  let made = ready.get(files);
+  if (!made) ready.set(files, (made = { deep: indexFiles(files.filter((p) => p.includes('/'))), folders: new Map() }));
+  return made;
+}
+function listed(files: readonly string[], prefix: string): Listed {
+  const { folders } = readyFiles(files);
+  const rows = folders.get(prefix) ?? inFolder(files, prefix);
+  folders.set(prefix, rows);
+  return rows;
+}
 
 /** The folders, then the files, right inside a folder ("src/", or "" for the top). */
-function inFolder(files: readonly string[], prefix: string): Array<{ readonly name: string; readonly dir: boolean }> {
+function inFolder(files: readonly string[], prefix: string): Listed {
   const dirs = new Set<string>();
   const names: string[] = [];
   for (const f of files) {

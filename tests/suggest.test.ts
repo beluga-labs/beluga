@@ -28,6 +28,11 @@ describe('suggest', () => {
     expect(at('@index')).toEqual(['@src/a/index.ts ', '@src/b/index.ts ']);
     expect(at('@bob')).toEqual(['@claude:bob ', '@src/bobby.ts ']);
     expect(at('@src/')).toEqual(['@src/ui/', '@src/a/', '@src/b/', '@src/bobby.ts ']);
+    // A typo, when no name has the words.
+    expect(at('@sugest')).toContain('@src/ui/suggest.ts ');
+    // Very many names that match: the very name is still first.
+    const many = [...Array.from({ length: 5000 }, (_, i) => `a/player${i}.cs`), 'z/player.cs'];
+    expect(suggest('@player', { ...ctx, entries: () => [], files: { files: many, truncated: false } })[0]?.value).toBe('@z/player.cs ');
     // The folder's own listing has what git ignores: used only while the list isn't whole.
     expect(at('@dist')).toEqual(['@dist.ts ']);
     expect(at('@dist', true)).toEqual(['@dist/']);
