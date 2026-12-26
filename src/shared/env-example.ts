@@ -37,7 +37,7 @@ const kebab = (key: string): string => key.toLowerCase().replace(/_+/g, '-').rep
 
 /** A URL with its user and password replaced, and only the scheme and host kept (all of it on this computer's own hosts). */
 function urlPlaceholder(value: string): string | undefined {
-  const m = /^([a-z][a-z0-9+.-]*):\/\/(?:([^@/?#]*)@)?([^/?#:]+|\[[^\]]+\])(:\d+)?([^?#]*)?/i.exec(value);
+  const m = /^([a-z][a-z0-9+.-]*):\/\/(?:([^/?#]*)@)?([^/?#:]+|\[[^\]]+\])(:\d+)?([^?#]*)?/i.exec(value);
   if (!m) return undefined;
   const [, scheme, userinfo, host = '', port = '', rest = ''] = m;
   const who = userinfo ? (userinfo.includes(':') ? 'USER:PASSWORD@' : 'USER@') : '';
