@@ -900,9 +900,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `dashboard.refresh` | ✓ Pod › Dashboards › Refresh (Run Now on each sentinel it draws from, one at a time: "Fetching… 2 of 3"); the phone's dashboard: pull to refresh |
 | `dashboard.ask` | ✓ Pod › Dashboardss › Add Widgets › the box under them (“Something else? Say what you want to see…”): the agent builds the tile, and sets up a draft sentinel that fetches it when nothing does yet (the page then says "Your agent set up … · Review · Turn On"); the agent's last line while it works, its answer and Open Chat after |
 | `sentinel.shareWith` | ✓ a whale's ••• › Share with a Friend…, and About › Where I live: pick a friend (docs/sentinel-bots.md, Shared with a friend) |
-| `sentinel.shareAnswer` | ✓ the card at the top of the pod: the whale, its steps, when, its access and what is missing here, with Accept and Decline · the phone's Needs You |
+| `sentinel.shareAnswer` | ✓ the card at the top of the pod: the whale, its steps, when, its access and what is missing here, with Accept and Decline · the phone's Needs You: Decline only, as the phone never has the code a yes is to |
 | `sentinel.shareStop` | ✓ a shared whale's ••• › Stop Sharing…, and About › Where I live (confirms) |
-| `sentinel.shareUse` | ✓ the card on a whale a friend changed: before and after, with Use It and Not Now · the phone's Needs You (in words) |
+| `sentinel.shareUse` | ✓ the card on a whale a friend changed: before and after, with Use It and Not Now · the phone's Needs You in words, with Not Now only |
 | `sentinel.shareStepIn` | ✓ About › Where I live, of a friend's whale: Go on Here When Theirs Is Off, a switch |
 | `sentinel.shareAsk` | ✓ About › Where I live: Ask for It beside a variable it lacks here · the answers it gives you to tap in its chat |
 | `sentinel.shareSend` | ✓ the card on a whale of yours: a friend asks for a variable by name, with Send It and Don’t Send · the phone's Needs You |

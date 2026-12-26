@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ACCESS_THERE, type WhaleOffer, lacksAny, lacksWords, offerWords } from '@beluga/core/friend-share/whale-model.js';
 import { STEP_INFO, scheduleSentence } from '@beluga/core/sentinel/model.js';
-import { stepText } from '@beluga/core/sentinel/whale-def.js';
+import { limitsWords, stepText, whaleNeeds } from '@beluga/core/sentinel/whale-def.js';
 import { Icon, type IconName } from '../../components/Icon.js';
 import { Creature, coatStyle } from '../bot/Creature.js';
 import { Cta, Ctas } from '../bot/Ctas.js';
@@ -59,6 +59,7 @@ function Offer({ offer, onAnswer }: { offer: WhaleOffer; onAnswer: (yes: boolean
   const dark = useDark();
   const [sent, setSent] = useState(false);
   const { def } = offer;
+  const works = offer.only ? [] : whaleNeeds(def).projects.map((p) => (p.origin ? `${p.name} (${p.origin})` : p.name));
   const tap = (yes: boolean) => () => {
     setSent(true);
     void onAnswer(yes).finally(() => setSent(false));
@@ -83,6 +84,8 @@ function Offer({ offer, onAnswer }: { offer: WhaleOffer; onAnswer: (yes: boolean
         <Fact icon={TRIGGER_ICON[def.trigger.kind]} text={scheduleSentence(def.trigger)} />
         <Fact icon={def.access === 'look' ? 'eye' : 'branch'} text={ACCESS_THERE[def.access]} />
         <Fact icon="laptop" text={offer.only ? `It runs on ${offer.name}’s computer only: it ${offer.only}. You get what it finds.` : `It runs on ${offer.name}’s computer. When that one is off, it runs on yours instead, with its own variables and none of yours.`} />
+        {works.length ? <Fact icon="folder" text={`It works in ${works.join(' and ')} on your computer, with your sign-ins there.`} /> : null}
+        <Fact icon="gauge" text={limitsWords(def.limits)} />
         {!offer.only && lacksAny(offer.lacks) ? <Fact icon="alert" text={`Missing on your computer: ${lacksWords(offer.lacks)}. You can accept now and see to that later.`} /> : null}
         <ol className={s.steps} aria-label="What it does, step by step">
           {def.steps.map((st) => (

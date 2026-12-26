@@ -45,7 +45,6 @@ export const STAND_MS = 24 * 60 * 60_000;
 /** The last word of the other computer counts as "it is there" this long. */
 const THERE_MS = 3 * 60_000;
 const QUIET_AFTER_GOODBYE_MS = 45_000;
-const HISTORY_RUNS = 20;
 const OWED_MAX = 200;
 const PACK_AGAIN_MS = 60_000;
 const LOOK_AGAIN_MS = 5 * 60_000;
@@ -58,6 +57,8 @@ const APART_MS = 45_000;
 const APART_FOR_MS = 14 * 24 * 60 * 60_000;
 const LEFT_AN_HOUR = 10;
 const RUNS_AN_HOUR = 60;
+/** The events both computers can watch: the friend's leaves one it couldn't do to the home. */
+const EVENTS: ReadonlySet<string> = new Set(['github', 'uptime', 'sentry']);
 const STUCK_MS = 6 * 60 * 60_000;
 const OFFER_TTL_MS = 14 * 24 * 60 * 60_000;
 const OFFERS_FROM_ONE = 5;
@@ -113,6 +114,10 @@ const Link = z.object({
    * Only what the friend's computer did in one of them counts.
    */
   apart: z.array(z.tuple([z.number(), z.number()])),
+  /** At its home: since when it is shared. What it thought before is its owner's alone. */
+  sharedAt: z.number().optional(),
+  /** At its home: how many events of the last absence the friend's computer left it. */
+  leftOf: z.object({ since: z.number(), n: z.number() }).optional(),
   /** Its owner put it to sleep here: only they wake it here. */
   sleeps: z.boolean().optional(),
   /** The names this person gave it, or agreed to: what an agent of theirs is told it is called. */
@@ -281,6 +286,8 @@ export class Whales {
     if (only) return `Only ${theirs} can do this one: it ${only}`;
     if (l.toHome) return `You left this one to ${theirs}`;
     if (!this.deps.online()) return `The Beluga network is off, so ${theirs} can’t say whether it is there`;
+    // Said here too, not only when the next look takes the share away.
+    if (!this.deps.isFriend(l.peer) || this.deps.trust(l.peer) === 'blocked') return `${l.name} isn’t your friend any more, or you blocked them`;
     const now = this.now();
     if (!they.seen || !l.tz) return `${theirs} hasn’t said a word yet since you accepted it`;
     const gone = coversNow(agreed.access, [{ seen: they.seen, ...(they.left !== undefined ? { left: they.left } : {}) }], now, this.started);
@@ -394,7 +401,7 @@ export class Whales {
     const now = this.now();
     const sid = `sn_${randomBytes(6).toString('hex')}`;
     // Its id here is made here: theirs could be one of yours.
-    const link: Link = { id: offer.id, sid, peer: offer.peer, name, home: false, state: 'on', newest: offer.def, stamps: offer.stamps, agreed: offer.def, theyUse: true, owed: [], history: true, they: NOBODY, left: [], took: [], apart: [], names: namesOf(offer.def), asked: [], given: [] };
+    const link: Link = { id: offer.id, sid, peer: offer.peer, name, home: false, state: 'on', newest: offer.def, stamps: offer.stamps, agreed: offer.def, theyUse: true, owed: [], history: false, they: NOBODY, left: [], took: [], apart: [], names: namesOf(offer.def), asked: [], given: [] };
     this.links = [...this.links, link];
     const item: Sentinel = { id: sid, name: offer.def.name, icon: offer.def.icon, friend: { id: offer.peer, name }, trigger: offer.def.trigger, steps: [], access: 'look', limits: offer.def.limits, notify: 'mac', paused: true, failures: 0, remember: 90, lastScheduledAt: now, createdAt: now, updatedAt: now };
     this.put(this.with(item, offer.def));
@@ -412,9 +419,9 @@ export class Whales {
       this.deps.notify({ kind: 'people', title: `${l.name} said no to ${l.newest.look.name}`, body: 'It stays with you alone.', key: `whale-no:${l.id}` });
       return this.changed();
     }
-    const runs = this.deps.port.runsOf(l.sid).filter((r) => this.goes(r)).slice(-HISTORY_RUNS);
     this.heard.add(l.id);
-    this.edit(l.id, { state: 'on', owed: runs.map((r) => r.id) });
+    // What it found before was for one person alone, and may have been said with what it knows about them: only its numbers go.
+    this.edit(l.id, { state: 'on', owed: [], sharedAt: this.now() });
     this.say(l, `${l.name} has me too now. We share what I find. What you and I say here stays between us.`);
     this.deps.notify({ kind: 'people', tag: 'joined', title: `${l.name} accepted ${l.newest.look.name}`, body: 'You both get what it finds.', key: `whale-yes:${l.id}`, channel: botChannel(l.sid) });
     this.beat(this.byId(l.id)!);
@@ -632,7 +639,8 @@ export class Whales {
     // One from before the last, late out of a mailbox, says nothing any more.
     if (!l || l.state !== 'on' || m.n <= l.they.n) return;
     const now = this.now();
-    const they: There = { n: m.n, seen: now, ...(m.state === 'leaves' ? { left: now } : {}), alone: m.alone ?? false, going: m.going ?? false, can: m.can ?? false, lacks: m.lacks ?? [] };
+    // A goodbye counts from when it was said: one that waited in a mailbox is no new one.
+    const they: There = { n: m.n, seen: now, ...(m.state === 'leaves' ? { left: Math.min(now, m.n) } : {}), alone: m.alone ?? false, going: m.going ?? false, can: m.can ?? false, lacks: m.lacks ?? [] };
     if (l.home) this.hearFriend(l, m, they);
     else this.hearHome(l, m, they);
     this.stand();
@@ -657,9 +665,11 @@ export class Whales {
     }
     const apart = gap ? [...l.apart.filter(([, to]) => now - to < APART_FOR_MS), [since, now] as [number, number]].slice(-APART_KEPT) : l.apart;
     // Its own kind of event, seen in that time, and only so many: this computer runs its own steps for it.
-    const left = (m.left ?? []).filter((x) => !l.took.includes(x.id) && x.by === 'event' && x.trigger.kind === l.agreed.trigger.kind && within(apart.slice(-1), x.at) && this.few(this.leftLately, l.id, LEFT_AN_HOUR));
+    // Five for one absence at most, however long they say something still goes on there.
+    const had = l.leftOf && l.leftOf.since === since ? l.leftOf.n : 0;
+    const left = !gap || !EVENTS.has(l.agreed.trigger.kind) ? [] : (m.left ?? []).filter((x) => !l.took.includes(x.id) && x.by === 'event' && x.trigger.kind === l.agreed.trigger.kind && within([[since!, now]], x.at) && this.few(this.leftLately, l.id, LEFT_AN_HOUR)).slice(0, Math.max(0, LEFT_MAX - had));
     this.heard.add(l.id);
-    this.edit(l.id, { they, apart, cutAt: undefined, took: [...l.took, ...left.map((x) => x.id)].slice(-50), ...(they.going ? {} : { gaveAt: undefined }) });
+    this.edit(l.id, { ...(left.length ? { leftOf: { since: since!, n: had + left.length } } : {}), they, apart, cutAt: undefined, took: [...l.took, ...left.map((x) => x.id)].slice(-50), ...(they.going ? {} : { gaveAt: undefined }) });
     // What it couldn't do there, this computer does.
     for (const x of left) this.doLeft(l.sid, x);
   }
@@ -835,12 +845,17 @@ export class Whales {
     const s = this.item(l.sid);
     if (!pack || !s) return;
     const now = this.now() + COVER_SKEW_MS;
-    // Only the home has a history from before.
-    if (pack.history) return l.home ? undefined : keepNumbers(port, l.sid, pack, now);
+    // Only the home has a history from before, and it comes once.
+    if (pack.history) {
+      if (l.home || l.history) return;
+      this.edit(l.id, { history: true });
+      return keepNumbers(port, l.sid, pack, now);
+    }
     const run = pack.run?.run;
     if (!run || !this.goes(run)) return;
     // At its home, only a run the friend's computer began while the two were apart, and only so many.
-    if (l.home && (!within(l.apart, run.startedAt) || !this.few(this.ranLately, l.id, RUNS_AN_HOUR))) return;
+    if (l.home && !within(l.apart, run.startedAt)) return;
+    if (!this.few(this.ranLately, l.id, l.home ? RUNS_AN_HOUR : RUNS_AN_HOUR * 2)) return;
     // An id that is here already is this computer's own run, whatever it says; and one slot has one run.
     if (port.hasRun(run.id) || port.folders.list(run.id).length || port.runsOf(l.sid).some((r) => !r.ranBy && r.state !== 'skipped' && sameWork(r, run))) return;
     const mine = keepRun(port, pack.run!, l.sid, { id: l.peer, name: l.name }, this.now());
@@ -856,8 +871,9 @@ export class Whales {
     if (!l.home) return;
     const mind = this.deps.port.chats.mindOf(l.sid);
     // What came out of this person's chat with it stays here.
-    const { thoughts } = mind;
-    const moments = mind.moments.filter((m) => !m.own);
+    const from = l.sharedAt ?? 0;
+    const thoughts = mind.thoughts.filter((t) => t.at >= from);
+    const moments = mind.moments.filter((m) => !m.own && m.setAt >= from);
     const led = thoughts.filter((t) => !t.own && t.did !== 'nothing' && t.did !== 'failed').slice(-20).map(({ looked: _l, late: _t, ...t }) => t);
     const what = JSON.stringify([moments, led]);
     if (this.minds.get(l.id) === what) return;

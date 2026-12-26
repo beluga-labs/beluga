@@ -83,7 +83,8 @@ const numbersOf = (port: WhalePort, sid: string, keep: (l: MetricLine) => boolea
 
 /** The numbers it kept before it was shared. */
 export function packHistory(port: WhalePort, sid: string, secrets: Readonly<Record<string, string>>): string | undefined {
-  const numbers = numbersOf(port, sid, () => true, HISTORY_LINES);
+  // Without what an agent wrote: that was for its owner alone.
+  const numbers = numbersOf(port, sid, (l) => l.output === undefined, HISTORY_LINES);
   return numbers.length ? fitting({ v: 1, history: true, numbers: cleaned(numbers, secrets) as WhaleNumbers[] }) : undefined;
 }
 
@@ -103,7 +104,8 @@ export function packRun(port: WhalePort, r: RunSummary, secrets: Readonly<Record
   const files: Record<string, string> = {};
   // The report first, then the rest while there is room.
   for (const name of [...new Set(names)].filter((n) => FILE.test(n)).sort((a, b) => Number(b === 'report.md') - Number(a === 'report.md'))) {
-    const text = folders.read(r.id, name);
+    const saved = folders.read(r.id, name);
+    const text = name === 'trigger.json' && saved !== undefined ? withoutThought(saved) : saved;
     if (text === undefined) continue;
     const clean = cleanWords(text, secrets);
     const cut = clean.length > room / 2 ? `${clean.slice(0, Math.floor(room / 2))}\n…` : clean;
@@ -119,7 +121,7 @@ export function packRun(port: WhalePort, r: RunSummary, secrets: Readonly<Record
       without.push(name);
       continue;
     }
-    documents[name] = Buffer.from(bytes).toString('base64');
+    documents[name] = Buffer.from(cleanDocument(bytes, secrets)).toString('base64');
     room -= documents[name].length;
   }
   const numbers = cleaned(numbersOf(port, r.sentinelId, (l) => l.runId === r.id, 500), secrets) as WhaleNumbers[];
@@ -128,10 +130,30 @@ export function packRun(port: WhalePort, r: RunSummary, secrets: Readonly<Record
   return text.length <= WHALE_PIECE * WHALE_PIECES * 0.95 ? text : JSON.stringify({ ...body, run: { ...body.run, files: files['report.md'] ? { 'report.md': files['report.md'].slice(0, 100_000) } : {}, documents: {}, without: [...without, ...Object.keys(documents)] }, numbers: [] });
 }
 
-/** A run without what means something on this computer only: its chats, worktrees and folders, who ran it, what its agent opened. */
+/** What started it, without the thought behind it. Undefined: it doesn't read. */
+function withoutThought(json: string): string | undefined {
+  try {
+    const { thought: _t, ...trigger } = JSON.parse(json) as Record<string, unknown>;
+    return `${JSON.stringify(trigger, null, 2)}\n`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A document that is text, cleaned as a report is; any other goes as it is. */
+function cleanDocument(bytes: Uint8Array, secrets: Readonly<Record<string, string>>): Uint8Array {
+  try {
+    return Buffer.from(cleanWords(new TextDecoder('utf-8', { fatal: true }).decode(bytes), secrets));
+  } catch {
+    return bytes;
+  }
+}
+
+/** A run without what means something on this computer only (its chats, worktrees and folders, who ran it, what its agent opened), and without the thought behind it, which may be about a chat. */
 function withoutPlace(r: RunSummary): RunSummary {
   const { channel: _c, report: _r, team: _t, works: _w, worktreeId: _i, on: _o, ranBy: _b, ...rest } = r;
-  return { ...rest, tasks: [], steps: r.steps.map(({ channel: _s, looked: _l, tried: _t, ...st }) => st), putAway: true };
+  const { thought: _h, ...trigger } = r.trigger;
+  return { ...rest, trigger, tasks: [], steps: r.steps.map(({ channel: _s, looked: _l, tried: _d, ...st }) => st), putAway: true };
 }
 
 /** What came: anything that doesn't read is left out. Undefined: none of it does. */
@@ -193,8 +215,13 @@ export function keepNumbers(port: WhalePort, sentinelId: string, pack: WhalePack
     const known = new Set(here.map((l) => `${l.runId} ${l.at}`));
     const more = n.lines.filter((l) => l.at <= now && (pack.history || l.runId === runId) && !known.has(`${l.runId} ${l.at}`));
     if (!more.length) continue;
-    if (n.meta) metricFiles.setMeta(sentinelId, n.name, n.meta);
-    metricFiles.putAll(sentinelId, n.name, [...here, ...more].sort((a, b) => a.at - b.at));
+    // How it is shown here stays: theirs counts only for one that is new here.
+    const meta = metricFiles.meta(sentinelId)[n.name];
+    if (!meta && n.meta) metricFiles.setMeta(sentinelId, n.name, n.meta);
+    // And none of their values gets into a column that opens, runs or signs something with what is this person's.
+    const reaches = new Set((meta?.columnTypes ?? []).flatMap((c) => (REACHES.has(c.type) ? [c.key] : [])));
+    const kept = reaches.size ? more.map((l) => (l.rows ? { ...l, rows: l.rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !reaches.has(k)))) } : l)) : more;
+    metricFiles.putAll(sentinelId, n.name, [...here, ...kept].sort((a, b) => a.at - b.at));
   }
   if (pack.numbers.length) port.numbersCame(sentinelId);
 }

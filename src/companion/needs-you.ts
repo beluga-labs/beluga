@@ -573,7 +573,12 @@ function chatKnockItems(state: DomainState): NeedsYou[] {
   });
 }
 
-/** Whales shared with friends: one they offer, a change of theirs that would run here, a variable they lack. No code and no value: names and words. */
+/**
+ * Whales shared with friends: one they offer, a change of theirs that would run here, a variable they lack.
+ * No code and no value: names and words. So a yes to what would run on the computer is given there, where
+ * all of it shows; the phone tells of it, and can say no.
+ */
+const ON_THE_COMPUTER = 'Your computer shows all of what it would run:';
 function whaleItems(state: DomainState): NeedsYou[] {
   const { offers, shares, asks } = state.whales;
   return [
@@ -581,11 +586,10 @@ function whaleItems(state: DomainState): NeedsYou[] {
       id: `whale-offer:${o.id}`,
       kind: 'request' as const,
       title: clip(offerWords(o), 500),
-      detail: clip(offerSees(o), 64_000),
+      detail: clip(`${offerSees(o)} ${ON_THE_COMPUTER} accept it there.`, 64_000),
       from: clip(o.name, 100),
       askedAt: o.at,
       actions: [
-        { label: 'Accept', tone: 'main' as const, method: 'sentinel.shareAnswer', args: [o.id, true, o.version] },
         { label: 'Decline', tone: 'danger' as const, method: 'sentinel.shareAnswer', args: [o.id, false, o.version] },
       ],
     })),
@@ -597,12 +601,11 @@ function whaleItems(state: DomainState): NeedsYou[] {
         id: `whale-change:${x.id}`,
         kind: 'request' as const,
         title: clip(waitsWords(x, botOf(whale).name), 500),
-        detail: clip(`They want to change ${changeWords(x.waits.changes)}. Until you say yes, your computer goes on as before. Your computer shows both side by side.`, 64_000),
+        detail: clip(`They want to change ${changeWords(x.waits.changes)}. Until you say yes, your computer goes on as before. ${ON_THE_COMPUTER} say yes there.`, 64_000),
         from: clip(x.name, 100),
         ...(topic ? { topic } : {}),
         askedAt: x.waits.at,
         actions: [
-          { label: 'Use It', tone: 'main' as const, method: 'sentinel.shareUse', args: [x.sentinelId, true, x.waits.version] },
           { label: 'Not Now', tone: 'plain' as const, method: 'sentinel.shareUse', args: [x.sentinelId, false, x.waits.version] },
         ],
       }];

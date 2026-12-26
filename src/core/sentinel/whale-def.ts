@@ -162,8 +162,8 @@ function timesADay(t: Extract<Trigger, { kind: 'schedule' }>): number {
   }
 }
 
-/** Only the time differs, and it doesn't run more often for it: the same clock, set otherwise. */
-const onlyTimes = (was: Trigger, next: Trigger): boolean => (was.kind === 'once' && next.kind === 'once') || (was.kind === 'schedule' && next.kind === 'schedule' && timesADay(next) <= timesADay(was));
+/** Only the time differs, and it doesn't run more often for it: the same clock, set otherwise. One that runs once would run again for a new time. */
+const onlyTimes = (was: Trigger, next: Trigger): boolean => was.kind === 'schedule' && next.kind === 'schedule' && timesADay(next) <= timesADay(was);
 
 /** Limits that hold it back more count; what would let it run longer, or more, on this person's plan stays as agreed. None (0) is no limit. */
 function limitsUsed({ perDay, ...was }: WhaleDef['limits'], next: WhaleDef['limits']): WhaleDef['limits'] {
@@ -219,20 +219,18 @@ export function changesIn(was: WhaleDef, next: WhaleDef): string[] {
 }
 const lower = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
 
-/** Before and after, side by side, for the card with Use It: only what differs and would run here. */
+/** Before and after, side by side, for the card with Use It: only what differs and would run here. All of it: a part left out is one nobody said yes to. */
 export interface BeforeAfter {
   readonly what: string;
   readonly was?: string;
   readonly now?: string;
 }
-const SHOWN_MAX = 4_000;
-const clip = (t: string): string => (t.length > SHOWN_MAX ? `${t.slice(0, SHOWN_MAX)}\n… (${t.length - SHOWN_MAX} more characters)` : t);
 
 export function beforeAfter(was: WhaleDef, next: WhaleDef): BeforeAfter[] {
   const ids = [...new Set([...was.steps, ...next.steps].map((x) => x.id))];
   const steps = ids.flatMap((id): BeforeAfter[] => {
     const [a, b] = [was.steps.find((x) => x.id === id), next.steps.find((x) => x.id === id)];
-    return same(a, b) ? [] : [{ what: (b ?? a)!.name, ...(a ? { was: clip(stepText(a)) } : {}), ...(b ? { now: clip(stepText(b)) } : {}) }];
+    return same(a, b) ? [] : [{ what: (b ?? a)!.name, ...(a ? { was: stepText(a) } : {}), ...(b ? { now: stepText(b) } : {}) }];
   });
   const order = !steps.length && !same(was.steps, next.steps) ? [{ what: 'The order', was: was.steps.map((x) => x.name).join('\n'), now: next.steps.map((x) => x.name).join('\n') }] : [];
   return [
@@ -246,6 +244,8 @@ export function beforeAfter(was: WhaleDef, next: WhaleDef): BeforeAfter[] {
   ];
 }
 
+/** The same in one sentence, for the offer. */
+export const limitsWords = (l: WhaleDef['limits']): string => `A run may take ${l.minutes} minutes${l.perDay ? `, and it runs ${l.perDay} times a day at most` : ', with no limit of runs a day'}.`;
 const limitsText = (l: WhaleDef['limits']): string => [`${l.minutes} minutes for a run`, l.perDay ? `${l.perDay} runs a day at most` : 'No limit of runs a day', l.pauseAfter ? `Sleeps after ${l.pauseAfter} failure${l.pauseAfter === 1 ? '' : 's'} in a row` : 'Goes on however often it fails'].join('\n');
 const triggerText = (t: Trigger): string => (t.kind === 'schedule' || t.kind === 'once' || t.kind === 'manual' ? scheduleSentence(t) : `${scheduleSentence(t)}\n${rest(t, ['kind'])}`);
 const rest = (x: object, not: readonly string[]): string => Object.entries(x).flatMap(([k, v]) => (not.includes(k) || v === undefined || v === '' ? [] : [`${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`])).join('\n');

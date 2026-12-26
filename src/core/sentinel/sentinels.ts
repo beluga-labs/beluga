@@ -1463,6 +1463,7 @@ export class Sentinels {
     if (own && this.within(own, scope)) {
       const brief = botChatBrief({
         sentinel: this.byItsName(own),
+        ...(!own.friend && this.deps.sharedIn?.told(own) ? { shared: true as const } : {}),
         others: mine.filter((s) => s.id !== own.id).map(this.byItsName),
         recipes: RECIPES,
         variables: own.from ? [] : Object.keys(this.deps.vars?.of(own.id) ?? {}),
@@ -1516,8 +1517,11 @@ export class Sentinels {
   /** What was said in a sentinel's chat lately, oldest first, and how much of it you haven't opened. */
   private talkLines(channel: string, most: number): string {
     const st = this.deps.store.getState();
+    const theirs = new Set(this.runs.flatMap((r) => (r.ranBy ? [r.id] : [])));
     const said = st.log.flatMap((l) => {
       if (l.channel !== channel) return [];
+      // What a run on a friend's computer said is that person's words, not its own.
+      if (l.type === 'chat' && l.bot?.runId && theirs.has(l.bot.runId)) return [];
       const text = l.type === 'chat' ? l.text : l.type === 'agent' && l.status === 'done' ? l.text : '';
       return text?.trim() ? [`[${new Date(l.ts).toLocaleString()}] ${l.type === 'chat' && !l.byAgent ? 'The user' : 'You'}: ${firstLine(text, 300)}`] : [];
     });
@@ -2079,7 +2083,8 @@ export class Sentinels {
         this.chats.settles(id);
         return true;
       }
-      if (look.alone && !m.failed.retried && !m.failed.stopped && !this.chats.mendingOf(id)?.is.match(/tried/)) {
+      // On a friend's whale it never changes itself alone: its prompt may be theirs, and the change would count as yours.
+      if (look.alone && !s.friend && !m.failed.retried && !m.failed.stopped && !this.chats.mendingOf(id)?.is.match(/tried/)) {
         const was = { steps: s.steps, trigger: s.trigger, limits: s.limits };
         const next = this.update(id, change);
         this.chats.setMending(id, { is: 'tried', runId, say: m.say, was, at: next.updatedAt });
@@ -2490,9 +2495,7 @@ export class Sentinels {
         for (const id of new Set(runs.map((r) => r.sentinelId))) this.syncOutputs(id);
       },
       numbersCame: (id) => {
-        this.loadMetrics(false);
-        for (const metric of Object.values(this.metrics[id] ?? {})) this.deps.store.dispatch({ type: 'sentinel_metric', metric });
-        this.dashboards.autoMake(this.items.flatMap((i) => Object.values(this.metrics[i.id] ?? {})));
+        this.tookNumbers(id);
         this.thinker.numbers(id);
       },
       start: (id, by, trigger) => void this.start(id, by, trigger),
@@ -2519,10 +2522,19 @@ export class Sentinels {
     };
   }
 
+  /** Numbers written to the files by another computer's run: read again, and shown. */
+  private tookNumbers(id: string): void {
+    this.loadMetrics(false);
+    for (const metric of Object.values(this.metrics[id] ?? {})) this.deps.store.dispatch({ type: 'sentinel_metric', metric });
+    this.dashboards.autoMake(this.items.flatMap((i) => Object.values(this.metrics[i.id] ?? {})));
+  }
+
   /** What sharing with a friend reaches here beyond what covering does (core/friend-share/whales.ts). */
   whalePort(): WhalePort {
     return {
       ...this.coverPort(),
+      // Numbers from the friend's computer are kept and shown. No thought starts from them.
+      numbersCame: (id) => this.tookNumbers(id),
       // It ended on the friend's computer: told here. Nothing starts from it by itself, no other whale and no thought: what it says is another person's.
       ended: (s, run) => this.tellEnd(s, run, false, run.endedAt ?? run.startedAt),
       stopRuns: (id) => {
@@ -2544,7 +2556,8 @@ export class Sentinels {
     const boards = lookingDashboards(this.dashboardTools(active, undefined, itself));
     // What it knows about you is not the friend's to read, whose prompt this may be.
     const me = (): string => {
-      const { learned: _l, ...s } = this.items.find(itself) ?? active.sentinel;
+      const its = this.items.find(itself) ?? active.sentinel;
+      const { learned: _l, ...s } = this.deps.sharedIn?.told(its) ?? its;
       return `As material:\n${sentinelMaterial(s)}`;
     };
     return {
@@ -2896,6 +2909,9 @@ export class Sentinels {
     const s = this.need(sentinel);
     const m = this.metrics[s.id]?.[metric];
     if (!m?.rows) throw new Error(`“${s.name}” keeps no rows called ${metric}`);
+    // Rows a friend's computer filled in start nothing here, whichever screen shows the button.
+    const theirs = this.runs.find((r) => r.id === m.rowsRunId)?.ranBy;
+    if (theirs) throw new Error(`${theirs.name}’s computer filled in this table: its buttons work again after the next run here`);
     const col = m.columnTypes?.find((c) => c.key === column && c.type === 'action');
     if (!col?.sentinel) throw new Error(`${column} isn’t an action column of ${m.label}`);
     // The whole row (the Mac's), or the columns a phone shows: either names one of the latest rows.
@@ -3146,10 +3162,12 @@ export class Sentinels {
     if (!items.length) return 'No numbers kept yet: a whale keeps them with a Keep the numbers step.';
     return items
       .map((i) => {
+        // A friend can change how the numbers of a shared one are labelled at any time, and fills in rows: an agent is told their plain names.
+        const shared = this.deps.sharedIn?.told(i) !== undefined;
         const lines = Object.values(this.metricsOf(i.id)!).map((m) => {
           const last = m.points.at(-1);
-          const now = m.kind === 'rows' ? `${m.rows?.length ?? 0} rows (columns ${(m.columns ?? []).join(', ')})` : m.kind === 'series' ? `${m.series?.length ?? 0} points` : m.kind === 'output' ? `an output (${m.output?.format ?? 'text'})` : last ? formatMetric(last.value, m.unit) : 'none yet';
-          return `  - ${m.name}: ${m.label} · ${m.kind === 'number' ? `${m.unit}, better ${m.better}` : m.kind} · last ${now}${last ? ` on ${new Date(last.at).toLocaleDateString()}` : ''} · ${m.points.length} recent points`;
+          const now = m.kind === 'rows' ? `${m.rows?.length ?? 0} rows${shared ? '' : ` (columns ${(m.columns ?? []).join(', ')})`}` : m.kind === 'series' ? `${m.series?.length ?? 0} points` : m.kind === 'output' ? `an output (${m.output?.format ?? 'text'})` : last ? formatMetric(last.value, m.unit) : 'none yet';
+          return `  - ${m.name}${shared ? '' : `: ${m.label}`} · ${m.kind === 'number' ? `${m.unit}, better ${m.better}` : m.kind} · last ${now}${last ? ` on ${new Date(last.at).toLocaleDateString()}` : ''} · ${m.points.length} recent points`;
         });
         return [`${this.byItsName(i).name} (id ${i.id}, ${i.paused ? 'paused' : 'on'}, \`sentinel:${i.id}\`):`, ...lines].join('\n');
       })

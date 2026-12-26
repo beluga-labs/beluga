@@ -222,6 +222,67 @@ describe('stepping in', () => {
     expect([w.theo.ran.length, w.runs(w.theo, his)]).toEqual([0, []]);
   });
 
+  it('an absence that is over is no window for later: a friend’s event starts nothing at the home', async () => {
+    const w = await two();
+    await w.shared({ ...script(), trigger: { kind: 'github', what: 'pr-opened' } });
+    const id = w.theo.share()!.id;
+    w.cut();
+    const away = w.clock.t + 2 * MIN;
+    await w.on(w.clock.t + 10 * MIN);
+    await w.join();
+    await w.on(w.clock.t + 10 * MIN);
+    const left = [{ id: 'lf_2', by: 'event', why: 'x', at: away, trigger: { kind: 'github', summary: 'then' } }];
+    w.theo.whales.receive('mia', { k: 'whale_here', id, n: w.clock.t + 5_000, saw: w.clock.t, state: 'here', stood: true, left });
+    await w.settled();
+    expect(w.theo.ran.length).toBe(0);
+  });
+
+  it('in one absence a friend leaves a few events at most, however long they say something goes on there', async () => {
+    const w = await two();
+    await w.shared({ ...script(), trigger: { kind: 'github', what: 'pr-opened' } });
+    const id = w.theo.share()!.id;
+    w.theo.whales.goodbye();
+    await w.settled();
+    w.mia.whales.stop();
+    const gone = w.clock.t;
+    await w.on(gone + 30 * MIN, [w.theo]);
+    const said = w.wire.flatMap((x) => (x.from === 'theo' && x.m.k === 'whale_here' && x.m.state === 'here' ? [x.m.n] : [])).at(-1)!;
+    for (let i = 1; i <= 9; i++) {
+      const left = [{ id: `lf_${i}`, by: 'event', why: 'x', at: gone + i * MIN, trigger: { kind: 'github', summary: 'then' } }];
+      w.theo.whales.receive('mia', { k: 'whale_here', id, n: w.clock.t + 5_000 + i, saw: said, state: 'here', going: true, left });
+      await w.settled();
+    }
+    expect(w.theo.ran.length).toBe(5);
+  });
+
+  it('a goodbye out of a mailbox counts from when it was said: a day later nobody steps in for it', async () => {
+    const w = await two();
+    const { hers } = await w.shared({ ...script(), access: 'work' });
+    const id = w.mia.share()!.id;
+    const said = w.clock.t + 1_000;
+    w.cut();
+    await w.on(at('02T08:30'), [w.mia]);
+    w.clock.t = at('04T08:00');
+    await w.on(at('04T08:10'), [w.mia]);
+    w.mia.whales.receive('theo', { k: 'whale_here', id, n: said, state: 'leaves', alone: true, tz: 'UTC' });
+    await w.on(at('04T09:10'), [w.mia]);
+    expect(w.runs(w.mia, hers)).toEqual([]);
+  });
+
+  it('what it found before it was shared stays with its owner; its numbers go', async () => {
+    const w = await two();
+    const his = w.theo.sentinels.pause(w.theo.sentinels.create(script()).id, false).id;
+    w.theo.sentinels.start(his, 'you');
+    await w.settled();
+    w.theo.whales.share(his, 'mia');
+    await w.settled();
+    const hers = w.mia.whales.answer(w.mia.offers()[0]!.id, true, w.mia.offers()[0]!.version).sentinelId!;
+    await w.settled();
+    await w.on(w.clock.t + 2 * MIN);
+    expect([w.runs(w.theo, his).length, w.runs(w.mia, hers)]).toEqual([1, []]);
+    expect(w.mia.sentinels.metricRead(hers, 'orders').lines).toMatchObject([{ value: 7 }]);
+  });
+
   it('what only its home can do isn’t run by the friend', async () => {
     const w = await two();
     const { hers } = await w.shared(script('cat ~/orders.json'));

@@ -17,6 +17,6 @@ describe('inertText', () => {
   });
 
   it('is one pass, whatever is in it', () => {
-    for (const bit of ['![', '[\n', '<img ', '```', '`'.repeat(3) + 'x ']) expect(inertText(bit.repeat(400_000)).length).toBeLessThan(INERT_MAX * 5);
+    for (const bit of ['!', '![', '[\n', '<img ', '```', '`'.repeat(3) + 'x ']) expect(inertText(bit.repeat(400_000)).length).toBeLessThan(INERT_MAX * 5);
   }, 5_000);
 });

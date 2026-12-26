@@ -33,7 +33,8 @@ export function inertText(text: string): string {
       .map(fenceLine)
       .join('\n')
       // A picture becomes its link: nothing loads by itself, from here or anywhere.
-      .replace(/!+\[/g, '[')
+      // Each run of marks is read once: looked for with a bracket after it, a long one would take its length squared.
+      .replace(/!+(\[?)/g, (marks: string, opens: string) => opens || marks)
       .replace(/<(?=[a-z/!?])(?!https?:)/gi, '&lt;')
   );
 }
