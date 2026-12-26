@@ -41,7 +41,8 @@ describe('suggest', () => {
   it('suggests Claude mentions for @', () => {
     expect(values('@')).toEqual(['@claude ', '@claude:bob ', '@claudes ']);
     expect(values('hey @claude:')).toEqual(['hey @claude:bob ']);
-    expect(values('@claude')).toEqual(['@claude:bob ', '@claudes ']); // exact match is not re-suggested
+    // The very name first, so Return on a finished "@claude" never picks bob's (BLG-1843).
+    expect(values('@claude')).toEqual(['@claude ', '@claude:bob ', '@claudes ']);
     expect(values('email@x')).toEqual([]);
     expect(values('plain text')).toEqual([]);
   });

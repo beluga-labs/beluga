@@ -7,7 +7,8 @@ import type { AgentMark } from '../shared/agent-marks.js';
 import type { AgentTag } from '../shared/agent-tags.js';
 import { chatMention, parseChatRef } from '../shared/chat-ref.js';
 import type { PlaceTag, TaggedPlace } from '../shared/place-mentions.js';
-import { MAX_ELSEWHERE_SUGGESTIONS, MAX_TASK_SUGGESTIONS, type TaskMention, matchTasks, titleRank } from '../shared/task-refs.js';
+import type { TaskMention } from '../shared/task-refs.js';
+import { type Match, type Section, MAX_ELSEWHERE_SUGGESTIONS, MAX_TASK_SUGGESTIONS, bestFirst, matchTasks, rank, rankTitles, section } from './mention-rank.js';
 
 /** What a suggestion is (the list shows its icon). */
 export type SuggestionKind = 'command' | 'skill' | 'claude' | 'person' | 'project' | 'workspace' | 'folder' | 'file' | 'task' | 'chat' | 'option' | 'key' | 'place';
@@ -119,16 +120,20 @@ export function mentionDir(buffer: string): string | undefined {
 }
 
 /** Folders and files of the worktree for "@src/au" (only once something is typed). */
-function pathMentions(token: string, ctx: SuggestContext): Array<{ label: string; hint: string; folder: boolean }> {
+function pathMentions(token: string, before: string, ctx: SuggestContext): Section<Suggestion> {
   const dir = mentionDir(`@${token}`);
-  if (dir === undefined || !ctx.entries || (!token.includes('/') && !token)) return [];
-  const partial = token.slice(dir ? dir.length + 1 : 0).toLowerCase();
+  if (dir === undefined || !ctx.entries || !token) return section([], (e: Suggestion) => e);
+  const partial = token.slice(dir ? dir.length + 1 : 0);
   const prefix = dir ? `${dir}/` : '';
-  return (ctx.entries(dir) ?? [])
-    .filter((e) => !e.name.startsWith('.') && e.name.toLowerCase().startsWith(partial))
-    .slice(0, 40)
-    .map((e) => ({ label: `@${prefix}${e.name}${e.dir ? '/' : ''}`, hint: e.dir ? 'folder' : 'file', folder: e.dir }));
+  const seen = (ctx.entries(dir) ?? []).filter((e) => !e.name.startsWith('.'));
+  return section(offered(partial, seen, (e) => [e.name]).slice(0, 40), (e) => {
+    const label = `@${prefix}${e.name}${e.dir ? '/' : ''}`;
+    return { label, hint: e.dir ? 'folder' : 'file', value: `${before}${label}${e.dir ? '' : ' '}`, enter: 'complete', kind: e.dir ? 'folder' : 'file' };
+  });
 }
+
+/** What matches, best first; all of them, as given, while nothing is typed. */
+const offered = <T>(typed: string, items: readonly T[], textsOf: (item: T) => readonly string[]): Match<T>[] => (typed ? rank(typed, items, textsOf) : items.map((item) => ({ item, tier: 1 })));
 
 /** The folder being typed after "/project add" (or folder): "~/Proj" → "~/". */
 function splitTyped(typed: string): { dir: string; partial: string } {
@@ -266,23 +271,18 @@ function argumentSuggestions(cmd: string, partial: string, ctx: SuggestContext):
 function mentionSuggestions(buffer: string, ctx: SuggestContext): Suggestion[] {
   const typed = typedMention(buffer);
   if (typed === undefined) return [];
-  const token = `@${typed}`.toLowerCase();
-  const before = buffer.slice(0, buffer.length - token.length);
+  const before = buffer.slice(0, buffer.length - typed.length - 1);
   // Inside a folder: only what's in it ("@src/" → "@src/auth.ts").
-  if (typed.includes('/')) {
-    return pathMentions(typed, ctx)
-      .filter((o) => o.label.toLowerCase() !== token)
-      .map((o) => ({ label: o.label, hint: o.hint, value: `${before}${o.label}${o.folder ? '' : ' '}`, enter: 'complete' as const, kind: o.folder ? ('folder' as const) : ('file' as const) }));
-  }
+  if (typed.includes('/')) return [...pathMentions(typed, before, ctx).rows];
   // In a friend's worktree their agent comes right under yours, with its own words (not again below).
   const owner = ctx.claudeHere?.owner;
   const notOwner = (name: string): boolean => owner === undefined || name.toLowerCase() !== owner.name.toLowerCase();
-  // `name`: the friend's handle, so "@mi" offers mia and mia's Claude alike.
+  // `name`: a person's name in full, matched too.
   const options: Array<{ label: string; hint: string; kind: SuggestionKind; name?: string; mark?: AgentMark }> = [
     { label: '@claude', hint: ctx.claudeHere?.hint ?? 'ask your agent', kind: 'claude' },
     ...(owner && friendMention(owner.name).length > 1 ? [{ label: `@claude:${friendMention(owner.name).slice(1)}`, hint: owner.hint, kind: 'claude' as const }] : []),
     // Each agent by name, with its mark (BLG-520): yours ("@codex"), then each person's ("@bob:codex").
-    ...(ctx.agentTags ?? []).map((t) => ({ label: t.tag, hint: t.hint, kind: 'claude' as const, mark: t.mark, ...(t.person ? { name: t.person } : {}) })),
+    ...(ctx.agentTags ?? []).map((t) => ({ label: t.tag, hint: t.hint, kind: 'claude' as const, mark: t.mark })),
     ...ctx.peers
       .filter((p) => p.agent && p.peerId !== ctx.selfId && notOwner(p.name))
       .map((p) => ({ label: `@claude:${p.name}`, hint: `ask ${agentLabel(defaultAgentOf(p), p.name, false)} (on their machine)`, kind: 'claude' as const })),
@@ -290,48 +290,35 @@ function mentionSuggestions(buffer: string, ctx: SuggestContext): Suggestion[] {
     // Each friend twice: their Claude ("@claude:ata", asked on their Mac) and the person ("@ata", only named: nobody messages them).
     ...(ctx.friends ?? [])
       .filter((f) => friendMention(f.name).length > 1 && notOwner(f.name) && !ctx.peers.some((p) => p.agent && p.peerId !== ctx.selfId && p.name.toLowerCase() === f.name.toLowerCase()))
-      .map((f) => ({ label: `@claude:${friendMention(f.name).slice(1)}`, hint: `ask ${f.name}'s agent, on their computer${f.online ? '' : ' (offline: it goes when they’re back)'}`, kind: 'claude' as const, name: friendMention(f.name) })),
+      .map((f) => ({ label: `@claude:${friendMention(f.name).slice(1)}`, hint: `ask ${f.name}'s agent, on their computer${f.online ? '' : ' (offline: it goes when they’re back)'}`, kind: 'claude' as const })),
     ...(ctx.friends ?? [])
       .filter((f) => friendMention(f.name).length > 1)
-      .map((f) => ({ label: friendMention(f.name), hint: `${f.name}, the person: only named, not messaged`, kind: 'person' as const })),
+      .map((f) => ({ label: friendMention(f.name), hint: `${f.name}, the person: only named, not messaged`, kind: 'person' as const, name: f.name })),
     ...(ctx.projects ?? []).map((p) => ({ label: `@${p.name}`, hint: 'a project', kind: 'project' as const })),
     // Only at the start: "@add-auth …" sends the whole message to that workspace's Claude.
     ...(before.trim() ? [] : (ctx.workspaces ?? []).map((w) => ({ ...w, kind: 'workspace' as const }))),
   ];
-  const named = options
-    .filter((o) => (o.label.toLowerCase().startsWith(token) || (o.name !== undefined && o.name.toLowerCase().startsWith(token))) && o.label.toLowerCase() !== token)
-    // The person first, then their Claude (agent tags keep their place: right under @claude).
-    .sort((a, b) => Number(a.name !== undefined && !a.mark) - Number(b.name !== undefined && !b.mark))
-    .map(({ name: _name, ...o }) => ({ ...o, value: `${before}${o.label} `, enter: 'complete' as const }));
-  const seen = new Set(named.map((o) => o.label.toLowerCase()));
-  // Tasks, the very key included ("@BLG-24" completes to itself, so Return never picks a neighbour).
+  // The very name included ("@mia" completes to itself, so Return never picks a neighbour), tasks' keys too.
+  const named = section(offered(typed, options, (o) => [o.label.slice(1), ...(o.name ? [o.name] : [])]), ({ name: _name, ...o }): Suggestion => ({ ...o, value: `${before}${o.label} `, enter: 'complete' }));
+  const seen = new Set(named.rows.map((o) => o.label.toLowerCase()));
   const asTask = (t: TaskMention): Suggestion => ({ label: `@${t.key}`, hint: t.title, value: `${before}@${t.key} `, enter: 'complete', task: t, kind: 'task' });
   const all = (ctx.tasks ?? []).filter((t) => !seen.has(`@${t.key}`.toLowerCase()));
-  const tasks = matchTasks(typed, all.filter((t) => !t.elsewhere), MAX_TASK_SUGGESTIONS).map(asTask);
+  const tasks = section(matchTasks(typed, all.filter((t) => !t.elsewhere), MAX_TASK_SUGGESTIONS), asTask);
   // Other projects' tasks: only on a close match, and last, under their own heading.
-  const elsewhere = matchTasks(typed, all.filter((t) => t.elsewhere), MAX_ELSEWHERE_SUGGESTIONS, { strict: true }).map(asTask);
-  const paths = pathMentions(typed, ctx)
-    .filter((o) => !seen.has(o.label.toLowerCase()))
-    .map((o) => ({ label: o.label, hint: o.hint, value: `${before}${o.label}${o.folder ? '' : ' '}`, enter: 'complete' as const, kind: o.folder ? ('folder' as const) : ('file' as const) }));
-  return [...keyMentions(typed, before, ctx), ...named, ...placeMentions(typed, before, ctx.places), ...tasks, ...chatMentions(typed, before, ctx.chats), ...paths, ...elsewhere];
+  const elsewhere = matchTasks(typed, all.filter((t) => t.elsewhere), MAX_ELSEWHERE_SUGGESTIONS, { strict: true }).map((m) => asTask(m.item));
+  const files = pathMentions(typed, before, ctx);
+  const paths = { ...files, rows: files.rows.filter((o) => !seen.has(o.label.toLowerCase())) };
+  return [...bestFirst([keyMentions(typed, before, ctx), named, placeMentions(typed, before, ctx.places), tasks, chatMentions(typed, before, ctx.chats), paths]), ...elsewhere];
 }
 
-/** The places a typed "@…" may mean: by the tag, a word of the name ("@mini" finds Mac mini) or the name after its kind. */
-function placeMentions(typed: string, before: string, places: SuggestContext['places']): Suggestion[] {
-  const want = typed.toLowerCase();
-  const starts = (words: string): boolean => words.toLowerCase().startsWith(want);
-  return (places ?? [])
-    .filter(({ tag, place }) => tag.toLowerCase() !== want && (starts(tag) || starts(tag.slice(tag.indexOf(':') + 1)) || place.name.split(/[\s_.-]+/).some(starts)))
-    .map(({ tag, place }) => ({ label: `@${tag}`, hint: `${place.kind === 'factory' ? 'Factory' : 'Computer'} · ${place.online ? 'online' : 'offline'}`, value: `${before}@${tag} `, enter: 'complete' as const, kind: 'place' as const, place }));
+/** The places a typed "@…" may mean: by the tag or the name ("@mini" finds Mac mini). */
+function placeMentions(typed: string, before: string, places: SuggestContext['places']): Section<Suggestion> {
+  return section(offered(typed, places ?? [], ({ tag, place }) => [tag, tag.slice(tag.indexOf(':') + 1), place.name]), ({ tag, place }) => ({ label: `@${tag}`, hint: `${place.kind === 'factory' ? 'Factory' : 'Computer'} · ${place.online ? 'online' : 'offline'}`, value: `${before}@${tag} `, enter: 'complete', kind: 'place', place }));
 }
 
 /** This chat's keys a typed "@…" may mean (a lone @ lists them all, "@open" finds OPENAI_API_KEY): first, as you're likely to want one. */
-function keyMentions(typed: string, before: string, ctx: SuggestContext): Suggestion[] {
-  const want = typed.toLowerCase().replace(/^\$/, '');
-  return (ctx.keys ?? [])
-    .filter((k) => !want || k.toLowerCase().split('_').some((w) => w.startsWith(want)) || k.toLowerCase().startsWith(want))
-    .slice(0, MAX_KEY_SUGGESTIONS)
-    .map((k) => ({ label: `$${k}`, hint: 'a key kept for this chat: its name goes, never the key', value: `${before}$${k} `, enter: 'complete' as const, kind: 'key' as const }));
+function keyMentions(typed: string, before: string, ctx: SuggestContext): Section<Suggestion> {
+  return section(offered(typed, ctx.keys ?? [], (k) => [k]).slice(0, MAX_KEY_SUGGESTIONS), (k) => ({ label: `$${k}`, hint: 'a key kept for this chat: its name goes, never the key', value: `${before}$${k} `, enter: 'complete', kind: 'key' }));
 }
 const MAX_KEY_SUGGESTIONS = 4;
 
@@ -339,17 +326,12 @@ const MAX_KEY_SUGGESTIONS = 4;
  * The chats a typed "@…" may mean, best first (as tasks: a word of the title, nothing for a lone @).
  * Also a friends' conversation's box (network/chat-model.ts).
  */
-export function chatMentions(typed: string, before: string, chats: SuggestContext['chats']): Suggestion[] {
-  return (chats ?? [])
-    .flatMap((c) => {
-      const rank = titleRank(typed, c.title);
-      const ref = parseChatRef(c.ref);
-      const words = ref && chatMention(c.title, ref);
-      return rank === undefined || !words ? [] : [{ rank, row: { label: `@${c.title}`, hint: c.hint, value: `${before}${words} `, enter: 'complete' as const, kind: 'chat' as const } }];
-    })
-    .sort((a, b) => a.rank - b.rank)
-    .slice(0, MAX_CHAT_SUGGESTIONS)
-    .map((c) => c.row);
+export function chatMentions(typed: string, before: string, chats: SuggestContext['chats']): Section<Suggestion> {
+  const named = (chats ?? []).flatMap((c) => {
+    const ref = parseChatRef(c.ref);
+    return ref ? [{ ...c, words: chatMention(c.title, ref) }] : [];
+  });
+  return section(rankTitles(typed, named, (c) => c.title).slice(0, MAX_CHAT_SUGGESTIONS), (c) => ({ label: `@${c.title}`, hint: c.hint, value: `${before}${c.words} `, enter: 'complete', kind: 'chat' }));
 }
 
 /**
@@ -362,16 +344,17 @@ export function peopleSuggestions(buffer: string, people: ReadonlyArray<{ readon
   const token = `@${typed}`.toLowerCase();
   const before = buffer.slice(0, buffer.length - token.length);
   const seen = new Set<string>();
-  return people
-    .map((p) => ({ label: friendMention(p.name), hint: p.hint, name: p.name.toLowerCase() }))
+  const others = people
+    .map((p) => ({ label: friendMention(p.name), hint: p.hint, name: p.name }))
     .filter((p) => {
       const handle = p.label.toLowerCase();
       if (p.label.length < 2 || seen.has(handle) || handle === token) return false;
       seen.add(handle);
-      // "@chen" finds Mia Chen too.
-      return handle.startsWith(token) || p.name.split(/\s+/).some((w) => w.startsWith(typed.toLowerCase()));
-    })
-    .map((p) => ({ label: p.label, hint: p.hint, value: `${before}${p.label} `, enter: 'complete' as const, kind: 'person' as const }))
+      return true;
+    });
+  // "@chen" finds Mia Chen too.
+  return offered(typed, others, (p) => [p.label.slice(1), p.name])
+    .map(({ item: p }) => ({ label: p.label, hint: p.hint, value: `${before}${p.label} `, enter: 'complete' as const, kind: 'person' as const }))
     .slice(0, MAX);
 }
 
