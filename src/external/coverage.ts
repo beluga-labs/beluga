@@ -608,6 +608,9 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'sentinel.webhookUrl': { refused: SECRET_VALUES },
   'sentinel.envGet': 'gated',
   'sentinel.envSet': { refused: SECRET_VALUES },
+  // Its names are in what sentinel_env_get says of any whale.
+  'sentinel.podEnvGet': 'covered',
+  'sentinel.podEnvSet': { refused: SECRET_VALUES },
   'sentinel.metricRead': 'covered',
   'sentinel.document': 'covered',
   'sentinel.documentOpen': 'ui_only',

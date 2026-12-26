@@ -85,9 +85,11 @@ export interface EnvKeys {
 
 export const NO_ENV_KEYS: EnvKeys = { global: [], projects: {}, worktrees: {} };
 
-/** The names of the variables a sentinel can use (docs/sentinel-bots.md): its own win over its project's, and those over yours. Never a value. */
+/** The names of the variables a sentinel can use (docs/sentinel-bots.md): its own win over the pod's, those over its project's, and those over yours. Never a value. */
 export interface SentinelEnvNames {
   readonly own: readonly string[];
+  /** The pod's, which every whale of yours gets (none: it has none, or this one doesn't get them). */
+  readonly pod?: readonly string[];
   readonly project?: { readonly name: string; readonly keys: readonly string[] };
   /** More projects it may use the variables of (`here`: this computer has it). */
   readonly uses?: ReadonlyArray<{ readonly name: string; readonly origin?: string; readonly here: boolean; readonly keys: readonly string[] }>;

@@ -43,6 +43,7 @@ const READS: readonly Method[] = [
   'sentinel.runGet',
   'sentinel.metricRead',
   'sentinel.envGet',
+  'sentinel.podEnvGet',
   'factory.queue.list',
   'factory.setup.status',
   'factory.item.ending',

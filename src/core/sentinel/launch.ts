@@ -105,6 +105,8 @@ export function launchSentinel(host: SentinelHost): () => void {
       names: (id, projectId, opts) => session.env.sentinelNames(id, projectId, opts),
       set: (id, key, value) => session.env.setSentinelVar(id, key, value),
       forget: (id) => session.env.forgetSentinel(id),
+      pod: () => session.env.podVars(),
+      setPod: (key, value) => session.env.setPodVar(key, value),
     },
     ...(services ? { fetch: services.fetch } : {}),
     // The Stripe revenue recipe calls Stripe with the key Earnings keeps for the project.

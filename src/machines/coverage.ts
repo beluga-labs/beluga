@@ -627,6 +627,8 @@ export const MACHINE: Record<Method, MachineSide> = {
   'sentinel.webhookUrl': 'drive',
   'sentinel.envGet': 'drive',
   'sentinel.envSet': 'drive',
+  'sentinel.podEnvGet': 'drive',
+  'sentinel.podEnvSet': 'drive',
   'sentinel.metricRead': 'drive',
   'sentinel.document': 'drive',
   'sentinel.documentOpen': 'drive',

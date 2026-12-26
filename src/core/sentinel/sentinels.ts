@@ -142,6 +142,9 @@ export interface SentinelVars {
   readonly names: (sentinelId: string, projectId?: string, opts?: { readonly claude?: boolean; readonly uses?: readonly StepProject[] | undefined }) => SentinelEnvNames;
   readonly set: (sentinelId: string, key: string, value: string | undefined) => void;
   readonly forget: (sentinelId: string) => void;
+  /** The pod's: every whale of yours gets them, under its own. */
+  readonly pod?: () => Readonly<Record<string, string>>;
+  readonly setPod?: (key: string, value: string | undefined) => void;
 }
 
 export interface SentinelsDeps {
@@ -541,9 +544,9 @@ export class Sentinels {
     });
     this.expireWaiting();
     for (const item of this.items) this.ensureSecret(item);
-    // What an event trigger reads with: yours, the project's, then the sentinel's own.
+    // What an event trigger reads with: yours, the project's, the pod's, then the sentinel's own.
     const sources = deps.triggers;
-    const triggerEnv = sources?.env && ((projectId: string | undefined, id?: string): Readonly<Record<string, string>> => this.items.find((x) => x.id === id)?.friend ? (deps.vars?.of(id!) ?? {}) : ({ ...Object.assign({}, ...this.usedProjects(this.items.find((x) => x.id === id)).reverse().map((p) => sources.env!(p))), ...sources.env!(projectId), ...(id ? deps.vars?.of(id) : {}) }));
+    const triggerEnv = sources?.env && ((projectId: string | undefined, id?: string): Readonly<Record<string, string>> => this.items.find((x) => x.id === id)?.friend ? (deps.vars?.of(id!) ?? {}) : ({ ...Object.assign({}, ...this.usedProjects(this.items.find((x) => x.id === id)).reverse().map((p) => sources.env!(p))), ...sources.env!(projectId), ...(id ? this.heldBy(id) : {}) }));
     this.triggers = deps.triggers
       ? new Triggers({
           deps: { ...deps.triggers, ...(triggerEnv ? { env: triggerEnv } : {}), store: deps.store, selfId: deps.selfId, now: deps.triggers.now ?? this.now },
@@ -1485,7 +1488,8 @@ export class Sentinels {
         ...(!own.friend && this.deps.sharedIn?.told(own) ? { shared: true as const } : {}),
         others: mine.filter((s) => s.id !== own.id).map(this.byItsName),
         recipes: RECIPES,
-        variables: own.from ? [] : Object.keys(this.deps.vars?.of(own.id) ?? {}),
+        // On a factory the pod's are its admins' to see.
+        variables: own.from ? [] : Object.keys(scope === undefined ? this.heldBy(own.id) : (this.deps.vars?.of(own.id) ?? {})),
         ...(word && word.rights < RIGHTS.asked ? { nobodyAsked: word.rights === RIGHTS.looks || (word.rights === RIGHTS.unasked && own.access === 'look') ? 'look' as const : 'work' as const } : {}),
         runs: this.runLines(own, 15, scope),
         ...(this.thinker.pace(own) === 'off' ? {} : { ahead: this.chats.mindOf(own.id).moments.map((m) => momentLine(m, this.metrics[own.id] ?? {}, this.tzOf(own.id))) }),
@@ -1760,7 +1764,7 @@ export class Sentinels {
     return out;
   }
 
-  /** The variables a sentinel's steps get in a folder: yours, the project's, then its own. */
+  /** The variables a sentinel's steps get in a folder: yours, the project's, the pod's, then its own. */
   private envIn(cwd: string, sentinelId?: string, sentinel?: Sentinel): Record<string, string> {
     // A script there asks for the time as on its own computer.
     const tz = this.deps.covers && sentinelId ? this.tzOf(sentinelId) : undefined;
@@ -1770,15 +1774,21 @@ export class Sentinels {
     if (its?.friend) return { ...(zone ? { TZ: zone } : {}), ...this.deps.vars?.of(its.id) };
     // Those of the projects it may use come first: where two have the same name, the folder it works in says which.
     const used = this.usedProjects(sentinel ?? this.items.find((x) => x.id === sentinelId)).reverse().map((id) => this.deps.envFor?.(this.cwdOfProject(id), sentinel) ?? {});
-    return { ...Object.assign({}, ...used), ...(this.deps.envFor?.(cwd, sentinel) ?? {}), ...(tz ? { TZ: tz } : {}), ...(sentinelId ? this.deps.vars?.of(sentinelId) : {}) };
+    return { ...Object.assign({}, ...used), ...(this.deps.envFor?.(cwd, sentinel) ?? {}), ...(tz ? { TZ: tz } : {}), ...(sentinelId ? this.heldBy(sentinelId) : {}) };
   }
 
-  /** What a sentinel says, or what is said of it, with none of its own variables' values in it, nor anything that looks like a key. */
-  private clean = (sentinelId: string | undefined, text: string): string => cleanWords(text, sentinelId ? this.deps.vars?.of(sentinelId) : undefined);
+  /** What a whale gets over its project's variables: the pod's, then its own. A friend's whale gets only what it was given here. */
+  private heldBy(sentinelId: string): Readonly<Record<string, string>> {
+    const own = this.deps.vars?.of(sentinelId) ?? {};
+    return this.items.find((x) => x.id === sentinelId)?.friend ? own : { ...this.deps.vars?.pod?.(), ...own };
+  }
 
-  /** Its own variables for a source, when it holds any. */
+  /** What a sentinel says, or what is said of it, with none of its own or the pod's variables' values in it, nor anything that looks like a key. */
+  private clean = (sentinelId: string | undefined, text: string): string => cleanWords(text, sentinelId ? this.heldBy(sentinelId) : undefined);
+
+  /** Its own variables and the pod's for a source, when there are any. */
   private ownVars(sentinelId: string): { readonly vars: Readonly<Record<string, string>>; readonly bare?: boolean } | undefined {
-    const vars = this.deps.vars?.of(sentinelId) ?? {};
+    const vars = this.heldBy(sentinelId);
     if (this.items.find((x) => x.id === sentinelId)?.friend) return { vars, bare: true };
     return Object.keys(vars).length ? { vars } : undefined;
   }
@@ -1788,7 +1798,21 @@ export class Sentinels {
     const s = this.seen(ref);
     const names = this.deps.vars?.names(s.id, s.projectId, { uses: s.uses }) ?? { own: [], yours: [] };
     if (s.friend) return { own: names.own, yours: [] };
-    return s.from ? { ...names, own: [], livesOn: s.from.name } : names;
+    if (!s.from) return names;
+    const { pod: _here, ...there } = names;
+    return { ...there, own: [], livesOn: s.from.name };
+  }
+
+  /** The names of the pod's variables, never a value (sentinel.podEnvGet). */
+  podEnvNames(): readonly string[] {
+    return Object.keys(this.deps.vars?.pod?.() ?? {});
+  }
+
+  /** Set one of the pod's variables, or (null) take it off. The value stays in env.json on this computer. */
+  podEnvSet(key: string, value: string | null): readonly string[] {
+    if (!this.deps.vars?.setPod) throw new Error('The pod’s variables need the Beluga app');
+    this.deps.vars.setPod(key.trim(), value ?? undefined);
+    return this.podEnvNames();
   }
 
   /** Set one of a sentinel's own variables, or (null) take it off. The value stays in env.json on this computer. */
@@ -1807,14 +1831,14 @@ export class Sentinels {
     return s;
   }
 
-  /** What a conversation's commands get beside your variables: a sentinel's own chat its project's and its own, its run at work its own. */
+  /** What a conversation's commands get beside your variables: a sentinel's own chat its project's, the pod's and its own, its run at work the pod's and its own. */
   varsIn(channel: string): { readonly projectId?: string; /** More projects, whose variables come under all others. */ readonly uses?: readonly string[]; readonly vars: Readonly<Record<string, string>> } | undefined {
     const own = sentinelOfBotChannel(this.items, channel);
     // What a friend gave their whale to work with here is for its runs, not for a chat to read out.
     if (own?.friend) return { ...(own.projectId ? { projectId: own.projectId } : {}), vars: {} };
-    if (own) return { ...(own.projectId ? { projectId: own.projectId } : {}), uses: this.usedProjects(own), vars: this.deps.vars?.of(own.id) ?? {} };
+    if (own) return { ...(own.projectId ? { projectId: own.projectId } : {}), uses: this.usedProjects(own), vars: this.heldBy(own.id) };
     const active = [...this.active.values()].find((a) => a.claude?.channel === channel);
-    return active && { uses: this.usedProjects(active.sentinel), vars: this.deps.vars?.of(active.sentinel.id) ?? {} };
+    return active && { uses: this.usedProjects(active.sentinel), vars: this.heldBy(active.sentinel.id) };
   }
 
   /** A script step run once for a test, and what the Keep the numbers step after it would keep from what it printed. */
@@ -3784,16 +3808,17 @@ const wordFields = (word: TurnWord | undefined): Pick<RunSentinel, 'mark' | 'una
   word === undefined || word.rights === RIGHTS.asked ? {} : { ...(word.mark ? { mark: word.mark } : {}), ...(word.rights <= RIGHTS.unasked ? { unasked: true } : {}) };
 
 /** The variables a sentinel can use, by name, for its agent. */
-function variablesLine(s: Sentinel, { own, project, uses = [], yours }: SentinelEnvNames, elsewhere: ReadonlyArray<{ readonly name: string; readonly keys: readonly string[] }> = []): string {
+function variablesLine(s: Sentinel, { own, pod, project, uses = [], yours }: SentinelEnvNames, elsewhere: ReadonlyArray<{ readonly name: string; readonly keys: readonly string[] }> = []): string {
   const names = (keys: readonly string[]): string => (keys.length ? keys.map((k) => `$${k}`).join(', ') : 'none');
   return [
     `Variables “${s.name}” can use, by name (a value is never shown; use $NAME in a command, a script or a header):`,
     `- its own: ${names(own)}`,
+    ...(pod?.length ? [`- the pod’s, which every whale gets: ${names(pod)}`] : []),
     ...(project ? [`- ${project.name}’s: ${names(project.keys)} (its scripts and sources may get more, from the project’s .env)`] : []),
     ...uses.map((u) => `- ${u.name}’s, which it may use: ${u.here ? names(u.keys) : 'that project isn’t on this computer'}`),
     `- the user’s: ${names(yours)}`,
     ...(elsewhere.length ? ['Not in its hands, but in other projects of the user’s:', ...elsewhere.slice(0, 12).map((u) => `- ${u.name}: ${names(u.keys.slice(0, 30))}`), 'When its job needs one of those, ask the user whether it may use that project’s variables, saying which and why. On their yes: sentinel_update with uses.'] : []),
-    'Only the user adds a new one: on its page (About › What I can use), or for a project in Settings › Environment. When one is missing everywhere, say which name you need.',
+    'Only the user adds a new one: on its page (About › What I can use), for every whale in Pod › ••• › Variables, or for a project in Settings › Environment. When one is missing everywhere, say which name you need.',
   ].join('\n');
 }
 

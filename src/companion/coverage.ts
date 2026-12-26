@@ -1026,6 +1026,8 @@ export const PHONE: Record<Method, Side> = {
   // A sentinel's own variables are secrets set on the computer it runs on: neither they nor their names go to the phone.
   'sentinel.envGet': 'mac',
   'sentinel.envSet': 'mac',
+  'sentinel.podEnvGet': 'mac',
+  'sentinel.podEnvSet': 'mac',
   // Numbers and dashboards (docs/sentinel.md §10): the phone reads a number over time and pulls a
   // dashboard to refresh it (Run Now on its sentinels); arranging dashboards is the Mac's.
   'sentinel.metricRead': 'phone',

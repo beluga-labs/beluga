@@ -76,6 +76,10 @@ export const SENTINEL_API = {
   'sentinel.envGet': { args: z.tuple([id]) },
   // Set one of its own variables, or (null) take it off → its names. The value stays on this computer, with your other variables.
   'sentinel.envSet': { args: z.tuple([id, z.string().trim().min(1).max(100), z.string().max(MAX_ENV_VALUE).nullish()]) },
+  // The pod's variables, which every whale of yours gets (under its own, over a project's and yours): names only → string[].
+  'sentinel.podEnvGet': { args: z.tuple([]) },
+  // Set one of them, or (null) take it off → the names. The value stays on this computer, with your other variables.
+  'sentinel.podEnvSet': { args: z.tuple([z.string().trim().min(1).max(100), z.string().max(MAX_ENV_VALUE).nullish()]) },
   // A sentinel's number over time (two years at most; since a time) → { metric, lines }, oldest first.
   'sentinel.metricRead': { args: z.tuple([id, z.string().min(1).max(80), z.number().optional()]) },
   // A typed column's document (BLG-345), by sentinel, metric, column and its cell (the file's name; only one

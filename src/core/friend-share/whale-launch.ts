@@ -74,7 +74,7 @@ export function launchWhales({ session, store, sentinels, demo }: { readonly ses
     send: (to, m, opts) => friendSharesOf(session)?.sendWhale(to, m, opts) ?? false,
     pass: (payload) => mesh()?.sendOwn(WHALE_CHANNEL, payload) ?? 0,
     others: () => (mesh()?.ownDevices() ?? []).some((d) => !d.self),
-    vars: { of: (id) => session.env.sentinelVars(id), set: (id, name, value) => session.env.setSentinelVar(id, name, value) },
+    vars: { of: (id) => session.env.sentinelVars(id), set: (id, name, value) => session.env.setSentinelVar(id, name, value), pod: () => session.env.podVars() },
     elsewhere: (id) => {
       const s = sentinels.get(id);
       const { cover } = st().sentinel;
