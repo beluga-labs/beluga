@@ -105,8 +105,6 @@ jobs:
           # linuxdeploy's strip is older than the binaries it strips (Node 24's): the AppImage skips it.
           NO_STRIP: 'true'
           APPIMAGE_EXTRACT_AND_RUN: '1'
-          # The voice engine's Vulkan is the computer's own, which knows its graphics drivers: never in the AppImage.
-          LINUXDEPLOY_EXCLUDED_LIBRARIES: 'libvulkan.so*'
         run: |
           args=(--verbose)
           [ "$RUNNER_OS" = Linux ] && args+=(--bundles "$LINUX_BUNDLES")

@@ -34,7 +34,7 @@ export function VoiceSettings() {
   const spoken = VOICE_LANGUAGES.find((l) => l.code === claudeVoiceLanguage(prefs.voiceLanguage, navigator.language))?.label ?? 'your language';
 
   // The models here, and how far one coming is (every 1.5 s while one comes).
-  const coming = models?.models.some((m) => m.progress !== undefined) ?? false;
+  const coming = (models?.models.some((m) => m.progress !== undefined) || models?.gpu?.progress !== undefined) ?? false;
   useEffect(() => {
     let alive = true;
     let t: ReturnType<typeof setTimeout> | undefined;
@@ -129,6 +129,20 @@ export function VoiceSettings() {
             )}
           </Row>
         ))}
+        {models?.gpu ? (
+          <Row
+            label="Graphics card"
+            detail={
+              models.gpu.ready
+                ? 'Whisper Turbo and Parakeet run on it when that’s faster.'
+                : models.gpu.progress !== undefined
+                  ? `Getting it · ${Math.round(models.gpu.progress * 100)}% of ${voiceSize(models.gpu.bytes)}`
+                  : (models.gpu.error ?? `Whisper Turbo and Parakeet run on the processor now. Get support for your graphics card (${voiceSize(models.gpu.bytes)}) to make them faster.`)
+            }
+          >
+            {models.gpu.ready || models.gpu.progress !== undefined ? null : <Button onClick={() => void api.voice.getGpu().then((v) => setModels(v as VoiceMacView), () => undefined)}>Get Now</Button>}
+          </Row>
+        ) : null}
       </Group>
 
       <Group title="Talk shortcut">

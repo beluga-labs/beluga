@@ -11,7 +11,8 @@ import { type Card, cardsIn, pickCard, usedGpu } from './voice-cards.js';
  * Where the voice models run on Linux and Windows. (On a Mac the engine's own build has the GPU, and
  * voice.ts loads it directly.) What suits each computer is found out there, not set:
  *
- * - The Vulkan build runs on AMD, Intel and NVIDIA. Without Vulkan its package loads the plain one,
+ * - The Vulkan build runs on AMD, Intel and NVIDIA, once you got it (voice-gpu.ts); until then the
+ *   processor does the work. Without Vulkan on the computer its package loads the plain one,
  *   and without a graphics card it runs on the processor.
  * - With a card of its own beside the processor's built-in graphics, that card.
  * - Built-in graphics or an old card can be slower than the processor: both are timed once, while
@@ -169,7 +170,7 @@ export class VoiceEngine {
   constructor(
     /** Where the choice between card and processor is kept. */
     private readonly choicesFile: () => string,
-    private readonly opts: { readonly script?: Script; readonly trialAfterMs?: number; readonly log?: (line: string) => void } = {},
+    private readonly opts: { readonly script?: Script; /** The Vulkan build, when it's here (voice-gpu.ts). */ readonly gpu?: () => { readonly modules?: string } | undefined; readonly trialAfterMs?: number; readonly log?: (line: string) => void } = {},
   ) {}
 
   initWhisper = (o: { filePath: string }): Promise<VoiceContext> => this.open('whisper', o.filePath);
@@ -233,7 +234,7 @@ export class VoiceEngine {
   /** Load a model where it runs best here. */
   private place(kind: VoiceKind, file: string): Promise<Place> {
     const next = this.loading.then(async () => {
-      if (Date.now() < this.gpuRestsUntil || (await this.choice(file)) === 'cpu') return this.onCpu(kind, file);
+      if (!this.vulkan() || Date.now() < this.gpuRestsUntil || (await this.choice(file)) === 'cpu') return this.onCpu(kind, file);
       try {
         return await this.onGpu(kind, file);
       } catch (e) {
@@ -306,7 +307,13 @@ export class VoiceEngine {
   }
 
   private gpuProcess(card: string | undefined): EngineProcess {
-    return new EngineProcess(this.script(), 'vulkan', card === undefined ? {} : { GGML_VK_VISIBLE_DEVICES: card });
+    const modules = this.vulkan()?.modules;
+    // Where the engine's package looks for its builds after its own node_modules.
+    return new EngineProcess(this.script(), 'vulkan', { ...(modules ? { NODE_PATH: modules } : {}), ...(card === undefined ? {} : { GGML_VK_VISIBLE_DEVICES: card }) });
+  }
+
+  private vulkan(): { readonly modules?: string } | undefined {
+    return this.opts.gpu ? this.opts.gpu() : {};
   }
 
   private script(): Script {

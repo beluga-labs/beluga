@@ -969,6 +969,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   // ---- voice
   'voice.models': 'drive',
   'voice.prepare': 'drive',
+  'voice.getGpu': 'drive',
   'voice.load': 'drive',
   'voice.transcribe': 'drive',
   // Refused: it opens that computer's microphone, not the one you speak into.

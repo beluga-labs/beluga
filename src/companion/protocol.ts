@@ -1605,6 +1605,8 @@ export const VoiceMacView = z.object({
   models: z
     .array(z.object({ model: VoiceModelId, bytes: z.number().int().min(0), ready: z.boolean(), progress: z.number().min(0).max(1).optional(), error: z.string().max(300).optional(), /** What it last ran on: a graphics card's name, or 'cpu' (Linux and Windows). */ on: z.string().max(120).optional() }))
     .max(10),
+  /** Graphics card support, where the computer can get it (Linux and Windows). */
+  gpu: z.object({ bytes: z.number().int().min(0), ready: z.boolean(), progress: z.number().min(0).max(1).optional(), error: z.string().max(300).optional() }).optional(),
 });
 export type VoiceMacView = z.infer<typeof VoiceMacView>;
 /** 1.16: what the Mac wrote down (companion.transcribe). */

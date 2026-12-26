@@ -869,6 +869,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'assistant.deleteChat': 'gated',
   'voice.models': 'gated',
   'voice.prepare': 'gated',
+  'voice.getGpu': 'gated',
   'voice.transcribe': 'gated',
   'voice.claude': { refused: MICROPHONE },
   'voice.claudeWarm': { refused: MICROPHONE },

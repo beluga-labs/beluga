@@ -21,6 +21,7 @@ export const VOICE_HANDLERS = {
     return { cpu: Math.round((os.loadavg()[0]! / cores) * 100) / 100, cores, battery: power.battery || power.lowPower };
   },
   'voice.prepare': (_s, model) => sharedVoice().prepare(model),
+  'voice.getGpu': () => sharedVoice().getGpu(),
   'voice.transcribe': async (_s, wav, a) => {
     const bytes = Buffer.from(wav, 'base64');
     if (bytes.subarray(0, 4).toString('latin1') !== 'RIFF' || bytes.subarray(8, 12).toString('latin1') !== 'WAVE') throw new Error('That isn’t a recording');

@@ -7,6 +7,7 @@ import { type VoiceModelId, VOICE_MODEL_IDS, VOICE_MODELS, voiceKnows } from '..
 import type { VoiceMacView } from '../companion/protocol.js';
 import { belugaHome } from './home.js';
 import { type VoiceContext, VoiceEngine } from './voice-engine.js';
+import { VoiceGpu } from './voice-gpu.js';
 import { ASSISTANT_TITLE, THE_COMPUTER } from '../shared/assistant.js';
 
 /**
@@ -40,8 +41,9 @@ export class MacVoice {
     /** ~/.beluga/voice, asked for only when a model is (so making one touches nothing). */
     private readonly dirOf: () => string,
     private readonly engine: () => Promise<Engine> = async () =>
-      process.platform === 'darwin' ? ((await import('@fugood/whisper.node')) as unknown as Engine) : (this.elsewhere ??= new VoiceEngine(() => path.join(this.dirOf(), 'engine.json'))),
+      process.platform === 'darwin' ? ((await import('@fugood/whisper.node')) as unknown as Engine) : (this.elsewhere ??= new VoiceEngine(() => path.join(this.dirOf(), 'engine.json'), { gpu: () => this.gpu.use() })),
     private readonly download: (url: string, to: string, onBytes: (n: number) => void) => Promise<void> = fetchTo,
+    private readonly gpu: VoiceGpu = new VoiceGpu(() => path.join(dirOf(), 'gpu'), download),
   ) {}
 
   private file(model: VoiceModelId): string {
@@ -64,7 +66,22 @@ export class MacVoice {
       const failed = this.failed.get(id);
       models.push({ model: id, bytes: f.bytes, ready: await this.ready(id), ...(g ? { progress: Math.min(1, g.got / f.bytes) } : {}), ...(failed && !g ? { error: failed } : {}), ...(this.on.has(id) ? { on: this.on.get(id)! } : {}) });
     }
-    return { models };
+    const gpu = this.gpu.view();
+    return { models, ...(gpu ? { gpu } : {}) };
+  }
+
+  /** Get graphics card support (Settings › Voice, on Linux and Windows): the models run on it from the next words on. */
+  async getGpu(): Promise<VoiceMacView> {
+    void this.gpu
+      .get()
+      .then(() => this.reload())
+      .catch(() => {});
+    return this.status();
+  }
+
+  /** The loaded models go once nobody's words wait for them, and load again where they now run best. */
+  private reload(): Promise<unknown> {
+    return (this.queue = this.queue.then(() => this.close()).catch(() => {}));
   }
 
   /** Get a model now (the phone's Settings, or its first use) → where they all stand. One that's here is loaded, so the first words don't wait for it. */
@@ -113,6 +130,7 @@ export class MacVoice {
       if (had.idle) clearTimeout(had.idle);
       return had.ctx;
     }
+    if (this.gpu.outdated()) void this.getGpu();
     const filePath = this.file(model);
     const ctx = this.engine().then((e) => (VOICE_MODELS[model].kind === 'parakeet' ? e.initParakeet({ filePath, useGpu: true }) : e.initWhisper({ filePath, useGpu: true })));
     ctx.catch(() => this.loaded.delete(model));
