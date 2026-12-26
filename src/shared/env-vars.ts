@@ -34,7 +34,7 @@ export function envProblems(vars: readonly EnvVar[]): ReadonlyMap<number, string
 
 const unquote = (raw: string): string => {
   const v = raw.trim();
-  if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) return v.slice(1, -1).replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+  if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) return v.slice(1, -1).replace(/\\([n"\\])/g, (_, c: string) => (c === 'n' ? '\n' : c));
   if (v.length >= 2 && v.startsWith("'") && v.endsWith("'")) return v.slice(1, -1);
   // Unquoted: a trailing " # comment" isn't part of the value.
   return v.replace(/\s+#.*$/, '');

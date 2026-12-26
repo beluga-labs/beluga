@@ -33,6 +33,7 @@ describe('environment variables: names and pasted text', () => {
       { key: 'EMPTY', value: '' },
     ]);
     expect(skipped).toEqual(['not a line', '9BAD=x']);
+    expect(parseEnvText('WIN_DIR="C:\\\\new\\\\x"').vars).toEqual([{ key: 'WIN_DIR', value: 'C:\\new\\x' }]);
   });
 
   it('merges layers so later ones win, and imports over existing rows in place', () => {
