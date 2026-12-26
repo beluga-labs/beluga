@@ -35,6 +35,7 @@ import { ImportConversationSheet } from './ImportConversationSheet.js';
 import { CleanUpWorktreesAlert } from './CleanUpWorktrees.js';
 import { DeleteProjectAlert } from './DeleteProjectAlert.js';
 import { WorkConfirm } from './WorkConfirm.js';
+import menus from './menus.module.css';
 import { useFamilyNotice } from './FamilyNotice.js';
 import { GitTroubleSheet } from './GitTroubleSheet.js';
 import { SurfaceCheckAlert } from './SurfaceCheckAlert.js';
@@ -293,8 +294,17 @@ function ConfirmSheet({ sheet, close }: { sheet: Extract<NativeSheet, { kind: 'c
       {...(sheet.cancel !== undefined ? { cancel: sheet.cancel } : {})}
       onCancel={close}
     >
-      {family.box || slack.box ? (
+      {family.box || slack.box || sheet.list ? (
         <>
+          {sheet.list ? (
+            <ul className={menus.results}>
+              {sheet.list.map((x) => (
+                <li key={x.name}>
+                  <strong>{x.name}</strong>: {x.text}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {family.box}
           {slack.box}
         </>

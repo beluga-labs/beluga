@@ -1,5 +1,5 @@
 // Relative, not @beluga: the root's tests and typecheck read this file too.
-import type { Access, FactoryItem, FactoryView } from '../../../../../src/shared/factory.js';
+import { type Access, type FactoryItem, type FactoryView, sortedForYou } from '../../../../../src/shared/factory.js';
 import { keptLine } from '../page/page-model.js';
 import { KEPT_ASKED } from '../../../../../src/workspaces/put-away.js';
 import { IDLE_SIGNAL } from '../../layout/attention-model.js';
@@ -36,6 +36,8 @@ export const MINE_ONLY: PlaceFilter = { whose: 'mine', group: 'none' };
 export interface Placed {
   readonly place: string;
   readonly person: string;
+  /** Another member's, sorted in your own lists too: they let you in. */
+  readonly letIn?: true;
 }
 
 /** Whether a row shows under the filter. */
@@ -44,6 +46,9 @@ export function placeShows(filter: PlaceFilter, row: Placed): boolean {
   if (filter.person) return row.person === filter.person;
   return filter.whose === 'everyone' || row.person === ME;
 }
+
+/** The same for the categories (Inbox, Working, Later, Settled): Mine has what you were let in to too. */
+export const inboxShows = (filter: PlaceFilter, row: Placed): boolean => placeShows(filter, row) || (row.letIn === true && !filter.person && placeShows({ ...filter, whose: 'everyone' }, row));
 
 /** Whether the filter is changed from the default (the button shows it). */
 export const placeFilterOn = (filter: PlaceFilter): boolean => filter.whose !== 'mine' || !!filter.place || !!filter.person || filter.group !== 'none';
@@ -117,7 +122,7 @@ const nameOf = (factory: Pick<FactoryView, 'members'>, peer: string): string => 
  * yet (yours). What the computer's screen says of a row (waiting on you, its git dot) is kept.
  * Projects are by name; a computer's own projects list gives their origins (remote-work.ts withOrigin).
  */
-export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id' | 'name' | 'items' | 'members'>, you: string | undefined): { readonly source: RemoteSource; readonly marks: ReadonlyMap<string, FactoryMark> } {
+export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id' | 'name' | 'items' | 'members'> & Partial<Pick<FactoryView, 'you'>>, you: string | undefined): { readonly source: RemoteSource; readonly marks: ReadonlyMap<string, FactoryMark> } {
   const there = new Map((src.snapshot?.projects ?? []).flatMap((p) => p.workspaces.map((w) => [w.id, w] as const)));
   const chatsThere = new Set((src.snapshot?.projects ?? []).filter((p) => p.id === CHATS).flatMap((p) => p.workspaces.map((w) => w.id)));
   const marks = new Map<string, FactoryMark>();
@@ -131,9 +136,10 @@ export function factorySource(src: RemoteSource, factory: Pick<FactoryView, 'id'
     // An older factory names no chat: its own screen may.
     const chat = it.chat ?? seen?.chat;
     const under = chat ?? seen?.under;
-    add(projectOf(it, chatsThere), { id: it.item.id, name: it.title, kind: it.item.kind, ...(seen?.signal ? { signal: seen.signal } : {}), ...(seen?.git ? { git: seen.git } : {}), ...(chat ? { chat } : {}), ...(under ? { under } : {}), ...(seen?.place ? { place: seen.place } : {}), ...working });
+    add(projectOf(it, chatsThere), { id: it.item.id, name: it.title, kind: it.item.kind, ...(seen?.signal ? { signal: seen.signal } : {}), ...(seen?.git ? { git: seen.git } : {}), ...(chat ? { chat } : {}), ...(under ? { under } : {}), ...(seen?.place ? { place: seen.place } : {}), ...(seen?.line ? { line: seen.line } : {}), ...working });
     const person = personOf(it.owned.owner, you);
-    const m = mark(person, person === ME ? 'You' : nameOf(factory, it.owned.owner), it.owned.owner, it.owned.access);
+    const letIn = factory.you && sortedForYou({ you: factory.you }, it.owned) ? { letIn: true as const } : {};
+    const m = { ...mark(person, person === ME ? 'You' : nameOf(factory, it.owned.owner), it.owned.owner, it.owned.access), ...letIn };
     marks.set(it.item.id, it.kept ? { ...m, kept: keptLine(factory.name, it.kept.why), ...(it.kept.why === KEPT_ASKED ? { keptAsked: true as const } : {}) } : m);
   }
   for (const p of src.snapshot?.projects ?? []) {

@@ -1,3 +1,4 @@
+import { sentinelOfBotChannel } from '../core/sentinel/bot.js';
 import type { Sentinel } from '../core/sentinel/model.js';
 import { type AskedBy, askedByOf } from '../shared/asked-by.js';
 import type { Access } from '../shared/factory.js';
@@ -82,22 +83,36 @@ interface Made {
  * started it or that it was forked from (what is in it came from there, whoever's it says it is).
  */
 export function sentinelBehind(projects: ReadonlyArray<{ readonly workspaces: readonly Made[] }>, channel: string, only: (by: AskedBy) => boolean = () => true): AskedBy | undefined {
-  const all = new Map(projects.flatMap((p) => p.workspaces).map((w) => [w.id, w]));
-  const seen = new Set<string>();
-  const queue = [channel.replace(/^ws:/, '')];
-  for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
-    const w = all.get(id);
-    if (!w || seen.has(id)) continue;
-    seen.add(id);
-    const by = askedByOf(w.askedBy);
+  for (const { work } of behind(projects, channel)) {
+    const by = askedByOf(work?.askedBy);
     if (by?.sentinel && only(by)) return by;
-    for (const from of [w.chat, w.thread?.parent.replace(/^ws:/, ''), w.forkedFrom]) if (from) queue.push(from);
   }
   return undefined;
 }
 
+/** A chat, then all it works for, was started from or was forked from. `work`: none for a chat that isn't a project's (Your Mac's, a sentinel's own). */
+function* behind(projects: ReadonlyArray<{ readonly workspaces: readonly Made[] }>, channel: string): Generator<{ readonly id: string; readonly work?: Made }> {
+  const all = new Map(projects.flatMap((p) => p.workspaces).map((w) => [w.id, w]));
+  const seen = new Set<string>();
+  const queue = [channel.replace(/^ws:/, '')];
+  for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const work = all.get(id);
+    yield { id, ...(work ? { work } : {}) };
+    for (const from of [work?.chat, work?.thread?.parent.replace(/^ws:/, ''), work?.forkedFrom]) if (from) queue.push(from);
+  }
+}
+
 /** An unlocked sentinel's chat, or one that came from it: anyone may have written what the agent reads there. */
 export const teamBehind = (projects: ReadonlyArray<{ readonly workspaces: readonly Made[] }>, channel: string): AskedBy | undefined => sentinelBehind(projects, channel, (by) => teamOf(by.id) !== undefined);
+
+/** The same, and also an unlocked sentinel's own chat with its team, or work that was started from there. */
+export function openChatBehind(state: { readonly projects: ReadonlyArray<{ readonly workspaces: readonly Made[] }>; readonly sentinel: { readonly items: readonly Sentinel[] } }, channel: string): boolean {
+  if (teamBehind(state.projects, channel)) return true;
+  for (const { id, work } of behind(state.projects, channel)) if (!work && sentinelOfBotChannel(state.sentinel.items, id)?.team) return true;
+  return false;
+}
 
 /** The sentinel (and its owner then) an asker is, when it's one on the factory's accounts. */
 export function teamOf(askerId: string | undefined): { readonly sentinel: string; readonly owner: string } | undefined {

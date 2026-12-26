@@ -55,6 +55,7 @@ import type { ReactionEvent } from '../shared/reactions.js';
 import type { WrittenBy } from '../shared/written-by.js';
 import { INBOX_NEW_CHATS_DEFAULT, type InboxNewChats } from '../shared/inbox-order.js';
 import { WRITING_STYLE_DEFAULT } from '../shared/writing-style.js';
+import { exactCommand, exactText } from '../shared/exact-text.js';
 import { type ChatReactAction, reactOnLog } from './chat-reactions.js';
 
 export type { CompactMark, ContextInfo } from './context-log.js';
@@ -328,6 +329,8 @@ export interface Approval {
   readonly detail: string;
   /** In plain words, what saying yes means (a secret: what the file is, what your agent would see); shown above `detail`. */
   readonly why?: string;
+  /** Every screen shows `detail` as it is and in full: the yes covers exactly that command. */
+  readonly whole?: true;
   /** A secret's project, or the project your agent wants your Chrome in, by name: "Always for <project>" is offered. */
   readonly project?: string;
   /** When it was asked, and how long it waits before it's declined (screens show a countdown). */
@@ -531,6 +534,8 @@ export interface Prefs {
   readonly planDefaults?: import('../shared/plan-defaults.js').PlanDefaults;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
   readonly scratchFolder: boolean;
+  /** Your agent suggests your next message as grey text in the empty box, after a turn you sent (BLG-1799). Each is a short request that counts toward your usage. */
+  readonly promptSuggestions: boolean;
   /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines; off, they scroll sideways. Kept per computer. */
   readonly panelWrap: boolean;
   /** A project chat's agent can turn the conversation into a plan of the chat's own, and close it (plan_open, plan_close). Off by default. */
@@ -802,6 +807,8 @@ export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, Net
   readonly compactions: Readonly<Record<string, Compaction>>;
   /** Side questions (/btw) per conversation, while they're open. */
   readonly btw: Readonly<Record<string, Btw>>;
+  /** Your next message as your agent suggests it, per conversation: from a turn's end until the next one is asked for (BLG-1799). */
+  readonly suggestions: Readonly<Record<string, string>>;
   /** Env changes found in a worktree that's about to be archived or deleted. */
   readonly envChanges: Readonly<Record<string, readonly EnvChange[]>>;
   /** Worktrees whose env files changed and the main folder doesn't have it: copy it there, or keep it here (BLG-369). */
@@ -856,6 +863,8 @@ export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, Net
   readonly assistant: AssistantChats;
   /** Each chat's category record, by channel (core/triage), for you only: it never leaves this computer. */
   readonly triage: Readonly<Record<string, ChatTriage>>;
+  /** On a factory: the records of members let in to another's chat, by member, then channel (core/triage/guests.ts). */
+  readonly guestTriage: Readonly<Record<string, Readonly<Record<string, ChatTriage>>>>;
 }
 
 /** What one screen shows: where it is, its tabs and dialogs, and its own cursors and scroll positions. */
@@ -959,6 +968,8 @@ export type Action =
   | { type: 'context_reset'; channel: string }
   /** A conversation's side question (/btw) changed; none: it was closed. */
   | { type: 'btw'; channel: string; btw?: Btw }
+  /** Your agent suggested your next message in a conversation; none: it no longer holds. */
+  | { type: 'suggestion'; channel: string; text?: string }
   /** What the attached screens look at changed (see core/attention.ts). */
   | { type: 'attention'; attention: Attention }
   | { type: 'my_shares'; shares: readonly MyShare[] }
@@ -972,8 +983,8 @@ export type Action =
   | { type: 'needs_dismissed'; ids: readonly string[] }
   | { type: 'task_run_dismiss'; channel: string; id: string }
   | { type: 'main_stuck'; projectId: string; stuck?: MainStuck }
-  /** One chat's category record changed (none: removed). `read`: the conversations whose unread count clears too (you settled it). */
-  | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[] }
+  /** One chat's category record changed (none: removed). `read`: the conversations whose unread count clears too (you settled it). `member`: whose it is, on a factory, when it isn't the chat's owner's. */
+  | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[]; member?: string }
   | CollabAction
   | WorkAction
   | NetworkAction
@@ -1057,6 +1068,7 @@ export const DEFAULT_PREFS: Prefs = {
   branchPins: {},
   autopilotWait: AUTOPILOT_WAIT_DEFAULT,
   scratchFolder: true,
+  promptSuggestions: true,
   panelWrap: true,
   chatPlans: false,
   writingStyle: WRITING_STYLE_DEFAULT,
@@ -1097,6 +1109,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     context: {},
     compactions: {},
     btw: {},
+    suggestions: {},
     envChanges: {},
     envAsks: {},
     envSends: [],
@@ -1143,6 +1156,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     companion: { devices: [] },
     assistant: NO_ASSISTANT_CHATS,
     triage: {},
+    guestTriage: {},
   };
 }
 
@@ -1246,6 +1260,13 @@ export function orderQueued(log: readonly LogItem[], owner: string, ids: readonl
   const byId = new Map(slots.map((i) => [(log[i] as Extract<LogItem, { type: 'agent' }>).requestId, log[i]!]));
   const placed = new Map(slots.map((slot, k) => [slot, byId.get(ids[k]!)!]));
   return slots.every((slot) => placed.get(slot) === log[slot]) ? log : log.map((l, i) => placed.get(i) ?? l);
+}
+
+/** A conversation's suggested next message set, or (no text) gone. The same state when nothing changes. */
+function withSuggestion(state: DomainState, channel: string, text?: string): DomainState {
+  if (state.suggestions?.[channel] === text) return state;
+  const { [channel]: _gone, ...rest } = state.suggestions ?? {};
+  return { ...state, suggestions: text ? { ...rest, [channel]: text } : rest };
 }
 
 function reduceAgent(state: DomainState, raw: Extract<Action, { type: 'agent_event' }>): DomainState {
@@ -1510,11 +1531,12 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'agent_event':
       if (action.event === 'usage') return state;
       if (action.event === 'context' || action.event === 'compact') return reduceContext(state, action);
-      return reduceAgent(state, action);
+      // Something new was asked here: the suggested next message was for the turn before it.
+      return reduceAgent(action.event === 'started' || action.event === 'queued' ? withSuggestion(state, action.channel ?? 'room') : state, action);
     case 'approval_add':
       return {
         ...state,
-        approvals: [...state.approvals, { ...action.approval, title: clean(action.approval.title), detail: clean(action.approval.detail) }],
+        approvals: [...state.approvals, { ...action.approval, title: clean(action.approval.title), detail: (action.approval.whole ? exactCommand : action.approval.factory ? exactText : clean)(action.approval.detail) }],
       };
     case 'approval_remove':
       return { ...state, approvals: state.approvals.filter((a) => a.id !== action.id) };
@@ -1620,9 +1642,9 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       // The Shared files list updates live while you're looking at it.
       return next.browser.at ? next : { ...next, browser: { ...next.browser, rows: rootRows(next) } };
     }
+    case 'factories':
     case 'notice_add':
     case 'askers':
-    case 'factories':
     case 'away_threads':
     case 'notice_read':
     case 'notice_unread':
@@ -1689,6 +1711,8 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const { [action.channel]: _gone, ...rest } = state.btw ?? {};
       return { ...state, btw: action.btw ? { ...rest, [action.channel]: action.btw } : rest };
     }
+    case 'suggestion':
+      return withSuggestion(state, action.channel, action.text);
     case 'earnings':
     case 'fx_rates':
       return { ...state, ...reduceEarnings(state, action) };
@@ -1780,11 +1804,21 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
 }
 
 function reduceTriage(state: DomainState, action: Extract<Action, { type: 'triage_set' }>): DomainState {
+  if (action.member !== undefined) return reduceGuestTriage(state, action.member, action.channel, action.record);
   const { [action.channel]: was, ...rest } = state.triage;
   if (!action.record && !was) return state;
   const read = action.read ?? [];
   const unread = read.length ? Object.fromEntries(Object.entries(state.unread).filter(([c]) => !read.includes(c))) : state.unread;
   return { ...state, triage: action.record ? { ...state.triage, [action.channel]: action.record } : rest, unread };
+}
+
+/** A member's record of another's chat (none: removed, and the member with the last one). */
+function reduceGuestTriage(state: DomainState, member: string, channel: string, record: ChatTriage | undefined): DomainState {
+  const { [member]: theirs = {}, ...others } = state.guestTriage;
+  const { [channel]: was, ...rest } = theirs;
+  if (!record && !was) return state;
+  const next = record ? { ...theirs, [channel]: record } : rest;
+  return { ...state, guestTriage: Object.keys(next).length ? { ...others, [member]: next } : others };
 }
 
 /**

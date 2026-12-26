@@ -15,6 +15,7 @@ import { allNeeds, needMatches } from '../companion/needs-you.js';
 import { type AgentRef, defaultAgentOf } from '../protocol.js';
 import { isExternalRequester } from './trust.js';
 import { agentLabel, agentName } from '../shared/agent-label.js';
+import { triageInChat } from './triage/guests.js';
 import { laterUntil, mutedByLater, mutedChat } from './triage/facts.js';
 import { isQuietPlan } from './plans/owner.js';
 import { askedByOfChannel, ringsElsewhere } from '../machines/attention.js';
@@ -107,7 +108,7 @@ export function mutedNotice(state: Pick<DomainState, 'triage' | 'projects' | 'sh
 }
 
 /** Where what waits for you lives (companion/needs-you.ts reads these). */
-const WAITING = ['approvals', 'questions', 'gateway', 'plans', 'board', 'knocks', 'network', 'team', 'chatKnocks', 'whales', 'sentinel'] as const satisfies ReadonlyArray<keyof DomainState>;
+const WAITING = ['approvals', 'questions', 'gateway', 'plans', 'board', 'knocks', 'network', 'team', 'chatKnocks', 'whales', 'sentinel', 'dismissedNeeds'] as const satisfies ReadonlyArray<keyof DomainState>;
 
 /** Runs that end like this were your own doing, so they're not worth a notification. */
 const QUIET_ERRORS = /^(Interrupted by a newer message|Cancelled by owner|Stopped by owner|Stopped: its worktree was (archived|deleted))/;
@@ -555,6 +556,12 @@ export class Notifier {
     this.handle([event], this.deps.store.getState(), true);
   }
 
+  /** Ring one member's app only (their reminder about a chat they were let in to): it's nobody else's, so the inbox here doesn't have it. */
+  notifyMember(peer: string, event: NoticeEvent): void {
+    const prefs = this.deps.store.getState().prefs.notify;
+    this.deps.toDevice?.(peer, combine([event], prefs, prefs.popup !== false && prefs.needsYou !== false));
+  }
+
   /** Show a test notification whatever the settings say (you asked for it). */
   test(): void {
     const e: NoticeEvent = { kind: 'done', tag: 'test', title: 'Notifications work', body: 'This is how Beluga tells you your agent finished or needs you' };
@@ -608,7 +615,11 @@ export class Notifier {
         if (this.told.has(e.key) || state.inbox.some((n) => n.key === e.key)) continue;
         this.told.add(e.key);
       }
-      const muted = mutedNotice(state, e);
+      // Work another device asked for says who asked and where it runs (BLG-1341).
+      const askedBy = askedByOfChannel(state, e.channel);
+      // On a factory, what a member put off or muted is on their own record.
+      const theirs = askedBy?.kind === 'member' ? triageInChat(state, askedBy.id, e.channel) : state;
+      const muted = mutedNotice(theirs, e);
       // A screen in front shows it: a direct notice (it isn't in the chat) still shows as a toast.
       // A long run of yours ending there still reaches the desktop (you may have looked away), not the bell.
       if (e.channel !== undefined && state.attention.visible.includes(e.channel)) {
@@ -618,10 +629,8 @@ export class Notifier {
       }
       const { kind, tag, ref, title, body, channel, plan, planTask, need, key } = e;
       // A plan's task speaking quietly: it's in the inbox under the plan, already read.
-      const hushed = remindLaterNotice(state, e, this.now()) || muted;
+      const hushed = remindLaterNotice(theirs, e, this.now()) || muted;
       const read = Boolean(e.quiet && plan) || hushed;
-      // Work another device asked for says who asked and where it runs (BLG-1341).
-      const askedBy = askedByOfChannel(state, channel);
       const asked = askedBy ? { askedBy, ...(this.deps.hereName ? { runsOn: this.deps.hereName() } : {}) } : {};
       this.deps.store.dispatch({ type: 'notice_add', notice: { kind, ...(tag ? { tag } : {}), ...(ref ? { ref } : {}), title, body, channel, ...(plan ? { plan } : {}), ...(planTask ? { planTask } : {}), ...(need ? { need } : {}), ...(key ? { key } : {}), ...asked }, ...(read ? { read } : {}) });
       if (hushed) continue;

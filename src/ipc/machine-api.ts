@@ -79,6 +79,8 @@ export const MACHINE_API = {
   'machines.ready.status': { args: z.tuple([z.string().uuid()]) },
   // You said yes: install what's missing there (a user-level way first), then go on.
   'machines.ready.install': { args: z.tuple([z.string().uuid()]) },
+  // The computer that had a project made ready here says whether its owner allowed the setup that waits (run_on_place): a yes counts for that run only → whether it counted.
+  'machines.ready.say': { args: z.tuple([z.string().uuid(), z.string().min(1).max(4000), z.boolean()]) },
   // On a factory: a member's computer asks what to do about its offer of a project their message tagged → { state: unknown | waiting | wanted | over, off?, have? }.
   'machines.bring.next': { args: z.tuple([z.string().uuid()]) },
   // On a factory: one piece of that project from the member's computer, or why it can't be sent → the same answer.

@@ -13,7 +13,10 @@ import type { SessionOptions, Session } from './session.js';
 import { appContextsOf } from '../mcp-apps/contexts.js';
 import { threadsOf } from './threads/launch.js';
 import { selfControlFor } from './chat-links/self-control.js';
+import { factoryChatsThere } from '../factory/chats-there.js';
 import { memberPolicyOf } from '../factory/host.js';
+import { runViewOf } from '../factory/run-view.js';
+import { actsKeptOf } from '../factory/acts-book.js';
 import { needTriage } from './triage/launch.js';
 import type { ModelChoice } from './work-store.js';
 import { WorkspaceController } from './workspace-controller.js';
@@ -192,7 +195,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         savedChats: (loaded) => assistantOf(session)?.savedChats(loaded) ?? [],
         loadSavedChat: (id) => assistantOf(session)?.loadSaved(id),
         setPrefs: (prefs) => session.setPrefs(prefs),
-        confirm: (title, detail, channel) => session.ask('request', title, detail, undefined, channel),
+        confirm: (title, detail, channel, more) => session.host.ask('request', title, detail, undefined, channel, more ? { why: more.why, ...(more.whole ? { whole: true } : {}), onExpired: more.onUnanswered, onFull: more.onUnanswered } : {}),
         open: opts.open,
         listModels: async () => (await session.backend?.listModels?.()) as readonly ModelChoice[] | undefined,
         ...(opts.updateAgent ? { updateAgent: opts.updateAgent } : {}),
@@ -234,6 +237,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         fixRun: (dir, failed, output) => session.fixRun(dir, failed, output),
         workOutScripts: (dir, want) => (session.worksOutScripts ? session.workOutScripts(dir, want) : undefined),
         hasClaude: () => session.hasAgent,
+        externalLevel: (requester) => session.host.externalLevel(requester),
       });
     }
     const questions = new QuestionBroker({
@@ -351,7 +355,10 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         withCarry: (channel, message, requestId) => sentinelOf(session)?.chats.withCarry(channel, message, requestId) ?? message,
       },
       plans: (channel, from, chain) => (coverHereOf(session)?.engine.runsIn(channel) ? undefined : plansOf(session)?.forRun(channel, from, chain)),
-      threads: (channel, run) => threadsOf(session)?.forRun(channel, run),
+      threads: (channel, acts, view, run) => threadsOf(session)?.forRun(channel, acts, view, run),
+      runView: (channel, acts) => runViewOf(session, channel, acts),
+      actsKept: actsKeptOf(session),
+      factoryChats: factoryChatsThere(session),
       ...selfControlParts(session, workspaces),
       settleAfterRun: (channel, by) => needTriage(session).settleAfterRun(channel, by),
       appContext: (channel) => appContextsOf(session).take(channel),
@@ -472,12 +479,14 @@ const runsWell = (command: readonly string[] | undefined, env: Readonly<Record<s
   });
 
 /** Beluga controls itself: your own agent merges, sets Full Autopilot, puts chats away and restores a chat it messages, as you do in the app. */
-function selfControlParts(session: Session, ctl: WorkspaceController | undefined): Pick<ConstructorParameters<typeof AgentHost>[0], 'selfControl' | 'restoreChat'> {
+export function selfControlParts(session: Session, ctl: WorkspaceController | undefined): Pick<ConstructorParameters<typeof AgentHost>[0], 'selfControl' | 'restoreChat'> {
   if (!ctl) return {};
   return {
-    selfControl: (channel) =>
+    selfControl: (channel, view) =>
       selfControlFor(channel, {
-        state: () => session.store.getState(),
+        state: () => view?.state() ?? session.store.getState(),
+        whole: () => session.store.getState(),
+        ...(view ? { mayNot: view.refuses } : {}),
         selfId: () => session.selfId,
         // Asked in the chat that ordered it, before anything happens (core/slack/endings.ts).
         merge: async (id, o) => (await ctl.askEndSummary(id, 'merge', channel), ctl.merge(id, o)),

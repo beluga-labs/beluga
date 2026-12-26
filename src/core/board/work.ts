@@ -29,6 +29,7 @@ import { type TaskPlace, type TaskPlaceDeps, type TaskPlaces, moveTask, needPlac
 import { inSet, labelsFor } from './labels.js';
 import { aboutPrompt, alongPrompt, briefPrompt, boardNote, definePrompt, describeIssue, describeList, friendNote, gitHubLine, ownTaskPrompt, reposPrompt } from './prompt.js';
 import { type Actor, type Assignee, BRIEF_SECTIONS, type ExternalActor, type BriefSection, type Issue, STATUS_INFO, blocking, boardName, boardOf, childrenOf, filterIssues, isArchived, isFinished, isOpen, isOwnBoard, isStartable, issueForWorkspace, openBlockers, reposOf, titleFromName, worktreeDoing, worktreeOf } from './model.js';
+import type { RunView } from '../chat-links/run-view.js';
 import { handSourceOf, workingIn } from '../triage/facts.js';
 import { type AskedFrom, isReportChat } from '../../shared/chat-work.js';
 import { isSentinelChat } from '../sentinel/model.js';
@@ -89,6 +90,8 @@ export interface BoardWorkDeps {
   readonly places?: TaskPlaces;
   /** On a factory: why the member whose message started this conversation's turn may not move the task (its owner or an admin may), or undefined. */
   readonly refusesMove?: (channel: string, issue: Issue) => string | undefined;
+  /** On a factory: what the run in this conversation may see (none elsewhere: all of it). */
+  readonly viewIn?: (channel: string) => RunView | undefined;
   /** How long task_move_to waits for a move before it answers that Beluga tells the chat when it's done (tests). */
   readonly moveGraceMs?: number;
 }
@@ -957,7 +960,7 @@ export class BoardWork {
       .filter((i) => i.projectId === projectId && i.id !== current?.id && (i.status === 'in_progress' || i.status === 'in_review'))
       .flatMap((i) => {
         const w = i.worktrees.at(-1);
-        const place = w ? this.workspaces().find((x) => x.id === w && !x.archived) : undefined;
+        const place = w && this.sees(channel, w) ? this.workspaces().find((x) => x.id === w && !x.archived) : undefined;
         return place ? [{ issue: i, place, working: busy.has(`${WS}${place.id}`) }] : [];
       })
       .slice(0, 12);
@@ -1269,6 +1272,18 @@ export class BoardWork {
   /** A repo's (project's) name, if it's here. */
   private readonly repoName = (projectId: string): string | undefined => this.deps.store.getState().projects.find((p) => p.id === projectId)?.name;
 
+  /** Whether the run in `channel` may be told of a worktree. */
+  private sees(channel: string, worktree: string): boolean {
+    return this.deps.viewIn?.(channel)?.sees(`${WS}${worktree}`) !== false;
+  }
+
+  /** On a factory: a task at work in a worktree that the run in `channel` can't see is refused without its name (start names it). */
+  checkFree(ref: string, channel: string): void {
+    const issue = this.board.need(ref);
+    const doing = worktreeDoing(issue, (id) => this.workspaces().some((w) => w.id === id && !w.archived));
+    if (doing && !this.sees(channel, doing)) throw new Error(`${issue.key} is already being worked on`);
+  }
+
   private workspaces(): Workspace[] {
     return this.deps.store.getState().projects.flatMap((p) => p.workspaces);
   }
@@ -1353,7 +1368,7 @@ export class BoardWork {
     };
     const where = (issue: Issue): string | undefined => {
       const w = issue.worktrees.at(-1);
-      const place = w ? this.workspaces().find((x) => x.id === w && !x.archived) : undefined;
+      const place = w && this.sees(channel, w) ? this.workspaces().find((x) => x.id === w && !x.archived) : undefined;
       if (!place) return undefined;
       const working = busyChannels(this.deps.store.getState().log).has(`${WS}${place.id}`);
       return `worktree ${place.name}${place.branch ? ` (${place.branch})` : ''}${`${WS}${place.id}` === channel ? ', this conversation' : working ? ', its agent is working there now' : ''}`;
@@ -1381,7 +1396,7 @@ export class BoardWork {
       get: (key) => {
         const issue = pick(key);
         const at = where(issue);
-        return describeIssue(state(), issue, this.deps.selfId(), this.repoName) + (at ? `\n\nBeing worked on in ${at}.` : '');
+        return describeIssue(state(), this.deps.viewIn?.(channel)?.clean(issue) ?? issue, this.deps.selfId(), this.repoName) + (at ? `\n\nBeing worked on in ${at}.` : '');
       },
       list: (f) => {
         // open (the default): every unfinished task; mine: yours and your Claude's; all: recently finished too.
@@ -1464,6 +1479,7 @@ export class BoardWork {
         const issue = pick(key);
         const away = o?.place && o.place.trim().toLowerCase() !== 'here' ? needPlace(this.needPlaces(), o.place) : 'here';
         if (away !== 'here') return this.startOnFor(issue, away, o?.model, by(), o?.forChat);
+        this.checkFree(issue.id, channel);
         const wsId = await this.start(issue.id, { claude: true, quiet: true, by: by(), ...(o?.model ? { agent: this.withModel(issue, o.model) } : {}) });
         const started = this.workspaces().find((w) => w.id === wsId);
         const repos = reposOf(state(), boardOf(issue));

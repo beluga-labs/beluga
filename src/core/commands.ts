@@ -285,6 +285,8 @@ export function runCommand(session: Session, name: string, args: readonly string
     case 'a':
     case 'always': {
       const answer = name.startsWith('y') ? 'yes' : name.startsWith('n') ? 'no' : 'always';
+      // It names no card, and the first one can be another chat's: a command to read whole first is allowed from its card only.
+      if (answer !== 'no' && (state.approvals[0]?.whole || state.approvals[0]?.factory)) return session.toast('Open its card to allow this command', 'warn');
       if (!session.answerApproval(answer)) session.toast('Nothing to approve');
       return;
     }

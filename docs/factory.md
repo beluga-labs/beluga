@@ -192,8 +192,14 @@ A factory is not a friend. It shows in the places you already use, marked with i
   the Inbox. The factory saves them, so they stay after a restart and on your other computers.
 - **Each member's own Sidebar categories.** One member can have **Settings › Sidebar categories** on
   and another off. Your app tells the factory your choice, with **Settle when a pull request merges**,
-  **Settle idle chats** and the days until a settled chat is archived. They apply to your chats there
-  and never to another member's. A member whose app is too old to say has nothing settled by itself.
+  **Settle idle chats** and the days until a settled chat is archived. They apply to your chats there,
+  and to your own lists only. A member whose app is too old to say has nothing settled by itself.
+- **Chats you were let in to.** Another member's chat or worktree that lets you in is in your **Inbox**,
+  **Working**, **Later** and **Settled** too, by your own settings, with its owner's avatar. It stays in
+  **Others'** under **Factories**. **Settle**, **Un-settle**, **Remind Me Later** and **Show Again Now**
+  there are for you alone: the owner's lists, reminders and notifications don't change. Your settings
+  never archive it. When the owner takes the access back, it leaves your lists. The factory needs a
+  version of Beluga that has this: with an older one, these chats show only under **Factories**.
 - **Runs on.** Starting work on the factory is the same as on This Mac: pick it under **Runs on**.
 - **Work and Sentinel.** The factory's plans are in **Work › Plans**, and its sentinels in
   **Sentinel**, with the same marks. **Work › Queue** shows what runs and waits on the factory.
@@ -271,6 +277,9 @@ The owner can also let specific people in.
 2. The owner clicks **Allow** to let you in, or **Not Now** to say no.
 
 Admins see every knock. An admin can also answer it.
+
+**Agents on the factory** follow the same permissions. When you write in a chat, its agent finds and reads
+the chats that you can see, and writes in, merges or archives only what you can.
 
 Only the owner, the people the owner lets in, or an admin can stop, archive, merge, move or type
 in a terminal on an item. The other buttons stay, and their tooltip says who can use them.
@@ -770,6 +779,26 @@ Your agent can work with the factory for you. These are the things it can do:
 
 Each of these asks you first, every time. Nothing happens until you say yes.
 
+### Your agent and the factory's chats
+
+Your agent can find, read, search and message the chats on your factories, as it does with the chats on
+your computer. Say "send a message to the test chat on lucebox". You are not asked first, as with your
+own chats.
+
+- **Which chats.** It finds and reads each chat that you can see there. It writes only where you can
+  write: your own chats, the ones you were let in to, and the ones that people can edit. The factory decides, with the
+  same check as for your app. A private chat of another member is never named.
+- **How the message reads.** It shows as a message from an agent in another chat, not from you, and it
+  approves nothing. The run is on your account there. The name of the chat it came from shows only
+  when nobody else can read the chat it goes to.
+- **What the agent there gets of your computer.** Nothing more. Only a message that you write yourself
+  lets it [ask your computer](#what-its-agent-can-ask-of-your-computer).
+- **Limits.** The limits that stop loops between agents hold on both sides. A chat that others can
+  write in, or that is not yours, takes at most 3 messages from your agents in 10 minutes.
+- **Offline.** Nothing is sent and nothing waits. The agent is told which factory did not answer.
+
+Both your computer and the factory need a Beluga version that has this.
+
 ## Sentinels and Follow
 
 A sentinel can live on the factory. It runs there on its own schedule and events, also while your
@@ -981,8 +1010,8 @@ Your phone shows your factories under **Work**. It shows each factory's members,
 plans, its queue, and what each one runs with.
 
 Your phone also shows the things that wait for you as **Needs You** items: a knock on your item,
-a join request (for an admin), a question a run parked, a result from a sentinel, and a health
-problem, and your work that is **Ready to pick up**. You can answer a knock and a join request
+a join request (for an admin), a question a run parked, a result from a sentinel, and your work
+that is **Ready to pick up**. A health problem sends no notification: it shows on the factory's page. You can answer a knock and a join request
 there, and press **Continue Here** to move your work to your computer. You can also use **Continue Here With…**
 and turn an item's **Run Unattended** switch on or off.
 

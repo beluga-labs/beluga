@@ -8,7 +8,8 @@ import { namingFor } from '../shared/naming.js';
 import { hasWords } from '../shared/words.js';
 import type { CopyKind } from '../shared/worktree-copy.js';
 import type { AskedBy } from '../shared/asked-by.js';
-import { currentAsker } from './client-context.js';
+import { actingRun } from './acting-run.js';
+import { currentAsker, currentMaker } from './client-context.js';
 import { actingSentinel } from './sentinel/acting.js';
 import type { SentinelMark } from '../shared/sentinel-mark.js';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -59,6 +60,7 @@ import type { Leaving } from './slack/endings.js';
 import type { SlackEndKind } from './slack/offers.js';
 import { type LogItem, type Store, type WorkspaceTab, busyChannels, isRunning, mergedText, settleRun } from './store.js';
 import { Lander, landingWords } from './land-on-base.js';
+import { MainWriters, mainWritesText } from './main-writers.js';
 import type { LandResult } from '../workspaces/land.js';
 import type { PendingRewind } from '../workspaces/plastic-pending.js';
 import { type Conversation, isImportedItem } from '../agent/transcript.js';
@@ -231,6 +233,8 @@ import { isUnder } from '../shared/path-inside.js';
 import { randomUUID } from 'node:crypto';
 import { type HeldAsk, HeldAsks } from './held-asks.js';
 import type { BeforeStep, Preparing } from './before-run.js';
+import type { MainWrites } from '../agent/main-writes.js';
+import { externalRequester } from './trust.js';
 import { type ForkNote, forkNoteOf } from './friend-share/carry.js';
 
 const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -377,6 +381,8 @@ export class WorkspaceController {
   readonly mainSync: MainSync;
   /** Straight to main: lands a worktree's work on its base when its agent's turn ends (core/land-on-base.ts). */
   private readonly lander: Lander;
+  /** Chats that may change something in a main folder: nothing lands or merges there while one works. */
+  private readonly mainWriters: MainWriters;
   /** Conversations whose next run may sync git in the main folder ("Let Claude handle it"), by workspace id. */
   private readonly syncRuns = new Map<string, { branch: string; upstream: string; plastic?: boolean; native?: boolean }>();
   /** Main-folder conversations that may edit one hidden worktree (a plan's Claude fixing a conflict there), by workspace id. */
@@ -556,6 +562,20 @@ export class WorkspaceController {
       solveDirty: (id, files) => this.askClaudeToMerge(id, [], files),
       went: (id, land) => this.emit({ kind: 'land', id, land }),
     });
+    this.mainWriters = new MainWriters({
+      store: deps.store,
+      chats: () => deps.manager.list.flatMap((p) => p.workspaces.filter((w) => w.mainWrites && w.askOnly && !w.archived)),
+      working: (id) => this.working(id),
+      strayed: (chat, files) => {
+        const text = `Changed in the main folder while this chat worked, outside what it may change: ${files.slice(0, 10).join(', ')}${files.length > 10 ? ` and ${files.length - 10} more` : ''}. A command it ran did it, or someone else at the same time. Look at them before you commit or push.`;
+        deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${chat.id}`, text, level: 'warn' });
+        deps.toast(`${chat.name}: files changed in the main folder outside what it may change`, 'warn');
+      },
+    });
+    deps.manager.mainGate = {
+      writer: (root) => this.mainWriters.writer(root)?.name,
+      free: (root, id) => this.mainWriters.free(root, (chat) => id && deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: `Waits for your chat “${chat.name}” to finish in the main folder, then lands.` })),
+    };
   }
 
   /** A worktree made by hand in a chat's folder is the chat's only with Agent threads on: off, it is like any other. */
@@ -596,6 +616,7 @@ export class WorkspaceController {
     this.unsubscribe();
     this.mainSync.stop();
     this.lander.stop();
+    this.mainWriters.stop();
     this.saver.stop();
   }
 
@@ -845,8 +866,11 @@ export class WorkspaceController {
    * thread of another device's work is that device's too.
    */
   private askedFor(thread?: ThreadRecord): AskedBy | undefined {
-    const asker = currentAsker();
+    const asker = currentMaker();
     if (asker) return asker;
+    // A run that acts for nobody (a factory's): what it makes belongs with the chat it runs in.
+    const run = currentAsker() ? actingRun() : undefined;
+    if (run && !thread) return this.deps.manager.find(run.channel.slice(WS_PREFIX.length))?.askedBy;
     if (!thread?.parent.startsWith(WS_PREFIX)) return undefined;
     return this.deps.manager.find(thread.parent.slice(WS_PREFIX.length))?.askedBy;
   }
@@ -1338,9 +1362,10 @@ export class WorkspaceController {
       ...(also.length ? { alsoEdit: also } : {}),
       // Worktrees are disposable sandboxes, so edits there don't need approval; so is a task's own turn in the main folder (on its branch).
       autoEdit: at.kind === 'worktree' || ws.turnAt === 'holding',
+      ...(at === ws ? this.ownFolderOf(ws) : {}),
       ...(ws.turn && ws.turnAt === 'holding' ? { turn: { branch: ws.turn.branch } } : {}),
       // A project's main folder is questions only: work happens in worktrees (a chat's own, once it has one).
-      ...(ws.askOnly && at === ws ? { askOnly: { project: this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path))?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true } : {}) } } : {}),
+      ...(ws.askOnly && at === ws ? { askOnly: { project: this.deps.manager.list.find((p) => p.root && real(p.root) === real(ws.path))?.name ?? path.basename(ws.path), ...(ws.thread?.readOnly ? { stays: true } : {}), ...(ws.mainWrites && runtime === SESSION_RUNTIME_DEFAULT && !syncMain ? { writes: { ...ws.mainWrites, ...(ws.startedByAgent ? { by: externalRequester(ws.startedByAgent.id) } : {}) } } : {}) } } : {}),
       // A chat changes no project's main folder: it works in worktrees, which it gets itself (work_in_project).
       ...(this.attaches(ws) ? { movesFor: this.deps.manager.list.filter((p) => p.root && p.id !== CHATS_PROJECT).map((p) => p.root) } : {}),
       // Only a session its own runtime made: another runtime's id is never fed to this one.
@@ -1368,6 +1393,18 @@ export class WorkspaceController {
       // A plan's conversation, wherever it is (a main folder, a worktree, a chat in no project).
       ...(this.fixups.has(ws.id) ? { fixup: this.fixups.get(ws.id)! } : {}),
     };
+  }
+
+  /** The folder Beluga made for a chat with no project (AgentPlace.ownFolder): not one that is a project's main folder, or in one. */
+  private ownFolderOf(ws: Workspace): Pick<AgentPlace, 'ownFolder'> {
+    if (ws.askOnly || !this.deps.manager.madeFor(ws)) return {};
+    const dir = real(ws.path);
+    const roots = this.deps.manager.list.filter((p) => p.root).map((p) => real(p.root));
+    if (roots.some((root) => root === dir || insideFolder(root, dir))) return {};
+    const worktrees = this.deps.manager.list.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived).map((w) => path.join(real(w.path), '.git'));
+    const keep = [...roots, ...worktrees].filter((kept) => insideFolder(dir, kept));
+    // One git still lists with its folder gone can't be kept (Linux masks only what is there), and the run could make it again.
+    return keep.every((kept) => existsSync(kept)) ? { ownFolder: { keep } } : {};
   }
 
   /** A worktree forked from a friend's (BLG-1017): what came with it and what stayed with them, for its agent. */
@@ -1817,6 +1854,13 @@ export class WorkspaceController {
     this.created(ws);
     this.heldAsks.release(id, ws.id === id);
     return ws;
+  }
+
+  /** What the owner approved this new chat to change in its main folder: kept with it, and said in it. */
+  allowMainWrites(id: string, writes: MainWrites): void {
+    this.deps.manager.setMainWrites(id, writes);
+    this.ensureLoaded(id);
+    this.deps.store.dispatch({ type: 'system', channel: `${WS_PREFIX}${id}`, text: mainWritesText(this.deps.manager.find(id)!) });
   }
 
   /**

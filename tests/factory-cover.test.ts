@@ -34,7 +34,7 @@ describe('covering over the link', () => {
       file: null,
       now,
       tickMs: 0,
-      member: (peer) => box.factory!.policy.member!(peer),
+      member: (peer) => box.factory!.policy.isMember(peer),
       agents: () => ['claude'],
       has: () => 'same',
       place: () => 'build-box',

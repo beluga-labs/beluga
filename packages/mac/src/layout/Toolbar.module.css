@@ -232,15 +232,6 @@
   align-items: center;
   gap: 1px;
 }
-.off {
-  opacity: 0.38;
-}
-.off:hover {
-  background: transparent;
-}
-.toolError {
-  color: var(--error);
-}
 .divider {
   width: 0.5px;
   height: 18px;
@@ -298,13 +289,4 @@
   color: var(--text-3);
   font-size: 0.85em;
   white-space: nowrap;
-}
-.worktreePick {
-  min-width: 0;
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.worktreePick:hover {
-  color: var(--text);
 }

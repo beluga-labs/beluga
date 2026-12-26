@@ -58,7 +58,7 @@ export function launchCoverHere(session: Session, base: SentinelsDeps, home: str
           return look(memberOf(s), s.id, { ...choice, runsWith: { kind: 'mine', agent } }, memberOf(s));
         },
       }),
-    member: (peer) => memberPolicyOf(session)?.member?.(peer) ?? false,
+    member: (peer) => memberPolicyOf(session)?.isMember(peer) ?? false,
     agents,
     has: (s) => createHash('sha256').update(canonical([s.projectId ?? s.away?.name, Object.keys(commandEnv(rootOf(s.projectId))).sort(), agents(memberOf(s)), programs(), installedVersion()])).digest('base64url').slice(0, 24),
     place,

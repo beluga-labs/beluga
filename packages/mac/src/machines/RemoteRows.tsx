@@ -5,12 +5,13 @@ import { type ReactNode, useMemo } from 'react';
 import type { MachineView } from '@beluga/machines/machines.js';
 import { Icon } from '../components/Icon.js';
 import { cx } from '../components/ui.js';
-import { Row } from '../layout/sidebar-parts.js';
+import { Row, type SecondLine } from '../layout/sidebar-parts.js';
 import { ProjectMarks, worksInWords } from '../layout/ProjectMarks.js';
 import side from '../layout/Sidebar.module.css';
 import { makeActions, useActions } from '../lib/actions.js';
 import { ActionsContext, type ActionItem } from '../components/SpecMenu.js';
 import { machineClientOf, machineUiOf } from './pane-clients.js';
+import { t as translate } from '../i18n/index.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { openFactorySettings } from '../factory/settings/open-settings.js';
 import { MachineMark } from './MachineMark.js';
@@ -92,6 +93,8 @@ interface RemoteWorkRowProps {
   readonly fold?: RemoteFold;
   /** The list's own buttons (the Inbox: Remind Me Later, Settle). */
   readonly tools?: ReactNode;
+  /** In two lines (the categories): where it lives and what happened last. Also in the name's tooltip, for one line. */
+  readonly second?: SecondLine;
 }
 
 /**
@@ -99,7 +102,7 @@ interface RemoteWorkRowProps {
  * when it needs you, a count and a bold name for news, Claude's pulse while it works, else its git
  * dot; then the computer's mark.
  */
-export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = [], fold, tools }: RemoteWorkRowProps) {
+export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = [], fold, tools, second }: RemoteWorkRowProps) {
   const actions = useActions();
   const here = useOnPage(t.machine.id, t.item.id);
   const git = t.item.git;
@@ -107,11 +110,14 @@ export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = []
   const said = signal.tip || git?.label;
   const open = (): void => actions.run({ type: 'view', view: onMachine(t.machine.id, { kind: 'workspace', id: t.item.chat ?? t.item.id, tab: 'chat' }) });
   const { ui, home } = useBeluga();
-  // Yours there: put it off, settle it or keep it, as on this computer's rows. A worktree a chat works in goes with that chat.
-  const own = (m: FactoryMark): ActionItem[] => (m.person !== ME || t.item.chat ? [] : [...factoryTriageItems(home, t, factoryCategory(t.item.place, signal)), ...keepItem(home, t, m)]);
+  // Yours there: put it off, settle it or keep it, as on this computer's rows; one you were let in to: only what is for you alone. A worktree a chat works in goes with that chat.
+  const own = (m: FactoryMark): ActionItem[] => ((m.person !== ME && !m.letIn) || t.item.chat ? [] : [...factoryTriageItems(home, t, factoryCategory(t.item.place, signal)), ...(m.person === ME ? keepItem(home, t, m) : [])]);
   // The factory's settings (BLG-1588); its work is its group under Factories (BLG-1629).
   const factory = (): ActionItem[] | undefined => mark ? [...own(mark), { label: `${mark.factoryName} Settings…`, icon: 'gear', separate: true, onSelect: () => openFactorySettings(ui, mark.factory) }] : undefined;
   const icon = mark && mark.person !== ME ? <OwnerLead mark={mark} /> : <Icon name={t.item.kind === 'chat' ? 'chat' : 'branch'} size={13} />;
+  const detail = `${t.item.name}${said ? `: ${said}` : ''} · ${mark ? `${mark.owner === 'You' ? 'Yours' : `${mark.owner}’s`} on ${mark.factoryName}` : whereLine(t)}${worksInWords(worksIn)}`;
+  // The second line is what people wrote: its tooltip sits on the name, where i18n/dom.ts leaves it as written.
+  const nameTip = second ? { title: `${translate(detail)}\n${[second.where, second.line].filter(Boolean).join(' · ')}`, translate: 'no' as const } : {};
   return (
     <ActionsContext items={() => remoteItems(t, open, factory())}>
       <Row
@@ -136,14 +142,15 @@ export function RemoteWorkRow({ t, indent, mark, inProject, signal, worksIn = []
         label={
           worksIn.length ? (
             <span className={side.withChips}>
-              <span className={cx(side.chipName, nameClass(signal))}>{t.item.name}</span>
+              <span {...nameTip} className={cx(side.chipName, nameClass(signal))}>{t.item.name}</span>
               <ProjectMarks projects={worksIn.map((name) => ({ name }))} />
             </span>
           ) : (
-            <span className={nameClass(signal)}>{t.item.name}</span>
+            <span {...nameTip} className={nameClass(signal)}>{t.item.name}</span>
           )
         }
-        detail={`${t.item.name}${said ? `: ${said}` : ''} · ${mark ? `${mark.owner === 'You' ? 'Yours' : `${mark.owner}’s`} on ${mark.factoryName}` : whereLine(t)}${worksInWords(worksIn)}`}
+        detail={detail}
+        second={second}
         trailing={
           <>
             {tools}

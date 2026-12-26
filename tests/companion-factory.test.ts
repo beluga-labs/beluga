@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { phoneFactories } from '../src/companion/factory-views.js';
 import { PhoneFactoryView } from '../src/companion/protocol.js';
+import { allNeeds } from '../src/companion/needs-you.js';
+import { isToldOf } from '../src/core/sentinel/model.js';
+import { Store, initialState } from '../src/core/store.js';
 import { factoryNeeds } from '../src/factory/needs.js';
 import { DEMO_FACTORY_PEOPLE, demoFactory } from '../src/machines/demo.js';
 import type { FactoryView } from '../src/shared/factory.js';
@@ -56,7 +59,7 @@ describe('the factory on the phone (BLG-1543)', () => {
     expect(phone!.queue.map((q) => q.runsWith)).toEqual(['Your Claude · a•••@example.com', 'Its owner’s Claude', 'The factory’s Claude · k•••@example.com']);
   });
 
-  it('puts knocks, join requests, parked questions, news and health in Needs You with their buttons', () => {
+  it('puts knocks, join requests, parked questions and news in Needs You with their buttons, and never its health', () => {
     const base = demoFactory(NOW);
     const f: FactoryView = {
       ...base,
@@ -74,8 +77,15 @@ describe('the factory on the phone (BLG-1543)', () => {
     expect(needs.find((n) => n.id.startsWith('factory-join:'))!.actions.map((a) => a.label)).toEqual(['Approve', 'Decline']);
     expect(needs.find((n) => n.id.startsWith('factory-parked:'))).toMatchObject({ title: 'Waits for you: Overnight refactor' });
     expect(needs.find((n) => n.id.startsWith('factory-news:'))).toMatchObject({ kind: 'news', title: 'Nightly build passed' });
-    expect(needs.find((n) => n.id.startsWith('factory-health:'))).toMatchObject({ title: 'build-box: Disk 97% full' });
-    // A member hears no health notice.
-    expect(factoryNeeds([{ ...f, you: { ...f.you, role: 'member' } }]).some((n) => n.id.startsWith('factory-health:'))).toBe(false);
+    expect(needs.some((n) => /97% full/.test(n.title))).toBe(false);
+  });
+
+  it('shows no good run of a sentinel that notifies nobody, its failures, and only the latest good run of others', () => {
+    const news = (id: string, sentinel: string, ok = true) => ({ id, sentinel, title: id, body: '', ok, at: NOW });
+    const f: FactoryView = { ...demoFactory(NOW), news: [news('q2', 'quiet'), news('l2', 'loud'), news('q1', 'quiet', false), news('l1', 'loud')] };
+    const ids = factoryNeeds([f], (n) => n.ok && n.sentinel === 'quiet').filter((n) => n.kind === 'news').map((n) => n.title);
+    expect(ids).toEqual(['l2', 'q1']);
+    const s = { notify: 'off' as const, steps: [{ kind: 'notify' }] as never };
+    expect([isToldOf(s, { state: 'done' }), isToldOf(s, { state: 'done', steps: [{ state: 'done' }] }), isToldOf(s, { state: 'failed' }), isToldOf({ ...s, notify: 'mac' }, { state: 'done' })]).toEqual([false, true, true, true]);
   });
 });

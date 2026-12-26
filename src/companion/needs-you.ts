@@ -8,13 +8,13 @@ import { alwaysChoices } from '../core/approval-choices.js';
 import { chatKnockSees, chatKnockWords } from '../core/friend-share-store.js';
 import { offerSees, offerWords, varAskSees, varAskWords, waitsWords } from '../core/friend-share/whale-model.js';
 import { changeWords } from '../core/sentinel/mend.js';
-import { OFFER_DETAIL, knockWords, offerWords as teamUpWords } from '../core/team/model.js';
+import { OFFER_DETAIL, type TeamAssignment, givenNeedId, knockWords, offerWords as teamUpWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantedKeys } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import type { TaskView as GwTask } from '../core/gateway/model.js';
 import { parseDecisionQid } from '../core/plans/decisions.js';
 import { type Plan, planMainMerge, planTitle, reviewState, stuckLine, tasksWithoutProject } from '../core/plans/model.js';
-import { firstLine, sentinelById } from '../core/sentinel/model.js';
+import { firstLine, isToldOf, sentinelById } from '../core/sentinel/model.js';
 import { type PlanView as PlanProgress, planView } from '../core/plans/progress.js';
 import { type NeedsYou, Topic } from './protocol.js';
 import { withoutMirrors } from '../machines/attention.js';
@@ -73,10 +73,10 @@ function approvalItem(state: DomainState, a: Approval): NeedsYou {
     // Agents hit a limit on messages to each other: your decision, with its own words on the buttons.
     kind: a.kind === 'chain' ? 'decision' : a.kind === 'request' ? 'request' : 'approval',
     title: clip(a.title, 500),
-    // What saying yes means comes first, in plain words; then exactly what it would touch.
-    ...(a.detail || a.why ? { detail: clip([a.why, a.detail ? (a.factory ? a.detail : plainLine(a.detail, 64_000)) : undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your computer, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
-    // What a factory's agent asks for is read exactly, and whole, before a yes (BLG-1703).
-    ...(a.factory ? { readFirst: true } : {}),
+    // What saying yes means comes first, in plain words; then exactly what it would touch, as it is (no Markdown taken out).
+    ...(a.detail || a.why ? { detail: clip([a.why, a.detail || undefined, a.transfer && a.transfer.tier !== 'ask' ? 'Over 2 GB: confirm it on your computer, where you type its size.' : undefined].filter(Boolean).join('\n'), 64_000) } : {}),
+    // What a factory's agent asks for (BLG-1703), or a command the yes covers for good, is read exactly, and whole, before a yes.
+    ...(a.factory || a.whole ? { readFirst: true } : {}),
     from,
     ...(topic ? { topic } : {}),
     ...(a.askedAt !== undefined ? { askedAt: a.askedAt } : {}),
@@ -512,22 +512,31 @@ function teamOfferItems(state: DomainState): NeedsYou[] {
     }));
 }
 
-/** A teammate gave you a task (BLG-223): it waits until you've seen it. */
+/** Tasks named in a teammate's one card; the rest are a count (opening it lists them all). */
+const GIVEN_NAMED = 5;
+
+/** The tasks teammates gave you (BLG-223), one item per teammate however many they gave: it waits until you've seen it. */
 function assignedItems(state: DomainState): NeedsYou[] {
-  return state.team.assigned.flatMap((a) => {
-    const topic = taskTopic(a.issueId);
-    return [
-      {
-        id: `team-task:${a.issueId}`,
-        kind: 'request' as const,
-        title: clip(`${a.by} gave you ${a.key}: ${a.title}`, 500),
-        detail: 'It’s in your tasks, on your board for this repository.',
-        from: clip(a.by, 100),
-        ...(topic ? { topic } : {}),
-        askedAt: a.at,
-        actions: [{ label: 'Got It', tone: 'main' as const, method: 'team.ackAssignment', args: [a.issueId] }],
-      },
-    ];
+  const byGiver = new Map<string, TeamAssignment[]>();
+  for (const a of state.team.assigned) byGiver.set(a.byId, [...(byGiver.get(a.byId) ?? []), a]);
+  return [...byGiver].map(([byId, given]) => {
+    const last = given.at(-1)!;
+    const one = given.length === 1;
+    const topic = one ? taskTopic(last.issueId) : 'tasks';
+    const id = givenNeedId(byId);
+    const named = given.slice(-GIVEN_NAMED).reverse().map((a) => `${a.key}: ${clip(a.title, 200)}`);
+    const rest = given.length - named.length;
+    return {
+      id,
+      kind: 'request' as const,
+      title: clip(one ? `${last.by} gave you ${last.key}: ${last.title}` : `${last.by} gave you ${given.length} tasks`, 500),
+      detail: one ? 'It’s in your tasks, on your board for this repository.' : [...named, ...(rest ? [`and ${rest} more`] : [])].join('\n'),
+      from: clip(last.by, 100),
+      ...(topic ? { topic } : {}),
+      askedAt: Math.max(...given.map((a) => a.at)),
+      // needs.dismiss on this id is seeing them all (ipc/put-away.ts), so the next one they give shows again.
+      actions: [{ label: 'Got It', tone: 'main' as const, method: 'needs.dismiss', args: [id] }],
+    };
   });
 }
 
@@ -872,7 +881,11 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...dialogueItems(state),
     ...mainStuckItems(state),
     ...leftCopyItems(state),
-    ...factoryNeeds(state.factories),
+    ...factoryNeeds(state.factories, (n) => {
+      // An older factory sends every run: the copy of its sentinel here says whether it's told.
+      const s = n.ok ? sentinelById(state.sentinel, n.sentinel) : undefined;
+      return s !== undefined && !isToldOf(s, state.sentinel.runs.find((r) => r.id === n.id) ?? { state: 'done' });
+    }),
   ];
 }
 
@@ -880,6 +893,17 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
 export function neededNow(state: DomainState): NeedsYou[] {
   return allNeeds(state).filter((n) => !inLater(state, n));
 }
+
+const putsAway = (a: NeedsYou['actions'][number]): boolean => a.method === 'needs.dismiss';
+
+/** Only news: every button it has just puts it away (Got It). Mark All Read takes these. */
+export const isOnlyNews = (n: Pick<NeedsYou, 'actions'>): boolean => n.actions.length > 0 && n.actions.every(putsAway);
+
+/**
+ * Has a button of its own that puts it away and answers nobody (Got It, Not Now on work ready to
+ * pick up). Clear All takes these; an approval, a question or a request stays until you answer it.
+ */
+export const canPutAway = (n: Pick<NeedsYou, 'actions'>): boolean => n.actions.some(putsAway);
 
 /**
  * What a phone hears of as new: what waits for you and wasn't `seen` before (none on the first call,

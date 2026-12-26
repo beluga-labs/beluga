@@ -12,6 +12,8 @@ import { type RunsFor, subscribedModels } from '../../shared/subscriptions.js';
 import { type ThreadRecord, type ThreadState, type ThreadWork } from '../../shared/threads.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
 import type { DeleteLoss, Project, Workspace } from '../../workspaces/types.js';
+import { hiddenGoes } from '../chat-links/put-away.js';
+import type { RunMethod, RunView } from '../chat-links/run-view.js';
 import { familyIds } from './family.js';
 import { type Action, type Store, isRunning } from '../store.js';
 import { ThreadDelivery, type ParentPlace } from './delivery.js';
@@ -49,7 +51,7 @@ export interface ThreadServiceDeps {
   readonly followPick: (id: string, parent: string) => void;
   readonly setEffort: (id: string, effort: Effort) => void;
   /** Send a prompt under `requestId`. The chat shows `shown` as sent by an agent. */
-  readonly ask: (prompt: string, channel: string, requestId: string, opts: { readonly urgent: boolean; readonly shown: string }) => void;
+  readonly ask: (prompt: string, channel: string, requestId: string, opts: { readonly urgent: boolean; readonly shown: string; /** On a factory: the member the thread's turn acts for. */ readonly member: string | undefined }) => void;
   /** One chat's words as another can use them: the scratch files they name, kept for it (handed-files.ts). `asks`: they say what to do, so they stay as written. */
   readonly handed?: (text: string, from: string, to: string, asks?: boolean) => string;
   readonly stopRun: (channel: string) => void;
@@ -57,7 +59,9 @@ export interface ThreadServiceDeps {
   /** Whether a runtime takes a message into a running turn (undefined: your default agent's). */
   readonly canSteer: (runtime: string | undefined) => boolean;
   /** Run a parent with its batch of results. The chat shows `line` first. */
-  readonly wake: (channel: string, prompt: string, line: string, requestId: string) => void;
+  /** On a factory: whom the turn that answered a request acted for. */
+  readonly actedFor?: (requestId: string) => string | undefined;
+  readonly wake: (channel: string, prompt: string, line: string, requestId: string, member: string | undefined) => void;
   /** Whether a Your Mac chat still exists. */
   readonly hasMacChat: (channel: string) => boolean;
   /** The sentinel whose own chat this is (none: another chat, or the sentinel is gone): what it is called, and its project. */
@@ -146,7 +150,8 @@ export class ThreadService {
       ...(deps.places ? { places: deps.places } : {}),
       ...(deps.awayFile ? { file: deps.awayFile } : {}),
       busy: (parent) => this.liveMap().has(parent),
-      wake: deps.wake,
+      // A thread on another place says nothing of whom it acted for.
+      wake: (parent, prompt, line, requestId) => deps.wake(parent, prompt, line, requestId, undefined),
       ...(deps.awayPollMs !== undefined ? { pollMs: deps.awayPollMs } : {}),
     });
     this.delivery = new ThreadDelivery({
@@ -177,7 +182,7 @@ export class ThreadService {
    * sentinel's own chat: never the room or a chat with friends. `run`: a sentinel's turn nobody
    * asked for; its run's threads belong to the sentinel's own chat (`channel`).
    */
-  forRun(channel: string, run?: ThreadRunOptions): ThreadTools | undefined {
+  forRun(channel: string, acts: () => string | undefined = () => undefined, view?: RunView, run?: ThreadRunOptions): ThreadTools | undefined {
     if (!channel.startsWith(WS) && !isAssistant(channel) && !this.deps.sentinelChat?.(channel)) return undefined;
     const born = this.stopCounts.get(channel) ?? 0;
     const reached = (): boolean => (this.stopCounts.get(channel) ?? 0) !== born;
@@ -185,21 +190,23 @@ export class ThreadService {
       start: async (input) => {
         if (reached()) throw new Error(RUN_STOPPED);
         if (run?.hereOnly && elsewhere(input.place)) throw new Error(HERE_ONLY);
-        return this.start(channel, input, reached);
+        return this.start(channel, input, reached, acts(), view);
       },
-      status: (input) => this.status(channel, input),
+      status: (input) => this.status(channel, input, view),
       message: (input) => {
         if (reached()) throw new Error(RUN_STOPPED);
-        return this.message(channel, input);
+        return this.message(channel, input, acts(), view);
       },
       stop: (input) => {
         // A thread on another place (BLG-1683): stopped there, if it's this chat's.
         const away = this.away.find(input.id);
+        const refused = away && channel.startsWith(WS) ? view?.refuses('threads.stop', channel.slice(WS.length)) : undefined;
+        if (refused) return Promise.reject(new Error(refused));
         if (away) return away.parent === channel ? this.away.stop(away.id, 'agent') : Promise.reject(new Error(`Thread "${input.id}" is not under this chat.`));
-        return this.stopThreads(channel, input);
+        return this.stopThreads(channel, input, view);
       },
-      archive: (input) => (run?.inRun ? Promise.reject(new Error(RUN_KEEPS)) : this.archiveThread(channel, input)),
-      remove: (input) => (run?.inRun ? Promise.reject(new Error(RUN_KEEPS)) : this.removeThread(channel, input)),
+      archive: (input) => (run?.inRun ? Promise.reject(new Error(RUN_KEEPS)) : this.archiveThread(channel, input, view)),
+      remove: (input) => (run?.inRun ? Promise.reject(new Error(RUN_KEEPS)) : this.removeThread(channel, input, view)),
     };
   }
 
@@ -266,14 +273,14 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_start
 
-  private start(parent: string, input: ThreadStartInput, reached: () => boolean): Promise<string> {
-    if (!input.key) return this.startNow(parent, input, reached);
-    const existing = this.nodes().find((n) => n.thread.parent === parent && n.thread.key === input.key);
+  private start(parent: string, input: ThreadStartInput, reached: () => boolean, member: string | undefined, view?: RunView): Promise<string> {
+    if (!input.key) return this.startNow(parent, input, reached, member);
+    const existing = this.nodes().find((n) => n.thread.parent === parent && n.thread.key === input.key && view?.sees(n.channel) !== false);
     if (existing) return Promise.resolve(`This key already has thread "${existing.id}". Beluga started no second run. Use thread_status to see its state.`);
     const slot = `${parent}\0${input.key}`;
     const running = this.starting.get(slot);
     if (running) return running;
-    const job = this.startNow(parent, input, reached).finally(() => this.starting.delete(slot));
+    const job = this.startNow(parent, input, reached, member).finally(() => this.starting.delete(slot));
     this.starting.set(slot, job);
     return job;
   }
@@ -293,7 +300,7 @@ export class ThreadService {
     }
   }
 
-  private async startNow(parent: string, call: ThreadStartInput, reached: () => boolean): Promise<string> {
+  private async startNow(parent: string, call: ThreadStartInput, reached: () => boolean, member: string | undefined): Promise<string> {
     const from = this.parentOf(parent);
     const input = this.withItsChoice(parent, call);
     const plan = this.planFor(parent, input.plan);
@@ -324,6 +331,7 @@ export class ThreadService {
       task: input.task,
       by: requestId,
       startedAt: Date.now(),
+      ...(member !== undefined ? { actsFor: member } : {}),
       owed: [requestId],
       ...(input.key ? { key: input.key } : {}),
       ...(where.kind === 'read' ? { readOnly: true as const } : {}),
@@ -353,7 +361,7 @@ export class ThreadService {
     if (input.agent?.effort) this.deps.setEffort(child.id, input.agent.effort);
     const channel = `${WS}${child.id}`;
     if (plan) this.deps.store.dispatch({ type: 'plan_mode', channel, on: true });
-    this.send(threadTaskPrompt(from.title, this.handed(input.task, parent, channel, true), where.kind === 'worktree'), channel, requestId, false, input.task);
+    this.send(threadTaskPrompt(from.title, this.handed(input.task, parent, channel, true), where.kind === 'worktree'), channel, requestId, false, input.task, member);
     const harness = agent?.label ?? 'your default agent';
     return `Started thread "${child.id}" (${harness}, ${where.kind === 'read' ? 'read-only chat' : `worktree ${child.branch ?? child.name}`}${plan ? ', plan mode' : ''}). Its result comes back to this chat when its turn ends${base && !input.base ? `, and its commits are merged into this chat's branch ${base}` : ''}. You can end your turn now.`;
   }
@@ -448,19 +456,22 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_status
 
-  private async status(caller: string, input: { readonly id?: string; readonly waitSec?: number }): Promise<string> {
-    const target = input.id ? this.need(caller, input.id) : undefined;
+  private async status(caller: string, input: { readonly id?: string; readonly waitSec?: number }, view?: RunView): Promise<string> {
+    const target = input.id ? this.need(caller, input.id, view) : undefined;
+    const seen = (n: ThreadNode): boolean => view?.sees(n.channel) !== false;
     this.settleStale();
     let waited: 'ended' | 'timeout' | undefined;
-    if (input.waitSec) waited = await this.waitFor(input.waitSec * 1000, () => (input.id ? this.waitOver(this.node(input.id)) : this.anyWaitOver(caller)));
+    if (input.waitSec) waited = await this.waitFor(input.waitSec * 1000, () => (input.id ? this.waitOver(this.node(input.id)) : this.anyWaitOver(caller, seen)));
     const claimed = new Set<string>();
     // A wait hands the results it found to the caller, so they are not delivered again.
     // So does a read while a person's terminal holds the parent: the reader is the one that has them now.
-    for (const n of target ? [this.node(target.id)] : subtree(this.nodes(), caller)) if (n && (waited === 'ended' || this.deps.terminalDriving(n.thread.parent)) && this.claim(n)) claimed.add(n.id);
+    // They can lose sight of it during the wait.
+    if (target && view) this.need(caller, target.id, view);
+    for (const n of target ? [this.node(target.id)] : subtree(this.nodes(), caller).filter(seen)) if (n && (waited === 'ended' || this.deps.terminalDriving(n.thread.parent)) && this.claim(n)) claimed.add(n.id);
     if (target) return JSON.stringify({ ...this.view(this.node(target.id) ?? target, true), ...(waited ? { waited } : {}) });
     const live = this.liveMap();
     return JSON.stringify({
-      threads: subtree(this.nodes(), caller).map((n) => this.view(n, claimed.has(n.id), live.get(n.channel))),
+      threads: subtree(this.nodes(), caller).filter(seen).map((n) => this.view(n, claimed.has(n.id), live.get(n.channel))),
       ...(this.away.under(caller).length ? { elsewhere: awayStatusLines(this.away.under(caller)) } : {}),
       agents: this.deps.store.getState().runtimes.filter((r) => r.available).map((r) => ({ runtime: r.id, label: r.label, models: this.modelsOf(r.id, { channel: caller }).filter((m) => !m.why).map((m) => m.value), canSteer: this.deps.canSteer(r.id) })),
       ...(waited ? { waited } : {}),
@@ -511,9 +522,9 @@ export class ThreadService {
   }
 
   /** A wait with no id ends on the first result not yet delivered, on needs_you, or when nothing is left working. */
-  private anyWaitOver(caller: string): boolean {
+  private anyWaitOver(caller: string, seen: (n: ThreadNode) => boolean): boolean {
     const live = this.liveMap();
-    const under = subtree(this.nodes(), caller);
+    const under = subtree(this.nodes(), caller).filter(seen);
     if (!under.some((n) => live.has(n.channel))) return true;
     return under.some((n) => live.get(n.channel)?.needsYou || isReportable(n.thread));
   }
@@ -526,18 +537,21 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_message
 
-  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }): string | Promise<string> {
-    const n = this.need(caller, input.id);
+  private message(caller: string, input: { readonly id: string; readonly text: string; readonly mode?: 'queue' | 'steer' }, member: string | undefined, view?: RunView): string | Promise<string> {
+    const n = this.need(caller, input.id, view, 'session.submit');
     const ws = this.deps.find(n.id);
     // Archived: Beluga restores it first (with the threads that went with it), as the app's Restore does.
-    if (ws?.archived) return this.restoreThen(n.id, () => this.message(caller, input));
+    if (ws?.archived) {
+      this.need(caller, input.id, view, 'workspaces.restore');
+      return this.restoreThen(n.id, () => this.message(caller, input, member, view));
+    }
     const steer = input.mode === 'steer';
     if (steer && !this.deps.canSteer(ws?.agent?.runtime)) throw new Error(`${ws?.agent?.label ?? 'This agent'} cannot steer. Use mode "queue": it reads the message when its turn ends.`);
     const requestId = randomUUID();
     this.deps.markSentinel?.(n.id);
     const { stopped: _stopped, ...thread } = n.thread;
     this.deps.setThread(n.id, { ...thread, owed: [...n.thread.owed, requestId] });
-    this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), steer), n.channel, requestId, steer, input.text);
+    this.send(threadMessagePrompt(n.thread.parentTitle, this.handed(input.text, caller, n.channel, true), steer), n.channel, requestId, steer, input.text, member);
     return steer ? `Steered into thread "${n.id}": its agent gets the message now.` : `Queued for thread "${n.id}": its agent reads the message when its current turn ends. The result comes back to this chat.`;
   }
 
@@ -560,8 +574,8 @@ export class ThreadService {
   // ------------------------------------------------------------------ thread_archive, thread_delete
 
   /** Archive a thread under `caller`, with the threads under it: nothing is lost, and thread_message brings it back. */
-  private async archiveThread(caller: string, input: { readonly id: string }): Promise<string> {
-    const n = this.need(caller, input.id);
+  private async archiveThread(caller: string, input: { readonly id: string }, view?: RunView): Promise<string> {
+    const n = this.need(caller, input.id, view, 'workspaces.archive');
     if (!this.deps.archive) throw new Error('Archiving a thread needs the Beluga app.');
     if (this.deps.find(n.id)?.archived) return `Thread "${n.id}" is archived already.`;
     if (!(await this.deps.archive(n.id, caller))) throw new Error(`Beluga could not archive thread "${n.id}". Call thread_status to see its state.`);
@@ -572,8 +586,8 @@ export class ThreadService {
    * Delete a thread under `caller` for good, with the threads under it. Work a delete would lose (its
    * uncommitted files, commits pushed nowhere, its threads' too) stops it, unless `discard`.
    */
-  private async removeThread(caller: string, input: { readonly id: string; readonly discard?: boolean }): Promise<string> {
-    const n = this.need(caller, input.id);
+  private async removeThread(caller: string, input: { readonly id: string; readonly discard?: boolean }, view?: RunView): Promise<string> {
+    const n = this.need(caller, input.id, view, 'workspaces.remove');
     if (!this.deps.remove) throw new Error('Deleting a thread needs the Beluga app.');
     const under = familyIds(this.deps.projects().flatMap((p) => p.workspaces), n.id);
     if (!input.discard) await this.checkLoss(n.id);
@@ -592,8 +606,8 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ thread_stop
 
-  private stopThreads(caller: string, input: { readonly id: string; readonly reason?: string }): string {
-    const target = this.need(caller, input.id);
+  private stopThreads(caller: string, input: { readonly id: string; readonly reason?: string }, view?: RunView): string {
+    const target = this.need(caller, input.id, view, 'threads.stop');
     const { stopped, ended } = this.stopNodes([...stopOrder(this.nodes(), target.channel), target], 'agent', input.reason);
     return `Stopped ${stopped} thread${stopped === 1 ? '' : 's'}.${ended ? ` ${ended} already ended.` : ''} To continue one, use thread_message.`;
   }
@@ -628,17 +642,26 @@ export class ThreadService {
 
   // ------------------------------------------------------------------ helpers
 
-  private send(prompt: string, channel: string, requestId: string, urgent: boolean, shown: string): void {
+  private send(prompt: string, channel: string, requestId: string, urgent: boolean, shown: string, member: string | undefined): void {
     this.sent.add(requestId);
-    this.deps.ask(prompt, channel, requestId, { urgent, shown });
+    this.deps.ask(prompt, channel, requestId, { urgent, shown, member });
   }
 
-  /** The thread `id`, if it is under `caller`. A chat reaches only the threads under it. */
-  private need(caller: string, id: string): ThreadNode {
+  /**
+   * The thread `id`, if it is under `caller`. A chat reaches only the threads under it. On a factory
+   * (`view`), one that the run can't see is not under it, and `does` needs the member's right to it and to
+   * the threads under it, which go with it.
+   */
+  private need(caller: string, id: string, view?: RunView, does?: RunMethod): ThreadNode {
     const bare = id.startsWith(WS) ? id.slice(WS.length) : id;
     const nodes = this.nodes();
     const n = nodes.find((x) => x.id === bare);
-    if (!n || !isDescendant(nodes, caller, bare)) throw new Error(`Thread "${id}" is not under this chat. A chat can reach only its own threads. Call thread_status with no id to list them. To archive, restore or delete another chat or worktree of the user, use archive_chat, restore_chat or delete_chat.`);
+    if (!n || !isDescendant(nodes, caller, bare) || view?.sees(n.channel) === false) throw new Error(`Thread "${id}" is not under this chat. A chat can reach only its own threads. Call thread_status with no id to list them. To archive, restore or delete another chat or worktree of the user, use archive_chat, restore_chat or delete_chat.`);
+    for (const t of view && does ? [n, ...(does === 'session.submit' ? [] : subtree(nodes, n.channel))] : []) {
+      if (!view!.sees(t.channel)) throw new Error(hiddenGoes(this.deps.find(n.id)?.name ?? n.id));
+      const why = view!.refuses(does!, t.id);
+      if (why) throw new Error(why);
+    }
     return n;
   }
 
@@ -725,12 +748,13 @@ export class ThreadService {
     }
     // Owed: the parent gets it, unless its side stopped it, or a person's Stop on the tree did (written before the final event, also when the turn just ended by itself). A person's turn: nothing new is owed, and a result on its way stays on its way.
     const delivered = owedTurn ? by === 'person' || (end.state === 'stopped' && by === 'agent') : (thread.outcome?.delivered ?? true);
+    const actsFor = this.deps.actedFor?.(action.requestId);
     // A turn that ended on its own means someone carried the thread on: the old stop no longer holds.
     const { stopped: _stopped, ...rest } = open;
     const next: ThreadRecord = {
       ...(end.state === 'stopped' ? open : rest),
       owed: thread.owed.filter((r) => !ending.has(r)),
-      outcome: { state: end.state, summary: this.handed(end.summary, action.channel, thread.parent), at: action.ts, delivered },
+      outcome: { state: end.state, summary: this.handed(end.summary, action.channel, thread.parent), at: action.ts, delivered, ...(actsFor !== undefined ? { actsFor } : {}) },
       ...(end.state === 'stopped' && !by ? { stopped: { by: 'person' as const, at: action.ts } } : {}),
     };
     this.deps.setThread(id, next);

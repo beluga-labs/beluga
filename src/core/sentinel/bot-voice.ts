@@ -59,7 +59,7 @@ export interface BotVoiceDeps {
   /** It thinks about this now, if it thinks by itself and may (thinker.ts). */
   readonly think?: (s: Sentinel, about: string) => boolean;
   /** The same with nothing shown as said by you: it starts something itself. */
-  readonly quietly?: (prompt: string, channel: string, requestId: string) => string | undefined;
+  readonly quietly?: (prompt: string, channel: string, requestId: string, itself: Sentinel) => string | undefined;
   /** How many of its messages you have not opened. */
   readonly unopened: (channel: string) => number;
   readonly notify: (e: NoticeEvent, s: Sentinel) => void;
@@ -169,7 +169,7 @@ export class BotVoice {
       const requestId = randomUUID();
       // Known before it goes: the turn's tools only look (Sentinels.forRun).
       chats.startsItself(s.id, requestId);
-      quietly(`${first.ask}\n\n(You noticed this yourself and started on your own: the user did not ask. So only look. Change nothing, neither yourself nor a project. When there is something to do about it, offer it with sentinel_ask_user.)`, channel, requestId);
+      quietly(`${first.ask}\n\n(You noticed this yourself and started on your own: the user did not ask. So only look. Change nothing, neither yourself nor a project. When there is something to do about it, offer it with sentinel_ask_user.)`, channel, requestId, s);
       return;
     }
     this.offers(s, n, about);

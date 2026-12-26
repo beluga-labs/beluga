@@ -3,6 +3,7 @@ import { FIRST_CHAT, assistantChatOf, macChatTarget } from '../shared/assistant.
 import { viewFor } from '../client/screen.js';
 import { sentinelChatOf } from '../core/sentinel/model.js';
 import { sentinelChatView } from '../core/sentinel/bot.js';
+import { giverOfNeed } from '../core/team/model.js';
 
 /**
  * "Open on your Mac" from the phone (BLG-40): what the Mac app's window shows for something the
@@ -107,8 +108,13 @@ export function needView(state: DomainState, need: string): View | undefined {
   if (join) return { kind: 'conversation', id: `group:${join[1]}` };
   const team = /^team:[^:]+:(.+)$/.exec(need);
   if (team) return { kind: 'tasks', projectId: team[1]! };
-  const task = /^team-task:(.+)$/.exec(need);
-  if (task) return state.board.issues.some((i) => i.id === task[1]) ? { kind: 'task', id: task[1]! } : { kind: 'tasks' };
+  const giver = giverOfNeed(need);
+  if (giver !== undefined) {
+    const given = state.team.assigned.filter((a) => a.byId === giver);
+    const [first] = given;
+    if (given.length === 1 && state.board.issues.some((i) => i.id === first!.issueId)) return { kind: 'task', id: first!.issueId };
+    return first && given.every((a) => a.projectId === first.projectId) ? { kind: 'tasks', projectId: first.projectId } : { kind: 'tasks' };
+  }
   const shared = /^team-plan:([^:]+):([^:]+)/.exec(need);
   if (shared) return { kind: 'team_plan', owner: shared[1]!, id: shared[2]! };
   const run = /^sentinel:(.+)$/.exec(need);

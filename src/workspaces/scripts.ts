@@ -22,6 +22,13 @@ export interface ProjectScripts {
   readonly looked?: boolean;
   /** Which of your commands Claude worked out (setting one yourself takes it off). */
   readonly byClaude?: ReadonlyArray<'setup' | 'run'>;
+  /**
+   * Yours only: whose files, someone's below Full trust, Claude worked this setup out from (their name;
+   * see whose in core/workbench). Its card names them, and a plain yes to it counts once.
+   */
+  readonly setupAsks?: string;
+  /** Yours only: this project is your copy of one a friend shared (their peer id). Below Full trust, a guessed setup asks too. */
+  readonly copiedFrom?: string;
   /** How new worktrees are made (BLG-1051): Automatic when unset. */
   readonly copy?: CopyMode;
   /** Yours only, a Plastic project: the branch new tasks start from and merge into ("/main/dev"); unset: the main folder's. */

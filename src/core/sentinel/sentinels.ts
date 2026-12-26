@@ -111,7 +111,7 @@ import { newSecret } from './triggers/webhook.js';
 import { SentinelMover, type SentinelMovePort } from './move-work.js';
 import { THE_COMPUTER, THIS_COMPUTER } from '../../shared/assistant.js';
 import { subscribedModels } from '../../shared/subscriptions.js';
-import { currentAsker, runAsAsker } from '../client-context.js';
+import { NOBODY, currentAsker, runAsAsker } from '../client-context.js';
 import { actorOf, memberOf, sameOwner, teamOf } from '../../factory/sentinel-rule.js';
 import { linkedWith, namedBy } from './links.js';
 import { type CoverView, didOutside, missingThere } from './cover.js';
@@ -443,7 +443,7 @@ export class Sentinels {
       onDashboard: (id) => this.dashboards.list().some((d) => dashboardSentinels(d).includes(id)),
       addTiles: (id, desktop) => this.addTilesOf(id, desktop),
       ...(deps.desktop ? { desktop: true } : {}),
-      ...(claude ? { ask: (prompt: string, channel: string, shown: string) => claude.ask(prompt, channel, shown), quietly: (prompt: string, channel: string, requestId: string) => claude.quietly?.(prompt, channel, requestId) } : {}),
+      ...(claude ? { ask: (prompt: string, channel: string, shown: string) => claude.ask(prompt, channel, shown), quietly: (prompt: string, channel: string, requestId: string, itself: Sentinel) => claude.quietly?.(prompt, channel, requestId, itself) } : {}),
       unopened: (channel) => deps.store.getState().unread[channel] ?? 0,
       think: (s, about) => this.thinker.about(s, about),
       mended: (id, yes) => this.mendTapped(id, yes),
@@ -811,6 +811,7 @@ export class Sentinels {
     const steps = this.stepsOf(draft.steps ?? [], access);
     // Asked over a device link: that device's sentinel (BLG-1340); the draft can't say so itself.
     const askedBy = currentAsker();
+    if (askedBy?.id === NOBODY.id) throw new Error('On a factory, only a turn that one member started can make a sentinel.');
     const id = short('sn');
     // Its owner's others are the ones it stands beside.
     const face = newBot(id, this.items.filter((s) => s.askedBy?.id === askedBy?.id).map(botOf), draft.steps?.length ? draft.name : undefined);
@@ -953,7 +954,7 @@ export class Sentinels {
   /** On a factory: who made a change, for its page and for the next one's `base`. */
   private changer(by: AskedBy | undefined): Pick<Sentinel, 'changedBy'> {
     if (!this.deps.unlocked) return {};
-    return { changedBy: by?.kind === 'member' && !teamOf(by.id) ? { id: by.id, name: by.name } : { id: 'agent', name: 'An agent' } };
+    return { changedBy: by?.kind === 'member' && by.id !== NOBODY.id && !teamOf(by.id) ? { id: by.id, name: by.name } : { id: 'agent', name: 'An agent' } };
   }
 
   /** Numbers already kept take their step's new label, unit and better at once (their tiles too), not at the next run. */

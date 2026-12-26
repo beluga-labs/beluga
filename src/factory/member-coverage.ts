@@ -449,6 +449,12 @@ export const MEMBER: Record<Method, MemberSide> = {
   'factory.follow': 'all',
   'factory.unfollow': 'all',
   'factory.sorting.set': 'all',
+  // Each checks its own chat (factory/chats-here.ts): a send by the rule of `session.submit`.
+  'factory.chats.list': 'all',
+  'factory.chats.read': 'all',
+  'factory.chats.search': 'all',
+  'factory.chats.send': 'all',
+  'factory.chats.wait': 'all',
   'factory.slack.connect': 'admin',
   'factory.startChat': 'all',
   'factory.slack.disconnect': 'admin',
@@ -885,6 +891,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'machines.ready.start': 'all',
   'machines.ready.status': 'all',
   'machines.ready.install': 'admin',
+  'machines.ready.say': 'all',
   // Only for an offer that member's own message made (bring-receive.ts).
   'machines.bring.next': 'all',
   'machines.bring.put': 'all',

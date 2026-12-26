@@ -147,7 +147,7 @@ describe('thread_start', () => {
     const t = setup({ sentinelChat: (channel) => (channel === own ? { title: 'Pearl', projectId: 'p1' } : undefined) });
     const id = idOf(await t.tools(own).start({ task: 'Fix it' }));
     expect(t.chats.get(id)!.thread).toMatchObject({ parent: own, parentTitle: 'Pearl', root: own, depth: 1 });
-    const run = t.service.forRun(own, { inRun: true, hereOnly: true })!;
+    const run = t.service.forRun(own, undefined, undefined, { inRun: true, hereOnly: true })!;
     const second = idOf(await run.start({ task: 'And this' }));
     await expect(run.archive({ id: second })).rejects.toThrow('does not archive');
     // Work nobody asked for stays on this computer, where it can be told from yours.

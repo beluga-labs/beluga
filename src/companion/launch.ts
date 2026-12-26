@@ -42,6 +42,8 @@ import { OwnWork, attachOwnWork } from '../machines/own-work.js';
 import { WHERE_EVERY_MS, writeWhere } from '../machines/where.js';
 import { hex } from './device-crypto.js';
 import { demoMachines } from '../machines/demo.js';
+import { actsBook, attachActsBook } from '../factory/acts-book.js';
+import { serveFactoryChats } from '../factory/chats-here.js';
 import { attachFactoryHost, attachMemberPolicy, factoryChanged, factoryExtensionOf, onFactoryChanged } from '../factory/host.js';
 import { boardOf } from '../core/board/registry.js';
 import { lazyPort } from '../factory/port.js';
@@ -55,6 +57,7 @@ import { dialTailnet } from './dial.js';
 import type { NoiseSocket } from 'hyperdht';
 import { nodeOpenLan } from '../machines/tailnet-dial.js';
 import { TaskHere } from '../factory/task-here.js';
+import { isToldOf } from '../core/sentinel/model.js';
 import { watchFactoryNews } from '../factory/follow.js';
 import { factorySentinelsOf } from '../factory/sentinels-here.js';
 import { serveFactorySentinels, startSentinelMirror } from '../factory/sentinel-launch.js';
@@ -556,6 +559,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
         machines.net = mesh;
         if (!mesh) return;
         mesh.duties.offer(PHONES_DUTY);
+        // Tailscale going off closes no link: the factories' are checked as soon as the network changes.
+        mesh.on('network', () => machines.networkChanged());
         // Friends who are members of a factory with you: mail for them waits there too (BLG-1561).
         mesh.setMailRoutes(() => machines.factoryMailRoutes());
         // And members who can't connect directly link through it (BLG-1562).
@@ -771,7 +776,12 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
           if (record) await machines.callFactory(deviceId(record.cert), 'factory.sorting.set', [fid, sorting]);
         },
       });
-  if (factory) attachMemberPolicy(opts.session, factory.policy);
+  if (factory) {
+    attachMemberPolicy(opts.session, factory.policy);
+    attachActsBook(opts.session, actsBook(dir));
+    // Its members' own agents reach its chats with their chat tools.
+    serveFactoryChats(opts.session);
+  }
   // Who's in, their roles and join requests change without a call or an action: the feed to members' links looks again (BLG-1640).
   factory?.members.onChange(() => factoryChanged(opts.session));
   // A member's own pick changes no state of the chat: their phone's picker looks again.
@@ -800,7 +810,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       }
       // A sentinel's run here reaches its owner and followers (BLG-1539).
       const ran = factory;
-      if (ran) offSentinelNews = sentinelOf(opts.session)?.onRunEnd((sen, run) => ran.sentinelRan({ id: sen.id, name: sen.name }, run, Date.now()));
+      if (ran) offSentinelNews = sentinelOf(opts.session)?.onRunEnd((sen, run) => void (isToldOf(sen, run) && ran.sentinelRan({ id: sen.id, name: sen.name }, run, Date.now())));
       void sayWhere().catch((err: unknown) => opts.log?.(`machines: couldn't say where this computer is dialed: ${String(err)}`));
     })
     .catch((err: unknown) => opts.log?.(`companion: could not start: ${String(err)}`));

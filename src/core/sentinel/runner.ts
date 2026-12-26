@@ -81,9 +81,10 @@ export type FriendsAgent = (input: { readonly sentinel: Sentinel; readonly promp
 
 export interface SentinelClaude {
   /** Ask your Claude in a conversation → the request's id (undefined: it can't be asked there). `shown`: what the chat shows you asked. */
-  ask(prompt: string, channel: string, shown: string): string | undefined;
-  /** The same under this request's id, with nothing shown as said by you: a sentinel starts it itself. */
-  quietly?(prompt: string, channel: string, requestId: string): string | undefined;
+  /** `step`: the sentinel whose step it is (none: a person's words about one). */
+  ask(prompt: string, channel: string, shown: string, step?: Sentinel): string | undefined;
+  /** The same under this request's id, with nothing shown as said by you: a sentinel (`itself`) starts it. */
+  quietly?(prompt: string, channel: string, requestId: string, itself: Sentinel): string | undefined;
   /** That request's final message; rejects with what went wrong (an error, a denial). */
   wait(requestId: string): Promise<string>;
   /** What that request's agent did so far, a line a step (none: not known). */
@@ -1150,7 +1151,7 @@ export class SentinelRunner {
   /** The step's prompt asked once, of the model the run's chat is on now. */
   private async askOnce(active: ActiveRun, claude: SentinelClaude, prompt: string, shown: string, channel: string, remaining: () => number): Promise<StepEnd> {
     const signal = active.abort.signal;
-    const requestId = claude.ask(prompt, channel, shown);
+    const requestId = claude.ask(prompt, channel, shown, active.sentinel);
     if (!requestId) return { kind: 'failed', why: 'your agent couldn’t be asked there', channel };
     if (active.claude) active.claude.requestId = requestId;
     const settled = claude.wait(requestId).then((text) => ({ ok: true as const, text }), (err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) }));

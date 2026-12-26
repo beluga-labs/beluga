@@ -185,6 +185,12 @@ describe('setup and run scripts', () => {
     kay.bench.setScript(id, 'setup', 'echo nope && exit 2');
     await waitFor(() => projectOf(kay.workspaces).scripts?.setup?.command === 'echo nope && exit 2', 4000);
     const ws = await kay.session.workspaces!.newWorktree(id, 'learn');
+    // A new command: it asks, and yours stays until you say yes.
+    await waitFor(() => kay.state().approvals.length === 1, 8000);
+    expect(kay.state().approvals[0]?.detail).toBe('touch .ready');
+    expect(kay.state().setup[ws!.id]?.status).toBe('failed');
+    expect(kay.workspaces.scripts(id).setup).toEqual({ command: 'echo nope && exit 2', source: 'yours' });
+    kay.session.answerApproval('yes');
     await waitFor(() => kay.state().setup[ws!.id]?.status === 'done', 8000);
     expect(kay.state().setup[ws!.id]?.command).toBe('touch .ready');
     expect(asked).toEqual(['echo nope && exit 2|true']);
@@ -212,19 +218,20 @@ describe('setup and run scripts', () => {
     answer();
     await waitFor(() => projectOf(kay.workspaces).scripts?.run?.source === 'claude', 4000);
     expect(projectOf(kay.workspaces).scripts).toMatchObject({ setup: { command: 'touch .ready', source: 'claude' }, run: { command: 'echo serving; sleep 30', source: 'claude' } });
-    // It came from reading the repository, so it asks before running by itself.
-    await waitFor(() => kay.state().approvals.length >= 1, 4000);
+    // It came from reading the repository, so it asks once, for both worktrees.
+    await waitFor(() => kay.state().approvals.length === 1, 4000);
     expect(kay.state().approvals[0]?.title).toBe("Claude worked out app's setup for new worktrees");
     expect([`ws:${one!.id}`, `ws:${two!.id}`]).toContain(kay.state().approvals[0]?.channel);
-    kay.session.answerApproval('always');
+    kay.session.answerApproval('yes');
     // Flaky on CI's runners only (BLG-268 PR): if it hangs again, say how far each worktree got.
     await waitFor(() => kay.state().setup[one!.id]?.status === 'done' && kay.state().setup[two!.id]?.status === 'done', 20_000).catch((err: unknown) => {
       const at = (id: string) => ({ setup: kay.state().setup[id], listed: Boolean(kay.workspaces.find(id)), exited: terminals.get(setupId(id))?.exited, terminal: terminals.get(setupId(id))?.backlog().slice(-300) });
       throw new Error(`${String(err)}: ${JSON.stringify({ one: at(one!.id), two: at(two!.id), approvals: kay.state().approvals.map((a) => a.title) })}`);
     });
-    // Remembered: the next worktree just sets up, without asking Claude again.
+    // That yes counts from then on: the next worktree just sets up, without asking you or Claude again.
     const three = await kay.session.workspaces!.newWorktree(id, 'three');
     await waitFor(() => kay.state().setup[three!.id]?.status === 'done', 20_000);
+    expect(kay.state().approvals).toEqual([]);
     expect(looked).toHaveLength(1);
     // Setting one yourself makes it yours.
     kay.bench.setScript(id, 'run', 'echo mine');
