@@ -33,7 +33,7 @@ const passes = (letters: uFuzzy.Options): readonly uFuzzy[] => [new uFuzzy({ ...
 const LATIN = passes(STABLE);
 const OTHER = passes(ANY_SCRIPT);
 /** As it's searched: no accents, and no apostrophes, so "dont", "don't" and "don’t" are one word. */
-const plain = (text: string): string => uFuzzy.latinize(text).replace(/['’‘ʼ`´]/g, '');
+export const plain = (text: string): string => uFuzzy.latinize(text).replace(/['’‘ʼ`´]/g, '');
 /** Up to three words in any order (six searches). */
 const ANY_ORDER = 3;
 

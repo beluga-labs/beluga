@@ -81,6 +81,10 @@ describe('the "@" list puts the intended item first', () => {
     expect(chatMentionsIn(picked.value).map((c) => c.ref)).toEqual(['mypeerid/ws:c4']);
   });
 
+  it('an apostrophe and spaces together', () => {
+    for (const typed of ["what's new in", 'what’s new', 'whats new']) expect(labels(typed)).toEqual(['@What’s new in sync']);
+  });
+
   it('a mark after a name ends it, so Return sends', () => {
     for (const typed of ["miachen'", 'miachen?', 'miachen,', 'miachen)', "miachen's", 'miachen’s', 'landing!', "landing's"]) expect(labels(typed)).toEqual([]);
   });

@@ -8,7 +8,7 @@ import type { AgentTag } from '../shared/agent-tags.js';
 import { chatMention, parseChatRef } from '../shared/chat-ref.js';
 import type { PlaceTag, TaggedPlace } from '../shared/place-mentions.js';
 import type { TaskMention } from '../shared/task-refs.js';
-import { type Match, type Section, MAX_ELSEWHERE_SUGGESTIONS, MAX_TASK_SUGGESTIONS, bestFirst, matchTasks, rank, rankTitles, section } from './mention-rank.js';
+import { type Match, type Section, MAX_ELSEWHERE_SUGGESTIONS, MAX_TASK_SUGGESTIONS, bestFirst, matchTasks, plain, rank, rankTitles, section } from './mention-rank.js';
 
 /** What a suggestion is (the list shows its icon). */
 export type SuggestionKind = 'command' | 'skill' | 'claude' | 'person' | 'project' | 'workspace' | 'folder' | 'file' | 'task' | 'chat' | 'option' | 'key' | 'place';
@@ -375,7 +375,7 @@ export function peopleSuggestions(buffer: string, people: ReadonlyArray<{ readon
 export function spacedChatMentions(buffer: string, chats: SuggestContext['chats'], names: () => readonly string[]): Suggestion[] {
   const typed = typedChatName(buffer);
   if (typed === undefined || !chats?.length) return [];
-  const flat = (s: string): string => s.toLowerCase().replace(/[-_.\s]+/g, ' ');
+  const flat = (s: string): string => plain(s).toLowerCase().replace(/[-_.\s]+/g, ' ');
   const words = flat(typed);
   const before = buffer.slice(0, buffer.length - typed.length - 1);
   const found = chats.flatMap((c) => {
