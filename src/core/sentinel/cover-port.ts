@@ -53,6 +53,16 @@ export interface CoverPort {
   readonly show: (view: CoverView | undefined) => void;
 }
 
+/** What sharing a whale with a friend reaches, on both sides (core/friend-share/whales.ts). */
+export interface WhalePort extends CoverPort {
+  /** A run that ended on the other person's computer is in the history here: its report in this chat, and what follows from it. */
+  readonly ended: (s: Sentinel, run: RunSummary) => void;
+  /** What goes on of it here stops: a run, one that waits, a thought. */
+  readonly stopRuns: (id: string) => void;
+  /** A run of it goes here, or waits to. */
+  readonly going: (id: string) => boolean;
+}
+
 /** Something a standby copy didn't do. `tried`: it ran and lacked something there. */
 export interface LeftThere {
   readonly by: RunBy;

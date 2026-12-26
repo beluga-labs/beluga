@@ -5,6 +5,7 @@ import type { SentinelChats } from './chat.js';
 import { type Notice, noticeOf } from './bot-notice.js';
 import { botChannel, botOf, isNewborn, sentinelOfBotChannel, worthSaying } from './bot.js';
 import type { CoverSaid } from './cover-model.js';
+import { inertText } from './inert.js';
 import { type BotAsk, type BotMark, type MetricSeries, type RunSummary, type Sentinel, firstLine, scheduleSentence } from './model.js';
 
 /**
@@ -49,6 +50,8 @@ export interface BotVoiceDeps {
   readonly mended: (sentinelId: string, yes: boolean) => void;
   /** You want to see that change first. */
   readonly shows: (sentinelId: string, said: string) => void;
+  /** You answered what a friend's whale lacks here. */
+  readonly shared?: (sentinelId: string, choice: string) => void;
   /** There is a desktop here to put a tile on (not on a server). */
   readonly desktop?: true;
   /** Your agent, asked in a conversation; `shown`: your words as the chat shows them. */
@@ -83,7 +86,9 @@ export class BotVoice {
   private mute = (s: Sentinel): boolean => !s.from && (s.askedBy !== undefined || s.team === true);
 
   /** `at`: when it was said, for one that comes later (a run on the factory that covered for this computer). */
-  says(s: Sentinel, text: string, mark: BotMark, at = this.deps.now()): void {
+  says(s: Sentinel, said: string, mark: BotMark, at = this.deps.now()): void {
+    // A friend's whale: its words are shown as another person's, whoever wrote them down.
+    const text = s.friend ? inertText(said) : said;
     if (this.mute(s) || !text.trim()) return;
     const channel = this.deps.chats.own(s.id);
     this.deps.store.dispatch({ type: 'chat', id: short('bot'), from: this.deps.selfId(), text: text.trim(), ts: at, byAgent: true, channel, bot: mark });
@@ -108,7 +113,7 @@ export class BotVoice {
       return this.says(s, `That didn’t work: ${sentence(why ? lower(why) : 'it stopped before it was done')}${paused ? ` I stopped trying after ${s.failures} times in a row. Tell me what to change, or resume me when it’s fixed.` : ''}`, { kind: 'run', runId: run.id }, at);
     }
     const report = (given ?? this.deps.report(run.id))?.trim();
-    this.says(s, report ? (report.length > REPORT_MAX ? `${report.slice(0, REPORT_MAX).trimEnd()}…` : report) : sentence(run.headline || 'Done'), { kind: 'run', runId: run.id, ...(run.trigger.thought ? { thought: run.trigger.thought } : {}) }, at);
+    this.says(s, report ? (report.length > REPORT_MAX ? `${report.slice(0, REPORT_MAX).trimEnd()}…` : report) : sentence((run.ranBy ? inertText(run.headline) : run.headline) || 'Done'), { kind: 'run', runId: run.id, ...(run.trigger.thought ? { thought: run.trigger.thought } : {}) }, at);
   }
 
   /** It thought, and has something for you: said in its chat, and told where it tells you. `key`: the thought; `failedRun`: the run it is about, which didn't work. */
@@ -181,7 +186,7 @@ export class BotVoice {
   }
 
   /** One question with answers to tap; a new one takes the place of an older one. `quiet`: it isn't notified (it comes with others from while you were away). */
-  asks(s: Sentinel, input: { readonly at?: number; readonly quiet?: boolean; readonly text: string; readonly choices: readonly string[]; readonly runId?: string; readonly offer?: 'tile' | 'mend'; readonly does?: Readonly<Record<string, string>>; readonly metric?: string; readonly thought?: string; readonly thoughtId?: string }): BotAsk | undefined {
+  asks(s: Sentinel, input: { readonly at?: number; readonly quiet?: boolean; readonly text: string; readonly choices: readonly string[]; readonly runId?: string; readonly offer?: 'tile' | 'mend' | 'whale'; readonly does?: Readonly<Record<string, string>>; readonly metric?: string; readonly thought?: string; readonly thoughtId?: string }): BotAsk | undefined {
     if (this.mute(s)) {
       if (!this.deps.kept || input.offer || input.does) return undefined;
       const at = this.deps.now();
@@ -224,6 +229,10 @@ export class BotVoice {
       done();
       if (!first) return (this.deps.mended(sentinelId, false), this.says(s, 'All right, I leave it as it is.', { kind: 'note' }));
       return this.deps.mended(sentinelId, true);
+    }
+    if (ask.offer === 'whale') {
+      done();
+      return this.deps.shared?.(sentinelId, choice);
     }
     if (ask.does && !ask.does[choice]) {
       done();

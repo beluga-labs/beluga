@@ -62,6 +62,7 @@ const KNOWN = {
   fshare_grants: true,
   fshare_knocks: true,
   fshare_projects: true,
+  fshare_whales: true,
   full_trust: true,
   fx_rates: true,
   gh: true,

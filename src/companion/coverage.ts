@@ -1044,6 +1044,15 @@ export const PHONE: Record<Method, Side> = {
   'dashboard.ask': 'mac',
   // The Sentinel chat (docs/sentinel.md §12): the phone writes and answers in the open one through
   // companion.ask, as in any conversation it can write in; managing the chats is the Mac's.
+  // Shared with a friend: what waits for you is answered from the phone (an offer, a change to use, a variable to send);
+  // sharing, stopping and asking are the desktop app's.
+  'sentinel.shareAnswer': 'phone',
+  'sentinel.shareUse': 'phone',
+  'sentinel.shareSend': 'phone',
+  'sentinel.shareWith': 'mac',
+  'sentinel.shareStop': 'mac',
+  'sentinel.shareStepIn': 'mac',
+  'sentinel.shareAsk': 'mac',
   'sentinel.chatNew': 'mac',
   'sentinel.chatOpen': 'mac',
   'sentinel.chatClear': 'mac',

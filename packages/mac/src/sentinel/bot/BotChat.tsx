@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { BOT_NAME_MAX, botChannel, botOf, isNewborn } from '@beluga/core/sentinel/bot.js';
 import { CLAUDE_CHANGED, type Sentinel, awayWords, lastRunOf, scheduleSentence } from '@beluga/core/sentinel/model.js';
 import { Attention } from '../../chat/Attention.js';
+import { FriendNeeds } from '../friend/FriendNeeds.js';
 import { ChatLog } from '../../chat/ChatLog.js';
 import { Composer } from '../../chat/Composer.js';
 import { SpeakerContext } from '../../chat/speaker.js';
@@ -61,6 +62,7 @@ export function BotChat({ item }: { item: Sentinel }) {
             </Falling>
           ) : null}
           <Attention channel={channel} planInChat />
+          <FriendNeeds item={item} inChat />
           <Waking item={item} />
           <Composer />
         </div>
@@ -98,7 +100,7 @@ export function BotHead({ item }: { item: Sentinel }) {
     ? share(item)
     : [
         ...(item.paused ? [] : [{ label: 'Pause', icon: 'pause' as const, hint: 'It sleeps until you turn it on again', onSelect: () => void a.setPaused(item, true) }]),
-        { label: 'Duplicate', icon: 'copy', onSelect: () => void a.duplicate(item) },
+        ...(item.friend ? [] : [{ label: 'Duplicate', icon: 'copy' as const, onSelect: () => void a.duplicate(item) }]),
         { label: 'Copy as JSON', icon: 'copy', onSelect: () => a.copyJson(item) },
         ...share(item),
         ...(folder && !item.from ? [{ label: runsFolder, icon: 'folder' as const, onSelect: () => a.openFolder(folder) }] : []),

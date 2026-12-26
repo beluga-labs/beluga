@@ -250,16 +250,16 @@ export function momentLine(m: Moment, metrics: Readonly<Record<string, MetricSer
 // ---------------------------------------------------------------- kept
 
 const Kept = z.object({
-  moments: z.array(z.object({ id: z.string(), why: z.string(), setAt: z.number(), at: z.number().optional(), when: z.object({ metric: z.string(), is: z.enum(['above', 'below']), value: z.number() }).optional() }).catch(null as never)).catch([]),
-  thoughts: z.array(z.object({ id: z.string(), at: z.number(), about: z.string(), words: z.string(), did: z.enum(THOUGHT_DID), looked: z.array(z.string()).optional().catch(undefined), ms: z.number().optional().catch(undefined), late: LateSchema.optional().catch(undefined) }).catch(null as never)).catch([]),
+  moments: z.array(z.object({ id: z.string(), why: z.string(), setAt: z.number(), at: z.number().optional(), when: z.object({ metric: z.string(), is: z.enum(['above', 'below']), value: z.number() }).optional(), own: z.literal(true).optional().catch(undefined) }).catch(null as never)).catch([]),
+  thoughts: z.array(z.object({ id: z.string(), at: z.number(), about: z.string(), words: z.string(), did: z.enum(THOUGHT_DID), looked: z.array(z.string()).optional().catch(undefined), ms: z.number().optional().catch(undefined), late: LateSchema.optional().catch(undefined), own: z.literal(true).optional().catch(undefined) }).catch(null as never)).catch([]),
 });
 
 /** A saved mind, what of it reads. */
 export function mindIn(raw: unknown): Mind | undefined {
   const got = Kept.safeParse(raw);
   if (!got.success) return undefined;
-  const moments = got.data.moments.filter((m) => m && (m.at !== undefined || m.when)).map(({ at, when, ...m }): Moment => ({ ...m, ...(at === undefined ? {} : { at }), ...(when ? { when } : {}) }));
-  const thoughts = got.data.thoughts.filter(Boolean).map(({ looked, ms, late, ...t }): Thought => ({ ...t, ...(looked ? { looked } : {}), ...(ms === undefined ? {} : { ms }), ...(late ? { late: late as Late } : {}) }));
+  const moments = got.data.moments.filter((m) => m && (m.at !== undefined || m.when)).map(({ at, when, own, ...m }): Moment => ({ ...m, ...(own ? { own } : {}), ...(at === undefined ? {} : { at }), ...(when ? { when } : {}) }));
+  const thoughts = got.data.thoughts.filter(Boolean).map(({ looked, ms, late, own, ...t }): Thought => ({ ...t, ...(own ? { own } : {}), ...(looked ? { looked } : {}), ...(ms === undefined ? {} : { ms }), ...(late ? { late: late as Late } : {}) }));
   return moments.length || thoughts.length ? { moments, thoughts } : undefined;
 }
 

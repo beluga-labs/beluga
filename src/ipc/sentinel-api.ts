@@ -121,6 +121,23 @@ export const SENTINEL_API = {
   'sentinel.coverTake': { args: z.tuple([z.array(id).max(COVER_RUNS_MAX)]) },
   // One piece of it.
   'sentinel.coverChunk': { args: z.tuple([z.string().uuid(), z.number().int().min(0).max(1000)]) },
+  // Shared with a friend (docs/sentinel-bots.md, Shared with a friend; core/friend-share/whales.ts). Offer one of yours to
+  // a friend, by their id: nothing is theirs before they accept.
+  'sentinel.shareWith': { args: z.tuple([id, z.string().regex(/^[\w-]{32}$/)]) },
+  // Your answer to a friend's offer, by the offer's id → { sentinelId? }, the whale here once you accepted.
+  // `version`: the one the card showed (WhaleOffer.version); another one isn't taken.
+  'sentinel.shareAnswer': { args: z.tuple([id, z.boolean(), z.string().max(40)]) },
+  // Stop: yours is yours alone again, a friend's runs here no more. What was found stays with both.
+  'sentinel.shareStop': { args: z.tuple([id]) },
+  // The friend changed what it runs: Use It, or Not Now (this computer goes on with the version you said yes to).
+  // With the version the card showed (WhaleShare.waits).
+  'sentinel.shareUse': { args: z.tuple([id, z.boolean(), z.string().max(40)]) },
+  // Whether a friend's whale may go on on this computer while theirs is away.
+  'sentinel.shareStepIn': { args: z.tuple([id, z.boolean()]) },
+  // Ask the friend for a variable it lacks here, by name.
+  'sentinel.shareAsk': { args: z.tuple([id, z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/)]) },
+  // Your answer to a friend who asks for one, by the question's id. The value goes over the live link, never through here.
+  'sentinel.shareSend': { args: z.tuple([id, z.boolean()]) },
   // The Sentinel chat (docs/sentinel.md §12): a new conversation beside the others, open now → { id, channel }.
   'sentinel.chatNew': { args: z.tuple([]) },
   // Open one (the phone's Chat is the open one).

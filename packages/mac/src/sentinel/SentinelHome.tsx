@@ -20,6 +20,8 @@ import { HomeHead, type HomeTab } from './HomeHead.js';
 import { RunStrip } from './RunStrip.js';
 import { coatStyle } from './bot/Creature.js';
 import { Moved } from './bot/Moved.js';
+import { PodNeeds } from './friend/FriendNeeds.js';
+import { Offers } from './friend/Offers.js';
 import { Pod } from './bot/Pod.js';
 import { useDark } from '../lib/use-dark.js';
 import { NewOne } from './bot/NewOne.js';
@@ -53,7 +55,9 @@ export function SentinelHome() {
   const board = view.kind === 'dashboard' ? (view.id ?? '') : undefined;
   const tab: HomeTab = board === undefined ? 'sentinels' : 'dashboards';
   const go = (next: HomeTab, id?: string): void => actions.run({ type: 'view', view: next === 'dashboards' ? { kind: 'dashboard', ...(id ? { id } : {}) } : { kind: 'sentinel' } });
-  const any = state.items.length > 0;
+  // A friend's offer is something to look at too, before there is a whale of your own.
+  const offered = useApp((st) => st.whales.offers.length > 0);
+  const any = state.items.length > 0 || offered;
   const [query, setQuery] = useState('');
   // The widgets, beside the board they are for; they go when you leave it.
   const galleryFor = useGallery();
@@ -199,9 +203,11 @@ function Lived({ state, query }: { state: SentinelState; query: string }) {
   const shown = filterSentinels(state.items, { show: 'all', query, alsoBy: nameIn });
   return (
     <>
+      {query ? null : <Offers />}
+      {query ? null : <PodNeeds items={state.items} />}
       {query ? null : <Moved items={state.items} />}
       <section aria-label="Watching">
-        {!shown.length ? (
+        {!shown.length && query ? (
           <div className={s.nothing}>{`Nobody called “${query}”.`}</div>
         ) : (
           <Pod items={shown} state={state} now={now} next={!query} />

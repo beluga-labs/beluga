@@ -9,6 +9,7 @@ import { useApp } from '../../lib/beluga.js';
 import { durationText } from '../sentinel-model.js';
 import { useSentinelActions } from '../use-sentinel.js';
 import { CoveredMark } from '../CoveredMark.js';
+import { RanBy } from '../friend/FriendTag.js';
 import { CreatureFace, coatStyle } from './Creature.js';
 import { Cta, Ctas } from './Ctas.js';
 import { Found } from './Found.js';
@@ -85,6 +86,7 @@ export const BotMessage = memo(function BotMessage({ item }: { item: Said }) {
           <span className={c.author}>{me.name}</span>
           <span className={c.time}>{day(item.ts)}</span>
           <CoveredMark run={run} />
+          <RanBy run={run} />
           {older ? <IconButton size="small" icon="chevronUp" label="Fold It Away" onClick={() => setOpened(false)} /> : null}
         </div>
         {item.bot?.thought ? <ThoughtLine text={item.bot.thought} {...(thought ? { open: why, onOpen: () => setWhy(!why) } : {})} /> : null}

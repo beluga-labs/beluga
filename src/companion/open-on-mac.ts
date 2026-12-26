@@ -93,6 +93,14 @@ export function needView(state: DomainState, need: string): View | undefined {
     const k = state.chatKnocks.find((x) => x.id === chatKnock[1]);
     return k ? { kind: 'workspace', id: k.workspaceId, tab: 'chat' } : undefined;
   }
+  // A whale a friend offers, on the pod's page; one they changed, or a variable they ask for, on that whale.
+  const whale = /^whale-(offer|change|var):(.+)$/.exec(need);
+  if (whale) {
+    const [, what, id] = whale;
+    if (what === 'offer') return { kind: 'sentinel' };
+    const sentinelId = what === 'var' ? state.whales.asks.find((a) => a.id === id)?.sentinelId : state.whales.shares.find((x) => x.id === id)?.sentinelId;
+    return sentinelId ? { kind: 'sentinel_page', id: sentinelId } : { kind: 'sentinel' };
+  }
   const approval = /^approval:(.+)$/.exec(need);
   if (approval) return state.approvals.find((a) => a.id === approval[1])?.task ? { kind: 'requests' } : undefined;
   const join = /^join:([^:]+):/.exec(need);

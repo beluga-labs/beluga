@@ -214,7 +214,8 @@ export const COMPANION_PROTO = { major: 1, minor: 84 } as const;
  * whose computer the chat is on, and shows the item as a plain card.
  * 1.84 (BLG-1798): sentinels as bots (docs/sentinel-bots.md): `SentinelSummary.bot`, `said` and `chat` (its own
  * conversation, a `conv:sentinel-chat:<id>`), `ConvView.bot`, `TurnView.thought`, `SentinelRunView.on`, and what one asked you as a `decision` whose buttons
- * answer it (`sentinel.answer`). An older Mac sends none (the phone shows its icon and opens its page); an older phone
+ * answer it (`sentinel.answer`). A whale shared with a friend: `SentinelSummary.friend`, `SentinelRunView.ranBy`, and three
+ * `request` items (`sentinel.shareAnswer`, `sentinel.shareUse`, `sentinel.shareSend`). An older Mac sends none (the phone shows its icon and opens its page); an older phone
  * shows the sentinel by its job, and the question as any decision.
  */
 export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84 } as const;
@@ -1219,6 +1220,8 @@ export const SentinelSummary = z.object({
   unread: z.number().int().min(0).optional(),
   /** 1.84: the first number it keeps, with how it moved and its last points. */
   number: z.object({ label: z.string().max(100), value: z.string().max(60), change: z.string().max(60).optional(), tone: z.union([z.enum(['good', 'bad', 'flat', 'none']), z.string().max(10)]), trend: z.array(z.number()).max(40) }).optional(),
+  /** 1.84: shared with a friend, or theirs shared with you: who, whether it lives here (`home`), and where it runs, in words. */
+  friend: z.object({ name: z.string().max(100), home: z.boolean(), where: z.string().max(400) }).optional(),
 });
 export type SentinelSummary = z.infer<typeof SentinelSummary>;
 
@@ -1267,6 +1270,8 @@ export const SentinelRunView = z.object({
   chat: z.string().max(200).optional(),
   /** 1.84: the factory that did it while your computer was off (its name). */
   on: z.string().max(80).optional(),
+  /** 1.84: the friend whose computer ran it. */
+  ranBy: z.string().max(100).optional(),
 });
 export type SentinelRunView = z.infer<typeof SentinelRunView>;
 

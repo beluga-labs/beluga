@@ -36,6 +36,7 @@ import { type RunSummary, type Sentinel, type SentinelState, activeSentinelChat,
 import { type Dashboard, type Tile, autoTiles, metricOf, outputLook, tileColumns, tileCompare, tileDays, tileLines, tileMetrics, tileParts, tileOutput, tileStateIn, tileTitle } from '../core/sentinel/dashboard-model.js';
 import { documentMime, isDocumentKind, storageName, storageSources } from '../core/sentinel/columns.js';
 import { sentinelGraph } from '../core/sentinel/workflow.js';
+import { livesWords } from '../core/friend-share/whale-model.js';
 import { widgetSnapshot } from '../core/sentinel/widgets.js';
 import { COMPARE, changeText, deltaOf, formatMetric } from '../core/sentinel/metrics.js';
 import type { Workspace } from '../workspaces/types.js';
@@ -1467,6 +1468,12 @@ export function taskPageView(state: DomainState, id: string, ctx?: ViewContext):
 /** Runs that ended, across sentinels, for Home's "ran since you looked". */
 const RECENT_RUNS = 20;
 
+/** The friend it is shared with, or whose it is. */
+function friendOf(state: DomainState, sn: Sentinel): Pick<SentinelSummary, 'friend'> {
+  const share = state.whales.shares.find((x) => x.sentinelId === sn.id);
+  return share ? { friend: { name: clip(share.name, 100), home: share.home, where: clip(livesWords(share), 400) } } : {};
+}
+
 function sentinelSummary(state: DomainState, s: SentinelState, sn: Sentinel): SentinelSummary | undefined {
   const topic = sentinelTopic(sn.id);
   if (!topic) return undefined;
@@ -1490,6 +1497,7 @@ function sentinelSummary(state: DomainState, s: SentinelState, sn: Sentinel): Se
     live: s.runs.some((r) => r.sentinelId === sn.id && isLive(r.state)),
     bot: botView(state, sn),
     ...numberOf(s, sn),
+    ...friendOf(state, sn),
     // A teammate's you only follow has no conversation of yours.
     ...(sn.from?.edit === false ? {} : lastSaid(state, sn)),
   };
@@ -1760,6 +1768,7 @@ function sentinelRunView(s: SentinelState, sn: Sentinel, r: RunSummary, ctx?: Vi
   return {
     id: clip(r.id, 200),
     ...(r.on ? { on: clip(r.on.factory, 80) } : {}),
+    ...(r.ranBy ? { ranBy: clip(r.ranBy.name, 100) } : {}),
     by: runBy(s, r),
     state: r.state,
     headline: firstLine(r.headline, 300),
