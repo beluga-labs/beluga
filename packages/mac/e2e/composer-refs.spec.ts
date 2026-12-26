@@ -260,9 +260,9 @@ test('"@" offers a chat by its title; the prompt holds the reference and the cha
 });
 
 test('"@" keeps offering a chat as its name is typed, spaces and all (BLG-1845)', async ({ page }) => {
-  const { id, ref } = await aWorktree(page);
+  await page.goto('/');
   const name = 'Tidy the pricing page';
-  await daemon(page, `(c) => c.api.workspaces.rename(${JSON.stringify(id)}, ${JSON.stringify(name)})`);
+  const ref = await daemon<string>(page, `async (c) => { const s = c.store.getState(); const id = await c.api.workspaces.newChat(s.projects.find((p) => p.root).id, ${JSON.stringify(name)}); return s.selfId + '/ws:' + id; }`);
   await sidebar(page).getByRole('button', { name: 'Group chat' }).click();
   const box = composer(page);
   await box.fill('');
