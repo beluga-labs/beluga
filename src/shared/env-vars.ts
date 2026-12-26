@@ -32,9 +32,18 @@ export function envProblems(vars: readonly EnvVar[]): ReadonlyMap<number, string
   return problems;
 }
 
-const unquote = (raw: string): string => {
+const unescape = (body: string): string => body.replace(/\\([n"\\])/g, (_, c: string) => (c === 'n' ? '\n' : c));
+
+/** The value on the right of a KEY=: quotes taken off, escapes read (in double quotes), a trailing " # comment" left out. */
+export const unquoteEnv = (raw: string): string => {
   const v = raw.trim();
-  if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) return v.slice(1, -1).replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+  // Up to the first closing quote that isn't escaped; only a comment may follow it.
+  const double = /^"((?:[^"\\]|\\.)*)"(?:\s+#.*)?$/.exec(v);
+  if (double) return unescape(double[1] ?? '');
+  const single = /^'([^']*)'(?:\s+#.*)?$/.exec(v);
+  if (single) return single[1] ?? '';
+  // Quotes inside that nobody escaped ("{"a":1}", 'it's'): the outer pair goes.
+  if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) return unescape(v.slice(1, -1));
   if (v.length >= 2 && v.startsWith("'") && v.endsWith("'")) return v.slice(1, -1);
   // Unquoted: a trailing " # comment" isn't part of the value.
   return v.replace(/\s+#.*$/, '');
@@ -55,7 +64,7 @@ export function parseEnvText(text: string): { vars: EnvVar[]; skipped: string[] 
       skipped.push(trimmed);
       continue;
     }
-    vars.set(m[1], unquote(m[2] ?? ''));
+    vars.set(m[1], unquoteEnv(m[2] ?? ''));
   }
   return { vars: [...vars].map(([key, value]) => ({ key, value })), skipped };
 }
