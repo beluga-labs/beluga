@@ -116,7 +116,7 @@ export function VoiceSettings() {
             label={VOICE_MODELS[m.model].label}
             detail={
               m.ready
-                ? `On ${thisComputer()} · ${voiceSize(m.bytes)}${m.model === using ? ' · in use' : ''}`
+                ? `On ${thisComputer()} · ${voiceSize(m.bytes)}${m.model === using ? ' · in use' : ''}${m.on ? ` · runs on ${m.on === 'cpu' ? 'the processor' : m.on}` : ''}`
                 : m.progress !== undefined
                   ? `Getting it · ${Math.round(m.progress * 100)}% of ${voiceSize(m.bytes)}`
                   : (m.error ?? `${voiceSize(m.bytes)}, once. It comes by itself the first time you speak${m.model === using ? '' : ' with it'}.`)
@@ -192,7 +192,7 @@ export function VoiceSettings() {
           <Switch label="Send right away" on={prefs.voiceSend} onChange={(v) => setPrefs({ voiceSend: v })} />
         </Row>
       </Group>
-      <p className={s.note}>{claudeWrites ? `Claude listens to the microphone ${osName()} uses and sends the sound to Anthropic. Pick Whisper Turbo or Parakeet to keep it on ${thisComputer()}. ` : null}{claudeWrites ? 'With those, what you say' : 'What you say'} is written down on {thisComputer()}, on its GPU, and the recording is deleted at once. Nothing leaves {yourComputer()}. Your phone uses the same models when it’s set to run on {yourComputer()}.</p>
+      <p className={s.note}>{claudeWrites ? `Claude listens to the microphone ${osName()} uses and sends the sound to Anthropic. Pick Whisper Turbo or Parakeet to keep it on ${thisComputer()}. ` : null}{claudeWrites ? 'With those, what you say' : 'What you say'} is written down on {thisComputer()}, and the recording is deleted at once. Nothing leaves {yourComputer()}. Your phone uses the same models when it’s set to run on {yourComputer()}.</p>
     </>
   );
 }

@@ -197,7 +197,7 @@
  ", new files, and ignored files like": "、新文件，以及被忽略的文件，例如",
  ", not in your checkout yet": "，还不在你的检出中",
  ", not this project. Pick it again to mention it anyway.": "，不是这个项目。再选一次即可仍然提及它。",
- ", on its GPU, and the recording is deleted at once. Nothing leaves": "上，在它的 GPU 上，录音会立即删除。不会有任何内容离开",
+ ", and the recording is deleted at once. Nothing leaves": "上，录音会立即删除。不会有任何内容离开",
  ", on your own account, only in folders you share, and you always see what they ask.": "上，使用你自己的账户，只在你共享的文件夹中，而且你始终能看到他们问了什么。",
  ", over {0} from {1}": "，通过 {0}，来自 {1}",
  ", paused": "，已暂停",

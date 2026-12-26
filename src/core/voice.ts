@@ -6,31 +6,21 @@ import { pipeline } from 'node:stream/promises';
 import { type VoiceModelId, VOICE_MODEL_IDS, VOICE_MODELS, voiceKnows } from '../shared/voice-models.js';
 import type { VoiceMacView } from '../companion/protocol.js';
 import { belugaHome } from './home.js';
+import { type VoiceContext, VoiceEngine } from './voice-engine.js';
 import { ASSISTANT_TITLE, THE_COMPUTER } from '../shared/assistant.js';
 
 /**
  * Your Mac writes down what you said (BLG-140, BLG-144): on the phone (it `put`s the WAV and calls
  * companion.transcribe) or in the Mac app (voice.transcribe); the Mac runs Whisper Turbo or Parakeet on its GPU (whisper.cpp
- * through @fugood/whisper.node) and gives the words back. The audio is deleted once it's written
- * down, and goes nowhere else. A model comes the first time the phone asks for it, into
+ * through @fugood/whisper.node; on Linux and Windows voice-engine.ts finds what's fastest) and
+ * gives the words back. The audio is deleted once it's written down, and goes nowhere else. A model comes the first time the phone asks for it, into
  * ~/.beluga/voice (part file first, so one cut short never looks ready).
  */
 
-interface Context {
-  transcribe(file: string, o: { language?: string; prompt?: string }): { promise: Promise<{ result: string; language?: string }> };
-  release(): Promise<void>;
-}
 interface Engine {
-  initWhisper(o: { filePath: string; useGpu?: boolean }, variant?: string): Promise<Context>;
-  initParakeet(o: { filePath: string; useGpu?: boolean }, variant?: string): Promise<Context>;
+  initWhisper(o: { filePath: string; useGpu?: boolean }): Promise<VoiceContext>;
+  initParakeet(o: { filePath: string; useGpu?: boolean }): Promise<VoiceContext>;
 }
-
-/**
- * The engine's build to load. Its default one has the GPU on a Mac (Metal), but only the CPU on
- * Linux: there it's the Vulkan one (AMD, Intel and NVIDIA). Without Vulkan on the computer the
- * package loads its default instead, and without a graphics card the Vulkan one runs on the CPU.
- */
-const GPU_VARIANT = process.platform === 'linux' ? 'vulkan' : undefined;
 
 /** A model stays loaded this long after it last wrote something down (Turbo holds about 1 GB). */
 const IDLE_MS = 3 * 60_000;
@@ -38,14 +28,19 @@ const IDLE_MS = 3 * 60_000;
 export class MacVoice {
   private readonly getting = new Map<VoiceModelId, { got: number; done: Promise<void> }>();
   private readonly failed = new Map<VoiceModelId, string>();
-  private readonly loaded = new Map<VoiceModelId, { ctx: Promise<Context>; idle?: ReturnType<typeof setTimeout> }>();
+  private readonly loaded = new Map<VoiceModelId, { ctx: Promise<VoiceContext>; idle?: ReturnType<typeof setTimeout> }>();
+  /** Not a Mac: the models run in a process of their own, on what's fastest there. */
+  private elsewhere: VoiceEngine | undefined;
+  /** What each loaded model runs on: a card's name, or 'cpu'. */
+  private readonly on = new Map<VoiceModelId, string>();
   /** One at a time: whisper.cpp takes the GPU whole. */
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     /** ~/.beluga/voice, asked for only when a model is (so making one touches nothing). */
     private readonly dirOf: () => string,
-    private readonly engine: () => Promise<Engine> = async () => (await import('@fugood/whisper.node')) as unknown as Engine,
+    private readonly engine: () => Promise<Engine> = async () =>
+      process.platform === 'darwin' ? ((await import('@fugood/whisper.node')) as unknown as Engine) : (this.elsewhere ??= new VoiceEngine(() => path.join(this.dirOf(), 'engine.json'))),
     private readonly download: (url: string, to: string, onBytes: (n: number) => void) => Promise<void> = fetchTo,
   ) {}
 
@@ -67,7 +62,7 @@ export class MacVoice {
       if (!f) continue;
       const g = this.getting.get(id);
       const failed = this.failed.get(id);
-      models.push({ model: id, bytes: f.bytes, ready: await this.ready(id), ...(g ? { progress: Math.min(1, g.got / f.bytes) } : {}), ...(failed && !g ? { error: failed } : {}) });
+      models.push({ model: id, bytes: f.bytes, ready: await this.ready(id), ...(g ? { progress: Math.min(1, g.got / f.bytes) } : {}), ...(failed && !g ? { error: failed } : {}), ...(this.on.has(id) ? { on: this.on.get(id)! } : {}) });
     }
     return { models };
   }
@@ -112,22 +107,14 @@ export class MacVoice {
     return g.done;
   }
 
-  private context(model: VoiceModelId): Promise<Context> {
+  private context(model: VoiceModelId): Promise<VoiceContext> {
     const had = this.loaded.get(model);
     if (had) {
       if (had.idle) clearTimeout(had.idle);
       return had.ctx;
     }
     const filePath = this.file(model);
-    const load = (e: Engine, useGpu: boolean): Promise<Context> =>
-      VOICE_MODELS[model].kind === 'parakeet' ? e.initParakeet({ filePath, useGpu }, GPU_VARIANT) : e.initWhisper({ filePath, useGpu }, GPU_VARIANT);
-    const ctx = this.engine().then((e) =>
-      load(e, true).catch((err: unknown) => {
-        // Too little memory on the card, or a driver that fails: slower on the CPU, but written down.
-        console.warn(`[voice] ${VOICE_MODELS[model].label} didn’t load on the GPU, so it runs on the CPU: ${err instanceof Error ? err.message : String(err)}`);
-        return load(e, false);
-      }),
-    );
+    const ctx = this.engine().then((e) => (VOICE_MODELS[model].kind === 'parakeet' ? e.initParakeet({ filePath, useGpu: true }) : e.initWhisper({ filePath, useGpu: true })));
     ctx.catch(() => this.loaded.delete(model));
     this.loaded.set(model, { ctx });
     return ctx;
@@ -166,6 +153,7 @@ export class MacVoice {
           // Parakeet tells the language itself; Whisper takes one ('auto': it tells), and the words
           // before this phrase as its prompt (BLG-160), so names and style carry across phrases.
           const r = await ctx.transcribe(audio, m.kind === 'whisper' ? { language: a.language, ...(a.prompt ? { prompt: a.prompt } : {}) } : {}).promise;
+          if (ctx.on) this.on.set(a.model, ctx.on);
           return { text: r.result.trim(), ...(r.language ? { language: r.language } : {}), ms: Date.now() - t };
         } finally {
           this.letGoLater(a.model);
