@@ -13,7 +13,7 @@ export const PICKED_TABS: ReadonlySet<PanelTab> = new Set(['changes', 'history',
 
 /**
  * Which worktree of a chat Changes, History and Files are about, at their top: its project and
- * branch, and where each one stands in the list. Only for a chat with several.
+ * branch, and where each one stands in the list. Closed, it says how many more there are. Only for a chat with several.
  */
 export function WorktreePicker({ chatId }: { chatId: string }) {
   const { client } = useBeluga();
@@ -29,9 +29,10 @@ export function WorktreePicker({ chatId }: { chatId: string }) {
     }));
   }, sameDeep);
   if (!options.length) return null;
+  const others = options.filter((o) => o.value !== shown);
   return (
     <div className={s.worktreePick}>
-      <Select size="small" width="full" label="Worktree" value={shown ?? ''} options={options} onChange={(id) => pickWorktree(client.store.getState().projects, id)} />
+      <Select size="small" width="full" label="Worktree" value={shown ?? ''} options={options} note={`+${others.length} more`} title={`Also in this chat: ${others.map((o) => `${o.label} (${o.description})`).join(', ')}`} onChange={(id) => pickWorktree(client.store.getState().projects, id)} />
     </div>
   );
 }
