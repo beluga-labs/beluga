@@ -1033,7 +1033,7 @@ export class CompanionHost {
   }
 
   helloed(link: PhoneLink, app: string, via?: { path: LinkPath; tried: readonly DialAttempt[] }): void {
-    // How it came, in words for Settings › Phone (kept with the device until its next link).
+    // How it came, in words for Settings › Devices › Phone (kept with the device until its next link).
     const path = via?.path ?? (link.overRelay ? 'relay' : undefined);
     const note = path ? pathNote(path, via?.tried ?? [], THIS_COMPUTER) : undefined;
     this.opts.devices.update(link.deviceId, { lastSeen: Date.now(), app: app.slice(0, 40), ...(path ? { path } : {}), ...(note ? { note } : {}) });
@@ -1265,7 +1265,7 @@ export class CompanionHost {
     if (this.stopped) return;
     const linked = new Set([...this.links].filter((l) => l.isOpen).map((l) => l.deviceId));
     const pairing = this.pairing.info();
-    // Each phone carries how Claude can use it now (BLG-150); the adb line is for Settings › Phone.
+    // Each phone carries how Claude can use it now (BLG-150); the adb line is for Settings › Devices › Phone.
     const devices = this.opts.devices.views(linked).map((d) => ({ ...d, control: this.control.controlView(d.id) }));
     this.opts.store.dispatch({ type: 'companion', companion: { devices, relay: this.reach.state(), ...(pairing ? { pairing } : {}), adb: this.control.adbView() } });
   }
@@ -1277,11 +1277,11 @@ export class CompanionHost {
   pairPhoneAdb(deviceId: string): Promise<string> {
     return this.control.pairAdb(deviceId);
   }
-  /** A phone's Wireless debugging on (over its cable) or off (Settings › Phone › Over Wi‑Fi). */
+  /** A phone's Wireless debugging on (over its cable) or off (Settings › Devices › Phone › Over Wi‑Fi). */
   phoneWifiDebugging(deviceId: string, on: boolean): Promise<string> {
     return this.control.setWifiDebugging(deviceId, on);
   }
-  /** Beluga Link installed and turned on over adb (Settings › Phone › Beluga Link, BLG-391). */
+  /** Beluga Link installed and turned on over adb (Settings › Devices › Phone › Beluga Link, BLG-391). */
   setUpPhoneLink(deviceId: string): Promise<string> {
     return this.control.setUpLink(deviceId);
   }

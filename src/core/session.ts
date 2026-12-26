@@ -922,7 +922,7 @@ export class Session {
   }
 
   /**
-   * A message an MCP App in this conversation posts for you (ui/message, Settings › Experimental ›
+   * A message an MCP App in this conversation posts for you (ui/message, Settings › Advanced › Experimental ›
    * MCP Apps): said in the chat as yours, marked as the app's (`app`: its tool), and asked of your
    * Claude like a line you typed. Only in a conversation of your own Claude (not the group chat).
    */
@@ -1842,7 +1842,7 @@ export class Session {
     const forScreens = Object.fromEntries(Object.entries(prefs).map(([k, v]) => [k, v === undefined ? null : v]));
     this.store.dispatch({ type: 'prefs', prefs: forScreens });
     this.opts.saveSettings?.(Object.fromEntries(Object.entries(prefs).map(([k, v]) => [k, v === null ? undefined : v])) as Partial<Settings>);
-    // Live previews turned off (Settings › Experimental): every one is let go at once.
+    // Live previews turned off (Settings › Advanced › Experimental): every one is let go at once.
     if ('startMode' in prefs) resetDraftMode(this.store);
     if ('heavyWork' in prefs) configureHeavyWork(this.store.getState().prefs.heavyWork);
     if ('experiments' in prefs && !experimentOn(this.store.getState().prefs.experiments, 'previews')) void closePreviews();

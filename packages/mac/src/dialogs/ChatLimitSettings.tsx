@@ -6,7 +6,7 @@ import { Group, Row, Select } from './settings-controls.js';
 const label = (n: number): string => (n === CHAT_LIMIT_NONE ? 'No limit' : `${n} chats`);
 
 /**
- * Settings › Agent › Open chats: how many chats Your Mac and Sentinel each keep as tabs. Past it a
+ * Settings › Advanced › Limits › Open chats: how many chats Your Mac and Sentinel each keep as tabs. Past it a
  * new chat is refused with a note that points here; No limit never refuses.
  */
 export function ChatLimitSettings() {
@@ -18,7 +18,7 @@ export function ChatLimitSettings() {
     <Group title="Open chats">
       <Row
         label="Chats kept at once"
-        detail={saved === CHAT_LIMIT_NONE ? `${ASSISTANT_TITLE} and Your Pod keep as many chats as you start.` : `${ASSISTANT_TITLE} and Your Pod each keep up to ${saved}. Past that, delete one or raise this.`}
+        detail={saved === CHAT_LIMIT_NONE ? `${ASSISTANT_TITLE} and Your Pod keep as many chats as you start.` : `${ASSISTANT_TITLE} and Your Pod each keep up to ${saved}. Past that, delete one.`}
       >
         <Select
           label="Open chats"

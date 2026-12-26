@@ -1245,6 +1245,6 @@ export const attachWhales = (session: object, w: Whales | undefined): void => vo
 export const whalesOf = (session: object): Whales | undefined => services.get(session);
 export function needWhales(session: object): Whales {
   const w = services.get(session);
-  if (!w) throw new Error('Sharing a whale needs the Beluga network: turn it on in Settings › Network');
+  if (!w) throw new Error('Sharing a whale needs the Beluga network: turn it on in Settings › People & access');
   return w;
 }

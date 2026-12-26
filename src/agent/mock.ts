@@ -189,7 +189,7 @@ const SCRIPTS: readonly Script[] = [
     ].join('\n'),
   },
   {
-    // A component drawn live in the answer (Settings › Experimental › Live previews).
+    // A component drawn live in the answer (Settings › Advanced › Experimental › Live previews).
     match: /\bpreview\b|show (me )?the hero/i,
     steps: ['Read src/components/Hero.tsx', 'Edit src/components/Hero.tsx'],
     answer: [
@@ -1023,7 +1023,7 @@ function mockPlanTitle(goal: string): string | undefined {
   return cleanPlanTitle(top.sort(([, a], [, b]) => a.at - b.at).map(([w]) => w).join(' '));
 }
 
-/** The demo's MCP servers (Settings › Claude): one of each kind, two waiting for a sign-in. */
+/** The demo's MCP servers (Settings › Agent): one of each kind, two waiting for a sign-in. */
 const DEMO_MCP: readonly McpServerRow[] = [
   { name: 'figma', label: 'figma', from: 'user', status: 'needs-auth', canSignIn: true },
   { name: 'plugin:context7:context7', label: 'context7', from: 'plugin', where: 'context7', status: 'connected', canSignIn: false },

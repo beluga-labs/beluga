@@ -11,7 +11,7 @@ import { Settings } from '../shared/settings-schema.js';
  * that's offline hears it when it's back (the app asks its computers every 30 s, and a computer
  * tries the app again every minute), and what changed there while it was away comes back the
  * same way. The same setting changed on two devices while they were apart keeps the latest, and
- * says so in Settings › Your Computers.
+ * says so in Settings › Devices.
  *
  * Secrets (your own variables in env.json) are a second tier: they travel only with a computer you
  * said Keep My Secrets in Sync for, or with your devices with the app while they keep the same .env

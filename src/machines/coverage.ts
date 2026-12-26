@@ -515,7 +515,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'telemetry.mark': 'drive',
   'telemetry.installId': 'drive',
   'telemetry.resetId': 'drive',
-  // ---- your own traces (Settings › Traces on that computer)
+  // ---- your own traces (Settings › Connections › Traces on that computer)
   'traces.list': 'drive',
   'traces.save': 'drive',
   'traces.remove': 'drive',

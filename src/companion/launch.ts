@@ -815,7 +815,7 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
       void sayWhere().catch((err: unknown) => opts.log?.(`machines: couldn't say where this computer is dialed: ${String(err)}`));
     })
     .catch((err: unknown) => opts.log?.(`companion: could not start: ${String(err)}`));
-  // A phone on this Mac's USB: set up by itself, or what to switch on said in Settings › Phone (BLG-190).
+  // A phone on this Mac's USB: set up by itself, or what to switch on said in Settings › Devices › Phone (BLG-190).
   if (!opts.demo) host.watchCable();
   return async () => {
     // First, while its link is still up: the factory hears that this computer goes.

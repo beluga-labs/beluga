@@ -210,7 +210,7 @@ export interface AgentHostDeps {
   readonly factoryChats?: import('./chat-links/factories.js').FactoryChats;
   /** Settle a chat when the run that asks ends (core/triage); throws why it can't. */
   readonly settleAfterRun?: (channel: string, by: { readonly run: string; readonly turn: string }) => void;
-  /** MCP Apps (Settings › Experimental): what apps in this conversation told the model since its last turn, taken by this one. */
+  /** MCP Apps (Settings › Advanced › Experimental): what apps in this conversation told the model since its last turn, taken by this one. */
   readonly appContext?: (channel: string) => ReadonlyArray<{ readonly app: string; readonly text: string }>;
   /**
    * "Your Mac" (core/assistant), your own runs in its conversation: where it runs, its tools, what Claude is told.
@@ -1866,7 +1866,7 @@ export class AgentHost {
     }
   }
 
-  /** How many conversations your Claude may work in at once (Settings › Claude). */
+  /** How many conversations your Claude may work in at once (Settings › Agent). */
   private slotLimit(): number {
     return clampParallelRuns(this.store.getState().prefs.parallelRuns);
   }
@@ -2237,7 +2237,7 @@ export class AgentHost {
       // Your MCP servers: runs you asked for sign in to one from the chat (never a friend's, a guest's or an external agent's); its page opens on your screen.
       const openPage = this.deps.openPage;
       const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn && !this.deps.nobodyAt?.(body.channel) ? mcpSignInTools(agent.forCall?.({ channel: body.channel }) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
-      // Live previews (Settings › Experimental): your own runs in a project's folder learn to show what they build.
+      // Live previews (Settings › Advanced › Experimental): your own runs in a project's folder learn to show what they build.
       // In a project's conversations (a worktree, its main folder, its chats), a chat of your own
       // (which works in worktrees through its threads) and Your Mac: the chat draws previews there, a
       // chat's, a sentinel's and Your Mac's of the worktree a block names. Not a friend's worktree.
@@ -2917,7 +2917,7 @@ export class AgentHost {
     return found ? { root: found.root, name: found.name } : undefined;
   }
 
-  /** Your launch flags per runtime (Settings › Agents › Launch flags), when you set any. */
+  /** Your launch flags per runtime (Settings › Advanced › Launch flags), when you set any. */
   private launchArgs(): Pick<AgentRunInput, 'launchArgs'> {
     const { claudeArgs, codexArgs } = this.store.getState().prefs;
     return claudeArgs.length || codexArgs.length ? { launchArgs: { claude: claudeArgs, codex: codexArgs } } : {};

@@ -828,7 +828,7 @@ export class SentinelRunner {
 
   private messageStep(active: ActiveRun, step: MessageStep, outputs: Outputs): StepEnd {
     const chat = this.deps.chat;
-    if (!chat) return { kind: 'failed', why: 'messages need the Beluga network: turn it on in Settings › Network' };
+    if (!chat) return { kind: 'failed', why: 'messages need the Beluga network: turn it on in Settings › People & access' };
     if (!step.to) return { kind: 'failed', why: 'pick the chat it writes in' };
     // What a template fills in may hold a secret: never in a chat.
     const text = this.clean(active.sentinel, render(step.text, this.context(active, outputs, step))).trim();
@@ -888,7 +888,7 @@ export class SentinelRunner {
 
   private async friendStep(active: ActiveRun, step: FriendStep, outputs: Outputs): Promise<StepEnd> {
     const friends = this.deps.friends;
-    if (!friends) return { kind: 'failed', why: 'asking a friend’s agent needs the Beluga network: turn it on in Settings › Network' };
+    if (!friends) return { kind: 'failed', why: 'asking a friend’s agent needs the Beluga network: turn it on in Settings › People & access' };
     if (!step.peerId) return { kind: 'failed', why: 'pick whose agent it asks' };
     // It goes to someone else's Mac: nothing that looks like a secret goes with it, and outputs go
     // whole (a path on this Mac means nothing there).

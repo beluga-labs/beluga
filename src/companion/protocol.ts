@@ -2141,7 +2141,7 @@ export interface DeviceView {
 }
 
 /**
- * How freely your Claude uses a phone (Settings › Phone, per phone): `off`; `ask` before each
+ * How freely your Claude uses a phone (Settings › Devices › Phone, per phone): `off`; `ask` before each
  * action (looking at it never asks); `use`: taps, typing, opening apps and installs without asking,
  * its shell asks; `full`: its shell too.
  */
@@ -2179,7 +2179,7 @@ export interface PhoneControlView {
   readonly note?: string;
 }
 
-/** adb on this Mac (Settings › Phone): where it is, or that it isn't, and a download under way. */
+/** adb on this Mac (Settings › Devices › Phone): where it is, or that it isn't, and a download under way. */
 export interface AdbView {
   readonly path?: string;
   readonly version?: string;
@@ -2201,6 +2201,6 @@ export interface CableView {
 }
 
 export interface CompanionSlice {
-  /** `relay`: how phones on other networks reach this Mac now (reach.ts), for Settings › Phone (BLG-126). */
+  /** `relay`: how phones on other networks reach this Mac now (reach.ts), for Settings › Devices › Phone (BLG-126). */
   readonly companion: { readonly devices: readonly DeviceView[]; readonly relay?: 'ready' | 'starting' | 'off'; readonly pairing?: { readonly link: string; readonly code: string; readonly expiresAt: number; readonly waiting?: { readonly name: string; readonly fingerprint: string } }; readonly adb?: AdbView };
 }

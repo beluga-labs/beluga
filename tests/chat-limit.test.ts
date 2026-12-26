@@ -41,7 +41,7 @@ describe.each([
     const chats = make(s);
     chats.newChat();
     chats.newChat();
-    expect(() => chats.newChat()).toThrow(`3 ${what} are open, your limit. Delete one you’re done with, or raise the limit in Settings › Agent › Open chats.`);
+    expect(() => chats.newChat()).toThrow(`3 ${what} are open, your limit. Delete one you’re done with, or raise the limit in Settings › Advanced › Limits.`);
   });
 });
 

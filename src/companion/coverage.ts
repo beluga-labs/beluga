@@ -514,7 +514,7 @@ export const PHONE: Record<Method, Side> = {
   // The install id and Reset ID are Settings › General on the Mac (settings stay off the phone).
   'telemetry.installId': 'mac',
   'telemetry.resetId': 'mac',
-  // ---- your own traces: Settings › Traces, with keys (settings stay off the phone)
+  // ---- your own traces: Settings › Connections › Traces, with keys (settings stay off the phone)
   'traces.list': 'mac',
   'traces.save': 'mac',
   'traces.remove': 'mac',

@@ -398,7 +398,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
     }
     leave();
   };
-  // The box's effects (Settings › Fire & Confetti): on Max effort by default, or everywhere.
+  // The box's effects (Settings › Appearance › Fire & Confetti): on Max effort by default, or everywhere.
   // `burning` is the fire itself; without it, only the confetti and pixels fly.
   // This conversation's own effort: another chat's pick never sets this box alight.
   const effortHere = effortIn(state, channel);

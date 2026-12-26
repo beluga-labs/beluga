@@ -66,7 +66,7 @@ Beluga has no accounts: you are your Ed25519 identity (`~/.beluga/identity.json`
 private key never leaves the Mac. The phone gets its own key and a **device certificate** your
 identity signs, so it can prove it speaks for you without being able to sign as you.
 
-1. **Mac › Settings › Phone › Pair a Phone** opens a one-time pairing (`beluga://device#<secret>`,
+1. **Mac › Settings › Devices › Phone › Pair a Phone** opens a one-time pairing (`beluga://device#<secret>`,
    128 bits, 10 minutes, one use) as a QR code, plus a short code to type (`K7QM-4XPA-R2TD`, as
    friend codes, but stretched with Argon2id at 64 MiB so the phone can do it with sodium; works
    for 10 minutes).
@@ -92,7 +92,7 @@ From then on the phone dials your Mac's **companion address** (stable, HKDF of y
 the Mac's firewall lets in only link keys of certificates it issued and hasn't revoked. The Noise IK
 handshake pins both ends: the phone knows it reached your Mac, the Mac knows which phone it is.
 
-**Removing a phone** (Settings › Phone, or Sign Out on the phone) deletes the certificate: the link
+**Removing a phone** (Settings › Devices › Phone, or Sign Out on the phone) deletes the certificate: the link
 drops at once and the key is refused from then on. A lost phone is cut off from the Mac in one click.
 Up to 4 phones.
 
@@ -588,7 +588,7 @@ this Mac but couldn't connect directly on its network, so it used the relay." Th
 Settings › Advanced shows "Connected directly · same network / over the internet" or "Connected
 through the relay (end-to-end encrypted)". Raw codes never reach the surface.
 
-On the Mac, Settings › Phone › Reaching your Mac says whether phones on other networks get through
+On the Mac, Settings › Devices › Phone › Reaching your Mac says whether phones on other networks get through
 (`companion.relay`: ready, starting, off), and the footer popover says so when it isn't ready.
 
 ## Your Mac in Chats (a proposal)
@@ -616,7 +616,7 @@ Off again, Your Mac shows the moved chats as before. The plain chats stay in Cha
 ## Keeping your Mac awake
 
 A sleeping Mac can't be reached, and it can't be woken over the internet (Wake-on-LAN needs the same
-network, and isolating Wi-Fi drops it). So Settings › Phone › Keep this Mac awake (Never, On power,
+network, and isolating Wi-Fi drops it). So Settings › Devices › Phone › Keep this Mac awake (Never, On power,
 Always; the phone's Settings › Advanced has the same, `companion.keepAwake`, since 1.13) keeps it
 from sleeping while a phone is paired: `caffeinate -s` (on power) or `-i`, tied to the daemon's pid
 (`src/companion/awake.ts`). The display still sleeps, and closing a laptop's lid still sleeps it.
@@ -851,7 +851,7 @@ only your own runs; never a friend's agent, never a guest. Off by default.
   or, when debugging is off, the app's **Accessibility service**. Each tool picks the best route it
   has; the ones that need adb (shell, logs, install) say so plainly when only Accessibility is there.
 - **adb** (`src/companion/phone-adb.ts`). Found at `~/Library/Android/sdk/platform-tools/adb`, on
-  `PATH`, or in Homebrew; Settings › Phone says whether it's there. Taps and typing become
+  `PATH`, or in Homebrew; Settings › Devices › Phone says whether it's there. Taps and typing become
   `input tap`/`input text`, a screenshot `screencap -p`, the screen `uiautomator dump`.
 - **From anywhere (the tunnel).** The Mac's adb connects to `127.0.0.1:<port>` on the Mac; a byte
   tunnel (`tun_open`/`tun_data`/`tun_ack`/`tun_close`, 1.16) carries it through the link, and the
@@ -877,7 +877,7 @@ only your own runs; never a friend's agent, never a guest. Off by default.
   carries it as `Beluga-Link.apk` (no version in the name, so `releases/latest/download/` always
   finds it). Its icon is Beluga's beluga in ink on a soft pastel with a link badge
   (`scripts/make-link-icon.mjs`), so it never looks like a second Beluga.
-- **Setting up Beluga Link from the Mac** (BLG-391). Settings › Phone › **Set Up Beluga Link**
+- **Setting up Beluga Link from the Mac** (BLG-391). Settings › Devices › Phone › **Set Up Beluga Link**
   (`companion.phone.setUpLink`), or the agent's `phone_setup_link`: with adb reaching the phone (a
   cable or Wireless debugging), the Mac downloads the latest `Beluga-Link.apk`, installs it
   (`adb install --user 0`, which Play Protect doesn't block), and adds its service to
@@ -899,7 +899,7 @@ only your own runs; never a friend's agent, never a guest. Off by default.
   Mac reads it back with `adb shell cat` over the new connection (again each minute); or **through
   the link**: a local tunnel the paired phone's app carries, end-to-end encrypted to its keys, to its
   own debugging port. Many networks (dorms, campuses, cafés) keep devices apart: the straight way is
-  then `blocked`, Settings › Phone says so in a sentence ("this Wi‑Fi keeps devices apart, so through
+  then `blocked`, Settings › Devices › Phone says so in a sentence ("this Wi‑Fi keeps devices apart, so through
   Beluga's link instead"), and it's tried again on another network or after 5 minutes. Settings ›
   Phone › Over Wi‑Fi: **Use over Wi‑Fi** (on a cable: `settings put global adb_wifi_enabled 1`;
   Android asks "Allow wireless debugging on this network?", behind the lock screen if it's locked;
@@ -908,7 +908,7 @@ only your own runs; never a friend's agent, never a guest. Off by default.
   Mac keeps that no on the device record (`DeviceRecord.stopped`). adb in the agent's Bash only at Full.
 - **A phone on the cable** (BLG-190). The daemon looks at macOS's own USB list every 4 s
   (`ioreg -p IOUSB`, read-only; Android vendors or "Android" in the name) and asks adb only once a
-  phone is there. Settings › Phone › **On the cable** says what's next: USB debugging is off (the
+  phone is there. Settings › Devices › Phone › **On the cable** says what's next: USB debugging is off (the
   steps, and **Open on the Phone**, which shows its Developer options or About phone through its
   Beluga, `open {settings}`, 1.19); "tap Allow on Allow USB debugging?"; or ready. A phone with
   Beluga that isn't paired with this Mac (matched by its device name) gets **Pair over the Cable**:
@@ -942,7 +942,7 @@ only your own runs; never a friend's agent, never a guest. Off by default.
   `phone_type`, `phone_key`, `phone_scroll`, `phone_open`, `phone_apps`, `phone_info`,
   `phone_install`, `phone_shell`, `phone_logcat`. Given only to the owner's own runs (like
   `beluga_mac`). Looking is always allowed; acting follows the phone's level.
-- **The level, per phone** (Settings › Phone on the Mac): **Off**, **Ask each time**, **Use** (taps,
+- **The level, per phone** (Settings › Devices › Phone on the Mac): **Off**, **Ask each time**, **Use** (taps,
   typing, opening, installs without asking), **Full** (shell too). Kept on the device record
   (`DeviceRecord.use`); the owner-approval gate honours it (`agent-host.ts` `authorizeTool`).
 - **On the phone**: one switch, **Let your Mac use this phone**, which turns on Stay connected and
@@ -958,10 +958,10 @@ only your own runs; never a friend's agent, never a guest. Off by default.
 - **The sidebar's footer** shows a phone mark when a phone is paired: lit with a dot while it's
   linked, outlined when it's away ("Pixel 9 · last seen 12 min ago" on hover). Click: the Phone
   popover (the devices, Pair a Phone…, Remove).
-- **Settings › Phone › Let your agent use your phone** (BLG-150): the adb line, and each phone with its
+- **Settings › Devices › Phone › Let your agent use your phone** (BLG-150): the adb line, and each phone with its
   route and an **Off · Ask · Use · Full** preset, plus **Connect** when Wireless debugging needs the
   pairing code. Nothing shows here when no phone is paired.
-- **Settings › Phone**: pair (QR and code), the devices (name, platform, app version, last seen,
+- **Settings › Devices › Phone**: pair (QR and code), the devices (name, platform, app version, last seen,
   notifications on or off), Remove, and Beluga Push (on by default once set up).
 - **Shared state**: `companion: { devices: DeviceView[] }` (`linked`, `lastSeen`, `push`), never keys.
 
@@ -991,7 +991,7 @@ The Mac app changes quickly; the phone must not fall behind silently.
 ## Phases
 
 1. **This branch**: the contract (`protocol.ts`, `coverage.ts`), the Mac side (pairing, devices,
-   `CompanionHost`, views, the footer mark, Settings › Phone), the app with Home, Work, a
+   `CompanionHost`, views, the footer mark, Settings › Devices › Phone), the app with Home, Work, a
    conversation, outputs, Needs you, Ask, Chats and People against a demo Mac, and the link worklet.
 2. **Notifications**: Beluga Push (the Worker, a Firebase project), notification actions, Done and
    Mentions.

@@ -527,7 +527,7 @@ function wake(session: Session, store: Store): SentinelWake {
 function friends(session: Session): SentinelFriends {
   const need = () => {
     const gw = gatewayOf(session);
-    if (!gw) throw new Error('asking a friend’s agent needs the Beluga network: turn it on in Settings › Network');
+    if (!gw) throw new Error('asking a friend’s agent needs the Beluga network: turn it on in Settings › People & access');
     return gw;
   };
   return {

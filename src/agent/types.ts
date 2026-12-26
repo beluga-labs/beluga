@@ -234,7 +234,7 @@ export interface AgentRunInput {
   readonly phoneBrief?: string;
   /** Names of variables kept for this chat alone (keys pasted and kept out of the chat, BLG-965). */
   readonly chatVars?: readonly string[];
-  /** Live previews are on (Settings › Experimental): what Claude is told about showing them. */
+  /** Live previews are on (Settings › Advanced › Experimental): what Claude is told about showing them. */
   readonly previewBrief?: string;
   /** How the owner wants the agent to write (Settings › Agent › Writing style; shared/writing-style.ts). */
   readonly writingBrief?: string;
