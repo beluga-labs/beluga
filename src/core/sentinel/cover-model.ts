@@ -34,8 +34,8 @@ const ComputerId = z.string().regex(/^[0-9a-f]{8,64}$/);
 const ProjectRef = z.object({ name: z.string().min(1).max(200), origin: z.string().max(500).optional() });
 const Choice = z.object({ runtime: z.string().max(60).optional(), model: z.string().max(100).optional(), effort: z.string().max(20).optional(), runsWith: RunsWith.optional() });
 const Line = z.object({ at: z.number(), runId: z.string().max(80) }).passthrough();
-export const Moment = z.object({ id, why: z.string().max(400), setAt: z.number(), at: z.number().optional(), when: z.object({ metric: z.string().max(80), is: z.enum(['above', 'below']), value: z.number() }).optional() });
-export const Thought = z.object({ id, at: z.number(), about: z.string().max(400), words: z.string().max(2000), did: z.enum(THOUGHT_DID), looked: z.array(z.string().max(400)).max(40).optional().catch(undefined), ms: z.number().optional().catch(undefined) });
+export const Moment = z.object({ id, why: z.string().max(400), setAt: z.number(), at: z.number().optional(), when: z.object({ metric: z.string().max(80), is: z.enum(['above', 'below']), value: z.number() }).optional(), own: z.literal(true).optional().catch(undefined) });
+export const Thought = z.object({ id, at: z.number(), about: z.string().max(400), words: z.string().max(2000), did: z.enum(THOUGHT_DID), looked: z.array(z.string().max(400)).max(40).optional().catch(undefined), ms: z.number().optional().catch(undefined), own: z.literal(true).optional().catch(undefined) });
 const Numbers = z.object({ name: z.string().min(1).max(200), meta: z.unknown().optional(), lines: z.array(Line).max(20_000) });
 
 /** A standby copy: the sentinel, and what its next run needs. Variables by name only. */

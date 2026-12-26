@@ -33,6 +33,8 @@ export interface GoingThought extends ActiveRun {
   readonly late?: Late;
   /** It is for moments of its own, which stay set until it ends. */
   readonly set?: boolean;
+  /** For a moment out of your chat with it. */
+  readonly own?: boolean;
   decision?: Decision;
   moments: Moment[];
 }
@@ -74,6 +76,8 @@ export interface ThinkerDeps {
   readonly newId: (prefix: string) => string;
   /** On a factory that covers for its members' computers (cover.ts): the copies are theirs, and think for them. They only look there. */
   readonly covers?: boolean;
+  /** One shared with a friend, as its agent is told of it: what comes of a thought may reach them (none: it isn't shared). */
+  readonly told?: (s: Sentinel) => Sentinel | undefined;
 }
 
 /** Why it thinks now: the line that is kept, and what its agent is told when that is more. */
@@ -84,6 +88,8 @@ interface About {
   readonly late?: Late;
   /** Its moments this is for: they are done when it ends, so closing Beluga in the middle loses none. */
   readonly moments?: readonly string[];
+  /** One of them came out of your chat with it. */
+  readonly own?: boolean;
 }
 
 export class Thinker {
@@ -125,7 +131,7 @@ export class Thinker {
       const due = this.holds(s, now) ? [] : dueMoments(mind, this.pace(s), now);
       // After a night the whole pod has something to look at: a few at a time, the others on the next looks.
       if (!due.length || this.going.size >= AT_ONCE) continue;
-      void this.think(s, { ...aboutMoments(due, now, this.deps.awakeSince(), this.deps.tz?.(s.id)), moments: due.map((m) => m.id) });
+      void this.think(s, { ...aboutMoments(due, now, this.deps.awakeSince(), this.deps.tz?.(s.id)), moments: due.map((m) => m.id), ...(due.some((m) => m.own) ? { own: true } : {}) });
     }
   }
 
@@ -179,9 +185,9 @@ export class Thinker {
   }
 
   /** Its agent sets it a moment (in its chat, or at the end of a run) → what the agent is told. */
-  later(s: Sentinel, input: MomentInput): string {
+  later(s: Sentinel, input: MomentInput, own = false): string {
     if (this.pace(s) === 'off') throw new Error('You don’t think by yourself: the user turns that on (About › On my mind)');
-    const m = this.moment(s.id, input);
+    const m: Moment = { ...this.moment(s.id, input), ...(own ? { own: true as const } : {}) };
     this.deps.chats.setMind(s.id, withMoment(this.deps.chats.mindOf(s.id), m));
     return `Set: ${momentLine(m, this.deps.metrics(s.id), this.deps.tz?.(s.id))}. You will think about it then.`;
   }
@@ -227,7 +233,7 @@ export class Thinker {
     const id = deps.newId('th');
     const sentinel: Sentinel = { ...s, access: how === 'act' && !deps.covers && !s.friend ? s.access : 'look', steps: [{ id: 'think', kind: 'claude', name: 'Think', where: 'mac', prompt: 'Think now, then decide.' }], limits: { ...s.limits, minutes: THINK_MINUTES } };
     const run: Run = { id, sentinelId: s.id, by: 'schedule', trigger: { kind: 'manual', summary: firstLine(about.line, 200) }, state: 'running', startedAt: since, headline: '', steps: [{ id: 'think', state: 'waiting' }], tasks: [] };
-    const g: GoingThought = { thinks: true, how, ...(about.failed ? { failed: about.failed } : {}), ...(about.late ? { late: about.late } : {}), ...(about.moments?.length ? { set: true } : {}), moments: [], run, sentinel, abort: new AbortController(), deadline: since + THINK_MINUTES * 60_000, places: {}, brief: this.brief(s, about, how, since) };
+    const g: GoingThought = { thinks: true, how, ...(about.failed ? { failed: about.failed } : {}), ...(about.late ? { late: about.late } : {}), ...(about.moments?.length ? { set: true } : {}), ...(about.own ? { own: true } : {}), moments: [], run, sentinel, abort: new AbortController(), deadline: since + THINK_MINUTES * 60_000, places: {}, brief: this.brief(s, about, how, since) };
     this.going.set(s.id, g);
     deps.shows(s.id, { since });
     let ended: Run | undefined;
@@ -270,8 +276,9 @@ export class Thinker {
     const failed = !d && ended?.state !== 'done';
     const words = failed ? (g.failed ? 'I couldn’t find out why.' : 'I couldn’t finish this thought. I’ll come back to it.') : deps.clean(s.id, d?.thought ?? undecided(ended?.steps[0]?.output));
     const looked = ended?.steps[0]?.looked;
-    let mind: Mind = withThought(deps.chats.mindOf(s.id), { id: g.run.id, at, about: firstLine(about, 200), words, did: failed ? 'failed' : (d?.decide ?? 'nothing'), ms: at - g.run.startedAt, ...(looked?.length ? { looked } : {}), ...(g.late ? { late: g.late } : {}) });
-    for (const m of g.moments) mind = withMoment(mind, m);
+    let mind: Mind = withThought(deps.chats.mindOf(s.id), { id: g.run.id, at, about: firstLine(about, 200), words, did: failed ? 'failed' : (d?.decide ?? 'nothing'), ms: at - g.run.startedAt, ...(looked?.length ? { looked } : {}), ...(g.late ? { late: g.late } : {}), ...(g.own ? { own: true as const } : {}) });
+    // What it wants to look at next for that is from your chat too.
+    for (const m of g.moments) mind = withMoment(mind, g.own ? { ...m, own: true } : m);
     if (failed && !g.failed) mind = withMoment(mind, { id: deps.newId('mo'), why: firstLine(about, 160), setAt: at, at: at + AGAIN_MS });
     deps.chats.setMind(s.id, mind);
     const ofRun = g.failed?.runId;
@@ -291,8 +298,10 @@ export class Thinker {
     }
   }
 
-  private brief(s: Sentinel, about: About, how: GoingThought['how'], now: number): string {
+  private brief(its: Sentinel, about: About, how: GoingThought['how'], now: number): string {
     const { deps } = this;
+    const told = deps.told?.(its);
+    const s = told ?? its;
     const mind = deps.chats.mindOf(s.id);
     const metrics = deps.metrics(s.id);
     const tz = deps.tz?.(s.id);
@@ -306,7 +315,8 @@ export class Thinker {
       now: new Date(now).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', ...(tz ? { timeZone: tz } : {}) }),
       runs: deps.runs(s, RUN_LINES),
       metrics: deps.numbers(s),
-      talk: deps.talk(botChannel(s.id), TALK_LINES),
+      // Your chat with it is yours: a shared one thinks without it.
+      talk: told ? '' : deps.talk(botChannel(s.id), TALK_LINES),
       learned: s.learned ?? [],
       manner: mannerLines(botOf(s)),
       ahead: mind.moments.filter((m) => !about.moments?.includes(m.id)).map((m) => momentLine(m, metrics, tz)),

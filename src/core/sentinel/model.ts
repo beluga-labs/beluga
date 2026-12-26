@@ -475,6 +475,8 @@ export interface Moment {
   readonly setAt: number;
   readonly at?: number;
   readonly when?: { readonly metric: string; readonly is: 'above' | 'below'; readonly value: number };
+  /** It came out of your chat with it: a friend it is shared with never hears of it. */
+  readonly own?: true;
 }
 
 export const THOUGHT_DID = ['nothing', 'tell', 'ask', 'run', 'mend', 'failed'] as const;
@@ -491,6 +493,8 @@ export interface Thought {
   readonly ms?: number;
   /** It meant to look earlier. */
   readonly late?: Late;
+  /** For a moment out of your chat with it (Moment.own). */
+  readonly own?: true;
 }
 
 /** What is on its mind: the moments ahead, and its last thoughts (the newest last). */

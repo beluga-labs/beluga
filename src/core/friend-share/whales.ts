@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import { JsonFile, readJson } from '../../net/mesh/files.js';
@@ -11,8 +11,8 @@ import { Left, Moment, Thought } from '../sentinel/cover-model.js';
 import type { WhalePort } from '../sentinel/cover-port.js';
 import { MASK_MIN } from '../sentinel/mask.js';
 import { changeWords } from '../sentinel/mend.js';
-import { type Mind, type Run, type RunSummary, type RunTrigger, type Sentinel, capPayload, isLive, sameProject } from '../sentinel/model.js';
-import { type Stamps, StampsSchema, WHALE_DEF_MAX, WhaleDefSchema, type WhaleDef, type WhaleField, type WhaleNeeds, beforeAfter, changesIn, defOf, differs, mergeWhale, onlyAtHome, readDef, same, stamped, whaleLine, whaleNeeds, wireDef, withFields } from '../sentinel/whale-def.js';
+import { CLAUDE_CHANGED, type Mind, type Run, type RunSummary, type RunTrigger, type Sentinel, capPayload, isLive, sameProject } from '../sentinel/model.js';
+import { type Stamps, StampsSchema, WHALE_DEF_MAX, WhaleDefSchema, type WhaleDef, type WhaleField, WHALE_FIELDS, type WhaleNeeds, beforeAfter, changesIn, defOf, differs, mergeWhale, onlyAtHome, readDef, same, stamped, whaleLine, whaleNeeds, wireDef, withFields } from '../sentinel/whale-def.js';
 import type { TrustLevel } from '../trust.js';
 import { WHALE_CURSOR_MAX, WHALE_PIECES, type WhaleMsg } from './protocol.js';
 import { NO_WHALES, type WhaleLacks, type WhaleOffer, type WhaleShare, type WhaleShares, type WhaleVarAsk, lacksAny, lacksWords, offerWords, varAskWords } from './whale-model.js';
@@ -50,6 +50,14 @@ const OWED_MAX = 200;
 const PACK_AGAIN_MS = 60_000;
 const LOOK_AGAIN_MS = 5 * 60_000;
 /** Lacking something it tried with, it isn't tried here again for so long, unless something changed. */
+const STAMP_AHEAD_MS = 7 * 24 * 60 * 60_000;
+const APART_KEPT = 30;
+/** Apart for less than this, the friend's computer can't have stepped in: a little under what it waits, as theirs counts from another moment. */
+const APART_MS = 45_000;
+/** A run from there may come so long after. */
+const APART_FOR_MS = 14 * 24 * 60 * 60_000;
+const LEFT_AN_HOUR = 10;
+const RUNS_AN_HOUR = 60;
 const STUCK_MS = 6 * 60 * 60_000;
 const OFFER_TTL_MS = 14 * 24 * 60 * 60_000;
 const OFFERS_FROM_ONE = 5;
@@ -89,6 +97,8 @@ const Link = z.object({
   history: z.boolean(),
   they: There,
   gaveAt: z.number().optional(),
+  /** At its home: since when this computer was off, asleep or not linked to the friend's. */
+  cutAt: z.number().optional(),
   /** The last slot that ran here while it stood in, and that it did. */
   slot: z.number().optional(),
   stood: z.boolean().optional(),
@@ -98,6 +108,15 @@ const Link = z.object({
   toHome: z.boolean().optional(),
   /** The time zone of its home: its times are that one's. */
   tz: z.string().optional(),
+  /**
+   * At its home: the times this computer and the friend's didn't hear each other, or it gave the whale up.
+   * Only what the friend's computer did in one of them counts.
+   */
+  apart: z.array(z.tuple([z.number(), z.number()])),
+  /** Its owner put it to sleep here: only they wake it here. */
+  sleeps: z.boolean().optional(),
+  /** The names this person gave it, or agreed to: what an agent of theirs is told it is called. */
+  names: z.object({ name: z.string(), look: z.string() }),
   /** Variables it was asked about in its chat here, and those that came from the friend. */
   asked: z.array(z.string()),
   given: z.array(z.string()),
@@ -133,6 +152,8 @@ export interface WhalesDeps {
   readonly send: (to: string, m: WhaleMsg, opts: { readonly reliable: boolean; readonly key?: string }) => boolean;
   /** To your other computers: one of them may keep the share. */
   readonly pass?: (payload: unknown) => number;
+  /** You have other computers, linked now or not. */
+  readonly others?: () => boolean;
   readonly vars: { readonly of: (sid: string) => Readonly<Record<string, string>>; readonly set: (sid: string, name: string, value: string | undefined) => void };
   /** Another computer of yours, or a factory, goes on with it while this one is away. */
   readonly elsewhere?: (sid: string) => boolean;
@@ -148,6 +169,11 @@ export interface WhalesDeps {
   readonly log?: (line: string) => void;
 }
 
+/** One version of a definition: what a card showed, so a yes is to that and nothing newer. */
+const versionOf = (d: WhaleDef): string => createHash('sha256').update(JSON.stringify(d)).digest('base64url').slice(0, 22);
+const namesOf = (d: WhaleDef): Link['names'] => ({ name: d.name, look: d.look.name });
+const within = (times: ReadonlyArray<readonly [number, number]>, at: number): boolean => times.some(([from, to]) => at >= from - COVER_SKEW_MS && at <= to + COVER_SKEW_MS);
+const withoutLearned = ({ learned: _l, ...s }: Sentinel): Sentinel => s;
 const newId = (): string => randomBytes(12).toString('base64url');
 const Passed = z.object({ f: z.string().min(1).max(200), m: z.unknown() });
 
@@ -165,7 +191,7 @@ export class Whales {
   /** The number of the last word sent, by share: each is later than the one before, two in one millisecond too. */
   private readonly lastN = new Map<string, number>();
   /** What the other side was last sent of a definition, and of what is on its mind. */
-  private readonly told = new Map<string, string>();
+  private readonly sentDef = new Map<string, string>();
   private readonly minds = new Map<string, string>();
   private readonly missing = new Map<string, { readonly for: string; readonly at: number; readonly programs: readonly string[]; readonly github: boolean }>();
   private readonly looking = new Set<string>();
@@ -173,6 +199,8 @@ export class Whales {
   private readonly coming = new Map<string, { readonly pack: string; readonly parts: Array<string | undefined> }>();
   private readonly pressed = new Map<string, readonly number[]>();
   private readonly askedLately = new Map<string, readonly number[]>();
+  private readonly leftLately = new Map<string, readonly number[]>();
+  private readonly ranLately = new Map<string, readonly number[]>();
   private started = 0;
   private until = 0;
   private quietUntil = 0;
@@ -195,6 +223,8 @@ export class Whales {
   }
 
   start(): void {
+    // It was off since about the last word it heard.
+    for (const l of this.links) if (l.home && l.state === 'on' && l.they.seen) this.edit(l.id, { cutAt: l.cutAt ?? l.they.seen });
     this.publish();
     this.deps.port.heldChanged();
     const every = this.deps.tickMs ?? TICK_MS;
@@ -230,6 +260,14 @@ export class Whales {
   /** The time zone a friend's whale keeps its times in: its home's. */
   tz = (sid: string): string | undefined => { const l = this.of(sid); return l && !l.home ? l.tz : undefined; };
 
+  /** One that is shared, as an agent working for both is told of it (SentinelsDeps.sharedIn.told). */
+  told = (s: Sentinel): Sentinel | undefined => {
+    const l = this.of(s.id);
+    if (!l) return s.friend ? withoutLearned(s) : undefined;
+    const its = withoutLearned(s);
+    return this.trusts(l) ? its : { ...its, name: l.names.name, ...(its.bot ? { bot: { ...its.bot, name: l.names.look } } : {}) };
+  };
+
   /** Why a friend's whale can't run on this computer now, in words (SentinelsDeps.sharedIn.stays). */
   stays(s: Sentinel): string | undefined {
     const l = this.of(s.id);
@@ -242,6 +280,7 @@ export class Whales {
     const only = onlyAtHome(agreed);
     if (only) return `Only ${theirs} can do this one: it ${only}`;
     if (l.toHome) return `You left this one to ${theirs}`;
+    if (!this.deps.online()) return `The Beluga network is off, so ${theirs} can’t say whether it is there`;
     const now = this.now();
     if (!they.seen || !l.tz) return `${theirs} hasn’t said a word yet since you accepted it`;
     const gone = coversNow(agreed.access, [{ seen: they.seen, ...(they.left !== undefined ? { left: they.left } : {}) }], now, this.started);
@@ -316,7 +355,7 @@ export class Whales {
     const def = this.defHere(s);
     if (this.hasKey(sid, def)) throw new Error('One of its steps has a key written in it. Put the key in a variable of the whale and name it there, like $API_KEY. Then share it');
     if (JSON.stringify(def).length > WHALE_DEF_MAX) throw new Error('Its steps are too long to share');
-    const link: Link = { id: `wh_${newId()}`, sid, peer, name: this.deps.nameFor(peer), home: true, state: 'offered', newest: def, stamps: {}, agreed: def, theyUse: true, owed: [], history: false, they: NOBODY, left: [], took: [], asked: [], given: [] };
+    const link: Link = { id: `wh_${newId()}`, sid, peer, name: this.deps.nameFor(peer), home: true, state: 'offered', newest: def, stamps: {}, agreed: def, theyUse: true, owed: [], history: false, they: NOBODY, left: [], took: [], apart: [], names: namesOf(def), asked: [], given: [], ...(def.paused ? { sleeps: true } : {}) };
     this.links = [...this.links, link];
     this.deps.send(peer, { k: 'whale_offer', id: link.id, def: wireDef(def), stamps: {}, at: this.now() }, { reliable: true, key: `whale:${link.id}` });
     this.changed();
@@ -334,10 +373,11 @@ export class Whales {
     this.changed();
   }
 
-  /** Your answer to an offer → the whale here, when you accepted. */
-  answer(offerId: string, yes: boolean): { readonly sentinelId?: string } {
+  /** Your answer to an offer → the whale here, when you accepted. `seen`: the version the card showed; only that one is taken. */
+  answer(offerId: string, yes: boolean, seen: string): { readonly sentinelId?: string } {
     const offer = this.offers.find((o) => o.id === offerId);
     if (!offer) throw new Error('That offer isn’t here any more');
+    if (yes && seen !== versionOf(offer.def)) throw new Error('The offer changed since you looked. Look at it again, then answer');
     const name = this.deps.nameFor(offer.peer);
     if (yes && (!this.deps.isFriend(offer.peer) || this.deps.trust(offer.peer) === 'blocked')) {
       this.offers = this.offers.filter((o) => o !== offer);
@@ -354,7 +394,7 @@ export class Whales {
     const now = this.now();
     const sid = `sn_${randomBytes(6).toString('hex')}`;
     // Its id here is made here: theirs could be one of yours.
-    const link: Link = { id: offer.id, sid, peer: offer.peer, name, home: false, state: 'on', newest: offer.def, stamps: offer.stamps, agreed: offer.def, theyUse: true, owed: [], history: true, they: NOBODY, left: [], took: [], asked: [], given: [] };
+    const link: Link = { id: offer.id, sid, peer: offer.peer, name, home: false, state: 'on', newest: offer.def, stamps: offer.stamps, agreed: offer.def, theyUse: true, owed: [], history: true, they: NOBODY, left: [], took: [], apart: [], names: namesOf(offer.def), asked: [], given: [] };
     this.links = [...this.links, link];
     const item: Sentinel = { id: sid, name: offer.def.name, icon: offer.def.icon, friend: { id: offer.peer, name }, trigger: offer.def.trigger, steps: [], access: 'look', limits: offer.def.limits, notify: 'mac', paused: true, failures: 0, remember: 90, lastScheduledAt: now, createdAt: now, updatedAt: now };
     this.put(this.with(item, offer.def));
@@ -428,16 +468,18 @@ export class Whales {
         // Without a step for a moment, or one that can't be sent as it is: the friend goes on with what they have.
         continue;
       }
+      // Yours to wake, however the rest of the change goes: also one your agent changed with nobody watching, that waits for you to look.
+      if (here.paused !== l.agreed.paused || s.pausedWhy === CLAUDE_CHANGED) this.edit(l.id, { sleeps: here.paused || undefined });
       const fields = differs(here, l.agreed);
       if (!fields.length) continue;
-      if (this.hasKey(sid, here)) {
+      if (this.hasKey(sid, here, fields)) {
         this.say(l, `That change has a key written in it, so I didn’t send it to ${l.name}. Put the key in a variable of mine and name it there, like $API_KEY.`);
         continue;
       }
       // What the friend changed there and you hadn't said yes to is replaced by yours: said, never lost in silence.
       const gone = fields.filter((f) => !same(l.newest[f], l.agreed[f]) && !same(l.newest[f], here[f]));
       const lost = gone.length ? changesIn(l.agreed, withFields(l.agreed, l.newest, gone)) : [];
-      this.edit(l.id, { newest: withFields(l.newest, here, fields), agreed: withFields(l.agreed, here, fields), stamps: stamped(l.stamps, fields, this.deps.self(), this.now()), theyUse: false });
+      this.edit(l.id, { newest: withFields(l.newest, here, fields), agreed: withFields(l.agreed, here, fields), stamps: stamped(l.stamps, fields, this.deps.self(), this.now()), theyUse: false, names: { name: fields.includes('name') ? here.name : l.names.name, look: fields.includes('look') ? here.look.name : l.names.look } });
       if (lost.length) this.say(l, `Your change counts now. ${l.name} wanted to change ${changeWords(lost)}: that is gone.`);
       this.settle(l.id);
     }
@@ -446,6 +488,8 @@ export class Whales {
   private onDef(from: string, m: Extract<WhaleMsg, { k: 'whale_def' }>): void {
     const l = this.from(from, m.id);
     if (!l || l.state !== 'on') return;
+    // A clock can be wrong by some; a stamp from years ahead would keep every later change out.
+    if (Object.values(m.stamps).some((x) => x && x.at > this.now() + STAMP_AHEAD_MS)) return;
     const theirs = { def: readDef(m.def), stamps: m.stamps as Stamps };
     const merged = mergeWhale({ def: l.newest, stamps: l.stamps }, theirs);
     this.edit(l.id, { newest: merged.def, stamps: merged.stamps, theyUse: m.uses && !merged.ahead });
@@ -456,10 +500,10 @@ export class Whales {
   /** One short line in this person's chat, and the card when it waits for them. */
   private tellChange(l: Link, next: WhaleDef, over: readonly WhaleField[]): void {
     const changed = changesIn(l.newest, next);
-    const { waits } = whaleLine(l.agreed, next, this.trusts(l));
+    const { waits } = whaleLine(l.agreed, next, this.trusts(l), l.sleeps);
     const lost = over.length ? changesIn(next, withFields(next, l.newest, over)) : [];
     const both = lost.length ? ` You changed it at the same time. ${l.name}’s change is the later one, so it counts. Yours was: ${changeWords(lost)}.` : '';
-    this.say(l, `${l.name} changed ${changeWords(changed)}.${both}${waits.length ? ' Here I go on as before until you tap Use It.' : ''}`);
+    this.say(l, `${l.name} changed ${changeWords(changed)}.${both}${waits.length ? ` On your computer ${changeWords(waits)} stays as before until you tap Use It.` : ''}`);
     if (!waits.length) return;
     this.edit(l.id, { waitsAt: this.now(), later: false });
     this.deps.notify({ kind: 'needsYou', tag: 'question', title: `${l.name} changed ${next.look.name}`, body: `It waits for your yes: ${changeWords(waits)}.`, need: `whale-change:${l.id}`, key: `whale-change:${l.id}:${this.now()}`, channel: botChannel(l.sid) });
@@ -469,7 +513,7 @@ export class Whales {
   private settle(shareId: string): void {
     const l = this.byId(shareId);
     if (!l) return;
-    const { use, waits } = whaleLine(l.agreed, l.newest, this.trusts(l));
+    const { use, waits } = whaleLine(l.agreed, l.newest, this.trusts(l), l.sleeps);
     const s = this.item(l.sid);
     if (s && !same(use, l.agreed)) this.put(this.with(s, use), same(use.trigger, l.agreed.trigger) ? undefined : { value: undefined });
     this.edit(l.id, { agreed: use, ...(waits.length ? {} : { waitsAt: undefined, later: undefined }) });
@@ -482,22 +526,23 @@ export class Whales {
     if (l.state !== 'on') return;
     const uses = same(l.agreed, l.newest);
     const what = JSON.stringify([l.stamps, uses]);
-    if (this.told.get(l.id) === what) return;
-    this.told.set(l.id, what);
+    if (this.sentDef.get(l.id) === what) return;
+    this.sentDef.set(l.id, what);
     this.deps.send(l.peer, { k: 'whale_def', id: l.id, def: wireDef(l.newest), stamps: l.stamps, uses }, { reliable: true, key: `whale_def:${l.id}` });
   }
 
-  /** Their change that waits for you: use it, or not now. */
-  use(sid: string, yes: boolean): void {
+  /** Their change that waits for you: use it, or not now. `seen`: the version the card showed. */
+  use(sid: string, yes: boolean, seen: string): void {
     const l = this.need(sid);
     if (same(l.agreed, l.newest)) throw new Error('There is nothing to say yes to any more');
     if (!yes) {
       this.edit(l.id, { later: true });
       return this.changed();
     }
+    if (seen !== versionOf(l.newest)) throw new Error(`${l.name} changed it again since you looked. Look at it as it is now, then say yes`);
     const s = this.item(sid);
     if (s) this.put(this.with(s, l.newest), { value: undefined });
-    this.edit(l.id, { agreed: l.newest, waitsAt: undefined, later: undefined, stuck: undefined });
+    this.edit(l.id, { agreed: l.newest, sleeps: undefined, names: namesOf(l.newest), waitsAt: undefined, later: undefined, stuck: undefined });
     this.say(l, `I go by ${l.name}’s change now.`);
     this.settle(l.id);
   }
@@ -517,8 +562,10 @@ export class Whales {
       this.quietUntil = now + COVER_WAKE_MS;
       // A silence from while this computer slept says nothing about the other one.
       this.started = now;
+      for (const l of this.links) if (l.home && l.state === 'on') this.edit(l.id, { cutAt: l.cutAt ?? this.lastTick });
     }
     this.lastTick = now;
+    for (const l of this.links) if (l.home && l.state === 'on' && l.cutAt === undefined && !this.deps.isLinked(l.peer)) this.edit(l.id, { cutAt: now });
     this.sweep();
     // You trust them fully since: what waited counts.
     for (const l of this.links) if (l.state === 'on' && this.trusts(l) && !same(l.agreed, l.newest)) this.settle(l.id);
@@ -595,18 +642,23 @@ export class Whales {
   private hearFriend(l: Link, m: Extract<WhaleMsg, { k: 'whale_here' }>, they: There): void {
     const now = this.now();
     const s = this.item(l.sid);
-    // Only what can have happened while this computer was away from it counts.
-    const away = !this.heard.has(l.id) || l.gaveAt !== undefined || l.they.going;
+    // The two didn't hear each other for a while: only what the friend's computer did in that time counts.
+    // As this computer knows it, never by their silence. One that changes something is only theirs once it was given.
+    const since = l.agreed.access === 'look' ? (l.gaveAt ?? l.cutAt) : l.gaveAt;
+    const gap = since !== undefined && now - since >= APART_MS;
     // Said before it heard that this computer is back: it may start something yet. Its answer to that comes.
     const asked = this.askedAt.get(l.id);
-    if (asked === undefined || (m.saw ?? 0) < asked) return this.edit(l.id, { they });
-    if (s && away && m.stood) {
+    // What they say of themselves counts; since when they are heard again doesn't, yet.
+    if (asked === undefined || (m.saw ?? 0) < asked || (m.saw ?? 0) > (this.lastN.get(l.id) ?? 0)) return this.edit(l.id, { they: { ...they, seen: l.they.seen } });
+    if (s && gap && m.stood) {
       const slot = m.slot !== undefined && m.slot > (s.lastScheduledAt ?? 0) && m.slot <= now + COVER_SKEW_MS ? m.slot : undefined;
       if (slot !== undefined || m.cursor !== undefined) this.put(slot !== undefined ? { ...s, lastScheduledAt: slot } : s, m.cursor !== undefined ? { value: m.cursor } : undefined);
     }
-    const left = (away ? (m.left ?? []) : []).filter((x) => !l.took.includes(x.id) && x.at <= now + COVER_SKEW_MS);
+    const apart = gap ? [...l.apart.filter(([, to]) => now - to < APART_FOR_MS), [since, now] as [number, number]].slice(-APART_KEPT) : l.apart;
+    // Its own kind of event, seen in that time, and only so many: this computer runs its own steps for it.
+    const left = (m.left ?? []).filter((x) => !l.took.includes(x.id) && x.by === 'event' && x.trigger.kind === l.agreed.trigger.kind && within(apart.slice(-1), x.at) && this.few(this.leftLately, l.id, LEFT_AN_HOUR));
     this.heard.add(l.id);
-    this.edit(l.id, { they, took: [...l.took, ...left.map((x) => x.id)].slice(-50), ...(they.going ? {} : { gaveAt: undefined }) });
+    this.edit(l.id, { they, apart, cutAt: undefined, took: [...l.took, ...left.map((x) => x.id)].slice(-50), ...(they.going ? {} : { gaveAt: undefined }) });
     // What it couldn't do there, this computer does.
     for (const x of left) this.doLeft(l.sid, x);
   }
@@ -624,6 +676,8 @@ export class Whales {
     if (m.state === 'here' && (m.asks || l.stood)) {
       this.stand();
       this.sayHere(after, 'here');
+      // What it did goes now, also what the home couldn't take before this answer.
+      this.packs.delete(l.id);
       // It has heard how far this one came: from here on the home's word is the last.
       if (!this.deps.port.going(l.sid) && this.byId(l.id)) this.edit(l.id, { stood: undefined });
     }
@@ -760,7 +814,8 @@ export class Whales {
 
   private onPart(from: string, m: Extract<WhaleMsg, { k: 'whale_part' }>): void {
     const l = this.from(from, m.id);
-    if (!l || l.state !== 'on' || m.i >= m.of) return;
+    // Not before it is known since when the two were apart: it comes again, with the answer to this computer's first word.
+    if (!l || l.state !== 'on' || m.i >= m.of || (l.home && !this.heard.has(l.id))) return;
     // One package at a time from each share: a new one takes the place of one that broke off.
     const had = this.coming.get(l.id);
     const at = had?.pack === m.pack && had.parts.length === m.of ? had : { pack: m.pack, parts: Array.from({ length: m.of }, (): string | undefined => undefined) };
@@ -783,16 +838,14 @@ export class Whales {
     if (pack.history) return l.home ? undefined : keepNumbers(port, l.sid, pack, now);
     const run = pack.run?.run;
     if (!run || !this.goes(run)) return;
+    // At its home, only a run the friend's computer began while the two were apart, and only so many.
+    if (l.home && (!within(l.apart, run.startedAt) || !this.few(this.ranLately, l.id, RUNS_AN_HOUR))) return;
     // An id that is here already is this computer's own run, whatever it says; and one slot has one run.
     if (port.hasRun(run.id) || port.folders.list(run.id).length || port.runsOf(l.sid).some((r) => !r.ranBy && r.state !== 'skipped' && sameWork(r, run))) return;
     const mine = keepRun(port, pack.run!, l.sid, { id: l.peer, name: l.name }, this.now());
     port.adopt([mine]);
     keepNumbers(port, l.sid, pack, now);
-    const failures = mine.state === 'failed' ? s.failures + 1 : mine.state === 'done' ? 0 : s.failures;
-    // Its home counts the failures and stops it; the copy hears so.
-    const stops = l.home && mine.state === 'failed' && s.limits.pauseAfter > 0 && failures >= s.limits.pauseAfter && !s.paused;
-    if (failures !== s.failures) this.put({ ...s, failures });
-    if (stops) port.put({ ...this.item(l.sid)!, paused: true, pausedWhy: `Paused after ${failures} failures in a row`, updatedAt: this.now() });
+    // Each computer counts the failures of its own runs: one that fails there may well work here.
     port.ended(this.item(l.sid)!, mine);
     port.tidy();
   }
@@ -800,8 +853,11 @@ export class Whales {
   /** What is on its mind at home: the moments ahead, and the thoughts that led to something. */
   private sendMind(l: Link): void {
     if (!l.home) return;
-    const { moments, thoughts } = this.deps.port.chats.mindOf(l.sid);
-    const led = thoughts.filter((t) => t.did !== 'nothing' && t.did !== 'failed').slice(-20).map(({ looked: _l, late: _t, ...t }) => t);
+    const mind = this.deps.port.chats.mindOf(l.sid);
+    // What came out of this person's chat with it stays here.
+    const { thoughts } = mind;
+    const moments = mind.moments.filter((m) => !m.own);
+    const led = thoughts.filter((t) => !t.own && t.did !== 'nothing' && t.did !== 'failed').slice(-20).map(({ looked: _l, late: _t, ...t }) => t);
     const what = JSON.stringify([moments, led]);
     if (this.minds.get(l.id) === what) return;
     this.minds.set(l.id, what);
@@ -952,7 +1008,7 @@ export class Whales {
     this.links = this.links.filter((x) => x.id !== l.id);
     this.asks = this.asks.filter((a) => a.share !== l.id);
     this.mine = this.mine.filter((a) => a.share !== l.id);
-    for (const map of [this.told, this.minds, this.missing, this.packs, this.coming, this.said, this.askedAt, this.lastN, this.pressed, this.askedLately]) map.delete(l.id);
+    for (const map of [this.sentDef, this.minds, this.missing, this.packs, this.coming, this.said, this.askedAt, this.lastN, this.pressed, this.askedLately, this.leftLately, this.ranLately]) map.delete(l.id);
     this.heard.delete(l.id);
     const s = this.item(l.sid);
     if (s) {
@@ -1003,7 +1059,9 @@ export class Whales {
     if (this.closed || !this.deps.isFriend(from) || this.deps.trust(from) === 'blocked') return;
     if (m.k !== 'whale_offer' && !this.from(from, m.id) && !this.offers.some((o) => o.id === m.id && o.peer === from)) {
       // Another computer of yours may keep it.
-      if (!passed) this.deps.pass?.({ f: from, m });
+      const kept = passed || m.k === 'whale_stop' ? 1 : (this.deps.pass?.({ f: from, m }) ?? 0);
+      // Nobody of yours keeps it any more (its list was lost): theirs ends too, or it would wait for a word for ever.
+      if (!kept && m.k === 'whale_here' && !this.deps.others?.()) this.deps.send(from, { k: 'whale_stop', id: m.id, why: 'gone' }, { reliable: true, key: `whale:${m.id}` });
       return;
     }
     switch (m.k) {
@@ -1062,6 +1120,8 @@ export class Whales {
 
   private edit(shareId: string, patch: Partial<Link>): void {
     this.links = this.links.map((l) => (l.id === shareId ? { ...l, ...patch } : l));
+    // Also who has it now (gaveAt, stood): after a restart both sides go by what was written down.
+    this.file?.changed();
   }
 
   /** Into the pod, as this service's change. */
@@ -1091,8 +1151,8 @@ export class Whales {
   private masked = (text: string, secrets: Readonly<Record<string, string>>): string => Object.values(secrets).filter((v) => v.length >= MASK_MIN).reduce((t, v) => t.split(JSON.stringify(v).slice(1, -1)).join('[redacted]'), redactTokens(text));
 
   /** A key written out in a step would go to the friend with it. */
-  private hasKey(sid: string, d: WhaleDef): boolean {
-    const text = JSON.stringify(d);
+  private hasKey(sid: string, d: WhaleDef, fields: readonly WhaleField[] = WHALE_FIELDS): boolean {
+    const text = JSON.stringify(fields.map((f) => d[f]));
     return this.masked(text, this.secrets(sid)) !== text;
   }
 
@@ -1114,7 +1174,7 @@ export class Whales {
     const shares = this.links.map((l): WhaleShare => {
       const only = onlyAtHome(l.agreed);
       const lacks = l.home ? undefined : this.lacks(l);
-      const { waits } = whaleLine(l.agreed, l.newest, this.trusts(l));
+      const { waits } = whaleLine(l.agreed, l.newest, this.trusts(l), l.sleeps);
       const s = this.item(l.sid);
       const here = !l.home && this.whyNot(l) === undefined;
       const theirs = l.home && l.they.going && l.gaveAt !== undefined;
@@ -1132,15 +1192,15 @@ export class Whales {
         ...(l.home && l.they.lacks.length ? { theirLacks: l.they.lacks } : {}),
         ...(l.toHome ? { leftToHome: true as const } : {}),
         ...(!l.home && l.tz && l.tz !== this.deps.tz() ? { tz: l.tz } : {}),
-        ...(waits.length ? { waits: { changes: waits, parts: beforeAfter(l.agreed, l.newest), at: l.waitsAt ?? this.now(), ...(l.later ? { later: true as const } : {}) } } : {}),
-        ...(l.state === 'on' && !l.theyUse && this.told.has(l.id) ? { theyWait: true as const } : {}),
+        ...(waits.length ? { waits: { version: versionOf(l.newest), changes: waits, parts: beforeAfter(l.agreed, l.newest), at: l.waitsAt ?? this.now(), ...(l.later ? { later: true as const } : {}) } } : {}),
+        ...(l.state === 'on' && !l.theyUse && this.sentDef.has(l.id) ? { theyWait: true as const } : {}),
       };
     });
     return {
       shares,
       offers: this.offers.map((o): WhaleOffer => {
         const only = onlyAtHome(o.def);
-        return { id: o.id, peerId: o.peer, name: this.deps.nameFor(o.peer), def: o.def, ...(only ? { only } : {}), lacks: this.lacking(o.def, {}, this.missing.get(o.id)), at: o.at };
+        return { id: o.id, version: versionOf(o.def), peerId: o.peer, name: this.deps.nameFor(o.peer), def: o.def, ...(only ? { only } : {}), lacks: this.lacking(o.def, {}, this.missing.get(o.id)), at: o.at };
       }),
       asks: this.asks.flatMap((a): WhaleVarAsk[] => {
         const l = this.byId(a.share);

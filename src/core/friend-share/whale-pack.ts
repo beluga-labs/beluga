@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { safeFileName, FILES_DIR } from '../sentinel/columns.js';
 import { type CoverRun, packageIn } from '../sentinel/cover-model.js';
 import type { WhalePort } from '../sentinel/cover-port.js';
+import { inertLine, inertText } from '../sentinel/inert.js';
 import { cleanWords } from '../sentinel/mask.js';
 import type { MetricMeta } from '../sentinel/metric-files.js';
 import type { MetricLine } from '../sentinel/metrics.js';
@@ -21,6 +22,8 @@ import { WHALE_PIECE, WHALE_PIECES } from './protocol.js';
 const PACK_MAX = Math.floor(WHALE_PIECE * WHALE_PIECES * 0.7);
 /** Numbers from before it was shared, per metric. */
 const HISTORY_LINES = 2_000;
+/** One file of a run, at most. */
+const FILE_MAX = 4 * 1024 * 1024;
 const FILE = /^(?:step-\d{1,3}\.(?:txt|json)|report\.md|trigger\.json)$/;
 
 export interface WhaleNumbers {
@@ -35,6 +38,7 @@ export interface WhalePack {
   readonly history: boolean;
 }
 
+const REACHES: ReadonlySet<string> = new Set(['action', 'storage', 'path', 'image']);
 const Cell = z.union([z.string().max(100_000), z.number(), z.boolean(), z.null()]);
 const Line = z.object({
   at: z.number(),
@@ -50,8 +54,8 @@ const Meta = z.object({
   unit: MetricUnitSchema,
   better: z.enum(BETTER),
   kind: z.enum(METRIC_KINDS),
-  // A button in a table runs a whale of the one who looks at it: none comes from another person.
-  columnTypes: z.array(MetricColumnSchema).max(40).transform((c) => c.filter((x) => x.type !== 'action')).optional(),
+  // A button runs a whale of the one who looks at the table, and a storage object or a path is opened with what they have: none comes from another person.
+  columnTypes: z.array(MetricColumnSchema).max(40).transform((c) => c.filter((x) => !REACHES.has(x.type))).optional(),
 });
 const Pack = z.object({
   v: z.literal(1),
@@ -155,23 +159,11 @@ export function readPack(text: string): WhalePack | undefined {
 
 const inert = (r: CoverRun): CoverRun => ({
   ...r,
-  files: Object.fromEntries(Object.entries(r.files).flatMap(([name, text]) => (FILE.test(name) ? [[name, inertText(text)]] : []))),
+  run: { ...r.run, headline: inertLine(r.run.headline), ...(r.run.why ? { why: inertLine(r.run.why) } : {}), trigger: { ...r.run.trigger, summary: inertLine(r.run.trigger.summary), ...(r.run.trigger.thought ? { thought: inertLine(r.run.trigger.thought) } : {}) }, steps: r.run.steps.map((s) => ({ ...s, ...(s.why ? { why: inertLine(s.why) } : {}) })) },
+  files: Object.fromEntries(Object.entries(r.files).flatMap(([name, text]) => (FILE.test(name) ? [[name, name.endsWith('.json') ? text.slice(0, FILE_MAX) : inertText(text)]] : []))),
   documents: Object.fromEntries(Object.entries(r.documents).filter(([name]) => safeFileName(name) === name && !isSecretPath(name))),
   said: r.said.map((s) => ('tell' in s ? { ...s, tell: inertText(s.tell) } : s)),
 });
-
-/**
- * Another person's Markdown, shown as an own agent's would be, with what Beluga acts on taken out: a
- * view (it fetches from a file, a database or an address of this computer), a block that opens files or
- * comments here, and a picture by its path.
- */
-export function inertText(text: string): string {
-  return text
-    .replace(/^([ \t>]*)(`{3,}|~{3,})([ \t]*)beluga-[\w-]+/gim, '$1$2$3text')
-    .replace(/!\[([^\]]*)\]\(\s*<?(?!https?:\/\/)[^)]*\)/gi, (_m, alt: string) => alt || 'a picture')
-    .replace(/^[ \t]*\[[^\]]+\]:[ \t]*<?(?!https?:\/\/)\S.*$/gim, '')
-    .replace(/<(img|video|audio|iframe|source|object|embed)\b[^>]*>/gi, '');
-}
 
 /** Into the history here: its files, its documents and its line. */
 export function keepRun(port: WhalePort, r: CoverRun, sentinelId: string, by: { readonly id: string; readonly name: string }, now: number): RunSummary {

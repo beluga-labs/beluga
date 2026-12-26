@@ -341,6 +341,9 @@ export class TaskServer {
     const { ctx } = this;
     const now = ctx.now();
     if (ctx.trustFor(ask.from) === 'blocked') return Promise.reject(new NotAllowedHere('You blocked them'));
+    // As a request is decided, but that your yes to the whale stands for the yes to this one. What each tool needs is decided as it is used.
+    const admits = ctx.access.decide({ peerId: ask.from, kind: 'task', needs: ask.project ? ['project'] : [], ...(ask.project ? { project: ask.project } : {}) }, ctx.trustFor(ask.from));
+    if (admits.verdict === 'decline') return Promise.reject(new NotAllowedHere(declineReason(admits, ctx.selfName())));
     const id = `t_${randomBytes(12).toString('base64url')}`;
     const needs: Need[] = ['shell', 'files', ...(ask.project ? (['project'] as const) : [])];
     const req: TaskRequest = { t: 'task_request', id, from: ask.from, to: '', kind: 'ask', ask: ask.ask.slice(0, HERE_ASK_MAX), needs, by: 'agent', ts: now, ...(ask.project ? { project: ask.project } : {}) } as TaskRequest;

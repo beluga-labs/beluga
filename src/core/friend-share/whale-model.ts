@@ -36,7 +36,7 @@ export interface WhaleShare {
   /** You left it to its home: it never runs here. */
   readonly leftToHome?: true;
   /** Their change that runs something, until you tap Use It: in words, and side by side. */
-  readonly waits?: { readonly changes: readonly string[]; readonly parts: readonly BeforeAfter[]; readonly at: number; /** You said Not Now: on its page only. */ readonly later?: true };
+  readonly waits?: { /** What the card shows: a yes is to that one. */ readonly version: string; readonly changes: readonly string[]; readonly parts: readonly BeforeAfter[]; readonly at: number; /** You said Not Now: on its page only. */ readonly later?: true };
   /** They still go by the version they said yes to. */
   readonly theyWait?: true;
 }
@@ -44,6 +44,8 @@ export interface WhaleShare {
 /** A friend wants to share a whale with you: yours once you accept. */
 export interface WhaleOffer {
   readonly id: string;
+  /** What the card shows: a yes is to that one. */
+  readonly version: string;
   readonly peerId: string;
   readonly name: string;
   readonly def: WhaleDef;
@@ -90,7 +92,7 @@ export const ACCESS_THERE: Readonly<Record<Access, string>> = {
 export function offerSees(o: WhaleOffer): string {
   const steps = o.def.steps.map((x) => x.name).join(', ');
   const lacks = lacksAny(o.lacks) ? ` To step in on your computer it lacks ${lacksWords(o.lacks)}.` : '';
-  const where = o.only ? `It runs on ${o.name}’s computer only: it ${o.only}.` : `It runs on ${o.name}’s computer. When that one is off, it goes on on yours.${lacks}`;
+  const where = o.only ? `It runs on ${o.name}’s computer only: it ${o.only}.` : `It runs on ${o.name}’s computer. When that one is off, it runs on yours instead.${lacks}`;
   return `${o.def.name}. ${scheduleSentence(o.def.trigger)}: ${steps}. ${ACCESS_THERE[o.def.access]} ${where} You both get what it finds.`;
 }
 
@@ -101,7 +103,7 @@ export function livesWords(s: WhaleShare): string {
   if (s.only) return s.home ? `Only your computer can do this one: it ${s.only}. ${s.name} gets what I find.` : `Only ${theirs} can do this one: it ${s.only}. You get what I find.`;
   if (s.home) {
     if (s.runs === 'friend') return `I am on ${theirs} right now.`;
-    return s.theirLacks?.length ? `I run on your computer. ${theirs} can’t step in yet: it lacks ${list(s.theirLacks)}.` : `I run on your computer. When it is off, I go on on ${theirs}.`;
+    return s.theirLacks?.length ? `I run on your computer. ${theirs} can’t step in yet: it lacks ${list(s.theirLacks)}.` : `I run on your computer. When it is off, I run on ${theirs} instead.`;
   }
   if (s.leftToHome) return `I run on ${theirs} only. You get what I find.`;
   if (s.runs === 'friend') return `${theirs} is away, so I run on yours now.`;

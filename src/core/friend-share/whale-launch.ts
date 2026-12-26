@@ -27,6 +27,7 @@ export function sharedWhaleDeps(session: Session): Required<Pick<SentinelsDeps, 
     held: (s) => whales()?.held(s) ?? s.friend !== undefined,
     sharedIn: {
       stays: (s) => (whales() ? whales()!.stays(s) : 'Sharing starts in a moment'),
+      told: (s) => whales()?.told(s) ?? (s.friend ? s : undefined),
       tz: (id) => whales()?.tz(id),
       lacked: (s, run, why) => whales()?.lacked(s, run, why),
       tapped: (id, choice) => whales()?.tapped(id, choice),
@@ -72,6 +73,7 @@ export function launchWhales({ session, store, sentinels, demo }: { readonly ses
     },
     send: (to, m, opts) => friendSharesOf(session)?.sendWhale(to, m, opts) ?? false,
     pass: (payload) => mesh()?.sendOwn(WHALE_CHANNEL, payload) ?? 0,
+    others: () => (mesh()?.ownDevices() ?? []).some((d) => !d.self),
     vars: { of: (id) => session.env.sentinelVars(id), set: (id, name, value) => session.env.setSentinelVar(id, name, value) },
     elsewhere: (id) => {
       const s = sentinels.get(id);

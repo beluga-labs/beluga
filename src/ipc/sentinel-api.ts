@@ -125,11 +125,13 @@ export const SENTINEL_API = {
   // a friend, by their id: nothing is theirs before they accept.
   'sentinel.shareWith': { args: z.tuple([id, z.string().regex(/^[\w-]{32}$/)]) },
   // Your answer to a friend's offer, by the offer's id → { sentinelId? }, the whale here once you accepted.
-  'sentinel.shareAnswer': { args: z.tuple([id, z.boolean()]) },
+  // `version`: the one the card showed (WhaleOffer.version); another one isn't taken.
+  'sentinel.shareAnswer': { args: z.tuple([id, z.boolean(), z.string().max(40)]) },
   // Stop: yours is yours alone again, a friend's runs here no more. What was found stays with both.
   'sentinel.shareStop': { args: z.tuple([id]) },
   // The friend changed what it runs: Use It, or Not Now (this computer goes on with the version you said yes to).
-  'sentinel.shareUse': { args: z.tuple([id, z.boolean()]) },
+  // With the version the card showed (WhaleShare.waits).
+  'sentinel.shareUse': { args: z.tuple([id, z.boolean(), z.string().max(40)]) },
   // Whether a friend's whale may go on on this computer while theirs is away.
   'sentinel.shareStepIn': { args: z.tuple([id, z.boolean()]) },
   // Ask the friend for a variable it lacks here, by name.

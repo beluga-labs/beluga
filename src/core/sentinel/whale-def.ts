@@ -1,10 +1,9 @@
 import { z } from 'zod';
-import { CREATURE_TINTS, SPECIES, WEARS } from '../../shared/creature.js';
+import { lookOf } from '../../shared/creature.js';
 import { BOT_NAME_MAX, botOf } from './bot.js';
 import { BELUGA_OWN, HOME_PATH, LOCAL_FILE, LOCAL_HOST } from './cover.js';
 import { mendOf } from './mend.js';
 import { ACCESS, ACCESS_INFO, type MeasureStep, STEP_INFO, type Sentinel, type Step, type Trigger, scheduleSentence } from './model.js';
-import { variablesOf } from './move.js';
 import { MANNERS } from './personality.js';
 import { LimitsSchema, StepInputSchema, TriggerSchema } from './schema.js';
 
@@ -26,7 +25,13 @@ const ProjectSchema = z.object({ name: z.string().min(1).max(200), origin: z.str
 export const WhaleDefSchema = z.object({
   name: z.string().min(1).max(80),
   icon: z.string().min(1).max(40),
-  look: z.object({ name: z.string().min(1).max(BOT_NAME_MAX), species: z.enum(SPECIES), tint: z.enum(CREATURE_TINTS), wears: z.enum(WEARS).optional(), manner: z.enum(MANNERS).optional() }),
+  // A look from a newer Beluga that this one doesn't know is drawn plainer; the whale still comes.
+  look: z
+    .object({ name: z.string().min(1).max(BOT_NAME_MAX), species: z.string().max(40), tint: z.string().max(40), wears: z.string().max(40).optional(), manner: z.enum(MANNERS).optional().catch(undefined) })
+    .transform(({ name, manner, ...look }) => {
+      const known = lookOf(look);
+      return { name, species: known.species, tint: known.tint, ...(look.wears === undefined ? {} : { wears: known.wears }), ...(manner === undefined ? {} : { manner }) };
+    }),
   trigger: TriggerSchema,
   steps: z.array(StepInputSchema.and(z.object({ id: z.string().min(1).max(40), name: z.string().max(80) }))).min(1).max(20).refine((steps) => new Set(steps.map((x) => x.id)).size === steps.length, 'Two steps with one id'),
   access: z.enum(ACCESS),
@@ -117,8 +122,8 @@ export function mergeWhale(mine: Versioned, theirs: Versioned): Merged {
 
 // ---------------------------------------------------------------- the line: at once, or after a yes
 
-/** The parts of a step that run nothing and reach nowhere. Any other part, and one a later Beluga adds, waits. */
-const HARMLESS: ReadonlySet<string> = new Set(['name', 'timeoutSec']);
+/** The parts of a step that run nothing and reach nowhere. Its name isn't one: an agent is told it. Any other part, and one a later Beluga adds, waits. */
+const HARMLESS: ReadonlySet<string> = new Set(['timeoutSec']);
 const HARMLESS_IN: Partial<Record<Step['kind'], ReadonlySet<string>>> = { notify: new Set(['title', 'body', 'phone']) };
 
 /** How a number is shown, not where it comes from. */
@@ -133,7 +138,9 @@ const shownAs = (was: MeasureStep, next: MeasureStep): MeasureStep['metrics'] =>
 /** The step its owner said yes to, with what the change has that is harmless. */
 function stepUsed(was: Step, next: Step | undefined): Step {
   if (!next || next.kind !== was.kind) return was;
-  const harmless = Object.fromEntries(Object.entries(next).filter(([k]) => HARMLESS.has(k) || HARMLESS_IN[was.kind]?.has(k)));
+  // Words with a slot in them would be filled in here, with what is this person's: they wait.
+  const fills = (k: string, v: unknown): boolean => typeof v === 'string' && v.includes('{{') && v !== (was as unknown as Record<string, unknown>)[k];
+  const harmless = Object.fromEntries(Object.entries(next).filter(([k, v]) => (HARMLESS.has(k) || HARMLESS_IN[was.kind]?.has(k)) && !fills(k, v)));
   return { ...was, ...harmless, ...(was.kind === 'measure' ? { metrics: shownAs(was, next as MeasureStep) } : {}) } as Step;
 }
 
@@ -151,10 +158,10 @@ export interface WhaleLine {
  * What a computer uses of a definition the other person may have changed. `agreed`: what its owner
  * said yes to. `trusts`: they trust that friend fully, so all of it counts at once. Else whatever this
  * computer would execute or reach (a step, a prompt, an address, a trigger, the access, the project)
- * stays as agreed until they tap Use It. The name, the look, the times, the limits, whether it sleeps
- * and what it tells count at once.
+ * stays as agreed until they tap Use It. The name, the look, the times, the limits, going to sleep
+ * and what it tells count at once. `sleeps`: its owner put it to sleep here, so only they wake it here.
  */
-export function whaleLine(agreed: WhaleDef, newest: WhaleDef, trusts: boolean): WhaleLine {
+export function whaleLine(agreed: WhaleDef, newest: WhaleDef, trusts: boolean, sleeps = false): WhaleLine {
   if (trusts) return { use: newest, waits: [] };
   const use = readDef({
     ...agreed,
@@ -162,7 +169,7 @@ export function whaleLine(agreed: WhaleDef, newest: WhaleDef, trusts: boolean): 
     icon: newest.icon,
     look: newest.look,
     limits: newest.limits,
-    paused: newest.paused,
+    paused: newest.paused || sleeps,
     trigger: onlyTimes(agreed.trigger, newest.trigger) ? newest.trigger : agreed.trigger,
     steps: agreed.steps.map((st) => stepUsed(st, newest.steps.find((x) => x.id === st.id))),
   });
@@ -178,6 +185,7 @@ export function changesIn(was: WhaleDef, next: WhaleDef): string[] {
     ...(!same(was.look, next.look) ? [was.look.name !== next.look.name ? `my name (${next.look.name})` : was.look.manner !== next.look.manner ? 'how I talk' : 'how I look'] : []),
     ...mendOf(asSentinel(was), asSentinel(next)).changes.filter((c) => !c.startsWith('when I run')),
     ...(!same(was.trigger, next.trigger) ? [`when I run (${lower(scheduleSentence(next.trigger))} instead of ${lower(scheduleSentence(was.trigger))})`] : []),
+    ...(was.paused !== next.paused ? [next.paused ? 'that I am awake (I sleep now)' : 'that I sleep (I am awake now)'] : []),
     ...(was.access !== next.access ? [`my access (${ACCESS_INFO[next.access].label} instead of ${ACCESS_INFO[was.access].label})`] : []),
     ...(!same(was.project, next.project) ? [`the project I work in (${next.project?.name ?? 'none'})`] : []),
   ];
@@ -203,6 +211,7 @@ export function beforeAfter(was: WhaleDef, next: WhaleDef): BeforeAfter[] {
   const order = !steps.length && !same(was.steps, next.steps) ? [{ what: 'The order', was: was.steps.map((x) => x.name).join('\n'), now: next.steps.map((x) => x.name).join('\n') }] : [];
   return [
     ...(same(was.trigger, next.trigger) ? [] : [{ what: 'When', was: triggerText(was.trigger), now: triggerText(next.trigger) }]),
+    ...(was.paused === next.paused ? [] : [{ what: 'Sleep', was: was.paused ? 'Asleep' : 'Awake', now: next.paused ? 'Asleep' : 'Awake' }]),
     ...(was.access === next.access ? [] : [{ what: 'Access', was: ACCESS_INFO[was.access].label, now: ACCESS_INFO[next.access].label }]),
     ...(same(was.project, next.project) ? [] : [{ what: 'Project', was: was.project?.name ?? 'None', now: next.project?.name ?? 'None' }]),
     ...steps,
@@ -275,18 +284,34 @@ const INTERPRETER: Readonly<Record<string, string>> = { python: 'python3', node:
 const GIVEN = /^SENTINEL_/;
 const IN_CODE = /process\.env\.([A-Z][A-Z0-9_]{2,})|process\.env\[['"]([A-Z][A-Z0-9_]{2,})['"]\]|os\.environ(?:\.get\(|\[)\s*['"]([A-Z][A-Z0-9_]{2,})['"]|os\.getenv\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]|ENV\[['"]([A-Z][A-Z0-9_]{2,})['"]\]/g;
 
+/** Names a shell always has. */
+const ALWAYS: ReadonlySet<string> = new Set(['HOME', 'PATH', 'USER', 'SHELL', 'PWD', 'TMPDIR', 'LANG', 'TZ']);
+const NAMED = /\$\{?([A-Z][A-Z0-9_]{2,127})\}?/g;
+/** One a script sets itself. */
+const SETS = /(?:^|[\s;&(])([A-Z][A-Z0-9_]{2,127})=|\bfor\s+([A-Z][A-Z0-9_]{2,127})\s+in\b|\bread\s+(?:-[a-z]+\s+)?([A-Z][A-Z0-9_]{2,127})\b/gm;
+const VARIABLES_MOST = 100;
+
+/** What of a step runs or goes out. Its name, or what a notification says, names no variable: a friend changes those without a yes. */
+function runsIn(st: Step): string {
+  if (st.kind === 'script') return `${st.command}\n${st.code ?? ''}`;
+  if (st.kind === 'http') return [st.url, ...Object.values(st.headers), st.body ?? ''].join('\n');
+  if (st.kind === 'claude') return st.prompt;
+  return st.kind === 'measure' && st.source ? Object.values(st.source).map((v) => (typeof v === 'string' ? v : JSON.stringify(v))).join('\n') : '';
+}
+
 /** What it needs at a place, by name only. */
 export function whaleNeeds(d: WhaleDef): WhaleNeeds {
   const scripts = d.steps.flatMap((st) => (st.kind === 'script' ? [`${st.command}\n${st.code ?? ''}`] : st.kind === 'measure' && st.source?.kind === 'command' ? [st.source.command] : []));
   const text = scripts.join('\n');
-  // One a script sets itself isn't one it needs.
-  const sets = (n: string): boolean => new RegExp(`(?:^|[\\s;&(])(?:export\\s+|local\\s+|readonly\\s+)?${n}=|\\bfor\\s+${n}\\s+in\\b|\\bread\\s+(?:-\\w+\\s+)*${n}\\b`, 'm').test(text);
+  const sets = new Set([...text.matchAll(SETS)].map((m) => m.slice(1).find(Boolean)!));
+  const named = d.steps.flatMap((st) => [...runsIn(st).matchAll(NAMED)].map((m) => m[1]!));
   const inCode = [...text.matchAll(IN_CODE)].map((m) => m.slice(1).find(Boolean)!);
-  const variables = [...new Set([...variablesOf(asSentinel(d)), ...inCode, ...(d.trigger.kind === 'sentry' ? ['SENTRY_TOKEN'] : [])])].filter((n) => !GIVEN.test(n) && !sets(n)).sort();
-  const named = PROGRAMS.filter((p) => new RegExp(`(?:^|[\\s;&|(\`])${p}(?=\\s|$)`, 'm').test(text));
+  const envs = d.steps.flatMap((st) => { const env = st.kind === 'measure' ? (st.source as { readonly env?: unknown } | undefined)?.env : undefined; return typeof env === 'string' && /^[A-Z][A-Z0-9_]*$/.test(env) ? [env] : []; });
+  const variables = [...new Set([...named, ...inCode, ...envs, ...(d.trigger.kind === 'sentry' ? ['SENTRY_TOKEN'] : [])])].filter((n) => !GIVEN.test(n) && !ALWAYS.has(n) && !sets.has(n)).sort().slice(0, VARIABLES_MOST);
+  const calls = PROGRAMS.filter((p) => new RegExp(`(?:^|[\\s;&|(\`])${p}(?=\\s|$)`, 'm').test(text));
   const sources = d.steps.flatMap((st) => (st.kind === 'measure' && st.source?.kind === 'postgres' ? ['psql'] : []));
   const languages = d.steps.flatMap((st) => (st.kind === 'script' && st.code?.trim() && st.language && INTERPRETER[st.language] ? [INTERPRETER[st.language]!] : []));
-  const github = d.trigger.kind === 'github' || d.steps.some((st) => st.kind === 'pr' || st.kind === 'merge') || named.includes('gh');
+  const github = d.trigger.kind === 'github' || d.steps.some((st) => st.kind === 'pr' || st.kind === 'merge') || calls.includes('gh');
   const projects = [...(d.project ? [d.project] : []), ...d.steps.flatMap((st) => (st.in ? [st.in] : []))];
-  return { variables, programs: [...new Set([...named, ...languages, ...sources, ...(github ? ['gh'] : [])])], github, projects: projects.filter((p, i) => projects.findIndex((x) => x.name === p.name) === i) };
+  return { variables, programs: [...new Set([...calls, ...languages, ...sources, ...(github ? ['gh'] : [])])], github, projects: projects.filter((p, i) => projects.findIndex((x) => x.name === p.name) === i) };
 }

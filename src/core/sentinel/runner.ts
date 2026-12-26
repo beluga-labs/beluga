@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { posixSh } from '../../terminal/pty.js';
 import { killTree, ownGroup } from '../process-tree.js';
+import { inertText } from './inert.js';
 import { cleanWords } from './mask.js';
 import type { DashboardTools, SentinelTools } from '../../agent/types.js';
 import { mentionsSecret } from '../../agent/policy.js';
@@ -279,6 +280,8 @@ export interface RunnerDeps {
   readonly serviceEnv?: (projectId: string | undefined) => Record<string, string>;
   /** A sentinel's own variables for its source, when it has any. */
   readonly ownVars?: (sentinelId: string) => { readonly vars: Readonly<Record<string, string>>; readonly bare?: boolean } | undefined;
+  /** A whale as its agent is told of it (Sentinels: SentinelsDeps.sharedIn.told). */
+  readonly told?: (s: Sentinel) => Sentinel;
   /** Does an agent step of a friend's whale; without it such a step fails. */
   readonly friendsAgent?: FriendsAgent;
   /** What that agent may use of Sentinel: this one whale, to read and to keep numbers. */
@@ -399,6 +402,8 @@ const USAGE = /usage limit|rate.?limit|limit (was )?reached|out of (extra )?usag
 export class SentinelRunner {
   constructor(private readonly deps: RunnerDeps) {}
 
+  private told = (s: Sentinel): Sentinel => this.deps.told?.(s) ?? s;
+
   /** What a sentinel says, with none of its own variables' values in it, nor anything that looks like a key. */
   private clean = (sentinel: Pick<Sentinel, 'id'>, text: string): string => cleanWords(text, this.deps.ownVars?.(sentinel.id)?.vars);
 
@@ -445,7 +450,9 @@ export class SentinelRunner {
       if (result.kind === 'failed' || result.kind === 'end') result = { ...result, why: this.clean(sentinel, result.why) };
       else if (result.kind === 'skip') result = { ...result, reason: this.clean(sentinel, result.reason) };
       const endedAt = this.deps.now();
-      const output = result.output === undefined ? undefined : this.clean(sentinel, result.output);
+      const said = result.output === undefined ? undefined : this.clean(sentinel, result.output);
+      // A friend wrote what it does: what it leaves is shown as another person's words are.
+      const output = said !== undefined && sentinel.friend ? inertText(said) : said;
       // Each step's whole output (its secrets redacted) is a file in the run's folder as it ends:
       // the next steps get its path (a big one goes to Claude as the file, not pasted; BLG-331).
       if (output !== undefined) {
@@ -990,7 +997,7 @@ export class SentinelRunner {
       stepFiles: filesByName(outputs),
       ...(project ? { project: { name: project.name, path: project.root } } : {}),
       date: dateText(this.deps.now(), this.deps.tz?.(s.id)),
-      sentinel: s.name,
+      sentinel: this.told(s).name,
       tasks: own.tasks,
       worktrees: own.worktrees,
       plans: own.plans,
@@ -1041,7 +1048,7 @@ export class SentinelRunner {
       return turn.kind === 'timeout' ? { kind: 'timeout' } : { kind: 'stopped' };
     }
     const stop = new AbortController();
-    const brief = active.brief ?? sentinelRunPrompt({ sentinel: s, trigger: active.run.trigger, now: this.deps.now(), steps: outputs, minutesLeft: this.remaining(active) / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(s.id)?.vars ?? {}) });
+    const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(s), trigger: active.run.trigger, now: this.deps.now(), steps: outputs, minutesLeft: this.remaining(active) / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(s.id)?.vars ?? {}) });
     try {
       const work = friendsAgent({ sentinel: s, prompt: `${brief}\n\n${prompt}`, ...(projectId ? { projectId } : {}), ...(place?.workspaceId ? { workspaceId: place.workspaceId } : {}), signal: AbortSignal.any([signal, stop.signal]), tools: friendsTools(active) });
       const said = await race(work.then((text) => ({ ok: true as const, text }), (err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) })), this.remaining(active), signal);
@@ -1078,7 +1085,7 @@ export class SentinelRunner {
     }
     const release = turn.value;
     try {
-      const brief = active.brief ?? sentinelRunPrompt({ sentinel: active.sentinel, trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(active.sentinel.id), steps: outputs, minutesLeft: remaining() / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(active.sentinel.id)?.vars ?? {}) });
+      const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(active.sentinel), trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(active.sentinel.id), steps: outputs, minutesLeft: remaining() / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(active.sentinel.id)?.vars ?? {}) });
       // Known before the run starts, so the run is told what it is (Sentinels.forRun).
       active.claude = { stepId: step.id, channel, brief };
       // On the run from now, not from the step's end: what its agent causes while it works is the run's

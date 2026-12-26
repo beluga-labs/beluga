@@ -585,8 +585,8 @@ function whaleItems(state: DomainState): NeedsYou[] {
       from: clip(o.name, 100),
       askedAt: o.at,
       actions: [
-        { label: 'Accept', tone: 'main' as const, method: 'sentinel.shareAnswer', args: [o.id, true] },
-        { label: 'Decline', tone: 'danger' as const, method: 'sentinel.shareAnswer', args: [o.id, false] },
+        { label: 'Accept', tone: 'main' as const, method: 'sentinel.shareAnswer', args: [o.id, true, o.version] },
+        { label: 'Decline', tone: 'danger' as const, method: 'sentinel.shareAnswer', args: [o.id, false, o.version] },
       ],
     })),
     ...shares.flatMap((x) => {
@@ -602,8 +602,8 @@ function whaleItems(state: DomainState): NeedsYou[] {
         ...(topic ? { topic } : {}),
         askedAt: x.waits.at,
         actions: [
-          { label: 'Use It', tone: 'main' as const, method: 'sentinel.shareUse', args: [x.sentinelId, true] },
-          { label: 'Not Now', tone: 'plain' as const, method: 'sentinel.shareUse', args: [x.sentinelId, false] },
+          { label: 'Use It', tone: 'main' as const, method: 'sentinel.shareUse', args: [x.sentinelId, true, x.waits.version] },
+          { label: 'Not Now', tone: 'plain' as const, method: 'sentinel.shareUse', args: [x.sentinelId, false, x.waits.version] },
         ],
       }];
     }),
