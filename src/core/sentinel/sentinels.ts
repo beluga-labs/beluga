@@ -811,7 +811,7 @@ export class Sentinels {
     const steps = this.stepsOf(draft.steps ?? [], access);
     // Asked over a device link: that device's sentinel (BLG-1340); the draft can't say so itself.
     const askedBy = currentAsker();
-    if (askedBy?.id === NOBODY.id) throw new Error('On a factory, only a turn that one member started can make a sentinel.');
+    if (askedBy?.id === NOBODY.id) throw new Error('On a factory, only a turn that one member started can make a whale.');
     const id = short('sn');
     // Its owner's others are the ones it stands beside.
     const face = newBot(id, this.items.filter((s) => s.askedBy?.id === askedBy?.id).map(botOf), draft.steps?.length ? draft.name : undefined);
