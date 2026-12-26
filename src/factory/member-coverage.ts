@@ -980,6 +980,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   // ---- voice
   'voice.models': 'refuse',
   'voice.prepare': 'refuse',
+  'voice.getGpu': 'refuse',
   'voice.load': 'refuse',
   'voice.transcribe': 'refuse',
   'voice.shapeWarm': 'refuse',

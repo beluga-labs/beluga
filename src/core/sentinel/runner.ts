@@ -52,6 +52,7 @@ import { type ReadyModel, choicesOf, modelWentAway, noModelWords, takeOverNote, 
 import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js';
 import { asSentinel } from './acting.js';
 import { lookedAt } from './looked.js';
+import { headOf, tailOf } from '../text-cut.js';
 import { sentinelRunPrompt, stepMaterial } from './prompt.js';
 import { wallOf } from './clock.js';
 import { type RenderContext, dateText, jsonInside, render } from './render.js';
@@ -470,7 +471,7 @@ export class SentinelRunner {
         }
         outputs.push({ name: step.name, output, ...(file ? { file } : {}) });
       }
-      const kept = output === undefined ? {} : { output: output.slice(0, OUTPUT_KEPT) };
+      const kept = output === undefined ? {} : { output: headOf(output, OUTPUT_KEPT) };
       const channel = result.channel ? { channel: result.channel } : {};
       if (result.channel && step.kind === 'claude') set({ channel: result.channel });
       if (step.kind === 'script' && result.kind !== 'stopped') {
@@ -1393,15 +1394,16 @@ export const runSentinelShell: SentinelShell = (command, cwd, timeoutMs, env, si
       windowsHide: true,
       env: { ...(opts?.bare ? baseEnv() : process.env), ...env, CI: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1', TERM: 'dumb', PAGER: 'cat', GIT_PAGER: 'cat' },
     });
-    const take = (chunk: Buffer): void => {
-      out += chunk.toString('utf8');
+    const take = (chunk: string): void => {
+      out += chunk;
       if (out.length > MAX_OUTPUT) {
-        out = out.slice(out.length - MAX_OUTPUT);
+        out = tailOf(out, MAX_OUTPUT);
         truncated = true;
       }
     };
-    child.stdout?.on('data', take);
-    child.stderr?.on('data', take);
+    // Decoded by the stream: a character split between two chunks stays whole.
+    child.stdout?.setEncoding('utf8').on('data', take);
+    child.stderr?.setEncoding('utf8').on('data', take);
     const kill = (): void => killTree(child);
     const timer = setTimeout(() => {
       timedOut = true;

@@ -16,6 +16,8 @@ export const VOICE_API = {
   'voice.models': { args: z.tuple([]) },
   // Get one now (it comes in the background) → VoiceMacView.
   'voice.prepare': { args: z.tuple([VoiceModelId]) },
+  // Get graphics card support for them (Linux and Windows; it comes in the background) → VoiceMacView.
+  'voice.getGpu': { args: z.tuple([]) },
   // The words in a recording (a 16 kHz mono WAV, base64; written to a temporary file, deleted once
   // written down; `prompt`: the words before it, BLG-160) → TranscriptView. A model that isn't here yet starts coming, and this says how far.
   // How busy this Mac is for writing down (BLG-718): its CPU load per core, its cores, whether it's on
