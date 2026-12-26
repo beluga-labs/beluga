@@ -21,9 +21,16 @@ interface Context {
   release(): Promise<void>;
 }
 interface Engine {
-  initWhisper(o: { filePath: string; useGpu?: boolean }): Promise<Context>;
-  initParakeet(o: { filePath: string; useGpu?: boolean }): Promise<Context>;
+  initWhisper(o: { filePath: string; useGpu?: boolean }, variant?: string): Promise<Context>;
+  initParakeet(o: { filePath: string; useGpu?: boolean }, variant?: string): Promise<Context>;
 }
+
+/**
+ * The engine's build to load. Its default one has the GPU on a Mac (Metal), but only the CPU on
+ * Linux: there it's the Vulkan one (AMD, Intel and NVIDIA). Without Vulkan on the computer the
+ * package loads its default instead, and without a graphics card the Vulkan one runs on the CPU.
+ */
+const GPU_VARIANT = process.platform === 'linux' ? 'vulkan' : undefined;
 
 /** A model stays loaded this long after it last wrote something down (Turbo holds about 1 GB). */
 const IDLE_MS = 3 * 60_000;
@@ -112,7 +119,15 @@ export class MacVoice {
       return had.ctx;
     }
     const filePath = this.file(model);
-    const ctx = this.engine().then((e) => (VOICE_MODELS[model].kind === 'parakeet' ? e.initParakeet({ filePath, useGpu: true }) : e.initWhisper({ filePath, useGpu: true })));
+    const load = (e: Engine, useGpu: boolean): Promise<Context> =>
+      VOICE_MODELS[model].kind === 'parakeet' ? e.initParakeet({ filePath, useGpu }, GPU_VARIANT) : e.initWhisper({ filePath, useGpu }, GPU_VARIANT);
+    const ctx = this.engine().then((e) =>
+      load(e, true).catch((err: unknown) => {
+        // Too little memory on the card, or a driver that fails: slower on the CPU, but written down.
+        console.warn(`[voice] ${VOICE_MODELS[model].label} didn’t load on the GPU, so it runs on the CPU: ${err instanceof Error ? err.message : String(err)}`);
+        return load(e, false);
+      }),
+    );
     ctx.catch(() => this.loaded.delete(model));
     this.loaded.set(model, { ctx });
     return ctx;

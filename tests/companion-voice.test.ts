@@ -49,6 +49,25 @@ describe('voice: the Mac writes it down', () => {
     await voice.close();
   });
 
+  it('loads a model on the CPU when the GPU fails', async () => {
+    const tried: (boolean | undefined)[] = [];
+    const ctx = { transcribe: () => ({ promise: Promise.resolve({ result: 'Hello' }) }), release: async () => {} };
+    const init = async (o: { useGpu?: boolean }) => {
+      tried.push(o.useGpu);
+      if (o.useGpu) throw new Error('out of device memory');
+      return ctx;
+    };
+    const { audio, dir } = setup();
+    const voice = new MacVoice(() => dir, async () => ({ initWhisper: init, initParakeet: init }));
+    (voice as unknown as { ready: () => Promise<boolean> }).ready = async () => true;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await voice.transcribe(audio(), { model: 'whisper-turbo', language: 'en' })).toMatchObject({ text: 'Hello' });
+    expect(tried).toEqual([true, false]);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+    await voice.close();
+  });
+
   it('refuses a language the model does not know, and still deletes the audio', async () => {
     const { voice, audio } = setup();
     const a = audio();
