@@ -1,5 +1,5 @@
 import type { ChatFile, LiveClaude, MessageView, NetworkState } from '../../../../src/net/mesh/views.js';
-import { type SuggestContext, type Suggestion, chatMentions, friendMention, typedMention } from '../../../../src/ui/suggest.js';
+import { type SuggestContext, type Suggestion, chatMentions, friendMention, spacedChatMentions, typedMention } from '../../../../src/ui/suggest.js';
 import { MENTION, type MentionWorld } from '../chat/mentions.js';
 import { agentName } from '../../../../src/shared/agent-label.js';
 import { liveStepLine } from '../../../../src/shared/live-step.js';
@@ -98,7 +98,7 @@ export function channelSuggestions(
       .map((f) => ({ label: f.name, hint: `/invite @${handle(f.name)} · add ${f.name} here`, value: `/invite @${handle(f.name)}`, enter: 'complete' }));
   }
   const typed = typedMention(text);
-  if (typed === undefined) return [];
+  if (typed === undefined) return spacedChatMentions(text, ctx.chats, () => ['claude', 'claudes', ...ctx.people.flatMap((p) => [handle(p.name), `claude:${handle(p.name)}`]), ...(ctx.projects ?? []).map((p) => p.name), ...(ctx.tasks ?? []).map((t) => t.key)]);
   const before = text.slice(0, text.length - typed.length - 1);
   const options = [
     { label: 'Your agent', insert: '@claude', hint: `answers here, from ${yourComputer()}` },

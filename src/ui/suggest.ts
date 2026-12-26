@@ -53,7 +53,7 @@ export function suggestAt<T extends Suggestion>(buffer: string, caret: CaretAt, 
   if (caret === false) return [];
   const head = buffer.slice(0, caret);
   const after = buffer.slice(caret);
-  if (head.startsWith('/') || !/^\s/.test(after) || typedMention(head) === undefined) return [];
+  if (head.startsWith('/') || !/^\s/.test(after) || !typingMention(head)) return [];
   return list(head)
     .filter((s) => s.enter === 'complete' && s.value.startsWith(head.slice(0, head.lastIndexOf('@'))))
     .map((s) => {
@@ -113,6 +113,12 @@ export const friendMention = (name: string): string => `@${name.replace(/[^\p{L}
  * other mark counts inside a word ("@don't", "@Q&A"), never after it: "@mia?" is a finished name.
  */
 export const typedMention = (buffer: string): string | undefined => /(?:^|\s)@((?:[\p{L}\p{M}\p{N}_.:/+-]|[^\s@](?=[\p{L}\p{N}]))*)$/u.exec(buffer)?.[1];
+
+/** The words after an "@" once there's a space or the like in them: maybe a chat's name ("@Fix the lo"). Undefined for a plain "@…". */
+const typedChatName = (buffer: string): string | undefined => (typedMention(buffer) === undefined ? /(?:^|\s)@([\p{L}\p{N}][^\n@]{0,79})$/u.exec(buffer)?.[1] : undefined);
+
+/** Whether an "@…" is being typed at the end of the box, a chat's name with spaces included. */
+export const typingMention = (buffer: string): boolean => typedMention(buffer) !== undefined || typedChatName(buffer) !== undefined;
 
 /** The worktree folder a typed "@src/au" lists ('' for the top), if it's a path at all. */
 export function mentionDir(buffer: string): string | undefined {
@@ -361,6 +367,47 @@ export function peopleSuggestions(buffer: string, people: ReadonlyArray<{ readon
     .slice(0, MAX);
 }
 
+/**
+ * The chats an "@…" with spaces in it may mean ("@Fix the lo" → "Fix the login"): only those whose
+ * title has these very words in a row, as the rest of a message is typed after an "@" too. Nothing
+ * right after a whole name (`names`, without the @): "@mia " is done, so Return sends.
+ */
+export function spacedChatMentions(buffer: string, chats: SuggestContext['chats'], names: () => readonly string[]): Suggestion[] {
+  const typed = typedChatName(buffer);
+  if (typed === undefined || !chats?.length) return [];
+  const flat = (s: string): string => s.toLowerCase().replace(/[-_.\s]+/g, ' ');
+  const words = flat(typed);
+  const before = buffer.slice(0, buffer.length - typed.length - 1);
+  const found = chats.flatMap((c) => {
+    const title = flat(c.title);
+    const at = [...title.matchAll(/[\p{L}\p{N}]+/gu)].find((w) => title.startsWith(words, w.index))?.index;
+    const ref = parseChatRef(c.ref);
+    const mention = ref && chatMention(c.title, ref);
+    return at === undefined || !mention ? [] : [{ at, row: { label: `@${c.title}`, hint: c.hint, value: `${before}${mention} `, enter: 'complete' as const, kind: 'chat' as const } }];
+  });
+  const word = typed.trimEnd().toLowerCase();
+  if (!found.length || (word !== typed.toLowerCase() && names().some((n) => n.toLowerCase() === word))) return [];
+  // Titles that start with the words first.
+  return found
+    .sort((a, b) => Number(a.at > 0) - Number(b.at > 0))
+    .slice(0, MAX_CHAT_SUGGESTIONS)
+    .map((f) => f.row);
+}
+
+/** Every one-word name an "@" can fill in here, without the @. */
+const namesOf = (ctx: SuggestContext): string[] => [
+  'claude',
+  'claudes',
+  ...ctx.peers.flatMap((p) => [p.name, `claude:${p.name}`]),
+  ...(ctx.agentTags ?? []).map((t) => t.tag.slice(1)),
+  ...(ctx.friends ?? []).map((f) => friendMention(f.name).slice(1)),
+  ...(ctx.projects ?? []).map((p) => p.name),
+  ...(ctx.workspaces ?? []).map((w) => w.label.slice(1)),
+  ...(ctx.places ?? []).map((p) => p.tag),
+  ...(ctx.tasks ?? []).map((t) => t.key),
+  ...(ctx.entries?.('') ?? []).map((e) => e.name),
+];
+
 /** Autocomplete for the composer: /commands, their arguments (incl. file paths), and @mentions. */
 export function suggest(buffer: string, ctx: SuggestContext): Suggestion[] {
   if (buffer.startsWith('/') && !buffer.startsWith('//')) {
@@ -379,5 +426,5 @@ export function suggest(buffer: string, ctx: SuggestContext): Suggestion[] {
     if (rest.includes(' ')) return [];
     return argumentSuggestions(cmd, rest, ctx).slice(0, MAX);
   }
-  return mentionSuggestions(buffer, ctx).slice(0, MAX);
+  return [...mentionSuggestions(buffer, ctx), ...spacedChatMentions(buffer, ctx.chats, () => namesOf(ctx))].slice(0, MAX);
 }
