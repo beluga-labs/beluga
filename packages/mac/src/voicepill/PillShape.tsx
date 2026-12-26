@@ -11,6 +11,8 @@ export const TAB = 119;
 export const LINE = 30;
 /** The corners: outside ones of a plain shape, of the tab and of the line, and the soft inside ones between them. */
 const PLAIN = 18;
+/** The corners of the forms without a tab: a capsule's are as round as it gets. */
+export const CORNERS = { tab: PLAIN, capsule: 27, card: 10 } as const;
 const TOP = 14;
 const SIDE = 15;
 const INNER = 11;
@@ -49,10 +51,10 @@ function even(line: readonly Point[]): Point[] {
  * The outline at this size. `shoulders`: 0 (one plain rounded shape) to 1 (the tab over the line); between
  * them each point of the one corner is on its way to the same point of the other, so it never folds over.
  */
-export function pillPath(w: number, h: number, shoulders: number): string {
+export function pillPath(w: number, h: number, shoulders: number, plainCorner: number = PLAIN): string {
   const x = (w - TAB) / 2;
   const y = h - LINE;
-  const plain = Math.min(PLAIN, h / 2, w / 2);
+  const plain = Math.min(plainCorner, h / 2, w / 2);
   const low = plain + (Math.min(SIDE, h / 2) - plain) * shoulders;
   const round = (): Point[] => arc(plain, plain, plain, 2, 3);
   const stepped = (): Point[] => {
@@ -75,12 +77,14 @@ export function pillPath(w: number, h: number, shoulders: number): string {
   return `M${left.join('L')}L${right.join('L')}V${h - low}A${low} ${low} 0 0 1 ${w - low} ${h}H${low}A${low} ${low} 0 0 1 0 ${h - low}Z`;
 }
 
-export function PillShape({ shoulders }: { readonly shoulders: boolean }) {
+export function PillShape({ shoulders, corner = PLAIN }: { readonly shoulders: boolean; readonly corner?: number }) {
+  const round = useRef(corner);
+  round.current = corner;
   const path = useRef<SVGPathElement>(null);
   const at = useRef(0);
   const size = useRef({ w: 0, h: 0 });
   const draw = (): void => {
-    if (size.current.w > 0) path.current?.setAttribute('d', pillPath(size.current.w, size.current.h, at.current));
+    if (size.current.w > 0) path.current?.setAttribute('d', pillPath(size.current.w, size.current.h, at.current, round.current));
   };
   useLayoutEffect(() => {
     const el = path.current!.ownerSVGElement!.parentElement!;
@@ -107,7 +111,7 @@ export function PillShape({ shoulders }: { readonly shoulders: boolean }) {
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [shoulders]);
+  }, [shoulders, corner]);
   return (
     <svg className={s.shape} aria-hidden="true">
       <path ref={path} />

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Session } from '../core/session.js';
 import { claudeVoice } from '../agent/claude-voice.js';
+import { voiceShaper } from '../agent/voice-shape.js';
 import { sharedVoice } from '../core/voice.js';
 import { ON_MAINS, readPowerSource } from '../core/power-source.js';
 import type { Args, Method } from './api.js';
@@ -31,6 +32,13 @@ export const VOICE_HANDLERS = {
     await writeFile(file, bytes, { mode: 0o600 });
     return sharedVoice().transcribe(file, a);
   },
+  'voice.shapeWarm': (s, { prompt, runtime, model }) => {
+    const on = s.answerOn({ runtime });
+    if (!on) throw new Error('That model can’t run on this computer');
+    return voiceShaper().warm({ prompt, model }, on);
+  },
+  'voice.shape': (_s, id, words) => voiceShaper().shape(id, words),
+  'voice.shapeCancel': (_s, id) => voiceShaper().cancel(id),
   'voice.claude': () => claudeVoice().status(),
   'voice.claudeWarm': (_s, language) => claudeVoice().warm(language),
   'voice.claudeStart': (_s, language) => claudeVoice().start(language),
