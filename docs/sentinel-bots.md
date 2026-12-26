@@ -315,3 +315,39 @@ From 1.84 (`SINCE.bots`) the phone's Pod list shows each one with its character,
 ## 10. Names in the code
 
 The window says **Pod** for the section, **whale** for one, and calls each by its name. The code keeps `sentinel` everywhere and says `bot` for the character, its chat and its voice.
+
+## 11. Shared with a friend
+
+One whale for two people (BLG-1825, `core/friend-share/whales.ts`). It is one automation, not two: it runs once, and both get what it finds.
+
+**Offer and accept.** ••• › **Share with a Friend…**, or About › Where I live. The friend gets a card on top of their pod, in the bell and on the phone. It shows the whale, when it runs, its access, each step (a click shows all of what the step would run) and what is missing on their computer. Nothing is theirs before **Accept**. An accepted whale falls into their water.
+
+| One for both | Each person's own |
+| --- | --- |
+| Name, look, personality, steps, when it runs, access, limits, whether it sleeps, its project | The chat with it, what it knows about them, how it reaches them, how it takes initiative |
+| Runs with their reports and outputs, kept numbers, moments ahead, thoughts that led to something (none that came out of a chat) | The variables it holds there |
+
+**One home, and one that steps in.** Home is the computer it was shared from. The friend's computer keeps a live copy (`Sentinel.friend` marks it). The copy runs in two cases:
+
+- Home said goodbye: it went to sleep, or Beluga quit.
+- Home has been silent for three minutes, and the whale has Look access. One with Work or Ship access never steps in after a silence: “off” and “out of reach” look the same from the other side.
+
+Back home, the first word asks the friend's side how far it came. That side stops, and answers with its last slot and what its trigger saw. Only then does home start anything. A whale that changes something waits for that answer for up to a day after the goodbye, and the friend's side runs it for a day at most. Its times stay those of its home's time zone. The same slot has one run (`sameWork`). Each run says who ran it.
+
+**What stays at home** (`onlyAtHome` in `core/sentinel/whale-def.ts`): webhooks, things that happen on a computer, Beluga's own events, one that follows or starts another whale, the Stripe connection, Plastic, a chat or a message, local files and addresses, tasks and chats, the browser. The screen says so: “Only Theo's computer can do this one”. While another computer of the owner, or a factory, may go on with it, the friend's side does not step in either.
+
+**Changes go both ways** (`mergeWhale`, `whaleLine`, pure and tested). Each field has a stamp, and the later change wins on both sides. A change that loses to one made at the same time is named in its author's chat. What a change may do on the *other* person's computer depends on what it is:
+
+| At once | After **Use It** there |
+| --- | --- |
+| Name, look, personality, times, limits, going to sleep, a step's time limit, what a notification says, how a number is labelled | A script, a command, a prompt, a model, an address, a query, a source, a step's name, another kind of trigger, the access, the project, a step more, less or in another place, waking it where its owner put it to sleep, a notification that fills something in (`{{…}}`) |
+
+**Use It** takes the version its card showed, and no newer one. With **Full trust** in that friend all of it counts at once. Until Use It, that computer goes on with the version its owner said yes to, and both sides say so. A whale that mends itself changes it like anyone else.
+
+**What it needs there** is looked up by name: variables, programs, a GitHub sign-in, projects. It says in its chat what is missing, with answers to tap. For a variable: **Ask Theo for It**, **I'll Add It**, **Leave It to Theo**. Theo sees who asks and for which name, and says yes or no. A run that stops for lack of something is no failure: its home does it. A real failure there is looked into there, with the friend's rules, and each computer counts its own failures. No other whale of yours starts after a run on a friend's computer.
+
+**Run Now** on the friend's side asks home to run it while home is there.
+
+**Stop.** Either stops at any time (••• › **Stop Sharing…**). The copy sleeps for good and the variables the friend sent go. Runs, reports and numbers stay with both. Unfriending, blocking and deleting the whale end it the same way.
+
+One friend for each whale. How it is kept safe: [Security](security.md#a-whale-shared-with-a-friend-blg-1825). The messages: [Network](network.md#sharing-with-friends).

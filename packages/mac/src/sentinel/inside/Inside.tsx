@@ -48,7 +48,7 @@ export function Inside({ item, save, close, onHood }: { item: Sentinel; save: (p
         <section className={s.block} aria-label="What I can use">
           <h3 className={s.title}>What I can use</h3>
           <VariablesCard item={item} />
-          {item.from ? null : <p className={s.also}>I can also look around Beluga itself and change things in it for you: settings, worktrees, git, checks. When it is risky, I ask you first.</p>}
+          {item.from || item.friend ? null : <p className={s.also}>I can also look around Beluga itself and change things in it for you: settings, worktrees, git, checks. When it is risky, I ask you first.</p>}
         </section>
         <button type="button" className={s.hood} onClick={() => onHood('steps')}>
           <Icon name="wrench" size={13} />

@@ -162,6 +162,8 @@ function Projects({ item, names }: { readonly item: Sentinel; readonly names: Se
       ) : null}
     </li>
   );
+  // A friend wrote what it does: here it gets what it holds itself, and nothing of yours.
+  if (item.friend) return <p className={s.line}>{`${item.friend.name} shares me with you. Here I use only my own variables, never yours or a project’s.`}</p>;
   return (
     <>
       <p className={s.line}>I belong to you, not to one project. I may use the environment variables of these:</p>

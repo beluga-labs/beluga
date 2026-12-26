@@ -6,6 +6,8 @@ import { Creature } from '../bot/Creature.js';
 import { Water } from '../bot/Water.js';
 import { type SentinelHome, useSentinelMoves } from '../move-to.js';
 import { useItsFactory } from '../place.js';
+import { WithFriend } from '../friend/WithFriend.js';
+import { useShareOf } from '../friend/use-whales.js';
 import s from './lives.module.css';
 
 /** What living there means for its work. */
@@ -23,7 +25,17 @@ const MEANS: Readonly<Record<SentinelHome['kind'], string>> = {
 export function Lives({ item }: { item: Sentinel }) {
   const moves = useSentinelMoves(item);
   const factory = useItsFactory(item);
-  if (!moves || moves.homes.length < 2) return null;
+  const share = useShareOf(item.id);
+  // Shared with a friend it stays where it is; else a friend is one more place it could go on at.
+  if (share || !moves || moves.homes.length < 2) {
+    if (!share && (item.from || item.friend || item.askedBy || !item.steps.length)) return null;
+    return (
+      <section className={s.lives} aria-label={share ? 'Where I live' : 'Share me'}>
+        <h3>{share ? 'Where I live' : 'Share me'}</h3>
+        <WithFriend item={item} />
+      </section>
+    );
+  }
   const me = botOf(item);
   const now = moves.homes.find((h) => h.now)!;
   const lost = item.from !== undefined && !factory?.online;
@@ -58,6 +70,7 @@ export function Lives({ item }: { item: Sentinel }) {
               ? 'On a factory I would go on while your computer is off. Click one and I move, with everything I know.'
               : 'Click another place and I move there, with everything I know.'}
       </p>
+      <WithFriend item={item} />
     </section>
   );
 }

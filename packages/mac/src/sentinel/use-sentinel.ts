@@ -53,7 +53,11 @@ export function useSentinelActions() {
       openDetails: (id: string): void => go({ kind: 'sentinel_page', id, details: true }),
       openRun: (runId: string): void => go({ kind: 'sentinel_run', runId }),
       openChannel: (channel: string | undefined): void => openChat(chatPlaceOf(channel)),
-      runNow: (s: Pick<Sentinel, 'id' | 'name'>): Promise<RunSummary | undefined> => act(() => api.sentinel.run(s.id), `${s.name} is running`),
+      runNow: (s: Pick<Sentinel, 'id' | 'name'>): Promise<RunSummary | undefined> => act(async () => {
+          const run = await api.sentinel.run(s.id);
+          toast(client, run.id === 'asked' ? `Asked their computer to run ${s.name}` : `${s.name} is running`, 'success');
+          return run;
+        }),
       setPaused: (s: Pick<Sentinel, 'id' | 'name'>, paused: boolean): Promise<Sentinel | undefined> => act(() => api.sentinel.pause(s.id, paused), paused ? `${s.name} is paused` : `${s.name} is on`),
       duplicate: async (s: Pick<Sentinel, 'id' | 'name'>): Promise<void> => {
         const copy = await act(() => api.sentinel.duplicate(s.id), `Made a copy of ${s.name} (paused)`);
@@ -108,7 +112,7 @@ export function sentinelMenu(s: Sentinel, last: RunSummary | undefined, a: Senti
       ? { label: s.pausedWhy && s.pausedWhy !== CLAUDE_CHANGED ? 'Resume' : 'Turn On', icon: 'play', hint: s.trigger.kind === 'schedule' ? 'It runs on its schedule from now' : undefined, onSelect: () => void a.setPaused(s, false) }
       : { label: 'Pause', icon: 'pause', hint: 'Nothing runs until you turn it on again', onSelect: () => void a.setPaused(s, true) },
     { label: 'Open Last Run', icon: 'arrowRight', disabled: !last, separate: true, onSelect: () => last && a.openRun(last.id) },
-    { label: 'Duplicate', icon: 'copy', onSelect: () => void a.duplicate(s) },
+    ...(s.friend ? [] : [{ label: 'Duplicate', icon: 'copy' as const, onSelect: () => void a.duplicate(s) }]),
     ...share,
     // Unlocked for you, it is still its owner's to delete.
     ...(s.from?.mine === false ? [] : [{ label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(s) }]),

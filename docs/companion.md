@@ -332,6 +332,9 @@ A delete that would take uncommitted files, or commits pushed nowhere, from a th
 names that work.
 - `chats` and `chat:<conversation>`: friends' DMs and channels.
 - `people`: friends, presence, their usage and what they let your agent do.
+A whale shared with a friend has `SentinelSummary.friend` (who, whether it lives here, where it runs in words) and
+`SentinelRunView.ranBy`. Three things reach Needs You: a friend's offer (Accept, Decline), their change that waits (Use It, Not
+Now, in words: the desktop app shows both versions) and a variable they ask for by name (Send It, Don’t Send).
 
 A view is sent whole when it changes (by a hash), at most every 500 ms per topic: whole views are
 simpler than patches and can't drift. A conversation view carries its last 40 turns; older ones come
