@@ -8,6 +8,7 @@ import { isUtf8 } from 'node:buffer';
 import { MAX_FILE_BYTES } from '../protocol.js';
 import { gitEnv } from '../workspaces/git.js';
 import { windowsFileName } from '../shared/os-path.js';
+import { isSecretPath } from './shares.js';
 
 /**
  * Your own workspace's files, from the Mac app's Files tab: searching their contents (ripgrep
@@ -378,6 +379,32 @@ function rgFiles(rg: string, root: string, signal: AbortSignal | undefined): Pro
   });
 }
 
+/** Every file in the workspace, by its path in it: what ripgrep lists, else what git knows about, else a walk. */
+async function allFiles(root: string, signal: AbortSignal | undefined, engine: 'auto' | 'node'): Promise<string[]> {
+  const rg = engine === 'auto' ? findRipgrep() : undefined;
+  const listed = rg ? await rgFiles(rg, root, signal) : undefined;
+  if (signal?.aborted) return [];
+  const all = listed ?? (await gitFiles(root)) ?? (await walk(root, signal));
+  return all.map((p) => (path.sep === '\\' ? p.replaceAll('\\', '/') : p).replace(/^\.\//, ''));
+}
+
+export interface FileNames {
+  /** Relative to the workspace, with `/`. */
+  readonly files: readonly string[];
+  /** Stopped at MAX_LISTED_NAMES: there are more. */
+  readonly truncated: boolean;
+}
+
+/** At most this many files for the "@" list: ranking them all takes about a frame. */
+export const MAX_LISTED_NAMES = 50_000;
+
+/** Every file "@" may offer: not what git ignores, nor secrets, nor dotfiles and what's in dot folders. */
+export async function listNames(root: string, engine: 'auto' | 'node' = 'auto', max = MAX_LISTED_NAMES): Promise<FileNames> {
+  // A file in a merge conflict is listed by git once for each side.
+  const files = [...new Set(await allFiles(root, undefined, engine))].filter((p) => !/(^|\/)\./.test(p) && !isSecretPath(p)).sort();
+  return { files: files.slice(0, max), truncated: files.length > max };
+}
+
 /**
  * Files whose path matches the query (plain text, or a regular expression with `regex`), anywhere
  * in the workspace: what ripgrep lists, else what git knows about, else a walk. The query runs
@@ -391,14 +418,11 @@ export async function searchNames(root: string, query: string, opts: ContentSear
   } catch (err) {
     return { files: [], truncated: false, error: `Not a valid pattern: ${(err as Error).message.replace(/^Invalid regular expression:\s*/i, '')}` };
   }
-  const rg = engine === 'auto' ? findRipgrep() : undefined;
-  const listed = rg ? await rgFiles(rg, root, signal) : undefined;
-  if (signal?.aborted) return { files: [], truncated: false, cancelled: true };
-  const all = listed ?? (await gitFiles(root)) ?? (await walk(root, signal));
+  const all = await allFiles(root, signal, engine);
   if (signal?.aborted) return { files: [], truncated: false, cancelled: true };
   const files: NameMatch[] = [];
   let truncated = false;
-  for (const rel of all.map((p) => p.replace(/^\.\//, '')).sort((a, b) => a.localeCompare(b))) {
+  for (const rel of all.sort((a, b) => a.localeCompare(b))) {
     if (rel.split('/').includes('.git')) continue;
     re.lastIndex = 0;
     const ranges: Array<[number, number]> = [];

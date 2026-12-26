@@ -15,6 +15,7 @@ const READS: readonly Method[] = [
   'files.places',
   'files.searchContent',
   'files.searchNames',
+  'files.listNames',
   'local.listDirs',
   'local.statFiles',
   'attachments.read',

@@ -22,6 +22,7 @@ import {
   ripgrepArgs,
   searchContents,
   searchNames,
+  listNames,
   writeWorkspaceFile,
 } from '../src/core/workspace-files.js';
 
@@ -201,6 +202,16 @@ describe('searching names', () => {
       expect(res.files[1]!.ranges).toEqual([[9, 14]]);
     });
   }
+
+  it('lists for "@" every file but ignored, secret and hidden ones, once each', async () => {
+    put('.env', 'KEY=1');
+    put('certs/server.pem', '');
+    put('.github/ci.yml', '');
+    for (const engine of ['node', 'auto'] as const) {
+      expect(await listNames(dir, engine)).toEqual({ files: ['README.md', 'src/auth/login.test.ts', 'src/auth/login.ts', 'src/server.ts'], truncated: false });
+    }
+    expect(await listNames(dir, 'node', 1)).toEqual({ files: ['README.md'], truncated: true });
+  });
 
   it('takes a regular expression over the whole path, and says when one doesn’t parse', async () => {
     expect((await searchNames(dir, '^src/.*\\.test\\.ts$', { regex: true }, undefined, 'node')).files.map((f) => f.path)).toEqual(['src/auth/login.test.ts']);

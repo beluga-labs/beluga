@@ -8,7 +8,7 @@ import type { AgentTag } from '../shared/agent-tags.js';
 import { chatMention, parseChatRef } from '../shared/chat-ref.js';
 import type { PlaceTag, TaggedPlace } from '../shared/place-mentions.js';
 import type { TaskMention } from '../shared/task-refs.js';
-import { type Match, type Section, MAX_ELSEWHERE_SUGGESTIONS, MAX_TASK_SUGGESTIONS, bestFirst, matchTasks, plain, rank, rankTitles, section } from './mention-rank.js';
+import { type Match, type Section, type Tier, MAX_ELSEWHERE_SUGGESTIONS, MAX_TASK_SUGGESTIONS, bestFirst, matchTasks, plain, rank, rankTitles, section } from './mention-rank.js';
 
 /** What a suggestion is (the list shows its icon). */
 export type SuggestionKind = 'command' | 'skill' | 'claude' | 'person' | 'project' | 'workspace' | 'folder' | 'file' | 'task' | 'chat' | 'option' | 'key' | 'place';
@@ -81,6 +81,8 @@ export interface SuggestContext {
   readonly projects?: ReadonlyArray<{ readonly name: string }>;
   /** A folder's entries in this conversation's worktree ("@src/auth.ts"); undefined while not loaded. */
   readonly entries?: (dir: string) => readonly FsEntry[] | undefined;
+  /** Every file of that worktree, so a name finds it in any folder; undefined while not loaded. `truncated`: there are more. */
+  readonly files?: { readonly files: readonly string[]; readonly truncated: boolean } | undefined;
   /** Tasks on the board ("@BLG-24", "@24", "@login"); those marked `elsewhere` are another project's. */
   readonly tasks?: readonly TaskMention[];
   /** Chats it can name ("@login" → "@Fix the login (chat: <ref>)"); left out where it can't name any. */
@@ -134,11 +136,36 @@ function pathMentions(token: string, before: string, ctx: SuggestContext): Secti
   if (dir === undefined || !ctx.entries || !token) return section([], (e: Suggestion) => e);
   const partial = token.slice(dir ? dir.length + 1 : 0);
   const prefix = dir ? `${dir}/` : '';
-  const seen = (ctx.entries(dir) ?? []).filter((e) => !e.name.startsWith('.'));
-  return section(offered(partial, seen, (e) => [e.name]).slice(0, 40), (e) => {
+  // The whole list leaves out what git ignores; a folder's own listing doesn't.
+  const here = ctx.files && !ctx.files.truncated ? inFolder(ctx.files.files, prefix) : (ctx.entries(dir) ?? []).filter((e) => !e.name.startsWith('.'));
+  const near = section(offered(partial, here, (e) => [e.name]).slice(0, 40), (e): Suggestion => {
     const label = `@${prefix}${e.name}${e.dir ? '/' : ''}`;
     return { label, hint: e.dir ? 'folder' : 'file', value: `${before}${label}${e.dir ? '' : ' '}`, enter: 'complete', kind: e.dir ? 'folder' : 'file' };
   });
+  if (dir || !ctx.files) return near;
+  const found = rankTitles(token, ctx.files.files.filter((p) => p.includes('/')), nameOf)
+    .sort((a, b) => a.tier - b.tier || nameOf(a.item).length - nameOf(b.item).length || a.item.length - b.item.length)
+    .slice(0, MAX_FOUND_FILES)
+    // Some file starts with nearly any word: that alone never puts files above people, tasks and chats.
+    .map((m) => ({ ...m, tier: m.tier === 0 ? m.tier : (Math.max(m.tier, 2) as Tier) }));
+  const deep = section(found, (p): Suggestion => ({ label: `@${nameOf(p)}`, hint: p.slice(0, p.lastIndexOf('/')), value: `${before}@${p} `, enter: 'complete', kind: 'file' }));
+  return { tier: Math.min(near.tier, deep.tier) as Tier, rows: bestFirst([near, deep]) };
+}
+/** How many files of other folders the "@" list offers at once. */
+const MAX_FOUND_FILES = 12;
+const nameOf = (file: string): string => file.slice(file.lastIndexOf('/') + 1);
+
+/** The folders, then the files, right inside a folder ("src/", or "" for the top). */
+function inFolder(files: readonly string[], prefix: string): Array<{ readonly name: string; readonly dir: boolean }> {
+  const dirs = new Set<string>();
+  const names: string[] = [];
+  for (const f of files) {
+    if (!f.startsWith(prefix)) continue;
+    const slash = f.indexOf('/', prefix.length);
+    if (slash < 0) names.push(f.slice(prefix.length));
+    else dirs.add(f.slice(prefix.length, slash));
+  }
+  return [...[...dirs].map((name) => ({ name, dir: true })), ...names.map((name) => ({ name, dir: false }))];
 }
 
 /** What matches, best first; all of them, as given, while nothing is typed. */
@@ -316,7 +343,7 @@ function mentionSuggestions(buffer: string, ctx: SuggestContext): Suggestion[] {
   // Other projects' tasks: only on a close match, and last, under their own heading.
   const elsewhere = matchTasks(typed, all.filter((t) => t.elsewhere), MAX_ELSEWHERE_SUGGESTIONS, { strict: true }).map((m) => asTask(m.item));
   const files = pathMentions(typed, before, ctx);
-  const paths = { ...files, rows: files.rows.filter((o) => !seen.has(o.label.toLowerCase())) };
+  const paths = { ...files, rows: files.rows.filter((o) => !seen.has(o.value.slice(before.length).trimEnd().toLowerCase())) };
   return [...bestFirst([keyMentions(typed, before, ctx), named, placeMentions(typed, before, ctx.places), tasks, chatMentions(typed, before, ctx.chats), paths]), ...elsewhere];
 }
 
