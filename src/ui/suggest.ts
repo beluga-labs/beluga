@@ -112,7 +112,7 @@ export const friendMention = (name: string): string => `@${name.replace(/[^\p{L}
  * The "@…" being typed at the end of the box, without the @ (undefined: not typing a mention). Any
  * other mark counts inside a word ("@don't", "@Q&A"), never after it: "@mia?" is a finished name.
  */
-export const typedMention = (buffer: string): string | undefined => /(?:^|\s)@((?:[\p{L}\p{M}\p{N}_.:/+-]|[^\s@](?=[\p{L}\p{N}]))*)$/u.exec(buffer)?.[1];
+export const typedMention = (buffer: string): string | undefined => /(?:^|\s)@((?:[\p{L}\p{M}\p{N}_.:/+-]|[^\s@\p{L}\p{M}\p{N}_.:/+-](?=[\p{L}\p{N}]))*)$/u.exec(buffer)?.[1];
 
 /** The words after an "@" once there's a space or the like in them: maybe a chat's name ("@Fix the lo"). Undefined for a plain "@…". */
 const typedChatName = (buffer: string): string | undefined => (typedMention(buffer) === undefined ? /(?:^|\s)@([\p{L}\p{N}][^\n@]{0,79})$/u.exec(buffer)?.[1] : undefined);

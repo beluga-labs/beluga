@@ -51,10 +51,26 @@ uFuzzy was chosen because it is the only one that handles all three kinds of typ
 
 With 2,000 tasks and 500 chats, a keystroke takes about 4 ms (8 ms at most).
 
+### Long text
+
+uFuzzy writes out every possible typo of a word, so its typo search grows fast with length ([uFuzzy #65](https://github.com/leeoniya/uFuzzy/issues/65)). `rank` skips that search above 25 characters. Times in ms for one search:
+
+| Typed | Titles | No limit | Limit of 25 |
+|---|---:|---:|---:|
+| Normal typing, median | 4,000 | 3.0 | 3.0 |
+| Three words, any order | 4,000 | 4.8 | 4.0 |
+| 25 letters, Cyrillic | 400 | 28.5 | 23.6 |
+| 200 letters | 4,000 | 85 | 2 |
+| 200 letters, Cyrillic | 400 | 579 | 0.3 |
+| 2,000 letters | 4,000 | crash | 6 |
+| 20,000 letters | 4,000 | not run | 15 |
+
+The other two searches need no limit, so a long exact name still matches. The version is pinned to exactly 1.0.19, so an update is always a choice.
+
 ## Limits
 
 - "@" sees the files of the top folder, or of the folder being typed. A file deeper down needs its folder first ("@src/ui/sug").
 - Marks such as `'`, `&` and `#` work inside a name ("@don't", "@Q&A"). After a word they end the "@", so "@mia?" sends.
 - After a space, only chats are offered, and only when their name has those exact words in a row (BLG-1845).
-- A typo in the first letter of a word is not forgiven.
+- A typo in the first letter of a word is not forgiven, and none is above 25 characters.
 - Slash commands ("/") still match from the start of a name.

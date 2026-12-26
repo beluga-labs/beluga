@@ -34,6 +34,8 @@ const LATIN = passes(STABLE);
 const OTHER = passes(ANY_SCRIPT);
 /** As it's searched: no accents, and no apostrophes, so "dont", "don't" and "don’t" are one word. */
 export const plain = (text: string): string => uFuzzy.latinize(text).replace(/['’‘ʼ`´]/g, '');
+/** Longer than this, no typos: uFuzzy writes out each possible one, and a long paste crashed the app (its issue #65). */
+const MAX_TYPO_LENGTH = 25;
 /** Up to three words in any order (six searches). */
 const ANY_ORDER = 3;
 
@@ -59,7 +61,7 @@ export function rank<T>(typed: string, items: readonly T[], textsOf: (item: T) =
   const found = new Map<T, Tier>();
   // One or two letters: only the start of a word. "@safal's" is safal's something, not safal with a typo.
   const tries = /[^a-z\d ]/i.test(words) ? OTHER : LATIN;
-  tries.slice(0, words.length < 3 ? 1 : /['’]s$/i.test(typed) ? 2 : 3).forEach((pass, p) => {
+  tries.slice(0, words.length < 3 ? 1 : words.length > MAX_TYPO_LENGTH || /['’]s$/i.test(typed) ? 2 : 3).forEach((pass, p) => {
     const [idxs, info, order] = pass.search(texts, words, ANY_ORDER, Infinity);
     const hits = info && order ? order.map((o) => ({ at: info.idx[o]!, start: info.start[o]! })) : (idxs ?? []).map((at) => ({ at, start: -1 }));
     for (const { at, start } of hits) {

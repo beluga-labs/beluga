@@ -3,7 +3,7 @@ import { channelSuggestions } from '../packages/mac/src/network/chat-model.js';
 import { chatMentionsIn } from '../src/shared/chat-ref.js';
 import type { TaskMention } from '../src/shared/task-refs.js';
 import { rank } from '../src/ui/mention-rank.js';
-import { type SuggestContext, suggest } from '../src/ui/suggest.js';
+import { type SuggestContext, suggest, typedMention } from '../src/ui/suggest.js';
 
 /** What typing "@…" in a chat puts first (BLG-1843): uFuzzy's matches, the section with the best one on top. */
 
@@ -102,6 +102,22 @@ describe('the "@" list puts the intended item first', () => {
 });
 
 describe('rank', () => {
+  const found = (typed: string, title: string) => rank(typed, [title], (t) => [t]).length;
+
+  it('a typo is forgiven up to 25 characters, a longer name only as it is', () => {
+    expect(found('notificatoin-settings-pag', 'Notification settings page')).toBe(1);
+    expect(found('notificatoin-settings-page', 'Notification settings page')).toBe(0);
+    expect(found('notification-settings-page-for-every-project', 'Notification settings page for every project')).toBe(1);
+  });
+
+  it('a long paste after "@" is searched as it is (with typos, 2,000 characters crashed the process)', () => {
+    for (const paste of ['abcdefghij'.repeat(200), 'abc-'.repeat(500), 'абвг'.repeat(500)]) {
+      expect(found(paste, 'Fix the login')).toBe(0);
+      expect(found(paste, paste)).toBe(1);
+    }
+    expect(typedMention(`@${'a'.repeat(5000)}?`)).toBeUndefined();
+  });
+
   it('more words than it puts in order still find it', () => {
     expect(rank('board-the-for-mode-dark', ['Dark mode for the board', 'Dark mode'], (t) => [t]).map((m) => m.item)).toEqual(['Dark mode for the board']);
   });
