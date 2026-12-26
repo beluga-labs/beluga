@@ -5,8 +5,8 @@
 
 export type PillSide = 'bottom' | 'top';
 export type PillAlign = 'left' | 'center' | 'right';
-/** A tab with the bars over a wider line of words; one round capsule; or a squarer card. */
-export type PillForm = 'tab' | 'capsule' | 'card';
+/** Its corners. Always a tab with the bars that curves into the line of words, once that's wide enough. */
+export type PillForm = 'round' | 'square';
 /** What moves with your voice. */
 export type PillMotion = 'bars' | 'wave' | 'dots';
 export type PillEnter = 'pop' | 'slide' | 'fade';
@@ -27,13 +27,13 @@ export interface PillLook {
 }
 type LookPart = Omit<PillLook, 'preset'>;
 
-const CLASSIC: LookPart = { side: 'bottom', align: 'center', lift: 0.25, size: 0.25, form: 'tab', motion: 'bars', enter: 'pop', color: 'ink' };
+const CLASSIC: LookPart = { side: 'bottom', align: 'center', lift: 0.25, size: 0.25, form: 'round', motion: 'bars', enter: 'pop', color: 'ink' };
 
 export const PILL_PRESETS: ReadonlyArray<{ readonly id: string; readonly name: string; readonly blurb: string; readonly look: LookPart }> = [
   { id: 'classic', name: 'Classic', blurb: 'Dark, a little above the bottom', look: CLASSIC },
-  { id: 'quiet', name: 'Quiet', blurb: 'Small dots at the very edge', look: { ...CLASSIC, lift: 0, size: 0, form: 'capsule', motion: 'dots', enter: 'fade' } },
-  { id: 'caption', name: 'Captions', blurb: 'Large words, easy to read', look: { ...CLASSIC, lift: 0.35, size: 0.85, form: 'card', motion: 'wave', enter: 'fade' } },
-  { id: 'top', name: 'Up Top', blurb: 'Light, under the top edge', look: { ...CLASSIC, side: 'top', lift: 0.05, form: 'capsule', motion: 'wave', enter: 'slide', color: 'paper' } },
+  { id: 'quiet', name: 'Quiet', blurb: 'Small dots at the very edge', look: { ...CLASSIC, lift: 0, size: 0, motion: 'dots', enter: 'fade' } },
+  { id: 'caption', name: 'Captions', blurb: 'Large words, easy to read', look: { ...CLASSIC, lift: 0.35, size: 0.85, form: 'square', motion: 'wave', enter: 'fade' } },
+  { id: 'top', name: 'Up Top', blurb: 'Light, under the top edge', look: { ...CLASSIC, side: 'top', lift: 0.05, motion: 'wave', enter: 'slide', color: 'paper' } },
 ];
 export const DEFAULT_PILL: PillLook = { ...CLASSIC, preset: 'classic' };
 
@@ -51,7 +51,7 @@ export function pillLookOf(saved: unknown): PillLook {
     align: one(s.align, ['left', 'center', 'right'], CLASSIC.align),
     lift: unit(s.lift, CLASSIC.lift),
     size: unit(s.size, CLASSIC.size),
-    form: one(s.form, ['tab', 'capsule', 'card'], CLASSIC.form),
+    form: one(s.form, ['round', 'square'], CLASSIC.form),
     motion: one(s.motion, ['bars', 'wave', 'dots'], CLASSIC.motion),
     enter: one(s.enter, ['pop', 'slide', 'fade'], CLASSIC.enter),
     color: one(s.color, ['ink', 'paper', 'accent'], CLASSIC.color),

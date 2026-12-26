@@ -111,7 +111,7 @@ export function VoicePillSettings() {
       <Dial label="Distance" low="At the edge" high="Near the middle" value={look.lift} colors={WATER} onChange={(lift) => set({ lift })} />
       <Dial label="Size" low="Small" high="Large" value={look.size} colors={WATER} onChange={(size) => set({ size })} />
       <Row label="Shape">
-        <Segmented label="Shape" radio value={look.form} onChange={(form) => set({ form })} options={[{ value: 'tab', label: 'Tab' }, { value: 'capsule', label: 'Capsule' }, { value: 'card', label: 'Card' }]} />
+        <Segmented label="Shape" radio value={look.form} onChange={(form) => set({ form })} options={[{ value: 'round', label: 'Round' }, { value: 'square', label: 'Square' }]} />
       </Row>
       <Row label="Moves with your voice">
         <Segmented label="Moves with your voice" radio value={look.motion} onChange={(motion) => set({ motion })} options={[{ value: 'bars', label: 'Bars' }, { value: 'wave', label: 'Wave' }, { value: 'dots', label: 'Dots' }]} />

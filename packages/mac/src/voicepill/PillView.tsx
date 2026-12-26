@@ -6,7 +6,7 @@ import { dictationWave, type DictationState, gettingLine } from '../lib/dictatio
 import { usePrefs } from '../lib/prefs.js';
 import { VoicePill } from '../voice/VoicePill.js';
 import { pillScale } from './pill-look.js';
-import { CORNERS, PillShape, TAB } from './PillShape.js';
+import { CORNERS, curvesFrom, PillShape, TAB } from './PillShape.js';
 import { Teleprompter } from './Teleprompter.js';
 import s from './voicepill.module.css';
 
@@ -20,8 +20,6 @@ const QUIET_MS = 2_600;
 const ROUND = 36;
 const BARS = { width: TAB, height: 30 };
 const OPEN = 54;
-/** Narrower than this it stays one plain shape: shoulders this small are only bumps. */
-const SHOULDERS = TAB + 56;
 /** The room beside the words, and before what it says at the end (after its mark). */
 const SIDES = 40;
 const MARK = 58;
@@ -76,7 +74,7 @@ export function PillView({ state: d, there, said, shaping, levels = dictationWav
   const line = news ? wide.news : wide.words;
   const width = asks ? CARD : !there ? ROUND : said ? (open ? MARK + line : ROUND) : open ? Math.max(BARS.width, line + SIDES) : BARS.width;
   const height = asks ? tall : !there || said ? ROUND : open ? OPEN : BARS.height;
-  const style = { '--pill-scale': pillScale(look), '--pill-corner': `${CORNERS[look.form]}px` } as CSSProperties;
+  const style = { '--pill-scale': pillScale(look), '--pill-corner': `${CORNERS[look.form].plain}px` } as CSSProperties;
   return (
     <div
       className={cx(s.stage, boxed && s.boxed, there && s.there, Boolean(said) && s.done, open && s.open, asks && s.asks, Boolean(shaping) && !said && s.shaping)}
@@ -88,7 +86,7 @@ export function PillView({ state: d, there, said, shaping, levels = dictationWav
       role="status"
     >
       <div className={s.shell} style={{ width, height }}>
-        <PillShape shoulders={look.form === 'tab' && open && !said && width >= SHOULDERS} corner={CORNERS[look.form]} />
+        <PillShape shoulders={open && !said && width >= curvesFrom(CORNERS[look.form])} corners={CORNERS[look.form]} />
         <div className={s.inside}>
         <div className={s.lead}>
           <VoicePill levels={levels} listening={d.kind === 'listening'} motion={look.motion} color={look.color === 'paper' ? '#1c1c1f' : '#fff'} {...(s.bars ? { className: s.bars } : {})} />

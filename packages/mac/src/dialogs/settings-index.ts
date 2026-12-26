@@ -423,7 +423,7 @@ export const SETTINGS: readonly Entry[] = [
   group('voice', 'Your own shortcuts', 'Talk, and a model changes your words before they’re pasted.', 'custom shortcut prompt haiku translate dictation format email clean up rewrite model'),
   ...rows('voice', 'On-screen pill', [
     ['Where it sits', 'Top or bottom, left, middle or right of the screen.', 'position place corner indicator overlay widget'],
-    ['Shape', 'Tab, Capsule or Card.', 'form round pill indicator'],
+    ['Shape', 'Round or Square corners.', 'form round pill indicator'],
     ['Moves with your voice', 'Bars, Wave or Dots.', 'animation waveform visualizer'],
     ['Comes in', 'Pop, Slide or Fade.', 'animation entrance motion'],
     ['Colour', 'Dark, Light or Accent.', 'color theme pill indicator'],
