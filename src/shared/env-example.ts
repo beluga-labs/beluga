@@ -39,6 +39,8 @@ const kebab = (key: string): string => key.toLowerCase().replace(/_+/g, '-').rep
 function urlPlaceholder(value: string): string | undefined {
   const m = /^([a-z][a-z0-9+.-]*):\/\/(?:([^/?#]*)@)?([^/?#:]+|\[[^\]]+\])(:\d+)?([^?#]*)?/i.exec(value);
   if (!m) return undefined;
+  // An @ further on may end a password with an unescaped / ? or # in it: what looks like the host may be the user.
+  if (/[/?#].*@/.test(value.slice((m[1] ?? '').length + 3))) return `${m[1]}://${ELLIPSIS}`;
   const [, scheme, userinfo, host = '', port = '', rest = ''] = m;
   const who = userinfo ? (userinfo.includes(':') ? 'USER:PASSWORD@' : 'USER@') : '';
   if (HOSTS_KEPT.has(host.replace(/^\[|\]$/g, ''))) return `${scheme}://${who}${host}${port}${rest}`;
