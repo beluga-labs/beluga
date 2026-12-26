@@ -29,7 +29,8 @@ import { type CarryNote, type CarryPicks, CarryPicksStore, type CarryPreview, ca
 import { carriedWords, leftWords } from '../../shared/fork-carry.js';
 import { type ForkHistory, type PackInput, fetchFork, haveOf, packFork, placeFork, unpackFork } from './fork.js';
 import { SCRATCH_DIR } from '../../shared/scratch-dir.js';
-import { HISTORY_TEXT, HISTORY_TEXT_LONG, type ShareMsg, historyPageOf } from './protocol.js';
+import { type AnyShareMsg, HISTORY_TEXT, HISTORY_TEXT_LONG, type ShareMsg, type WhaleMsg, historyPageOf, isWhaleMsg } from './protocol.js';
+import { whalesOf } from './whales.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 import { ATTACHMENT_SHARE } from '../attachment-share.js';
 import type { SyncStore } from '../../net/mesh/account-sync.js';
@@ -799,7 +800,12 @@ export class FriendShares implements FriendSharing {
     );
   }
 
-  private acked(_to: string, m: ShareMsg): void {
+  /** A message about a shared whale (whales.ts). What isn't `reliable` goes over the live link or not at all. */
+  sendWhale(to: string, m: WhaleMsg, opts: { readonly reliable: boolean; readonly key?: string }): boolean {
+    return this.opts.mesh.isFriend(to) && this.courier.send(to, m, opts);
+  }
+
+  private acked(_to: string, m: AnyShareMsg): void {
     if (m.k !== 'body') return;
     const b = m.b as BodyInput;
     if (b.kind === 'agent_request' && this.state.delivery[b.requestId] === 'waiting') this.dispatch({ type: 'fshare_delivery', id: b.requestId, state: 'delivered' });
@@ -814,6 +820,7 @@ export class FriendShares implements FriendSharing {
     const got = this.courier.receive(from, payload);
     if (!got) return;
     const { m } = got;
+    if (isWhaleMsg(m)) return whalesOf(this.opts.session)?.receive(from, m);
     switch (m.k) {
       case 'project':
         return this.onProject(from, m);

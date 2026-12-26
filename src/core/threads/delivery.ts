@@ -75,6 +75,11 @@ export class ThreadDelivery {
     for (const parent of parents) this.resultSaved(parent);
   }
 
+  /** The threads whose results a wake carries, until that turn ends (none: not a wake). */
+  resultsIn(requestId: string): readonly string[] {
+    return this.carrying.get(requestId)?.ids ?? [];
+  }
+
   stop(): void {
     this.stopped = true;
     for (const timer of this.timers.values()) clearTimeout(timer);

@@ -1,3 +1,4 @@
+import { botChannel } from '../src/core/sentinel/bot.js';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -348,6 +349,16 @@ describe('models, usage, space and search', () => {
     await kay.session.workspaces!.archive(b!.id);
     kay.bench.search('docs');
     expect(kay.state().search.hits[0]).toMatchObject({ channel: `ws:${b!.id}`, title: 'docs', archived: true, count: 0 });
+  });
+
+  it('names a sentinel’s own chat by who it is and what it does', async () => {
+    hub = await startHub({ keys });
+    const kay = await solo(repo());
+    const item = { id: 'sn_1', name: 'Nightly tests', bot: { name: 'Misty', species: 'beluga', tint: 'sage' }, icon: 'eye', trigger: { kind: 'manual' }, steps: [], access: 'look', limits: { minutes: 30, pauseAfter: 3 }, notify: 'mac', paused: false, failures: 0, createdAt: 1, updatedAt: 1 } as const;
+    kay.store.dispatch({ type: 'sentinel_put', item });
+    kay.store.dispatch({ type: 'log_upsert', channel: botChannel(item.id), items: [{ id: 'm', type: 'chat', channel: botChannel(item.id), from: 'k', name: 'kay', text: 'The checkout test is flaky', ts: 5, byAgent: true }] });
+    kay.bench.search('flaky');
+    expect(kay.state().search.hits[0]).toMatchObject({ place: 'Pod › Misty · Nightly tests', title: 'Misty · Nightly tests' });
   });
 
   it("doesn't find a deleted workspace's conversation, even one still open", async () => {

@@ -1,3 +1,4 @@
+import { botOf } from '@beluga/core/sentinel/bot.js';
 import type { DomainState, View } from '../../../../src/core/store.js';
 import type { Notice } from '../../../../src/core/work-store.js';
 import type { NeedsYou } from '../../../../src/companion/protocol.js';
@@ -83,12 +84,12 @@ export function placeOf(state: DomainState, view: View | undefined): string | un
     case 'team_plan':
       return `Shared plan · ${state.team.plans.find((p) => p.owner === view.owner && p.id === view.id)?.title ?? 'from a teammate'}`;
     case 'sentinel':
-      return 'Sentinel';
+      return 'Pod';
     case 'sentinel_page':
-      return state.sentinel.items.find((i) => i.id === view.id)?.name ?? 'Sentinel';
+      return ((item) => (item ? botOf(item).name : 'Pod'))(state.sentinel.items.find((i) => i.id === view.id));
     case 'sentinel_run': {
       const run = state.sentinel.runs.find((r) => r.id === view.runId);
-      return state.sentinel.items.find((i) => i.id === run?.sentinelId)?.name ?? 'Sentinel';
+      return state.sentinel.items.find((i) => i.id === run?.sentinelId)?.name ?? 'Pod';
     }
     case 'project':
       return projectName(state, view.id);

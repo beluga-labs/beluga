@@ -1,3 +1,4 @@
+import { botOf } from '@beluga/core/sentinel/bot.js';
 import { agentLabel } from '@beluga/shared/agent-label.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
 import { planForHome } from '@beluga/core/plans/model.js';
@@ -47,6 +48,7 @@ import { copyLinkItems } from './worktree-link.js';
 import s from './Toolbar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { projectsOf } from '../plans/plans-model.js';
+import { friendWaits } from '../sentinel/friend/SideFriends.js';
 import { sentinelSubtitle } from '../sentinel/sentinel-model.js';
 import { CallButton } from '../call/CallStrip.js';
 import { useProjectIcon } from '../lib/projects.js';
@@ -212,6 +214,7 @@ function toolbarPick(full: AppState) {
     friends: full.network.friends,
     room: full.room,
     sentinel: full.sentinel,
+    whales: full.whales,
     board: full.board,
     team: full.team,
     members: full.members,
@@ -451,12 +454,13 @@ export function Toolbar() {
     );
   }
 
-  // Sentinel is one page (BLG-300): its list, its board and its chat say Sentinel, with how it's doing.
-  if (view.kind === 'sentinel' || view.kind === 'dashboard' || (view.kind === 'sentinel_chat' && !view.about)) {
-    return <Shell headerRef={headerRef} title={<span className={s.name}>Sentinel</span>} subtitle={<span className={s.meta}>{sentinelSubtitle(state.sentinel)}</span>} />;
+  // The pod's two halves say Pod, with how it's doing.
+  const making = view.kind === 'sentinel' && Boolean(view.making);
+  if ((view.kind === 'sentinel' && !making) || view.kind === 'dashboard') {
+    return <Shell headerRef={headerRef} title={<span className={s.name}>Pod</span>} subtitle={<span className={s.meta}>{sentinelSubtitle(state.sentinel, friendWaits(state.whales, state.sentinel.items).length)}</span>} />;
   }
 
-  if (view.kind === 'sentinel_page' || view.kind === 'sentinel_run' || view.kind === 'sentinel_chat') {
+  if (making || view.kind === 'sentinel_page' || view.kind === 'sentinel_run' || view.kind === 'sentinel_chat') {
     const run = view.kind === 'sentinel_run' ? state.sentinel.runs.find((r) => r.id === view.runId) : undefined;
     const item = state.sentinel.items.find((x) => x.id === (view.kind === 'sentinel_page' ? view.id : view.kind === 'sentinel_chat' ? view.about : run?.sentinelId));
     return (
@@ -464,8 +468,10 @@ export function Toolbar() {
         headerRef={headerRef}
         title={
           <>
-            <span className={s.crumb}>Sentinel</span>
-            <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'Sentinel'} · Run` : (item?.name ?? 'Sentinel')}</span>
+            <button type="button" className={cx(s.crumb, s.crumbTo)} title="All Whales" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel' } })}>
+              Pod
+            </button>
+            <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'A whale'} · Run` : making ? 'New Whale' : item ? botOf(item).name : 'Everyone'}</span>
           </>
         }
       />

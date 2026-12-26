@@ -64,11 +64,12 @@ export type NativeSheet =
   /** A new plan with Claude: what it's for, the project (unset: pick one), how far it runs on its own. */
   | { readonly kind: 'new_plan'; readonly projectId?: string }
   /** A new sentinel (docs/sentinel.md §3): from a recipe, or built yourself; `projectId` 'mac' is Your Mac. */
-  | { readonly kind: 'new_sentinel'; readonly projectId?: string; readonly way?: 'describe' | 'recipe' | 'build' }
+  | { readonly kind: 'new_dashboard' }
+  /** Share a whale with a friend (docs/sentinel-bots.md, Shared with a friend). */
+  | { readonly kind: 'share_whale'; readonly sentinelId: string }
   /** Make a schedule that wakes this chat (BLG-400): the message box's Schedule mode › When › Custom…. `moment`: where its time starts (an hour from now when unset). `onMade`: once it's made. */
   | { readonly kind: 'schedule'; readonly channel: string; readonly prompt?: string; readonly moment?: Moment; readonly onMade?: () => void }
   /** Add a Tile to a dashboard (docs/sentinel.md §10). */
-  | { readonly kind: 'add_tile'; readonly dashboardId: string }
   /** A kept table's document or storage object, or a run's file, in Beluga's viewer (BLG-381); `name` is the storage cell for one from Storage; for a run's file (BLG-392), `metric` is the run and `name` its file. */
   | { readonly kind: 'sentinel_document'; readonly source: 'kept' | 'storage' | 'run'; readonly sentinelId: string; readonly metric: string; readonly column: string; readonly name: string }
   /** A sentinel's kept metric, its whole history, with Export and Show in Finder (BLG-392). */

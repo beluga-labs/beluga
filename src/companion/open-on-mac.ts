@@ -2,6 +2,7 @@ import type { DomainState, View } from '../core/store.js';
 import { FIRST_CHAT, assistantChatOf, macChatTarget } from '../shared/assistant.js';
 import { viewFor } from '../client/screen.js';
 import { sentinelChatOf } from '../core/sentinel/model.js';
+import { sentinelChatView } from '../core/sentinel/bot.js';
 import { giverOfNeed } from '../core/team/model.js';
 
 /**
@@ -35,7 +36,7 @@ export function macViewFor(state: DomainState, target: OpenTarget): View | undef
         return chat === FIRST_CHAT ? { kind: 'assistant' } : undefined;
       }
       const sentinelChat = sentinelChatOf(channel);
-      if (sentinelChat) return { kind: 'sentinel_chat', chat: sentinelChat };
+      if (sentinelChat) return sentinelChatView(state.sentinel.items, sentinelChat);
       if (channel.startsWith('task:')) return { kind: 'requests' };
       if (channel.startsWith('ws:')) {
         const id = channel.slice(3);
@@ -92,6 +93,14 @@ export function needView(state: DomainState, need: string): View | undefined {
   if (chatKnock) {
     const k = state.chatKnocks.find((x) => x.id === chatKnock[1]);
     return k ? { kind: 'workspace', id: k.workspaceId, tab: 'chat' } : undefined;
+  }
+  // A whale a friend offers, on the pod's page; one they changed, or a variable they ask for, on that whale.
+  const whale = /^whale-(offer|change|var):(.+)$/.exec(need);
+  if (whale) {
+    const [, what, id] = whale;
+    if (what === 'offer') return { kind: 'sentinel' };
+    const sentinelId = what === 'var' ? state.whales.asks.find((a) => a.id === id)?.sentinelId : state.whales.shares.find((x) => x.id === id)?.sentinelId;
+    return sentinelId ? { kind: 'sentinel_page', id: sentinelId } : { kind: 'sentinel' };
   }
   const approval = /^approval:(.+)$/.exec(need);
   if (approval) return state.approvals.find((a) => a.id === approval[1])?.task ? { kind: 'requests' } : undefined;

@@ -1,3 +1,4 @@
+import { botOf, isNewborn } from '@beluga/core/sentinel/bot.js';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStill } from '../lib/use-still.js';
 import { noteTyped } from '../lib/note-typed.js';
@@ -178,7 +179,11 @@ function placeholderOf(state: AppState, ui: { pending?: { kind: string; projectI
   if (v.kind === 'draft_worktree') return `What should ${agent} work on in the new worktree?`;
   if (v.kind === 'search') return 'Search every conversation';
   if (v.kind === 'assistant') return `Ask ${yourComputer()} anything`;
-  if (v.kind === 'sentinel_chat') return 'Ask for a dashboard, a watcher or a pipeline: “chart my signups”, “tell me when my site is down”…';
+  if (v.kind === 'sentinel_page') {
+    const own = state.sentinel.items.find((x) => x.id === v.id);
+    if (own) return isNewborn(own) ? `Tell ${botOf(own).name} what to do…` : `Message ${botOf(own).name}: “make it weekly”, “why did it fail?”…`;
+  }
+  if (v.kind === 'sentinel_chat') return 'Ask everyone: “what did you find?”, “who can watch my site?”…';
   if (v.kind === 'workspace') {
     const ws = state.projects.flatMap((x) => x.workspaces).find((w) => w.id === v.id);
     if (ws?.turn && ws.turnAt !== 'holding') return 'Write to it: its agent reads this when it gets the main folder…';

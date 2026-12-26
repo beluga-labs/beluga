@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { actingVia } from '../acting-agent.js';
+import type { AwayThread } from '../../shared/threads.js';
 import { SCRATCH_NOTE_BY, scratchNote } from '../../workspaces/scratch-projects.js';
 import type { BoardTools, TaskDefinition } from '../../agent/types.js';
 import { type DraftContext, type TaskDraft, firstLineTitle } from '../../agent/task-drafter.js';
@@ -30,6 +32,8 @@ import { type Actor, type Assignee, BRIEF_SECTIONS, type ExternalActor, type Bri
 import type { RunView } from '../chat-links/run-view.js';
 import { handSourceOf, workingIn } from '../triage/facts.js';
 import { type AskedFrom, isReportChat } from '../../shared/chat-work.js';
+import { isSentinelChat } from '../sentinel/model.js';
+import { sentinelOfBotChannel } from '../sentinel/bot.js';
 import { TASK_RUN_SAID_MAX, TASK_RUN_WORDS, type TaskRunMark, type TaskRunOutcome } from '../../shared/task-run-notice.js';
 
 /** How a name is written after "@" (as the message box completes it: src/ui/suggest.ts friendMention). */
@@ -54,6 +58,8 @@ export interface BoardWorkDeps {
    * never a message from you, and a turn for its agent marked as from Beluga (none: nobody is told).
    */
   readonly notifyStarter?: (prompt: string, channel: string, mark: TaskRunMark) => void;
+  /** Follow a task's work on another place as a thread's is (core/threads/away-follow.ts): its result comes to the chat that is its parent. */
+  readonly followAway?: (t: AwayThread) => void;
   /** A blocked task's last blocker is Done (B2-154): Beluga's `notice` line in its chat, and a turn for its agent marked as from Beluga (none: nobody is woken). */
   readonly wake?: (prompt: string, channel: string, notice: string) => void;
   /** Your Claude writes a task from a description (none: the first line is the title). */
@@ -617,11 +623,14 @@ export class BoardWork {
   }
 
   /** task_start on a place (BLG-1666) → what its agent is told. */
-  private async startOnFor(issue: Issue, place: TaskPlace, model: string | undefined, by: Actor): Promise<string> {
+  private async startOnFor(issue: Issue, place: TaskPlace, model: string | undefined, by: Actor, forChat?: string): Promise<string> {
     const worktree = await this.startOn(issue, place, { by, ...(model ? { agent: this.withModel(issue, model) } : {}) });
     const on = this.board.need(issue.id).runsOn;
     const runs = on?.model ? ` with ${on.model}` : '';
-    return `Started ${issue.key} on ${place.name}${runs}: its agent is working it from its brief there now, in its worktree ${worktree}. Name the task in your answer: \`task:${issue.key}\`. Its page says where it runs; Move To brings it here.`;
+    // A sentinel's own chat hears how it ends there, as it does of a thread on another place.
+    if (forChat) this.deps.followAway?.({ id: `away:${randomUUID()}`, parent: forChat, place: place.id, placeName: place.name, worktree, title: `${issue.key} ${issue.title}`.slice(0, 200), task: issue.title, ...(on?.model ? { model: on.model } : {}), startedAt: Date.now(), state: 'running' });
+    const back = forChat && this.deps.followAway ? ' Its result comes back to this chat when its turn ends there.' : '';
+    return `Started ${issue.key} on ${place.name}${runs}: its agent is working it from its brief there now, in its worktree ${worktree}. Name the task in your answer: \`task:${issue.key}\`. Its page says where it runs; Move To brings it here.${back}`;
   }
 
   /**
@@ -1218,8 +1227,15 @@ export class BoardWork {
       const parent = this.workspaces().find((w) => w.id === from.slice(WS.length));
       if (!parent || parent.archived) return;
     }
+    if (isSentinelChat(from) && !this.sentinelChatThere(from)) return;
     const key = issueForWorkspace(this.board.state(), id)?.key ?? here.name;
     this.deps.notifyStarter?.(startedTaskPrompt(key, id, TASK_RUN_WORDS[outcome], detail), from, { key, worktree: id, outcome, ...(detail.trim() ? { said: detail.trim().slice(0, TASK_RUN_SAID_MAX) } : {}) });
+  }
+
+  /** Whether a sentinel's own chat, or a Sentinel chat, is still there to be told. */
+  private sentinelChatThere(channel: string): boolean {
+    const { items, chats } = this.deps.store.getState().sentinel;
+    return Boolean(sentinelOfBotChannel(items, channel)) || Boolean(chats?.chats.some((c) => c.channel === channel));
   }
 
   /** Worktrees renamed (a small model named them): tasks titled after them follow, and a Plastic task's tasks its branch. */
@@ -1462,7 +1478,7 @@ export class BoardWork {
         if (home && this.deps.store.getState().prefs.friendWorktrees === 'off') onlyHome('starting work here is turned off (Friends may start work here): ask the owner to Start it');
         const issue = pick(key);
         const away = o?.place && o.place.trim().toLowerCase() !== 'here' ? needPlace(this.needPlaces(), o.place) : 'here';
-        if (away !== 'here') return this.startOnFor(issue, away, o?.model, by());
+        if (away !== 'here') return this.startOnFor(issue, away, o?.model, by(), o?.forChat);
         this.checkFree(issue.id, channel);
         const wsId = await this.start(issue.id, { claude: true, quiet: true, by: by(), ...(o?.model ? { agent: this.withModel(issue, o.model) } : {}) });
         const started = this.workspaces().find((w) => w.id === wsId);
@@ -1473,9 +1489,11 @@ export class BoardWork {
         const follow = chat ? this.deps.startedFrom?.(wsId, { chat, key: issue.key, ...(home ? { by: { id: home.friend.id, name: home.friend.name } } : {}) }) : undefined;
         const back = chat ? ' It reports back into this chat when it finishes, fails or needs input.' : '';
         // A worktree's or chat's agent started it: kept on the record by its channel, so it survives restarts. The latest chat to start it is the one told.
-        const told = !chat && channel.startsWith(WS);
-        if (told) this.deps.controller?.manager?.setStartedInChat?.(wsId, channel);
-        const tell = told ? ' Beluga sends this chat a message when its run ends or it asks a question: don’t watch it another way.' : '';
+        // A sentinel's own chat hears the same way; what its run started is told there, not in the run's.
+        const teller = o?.forChat ?? channel;
+        const told = !chat && (teller.startsWith(WS) || isSentinelChat(teller));
+        if (told) this.deps.controller?.manager?.setStartedInChat?.(wsId, teller);
+        const tell = teller !== channel ? ' Beluga tells your own chat when its run ends or it asks a question: you can finish this run now.' : told ? ' Beluga sends this chat a message when its run ends or it asks a question: don’t watch it another way.' : '';
         return `Started ${issue.key} in the worktree "${started?.name ?? wsId}"${inRepo}: its agent is working it from its brief now.${back}${follow ? ` ${follow}` : ''} Name both in your answer: \`task:${issue.key}\` and \`worktree:${wsId}\`.${tell}`;
       },
       createBoard: (input) => {

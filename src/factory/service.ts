@@ -13,7 +13,7 @@ import { FACTORY_NOT_READY, type FactoryView, type Invite, type Role } from '../
 import type { DomainState } from '../core/store.js';
 import { askedByOf } from '../shared/asked-by.js';
 import type { Access, FactoryItem, ItemRef, PickUp, Waiting } from '../shared/factory.js';
-import { AccessBook, type BoardPort, FACTORY_OWNER, NOT_HERE, type OwnedItem, type TaskLike, memberRefuses, workOwner, worksIn } from './access.js';
+import { AccessBook, type BoardPort, FACTORY_OWNER, coveredChat, NOT_HERE, type OwnedItem, type TaskLike, memberRefuses, workOwner, worksIn } from './access.js';
 import type { FactoryHost, FactoryMethod, MemberPolicy } from './host.js';
 import { type FactoryAbout, InviteBook, JoinHost, type JoinResult } from './invites.js';
 import { FactoryError, MemberBook } from './members.js';
@@ -350,7 +350,7 @@ export class FactoryHere {
   private memberWork(): { readonly id: string; readonly owner: string; readonly title: string; readonly project: string; readonly kind: 'chat' | 'worktree' }[] {
     return this.opts.state().projects.flatMap((p) =>
       p.workspaces
-        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && !w.archived)
+        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && !w.archived && !coveredChat(w))
         .flatMap((w) => {
           const owner = this.access.owned(w).owner;
           return this.members.get(owner) ? [{ id: w.id, owner, title: (w.name || 'Chat').slice(0, 200), project: p.name.slice(0, 200), kind: w.kind === 'chat' ? ('chat' as const) : ('worktree' as const) }] : [];
@@ -433,7 +433,7 @@ export class FactoryHere {
     };
     return state.projects.flatMap((p) =>
       p.workspaces
-        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && (!w.archived || Boolean(w.kept)) && (!w.runCopy || Boolean(w.kept)))
+        .filter((w) => (w.kind === 'chat' || w.kind === 'worktree') && !coveredChat(w) && (!w.archived || Boolean(w.kept)) && (!w.runCopy || Boolean(w.kept)))
         .flatMap((w): FactoryItem[] => {
           const o = this.access.owned(w);
           if (peer !== undefined && o.access === 'private' && o.owner !== peer && !o.letIn.includes(peer) && (!this.members.isAdmin(peer) || this.access.sentinelsOwn(w))) return [];
@@ -456,7 +456,7 @@ export class FactoryHere {
       const access = this.access.ownedSentinel(s.id)?.access ?? 'private';
       const owner = live.has(s.owner) ? s.owner : this.members.admins()[0]?.peerId;
       if (!owner || (s.owner !== peer && access === 'private' && !admin)) return [];
-      return [{ item: { kind: 'sentinel', id: s.id }, title: (s.name || 'Sentinel').slice(0, 200), ...(s.project ? { project: s.project.slice(0, 200) } : {}), owned: { owner, access, letIn: [] }, running: s.running }];
+      return [{ item: { kind: 'sentinel', id: s.id }, title: (s.name || 'Whale').slice(0, 200), ...(s.project ? { project: s.project.slice(0, 200) } : {}), owned: { owner, access, letIn: [] }, running: s.running }];
     });
   }
 

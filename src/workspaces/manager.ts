@@ -41,6 +41,7 @@ import { archiveOpenCodeSessions, restoreOpenCodeSessions } from '../agent/runti
 import { dropCopilotFolder, dropCopilotSession } from '../agent/runtime/copilot/sessions.js';
 import { dropAgyFolder, dropAgySession } from '../agent/runtime/antigravity/sessions.js';
 import { addDay, dayKey } from './usage-days.js';
+import type { SentinelMark } from '../shared/sentinel-mark.js';
 import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
 import type { AskedBy } from '../shared/asked-by.js';
@@ -1417,7 +1418,7 @@ export class WorkspaceManager {
   /** `opts.copy`: make this one a full or an instant copy (unset: as the project's setting says, see copyChoice). */
   /** `opts.askedBy`: another of your devices asked for it (BLG-1340). */
   /** `opts.start`: where it starts instead, with changes not committed (chat-start.ts); it's still compared with `base`. */
-  async createWorktree(projectIdOrRoot: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly askedBy?: AskedBy; readonly start?: ChatStart } = {}): Promise<Workspace> {
+  async createWorktree(projectIdOrRoot: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly askedBy?: AskedBy; readonly sentinel?: SentinelMark; readonly start?: ChatStart } = {}): Promise<Workspace> {
     const project = this.projects.find((p) => p.id === projectIdOrRoot || p.root === projectIdOrRoot);
     if (!project) throw new WorkspaceError('Project not found');
     if (project.plastic?.native) return this.createPlasticTask(project, name, { ...opts, ...(base !== undefined ? { base } : {}) });
@@ -1445,7 +1446,7 @@ export class WorkspaceManager {
     const copy = made.kind;
     await g.excludeProjectDir(dir);
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
-    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', ...(branch ? { branch } : {}), base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}) };
+    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', ...(branch ? { branch } : {}), base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}), ...(opts.sentinel ? { sentinel: opts.sentinel } : {}) };
     this.saveRecord(record);
     if (opts.id) this.tried.delete(opts.id);
     const status = await g.status(dir, from).catch(() => undefined);
@@ -1710,11 +1711,11 @@ export class WorkspaceManager {
   }
 
   /** `opts`: a thread's chat (core/threads): its record, and the folder it reads (a project chat's own: the main folder). */
-  async createChat(projectIdOrRoot: string, title: string, inDir?: string, opts: { readonly dir?: string; readonly thread?: ThreadRecord; readonly askedBy?: AskedBy } = {}): Promise<Workspace> {
-    if (projectIdOrRoot === CHATS_PROJECT) return this.createStandaloneChat(title, opts.dir ?? inDir, opts.thread, opts.askedBy);
+  async createChat(projectIdOrRoot: string, title: string, inDir?: string, opts: { readonly dir?: string; readonly thread?: ThreadRecord; readonly askedBy?: AskedBy; readonly sentinel?: SentinelMark } = {}): Promise<Workspace> {
+    if (projectIdOrRoot === CHATS_PROJECT) return this.createStandaloneChat(title, opts.dir ?? inDir, opts.thread, opts.askedBy, opts.sentinel);
     const project = this.projects.find((p) => p.id === projectIdOrRoot || (p.root !== '' && p.root === projectIdOrRoot));
     if (!project) throw new WorkspaceError('Project not found');
-    const record: WorkspaceRecord = { id: `chat-${randomUUID().slice(0, 8)}`, projectRoot: project.root, name: title.trim().slice(0, 40) || 'chat', path: opts.dir ?? project.root, kind: 'chat', createdAt: Date.now(), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}) };
+    const record: WorkspaceRecord = { id: `chat-${randomUUID().slice(0, 8)}`, projectRoot: project.root, name: title.trim().slice(0, 40) || 'chat', path: opts.dir ?? project.root, kind: 'chat', createdAt: Date.now(), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}), ...(opts.sentinel ? { sentinel: opts.sentinel } : {}) };
     this.saveRecord(record);
     // Questions only, like every chat in a project's main folder (see loadProject).
     return this.adopt(project, { ...record, projectId: project.id, external: false, askOnly: true });
@@ -1731,12 +1732,12 @@ export class WorkspaceManager {
   }
 
   /** A Claude chat with no project: its own scratch folder for anything Claude makes. */
-  async createStandaloneChat(title: string, inDir?: string, thread?: ThreadRecord, askedBy?: AskedBy): Promise<Workspace> {
+  async createStandaloneChat(title: string, inDir?: string, thread?: ThreadRecord, askedBy?: AskedBy, sentinel?: SentinelMark): Promise<Workspace> {
     const id = `chat-${randomUUID().slice(0, 8)}`;
     // Runs in the folder you give it (e.g. where you started Beluga), or its own scratch folder.
     const dir = inDir || path.join(this.chatsDir, id);
     mkdirSync(dir, { recursive: true });
-    const record: WorkspaceRecord = { id, projectRoot: '', name: title.trim().slice(0, 40) || 'chat', path: real(dir), kind: 'chat', createdAt: Date.now(), ...(thread ? { thread } : {}), ...(askedBy ? { askedBy } : {}) };
+    const record: WorkspaceRecord = { id, projectRoot: '', name: title.trim().slice(0, 40) || 'chat', path: real(dir), kind: 'chat', createdAt: Date.now(), ...(thread ? { thread } : {}), ...(askedBy ? { askedBy } : {}), ...(sentinel ? { sentinel } : {}) };
     this.saveRecord(record);
     const chats = this.projects.find((p) => p.id === CHATS_PROJECT);
     if (!chats) {
@@ -1830,6 +1831,8 @@ export class WorkspaceManager {
       ...(made.plasticTask ? { plasticTask: made.plasticTask } : {}),
       // A fork of work another device asked for is that device's too (BLG-1340).
       ...(source.askedBy ? { askedBy: source.askedBy } : {}),
+      // And one of a sentinel's work is the sentinel's.
+      ...(source.sentinel ? { sentinel: source.sentinel } : {}),
       ...(source.othersFiles ? { othersFiles: source.othersFiles } : {}),
       // A member's own env files came along: still not the project's.
       ...(source.envSent ? { envSent: source.envSent } : {}),
@@ -1877,15 +1880,16 @@ export class WorkspaceManager {
    * the chat's Scratch. A thread's chat gets none: it has its own way (core/threads).
    */
   /** `opts.landOnBase`: Straight to main (see WorkspaceRecord.landOnBase), the project's When done default when it says so. */
-  async attachWorktree(chatId: string, name: string, opts: { base?: string; project?: string; landOnBase?: boolean } = {}): Promise<{ wt: Workspace; primary: boolean; start?: ChatStart }> {
+  async attachWorktree(chatId: string, name: string, opts: { base?: string; project?: string; landOnBase?: boolean; sentinel?: SentinelMark } = {}): Promise<{ wt: Workspace; primary: boolean; start?: ChatStart }> {
     const chat = this.require(chatId);
     if (chat.kind !== 'chat' || chat.thread) throw new WorkspaceError('Only a chat can work in a worktree');
+    const sentinel = opts.sentinel ?? chat.sentinel;
     const project = opts.project ? this.projects.find((p) => (p.id === opts.project || p.name === opts.project) && p.root) : chat.projectRoot ? this.projectOf(chat) : undefined;
     if (!project) throw new WorkspaceError(opts.project ? 'Project not found' : 'Say which project this chat works in');
     const primary = !this.primaryOf(chat);
     // A member's own version of it, brought for this chat: on a branch of its own, so nothing of theirs lands on main by itself.
     const start = project.plastic?.native || (opts.base && opts.base !== project.base) ? undefined : await startOf(project.root, chatId);
-    const made = await this.createWorktree(project.id, name, opts.base === project.base ? undefined : opts.base, { ...(start ? { start } : opts.landOnBase ? { landOnBase: true } : {}), ...(chat.askedBy ? { askedBy: chat.askedBy } : {}) });
+    const made = await this.createWorktree(project.id, name, opts.base === project.base ? undefined : opts.base, { ...(start ? { start } : opts.landOnBase ? { landOnBase: true } : {}), ...(chat.askedBy ? { askedBy: chat.askedBy } : {}), ...(sentinel ? { sentinel } : {}) });
     if (start) await dropStart(project.root, chatId);
     // Its Scratch comes along to its first working folder (links in its old messages open there too); the old one stays.
     if (primary) await copyScratch(chat.path, made.path).catch(() => false);
@@ -2577,6 +2581,12 @@ export class WorkspaceManager {
     this.require(id);
     // A chat's worktrees go with it: they are its work.
     for (const r of this.records.filter((x) => x.id === id || (x.chat === id && x.askedBy))) this.patchRecord(r.id, { askedBy: undefined });
+  }
+
+  /** A sentinel had this work done with nobody asking: from now on it counts as the sentinel's. */
+  setSentinel(id: string, sentinel: SentinelMark): void {
+    this.require(id);
+    this.patchRecord(id, { sentinel });
   }
 
   /** The chat that started this worktree's task (task_start): its channel, kept across restarts. */
@@ -3833,7 +3843,7 @@ export class WorkspaceManager {
   }
 
   /** A Plastic project's new task: its own workspace on a child branch of the worked-on branch, or of `base` (a plan's branch, or one picked), code only when the project is heavy. */
-  private async createPlasticTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly base?: string; readonly copyEnv?: boolean }): Promise<Workspace> {
+  private async createPlasticTask(project: Project, name: string, opts: { readonly sentinel?: SentinelMark; readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly base?: string; readonly copyEnv?: boolean }): Promise<Workspace> {
     // Pending changes mode: asked for, or the project's default for a task on its worked-on branch (never a plan's task, nor one going straight to main).
     const noBranch = opts.pendingMode ?? (opts.base === undefined && !opts.landOnBase && this.config.scripts?.[project.root]?.pendingChanges === true);
     // No folder of its own (B22-41): its agent works in the main folder itself.
@@ -3856,7 +3866,7 @@ export class WorkspaceManager {
     // Read before any agent works there, so none of its edits can be taken for them.
     const [env, initial] = await Promise.all([opts.copyEnv === false ? this.ownEnvStart(dir) : this.copyPlasticEnv(project.root, id, dir), this.initialPending(dir)]);
     return this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly: codeOnly && !made.instant, made, ...(straight ? { straight: true } : {}) }, {
-      ...(made.instant ? { copy: 'instant' as const } : {}), ...env, ...(initial ? { carried: initial } : {}), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) });
+      ...(made.instant ? { copy: 'instant' as const } : {}), ...env, ...(initial ? { carried: initial } : {}), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.sentinel ? { sentinel: opts.sentinel } : {}) });
   }
 
   /**
@@ -3864,7 +3874,7 @@ export class WorkspaceManager {
    * main folder itself, on the owner's files as they are: no workspace, no branch, nothing copied. It
    * works on the branch the main folder is on (for a main folder on a changeset, that changeset's branch).
    */
-  private async createMainFolderTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly base?: string }): Promise<Workspace> {
+  private async createMainFolderTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly base?: string; readonly sentinel?: SentinelMark }): Promise<Workspace> {
     const head = await headOf(this.cm, project.root).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
@@ -3876,7 +3886,7 @@ export class WorkspaceManager {
       // Unwritable: the scratch folder shows as a new file in Plastic, nothing worse.
     }
     const id = opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId();
-    const record: WorkspaceRecord = { id, projectRoot: project.root, name: this.freeName(project.root, slug(name)), path: project.root, kind: 'worktree', base, createdAt: Date.now(), plasticTask: { rep: head.rep ?? '', baseCs: head.changeset ?? 0, workspace: '', pendingMode: { laid: {} } }, ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}) };
+    const record: WorkspaceRecord = { id, projectRoot: project.root, name: this.freeName(project.root, slug(name)), path: project.root, kind: 'worktree', base, createdAt: Date.now(), plasticTask: { rep: head.rep ?? '', baseCs: head.changeset ?? 0, workspace: '', pendingMode: { laid: {} } }, ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.sentinel ? { sentinel: opts.sentinel } : {}) };
     this.saveRecord(record);
     const status: g.Status = { branch: base, changed: 0, ahead: 0, behind: 0, pendingMode: { waiting: 0, inMain: 0 } };
     this.taskStatuses.set(id, status);

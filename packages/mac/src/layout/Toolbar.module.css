@@ -90,6 +90,18 @@
   color: var(--text-3);
   font-weight: 500;
 }
+.crumbTo {
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font-family: inherit;
+  font-size: inherit;
+  cursor: default;
+}
+.crumbTo:is(:hover, :focus-visible) {
+  color: var(--text);
+}
 .crumb::after {
   content: '›';
   margin-left: 6px;

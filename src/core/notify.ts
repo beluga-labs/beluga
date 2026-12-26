@@ -4,6 +4,7 @@ import type { NotifySettings } from './settings.js';
 import { type DomainState, type LogItem, type Store, isRunning } from './store.js';
 import { dndActive } from '../shared/quiet.js';
 import { isSentinelChat } from './sentinel/model.js';
+import { botOf, sentinelOfBotChannel } from './sentinel/bot.js';
 import { loudestKind, type SoundChoice, type SoundPrefs, soundFor, volumeOf } from '../shared/notify-sound.js';
 import { type Issue, issueById, issueForWorkspace } from './board/model.js';
 import { type Plan, checkerOf, planById, planForHome, planTitle, stuckLine } from './plans/model.js';
@@ -107,7 +108,7 @@ export function mutedNotice(state: Pick<DomainState, 'triage' | 'projects' | 'sh
 }
 
 /** Where what waits for you lives (companion/needs-you.ts reads these). */
-const WAITING = ['approvals', 'questions', 'gateway', 'plans', 'board', 'knocks', 'network', 'team', 'chatKnocks', 'sentinel', 'dismissedNeeds'] as const satisfies ReadonlyArray<keyof DomainState>;
+const WAITING = ['approvals', 'questions', 'gateway', 'plans', 'board', 'knocks', 'network', 'team', 'chatKnocks', 'whales', 'sentinel', 'dismissedNeeds'] as const satisfies ReadonlyArray<keyof DomainState>;
 
 /** Runs that end like this were your own doing, so they're not worth a notification. */
 const QUIET_ERRORS = /^(Interrupted by a newer message|Cancelled by owner|Stopped by owner|Stopped: its worktree was (archived|deleted))/;
@@ -131,7 +132,10 @@ export function placeName(state: DomainState, channel: string): string {
   if (channel === 'room') return state.peers.length > 1 ? 'the group chat' : 'your chat';
   if (isExternalRequester(channel)) return 'an external agent';
   if (isAssistant(channel)) return ASSISTANT_TITLE;
-  if (isSentinelChat(channel)) return 'the Sentinel chat';
+  if (isSentinelChat(channel)) {
+    const own = sentinelOfBotChannel(state.sentinel.items, channel);
+    return own ? `${botOf(own).name}’s chat` : 'the pod chat';
+  }
   // A friends' chat (your Claude acts there when you ask it, BLG-207).
   if (channel.startsWith('dm:')) return `your chat with ${state.network.friends.find((f) => f.peerId === channel.slice(3))?.name ?? 'a friend'}`;
   if (channel.startsWith('group:')) return state.network.groups.find((g) => g.id === channel.slice(6))?.name ?? 'a channel';

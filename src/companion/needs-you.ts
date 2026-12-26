@@ -1,3 +1,4 @@
+import { botOf } from '../core/sentinel/bot.js';
 import { isExternalRequester } from '../core/trust.js';
 import { isQuietPlan } from '../core/plans/owner.js';
 import { quietPlanChannels } from '../core/triage/facts.js';
@@ -5,7 +6,9 @@ import type { Approval, DomainState, TransferAsk } from '../core/store.js';
 import { transmitLabel } from '../shared/transfer-policy.js';
 import { alwaysChoices } from '../core/approval-choices.js';
 import { chatKnockSees, chatKnockWords } from '../core/friend-share-store.js';
-import { OFFER_DETAIL, type TeamAssignment, givenNeedId, knockWords, offerWords } from '../core/team/model.js';
+import { offerSees, offerWords, varAskSees, varAskWords, waitsWords } from '../core/friend-share/whale-model.js';
+import { changeWords } from '../core/sentinel/mend.js';
+import { OFFER_DETAIL, type TeamAssignment, givenNeedId, knockWords, offerWords as teamUpWords } from '../core/team/model.js';
 import { teamEnvDetail, teamEnvWords, teamOfferWords, teamShareDetail, teamShareWords, wantedKeys } from '../shared/team-env.js';
 import type { PendingQuestion } from '../core/collab-store.js';
 import type { TaskView as GwTask } from '../core/gateway/model.js';
@@ -498,7 +501,7 @@ function teamOfferItems(state: DomainState): NeedsYou[] {
     .map((o) => ({
       id: `team:${o.peerId}:${o.projectId}`,
       kind: 'request' as const,
-      title: clip(`${offerWords(o)}. ${o.state === 'invited' && o.team?.length ? 'Join?' : 'Team up?'}`, 500),
+      title: clip(`${teamUpWords(o)}. ${o.state === 'invited' && o.team?.length ? 'Join?' : 'Team up?'}`, 500),
       detail: OFFER_DETAIL,
       from: clip(o.name, 100),
       askedAt: o.at,
@@ -577,6 +580,62 @@ function chatKnockItems(state: DomainState): NeedsYou[] {
       ],
     };
   });
+}
+
+/**
+ * Whales shared with friends: one they offer, a change of theirs that would run here, a variable they lack.
+ * No code and no value: names and words. So a yes to what would run on the computer is given there, where
+ * all of it shows; the phone tells of it, and can say no.
+ */
+const ON_THE_COMPUTER = 'Your computer shows all of what it would run:';
+function whaleItems(state: DomainState): NeedsYou[] {
+  const { offers, shares, asks } = state.whales;
+  return [
+    ...offers.map((o) => ({
+      id: `whale-offer:${o.id}`,
+      kind: 'request' as const,
+      title: clip(offerWords(o), 500),
+      detail: clip(`${offerSees(o)} ${ON_THE_COMPUTER} accept it there.`, 64_000),
+      from: clip(o.name, 100),
+      askedAt: o.at,
+      actions: [
+        { label: 'Decline', tone: 'danger' as const, method: 'sentinel.shareAnswer', args: [o.id, false, o.version] },
+      ],
+    })),
+    ...shares.flatMap((x) => {
+      const topic = sentinelTopic(x.sentinelId);
+      const whale = sentinelById(state.sentinel, x.sentinelId);
+      if (!x.waits || x.waits.later || !whale) return [];
+      return [{
+        id: `whale-change:${x.id}`,
+        kind: 'request' as const,
+        title: clip(waitsWords(x, botOf(whale).name), 500),
+        detail: clip(`They want to change ${changeWords(x.waits.changes)}. Until you say yes, your computer goes on as before. ${ON_THE_COMPUTER} say yes there.`, 64_000),
+        from: clip(x.name, 100),
+        ...(topic ? { topic } : {}),
+        askedAt: x.waits.at,
+        actions: [
+          { label: 'Not Now', tone: 'plain' as const, method: 'sentinel.shareUse', args: [x.sentinelId, false, x.waits.version] },
+        ],
+      }];
+    }),
+    ...asks.map((a) => {
+      const topic = sentinelTopic(a.sentinelId);
+      return {
+        id: `whale-var:${a.id}`,
+        kind: 'request' as const,
+        title: clip(varAskWords(a), 500),
+        detail: clip(varAskSees(a), 64_000),
+        from: clip(a.name, 100),
+        ...(topic ? { topic } : {}),
+        askedAt: a.at,
+        actions: [
+          { label: 'Send It', tone: 'main' as const, method: 'sentinel.shareSend', args: [a.id, true] },
+          { label: 'Don’t Send', tone: 'danger' as const, method: 'sentinel.shareSend', args: [a.id, false] },
+        ],
+      };
+    }),
+  ];
 }
 
 /** "Send 1 Key", "Send 14 Keys". */
@@ -673,7 +732,24 @@ function sharedPlanItems(state: DomainState): NeedsYou[] {
 function sentinelItems(state: DomainState): NeedsYou[] {
   const s = state.sentinel;
   if (!s.enabled) return [];
-  return s.runs.flatMap((r) => {
+  // What one asked you in its own chat (docs/sentinel-bots.md): each answer a button, none of them a swipe's.
+  const asked = (s.chats?.chats ?? []).flatMap(({ ask, channel, sentinelId }): NeedsYou[] => {
+    const sn = ask && sentinelId ? sentinelById(s, sentinelId) : undefined;
+    const topic = convTopic(channel);
+    if (!ask || !sn) return [];
+    return [
+      {
+        id: `sentinel-ask:${ask.id}`,
+        kind: 'decision',
+        title: clip(ask.text, 500),
+        from: clip(botOf(sn).name, 100),
+        ...(topic ? { topic } : {}),
+        askedAt: Math.round(ask.at),
+        actions: ask.choices.slice(0, 4).map((choice) => ({ label: clip(choice, 40), tone: 'plain' as const, method: 'sentinel.answer', args: [sn.id, ask.id, choice] })),
+      },
+    ];
+  });
+  const waiting = s.runs.flatMap((r) => {
     const sn = r.state === 'needs-you' ? sentinelById(s, r.sentinelId) : undefined;
     if (!sn) return [];
     const at = sn.steps.findIndex((st) => st.kind === 'merge');
@@ -696,6 +772,7 @@ function sentinelItems(state: DomainState): NeedsYou[] {
       },
     ];
   });
+  return [...waiting, ...asked];
 }
 
 /**
@@ -795,6 +872,7 @@ export function waitingNeeds(state: DomainState): NeedsYou[] {
     ...assignedItems(state),
     ...worktreeKnockItems(state),
     ...chatKnockItems(state),
+    ...whaleItems(state),
     ...teamEnvItems(state),
     ...teamEnvOfferItems(state),
     ...teamShareItems(state),

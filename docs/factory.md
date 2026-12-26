@@ -875,6 +875,65 @@ How it works: `src/factory/sentinel-rule.ts` (who may do what), `sentinels-here.
 side), `sentinel-mirror.ts` (your computer's copy, in `~/.beluga/factory-sentinels`, never in
 `sentinel.json`) and `src/core/sentinel/sync-model.ts` (what goes over, and what a teammate gets).
 
+### While your computer is off
+
+The factory can keep your own sentinels going while your computer sleeps or is off. Turn on **Keep
+them going when this Mac is off** at the end of the Sentinels page, and pick the factory. It is off until
+you do. The factory runs them on your own sign-in there, never on its shared accounts, so you have to
+be signed in to your own agent on it first.
+
+You don't have to do anything else. When your computer is back, what they did is there as if your
+computer had done it: the runs with their reports in each history, what they said in their chats at
+the time they said it, and their numbers on your charts. A small factory mark on a run says where it
+ran. You hear of it in one line. A question, or a merge that waits for your yes, waits for you.
+
+Its 9:00 stays yours: a schedule and a day go by the time zone of your computer, wherever the factory
+is. Runs per day count on both together. One that thinks by itself does so there too, but only looks,
+and not when your own five-hour window there is nearly used up or can't be read. A run's files come
+along whole; a document too big to bring stays behind, and the run says so.
+
+**Some wait for your computer.** The setting lists them, each with why:
+
+- one that listens to your computer, that a webhook starts, or that watches what happens in Beluga;
+- one that writes in your chats or to people, or works with your tasks;
+- one that reads files on your computer, or uses something that runs on it;
+- one whose model runs on your computer only;
+- one that works together with one of these.
+
+**Something is missing on the factory.** It may not have a project, a variable, a program or a
+sign-in that your computer has. That is no failure: nothing is said, and your computer does that run
+when it is back. After two in a row the factory leaves that sentinel alone until you change it, or
+until the factory has something new. Set the variables it needs for the project there: values never
+leave your computer.
+
+**Nobody is there to say yes.** When an agent there needs a permission, a run that only looks stops,
+and your computer does it when it is back. One that changes things is refused that step and goes on
+without it. A question gets the answer that nobody is there; what only you can say, it asks you in its
+chat.
+
+**Nothing runs twice.** A time on a schedule runs on one of the two. A sentinel that changes things
+(Work or Ship access) goes to the factory only when your computer says that it goes: it is quit, shut
+down, or a Mac goes to sleep. A lost network alone doesn't move it. Back on, it waits for the
+factory's word first. If the factory can't be reached then, those wait until it can, and the setting
+says so. The same when you turn the setting off, or pick another factory, while the first one may still
+have them: they wait until it has answered. A factory that hears nothing from your computer for thirty
+days lets go of them, so they never wait longer than that. **Run Now** always works.
+
+**Who sees it.** Nobody there: the copies are on no list and no page of the factory, for its admins
+neither, and a run's chat is deleted once your computer has the run. A worktree with work in it stays
+there as yours, as any other of your worktrees on the factory. The factory is still one shared
+computer (see [What a factory is not](#what-a-factory-is-not)).
+
+With several computers of yours, the factory starts only when none that keeps the sentinel is on. A
+computer with an older Beluga doesn't know this setting and can't tell the factory when it is on, so
+what it keeps too isn't covered, also for a week after your other computer last saw it. An older factory
+can't do this: an admin updates Beluga on it first.
+
+How it works: `src/core/sentinel/cover.ts` (the rules: what may go, when the factory takes over, which
+side runs a slot, what is only missing), `cover-model.ts` (what the two tell each other),
+`src/factory/cover-home.ts` and `cover-kept.ts` (your computer's side) and `cover-here.ts` (the factory's: standby copies
+in a Sentinels of their own, in `~/.beluga/factory/cover`).
+
 ## Slack
 
 A factory can run your Slack mentions. If your team has a factory, a mention can run there. Say
