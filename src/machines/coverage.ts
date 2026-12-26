@@ -127,6 +127,7 @@ export const MACHINE: Record<Method, MachineSide> = {
   'files.readRange': 'drive',
   'files.searchContent': 'drive',
   'files.searchNames': 'drive',
+  'files.listNames': 'drive',
   'files.save': 'drive',
   'files.formatter': 'drive',
   'files.format': 'drive',

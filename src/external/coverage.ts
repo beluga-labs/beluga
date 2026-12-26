@@ -752,6 +752,7 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'view.fetch': { refused: VIEW_SOURCE },
   'files.searchContent': 'covered',
   'files.searchNames': 'covered',
+  'files.listNames': 'covered',
   'files.save': 'covered',
   'files.formatter': 'covered',
   'files.format': 'covered',

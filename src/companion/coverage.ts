@@ -773,6 +773,7 @@ export const PHONE: Record<Method, Side> = {
   'apps.context': 'mac',
   'files.searchContent': 'mac',
   'files.searchNames': 'mac',
+  'files.listNames': 'mac',
   'files.save': 'mac',
   'files.formatter': 'mac',
   'files.format': 'mac',

@@ -806,6 +806,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   // ---- files
   'files.searchContent': 'owner',
   'files.searchNames': 'owner',
+  'files.listNames': 'owner',
   'files.save': 'owner',
   'files.formatter': 'owner',
   'files.format': 'owner',

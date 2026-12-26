@@ -235,6 +235,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `files.readRange` | ✓ (no surface of its own) a file read in pieces: a changed file's first screen, the rest of a big file as you scroll the reader, and the file under the pointer read ahead (on a computer, answered from this Mac's cache) |
 | `files.searchContent` | ✓ the Files tab's search box on Contents: lines by file (ripgrep, else Node), Match Case / Whole Word / Regular Expression; a line opens the file there |
 | `files.searchNames` | ✓ the Files tab's search box on Names: every file in the folder whose path matches (ripgrep's list, else git's), Match Case / Whole Word / Regular Expression; shown as a tree, a file opens |
+| `files.listNames` | ✓ the "@" list in a worktree's chat and on a project's page: a file's name finds it in any folder (not ignored, secret or hidden files) |
 | `files.save` | ✓ Edit in a file's header (files open read-only), then Save or ⌘S; asks before overwriting a change made since |
 | `files.formatter` | ✓ whether a file's Format button is on (the project's Prettier), and why not in its tooltip |
 | `files.format` | ✓ Format (the wand) in a file's header: the project's Prettier lays out the text you're editing (Save writes it) |
