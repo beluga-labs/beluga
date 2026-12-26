@@ -10,7 +10,7 @@ import { parseGraph } from '../../lib/render';
 import { Options } from '../../components/Options';
 import { Header, Screen, useScrolled } from '../../components/Screen';
 import { nextText, runStateOf, sentinelIcon, stepIcon } from '../../components/Sentinels';
-import { Button, Card, Hairline, haptic, IconBadge, More, Pill, Press, T, toneBg, toneInk } from '../../components/ui';
+import { Avatar, Button, Card, Hairline, haptic, IconBadge, More, Pill, Press, T, toneBg, toneInk } from '../../components/ui';
 import { ago, useSupports, useView, useVisibleNeeds, useComputerWords } from '../../lib/hooks';
 import { calls } from '../../lib/link/calls';
 import type { BotView, SentinelPageView, SentinelRunView, Topic } from '../../lib/link/protocol';
@@ -61,6 +61,14 @@ function Hero({ s, bot, running, onRun, onWake }: { s: SentinelPageView; bot: Bo
           ) : null}
         </View>
       </View>
+      {s.friend ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4 }}>
+          <Avatar name={s.friend.name} size={28} />
+          <T v="caption" style={{ flex: 1 }}>
+            {s.friend.where}
+          </T>
+        </View>
+      ) : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>
         {s.chat ? (
           <View style={{ flex: 1 }}>
@@ -254,7 +262,7 @@ export default function SentinelPage() {
                             {r.headline || (r.step ? r.step : st.label)}
                           </T>
                           <T v="caption" numberOfLines={2}>
-                            {[r.step && r.headline ? r.step : undefined, `by ${r.by}`, r.on ? `on ${r.on}` : undefined, ago(r.endedAt ?? r.startedAt), took(r), r.pr ? `PR #${r.pr.number}` : undefined, r.why].filter(Boolean).join('  ·  ')}
+                            {[r.step && r.headline ? r.step : undefined, `by ${r.by}`, r.on ? `on ${r.on}` : r.ranBy ? `on ${r.ranBy}’s computer` : undefined, ago(r.endedAt ?? r.startedAt), took(r), r.pr ? `PR #${r.pr.number}` : undefined, r.why].filter(Boolean).join('  ·  ')}
                           </T>
                         </View>
                         {r.report ? <FileText color={color.text3} size={17} /> : canOpen ? shown ? <ChevronDown color={color.text3} size={18} /> : <ChevronRight color={color.text3} size={18} /> : null}

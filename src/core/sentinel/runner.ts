@@ -1049,7 +1049,7 @@ export class SentinelRunner {
       return turn.kind === 'timeout' ? { kind: 'timeout' } : { kind: 'stopped' };
     }
     const stop = new AbortController();
-    const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(s), trigger: active.run.trigger, now: this.deps.now(), steps: outputs, minutesLeft: this.remaining(active) / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(s.id)?.vars ?? {}) });
+    const brief = active.brief ?? sentinelRunPrompt({ sentinel: this.told(s), trigger: active.run.trigger, now: this.deps.now(), tz: this.deps.tz?.(s.id), steps: outputs, minutesLeft: this.remaining(active) / 60_000, reports, variables: Object.keys(this.deps.ownVars?.(s.id)?.vars ?? {}) });
     try {
       const work = friendsAgent({ sentinel: s, prompt: `${brief}\n\n${prompt}`, ...(projectId ? { projectId } : {}), ...(place?.workspaceId ? { workspaceId: place.workspaceId } : {}), signal: AbortSignal.any([signal, stop.signal]), tools: friendsTools(active) });
       const said = await race(work.then((text) => ({ ok: true as const, text }), (err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) })), this.remaining(active), signal);

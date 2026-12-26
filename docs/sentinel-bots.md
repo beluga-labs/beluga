@@ -363,7 +363,7 @@ Back home, the first word asks the friend's side how far it came. That side stop
 
 | At once | After **Use It** there |
 | --- | --- |
-| Name, look, personality, times, limits, going to sleep, a step's time limit, what a notification says, how a number is labelled | A script, a command, a prompt, a model, an address, a query, a source, a step's name, another kind of trigger, the access, the project, a step more, less or in another place, waking it where its owner put it to sleep, a notification that fills something in (`{{…}}`) |
+| Name, look, personality, another time, a tighter limit, going to sleep, a step's time limit, what a notification says, how a number is labelled | A script, a command, a prompt, a model, an address, a query, a source, a step's name, another kind of trigger, running more often or longer, a limit taken off, the access, the project, a step more, less or in another place, waking it where its owner put it to sleep, a notification that fills something in (`{{…}}`) |
 
 **Use It** takes the version its card showed, and no newer one. With **Full trust** in that friend all of it counts at once. Until Use It, that computer goes on with the version its owner said yes to, and both sides say so. A whale that mends itself changes it like anyone else.
 

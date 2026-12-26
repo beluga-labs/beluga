@@ -127,7 +127,7 @@ function BotCard({ s, bot, w }: { readonly s: SentinelSummary; readonly bot: Bot
   const n = s.number;
   // With its history there is more to hold: the words over the water, not in it.
   const h = n ? 172 : 148;
-  const when = [at ? ago(at) : undefined, s.paused ? 'asleep' : s.nextAt ? `next ${nextText(s.nextAt)}` : undefined, s.runsOn ? `on ${s.runsOn}${s.sharedBy ? `, ${s.sharedBy}’s` : ''}` : undefined].filter(Boolean).join(' · ');
+  const when = [at ? ago(at) : undefined, s.paused ? 'asleep' : s.nextAt ? `next ${nextText(s.nextAt)}` : undefined, s.friend ? `with ${s.friend.name}` : undefined, s.runsOn ? `on ${s.runsOn}${s.sharedBy ? `, ${s.sharedBy}’s` : ''}` : undefined].filter(Boolean).join(' · ');
   return (
     <Press scaleTo={0.985} onPress={() => router.push((s.chat ? convHref(s.chat) : sentinelHref(s.id)) as never)} accessibilityLabel={`${bot.name}, ${s.name}. ${line}${n ? `. ${n.label}: ${n.value}` : ''}`} style={{ width: w, height: h }}>
       <View style={{ width: w, height: h, borderRadius: 20, borderCurve: 'continuous', overflow: 'hidden', backgroundColor: color.card, borderWidth: 1, borderColor: color.hairline }}>

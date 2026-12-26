@@ -151,13 +151,14 @@ export function makeNumbers(now = Date.now()): DemoNumbers {
 
   const sentinels: NumberSentinel[] = [
     {
-      summary: { id: 'sn_stripe', topic: 'sentinel:sn_stripe', name: 'Stripe revenue', icon: 'coin', projectId: 'beluga', project: 'beluga', sentence: 'Every day at 8:00', paused: false, nextAt: nextAt(now, 8) },
+      summary: { id: 'sn_stripe', topic: 'sentinel:sn_stripe', name: 'Stripe revenue', icon: 'coin', projectId: 'beluga', project: 'beluga', sentence: 'Every day at 8:00', paused: false, nextAt: nextAt(now, 8), friend: { name: 'Theo', home: true, where: 'I run on your computer. When it is off, I run on Theo’s computer instead.' } },
       steps: [
         { kind: 'http', name: 'Ask Stripe' },
         { kind: 'claude', name: 'Add it up' },
         { kind: 'measure', name: 'Keep the numbers' },
       ],
-      runs: stripeRuns,
+      // Theo has it too, and ran it while this Mac was off.
+      runs: stripeRuns.map((r, i) => (i === 1 ? { ...r, ranBy: 'Theo' } : r)),
     },
     {
       summary: { id: 'sn_yt', topic: 'sentinel:sn_yt', name: 'YouTube subscribers', icon: 'play', sentence: 'Every day at 9:00', paused: false, nextAt: nextAt(now, 9) },

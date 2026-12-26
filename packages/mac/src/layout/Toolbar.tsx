@@ -47,6 +47,7 @@ import { copyLinkItems } from './worktree-link.js';
 import s from './Toolbar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { projectsOf } from '../plans/plans-model.js';
+import { friendWaits } from '../sentinel/friend/SideFriends.js';
 import { sentinelSubtitle } from '../sentinel/sentinel-model.js';
 import { CallButton } from '../call/CallStrip.js';
 import { useProjectIcon } from '../lib/projects.js';
@@ -212,6 +213,7 @@ function toolbarPick(full: AppState) {
     friends: full.network.friends,
     room: full.room,
     sentinel: full.sentinel,
+    whales: full.whales,
     board: full.board,
     team: full.team,
     members: full.members,
@@ -469,7 +471,7 @@ export function Toolbar() {
   // The pod's two halves say Pod, with how it's doing.
   const making = view.kind === 'sentinel' && Boolean(view.making);
   if ((view.kind === 'sentinel' && !making) || view.kind === 'dashboard') {
-    return <Shell headerRef={headerRef} title={<span className={s.name}>Pod</span>} subtitle={<span className={s.meta}>{sentinelSubtitle(state.sentinel)}</span>} />;
+    return <Shell headerRef={headerRef} title={<span className={s.name}>Pod</span>} subtitle={<span className={s.meta}>{sentinelSubtitle(state.sentinel, friendWaits(state.whales, state.sentinel.items).length)}</span>} />;
   }
 
   if (making || view.kind === 'sentinel_page' || view.kind === 'sentinel_run' || view.kind === 'sentinel_chat') {

@@ -4,6 +4,9 @@
   flex-direction: column;
   gap: 5px;
 }
+.list + .list {
+  margin-top: 5px;
+}
 .one {
   --card: var(--bg-raised);
   position: relative;

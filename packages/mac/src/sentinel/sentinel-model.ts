@@ -996,10 +996,10 @@ export function startingPoints(recipes: readonly Recipe[], per = 4): Array<{ rea
   return START_GROUPS.map((g) => ({ label: g.label, recipes: g.ids.flatMap((id) => recipes.filter((r) => r.id === id)).slice(0, per) })).filter((g) => g.recipes.length);
 }
 
-/** The toolbar's line under Sentinel: how it's doing ("8 watching · next at 7:00 · 2 need you"), or what it is. */
-export function sentinelSubtitle(state: SentinelState): string {
+/** The toolbar's line under Sentinel: how it's doing ("8 watching · next at 7:00 · 2 need you"), or what it is. `friends`: what friends wait for. */
+export function sentinelSubtitle(state: SentinelState, friends = 0): string {
   if (!state.items.length) return 'Things Beluga keeps an eye on for you';
-  const needs = needsOf(state).length;
+  const needs = needsOf(state).length + friends;
   const on = state.items.filter((s) => !s.paused);
   const soonest = on.map((s) => state.nextAt[s.id]).filter((n): n is number => n !== undefined).sort((a, b) => a - b)[0];
   return [on.length ? `${on.length} watching` : 'Nothing watching', ...(soonest !== undefined ? [`next at ${clockOf(soonest)}`] : []), ...(needs ? [`${needs} ${needs === 1 ? 'needs' : 'need'} you`] : [])].join(' · ');

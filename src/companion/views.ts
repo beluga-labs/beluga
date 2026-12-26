@@ -1753,6 +1753,8 @@ function runBy(s: SentinelState, r: RunSummary): string {
     return clip(name ? `after ${name}` : 'after another whale', 120);
   }
   if (r.by === 'event') return firstLine(r.trigger.summary, 120) || 'an event';
+  // On a friend's computer it was them, not you.
+  if (r.ranBy && r.by !== 'schedule') return clip(r.ranBy.name, 100);
   return r.by === 'phone' ? 'your phone' : r.by === 'claude' ? 'your agent' : r.by;
 }
 

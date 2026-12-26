@@ -23,6 +23,8 @@ test('offer, accept, and a report on both sides', async ({ page }) => {
   const offer = main.locator('[data-whale-offer]');
   await expect(offer).toContainText('Plucky Doris', { timeout: 20_000 });
   await expect(offer).toContainText('STAGING_KEY');
+  // It is in the sidebar's Needs You too, wherever you are.
+  await expect(page.getByRole('list', { name: 'From your friends' })).toContainText('bob shares it with you');
   await offer.getByRole('button', { name: /See which are live/ }).click();
   await expect(offer).toContainText('https://staging.example.com/version');
   await offer.getByRole('button', { name: /See which are live/ }).click();

@@ -3,7 +3,7 @@ import { lookOf } from '../../shared/creature.js';
 import { BOT_NAME_MAX, botOf } from './bot.js';
 import { BELUGA_OWN, HOME_PATH, LOCAL_FILE, LOCAL_HOST } from './cover.js';
 import { mendOf } from './mend.js';
-import { ACCESS, ACCESS_INFO, type MeasureStep, STEP_INFO, type Sentinel, type Step, type Trigger, scheduleSentence } from './model.js';
+import { ACCESS, ACCESS_INFO, type MeasureStep, STEP_INFO, type Sentinel, type Step, type Trigger, scheduleMinutes, scheduleSentence } from './model.js';
 import { MANNERS } from './personality.js';
 import { LimitsSchema, StepInputSchema, TriggerSchema } from './schema.js';
 
@@ -144,8 +144,33 @@ function stepUsed(was: Step, next: Step | undefined): Step {
   return { ...was, ...harmless, ...(was.kind === 'measure' ? { metrics: shownAs(was, next as MeasureStep) } : {}) } as Step;
 }
 
-/** Only the time differs: the same clock, set otherwise. */
-const onlyTimes = (a: Trigger, b: Trigger): boolean => a.kind === b.kind && (a.kind === 'schedule' || a.kind === 'once');
+/** How many times a day a clock starts it. */
+function timesADay(t: Extract<Trigger, { kind: 'schedule' }>): number {
+  switch (t.every) {
+    case 'minutes':
+      return (24 * 60) / scheduleMinutes(t);
+    case 'hours':
+      return 24 / (t.hours ?? 1);
+    case 'other-day':
+      return 1 / 2;
+    case 'week':
+      return new Set(t.days?.length ? t.days : [1]).size / 7;
+    case 'month':
+      return 1 / 30;
+    default:
+      return 1;
+  }
+}
+
+/** Only the time differs, and it doesn't run more often for it: the same clock, set otherwise. */
+const onlyTimes = (was: Trigger, next: Trigger): boolean => (was.kind === 'once' && next.kind === 'once') || (was.kind === 'schedule' && next.kind === 'schedule' && timesADay(next) <= timesADay(was));
+
+/** Limits that hold it back more count; what would let it run longer, or more, on this person's plan stays as agreed. None (0) is no limit. */
+function limitsUsed({ perDay, ...was }: WhaleDef['limits'], next: WhaleDef['limits']): WhaleDef['limits'] {
+  const tighter = (a: number | undefined, b: number | undefined): number | undefined => ((b || Infinity) <= (a || Infinity) ? b : a);
+  const most = tighter(perDay, next.perDay);
+  return { minutes: Math.min(was.minutes, next.minutes), pauseAfter: tighter(was.pauseAfter, next.pauseAfter)!, ...(most === undefined ? {} : { perDay: most }) };
+}
 
 export interface WhaleLine {
   /** What this computer goes by now. */
@@ -158,8 +183,9 @@ export interface WhaleLine {
  * What a computer uses of a definition the other person may have changed. `agreed`: what its owner
  * said yes to. `trusts`: they trust that friend fully, so all of it counts at once. Else whatever this
  * computer would execute or reach (a step, a prompt, an address, a trigger, the access, the project)
- * stays as agreed until they tap Use It. The name, the look, the times, the limits, going to sleep
- * and what it tells count at once. `sleeps`: its owner put it to sleep here, so only they wake it here.
+ * stays as agreed until they tap Use It, and so does running more often, longer or without a limit: it
+ * is their plan it uses. The name, the look, another time, a tighter limit, going to sleep and what it
+ * tells count at once. `sleeps`: its owner put it to sleep here, so only they wake it here.
  */
 export function whaleLine(agreed: WhaleDef, newest: WhaleDef, trusts: boolean, sleeps = false): WhaleLine {
   if (trusts) return { use: newest, waits: [] };
@@ -168,7 +194,7 @@ export function whaleLine(agreed: WhaleDef, newest: WhaleDef, trusts: boolean, s
     name: newest.name,
     icon: newest.icon,
     look: newest.look,
-    limits: newest.limits,
+    limits: limitsUsed(agreed.limits, newest.limits),
     paused: newest.paused || sleeps,
     trigger: onlyTimes(agreed.trigger, newest.trigger) ? newest.trigger : agreed.trigger,
     steps: agreed.steps.map((st) => stepUsed(st, newest.steps.find((x) => x.id === st.id))),
@@ -212,6 +238,7 @@ export function beforeAfter(was: WhaleDef, next: WhaleDef): BeforeAfter[] {
   return [
     ...(same(was.trigger, next.trigger) ? [] : [{ what: 'When', was: triggerText(was.trigger), now: triggerText(next.trigger) }]),
     ...(was.paused === next.paused ? [] : [{ what: 'Sleep', was: was.paused ? 'Asleep' : 'Awake', now: next.paused ? 'Asleep' : 'Awake' }]),
+    ...(same(was.limits, next.limits) ? [] : [{ what: 'Limits', was: limitsText(was.limits), now: limitsText(next.limits) }]),
     ...(was.access === next.access ? [] : [{ what: 'Access', was: ACCESS_INFO[was.access].label, now: ACCESS_INFO[next.access].label }]),
     ...(same(was.project, next.project) ? [] : [{ what: 'Project', was: was.project?.name ?? 'None', now: next.project?.name ?? 'None' }]),
     ...steps,
@@ -219,6 +246,7 @@ export function beforeAfter(was: WhaleDef, next: WhaleDef): BeforeAfter[] {
   ];
 }
 
+const limitsText = (l: WhaleDef['limits']): string => [`${l.minutes} minutes for a run`, l.perDay ? `${l.perDay} runs a day at most` : 'No limit of runs a day', l.pauseAfter ? `Sleeps after ${l.pauseAfter} failure${l.pauseAfter === 1 ? '' : 's'} in a row` : 'Goes on however often it fails'].join('\n');
 const triggerText = (t: Trigger): string => (t.kind === 'schedule' || t.kind === 'once' || t.kind === 'manual' ? scheduleSentence(t) : `${scheduleSentence(t)}\n${rest(t, ['kind'])}`);
 const rest = (x: object, not: readonly string[]): string => Object.entries(x).flatMap(([k, v]) => (not.includes(k) || v === undefined || v === '' ? [] : [`${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`])).join('\n');
 

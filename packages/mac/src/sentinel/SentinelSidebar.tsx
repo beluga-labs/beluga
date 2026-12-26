@@ -15,6 +15,7 @@ import { CreatureFace } from './bot/Creature.js';
 import { DashGlyph } from './DashGlyph.js';
 import { ago } from '../tasks/tasks-model.js';
 import { brokenWords, clockOf, headlineOf, needsOf, nextText } from './sentinel-model.js';
+import { SideFriends, useFriendWaits } from './friend/SideFriends.js';
 import { SideNeeds } from './SideNeeds.js';
 import { useSentinelActions, useShownDashboard } from './use-sentinel.js';
 import x from './sentinel.module.css';
@@ -50,8 +51,9 @@ export function SentinelSidebar() {
   const groups = useMemo(() => sentinelRunGroups({ items, runs }), [items, runs]);
   const list = useApp((s) => s.view.kind === 'sentinel' && !s.view.making);
   const folded = usePrefs().folded;
+  const waits = useFriendWaits();
   if (!enabled) return <div className={x.sideNone}>Your pod needs the Beluga app</div>;
-  if (!groups.length) return <div className={x.sideNone}>No whales yet</div>;
+  if (!groups.length && !waits.length) return <div className={x.sideNone}>No whales yet</div>;
   const needs = new Map(needsOf(state).map((n) => [n.sentinel.id, n]));
   const on = groups.filter((g) => !needs.has(g.sentinel.id) && !g.sentinel.paused);
   const paused = groups.filter((g) => !needs.has(g.sentinel.id) && g.sentinel.paused);
@@ -60,8 +62,9 @@ export function SentinelSidebar() {
   return (
     <>
       <DashboardRows />
-      {needs.size ? (
-        <Section id="sentinel-needs" title="Needs You" count={needs.size}>
+      {needs.size || waits.length ? (
+        <Section id="sentinel-needs" title="Needs You" count={needs.size + waits.length}>
+          <SideFriends waits={waits} />
           <SideNeeds needs={[...needs.values()]} state={state} />
         </Section>
       ) : null}

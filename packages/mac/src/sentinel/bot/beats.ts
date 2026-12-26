@@ -25,8 +25,8 @@ export interface Beat {
 /** "7:00", or "Friday 7:00" when it was another day. */
 const wasAt = (late: Late, now: number): string => (new Date(late.at).toDateString() === new Date(now).toDateString() ? clockOf(late.at) : `${new Date(late.at).toLocaleDateString(dateLocale(), { weekday: 'long' })} ${clockOf(late.at)}`);
 const HELD: Readonly<Record<Late['why'], string>> = { away: 'the computer was off', held: 'I couldn’t get to it' };
-/** That it came later than it was meant to, and why. */
-export const lateWords = (late: Late, now: number): string => `I meant to look at ${wasAt(late, now)}, but ${HELD[late.why]}`;
+/** That it came later than it was meant to, and why. `whose`: the friend whose computer it is told of. */
+export const lateWords = (late: Late, now: number, whose?: string): string => `I meant to look at ${wasAt(late, now)}, but ${whose && late.why === 'away' ? `${whose}’s computer was off` : HELD[late.why]}`;
 
 const small = (text: string): string => (/^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
 
@@ -34,10 +34,13 @@ const small = (text: string): string => (/^[A-Z][a-z]/.test(text) ? text.charAt(
 export function wokeBy(run: RunSummary, item: Pick<Sentinel, 'trigger'>, nameOf: (id: string) => string | undefined): string {
   if (run.trigger.retryOf) return 'My first try didn’t work, so I tried once more';
   if (run.trigger.thought) return 'I thought it was time';
+  // On a friend's computer it was them, not you.
+  const friend = run.ranBy?.name;
+  if (friend && (run.by === 'you' || run.by === 'phone' || run.by === 'claude')) return `${friend} asked me to`;
   if (run.by === 'you') return 'You asked me to';
   if (run.by === 'phone') return 'You asked me to, from your phone';
   if (run.by === 'claude') return 'We talked, and I had a look';
-  if (run.trigger.late) return `${lateWords(run.trigger.late, run.startedAt)}${(run.trigger.late.times ?? 1) > 1 ? `, ${run.trigger.late.times} times in all` : ''}. So I did it as soon as I could`;
+  if (run.trigger.late) return `${lateWords(run.trigger.late, run.startedAt, friend)}${(run.trigger.late.times ?? 1) > 1 ? `, ${run.trigger.late.times} times in all` : ''}. So I did it as soon as I could`;
   if (run.by === 'schedule' && (item.trigger.kind === 'schedule' || item.trigger.kind === 'once')) return `It was time: ${small(scheduleSentence(item.trigger, nameOf))}`;
   return run.trigger.summary || 'Something happened';
 }
