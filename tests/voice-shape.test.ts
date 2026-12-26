@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CompletionRequest } from '../src/agent/runtime/types.js';
 import { cleanShaped, VoiceShaper } from '../src/agent/voice-shape.js';
-import { endedWords, isAway } from '../packages/mac/src/lib/dictation-away.js';
+import { endedWords, isAway } from '../packages/mac/src/lib/dictation-away-model.js';
 import { DEFAULT_PILL, pillLookOf } from '../packages/mac/src/voicepill/pill-look.js';
 import { voiceActionsOf } from '../packages/mac/src/voicepill/voice-actions.js';
 

@@ -366,7 +366,7 @@ export function howSentinelsWork(others: readonly Sentinel[], recipes: readonly 
     'Templates in prompts and texts: {{trigger}}, {{previous}}, {{steps.<name>}}, {{project}}, {{date}}, {{tasks}}. Each step’s whole',
     `output is kept as a file in the run’s folder; in an Ask your agent prompt, {{previous}} or {{steps.<name>}} over ${INLINE_MAX.toLocaleString('en-US')} characters is that`,
     'file’s path, its size and its first part (the agent reads the file for the rest), so a big answer is never pasted whole; smaller ones',
-    'and other steps’ texts get the output itself. A script gets $SENTINEL_PREVIOUS (the output) and $SENTINEL_PREVIOUS_FILE (its path).',
+    'and other steps’ texts get the output itself. A script gets $WHALE_PREVIOUS (the output) and $WHALE_PREVIOUS_FILE (its path).',
     'A whale is not tied to one project: each step may name its own (inProject), so one run can read a service, change two repositories',
     'and open a pull request in each. Each agent step may have its own agent and model, and any step can use what an earlier one said',
     '({{steps.<name>}}): let Codex find the cause, then Claude fix it.',

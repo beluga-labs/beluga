@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { inApp } from './boot.js';
+import { type EndedSaid, endedWords, isAway } from './dictation-away-model.js';
 import { type DictationState, dictationWave, getDictation, homeShows, onSound, subscribeDictation, type WaveFrame } from './dictation.js';
 
 /**
@@ -18,21 +19,10 @@ export interface Followed {
   /** The levels since it was last told, each `ago` ms (the two windows' clocks differ). */
   readonly wave: ReadonlyArray<{ readonly level: number; readonly speaking: boolean; readonly ago: number }>;
   /** What became of it, when it ended while you were away. */
-  readonly said?: { readonly kind: 'pasted' | 'waits' | 'error'; readonly text: string };
+  readonly said?: EndedSaid;
 }
 export const FOLLOW = 'voice-pill-follow';
 const TELL_MS = 50;
-
-/** It's going on, and you can't see it in the message box. */
-export const isAway = (state: DictationState['kind'], homeShown: boolean, focused: boolean): boolean => (state === 'listening' || state === 'writing') && !(homeShown && focused);
-
-/** What the pill says when it ended while you were away (nothing: you see it in the chat, or it was thrown away). */
-export function endedWords(d: DictationState): Followed['said'] {
-  if (d.kind !== 'off') return undefined;
-  if (d.error) return { kind: 'error', text: d.error };
-  if (d.ended === 'sent') return { kind: 'pasted', text: 'Sent' };
-  return d.ended === 'box' ? { kind: 'waits', text: 'It’s in your message box' } : undefined;
-}
 
 /* ---------- In a browser: the page's own pill ---------- */
 
