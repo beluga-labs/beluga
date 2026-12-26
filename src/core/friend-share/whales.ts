@@ -434,13 +434,14 @@ export class Whales {
   private with(s: Sentinel, d: WhaleDef): Sentinel {
     const { projectId: _p, away: _a, pausedWhy, ...rest } = s;
     const projectId = d.project && this.deps.findProject(d.project);
-    const { visits, initiative, thinks, voice } = s.bot ?? {};
+    // What both share of who it is comes from the definition; any other choice about it, one added later too, is this person's.
+    const { wears: _w, manner: _m, ...own } = s.bot ?? {};
     const retimed = !same(s.trigger, d.trigger) || (s.paused && !d.paused);
     return {
       ...rest,
       name: d.name,
       icon: d.icon,
-      bot: { ...d.look, ...(visits !== undefined ? { visits } : {}), ...(initiative ? { initiative } : {}), ...(thinks ? { thinks } : {}), ...(voice !== undefined ? { voice } : {}) },
+      bot: { ...own, ...d.look },
       ...(projectId ? { projectId } : d.project ? { away: d.project } : {}),
       trigger: d.trigger,
       steps: d.steps,
