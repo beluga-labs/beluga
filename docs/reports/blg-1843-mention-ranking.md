@@ -54,6 +54,7 @@ With 2,000 tasks and 500 chats, a keystroke takes about 4 ms (8 ms at most).
 ## Limits
 
 - "@" sees the files of the top folder, or of the folder being typed. A file deeper down needs its folder first ("@src/ui/sug").
+- Marks such as `'`, `&` and `#` work inside a name ("@don't", "@Q&A"). After a word they end the "@", so "@mia?" sends.
 - A space ends the "@". Type "-" between words.
 - A typo in the first letter of a word is not forgiven.
 - Slash commands ("/") still match from the start of a name.

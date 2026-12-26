@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { channelSuggestions } from '../packages/mac/src/network/chat-model.js';
+import { chatMentionsIn } from '../src/shared/chat-ref.js';
 import type { TaskMention } from '../src/shared/task-refs.js';
 import { rank } from '../src/ui/mention-rank.js';
 import { type SuggestContext, suggest } from '../src/ui/suggest.js';
@@ -12,7 +13,7 @@ const file = (name: string, dir = false) => ({ name, dir, size: 1 });
 const ctx: SuggestContext = {
   peers: [],
   selfId: 'me',
-  friends: [{ name: 'Mia Chen', online: true }, { name: 'Çağrı', online: true }],
+  friends: [{ name: 'Mia Chen', online: true }, { name: 'Çağrı', online: true }, { name: "Pat O'Brien", online: true }],
   projects: [{ name: 'landing' }, { name: 'bob-api' }],
   tasks: [
     task('BLG-3', 'Improve tagging helper suggestions'),
@@ -20,10 +21,11 @@ const ctx: SuggestContext = {
     task('BLG-12', 'Login with a passkey', 'backlog'),
     task('BLG-15', 'Dark mode for the board'),
     task('BLG-18', 'Retry failed payments'),
+    task('BLG-19', "Don't lose the draft (Q&A, C# and 50% off)"),
     task('BLG-20', 'Bildirimleri İstanbul saatine göre gönder'),
     task('OPS-4', 'Rotate the deploy keys', 'todo', 'ops'),
   ],
-  chats: [chat('checkout-events', 'c1'), chat('Why the login page is slow', 'c2'), chat('Почему падает сборка', 'c3')],
+  chats: [chat('checkout-events', 'c1'), chat('Why the login page is slow', 'c2'), chat('What’s new in sync', 'c4'), chat('Почему падает сборка', 'c3')],
   entries: (dir) => (dir ? undefined : [file('docs', true), file('BoxSuggestions.tsx'), file('login.ts'), file('payments.ts'), file('package.json'), file('.env')]),
   keys: ['OPENAI_API_KEY'],
 };
@@ -48,6 +50,12 @@ describe('the "@" list puts the intended item first', () => {
     ['a file by its name', 'login.ts', '@login.ts'],
     ['a word inside a file’s name', 'boxsug', '@BoxSuggestions.tsx'],
     ['a folder', 'docs', '@docs/'],
+    ['an apostrophe', "don't", '@BLG-19'],
+    ['a curly one', 'don’t', '@BLG-19'],
+    ['none typed', 'dont', '@BLG-19'],
+    ['a straight one for a curly one', "what's", '@What’s new in sync'],
+    ['a name with one', "o'brien", '@PatOBrien'],
+    ['an ampersand', 'q&a', '@BLG-19'],
   ])('%s: @%s', (_what, typed, first) => {
     expect(labels(typed)[0]).toBe(first);
   });
@@ -65,7 +73,16 @@ describe('the "@" list puts the intended item first', () => {
   });
 
   it('"claude:" is a name being spelled out: only what starts with it', () => {
-    expect(labels('claude:')).toEqual(['@claude:MiaChen', '@claude:Çağrı']);
+    expect(labels('claude:')).toEqual(['@claude:MiaChen', '@claude:Çağrı', '@claude:PatOBrien']);
+  });
+
+  it('a picked chat with marks in its title is read back as that chat', () => {
+    const picked = suggest("see @what's-new", ctx)[0]!;
+    expect(chatMentionsIn(picked.value).map((c) => c.ref)).toEqual(['mypeerid/ws:c4']);
+  });
+
+  it('a mark after a name ends it, so Return sends', () => {
+    for (const typed of ["miachen'", 'miachen?', 'miachen,', 'miachen)', "miachen's", 'miachen’s', 'landing!', "landing's"]) expect(labels(typed)).toEqual([]);
   });
 
   it('nothing for words nothing has, hidden files, or two letters inside a word', () => {
@@ -88,7 +105,7 @@ describe('rank', () => {
 
 it('a friends’ channel ranks the same way', () => {
   const of = (typed: string) => channelSuggestions(`@${typed}`, { people: [{ peerId: 'm', name: 'Mia Chen' }], tasks: ctx.tasks!, projects: [{ id: 'p', name: 'landing' }], chats: ctx.chats }).map((s) => s.value);
-  expect(of('chen')).toEqual(['@claude:MiaChen ', '@MiaChen ']);
+  expect(of('chen')).toEqual(['@MiaChen ', '@claude:MiaChen ']);
   expect(of('lading')[0]).toBe('@landing ');
   expect(of('taggign')[0]).toBe('@BLG-3 ');
   expect(of('claude')[0]).toBe('@claude ');

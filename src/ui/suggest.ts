@@ -108,8 +108,11 @@ export interface SuggestContext {
 /** How a friend is written in a message: "@mia" ("@Mia Chen" → "@MiaChen", "@Zoë" stays). */
 export const friendMention = (name: string): string => `@${name.replace(/[^\p{L}\p{N}_.-]+/gu, '')}`;
 
-/** The "@…" being typed at the end of the box, without the @ (undefined: not typing a mention). */
-export const typedMention = (buffer: string): string | undefined => /(?:^|\s)@([\p{L}\p{N}_.:/+-]*)$/u.exec(buffer)?.[1];
+/**
+ * The "@…" being typed at the end of the box, without the @ (undefined: not typing a mention). Any
+ * other mark counts inside a word ("@don't", "@Q&A"), never after it: "@mia?" is a finished name.
+ */
+export const typedMention = (buffer: string): string | undefined => /(?:^|\s)@((?:[\p{L}\p{M}\p{N}_.:/+-]|[^\s@](?=[\p{L}\p{N}]))*)$/u.exec(buffer)?.[1];
 
 /** The worktree folder a typed "@src/au" lists ('' for the top), if it's a path at all. */
 export function mentionDir(buffer: string): string | undefined {

@@ -32,6 +32,8 @@ const ANY_SCRIPT: uFuzzy.Options = {
 const passes = (letters: uFuzzy.Options): readonly uFuzzy[] => [new uFuzzy({ ...letters, interLft: 1 }), new uFuzzy(letters), new uFuzzy({ ...letters, intraMode: 1 })];
 const LATIN = passes(STABLE);
 const OTHER = passes(ANY_SCRIPT);
+/** As it's searched: no accents, and no apostrophes, so "dont", "don't" and "don’t" are one word. */
+const plain = (text: string): string => uFuzzy.latinize(text).replace(/['’‘ʼ`´]/g, '');
 /** Up to three words in any order (six searches). */
 const ANY_ORDER = 3;
 
@@ -44,20 +46,20 @@ export function rank<T>(typed: string, items: readonly T[], textsOf: (item: T) =
       return hit === undefined ? [] : [{ item, tier: hit.length === typed.length ? 0 : 1 } as const];
     });
   }
-  const words = uFuzzy.latinize(typed).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const words = plain(typed).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   if (!words) return [];
   const texts: string[] = [];
   const owner: T[] = [];
   for (const item of items) {
     for (const t of textsOf(item)) {
-      texts.push(uFuzzy.latinize(t));
+      texts.push(plain(t));
       owner.push(item);
     }
   }
   const found = new Map<T, Tier>();
-  // One or two letters: only the start of a word.
+  // One or two letters: only the start of a word. "@safal's" is safal's something, not safal with a typo.
   const tries = /[^a-z\d ]/i.test(words) ? OTHER : LATIN;
-  tries.slice(0, words.length < 3 ? 1 : undefined).forEach((pass, p) => {
+  tries.slice(0, words.length < 3 ? 1 : /['’]s$/i.test(typed) ? 2 : 3).forEach((pass, p) => {
     const [idxs, info, order] = pass.search(texts, words, ANY_ORDER, Infinity);
     const hits = info && order ? order.map((o) => ({ at: info.idx[o]!, start: info.start[o]! })) : (idxs ?? []).map((at) => ({ at, start: -1 }));
     for (const { at, start } of hits) {
@@ -65,7 +67,8 @@ export function rank<T>(typed: string, items: readonly T[], textsOf: (item: T) =
       if (!found.has(owner[at]!)) found.set(owner[at]!, tier);
     }
   });
-  for (const item of found.keys()) if (textsOf(item).some((t) => t.toLowerCase() === lower)) found.set(item, 0);
+  const name = plain(typed).toLowerCase();
+  for (const item of found.keys()) if (textsOf(item).some((t) => plain(t).toLowerCase() === name)) found.set(item, 0);
   return [...found].map(([item, tier]) => ({ item, tier })).sort((a, b) => a.tier - b.tier);
 }
 
