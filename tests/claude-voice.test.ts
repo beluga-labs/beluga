@@ -11,6 +11,8 @@ describe('Claude Code’s screen', () => {
     expect(readVoiceScreen([...box('❯ Merhaba, lütfen', '  ayarları aç█'), '  ● REC · tap to send'])).toEqual({ ready: true, recording: true, paused: false, words: 'Merhaba, lütfen ayarları aç' });
     // Said, not shown by Claude Code: "REC" in the words isn't recording.
     expect(readVoiceScreen([...box('❯ press REC'), '  auto mode on']).recording).toBe(false);
+    // Claude Code 2.1.358 draws "● REC" above the box.
+    expect(readVoiceScreen(['  ● REC · tap to send', ...box('❯ Merhaba')]).recording).toBe(true);
   });
 
   it('knows when it stopped by itself, so it can go on after the words it has', () => {

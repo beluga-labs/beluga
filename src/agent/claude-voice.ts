@@ -88,7 +88,8 @@ export function readVoiceScreen(lines: readonly string[]): VoiceScreen {
   const boxed = under > at && /^\s*─{10,}/.test(lines[at - 1] ?? '');
   if (!boxed) return { ready: false, recording: false, paused: false, words: '' };
   const words = [lines[at]!.replace(/^\s*❯/, ''), ...lines.slice(at + 1, under)].map((l) => l.trim()).filter(Boolean).join(' ').replace(/\s*[▁-█]\s*$/, '');
-  const recording = lines.slice(under + 1).some((l) => /\bREC\b/.test(l));
+  // Claude Code 2.1.358 draws "● REC" above the box; older versions drew it below. Only the box's own words don't count.
+  const recording = lines.some((l, i) => (i < at || i > under) && /\bREC\b/.test(l));
   // While it records, its cursor is a bar as high as your voice (▁ to █): not a word.
   // An empty box shows an example, grey: Try "fix lint errors".
   const paused = !recording && lines.slice(under + 1).some((l) => /\bdictation stopped\b/i.test(l));
