@@ -414,6 +414,9 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `voice.prepare` | Settings › Voice › Get now |
 | `voice.getGpu` | Settings › Voice › Graphics card › Get Now (Linux and Windows, where the computer has one) |
 | `voice.load` | – asked by a call's window now and then: how busy this Mac is, to decide who writes down whose words (BLG-718) |
+| `voice.shapeWarm` | A talk shortcut of your own (Settings › Voice › Your own shortcuts): its model opens as you begin to speak |
+| `voice.shape` | The same, when you stop: what you said through its prompt, then pasted where you're typing |
+| `voice.shapeCancel` | esc in the voice pill, or nothing said |
 | `voice.claude` | Settings › Voice › Model: whether Claude Code can write down what you say here |
 | `voice.claudeWarm` | One Claude kept open, not listening, while you use it to speak (and on pointing at the composer's microphone), so speaking starts at once |
 | `voice.claudeStart` | The composer's microphone and the talk shortcut, when Claude writes it down |

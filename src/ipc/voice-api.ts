@@ -24,6 +24,12 @@ export const VOICE_API = {
   // battery or in Low Power Mode. A call decides with it who writes down whose words.
   'voice.load': { args: z.tuple([]) },
   'voice.transcribe': { args: z.tuple([z.string().min(1).max(MAX_WAV_B64), z.object({ model: VoiceModelId, language: z.string().regex(/^(auto|[a-z]{2,3})$/), prompt: z.string().max(400).optional() }).strict()]) },
+  // A talk shortcut with a prompt of its own (src/agent/voice-shape.ts): open its model as you begin to speak → { id }.
+  'voice.shapeWarm': { args: z.tuple([z.object({ prompt: z.string().trim().min(1).max(4000), runtime: z.string().min(1).max(40), model: z.string().min(1).max(200).optional() }).strict()]) },
+  // What you said → { text }: what the model made of it.
+  'voice.shape': { args: z.tuple([z.string().max(40), z.string().trim().min(1).max(60_000)]) },
+  // Thrown away.
+  'voice.shapeCancel': { args: z.tuple([z.string().max(40)]) },
   // Claude Code's own dictation (src/agent/claude-voice.ts), on the computer whose microphone it is:
   // whether it can → { available, why? }.
   'voice.claude': { args: z.tuple([]) },

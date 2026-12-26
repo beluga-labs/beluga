@@ -872,7 +872,7 @@ function ComposerBox({ autoFocus = true }: { autoFocus?: boolean }) {
   resendRef.current = () => send(false);
   sendLatest.current = send;
   // Speaking instead of typing (Settings › Voice): the words come here when this is the box you're in; Send right away sends them as ↩ would.
-  useDictationTarget(ref, () => send(false), draftKey);
+  useDictationTarget(ref, () => send(false), boxKey, draftKey);
   const dictation = useDictation();
   const talking = dictation.kind !== 'off' && dictatingInto(ref.current);
   /** A queued message pulled back to edit: into the box, ahead of anything already there. */

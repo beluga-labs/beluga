@@ -2,29 +2,31 @@ import { useEffect, useState } from 'react';
 import type { VoiceMacView } from '@beluga/companion/protocol.js';
 import { claudeVoiceLanguage, triesClaude } from '@beluga/shared/claude-voice.js';
 import { VOICE_LANGUAGES, VOICE_MODELS, voiceKnows, voiceSize } from '@beluga/shared/voice-models.js';
+import { ShortcutField } from '../components/ShortcutField.js';
 import { Button, Kbd } from '../components/ui.js';
 import { useApi } from '../lib/beluga.js';
-import { accelLabel, accelOf, DEFAULT_SHORTCUT, microphonesOf, parseAccel, type Microphone } from '../lib/dictation-model.js';
+import { DEFAULT_SHORTCUT, microphonesOf, type Microphone } from '../lib/dictation-model.js';
 import { claudeCant, type ClaudeVoiceStatus } from '../lib/claude-voice-words.js';
 import { voiceModelOf } from '../lib/dictation.js';
 import { inApp } from '../lib/boot.js';
 import { setPrefs, usePrefs } from '../lib/prefs.js';
+import { VoiceActionsSettings } from './VoiceActionsSettings.js';
+import { VoicePillSettings } from './VoicePillSettings.js';
 import { Group, Row, Select, Switch } from './settings-controls.js';
 import s from './settings.module.css';
-import { chordLabel, keyPlatform } from '../lib/shortcuts-model.js';
+import { chordLabel, keyPlatform, TALK_ID } from '../lib/shortcuts-model.js';
 import { microphoneSettings, osName, systemSettingsName, thisComputer, yourComputer } from '../lib/os-words.js';
 
 /**
  * Settings › Voice (BLG-146): speaking instead of typing. The microphone it listens to (BLG-766),
- * which model writes it down (the one Beluga suggests for your language, or yours), the language, the talk shortcut (recorded by
- * pressing it), whether it works from any app, whether it's sent at once, and the models on this Mac.
+ * which model writes it down (the one Beluga suggests for your language, or yours), the language, the talk shortcut
+ * (components/ShortcutField.tsx), whether it works from any app, whether it's sent at once, the models here, your own
+ * shortcuts with a prompt (VoiceActionsSettings.tsx) and how the pill looks (VoicePillSettings.tsx).
  */
 export function VoiceSettings() {
   const api = useApi();
   const prefs = usePrefs();
   const [models, setModels] = useState<VoiceMacView | undefined>();
-  const [recording, setRecording] = useState(false);
-  const [bad, setBad] = useState<string | undefined>();
   const using = voiceModelOf(prefs);
   const suggested = voiceModelOf({ voiceModel: 'suggested', voiceLanguage: prefs.voiceLanguage });
   const mics = useMicrophones();
@@ -55,26 +57,8 @@ export function VoiceSettings() {
     };
   }, [coming]);
 
-  // The recorder: the next keys pressed (with at least one of ⌘⌃⌥ for a letter, digit or Space) become the shortcut.
-  useEffect(() => {
-    if (!recording) return;
-    const down = (e: KeyboardEvent): void => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.key === 'Escape') return setRecording(false);
-      const accel = accelOf(e);
-      if (!accel) return;
-      if (!parseAccel(accel)) return setBad(`${accelLabel(accel)} would type: add ${keyPlatform() === 'mac' ? '⌘, ⌃ or ⌥' : 'Ctrl or Alt'}`);
-      setBad(undefined);
-      setPrefs({ voiceShortcut: accel });
-      setRecording(false);
-    };
-    window.addEventListener('keydown', down, true);
-    return () => window.removeEventListener('keydown', down, true);
-  }, [recording]);
-
   const label = (id: 'whisper-turbo' | 'parakeet'): string => (id === 'parakeet' ? 'Parakeet: fastest' : 'Whisper Turbo: every language');
-  const keys = prefs.voiceShortcut ? accelLabel(prefs.voiceShortcut) : undefined;
+  const keys = Boolean(prefs.voiceShortcut);
   return (
     <>
       <Group title="Writing it down">
@@ -149,29 +133,16 @@ export function VoiceSettings() {
         <Row
           label="Shortcut"
           detail={
-            bad ??
-            (recording ? (
-              'Press the keys you want (esc to stop)'
-            ) : keys ? (
+            keys ? (
               <>
-                Hold <Kbd>{keys}</Kbd> and talk, let go to write it in. Or tap it, talk, and press <Kbd>↩</Kbd>. <Kbd>esc</Kbd> stops it.
+                Hold it and talk, let go to write it in. Or tap it, talk, and press <Kbd>↩</Kbd>. <Kbd>esc</Kbd> stops it.
               </>
             ) : (
               'None: use the microphone beside Send.'
-            ))
+            )
           }
         >
-          <Button onClick={() => (setBad(undefined), setRecording((r) => !r))}>{recording ? 'Press Keys…' : (keys ?? 'Set…')}</Button>
-          {prefs.voiceShortcut && !recording ? (
-            <Button variant="quiet" onClick={() => setPrefs({ voiceShortcut: '' })}>
-              Clear
-            </Button>
-          ) : null}
-          {!prefs.voiceShortcut && !recording ? (
-            <Button variant="quiet" onClick={() => setPrefs({ voiceShortcut: DEFAULT_SHORTCUT })}>
-              {accelLabel(DEFAULT_SHORTCUT)}
-            </Button>
-          ) : null}
+          <ShortcutField id={TALK_ID} label="Talk" value={prefs.voiceShortcut} usual={DEFAULT_SHORTCUT} onChange={(voiceShortcut) => setPrefs({ voiceShortcut })} />
         </Row>
         {inApp() ? (
           <Row
@@ -196,17 +167,15 @@ export function VoiceSettings() {
             />
           </Row>
         ) : null}
-        {inApp() && prefs.voiceAnyApp && prefs.voicePill ? (
-          <Row label="Words in the pill" detail={prefs.voicePillWords ? 'Your last words glide by as you speak, and the pill closes to its bars when you pause.' : 'Only the pill shows while you speak.'}>
-            <Switch label="Words in the pill" on={prefs.voicePillWords} onChange={(v) => setPrefs({ voicePillWords: v })} />
-          </Row>
-        ) : null}
-        {inApp() && prefs.voiceAnyApp && prefs.voicePill && keyPlatform() === 'mac' ? <PasteAccess /> : null}
+        {inApp() && ((prefs.voiceAnyApp && prefs.voicePill) || prefs.voiceActions.length > 0) && keyPlatform() === 'mac' ? <PasteAccess /> : null}
         <Row label="Send right away" detail={prefs.voiceSend ? 'Written down, it’s sent. Your words don’t wait in the box.' : `Written down, it waits in the box to read over. ${chordLabel('Cmd+Enter')} sends it at once.`}>
           <Switch label="Send right away" on={prefs.voiceSend} onChange={(v) => setPrefs({ voiceSend: v })} />
         </Row>
       </Group>
-      <p className={s.note}>{claudeWrites ? `Claude listens to the microphone ${osName()} uses and sends the sound to Anthropic. Pick Whisper Turbo or Parakeet to keep it on ${thisComputer()}. ` : null}{claudeWrites ? 'With those, what you say' : 'What you say'} is written down on {thisComputer()}, and the recording is deleted at once. Nothing leaves {yourComputer()}. Your phone uses the same models when it’s set to run on {yourComputer()}.</p>
+      {/* A browser can't hold keys for other apps; while developing, they show to be looked at. */}
+      {inApp() || import.meta.env.DEV ? <VoiceActionsSettings /> : null}
+      <VoicePillSettings />
+      <p className={s.note}>{claudeWrites ? `Claude listens to the microphone ${osName()} uses and sends the sound to Anthropic. Pick Whisper Turbo or Parakeet to keep it on ${thisComputer()}. ` : null}{claudeWrites ? 'With those, what you say' : 'What you say'} is written down on {thisComputer()}, and the recording is deleted at once. The recording never leaves {yourComputer()}.{prefs.voiceActions.length ? ' Your own shortcuts also send the words, never the sound, to the model you picked for them.' : null} Your phone uses the same models when it’s set to run on {yourComputer()}.</p>
     </>
   );
 }

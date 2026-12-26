@@ -245,7 +245,7 @@ export function NetComposer({ id, placeholder, people, me, send, addPeople, note
     });
   };
   // Speaking instead of typing (Settings › Voice): the words come here when this is the box you're in.
-  useDictationTarget(ref, submit);
+  useDictationTarget(ref, submit, `network:${id}`);
   const sendKeys = prefs.sendWith === 'enter' ? '↩' : chordLabel('Cmd+Enter');
   const label = ask ? `${askLabel(ask)} · ` : '';
   return (
