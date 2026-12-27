@@ -87,7 +87,7 @@ test('a message steered in mid-turn lands above Claude’s live part, which stay
   await expect(head).toContainText('Still working · continues below');
   // One now row (a step that just finished may still be sliding away).
   await expect(tail.locator('[data-working]')).toHaveCount(1);
-  await expect(tail.locator('[data-working]')).toBeVisible();
+  await expect(tail.locator('[data-working]').last()).toBeVisible();
   rows = await rowsInOrder(page);
   expect(rows.at(-1)?.part).toBe('tail');
   const steered = rows.findIndex((r) => r.text.includes('also look at the retry logic'));
@@ -109,7 +109,7 @@ test('a message steered in mid-turn lands above Claude’s live part, which stay
   expect(rows.at(-1)?.part).toBe('tail');
   expect(rows.findIndex((r) => r.text.includes('and the session code too'))).toBeLessThan(rows.length - 1);
   // The chat is at its bottom: the working line is in sight.
-  await expect(tail.locator('[data-working]')).toBeInViewport();
+  await expect(tail.locator('[data-working]').last()).toBeInViewport();
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: `${OUT}/02-steered-live-dark.png` });
   await page.emulateMedia({ colorScheme: 'light' });
@@ -140,7 +140,8 @@ test('a queued message steered from the tray: its note sits above the live part,
   await openWorkspace(page, 'new-hero', 'landing');
   await composer(page).fill('walk the codebase once more');
   await composer(page).press('Enter');
-  await expect(page.locator('[data-working]')).toHaveCount(1);
+  // From its first step on it takes what you steer in; before, Steer stops it and starts again.
+  await expect(page.locator('[data-turn]').last().locator('[data-step^="toolu_"]').first()).toBeVisible();
   await composer(page).fill('check the tests while you are at it');
   await composer(page).press('Enter');
   const tray = page.getByRole('region', { name: 'Queued messages' });
@@ -151,7 +152,7 @@ test('a queued message steered from the tray: its note sits above the live part,
   const tail = page.locator('[data-turn-part="tail"]');
   // One now row (a step that finished may still be leaving).
   await expect(tail.locator('[data-working]')).toHaveCount(1);
-  await expect(tail.locator('[data-working]')).toBeVisible();
+  await expect(tail.locator('[data-working]').last()).toBeVisible();
   // Sent, not read yet: said on the message itself (BLG-54), till Claude's next step; then it reads as any message.
   const message = page.locator('[data-index]', { hasText: 'check the tests while you are at it' }).first();
   await expect(message.locator('[data-steer-waiting]')).toHaveCount(0, { timeout: 10_000 });

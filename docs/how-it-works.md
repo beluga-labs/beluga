@@ -88,3 +88,8 @@ Beluga is a core and the Mac app on top of it. The core (rooms, projects, agents
   - Messages up to 1 MB. Files are sent in 256 KB encrypted chunks, at any size: a big one asks you first and resumes after a drop (docs/network.md, Big file transfers).
   - Cloudflare quick tunnels have no uptime guarantee. Use ngrok or your own network if you need one.
 - **Images** are decoded in a background thread and shrunk before they're drawn, so big photos never freeze the screen.
+- **Starting programs.** The engine starts every program through [proc.ts](../src/core/proc.ts), never with `node:child_process` itself. On Windows, starting a program blocks the thread that does it, for seconds at worst, so there worker threads do it. On macOS and Linux it is Node's own call.
+- **Saving files.** State files under `~/.beluga` are replaced through [place-file.ts](../src/core/place-file.ts). On Windows, a file that another program has open cannot be replaced. The save then waits beside it as `<file>.next`, and the engine tries again without blocking. A reader takes the newer of the two, so a crash loses nothing.
+  - `child.pid` is only there from the `spawn` event on.
+  - [boundaries.test.ts](../tests/boundaries.test.ts) fails for a file that starts one itself, and lists the few that may, each with its reason.
+  - `node scripts/perf-stall.mjs` measures everyday actions and names what blocked the engine in each. The black box gets an entry for every block of 500 ms or more ([stall.ts](../src/daemon/stall.ts)).

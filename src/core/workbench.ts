@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { chmod, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn } from './proc.js';
 import { type PtyProcess, type TerminalManager, defaultShell, installedMonoFonts, listShells, scriptShell, watchFontDirs } from '../terminal/index.js';
 import { type ShellChoice, commandArgs, shellArgs } from '../shared/shells.js';
 import type { EnvPlace } from './env-vars.js';
@@ -103,7 +103,8 @@ export interface WorkbenchDeps {
   /** The agent picker's runtimes: which run on this Mac, and why the others don't (BLG-446). */
   readonly listRuntimes?: () => readonly RuntimeChoice[];
   /** Whether each runtime that can say so is ready here (Codex: installed, signed in) and its models (BLG-455). */
-  readonly runtimeStatus?: () => Promise<ReadonlyArray<{ readonly id: string } & RuntimeStatus>>;
+  /** `only`: just these (each one asked starts a process or two). */
+  readonly runtimeStatus?: (only?: readonly string[]) => Promise<ReadonlyArray<{ readonly id: string } & RuntimeStatus>>;
   /** How to sign in to a runtime, as a command for Terminal (BLG-507); undefined: it has none. */
   readonly signInCommand?: (id: string, its?: Readonly<Record<string, string>>) => Promise<readonly string[] | undefined>;
   /** What signs a chat's own subscription in (core/subscriptions.ts); undefined: the agent's usual sign-in. */
@@ -194,8 +195,9 @@ export function withRuntimeStatus(runtimes: readonly RuntimeChoice[], found: Rea
   });
 }
 
-/** An agent that isn't ready yet (Codex not signed in) is asked about again this often. */
+/** An agent that isn't ready yet (Codex not signed in) is asked about again after this long, and after twice as long each time, up to the longest. */
 const RUNTIME_RECHECK_MS = 60_000;
+const RUNTIME_RECHECK_MAX_MS = 15 * 60_000;
 const DISK_EVERY_MS = 5 * 60_000;
 /** Claude Code updates: first looked for a minute after start (not in the way of the first run), then every six hours. */
 const AGENT_FIRST_CHECK_MS = 60_000;
@@ -413,7 +415,8 @@ export class Workbench {
   private runtimeTimer?: NodeJS.Timeout;
   /** What the runtimes last said about themselves, kept so a new list (a local endpoint answering) doesn't wipe it. */
   private runtimeFound: ReadonlyArray<{ readonly id: string } & RuntimeStatus> = [];
-  private runtimeCheck?: Promise<void>;
+  private runtimeCheck?: { readonly all: boolean; readonly done: Promise<void> };
+  private runtimeWait = RUNTIME_RECHECK_MS;
   private readonly watchers = new Map<string, () => void>();
   /**
    * What each terminal started with: where (for its variables now) and the variables as text.
@@ -2601,25 +2604,36 @@ export class Workbench {
   /**
    * The picker's runtimes made true: one that can say whether it's ready here (Codex: installed,
    * signed in) is greyed with what to do until it is, then lists its models. Asked again a while
-   * later until every one is (you may sign in meanwhile).
+   * later until every one is (you may sign in meanwhile): only those that aren't, and less often each time.
    */
-  private checkRuntimes(): Promise<void> {
+  private checkRuntimes(only?: readonly string[]): Promise<void> {
     // One look at a time (onboarding, Settings and the timer may ask together: Codex's costs a process).
-    this.runtimeCheck ??= this.lookAtRuntimes().finally(() => (this.runtimeCheck = undefined));
-    return this.runtimeCheck;
+    const now = this.runtimeCheck;
+    if (now && (now.all || only)) return now.done;
+    clearTimeout(this.runtimeTimer);
+    const check = { all: !only, done: (now?.done ?? Promise.resolve()).then(() => this.lookAtRuntimes(only)).finally(() => {
+      if (this.runtimeCheck === check) this.runtimeCheck = undefined;
+    }) };
+    this.runtimeCheck = check;
+    return check.done;
   }
 
-  private async lookAtRuntimes(): Promise<void> {
-    const found = await this.deps.runtimeStatus?.().catch(() => undefined);
-    if (!found?.length) return;
+  private async lookAtRuntimes(only?: readonly string[]): Promise<void> {
+    const found = await this.deps.runtimeStatus?.(only).catch(() => undefined);
+    this.runtimeWait = only ? Math.min(this.runtimeWait * 2, RUNTIME_RECHECK_MAX_MS) : RUNTIME_RECHECK_MS;
+    if (!found?.length) return this.recheckRuntimes();
     // Merged over what was found before: a runtime that didn't answer this time keeps its last word.
     this.runtimeFound = [...found, ...this.runtimeFound.filter((old) => !found.some((f) => f.id === old.id))];
     this.runtimesChanged();
+    this.recheckRuntimes();
+  }
+
+  private recheckRuntimes(): void {
     clearTimeout(this.runtimeTimer);
-    if (found.some((r) => r.state !== 'ready')) {
-      this.runtimeTimer = setTimeout(() => void this.checkRuntimes(), RUNTIME_RECHECK_MS);
-      this.runtimeTimer.unref();
-    }
+    const waiting = this.runtimeFound.filter((r) => r.state !== 'ready').map((r) => r.id);
+    if (!waiting.length) return;
+    this.runtimeTimer = setTimeout(() => void this.checkRuntimes(waiting), this.runtimeWait);
+    this.runtimeTimer.unref();
   }
 
   /**

@@ -10,8 +10,9 @@ import { catchUpForMerge } from './merge-catch-up.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { onPlastic } from '../core/branch-state.js';
 import { systemOpen } from '../core/os-open.js';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { newestOf } from '../core/place-file.js';
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -148,6 +149,16 @@ const KEPT_SCRIPTS = 20;
  * the on-disk letter case, so ~/projects and ~/Projects on a case-insensitive disk are one folder.
  */
 export const real = (p: string): string => kept(physical(p));
+
+/** `real` that asks the disk once for each path: a project's 400 chats are all in its one folder, and a slow disk held the engine up for each. */
+const realOnce = (): ((p: string) => string) => {
+  const known = new Map<string, string>();
+  return (p) => {
+    const at = known.get(p) ?? real(p);
+    known.set(p, at);
+    return at;
+  };
+};
 
 /** Where a folder really is: through every link, a moved project's own too (its drive, for what must be on the same disk). */
 export const physical = (p: string): string => {
@@ -1019,6 +1030,8 @@ export class WorkspaceManager {
     if (isPlasticProject(root)) return this.loadPlasticProject(root);
     const id = projectId(root);
     const name = path.basename(root);
+    // The folders as they are for this one read.
+    const real = realOnce();
     try {
       const base = await this.baseOf(root);
       const trees = await g.listWorktrees(root);
@@ -1779,7 +1792,7 @@ export class WorkspaceManager {
       const made = await this.createPlasticTask(project, name, { ...(opts.id ? { id: opts.id } : {}), ...(opts.copy ? { copy: opts.copy } : {}), ...plasticBase(opts.base === project.base ? undefined : opts.base) });
       this.patchRecord(made.id, { forkedFrom: source.id, ...forkSessionOf(source, opts.session) });
       if (opts.history) this.store.saveHistory(made.id, opts.history);
-      else if (existsSync(this.store.historyFile(source.id))) copyFileSync(this.store.historyFile(source.id), this.store.historyFile(made.id));
+      else if (existsSync(this.store.historyFile(source.id))) copyFileSync(newestOf(this.store.historyFile(source.id)), this.store.historyFile(made.id));
       await this.refresh();
       return this.require(made.id);
     }
@@ -1856,7 +1869,7 @@ export class WorkspaceManager {
     };
     this.saveRecord(record);
     if (opts.history) this.store.saveHistory(record.id, opts.history);
-    else if (existsSync(this.store.historyFile(source.id))) copyFileSync(this.store.historyFile(source.id), this.store.historyFile(record.id));
+    else if (existsSync(this.store.historyFile(source.id))) copyFileSync(newestOf(this.store.historyFile(source.id)), this.store.historyFile(record.id));
     await this.refresh();
     return this.require(record.id);
   }
@@ -2245,10 +2258,10 @@ export class WorkspaceManager {
   }
 
   /** Empty a deleted chat's own folder: only ever one of Beluga's scratch folders, never a folder you started a chat in. A worktree in there that is still listed has work of somebody's: it stays, and so does its way there. */
-  clearChatFolder(dir: string): void {
+  async clearChatFolder(dir: string): Promise<void> {
     if (!existsSync(dir) || !this.isChatScratch(dir) || this.unlistedIn(dir)) return;
     const at = real(dir) + path.sep;
-    clearFolder(dir, this.projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived && existsSync(w.path)).map((w) => real(w.path)).filter((p) => p.startsWith(at)));
+    await clearFolder(dir, this.projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived && existsSync(w.path)).map((w) => real(w.path)).filter((p) => p.startsWith(at)));
   }
 
   /**
@@ -2391,7 +2404,7 @@ export class WorkspaceManager {
         if (instant) this.noteCopy(id, made.notInstant);
         if (instant && made.notInstant === undefined) this.patchRecord(id, { copy: 'instant', leftOut: undefined });
       }
-      this.layCarriedPack(ws);
+      await this.layCarriedPack(ws);
       const pm = ws.plasticTask.pendingMode;
       if (pm) {
         // Its folder comes back clean: what it put in the main folder comes in again as its own work. What
@@ -2479,7 +2492,7 @@ export class WorkspaceManager {
       else if (!ws.archived) {
         // Git already let the folder go (an earlier delete stopped halfway): `worktree remove` would only say
         // "is not a working tree", so take what's left away here. Another tool's folder only when it's empty.
-        if (existsSync(ws.path) && (!foreign || !readdirSync(ws.path).length)) await deleteFolderInBackground(ws.path).catch(() => rmSync(ws.path, { recursive: true, force: true }));
+        if (existsSync(ws.path) && (!foreign || !readdirSync(ws.path).length)) await deleteFolderInBackground(ws.path).catch(() => rm(ws.path, { recursive: true, force: true }));
         // Folder deleted by hand: forget it in git too, or the branch stays "checked out" and the worktree comes back.
         await g.git(ws.projectRoot, ['worktree', 'prune']).catch(() => undefined);
       }
@@ -2488,9 +2501,9 @@ export class WorkspaceManager {
     rmSync(this.store.historyFile(id), { force: true });
     if (ws.kind === 'worktree' && !ws.plasticTask && existsSync(ws.projectRoot)) await dropSnapshots(ws.projectRoot, id).catch(() => undefined);
     if (ws.archived) await dropArchive(ws.projectRoot, this.store.archivesDir, id).catch(() => undefined);
-    rmSync(this.carriedPack(id), { recursive: true, force: true });
-    rmSync(this.pointsOf(id), { recursive: true, force: true });
-    if (scratch) this.clearChatFolder(ws.path);
+    await rm(this.carriedPack(id), { recursive: true, force: true });
+    await rm(this.pointsOf(id), { recursive: true, force: true });
+    if (scratch) await this.clearChatFolder(ws.path);
     // A chat in a folder that stays (yours, or a worktree it was forked in): only what you sent it goes.
     else if (ws.kind === 'chat' && existsSync(ws.path)) await dropSent(ws.path, sentFolder(`ws:${ws.id}`, false)).catch(() => undefined);
     if (ours) {
@@ -3430,7 +3443,7 @@ export class WorkspaceManager {
       if (!now && (await pendingFiles(this.cm, ws.path)).length) return false;
       const deleted = new Set((ws.carried?.files ?? []).filter((c) => !c.hash).map((c) => c.path));
       layAsideBack(ws.path, pack, ws.carriedAside, deleted);
-      rmSync(pack, { recursive: true, force: true });
+      await rm(pack, { recursive: true, force: true });
     }
     this.patchRecord(id, { carriedAside: undefined });
     await this.readTaskStatus(this.require(id));
@@ -3439,14 +3452,14 @@ export class WorkspaceManager {
   }
 
   /** Restore: the carried files an archive kept go back over the task's folder (a carried delete is deleted again). */
-  private layCarriedPack(ws: WorkspaceRecord): void {
+  private async layCarriedPack(ws: WorkspaceRecord): Promise<void> {
     const pack = this.carriedPack(ws.id);
     if (!ws.carried || !existsSync(pack)) return;
     // A folder has no hash (fingerprint): one in the pack came as a folder (a new or moved one), not as a delete.
     const isDir = (rel: string): boolean => statSync(path.join(pack, rel), { throwIfNoEntry: false })?.isDirectory() ?? false;
     const files = ws.carried.files.filter((c) => (c.hash ? existsSync(path.join(pack, c.path)) : true)).map((c) => ({ path: c.path, added: 0, removed: 0, state: c.hash || isDir(c.path) ? ('modified' as const) : ('deleted' as const) }));
     layPending(files, pack, ws.path);
-    rmSync(pack, { recursive: true, force: true });
+    await rm(pack, { recursive: true, force: true });
   }
 
   /**
@@ -4098,7 +4111,7 @@ export class WorkspaceManager {
     if (isPlasticWorkspace(dir)) return closeWorkspace(this.cm, dir);
     const common = existsSync(path.join(dir, '.git')) ? await g.git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']).catch(() => '') : '';
     if (common.trim()) return removeWorktreeKeepingBranch(path.dirname(common.trim()), dir, true);
-    rmSync(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
   }
 
   private recordPlasticTask(project: Project, t: { readonly id: string; readonly name: string; readonly dir: string; readonly workspace: string; readonly codeOnly: boolean; readonly made: { readonly branch: string; readonly base: string; readonly baseCs: number; readonly rep: string }; readonly from?: string; readonly noBranch?: boolean; readonly straight?: boolean }, extra: Partial<WorkspaceRecord> = {}): Workspace {
@@ -5130,12 +5143,12 @@ function withRecord(ws: Workspace, now: WorkspaceRecord | undefined, seen: Works
   };
 }
 
-/** Delete what is in a folder, and the folder, but not the folders in `keep` (their real paths) nor the way down to them. */
-function clearFolder(dir: string, keep: readonly string[]): void {
+/** Delete what is in a folder, and the folder, but not the folders in `keep` (their real paths) nor the way down to them. A link in it goes, never what it leads to. */
+export async function clearFolder(dir: string, keep: readonly string[]): Promise<void> {
   const at = real(dir);
   if (keep.includes(at)) return;
-  if (!keep.some((k) => k.startsWith(at + path.sep))) return rmSync(dir, { recursive: true, force: true });
-  for (const name of readdirSync(dir)) clearFolder(path.join(dir, name), keep);
+  if (lstatSync(dir).isSymbolicLink() || !keep.some((k) => k.startsWith(at + path.sep))) return rm(dir, { recursive: true, force: true });
+  for (const name of await readdir(dir)) await clearFolder(path.join(dir, name), keep);
 }
 
 const KIND_ORDER = { main: 0, worktree: 1, chat: 2 } as const;

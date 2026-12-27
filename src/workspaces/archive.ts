@@ -1,4 +1,4 @@
-import { type Dirent, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { type Dirent, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { folderSize, ownSize } from './disk.js';
@@ -112,13 +112,13 @@ const NESTED_DEPTH = 6;
  * Folders made again inside a folder the project ignores whole (android/app/build, .gradle…):
  * relative, ending in "/". Never inside a git repo of yours (what it tracks isn't throwaway) or a link.
  */
-function regenUnder(dir: string, folder: string, also?: (name: string) => RegenRule | undefined): Array<{ rel: string; rule: RegenRule }> {
+async function regenUnder(dir: string, folder: string, also?: (name: string) => RegenRule | undefined): Promise<Array<{ rel: string; rule: RegenRule }>> {
   const found: Array<{ rel: string; rule: RegenRule }> = [];
-  const walk = (rel: string, depth: number): void => {
+  const walk = async (rel: string, depth: number): Promise<void> => {
     if (depth > NESTED_DEPTH || existsSync(path.join(dir, rel, '.git'))) return;
     let entries: Dirent[];
     try {
-      entries = readdirSync(path.join(dir, rel), { withFileTypes: true });
+      entries = await readdir(path.join(dir, rel), { withFileTypes: true });
     } catch {
       return;
     }
@@ -127,28 +127,28 @@ function regenUnder(dir: string, folder: string, also?: (name: string) => RegenR
       const sub = `${rel}${e.name}/`;
       const rule = also?.(e.name) ?? regenRule(dir, sub);
       if (rule) found.push({ rel: sub, rule });
-      else walk(sub, depth + 1);
+      else await walk(sub, depth + 1);
     }
   };
-  walk(folder, 0);
+  await walk(folder, 0);
   return found;
 }
 
 /** Git checkouts inside a kept folder, the folder itself included (relative, ending in "/"); never inside one, a link or node_modules. */
-function checkoutsIn(dir: string, folder: string): string[] {
+async function checkoutsIn(dir: string, folder: string): Promise<string[]> {
   const found: string[] = [];
-  const walk = (rel: string, depth: number): void => {
+  const walk = async (rel: string, depth: number): Promise<void> => {
     if (depth > NESTED_DEPTH) return;
     if (existsSync(path.join(dir, rel, '.git'))) return void found.push(rel);
     let entries: Dirent[];
     try {
-      entries = readdirSync(path.join(dir, rel), { withFileTypes: true });
+      entries = await readdir(path.join(dir, rel), { withFileTypes: true });
     } catch {
       return;
     }
-    for (const e of entries) if (e.isDirectory() && e.name !== 'node_modules') walk(`${rel}${e.name}/`, depth + 1);
+    for (const e of entries) if (e.isDirectory() && e.name !== 'node_modules') await walk(`${rel}${e.name}/`, depth + 1);
   };
-  walk(folder, 0);
+  await walk(folder, 0);
   return found;
 }
 
@@ -158,7 +158,7 @@ function checkoutsIn(dir: string, folder: string): string[] {
  * node_modules and builds go and its uncommitted work stays. One git can't read is kept whole.
  */
 async function dropsInCheckouts(dir: string, kept: readonly string[], since?: number): Promise<ArchivePlan['drop']> {
-  const checkouts = kept.filter((rel) => rel.endsWith('/')).flatMap((rel) => checkoutsIn(dir, rel));
+  const checkouts = (await Promise.all(kept.filter((rel) => rel.endsWith('/')).map((rel) => checkoutsIn(dir, rel)))).flat();
   const plans = await Promise.all(
     checkouts.map(async (rel) => {
       const plan = await planArchive(path.join(dir, rel), since ? { since } : {}).catch(() => undefined);
@@ -169,19 +169,20 @@ async function dropsInCheckouts(dir: string, kept: readonly string[], since?: nu
 }
 
 /** A folder as the fewest paths that leave out these folders inside it. */
-function without(dir: string, folder: string, out: ReadonlySet<string>): string[] {
+async function without(dir: string, folder: string, out: ReadonlySet<string>): Promise<string[]> {
   if (![...out].some((o) => o.startsWith(folder))) return [folder];
   let entries: Dirent[];
   try {
-    entries = readdirSync(path.join(dir, folder), { withFileTypes: true });
+    entries = await readdir(path.join(dir, folder), { withFileTypes: true });
   } catch {
     return [folder];
   }
-  return entries.flatMap((e) => {
+  const kept: string[] = [];
+  for (const e of entries) {
     const rel = e.isDirectory() ? `${folder}${e.name}/` : `${folder}${e.name}`;
-    if (out.has(rel)) return [];
-    return e.isDirectory() ? without(dir, rel, out) : [rel];
-  });
+    if (!out.has(rel)) kept.push(...(e.isDirectory() ? await without(dir, rel, out) : [rel]));
+  }
+  return kept;
 }
 
 /** The copies of what you sent Claude in a worktree (see core/sent-files.ts): never kept by an archive. */
@@ -229,15 +230,15 @@ export async function planArchive(dir: string, opts: { readonly archiving?: bool
   // Beluga's own folder (kept out of git by .git/info/exclude, not the project): what's made again in it goes too.
   for (const rel of folders) if (isOwn(rel)) ignoredFolders.add(rel);
   const sentGoes = opts.archiving === true;
-  const inside = [...ignoredFolders].flatMap((folder) => regenUnder(dir, folder, sentGoes && isOwn(folder) ? testResults : undefined)).filter((d) => !(sentGoes && (d.rel.startsWith(SENT) || SENT.startsWith(d.rel))));
+  const inside = (await Promise.all([...ignoredFolders].map((folder) => regenUnder(dir, folder, sentGoes && isOwn(folder) ? testResults : undefined)))).flat().filter((d) => !(sentGoes && (d.rel.startsWith(SENT) || SENT.startsWith(d.rel))));
   const drop = [...candidates.filter((c) => theirs.has(c.rel)), ...inside];
   // Archiving only: freeing space must not pull node_modules out from under an agent working in its checkout.
   const inCheckouts = sentGoes ? await dropsInCheckouts(dir, kept, opts.since) : [];
   const nestedDrops = new Set([...inside.map((d) => d.rel), ...inCheckouts.map((d) => d.path)]);
-  const listed = kept.flatMap((rel) => (rel.endsWith('/') ? without(dir, rel, nestedDrops) : [rel]));
+  const listed = (await Promise.all(kept.map((rel) => (rel.endsWith('/') ? without(dir, rel, nestedDrops) : [rel])))).flat();
   // Copies of what you sent Claude (the originals are yours elsewhere): they go with the worktree.
   const sent = opts.archiving === true && sentIn(dir, listed);
-  const keep = sent ? listed.flatMap((rel) => (rel.startsWith(SENT) ? [] : SENT.startsWith(rel) ? without(dir, rel, new Set([SENT])) : [rel])) : listed;
+  const keep = sent ? (await Promise.all(listed.map((rel) => (rel.startsWith(SENT) ? [] : SENT.startsWith(rel) ? without(dir, rel, new Set([SENT])) : [rel])))).flat() : listed;
   if (sent) drop.push({ rel: SENT, rule: SENT_RULE });
   const size = (at: string): Promise<number | undefined> => (opts.since ? ownSize(at, opts.since) : folderSize(at));
   const sized = await Promise.all(drop.map(async (d) => ({ path: d.rel, rule: d.rule, bytes: (await size(path.join(dir, d.rel))) ?? 0 })));
@@ -297,8 +298,9 @@ interface Saved {
 const sameSave = (a: Saved, b: Saved): boolean => a.tree === b.tree && a.keep.join('\0') === b.keep.join('\0') && a.print === b.print;
 
 /** Any file under a folder (only empty folders inside: git keeps none of them, so it's packed). */
-function hasFiles(dir: string): boolean {
-  return readdirSync(dir, { withFileTypes: true }).some((e) => !e.isDirectory() || hasFiles(path.join(dir, e.name)));
+async function hasFiles(dir: string): Promise<boolean> {
+  for (const e of await readdir(dir, { withFileTypes: true })) if (!e.isDirectory() || (await hasFiles(path.join(dir, e.name)))) return true;
+  return false;
 }
 
 /**
@@ -317,7 +319,7 @@ async function checkKeepable(dir: string): Promise<{ submodules: boolean; empty:
   for (const rel of await untrackedDirs(dir)) {
     const at = path.join(dir, rel);
     if (lstatSync(path.join(at, '.git'), { throwIfNoEntry: false })?.isFile()) throw new ArchiveError(`${rel.replace(/\/$/, '')} is a git checkout whose history lives somewhere else (its .git is a file). Move it out first, then archive.`);
-    if (!hasFiles(at)) empty.push(rel);
+    if (!(await hasFiles(at))) empty.push(rel);
   }
   return { submodules: subs.length > 0, empty };
 }
@@ -365,7 +367,7 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
     for (let attempt = 1; ; attempt++) {
       // Past this, the archive is saved: nothing undoes it, whatever fails after.
       let saved = false;
-      rmSync(work, { recursive: true, force: true });
+      await rm(work, { recursive: true, force: true });
       mkdirSync(work, { recursive: true });
       try {
         o.onPhase?.('saving');
@@ -420,10 +422,10 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
         return left;
       } catch (err) {
         if (saved) throw err;
-        rmSync(work, { recursive: true, force: true });
+        await rm(work, { recursive: true, force: true });
         // The folder is still there: forget this snapshot (and its manifest) so nothing claims it's archived.
         if (existsSync(o.dir)) {
-          rmSync(folder, { recursive: true, force: true });
+          await rm(folder, { recursive: true, force: true });
           await tryGit(o.repo, ['update-ref', '-d', REF(o.id)]);
         }
         throw err;

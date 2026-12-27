@@ -1,16 +1,17 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { newestOf, placeFile, readNewest } from '../../core/place-file.js';
 
 /**
  * Small helpers for the network's files under ~/.beluga: everything is written readable only
- * by you (0600), whole files atomically (temp file, then rename), logs a line at a time.
+ * by you (0600), whole files atomically (temp file, then rename; held by another program: place-file.ts), logs a line at a time.
  */
 
 export function readJson(file: string): unknown {
   try {
-    return JSON.parse(readFileSync(file, 'utf8'));
+    return JSON.parse(readNewest(file));
   } catch {
     return undefined;
   }
@@ -20,7 +21,7 @@ export function writeJson(file: string, value: unknown): void {
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  renameSync(tmp, file);
+  placeFile(tmp, file);
 }
 
 /**
@@ -71,7 +72,7 @@ export class JsonFile {
     mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
     const tmp = `${this.file}.${process.pid}.${version}.sync.tmp`;
     writeFileSync(tmp, JSON.stringify(this.value()), { mode: 0o600 });
-    renameSync(tmp, this.file);
+    placeFile(tmp, this.file);
     this.saved = version;
   }
 
@@ -95,7 +96,7 @@ export class JsonFile {
       .then(() => {
         // Written in full meanwhile (flush): that one is newer, and stays.
         if (this.saved >= version) return void rm(tmp, { force: true }).catch(() => undefined);
-        renameSync(tmp, this.file);
+        placeFile(tmp, this.file);
         this.saved = version;
       })
       .catch(() => void rm(tmp, { force: true }).catch(() => undefined))
@@ -113,7 +114,7 @@ export class JsonFile {
 export function readLines(file: string): unknown[] {
   let text: string;
   try {
-    text = readFileSync(file, 'utf8');
+    text = readNewest(file);
   } catch {
     return [];
   }
@@ -129,7 +130,7 @@ export function readLines(file: string): unknown[] {
 
 export function appendLine(file: string, value: unknown): void {
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  appendFileSync(file, `${JSON.stringify(value)}\n`, { mode: 0o600 });
+  appendFileSync(newestOf(file), `${JSON.stringify(value)}\n`, { mode: 0o600 });
 }
 
 /** Rewrite a JSON-lines file in one go (used to compact or drop entries). */
@@ -137,7 +138,7 @@ export function writeLines(file: string, values: readonly unknown[]): void {
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, values.map((v) => `${JSON.stringify(v)}\n`).join(''), { mode: 0o600 });
-  renameSync(tmp, file);
+  placeFile(tmp, file);
 }
 
 /** JSON with keys in a fixed order, so the same value always hashes and signs the same. */
