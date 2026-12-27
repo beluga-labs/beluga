@@ -15,7 +15,8 @@ async function openWorkspace(page: Page, name: string, project: string): Promise
   const row = sidebar(page).getByRole('button', { name, exact: true });
   if (!(await row.isVisible())) await sidebar(page).getByRole('button', { name: project }).first().click({ position: { x: 60, y: 10 } });
   await sidebar(page).getByRole('button', { name, exact: true }).click();
-  await expect(composer(page)).toHaveAttribute('placeholder', new RegExp(name));
+  // Not the box's placeholder: after a turn it suggests your next message.
+  await expect(page.locator('main header').first()).toContainText(name);
 }
 
 /** The chat's rows in order (the virtualized list's indexes): what each is. */
