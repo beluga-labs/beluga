@@ -25,12 +25,26 @@ interface Folder<T> {
   failed: boolean;
   readonly watchers: Set<Watcher>;
   look: () => void;
+  /** A beat: looks now, or skips this beat while the folder is quiet (see `quiet`). */
+  beat: () => void;
+  /** Unchanged looks in a row: each one doubles the beats skipped before the next. */
+  quiet: number;
+  /** Beats still to skip before the next look. */
+  skip: number;
   stop?: () => void;
   every?: number;
 }
 
 /** How many folders nobody looks at now keep their last listing. */
 const KEPT = 60;
+
+/**
+ * A folder whose listing stays the same: its first few looks come at the full beat, then each look
+ * skips twice as many beats as the one before, up to MAX_SKIP (about 11 s at the Scratch tab's
+ * 1.2 s beat). A listing that changes, or a new watcher, brings the full beat back at once.
+ */
+const QUIET_AT_FULL_BEAT = 3;
+const MAX_SKIP = 8;
 
 export interface LooksOptions<T> {
   /** Says whether two listings read the same (a listing that didn't change is not told). */
@@ -60,6 +74,9 @@ export class ScratchLooks<T> {
     const folder = this.folders.get(key) ?? this.open(key, ask);
     // Opened again after a failed look: it gets its chance before the screen says so.
     if (!folder.watchers.size) folder.failed = false;
+    // A new screen looks at once and at the full beat again.
+    folder.quiet = 0;
+    folder.skip = 0;
     folder.ask = ask;
     const watcher: Watcher = { every, told };
     folder.watchers.add(watcher);
@@ -86,7 +103,14 @@ export class ScratchLooks<T> {
         return folder.ask().then(
           (res) => {
             const sig = res ? this.opts.signature(res) : 'none';
-            if (sig === folder.sig) return;
+            if (sig === folder.sig) {
+              // Same listing: after a few, the next looks come more slowly.
+              folder.quiet++;
+              folder.skip = folder.quiet < QUIET_AT_FULL_BEAT ? 0 : Math.min(2 ** (folder.quiet - QUIET_AT_FULL_BEAT + 1) - 1, MAX_SKIP);
+              return;
+            }
+            folder.quiet = 0;
+            folder.skip = 0;
             folder.sig = sig;
             folder.value = res ?? null;
             folder.failed = false;
@@ -100,6 +124,15 @@ export class ScratchLooks<T> {
           },
         );
       }),
+      beat: () => {
+        if (folder.skip > 0) {
+          folder.skip--;
+          return;
+        }
+        folder.look();
+      },
+      quiet: 0,
+      skip: 0,
     };
     this.folders.set(key, folder);
     return folder;
@@ -111,7 +144,7 @@ export class ScratchLooks<T> {
     if (every === folder.every) return;
     folder.stop?.();
     folder.every = every;
-    folder.stop = every === undefined ? undefined : this.opts.repeat(folder.look, every);
+    folder.stop = every === undefined ? undefined : this.opts.repeat(folder.beat, every);
   }
 
   /** The folder just left is the newest kept; past KEPT, the one left longest ago goes. */
