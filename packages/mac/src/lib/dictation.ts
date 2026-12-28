@@ -37,6 +37,8 @@ import { microphoneSettings, thisComputer } from './os-words.js';
  * It belongs to the chat it began in, not to the text field on screen: go to another page or another
  * app and it listens on, shown by the pill over the screen (dictation-away.ts); come back and the
  * message box shows it again. Finished while you're away, the words wait in that chat's box.
+ * With no message box on screen (Work, Pod, Files), or in another text field, the pill shows it from
+ * the start, and the words go where you're typing (else on the clipboard).
  */
 
 /** A phrase cut at a pause: being written down, written, or not (it failed). */
@@ -62,7 +64,7 @@ export interface Landed {
 
 export type DictationState =
   /** `asking`: who should write it down, before the first time (Claude, or this computer). */
-  | { readonly kind: 'off'; readonly error?: string; readonly asking?: boolean; readonly landed?: Landed; /** Where the words just went: the message box, or sent. */ readonly ended?: 'box' | 'sent' }
+  | { readonly kind: 'off'; readonly error?: string; readonly asking?: boolean; readonly landed?: Landed; /** Where the words just went: the message box, or sent. */ readonly ended?: 'box' | 'sent' | 'field' | 'copied' }
   | { readonly kind: 'getting'; readonly model: VoiceModelId; readonly progress: number }
   | { readonly kind: 'listening'; readonly since: number; readonly phrases: readonly Phrase[] }
   /** Stopped: the last phrases are being written down (then they go in, or are sent). */
@@ -92,6 +94,8 @@ interface Target {
   readonly el: () => HTMLTextAreaElement | null;
   /** Takes the words itself, not into a box (the pill over other apps). */
   readonly take?: (words: string) => void;
+  /** No message box: the words go into this text field, or where you're typing by then. */
+  readonly anywhere?: { readonly field: HTMLElement | undefined };
   readonly send: () => void;
   /** The conversation (or project page) it writes into, for your stats. */
   readonly channel: () => string | undefined;
@@ -118,13 +122,15 @@ function goInto(t: Target): void {
 }
 /** The box of the chat it began in, while that chat is on screen. */
 function home(): Target | undefined {
-  if (!into || into.take) return into;
+  if (!into || into.take || into.anywhere) return into;
   if (place?.key === undefined) return into.el()?.isConnected ? into : undefined;
   return [...targets].find((t) => t.key() === place!.key && t.el()?.isConnected);
 }
 const isHome = (el: HTMLTextAreaElement | null): boolean => Boolean(el) && home()?.el() === el;
 /** The box it writes into can be seen in this window now. */
 export const homeShows = (): boolean => (home()?.el()?.getClientRects().length ?? 0) > 0;
+/** It has no message box: the pill shows all of it. */
+export const dictatingBoxless = (): boolean => Boolean(into?.anywhere);
 /** What's before and after the words in this box. */
 export function aroundWords(el: HTMLTextAreaElement): { readonly before: string; readonly after: string } {
   const at = placeIn(el);
@@ -215,11 +221,48 @@ export function dictateThrough(c: SocketClient): void {
   client = c;
 }
 
-/** The box you're in, else the one you were last in, else the first on screen (the chat's). */
-function pickTarget(prefer?: HTMLTextAreaElement | null): Target | undefined {
+const shows = (el: Element | null | undefined): boolean => Boolean(el?.isConnected && el.getClientRects().length);
+const isTerminal = (el: Element): boolean => el.classList.contains('xterm-helper-textarea');
+/** The text field or terminal you're typing in. */
+function typingIn(): HTMLElement | undefined {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLElement) || !shows(el)) return undefined;
+  if (el instanceof HTMLTextAreaElement) return el.disabled || (el.readOnly && !isTerminal(el)) ? undefined : el;
+  if (el instanceof HTMLInputElement) return /^(text|search|url|tel)$/.test(el.type) && !el.disabled && !el.readOnly ? el : undefined;
+  return el.isContentEditable ? el : undefined;
+}
+const boxless = (field?: HTMLElement): Target => ({ el: () => null, send: () => undefined, channel: () => undefined, key: () => undefined, anywhere: { field } });
+
+/** The box or text field you're in, else the box you were last in, else the first on screen (the chat's), else none of them. */
+function pickTarget(prefer?: HTMLTextAreaElement | null): Target {
   if (only) return only;
   const live = [...targets].filter((t) => t.el()?.isConnected && !t.el()?.disabled);
-  return live.find((t) => t.el() === prefer) ?? live.find((t) => t.el() === document.activeElement) ?? (lastTarget && live.includes(lastTarget) ? lastTarget : undefined) ?? live[0];
+  const its = live.find((t) => t.el() === prefer) ?? live.find((t) => t.el() === document.activeElement);
+  if (its) return its;
+  const field = typingIn();
+  // A terminal beside a chat: you speak to the chat.
+  if (field && !isTerminal(field)) return boxless(field);
+  const seen = live.filter((t) => shows(t.el()));
+  return (lastTarget && seen.includes(lastTarget) ? lastTarget : seen[0]) ?? boxless(field);
+}
+
+/** Words of a dictation without a message box: into its text field, else where you're typing now, else a message box on screen by now. False: nowhere. */
+function putAnywhere(words: string, began: HTMLElement | undefined): boolean {
+  const el = (shows(began) ? began : undefined) ?? typingIn() ?? pickTarget().el();
+  if (!el) return false;
+  if (isTerminal(el)) {
+    el.focus();
+    const data = new DataTransfer();
+    data.setData('text/plain', words);
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    return true;
+  }
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+    insertText(el, spoken(el.value.slice(0, el.selectionStart ?? el.value.length), words));
+    return true;
+  }
+  el.focus();
+  return document.execCommand('insertText', false, words);
 }
 
 /* ---------- The model ---------- */
@@ -515,7 +558,6 @@ export async function startDictation(prefer?: HTMLTextAreaElement | null, reach?
   if (state.kind !== 'off' || (!client && !reach)) return;
   itsLanguage = language;
   const box = pickTarget(prefer);
-  if (!box) return set({ kind: 'off', error: 'Open a chat to speak into' });
   goInto(box);
   const mine = ++run;
   const model = voiceModelOf(voicePrefs());
@@ -580,7 +622,7 @@ async function startOrAsk(prefer?: HTMLTextAreaElement | null): Promise<void> {
     const box = pickTarget(prefer);
     const its = await (client.api.voice.claude() as Promise<{ available: boolean }>).catch(() => ({ available: false }));
     if (state.kind !== 'off') return;
-    if (box && its.available) {
+    if (!box.anywhere && its.available) {
       goInto(box);
       keyDownAt = undefined;
       return set({ kind: 'off', asking: true });
@@ -645,6 +687,14 @@ export async function finishDictation(opts: { send?: boolean } = {}): Promise<vo
   if (target.take) {
     set({ kind: 'off' });
     return target.take(words);
+  }
+  if (target.anywhere) {
+    const missing = failed ? { error: 'A part of it couldn’t be written down: read it over.' } : {};
+    if (putAnywhere(words, target.anywhere.field)) return set({ kind: 'off', ended: 'field', ...missing });
+    const copied = await copyText(words).then(() => true, () => false);
+    if (mine !== run) return;
+    // Not even there: they're kept in front of you.
+    return set(copied ? { kind: 'off', ended: 'copied', ...missing } : { kind: 'kept', words, waits: true });
   }
   const box = home();
   const el = box?.el();
@@ -737,7 +787,7 @@ export const gettingLine = (s: Extract<DictationState, { kind: 'getting' }>): st
 /* ---------- The shortcut ---------- */
 
 /** Return and esc are the dictation's in its own chat. On another page, or in another chat's box beside it, they're what they always are there. */
-const keysAreIts = (): boolean => homeShows() && ![...targets].some((t) => t.el() && t.el() === document.activeElement && !isHome(t.el()));
+const keysAreIts = (): boolean => (dictatingBoxless() || homeShows()) && ![...targets].some((t) => t.el() && t.el() === document.activeElement && !isHome(t.el()));
 
 /** The shortcut pressed: start (and note when, for push-to-talk), or, listening already, write it in. */
 function shortcutDown(): void {
@@ -880,7 +930,10 @@ export function useDictationSetup(c: SocketClient): void {
     let off: (() => void) | undefined;
     let gone = false;
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
-      off = await listen<'down' | 'up'>('voice-pill-key', ({ payload }) => {
+      off = await listen<'down' | 'up' | 'copy' | 'drop'>('voice-pill-key', ({ payload }) => {
+        // Your answer on the pill to what esc asked.
+        if (payload === 'copy') return copyKept();
+        if (payload === 'drop') return cancelDictation();
         if (isRecording()) return;
         if (payload === 'down') shortcutDown();
         else shortcutUp();

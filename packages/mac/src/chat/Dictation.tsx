@@ -104,7 +104,7 @@ function Kept({ words }: { readonly words: string }) {
 /** A letter has come to rest (its last moves can't be seen). */
 const RISEN_MS = 400;
 
-/** The words as they come: letter by letter, each rising into the line. At rest they're plain text, right after `lead`, so they lie as the field's own do. */
+/** The words as they come: letter by letter, each rising into the line. At rest (or said while you were away) they're plain text, right after `lead`, so they lie as the field's own do. */
 function Letters({ lead, text, quick, allAt }: { readonly lead: string; readonly text: string; /** You're done speaking. */ readonly quick: boolean; /** Since when all of them show (performance.now). */ readonly allAt: RefObject<number | undefined> }) {
   const letters = useTyped(text, reduced(), quick);
   const born = useRef<ReadonlyMap<number, number>>(new Map());
@@ -119,7 +119,7 @@ function Letters({ lead, text, quick, allAt }: { readonly lead: string; readonly
     return () => clearTimeout(t);
   }, [letters, text, allAt]);
   const still = reduced();
-  const runs = runsOf(letters, (g) => still || now - born.current.get(g.id)! >= RISEN_MS - 1, lead);
+  const runs = runsOf(letters, (g) => still || Boolean(g.still) || now - born.current.get(g.id)! >= RISEN_MS - 1, lead);
   return <>{runs.map((run) => (typeof run === 'string' ? run : <LetterWord key={run[0]!.id} pieces={run} />))}</>;
 }
 /** A word never breaks in its middle, and one that hasn't changed isn't drawn again. */
@@ -266,6 +266,9 @@ function settle(field: HTMLElement): void {
   field.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: SETTLE_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
 }
 
+/** More than speaking adds at once: they were said while you were away, so it doesn't scroll through them. */
+const FAR_PX = 72;
+
 /** Your words, drawn exactly over the box's text field, which waits under them and grows with them. */
 function Spoken({ state: d, landed, input, around }: { readonly state: DictationState; readonly landed: Landed | undefined; readonly input: HTMLTextAreaElement; readonly around: HTMLElement }) {
   const view = useRef<HTMLDivElement>(null);
@@ -337,19 +340,32 @@ function Spoken({ state: d, landed, input, around }: { readonly state: Dictation
     const least = rest.current;
     const most = landed ? input.offsetHeight : MOST;
     Object.assign(el.style, { font: its.font, letterSpacing: its.letterSpacing, padding: its.padding, lineHeight: its.lineHeight });
-    const fit = (): void => {
+    const fit = (first = false): void => {
       // Handed over: the field has its own height again.
       if (field.dataset.voiceField === undefined) return;
       el.style.top = `${field.offsetTop}px`;
       const need = words.offsetHeight + parseFloat(its.paddingTop) + parseFloat(its.paddingBottom);
       const height = Math.min(most, Math.max(least, need));
+      // Back in a chat with words already: the field has their height at once, it doesn't grow to it.
+      const there = first && !landed;
+      if (there) {
+        // Nor does it finish closing from a moment ago (settle).
+        for (const a of field.getAnimations()) a.cancel();
+        field.style.transition = 'none';
+      }
       field.style.height = `${height}px`;
+      if (there) {
+        void field.offsetHeight;
+        field.style.transition = '';
+      }
       el.style.height = `${height}px`;
       // By the words' own height: letters still rising reach below it, and the text would shake.
-      el.scrollTo({ top: Math.max(0, need - height), behavior: reduced() ? 'auto' : 'smooth' });
+      const top = Math.max(0, need - height);
+      const far = top - el.scrollTop > FAR_PX;
+      el.scrollTo({ top, behavior: far || there || reduced() ? 'auto' : 'smooth' });
     };
-    fit();
-    const watch = new ResizeObserver(fit);
+    fit(true);
+    const watch = new ResizeObserver(() => fit());
     watch.observe(words);
     // What's over the field (a question, an error) closes meanwhile: the words go with the field.
     watch.observe(around);

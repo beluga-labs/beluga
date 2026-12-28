@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isAway } from '../packages/mac/src/lib/dictation-away-model.js';
 import { cleanWords, parseAccel, spoken } from '../packages/mac/src/lib/dictation-model.js';
 
 describe('the talk shortcut', () => {
@@ -20,4 +21,14 @@ describe('the words', () => {
     expect(spoken('Hi.', 'Fix it')).toBe(' Fix it');
     expect(spoken('Hi. ', 'Fix it')).toBe('Fix it');
   });
+});
+
+it('shows a dictation in the pill while its message box is out of sight, and all of one that has none', () => {
+  expect(isAway('listening', true, true)).toBe(false);
+  expect(isAway('listening', false, true)).toBe(true);
+  // In a chat, getting ready and what esc asks show in its box, also when you come back to it.
+  expect(isAway('kept', false, true)).toBe(false);
+  expect(isAway('getting', false, true, true)).toBe(true);
+  expect(isAway('kept', false, true, true)).toBe(true);
+  expect(isAway('off', false, true, true)).toBe(false);
 });

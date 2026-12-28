@@ -6,3 +6,7 @@
   overflow: hidden;
   pointer-events: none;
 }
+/* But its answers, when it asks. */
+.over button {
+  pointer-events: auto;
+}

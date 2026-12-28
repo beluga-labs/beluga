@@ -91,7 +91,10 @@ export function VoicePillWindow() {
     }, after);
   };
 
+  /** Beluga's window asks, and only shows it here: it hears your answer. */
+  const asksThere = useRef(false);
   const copy = (): void => {
+    if (asksThere.current) return void native('voice_pill_answer', { copy: true });
     const now = getDictation();
     if (now.kind !== 'kept') return;
     stopping.current = false;
@@ -108,6 +111,7 @@ export function VoicePillWindow() {
     );
   };
   const drop = (): void => {
+    if (asksThere.current) return void native('voice_pill_answer', { copy: false });
     cancelDictation();
     leave(0);
   };
@@ -233,16 +237,18 @@ export function VoicePillWindow() {
   }, []);
 
   // Return is the pill's only while it listens or asks: the app you're in has it back at once. Clicks reach it while it asks.
+  const itAsks = d.kind === 'off' && followed.state?.kind === 'kept';
+  asksThere.current = itAsks;
   const asks = d.kind === 'kept';
   const listening = d.kind === 'listening';
   useEffect(() => {
     if (!inApp()) return;
-    const say = (): void => void native('voice_pill_listening', { on: listening || asks, asks }).catch(() => undefined);
+    const say = (): void => void native('voice_pill_listening', { on: listening || asks, asks: asks || itAsks }).catch(() => undefined);
     say();
     // Said again while it listens: the keyboard gets Return back by itself when this page stops saying so.
     const t = listening ? setInterval(say, 60_000) : undefined;
     return () => clearInterval(t);
-  }, [listening, asks]);
+  }, [listening, asks, itAsks]);
 
   // You stopped speaking: where you're typing now is where a model's answer goes. Nothing said: the model isn't needed.
   useEffect(() => {
