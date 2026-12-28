@@ -6,13 +6,15 @@
 /** The languages Claude Code's dictation knows (code.claude.com/docs/en/voice-dictation). */
 export const CLAUDE_VOICE_LANGUAGES = ['cs', 'da', 'nl', 'en', 'fr', 'de', 'el', 'hi', 'id', 'it', 'ja', 'ko', 'no', 'pl', 'pt', 'ru', 'es', 'sv', 'tr', 'uk'] as const;
 
-const known = (code: string): boolean => (CLAUDE_VOICE_LANGUAGES as readonly string[]).includes(code);
+export type ClaudeVoiceLanguage = (typeof CLAUDE_VOICE_LANGUAGES)[number];
+
+const known = (code: string): code is ClaudeVoiceLanguage => (CLAUDE_VOICE_LANGUAGES as readonly string[]).includes(code);
 
 /**
  * The language Claude is told (it writes down one at a time): the one you picked, else (Any) this
  * computer's (a locale, 'tr-TR'), else English. Undefined: you picked one it doesn't know.
  */
-export function claudeVoiceLanguage(picked: string, locale: string): string | undefined {
+export function claudeVoiceLanguage(picked: string, locale: string): ClaudeVoiceLanguage | undefined {
   if (picked !== 'auto') return known(picked) ? picked : undefined;
   const code = locale.toLowerCase().split(/[-_]/)[0] ?? '';
   const its = code === 'nb' || code === 'nn' ? 'no' : code;

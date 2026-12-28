@@ -1,4 +1,5 @@
 import type { PhoneArgs, PhoneMethod } from '../../../../src/companion/calls';
+import type { ClaudeVoiceLanguage } from '../../../../src/shared/claude-voice';
 import type { FactoryRunsWithView, NeedsYou, PhoneBranchStep, Topic, VoiceModelId } from './protocol';
 
 /**
@@ -180,6 +181,11 @@ export const calls = {
   voice: (): Call => make('companion.voice', [], 'Voice on your computer'),
   voicePrepare: (model: VoiceModelId): Call => make('companion.voicePrepare', [model], 'Get a voice model on your computer'),
   transcribe: (audio: string, model: VoiceModelId, language: string, prompt?: string): Call => make('companion.transcribe', [{ audio, model, language, ...(prompt ? { prompt } : {}) }], 'Write down what you said'),
+  /** 1.87 (BLG-1893): Claude Code's dictation on the computer, of what the phone hears. */
+  dictateStart: (language: ClaudeVoiceLanguage): Call => make('companion.dictateStart', [language], 'Claude writes down what you say'),
+  dictateHear: (id: string, b64: string): Call => make('companion.dictateHear', [id, b64], 'What you say'),
+  dictateStop: (id: string): Call => make('companion.dictateStop', [id], 'Write down what you said'),
+  dictateCancel: (id: string): Call => make('companion.dictateCancel', [id], 'Stop dictating'),
   /** Write in a friends' chat (with photos, or asking Claude). */
   /** Ask a friend's Claude to do it on their Mac (their chat answer offered it): a request, as from their card. */
   request: (to: string, ask: string, needs?: readonly ('project' | 'shell' | 'files' | 'screen' | 'device')[]): Call => make('gateway.ask', [to, ask, needs?.length ? { needs: [...needs] } : undefined], `Ask "${short(ask)}"`),

@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronUp, Download, Gauge, Languages, Laptop, SlidersHorizontal, Smartphone, Trash2, Zap } from 'lucide-react-native';
+import { AudioLines, Check, ChevronDown, ChevronUp, Download, Gauge, Languages, Laptop, SlidersHorizontal, Smartphone, Trash2, Zap } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
@@ -12,7 +12,8 @@ import { calls } from '../lib/link/calls';
 import type { VoiceMacView } from '../lib/link/protocol';
 import { store } from '../lib/store';
 import { color } from '../lib/theme';
-import { getPhoneModel, phoneGB, phoneModelReady, removePhoneModel, setVoiceSetting, voiceChoice, voiceSetting } from '../lib/voice';
+import { getPhoneModel, phoneGB, phoneLocale, phoneModelReady, removePhoneModel, setVoiceSetting, voiceChoice, voiceSetting } from '../lib/voice';
+import { claudeVoiceLanguage } from '../../../src/shared/claude-voice';
 import { suggestVoice, VOICE_LANGUAGES, VOICE_MODEL_IDS, VOICE_MODELS, VOICE_PRESETS, type VoiceModelId, type VoicePresetId, type VoiceSetting, type VoiceWhere, voiceKnows, voiceSize } from '../../../src/shared/voice-models';
 
 /**
@@ -22,10 +23,21 @@ import { suggestVoice, VOICE_LANGUAGES, VOICE_MODEL_IDS, VOICE_MODELS, VOICE_PRE
  * the Mac (get one now, or take one off the phone).
  */
 const PRESET_LOOK: Record<VoicePresetId, { Icon: typeof Zap; tone: Tone }> = {
+  claude: { Icon: AudioLines, tone: 'butter' },
   quick: { Icon: Smartphone, tone: 'mint' },
   'best-phone': { Icon: Gauge, tone: 'peach' },
   mac: { Icon: Laptop, tone: 'sky' },
   'mac-fast': { Icon: Zap, tone: 'lavender' },
+};
+
+/** Why Claude can't write it down there (src/agent/claude-voice.ts). */
+const CLAUDE_CANT: Readonly<Record<string, string>> = {
+  signed_out: 'Claude Code isn’t signed in there',
+  not_subscription: 'Needs a claude.ai sign-in there, not an API key',
+  old: 'Claude Code is too old there',
+  missing: 'Claude Code isn’t there',
+  failed: 'Claude Code couldn’t listen a moment ago',
+  computer: 'Only on a Mac for now', // computer-wording: mac
 };
 
 export default function Voice() {
@@ -41,7 +53,11 @@ export default function Voice() {
   const [getting, setGetting] = useState<Partial<Record<VoiceModelId, number>>>({});
   const [, redraw] = useState(0);
 
-  const suggested = suggestVoice({ macVoice, phoneGB: phoneGB(), language: set.language });
+  // Claude on the computer: it's new enough, and didn't say it can't.
+  const claudeNew = useSupports('claudeVoice');
+  const claudeWhy = !claudeNew ? `Needs Beluga on ${w.your} to be updated` : mac?.claude?.available === false ? (CLAUDE_CANT[mac.claude.why ?? ''] ?? `Claude Code can’t listen on ${w.your} now`) : undefined;
+  const claudeLanguage = claudeVoiceLanguage(set.language, phoneLocale());
+  const suggested = suggestVoice({ macVoice, macClaude: claudeNew && !claudeWhy, locale: phoneLocale(), phoneGB: phoneGB(), language: set.language });
   const choice = voiceChoice(set);
   const save = (next: VoiceSetting) => {
     haptic.tap();
@@ -49,7 +65,7 @@ export default function Voice() {
     setVoiceSetting(next);
     // A Mac model starts coming now, so the first time you speak it's there.
     const c = voiceChoice(next);
-    if (c.where === 'mac' && macVoice && link.phase === 'open') void store.call<VoiceMacView>(calls.voicePrepare(c.model), { queue: false }).then(setMac, () => {});
+    if (c.where === 'mac' && !c.claude && macVoice && link.phase === 'open') void store.call<VoiceMacView>(calls.voicePrepare(c.model), { queue: false }).then(setMac, () => {});
   };
 
   // The Mac's models, and how far one coming is (every 2 s while one comes).
@@ -100,8 +116,9 @@ export default function Voice() {
           </T>
           <Card>
             {VOICE_PRESETS.map((p, i) => {
+              const claude = p.id === 'claude';
               const off = p.where === 'mac' && !macVoice;
-              const knows = voiceKnows(p.model, set.language);
+              const knows = claude ? Boolean(claudeLanguage) : voiceKnows(p.model, set.language);
               const on = selected === p.id;
               return (
                 <Row
@@ -110,7 +127,7 @@ export default function Voice() {
                   Icon={PRESET_LOOK[p.id].Icon}
                   tone={off ? 'plain' : PRESET_LOOK[p.id].tone}
                   label={p.label}
-                  sub={off ? `Needs Beluga on ${w.your} to be updated` : !knows ? `Doesn’t know ${language}: Whisper writes it instead` : p.sub}
+                  sub={off ? `Needs Beluga on ${w.your} to be updated` : claude && claudeWhy ? claudeWhy : !knows ? `Doesn’t know ${language}: Whisper writes it instead` : p.sub}
                   right={
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       {p.id === suggested ? <Pill label="Suggested" tone="mint" /> : null}
@@ -125,12 +142,12 @@ export default function Voice() {
             })}
           </Card>
           <T v="caption" c={color.text3} style={{ paddingHorizontal: 6 }}>
-            {macVoice ? `Suggested: ${w.your}’s GPU writes it down best and fastest, and this phone downloads nothing. Away from ${w.your}, the phone writes it down itself.` : (phoneGB() ?? 0) >= 8 ? 'Suggested: this phone has the memory for the larger model.' : 'Suggested: the small model suits this phone.'}
+            {selected === 'claude' && !claudeWhy ? `Claude Code writes it down on ${w.your} while you speak, as it does there. The sound goes to Anthropic. If it can’t, ${VOICE_MODELS[choice.model].label} writes it down on ${w.your}.` : macVoice ? `Suggested: ${w.your}’s GPU writes it down best and fastest, and this phone downloads nothing. Away from ${w.your}, the phone writes it down itself.` : (phoneGB() ?? 0) >= 8 ? 'Suggested: this phone has the memory for the larger model.' : 'Suggested: the small model suits this phone.'}
           </T>
         </Animated.View>
 
         <Card>
-          <Row first Icon={Languages} tone="butter" label="Language" sub={set.language === 'auto' ? 'It tells which you speak' : 'Only this one: a little more exact'} right={<T v="callout">{language}</T>} onPress={() => setLangSheet(true)} />
+          <Row first Icon={Languages} tone="butter" label="Language" sub={choice.claude && !claudeWhy ? `Claude writes down one language at a time: ${VOICE_LANGUAGES.find((l) => l.code === choice.claude)?.label ?? choice.claude} now` : set.language === 'auto' ? 'It tells which you speak' : 'Only this one: a little more exact'} right={<T v="callout">{language}</T>} onPress={() => setLangSheet(true)} />
         </Card>
 
         <Card>
@@ -168,7 +185,7 @@ export default function Voice() {
                       tone={knows ? (m.kind === 'parakeet' ? 'lavender' : 'peach') : 'plain'}
                       label={m.label}
                       sub={!knows ? `Doesn’t know ${language}` : `${voiceSize(m.files[choice.where]!.bytes)} · ${m.languages === 'all' ? 'every language' : 'English and 24 European languages'}`}
-                      right={choice.model === id ? <Check color={color.primary} size={20} strokeWidth={2} /> : null}
+                      right={choice.model === id && !choice.claude ? <Check color={color.primary} size={20} strokeWidth={2} /> : null}
                       onPress={knows ? () => save({ preset: 'custom', where: choice.where, model: id, language: set.language }) : undefined}
                       chevron={false}
                     />

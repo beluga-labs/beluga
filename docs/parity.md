@@ -399,6 +399,10 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `companion.voice` | – the phone only: Settings › Voice, which of the Mac's voice models are here or coming (the Mac app has no microphone) |
 | `companion.voicePrepare` | – the phone only: Settings › Voice, get a model on the Mac now |
 | `companion.transcribe` | – the phone only: the Ask sheet's microphone, On your Mac: the recording written down here and deleted |
+| `companion.dictateStart` | – the phone only: its microphones, when Claude writes it down (Settings › Voice): Claude Code's dictation opens here on the phone's sound, never this computer's microphone |
+| `companion.dictateHear` | – the phone only: more of what you say, answered with the words so far |
+| `companion.dictateStop` | – the phone only: ■ or ↑, all the words |
+| `companion.dictateCancel` | – the phone only: dictation thrown away |
 | `external.status` | Settings › Connections › External agents, and `beluga mcp status` |
 | `external.setEnabled` | Settings › Connections › External agents, and `beluga mcp on` / `off` |
 | `external.setRoute` | Settings › Connections › External agents › On your tailnet and Public address, and `beluga mcp on --tailscale` / `--public` |
