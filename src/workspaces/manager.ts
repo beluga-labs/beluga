@@ -3,6 +3,7 @@ import { shortBranch } from '../shared/branch-label.js';
 import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
 import { type LandResult, type TurnDecided, changedFiles, landOnto } from './land.js';
+import { type CarriedKept, endStoppedRebase, keptWords, layBack, takeOut } from './carried-git.js';
 import { type Carried, type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint, splitCarried } from './carried.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
 import { type KeptMergeResult, mergeKeepingChanges } from './merge-keep.js';
@@ -2572,6 +2573,7 @@ export class WorkspaceManager {
     if (ws.kind === 'worktree' && !ws.plasticTask && existsSync(ws.projectRoot)) await dropSnapshots(ws.projectRoot, id).catch(() => undefined);
     if (ws.archived) await dropArchive(ws.projectRoot, this.archivesOf(ws), id).catch(() => undefined);
     await rm(this.carriedPack(ws), { recursive: true, force: true });
+    await rm(`${this.carriedPack(ws)}-kept`, { recursive: true, force: true });
     await rm(this.pointsOf(id), { recursive: true, force: true });
     if (scratch) await this.clearChatFolder(ws.path);
     // A chat in a folder that stays (yours, or a worktree it was forked in): only what you sent it goes.
@@ -3532,7 +3534,8 @@ export class WorkspaceManager {
    */
   async layCarriedBack(id: string, now = false): Promise<boolean> {
     const ws = this.find(id);
-    if (!ws?.carriedAside || ws.archived || !existsSync(ws.path)) return false;
+    // A git worktree's are out only while it lands (land), which puts them back itself.
+    if (!ws?.carriedAside || !ws.plasticTask || ws.archived || !existsSync(ws.path)) return false;
     const pack = this.carriedPack(ws);
     if (existsSync(pack)) {
       if (!now && (await pendingFiles(this.cm, ws.path)).length) return false;
@@ -3834,11 +3837,48 @@ export class WorkspaceManager {
     if (ws.plasticTask) return this.landPlasticTask(ws, message, task);
     const holder = this.turns.of(ws.projectRoot).holder;
     if (holder) return { ok: false, reason: 'turn', files: [], holder: this.records.find((r) => r.id === holder)?.name ?? 'a task' };
-    await g.commitAll(ws.path, message, { leave: (await this.carriedIn(ws)).left });
-    await this.mainGate?.free(ws.projectRoot, id);
-    const result = await landOnto(ws.projectRoot, ws.path, this.mergeTarget(ws));
-    await this.refresh();
-    return result;
+    const kept: CarriedKept[] = [];
+    try {
+      // Still out from a land Beluga was stopped in: back first.
+      if (ws.carriedAside) {
+        await endStoppedRebase(ws.path);
+        kept.push(...(await this.layGitCarriedBack(id)));
+      }
+      await g.commitAll(ws.path, message, { leave: (await this.carriedIn(ws)).left });
+      await this.mainGate?.free(ws.projectRoot, id);
+      const result = await landOnto(ws.projectRoot, ws.path, this.mergeTarget(ws), async (rebase) => {
+        const { left } = await this.carriedIn(ws);
+        if (!left.length) return rebase();
+        try {
+          await takeOut(ws.path, left, await this.newCarriedPack(ws), async (carriedAside) => {
+            this.patchRecord(id, { carriedAside });
+            await this.store.saved();
+          });
+          return await rebase();
+        } finally {
+          kept.push(...(await this.layGitCarriedBack(id)));
+        }
+      });
+      return kept.length ? { ...result, carriedKept: kept } : result;
+    } catch (err) {
+      if (!kept.length) throw err;
+      throw new WorkspaceError(`${err instanceof Error ? err.message : String(err)} ${keptWords(kept, this.mergeTarget(ws) ?? 'main')}`);
+    } finally {
+      await this.refresh();
+    }
+  }
+
+  /** A git worktree's carried files, out while it was rebased (carried-git.ts), back in its folder. → the ones that did not go back. */
+  private async layGitCarriedBack(id: string): Promise<CarriedKept[]> {
+    const ws = this.require(id);
+    if (!ws.carriedAside) return [];
+    const pack = this.carriedPack(ws);
+    // No pack, nothing to put back: an empty one would read as files that came as deletes.
+    const kept = existsSync(pack) ? await layBack(ws.path, pack, ws.carriedAside, path.join(`${pack}-kept`, String(Date.now()))) : [];
+    this.patchRecord(id, { carriedAside: undefined });
+    await this.store.saved();
+    await rm(pack, { recursive: true, force: true });
+    return kept;
   }
 
   /** The branch a worktree merges into: its base, without the remote (undefined: whatever main is on). */

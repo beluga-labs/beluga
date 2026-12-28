@@ -282,7 +282,7 @@ export interface IssuePr {
  * How a task's own land went (Issue.land, B2-160). reason: held for open `blockers` or `criteria`;
  * solving or stopped on a `conflict`, the main folder's own changes (`dirty`), a main folder on
  * another branch (`wrong_branch`), a Plastic folder behind its branch (`moved`), conflict markers
- * still there (`unsolved`), another task's turn in the main folder (`turn`), or an `error`.
+ * still there (`unsolved`), another task's turn in the main folder (`turn`), or an `error` (solving: its agent looks for the cause).
  */
 export interface LandState {
   readonly state: 'held' | 'solving' | 'stopped' | 'landed';
