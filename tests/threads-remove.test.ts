@@ -9,6 +9,7 @@ import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { rowHolders } from '../src/core/threads/holder.js';
 import { ThreadService } from '../src/core/threads/service.js';
+import { onBlockingCall } from '../src/daemon/stall.js';
 import { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { ThreadRecord } from '../src/shared/threads.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
@@ -297,6 +298,22 @@ describe('worktrees made by hand in a chat’s folder', () => {
     expect(listed(realpathSync(elsewhere))!.inChat).toBe(plain.id);
     expect(await ctl.archive(plain.id, false, { quiet: true })).toBe(true);
     expect(existsSync(elsewhere)).toBe(false);
+  });
+
+  it('are told apart by asking the disk once for each folder, not for each pair (BLG-1883)', async () => {
+    for (const name of ['one', 'two', 'three', 'four']) make(name);
+    await ctl.refresh();
+    const trees = manager.list.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree').length;
+    let asks = 0;
+    const stop = onBlockingCall((call) => void (call.name === 'fs.realpathSync' && asks++));
+    try {
+      ctl.noteMadeWorktrees(`ws:${plain.id}`, Array.from({ length: 10 }, (_, i) => path.join(repo, '..', `gone-${i}`)));
+    } finally {
+      stop();
+    }
+    // Each worktree, each folder it made, and the chats' folder.
+    expect(trees).toBeGreaterThanOrEqual(4);
+    expect(asks).toBeLessThanOrEqual(trees + 10 + 1);
   });
 
   it('go with it, branch kept; one with uncommitted changes stays, with a word about it', async () => {

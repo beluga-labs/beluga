@@ -43,7 +43,7 @@ import { ownWorkOf } from '../../machines/own-work.js';
 import { keepWidgetSnapshot } from './widgets.js';
 import path from 'node:path';
 import { homedir, tmpdir } from 'node:os';
-import { isSecretPath } from '../shares.js';
+import { isSecretHere } from '../shares.js';
 import { computerProbe } from './triggers/computer-probe.js';
 import { folderPath } from './triggers/computer.js';
 
@@ -300,7 +300,7 @@ function triggers(session: Session, store: Store): Omit<TriggerDeps, 'store' | '
 /** A folder a sentinel may not watch: one that keeps secrets, or Beluga's own. */
 function folderRefusal(folder: string): string | undefined {
   const dir = folderPath(folder, homedir());
-  return isSecretPath(dir) || isSecretPath(path.join(dir, 'x')) ? `${path.basename(dir)} keeps private files: a whale can’t watch it` : undefined;
+  return isSecretHere(dir) || isSecretHere(path.join(dir, 'x')) ? `${path.basename(dir)} keeps private files: a whale can’t watch it` : undefined;
 }
 
 /** A Cloudflare quick tunnel to the webhook server, handed out once its name answers. */
