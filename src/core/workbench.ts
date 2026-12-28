@@ -169,6 +169,8 @@ export interface WorkbenchDeps {
   readonly listFonts?: (fresh: boolean) => Promise<string[]>;
   /** Calls back when fonts are installed or removed; returns how to stop (injected in tests). */
   readonly watchFonts?: (onChange: () => void) => () => void;
+  /** Tells when your own Claude Code settings name another default model. */
+  readonly watchDefaultModel?: (onChange: () => void) => () => void;
   /** What a project's setup should be after it failed in `dir` (a small model looks). */
   readonly fixSetup?: (dir: string, failed: string, output: string, system?: string) => Promise<SetupFix | undefined>;
   /** What a project's run command should be after it failed in `dir` (a model looks). */
@@ -482,6 +484,7 @@ export class Workbench {
   private readonly offered = new Set<string>();
   /** Stops watching the font folders. */
   private unwatchFonts?: () => void;
+  private unwatchDefaultModel?: () => void;
   private unwatchMembers?: () => void;
 
   /** Worktree setups' live progress and logs, and the project setups they wait for (BLG-1457). */
@@ -518,6 +521,7 @@ export class Workbench {
     const runtimes = this.deps.listRuntimes?.();
     if (runtimes) this.deps.store.dispatch({ type: 'runtimes', runtimes });
     this.refreshModels();
+    this.unwatchDefaultModel = this.deps.watchDefaultModel?.(() => this.refreshModels());
     void this.checkRuntimes();
     // Claude Code kept current, quietly: a newer one's models (a new Opus) show in the picker once it's in.
     if (this.deps.updateAgent) {
@@ -555,6 +559,7 @@ export class Workbench {
     clearTimeout(this.runtimeTimer);
     for (const off of this.watchers.values()) off();
     this.unwatchFonts?.();
+    this.unwatchDefaultModel?.();
     this.unwatchMembers?.();
     this.deps.terminals?.closeAll();
   }

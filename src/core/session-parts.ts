@@ -2,6 +2,7 @@ import type { AskOwner } from '../external/adapters/mcp-tools.js';
 import { externalOf } from '../external/registry.js';
 import { TransferRegistry } from './transfer/registry.js';
 import { execFile } from './proc.js';
+import { watchSetupModel } from '../agent/runtime/claude/default-model.js';
 import { removeSubscriptionHome, shareSignIns, subscriptionEnv } from '../agent/runtime/subscription-home.js';
 import { onSignIn } from '../agent/runtime/routing-env.js';
 import type { SignInEnv } from '../agent/runtime/types.js';
@@ -198,6 +199,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
         confirm: (title, detail, channel, more) => session.host.ask('request', title, detail, undefined, channel, more ? { why: more.why, ...(more.whole ? { whole: true } : {}), ...(more.ownSetup ? { ownSetup: more.ownSetup } : {}), ...(more.signal ? { signal: more.signal } : {}), onExpired: more.onUnanswered, onFull: more.onUnanswered } : {}),
         open: opts.open,
         listModels: async () => (await session.backend?.listModels?.()) as readonly ModelChoice[] | undefined,
+        ...(opts.runtime ? { watchDefaultModel: watchSetupModel } : {}),
         ...(opts.updateAgent ? { updateAgent: opts.updateAgent } : {}),
         switchAgent: (channel, agent, mode) =>
           switchAgent(

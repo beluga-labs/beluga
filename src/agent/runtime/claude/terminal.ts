@@ -17,6 +17,7 @@ import { claudeShellSetup, heldEnvFile, zshCompatEnv } from './zsh-compat.js';
 import { heldForCommands, holdSignIn } from './sign-in-env.js';
 import { claudeSettingsRouting } from '../subscription-home.js';
 import { type RunFile, writeRunFile } from './run-file.js';
+import { defaultModel } from './default-model.js';
 import { settingsFor, settingsOver, takeSettings } from './settings-over.js';
 import { ownerMcpEntries } from './owner-mcp.js';
 import type { SignInEnv } from '../types.js';
@@ -139,9 +140,10 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
     const config = writeRunFile('mcp', { mcpServers: { ...servers, ...mounted.servers } }, opts.home);
     files.push(config);
     const { args: session, session: id, fresh } = sessionArgs(place.resume, Boolean(place.forkSession));
-    const model = input.model ?? opts.model;
     // zsh-compat.sh makes Claude Code's zsh take the bash it writes (zsh-compat.ts); the prompt says what's left.
     const env = { ...process.env, ...input.env };
+    // On Default, a resumed session is told so by name: with no model it stays on its last one.
+    const model = (input.model ?? opts.model) || (place.resume ? defaultModel({ env, settings: true, subscribed: Boolean(signInEnv) }) : undefined);
     const compat = zshCompatEnv(env, opts.home);
     const instructions = runInstructions({ ...input, terminal: true }, opts.bridge.selfName(), opts.agentOf?.(input) ?? place.agent, claudeShellSetup(env, compat));
     const gate = gateHookSettings(opts.node ?? process.execPath, gateHookFile(opts.home));
