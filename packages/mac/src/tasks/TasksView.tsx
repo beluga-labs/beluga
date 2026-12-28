@@ -1,5 +1,5 @@
 import { RemoteList } from '../machines/RemoteList.js';
-import { type LocalProject, remoteTasksIn } from '../machines/remote-work.js';
+import { type LocalProject, remoteTasksIn, tasksHere } from '../machines/remote-work.js';
 import { useRemoteSources } from '../machines/use-remote.js';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { PROVIDER_INFO, type ProjectSync, isOpen, stagesFor, showsOn, worksOn, worktreeOf } from '@beluga/core/board/model.js';
@@ -347,13 +347,13 @@ export function TasksView() {
   );
 }
 
-/** Tasks of these projects on your computers, tagged: matched by git origin, else by name; none this Mac has itself (BLG-1468). */
-function RemoteTasks({ projects, known }: { projects: readonly LocalProject[]; known: ReadonlyArray<{ readonly id: string }> }) {
+/** Tasks of these projects on your computers, tagged: matched by git origin, else by name; none this Mac has itself (BLG-1468, tasksHere). */
+function RemoteTasks({ projects, known }: { projects: readonly LocalProject[]; known: ReadonlyArray<{ readonly id: string; readonly movedTo?: string }> }) {
   const sources = useRemoteSources();
   const key = projects.map((p) => `${p.name}\t${p.origin ?? ''}`).join('\n');
   // The same projects as a new array each draw: kept while they say the same.
   const locals = useMemo(() => projects, [key]);
-  const here = useMemo(() => new Set(known.map((i) => i.id)), [known]);
+  const here = useMemo(() => tasksHere(known), [known]);
   const rows = useMemo(() => remoteTasksIn(locals, sources, here).map((t) => ({ ...t, item: { id: t.item.id, title: t.item.title, sub: `${t.item.key} · ${t.item.status.replace('_', ' ')}`, page: { kind: 'task' as const, id: t.item.id } } })), [sources, locals, here]);
   return <RemoteList title="Tasks on your computers" rows={rows} />;
 }

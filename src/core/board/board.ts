@@ -163,6 +163,8 @@ const MAX_ALIASES = 10;
 const MAX_SECTION = 20_000;
 const MAX_COMMENT = 8_000;
 const MAX_LABELS = 12;
+/** Deleted tasks remembered by id. */
+const KEEP_REMOVED = 2000;
 const MAX_BOARD_NAME = 60;
 /** Repos one board covers, at most. */
 const MAX_REPOS = 20;
@@ -175,6 +177,7 @@ const BoardShape = z.object({
   version: z.literal(1),
   // Renamed from autoTasks when it turned off by default (tasks come from plans now): the old key is ignored.
   worktreeTasks: z.boolean().default(false),
+  removed: z.array(z.string().max(60)).max(KEEP_REMOVED).catch([]).default([]),
   projects: z
     .record(
       z.string(),
@@ -300,6 +303,10 @@ export class Board {
   private issues: Issue[] = [];
   private projects: Record<string, BoardProject> = {};
   private autoTasks = false;
+  /** Tasks deleted lately (ids): your other computers hear of one deleted while the network was off (core/team/board-sync.ts). */
+  private removed: readonly string[] = [];
+  /** Tasks a move here was put over, as they were: back if it doesn't finish. */
+  private readonly movedOver = new Map<string, Issue>();
   /** Sub-tasks are going Done with their parent: parents wait until it's over to follow them. */
   private cascading = 0;
   /** A merge is moving tasks to Done (see shipping): only their sub-tasks under way go with them. */
@@ -312,7 +319,7 @@ export class Board {
 
   constructor(private readonly deps: BoardDeps) {
     this.now = deps.now ?? Date.now;
-    this.file = deps.dir ? new BoardFile(deps.dir, () => ({ worktreeTasks: this.autoTasks, projects: this.projects, issues: this.issues }), deps.saveDelayMs ?? 300, deps.foldMinBytes) : undefined;
+    this.file = deps.dir ? new BoardFile(deps.dir, () => ({ worktreeTasks: this.autoTasks, projects: this.projects, issues: this.issues, removed: this.removed }), deps.saveDelayMs ?? 300, deps.foldMinBytes) : undefined;
     this.load();
     // What was read is what's on disk: only what changes from here is written.
     this.file?.baseline();
@@ -336,6 +343,9 @@ export class Board {
   }
 
   list = (): readonly Issue[] => this.issues;
+
+  /** Tasks deleted lately, by id. */
+  removedIds = (): readonly string[] => this.removed;
 
   /** A task by key ("BOB-12") or id; a clear error when there's none. */
   need(ref: string): Issue {
@@ -858,12 +868,13 @@ export class Board {
     return this.need(issue.id);
   }
 
-  /** Delete a task: its sub-tasks become tasks of their own, and nothing waits on it any more. */
-  remove(ref: string): void {
+  /** Delete a task: its sub-tasks become tasks of their own, and nothing waits on it any more. `undone`: not a delete, a move here that didn't finish (the task lives on where it was). */
+  remove(ref: string, undone = false): void {
     const issue = this.need(ref);
     if (this.deps.dir) dropProofFolder(this.deps.dir, issue.id);
     this.issues = this.issues.filter((i) => i.id !== issue.id);
-    this.deps.store.dispatch({ type: 'board_remove', id: issue.id });
+    if (!issue.movedTo && !undone) this.removed = [...this.removed, issue.id].slice(-KEEP_REMOVED);
+    this.deps.store.dispatch({ type: 'board_remove', id: issue.id, ...(undone ? { undone: true as const } : {}) });
     for (const other of this.issues) {
       const touched = other.parent === issue.id || other.blockedBy.includes(issue.id) || other.related.includes(issue.id);
       if (!touched) continue;
@@ -1170,6 +1181,10 @@ export class Board {
   putMoved(issues: readonly Issue[], files: Readonly<Record<string, CarriedFile>>): void {
     const ids = new Set(issues.map((i) => i.id));
     for (const old of this.issues.filter((i) => ids.has(i.id) && i.movedTo)) this.remove(old.id);
+    // The same task, here already (your computers keep one board): what moved here is what it is now, with what only this computer has of it.
+    const was = new Map(this.issues.filter((i) => ids.has(i.id)).map((i) => [i.id, i] as const));
+    for (const [id, i] of was) this.movedOver.set(id, i);
+    this.issues = this.issues.filter((i) => !ids.has(i.id));
     let projects = { ...this.projects };
     for (const i of issues) {
       const on = boardOf(i);
@@ -1178,7 +1193,10 @@ export class Board {
     }
     this.meta(projects);
     for (const i of issues) {
-      const issue: Issue = { ...i, rank: this.lastRank(i.status), proof: landProof(i.proof, i.id, this.deps.dir, files) };
+      const had = was.get(i.id);
+      const carried = new Set(i.proof.map((p) => p.id));
+      const proof = [...(had?.proof ?? []).filter((p) => !carried.has(p.id)), ...landProof(i.proof, i.id, this.deps.dir, files)];
+      const issue: Issue = { ...i, rank: this.lastRank(i.status), proof, ...(had ? { worktrees: had.worktrees, ...(had.link ? { link: had.link } : {}) } : {}) };
       this.issues = [...this.issues, issue];
       this.deps.store.dispatch({ type: 'board_issue', issue });
     }
@@ -1187,7 +1205,18 @@ export class Board {
 
   /** Taken off again: a move that didn't finish (the plan stays where it was). */
   dropMoved(ids: readonly string[]): void {
-    for (const id of ids) if (this.issues.some((i) => i.id === id)) this.remove(id);
+    for (const id of ids) {
+      const was = this.movedOver.get(id);
+      this.movedOver.delete(id);
+      if (!this.issues.some((i) => i.id === id)) continue;
+      if (!was) {
+        this.remove(id, true);
+        continue;
+      }
+      this.issues = this.issues.map((i) => (i.id === id ? was : i));
+      this.deps.store.dispatch({ type: 'board_issue', issue: was });
+      this.save();
+    }
   }
 
   /** Their plan moved to `to`: each goes to the Archive as the record of it (the task runs there now). */
@@ -1267,7 +1296,7 @@ export class Board {
    * add (and entries its author took back, a coalesced line), and who wrote the brief sections
    * (they're kept as revisions, so Restore This works on what came from a teammate too).
    */
-  applyTeam(ref: string, patch: Partial<Pick<Issue, 'title' | 'status' | 'priority' | 'labels' | 'estimate' | 'due' | 'assignee' | 'parent' | 'blockedBy' | 'related' | 'github'>> & { readonly brief?: Partial<Record<BriefSection, string>> }, add: readonly Activity[], drop: readonly string[], by: Actor): Issue {
+  applyTeam(ref: string, patch: Partial<Pick<Issue, 'title' | 'status' | 'priority' | 'labels' | 'estimate' | 'due' | 'assignee' | 'parent' | 'blockedBy' | 'related' | 'github' | 'private' | 'archivedAt'>> & { readonly brief?: Partial<Record<BriefSection, string>> }, add: readonly Activity[], drop: readonly string[], by: Actor): Issue {
     const issue = this.need(ref);
     const { brief: briefPatch, ...fields } = patch;
     const next: Record<string, unknown> = { ...fields, ...(fields.assignee ? { assignee: personIn(fields.assignee) } : {}) };
@@ -1275,6 +1304,9 @@ export class Board {
       next.rank = this.lastRank(fields.status);
       if (issue.needsChecks) next.needsChecks = undefined;
     }
+    // Put away on another computer of yours: its proof files are let go here too, as archiving does.
+    const home = this.deps.dir;
+    if (fields.archivedAt && !issue.archivedAt && home) next.proof = issue.proof.map((p) => letGoProofFile(p, home));
     if (briefPatch) {
       const brief = { ...issue.brief } as Record<BriefSection, string>;
       const revisions = [...issue.revisions];
@@ -1293,6 +1325,16 @@ export class Board {
     const known = new Set(kept.map((a) => a.id));
     const activity = [...kept, ...add.filter((a) => !known.has(a.id))].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
     return this.change({ ...issue, activity: [] }, next as Partial<Issue>, activity, true, false, 'team');
+  }
+
+  /** The tasks a task points to, as its team or your other computers have them, once they're here too. Quiet, and its parent stays where it is. */
+  linkTeam(ref: string, links: Pick<Issue, 'parent' | 'blockedBy' | 'related'>): void {
+    this.cascading++;
+    try {
+      this.change(this.need(ref), links, [], false, false, 'team');
+    } finally {
+      this.cascading--;
+    }
   }
 
   // ------------------------------------------------------------------ settings
@@ -1674,6 +1716,7 @@ export class Board {
     }
     this.autoTasks = parsed.data.worktreeTasks;
     this.projects = parsed.data.projects;
+    this.removed = parsed.data.removed;
     const dropped: unknown[] = [];
     this.issues = parsed.data.issues.flatMap((item) => {
       const r = SavedIssue.safeParse(item);

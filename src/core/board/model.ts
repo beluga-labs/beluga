@@ -581,7 +581,8 @@ export type BoardAction =
   | { type: 'board_init'; state: BoardState }
   /** One task changed (same id: replaced) or was added; `origin: 'team'`: a teammate's, through the team's board. */
   | { type: 'board_issue'; issue: Issue; origin?: 'team' }
-  | { type: 'board_remove'; id: string }
+  /** `undone`: a move here that didn't finish, never a delete for your other computers or a team. */
+  | { type: 'board_remove'; id: string; undone?: true }
   | { type: 'board_meta'; projects: Readonly<Record<string, BoardProject>>; autoTasks: boolean }
   /** A project's sync changed (no `sync`: disconnected). */
   | { type: 'board_sync'; projectId: string; sync?: ProjectSync }

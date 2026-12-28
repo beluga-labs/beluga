@@ -65,6 +65,8 @@ export interface TeamDeps {
   /** Someone on a team of yours asked to be friends (BLG-510): shown like a friend request from a room. */
   readonly onFriendAsk?: (ask: { readonly from: string; readonly name: string; readonly link: string; readonly expiresAt: number; readonly via: string }) => void;
   readonly now?: () => number;
+  /** This computer's name, for your other computers' boards (where a task runs). */
+  readonly hereName?: () => string;
   /**
    * This computer's id among your devices (machines/), as team files from before BLG-1484 named
    * computers: only to read those (team-files.ts). None yet: they wait until it's known.
@@ -113,6 +115,8 @@ export interface TeamPart {
   joined?(link: TeamLink, fresh: boolean): void;
   /** A link went (someone left). */
   left?(link: TeamLink): void;
+  /** The projects whose board your own computers keep in step now, teamed or not: project id → repository (BLG-1901). */
+  ownBoards?(projects: ReadonlyMap<string, string>): void;
   /** A teammate's Mac came online. */
   linkUp?(peerId: string): void;
   /** A message this part handles; true when it took it. */

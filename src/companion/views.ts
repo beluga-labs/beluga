@@ -17,7 +17,7 @@ import { type Approval, type DomainState, type LogItem, type SubAgent, isRunning
 import { agentLabel, agentName } from '../shared/agent-label.js';
 import { waitingNote } from '../core/friend-share-people.js';
 import { criteria, tally } from '../core/board/criteria.js';
-import { OFFER_DETAIL, offerWords, waitingOn, waitingWords, workingOn, workingWords } from '../core/team/model.js';
+import { OFFER_DETAIL, offerWords, ownPlaceWords, waitingOn, waitingWords, workingOn, workingWords } from '../core/team/model.js';
 import { type Issue, STATUS_INFO, findIssue, stageName, stageOf, stagesOf, actorName, activityText, assigneeName, boardName, boardOf, byStatus, isArchived, isEpic, isOwnBoard, isStartable, isVisiting, issueById, progressOf as boardProgress, reposOf, showsOn } from '../core/board/model.js';
 import { hasPlanLabel } from '../core/board/labels.js';
 import type { CcAgent } from '../core/claude-code/model.js';
@@ -1347,7 +1347,8 @@ function taskSummary(state: DomainState, i: Issue, listedOn?: string): TaskSumma
   const held = i.needsChecks && STATUS_INFO[i.status].open && t.open ? { open: t.open, ...(i.mergedHeld ? { merged: true as const } : {}) } : undefined;
   const conv = taskConv(state, i);
   const who = assigneeWords(state, i);
-  const working = workingWords(workingOn(state.team, i.id).map((p) => p.name));
+  // Teammates on it, and another computer of yours that has it (only while it's open).
+  const working = [workingWords(workingOn(state.team, i.id).map((p) => p.name)), STATUS_INFO[i.status].open ? ownPlaceWords(state.team, i.id) : undefined].filter(Boolean).join(' · ');
   const waiting = waitingWords(waitingOn(state.team, i.id));
   const epicKey = i.parent ? issueById(state.board, i.parent)?.key : undefined;
   // On a board of several repos: which one it runs in.

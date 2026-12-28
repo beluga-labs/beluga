@@ -280,7 +280,12 @@ export function remoteTasksIn(locals: readonly LocalProject[], sources: readonly
     return (src.snapshot?.tasks ?? []).filter((t) => ids.has(t.projectId) && !here.has(t.id)).map((t) => tag(src, { ...t, project: ids.get(t.projectId) }));
   });
 }
-export const remoteDashboards =(sources: readonly RemoteSource[]) => sources.flatMap((src) => (src.snapshot?.dashboards ?? []).map((d) => tag(src, d)));
+/**
+ * The ids of the tasks this Mac's own board shows, so no other computer's or factory's copy lists them
+ * again. Not one that moved away with its plan: here is only its record, and the task is there (BLG-1901).
+ */
+export const tasksHere = (issues: ReadonlyArray<{ readonly id: string; readonly movedTo?: string }>): ReadonlySet<string> => new Set(issues.filter((i) => !i.movedTo).map((i) => i.id));
+export const remoteDashboards = (sources: readonly RemoteSource[]) => sources.flatMap((src) => (src.snapshot?.dashboards ?? []).map((d) => tag(src, d)));
 
 /** "build-box", or "build-box · offline, seen 5 min ago". */
 export function whereLine(t: Pick<Tagged<unknown>, 'machine' | 'offline' | 'at'>, now = Date.now()): string {

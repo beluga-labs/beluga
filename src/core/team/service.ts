@@ -13,6 +13,7 @@ import { type Member, TeamRosters } from './roster.js';
 import { TeamSiblings } from './siblings.js';
 import { TeamComputers } from './computers.js';
 import { COMPUTER_WORD } from '../../shared/assistant.js';
+import { repoKey as originKey } from '../../shared/repo-key.js';
 
 /**
  * Team boards (docs/tasks-and-plans.md, "Sharing with friends — phase 3"). Friends who each have
@@ -74,6 +75,8 @@ export class TeamBoards {
   /** The links the parts work on now (this computer's projects), as last told. */
   private here = new Map<string, TeamLink>();
   private partsTold = false;
+  /** The boards your own computers keep in step, as the parts were last told. */
+  private ownTold = '';
   /** Offers already notified (by what they were). */
   private readonly noticed = new Set<string>();
   /** An ack just taken matched a frame of this computer's. */
@@ -334,6 +337,12 @@ export class TeamBoards {
     return this.computers.linked(address);
   }
 
+  /** A linked computer of yours still has this project's repository (one on a host only its origin names: taken as yes). */
+  siblingHas(address: string, projectId: string): boolean {
+    const repo = this.repoOf(projectId);
+    return this.linkedSibling(address) && (!repo || this.computers.holders(repo, true).includes(address));
+  }
+
   /** Every repository of your account's: this computer's, and what your other computers said. */
   private allRepos(): Map<string, string> {
     return this.computers.repos(this.repos.values());
@@ -366,9 +375,35 @@ export class TeamBoards {
     for (const [id, l] of now) if (before.get(id)?.projectId !== l.projectId) for (const p of this.parts) p.joined?.(l, fresh);
   }
 
+  /**
+   * Tell the parts which projects' boards your own computers keep in step (BLG-1901): each with a git
+   * origin on any host (or a Plastic repository), once your account has another computer. Two
+   * projects here with one repository: the one that carries its team, or the first.
+   */
+  private syncOwnBoards(): void {
+    if (!this.reposReady || this.stopped) return;
+    const boards = new Map<string, string>();
+    if (this.deps.mesh.account && this.computers.others().length) {
+      const taken = new Set<string>();
+      for (const p of [...this.deps.store.getState().projects].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+        if (!p.root) continue;
+        const known = this.repoOf(p.id);
+        const repo = known ?? (p.origin && !p.origin.startsWith('plastic:') ? originKey(p.origin) : undefined);
+        if (!repo || taken.has(repo) || (this.projectFor(repo) ?? p.id) !== p.id) continue;
+        taken.add(repo);
+        boards.set(p.id, repo);
+      }
+    }
+    const told = JSON.stringify([...boards]);
+    if (told === this.ownTold) return;
+    this.ownTold = told;
+    for (const p of this.parts) p.ownBoards?.(boards);
+  }
+
   /** Items from another computer of yours were merged (account.ts). */
   private taken(t: Taken): void {
     if (this.stopped) return;
+    this.syncOwnBoards();
     if (t.links) {
       this.claim();
       this.pruneRosters();
@@ -889,6 +924,8 @@ export class TeamBoards {
     const unique = [...new Map([...next.values()].map((r) => [r.key, r])).values()];
     const told = this.device ? this.account.setDevice(this.device, unique, [...this.localIds].filter((id) => id !== this.self)) : false;
     this.claim();
+    // Before the team-ups: what's private and archived is known when tasks go to teammates.
+    this.syncOwnBoards();
     this.syncParts();
     if (!same || told) {
       for (const peer of this.linkedFriends()) this.sendRepos(peer, true);
@@ -903,7 +940,11 @@ export class TeamBoards {
       this.reposTimer = setTimeout(() => void this.refreshRepos(), 500);
       this.reposTimer.unref?.();
     }
-    if (action.type === 'net_summary') this.publish();
+    if (action.type === 'net_summary') {
+      // Another computer of yours may have joined your account.
+      this.syncOwnBoards();
+      this.publish();
+    }
     for (const p of this.parts) p.onAction?.(action);
   }
 

@@ -1,3 +1,4 @@
+import { computerName } from '../computer-name.js';
 import { keepFriendOffer } from '../friend-offers.js';
 import type { GitHubRepo } from '../../workspaces/github.js';
 import type { NoticeEvent } from '../notify.js';
@@ -63,6 +64,7 @@ export function launchTeam(host: TeamHost): () => void {
       notify: host.notify,
       toast: host.toast,
       here,
+      hereName: computerName,
       onFriendAsk: (ask) => keepFriendOffer({ store, notify: host.notify }, ask, net.mesh),
     });
     for (const part of host.parts(team)) team.use(part);

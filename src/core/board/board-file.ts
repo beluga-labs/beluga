@@ -16,6 +16,8 @@ export interface BoardSaved {
   readonly worktreeTasks: boolean;
   readonly projects: Readonly<Record<string, BoardProject>>;
   readonly issues: readonly Issue[];
+  /** Tasks deleted lately (ids). */
+  readonly removed?: readonly string[];
 }
 
 export { FOLD_MIN_BYTES };
@@ -31,7 +33,7 @@ export class BoardFile {
         records: () => state().issues.map((i) => [i.id, i] as const),
         meta: () => {
           const s = state();
-          return { worktreeTasks: s.worktreeTasks, projects: s.projects };
+          return { worktreeTasks: s.worktreeTasks, projects: s.projects, ...(s.removed?.length ? { removed: s.removed } : {}) };
         },
         pack: (i) => pack(i),
         keyOf: (w) => (w && typeof w === 'object' && typeof (w as { id?: unknown }).id === 'string' ? (w as { id: string }).id : undefined),

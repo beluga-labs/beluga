@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { initialAppState, reduceApp } from '../src/client/screen.js';
 import type { Action, AppState } from '../src/core/store.js';
 import type { MachineView } from '../src/machines/machines.js';
-import { type RemoteSnapshot, type RemoteSource, snapshotOf, remoteOnlyProjects, TASK_LIMIT, remoteWorkIn, tasksOf, withoutWords } from '../packages/mac/src/machines/remote-work.js';
+import { type RemoteSnapshot, type RemoteSource, snapshotOf, remoteOnlyProjects, remoteTasksIn, TASK_LIMIT, remoteWorkIn, tasksHere, tasksOf, withoutWords } from '../packages/mac/src/machines/remote-work.js';
 
 /**
  * Every computer in one sidebar and every list (BLG-785): each computer's worktrees and chats under
@@ -88,5 +88,13 @@ describe('every task on every computer (BLG-1468)', () => {
     expect(sent).toHaveLength(TASK_LIMIT);
     expect(sent.some((t) => t.id === 't0')).toBe(false);
     expect(sent.at(-1)!.id).toBe(`t${TASK_LIMIT + 5}`);
+  });
+});
+
+describe('a project’s tasks on a factory you’re in (BLG-1901)', () => {
+  it('are listed with your board, also one whose plan moved there and left its record here', () => {
+    const factory: RemoteSource = { machine: machine('f'.repeat(64), 'lucebox'), snapshot: { ...snap, tasks: [...snap.tasks, { id: 't2', key: 'BOB-10', title: 'Moved with its plan', status: 'in_progress', projectId: 'p1' }, { id: 't3', key: 'BOB-11', title: 'Here too', status: 'todo', projectId: 'p1' }] }, live: true, at: NOW };
+    const here = tasksHere([{ id: 't2', movedTo: 'lucebox' }, { id: 't3' }]);
+    expect(remoteTasksIn([{ name: 'bob-api' }], [factory], here).map((r) => `${r.item.title}@${r.machine.name}`)).toEqual(['Rate-limit login@lucebox', 'Moved with its plan@lucebox']);
   });
 });

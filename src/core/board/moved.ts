@@ -58,19 +58,25 @@ const short = (prefix: string): string => `${prefix}_${randomUUID().replace(/-/g
 
 /** The tasks made ready for this board (nothing is changed here: the board puts them in). */
 export function prepareMoved(board: BoardState, issues: readonly Issue[], target: MoveTarget): MovedTasks {
+  // The same task, here already: your computers keep one board (BLG-1901). It stays that task, with its key here.
+  const same = new Map(issues.flatMap((i) => {
+    const there = board.issues.find((x) => x.id === i.id && !x.movedTo && x.createdAt === i.createdAt);
+    return there ? [[i.id, there] as const] : [];
+  }));
   // An id here that isn't the record of an earlier move away (moving back) is someone else's: a new one.
   const ids = new Map(issues.map((i) => {
     const there = board.issues.find((x) => x.id === i.id);
-    return [i.id, there && !there.movedTo ? short('i') : i.id] as const;
+    return [i.id, there && !there.movedTo && !same.has(i.id) ? short('i') : i.id] as const;
   }));
-  const keysTaken = new Set(board.issues.filter((x) => !x.movedTo || !ids.has(x.id)).flatMap((x) => [x.key, ...(x.aliases ?? [])]));
+  const keysTaken = new Set(board.issues.filter((x) => (!x.movedTo && !same.has(x.id)) || !ids.has(x.id)).flatMap((x) => [x.key, ...(x.aliases ?? [])]));
   let next = target.next;
   const out = issues.map((i): Issue => {
-    const free = !keysTaken.has(i.key) && i.key.startsWith(`${target.prefix}-`);
-    const key = free ? i.key : `${target.prefix}-${next}`;
-    const number = free ? i.number : next++;
+    const had = same.get(i.id);
+    const free = !had && !keysTaken.has(i.key) && i.key.startsWith(`${target.prefix}-`);
+    const key = had?.key ?? (free ? i.key : `${target.prefix}-${next}`);
+    const number = had?.number ?? (free ? i.number : next++);
     keysTaken.add(key);
-    const aliases = [...new Set([...(i.aliases ?? []), ...(free ? [] : [i.key])])].filter((k) => k !== key);
+    const aliases = [...new Set([...(i.aliases ?? []), ...(had?.aliases ?? []), ...(free ? [] : [i.key])])].filter((k) => k !== key);
     const map = (id: string): string | undefined => ids.get(id) ?? (findIssue(board, id) && !ids.has(id) ? id : undefined);
     const { worktrees: _w, worktreeGone: _g, carriedBy: _c, board: _b, movedTo: _m, archivedAt: _a, needsChecks: _n, mergedHeld: _mh, land: _ld, unpushed: _up, link: _l, starting: _s, ...rest } = i;
     // Under way there: ready here again (the plan's next agent picks it up from its branch).
@@ -89,7 +95,7 @@ export function prepareMoved(board: BoardState, issues: readonly Issue[], target
       related: i.related.flatMap((b) => map(b) ?? []),
       ...(aliases.length ? { aliases } : {}),
       worktrees: [],
-      activity: [...i.activity, { id: short('a'), at: target.at, by: target.by, kind: 'plan', text: `moved here with its plan from ${target.from}${free ? '' : ` (it was ${i.key} there)`}` }],
+      activity: [...i.activity, { id: short('a'), at: target.at, by: target.by, kind: 'plan', text: `moved here with its plan from ${target.from}${key === i.key ? '' : ` (it was ${i.key} there)`}` }],
       updatedAt: target.at,
     };
   });

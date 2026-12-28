@@ -531,6 +531,35 @@ and nobody picks one: friends see one of you, whichever of your computers is awa
   as it did, and the account's address from before stays with it until it's updated; your updated
   computers run beside it at their own addresses.
 
+### One board on all your computers
+
+A repository on two of your computers is one board, with a team-up or without one (BLG-1901,
+`src/core/team/board-sync.ts` and `own-board.ts`).
+
+- **What is shared.** Every task of the project: its title, status, brief, comments and number, and if
+  it is private, archived or deleted. A change on one computer shows on the others at once.
+- **Which projects.** Projects match by their git origin, on any host, or by their Plastic repository.
+  A project with no origin is not matched: two folders with the same name can be different projects.
+  Its tasks on another computer still show under the board, in **Tasks on your computers**. When two
+  projects on one computer have the same repository, one of them carries the shared board.
+- **Where a task runs.** A card, its row and its page say it: "On Mac mini", or "Working on Mac mini"
+  while its agent works there. A task that computer started on a factory says the factory's name.
+  Worktrees, branches, pull requests and proof files stay on their own computer.
+- **A computer that was off.** Your computers compare their boards when they link up. A task deleted
+  while the network was off is deleted on the others too.
+- **Tasks from before.** All tasks from both computers are kept. When two have the same number, the
+  older task keeps it, and the other gets the next free number.
+- **Private tasks.** They go to your own computers only. Their words are kept in a separate file
+  (`own-board.json`), never in the copy that teammates get.
+- **Teaming up later.** Teammates get the open board. They don't get private tasks, or tasks that you
+  archived or deleted before the team-up. One limit: if you make a task private while
+  another computer of yours is off, that computer still has the open version until the two link up. When you leave a team, your tasks stay, and your computers
+  keep the board in step.
+- **An older Beluga.** A computer of yours on an older version shares only the boards of teamed
+  projects, as before. Update it to share the rest.
+- **A factory is not one of your computers.** It has its own board. Its tasks for the same project show
+  in **Tasks on your computers**, with the factory's name.
+
 ### Team-ups on all your computers
 
 A team-up belongs to your account, not to one computer (BLG-1484). Every computer of yours with the
@@ -542,8 +571,8 @@ charge of the others.
   without it knows the team-up, and shows nothing for it.
 - **Your computers keep it in step.** Who you teamed up with, offers, Not Now, who left, who's on
   each team, and what your friends' Macs said they have, stay the same on every computer of yours
-  (the `team` store, `src/core/team/account.ts`). Each repository's board does too (a store per
-  repository, `src/core/team/board-sync.ts`): a task changed on one computer reaches your teammates
+  (the `team` store, `src/core/team/account.ts`). Each repository's board does too (see
+  [One board on all your computers](#one-board-on-all-your-computers)): a task changed on one computer reaches your teammates
   from it, and your other computers from it as well. Your computers compare when they link up, so
   one that was asleep catches up.
 - **A friend's message finds the right computer.** A friend's Mac sends to whichever computer of
