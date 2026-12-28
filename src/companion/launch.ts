@@ -466,7 +466,8 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
     file: path.join(dir, 'env-send.json'),
     projects: () => opts.store.getState().projects,
     machineName: (id) => placeName(id),
-    call: (machineId, method, args) => machines.door.call(machineId, method, args),
+    // With no page of it open too: a board task or an agent may have made the worktree there.
+    call: (machineId, method, args) => machines.door.callAnyway(machineId, method, args, installedVersion()),
     publish: (asks) => opts.store.dispatch({ type: 'env_sends', asks }),
     shared: (id) => {
       const record = machines.book.get(id);

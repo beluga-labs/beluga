@@ -150,6 +150,8 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.moveCheck': 'mac',
   'workspaces.movePack': 'mac',
   'workspaces.copyPack': 'mac',
+  'workspaces.moveProject': 'mac',
+  'workspaces.moveProjectLand': 'mac',
   'workspaces.moveChunk': 'mac',
   'workspaces.moveReceive': 'mac',
   'workspaces.moveLand': 'mac',

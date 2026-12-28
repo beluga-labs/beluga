@@ -8,7 +8,7 @@ import { branchWithSpace, pendingFiles, shareableBranch } from '../workspaces/pl
 import { nameOfMark } from '../workspaces/store.js';
 import type { Workspace } from '../workspaces/types.js';
 import { currentAsker, currentMaker } from './client-context.js';
-import { MoveTransfers } from './move-transfer.js';
+import { MoveTransfers, oncePerPackage } from './move-transfer.js';
 import { type AgentDirs, type CargoFile, CargoFiles, type CargoBudget, MovedAttachments, type MovedAttachment, MovedSession, cargoBudget, landAttachments, landFiles, landOwn, landSession, mapStrings, packAttachments, packFolder, packOwn, packSession, relocate, withoutEnvValues } from './move-cargo.js';
 import { attachmentsDir } from './attachments.js';
 import { SCRATCH_DIR } from '../shared/scratch-dir.js';
@@ -22,7 +22,7 @@ import { type ScratchFile, applyWip, landScratch, packScratch, packWip } from '.
 import { type PlanBranches } from './plans/move.js';
 import { dropBranches, sendBranches, takeBranchAs, takeBranches } from './plans/move-git.js';
 import { liveFrom } from './plans/progress.js';
-import { receivedAt } from './sent-projects.js';
+import { receivedAt, rootCommit, sentIdOf } from './sent-projects.js';
 import type { LogItem, Store } from './store.js';
 import { familyHolds, familyIds } from './threads/family.js';
 import type { WorkspaceController } from './workspace-controller.js';
@@ -53,7 +53,7 @@ export interface WorktreeCheck {
   readonly dirty: readonly string[];
   /** Its agent is at work now: it moves once that turn ends. */
   readonly busy: boolean;
-  /** `sent`: it came here from a member's own computer (core/sent-projects.ts): how that computer knows it again. */
+  /** `sent`: it has no git address: the id its computers know it by (core/sent-projects.ts). */
   readonly project: { readonly name: string; readonly origin?: string; readonly sent?: SentId };
   /** A chat with no worktree (BLG-1616): only its conversation and scratch folder go, as a chat (no project needed there). */
   readonly chat?: true;
@@ -542,12 +542,19 @@ export class WorktreeMover {
   chunk = (token: string, n: number): string => this.transfers.chunk(token, n);
   receive = (token: string, n: number, total: number, data: string): void => this.transfers.receive(token, n, total, data);
 
+  private readonly once = oncePerPackage<string>();
+
+  /** `landPackage` (below), and never twice for one package. */
+  landIn(token: string, projectId: string, from: string, threads: Readonly<Record<string, string>> = {}, copy?: LandCopy): Promise<string> {
+    return this.once(token, () => this.landPackage(token, projectId, from, threads, copy));
+  }
+
   /**
    * A worktree here on its branch, in `projectId`: its conversation saved (its agent gets it with
    * your next message), its .env copied from this project's folder as for any new one. → its id.
    * `threads`: the ones that came before it, by their ids there → here. `copy`: a copy of someone's, on a branch of its own.
    */
-  async landIn(token: string, projectId: string, from: string, threads: Readonly<Record<string, string>> = {}, copy?: LandCopy): Promise<string> {
+  private async landPackage(token: string, projectId: string, from: string, threads: Readonly<Record<string, string>>, copy?: LandCopy): Promise<string> {
     const parsed = Package.safeParse(this.transfers.take(token));
     if (!parsed.success) throw new Error('What came over isn’t a worktree this Beluga can read (update Beluga on both computers)');
     const pkg = parsed.data as unknown as WorktreePackage;
@@ -689,10 +696,13 @@ export class WorktreeMover {
     // A Plastic project's identity stands where the origin does.
     const origin = ws.plasticTask ? await this.deps.controller.manager.remoteOf(ws.projectId) : (await tryGit(root, ['remote', 'get-url', 'origin']))?.trim();
     const came = origin ? undefined : receivedAt(root);
+    // No address: the other computer knows it by the id it goes by, or gets it sent (machines/send-project.ts).
+    const first = origin || came || ws.plasticTask ? undefined : await rootCommit(root).catch(() => undefined);
+    const own = first && /^[0-9a-f]{40}$/.test(first) ? sentIdOf(root, first) : undefined;
     // The address is what its sender said and nobody checked: only they get it back, so it never steers another member's work.
     const by = currentAsker();
     const address = origin || (by?.kind === 'member' && by.id === came?.by ? came.origin : undefined);
-    return { name: p?.name ?? 'project', ...(address ? { origin: address } : {}), ...(came ? { sent: came.project } : {}) };
+    return { name: p?.name ?? 'project', ...(address ? { origin: address } : {}), ...(came || own ? { sent: came?.project ?? own! } : {}) };
   }
 }
 

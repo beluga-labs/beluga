@@ -181,7 +181,7 @@ async function runMove(at: MoveFrom, move: MoveHere, picked?: MovedPick): Promis
       workspaceId: move.wsId,
       fromPlace: { id: machine.id, name: machine.name },
       toPlace: { name: here },
-      projectThere: (project) => projectHere(home, project),
+      projectThere: (project, id) => projectHere(home, project, { client: from, workspaceId: id, say: step }),
       wait: true,
       onStep: step,
       // Its strip opens it here (above), before the one there is archived and its page gone.

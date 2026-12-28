@@ -326,6 +326,9 @@ for, and **Ask Again** takes it back. Values are never logged, never in an ask, 
 phone. Templates (`.env.example`…) are ordinary files and aren't asked about. Keys, certificates,
 anything in `.ssh` or `.aws`, and Beluga's own files are never sent, whatever you choose.
 
+It asks too when a board task or your agent started the work there. The agent there does not wait for
+your answer. A worktree that an agent on that computer makes by itself is not asked about.
+
 Dropping a file from Finder on a chat that runs on a computer sends it there, a piece at a time
 with its progress in the box. An env file dropped there asks the same way (**Send Once** or
 **Don't Send**); a key or a file from a credential folder is refused, with why.
@@ -415,7 +418,38 @@ used going first). Secrets are never kept or copied. Forgetting a computer clear
   it's turned on there if it was on and nothing stands in the way; otherwise it waits there,
   paused, saying why.
 
-Nothing is dropped halfway: until the copy is in, the original stays where it was as it was.
+Nothing is dropped halfway: until the copy is in, the original stays where it was as it was. When the
+link drops during a move of a chat or worktree, Beluga waits up to a minute for it and asks again. A step
+that ran before the link dropped is not done twice. If the other computer goes offline before it can say
+that it archived the old one, the new one stays, and the old one can still be in that computer's list:
+archive it there.
+
+### A project the other computer doesn't have
+
+Beluga looks for the project there by its git address. A project that has the same name and another
+address is never used. If the project is not there, that computer clones it.
+
+A project with no git remote is sent from the computer where it is, when you start work of it there or
+move work of it there. It is the same on a factory.
+
+- **What goes.** Its branches and tags, with their history. From a factory, only the branch that its
+  main folder is on, and the branch of your work.
+- **What stays.** The changes in its main folder that are not committed, files that git ignores, and
+  `.env` files. The changes of a worktree that moves go with that worktree.
+- **Again.** Each computer knows the project by an id, so it is sent once, and work comes back to the
+  project it started from. If a branch has other work there, that work is kept under a second name.
+- **Size.** Up to 64 MB. A project with no commit, a shallow clone and a Plastic project can't be sent.
+
+Both computers need a Beluga that has this. If a computer has no access to the project's git remote, the
+move stops and says so.
+
+### Mention a project
+
+Mention a project in a chat on another computer of yours ("in @transkribe fix the readme") and it goes
+there first, as on a factory. If you have commits that are not pushed or changes that are not
+committed, that computer gets them too. See
+[Your version of a project](factory.md#your-version-of-a-project). It is all yours, so a copy of the
+project that is there already is brought forward, and never over other work in it.
 
 ## Your whales follow you
 
@@ -555,7 +589,8 @@ itself, terminals included; nothing to reload.
 
 - **Messages wait for it.** A message you send to its conversation while it's offline waits above
   the message box as **Waiting for <computer>**, with **Cancel**. It sends itself, in order, when the
-  computer is back, also after this Mac restarts. Up to 50 messages wait for each computer. Other
+  computer is back, also after this Mac restarts. If the link drops as it goes, it is sent again, and
+  the chat there shows it once. Up to 50 messages wait for each computer. Other
   actions (stop, approve, git) say at once that the computer can't be reached.
 - **Waking it.** When a computer on the same network doesn't answer, Beluga sends it a Wake-on-LAN
   packet, then asks again. A Mac wakes for it with **Wake for network access** on (System Settings ›

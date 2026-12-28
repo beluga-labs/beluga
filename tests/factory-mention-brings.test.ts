@@ -85,7 +85,7 @@ describe('what the sender’s computer says', () => {
     expect(projectsTagged('transkribe, a@app, @app/src, @app.js, `@app`, @mia', names, ['mia'])).toEqual([]);
   });
 
-  it('goes with the message to a factory, in order, with no password; never to another computer', async () => {
+  it('goes with the message to a factory or another computer of yours, in order, with no password', async () => {
     const mine = repo('transkribe', path.join(base, 'mac', 'transkribe'));
     git(mine, 'remote', 'set-url', 'origin', 'https://x:SECRET@github.com/acme/transkribe.git');
     const offer = { id: '11111111-1111-4111-8111-111111111111', project: { id: '22222222-2222-4222-8222-222222222222', root: 'a'.repeat(40) }, tip: 'b'.repeat(40) };
@@ -115,10 +115,11 @@ describe('what the sender’s computer says', () => {
     };
     // A place goes with the words to any computer, as it's known here.
     const place = ['on @ThisMac', { channel: 'ws:a', places: [{ tag: 'ThisMac', id: 'here', name: '0123456789abcdef', kind: 'computer', online: true }] }];
-    expect(await sent('factory')).toEqual([['chats', ASK, null, { bring: [{ name: 'transkribe', origin: 'https://github.com/acme/transkribe.git', offer }] }], ['then this', { channel: 'ws:a' }], place]);
-    // Only now, and only that factory, is asked whether it needs it.
+    const asked = [['chats', ASK, null, { bring: [{ name: 'transkribe', origin: 'https://github.com/acme/transkribe.git', offer }] }], ['then this', { channel: 'ws:a' }], place];
+    expect(await sent('factory')).toEqual(asked);
+    // Only now, and only that place, is asked whether it needs it.
     expect(followed).toEqual(['0123456789abcdef', offer.id]);
-    expect(await sent()).toEqual([['chats', ASK], ['then this', { channel: 'ws:a' }], place]);
-    expect(followed).toHaveLength(2);
+    expect(await sent()).toEqual(asked);
+    expect(followed).toHaveLength(4);
   });
 });

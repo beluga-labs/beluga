@@ -2,7 +2,8 @@ import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { WorktreeCheck } from '@beluga/core/worktree-move.js';
 import type { MachineView } from '@beluga/machines/machines.js';
 import type { View } from '@beluga/core/store.js';
-import type { MovePlace } from '@beluga/machines/move-plan.js';
+import { type MovePlace, sendProject } from '@beluga/machines/move-plan.js';
+import { matchProject } from '@beluga/machines/project-match.js';
 import { sameRepo } from '@beluga/shared/repo-key.js';
 import { useBeluga } from '../lib/beluga.js';
 import { thisComputer, upFirst } from '../lib/os-words.js';
@@ -10,7 +11,7 @@ import { useMemo } from 'react';
 import { useFactories } from '../factory/join/factories.js';
 import { type HeldTarget, type MoveTarget, movePlaces } from './move-targets-model.js';
 import { onMachine } from './pane-model.js';
-import { clientOf, plasticReady, projectReadyOn, reachNow } from './start-there.js';
+import { type ProjectFrom, clientOf, plasticReady, projectReadyOn, reachNow } from './start-there.js';
 import { useMachines } from './use-machines.js';
 
 /**
@@ -39,27 +40,29 @@ export interface MoveTargets {
   /** The project's id there; `say` hears each step of getting it ready. */
   /** This computer's own name (machines.here), for the other computer's words; undefined from an older daemon. */
   readonly hereAs: () => Promise<string | undefined>;
-  readonly projectOn: (t: MoveTarget, client: SocketClient, project: MovedProject, say: (words: string) => void) => Promise<string>;
+  readonly projectOn: (t: MoveTarget, client: SocketClient, project: MovedProject, say: (words: string) => void, workspaceId?: string) => Promise<string>;
 }
 
 /** A project as the computer it comes from says it (`sent`: it was sent there from one of yours). */
 type MovedProject = WorktreeCheck['project'];
 
 /** A project on This Mac: the one that was sent there, the one with the same origin, else the same name. */
-export async function projectHere(home: SocketClient, project: MovedProject): Promise<string> {
+export async function projectHere(home: SocketClient, project: MovedProject, from?: ProjectFrom): Promise<string> {
   if (project.sent) {
     const own = (await home.call('machines.bring.mine', project.sent, project.name).catch(() => null)) as string | null;
     if (own) return own;
   }
   const mine = home.store.getState().projects.filter((p) => p.root && !p.error);
+  const originOf = async (id: string): Promise<string | null> => (await home.call('projects.origin', id).catch(() => null)) as string | null;
   if (project.origin) {
     for (const p of mine) {
-      const origin = (await home.call('projects.origin', p.id).catch(() => null)) as string | null;
+      const origin = await originOf(p.id);
       if (origin && sameRepo(origin, project.origin)) return p.id;
     }
   }
-  // Sent from a computer with no such project: one that only has its name is another project.
-  const named = project.sent ? undefined : mine.find((p) => p.name === project.name);
+  // One with no address: one here that only has its name is another project, so it comes over.
+  if (!project.origin && project.sent && from) return sendProject(from.client, home, from.workspaceId, project.name, from.say, upFirst(thisComputer()));
+  const named = project.sent ? undefined : await matchProject(mine, project, originOf);
   if (named) return named.id;
   throw new Error(`${upFirst(thisComputer())} doesn’t have ${project.name}: add it, then move it again`);
 }
@@ -110,12 +113,13 @@ export function useMoveTargets(): MoveTargets {
     reach: async (t, runtime) => (t.machine && t.asleep ? at(await reachNow(home, t.machine, runtime)) : t),
     hereAs: async () => ((await home.call('machines.here').catch(() => null)) as { name?: string } | null)?.name,
     clientFor: async (t) => (t.machine ? clientOf(t.machine, { home, windowUi: ui.windowStore }) : home),
-    projectOn: async (t, to, project, say) => {
-      if (!t.machine) return projectHere(home, project);
+    projectOn: async (t, to, project, say, workspaceId) => {
+      const sender = workspaceId ? { client, workspaceId, say } : undefined;
+      if (!t.machine) return projectHere(home, project, sender);
       // A Plastic project: made there on the branch it's on where it comes from, code only when it is there.
       const from = project.origin?.startsWith('plastic:') ? client.store.getState().projects.find((p) => p.name === project.name && p.root) : undefined;
       const plastic = from ? await plasticReady(client, from.id) : undefined;
-      return projectReadyOn(to, t.machine, { ...project, ...(plastic ? { plastic } : {}) }, () => say(`Getting ${project.name} ready on ${t.place.name}…`));
+      return projectReadyOn(to, t.machine, { ...project, ...(plastic ? { plastic } : {}) }, () => say(`Getting ${project.name} ready on ${t.place.name}…`), sender);
     },
   };
 }

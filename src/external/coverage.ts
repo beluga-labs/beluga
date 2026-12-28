@@ -1077,6 +1077,8 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'workspaces.moveLand': { refused: MOVE },
   'workspaces.movePack': { refused: MOVE },
   'workspaces.copyPack': { refused: MOVE },
+  'workspaces.moveProject': { refused: MOVE },
+  'workspaces.moveProjectLand': { refused: MOVE },
   'workspaces.moveReceive': { refused: MOVE },
   'workspaces.moveUndo': { refused: MOVE },
   'workspaces.ports': 'covered',

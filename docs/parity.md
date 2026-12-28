@@ -321,7 +321,7 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `machines.ready.say` | ✓ (no surface of its own) run_on_place: this computer tells the other whether its setup command is allowed here |
 | `machines.bring.next` | – asked of a factory by a member's computer: whether it needs the project their message tagged, when it can't clone it |
 | `machines.bring.put` | – sent to a factory by a member's computer: that project, a piece at a time; the size sent shows on the message's card |
-| `machines.bring.mine` | ✓ (no surface of its own) Continue On, back from a factory: finds the project here that was sent there |
+| `machines.bring.mine` | ✓ (no surface of its own) Continue On: finds a project with no git remote on the other side, by the id it goes by |
 | `machines.setup.start` | ✓ Settings › Devices › a computer with gh or Claude not ready › Set Up (BLG-1408); the phone's computer section › Set Up |; a Linux computer's Desktop tab › Set Up Desktop (BLG-1534)
 | `machines.setup.status` | ✓ the same, each step under the computer's row as it goes (install, then each sign-in), with a sign-in's link and code |
 | `machines.setup.paste` | ✓ the same: Claude's sign-in › Paste the code › Send; the phone's Needs You › Send Code |
@@ -459,6 +459,8 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.moveChunk` | ✓ a worktree's ⋯ › Continue On ▸ (your app fetches it in pieces) |
 | `workspaces.moveReceive` | ✓ a worktree's ⋯ › Continue On ▸, on the computer it goes to |
 | `workspaces.copyPack` | ✓ another member's chat or worktree on a factory: its ⋯ › Copy to This Mac (its conversation, branch, changes and files; the original stays as it is) |
+| `workspaces.moveProject` | ✓ a worktree's ⋯ › Continue On ▸, or Runs on for new work, when its project has no git remote and the other computer doesn't have it: it is sent from here |
+| `workspaces.moveProjectLand` | ✓ the same, on the computer or factory it goes to: it is added to the projects there |
 | `workspaces.moveLand` | ✓ a worktree's ⋯ › Continue On ▸: a worktree there on its branch with its conversation (the .env ask follows, as for any new one); its agent resumes its session, or gets the conversation replayed, and its threads are linked to it again. A Plastic task: its branch from the server; one with no branch (pending changes, Straight to P): its pending work from a shelve |
 | `workspaces.moveDone` | ✓ a worktree's ⋯ › Continue On ▸: the old one archived with its threads once the new one is there, and Kept when files of it could not go (Continued on … in its details) |
 | `workspaces.moveUndo` | ✓ a worktree's ⋯ › Continue On ▸: a new one whose move didn't finish is archived again |

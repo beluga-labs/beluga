@@ -149,4 +149,28 @@ describe('the door, with the computer offline', () => {
     await waitFor(() => outbox.list(MINI).length === 0);
     door.closeAll('done');
   });
+
+  it('one the link dropped on goes again as the same message, so the computer says it once (BLG-1728)', async () => {
+    const outbox = new MachineOutbox(file());
+    outbox.add(MINI, 'session.submit', submit('just once'));
+    const links: FakeLink[] = [];
+    const machines = { book: { get: () => ({ name: 'mini' }) }, drives: () => true, openLink: async () => (links.push(new FakeLink()), links.at(-1)!) } as unknown as Machines;
+    const door = new MachineDoor(machines, { outbox, backoffMs: [5] });
+    door.open(MINI, new FakeScreen() as never, { t: 'hello', token: 't', caps: [] } as never);
+    const sentOn = async (n: number): Promise<{ id: string; args: unknown[] }> => {
+      await waitFor(() => links.length === n + 1 && links[n]!.sent.length === 1);
+      links[n]!.emit('message', encodeFrame({ t: 'welcome', clientId: 'x', version: '0.9.0', ipc: 1, snapshot: {} as never, seq: 0, clients: 1 }));
+      const calls = () => links[n]!.sent.map((t) => parseClientFrame(t)).flatMap((f) => (f?.t === 'call' ? [{ id: f.id, args: f.args }] : []));
+      await waitFor(() => calls().length === 1);
+      return calls()[0]!;
+    };
+    const first = await sentOn(0);
+    links[0]!.close();
+    const again = await sentOn(1);
+    expect(again.args).toEqual(first.args);
+    expect((first.args[1] as { id?: string }).id).toMatch(/^[0-9a-f-]{36}$/);
+    links[1]!.emit('message', encodeFrame({ t: 'result', id: again.id, ok: true, value: true }));
+    await waitFor(() => outbox.list(MINI).length === 0);
+    door.closeAll('done');
+  });
 });

@@ -78,7 +78,7 @@ export function useContinueOn(ws: Workspace | undefined, { onPick }: { readonly 
       }
       land = landing(home, { client: to, ...(target.machine ? { machine: target.machine.id } : {}) }, { id: ws.id, ...(where.from.id ? { machine: where.from.id } : {}) });
       const made = await continueOn({
-        ...continueOnInput(where, target, to, ws.id, (project) => where.projectOn(target, to, project, () => undefined), opts),
+        ...continueOnInput(where, target, to, ws.id, (project, id) => where.projectOn(target, to, project, () => undefined, id), opts),
         hereAs: await where.hereAs(),
         ...(opts.commit ? { commit: true } : {}),
         onLanded: land.onLanded,

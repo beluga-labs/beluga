@@ -17,7 +17,7 @@ import { type Arrived, type BringReceiver, removeDir } from './bring-receive.js'
  */
 
 const UNPACK_MS = 15 * 60_000;
-const STAGE = '.beluga-bringing-';
+export const STAGE = '.beluga-bringing-';
 /** A stage folder this old was left by a Beluga that ended halfway. */
 const STAGE_OLD_MS = 6 * 60 * 60_000;
 /** The branches as the sender's computer last had them. */
@@ -55,6 +55,8 @@ export interface LandDeps {
   readonly folder: () => string;
   readonly projects: () => ReadonlyArray<{ readonly id: string; readonly root: string }>;
   readonly addProject: (dir: string) => Promise<{ readonly id: string } | { readonly error: string }>;
+  /** On your own computer: the project here that this one is, also when it was never sent (a copy you made). */
+  readonly own?: (p: Sendable) => Promise<{ readonly id: string; readonly root: string } | undefined>;
 }
 
 export type Sendable = BringProject & { readonly offer: BringOffer };
@@ -180,6 +182,26 @@ export function sentBefore(p: BringProject, deps: Pick<LandDeps, 'by' | 'project
   return here && { id: here.id, root: here.root, record };
 }
 
+/** What came made whole in `stage`, then moved into the projects folder and added. */
+export async function placeRepo(p: Pick<Sendable, 'name' | 'origin' | 'offer'>, arrived: Arrived, stage: string, deps: Pick<LandDeps, 'by' | 'folder' | 'projects' | 'addProject'>, signal?: AbortSignal): Promise<{ readonly id: string; readonly root: string; readonly work: string | undefined }> {
+  const { offer } = p;
+  const repo = path.join(stage, 'project');
+  await makeRepo(repo, arrived, offer);
+  if ((await rootCommit(repo)) !== offer.project.root) throw new Error('what came over isn’t the project that was offered');
+  const work = await workBranch(repo, arrived.about);
+  // From here it goes in whole: Stop no longer takes it back.
+  if (signal?.aborted) throw new Error('Stopped');
+  const target = freeFolder(deps.folder(), p.name);
+  await rename(repo, target);
+  const added = await deps.addProject(target);
+  if ('error' in added) {
+    await removeDir(target);
+    throw new Error(`it couldn’t be added to the projects: ${added.error}`);
+  }
+  keepReceived({ path: target, project: offer.project, by: deps.by, ...(p.origin ? { origin: p.origin } : {}) });
+  return { id: added.id, root: deps.projects().find((x) => x.id === added.id)?.root ?? target, work };
+}
+
 const lanes = new Map<string, Promise<unknown>>();
 
 /** Get it from the sender's computer (or what's new of it). One at a time for each project of a member. */
@@ -201,7 +223,7 @@ export async function landSent(p: Sendable, deps: LandDeps, say: (doing: string)
 
 async function land(p: Sendable, deps: LandDeps, say: (doing: string) => void, signal?: AbortSignal): Promise<SentHere> {
   const { offer } = p;
-  const known = sentBefore(p, deps);
+  const known = sentBefore(p, deps) ?? (await deps.own?.(p));
   // Its folder may hold another project by now: then it's sent as new.
   const here = known && (await has(known.root, offer.project.root)) ? known : undefined;
   if (here && !p.changed && (await sentAlready(here.root, offer.tip))) {
@@ -221,22 +243,8 @@ async function land(p: Sendable, deps: LandDeps, say: (doing: string) => void, s
       const kept = await updateRepo(here.root, arrived, offer);
       return { projectId: here.id, fresh: false, ...told(here.root, kept, await workBranch(here.root, about)) };
     }
-    const repo = path.join(stage, 'project');
-    await makeRepo(repo, arrived, offer);
-    if ((await rootCommit(repo)) !== offer.project.root) throw new Error('what came over isn’t the project that was offered');
-    const work = await workBranch(repo, about);
-    // From here it goes in whole: Stop no longer takes it back.
-    if (signal?.aborted) throw new Error('Stopped');
-    const target = freeFolder(folder, p.name);
-    await rename(repo, target);
-    const added = await deps.addProject(target);
-    if ('error' in added) {
-      await removeDir(target);
-      throw new Error(`it couldn’t be added to the projects: ${added.error}`);
-    }
-    keepReceived({ path: target, project: offer.project, by: deps.by, ...(p.origin ? { origin: p.origin } : {}) });
-    const root = deps.projects().find((x) => x.id === added.id)?.root ?? target;
-    return { projectId: added.id, fresh: true, ...told(root, [], work) };
+    const { id, root, work } = await placeRepo(p, arrived, stage, deps, signal);
+    return { projectId: id, fresh: true, ...told(root, [], work) };
   } catch (err) {
     if (!here || signal?.aborted) throw err;
     return { projectId: here.id, root: here.root, fresh: false, bytes: 0, secrets: 0, kept: [], stale: err instanceof Error ? err.message.split('\n')[0]! : String(err) };

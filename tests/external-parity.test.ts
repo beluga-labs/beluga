@@ -89,6 +89,8 @@ const NOT_YET: readonly Method[] = [
   'workspaces.copyPack', 'workspaces.moveCheck',
   'workspaces.moveChunk',
   'workspaces.moveDone',
+  'workspaces.moveProject',
+  'workspaces.moveProjectLand',
   'workspaces.moveLand',
   'workspaces.movePack',
   'workspaces.moveReceive',

@@ -154,8 +154,8 @@ export class Readying {
   }
 
   /** A project that is here already (one a member's computer sent: bring-land.ts), from its tools and setup on. */
-  startHere(project: { readonly id: string; readonly root: string; readonly name: string }, asker: string): ReadyRun {
-    const run: ReadyRun = { id: randomUUID(), computer: this.deps.name(), project: project.name, origin: `here:${project.id}`, askedBy: asker, state: 'running', steps: firstSteps(project.name).map((s) => (s.id === 'folder' || s.id === 'clone' ? { ...s, state: 'skipped' as const } : s)), projectId: project.id, path: project.root };
+  startHere(project: { readonly id: string; readonly root: string; readonly name: string }, asker?: string): ReadyRun {
+    const run: ReadyRun = { id: randomUUID(), computer: this.deps.name(), project: project.name, origin: `here:${project.id}`, ...(asker ? { askedBy: asker } : {}), state: 'running', steps: firstSteps(project.name).map((s) => (s.id === 'folder' || s.id === 'clone' ? { ...s, state: 'skipped' as const } : s)), projectId: project.id, path: project.root };
     this.set(run);
     this.go(run.id, () => this.checkTools(run.id));
     return run;

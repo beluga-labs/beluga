@@ -563,8 +563,10 @@ Beluga moves the branch, the changes you have not committed, the scratch folder,
 conversation, with its steps, pictures and pastes. The agent goes on in the same Claude Code or
 Codex session. If the session can't move, it gets the recent conversation instead. The chat's
 threads move with it. Secrets such as `.env` files stay behind, and so does what is too big: the
-chat says how many files stayed, and the old copy is then kept. The project is made ready on the other side if it needs to be. The old copy is
-archived once the new one is there. If the agent is at work, Beluga asks if you want to continue
+chat says how many files stayed, and the old copy is then kept. The project is made ready on the other side if it needs to be. A project with no git remote is sent there
+([A project the other computer doesn't have](machines.md#a-project-the-other-computer-doesnt-have)). The old copy is
+archived once the new one is there. A link that drops on the way is waited for, and nothing is done
+twice. If the agent is at work, Beluga asks if you want to continue
 once its turn ends.
 
 **Copy someone else's chat.** Open the chat's **•••** menu, and click **Copy to This Mac**. The

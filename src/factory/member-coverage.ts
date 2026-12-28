@@ -147,6 +147,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'workspaces.movePack': 'owner',
   // A copy leaves it as it is: whoever may see it (access.ts checks that).
   'workspaces.copyPack': 'all',
+  'workspaces.moveProject': 'owner',
+  'workspaces.moveProjectLand': 'owner',
   'workspaces.moveChunk': 'owner',
   'workspaces.moveReceive': 'owner',
   'workspaces.moveLand': 'owner',
@@ -931,7 +933,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   // Only for an offer that member's own message made (bring-receive.ts).
   'machines.bring.next': 'all',
   'machines.bring.put': 'all',
-  'machines.bring.mine': 'refuse',
+  // For a member: only a project they sent themselves (send-project.ts projectHereAs).
+  'machines.bring.mine': 'all',
   'machines.setup.start': 'refuse',
   'machines.setup.status': 'refuse',
   'machines.setup.paste': 'refuse',

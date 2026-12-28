@@ -1119,6 +1119,11 @@ export class Machines {
     return placeMachines(this.places(), this.list());
   }
 
+  /** This daemon made a worktree there itself (a board task, an agent's move): as one made from a screen (door.ts). A factory asks for its .env files by itself. */
+  madeThere(id: string, workspaceId: string): void {
+    if (this.book.get(id)?.kind !== 'factory') this.opts.onWorktree?.(id, workspaceId);
+  }
+
   /** What this install is called (its own name, as its computers know it). */
   hereName(): string {
     return this.opts.name();
