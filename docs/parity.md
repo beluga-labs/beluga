@@ -513,11 +513,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `workspaces.otherActivity` | worktrees made outside Beluga listed after a project's own, most recently active first (5, then Show N more) |
 | `workspaces.worktreeInfo` | the page a worktree from another tool shows when it has no conversation (or About This Worktree) |
 | `workspaces.showConversation` | that page › Earlier conversations › Show |
-| `workspaces.outsideConversations` | Settings › General › Import…: one list of Claude Code's, Codex's and Gemini CLI's (the project's folder and the folders inside it; Choose Another Folder…) |
+| `workspaces.outsideConversations` | Settings › General › Import…: one list of Claude Code's, Codex's and Gemini CLI's (Project › No project: every folder's; a project: its folder and the folders inside it; Choose Another Folder…) |
 | `workspaces.importOutside` | no Mac control since BLG-1597 (imports come in as chats); kept for external agents and older Macs |
 | `workspaces.exportConversations` | that sheet › Add Export File… (its chats join the list) |
 | `workspaces.importChat` | that sheet › Bring In as a Chat (one brought in already: Open Its Chat) |
-| `workspaces.importAll` | that sheet › Bring In All (each conversation as a chat of the project) |
+| `workspaces.importAll` | that sheet › Bring In All (each conversation shown, as a chat of the project, or of its own in Chats with No project) |
 | `workspaces.removeOther` | that page › Remove Worktree… (asks first; keeps the branch) |
 | `workspaces.staleOthers` | a project's Clean Up Worktrees… (its right-click menu and its home) |
 | `workspaces.cleanUpOthers` | Clean Up Worktrees… › Remove (only what you ticked; branches kept) |

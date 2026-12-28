@@ -1742,6 +1742,11 @@ export class WorkspaceManager {
     return id && this.records.some((r) => r.id === id && r.kind === 'chat') ? { inChat: id } : {};
   }
 
+  /** Beluga's own folders (its home: chats, assistant, whales; and its worktrees): what ran in there is Beluga's already. */
+  get ownFolders(): readonly string[] {
+    return [this.store.home, this.store.workspacesDir];
+  }
+
   /** A conversation with Claude in the project's main folder, no worktree needed. */
   private get chatsDir(): string {
     return path.join(this.store.workspacesDir, '..', 'chats');

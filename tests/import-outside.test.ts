@@ -163,6 +163,26 @@ describe('continuing an outside conversation in a worktree', () => {
     expect(listed.conversations.map((c) => c.sessionId)).toEqual([theirs]);
   });
 
+  it('brings one in with no project, whichever folder it ran in, once', { timeout: 20_000 }, async () => {
+    const kay = await solo(repo());
+    const ctl = kay.session.workspaces!;
+    const gone = writeSession(path.join(base, 'deleted-folder'), 'Plan a trip', { answer: 'Lisbon in May.' });
+    const ours = writeSession(path.join(kay.workspaces.ownFolders[0]!, 'app', 'fix'), 'Asked in a worktree');
+    const listed = (await ctl.outsideConversations('chats')).conversations.map((c) => c.sessionId);
+    expect(listed).toContain(gone);
+    expect(listed).not.toContain(ours);
+    const id = (await ctl.importChat('chats', 'claude', undefined, gone))!;
+    expect(kay.workspaces.find(id)).toMatchObject({ kind: 'chat', projectId: 'chats', projectRoot: '', importedSession: gone, forkFromSession: gone });
+    // What the screens draw: it's under Chats.
+    expect(kay.state().projects.find((p) => p.id === 'chats')?.workspaces.map((w) => w.id)).toEqual([id]);
+    const said = kay.state().log.filter((l) => l.channel === `ws:${id}`).map((l) => JSON.stringify(l)).join('\n');
+    expect(said).toContain('Plan a trip');
+    expect(said).toContain('Lisbon in May.');
+    // Again: the same chat, listed once.
+    expect(await ctl.importChat('chats', 'claude', undefined, gone)).toBe(id);
+    expect((await ctl.outsideConversations('chats')).conversations.filter((c) => c.sessionId === gone)).toMatchObject([{ wsId: id }]);
+  });
+
   it('brings a Codex conversation in as a chat on Codex, in the same thread', { timeout: 20_000 }, async () => {
     const dir = repo();
     const day = path.join(CODEX_HOME, 'sessions', '2026', '11', '01');

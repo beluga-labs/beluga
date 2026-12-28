@@ -1037,6 +1037,7 @@ export class WorkspaceController {
    * The conversations `source` (Claude Code, Codex or Gemini CLI) had in `dir` (else the project's
    * folder) or in a folder inside it, newest first: those started in Terminal, an IDE or the app.
    * Beluga's own are left out, except one already brought in, which carries its worktree's id.
+   * No project (CHATS_PROJECT): those of every folder, or of `dir` when given; "dir" is "" for everywhere.
    */
   async outsideConversations(projectId: string, dir?: string, source: LocalSource = 'claude'): Promise<{ dir: string; conversations: OutsideConversation[] }> {
     const { dir: where, conversations } = await this.outsideFound(projectId, dir, source);
@@ -1045,21 +1046,23 @@ export class WorkspaceController {
 
   /** outsideConversations, with each Codex or Gemini CLI conversation's file. */
   private async outsideFound(projectId: string, dir: string | undefined, source: LocalSource): Promise<{ dir: string; conversations: Array<OutsideConversation & { readonly file?: string }> }> {
-    const project = this.deps.manager.list.find((p) => p.id === projectId && p.root);
-    if (!project) throw new Error(`That project isn’t on ${THIS_COMPUTER}`);
-    const where = path.resolve(dir?.trim() || project.root);
+    const loose = projectId === CHATS_PROJECT;
+    const project = loose ? undefined : this.deps.manager.list.find((p) => p.id === projectId && p.root);
+    if (!loose && !project) throw new Error(`That project isn’t on ${THIS_COMPUTER}`);
+    const asked = dir?.trim() || project?.root;
+    const where = asked ? path.resolve(asked) : undefined;
     const brought = this.broughtIn();
     const all = this.deps.manager.list.flatMap((p) => p.workspaces);
     const ours = new Set(all.flatMap((w) => [w.sessionId, w.forkFromSession]).filter((x): x is string => Boolean(x)));
     const tools = this.deps.otherTools;
     const found: ReadonlyArray<FoundConversation & { readonly file?: string }> =
-      source === 'claude' ? ((await tools?.conversationsUnder(where).catch(() => [])) ?? []) : ((await tools?.appConversationsUnder?.(source, where).catch(() => [])) ?? []);
+      source === 'claude' ? ((await tools?.conversationsUnder(where, loose ? this.deps.manager.ownFolders : undefined).catch(() => [])) ?? []) : ((await tools?.appConversationsUnder?.(source, where).catch(() => [])) ?? []);
     const conversations = found.flatMap((c) => {
       const wsId = brought.get(importKey(source, c.sessionId));
       if (wsId) return [{ ...c, wsId }];
       return ours.has(c.sessionId) ? [] : [c];
     });
-    return { dir: where, conversations };
+    return { dir: where ?? '', conversations };
   }
 
   /** The workspaces brought in from outside Beluga (not archived), by their mark. */
@@ -1190,7 +1193,7 @@ export class WorkspaceController {
 
   /**
    * Bring one conversation into a new chat (BLG-1597): one from Claude Code, Codex or Gemini CLI
-   * that ran in `where` (else the project's folder), or one of the export file `where`. A chat, not
+   * that ran in `where` (else the project's folder; with no project, any), or one of the export file `where`. A chat, not
    * a worktree: Continue in a Worktree is there when it's time to change code. Claude branches a
    * copy of its session, Codex resumes its thread, and the others are carried to your agent. One
    * brought in already opens its chat. → the chat's id.
@@ -1198,7 +1201,11 @@ export class WorkspaceController {
   async importChat(projectId: string, source: LocalSource | 'export', where: string | undefined, id: string, name?: string): Promise<string | undefined> {
     const made = source === 'export' ? await this.exportChat(projectId, where, id, name) : await this.outsideChat(projectId, source, where, id, name);
     if (!made) return undefined;
-    if (made.fresh) this.deps.toast(`Brought in “${made.title}”`, 'success');
+    if (made.fresh) {
+      // In the sidebar before its page opens.
+      this.publish();
+      this.deps.toast(`Brought in “${made.title}”`, 'success');
+    }
     this.open(made.id);
     return made.id;
   }
@@ -1237,15 +1244,18 @@ export class WorkspaceController {
   /**
    * Bring every conversation of `source` into the project at once, each as a chat of its main
    * folder (no worktree each: Continue in a Worktree is one click away). `where`: the folder looked
-   * in (Claude Code, Codex, Gemini CLI), or the export file. Ones brought in already are left as they are.
+   * in (Claude Code, Codex, Gemini CLI), or the export file. CHATS_PROJECT: each as a chat of its own, in
+   * no project. `only`: just these ids. Ones brought in already are left as they are.
    */
-  async importAll(projectId: string, source: LocalSource | 'export', where?: string): Promise<{ brought: number; already: number; failed: number }> {
+  async importAll(projectId: string, source: LocalSource | 'export', where?: string, only?: readonly string[]): Promise<{ brought: number; already: number; failed: number }> {
     const tally = { brought: 0, already: 0, failed: 0 };
+    const wanted = only && new Set(only);
     if (source === 'export') {
       const read = where ? await readExport(where).catch((err: unknown) => void this.deps.toast(err instanceof Error ? err.message : 'That export couldn’t be read', 'warn')) : undefined;
       if (!read) return tally;
       const brought = this.broughtIn();
       for (const conv of read.conversations) {
+        if (wanted && !wanted.has(conv.id)) continue;
         const mark = importKey(`export-${read.app}`, conv.id);
         if (brought.has(mark)) tally.already++;
         else if (await this.chatFor(projectId, conv.title, mark, (id) => this.showHistory(id, broughtHistory(conv, read.app, this.self()))).catch(() => undefined)) tally.brought++;
@@ -1254,11 +1264,13 @@ export class WorkspaceController {
     } else {
       const found = await this.outsideFound(projectId, where, source).catch(() => undefined);
       for (const c of found?.conversations ?? []) {
+        if (wanted && !wanted.has(c.sessionId)) continue;
         if (c.wsId) tally.already++;
         else if (await this.chatFor(projectId, c.title, importKey(source, c.sessionId), (id) => this.settleChat(id, source, c))) tally.brought++;
         else tally.failed++;
       }
     }
+    if (tally.brought) this.publish();
     const said = [tally.brought ? `Brought in ${tally.brought} ${tally.brought === 1 ? 'conversation' : 'conversations'}` : 'Nothing new to bring in', tally.already ? `${tally.already} already here` : '', tally.failed ? `${tally.failed} couldn’t come in` : ''].filter(Boolean);
     this.deps.toast(said.join(' · '), tally.failed ? 'warn' : 'success');
     return tally;
