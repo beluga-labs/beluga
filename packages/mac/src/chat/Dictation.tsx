@@ -1,4 +1,4 @@
-import { type Glyph, movingFrom } from '@beluga/shared/voice-glyphs.js';
+import { movingFrom, type Piece, runsOf } from '@beluga/shared/voice-glyphs.js';
 import { memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.js';
 import { Button, Tip, cx } from '../components/ui.js';
@@ -101,37 +101,37 @@ function Kept({ words }: { readonly words: string }) {
   );
 }
 
-/** The words as they come: letter by letter, each rising into the line. */
-function Letters({ text, quick, allAt }: { readonly text: string; /** You're done speaking. */ readonly quick: boolean; /** Since when all of them show (performance.now). */ readonly allAt: RefObject<number | undefined> }) {
+/** A letter has come to rest (its last moves can't be seen). */
+const RISEN_MS = 400;
+
+/** The words as they come: letter by letter, each rising into the line. At rest they're plain text, right after `lead`, so they lie as the field's own do. */
+function Letters({ lead, text, quick, allAt }: { readonly lead: string; readonly text: string; /** You're done speaking. */ readonly quick: boolean; /** Since when all of them show (performance.now). */ readonly allAt: RefObject<number | undefined> }) {
   const letters = useTyped(text, reduced(), quick);
+  const born = useRef<ReadonlyMap<number, number>>(new Map());
+  const [, look] = useState(0);
+  const now = performance.now();
+  born.current = new Map(letters.map((g) => [g.id, born.current.get(g.id) ?? now]));
   useEffect(() => {
     if (letters.map((g) => g.text).join('') !== text) allAt.current = undefined;
     else allAt.current ??= performance.now();
+    // The last ones come to rest with nothing new said.
+    const t = setTimeout(() => look((n) => n + 1), RISEN_MS);
+    return () => clearTimeout(t);
   }, [letters, text, allAt]);
-  const words: Array<{ id: number; letters: Glyph[] }> = [];
-  for (const g of letters) {
-    const last = words[words.length - 1];
-    if (!last || /^\s/.test(g.text)) words.push({ id: g.id, letters: [g] });
-    else last.letters.push(g);
-  }
-  return (
-    <span>
-      {words.map((w) => (
-        <LetterWord key={w.id} letters={w.letters} />
-      ))}
-    </span>
-  );
+  const still = reduced();
+  const runs = runsOf(letters, (g) => still || now - born.current.get(g.id)! >= RISEN_MS - 1, lead);
+  return <>{runs.map((run) => (typeof run === 'string' ? run : <LetterWord key={run[0]!.id} pieces={run} />))}</>;
 }
 /** A word never breaks in its middle, and one that hasn't changed isn't drawn again. */
 const LetterWord = memo(
-  function LetterWord({ letters }: { readonly letters: readonly Glyph[] }) {
-    const space = /^\s/.test(letters[0]!.text);
+  function LetterWord({ pieces }: { readonly pieces: readonly Piece[] }) {
+    const space = /^\s/.test(pieces[0]!.text);
     return (
       <>
-        {space ? ' ' : null}
+        {space ? pieces[0]!.text : null}
         <span className={s.unbroken}>
-          {(space ? letters.slice(1) : letters).map((g) => (
-            <span key={g.id} className={s.letter}>
+          {(space ? pieces.slice(1) : pieces).map((g) => (
+            <span key={`${g.id}${g.rests ? '-rests' : ''}`} className={g.rests ? undefined : s.letter}>
               {g.text}
             </span>
           ))}
@@ -139,7 +139,7 @@ const LetterWord = memo(
       </>
     );
   },
-  (a, b) => a.letters.length === b.letters.length && a.letters.every((g, i) => g.id === b.letters[i]!.id),
+  (a, b) => a.pieces.length === b.pieces.length && a.pieces.every((g, i) => g.id === b.pieces[i]!.id && g.text === b.pieces[i]!.text && g.rests === b.pieces[i]!.rests),
 );
 
 /** As tall as the field itself gets (Composer.tsx). */
@@ -187,12 +187,13 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
   const error = errorIn(box.current);
   const asking = askingIn(box.current);
   const kept = keptIn(box.current);
-  // The strings close into the outline after it's over.
+  // The strings swing while it listens, and close into the outline as soon as you're done.
+  const hears = on && d.kind !== 'writing';
   const [closing, setClosing] = useState(false);
   const closed = useCallback(() => setClosing(false), []);
   useEffect(() => {
-    if (on) setClosing(true);
-  }, [on]);
+    if (hears) setClosing(true);
+  }, [hears]);
   const drawn = useItsWords(box, on || Boolean(landed));
   const around = box.current?.parentElement?.parentElement;
   return (
@@ -209,7 +210,7 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
           <Kept words={kept} />
         ) : null}
       </Unfold>
-      {(on || closing) && around ? <HarpEdge box={around} levels={dictationWave} listening={on} onClosed={closed} /> : null}
+      {(hears || closing) && around ? <HarpEdge box={around} levels={dictationWave} listening={hears} onClosed={closed} /> : null}
       {(on || landed) && drawn && box.current && around ? <Spoken key={dictationRun()} state={d} landed={landed} input={box.current} around={around} /> : null}
     </>
   );
@@ -248,11 +249,22 @@ function useDeaf(listening: boolean): boolean {
 }
 
 /** The last letter has come to rest. */
-const REST_MS = 420;
+const REST_MS = 440;
 /** The buttons are back (dictation.module.css). */
 const BACK_MS = 260;
 /** The words give way to the field's own, the same in the same place. */
 const HANDOVER_MS = 140;
+/** The field takes its own height again. */
+const SETTLE_MS = 260;
+
+/** The field has its own height again: it glides there from the height the words had (they were sent, or let go). */
+function settle(field: HTMLElement): void {
+  const from = field.getBoundingClientRect().height;
+  field.style.height = '';
+  const to = field.getBoundingClientRect().height;
+  if (!field.isConnected || reduced() || Math.abs(from - to) < 1) return;
+  field.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: SETTLE_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+}
 
 /** Your words, drawn exactly over the box's text field, which waits under them and grows with them. */
 function Spoken({ state: d, landed, input, around }: { readonly state: DictationState; readonly landed: Landed | undefined; readonly input: HTMLTextAreaElement; readonly around: HTMLElement }) {
@@ -281,8 +293,9 @@ function Spoken({ state: d, landed, input, around }: { readonly state: Dictation
     field.dataset.voiceField = '';
     return () => {
       delete around.dataset.voice;
+      // (Read while its height still glides, when it does.)
+      settle(field);
       delete field.dataset.voiceField;
-      field.style.height = '';
     };
   }, [input, around]);
 
@@ -332,7 +345,8 @@ function Spoken({ state: d, landed, input, around }: { readonly state: Dictation
       const height = Math.min(most, Math.max(least, need));
       field.style.height = `${height}px`;
       el.style.height = `${height}px`;
-      el.scrollTo({ top: el.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' });
+      // By the words' own height: letters still rising reach below it, and the text would shake.
+      el.scrollTo({ top: Math.max(0, need - height), behavior: reduced() ? 'auto' : 'smooth' });
     };
     fit();
     const watch = new ResizeObserver(fit);
@@ -365,10 +379,7 @@ function Spoken({ state: d, landed, input, around }: { readonly state: Dictation
   return (
     <div ref={view} className={cx(s.spoken, landed && s.landed)} role="status">
       <div className={s.words}>
-        {before}
-        {before && text && !/\s$/.test(before) ? ' ' : null}
-        {text.slice(0, from)}
-        <Letters text={text.slice(from)} quick={!speaking} allAt={allAt} />
+        <Letters lead={`${before}${before && text && !/\s$/.test(before) ? ' ' : ''}${text.slice(0, from)}`} text={text.slice(from)} quick={!speaking} allAt={allAt} />
         <span ref={end} className={s.end} />
         <span ref={caret} className={s.caret} aria-hidden="true" />
         {!text || deaf ? <span key={hint} className={cx(s.hint, deaf && s.deaf, d.kind === 'getting' && s.late)}>{hint}</span> : null}
