@@ -44,8 +44,10 @@ it('answers a call that waits on the thread, though long-lived programs start at
     }
   } finally {
     // Ended before the next test, which crashes their thread: one still closing would be an error nobody hears.
-    await Promise.all(left.map((child) => new Promise((resolve) => (child.once('close', resolve), child.kill()))));
-    await Promise.all(lasting.map((child) => new Promise((resolve) => child.once('close', resolve).once('spawn', () => child.kill()))));
+    await Promise.all([
+      ...left.map((child) => new Promise((resolve) => (child.once('close', resolve), child.kill()))),
+      ...lasting.map((child) => new Promise((resolve) => child.once('close', resolve).once('spawn', () => child.kill()))),
+    ]);
   }
 }, 30_000);
 
