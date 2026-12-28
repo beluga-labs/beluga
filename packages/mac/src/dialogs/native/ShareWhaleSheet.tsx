@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from 'react';
 import { cloneOf, readsPrivate } from '@beluga/core/sentinel/clone.js';
 import { defOf, onlyAtHome, stepText } from '@beluga/core/sentinel/whale-def.js';
-import { STEP_INFO, lastRunOf } from '@beluga/core/sentinel/model.js';
+import { STEP_INFO } from '@beluga/core/sentinel/model.js';
 import { botOf } from '@beluga/core/sentinel/bot.js';
 import { type PersonState, presenceOf } from '@beluga/core/friend-share-people.js';
 import { cannotTake } from '@beluga/net/mesh/features.js';
@@ -13,7 +13,6 @@ import { PersonAvatar } from '../../network/Avatars.js';
 import { Creature } from '../../sentinel/bot/Creature.js';
 import { StepLine } from '../../sentinel/friend/Offers.js';
 import { useShareOf } from '../../sentinel/friend/use-whales.js';
-import { headlineOf } from '../../sentinel/sentinel-model.js';
 import { Check, Choice, Sheet } from './parts.js';
 import { ShareScene } from './ShareScene.js';
 import f from '../../sentinel/friend/friend.module.css';
@@ -30,7 +29,6 @@ type How = 'clone' | 'mirror';
 export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: string; readonly close: () => void }) {
   const api = useApi();
   const item = useApp((st) => st.sentinel.items.find((x) => x.id === sentinelId));
-  const last = useApp((st) => lastRunOf(st.sentinel, sentinelId));
   const network = useApp((st) => st.network);
   const peers = useApp((st) => st.peers);
   const self = useApp((st) => st.self?.name);
@@ -119,7 +117,7 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
             { value: 'mirror', label: 'Mirror: one for both', icon: 'people' },
           ]}
         />
-        <ShareScene how={how} mine={def.look} theirs={cloning ? clone.def.look : def.look} said={last ? headlineOf(last) : 'What I find'} friend={friend} face={to ? <PersonAvatar name={to.name} id={to.peerId} size={18} /> : undefined} />
+        <ShareScene how={how} mine={def.look} theirs={cloning ? clone.def.look : def.look} friend={friend} face={to ? <PersonAvatar name={to.name} id={to.peerId} size={18} /> : undefined} />
         <p className={n.means} data-share-how={how}>
           {cloning
             ? `${friend} gets a whale of their own for the same job. You don’t see each other’s reports.`
