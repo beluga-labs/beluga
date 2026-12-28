@@ -213,6 +213,11 @@ describe('reading the stand-in', () => {
     expect(standsInFor(a({ peer: 'me' }), 'me')).toBe(true);
     expect(standsInFor(a({ kind: 'secret' }), 'me')).toBe(false);
     expect(standsInFor(a({ kind: 'request' }), 'me')).toBe(false);
+    // A setup card says so itself (Workbench.askSetup): never a request by its title.
+    const setup = a({ kind: 'request', title: 'Claude worked out app’s setup for new worktrees', whole: true });
+    expect(standsInFor(setup, 'me')).toBe(false);
+    expect(standsInFor({ ...setup, ownSetup: true }, 'me')).toBe(true);
+    expect(standsInFor({ ...setup, ownSetup: true, peer: 'bob' }, 'me')).toBe(false);
     expect(standsInFor(a({ peer: 'bob' }), 'me')).toBe(false);
     expect(standsInFor(a({ task: 't1' }), 'me')).toBe(false);
     expect(standsInFor(a({ asker: 'Cursor' }), 'me')).toBe(false);

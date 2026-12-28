@@ -332,6 +332,8 @@ export interface Approval {
   readonly why?: string;
   /** Every screen shows `detail` as it is and in full: the yes covers exactly that command. */
   readonly whole?: true;
+  /** A setup command that your own agent found, with nobody else known behind it (only Workbench.askSetup says so): Full Autopilot's stand-in may allow it, once. */
+  readonly ownSetup?: true;
   /** A secret's project, or the project your agent wants your Chrome in, by name: "Always for <project>" is offered. */
   readonly project?: string;
   /** When it was asked, and how long it waits before it's declined (screens show a countdown). */
