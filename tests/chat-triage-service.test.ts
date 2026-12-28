@@ -776,6 +776,78 @@ describe('a settle the agent asks for (settle_chat)', () => {
   });
 });
 
+describe('Undo of a settle or a snooze', () => {
+  const record = (store: Store) => store.getState().triage[CH];
+
+  it('puts the chat back exactly: its old reminder, still on time, and its unread count', () => {
+    const store = makeStore();
+    const service = start(store);
+    service.snooze(CH, NOW + HOUR);
+    chat(store, 'x', 'news', { byAgent: true });
+    const { triage, unread } = store.getState();
+    expect(unread[CH]).toBe(1);
+    service.settle(CH);
+    expect(store.getState().unread[CH]).toBeUndefined();
+    expect(service.undo(CH)).toBe(true);
+    expect(record(store)).toEqual(triage[CH]);
+    expect(store.getState().unread).toEqual(unread);
+    expect(service.undo(CH)).toBe(false);
+    vi.advanceTimersByTime(HOUR + 1_000);
+    expect(notices.filter((n) => n.tag === 'woke')).toHaveLength(1);
+  });
+
+  it('a first snooze leaves nothing behind; a merge that waited for the settle waits again', () => {
+    const store = makeStore();
+    const service = start(store);
+    const fresh = record(store);
+    service.snooze(CH, NOW + 1_000);
+    service.undo(CH);
+    expect(record(store)).toEqual(fresh);
+    vi.advanceTimersByTime(5_000);
+    expect(notices).toEqual([]);
+    store.dispatch({ type: 'triage_set', channel: CH, record: { mergedHere: true, backAt: NOW } });
+    service.settle(CH);
+    service.undo(CH);
+    expect(record(store)).toEqual({ mergedHere: true, backAt: NOW });
+  });
+
+  it('undoes only the change it is asked about', () => {
+    const store = makeStore();
+    const service = start(store);
+    const settle = service.settle(CH);
+    const later = service.snooze(CH, NOW + HOUR);
+    expect(service.undo(CH, settle)).toBe(false);
+    expect(record(store)?.snoozed?.until).toBe(NOW + HOUR);
+    expect(service.undo(CH, later)).toBe(true);
+    expect(record(store)?.settled?.why).toBe('you');
+  });
+
+  it('leaves a chat that something else moved since', () => {
+    const store = makeStore();
+    const service = start(store);
+    service.snooze(CH, NOW + HOUR);
+    service.settle(CH);
+    chat(store, 'friend', 'look at this');
+    const after = record(store);
+    expect(service.undo(CH)).toBe(false);
+    expect(record(store)).toBe(after);
+  });
+
+  it('an archive taken back leaves every record as it was; any other restore un-settles', () => {
+    let tell: (e: WorktreeEvent) => void = () => undefined;
+    const store = makeStore(true, [project(ws('w1', { kind: 'chat' }), ws('w2', { thread: { parent: 'ws:w1' } } as never))]);
+    const service = new TriageService({ store, file, notify: () => undefined, history: () => [], onWorktree: (l) => ((tell = l), () => undefined) });
+    services.push(service);
+    service.settle(CH);
+    const before = store.getState().triage;
+    tell({ kind: 'restored', id: 'w2', undo: true });
+    tell({ kind: 'restored', id: 'w1', undo: true });
+    expect(store.getState().triage).toBe(before);
+    tell({ kind: 'restored', id: 'w1' });
+    expect(record(store)?.settled).toBeUndefined();
+  });
+});
+
 describe('on a factory, where members sort their chats differently', () => {
   // w1 is Ann's, who sorts hers; w2 is Bob's, who doesn't.
   const owners: Record<string, string> = { 'ws:w1': 'ann', 'ws:w2': 'bob' };
@@ -875,6 +947,9 @@ describe('on a factory, where members sort their chats differently', () => {
       as('cat', () => service.unsettle(CH));
       expect(seen(store, 'cat')?.settled).toBeUndefined();
       as('cat', () => service.snooze(CH, NOW + HOUR));
+      const later = seen(store, 'cat');
+      as('cat', () => (service.settle(CH), service.undo(CH)));
+      expect(seen(store, 'cat')).toEqual(later);
       expect(store.getState().triage).toBe(anns);
       as('ann', () => service.settle(CH));
       expect(seen(store, 'cat')?.snoozed).toBeDefined();

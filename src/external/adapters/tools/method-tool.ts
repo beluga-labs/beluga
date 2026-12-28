@@ -50,6 +50,8 @@ export interface MethodRow {
   readonly takes?: (args: Record<string, unknown>, calls: MethodCalls) => readonly FamilyMember[];
   /** It answers false when it did nothing: what the agent is told then. */
   readonly refused?: string;
+  /** What it answers is for Beluga's own window (which change to undo): the agent is told only that it's done. */
+  readonly answerIsOurs?: true;
   /** What its card says after the agent's name ("set {peer} to {level} trust"). */
   readonly wants?: string;
   /** Its card, when the yes covers a command: the words, and that command exactly as it is (nothing taken out, nothing cut). */
@@ -174,7 +176,7 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
         while (values.length && values.at(-1) === undefined) values.pop();
         const result = await calls.call(row.method, values);
         if (result === false && row.refused) throw new Error(row.refused);
-        return result === undefined ? { done: true } : { notice: DATA_NOTICE, result: untrusted(typeof result === 'string' ? result : JSON.stringify(withoutSecrets(result)), RESULT_MAX) };
+        return result === undefined || row.answerIsOurs ? { done: true } : { notice: DATA_NOTICE, result: untrusted(typeof result === 'string' ? result : JSON.stringify(withoutSecrets(result)), RESULT_MAX) };
       },
     };
   });
