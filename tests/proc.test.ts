@@ -43,7 +43,8 @@ it('answers a call that waits on the thread, though long-lived programs start at
       expect(execFileSync('git', ['--version'], { encoding: 'utf8', timeout: 5_000, windowsHide: true })).toContain('git');
     }
   } finally {
-    for (const child of left) child.kill();
+    // Ended before the next test, which crashes their thread: one still closing would be an error nobody hears.
+    await Promise.all(left.map((child) => new Promise((resolve) => (child.once('close', resolve), child.kill()))));
     await Promise.all(lasting.map((child) => new Promise((resolve) => child.once('close', resolve).once('spawn', () => child.kill()))));
   }
 }, 30_000);
