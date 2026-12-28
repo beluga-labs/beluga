@@ -37,8 +37,14 @@ test('a chat with no project gets a worktree of the project it names, and stays 
   // Its agent's move never opens the chat, so a page the dev server reloaded on its first run is opened again here.
   await expect(async () => {
     await sidebar(page).getByRole('button', { name: 'Fix the typo in the README of bob-api', exact: true }).first().click();
-    await expect(page.getByRole('main').getByText(/Working in bob-api · branch /)).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole('main').locator('[data-turn="done"]')).toHaveCount(1, { timeout: 5_000 });
   }).toPass({ timeout: 45_000 });
+  // One request, one card, though it ran as two turns: getting the worktree is among its steps.
+  await expect(page.getByRole('main').locator('[data-turn]')).toHaveCount(1);
+  await page.getByRole('main').locator('[data-turn]').hover();
+  await page.getByRole('main').getByRole('button', { name: 'Show Steps' }).click();
+  await page.getByRole('main').getByRole('button', { name: /earlier steps/ }).click();
+  await expect(page.getByRole('main').locator('[data-turn] [data-step]', { hasText: /Working in bob-api · branch / })).toBeVisible();
   // The same chat: what you asked is still there, and it is bob-api's now.
   await expect(page.getByRole('main').getByText('Fix the typo in the README of bob-api').first()).toBeVisible();
   await expect.poll(() => client.store.getState().projects.find((p) => p.name === 'bob-api')?.workspaces.some((w) => w.chat === id), { timeout: 15_000 }).toBe(true);
@@ -75,8 +81,7 @@ test('when the project isn’t clear, Beluga asks where, and your pick gives it 
   await expect(page.getByRole('alertdialog', { name: 'Beluga asks' }).getByRole('button', { name: /^New project/ })).toBeVisible();
   await shot(page, '02-where-card');
   await page.getByRole('alertdialog', { name: 'Beluga asks' }).getByRole('button', { name: /^bob-api/ }).click();
-  await expect(page.getByRole('main').getByText(/Working in bob-api · branch /)).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => client.store.getState().projects.find((p) => p.name === 'bob-api')?.workspaces.some((w) => w.chat === id), { timeout: 15_000 }).toBe(true);
+  await expect.poll(() => client.store.getState().projects.find((p) => p.name === 'bob-api')?.workspaces.some((w) => w.chat === id), { timeout: 30_000 }).toBe(true);
   client.close();
 });
 

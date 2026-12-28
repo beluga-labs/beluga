@@ -11,6 +11,7 @@ import type { Effort, NotifySettings, Settings, ThemeName, TrustLevel } from './
 import type { BranchPins } from './branch-state.js';
 import { ARCHIVE_SETTLED_DAYS_DEFAULT, BRANCH_PREFIX_DEFAULT, NotifySettings as NotifySchema, SETTLE_IDLE_DAYS_DEFAULT } from '../shared/settings-schema.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
+import type { JoinedTurn } from '../shared/joined-turns.js';
 import { type MergeHowMethod, mergedHowText } from '../shared/merge-how.js';
 import type { NamingRules } from '../shared/naming.js';
 import { AUTOPILOT_WAIT_DEFAULT } from '../shared/autopilot-wait.js';
@@ -175,6 +176,8 @@ export type LogItem =
       readonly betweenAt?: number;
       /** What it said before a later step: drawn quietly among its steps, not as its answer (see agentRemarks). */
       readonly remarks?: readonly Remark[];
+      /** Drawn as one with the runs before it (shared/joined-turns.ts): made for a screen, never kept in the log. */
+      readonly joined?: JoinedTurn;
     }
   | ShellItem;
 
