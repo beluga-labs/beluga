@@ -11,6 +11,8 @@ const LEAKS = new RegExp(
     // tests/setup.ts gives each file its own BELUGA_ settings and home; anything else set would stay.
     String.raw`process\.env(?!\.(BELUGA_HOME|CI)\b)`,
     String.raw`process\.(on|once|chdir|exit|std|umask)\b`,
+    // src/workspaces/git.ts keeps git's settings from when it loads: they'd be the first file's, whose home is gone.
+    String.raw`child_process|src/workspaces/|src/terminal/|core/session\.js|\bgit\(`,
     String.raw`node:(net|http|https|worker_threads|module|v8|vm)`,
     String.raw`from '\./(?!helpers\.js)`,
     String.raw`from '\.\./(?!src/|packages/|helpers\.js)`,
