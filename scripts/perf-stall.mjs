@@ -288,6 +288,16 @@ async function round(you, friend, dm, agents) {
   await measure('ports', () => you.api.workspaces.ports(id));
   await measure('refreshPrs', () => you.api.workbench.refreshPrs());
   await measure('file tree', () => you.api.files.searchNames(id, 'part'));
+  await measure('terminal: open and close', async () => {
+    // Its key is the worktree's id.
+    await you.api.terminals.shell(id);
+    await until('the shell', () => id in you.state().terminals);
+    await sleep(1500);
+    await you.api.terminals.close(id);
+    await until('the close', () => !(id in you.state().terminals));
+    // node-pty asks which programs are in it after that.
+    await sleep(1500);
+  });
   await measure('runtime check', () => you.api.workbench.checkAgents());
   for (const [label, agent] of agents.filter(([label]) => wanted(`${label}: message and answer`) || wanted(`${label}: stop`))) {
     const chat = agent ? await make(`${agent.runtime}-${tag}`, { agent }) : id;
