@@ -424,7 +424,7 @@ test('Keep the numbers on a page: what it reads, each number with where it is, i
   await shoot(page, 'measure-step');
 });
 
-test('the pod chat is a page of its own; the old Dashboard link still lands on the dashboards', async ({ page }) => {
+test('the pod chat is a tab beside the whales; the old Dashboard link still lands on the dashboards', async ({ page }) => {
   await openList(page);
   await expect(main(page).locator('[data-dashboard]')).toHaveCount(0);
   await askSentinel(page);
@@ -432,7 +432,7 @@ test('the pod chat is a page of its own; the old Dashboard link still lands on t
   await expect(main(page).locator('[data-sentinel]')).toHaveCount(0);
   // The sidebar's place stays selected with the chat open.
   await expect(sidebar(page).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Pod/ })).toHaveAttribute('aria-current', /.+/);
-  await page.getByTitle('All Whales').click();
+  await main(page).getByRole('tab', { name: 'Whales' }).click();
   await expect(main(page).locator('[data-sentinel-chat]')).toHaveCount(0);
   await expect(main(page).locator('[data-sentinel]').first()).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
@@ -660,14 +660,14 @@ test('the Sentinel chat: its own conversation about all of Sentinel; a delete yo
   // It's gone from the sidebar beside the chat too.
   await expect(sidebar(page).locator('[data-sentinel-row][title*="Site speed"]')).toHaveCount(0);
   // Clear empties it (the chat stays); New Chat makes another beside it, the picker goes between them.
-  await chat.getByRole('button', { name: 'More for this chat' }).click();
+  await main(page).getByRole('button', { name: 'More for this chat' }).click();
   await page.getByRole('menuitem', { name: /^Clear/ }).click();
   // Empty again, it offers what to ask.
   await expect(chat.getByRole('button', { name: 'What needs me first?' })).toBeVisible();
   await shoot(page, 'chat-empty');
   await chat.getByRole('textbox').last().fill('What did you find?');
   await chat.getByRole('textbox').last().press('Enter');
-  await chat.getByRole('button', { name: 'New Chat', exact: true }).click();
+  await main(page).getByRole('button', { name: 'New Chat', exact: true }).click();
   await expect(main(page).locator('[data-sentinel-chat]')).not.toHaveAttribute('data-sentinel-chat', 'main');
   await expect(main(page).getByRole('button', { name: /^Chat: / })).toBeVisible();
 });

@@ -28,7 +28,7 @@ import { NewOne } from './bot/NewOne.js';
 import { CoverAsk, CoverSetting } from './CoverSetting.js';
 import { HiddenHere, useHiddenWhales } from './HiddenHere.js';
 import { FirstMeeting } from './bot/FirstMeeting.js';
-import { PodChat } from './bot/PodChat.js';
+import { PodChat, PodChatTools } from './bot/PodChat.js';
 import { SidePanel } from './SidePanel.js';
 import { filterSentinels, needsOf } from './sentinel-model.js';
 import { lastDashboard, showDashboard, useRunsFolder, useSentinelActions, useSentinelState, useShownDashboard } from './use-sentinel.js';
@@ -37,10 +37,10 @@ import { thisComputer } from '../lib/os-words.js';
 import { useOpenFolderLabel } from '../lib/remote-open.js';
 
 /**
- * Sentinel (docs/sentinel-bots.md): two halves, each a tab. Sentinels: every one you have as itself
+ * Sentinel (docs/sentinel-bots.md): three tabs. Sentinels: every one you have as itself
  * (bot/Pod.tsx), who waits for you first, the next one among them (bot/NewOne.tsx is where it
  * starts), and the day's runs on a strip. Dashboards: the numbers they keep, as pictures.
- * The chat about all of it is a page of its own. With none
+ * Chat: all of them at once. With none
  * yet, the page is the first meeting: say what you want, and the first one takes it.
  *
  * The views `sentinel`, `dashboard` and `sentinel_chat` all land here (old links, ⌘K and Back keep
@@ -54,8 +54,10 @@ export function SentinelHome() {
   const actions = useActions();
   // Sentinels do, dashboards show: one at a time, as the view says.
   const board = view.kind === 'dashboard' ? (view.id ?? '') : undefined;
-  const tab: HomeTab = board === undefined ? 'sentinels' : 'dashboards';
-  const go = (next: HomeTab, id?: string): void => actions.run({ type: 'view', view: next === 'dashboards' ? { kind: 'dashboard', ...(id ? { id } : {}) } : { kind: 'sentinel' } });
+  const chatting = view.kind === 'sentinel_chat';
+  const tab: HomeTab = chatting ? 'chat' : board === undefined ? 'sentinels' : 'dashboards';
+  const lastChat = state.chats?.active;
+  const go = (next: HomeTab, id?: string): void => actions.run({ type: 'view', view: next === 'chat' ? { kind: 'sentinel_chat', ...(lastChat ? { chat: lastChat } : {}) } : next === 'dashboards' ? { kind: 'dashboard', ...(id ? { id } : {}) } : { kind: 'sentinel' } });
   // A friend's offer is something to look at too, before there is a whale of your own.
   const offered = useApp((st) => st.whales.offers.length > 0);
   const any = state.items.length > 0 || offered;
@@ -72,28 +74,20 @@ export function SentinelHome() {
   const wash = tab === 'dashboards' ? state.dashboards?.find((x) => x.id === shownBoard)?.tint : undefined;
 
   if (!state.enabled) return <Empty icon="sentinel" title="Your pod needs the Beluga app" detail={`Your whales run on ${thisComputer()}, as you: open the Beluga app to make one.`} />;
-  // The chat about all of them is a page of its own, as each one's is.
-  if (view.kind === 'sentinel_chat') {
-    return (
-      <div className={s.home}>
-        <PodChat key={view.chat ?? 'main'} />
-      </div>
-    );
-  }
   // A new one has a page of its own too, the first and every next.
-  if (!any || (view.kind === 'sentinel' && view.making)) {
+  if ((!any && !chatting) || (view.kind === 'sentinel' && view.making)) {
     return <div className={s.home}>{any ? <NewOne {...(view.kind === 'sentinel' && view.projectId ? { projectId: view.projectId } : {})} /> : <FirstMeeting />}</div>;
   }
   return (
     <div className={s.home}>
       <div className={s.main}>
         <HomeHead tab={tab} onTab={go}>
-          {tab === 'dashboards' ? <AddWidgets /> : <PodTools state={state} query={query} onQuery={setQuery} />}
+          {tab === 'chat' ? <PodChatTools /> : tab === 'dashboards' ? <AddWidgets /> : <PodTools state={state} query={query} onQuery={setQuery} />}
         </HomeHead>
-        {/* Each half starts at its top. */}
-        <div key={tab} className={s.page} {...(wash ? { style: { ...coatStyle(wash, dark), '--canvas': 'color-mix(in srgb, var(--coat) 11%, var(--bg-sunken))' } as React.CSSProperties } : {})}>
+        {/* Each tab starts at its top. The chat scrolls by itself. */}
+        {view.kind === 'sentinel_chat' ? <PodChat key={view.chat ?? 'main'} /> : <div key={tab} className={s.page} {...(wash ? { style: { ...coatStyle(wash, dark), '--canvas': 'color-mix(in srgb, var(--coat) 11%, var(--bg-sunken))' } as React.CSSProperties } : {})}>
           {tab === 'dashboards' ? <Dashboards state={state} board={board || undefined} go={go} /> : <Lived state={state} query={query} />}
-        </div>
+        </div>}
       </div>
       {gallery ? (
         <SidePanel key="widgets" label="Widgets" keep="sentinel.widgets.width" wide={404}>

@@ -123,7 +123,7 @@ test('a new chat with everyone: a few things to ask, and a tap sends one', async
   const chat = main(page).getByTestId('sentinel-pod-chat');
   await ask(page);
   await expect(chat).toContainText('What did my whales find this week?');
-  await chat.getByRole('button', { name: 'New Chat' }).click();
+  await main(page).getByRole('button', { name: 'New Chat' }).click();
   const starts = chat.getByTestId('sentinel-starts');
   await expect(starts.getByRole('group', { name: 'Things to ask' }).getByRole('button')).toHaveCount(4);
   await shoot(page, 'everyone');
@@ -237,7 +237,7 @@ test('nobody yet: the first one is there, and takes what you say', async ({ page
   await first.getByRole('button', { name: 'Suggest some for me' }).click();
   const chat = main(page).getByTestId('sentinel-pod-chat');
   await expect(chat).toContainText('suggest three helpers');
-  await page.getByTitle('All Whales').click();
+  await main(page).getByRole('tab', { name: 'Whales' }).click();
   await expect(first.getByRole('button', { name: 'Back to your conversation' })).toBeVisible();
   // A first job: it is made, and answers in its own chat.
   await first.getByRole('button', { name: 'Reads me the morning' }).click();
