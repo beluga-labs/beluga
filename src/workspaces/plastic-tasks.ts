@@ -1,4 +1,4 @@
-import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, constants, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { readdir, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -969,7 +969,8 @@ export function layPending(files: readonly PendingFile[], from: string, to: stri
     if (f.state === 'deleted') rmSync(target, { recursive: true, force: true });
     else if (existsSync(path.join(from, f.path))) {
       mkdirSync(path.dirname(target), { recursive: true });
-      cpSync(path.join(from, f.path), target, { recursive: true });
+      // A disk that clones (APFS, ReFS) makes this copy at no cost.
+      cpSync(path.join(from, f.path), target, { recursive: true, mode: constants.COPYFILE_FICLONE });
     }
   }
 }

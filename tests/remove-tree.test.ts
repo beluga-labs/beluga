@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { removeTree } from '../src/workspaces/remove-tree.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { removeTree, restsBetweenFiles } from '../src/workspaces/remove-tree.js';
 
 let base: string;
 beforeEach(() => void (base = mkdtempSync(path.join(os.tmpdir(), 'beluga-remove-'))));
@@ -39,6 +39,13 @@ describe('removeTree', () => {
     await removeTree(alone);
     expect([dir, alone].filter((d) => existsSync(d))).toEqual([]);
     expect(readFileSync(path.join(outside, 'yours.txt'), 'utf8')).toBe('yours');
+  });
+
+  it('rests between files on Windows, but not on a Dev Drive', async () => {
+    vi.stubEnv('BELUGA_DELETE_PRIORITY', 'low');
+    const rests = (devDrive: boolean, platform: NodeJS.Platform) => restsBetweenFiles(base, async () => devDrive, platform);
+    expect([await rests(false, 'win32'), await rests(true, 'win32'), await rests(false, 'linux')]).toEqual([true, false, false]);
+    vi.unstubAllEnvs();
   });
 
   it('is fine with a folder that is not there', async () => {
