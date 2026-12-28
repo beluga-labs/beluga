@@ -67,6 +67,7 @@ describe('what an archive could not remove', () => {
     expect(archivedText(m)).toMatch(/still on disk/);
     expect(sh(repo, 'worktree', 'list')).not.toContain('held');
     // Recorded, so the next start tries it too.
+    await waitFor(() => existsSync(list));
     expect(JSON.parse(readFileSync(list, 'utf8'))).toEqual([wt]);
     holder.kill();
     await once(holder, 'exit');
@@ -87,7 +88,7 @@ describe('what an archive could not remove', () => {
     expect(existsSync(left)).toBe(false);
     expect(existsSync(path.join(back, 'package.json'))).toBe(true);
     expect(existsSync(path.join(plastic, 'player.gd'))).toBe(true);
-    expect(JSON.parse(readFileSync(list, 'utf8'))).toEqual([]);
+    await waitFor(() => existsSync(list) && readFileSync(list, 'utf8').trim() === '[]');
   });
 
   it('old leftovers of an archive go; a folder in use, a worktree, or one with no archive never does', async () => {

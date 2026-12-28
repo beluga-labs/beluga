@@ -414,8 +414,13 @@ export class WorkspaceManager {
     this.store.saveRecords(this.records);
     // Its folder and branch are taken for real now: the holds that kept them free for it go.
     this.claimed.delete(record.path);
-    this.unfinished.done(record.path);
+    this.finished(record.path);
     if (record.branch) this.claimed.delete(`branch\n${record.projectRoot}\n${record.branch}`);
+  }
+
+  /** Its mark goes once the record is on the disk: a stop in between must leave one of the two. */
+  private finished(dir: string): void {
+    if (this.unfinished.has(dir)) void this.store.saved().then(() => this.unfinished.done(dir), () => undefined);
   }
 
   private patchRecord(id: string, patch: Partial<WorkspaceRecord>): void {
@@ -460,6 +465,7 @@ export class WorkspaceManager {
     this.store.saveConfig(this.config);
     this.records = this.records.map((r) => (r.projectRoot === root ? { ...r, projectRoot: moved, ...(r.path === root ? { path: moved } : {}) } : r));
     this.store.saveRecords(this.records);
+    await this.store.saved();
     move.done();
     const repaired = worktrees.length ? await g.git(moved, ['worktree', 'repair', ...worktrees]).then(() => true, () => false) : true;
     await this.refresh();
@@ -470,7 +476,7 @@ export class WorkspaceManager {
   private markMoving(moving: FolderMove | undefined): void {
     const { moving: _was, ...rest } = this.config;
     this.config = moving ? { ...rest, moving } : rest;
-    this.store.saveConfig(this.config);
+    this.store.saveConfig(this.config, true);
   }
 
   /** A cross-disk move a quit cut short: finished when its new place was saved, else undone (folder-move.ts settleMove). */
@@ -1955,6 +1961,7 @@ export class WorkspaceManager {
     // Saved before the slow work (B2-62): a quit meanwhile leaves the mark, and the next start finishes it.
     this.patchRecord(id, { archiving: true });
     try {
+      await this.store.saved();
       return await this.archiveMarked(ws, resume, onPhase, opts);
     } catch (err) {
       this.patchRecord(id, { archiving: undefined });
@@ -2020,6 +2027,7 @@ export class WorkspaceManager {
     }
     if (gone) opts.say?.(`Its branch ${ws.branch} had nothing on it, so it’s removed. Restore makes it again.`);
     this.patchRecord(id, { archived: true, archiving: undefined, ...(ws.sessionRuntime === 'opencode' ? { inOpenCode: 'archiving' as const } : {}), ...(gone ? { branchRemoved: { at: gone } } : {}), ...(dockerProjects.length ? { dockerProjects } : {}), ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
+    await this.store.saved();
     await this.refresh();
     // In the background: OpenCode's server takes a second or more to start.
     if (ws.sessionRuntime === 'opencode') void this.archiveInOpenCode(id);
@@ -2432,6 +2440,7 @@ export class WorkspaceManager {
     // Active again in OpenCode too, when Beluga archived it there (below, once it's back here).
     const inOpenCode = Boolean(this.records.find((r) => r.id === id)?.inOpenCode);
     this.patchRecord(id, { archived: false, archive: undefined, putAway: undefined, branchRemoved: undefined, inOpenCode: inOpenCode ? 'restoring' : undefined, ...(branch !== ws.branch ? { branch } : {}), ...(gone?.newest && baseCs !== undefined ? { plasticTask: { ...ws.plasticTask!, baseCs } } : {}) });
+    await this.store.saved();
     // Its own folder's status, not every task's (B22-59); a full refresh in flight (or one that hangs) doesn't hold it back past a few seconds.
     await Promise.race([this.refreshWorkspace(ws.path).catch(() => false), new Promise((r) => setTimeout(r, 3000).unref())]);
     if (inOpenCode) void this.restoreInOpenCode(id);
@@ -2528,6 +2537,7 @@ export class WorkspaceManager {
     }
     this.records = this.records.filter((r) => r.id !== id);
     this.store.saveRecords(this.records);
+    await this.store.saved();
     await this.refresh();
   }
 
@@ -4097,7 +4107,7 @@ export class WorkspaceManager {
   private unclaim(root: string, name: string, dir: string): void {
     this.claimed.delete(`${root}\n${name}`);
     this.claimed.delete(dir);
-    this.unfinished.done(dir);
+    this.finished(dir);
   }
 
   private unfinishedList?: UnfinishedFolders;

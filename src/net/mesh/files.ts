@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { newestOf, placeFile, readNewest } from '../../core/place-file.js';
+import { newestOf, placeFile, readNewest, saveNow, saveSoon, savedFile } from '../../core/place-file.js';
 
 /**
  * Small helpers for the network's files under ~/.beluga: everything is written readable only
@@ -24,21 +23,22 @@ export function writeJson(file: string, value: unknown): void {
   placeFile(tmp, file);
 }
 
+/** writeJson without the thread waiting for the disk (saveSoon). Not for what someone is told is kept, or what the next step deletes by. */
+export function writeJsonSoon(file: string, value: unknown): void {
+  saveSoon(file, () => `${JSON.stringify(value, null, 2)}\n`);
+}
+
 /**
  * A JSON file kept in step with something large that changes often (BLG-942): the board, the
  * team's copy of it, an outbox, the plans. Written a moment after a change, once for every change
  * meanwhile, without holding up the daemon: the text is made on its thread (compact: these are
- * megabytes), the bytes go to disk off it, one write at a time (changes during one are written right
- * after it), and the finished file is renamed into place on the thread, so an older write can never
- * land after a newer one. `flush()` writes now, before going on (stopping, quitting, tests).
- * A write that fails (a full disk) is tried again on the next change.
+ * megabytes), the bytes go to disk off it (saveSoon). `flush()` writes now, before going on
+ * (stopping, quitting, tests).
  */
 export class JsonFile {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private version = 0;
   private saved = 0;
-  private writing = false;
-  private again = false;
 
   constructor(
     private readonly file: string,
@@ -69,44 +69,23 @@ export class JsonFile {
     this.timer = undefined;
     if (!this.pending) return;
     const version = this.version;
-    mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    const tmp = `${this.file}.${process.pid}.${version}.sync.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.value()), { mode: 0o600 });
-    placeFile(tmp, this.file);
+    this.save();
+    saveNow(this.file);
     this.saved = version;
+  }
+
+  private save(): void {
+    saveSoon(this.file, () => JSON.stringify(this.value()));
   }
 
   private writeLater(): void {
     if (!this.pending) return;
-    if (this.writing) {
-      this.again = true;
-      return;
-    }
     const version = this.version;
-    const tmp = `${this.file}.${process.pid}.${version}.tmp`;
-    let text: string;
-    try {
-      mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-      text = JSON.stringify(this.value());
-    } catch {
-      return;
-    }
-    this.writing = true;
-    void writeFile(tmp, text, { mode: 0o600 })
-      .then(() => {
-        // Written in full meanwhile (flush): that one is newer, and stays.
-        if (this.saved >= version) return void rm(tmp, { force: true }).catch(() => undefined);
-        placeFile(tmp, this.file);
-        this.saved = version;
-      })
-      .catch(() => void rm(tmp, { force: true }).catch(() => undefined))
-      .finally(() => {
-        this.writing = false;
-        if (this.again) {
-          this.again = false;
-          this.writeLater();
-        }
-      });
+    this.save();
+    savedFile(this.file).then(
+      () => void (this.saved = Math.max(this.saved, version)),
+      () => undefined,
+    );
   }
 }
 

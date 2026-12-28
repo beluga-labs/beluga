@@ -59,8 +59,12 @@ function patchCalls(): () => void {
         for (const tell of listeners) tell(call);
       }
     };
-    // realpathSync.native and the like.
     target[key] = Object.assign(timed, original);
+    // realpathSync.native: a function of its own.
+    const native = (original as unknown as { native?: Fn }).native;
+    if (native) {
+      wrap(timed, 'native', start, nameOf);
+    }
     undo.push(() => {
       if (target[key] === timed) target[key] = original;
     });
@@ -95,12 +99,13 @@ const place = (f: Frame): string => {
   return `${f.name || 'a function'} (${file}:${f.line})`;
 };
 
-/** The function that ran, and the engine's own one that called it when that was in a package. */
+/** The function that ran, and the engine's own one that called it. */
 function where(frames: readonly Frame[]): string {
   const ours = frames.filter((f) => f.url && !f.url.startsWith('node:') && !/\/daemon\/stall\.[jt]s$/.test(f.url));
   const [top] = ours;
   if (!top) return '';
-  const caller = top.url.includes('/node_modules/') ? ours.find((f) => !f.url.includes('/node_modules/')) : undefined;
+  // A helper everybody calls (realOf, writeJson) says little without who called it.
+  const caller = top.url.includes('/node_modules/') ? ours.find((f) => !f.url.includes('/node_modules/')) : ours.find((f) => f.name !== top.name || f.url !== top.url);
   return caller ? `${place(top)} from ${place(caller)}` : place(top);
 }
 

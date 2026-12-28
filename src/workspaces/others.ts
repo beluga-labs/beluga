@@ -1,8 +1,9 @@
 import { execFile } from '../core/proc.js';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { readFile, readdir, rename, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { belugaEnv } from '../core/beluga-env.js';
+import { readNewest, saveSoon } from '../core/place-file.js';
 import * as g from './git.js';
 import { removeTree } from './remove-tree.js';
 
@@ -169,12 +170,7 @@ const RETRY_MS = [500, 2_000, 10_000, 60_000, 600_000];
 
 function saveLeftovers(): void {
   if (!leftoversFile) return;
-  try {
-    mkdirSync(path.dirname(leftoversFile), { recursive: true });
-    writeFileSync(leftoversFile, `${JSON.stringify([...leftovers], null, 2)}\n`);
-  } catch (err) {
-    console.warn(`[worktrees] couldn't write the list of folders still to delete (${leftoversFile}):`, err);
-  }
+  saveSoon(leftoversFile, () => `${JSON.stringify([...leftovers], null, 2)}\n`);
 }
 
 function scheduleRetry(): void {
@@ -239,7 +235,7 @@ export const leftoverFolders = (): string[] => [...leftovers];
 export function trackLeftovers(file: string): Promise<string[]> {
   leftoversFile = file;
   try {
-    for (const dir of JSON.parse(readFileSync(file, 'utf8')) as unknown[]) if (typeof dir === 'string') leftovers.add(dir);
+    for (const dir of JSON.parse(readNewest(file)) as unknown[]) if (typeof dir === 'string') leftovers.add(dir);
   } catch {
     // No list yet (or unreadable): nothing to try.
   }

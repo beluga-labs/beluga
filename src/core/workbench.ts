@@ -149,7 +149,7 @@ export interface WorkbenchDeps {
   /** Run an Azure DevOps pull request's failed build policies again → how many (injected in tests). */
   readonly requeueAzureChecks?: (dir: string, number: number) => Promise<number>;
   /** Where a branch was last pushed to (its remote-tracking ref), to notice pushes. */
-  readonly remoteRef?: (dir: string, branch: string) => string | undefined;
+  readonly remoteRef?: (dir: string, branch: string) => string | undefined | Promise<string | undefined>;
   /** The clock (injected in tests). */
   readonly now?: () => number;
   readonly hasGh?: () => Promise<boolean>;
@@ -1521,7 +1521,7 @@ export class Workbench {
     if (!list.length && this.deps.store.getState().gh === false) return;
     // The first look after starting only learns what exists; news is what changes after that.
     const quiet = !this.prsSeeded && !only;
-    for (const ws of list) this.pushed(ws);
+    await Promise.all(list.map((ws) => this.pushed(ws)));
     await this.lookUpPrs(list, quiet);
     await Promise.all([...this.saying]);
     if (!only) {
@@ -1549,9 +1549,12 @@ export class Workbench {
     try {
       const now = this.now();
       const prs = this.deps.store.getState().prs;
-      const due = this.prWorktrees().filter((ws) => {
+      const watched = this.prWorktrees();
+      const refs = await Promise.all(watched.map((ws) => (cnbOnly && !this.onCnb(ws) ? false : this.pushed(ws))));
+      const moved = new Set(watched.filter((_, i) => refs[i]));
+      const due = watched.filter((ws) => {
         if (cnbOnly && !this.onCnb(ws)) return false;
-        const pushed = this.pushed(ws) || (reason === 'push' && ws.id === id);
+        const pushed = moved.has(ws) || (reason === 'push' && ws.id === id);
         if (pushed) this.pushedAt.set(ws.id, now);
         // Merge When Ready waits on it: looked at often, so it merges soon after its checks pass.
         const every = ws.mergeWhenReady && prs[ws.id]?.state === 'OPEN' ? PR_FAST_MS : prCadence(prs[ws.id], this.pushedAt.get(ws.id), now, this.prAskedAt.get(ws.id));
@@ -1587,8 +1590,8 @@ export class Workbench {
   }
 
   /** Whether the branch moved on origin since last time (pushed, or fetched after someone pushed). */
-  private pushed(ws: Workspace): boolean {
-    const ref = (this.deps.remoteRef ?? remoteRef)(ws.path, ws.branch!);
+  private async pushed(ws: Workspace): Promise<boolean> {
+    const ref = await (this.deps.remoteRef ?? remoteRef)(ws.path, ws.branch!);
     const known = this.remoteSeen.has(ws.id);
     const before = this.remoteSeen.get(ws.id);
     this.remoteSeen.set(ws.id, ref);

@@ -6,7 +6,7 @@ import type { ProjectsConfig, ScratchEntry, WorkspaceRecord } from './types.js';
 
 export { belugaHome } from '../core/home.js';
 import { belugaHome } from '../core/home.js';
-import { placeFile, readNewest } from '../core/place-file.js';
+import { placeFile, readNewest, saveNow, saveSoon, savedFile } from '../core/place-file.js';
 
 export const DEFAULT_ROOTS = ['Projects', 'projects', 'code', 'Code', 'dev', 'src', 'Developer', 'GitHub', 'repos', 'workspace'].map((d) => path.join(os.homedir(), d));
 
@@ -52,8 +52,23 @@ export class WorkspaceStore {
     return { roots: raw.roots ?? DEFAULT_ROOTS, projects: raw.projects ?? [], hidden: raw.hidden ?? [], ...(Array.isArray(raw.removed) && raw.removed.length ? { removed: raw.removed.filter((r): r is string => typeof r === 'string') } : {}), groups: raw.groups ?? [], scripts: Object.fromEntries(Object.entries(raw.scripts ?? {}).map(([root, s]) => [root, s.setupAsks === undefined ? s : { ...s, setupAsks: nameOfMark(s.setupAsks) }])), approvedScripts: raw.approvedScripts ?? {}, refusedScripts: raw.refusedScripts ?? {}, ...(Array.isArray(raw.order) ? { order: raw.order.filter((k): k is string => typeof k === 'string') } : {}), ...(raw.gitDirs && typeof raw.gitDirs === 'object' ? { gitDirs: raw.gitDirs } : {}), ...(raw.movedTo && typeof raw.movedTo === 'object' ? { movedTo: raw.movedTo } : {}), ...(Array.isArray(raw.scratch) ? { scratch: scratchEntries(raw.scratch) } : {}), ...(movingOf(raw.moving) ?? {}) };
   }
 
-  saveConfig(config: ProjectsConfig): void {
-    writeJson(path.join(this.home, 'projects.json'), config);
+  private get configFile(): string {
+    return path.join(this.home, 'projects.json');
+  }
+
+  private get recordsFile(): string {
+    return path.join(this.home, 'workspaces.json');
+  }
+
+  /** Off the thread (saveSoon); `now`: on the disk before going on, for a mark the next step needs. */
+  saveConfig(config: ProjectsConfig, now = false): void {
+    saveSoon(this.configFile, () => `${JSON.stringify(config, null, 2)}\n`);
+    if (now) saveNow(this.configFile);
+  }
+
+  /** Once the records and the projects are on the disk: before a step that deletes, or that a restart undoes by them. */
+  async saved(): Promise<void> {
+    await Promise.all([savedFile(this.recordsFile), savedFile(this.configFile)]);
   }
 
   loadRecords(): WorkspaceRecord[] {
@@ -62,7 +77,7 @@ export class WorkspaceStore {
   }
 
   saveRecords(records: readonly WorkspaceRecord[]): void {
-    writeJson(path.join(this.home, 'workspaces.json'), { workspaces: records });
+    saveSoon(this.recordsFile, () => `${JSON.stringify({ workspaces: records }, null, 2)}\n`);
   }
 
   historyFile(id: string): string {
