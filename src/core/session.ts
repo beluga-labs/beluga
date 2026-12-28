@@ -199,6 +199,9 @@ export interface RoomControl {
 }
 
 /** `mirror`: the conversation your Claude asked from, where the friend's progress is shown too. */
+/** Whether a request is your own word (AgentHost.ownWord). 'continues': it goes on with the chat's last run, so it is when that run was. */
+type OwnWord = boolean | 'continues';
+
 type AgentWaiter = { peer: string; resolve: (text: string) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; mirror?: string };
 
 const USAGE_REFRESH_MS = 10 * 60_000;
@@ -755,12 +758,13 @@ export class Session {
 
   /** Ask an agent (ours or a peer's) to do something. Returns the request id. */
   /** `chain`: the chain your own agent sent it on in (see AgentRequestBody.chain). `own`: it is your own word, though not typed (AgentHost.ownWord). */
-  requestAgent(target: string, prompt: string, viaAgent: boolean, channel = 'room', urgent = false, project?: string, requestId: string = randomUUID(), agent?: AgentRef, via: MessageVia | undefined = actingVia(), chain?: ChatChain, own = false): string {
+  requestAgent(target: string, prompt: string, viaAgent: boolean, channel = 'room', urgent = false, project?: string, requestId: string = randomUUID(), agent?: AgentRef, via: MessageVia | undefined = actingVia(), chain?: ChatChain, own: OwnWord = false): string {
     const plan = this.store.getState().planMode[channel] === true;
     this.questions.track(requestId, target, channel);
     // The message you just sent from a screen (core/by-hand.ts): its run uses Claude in Chrome as usual. Before it's sent: the run may start at once.
     if (target === this.selfId && !via && !chain) {
-      if (own || this.typed(prompt, requestId)) this.host.markOwn(requestId);
+      if (own === 'continues') this.host.markContinues(requestId);
+      else if (own || this.typed(prompt, requestId)) this.host.markOwn(requestId);
       if (takeYourHand(prompt)) this.host.markYours(requestId);
     }
     // "@lucebox": your agent is told what each place it mentions is. Before it's sent, as above.
@@ -842,7 +846,7 @@ export class Session {
    * own word though you didn't type it (AgentHost.ownWord): only for a sender that knows. `acts`: on a
    * factory, whom the turn acts for when that isn't by the message itself (AgentHost.noteActs).
    */
-  askOwnClaude(prompt: string, channel: string, urgent = false, echo: boolean | string = true, shown?: string, chain?: ChatChain, vouched = false, acts?: { readonly member: string | undefined }): string | undefined {
+  askOwnClaude(prompt: string, channel: string, urgent = false, echo: boolean | string = true, shown?: string, chain?: ChatChain, vouched: OwnWord = false, acts?: { readonly member: string | undefined }): string | undefined {
     const shared = this.sharing.sharedFor(channel);
     if (shared && shared.role !== 'contribute') {
       this.toast(`You can follow ${shared.name}, but not ask its agent. Ask the owner to let you contribute`, 'warn');
@@ -881,7 +885,7 @@ export class Session {
 
   /** Beluga goes on with a chat's last run (a limit that reset, a sign-in): your own word when that run was. */
   continueOwn(prompt: string, channel: string, urgent = true): string | undefined {
-    return this.askOwnClaude(prompt, channel, urgent, true, undefined, undefined, this.host.continuesOwn(channel));
+    return this.askOwnClaude(prompt, channel, urgent, true, undefined, undefined, 'continues');
   }
 
   /**
@@ -889,7 +893,7 @@ export class Session {
    * shows at once with that as its first step, and its agent is asked when it's done, in the order
    * they were written. A project that can't come: the card says why and what to do, and nobody is asked.
    */
-  private askOnceBrought(prompt: string, channel: string, urgent: boolean, requestId: string, chain: ChatChain | undefined, bring: Bringing | undefined, ahead: Promise<boolean> | undefined, own: boolean): void {
+  private askOnceBrought(prompt: string, channel: string, urgent: boolean, requestId: string, chain: ChatChain | undefined, bring: Bringing | undefined, ahead: Promise<boolean> | undefined, own: OwnWord): void {
     const names = bring?.names ?? this.bringingNames.get(channel) ?? [];
     this.bringingNames.set(channel, names);
     const step = this.host.beforeRuns.start(channel, requestId, prompt, { tool: 'get_project', input: { name: names.join(', ') } });

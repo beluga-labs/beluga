@@ -588,6 +588,8 @@ export class AgentHost {
   private readonly requestMembers = new Map<string, string>();
   /** Requests someone vouched for as your own word (see markOwn). Any other request isn't. */
   private readonly ownRequests = new Set<string>();
+  /** Requests that go on with a chat's last run, whoever's that is by then (see markContinues). */
+  private readonly continues = new Set<string>();
   /** Chains of runs that are your own word and nothing else, with the chat each ran in last: what they send to other chats is too. */
   private readonly ownChains = new Map<string, string>();
   /** Answers only your own word went into (see saidByOwn). */
@@ -2689,7 +2691,7 @@ export class AgentHost {
   private ownWord(from: string, body: BodyOf<'agent_request'>): boolean {
     if (from !== this.selfId || this.agentOf(from, body) || this.isFactory() || this.othersWrite(body.channel)) return false;
     const chain = body.origin?.chainId ?? body.chain?.chainId;
-    if (this.ownRequests.has(body.requestId)) return true;
+    if (this.ownRequests.has(body.requestId) || (this.continues.has(body.requestId) && this.ownRunsIn(body.channel) !== undefined)) return true;
     const sentFrom = chain === undefined || body.origin?.sentinel ? undefined : this.ownChains.get(chain);
     return sentFrom !== undefined && this.onlyOwnRuns(sentFrom);
   }
@@ -2699,14 +2701,14 @@ export class AgentHost {
     keepLast(this.ownRequests, requestId);
   }
 
+  /** Beluga goes on with the chat's last run: your own word when that run was. Read as this one starts, since someone else's message may go first. */
+  markContinues(requestId: string): void {
+    keepLast(this.continues, requestId);
+  }
+
   /** Whether this turn's answer is your own word's: its run was, and so was each run in that chat before it. Read as the turn ends, so what is said there later changes nothing. */
   saidByOwn(requestId: string): boolean {
     return this.ownAnswers.has(requestId);
-  }
-
-  /** Whether the last run in a chat was your own word, so continuing it is too. */
-  continuesOwn(channel: string): boolean {
-    return this.ownRunsIn(channel) !== undefined;
   }
 
   private ownRunsIn(channel: string): OwnRuns | undefined {

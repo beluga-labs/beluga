@@ -47,7 +47,7 @@ export interface MainWritersDeps {
 export class MainWriters {
   private log: unknown;
   private readonly open = new Map<string, Promise<MainState | undefined>>();
-  private readonly closing = new Set<string>();
+  private readonly closing = new Map<string, Promise<void>>();
   private waiting: Array<() => void> = [];
   private readonly unsubscribe: () => void;
 
@@ -78,6 +78,11 @@ export class MainWriters {
     }
   }
 
+  /** What this chat's turn changed until now is checked: before a turn that isn't bound by its places starts there. */
+  async check(id: string): Promise<void> {
+    if (this.open.has(id)) await this.close(id);
+  }
+
   private release(): void {
     for (const go of this.waiting.splice(0)) go();
   }
@@ -85,11 +90,16 @@ export class MainWriters {
   private follow(): void {
     const working = new Map(this.deps.chats().filter((c) => this.deps.working(c.id)).map((c) => [c.id, c]));
     for (const [id, chat] of working) if (!this.open.has(id)) this.open.set(id, mainState(chat.projectRoot).catch(() => undefined));
-    for (const id of this.open.keys()) if (!working.has(id) && !this.closing.has(id)) void this.close(id);
+    for (const id of this.open.keys()) if (!working.has(id)) void this.close(id);
   }
 
-  private async close(id: string): Promise<void> {
-    this.closing.add(id);
+  private close(id: string): Promise<void> {
+    const closing = this.closing.get(id) ?? this.compare(id);
+    this.closing.set(id, closing);
+    return closing;
+  }
+
+  private async compare(id: string): Promise<void> {
     try {
       const chat = this.deps.chats().find((c) => c.id === id);
       const before = await this.open.get(id);

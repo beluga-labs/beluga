@@ -14,7 +14,7 @@ import { sentinelOf } from '../src/core/sentinel/registry.js';
 import { externalRequester } from '../src/core/trust.js';
 import { dispatchCall } from '../src/daemon/dispatch.js';
 import { sessionControl } from '../src/external/adapters/session-control.js';
-import { CONTINUE_PROMPT } from '../src/shared/run-failure.js';
+import { CONTINUE_PROMPT, encodeFailure } from '../src/shared/run-failure.js';
 import { waitFor } from './helpers.js';
 import { type Person, type World, end, git, isFree, person, together, world } from './main-folder-world.js';
 
@@ -151,6 +151,23 @@ describe('who starts a run in a main folder', () => {
     for (const c of [channel, `ws:${fork.id}`, mine]) again.session.continueOwn(CONTINUE_PROMPT, c);
     await waitFor(() => again.runs.length === 3, 6000);
     expect(Object.fromEntries(again.runs.map((r) => [r.channel, isFree(r)]))).toEqual({ [channel]: false, [`ws:${fork.id}`]: false, [mine]: true });
+  }, 20_000);
+
+  it('Beluga’s Continue that waits behind someone else’s message goes on with their work, so it isn’t your own word', async () => {
+    let fail!: () => void;
+    const kay = await person(w, 'kay', { repo: true, free: true, script: (_input, n) => (n === 1 ? new Promise<string>((_done, no) => (fail = () => no(new Error(encodeFailure({ kind: 'signed_out', detail: 'Not logged in' }))))) : 'ok') });
+    letIn(kay);
+    const { channel } = await kay.mainChat();
+    void kay.type('mine', channel);
+    await waitFor(() => kay.runs.length === 1, 6000);
+    kay.session.host.runExternal(externalRequester(EXT.id), channel, 'theirs');
+    await waitFor(() => kay.state().log.some((l) => l.type === 'agent' && l.status === 'queued'));
+    fail();
+    await kay.idle(channel);
+    // As after a sign-in (session-parts.ts continueClaude).
+    kay.session.continueOwn(CONTINUE_PROMPT, channel, false);
+    await waitFor(() => kay.runs.length === 3, 6000);
+    expect(kay.runs.map(isFree)).toEqual([true, false, false]);
   }, 20_000);
 
   it('what your agent asks of a friend’s agent comes back as their words', async () => {
@@ -470,6 +487,34 @@ describe('what main added: whales, and places approved for an external agent’s
       await go(() => kay.session.host.runExternal(externalRequester(other.id), channel, 'go')),
       await go(() => kay.type('go', channel)),
     ]).toEqual([writes.paths, 'reads', free ? 'free' : writes.paths]);
+  }, 20_000);
+
+  it('what that agent’s turn changed elsewhere is said also when your free run follows at once, and what yours changed is not', async () => {
+    const ends: Array<() => void> = [];
+    const kay: Person = await person(w, 'kay', {
+      repo: true,
+      free: true,
+      script: (_input, n) => {
+        if (n === 2) writeFileSync(path.join(kay.dir, 'yours.txt'), 'x');
+        return new Promise<string>((done) => ends.push(() => done('ok')));
+      },
+    });
+    letIn(kay);
+    const { channel } = await approved(kay);
+    kay.session.host.runExternal(externalRequester(EXT.id), channel, 'go');
+    await waitFor(() => kay.runs.length === 1, 6000);
+    // What it was before its turn is read while it begins: hold until then, as an agent's first step does.
+    const { mainWriters } = kay.session.workspaces as unknown as { mainWriters: { open: Map<string, Promise<unknown>> } };
+    await mainWriters.open.get(channel.slice(3));
+    writeFileSync(path.join(kay.dir, 'stray.txt'), 'x');
+    void kay.type('mine', channel);
+    await waitFor(() => kay.state().log.some((l) => l.type === 'agent' && l.status === 'queued'));
+    ends[0]!();
+    await waitFor(() => kay.runs.length === 2, 6000);
+    ends[1]!();
+    await kay.idle(channel);
+    await waitFor(() => mainWriters.open.size === 0);
+    expect(kay.state().log.flatMap((l) => (l.type === 'system' && l.text.includes('outside what it may change') ? [/change: ([^.]+\.\w+)/.exec(l.text)![1]] : []))).toEqual(['stray.txt']);
   }, 20_000);
 
   it('a land that waits for such a chat holds nothing up: your own run in that folder starts, also in that very chat', async () => {

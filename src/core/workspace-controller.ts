@@ -907,7 +907,12 @@ export class WorkspaceController {
 
   /** A run (or its agent's terminal, while `still`) works freely in a main folder: Beluga changes nothing there until it leaves (workspaces/folder-use.ts). */
   async worksFreely(dir: string, channel: string, still?: () => boolean, working?: () => boolean): Promise<() => void> {
-    if (!still) this.freeTurns.add(channel);
+    if (!still) {
+      // A turn that its approved places bound may have ended just now: what it changed is told apart from what this run will.
+      const checked = this.mainWriters.check(channel.slice(WS_PREFIX.length));
+      this.freeTurns.add(channel);
+      await checked;
+    }
     const leave = await this.deps.manager.mainUse.enter(dir, channel, this.inChannel(channel)?.name ?? 'a chat', still, working);
     return () => {
       this.freeTurns.delete(channel);
