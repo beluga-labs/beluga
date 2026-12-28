@@ -314,6 +314,9 @@ export interface SentinelTools {
   decide?(decision: import('../core/sentinel/mind.js').Decision): string;
   /** For a sentinel that thinks by itself, in its run or its chat: a moment to think again. */
   later?(moment: import('../core/sentinel/mind.js').MomentInput): string;
+  /** On a factory only: what is wrong there with its owner's things, and the safe fixes (core/sentinel/place-care.ts). */
+  placeCheck?(): Promise<string>;
+  placeFix?(): Promise<string>;
   list(): string;
   /**
    * A new sentinel from a draft (it starts paused; the answer links it as `sentinel:<id>`). One with a
@@ -949,6 +952,17 @@ export interface McpTools {
 /** One MCP server of a run on a factory: a web one at the door made for the run (no sign-in in it), or a program with its values. */
 export type RunToolServer = { readonly type: 'http'; readonly url: string } | { readonly type: 'stdio'; readonly command: string; readonly args: string[]; readonly env: Record<string, string> };
 
+/** The one Chrome a run on a factory may use. */
+export interface RunChromeHere {
+  /** The ids of its extension, while it runs and the run works for its owner alone. */
+  readonly ids: () => Promise<readonly string[]>;
+  /** Starts it. → why it can't be used. */
+  readonly wake: () => Promise<string | undefined>;
+  readonly computer: string;
+  /** What the agent tells the user when it isn't connected. */
+  readonly howTo: string;
+}
+
 /** A run's tools on a factory (factory/tools/service.ts). */
 export interface RunToolsHere {
   readonly servers: Readonly<Record<string, RunToolServer>>;
@@ -956,6 +970,8 @@ export interface RunToolsHere {
   readonly member: boolean;
   /** Why a call of one can't run now (another member joined the turn). */
   readonly refuses: (toolName: string) => string | undefined;
+  /** Its owner's own Chrome there, when they set one up: the only one it may use (factory/chrome). */
+  readonly chrome?: RunChromeHere;
   /** What mcp_servers and mcp_sign_in say in a member's run. */
   readonly about?: McpTools;
 }

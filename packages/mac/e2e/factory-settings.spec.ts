@@ -46,6 +46,12 @@ test('a factory’s people and settings in Settings, its card under friends, and
   await page.getByRole('button', { name: 'Done', exact: true }).click();
   await tools.locator('[data-tool="figma"]').getByRole('button', { name: 'Sign In…' }).click();
   await expect(tools.locator('[data-tool="figma"][data-state="ready"]')).toBeVisible({ timeout: 15_000 });
+  // Chrome: installed once by an admin, then set up by its owner; it notices the sign-in to Claude by itself.
+  const chrome = pane.locator('[data-factory-chrome="mine"]');
+  await chrome.getByRole('button', { name: 'Install…' }).click();
+  await chrome.getByRole('button', { name: 'Set Up…' }).click();
+  await page.locator('[data-chrome-done]').filter({ hasText: 'Done' }).click({ timeout: 20_000 });
+  await expect(pane.locator('[data-factory-chrome="mine"][data-state="ready"]')).toBeVisible();
   await pane.getByRole('tab', { name: 'Shared by Everyone' }).click();
   await expect(pane.locator('[data-member]')).toHaveCount(3);
 

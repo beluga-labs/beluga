@@ -20,6 +20,7 @@ import { HomeHead, type HomeTab } from './HomeHead.js';
 import { RunStrip } from './RunStrip.js';
 import { coatStyle } from './bot/Creature.js';
 import { Moved } from './bot/Moved.js';
+import { FactoryCare } from '../factory/page/care.js';
 import { PodNeeds } from './friend/FriendNeeds.js';
 import { Offers } from './friend/Offers.js';
 import { Pod } from './bot/Pod.js';
@@ -206,6 +207,7 @@ function Lived({ state, query }: { state: SentinelState; query: string }) {
     <>
       {query ? null : <CoverAsk />}
       {query ? null : <Offers />}
+      {query ? null : <FactoryCare />}
       {query ? null : <PodNeeds items={state.items} />}
       {query ? null : <Moved items={state.items} />}
       <section aria-label="Watching">

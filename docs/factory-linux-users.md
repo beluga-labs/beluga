@@ -30,8 +30,9 @@ The tokens of web tools don't move: the daemon keeps them and a run only gets an
    through `launchAs()`. Today only the check of a program tool does.
 5. **Worktrees.** A member's worktree belongs to their user. The project's main checkout is shared
    read-only. A chat with several people runs as the member whose turn it is, so its files need a group.
-6. **A desktop and a Chrome for each.** Each user gets their own display, and Claude in Chrome's socket
-   folder is named after the user. Only then can a member have a Chrome of their own there.
+6. **Each Chrome as its user.** Each member has a Chrome, a screen and a socket folder of their own already
+   (`src/factory/chrome/`). `startOn` and `startXvnc` in `real.ts` start them through `launchAs()`, and the
+   helper no longer needs a `USER` of its own.
 7. **Say it.** Take the notes about one login out of the app, `factory.md` and `security.md`.
 
 ## Open questions

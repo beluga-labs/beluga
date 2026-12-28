@@ -1,3 +1,4 @@
+import { FactoryChrome } from '../shared/factory-chrome.js';
 import { FactoryTools } from '../shared/factory-tools.js';
 import { awayLine } from '../shared/factory-away.js';
 import { type FactoryView, SetupChecklist } from '../shared/factory.js';
@@ -48,7 +49,7 @@ export interface PlacesDeps {
   readonly now?: () => number;
 }
 
-type Told = Pick<FactoryFacts, 'tools' | 'projects' | 'programs'>;
+type Told = Pick<FactoryFacts, 'tools' | 'chrome' | 'projects' | 'programs'>;
 
 export class WhalePlacesHere {
   private readonly told = new Map<string, { readonly at: number; readonly facts: Told }>();
@@ -95,7 +96,7 @@ export class WhalePlacesHere {
     const f = this.view(this.deps.prefs().coverFactory ?? '');
     const facts = f && this.told.get(f.id)?.facts;
     if (!f || !facts?.tools) return undefined;
-    return toolBlocks(s, { runs: this.deps.runsOf(s.id) }, { name: f.name, tools: facts.tools, agents: f.you.signIns }).find((b) => b.sure)?.why;
+    return toolBlocks(s, { runs: this.deps.runsOf(s.id) }, { name: f.name, tools: facts.tools, ...(facts.chrome ? { chrome: facts.chrome } : {}), agents: f.you.signIns }).find((b) => b.sure)?.why;
   };
 
   /** What the factory that covers has, asked again now and then. → whether something was asked. */
@@ -179,9 +180,10 @@ export class WhalePlacesHere {
     const going = this.asking.get(f.id);
     if (going) return going;
     const work = (async (): Promise<void> => {
-      const [tools, setup] = await Promise.all([this.deps.call(f.id, 'factory.tools.list', [f.id]).then((v) => FactoryTools.parse(v)).catch(() => undefined), this.deps.call(f.id, 'factory.setup.status', [f.id]).then((v) => SetupChecklist.parse(v)).catch(() => undefined)]);
+      const [chrome, tools, setup] = await Promise.all([this.deps.call(f.id, 'factory.chrome.status', [f.id]).then((v) => FactoryChrome.parse(v)).catch(() => undefined), this.deps.call(f.id, 'factory.tools.list', [f.id]).then((v) => FactoryTools.parse(v)).catch(() => undefined), this.deps.call(f.id, 'factory.setup.status', [f.id]).then((v) => SetupChecklist.parse(v)).catch(() => undefined)]);
       const facts: Told = {
         ...(tools ? { tools } : {}),
+        ...(chrome && !chrome.cant ? { chrome: chrome.mine.state } : {}),
         ...(setup ? { projects: setup.projects, programs: Object.fromEntries(setup.tools.map((t) => [t.id, t.there])) } : {}),
       };
       this.told.set(f.id, { at: this.now(), facts });

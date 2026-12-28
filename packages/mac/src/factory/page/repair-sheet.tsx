@@ -16,13 +16,15 @@ import p from './page.module.css';
 const HOST = /^[A-Za-z0-9_][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$/;
 const words = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/^Error:\s*/, '');
 
-export function RepairSheet({ factory, close }: { readonly factory: FactoryView; readonly close: () => void }) {
+/** `what`: repair its Beluga, or install the Chrome for each person where that asks for a password. */
+export function RepairSheet({ factory, close, what = 'repair' }: { readonly factory: FactoryView; readonly close: () => void; readonly what?: 'repair' | 'chrome' }) {
+  const chrome = what === 'chrome';
   const { home: client } = useBeluga();
   const [host, setHost] = useState('');
   // Each try is a terminal of its own.
   const [tries, setTries] = useState(0);
   const [said, setSaid] = useState<string>();
-  const key = `repair:${factory.id.slice(0, 16)}`;
+  const key = `${what}:${factory.id.slice(0, 16)}`;
   const exit = useApp((st) => (key in st.termExits ? { code: st.termExits[key] } : undefined), (a, b) => a?.code === b?.code && Boolean(a) === Boolean(b));
 
   useEffect(() => {
@@ -40,14 +42,16 @@ export function RepairSheet({ factory, close }: { readonly factory: FactoryView;
     setSaid(undefined);
     void client.call('terminals.close', key).catch(() => undefined).then(() => setTries((n) => n + 1));
   };
-  const line = factory.online
+  const line = chrome
+    ? (said ?? (!tries ? undefined : !exit ? 'If it asks for a password, type it in the terminal. Beluga doesn’t keep it.' : exit.code === 0 ? 'Chrome is installed. Everyone can set up their own now.' : 'It isn’t installed yet. The terminal says why.'))
+    : factory.online
     ? `${factory.name} is back online.`
     : (said ?? (!exit ? (tries ? 'If it asks for a password, type it in the terminal. Beluga doesn’t keep it.' : undefined) : exit.code === 0 ? `Beluga runs on ${factory.name} again. Connecting to it…` : `${factory.name} isn’t repaired yet. The terminal says why.`));
 
   return (
     <Sheet
-      title={`Repair ${factory.name} Over SSH`}
-      subtitle="Starts Beluga there again, and puts the version from before back if an update broke off. Chats, people and settings there stay."
+      title={chrome ? `Install Chrome on ${factory.name}` : `Repair ${factory.name} Over SSH`}
+      subtitle={chrome ? `${factory.name} asks for its administrator’s password. It installs Google Chrome, a screen that needs no monitor, and the Claude extension.` : 'Starts Beluga there again, and puts the version from before back if an update broke off. Chats, people and settings there stay.'}
       icon="terminal"
       close={close}
       wide
@@ -55,13 +59,13 @@ export function RepairSheet({ factory, close }: { readonly factory: FactoryView;
       footer={
         <>
           <span />
-          {factory.online ? (
+          {(chrome ? exit?.code === 0 : factory.online) ? (
             <Button variant="primary" onClick={close}>
               Done
             </Button>
           ) : (
             <Button variant="primary" disabled={!ok || running || exit?.code === 0} onClick={repair}>
-              {running ? 'Repairing…' : tries && exit?.code !== 0 ? 'Try Again' : 'Repair'}
+              {running ? (chrome ? 'Installing…' : 'Repairing…') : tries && exit?.code !== 0 ? 'Try Again' : chrome ? 'Install' : 'Repair'}
             </Button>
           )}
         </>
@@ -83,11 +87,11 @@ export function RepairSheet({ factory, close }: { readonly factory: FactoryView;
               if (e.key === 'Enter') repair();
             }}
           />
-          <span className={p.dim}>An account there that may use sudo, or the one Beluga runs as.</span>
+          <span className={p.dim}>{chrome ? 'An account there that may use sudo.' : 'An account there that may use sudo, or the one Beluga runs as.'}</span>
         </label>
         {tries ? (
           <div className={p.repairTerm}>
-            <Xterm key={tries} termKey={key} start={(size) => client.call('factory.repair', factory.id, { host: host.trim(), size }).catch((err: unknown) => setSaid(words(err)))} {...(exit ? { readOnly: 'It ended' } : {})} />
+            <Xterm key={tries} termKey={key} start={(size) => client.call('factory.repair', factory.id, { host: host.trim(), size, ...(chrome ? { what: 'chrome' as const } : {}) }).catch((err: unknown) => setSaid(words(err)))} {...(exit ? { readOnly: 'It ended' } : {})} />
           </div>
         ) : null}
         {line ? (

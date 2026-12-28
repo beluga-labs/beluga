@@ -421,11 +421,6 @@ acts as the factory's account. If you have a tool of the same name, yours is use
 **Before you sign in:** everything on a factory runs under one login. A teammate who can run commands
 there may be able to read sign-ins kept on it (see [What a factory is not](#what-a-factory-is-not)).
 
-**Chrome.** The factory has one desktop, and every member can see it. A Chrome signed in as you would not
-be private there, so your work never uses one on the factory. It asks for Chrome on your own computer,
-while that is on. Work on the factory's own accounts can use a Chrome on that desktop, with the Claude
-extension signed in to the factory's own Claude.
-
 **What doesn't work yet:**
 
 - Copilot takes web tools only, not programs. Another agent takes web tools only when it says it can.
@@ -434,6 +429,36 @@ extension signed in to the factory's own Claude.
 - A tool that uses the older `sse` connection, or that only accepts apps it knows.
 - Signing in from the browser version of Beluga on another computer. Use the app on your computer.
 - The list comes from Claude Code. Add a server that only Codex has by its address.
+
+### Your Chrome there
+
+Work that needs a site where you are signed in can use a Chrome of your own on the factory, also while your
+computer is off. The factory needs no screen, and nothing installed before.
+
+**An admin installs it once, for everyone:** on the factory's page › **My Tools There** or **Shared by
+Everyone** › **Chrome**, click **Install…**. It takes a minute or two. It installs Google Chrome, a screen
+that needs no monitor, and the Claude extension. If the factory asks for its administrator's password, a
+terminal opens in Beluga: type it there. Members can click **Ask an Admin**.
+
+**Then each person sets up their own:**
+
+1. Open the factory's page › **My Tools There** › **Chrome**, and click **Set Up…**. A window shows your
+   Chrome on the factory.
+2. Sign in to Claude in it, with the Claude account you use on that factory. Beluga notices it by itself.
+3. Sign in to the sites your work needs, and click **Done**.
+
+- **Only you open it,** and only your own work uses it. Admins have no way to it in Beluga.
+- **It starts when your work needs it,** and stops after ten minutes without use. Your sign-ins stay.
+- **Sites may ask you to sign in again,** as the factory is a new device for them. Nothing is copied from your
+  own computer.
+- **Leave your bank out.** Everything on a factory runs under one login, so a teammate who can run commands
+  there may be able to read what your Chrome keeps (see [What a factory is not](#what-a-factory-is-not)).
+- **Remove…** in its **•••** deletes it with every sign-in in it. Leaving the factory does the same.
+
+Until you set yours up, an agent there asks for Chrome on your own computer, while that is on. The factory
+has a Chrome of its own too, for its own whales: admins sign it in under **Shared by Everyone**.
+
+It needs a factory on Linux, with Ubuntu, Debian or Fedora.
 
 ## The queue
 
@@ -945,6 +970,21 @@ there, click **Give to \<factory\>…**, and confirm.
 - What it ran before stays private, also from the admins.
 
 The factory's page lists them on **Shared by Everyone**.
+
+### When something is wrong there
+
+A whale on a factory finds out by itself why its work doesn't go on.
+
+- **Before a run,** Beluga looks whether the tools and the Chrome it uses there are ready.
+- **What Beluga can put right, it does:** it starts your Chrome again when it is stuck, and tries a tool again
+  that didn't answer. Then the whale runs once more. It tries the same thing twice at most in half an hour.
+- **What only you can do is one card** on the Pod page, with one button, such as **Sign In to Slack…**. It is
+  one card however many whales wait. Your phone tells you too. Once it is done, they go on by themselves.
+- **What only an admin can do,** such as a full disk, goes to the admins.
+- **When nothing there explains it,** the whale thinks about its own run: it tries once more, changes a small
+  thing about itself, or tells you the cause in its run.
+
+A whale never signs in, types a key, installs a program or changes who may do what.
 
 ### While your computer is off
 

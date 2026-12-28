@@ -1,5 +1,5 @@
 import { currentAsker } from '../../core/client-context.js';
-import type { RunToolServer, RunToolsHere } from '../../agent/types.js';
+import type { RunChromeHere, RunToolServer, RunToolsHere } from '../../agent/types.js';
 import { type FactoryTools, ToolAdd, ToolBack, ToolId, type ToolRow, ToolTarget } from '../../shared/factory-tools.js';
 import type { FactoryView, SignInTarget } from '../../shared/factory.js';
 import type { FactoryExtension } from '../host.js';
@@ -30,6 +30,10 @@ export interface FactoryToolsDeps {
   readonly turnOf: (channel: string) => string | undefined;
   readonly asker?: () => string | undefined;
   readonly now?: () => number;
+  /** An owner's own Chrome there for a run of theirs (factory/chrome); undefined: they have none. */
+  readonly chrome?: (owner: HomeOwner, still: () => boolean) => RunChromeHere | undefined;
+  /** Someone signed in, set a value or turned one on: what waited for it is looked at again. */
+  readonly changed?: () => void;
   /** How a tool is (tests: a stand-in). */
   readonly probe?: typeof probeTool;
 }
@@ -127,6 +131,7 @@ export class FactoryToolsHere implements FactoryExtension {
       default:
         throw new Error('This factory’s Beluga doesn’t know that yet. An admin updates it.');
     }
+    this.deps.changed?.();
     return this.list(peer);
   }
 
@@ -149,7 +154,12 @@ export class FactoryToolsHere implements FactoryExtension {
     return { v: 1, mine, factory: admin ? own : own.map(({ why: _w, missing: _m, signedIn: _s, ...row }) => row) };
   }
 
-  private rows(owner: HomeOwner): Promise<ToolRow[]> {
+  /** Its next look at this one is a real one (doctor: it may answer again). */
+  tryAgain(owner: HomeOwner, id: string): void {
+    this.seen.delete(keyOf(owner, id));
+  }
+
+  rows(owner: HomeOwner): Promise<ToolRow[]> {
     return Promise.all(this.book.list(owner).map((t) => this.row(owner, t)));
   }
 
@@ -207,8 +217,10 @@ export class FactoryToolsHere implements FactoryExtension {
       ]),
     );
     const theirs = new Map(list.filter(({ owner }) => owner !== FACTORY_HOME).map(({ owner, tool }) => [tool.name, owner] as const));
+    const chrome = who.kind === 'nobody' ? undefined : this.deps.chrome?.(who.kind === 'factory' ? FACTORY_HOME : who.peer, () => still(who.kind === 'factory' ? FACTORY_HOME : who.peer));
     const here: RunToolsHere = {
       servers,
+      ...(chrome ? { chrome } : {}),
       member: who.kind !== 'factory',
       refuses: (toolName) => {
         const owner = theirs.get(/^mcp__(.+?)__/.exec(toolName)?.[1] ?? '');

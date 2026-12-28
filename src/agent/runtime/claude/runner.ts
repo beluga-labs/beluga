@@ -32,7 +32,7 @@ import { claudeLaunch } from './launch-args.js';
 import { type ListedModel, defaultModel, setupModel, withSetupDefault } from './default-model.js';
 import { CHROME_TOOL_PREFIX, chromeGate, chromeOffByFlags, isChromeTool } from '../../chrome.js';
 import type { ControlChannel } from '../../../mcp-apps/adapters/sdk-mcp-call.js';
-import { type ChromeHere, chromeHere } from './chrome-here.js';
+import { type ChromeHere, type ChromeHereOptions, chromeHere } from './chrome-here.js';
 import { chromePicks } from './chrome-picks.js';
 import { chromeLaunch, chromeNote, withChrome } from './chrome-status.js';
 import { LIVE_VARS, LiveVars } from './live-vars.js';
@@ -409,7 +409,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const chrome = chromeGate(input.chrome);
       // Its steps stay on this computer's Chrome, or one elsewhere the user allowed in this conversation (chrome-here.ts, BLG-1785, BLG-1789).
       let here: ChromeHere | undefined;
-      const chromeOf = (session: string): ChromeHere => (here ??= chromeHere(q as Query & ControlChannel, chromePicks().of(session), { ...(input.chrome?.askElsewhere ? { askElsewhere: input.chrome.askElsewhere } : {}), ...(input.chrome?.onMissing ? { onMissing: input.chrome.onMissing } : {}) }));
+      const chromeOf = (session: string): ChromeHere => (here ??= chromeHere(q as Query & ControlChannel, chromePicks().of(session), { ...(input.chrome?.askElsewhere ? { askElsewhere: input.chrome.askElsewhere } : {}), ...(input.chrome?.onMissing ? { onMissing: input.chrome.onMissing } : {}), ...(input.toolsHere?.chrome ? { ...input.toolsHere.chrome, askElsewhere: undefined, onMissing: undefined } : {}) } as ChromeHereOptions));
       // Set, this replaces Claude Code's whole environment. A friend or a guest gets a scrubbed one
       // (never the daemon's tokens); your own run inherits unless it already passes variables.
       // zsh-compat.sh makes Claude Code's zsh take the bash it writes (zsh-compat.ts); the prompt says what's left.
@@ -431,7 +431,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const signIn = signedInWith(launchEnv ?? process.env);
       /** Default, by name: a resumed session given no model stays on its last one, whatever the picker says. */
       const byDefault = (): string => defaultModel({ env: launchEnv ?? process.env, settings: own, subscribed: Boolean(signInEnv) });
-      const browser = chromeLaunch({ allowed: Boolean(input.chrome), ...(input.toolsHere?.member ? { onFactory: true } : {}), noChromeFlag: chromeOffByFlags(input.launchArgs?.claude), ...(signIn ? { signIn, signInFromPlace: signInChanges(input.env).includes(signIn) } : {}) });
+      const browser = chromeLaunch({ allowed: Boolean(input.chrome), ...(input.toolsHere?.member && !input.toolsHere.chrome ? { onFactory: true } : {}), noChromeFlag: chromeOffByFlags(input.launchArgs?.claude), ...(signIn ? { signIn, signInFromPlace: signInChanges(input.env).includes(signIn) } : {}) });
       // mcp_servers lists Claude in Chrome as this session has it, and mcp_sign_in reconnects it here.
       const tooled: AgentRunInput = input.mcpTools ? { ...input, mcpTools: withChrome(input.mcpTools, { launch: browser, servers: () => q.mcpServerStatus(), reconnect: (name) => q.reconnectMcpServer(name), enable: (name) => q.toggleMcpServer(name, true) }) } : input;
       /** Never on a local model: there it would be a whole request on your own computer. */

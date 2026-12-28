@@ -8,6 +8,7 @@ import { type Access, type FactoryView, type SetupChecklist, type ItemRef, type 
 import { FactoryAway } from '../shared/factory-away.js';
 import { DemoSentinels } from './demo-sentinels.js';
 import { DemoTools } from './demo-tools.js';
+import { DemoChrome } from './demo-chrome.js';
 import type { UpdateAnswer } from './versions.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
 
@@ -87,12 +88,28 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
     () => onChange?.(list()),
   );
   const tools = new DemoTools(() => onChange?.(list()));
+  const chrome = new DemoChrome(() => onChange?.(list()));
+  // Slack there waits for you, and a whale with it, until you signed in.
+  const waitsSince = now() - 25 * 60_000;
+  const withCare = (view: FactoryView): FactoryView => {
+    const slack = tools.list().mine.find((t) => t.name === 'slack' && t.state === 'sign-in');
+    return slack ? { ...view, you: { ...view.you, care: [{ finding: { id: `tool:${slack.id}:sign-in`, part: 'tool', of: 'slack', why: `Slack on ${view.name} needs you to sign in`, who: 'you', fix: { do: 'tool', tool: slack.id, label: 'Slack', how: 'sign-in' } }, whales: ['Nightly build and tests'], at: waitsSince }] } } : view;
+  };
 
   const call = (method: FactoryCall[0], args: FactoryCall[1]): unknown => {
     const [id, a, b, c] = args as [string, unknown, unknown, unknown];
     if (method.startsWith('factory.tools.')) {
       need(id);
       return tools.call(method, args);
+    }
+    if (method.startsWith('factory.chrome.')) {
+      need(id);
+      return chrome.call(method, args);
+    }
+    if (method === 'factory.setup.install' && a === 'chrome') {
+      need(id);
+      chrome.install();
+      return { state: 'installed', tool: 'chrome' };
     }
     switch (method) {
       case 'factory.join': {
@@ -318,7 +335,7 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
         return { ok: true };
     }
   };
-  const list = (): FactoryView[] => (joined ? [{ ...demoAway(joined), sentinels: { rev: sentinels.rev() } }] : []);
+  const list = (): FactoryView[] => (joined ? [{ ...withCare(demoAway(joined)), sentinels: { rev: sentinels.rev() } }] : []);
   return {
     list,
     ownsUpdate: true,

@@ -57,8 +57,25 @@ export function factoryNeeds(factories: readonly FactoryView[] | undefined, quie
         actions: [{ label: 'Not Now', tone: 'plain', method: 'needs.dismiss', args: [id] }],
       };
     });
-    return [...knocks, ...requests, ...waiting, ...pickUp(f), ...parked(f), ...news(f, quiet)];
+    return [...careOfYours(f), ...chromeAsks(f, nameOf), ...knocks, ...requests, ...waiting, ...pickUp(f), ...parked(f), ...news(f, quiet)];
   });
+}
+
+/** Whales of yours there that wait for something only you can do: one card for each thing. It is done on your computer. */
+function careOfYours(f: FactoryView): NeedsYou[] {
+  return [...(f.you.care ?? []), ...(f.care ?? [])].map(({ finding, whales, at }): NeedsYou => {
+    const id = `factory-care:${f.id.slice(0, 16)}:${finding.id}`;
+    const wait = whales.length ? `${whales.slice(0, 3).join(', ')}${whales.length > 3 ? ` and ${whales.length - 3} more` : ''} ${whales.length === 1 ? 'waits' : 'wait'} for it` : 'Whales wait for it';
+    return { id, kind: 'confirm', title: clip(finding.why, 500), detail: clip(`${wait}, and ${whales.length === 1 ? 'goes' : 'go'} on once it is done. Do it in the Beluga app, on the Pod page.`, 2000), from: clip(f.name, 100), askedAt: at, actions: [{ label: 'Not Now', tone: 'plain', method: 'needs.dismiss', args: [id] }] };
+  });
+}
+
+/** Members who want a Chrome of their own there (admins). */
+function chromeAsks(f: FactoryView, nameOf: (peer: string) => string): NeedsYou[] {
+  if (!f.chromeAsks?.length) return [];
+  const id = `factory-chrome-asks:${f.id.slice(0, 16)}:${f.chromeAsks.length}`;
+  const who = f.chromeAsks.map(nameOf);
+  return [{ id, kind: 'confirm', title: clip(`${who.slice(0, 3).join(', ')} ${who.length === 1 ? 'asks' : 'ask'} for Chrome on ${f.name}`, 500), detail: clip(`Install it once for everyone, in the Beluga app: ${f.name}’s page, Shared by Everyone, Chrome.`, 2000), from: clip(f.name, 100), actions: [{ label: 'Not Now', tone: 'plain', method: 'needs.dismiss', args: [id] }] }];
 }
 
 const gotIt = (id: string): NeedsYou['actions'] => [{ label: 'Got It', tone: 'main', method: 'needs.dismiss', args: [id] }];

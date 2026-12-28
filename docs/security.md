@@ -562,6 +562,25 @@ The factory checks who asks: a member changes only their own, and only an admin 
   factory's own servers are turned off as a member's turn starts, and the turn doesn't start when their settings
   can't be read. Other ACP agents have no common way to do that, and may still read the factory's own settings.
 
+**A Chrome for each person on a factory** (`src/factory/chrome/`). Each owner's Chrome runs on an Xvnc screen
+of its own, on the loopback only, with a new password at each start. The factory lets a member's link reach a
+screen's port only when it is that member's own Chrome (`service.ts` reach), asked again while it is open. The
+factory's own is its admins'. No admin can open a member's.
+
+- **A run gets only its owner's.** The extension's helper is started with a `USER` of its own for each owner,
+  so each has a socket folder of its own (0700). A run is given the ids from its owner's folder alone, and a
+  step whose browser isn't one of them doesn't run. When another person writes into the turn, it has none.
+- **Chrome gets none of Beluga's environment:** no keys and no tokens. Its sandbox stays on.
+- **The installer is one fixed script** (`install.ts`), for admins only. Nothing anybody types is part of it.
+  It writes a rule for every Chrome on that computer that installs the Claude extension.
+- **Which account it is signed in to** is asked of Claude Code itself, in a session with no message: no model
+  runs and no page is touched.
+- **Not covered:** one Linux user has them all, so a run that means to could read a profile or a screen's memory.
+
+**What looks after whales there** (`src/factory/doctor/`) goes by facts Beluga looks up, never by what a page
+or a run said. It can start its owner's Chrome again and try their tools again, and nothing else. An agent's
+`sentinel_place_check` and `sentinel_place_fix` are about its own owner's things only, whatever it is told.
+
 **What a factory's agent can ask of your computer.** The request comes over the link your app keeps to
 the factory, and your computer decides it (`src/machines/factory-asks.ts`), as if the factory were
 hostile. It answers only for a chat you wrote in from that computer (`src/machines/factory-chats.ts`,

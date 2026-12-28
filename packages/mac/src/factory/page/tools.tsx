@@ -7,7 +7,8 @@ import { FormSheet } from '../../components/FormSheet.js';
 import { Button, IconButton } from '../../components/ui.js';
 import { Group, Row } from '../../dialogs/settings-controls.js';
 import { useBeluga } from '../../lib/beluga.js';
-import { thisComputer, yourComputer } from '../../lib/os-words.js';
+import { thisComputer } from '../../lib/os-words.js';
+import { ChromeRow } from './chrome.js';
 import { useFactoryTools } from './use-factory-tools.js';
 import s from '../../dialogs/settings.module.css';
 import t from './tools.module.css';
@@ -88,14 +89,7 @@ export function ToolsGroup({ factory, target }: { readonly factory: FactoryView;
             <Row label={tool.label} detail={`${factory.name}’s own, for everyone’s work. Add yours to use your account instead.`} name />
           </div>
         ))}
-        <Row
-          label="Chrome"
-          detail={
-            mine
-              ? `Pages that need your sign-ins open in Chrome on ${yourComputer()}, while it is on. ${factory.name} has one desktop for all its members, so a Chrome of yours there would not be private.`
-              : `Work on the factory’s own accounts can use a Chrome on its desktop, with the Claude extension signed in to ${factory.name}’s own Claude. Every member can see that desktop.`
-          }
-        />
+        <ChromeRow factory={factory} target={target} />
         {mine && rows.length ? <div className={s.note}>{`Other members never use these. Everything on ${factory.name} runs under one login though, so someone who can run commands there could read what is kept there.`}</div> : null}
       </div>
       {adding ? <AddTool factory={factory} target={target} have={rows} add={(tool) => change('factory.tools.add', [target, tool], `${tool.label} is on ${factory.name}`)} close={() => setAdding(false)} /> : null}

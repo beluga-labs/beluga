@@ -12,7 +12,7 @@ import { ASSISTANT_TITLE, THE_COMPUTER } from '../shared/assistant.js';
  * turn on or delete one (deleting asks you), and inside a sentinel's run, stop it when there's nothing to do.
  */
 
-export const SENTINEL_TOOL_NAMES = ['sentinel_stop', 'sentinel_tell_user', 'sentinel_ask_user', 'sentinel_conclude', 'sentinel_think_again', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_update', 'sentinel_pause', 'sentinel_resume', 'sentinel_remove', 'sentinel_variables', 'sentinel_runs', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`);
+export const SENTINEL_TOOL_NAMES = ['sentinel_stop', 'sentinel_tell_user', 'sentinel_ask_user', 'sentinel_conclude', 'sentinel_think_again', 'sentinel_place_check', 'sentinel_place_fix', 'sentinel_list', 'sentinel_get', 'sentinel_create', 'sentinel_run', 'sentinel_test', 'sentinel_try_source', 'sentinel_update', 'sentinel_pause', 'sentinel_resume', 'sentinel_remove', 'sentinel_variables', 'sentinel_runs', 'sentinel_delete_runs'].map((n) => `mcp__beluga_sentinel__${n}`);
 
 const ref = z.string().min(1).max(80).describe('The whale’s id (from sentinel_list) or its name');
 
@@ -81,6 +81,12 @@ export function createSentinelToolDefs(sentinel: SentinelTools) {
             MOMENT_SHAPE,
             (a) => guarded(() => later(a)),
           ),
+        ]
+      : []),
+    ...(sentinel.placeCheck && sentinel.placeFix
+      ? [
+          tool('sentinel_place_check', 'What is wrong on this factory now with what your user has there: their Chrome, their tools, their sign-ins, the disk. From facts Beluga looks up, and who can put each one right. Look here first when something doesn’t answer or a run failed.', {}, () => guarded(() => sentinel.placeCheck!())),
+          tool('sentinel_place_fix', 'Have Beluga do what is safe about it: start your user’s own Chrome there again, and try their tools again. It never signs in, installs or changes a setting, and tries the same thing twice at most in half an hour.', {}, () => guarded(() => sentinel.placeFix!())),
         ]
       : []),
     tool('sentinel_list', 'The user’s whales, one per line: name, when it runs, watching or paused, access, its last run and the next, and its `sentinel:<id>` link.', {}, () => guarded(() => sentinel.list())),

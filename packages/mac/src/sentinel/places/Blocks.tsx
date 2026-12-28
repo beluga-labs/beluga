@@ -4,6 +4,7 @@ import type { FactoryView } from '@beluga/shared/factory.js';
 import { Button } from '../../components/ui.js';
 import { useFactories } from '../../factory/join/factories.js';
 import { useFactoryTools } from '../../factory/page/use-factory-tools.js';
+import { CareButton } from '../../factory/page/care.js';
 import { openFactorySettings } from '../../factory/settings/open-settings.js';
 import { useApp, useBeluga } from '../../lib/beluga.js';
 import { Portable } from '../Portable.js';
@@ -64,6 +65,7 @@ function FixButton({ fix, factory, whale }: { fix: Fix; factory: FactoryView | u
       {label}
     </Button>
   );
+  if (fix.do === 'chrome' && (fix.how !== 'install' || admin)) return fix.how === 'install' ? page('Install Chrome…', 'shared') : <CareButton factory={factory} fix={{ do: 'chrome' }} />;
   if (fix.do === 'tool-add') return page(`Add ${fix.label}…`, 'mine');
   if (fix.do === 'agent') return page('Sign In…', 'mine');
   // The rest is the factory's: its admins change it.
