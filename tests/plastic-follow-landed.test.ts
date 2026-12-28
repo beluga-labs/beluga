@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { followBranch } from '../src/workspaces/plastic-tasks.js';
 import { MainSync } from '../src/core/main-sync.js';
+import { FolderUse } from '../src/workspaces/folder-use.js';
 
 /** B22-105: a task merged in Plastic outside Beluga that the main folder couldn't follow is a Needs You, never swallowed. */
 describe('the main folder following a task merged in Plastic', () => {
@@ -9,7 +10,7 @@ describe('the main folder following a task merged in Plastic', () => {
   function make(turnLine: () => { holder?: string }, cm: () => Promise<string>) {
     const stuck: Array<{ id: string; why?: string }> = [];
     const sync = new MainSync({
-      manager: { list: [project], repoProject: () => project, turnLine, find: () => ({ id: 't1', name: 'fix-jump', base: '/main' }), followMain: (root: string, into: string) => followBranch(cm, root, into) } as never,
+      manager: { mainUse: new FolderUse(), list: [project], repoProject: () => project, turnLine, find: () => ({ id: 't1', name: 'fix-jump', base: '/main' }), followMain: (root: string, into: string) => followBranch(cm, root, into) } as never,
       refresh: async () => undefined,
       publish: () => undefined,
       toast: () => undefined,

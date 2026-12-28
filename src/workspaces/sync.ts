@@ -288,15 +288,20 @@ export async function updateDefault(repo: string, base: string, opts: { fetch?: 
   return carried;
 }
 
+/** An update's fetch, by itself: it can take long and changes no file, so nothing else has to wait for it. → why it failed; undefined also when there is nothing to fetch (the update then says why). */
+export async function fetchDefault(repo: string, base: string): Promise<Extract<UpdateOutcome, { kind: 'fetch_failed' }> | undefined> {
+  const line = await defaultBranch(repo, base);
+  if (!line.upstream || !line.remote || line.operation) return undefined;
+  const fetched = await fetchRemote(repo, line.remote);
+  return fetched.ok ? undefined : { kind: 'fetch_failed', reason: fetched.reason, message: fetched.message, detail: fetched.detail };
+}
+
 async function fastForwardDefault(repo: string, base: string, opts: { fetch?: boolean }): Promise<UpdateOutcome> {
-  let line = await defaultBranch(repo, base);
+  const failed = opts.fetch === false ? undefined : await fetchDefault(repo, base);
+  if (failed) return failed;
+  const line = await defaultBranch(repo, base);
   if (!line.upstream || !line.remote) return { kind: 'no_upstream', branch: line.branch };
   if (line.operation) return { kind: 'busy', operation: line.operation };
-  if (opts.fetch !== false) {
-    const fetched = await fetchRemote(repo, line.remote);
-    if (!fetched.ok) return { kind: 'fetch_failed', reason: fetched.reason, message: fetched.message, detail: fetched.detail };
-    line = await defaultBranch(repo, base);
-  }
   const { branch, upstream } = { branch: line.branch, upstream: line.upstream! };
   if (line.local && !line.behind) return { kind: 'up_to_date', branch, upstream, ahead: line.ahead };
   if (line.ahead) return { kind: 'diverged', branch, upstream, ahead: line.ahead, behind: line.behind };

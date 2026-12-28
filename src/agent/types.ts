@@ -678,8 +678,14 @@ export interface AgentPlace {
   readonly effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   /** A project's main folder: questions only, nothing may change (see policy.ts). */
   /** `stays`: a read-only thread (core/threads) stays read-only: it cannot move itself into a worktree. */
+  /** `keeps`: what a read-only thread's file tools never write in, also in a run that works freely (AgentPlace.keeps). */
+  /** `shared`: tasks work in this main folder too, in turns, so no chat ever changes it beside them (core/main-folder.ts). */
   /** `writes`: what the owner approved this chat to change there, for runs of yours or of the agent that started it (`by`). */
-  readonly askOnly?: { readonly project: string; readonly stays?: boolean; readonly writes?: MainWrites & { readonly by?: string } };
+  readonly askOnly?: { readonly project: string; readonly stays?: boolean; readonly shared?: boolean; readonly keeps?: readonly string[]; readonly writes?: MainWrites & { readonly by?: string } };
+  /** A main folder where this run works freely, in place of askOnly (Settings › Agent › Chats in a main folder; see core/main-folder.ts). */
+  readonly mainFolder?: { readonly project: string; readonly reads?: boolean };
+  /** Folders a read-only thread's file tools never write in, its scratch folder aside, though the run works freely (see policy.ts). */
+  readonly keeps?: readonly string[];
   /**
    * The conversation so far, as a handoff for an agent that can't open its session again (a runtime
    * whose load failed, or that can't load at all): put before the prompt, so nothing is lost silently.

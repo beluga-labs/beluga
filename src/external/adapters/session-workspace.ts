@@ -119,7 +119,7 @@ export function sessionWorkspace(session: Session): WorkspacePort {
     mainWriter: (id) => {
       const manager = session.workspaces?.manager;
       const ws = manager?.find(id);
-      return ws && manager!.mainGate?.writer(ws.projectRoot);
+      return ws && (manager!.mainGate?.writer(ws.projectRoot) ?? manager!.mainUse.busy(ws.projectRoot));
     },
     openBlockers: (id) => {
       const state = boardOf(session)?.board.state();

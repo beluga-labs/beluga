@@ -30,6 +30,8 @@ export interface QueuedMessage {
   readonly yours: boolean;
   /** It waits for a free Claude (its Claude works in as many conversations as it may), not for a run here. */
   readonly slotWait?: SlotWait;
+  /** Sent now, it ends the run that is open here and its background work: it waits for them, never joins them. */
+  readonly endsRun?: true;
   /** An agent in another chat sent it, not you: never your words, so it can't go back in your box. */
   readonly origin?: ChatOrigin;
 }
@@ -39,7 +41,7 @@ export function queueIn(state: Pick<AppState, 'log'>, channel: string, selfId: s
   return state.log.flatMap((l) => {
     // A task-run notice's turn (BLG-1422) shows as Beluga's row in the chat, never here.
     if (l.type !== 'agent' || l.channel !== channel || l.status !== 'queued' || l.fromBeluga || !inYourQueue(l, selfId)) return [];
-    return [{ requestId: l.requestId, prompt: l.prompt ?? '', by: l.requesterName, claude: l.ownerName, yours: l.owner === selfId && askedBy(l, selfId), ...(l.slotWait ? { slotWait: l.slotWait } : {}), ...(l.origin ? { origin: l.origin } : {}) }];
+    return [{ requestId: l.requestId, prompt: l.prompt ?? '', by: l.requesterName, claude: l.ownerName, yours: l.owner === selfId && askedBy(l, selfId), ...(l.slotWait ? { slotWait: l.slotWait } : {}), ...(l.endsRun ? { endsRun: true as const } : {}), ...(l.origin ? { origin: l.origin } : {}) }];
   });
 }
 

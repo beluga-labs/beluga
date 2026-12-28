@@ -237,7 +237,7 @@ With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` 
 
 **A chat that moved into a worktree.** When `beluga_capabilities` lists `chatWorktrees` in `features`, `beluga_chat_list` gives `worktrees` on a chat that works in worktrees of its own: their ids, its agent's working folder first. A chat you start with `workspaceStrategy: "root"` gets one when its agent changes files (`work_in_project`). Give the id to `merge_worktree`. While that chat works, the worktree's `status` is `running` and `merge_worktree` answers `busy`. The chat itself has no branch to merge.
 
-**A chat that changes files in the project folder.** A project's main folder is read-only for every chat: work happens in worktrees. Some work belongs in the main folder itself, like a board's card files. When `beluga_capabilities` lists `writePaths` in `features`, `beluga_chat_launch` with `workspaceStrategy: "root"` takes the places its chat may change:
+**A chat that changes files in the project folder.** A project's main folder is read-only for every run an external agent asks for: work happens in worktrees. The user's setting **Chats in a main folder** changes that for the user's own runs only. Some work belongs in the main folder itself, like a board's card files. When `beluga_capabilities` lists `writePaths` in `features`, `beluga_chat_launch` with `workspaceStrategy: "root"` takes the places its chat may change:
 
 ```json
 { "tool": "beluga_chat_launch", "arguments": { "project": "my-game", "workspaceStrategy": "root", "message": "Process the board.",

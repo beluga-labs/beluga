@@ -60,7 +60,7 @@ export function placeOf(input: AgentRunInput): string {
   if (input.sentinelRun) return 'sentinel';
   if (input.planTools) return 'plan';
   if (input.guest) return 'friend';
-  if (input.place?.askOnly) return 'project';
+  if (input.place?.askOnly || input.place?.mainFolder) return 'project';
   if (input.place) return 'worktree';
   return 'room';
 }

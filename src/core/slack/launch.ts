@@ -128,7 +128,7 @@ export function launchSlack(host: { readonly session: Session; readonly store: S
       if (factory && !(asker?.kind === 'member' && memberPolicyOf(session)?.mayPostIn?.(asker.id, ws.id))) return false;
       if (factory) noteTurnBy(session, chat);
       // Their words, on a factory: the turn acts for them, whoever's turn was last there.
-      const id = session.askOwnClaude(text, chat, false, true, undefined, undefined, asker ? { member: asker.id } : undefined);
+      const id = session.askOwnClaude(text, chat, false, true, undefined, undefined, false, asker ? { member: asker.id } : undefined);
       if (id) turns.asked(chat, id, msg, asksForReply(ask));
       return id !== undefined;
     },

@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type CodexConnect, findCodex, spawnAppServer } from '../src/agent/runtime/codex/app-server.js';
 import { codexComplete } from '../src/agent/runtime/codex/complete.js';
-import { PROFILE, codexConfinement, originOf, readsUndeniable, sideCallConfinement, trustRow, withoutReadDenials } from '../src/agent/runtime/codex/sandbox.js';
+import { PROFILE, codexConfinement, freePlace, originOf, readsUndeniable, sideCallConfinement, trustRow, withoutReadDenials } from '../src/agent/runtime/codex/sandbox.js';
 
 /** A JSON value as TOML (inline tables), for `codex -c key=value`. */
 function toml(value: unknown): string {
@@ -185,6 +185,47 @@ describe.skipIf(!codex || !['darwin', 'linux'].includes(process.platform))("Code
     expect(out).toContain('write-denied');
     expect(out).not.toContain('wrote');
     expect(out).toContain('env-denied');
+  });
+
+  it('your own run that works freely in a main folder writes, fetches and commits there; your read-only thread writes only in its scratch and temp folders', () => {
+    const main = path.join(dir, 'main');
+    const git = (cwd: string, ...args: string[]) => expect(spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd }).status, args.join(' ')).toBe(0);
+    mkdirSync(path.join(main, '.beluga', 'scratch'), { recursive: true });
+    git(main, 'init', '-qb', 'main');
+    git(main, 'commit', '-q', '--allow-empty', '-m', 'first');
+    git(dir, 'clone', '-q', '--bare', main, 'up.git');
+    git(main, 'remote', 'add', 'origin', path.join(dir, 'up.git'));
+    const tries = 'try() { if sh -c "$2" >/dev/null 2>&1; then echo "$1 yes"; else echo "$1 no"; fi; }; try file "echo x > a.txt"; try scratch "echo x > .beluga/scratch/r.md"; try temp "echo x > /tmp/beluga-codex-$$ && rm /tmp/beluga-codex-$$"; try fetch "git fetch origin"; try commit "git add a.txt && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x"; try hook "echo x > .git/hooks/pre-commit"';
+    // A project may be added by a path with a link in it.
+    const link = path.join(dir, 'main-by-link');
+    symlinkSync(main, link, 'junction');
+    const run = (reads: boolean, cwd = main) => {
+      return inCodexSandbox(codex!, codexConfinement('own', 'full', { cwd, folders: [], writable: [], ...freePlace({ cwd, mainFolder: { project: 'p', reads } }) }).config, cwd, tries).trim().split('\n');
+    };
+    for (const cwd of [main, link]) expect(run(true, cwd)).toEqual(['file no', 'scratch yes', 'temp yes', 'fetch no', 'commit no', 'hook no']);
+    expect(run(false, link).slice(0, 4)).toEqual(['file yes', 'scratch yes', 'temp yes', 'fetch yes']);
+    expect(run(false)).toEqual(['file yes', 'scratch yes', 'temp yes', 'fetch yes', 'commit yes', 'hook no']);
+  });
+
+  it('a .git pointer or a link planted in a folder a free run writes opens no other folder', () => {
+    const beluga = path.join(dir, 'beluga-home');
+    mkdirSync(beluga);
+    const opened = (name: string, reads: boolean, plant: (cwd: string) => void): boolean => {
+      const cwd = path.join(dir, name);
+      mkdirSync(path.join(cwd, '.beluga'), { recursive: true });
+      plant(cwd);
+      inCodexSandbox(codex!, codexConfinement('own', 'full', { cwd, folders: [], writable: [], ...freePlace({ cwd, mainFolder: { project: 'p', reads } }), belugaHome: beluga }).config, cwd, `echo x > "${beluga}/${name}" || true`);
+      return existsSync(path.join(beluga, name));
+    };
+    const pointer = (at: string): void => {
+      mkdirSync(path.join(at, 'g'), { recursive: true });
+      writeFileSync(path.join(at, '.git'), 'gitdir: g\n');
+      writeFileSync(path.join(at, 'g', 'commondir'), `${beluga}\n`);
+    };
+    expect(opened('scratch-pointer', true, (cwd) => pointer(path.join(cwd, '.beluga', 'scratch')))).toBe(false);
+    expect(opened('scratch-link', true, (cwd) => symlinkSync(beluga, path.join(cwd, '.beluga', 'scratch')))).toBe(false);
+    expect(opened('main-pointer', false, pointer)).toBe(false);
+    expect(opened('main-link', false, (cwd) => symlinkSync(beluga, path.join(cwd, '.git')))).toBe(false);
   });
 
   it('an external agent below full trust works without reading the rest of home', () => {

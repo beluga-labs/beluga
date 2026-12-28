@@ -290,6 +290,8 @@ export interface RunSentinel {
   readonly brief: string;
   /** This conversation is a sentinel run's Claude step (it gets the task tools, even in a main folder). */
   readonly inRun: boolean;
+  /** A chat Beluga opened to change a sentinel or build a dashboard: it is told it only reads its folder, and it does. */
+  readonly readsOnly?: true;
   /** A run's conversation, also after it ended: the folder with its steps' outputs, which it may read (policy.ts stepFolder). */
   readonly stepFolder?: string;
   /** The whale's own folder, which its runs and its own chat read and write (policy.ts whaleFolder). */
@@ -1518,12 +1520,12 @@ export class Sentinels {
     // A conversation where your Claude changes a sentinel (sentinel.ask): the sentinel as material.
     const asked = this.askChannels.get(channel);
     const sentinel = asked ? this.items.find((i) => i.id === asked) : undefined;
-    if (sentinel) return { tools: this.toolsFor(undefined, sentinel.id, undefined, undefined, false, channel, scope, word), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelAskBrief(this.byItsName(sentinel), mine.map(this.byItsName), RECIPES), inRun: false, ...seen };
+    if (sentinel) return { tools: this.toolsFor(undefined, sentinel.id, undefined, undefined, false, channel, scope, word), dashboard: this.dashboardTools(undefined, undefined, undefined, scope), brief: sentinelAskBrief(this.byItsName(sentinel), mine.map(this.byItsName), RECIPES), inRun: false, readsOnly: true, ...seen };
     // One where it builds a dashboard (Add a Tile by description): the dashboard, the numbers and the
     // sentinels as material; a sentinel it makes to fetch what nothing keeps yet is noted as the ask's.
     const building = this.dashboardChannels.get(channel);
     const dashboard = building ? this.dashboards.get(building) : undefined;
-    if (dashboard) return { tools: this.toolsFor(undefined, undefined, (id) => this.madeFor(dashboard.id, id), undefined, false, channel, scope, word), dashboard: this.dashboardTools(undefined, dashboard.id, undefined, scope), brief: dashboardAskBrief(this.seenOn(dashboard, scope), this.metricList((s) => this.within(s, scope)), mine.map(this.byItsName), RECIPES), inRun: false };
+    if (dashboard) return { tools: this.toolsFor(undefined, undefined, (id) => this.madeFor(dashboard.id, id), undefined, false, channel, scope, word), dashboard: this.dashboardTools(undefined, dashboard.id, undefined, scope), brief: dashboardAskBrief(this.seenOn(dashboard, scope), this.metricList((s) => this.within(s, scope)), mine.map(this.byItsName), RECIPES), inRun: false, readsOnly: true };
     // A sentinel's own chat: who it is, what it did and keeps, and how it changes itself.
     const own = sentinelOfBotChannel(this.everyone(), channel);
     if (own && this.within(own, scope)) {

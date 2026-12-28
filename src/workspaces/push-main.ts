@@ -66,8 +66,9 @@ const AUTH_OR_NETWORK = /authentication failed|could not read (username|password
 /**
  * Push the project's default branch (`base`: "origin/main") to its remote. Origin's new commits
  * come first: main's own go on top of them, in the main folder (which must be on main for that).
+ * `hold`: how the step that changes the main folder gets it for itself; it may wait for that.
  */
-export async function pushDefault(repo: string, base: string): Promise<PushMainOutcome> {
+export async function pushDefault(repo: string, base: string, hold: <T>(job: () => Promise<T>) => Promise<T> = (job) => job()): Promise<PushMainOutcome> {
   let line = await defaultBranch(repo, base);
   if (!line.upstream || !line.remote || !line.local) return { kind: 'no_upstream', branch: line.branch };
   if (line.operation) return { kind: 'busy', operation: line.operation };
@@ -77,13 +78,19 @@ export async function pushDefault(repo: string, base: string): Promise<PushMainO
   const { branch, remote } = line;
   const upstream = line.upstream!;
   if (!line.ahead) return { kind: 'nothing', branch, upstream };
-  const commits = line.ahead;
-  const rebased = line.behind;
-  if (rebased) {
-    if (!line.onDefault) return { kind: 'elsewhere', branch, current: line.current ?? 'a detached HEAD' };
-    const onTop = await rebaseOnto(repo, upstream);
-    if (onTop) return { ...onTop, branch, upstream };
+  if (line.behind) {
+    const stopped = await hold(async (): Promise<PushMainOutcome | undefined> => {
+      // Read again: the folder may have changed while this waited for it.
+      line = await defaultBranch(repo, base);
+      if (line.operation) return { kind: 'busy', operation: line.operation };
+      if (!line.behind) return undefined;
+      if (!line.onDefault) return { kind: 'elsewhere', branch, current: line.current ?? 'a detached HEAD' };
+      const onTop = await rebaseOnto(repo, upstream);
+      return onTop && { ...onTop, branch, upstream };
+    });
+    if (stopped) return stopped;
   }
+  const { ahead: commits, behind: rebased } = line;
   try {
     await git(repo, ['-c', 'credential.interactive=never', 'push', remote!, `refs/heads/${branch}:refs/heads/${branch}`], 120_000);
   } catch (err) {

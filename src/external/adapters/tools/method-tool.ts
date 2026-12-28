@@ -3,6 +3,7 @@ import { isSecretHere } from '../../../core/shares.js';
 import { isExternalRequester } from '../../../core/trust.js';
 import { API, type Method } from '../../../ipc/api.js';
 import { reachesProject, type Grant } from '../../domain/grant.js';
+import { guardWords } from '../../domain/guard-settings.js';
 import type { ExternalTool } from '../../domain/tools.js';
 import type { FamilyMember } from '../../ports/family.js';
 import { ToolRefusal } from '../../domain/decide.js';
@@ -165,7 +166,7 @@ export function methodTools(rows: readonly MethodRow[], reads: ChatRead, calls: 
         const resolved = row.takes ? withFamily(target(row, args, grant), row.takes(args, calls), grant) : target(row, args, grant);
         if ('denial' in resolved) return resolved;
         if (row.card) return { ...resolved, ...row.card(args, reads.projects().find((p) => p.id === args.project || p.name === args.project)?.name ?? 'a project'), whole: true };
-        return !row.wants ? resolved : { ...resolved, wants: fill(row.wants, args, calls) };
+        return !row.wants ? resolved : { ...resolved, wants: wantsOf(row, row.wants, args, calls) };
       },
       run: async (args, grant) => {
         // A card can wait for minutes: what goes along is looked at again.
@@ -193,6 +194,12 @@ export function withoutSecrets(value: unknown): unknown {
   const held = value as Record<string, unknown>;
   const secret = typeof held.path === 'string' && isSecretHere(held.path);
   return Object.fromEntries(Object.entries(held).filter(([key]) => !(secret && key === 'diff')).map(([key, v]) => [key, withoutSecrets(v)]));
+}
+
+/** What the card's title says; a settings change names each guard it touches, before the rest (its detail can be cut). */
+function wantsOf(row: MethodRow, words: string, args: Record<string, unknown>, calls: MethodCalls): string {
+  const guards = row.method === 'session.setPrefs' ? guardWords(args.patch) : '';
+  return guards ? `change what guards you: ${guards}. All of it: ${fill(words, args, calls)}` : fill(words, args, calls);
 }
 
 /** A card's words with the arguments in: one line, short, scrubbed. A cut says so, and the card's detail has the whole. */

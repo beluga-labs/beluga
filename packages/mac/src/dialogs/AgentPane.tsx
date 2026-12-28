@@ -8,6 +8,7 @@ import { MODE_INFO } from '../chat/compose-mode.js';
 import { Icon } from '../components/Icon.js';
 import { Button, Dot } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
+import { thisComputer } from '../lib/os-words.js';
 import { CopyCommand, LOCAL_MODELS_ID, useAgents } from '../onboarding/AgentsStep.js';
 import { fixLabel } from '../onboarding/agent-setup.js';
 import { AcpAgentsSettings } from './AcpAgentsSettings.js';
@@ -126,6 +127,17 @@ export function AgentPane() {
         </Row>
         <Row label="Ask before running commands" detail="Secrets stay blocked either way.">
           <Switch label="Self approval" on={p.selfApproval === 'ask'} onChange={(v) => void api.session.setPrefs({ selfApproval: v ? 'ask' : 'never' })} />
+        </Row>
+        <Row label="Chats in a main folder" detail={`Your own runs on ${thisComputer()}. Requests from anyone else stay questions only.`}>
+          <Select
+            label="Chats in a main folder"
+            value={p.mainFolderChats}
+            onChange={(v) => void api.session.setPrefs({ mainFolderChats: v })}
+            options={[
+              { value: 'questions', label: 'Questions only', description: 'It reads there. A change gets the chat a worktree' },
+              { value: 'free', label: 'Work freely', description: 'It runs commands and changes files there. Secrets stay blocked' },
+            ]}
+          />
         </Row>
         <ChangeFilesRow />
         <StartThreadsRow />

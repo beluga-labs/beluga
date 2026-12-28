@@ -326,8 +326,8 @@ function ownClaude(session: Session, store: Store): SentinelClaude & { close(): 
     else w.reject(new Error(a.text || a.event));
   });
   return {
-    ask: (prompt, channel, shown, step) => session.askOwnClaude(prompt, channel, false, shown, undefined, undefined, step ? { member: accountOf(step) || undefined } : undefined),
-    quietly: (prompt, channel, requestId, itself) => session.askOwnClaude(prompt, channel, false, false, requestId, undefined, { member: accountOf(itself) || undefined }),
+    ask: (prompt, channel, shown, step) => session.askOwnClaude(prompt, channel, false, shown, undefined, undefined, false, step ? { member: accountOf(step) || undefined } : undefined),
+    quietly: (prompt, channel, requestId, itself) => session.askOwnClaude(prompt, channel, false, false, requestId, undefined, false, { member: accountOf(itself) || undefined }),
     steps: (requestId) => {
       const { log } = store.getState();
       for (let i = log.length - 1; i >= 0; i--) {

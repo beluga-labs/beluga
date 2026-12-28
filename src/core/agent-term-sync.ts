@@ -1,7 +1,7 @@
 import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { claudeConfigDir, encodeProjectDir, pathVariants } from '../agent/runtime/claude/claude-sessions.js';
-import { type TranscriptMessage, transcriptToTurns, typedText } from '../agent/transcript.js';
+import { INTERRUPTED, type TranscriptMessage, transcriptToTurns, typedText } from '../agent/transcript.js';
 import type { StepRecord } from '../shared/steps.js';
 import { expandVisuals } from '../shared/term-visuals.js';
 import type { LogItem } from './store.js';
@@ -31,6 +31,8 @@ export class TranscriptTail {
   private rest = '';
   /** Whether the last thing said is Claude's finished answer (nothing running, nothing asked). */
   turnEnded = false;
+  /** Whether the turn was cut instead: your Esc, or a notice of Claude Code's own (a usage limit). */
+  turnCut = false;
 
   constructor(
     readonly file: string,
@@ -38,7 +40,7 @@ export class TranscriptTail {
   ) {}
 
   private note(line: string): void {
-    let l: { type?: string; isSidechain?: boolean; message?: { stop_reason?: unknown } };
+    let l: { type?: string; isSidechain?: boolean; message?: { stop_reason?: unknown; model?: unknown } };
     try {
       l = JSON.parse(line) as typeof l;
     } catch {
@@ -46,6 +48,7 @@ export class TranscriptTail {
     }
     if ((l.type !== 'user' && l.type !== 'assistant') || l.isSidechain) return;
     this.turnEnded = l.type === 'assistant' && l.message?.stop_reason === 'end_turn';
+    this.turnCut = l.type === 'assistant' ? l.message?.model === '<synthetic>' : INTERRUPTED.test(typedText(l.message));
   }
 
   /** Let go of the first `n` lines (turns already in the chat), so a long session isn't held and read again whole. */

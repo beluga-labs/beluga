@@ -3,6 +3,7 @@ import { FETCH_EVERY_DEFAULT, fetchEveryMinutes } from '../src/shared/background
 import { Settings } from '../src/shared/settings-schema.js';
 import { waitFor } from './helpers.js';
 import { followBranch } from '../src/workspaces/plastic-tasks.js';
+import { FolderUse } from '../src/workspaces/folder-use.js';
 
 /**
  * Beluga's own fetches of each project (#479): every 15 minutes unless you choose otherwise in
@@ -31,6 +32,7 @@ function make(opts: { every?: () => number; saving?: () => boolean; list?: Reado
   const list = opts.list ?? [project];
   const sync = new MainSync({
     manager: {
+      mainUse: new FolderUse(),
       list,
       repoProject: (id: string) => list.find((p) => p.id === id),
       ...(opts.checkPlastic ? { checkPlastic: opts.checkPlastic } : {}),

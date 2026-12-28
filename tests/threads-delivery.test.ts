@@ -14,6 +14,7 @@ interface Wake {
   readonly prompt: string;
   readonly line: string;
   readonly requestId: string;
+  readonly own: boolean;
   /** What the record said when the run began. */
   readonly saved: readonly boolean[];
   readonly member: string | undefined;
@@ -46,7 +47,7 @@ function setup(chats = new Map<string, Workspace>(), store = freshStore(), over:
     stopRun: () => undefined,
     runsAgent: () => true,
     canSteer: () => true,
-    wake: (channel, prompt, line, requestId, member) => void wakes.push({ channel, prompt, line, requestId, member, saved: [...chats.values()].flatMap((w) => (w.thread?.outcome ? [w.thread.outcome.delivered] : [])) }),
+    wake: (channel, prompt, line, requestId, member, own) => void wakes.push({ channel, prompt, line, requestId, member, own, saved: [...chats.values()].flatMap((w) => (w.thread?.outcome ? [w.thread.outcome.delivered] : [])) }),
     wakeMs: WAKE_MS,
     hasMacChat: () => true,
     terminalDriving: (channel) => driven.has(channel),
@@ -93,6 +94,19 @@ describe('one wake for close results', () => {
     expect(t.wakes[0]!.channel).toBe('ws:root');
     expect(t.wakes[0]!.prompt.match(/<thread_result /g)).toHaveLength(3);
     expect(t.wakes[0]!.prompt).toContain(`Result of ${kids[1]!.channel}`);
+  });
+
+  it('the turn that results start is your own word only when each result was, as its turn ended', async () => {
+    for (const both of [true, false]) {
+      const own = new Set<string>();
+      const t = setup(undefined, undefined, { saidByOwn: (id) => own.has(id) });
+      const kids = [await t.start('a'), await t.start('b')];
+      own.add(kids[0]!.request);
+      if (both) own.add(kids[1]!.request);
+      for (const k of kids) t.finish(k.channel, k.request);
+      await waitFor(() => t.wakes.length > 0);
+      expect(t.wakes[0]!.own).toBe(both);
+    }
   });
 
   it('on a factory, a thread acts for whoever its starter acted for, and so does the wake; for nobody when they differ', async () => {

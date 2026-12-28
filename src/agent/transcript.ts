@@ -39,7 +39,7 @@ const CONTINUED = 'This session is being continued from a previous conversation'
 /** Lines Claude Code adds itself (slash commands, hooks, reminders): not something you typed. */
 const MACHINE = /^\s*<(command-|local-command|system-reminder|user-prompt-submit-hook|bash-|task-notification)/;
 /** Claude Code's own markers when you stop it ("[Request interrupted by user]"). */
-const INTERRUPTED = /^\[Request interrupted by user[^\]]*\]$/;
+export const INTERRUPTED = /^\[Request interrupted by user[^\]]*\]$/;
 /** Instructions a tool wraps around what you typed (Conductor adds its own in <system_instruction>). */
 const WRAPPERS = /<(system_instruction|system-instruction)>[\s\S]*?<\/\1>/g;
 
