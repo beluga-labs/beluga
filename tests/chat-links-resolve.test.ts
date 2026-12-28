@@ -102,7 +102,7 @@ describe('resolveChat, Your Mac', () => {
 });
 
 describe('resolveChat, the Sentinel chat', () => {
-  const sentinel = { enabled: true, chats: { chats: [{ id: 'a1', channel: 'sentinel-chat:a1', createdAt: 0 }], active: 'a1' } };
+  const sentinel = { enabled: true, items: [], chats: { chats: [{ id: 'a1', channel: 'sentinel-chat:a1', createdAt: 0 }], active: 'a1' } };
 
   it('finds a chat and opens it', () => {
     expect(resolveChat(stateWith({ sentinel }), own('sentinel-chat:a1'))).toMatchObject({ title: 'New chat', kind: 'sentinel', state: 'idle', view: { kind: 'sentinel_chat', chat: 'a1' } });
@@ -119,6 +119,17 @@ describe('resolveChat, other people’s chats', () => {
   it('tells nothing of a chat you cannot read', () => {
     const got = resolveChat(stateWith(), { owner: FRIEND, channel: 'ws:wt-9' });
     expect(got).toEqual({ ref: { owner: FRIEND, channel: 'ws:wt-9' }, kind: 'worktree', state: 'removed', ownership: 'unknown' });
+  });
+
+  it('a friend’s worktree chat can be knocked on, and only that', () => {
+    const friends = { network: { ...initialState('room').network, friends: [{ peerId: FRIEND, name: 'mia' }] } };
+    const theirs = { owner: FRIEND, channel: 'ws:wt-9' };
+    const mine = { id: 'ck_1', owner: FRIEND, name: 'mia', workspaceId: 'wt-9', at: Date.now() };
+    expect(resolveChat(stateWith(friends), theirs).knock).toEqual({ name: 'mia' });
+    expect(resolveChat(stateWith({ ...friends, myChatKnocks: [mine] }), theirs).knock).toEqual({ name: 'mia', waiting: 'ck_1' });
+    expect(resolveChat(stateWith({ ...friends, ...shared }), theirs)).toMatchObject({ title: 'their-work', ownership: 'shared' });
+    expect(resolveChat(stateWith(friends), { owner: FRIEND, channel: 'mac:assistant' }).knock).toBeUndefined();
+    expect(resolveChat(stateWith(friends), { owner: 'someone-else-entirely-0000000000', channel: 'ws:wt-9' }).knock).toBeUndefined();
   });
 
   it('does not take your own chat for someone else’s with the same channel', () => {
@@ -166,7 +177,8 @@ describe('before the first scan of the projects', () => {
   });
 
   it('is sure of what the records already say', () => {
-    expect(resolveChat(scanning(), own('mac:assistant')).state).toBe('idle');
+    const state = { ...scanning(), assistant: { chats: [{ id: 'a1', channel: 'mac:assistant:a1', createdAt: 0 }], active: 'a1' } };
+    expect(resolveChat(state, own('mac:assistant:a1')).state).toBe('idle');
   });
 
   it('says removed once the scan is done', () => {

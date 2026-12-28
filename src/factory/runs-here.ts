@@ -150,6 +150,8 @@ export interface FactoryHostSide {
 /** What runs-here answers for unattended work and Take Over. */
 const NIGHT_METHODS: ReadonlySet<string> = new Set(['factory.unattended.set', 'factory.takeOver', 'factory.item.ending', 'factory.upkeep.set']);
 
+const FIVE_HOURS_MS = 5 * 60 * 60_000;
+
 /** A per-member ceiling of 64 is none. */
 const NO_CEILING = 64;
 
@@ -299,7 +301,7 @@ export class FactoryRuns implements FactoryExtension {
     const token = !git.book.hasToken(owner) && !git.book.hasToken(FACTORY_GIT);
     if (!name && !token) return undefined;
     this.gitNoted.add(noted);
-    const where = `Settings › Your Computers › ${this.deps.name()} › Accounts`;
+    const where = `Settings › Devices › ${this.deps.name()} › Accounts`;
     return [
       name ? `[Beluga: the member this turn works for has no commit name on this factory yet, so git commit may say “Author identity unknown”. Their Beluga asks them for it, or they set it in ${where}; it counts from the next message. Never make up an author or take one from the git log.]` : '',
       token ? `[Beluga: the member this turn works for is not signed in to GitHub on this factory, so git push and gh do not work here. Use user_computer with push_branch (their computer pushes it), or they sign in at ${where}.]` : '',
@@ -470,6 +472,23 @@ export class FactoryRuns implements FactoryExtension {
   /** FactoryExtension: what new work picked to run with, kept from its start. */
   keepRunsWith(key: string, runsWith: RunsWith): void {
     this.setRunsWith(key, runsWith);
+  }
+
+  /** FactoryExtension: the agents this member's own work here can run on now. */
+  memberAgents(peer: string): readonly string[] {
+    const { kept, book, settings } = this.context();
+    return SUBSCRIPTION_RUNTIMES.filter((agent) => memberSubscriptions(book, settings, agent, peer).some((s) => kept[stateKey(agent, s.id)]?.signedIn !== false));
+  }
+
+  /** FactoryExtension: what is used of the five-hour window this member's own work with that agent runs in. A window that ended says nothing of the one now. */
+  memberPlan(peer: string, agent: string): number | undefined {
+    if (!hasSubscriptions(agent)) return undefined;
+    const { kept, book, settings, now } = this.context();
+    const states = memberSubscriptions(book, settings, agent, peer).map((s) => kept[stateKey(agent, s.id)]);
+    const usage = states.find((s) => s?.signedIn !== false)?.usage;
+    const five = usage?.fiveHour;
+    if (!five || now - usage.updatedAt > FIVE_HOURS_MS || (five.resetsAt !== undefined && five.resetsAt <= now)) return undefined;
+    return five.pct;
   }
 
   pickedFor(key: string): RunsWith | undefined {

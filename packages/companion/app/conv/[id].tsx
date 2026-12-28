@@ -1,10 +1,11 @@
 import { useLocalSearchParams } from 'expo-router';
 import { resetWords } from '../../../../src/shared/run-failure';
 import { KeyboardLift } from '../../components/KeyboardLift';
-import { Activity, Bot, CalendarClock, Rocket, Camera, ChevronRight, Map as MapIcon, CircleCheck, CircleX, Clock, Cpu, FolderTree, GitMerge, History, Images, Laptop, MessagesSquare, Monitor, Network, OctagonX, Plus, Send, Square, SquareTerminal, Trash2, Undo2, X } from 'lucide-react-native';
+import { Activity, Bot, CalendarClock, Rocket, Camera, ChevronRight, Map as MapIcon, CircleCheck, CircleX, Clock, Container, Cpu, FolderTree, GitMerge, History, Images, Laptop, MessagesSquare, Monitor, Network, OctagonX, Plus, Send, Square, SquareTerminal, Trash2, Undo2, X } from 'lucide-react-native';
 import { AgentList, Breathe, LivePanel, StepsFold } from '../../components/Live';
 import { ThreadsSheet, threadsSummary } from '../../components/ThreadsSheet';
 import { SchedulesSheet } from '../../components/ChatSchedules';
+import { DockerSheet, dockerSummary } from '../../components/DockerSheet';
 import { schedulesSummary } from '../../lib/schedules';
 import { BranchBand, MergeBand, MergeSheet } from '../../components/Merge';
 import { InlineThing } from '../../components/render/Inline';
@@ -24,12 +25,14 @@ import { Header, Screen, useScrolled } from '../../components/Screen';
 import { EditPromptSheet } from '../../components/EditPrompt';
 import { AgentPickerSheet } from '../../components/AgentPicker';
 import { agentMark, markIcon, markOfName, runtimeMark } from '../../components/AgentMark';
-import { Avatar, Card, IconBadge, More, Press, T, type Tone } from '../../components/ui';
+import { Avatar, Button, Card, IconBadge, More, Press, T, type Tone, haptic } from '../../components/ui';
+import { Creature } from '../../components/Creature';
+import { sentinelHref } from '../../components/Sentinels';
 import { ago, useComputer, useComputerWords, useSupports, useView, useVisibleNeeds } from '../../lib/hooks';
 import { OnComputer, useOn } from '../../lib/scope';
 import { calls } from '../../lib/link/calls';
 import { convAbilities, scoped } from '../../lib/link/scoped';
-import { type ConvSummary, type ConvView, type HomeView, type WorkView, type OutputView, type SubAgentView, type Topic, type TurnView, isMacTopic } from '../../lib/link/protocol';
+import { type BotView, type ConvSummary, type ConvView, type HomeView, type WorkView, type OutputView, type SubAgentView, type Topic, type TurnView, isMacTopic } from '../../lib/link/protocol';
 import { type Send as Pending, sends, useSends, whereOf } from '../../lib/sends';
 import { SendStatus } from '../../components/SendStatus';
 import { SubAgentSheet } from '../../components/SubAgents';
@@ -158,6 +161,8 @@ function Conversation() {
   const [mergeOpen, setMergeOpen] = useState(false);
   const [threadsOpen, setThreadsOpen] = useState(false);
   const [schedulesOpen, setSchedulesOpen] = useState(false);
+  const [dockerOpen, setDockerOpen] = useState(false);
+  if (dockerOpen && !c?.docker?.length) setDockerOpen(false);
   // The chat's last schedule went: the sheet closes, so it doesn't open by itself when one comes back.
   if (schedulesOpen && !c?.schedules?.length) setSchedulesOpen(false);
   // What waits its turn is in the queue above the composer, not a turn of its own.
@@ -190,6 +195,7 @@ function Conversation() {
           scrolled={scrolled}
           back
           title={c?.title ?? 'Conversation'}
+          {...(c?.bot ? { lead: <Creature bot={c.bot.who} size={44} /> } : {})}
           at={conv?.at}
           meta={<ConvMeta where={isMacTopic(topic) ? (c?.title === w.Your ? undefined : w.Your) : c?.project} working={Boolean(c?.working)} />}
           right={
@@ -265,10 +271,10 @@ function Conversation() {
                   <YourTurn t={t} time={showTime(turns, i)} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} onLongPress={t.steer?.waiting === 'next_step' ? () => setUnread(t) : t.edit && canEdit ? () => setEditing(t) : reactPress(t)} />
                 ) : t.who === 'friend' && reactPress(t) ? (
                   <Press onLongPress={reactPress(t)} haptics={false} scaleTo={0.99}>
-                    <ClaudeTurn t={t} all={all} onAgent={setAgent} topic={topic} runtime={c?.agent?.runtime} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} />
+                    <ClaudeTurn t={t} all={all} onAgent={setAgent} topic={topic} runtime={c?.agent?.runtime} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} bot={c?.bot?.who} />
                   </Press>
                 ) : (
-                  <ClaudeTurn t={t} all={all} onAgent={setAgent} topic={topic} runtime={c?.agent?.runtime} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} />
+                  <ClaudeTurn t={t} all={all} onAgent={setAgent} topic={topic} runtime={c?.agent?.runtime} chatLinks={c?.chatLinks === true} chips={chipsOf(t)} bot={c?.bot?.who} />
                 )}
               </Animated.View>
             ))}
@@ -282,11 +288,12 @@ function Conversation() {
           </ScrollView>
           <JumpToLatest visible={showJump} fresh={fresh} onPress={jump} />
           </View>
+          {c?.bot?.asleep ? <AsleepBar bot={c.bot} /> : null}
           {/* What waits on you: docked above the composer, one at a time, folds away. */}
           <NeedsDock needs={needs} topic={topic} />
           <Composer
             {...(refill ? { refill } : {})}
-            placeholder={c?.waiting ?? (c?.working ? 'What’s next for your agent…' : 'Reply to your agent…')}
+            placeholder={c?.waiting ?? (c?.bot ? `Message ${c.bot.who.name}…` : c?.working ? 'What’s next for your agent…' : 'Reply to your agent…')}
             working={c?.working}
             // The room: "@codex", "@bob:codex" as you type @ (BLG-520).
             {...(c?.tags?.length ? { tags: c.tags } : {})}
@@ -337,6 +344,7 @@ function Conversation() {
         {c?.mergeable ? <MergeSheet topic={topic} visible={mergeOpen} onClose={() => setMergeOpen(false)} /> : null}
         <EditPromptSheet turn={editing} onClose={() => setEditing(undefined)} />
         <ThreadsSheet threadFamily={c?.threadFamily} visible={threadsOpen} onClose={() => setThreadsOpen(false)} />
+        <DockerSheet list={c?.docker} visible={dockerOpen} onClose={() => setDockerOpen(false)} />
         <SchedulesSheet schedules={c?.schedules} visible={schedulesOpen} onClose={() => setSchedulesOpen(false)} />
         <Options
           visible={Boolean(reacting)}
@@ -399,8 +407,9 @@ function Conversation() {
           options={[
             // Done with it, or not now: first, as in Chats; Settle and Later go back to the list.
             ...(filed ? triageOptions(filed).map((o) => ({ ...TRIAGE_LOOK[o], label: o === 'snooze' ? 'Remind Me Later' : TRIAGE_LOOK[o].label, onPress: () => (o === 'snooze' ? setReminding(true) : (triage(filed, o), o === 'settle' ? leave() : undefined)) })) : []),
+            { Icon: History, label: 'Its Steps and Runs', sub: c?.bot?.sentence, tone: 'sky', hidden: !c?.bot, onPress: () => c?.bot && router.push(sentinelHref(c.bot.id) as never) },
             { Icon: c?.agent ? markIcon(runtimeMark(c.agent.runtime)) : Bot, label: `Agent · ${c?.agent?.label ?? ''}`, sub: 'Pick the agent and model for this conversation', tone: 'lavender', hidden: !can.agentPicker, onPress: () => setPicking(true) },
-            { Icon: Plus, label: 'New chat', sub: `A fresh chat with ${w.your}, a new tab there too`, tone: 'sky', hidden: !macChats, onPress: () => newMacChat((h) => router.replace(h as never)) },
+            { Icon: Plus, label: 'New chat', sub: `A fresh chat with ${w.your}`, tone: 'sky', hidden: !macChats, onPress: () => newMacChat((h) => router.replace(h as never)) },
             {
               Icon: Rocket,
               label: c?.autopilot ? 'Full Autopilot · On' : 'Full Autopilot',
@@ -411,6 +420,7 @@ function Conversation() {
             },
             { Icon: Square, label: askedTask ? 'Stop asking' : 'Stop the agent', tone: 'rose', hidden: !c?.working, onPress: () => void call(askedTask ? calls.cancelTask(askedTask) : calls.stop(topic)) },
             { Icon: CalendarClock, label: 'Schedules', sub: schedulesSummary(c?.schedules), tone: 'sky', hidden: !c?.schedules?.length, onPress: () => setSchedulesOpen(true) },
+            { Icon: Container, label: 'Docker', sub: dockerSummary(c?.docker), tone: 'sky', hidden: !c?.docker?.length, onPress: () => setDockerOpen(true) },
             { Icon: Network, label: 'Threads', sub: threadsSummary(c?.threadFamily), tone: 'lavender', hidden: !c?.threadFamily, onPress: () => setThreadsOpen(true) },
             { Icon: Images, label: 'Outputs', sub: all.length ? `${all.length} from this worktree` : 'Nothing yet', tone: 'sky', hidden: !all.length, onPress: () => setOutputsOpen(true) },
             { Icon: GitMerge, label: 'Merge…', sub: 'Into your main folder, checked first', tone: 'lavender', hidden: !can.merge, onPress: () => setMergeOpen(true) },
@@ -644,7 +654,7 @@ function FromChatCard({ origin, topic, turn, chats }: { origin: NonNullable<Turn
           From
         </T>
         {origin.sentinel ? (
-          <T v="caption">Sentinel {origin.sentinel}</T>
+          <T v="caption">Pod {origin.sentinel}</T>
         ) : (
           <>
             {on && ref ? <InlineThing el={{ kind: 'chat', ref }} /> : <T v="caption">{origin.title}</T>}
@@ -657,8 +667,56 @@ function FromChatCard({ origin, topic, turn, chats }: { origin: NonNullable<Turn
   );
 }
 
+/** While a sentinel sleeps nothing runs: said above the box, with the one thing to do about it. */
+function AsleepBar({ bot }: { readonly bot: NonNullable<ConvView['bot']> }) {
+  const [busy, setBusy] = useState(false);
+  const wake = () => {
+    haptic.commit();
+    setBusy(true);
+    void store
+      .call(calls.sentinelPause(bot.id, false, bot.who.name))
+      .catch((e: Error) => store.toast({ text: e.message, tone: 'error' }))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 12, marginBottom: 8, paddingVertical: 8, paddingLeft: 14, paddingRight: 8, borderRadius: 14, backgroundColor: color.sunken }}>
+      <T v="callout" style={{ flex: 1 }}>
+        {bot.who.name} is asleep. Nothing runs until you turn it on.
+      </T>
+      <Press onPress={wake} disabled={busy} accessibilityLabel={`Turn ${bot.who.name} on`} style={{ height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center', backgroundColor: color.text }}>
+        <T v="callout" c={color.bg} style={{ fontWeight: '700' }}>
+          Turn On
+        </T>
+      </Press>
+    </View>
+  );
+}
+
 /** An agent's turn, under its name with its mark (BLG-498: the agent the Mac sends; an older Mac's, by the name, else the conversation's runtime). */
-function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips }: { t: TurnView; all: OutputView[]; onAgent: (a: SubAgentView) => void; topic: Topic; runtime?: string | undefined; chatLinks: boolean; chips?: React.ReactNode }) {
+/** Under a change a whale made to itself: the way back, until something else changed it. */
+function PutBack({ id }: { id: string }) {
+  const [state, setState] = useState<'ask' | 'busy' | 'done'>('ask');
+  if (state === 'done') return <T v="caption">It is as it was.</T>;
+  return (
+    <View style={{ alignSelf: 'flex-start' }}>
+      <Button
+        label={state === 'busy' ? 'Putting it back…' : 'Put It Back'}
+        Icon={Undo2}
+        quiet
+        disabled={state === 'busy'}
+        onPress={() => {
+          setState('busy');
+          void store.call(calls.sentinelPutBack(id), { queue: false }).then(
+            () => setState('done'),
+            (e: Error) => (setState('ask'), store.toast({ text: e.message, tone: 'error' })),
+          );
+        }}
+      />
+    </View>
+  );
+}
+
+function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips, bot }: { bot?: BotView | undefined; t: TurnView; all: OutputView[]; onAgent: (a: SubAgentView) => void; topic: Topic; runtime?: string | undefined; chatLinks: boolean; chips?: React.ReactNode }) {
   // A chat it names by its ref is the chat's chip, as on the Mac; with the Mac's chat links off, words as before.
   const chats = useSupports('chatLinks') && chatLinks;
   const working = t.status === 'working';
@@ -669,9 +727,9 @@ function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips }: { t: 
     <View style={{ gap: 12, paddingTop: 2 }}>
       {t.origin ? <FromChatCard origin={t.origin} topic={topic} turn={t.id} chats={chats} /> : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
-        <Avatar name={t.name} size={26} {...(t.who === 'claude' ? { mark: t.agent ? agentMark(t.agent) : markOfName(t.name, runtime) } : {})} />
+        {bot && t.who === 'claude' ? <Creature bot={{ ...bot, mood: 'idle' }} size={34} still /> : <Avatar name={t.name} size={26} {...(t.who === 'claude' ? { mark: t.agent ? agentMark(t.agent) : markOfName(t.name, runtime) } : {})} />}
         <T v="callout" c={color.text} style={{ fontWeight: '700' }}>
-          {t.name}
+          {bot && t.who === 'claude' ? bot.name : t.name}
         </T>
         <T v="caption" style={{ flex: 1 }} numberOfLines={1}>
           {t.via ? `Sent by ${t.via}${t.steps || mins ? ' · ' : ''}` : ''}
@@ -680,7 +738,13 @@ function ClaudeTurn({ t, all, onAgent, topic, runtime, chatLinks, chips }: { t: 
         </T>
         <T v="caption">{ago(t.ts)}</T>
       </View>
+      {t.thought ? (
+        <T v="caption" style={{ fontStyle: 'italic' }}>
+          {t.thought}
+        </T>
+      ) : null}
       {t.prose.text ? <Prose prose={t.prose} at={{ topic, turn: t.id }} tasks chats={chats} /> : null}
+      {t.mended ? <PutBack id={t.mended} /> : null}
       {chips}
       {working ? <LivePanel t={t} /> : <StepsFold t={t} />}
       {t.subagents?.length ? (

@@ -140,16 +140,21 @@ test('a chat with worktrees in two projects: Changes and Files show the one you 
   writeFileSync(join(second.path, 'only-in-landing.txt'), 'hello\n');
   writeFileSync(join(second.path, 'README.md'), 'Changed in landing only\n');
   await sidebar(page).getByRole('button', { name: 'Compare the two services', exact: true }).first().click();
-  const picker = page.getByRole('combobox', { name: 'Worktree', exact: true });
+  const picker = page.getByRole('radiogroup', { name: 'Worktree', exact: true });
   await page.getByRole('tab', { name: /^Files/ }).click();
-  await expect(picker).toContainText('bob-api');
+  await expect(picker.getByRole('radio', { name: /^bob-api/ })).toBeChecked();
   await expect(page.getByText('only-in-landing.txt')).toHaveCount(0);
-  await picker.click();
-  await page.getByRole('option', { name: /^landing/ }).click();
+  await picker.getByRole('radio', { name: /^landing/ }).click();
   await expect(page.getByText('only-in-landing.txt').first()).toBeVisible();
   await shot(page, '06-two-worktrees-files');
-  // The header's own way in: the worktree's name shows its changes.
-  await page.getByRole('button', { name: 'Show the changes in landing' }).click();
+  // The header has one button for both worktrees: its menu has a row for each, with its steps and its changes.
+  const header = page.locator('main header').first();
+  await expect(header.locator('[data-several]')).toHaveCount(1);
+  await header.locator('[data-branch-more]').click();
+  await expect(page.getByRole('menuitem', { name: /^bob-api/ })).toBeVisible();
+  await page.getByRole('menuitem', { name: /^landing/ }).click();
+  await shot(page, '06b-two-worktrees-menu');
+  await page.getByRole('menuitem', { name: 'Show Changes' }).click();
   await expect(page.getByRole('option', { name: /only-in-landing\.txt/ })).toBeVisible({ timeout: 15_000 });
   await shot(page, '07-two-worktrees-changes');
   await page.getByRole('button', { name: 'Commit', exact: true }).last().click();
@@ -162,18 +167,17 @@ test('a chat with worktrees in two projects: Changes and Files show the one you 
   await expect(page.getByRole('region', { name: 'README.md' }).getByText('Changed in landing only')).toBeVisible();
   await shot(page, '09-diff-in-full');
   await page.keyboard.press('Escape');
-  // Too narrow for every worktree's control: the header keeps the one picked.
+  // Narrow: still the one button, and the chat keeps its title.
   await page.setViewportSize({ width: 1100, height: 800 });
-  await expect(page.getByRole('button', { name: 'Show the changes in landing' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Show the changes in bob-api' })).toHaveCount(0);
+  await expect(header.locator('[data-several]')).toBeVisible();
+  await expect(header.getByText('Compare the two services')).toBeVisible();
   await shot(page, '10-narrow');
   // On another computer's page it is the same: opening its worktree opens the chat with that worktree picked.
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.evaluate((view) => (window as unknown as { __belugaGo: (v: unknown) => void }).__belugaGo(view), { kind: 'machine', machine: 'de30a1c0ffee0002', view: { kind: 'workspace', id: first.id, tab: 'chat' } });
   await expect(machineTag(page, 'build-box')).toBeVisible({ timeout: 20_000 });
-  await expect(picker).toContainText('bob-api');
-  await picker.click();
-  await page.getByRole('option', { name: /^landing/ }).click();
+  await expect(picker.getByRole('radio', { name: /^bob-api/ })).toBeChecked();
+  await picker.getByRole('radio', { name: /^landing/ }).click();
   await expect(page.getByRole('option', { name: /README\.md/ })).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Commit', exact: true }).last().click();
   await expect(page.getByText('Commit all changes in landing?')).toBeVisible();

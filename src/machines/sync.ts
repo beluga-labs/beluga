@@ -11,7 +11,7 @@ import { Settings } from '../shared/settings-schema.js';
  * that's offline hears it when it's back (the app asks its computers every 30 s, and a computer
  * tries the app again every minute), and what changed there while it was away comes back the
  * same way. The same setting changed on two devices while they were apart keeps the latest, and
- * says so in Settings › Your Computers.
+ * says so in Settings › Devices.
  *
  * Secrets (your own variables in env.json) are a second tier: they travel only with a computer you
  * said Keep My Secrets in Sync for, or with your devices with the app while they keep the same .env
@@ -82,6 +82,8 @@ export const SYNCED_SETTINGS = [
   'sameEnvOnDevices',
   // Computers without the app you let on your friends network too (BLG-1440/1486).
   'standbyComputers',
+  // The factory can only cover while none of your computers is on, so each of them tells it (BLG-1810).
+  'coverFactory',
 ] as const satisfies ReadonlyArray<keyof Settings>;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 
@@ -119,8 +121,6 @@ export const LOCAL_SETTINGS = [
   'parallelRuns',
   // How many threads run at once here is this computer's capacity, like parallelRuns.
   'threadLimits',
-  // A proposal tried on one computer: it moves that computer's Your Mac chats (core/assistant).
-  'yourMacInChats',
   'autoContinueOff',
   'autoContinueSkip',
   // A sign-in is made on one computer and stays there; its name is nobody else's business.
@@ -201,6 +201,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   earningsCurrency: 'Earnings currency',
   sameEnvOnDevices: 'Your devices keep the same .env files and variables',
   standbyComputers: 'Computers on your friends network while your devices sleep',
+  coverFactory: 'The factory that keeps your whales going',
 };
 
 const MAX_CONFLICTS = 20;

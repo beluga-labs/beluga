@@ -23,7 +23,9 @@ import { sessionPeers } from './adapters/session-peers.js';
 import { sessionWorkspace } from './adapters/session-workspace.js';
 import { REMOTE_FULL_WARNING } from '../shared/remote-full.js';
 import { subscribedModels } from '../shared/subscriptions.js';
+import { insideTool, looksOnly } from './domain/inside.js';
 import { LIMITS } from './domain/limits.js';
+import type { ExternalToolDef } from './adapters/mcp-tools.js';
 import { DISCOVERY_TOOLS } from './domain/tools.js';
 import { attachExternal, detachExternal } from './registry.js';
 import { ExternalService } from './service.js';
@@ -42,31 +44,34 @@ export function launchExternal(deps: { readonly session: Session; readonly log?:
   const workspace = sessionWorkspace(deps.session);
   // A tool named for git is refused on a Plastic project, with the Plastic tool's name (B2-56).
   const others = refusedOnPlastic([...stateTools(sessionState(deps.session), chats), ...workspaceTools(reads, workspace, chats), ...peerTools(sessionPeers(deps.session)), ...methodTools(rowsHere(ALL_METHOD_ROWS), reads, methods, chats.startedBy), ...fileTools(reads, sessionFiles(deps.session), methods), ...peopleTools(methods)], workspace.plastic);
+  const shows = (def: ExternalToolDef): boolean => !isPlasticOnlyTool(def.name) || deps.session.store.getState().projects.some((p) => p.plastic);
+  const inside = others.filter((def) => insideTool(def.name));
   const service = new ExternalService({
     ...(deps.log ? { log: deps.log } : {}),
-    tools: withDiscovery([...readTools(reads, { alsoTools: [...chatControl.map((t) => t.name), ...DISCOVERY_TOOLS], moreTools: others.length }), ...chatControl], others, (def) => !isPlasticOnlyTool(def.name) || deps.session.store.getState().projects.some((p) => p.plastic)),
+    tools: withDiscovery([...readTools(reads, { alsoTools: [...chatControl.map((t) => t.name), ...DISCOVERY_TOOLS], moreTools: others.length }), ...chatControl], others, shows),
+    inside: { all: withDiscovery([], inside, shows), looks: withDiscovery([], inside.filter((def) => looksOnly(def.name)), shows) },
     // A card with no chat waits in the agent's own place, not in the group chat.
     // The agent is the card's peer: its cap on waiting cards applies and a stop finds them. The answer is only for this call, and writes no trust.
     ask: (title, detail, once, card, signal) => {
       let full = false;
-      return deps.session.host.ask('tool', title, detail, card ? externalRequester(card.agentId) : undefined, card?.chatId ? `ws:${card.chatId}` : card ? externalRequester(card.agentId) : 'room', { once, call: true, ...(card ? { asker: card.agent } : {}), ...(signal ? { signal } : {}), onFull: () => (full = true) }).then((answer) => (full ? 'full' : answer));
+      return deps.session.host.ask('tool', title, detail, card ? externalRequester(card.agentId) : undefined, card?.chatId ? `ws:${card.chatId}` : card ? externalRequester(card.agentId) : 'room', { once, call: true, ...(card ? { asker: card.agent } : {}), ...(card?.whole ? { whole: true } : {}), ...(signal ? { signal } : {}), onFull: () => (full = true) }).then((answer) => (full ? 'full' : answer));
     },
     stopWork: (grantId) => stopAgentWork(deps.session, grantId),
     starting: () => !deps.session.store.getState().projectsLoaded,
     notify: (grant) => deps.session.toast(`${grant.name} connected to Beluga as an external agent (${grant.level})`, 'info'),
     notifyRemoteFull: (grant) => {
-      const body = `${grant.name} at ${grant.redirectHost} has Full trust from outside this computer. ${REMOTE_FULL_WARNING} Revoke it in Settings › External agents if you didn't mean this.`;
+      const body = `${grant.name} at ${grant.redirectHost} has Full trust from outside this computer. ${REMOTE_FULL_WARNING} Revoke it in Settings › Connections › External agents if you didn't mean this.`;
       deps.session.toast(body, 'error');
       deps.session.notifier.notify({ kind: 'problems', title: `${grant.name} has Full trust from outside this computer`, body });
     },
     notifyLockout: () => {
-      const body = 'Too many wrong pairing codes came through a remote address, so new remote sign-ins stop for up to 10 minutes. Connected agents keep working. Wait, or close the route in Settings › External agents.';
+      const body = 'Too many wrong pairing codes came through a remote address, so new remote sign-ins stop for up to 10 minutes. Connected agents keep working. Wait, or close the route in Settings › Connections › External agents.';
       deps.session.toast(body, 'error');
       deps.session.notifier.notify({ kind: 'problems', title: 'Remote sign-ins are stopped', body });
     },
     notifySuspended: (grant) => {
-      deps.session.toast(`${grant.name} was suspended after repeated refusals. Resume or revoke it in Settings › External agents.`, 'error');
-      deps.session.notifier.notify({ kind: 'problems', title: `${grant.name} was suspended`, body: 'It was refused again and again, so Beluga stopped it. Resume or revoke it in Settings › External agents.' });
+      deps.session.toast(`${grant.name} was suspended after repeated refusals. Resume or revoke it in Settings › Connections › External agents.`, 'error');
+      deps.session.notifier.notify({ kind: 'problems', title: `${grant.name} was suspended`, body: 'It was refused again and again, so Beluga stopped it. Resume or revoke it in Settings › Connections › External agents.' });
     },
   });
   deps.session.host.setExternalAgents(grantLookup(service.grants, Date.now, () => service.status().paused === true));

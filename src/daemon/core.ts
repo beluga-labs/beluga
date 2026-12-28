@@ -34,6 +34,8 @@ import { launchBoard } from '../core/board/launch.js';
 import { launchReportBack } from '../core/chat-work/launch.js';
 import { launchDialogues } from '../core/dialogues/launch.js';
 import { launchSentinel } from '../core/sentinel/launch.js';
+import { whalesOf } from '../core/friend-share/whales.js';
+import { coverHomeOf } from '../factory/cover-home.js';
 import { sentinelOf } from '../core/sentinel/registry.js';
 import { startSentinelMirror } from '../factory/sentinel-launch.js';
 import { launchSlack } from '../core/slack/launch.js';
@@ -73,6 +75,7 @@ import { P2P_SCHEME, decodeInvite, encodeInvite, findInvite, isDirect, toWsUrl }
 import { PeerClient } from '../net/peer-client.js';
 import { closeAllTunnels, offersDirect, openTunnel, waitUntilReachable } from '../net/tunnel.js';
 import { TerminalManager } from '../terminal/index.js';
+import { DockerWatch } from '../workspaces/docker-watch.js';
 import { WorkspaceManager } from '../workspaces/manager.js';
 import { belugaHome } from '../workspaces/store.js';
 import { isFactory } from '../factory/service.js';
@@ -370,6 +373,11 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
   let closing = false;
   let saveAsked = false;
   const workspaces = demo ? await createDemoWorkspaces() : new WorkspaceManager();
+  // The demo looks at this computer's Docker only when asked (to check the Docker tab by hand).
+  if (!demo || belugaEnv('DEMO_DOCKER')) {
+    workspaces.dockerWatch = new DockerWatch({ file: path.join(belugaHome(), 'docker.json'), places: () => workspaces.dockerPlaces(), seen: (containers) => store.dispatch({ type: 'docker', docker: workspaces.dockerSeen(containers) }) });
+    workspaces.dockerWatch.start();
+  }
   // Antigravity is one of your ACP agents now: a Mac that ran it before keeps it, added once (acp/agents.ts).
   if (!demo) acpAgents.migrate(() => usedRuntime(saved, workspaces, 'antigravity'));
   // The demo reads Claude Code's conversations only from a pretend ~/.claude (BELUGA_CLAUDE_HOME, the e2e's), never yours.
@@ -671,6 +679,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     stopAwake();
     closeAllTunnels();
     await stopExternal();
+    whalesOf(session)?.goodbye();
     await leaveNetwork(session);
     stopGateway();
     stopCalls();
@@ -698,12 +707,17 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     stopLeaderboard();
     stopStats();
     stopClaudeCode();
+    workspaces.dockerWatch?.stop();
     await session.stop();
     terminals.closeAll();
     await room.hub?.close();
   };
 
-  /** The Mac is about to sleep (BLG-277): what friends haven't taken goes to their mailboxes now. */
-  const sleeping = (): Promise<void> => leaveNetwork(session);
+  /** The Mac is about to sleep (BLG-277): what friends haven't taken goes to their mailboxes now, and a factory that covers for this computer takes over (BLG-1810). */
+  const sleeping = async (): Promise<void> => {
+    // First, over the links that are still up: a friend's computer goes on with the whales you share.
+    whalesOf(session)?.goodbye();
+    await Promise.allSettled([leaveNetwork(session), coverHomeOf(session)?.goodbye()]);
+  };
   return { config, session, store, terminals, room: room.room, workspacesHome: workspaces.store.home, start, stop, sleeping };
 }

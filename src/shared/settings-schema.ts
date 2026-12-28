@@ -149,6 +149,8 @@ export const Settings = z.object({
   sameEnvOnDevices: z.boolean().default(true),
   /** Computers without the app you let on your friends network too (Be Me While My Devices Sleep, BLG-1440/1486), by device id. Synced. */
   standbyComputers: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(32).default([]),
+  /** The factory that keeps your sentinels going while your computers are off, by its id ('' none; BLG-1810). Synced. */
+  coverFactory: z.string().regex(/^(?:[0-9a-f]{64})?$/).catch('').default(''),
   /** Low Power mode: Beluga does less and shows less to save the battery (core/power-saver.ts). */
   lowPower: z.enum(LOW_POWER).default('off'),
   /** Whether your own Claude asks before shell commands and other risky actions. */
@@ -212,7 +214,7 @@ export const Settings = z.object({
   parallelRuns: z.number().int().min(PARALLEL_RUNS_MIN).max(PARALLEL_RUNS_MAX).catch(PARALLEL_RUNS_DEFAULT),
   /** How your agents' tests, builds and type checks take turns on this computer (shared/heavy-work.ts, BLG-1212). */
   heavyWork: HeavyWork.catch(HEAVY_WORK_DEFAULT),
-  /** How many chats Your Mac and Sentinel each keep open (shared/chat-limit.ts); 0: no limit. */
+  /** How many chats Your Pod keeps open (shared/chat-limit.ts); 0: no limit. */
   chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX).catch(CHAT_LIMIT_DEFAULT),
   /** Your agents may start child threads (core/threads). On until you turn it off. */
   agentThreads: z.boolean().default(true),
@@ -226,8 +228,6 @@ export const Settings = z.object({
   threadLimits: ThreadLimitsSchema.catch(THREAD_LIMITS_DEFAULT),
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
   chatCategories: z.boolean().catch(false),
-  /** A proposal (core/assistant): chats with no project use this computer's tools; Your Mac's chats move into Chats. */
-  yourMacInChats: z.boolean().catch(true),
   /** Where a chat that newly comes to the Inbox goes, with the categories on (inbox-order.ts). */
   inboxNewChats: z.enum(INBOX_NEW_CHATS).catch(INBOX_NEW_CHATS_DEFAULT),
   /** A merged PR settles its chat. */

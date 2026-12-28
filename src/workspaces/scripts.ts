@@ -5,6 +5,7 @@ import { belugaEnvBoth } from '../core/beluga-env.js';
 import { NamingRules } from '../shared/naming.js';
 import { PlanDone } from '../shared/plan-done.js';
 import { COPY_MODES, type CopyMode } from '../shared/worktree-copy.js';
+import type { DockerRule } from '../shared/docker-choice.js';
 import { WHEN_DONE_PICKS, type WhenDonePick } from '../shared/when-done.js';
 
 /** Commands a project runs in its workspaces: `setup` once per new worktree, `run` on demand. */
@@ -23,10 +24,12 @@ export interface ProjectScripts {
   /** Which of your commands Claude worked out (setting one yourself takes it off). */
   readonly byClaude?: ReadonlyArray<'setup' | 'run'>;
   /**
-   * Yours only: Claude worked this setup out in a worktree with files of someone below Full trust (see
-   * othersWrite in core/workbench), so it asks you whatever your settings say.
+   * Yours only: whose files, someone's below Full trust, Claude worked this setup out from (their name;
+   * see whose in core/workbench). Its card names them, and a plain yes to it counts once.
    */
-  readonly setupAsks?: true;
+  readonly setupAsks?: string;
+  /** Yours only: this project is your copy of one a friend shared (their peer id). Below Full trust, a guessed setup asks too. */
+  readonly copiedFrom?: string;
   /** How new worktrees are made (BLG-1051): Automatic when unset. */
   readonly copy?: CopyMode;
   /** Yours only, a Plastic project: the branch new tasks start from and merge into ("/main/dev"); unset: the main folder's. */
@@ -35,6 +38,8 @@ export interface ProjectScripts {
   readonly pendingChanges?: true;
   /** Yours only: where new worktrees' work goes when no pick comes with one (shared/when-done.ts); unset: Settings' When done. */
   readonly whenDone?: WhenDonePick;
+  /** Yours only: what happens to a chat's own containers when it goes (shared/docker-choice.ts). */
+  readonly docker?: DockerRule;
 }
 
 /** The project's own file: beluga.json, or klaud.json from before the rename (read, and kept up to date, where it's the one there). */
@@ -56,6 +61,8 @@ export interface ResolvedScripts {
   readonly planDone?: PlanDone;
   /** Yours: this project's When done default (shared/when-done.ts); unset: Settings'. */
   readonly whenDone?: WhenDonePick;
+  /** Yours: what happens to a chat's own containers when it goes; unset: Archive stops them, Delete removes them. */
+  readonly docker?: DockerRule;
 }
 
 const Command = z.string().trim().min(1).max(2000);
@@ -285,7 +292,7 @@ export function resolveScripts(root: string, yours: ProjectScripts = {}): Resolv
   const setup = yours.skipSetup && !yours.setup ? undefined : pick('setup', detectSetup);
   const run = pick('run', detectRun);
   const copy = yours.copy ? { mode: yours.copy, source: 'yours' as const } : file?.worktreeCopy ? { mode: file.worktreeCopy, source: name } : undefined;
-  return { ...(setup ? { setup } : {}), ...(run ? { run } : {}), ...(copy ? { copy } : {}), ...(file?.prPrompt ? { prPrompt: file.prPrompt } : {}), ...(file?.naming && Object.keys(file.naming).length ? { naming: file.naming } : {}), ...(file?.planDone ? { planDone: file.planDone } : {}), ...(yours.whenDone && WHEN_DONE_PICKS.includes(yours.whenDone) ? { whenDone: yours.whenDone } : {}) };
+  return { ...(setup ? { setup } : {}), ...(run ? { run } : {}), ...(copy ? { copy } : {}), ...(file?.prPrompt ? { prPrompt: file.prPrompt } : {}), ...(file?.naming && Object.keys(file.naming).length ? { naming: file.naming } : {}), ...(file?.planDone ? { planDone: file.planDone } : {}), ...(yours.whenDone && WHEN_DONE_PICKS.includes(yours.whenDone) ? { whenDone: yours.whenDone } : {}), ...(yours.docker ? { docker: yours.docker } : {}) };
 }
 
 /** Write the scripts into the project's beluga.json (or its older klaud.json) so teammates get them too (keeps other fields). */

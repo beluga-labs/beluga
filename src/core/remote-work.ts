@@ -131,7 +131,7 @@ export function handoffProblem(reason: HandoffReason | undefined, error: string 
     case 'no_repo':
       return `${who} doesn't have ${project || 'this repository'} on their computer. Ask them to ${getIt(what.remote)} and add it to Beluga, then hand it off again`;
     case 'off':
-      return `${who} has turned off work from friends (Settings › Workspaces › Friends may start work here)`;
+      return `${who} has turned off work from friends (Settings › People & access › Friends may start work here)`;
     case 'bad_branch':
       return `${who}'s Beluga didn't accept this branch's name. Rename the branch, then hand it off again`;
     case 'declined':
@@ -638,7 +638,7 @@ export class RemoteWork {
     if (this.state.peers.some((p) => p.peerId === peerId)) return undefined;
     const friend = this.state.network.friends.find((f) => f.peerId === peerId);
     if (!friend) return `${this.name(peerId)} isn't in your room or your friends`;
-    if (!this.deps.sharing.friends) return 'Handing off to a friend outside your room needs the Beluga network: turn it on in Settings › Network';
+    if (!this.deps.sharing.friends) return 'Handing off to a friend outside your room needs the Beluga network: turn it on in Settings › People & access';
     return cannotTake(friend.name, friend.beluga, 'share.handoff', friend.online);
   }
 
@@ -716,8 +716,8 @@ export class RemoteWork {
       // Changesets by GUID first: a replicated server numbers them its own way.
       const here = (cs: number, guid?: string): Promise<number> => changesetHere(ctl.manager.cm, project.root, { cs, guid });
       const ws = pending
-        ? await ctl.manager.takePendingTask(project.id, body.ws.name, { base: pending.on, cs: await here(pending.cs, pending.guid), files: pending.files, ...(pending.shelve !== undefined ? { shelve: pending.shelve } : {}), ...(pending.straight ? { straight: true } : {}) }, { handedFrom: who, ...(full ? {} : { othersFiles: true as const }) }, full)
-        : await ctl.manager.createWorktreeOn(project.id, body.ws.name, branch, { handedFrom: who, ...(full ? {} : { othersFiles: true as const }) }, { copyEnv: full, ...(body.ws.baseCs !== undefined ? { baseCs: await here(body.ws.baseCs, body.ws.baseGuid) } : {}) });
+        ? await ctl.manager.takePendingTask(project.id, body.ws.name, { base: pending.on, cs: await here(pending.cs, pending.guid), files: pending.files, ...(pending.shelve !== undefined ? { shelve: pending.shelve } : {}), ...(pending.straight ? { straight: true } : {}) }, { handedFrom: who, ...(full ? {} : { othersFiles: who }) }, full)
+        : await ctl.manager.createWorktreeOn(project.id, body.ws.name, branch, { handedFrom: who, ...(full ? {} : { othersFiles: who }) }, { copyEnv: full, ...(body.ws.baseCs !== undefined ? { baseCs: await here(body.ws.baseCs, body.ws.baseGuid) } : {}) });
       const channel = `ws:${ws.id}`;
       const now = Date.now();
       const left = pending?.left.map(clean).filter(Boolean) ?? [];

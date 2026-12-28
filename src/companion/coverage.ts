@@ -161,6 +161,7 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.deletePlan': 'mac',
   'workspaces.deleteLoss': 'mac',
   'workspaces.leavePreview': 'mac',
+  'workspaces.chooseDocker': 'mac',
   'workspaces.freeSpace': 'mac',
   'workspaces.setStay': 'mac',
   'workspaces.lostFolders': 'mac',
@@ -184,6 +185,10 @@ export const PHONE: Record<Method, Side> = {
   'workspaces.saveEnvInBeluga': 'mac',
   'workspaces.checkEnv': 'mac',
   'workspaces.ports': 'mac',
+  'workspaces.dockerAct': 'mac',
+  'workspaces.dockerUse': 'mac',
+  'workspaces.dockerLog': 'mac',
+  'workspaces.dockerShell': 'mac',
   'workspaces.askClaudeToReview': 'mac',
   // The MCP tool merge_worktree's `force` (B2-71) uses it too, also for uncommitted main-folder files the merge would overwrite: no new method, and the phone sees its card in Needs you.
   'workspaces.askClaudeToMerge': 'mac',
@@ -235,6 +240,7 @@ export const PHONE: Record<Method, Side> = {
   'projects.copyChoice': 'mac',
   'projects.setCopy': 'mac',
   'projects.setWhenDone': 'mac',
+  'projects.setDocker': 'mac',
   'projects.setTasksUse': 'mac',
   'projects.openDevDrive': 'mac',
   'projects.devDriveChat': 'mac',
@@ -508,7 +514,7 @@ export const PHONE: Record<Method, Side> = {
   // The install id and Reset ID are Settings › General on the Mac (settings stay off the phone).
   'telemetry.installId': 'mac',
   'telemetry.resetId': 'mac',
-  // ---- your own traces: Settings › Traces, with keys (settings stay off the phone)
+  // ---- your own traces: Settings › Connections › Traces, with keys (settings stay off the phone)
   'traces.list': 'mac',
   'traces.save': 'mac',
   'traces.remove': 'mac',
@@ -767,6 +773,7 @@ export const PHONE: Record<Method, Side> = {
   'apps.context': 'mac',
   'files.searchContent': 'mac',
   'files.searchNames': 'mac',
+  'files.listNames': 'mac',
   'files.save': 'mac',
   'files.formatter': 'mac',
   'files.format': 'mac',
@@ -835,6 +842,7 @@ export const PHONE: Record<Method, Side> = {
   'machines.ready.start': 'mac',
   'machines.ready.status': 'mac',
   'machines.ready.install': 'mac',
+  'machines.ready.say': 'mac',
   'machines.bring.next': 'mac',
   'machines.bring.put': 'mac',
   'machines.bring.mine': 'mac',
@@ -884,6 +892,8 @@ export const PHONE: Record<Method, Side> = {
   'machines.outbox': 'mac',
   'machines.outbox.add': 'phone',
   'machines.outbox.cancel': 'phone',
+  'machines.later.add': 'mac',
+  'machines.later.cancel': 'mac',
   'machines.copy': 'mac',
   'machines.copy.keepHere': 'mac',
   'machines.copy.makeMine': 'phone',
@@ -946,8 +956,12 @@ export const PHONE: Record<Method, Side> = {
   // The Mac app's own microphone; the phone has companion.transcribe.
   'voice.models': 'mac',
   'voice.prepare': 'mac',
+  'voice.getGpu': 'mac',
   'voice.transcribe': 'mac',
   'voice.load': 'mac',
+  'voice.shapeWarm': 'mac',
+  'voice.shape': 'mac',
+  'voice.shapeCancel': 'mac',
   'voice.claude': 'mac',
   'voice.claudeWarm': 'mac',
   'voice.claudeStart': 'mac',
@@ -988,6 +1002,11 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.moveLand': 'mac',
   'sentinel.moveDrop': 'mac',
   // A chat's schedules (BLG-399): the Info panel on the Mac, the conversation sheet on the phone (BLG-401).
+  // What a sentinel asked in its own chat: answered from the phone too (docs/sentinel-bots.md).
+  'sentinel.answer': 'phone',
+  'sentinel.think': 'mac',
+  'sentinel.putBack': 'phone',
+  'sentinel.momentDrop': 'mac',
   'sentinel.forChat': 'phone',
   'sentinel.runs': 'phone',
   'sentinel.runGet': 'phone',
@@ -1005,6 +1024,11 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.setRunAtOnce': 'mac',
   'sentinel.rotateSecret': 'mac',
   'sentinel.webhookUrl': 'mac',
+  // A sentinel's own variables are secrets set on the computer it runs on: neither they nor their names go to the phone.
+  'sentinel.envGet': 'mac',
+  'sentinel.envSet': 'mac',
+  'sentinel.podEnvGet': 'mac',
+  'sentinel.podEnvSet': 'mac',
   // Numbers and dashboards (docs/sentinel.md §10): the phone reads a number over time and pulls a
   // dashboard to refresh it (Run Now on its sentinels); arranging dashboards is the Mac's.
   'sentinel.metricRead': 'phone',
@@ -1018,6 +1042,9 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.dataList': 'phone',
   'sentinel.runFile': 'mac',
   'sentinel.runFileOpen': 'phone',
+  'sentinel.file': 'mac',
+  'sentinel.fileOpen': 'phone',
+  'sentinel.filesReveal': 'mac',
   'sentinel.dataExport': 'mac',
   'sentinel.dataReveal': 'mac',
   // An action cell's button runs a sentinel with its row, as Run Now does from the phone.
@@ -1027,6 +1054,10 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.syncRuns': 'mac',
   'sentinel.syncMetric': 'mac',
   'sentinel.syncNow': 'mac',
+  'sentinel.setCover': 'mac',
+  'sentinel.coverSay': 'mac',
+  'sentinel.coverTake': 'mac',
+  'sentinel.coverChunk': 'mac',
   'dashboard.refresh': 'phone',
   'dashboard.create': 'mac',
   'dashboard.update': 'mac',
@@ -1038,6 +1069,15 @@ export const PHONE: Record<Method, Side> = {
   'dashboard.ask': 'mac',
   // The Sentinel chat (docs/sentinel.md §12): the phone writes and answers in the open one through
   // companion.ask, as in any conversation it can write in; managing the chats is the Mac's.
+  // Shared with a friend: what waits for you is answered from the phone (an offer, a change to use, a variable to send);
+  // sharing, stopping and asking are the desktop app's.
+  'sentinel.shareAnswer': 'phone',
+  'sentinel.shareUse': 'phone',
+  'sentinel.shareSend': 'phone',
+  'sentinel.shareWith': 'mac',
+  'sentinel.shareStop': 'mac',
+  'sentinel.shareStepIn': 'mac',
+  'sentinel.shareAsk': 'mac',
   'sentinel.chatNew': 'mac',
   'sentinel.chatOpen': 'mac',
   'sentinel.chatClear': 'mac',

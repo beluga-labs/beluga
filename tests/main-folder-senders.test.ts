@@ -2,9 +2,15 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FollowUp, Steer } from '../src/agent/types.js';
+import { planMainWrites } from '../src/agent/main-writes.js';
+import { asActingAgent } from '../src/core/acting-agent.js';
 import { boardOf } from '../src/core/board/registry.js';
 import { gatewayOf } from '../src/core/gateway/registry.js';
+import { byYourHand } from '../src/core/by-hand.js';
+import { asSentinel } from '../src/core/sentinel/acting.js';
 import { launchSentinel } from '../src/core/sentinel/launch.js';
+import { botChannel } from '../src/core/sentinel/bot.js';
+import { sentinelOf } from '../src/core/sentinel/registry.js';
 import { externalRequester } from '../src/core/trust.js';
 import { dispatchCall } from '../src/daemon/dispatch.js';
 import { sessionControl } from '../src/external/adapters/session-control.js';
@@ -53,6 +59,8 @@ const SENDERS: readonly Sender[] = [
   ['an external agent', false, (p, c) => p.session.host.runExternal(externalRequester(EXT.id), c, 'go')],
   ['a sentinel', false, (p, c) => fromSentinel(p, c, 'go')],
   ['a message you scheduled there', false, (p, c) => scheduled(p, c, 'go')],
+  ['an external agent that uses Beluga’s own send', false, (p, c) => asActingAgent(EXT, () => dispatchCall(p.session, 'screen', 'session.submit', ['go', { channel: c }]))],
+  ['news of your own work in a chat a whale set going', false, (p, c) => (asSentinel({ id: 's1' }, () => p.session.workspaces!.markSentinel(c.slice(3))), p.session.noticeToOwnClaude('go', c, 'notice', true))],
 ];
 
 /** The message box's Schedule, run now. */
@@ -75,7 +83,7 @@ const CALLS: Readonly<Record<string, number>> = {
   'src/core/chat/launch.ts runChat': 1,
   'src/core/commands.ts askOwnClaude': 3,
   'src/core/gateway/launch.ts runFor': 2,
-  'src/core/sentinel/launch.ts askOwnClaude': 1,
+  'src/core/sentinel/launch.ts askOwnClaude': 2,
   'src/core/session-parts.ts askAndWait': 2,
   'src/core/session-parts.ts askOwnClaude': 4,
   'src/core/session-parts.ts continueOwn': 1,
@@ -89,7 +97,7 @@ const CALLS: Readonly<Record<string, number>> = {
   'src/external/adapters/session-control.ts runExternal': 2,
   'src/ipc/assistant-handlers.ts askOwnClaude': 1,
   'src/ipc/ci-handlers.ts askOwnClaude': 1,
-  'src/ipc/handlers.ts askOwnClaude': 2,
+  'src/ipc/handlers.ts askOwnClaude': 1,
   'src/ipc/mcp-apps-handlers.ts askFromApp': 1,
 };
 
@@ -405,6 +413,100 @@ describe('what a run’s threads and tasks bring back', () => {
     // What Beluga says of it, the thread that goes on, and its result.
     await waitFor(() => again.runs.length === 3, 8000);
     expect(again.runs.map(isFree)).toEqual([true, true, true]);
+  }, 20_000);
+});
+
+describe('what main added: whales, and places approved for an external agent’s chat', () => {
+  it('nothing leaves a whale’s chat as your own word, also when you type there; words an agent asks Beluga to send are never typed by you', async () => {
+    let main = '';
+    const kay: Person = await person(w, 'kay', {
+      repo: true,
+      free: true,
+      threads: true,
+      script: async (input) => {
+        if (input.prompt.includes('TELL')) return input.chatTools!.send!(`${kay.id()}/${main}`, 'FROM THE WHALE', { mode: 'queue' });
+        if (input.prompt.includes('START')) return input.threadTools!.start({ task: 'Read the code', where: 'read', project: 'app' });
+        return 'ok';
+      },
+    });
+    w.stops.push(launchSentinel({ session: kay.session, store: kay.store, demo: false }));
+    main = (await kay.mainChat()).channel;
+    const { id } = sentinelOf(kay.session)!.create({ name: 'Nightly', trigger: { kind: 'manual' }, steps: [{ kind: 'claude', name: 'Look', prompt: 'Look' }] } as never);
+    const chat = botChannel(id);
+    await kay.type('TELL them', chat);
+    const told = await waitFor(() => kay.runs.find((r) => r.prompt.includes('FROM THE WHALE')), 6000);
+    await kay.idle(chat);
+    await kay.type('START it', chat);
+    const thread = await waitFor(() => kay.runs.find((r) => r.place?.askOnly?.stays || r.place?.mainFolder?.reads), 6000);
+    expect([told!, thread!].map(isFree)).toEqual([false, false]);
+    // Also when the message is held and goes later, outside the agent's call.
+    expect([byYourHand('go', () => kay.session.typed('go')), asActingAgent(EXT, () => byYourHand('go', () => kay.session.typed('go')))]).toEqual([true, false]);
+  }, 20_000);
+
+  /** A chat in the main folder that an external agent started, with one place a person approved. */
+  const approved = async (kay: Person) => {
+    const { ws, channel } = await kay.mainChat('Approved');
+    kay.workspaces!.setStartedBy(ws.id, EXT);
+    const writes = planMainWrites(kay.dir, { paths: ['docs'], commands: [] });
+    kay.session.workspaces!.allowMainWrites(ws.id, writes);
+    return { ws, channel, writes };
+  };
+
+  it.each([true, false])('places approved for that agent bound its runs as they did, and yours only with Questions only (free: %s)', async (free) => {
+    const kay = await person(w, 'kay', { repo: true, free });
+    const other = { id: 'ffffffffffff', name: 'Other' };
+    kay.session.host.setExternalAgents((r) => (r === externalRequester(EXT.id) || r === externalRequester(other.id) ? { name: 'Agent', level: 'trusted' } : undefined));
+    const { channel, writes } = await approved(kay);
+    const go = async (send: () => unknown) => {
+      const n = kay.runs.length;
+      void send();
+      await waitFor(() => kay.runs.length > n, 6000);
+      await kay.idle(channel);
+      const { place } = kay.runs[n]!;
+      return isFree(kay.runs[n]!) ? 'free' : (place!.askOnly!.writes?.paths ?? 'reads');
+    };
+    expect([
+      await go(() => kay.session.host.runExternal(externalRequester(EXT.id), channel, 'go')),
+      await go(() => kay.session.host.runExternal(externalRequester(other.id), channel, 'go')),
+      await go(() => kay.type('go', channel)),
+    ]).toEqual([writes.paths, 'reads', free ? 'free' : writes.paths]);
+  }, 20_000);
+
+  it('a land that waits for such a chat holds nothing up: your own run in that folder starts, also in that very chat', async () => {
+    const ends: Array<() => void> = [];
+    const kay: Person = await person(w, 'kay', {
+      repo: true,
+      free: true,
+      script: (input) => {
+        if (input.prompt === 'edit freely') writeFileSync(path.join(kay.dir, 'README.md'), '# mine\n');
+        return new Promise<string>((r) => ends.push(() => r('ok')));
+      },
+    });
+    letIn(kay);
+    const ctl = kay.session.workspaces!;
+    const { channel } = await approved(kay);
+    const job = (await ctl.newWorktree(kay.project().id, 'job', { quiet: true, land: true }))!;
+    writeFileSync(path.join(job.path, 'landed.ts'), 'x\n');
+    kay.session.host.runExternal(externalRequester(EXT.id), channel, 'go');
+    await waitFor(() => kay.runs.length === 1, 6000);
+    const land = kay.workspaces!.land(job.id, 'job').then((r) => r.ok, () => 'refused');
+    await waitFor(() => kay.state().log.some((l) => l.type === 'system' && l.channel === `ws:${job.id}` && l.text.startsWith('Waits for your chat')), 6000);
+    void kay.type('edit freely', channel);
+    const { channel: second } = await kay.mainChat('Second');
+    void kay.type('look around', second);
+    await waitFor(() => kay.runs.length === 2, 6000);
+    ends[0]!();
+    await waitFor(() => kay.runs.length === 3, 6000);
+    expect(kay.runs.map(isFree)).toEqual([false, true, true]);
+    for (const end of ends.slice(1)) end();
+    await kay.idle(channel);
+    await kay.idle(second);
+    // A free run came first, so the land is refused (Straight to main then tries again) or lands after it.
+    if ((await land) === 'refused') expect((await kay.workspaces!.land(job.id, 'job')).ok).toBe(true);
+    expect(existsSync(path.join(kay.dir, 'landed.ts'))).toBe(true);
+    // What you let your own run change is not told as a stray file.
+    await new Promise((r) => setTimeout(r, 200));
+    expect(kay.state().log.some((l) => l.type === 'system' && l.channel === channel && l.text.includes('outside what it may change'))).toBe(false);
   }, 20_000);
 });
 

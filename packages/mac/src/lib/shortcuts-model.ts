@@ -126,7 +126,7 @@ const MAC_SHORTCUTS: readonly ShortcutDef[] = [
   def('go-files', 'Shared Files', 'Go', ['Cmd+7']),
   def('go-issues', 'Issues', 'Go', []),
   def('go-actions', 'Actions', 'Go', []),
-  def('go-sentinel', 'Sentinel', 'Go', []),
+  def('go-sentinel', 'Pod', 'Go', []),
   def('go-dashboard', 'Dashboard', 'Go', []),
   { id: 'place-next', label: 'Next Place', section: 'Go', keys: ['Ctrl+Tab'], scope: 'app' },
   { id: 'place-prev', label: 'Previous Place', section: 'Go', keys: ['Ctrl+Shift+Tab'], scope: 'app' },
@@ -160,9 +160,9 @@ const MAC_SHORTCUTS: readonly ShortcutDef[] = [
   { id: 'composer-mode', label: 'Switch Acting and Planning', section: 'Message box', keys: ['Shift+Tab'], scope: 'composer' },
   { id: 'composer-keep-key', label: 'Keep as Key', section: 'Message box', keys: ['Alt+Cmd+K'], scope: 'composer', hint: 'The word you picked in the message box goes in as a variable, never the key (BLG-977)' },
 
-  { id: 'page-back', label: 'Back', section: 'Pages', keys: ['Cmd+['], scope: 'page', hint: 'From a task, an issue, a run or a sentinel', over: ['nav-back'] },
-  { id: 'page-new', label: 'New Here', section: 'Pages', keys: ['Cmd+N', 'C'], scope: 'page', hint: 'A task in Tasks, a plan in Plans, a sentinel in Sentinel', bare: true, over: ['new-chat'] },
-  { id: 'page-filter', label: 'Filter', section: 'Pages', keys: ['Cmd+F'], scope: 'page', hint: 'In Tasks and Sentinel', over: ['conv-find'] },
+  { id: 'page-back', label: 'Back', section: 'Pages', keys: ['Cmd+['], scope: 'page', hint: 'From a task, an issue, a run or a whale', over: ['nav-back'] },
+  { id: 'page-new', label: 'New Here', section: 'Pages', keys: ['Cmd+N', 'C'], scope: 'page', hint: 'A task in Tasks, a plan in Plans, a whale in Pod', bare: true, over: ['new-chat'] },
+  { id: 'page-filter', label: 'Filter', section: 'Pages', keys: ['Cmd+F'], scope: 'page', hint: 'In Tasks and Pod', over: ['conv-find'] },
 
   { id: 'approve-yes', label: 'Approve', section: 'Requests', keys: ['Ctrl+Y'], scope: 'approval', hint: 'The request waiting for you' },
   { id: 'approve-no', label: 'Decline', section: 'Requests', keys: ['Ctrl+N'], scope: 'approval' },
@@ -322,16 +322,31 @@ const KEY_WORDS: Record<string, string> = { Up: '↑', Down: '↓', Left: '←',
 const superName = (): string => (platform === 'windows' ? 'Win' : 'Super');
 
 /** Modifiers as this keyboard shows them: ⌃⌥⇧⌘ on a Mac, "Ctrl+Win+Alt+Shift+" elsewhere. */
-function modsLabel(m: { readonly ctrl: boolean; readonly alt: boolean; readonly shift: boolean; readonly cmd: boolean }): string {
-  if (onMac()) return `${m.ctrl ? '⌃' : ''}${m.alt ? '⌥' : ''}${m.shift ? '⇧' : ''}${m.cmd ? '⌘' : ''}`;
-  return [m.cmd && 'Ctrl', m.ctrl && superName(), m.alt && 'Alt', m.shift && 'Shift'].filter(Boolean).map((w) => `${w}+`).join('');
+function modsLabel(m: Mods): string {
+  return modParts(m).map((w) => (onMac() ? w : `${w}+`)).join('');
 }
+type Mods = { readonly ctrl: boolean; readonly alt: boolean; readonly shift: boolean; readonly cmd: boolean };
+const modParts = (m: Mods): string[] => (onMac() ? [m.ctrl && '⌃', m.alt && '⌥', m.shift && '⇧', m.cmd && '⌘'] : [m.cmd && 'Ctrl', m.ctrl && superName(), m.alt && 'Alt', m.shift && 'Shift']).filter((w): w is string => Boolean(w));
 
 /** A chord as this keyboard shows it: ⌃⌥⇧⌘ then the key on a Mac, "Ctrl+Shift+K" elsewhere. */
 export function chordLabel(s: string): string {
   const c = parseChord(s);
   if (!c) return s;
   return `${modsLabel(c)}${onMac() ? (KEY_GLYPHS[c.key] ?? c.key) : (KEY_WORDS[c.key] ?? c.key)}`;
+}
+
+/** The same, key by key: what each keycap says. */
+export function chordParts(s: string): readonly string[] {
+  const c = parseChord(s);
+  return c ? [...modParts(c), onMac() ? (KEY_GLYPHS[c.key] ?? c.key) : (KEY_WORDS[c.key] ?? c.key)] : [];
+}
+
+/** Every modifier this keyboard has, as its keycap says it, and whether it's held now. */
+export function heldModifiers(e: Pick<KeyPress, 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'> | undefined): ReadonlyArray<{ readonly cap: string; readonly held: boolean }> {
+  const all = { ctrl: true, alt: true, shift: true, cmd: true };
+  const m = !e ? undefined : onMac() ? { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, cmd: e.metaKey } : { ctrl: e.metaKey, alt: e.altKey, shift: e.shiftKey, cmd: e.ctrlKey };
+  const held = new Set(m ? modParts(m) : []);
+  return modParts(all).map((cap) => ({ cap, held: held.has(cap) }));
 }
 
 /** The main modifier's name in words that mention it ("⌘", or "Ctrl" off a Mac). */

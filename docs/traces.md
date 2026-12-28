@@ -2,7 +2,7 @@
 
 Send your agents' traces to your own observability tools. Every turn, model request, tool call, token and cost goes there as OpenTelemetry, from every agent Beluga runs: Claude, Codex, OpenCode, Copilot, Antigravity and local models.
 
-It's set up in **Settings › Traces**, and it's off until you connect a tool. It's separate from Beluga's [usage statistics](telemetry.md). Those go to Beluga's own projects at the level you chose. These go to your accounts, with your keys, whatever that level is. A build from source can send them too.
+It's set up in **Settings › Connections › Traces**, and it's off until you connect a tool. It's separate from Beluga's [usage statistics](telemetry.md). Those go to Beluga's own projects at the level you chose. These go to your accounts, with your keys, whatever that level is. A build from source can send them too.
 
 ## The tools
 
@@ -33,7 +33,7 @@ The same spans Beluga builds for its usage statistics, in the OpenTelemetry `gen
 
 For Claude, the per-request detail comes from Claude Code's own telemetry, which Beluga catches on your computer. Claude Code itself still sends nothing anywhere else.
 
-**Send what you and your agent wrote** is on by default for each tool. It adds your prompts, the agent's answers, what each tool was given and what it gave back, and what a question asked you. These are only from runs that are yours: the ones you typed, and the ones Beluga started for you (a task's agent, a sentinel). A run a friend, a friend's agent or a guest asked for never sends them. Turn it off and only the shape of each turn goes: names, numbers and timings.
+**Send what you and your agent wrote** is on by default for each tool. It adds your prompts, the agent's answers, what each tool was given and what it gave back, and what a question asked you. These are only from runs that are yours: the ones you typed, and the ones Beluga started for you (a task's agent, a whale). A run a friend, a friend's agent or a guest asked for never sends them. Turn it off and only the shape of each turn goes: names, numbers and timings.
 
 Secrets are always taken out first, the same way as for usage statistics ([how it's masked](telemetry.md#the-text-on-adds-and-how-its-masked)). That covers your saved variables, your projects' `.env` values, your endpoints' keys, these tools' own keys, and keys recognised by their shape.
 

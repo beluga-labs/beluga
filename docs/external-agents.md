@@ -4,7 +4,7 @@ Other agents can control Beluga through one MCP server: a Claude Code or Codex i
 
 The server is off until you turn it on. Read [the risks](security.md#external-agents) before you connect an agent.
 
-Everything here is in **Settings › External agents** on the Mac. The `beluga` command does the same. It is the engine's command line (`node dist/cli.js` in a build of this repository).
+Everything here is in **Settings › Connections › External agents** on the Mac. The `beluga` command does the same. It is the engine's command line (`node dist/cli.js` in a build of this repository).
 
 ## Get the URL
 
@@ -48,7 +48,7 @@ For an agent outside this computer, add `--remote`:
 beluga mcp pair --remote --level trusted --project my-project
 ```
 
-You can also make a code in **Settings › External agents › Make a Code**. The code works once, for 10 minutes. It sets what the agent may do and what it reaches. With no flags, a code gives what you reach in the app: level `full`, all projects (also later ones), your chats with no project, direct messages and groups. With `--remote` and no level, the level is `trusted`. Each flag restricts it: `--level ask` or `trusted`, `--project <name>` (repeat; only these, and `--project chats` adds your chats with no project), `--no-dms` and `--no-groups`. The sign-in page cannot raise them. An agent that signs in through a route, or with a `--remote` code, is remote.
+You can also make a code in **Settings › Connections › External agents › Make a Code**. The code works once, for 10 minutes. It sets what the agent may do and what it reaches. With no flags, a code gives what you reach in the app: level `full`, all projects (also later ones), your chats with no project, direct messages and groups. With `--remote` and no level, the level is `trusted`. Each flag restricts it: `--level ask` or `trusted`, `--project <name>` (repeat; only these, and `--project chats` adds your chats with no project), `--no-dms` and `--no-groups`. The sign-in page cannot raise them. An agent that signs in through a route, or with a `--remote` code, is remote.
 
 A remote agent gets `full` only by your explicit choice for that one code:
 
@@ -235,6 +235,24 @@ A task is done when its agent has stopped working, not when a chat looks quiet. 
 
 With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` while a thread under the chat works.
 
+**A chat that moved into a worktree.** When `beluga_capabilities` lists `chatWorktrees` in `features`, `beluga_chat_list` gives `worktrees` on a chat that works in worktrees of its own: their ids, its agent's working folder first. A chat you start with `workspaceStrategy: "root"` gets one when its agent changes files (`work_in_project`). Give the id to `merge_worktree`. While that chat works, the worktree's `status` is `running` and `merge_worktree` answers `busy`. The chat itself has no branch to merge.
+
+**A chat that changes files in the project folder.** A project's main folder is read-only for every chat: work happens in worktrees. Some work belongs in the main folder itself, like a board's card files. When `beluga_capabilities` lists `writePaths` in `features`, `beluga_chat_launch` with `workspaceStrategy: "root"` takes the places its chat may change:
+
+```json
+{ "tool": "beluga_chat_launch", "arguments": { "project": "my-game", "workspaceStrategy": "root", "message": "Process the board.",
+  "writePaths": ["board/items", "board.json", "docs/gdd", "D:/shared/card-ids"], "writeCommands": ["python C:/tools/board/cards.py", "python C:/tools/board/checkin.py"] } }
+```
+
+- **A person approves it, at every level.** The card lists each place and command. **Always** holds for the same places and commands in that project, until Beluga quits. A remote agent asks each time. The chat keeps the approval until you archive it, and a line in the chat says what it may change.
+- `writePaths`: up to 20 files or folders, from the project folder, or a full path outside it. A link counts as where it leads. Refused: the whole project, a folder around it, your home folder, `.git`, `.claude` and other settings that run commands, and secrets.
+- `writeCommands`: up to 10 commands. The chat runs them in Bash, word for word, with any arguments after them. Each names its script by a full path, and the script is not in `writePaths`. Refused: `git`, `cm`, and shell signs like `|` or `$`.
+- Everything else there stays read-only. The chat has no git of its own: no commit, merge, reset, checkout, stash or push. To commit, name a script that does it. To delete a file, use a script too.
+- **A command can do more than it says.** Beluga cannot know what a script changes before it runs. When the turn ends, Beluga compares the folder with how it was. The chat names each file that changed outside `writePaths`, committed or not. It can also be your own edit from the same time. Beluga undoes nothing, and it does not see files that git ignores.
+- While its turn goes, nothing merges into that main folder: `merge_worktree` answers `busy`, also with `force`. A task that lands by itself waits for the end of the turn, then lands.
+- The approval holds for your own messages in that chat and for the agent that started it. For anyone else the chat only reads.
+- Claude only, and a git project only. In a Plastic project, `start_worktree` with `pendingChanges` works in the main folder. A project whose tasks take turns in the main folder refuses it.
+
 **Wait for any change.** `beluga_watch` replaces polling `beluga_chat_list`, `beluga_needs_list` and `task_list` on a timer. It returns on the first task or chat change in the projects your grant reaches, or after `timeoutMs` (default 30000, at most 120000). Pass back the `cursor` from each answer, so a change between two calls is in the next answer. An event has only keys, ids and states:
 
 - A task: `key`, `project`, `status`, `updatedAt`. `status: gone` says it left (deleted, made private, or moved out of your reach).
@@ -248,13 +266,15 @@ With no `runId`, `beluga_chat_wait` answers for the chat, so it stays `running` 
 
 **A forced merge.** `merge_worktree` with `force: true` merges without a second call. It merges while the agent works, and it commits the worktree's uncommitted changes first. Uncommitted changes in your main folder do not stop it: git keeps them. When the merge would overwrite one of them, the worktree's agent does the merge instead: it sets your changes aside, merges, and puts them back, still uncommitted (`reason: dirty` with `resolving: true`). A conflict goes to the worktree's agent, as with `handleConflicts`. A main folder on another branch still stops it, and so do a Plastic task's pending files. The card says the merge is forced. Without `force`, nothing of this changes.
 
+**A push of the main branch.** `git_push_main` pushes a project's default branch to its remote, on top of anything new there, never forced. You get a card at every level. For an agent at Full on this computer, the card has an **Always**: it holds for that project until Beluga quits. It is for pushes only. An Always on a merge does not cover a push, and an Always on a push does not cover a merge. At Ask or Trusted, and for a remote agent, you are asked each time.
+
 ## See and stop
 
 ```sh
 beluga mcp agents
 ```
 
-**Settings › External agents** lists each agent with its level and when it was last seen, and **Activity** shows what it did and who decided, and also when you stopped, paused or revoked it. A chat that an agent drives shows a strip with its name and **Stop**, and each of its messages says who sent it. The phone can also list, stop and revoke agents.
+**Settings › Connections › External agents** lists each agent with its level and when it was last seen, and **Activity** shows what it did and who decided, and also when you stopped, paused or revoked it. A chat that an agent drives shows a strip with its name and **Stop**, and each of its messages says who sent it. The phone can also list, stop and revoke agents.
 
 - **Stop** ends what the agent has going. Its grant stays.
 - **Pause all agents** refuses every agent, stops what they had going (as **Stop all**), and keeps their grants. Each call then gets 403 (`paused`), so a client does not sign in again.
@@ -319,6 +339,8 @@ Below Full, a run needs Claude or Codex. OpenCode, Copilot, Antigravity and othe
 - It is refused before the task is made, with the reason: no such workspace, an archived one, more than 500 files or 200 MB (git; a Plastic project's go as a shelve, with no limit), a rebase or merge in progress there, changes that do not apply where the task starts (git), or a Plastic main folder on another branch, or with a pending file that also changed on its branch since (named: update the main folder first). A Plastic main folder behind its branch, or on one of its changesets, is fine: the task starts at the branch's newest changeset with the files.
 - A git task takes only the local changes of another task, never its commits.
 
+**Another starting branch (`baseRef`).** When `beluga_capabilities` lists `startBaseRef` in `features`, `start_task` accepts `baseRef` in a git project: the branch the task starts from, as for `beluga_chat_launch`. Left out, the task starts from the default branch on `origin`, which does not have commits you never pushed. To include them, give the local branch, like `"baseRef": "main"`. `localChanges` must then apply on that branch. The task's work merges or lands on that branch. A branch that does not exist is refused, and nothing is made.
+
 `start_task` also takes `then`, the same three choices as the new task form's **Then**. Left out, the task starts as the project is set.
 
 | `then` | Where the task's work goes |
@@ -331,7 +353,7 @@ The agent stays a separate name. Its grant goes with each run, so you see the la
 
 The phone follows its own setting, as your own runs do: Off refuses, Ask shows a card, Use and Full run. Below level Full each action also shows a card.
 
-What the app keeps for you also has a tool, with a card each time at every level and no Always: setting trust, invites, settings, turning a sentinel on, approving a plan, and the like. The card says in plain words what changes, for example "GrokBot wants to set kay to full trust". A no leaves everything as it was.
+What the app keeps for you also has a tool, with a card each time at every level and no Always: setting trust, invites, settings, turning a whale on, approving a plan, and the like. The card says in plain words what changes, for example "GrokBot wants to set kay to full trust". A no leaves everything as it was.
 
 These stay refused at every level: answering an approval, reading or changing a grant, and secret values. On a factory, an agent reads the factory and acts on your own work there: your items' access, claims, knocks, the queue, running there, unattended work and Take Over. Everything about the factory itself stays with its people in the app: who is in it, roles, sign-ins, keys, runners, limits, upkeep, Set Up, Slack and the mailbox. An agent at Full has what you have on this Mac. Give Full only to an agent that you trust as you trust yourself.
 
@@ -376,7 +398,7 @@ A Plastic project is a folder with `.plastic` and no `.git`, whose tasks use Pla
 
 The other tools work as in any project: the chat tools, the board tools, the file tools, `chat_fork`, `project_branches` (the server's branches) and `worktree_info`.
 
-**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. The Always of `merge_worktree` also covers a merge with `force` where an agent works now. Like every Always, it holds until Beluga quits. **Stop** or **Revoke** on the agent in Settings › External agents takes it back. The card of an archive where an agent works now says that it stops that agent, and has the Always too. The read tools and `plastic_update_main` follow the level, as the git tools do.
+**Cards.** A check-in and a merge reach the Plastic server, so teammates see them. `plastic_checkin`, `plastic_land` and `merge_worktree` ask you with a card at every level, Full too. The card of `plastic_checkin` lists the paths, and only those paths go in. An Always on these cards holds for that project until Beluga quits. The cards of `merge_worktree` and `archive_worktree` have this Always at every level for an agent on this computer, in git projects too. The Always of `merge_worktree` also covers a merge with `force` where an agent works now. Like every Always, it holds until Beluga quits. **Stop** or **Revoke** on the agent in Settings › Connections › External agents takes it back. The card of an archive where an agent works now says that it stops that agent, and has the Always too. The read tools and `plastic_update_main` follow the level, as the git tools do.
 
 **The tools named for git are refused in a Plastic project.** The refusal is `invalid_request`, and its message names the tool to use:
 

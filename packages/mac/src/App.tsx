@@ -1,5 +1,6 @@
 import { TransferStack } from './chat/TransferStack.js';
 import type { SettingsSection } from '@beluga/ui/settings-menus.js';
+import { PagePill } from './voicepill/PagePill.js';
 import { useDictationSetup } from './lib/dictation.js';
 import { useTypingPace } from './lib/typing-pace.js';
 import * as Tooltip from '@radix-ui/react-tooltip';
@@ -34,6 +35,7 @@ import { ErrorLine } from './lib/error-line.js';
 import { NativeSheets } from './dialogs/native/WorkSheets.js';
 import { JoinSheet } from './dialogs/JoinSheet.js';
 import { NetworkSheets } from './network/NetworkSheets.js';
+import { unread } from './chat/read-whole.js';
 import { FactoryJoinSheet } from './factory/join/JoinFactory.js';
 import { openNet } from './network/net-sheets.js';
 import { MessageBanner } from './network/MessageBanner.js';
@@ -53,6 +55,7 @@ import { Lightbox } from './chat/ChatImages.js';
 import { SelectionBar } from './components/SelectionBar.js';
 import s from './layout/Shell.module.css';
 import { CallLayer } from './call/CallLayer.js';
+import { Visitor } from './sentinel/bot/Visitor.js';
 import { NearbyOffer } from './machines/NearbyOffer.js';
 
 /** What the core asks to open (from a /command, or the first invite) shows as this window's own dialog. */
@@ -111,7 +114,9 @@ function useShortcuts() {
       const shortcut = state.approvals[0] && !typingIn(e.target) ? shortcutFor(bindings, e, APPROVAL_SHORTCUTS) : undefined;
       // A big file over 2 GB (BLG-1294) is only sent from its card, with the size typed: a shortcut can only decline it.
       const typedOnly = state.approvals[0]?.transfer && state.approvals[0].transfer.tier !== 'ask';
-      const answer = typedOnly && shortcut !== 'approve-no' ? undefined : shortcut;
+      // A command to read whole first (read-whole.ts): a key can only decline it until its end was in view.
+      const noYes = typedOnly || (state.approvals[0] && unread(state.approvals[0]));
+      const answer = noYes && shortcut !== 'approve-no' ? undefined : shortcut;
       if (answer && state.approvals[0]) {
         e.preventDefault();
         // A .env file's "always" stays in its project when it has one.
@@ -154,7 +159,7 @@ function useShortcuts() {
   }, []);
 }
 
-const PANE_OF: Record<SettingsSection, SettingsPane> = { claude: 'claude', notify: 'notifications', workspaces: 'workspaces', buttons: 'workspaces', people: 'people', display: 'appearance', terminal: 'terminal', env: 'environment' };
+const PANE_OF: Record<SettingsSection, SettingsPane> = { claude: 'claude', notify: 'notifications', workspaces: 'workspaces', buttons: 'layout', people: 'people', display: 'appearance', terminal: 'terminal', env: 'environment' };
 
 /** The shared code opens the settings menu (from a person's menu, onboarding…): here it's the Settings window. */
 function useSettingsWindow() {
@@ -259,10 +264,14 @@ export function App() {
       <SelectionBar />
       {/* Calls (BLG-706): this window's call engine, who rings you, the ringtone, the floating card. */}
       <CallLayer />
+      {/* A sentinel comes by with something for you (docs/sentinel-bots.md). */}
+      {welcome.open ? null : <Visitor />}
       <TransferStack />
       <MessageBanner />
       <UndoKeys />
       <ErrorLine />
+      {/* In a browser: a dictation going on in a chat you left (BLG-1833). In the app, the pill over the screen shows it. */}
+      <PagePill />
       {welcome.open ? <Onboarding start={welcome.start} fade={welcome.fade} onClose={welcome.close} onArrive={welcome.arrive} onPick={welcome.picked} /> : null}
       {/*
        * Windows: the window's own minimize, maximize and close (it has no title bar there). Last on

@@ -26,7 +26,11 @@ export interface ThreadDeliveryDeps {
   readonly setThread: (id: string, thread: ThreadRecord) => void;
   /** A wake of a parent that is a thread itself: its answer is owed up the chain, as any agent-started turn. */
   readonly owe: (parent: string, requestId: string) => void;
-  readonly wake: (parent: string, prompt: string, line: string, requestId: string, own: boolean) => void;
+  /**
+   * `member`: on a factory, whom the threads that report were started for and acted for (undefined: nobody, or
+   * not all the same). `own`: only your own word went into each result (ThreadOutcome.own).
+   */
+  readonly wake: (parent: string, prompt: string, line: string, requestId: string, member: string | undefined, own: boolean) => void;
   /** Bring a worktree thread's work back to its parent (BLG-1614), and say where it went. Run before the wake, one thread at a time. */
   readonly carry?: (node: ThreadNode) => Promise<ThreadWork | undefined>;
   readonly wakeMs?: number;
@@ -74,6 +78,11 @@ export class ThreadDelivery {
     for (const parent of parents) this.resultSaved(parent);
   }
 
+  /** The threads whose results a wake carries, until that turn ends (none: not a wake). */
+  resultsIn(requestId: string): readonly string[] {
+    return this.carrying.get(requestId)?.ids ?? [];
+  }
+
   stop(): void {
     this.stopped = true;
     for (const timer of this.timers.values()) clearTimeout(timer);
@@ -101,12 +110,14 @@ export class ThreadDelivery {
     if (!due.length) return;
     const results = due.map((n): ThreadResult => ({ id: n.id, ...this.deps.describe(n), state: n.thread.outcome!.state, summary: n.thread.outcome!.summary }));
     for (const n of due) this.deps.setThread(n.id, { ...n.thread, outcome: { ...n.thread.outcome!, delivered: true } });
+    // Whoever started the thread, while its last turn was for them too: another member can have written in it since.
+    const members = new Set(due.map((n) => (n.thread.outcome!.actsFor === n.thread.actsFor ? n.thread.actsFor : undefined)));
     const requestId = randomUUID();
     this.carrying.set(requestId, { parent, ids: due.map((n) => n.id) });
     const send = (all: readonly ThreadResult[]): void => {
       if (this.stopped) return;
       this.deps.owe(parent, requestId);
-      this.deps.wake(parent, threadBatchPrompt(all), threadBatchLine(all), requestId, due.every((n) => n.thread.outcome!.own));
+      this.deps.wake(parent, threadBatchPrompt(all), threadBatchLine(all), requestId, members.size === 1 ? [...members][0] : undefined, due.every((n) => n.thread.outcome!.own));
     };
     if (!this.deps.carry) return send(results);
     void this.carryAll(due, results).then(send);

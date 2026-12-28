@@ -37,7 +37,7 @@ test('a fresh install walks through the welcome, picks a look, and never sees it
   await welcome.getByRole('button', { name: 'Continue', exact: true }).click();
 
   // The fire (BLG-989): the pixel fire and the flame side by side, the default (Flame) picked,
-  // typing in a box picks it, the switch turns it off, and Settings › Fire & Confetti is a click away.
+  // typing in a box picks it, the switch turns it off, and Settings › Appearance › Fire & Confetti is a click away.
   const fire = (): Promise<{ preset: string; show: string; typing: string }> => page.evaluate(() => JSON.parse(localStorage.getItem('beluga.prefs.v1') ?? '{}').maxFire);
   await expect(welcome.getByRole('heading', { name: 'Pick a fire for your message box.' })).toBeVisible();
   await expect(welcome.getByRole('radio', { name: /^Flame/ })).toHaveAttribute('aria-checked', 'true');
@@ -131,7 +131,8 @@ test('Skip Setup leaves at once, and the palette brings the welcome back', async
 
   await page.keyboard.press('Meta+k');
   await page.keyboard.type('Onboard Again');
-  await page.keyboard.press('Enter');
+  // Chats that say "again" may come before it.
+  await page.getByRole('option', { name: /^Onboard Again/ }).click();
   await expect(welcome).toBeVisible();
 });
 
@@ -200,11 +201,12 @@ test('the tour can be played with: Scratch, a friend’s agent, a shared session
   await expect(welcome.getByText('Ada joined to follow along')).toBeVisible();
   await next();
 
-  // Sentinel, once: pick a use case and its run plays to a report.
-  await expect(welcome.getByRole('heading', { name: 'Start work every morning, or when tests fail.' })).toBeVisible();
+  // Sentinel, once: pick one, and it comes back with something to decide.
+  await expect(welcome.getByRole('heading', { name: 'Have someone keep an eye on things.' })).toBeVisible();
   await welcome.getByRole('radio', { name: /Site watch/ }).click();
-  await expect(welcome.getByText('When example.com stops answering')).toBeVisible();
-  await expect(welcome.getByText('Back up', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(welcome.getByText('Tell me the moment my site goes down.')).toBeVisible();
+  await welcome.getByRole('button', { name: 'No, Leave It' }).click({ timeout: 10_000 });
+  await expect(welcome.getByText('All right, I’ll leave it as it is.')).toBeVisible();
   await next();
   await expect(welcome.getByRole('heading', { name: 'See what each project earns.' })).toBeVisible();
 });

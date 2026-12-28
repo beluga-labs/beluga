@@ -36,6 +36,7 @@ import { t } from '../i18n/index.js';
 import { closeFocused, pickBeside, stepFocus, toggleFull } from '../layout/split/split-actions.js';
 import { isSlackConnectLink } from '@beluga/core/slack/model.js';
 import { openSettings } from './native-routes.js';
+import { checkForUpdates, openUpdateSheet } from './updates.js';
 import { toast } from './beluga.js';
 import { openFactoryJoin } from '../factory/join/join-sheet.js';
 import { INVITE_LINK_RE } from '@beluga/shared/factory.js';
@@ -43,7 +44,7 @@ import { INVITE_LINK_RE } from '@beluga/shared/factory.js';
 /** A pane's key or menu item with no chats side by side. */
 const noSplitWords = (): string => `No chats side by side here. Open one beside this chat first${shortcutKeys('split-open') ? ` (${shortcutKeys('split-open')})` : ''}.`;
 
-const isCommand = (id: string): id is CommandId => (COMMAND_IDS as readonly string[]).includes(id);
+export const isCommand = (id: string): id is CommandId => (COMMAND_IDS as readonly string[]).includes(id);
 
 const GO: Record<string, PlaceKind> = {
   'go-tasks': 'tasks',
@@ -234,8 +235,13 @@ export function useNative(client: SocketClient, ui: UiStore, actions: Actions, o
         onInvite(invite);
       };
       const b = await listen<string>('deep-link', (e) => open(e.payload));
-      if (alive) off = [a, b];
-      else [a, b].forEach((f) => f());
+      // A tile was taken off the desktop from its own window (src-tauri/src/desk_tiles.rs): its dashboard is told.
+      const c = await listen<string>('desk-tile-off', (e) => {
+        const [dashboard, tile] = e.payload.split('/');
+        if (dashboard && tile) void client.api.dashboard.updateTile(dashboard, tile, { desktop: false }).catch(() => undefined);
+      });
+      if (alive) off = [a, b, c];
+      else [a, b, c].forEach((f) => f());
       // A link that launched the app arrived before anyone was listening.
       const { invoke } = await import('@tauri-apps/api/core');
       if (alive) for (const url of await invoke<string[]>('take_pending_links')) open(url);
@@ -265,7 +271,7 @@ export async function joinRoom(invite: string): Promise<void> {
 export const TRAY_GAP_MS = 1000;
 export const TRAY_GAP_AWAY_MS = 5000;
 
-/** Everything the menu-bar number can count (Settings › Menu Bar picks one). */
+/** Everything the menu-bar number can count (Settings › Appearance › Menu Bar picks one). */
 export function menuBarCounts(st: ReturnType<SocketClient['store']['getState']>): MenuBarCounts {
   return {
     new: dockCount(st),
@@ -281,17 +287,34 @@ const invokeTray = (cmd: string, args: Record<string, unknown>): void => {
 };
 
 /**
- * Windows: the menu bar's menus, opened at a place in the window (layout/AppMenu.tsx). False when
- * they didn't open (the reason is logged, here and in Beluga's log), so the page opens its own.
+ * Windows: what the menu button's rows do that the app shell did for the menu bar's own items
+ * (layout/AppMenu.tsx). Everything else runs as a menu bar click does.
  */
-export async function popupAppMenu(x: number, y: number): Promise<boolean> {
-  try {
-    const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('popup_app_menu', { x, y });
-    return true;
-  } catch (e) {
-    console.error('[beluga] the app menu did not open:', e);
-    return false;
+export function runWindowsMenuItem(id: string, client: SocketClient, ui: UiStore, actions: Actions): void {
+  if (id.startsWith('edit-')) {
+    // The keys themselves, to whatever has the focus: a page can't paste, or undo in an editor of its own, otherwise.
+    void import('@tauri-apps/api/core')
+      .then(({ invoke }) => invoke('edit_keys', { action: id.slice('edit-'.length) }))
+      .catch((e: unknown) => toast(client, e instanceof Error ? e.message : String(e), 'error'));
+    return;
+  }
+  switch (id) {
+    case 'about':
+      return openSettings(ui, 'about');
+    case 'check-updates':
+      openUpdateSheet();
+      return void checkForUpdates();
+    case 'hide':
+    case 'close-window':
+      return void windowControl('close');
+    case 'quit':
+      return void import('@tauri-apps/api/core').then(({ invoke }) => invoke('quit_app')).catch(() => undefined);
+    case 'minimize':
+      return void windowControl('minimize');
+    case 'maximize':
+      return void windowControl('toggle-maximize');
+    default:
+      return runMenuItem(id, client, ui, actions);
   }
 }
 
@@ -460,7 +483,7 @@ export function useNotificationTaps(client: SocketClient, ui: UiStore, actions: 
       // One of your computers' (BLG-790): read there, and opened there in the pane.
       const { machine, id: channel } = untag(tagged);
       if (machine) {
-        void machineClientOf(machine)?.api.inbox.read(channel ? { channel } : {});
+        if (channel) void machineClientOf(machine)?.api.inbox.read({ channel });
         const page = channel ? pageOfChannel(channel) : undefined;
         return page ? actions.run({ type: 'view', view: onMachine(machine, page) }) : ui.patch({ notices: true });
       }

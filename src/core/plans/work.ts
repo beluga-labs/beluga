@@ -28,7 +28,7 @@ import { dropProofFolder } from '../board/proof-files.js';
 import { handOver, planHolder } from '../handed-files.js';
 import { type AlongPlace, type PlanProject, WRITE_CHAT_PLAN_PROMPT, chatPlanBrief, checkFailedPrompt, checkerBrief, describePlan, earlierPlansText, headBrief, milestoneNote, planningBrief, proposedPrompt, reviewerBrief, sizeWords, workerNote } from './prompt.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
-import { currentAsker } from '../client-context.js';
+import { currentMaker } from '../client-context.js';
 import { NO_PROJECT, folderNameFor, isProjectless } from './own-folder.js';
 import { openAsks } from '../triage/facts.js';
 
@@ -316,7 +316,7 @@ export class PlansWork {
     const home = `${WS}${chat.id}`;
     const { goal: _g, projectId: _p, newProject: _n, ...rest } = input;
     // Asked over a device link: the plan is that device's, as its conversation is (BLG-1340).
-    const askedBy = currentAsker();
+    const askedBy = currentMaker();
     const plan = this.plans.create({ ...this.withDefaults({ ...(projectId ? { projectId } : {}), home, goal, ...rest }), ...(askedBy ? { askedBy } : {}) }, this.me());
     this.setPlanner(plan, chat.id);
     if (!opts.quiet) this.deps.intend({ type: 'navigate', view: { kind: 'plan', id: plan.id } });
@@ -506,7 +506,7 @@ export class PlansWork {
   /** Close a plan (you, or its chat's agent): kept, read-only; its chat can open a new one. */
   close(id: string, by: Actor = this.me()): Plan {
     // Closing belongs to chat plans: with the pref off, a plan stays open (the phone and the Mac too).
-    if (!this.deps.store.getState().prefs.chatPlans) throw new Error('Turn on Chat plans in Settings › Agent to close a plan');
+    if (!this.deps.store.getState().prefs.chatPlans) throw new Error('Turn on Chat plans in Settings › Advanced to close a plan');
     const plan = this.plans.close(id, by);
     this.pilot.schedule();
     return plan;

@@ -6,6 +6,7 @@ import { pretendSystem } from '../gateway/demo-system.js';
 import { belugaHome } from '../home.js';
 import { boardOf } from '../board/registry.js';
 import { plansOf } from '../plans/registry.js';
+import { sentinelOf } from '../sentinel/registry.js';
 import type { Session } from '../session.js';
 import type { Store } from '../store.js';
 import { MacAssistant, type MovedChat } from './assistant.js';
@@ -32,6 +33,7 @@ export function launchAssistant(host: { readonly session: Session; readonly stor
     startTask: async (key, chat) => {
       const board = boardOf(session);
       if (!board) throw new Error('Tasks need the Beluga app');
+      if (chat) board.checkFree(key, chat);
       const wsId = await board.start(key, { claude: true, quiet: true });
       if (chat) reportBackOf(session)?.started(wsId, { chat, key: board.board.need(key).key });
       return wsId;
@@ -41,6 +43,7 @@ export function launchAssistant(host: { readonly session: Session; readonly stor
       if (!plans) throw new Error('Plans need the Beluga app');
       return plans.create({ projectId, goal }, { quiet: true });
     },
+    viewIn: (channel) => session.host.viewIn(channel),
     archiveWorktree: async (id, chat) => {
       if (!session.workspaces) throw new Error('Archiving needs the Beluga app');
       if (chat) await session.workspaces.askEndSummary(id, 'archive', chat);
@@ -48,11 +51,11 @@ export function launchAssistant(host: { readonly session: Session; readonly stor
     },
   });
   attachAssistant(session, assistant);
-  // The `yourMacInChats` proposal: once it's on and the projects are in, your chats move into Chats (once each).
+  // Once the projects are in, the chats of yours an older Beluga kept here move into Chats (once each).
   let ready = false;
   const moveWhenReady = (): void => {
     const st = store.getState();
-    const now = st.prefs.yourMacInChats && st.projectsLoaded && Boolean(session.workspaces);
+    const now = st.projectsLoaded && Boolean(session.workspaces);
     if (now && !ready) void assistant.moveToChats((c) => intoChats(session, c)).catch((err) => console.warn(`[assistant] moving chats into Chats: ${err instanceof Error ? err.message : String(err)}`));
     ready = now;
   };
@@ -74,6 +77,24 @@ async function intoChats(session: Session, chat: MovedChat): Promise<string> {
   if (chat.sessionId) ctl.manager.rememberSession(ws.id, chat.sessionId, chat.runtime);
   const channel = `ws:${ws.id}`;
   ctl.manager.saveHistory(ws.id, chat.items.map((item) => ({ ...item, channel })));
+  try {
+    renamed(session, chat.channel, channel);
+  } catch (err) {
+    // The chat is there: failing now would move it a second time at the next start.
+    console.warn(`[assistant] what named ${chat.channel}: ${err instanceof Error ? err.message : String(err)}`);
+  }
   await ctl.refresh();
   return ws.id;
+}
+
+/** What named the chat by its old channel names its plain chat: its threads, the worktrees that report back to it, its schedules. */
+function renamed(session: Session, was: string, now: string): void {
+  const manager = session.workspaces?.manager;
+  if (!manager) return;
+  for (const w of manager.list.flatMap((p) => p.workspaces)) {
+    const at = (channel: string): string => (channel === was ? now : channel);
+    if (w.thread && (w.thread.parent === was || w.thread.root === was)) manager.setThread(w.id, { ...w.thread, parent: at(w.thread.parent), root: at(w.thread.root) });
+    if (w.askedFrom?.chat === was) manager.setAskedFrom(w.id, { ...w.askedFrom, chat: now });
+  }
+  sentinelOf(session)?.chatMoved(was, now);
 }
