@@ -73,7 +73,7 @@ describe('what comes of it', () => {
 function fails(thinks: 'off' | 'calm', over: { readonly initiative?: 'tell' | 'suggest'; readonly times?: number } = {}) {
   let left = over.times ?? 99;
   const s = setup({ shell: async () => ({ exitCode: left-- > 0 ? 1 : 0, output: 'no such table', truncated: false, timedOut: false, ms: 1 }) });
-  const made = s.sentinels.create({ name: 'Signups', trigger: { kind: 'manual' }, bot: { thinks, initiative: over.initiative ?? 'suggest' }, steps: [{ kind: 'script', name: 'Count', command: 'count', cwd: 'home', timeoutSec: 10 }] });
+  const made = s.sentinels.create({ name: 'Signups', notify: 'mac', trigger: { kind: 'manual' }, bot: { thinks, initiative: over.initiative ?? 'suggest' }, steps: [{ kind: 'script', name: 'Count', command: 'count', cwd: 'home', timeoutSec: 10 }] });
   s.sentinels.pause(made.id, false);
   const runs = () => s.sentinels.runsOf(made.id);
   const said = () => s.store.getState().log.flatMap((l) => (l.type === 'chat' && l.channel === botChannel(made.id) && l.bot?.kind !== 'hello' ? [l] : []));
