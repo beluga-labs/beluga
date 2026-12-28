@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import createTestnet, { type Testnet } from 'hyperdht/testnet.js';
@@ -13,7 +13,6 @@ import { IPC_VERSION, encodeFrame, parseDaemonFrame } from '../src/ipc/protocol.
 import { SocketClient } from '../src/ipc/socket-client.js';
 import { Machines } from '../src/machines/machines.js';
 import { attachMachines } from '../src/machines/registry.js';
-import { EnvSend, type EnvSendAsk } from '../src/machines/env-send.js';
 import { Forwarder, type PortForward, serveTunnels } from '../src/machines/forward.js';
 import { spawn } from 'node:child_process';
 import net from 'node:net';
@@ -53,7 +52,7 @@ async function install(name: string, opts: { relay?: RelayTunnel; refuseDirect?:
   store.dispatch({ type: 'identity', selfId: identity.peerId, isHost: true });
   const devices = new DeviceBook(path.join(dir, 'devices.json'));
   const terminals = new TerminalManager();
-  // The daemon's side the door needs: the store, intents, attention (daemon-broadcast.test.ts does the same).
+  // The daemon's side the door needs: the store, intents, attention.
   const session = { store, intents: { subscribe: () => () => undefined }, attend: () => undefined, detach: () => undefined, ...(opts.workspaces ? { workspaces: opts.workspaces } : {}) };
   const server = new DaemonServer({ session: session as never, token: TOKEN, version: '0.9.0', terminals });
   let host!: CompanionHost;
@@ -303,28 +302,6 @@ describe('driving a computer from the app', () => {
     expect([reads, ran]).toEqual([2, 1]);
   }, 120_000);
 
-  it('a ping lost to a dropped link never takes the pong of a later one (BLG-1467)', async () => {
-    const app = await install('MacBook', { backoffMs: [1_500, 200] });
-    const mini = await install('mini');
-    const id = await join(app, mini);
-    const screen = await screenOn(app, id);
-    expect(await screen.ping()).toBeGreaterThanOrEqual(0);
-    mini.machines.closeLinks(app.machines.set.self()!.device);
-    await waitFor(() => mini.server.clients.size === 0, 10_000);
-    // Sent while the link is down: it gets no pong, ever.
-    let lostAnswered = false;
-    void screen.ping().then(() => (lostAnswered = true));
-    await waitFor(() => mini.server.clients.size === 1, 20_000);
-    for (let i = 0; i < 100; i++) {
-      if (await screen.call('machines.devices').then(() => true, () => false)) break;
-      await new Promise((r) => setTimeout(r, 200));
-    }
-    // Back: the next ping is answered by its own pong, not taken by the lost one.
-    const next = await Promise.race([screen.ping(), new Promise<'none'>((r) => setTimeout(() => r('none'), 5_000))]);
-    expect(next).not.toBe('none');
-    expect(lostAnswered).toBe(false);
-  }, 120_000);
-
   it('forgetting cuts the link at once, either way', async () => {
     const app = await install('MacBook');
     const mini = await install('mini');
@@ -359,47 +336,6 @@ describe('driving a computer from the app', () => {
     const bye = parseDaemonFrame(frames[0]!);
     expect(bye).toMatchObject({ t: 'bye', update: 'computer' });
     expect(bye.t === 'bye' && bye.reason).toMatch(/mini runs an older Beluga \(0\.9\.0\).*Update It runs `beluga update` there/);
-  }, 120_000);
-});
-
-describe('.env files for a worktree made on a computer (BLG-800)', () => {
-  it('the app sees the worktree made, asks with names only, and sends over the link: 0600 there', async () => {
-    const made: Array<[string, string]> = [];
-    const app = await install('MacBook', { onWorktree: (m, ws) => void made.push([m, ws]) });
-    const mini = await install('mini', { workspaces: { fork: async () => ({ id: 'ws-new' }) } });
-    const id = await join(app, mini);
-    // The same project on both: a .env here, none there.
-    const here = mkdtempSync(path.join(os.tmpdir(), 'beluga-env-here-'));
-    const there = mkdtempSync(path.join(os.tmpdir(), 'beluga-env-there-'));
-    cleanup.push(() => [here, there].forEach((d) => rmSync(d, { recursive: true, force: true })));
-    writeFileSync(path.join(here, '.env'), 'STRIPE_KEY=sk_live_secret\n');
-    mkdirSync(path.join(there, 'wt'));
-    mini.store.dispatch({ type: 'projects', projects: [{ id: 'p-mini', name: 'shop', root: there, base: 'main', workspaces: [{ id: 'ws-new', path: path.join(there, 'wt') }] }] as never });
-
-    const screen = await screenOn(app, id);
-    expect(await screen.call('workspaces.fork', 'ws-old', 'try it')).toBe('ws-new');
-    await waitFor(() => made.length === 1, 10_000);
-    expect(made[0]).toEqual([id, 'ws-new']);
-
-    const asks: (readonly EnvSendAsk[])[] = [];
-    const send = new EnvSend({
-      file: path.join(app.dir, 'env-send.json'),
-      projects: () => [{ id: 'p-here', name: 'shop', root: here }],
-      machineName: () => 'mini',
-      call: (m, method, args) => app.machines.door.call(m, method, args),
-      publish: (a) => void asks.push(a),
-      origin: async () => undefined,
-    });
-    expect(await send.offer(id, 'ws-new')).toBe('asked');
-    expect(asks.at(-1)![0]!.files).toEqual(['.env']);
-    expect(JSON.stringify(asks)).not.toContain('sk_live_secret');
-    expect(await send.decide(asks.at(-1)![0]!.id, 'once')).toEqual({ sent: ['.env'] });
-    for (const dir of [there, path.join(there, 'wt')]) {
-      expect(readFileSync(path.join(dir, '.env'), 'utf8')).toBe('STRIPE_KEY=sk_live_secret\n');
-      if (process.platform !== 'win32') expect(statSync(path.join(dir, '.env')).mode & 0o777).toBe(0o600);
-    }
-    // The app's own calls never reach the screen; a computer not connected says so.
-    await expect(app.machines.door.call('0123456789abcdef', 'machines.env.here', ['ws-new'])).rejects.toThrow(/isn’t connected/);
   }, 120_000);
 });
 

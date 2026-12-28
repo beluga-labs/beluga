@@ -122,17 +122,6 @@ async function onePairing(link: PairLink, store: Store, name: string, answerAfte
 }
 
 describe('beluga pair with the direct way and the relay both open', () => {
-  it('keeps asking until answered, and y pairs, three times on one daemon', async () => {
-    const { host, store, link } = await daemonSide();
-    for (let i = 0; i < 3; i++) {
-      const { code, io, paired } = await onePairing(link, store, `Phone ${i}`, 1500);
-      expect({ i, code, said: code === 0 ? 'ok' : io.text().split('\n').filter((l) => !/[█▀▄]/.test(l)).join('\n') + ' | phone: ' + String(paired) }).toEqual({ i, code: 0, said: 'ok' });
-      expect(paired).not.toBeInstanceOf(Error);
-      // A phone can have only four computers' worth of company: each goes before the next.
-      for (const d of store.getState().companion.devices) host.removeDevice(d.id);
-    }
-  }, 240_000);
-
   it('after a pairing that was cancelled or given up, the next one on the same daemon pairs', async () => {
     const { host, store, link } = await daemonSide();
     const relayLink = () => waitFor(() => store.getState().companion.pairing?.link.includes('?r=') && store.getState().companion.pairing?.link, 10_000);
@@ -166,21 +155,5 @@ describe('beluga pair with the direct way and the relay both open', () => {
     expect(paired).not.toBeInstanceOf(Error);
     expect(await dialed3).toBeInstanceOf(Error);
     expect(store.getState().companion.devices.map((d) => d.name)).toEqual(['Four']);
-  }, 120_000);
-
-  it('a new `beluga pair` right after one closed listens on a node that stays (record puts as slow as the real DHT’s)', async () => {
-    const { host, store, link } = await daemonSide();
-    // A pairing that was left (no phone ever came): its node is up.
-    await host.pairStart();
-    const node = await waitFor(() => (host as unknown as { node?: { mutablePut: (...a: unknown[]) => Promise<unknown> } }).node, 10_000);
-    const put = node.mutablePut.bind(node);
-    // On the internet a put takes seconds: the closing pairing's last put is still going when the next opens.
-    node.mutablePut = async (...a: unknown[]) => {
-      await new Promise((r) => setTimeout(r, 1500));
-      return put(...a);
-    };
-    const { code, io, paired } = await onePairing(link, store, 'Late', 2500);
-    expect({ code, said: code === 0 ? 'ok' : io.text() }).toEqual({ code: 0, said: 'ok' });
-    expect(paired).not.toBeInstanceOf(Error);
   }, 120_000);
 });

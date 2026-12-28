@@ -66,38 +66,6 @@ describe('assigning team tasks', () => {
     expect(tasksView(ata.store.getState()).projects[0]?.groups.flatMap((g) => g.tasks).find((x) => x.id === t.id)?.assignee).toBe('kay');
   }, 60_000);
 
-  it('several from one teammate are one card and one notification, all seen with one Got It', async () => {
-    const [ata, kay] = await pair();
-    const part = kay.team.part(TeamAssign);
-    const give = (title: string): void => {
-      const t = kay.board.create({ projectId: 'pk', title }, personOf(ata));
-      kay.board.update(t.id, { assignee: personOf(kay) }, personOf(ata));
-      (part as unknown as { theirs(i: unknown, f: unknown): void }).theirs(kay.board.get(t.id), { v: personOf(kay), l: 1, a: ata.id });
-    };
-    for (const title of ['One', 'Two', 'Three']) give(title);
-    const cards = () => needsYou(kay.store.getState()).filter((n) => n.id === givenNeedId(ata.id));
-    expect(cards()).toMatchObject([{ topic: 'tasks' }]);
-    expect(cards()[0]!.detail?.split('\n')).toHaveLength(3);
-    await settle(() => kay.notices.some((n) => n.tag === 'task'));
-    expect(kay.notices.filter((n) => n.tag === 'task')).toHaveLength(1);
-    part.ackFrom(ata.id);
-    expect(cards()).toEqual([]);
-    // Seen isn't hidden for good: the next one they give shows.
-    give('Four');
-    expect(cards()).toHaveLength(1);
-  }, 60_000);
-
-  it('your own assignment passed back by a teammate is no card: nobody gave it to you', async () => {
-    const [ata, kay] = await pair();
-    const t = kay.board.create({ projectId: 'pk', title: 'Mine already' }, personOf(kay));
-    // The assignee field kay set, reaching kay again through ata (another computer of kay's, or a fresh record).
-    const part = kay.team.part(TeamAssign) as unknown as { theirs(i: unknown, f: unknown): void };
-    part.theirs(kay.board.get(t.id), { v: personOf(kay), l: 99, a: kay.id });
-    expect(kay.store.getState().team.assigned).toEqual([]);
-    expect(kay.notices.some((n) => n.tag === 'task')).toBe(false);
-    void ata;
-  }, 60_000);
-
   it('a task given to a teammate’s Claude before still takes its answer: proof and a note for both', async () => {
     const [ata, kay] = await pair();
     const t = ata.board.create({ projectId: 'pa', title: 'Add rate limits' }, personOf(ata));

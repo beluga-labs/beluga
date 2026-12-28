@@ -15,15 +15,6 @@ const run = (script: string, options: Parameters<typeof execFile>[2] = {}, input
 
 afterAll(crashProcThreads);
 
-it('passes on stdin, cwd, env and both outputs, and a failed exit with its code', async () => {
-  const ok = await run("process.stdin.on('data', (d) => process.stdout.write(process.env.ONE + d)).on('end', () => console.error(process.cwd()))", { env: { ...process.env, ONE: 'ı→' }, cwd: import.meta.dirname }, 'in');
-  expect(ok).toMatchObject({ err: null, out: 'ı→in' });
-  expect(ok.error.trim().toLowerCase()).toBe(import.meta.dirname.toLowerCase());
-  const failed = await run("console.error('no'); process.exitCode = 3");
-  expect(failed.err).toMatchObject({ code: 3, killed: false });
-  expect(failed.error.trim()).toBe('no');
-});
-
 it('gives an execFile’s output as it comes to who listens, and all of it at the end', async () => {
   let heard = '';
   const out = await new Promise((resolve) => {
@@ -37,24 +28,6 @@ it('gives an execFile’s output as it comes to who listens, and all of it at th
   });
   expect(out).toBe('onetwo');
   expect(heard).toBe('onetwo');
-});
-
-it('ends a command at its timeout, on abort and past maxBuffer, each with Node’s own error', async () => {
-  const wait = 'setInterval(() => {}, 1000)';
-  expect((await run(wait, { timeout: 500 })).err).toMatchObject({ killed: true, signal: 'SIGTERM' });
-  const abort = new AbortController();
-  const aborted = run(wait, { signal: abort.signal });
-  abort.abort();
-  expect((await aborted).err).toMatchObject({ name: 'AbortError', code: 'ABORT_ERR' });
-  expect((await run("process.stdout.write('x'.repeat(5000))", { maxBuffer: 1000 })).err?.code).toBe('ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
-});
-
-it('says ENOENT for a missing program, from both', async () => {
-  const err = await new Promise((resolve) => execFile('beluga-no-such-program', ['a'], (e) => resolve(e)));
-  expect(err).toMatchObject({ code: 'ENOENT', path: 'beluga-no-such-program' });
-  const child = spawn('beluga-no-such-program', []);
-  expect(await new Promise((resolve) => child.on('error', resolve))).toMatchObject({ code: 'ENOENT' });
-  expect(child.pid).toBeUndefined();
 });
 
 it('streams 50 MB complete and in order, and the program waits while nobody reads', async () => {

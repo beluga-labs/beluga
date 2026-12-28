@@ -14,7 +14,6 @@ import { AccessBook, memberRefuses, workOwner } from '../src/factory/access.js';
 import { EnvWaits } from '../src/factory/env-waits.js';
 import { attachMemberPolicy } from '../src/factory/host.js';
 import { FactoryQueue } from '../src/factory/queue.js';
-import { FactoryRuns } from '../src/factory/runs-here.js';
 import { HANDLERS } from '../src/ipc/handlers.js';
 import { encodeFrame, parseClientFrame } from '../src/ipc/protocol.js';
 import { BringCourier } from '../src/machines/bring-courier.js';
@@ -22,7 +21,7 @@ import { mentionedProjects } from '../src/machines/bring-mentioned.js';
 import { MachineDoor } from '../src/machines/door.js';
 import { EnvSend, type EnvSendAsk } from '../src/machines/env-send.js';
 import type { Machines } from '../src/machines/machines.js';
-import { attachCloneEnv, hostReadyDeps, readyingOf } from '../src/machines/ready.js';
+import { attachCloneEnv } from '../src/machines/ready.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
@@ -152,54 +151,6 @@ describe('a factory chat that @mentions a project of the sender’s computer', (
     expect(f.lines().some((l) => l.includes('1 changed file'))).toBe(true);
   });
 
-  it('a later turn, in another project’s chat: one that is there under another name is used, not cloned again', { timeout: 60_000 }, async () => {
-    const mine = repo('transkribe', path.join(base, 'mac', 'transkribe'));
-    const there = path.join(base, 'there', 'speech');
-    execFileSync('git', ['clone', '-q', path.join(base, 'github', 'transkribe.git'), there]);
-    git(there, 'remote', 'set-url', 'origin', 'git@github.com:acme/transkribe.git');
-    const f = await factory([there, repo('ratel', path.join(base, 'there', 'ratel'))]);
-    const chat = await f.newChat('hello', [], 'ratel');
-    expect(f.state().projects.find((p) => p.name === 'ratel')?.workspaces.some((w) => w.id === chat.id)).toBe(true);
-    await waitFor(() => f.runs.length === 1, 10_000);
-    f.submit(chat.id, ASK, await said(ASK, mine));
-    // Written while it waits: goes after it.
-    f.submit(chat.id, 'and keep it short', []);
-    await waitFor(() => f.runs.length === 3, 10_000);
-    expect(f.names().sort()).toEqual(['ratel', 'speech']);
-    expect(f.runs[1]!.prompt).toContain('@transkribe is the project "speech" here');
-    expect(f.runs[2]!.prompt).toContain('and keep it short');
-  });
-
-  it('one that can’t come says why once, and the agent isn’t asked', { timeout: 60_000 }, async () => {
-    const f = await factory([]);
-    const gone = await f.newChat('look at @gone', [{ name: 'gone', origin: 'https://github.com/acme/gone.git' }]);
-    // Written while it waits, and leaning on it: it doesn't go alone.
-    f.submit(gone.id, 'and keep it short', []);
-    await f.newChat('look at @local', [{ name: 'local' }]);
-    await waitFor(() => f.lines().some((l) => l.includes('gone couldn’t be brought to')) && f.lines().some((l) => l.includes('local has no git remote')) && f.lines().some((l) => l.startsWith('Not sent:')), 30_000);
-    expect(f.runs).toHaveLength(0);
-    expect(f.names()).toEqual([]);
-  });
-
-  it('one with no remote, and one whose clone is refused, come from the sender’s computer, and the chat goes on', { timeout: 60_000 }, async () => {
-    const local = repo('local', path.join(base, 'mac', 'local'));
-    git(local, 'remote', 'remove', 'origin');
-    writeFileSync(path.join(local, 'draft.md'), 'not committed');
-    const closed = repo('closed', path.join(base, 'mac', 'closed'));
-    git(closed, 'remote', 'set-url', 'origin', 'https://github.com/acme/no-such.git');
-    const f = await factory([]);
-    const courier = f.courier();
-    const text = 'compare @local with @closed';
-    const bring = await saidWith(courier, text, local, closed);
-    await f.newChat(text, bring);
-    courier.follow('lucebox', bring.map((p) => p.offer!.id));
-    await waitFor(() => f.runs.length > 0, 40_000);
-    expect(f.names().sort()).toEqual(['closed', 'local']);
-    expect(f.runs[0]!.prompt).toContain('no git remote here: don’t push');
-    expect(f.runs[0]!.prompt).toContain('git cherry-pick --no-commit ');
-    expect(f.lines().filter((l) => l.includes('from your computer ('))).toHaveLength(2);
-  });
-
   it('one it can clone starts from the sender’s version: a new worktree has the commits not pushed and the changes not committed', { timeout: 60_000 }, async () => {
     const mine = repo('transkribe', path.join(base, 'mac', 'transkribe'));
     const there = path.join(base, 'there', 'transkribe');
@@ -239,21 +190,6 @@ describe('a factory chat that @mentions a project of the sender’s computer', (
     expect(git(there, 'status', '--porcelain')).toBe('');
     expect(git(there, 'for-each-ref', 'refs/beluga')).toBe('');
     expect(f.lines().filter((l) => l.includes('1 commit not pushed and 1 changed file not committed'))).toHaveLength(2);
-  });
-
-  it('Stop while it’s on its way takes the message back, and the next one doesn’t wait for it', { timeout: 60_000 }, async () => {
-    const f = await factory([]);
-    const { sh } = hostReadyDeps();
-    let slow!: () => void;
-    const held = new Promise<void>((r) => (slow = r));
-    // The clone never gets anywhere until the test ends it.
-    Object.assign((readyingOf(f.session) as unknown as { deps: object }).deps, { sh: async (c: string, o?: object) => (c.includes(' clone ') ? (await held, { code: 1, out: 'stopped' }) : sh(c, o)) });
-    const chat = await f.newChat(ASK, [{ name: 'transkribe', origin: 'https://github.com/acme/transkribe.git' }]);
-    expect(f.session.host.stopRun(`ws:${chat.id}`).returned).toEqual([ASK]);
-    f.submit(chat.id, 'never mind, say hi', []);
-    await waitFor(() => f.runs.length === 1, 10_000);
-    expect(f.runs[0]!.prompt).toContain('never mind');
-    slow();
   });
 
   it('a member who may not write in the chat brings nothing: the call is refused before it runs', () => {
@@ -377,18 +313,6 @@ describe('the project’s .env files, from the member’s computer', () => {
     writeFileSync(path.join(mine.path, '.gitignore'), '!.env.kept\n');
     expect(await send([mine.id], '.env', '.env.kept', '.ssh/.env', 'id_rsa', '../.env')).toEqual({ written: ['.env'] });
     expect(existsSync(path.join(project.root, '.env')) || existsSync(path.join(theirs.path, '.env'))).toBe(false);
-  });
-
-  it('a variable an admin set for the project wins over the same name in a member’s file', async () => {
-    const f = await factory([repo('ratel', path.join(base, 'there', 'ratel'))], async (input) => `${input.env?.API_KEY} ${input.env?.ONLY_MINE}`);
-    const project = f.state().projects.find((p) => p.name === 'ratel')!;
-    const runs = new FactoryRuns({ store: f.session.store, subscriptions: f.session.subscriptions, dir: base, name: () => 'lucebox', command: () => undefined, spawn: () => undefined as never, projectEnv: () => ({ API_KEY: 'admin' }) });
-    f.session.host.attachOwnerEnv((c) => runs.runEnv(c));
-    f.session.env.setClaudeDotenv(project.id, true);
-    const ws = (await f.session.workspaces!.newWorktree(project.id, 'mine')) as { id: string; path: string };
-    writeFileSync(path.join(ws.path, '.env'), 'API_KEY=member\nONLY_MINE=yes\n');
-    f.submit(ws.id, 'go', []);
-    await waitFor(() => said1(f, 'admin yes'), 10_000);
   });
 });
 

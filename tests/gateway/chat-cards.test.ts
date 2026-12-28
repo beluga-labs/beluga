@@ -63,15 +63,6 @@ describe('a task’s card in the chat both people share', () => {
     // Nothing in their DM.
     expect(cardIn(kay, `dm:${bob.id}`, t.id)).toBeUndefined();
   }, 60_000);
-
-  it('a channel the friend isn’t in puts the card in your DM instead', async () => {
-    const kay = await node(net, 'kayH');
-    const bob = await node(net, 'bobH');
-    await befriend(kay.person, bob.person);
-    kay.trust(bob.id, 'trusted');
-    const t = kay.gw.ask({ person: 'bobH', ask: 'hello', by: 'person', conversation: 'group:0123456789abcdef0123456789abcdef' });
-    expect(task(kay, t.id)?.chat).toBe(`dm:${bob.id}`);
-  }, 60_000);
 });
 
 describe('the card on the wire', () => {

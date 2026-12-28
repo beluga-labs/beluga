@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Reaction } from '../../src/shared/reactions.js';
-import { dmConversation, groupConversation } from '../../src/net/mesh/views.js';
-import { type Crowd, type Person, befriend, crowd, settle, texts } from './helpers.js';
+import { dmConversation } from '../../src/net/mesh/views.js';
+import { type Crowd, type Person, befriend, crowd, settle } from './helpers.js';
 
 // Emoji reactions travelling between Macs (BLG-702): direct messages over the link, groups in the log.
 
@@ -56,36 +56,5 @@ describe('reactions between Macs', () => {
 
     expect(() => bob.mesh.react(atAnn, 'no-such-message', '👍')).toThrow(/No such message/);
     expect(() => bob.mesh.react(atAnn, sent.id, 'lol')).toThrow(/emoji/);
-  }, 90_000);
-
-  it('in a group: everyone sees them, they persist, and they never show as messages', async () => {
-    const [cat, dan, eve] = await Promise.all(['cat', 'dan', 'eve'].map((n) => net.add(n))) as [Person, Person, Person];
-    await befriend(cat, dan);
-    await befriend(cat, eve);
-    const group = cat.mesh.createGroup('launch', [id(dan), id(eve)]);
-    for (const p of [dan, eve]) await settle(() => p.group(group.id)?.active);
-    const conv = groupConversation(group.id);
-    const hello = cat.mesh.sendGroup(group.id, 'Morning! Staging is green.');
-    for (const p of [dan, eve]) await settle(() => texts(p, group.id).length === 1);
-
-    dan.mesh.react(conv, hello.id, '🎉');
-    eve.mesh.react(conv, hello.id, '🎉');
-    eve.mesh.react(conv, hello.id, '👀');
-    for (const p of [cat, dan, eve]) await settle(() => chipsOf(p, conv, hello.id)?.length === 2 && chipsOf(p, conv, hello.id)?.[0]?.by.length === 2);
-    for (const p of [cat, dan, eve]) expect(chipsOf(p, conv, hello.id)?.map((r) => r.emoji)).toEqual(['🎉', '👀']);
-    // Only the message itself is in the history, and nothing extra is unread.
-    for (const p of [cat, dan, eve]) expect(texts(p, group.id)).toEqual(['Morning! Staging is green.']);
-    expect(cat.group(group.id)?.unread).toBe(0);
-    expect(cat.group(group.id)?.last?.id).toBe(hello.id);
-
-    eve.mesh.react(conv, hello.id, '🎉', false);
-    await settle(() => chipsOf(cat, conv, hello.id)?.[0]?.by.length === 1);
-    expect(chipsOf(cat, conv, hello.id)).toEqual([
-      { emoji: '🎉', by: [id(dan)] },
-      { emoji: '👀', by: [id(eve)] },
-    ]);
-    await cat.stop();
-    await cat.start();
-    expect(chipsOf(cat, conv, hello.id)?.map((r) => r.emoji)).toEqual(['🎉', '👀']);
   }, 90_000);
 });

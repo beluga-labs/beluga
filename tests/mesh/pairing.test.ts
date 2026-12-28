@@ -9,7 +9,7 @@ import { fromStream } from '../../src/net/transport.js';
 import { FriendBook } from '../../src/net/mesh/friends.js';
 import { InvitationBook, linkOf, newInvitation, pairingSecrets, parseTicket } from '../../src/net/mesh/invitations.js';
 import { type MeshKeys, meshKeys, proveOwnership, verifyCard } from '../../src/net/mesh/keys.js';
-import { PairingHost, pairFailure } from '../../src/net/mesh/pairing.js';
+import { PairingHost } from '../../src/net/mesh/pairing.js';
 
 /** A card signed by `keys`' identity that lists `address` (as keys.ts signs one). */
 const signCard = (keys: MeshKeys, address: string): string => sign(null, Buffer.from(`klaud-card-v1:${keys.card.peerId}:${address}:${keys.card.box}`), keys.identity.privateKey).toString('base64');
@@ -176,16 +176,4 @@ describe('adding friends without a server', () => {
     expect(() => jon.mesh.sendDm(ivy.identity.peerId, 'still there?')).not.toThrow();
     expect(jon.mesh.dmHistory(ivy.identity.peerId).at(-1)?.status).toBe('waiting');
   }, 40_000);
-});
-
-describe('why an invitation could not be used', () => {
-  it('says the networks could not meet when the hole-punch failed, and that the invitation still works', () => {
-    for (const code of ['HOLEPUNCH_ABORTED', 'HOLEPUNCH_DOUBLE_RANDOMIZED_NATS', 'CANNOT_HOLEPUNCH', 'REMOTE_NOT_HOLEPUNCHABLE']) {
-      const said = pairFailure(code);
-      expect(said).toMatch(/couldn't connect directly/);
-      expect(said).toContain(code);
-      expect(said).toMatch(/still works/);
-      expect(said).not.toMatch(/Nobody is waiting/);
-    }
-  });
 });

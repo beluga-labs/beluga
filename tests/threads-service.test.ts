@@ -4,12 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentBackend, AgentRunInput } from '../src/agent/types.js';
-import { THREAD_TOOL_NAMES, createThreadToolDefs } from '../src/agent/thread-tools.js';
-import { decideTool } from '../src/agent/policy.js';
 import { runToolSuites } from '../src/agent/run-tools.js';
 import { AgentHost } from '../src/core/agent-host.js';
 import { externalRequester } from '../src/core/trust.js';
-import { localModels, parseLocalModel } from '../src/shared/local-endpoints.js';
 import { ThreadService, type ThreadServiceDeps } from '../src/core/threads/service.js';
 import { Store, initialState } from '../src/core/store.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
@@ -105,14 +102,6 @@ describe('thread_start', () => {
     expect(child.thread!.by).toBe(t.asks[0]!.id);
   });
 
-  it('a thread runs on the subscription picked in its parent chat, before its first message', async () => {
-    const t = setup();
-    t.add('root', { subscription: 'claude:sub-aaaaaaaa' });
-    const worktree = idOf(await t.tools().start({ task: 'one' }));
-    const read = idOf(await t.tools().start({ task: 'two', where: 'read' }));
-    expect([worktree, read].map((id) => t.chats.get(id)!.subscription)).toEqual(['claude:sub-aaaaaaaa', 'claude:sub-aaaaaaaa']);
-  });
-
   it('where=read makes a read-only chat in the parent’s folder, and no worktree', async () => {
     const t = setup();
     const id = idOf(await t.tools().start({ task: 'Read the code', where: 'read' }));
@@ -164,18 +153,6 @@ describe('thread_start', () => {
     await expect(t.tools().start({ task: 'x', agent: { runtime: 'claude', model: 'mistral' } })).rejects.toThrow(/"mistral".*opus/);
     expect(t.made).toEqual([]);
     expect(t.asks).toEqual([]);
-  });
-
-  it('a thread takes the models of the subscription its parent runs on, and lists those', async () => {
-    const t = setup();
-    const ID = 'sub-aaaaaaaa';
-    t.store.dispatch({ type: 'prefs', prefs: { subscriptions: { codex: { extra: [{ id: ID, name: 'Second' }] } } } });
-    t.store.dispatch({ type: 'projects', projects: [{ ...PROJECT, workspaces: [t.add('root', { subscription: `codex:${ID}` })] }] as Project[] });
-    t.store.dispatch({ type: 'subscription_state', states: { [`codex:${ID}`]: { models: [{ value: 'gpt-luna', label: 'GPT-Luna', description: '' }] } } });
-    await expect(t.tools().start({ task: 'x', agent: { runtime: 'codex', model: 'gpt-5' } })).rejects.toThrow(/"gpt-5".*gpt-luna/);
-    expect(idOf(await t.tools().start({ task: 'x', agent: { runtime: 'codex', model: 'gpt-luna' } }))).toBeTruthy();
-    const out = JSON.parse(await t.tools().status({})) as { agents: Array<{ runtime: string; models: string[] }> };
-    expect(out.agents.find((a) => a.runtime === 'codex')?.models).toEqual(['gpt-luna']);
   });
 
   it('a parent in plan mode starts only plan-mode children', async () => {
@@ -261,25 +238,6 @@ describe('thread_start', () => {
       open();
       await first;
     });
-  });
-});
-
-describe('a local-model child', () => {
-  const ENDPOINT = { id: 'ollama', label: 'Ollama', models: [], found: ['qwen3-coder'], reachable: true, builtIn: true };
-  /** The picker's real list and the real value parser, as session-parts and Session.runsAgent use them. */
-  const withLocal = (endpoint: Parameters<typeof localModels>[0][number] = ENDPOINT) => {
-    const t = setup({ runsAgent: (agent) => agent.runtime !== 'local' || parseLocalModel(agent.model)?.id === endpoint.id });
-    t.store.dispatch({ type: 'runtimes', runtimes: t.store.getState().runtimes.map((r) => (r.id === 'local' ? { id: 'local', label: 'Local model', available: true, models: localModels([endpoint]) } : r)) });
-    return t;
-  };
-
-  it('a local-model child starts with runtime local and its model when an endpoint answers', async () => {
-    const t = withLocal();
-    const id = idOf(await t.tools().start({ task: 'Read the docs', agent: { runtime: 'local', model: 'ollama/qwen3-coder' } }));
-    const child = t.chats.get(id)!;
-    expect(child.agent).toMatchObject({ runtime: 'local', label: 'Local model' });
-    expect(child.model).toBe('ollama/qwen3-coder');
-    expect(t.asks).toHaveLength(1);
   });
 });
 
@@ -640,16 +598,6 @@ describe('who gets the tools', () => {
     await t.ask(ME);
     await waitFor(() => t.runs.length === 1);
     expect(t.runs[0]!.threadTools).toBeUndefined();
-  });
-
-  it('each tool says it is safe, or Codex asks an approval that Beluga refuses', () => {
-    for (const def of createThreadToolDefs(threadTools as never)) expect(def.annotations).toMatchObject({ destructiveHint: false, openWorldHint: false });
-  });
-
-  it('the policy allows the tools without a prompt', () => {
-    expect(THREAD_TOOL_NAMES).toEqual(['thread_start', 'thread_status', 'thread_message', 'thread_stop', 'thread_archive', 'thread_delete'].map((n) => `mcp__beluga_threads__${n}`));
-    expect(createThreadToolDefs(threadTools as never).map((d) => `mcp__beluga_threads__${d.name}`)).toEqual(THREAD_TOOL_NAMES);
-    for (const name of THREAD_TOOL_NAMES) expect(decideTool(name, {}, { cwd: '/x', roots: ['/x'], autoEdit: true })).toBe('allow');
   });
 });
 

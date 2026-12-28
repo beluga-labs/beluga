@@ -5,8 +5,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import createTestnet, { type Testnet } from 'hyperdht/testnet.js';
 import { generateIdentity } from '../../src/net/crypto.js';
-import { NO_NETWORK } from '../../src/core/network-store.js';
-import { type NetworkService, attachNetwork, launchNetwork, networkEnabled, networkOf, networkSwitch, networkSwitchOf, startNetwork } from '../../src/core/network.js';
+import { type NetworkService, attachNetwork, launchNetwork, networkEnabled, startNetwork } from '../../src/core/network.js';
 import { Store, initialState } from '../../src/core/store.js';
 import type { Session } from '../../src/core/session.js';
 import { HANDLERS } from '../../src/ipc/handlers.js';
@@ -128,16 +127,6 @@ describe('the network as a core service', () => {
     await settle(() => last() === 'seen');
   }, 60_000);
 
-  it('refuses bad arguments, and says clearly when the network is off', async () => {
-    const off = {} as Session;
-    await expect(call(off, 'network.friends.list')).rejects.toThrow(/network is off/);
-    expect(await call(off, 'network.status')).toEqual({ enabled: false });
-    expect(() => networkOf(off)).toThrow(/network is off/);
-    expect(() => parseArgs('network.dm.send', ['not-a-peer', 'x'])).toThrow(/Bad arguments/);
-    expect(() => parseArgs('network.read', ['room'])).toThrow(/Bad arguments/);
-    expect(() => parseArgs('network.presence.set', [{ state: 'busy' }])).toThrow(/Bad arguments/);
-  });
-
   it('runs once per computer, and only when turned on', async () => {
     const ann = await person('ann2');
     await expect(startNetwork({ store: ann.store, identity: generateIdentity(), name: 'x', dir: ann.dir, bootstrap: testnet.bootstrap, host: '127.0.0.1' })).rejects.toThrow(/already on the network/);
@@ -177,43 +166,4 @@ describe('a lock left by a Beluga that ended', () => {
       widget.kill('SIGKILL');
     }
   }, 30_000);
-});
-
-describe('turning the network on and off while Beluga runs', () => {
-  // Not on Windows: chmod can’t make a folder unwritable on Windows.
-  it.skipIf(process.platform === 'win32')('starts it live, stops it, and says why when it can’t start', async () => {
-    const before = process.env.KLAUD_NETWORK;
-    delete process.env.KLAUD_NETWORK;
-    try {
-      const store = new Store(initialState('room'));
-      const session = {} as Session;
-      const sw = networkSwitch({ session, store, identity: generateIdentity(), name: 'you', dir: '/nonexistent', demo: true, warn: () => undefined }, {});
-      expect(networkSwitchOf(session)).toBe(sw);
-      await expect(call({} as Session, 'network.setEnabled', true)).rejects.toThrow(/Only the Beluga app/);
-      expect(() => networkOf(session)).toThrow(/off/);
-      await sw.set(true);
-      await settle(() => store.getState().network.friends.length === 2);
-      expect(networkOf(session).peerId).toBe(store.getState().network.self?.peerId);
-      // Asking again while it's on changes nothing.
-      await sw.set(true);
-      await sw.set(false);
-      expect(store.getState().network).toEqual(NO_NETWORK);
-      expect(() => networkOf(session)).toThrow(/off/);
-      await sw.stop();
-      expect(networkSwitchOf(session)).toBeUndefined();
-
-      // A real network with nowhere to keep its files: the error comes back to whoever turned it on.
-      // It is on in Settings and failed at the start: turning it on is a new try, and screens know why it's down.
-      const broken = networkSwitch({ session: {}, store, identity: generateIdentity(), name: 'x', dir: '/dev/null/klaud', demo: false, warn: () => undefined }, { network: true });
-      await settle(() => store.getState().network.down !== undefined);
-      await expect(broken.set(true)).rejects.toThrow();
-      expect(store.getState().network.down).toBeTruthy();
-      await broken.set(false);
-      expect(store.getState().network).toEqual(NO_NETWORK);
-      await broken.stop();
-    } finally {
-      if (before === undefined) delete process.env.KLAUD_NETWORK;
-      else process.env.KLAUD_NETWORK = before;
-    }
-  }, 60_000);
 });

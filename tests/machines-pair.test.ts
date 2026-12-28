@@ -73,7 +73,7 @@ async function install(name: string, extra: { readonly mdns?: () => MdnsLike; re
     removePhone: (id) => void host.removeDevice(id),
     onChange: () => host.machinesChanged(),
     retryMs: 300,
-    // What it has free, as a computer says it (BLG-778; the real collector is tested in machine-info.test.ts).
+    // What it has free, as a computer says it (BLG-778).
     info: async () => ({ at: Date.now(), cpus: 4, loadPerCore: 0.5, memory: { freeGB: 6, totalGB: 16 }, agentsRunning: 1, runtimes: [{ id: 'claude', state: 'ready' as const }], gh: 'signed_in' as const, mcp: [], projects: [{ name: 'beluga', origin: 'git@github.com:kayraucklnc/beluga.git' }] }),
     pollMs: 60_000,
     // Never the real network: a pairing said aloud there shows up in Beluga on this Mac as a "PC" to add.

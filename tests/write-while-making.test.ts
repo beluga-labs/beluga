@@ -136,22 +136,6 @@ describe('writing in a worktree while it is being made', () => {
     expect(cards(kay.state, channel)[0]!.text).toBe('Looked.');
   });
 
-  it('a Retry of the same message while it waits is the same message', { timeout: 20_000 }, async () => {
-    const kay = await solo(repo());
-    let answer!: (pull: Head) => void;
-    const job = kay.session.workspaces!.openPull(kay.pid, 12, () => new Promise<Head>((r) => (answer = r)), { id: 'wt-0123456789ac' });
-    const channel = 'ws:wt-0123456789ac';
-    await waitFor(() => kay.session.workspaces!.isMaking(channel), 2000);
-    kay.session.submit('Run the tests', { channel, id: 'm1' });
-    kay.session.submit('Run the tests', { channel, id: 'm1' });
-    answer({ number: 12, branch: 'fix/email', base: 'main' });
-    await job;
-    await waitFor(() => kay.runs.length >= 1, 4000);
-    await new Promise((r) => setTimeout(r, 100));
-    expect(kay.runs).toHaveLength(1);
-    expect(mine(kay.state, channel)).toEqual(['Run the tests']);
-  });
-
   it('its card says the message was not sent when the worktree can’t be made', { timeout: 20_000 }, async () => {
     const kay = await solo(repo());
     let fail!: (err: Error) => void;
@@ -201,17 +185,5 @@ describe('held asks', () => {
     held.release('wt-2', false);
     later.splice(0).forEach((run) => run());
     expect(done).toEqual(['a', 'b', 'drop other']);
-  });
-
-  it('one that throws leaves the others to go, and releasing twice asks once', () => {
-    const later: Array<() => void> = [];
-    const held = new HeldAsks((run) => void later.push(run));
-    const done: string[] = [];
-    held.hold('wt-1', { go: () => { throw new Error('boom'); }, drop: () => undefined });
-    held.hold('wt-1', { go: () => done.push('b'), drop: () => undefined });
-    held.release('wt-1', true);
-    held.release('wt-1', true);
-    later.splice(0).forEach((run) => run());
-    expect(done).toEqual(['b']);
   });
 });

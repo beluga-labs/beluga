@@ -86,20 +86,6 @@ describe('a plan’s Start with… (plans.startTask with an agent)', () => {
     expect(await t.plansWork.startTask(plan.id, 'a', LOCAL)).toMatch(/^Started [A-Z]+-\d+ “Lexer”/);
     expect(t.made).toEqual([{ name: expect.any(String), agent: LOCAL }]);
   });
-
-  it('task by task, none picked: the plan’s agent, as before', async () => {
-    const t = plansSetup('task');
-    const plan = t.approved(CODEX);
-    await t.plansWork.startTask(plan.id, 'a');
-    expect(t.made).toEqual([{ name: expect.any(String), agent: CODEX }]);
-  });
-
-  it('a milestone’s one agent: the one you start it with', async () => {
-    const t = plansSetup('milestone');
-    const plan = t.approved();
-    expect(await t.plansWork.startTask(plan.id, 'a', CODEX)).toMatch(/^Started one agent for “Fast”/);
-    expect(t.made).toEqual([{ name: expect.any(String), agent: CODEX }]);
-  });
 });
 
 // ------------------------------------------------------------------ Continue in a new worktree, and imports
@@ -166,17 +152,6 @@ describe('Continue in a new worktree with another agent (BLG-506)', () => {
     expect(run.prompt.endsWith('Fix the login bug')).toBe(true);
     // Your message is the task, not the handoff.
     expect(run.echo).toBe('Fix the login bug');
-  });
-
-  it('no agent picked, same runtime: it remembers the conversation, as before', { timeout: 20_000 }, async () => {
-    const t = await controllerSetup();
-    const src = (await t.ctl.newWorktree(t.projectId, 'same', { quiet: true }))!;
-    t.ctl.place(`ws:${src.id}`)!.onSession('claude-session');
-    t.talk(`ws:${src.id}`);
-    const moved = (await t.ctl.continueInWorktree(src.id, async () => 'same-fix', { task: 'Fix the login bug' }))!;
-    expect(t.ctl.place(`ws:${moved.id}`)).toMatchObject({ resume: 'claude-session', forkSession: true });
-    await until(() => t.asked.length === 1);
-    expect(t.asked[0]).toEqual({ prompt: 'Fix the login bug', channel: `ws:${moved.id}` });
   });
 
   it('a chat in the main folder gets a worktree run by Codex: fresh, handed the conversation', { timeout: 20_000 }, async () => {

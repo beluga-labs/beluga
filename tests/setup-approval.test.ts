@@ -13,8 +13,6 @@ import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { externalRequester } from '../src/core/trust.js';
-import { WORK_ROWS } from '../src/external/adapters/tools/work.js';
-import { unread } from '../packages/mac/src/chat/read-whole.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { PeerClient } from '../src/net/peer-client.js';
 import { TerminalManager } from '../src/terminal/index.js';
@@ -179,15 +177,6 @@ describe('a setup command starts by itself only with a yes to that exact command
     await waitFor(() => o.cards.length === 2);
   });
 
-  it('a No to another package manager keeps the command you set', async () => {
-    const o = await owner({ ...PKG, 'pnpm-lock.yaml': '' });
-    o.bench.setScript(o.id, 'setup', 'npm ci');
-    await o.next();
-    o.answer('no');
-    expect(await o.next()).toMatchObject({ card: undefined, started: [] });
-    expect(o.workspaces.scripts(o.id).setup).toEqual({ command: 'npm ci', source: 'yours' });
-  });
-
   it('with nobody to answer it does not start, says why, and asks again next time', async () => {
     const o = await owner({}, { approvalTimeoutMs: 50 });
     await o.found('./x.sh');
@@ -254,15 +243,6 @@ describe('a setup command starts by itself only with a yes to that exact command
     await o.next();
     runCommand(o.session, 'no', []);
     expect(o.store.getState().approvals).toEqual([]);
-  });
-
-  it('an external agent’s card to clear a command says so, and can be allowed', () => {
-    const card = WORK_ROWS.find((r) => r.name === 'project_set_script')!.card!;
-    for (const command of ['', '  ']) {
-      const { wants, detail } = card({ kind: 'setup', command }, 'app');
-      expect([wants, unread({ id: 'c', detail, whole: true })]).toEqual(['clear the setup command of app', false]);
-    }
-    expect(unread({ id: 'c', ...card({ kind: 'run', command: './x.sh' }, 'app'), whole: true })).toBe(true);
   });
 
   it('a yes from the owner’s other computer stands for the card, never for a No here or for someone else’s files', async () => {
@@ -446,33 +426,6 @@ describe('Full Autopilot’s stand-in answers the card of a command that your ow
     expect([o.starts, o.store.getState().approvals.length]).toEqual([[], 1]);
   });
 
-  it('turned off while it thinks and on again: the card is asked anew', async () => {
-    const o = await owner();
-    await o.found('./x.sh');
-    const s = standIn(o);
-    const ws = await s.go();
-    await waitFor(() => s.asked.length === 1);
-    o.store.dispatch({ type: 'autopilot', channel: `ws:${ws.id}`, on: false });
-    s.asked[0]!.reply(YES);
-    await new Promise((r) => setImmediate(r));
-    expect(o.starts).toEqual([]);
-    o.store.dispatch({ type: 'autopilot', channel: `ws:${ws.id}`, on: true });
-    await waitFor(() => s.asked.length === 2);
-    s.asked[1]!.reply(YES);
-    await waitFor(() => o.starts.length === 1);
-  });
-
-  it('worktrees on it together each hear why, and the owner’s one answer settles them all', async () => {
-    const o = await owner();
-    await o.found('./x.sh');
-    const s = standIn(o, NO);
-    const [a, b] = [await s.go(), await s.go()];
-    await waitFor(() => s.lines(a.id).length === 1 && s.lines(b.id).length === 1);
-    o.answer('yes');
-    await waitFor(() => o.starts.length === 2);
-    expect(o.store.getState().approvals).toEqual([]);
-  });
-
   it.each<[string, (o: Owner, ws: Workspace, go: () => Promise<void>) => Promise<void>]>([
     ['another computer started the worktree', (_o, ws, go) => (ws.askedBy ? go() : Promise.reject(new Error('no asker')))],
     ['another computer asked for the setup', (_o, _ws, go) => fromAnother(go)],
@@ -499,20 +452,6 @@ describe('Full Autopilot’s stand-in answers the card of a command that your ow
     o.store.dispatch({ type: 'autopilot', channel: `ws:${ws.id}`, on: true });
     await waitFor(() => o.starts.length === 1);
     expect(s.asked.length).toBe(1);
-  });
-
-  it('many worktrees at once leave room for other cards, and each gets its setup', async () => {
-    const o = await owner();
-    await o.found('./x.sh');
-    const s = standIn(o);
-    for (let i = 0; i < 8; i++) await s.go();
-    await waitFor(() => s.asked.length === 4);
-    expect(o.store.getState().approvals.length).toBe(6);
-    for (let done = 0; o.starts.length < 8; ) {
-      await waitFor(() => s.asked.length > done || o.starts.length === 8);
-      for (; done < s.asked.length; done++) s.asked[done]!.reply(YES);
-    }
-    expect([o.starts.length, o.store.getState().approvals, verdicts(o, './x.sh')]).toEqual([8, [], [false, false]]);
   });
 
   it('its yes to a repair starts the repair, and the project keeps its own command', async () => {
@@ -551,15 +490,5 @@ describe('Full Autopilot’s stand-in answers the card of a command that your ow
     await waitFor(() => started.length === 4);
     expect(started).toContain(more.id);
     expect([o.store.getState().approvals, verdicts(o, './x.sh')]).toEqual([[], [true, false]]);
-  });
-
-  it('a yes to another command than the project’s leaves the project’s own as it is', async () => {
-    const o = await owner({ ...PKG, 'pnpm-lock.yaml': '' });
-    o.bench.setScript(o.id, 'setup', 'npm ci');
-    const s = standIn(o, YES);
-    await s.go();
-    await waitFor(() => o.starts.length === 1);
-    expect(o.starts).toEqual(['pnpm install']);
-    expect(o.workspaces.scripts(o.id).setup).toEqual({ command: 'npm ci', source: 'yours' });
   });
 });

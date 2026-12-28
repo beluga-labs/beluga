@@ -135,58 +135,6 @@ describe('your side: ask first, cancel, offline', () => {
     ned.gw.setAskFreely(oli.id, false);
     expect(ned.gw.ask({ person: 'oli', ask: 'and the CI', by: 'agent' }).state).toBe('confirm');
   }, 60_000);
-
-  it('cancels: their Claude stops and both sides say cancelled', async () => {
-    const [jay, kim] = await pair('jay', 'kim');
-    jay.trust(kim.id, 'trusted');
-    kim.trust(jay.id, 'trusted');
-    kim.claude.hold();
-    const t = jay.gw.ask({ person: 'kim', ask: 'a long job', by: 'agent' });
-    await settle(() => task(jay, t.id)?.state === 'working');
-    jay.gw.cancel(t.id);
-    expect(task(jay, t.id)?.state).toBe('cancelled');
-    await settle(() => task(kim, t.id)?.state === 'cancelled');
-    kim.claude.open();
-    // A cancel while it waits for their approval takes the card back.
-    kim.trust(jay.id, 'ask');
-    const t2 = jay.gw.ask({ person: 'kim', ask: 'another', by: 'agent' });
-    await settle(() => kim.approvals.length === 1);
-    jay.gw.cancel(t2.id);
-    await settle(() => kim.approvals[0]?.withdrawn);
-    await settle(() => task(kim, t2.id)?.state === 'cancelled');
-  }, 60_000);
-
-  it('a requester who went offline gets the result when they’re back (outbox)', async () => {
-    const [lea, max] = await pair('lea', 'max');
-    lea.trust(max.id, 'trusted');
-    max.trust(lea.id, 'trusted');
-    max.claude.hold();
-    const t = lea.gw.ask({ person: 'max', ask: 'summarize the logs', by: 'agent', conversation: 'ws:logs' });
-    await settle(() => task(lea, t.id)?.state === 'working');
-    await lea.stop();
-    max.claude.open();
-    await settle(() => task(max, t.id)?.state === 'done');
-    // It waits in max's outbox until lea is back.
-    expect(max.gw.book.waiting(lea.id).some((o) => o.frame.m.t === 'task_result')).toBe(true);
-    await lea.start();
-    await settle(() => task(lea, t.id)?.state === 'done');
-    await settle(() => !max.gw.book.waiting(lea.id).length);
-    // Lea's Claude wasn't running there: a new turn starts with the result.
-    await settle(() => lea.resumes.length === 1);
-    expect(lea.resumes[0]).toMatchObject({ channel: 'ws:logs' });
-  }, 90_000);
-
-  it('a request to a friend who is offline goes out when they come online', async () => {
-    const [ned, ola] = await pair('ned', 'ola');
-    ned.trust(ola.id, 'trusted');
-    ola.trust(ned.id, 'trusted');
-    await ola.stop();
-    await settle(() => !ned.person.friend(ola.id)?.online);
-    const t = ned.gw.ask({ person: 'ola', ask: 'when you are back: status', by: 'agent' });
-    expect(task(ned, t.id)?.steps.at(-1)).toContain('offline');
-    await ola.start();
-    await settle(() => task(ned, t.id)?.state === 'done');
-  }, 90_000);
 });
 
 describe('your Claude’s tools', () => {

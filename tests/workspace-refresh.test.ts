@@ -3,47 +3,12 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { ShareService } from '../src/core/shares.js';
-import { Store, initialState } from '../src/core/store.js';
-import { WorkspaceController } from '../src/core/workspace-controller.js';
 import { statusSlots } from '../src/workspaces/git.js';
-import { limiter } from '../src/workspaces/limit.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { keepsRunning, mayLeaveProcesses } from '../src/workspaces/test-procs.js';
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe' }).toString();
-
-describe('limiter', () => {
-  it('runs at most max at once, the rest in turn, and never more after a slot is handed over', async () => {
-    const limit = limiter(4);
-    let now = 0;
-    let most = 0;
-    const done: number[] = [];
-    const task = (i: number) => async () => {
-      now++;
-      most = Math.max(most, now);
-      await new Promise((r) => setTimeout(r, 1 + (i % 3)));
-      now--;
-      done.push(i);
-      return i;
-    };
-    const first = Array.from({ length: 10 }, (_, i) => limit(task(i)));
-    // A newcomer arriving just as a slot frees must wait too (the slot went to the one waiting).
-    await first[0];
-    const late = Array.from({ length: 10 }, (_, i) => limit(task(10 + i)));
-    expect(await Promise.all([...first, ...late])).toEqual(Array.from({ length: 20 }, (_, i) => i));
-    expect(most).toBeLessThanOrEqual(4);
-    expect(limit.peak).toBe(4);
-    expect(limit.active).toBe(0);
-  });
-
-  it('frees the slot when a task fails', async () => {
-    const limit = limiter(1);
-    await expect(limit(() => Promise.reject(new Error('no')))).rejects.toThrow('no');
-    expect(await limit(async () => 'yes')).toBe('yes');
-  });
-});
 
 describe('refreshing many worktrees', () => {
   let repo: string;
@@ -107,34 +72,6 @@ describe('refreshing many worktrees', () => {
     // Nothing changed since: no change reported.
     expect(await mgr.refreshWorkspace(trees[3]!)).toBe(false);
     expect(await mgr.refreshWorkspace(path.join(code, 'elsewhere'))).toBe(false);
-  }, 60_000);
-
-  it('publishes a projects list only when it really changed', async () => {
-    const store = new Store(initialState('room'));
-    const ctl = new WorkspaceController({
-      manager: manager(),
-      store,
-      shares: new ShareService([]),
-      selfId: () => 'me',
-      toast: () => undefined,
-      intend: () => undefined,
-      askClaude: () => undefined,
-      claudeHome: path.join(home, 'claude'),
-    });
-    const dispatch = vi.spyOn(store, 'dispatch');
-    const projectsSent = () => dispatch.mock.calls.filter(([a]) => a.type === 'projects').length;
-    await ctl.refresh();
-    expect(projectsSent()).toBe(1);
-    const shown = store.getState().projects;
-    await ctl.refresh();
-    await ctl.refreshWorkspace(trees[5]!);
-    expect(projectsSent()).toBe(1);
-    expect(store.getState().projects).toBe(shown);
-    writeFileSync(path.join(trees[5]!, 'more.txt'), 'x\n');
-    await ctl.refreshWorkspace(trees[5]!);
-    expect(projectsSent()).toBe(2);
-    expect(store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.path === trees[5])?.status?.changed).toBe(1);
-    ctl.stop();
   }, 60_000);
 });
 

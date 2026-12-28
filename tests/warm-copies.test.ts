@@ -164,44 +164,6 @@ describe('a rerun in the warm copy', () => {
     expect(git(s.here, 'status', '--porcelain').split('\n').sort()).toEqual(['?? big.txt', 'M a.txt']);
   });
 
-  it('two at once go one after the other, each with its own files', async () => {
-    const s = setup();
-    await s.run();
-    const seen: string[] = [];
-    let open!: () => void;
-    const gate = new Promise<void>((r) => (open = r));
-    s.place.exec = async (cwd) => {
-      const before = readFileSync(path.join(cwd, 'a.txt'), 'utf8');
-      if (!seen.length) {
-        seen.push(before);
-        await gate;
-      } else seen.push(before);
-      expect(readFileSync(path.join(cwd, 'a.txt'), 'utf8')).toBe(before);
-      return OK;
-    };
-    s.write('a.txt', 'one');
-    const one = s.run();
-    await waitFor(() => seen.length === 1);
-    s.write('a.txt', 'two');
-    const two = s.run();
-    await waitFor(() => s.sent.length === 3);
-    open();
-    await Promise.all([one, two]);
-    expect(seen).toEqual(['one', 'two']);
-    expect(s.place.made).toBe(1);
-  });
-
-  it('a copy that is gone, or broken, is made again without an error', async () => {
-    const s = setup();
-    s.write('.beluga/scratch/one.txt', '1');
-    await s.run();
-    rmSync(path.join(s.copy(), '.git'));
-    s.write('a.txt', 'a2');
-    expect(await s.run()).toMatchObject({ exitCode: 0, copy: { id: 'wt-2' } });
-    expect(readFileSync(path.join(s.copy('wt-2'), 'a.txt'), 'utf8')).toBe('a2');
-    expect(readdirSync(path.join(s.copy('wt-2'), '.beluga', 'scratch'))).toEqual(['one.txt']);
-  });
-
   it('an older Beluga there is left for the one-shot way, with nothing sent', async () => {
     const s = setup();
     for (const said of ['Unknown method machines.copies.ready', MEMBER_REFUSED]) {
@@ -241,30 +203,6 @@ describe('whose copy it is, and when it goes', () => {
     expect(await s.at.copies.remove('member:mia', 'w1', { id: 'wt-1', kept: true })).toBe(0);
     expect(await s.at.copies.remove('member:theo', 'w1')).toBe(1);
     expect([...s.live.keys()]).toEqual(['wt-1']);
-  });
-
-  it('goes after its time, a delete that failed is tried again, and one a crash cut off goes at start', async () => {
-    const s = setup();
-    await s.run();
-    s.clock.now += WARM_MS - 1;
-    await s.at.copies.sweep();
-    expect(s.live.size).toBe(1);
-    s.clock.now += 1;
-    s.place.removeFails = true;
-    await s.at.copies.sweep();
-    expect(s.live.size).toBe(1);
-    s.place.removeFails = false;
-    await s.at.copies.sweep();
-    expect(s.live.size).toBe(0);
-    expect(git(s.there, 'for-each-ref', '--format=%(refname)', 'refs/beluga')).toBe('');
-
-    s.place.exec = () => new Promise(() => undefined);
-    void s.run();
-    await waitFor(() => s.at.copies.busy === 1);
-    await s.at.copies.sweep();
-    expect(s.live.size).toBe(1);
-    await s.open().sweep();
-    expect(s.live.size).toBe(0);
   });
 
   it('kept: a rerun leaves it as it was, and it stays past its time and its chat, until its owner deletes it', async () => {

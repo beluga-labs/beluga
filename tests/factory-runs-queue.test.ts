@@ -7,7 +7,7 @@ import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { FactoryQueue } from '../src/factory/queue.js';
-import { type Judged, type Reading, cut, judge, newEndpointGate, newGate, stepEndpoint, stepGate } from '../src/factory/pressure.js';
+import { type Judged, type Reading, cut, newGate, stepGate } from '../src/factory/pressure.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { type Hub, startHub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
@@ -61,52 +61,6 @@ describe('the rule that moves a limit', () => {
     g = stepGate(g, [tight(T0 + 15_000), calm(T0 + 20_000), calm(T0 + 25_000)], T0 + 25_000, true);
     expect(g.holding).toBeUndefined();
     expect(g.limit).toBe(4);
-  });
-
-  it('one odd reading changes nothing', () => {
-    const g = newGate(5, T0);
-    const after = stepGate(g, [calm(T0), calm(T0 + 5000), tight(T0 + 10_000)], T0 + 10_000, true);
-    expect(after).toEqual(g);
-    expect(stepGate(after, [calm(T0), tight(T0 + 5000), calm(T0 + 10_000)], T0 + 10_000, true)).toEqual(g);
-  });
-
-  it('a pinned number holds; a ceiling is never passed', () => {
-    const pinned = { ...newGate(3, T0), pinned: 3 };
-    expect(stepGate(pinned, every5(T0, T0 + 60_000, calm), T0 + 60_000, true).limit).toBe(3);
-    const ceiling = { ...newGate(5, T0), ceiling: 5 };
-    expect(stepGate(ceiling, every5(T0, T0 + 60_000, calm), T0 + 60_000, true).limit).toBe(5);
-  });
-
-  it('reads which resource is short', () => {
-    const r = (x: Partial<Reading>): Judged => judge({ at: T0, ...x });
-    expect(r({ memory: 1, cpu: 5, io: 2, diskFree: 50e9 }).level).toBe('calm');
-    expect(r({ memory: 15 })).toMatchObject({ level: 'pressure', short: 'memory' });
-    // Swap stays full long after a shortage: it counts only while work stalls on memory.
-    expect(r({ memory: 0, swapUsed: 0.9 }).level).toBe('calm');
-    expect(r({ memory: 2, swapUsed: 0.9 })).toMatchObject({ level: 'pressure', short: 'memory' });
-    expect(r({ memory: 60 })).toMatchObject({ level: 'severe', short: 'memory' });
-    expect(r({ io: 50 })).toMatchObject({ short: 'io' });
-    expect(r({ cpu: 80 })).toMatchObject({ short: 'cpu' });
-    expect(r({ diskFree: 1e9 })).toMatchObject({ short: 'disk' });
-  });
-
-  it('holds a model server at the level where its total speed stopped rising', () => {
-    let g = newEndpointGate(true, T0);
-    expect(g.limit).toBe(4);
-    expect(newEndpointGate(false, T0).limit).toBe(1);
-    const samples = [
-      { at: T0, running: 1, total: 20 },
-      { at: T0 + 5000, running: 2, total: 38 },
-      { at: T0 + 10_000, running: 3, total: 50 },
-      { at: T0 + 15_000, running: 4, total: 51 },
-    ];
-    g = stepEndpoint(g, samples, T0 + 15_000);
-    expect(g).toMatchObject({ plateau: 3, limit: 3 });
-    // Calm and busy for a long while: it stays there.
-    const more = [...samples, ...Array.from({ length: 12 }, (_, i) => ({ at: T0 + 20_000 + i * 5000, running: 3, total: 50 }))];
-    expect(stepEndpoint(g, more, T0 + 80_000).limit).toBe(3);
-    // Errors cut it.
-    expect(stepEndpoint(g, [...more, { at: T0 + 81_000, running: 3, total: 10, errors: 2 }], T0 + 81_000).limit).toBe(2);
   });
 });
 

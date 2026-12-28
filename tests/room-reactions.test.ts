@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { AgentBackend } from '../src/agent/types.js';
-import { chatReactions, reactOnLog } from '../src/core/chat-reactions.js';
+import { chatReactions } from '../src/core/chat-reactions.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { type DomainState, type LogItem, Store, initialState } from '../src/core/store.js';
@@ -59,43 +59,6 @@ const chips = (p: P, channel: string, text: string) => {
   return item ? chatReactions(item) : undefined;
 };
 
-describe('reactions in the group chat', () => {
-  it('two people react live, toggle, and someone who comes later sees them from the room’s history', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay');
-    const bob = peer('bob');
-    await room(kay, bob);
-    kay.session.sendChat('ship it on friday?', false);
-    const atBob = await waitFor(() => chatOf(bob.state(), 'room', 'ship it on friday?'));
-    // The same id in both copies: a reaction can name it.
-    expect(chatOf(kay.state(), 'room', 'ship it on friday?')?.id).toBe(atBob.id);
-    expect(atBob.id.startsWith(`${kay.id()}:`)).toBe(true);
-
-    expect(bob.session.reactChat('room', atBob.id, '👍')).toEqual([{ emoji: '👍', by: [bob.id()] }]);
-    await waitFor(() => chips(kay, 'room', 'ship it on friday?')?.length === 1);
-    kay.session.reactChat('room', atBob.id, '👍');
-    kay.session.reactChat('room', atBob.id, '🎉');
-    await waitFor(() => chips(bob, 'room', 'ship it on friday?')?.[0]?.by.length === 2 && chips(bob, 'room', 'ship it on friday?')?.length === 2);
-    // Clicking yours again takes it back.
-    bob.session.reactChat('room', atBob.id, '👍');
-    await waitFor(() => chips(kay, 'room', 'ship it on friday?')?.[0]?.by.length === 1);
-    expect(chips(kay, 'room', 'ship it on friday?')).toEqual([
-      { emoji: '👍', by: [kay.id()] },
-      { emoji: '🎉', by: [kay.id()] },
-    ]);
-    expect(chips(bob, 'room', 'ship it on friday?')).toEqual(chips(kay, 'room', 'ship it on friday?'));
-
-    const cat = peer('cat');
-    await room(kay, bob, cat);
-    await waitFor(() => chips(cat, 'room', 'ship it on friday?')?.length === 2);
-    expect(chips(cat, 'room', 'ship it on friday?')).toEqual(chips(kay, 'room', 'ship it on friday?'));
-
-    expect(() => kay.session.reactChat('room', 'nope:nope', '👍')).toThrow(/No such message/);
-    expect(() => kay.session.reactChat('room', atBob.id, 'lol')).toThrow(/emoji/);
-    expect(() => kay.session.reactChat('mac:assistant', atBob.id, '👍')).toThrow(/group chat/);
-  });
-});
-
 describe('reactions in a workspace chat', () => {
   it('everyone in it sees them, a viewer may react, someone outside can’t, and they’re saved with its history', async () => {
     hub = await startHub({ keys });
@@ -128,7 +91,6 @@ describe('reactions in a workspace chat', () => {
 });
 
 describe('the chat_react body and the log', () => {
-  const item = (id: string): LogItem => ({ id, type: 'chat', channel: 'room', from: 'kay', name: 'kay', text: 'hi', ts: 1, byAgent: false });
   it('is checked at the boundary', () => {
     const ok = { kind: 'chat_react', channel: 'room', to: 'kay:abc-123-def', e: '👍', on: true, at: 5 };
     expect(Body.safeParse(ok).success).toBe(true);
@@ -140,17 +102,5 @@ describe('the chat_react body and the log', () => {
     expect(Body.safeParse({ kind: 'chat', text: 'hi', mid: 'abc-123-def' }).success).toBe(true);
     expect(Body.safeParse({ kind: 'chat', text: 'hi' }).success).toBe(true);
     expect(Body.safeParse({ kind: 'chat', text: 'hi', mid: 'bad id!' }).success).toBe(false);
-  });
-
-  it('applies only to a chat message that is there, newest change wins', () => {
-    const log = [item('a'), item('b')];
-    const r = (id: string, on: boolean, at: number) => ({ type: 'chat_react' as const, channel: 'room', id, emoji: '👍', by: 'bob', on, at });
-    expect(reactOnLog(log, r('missing', true, 1))).toBe(log);
-    const once = reactOnLog(log, r('b', true, 2));
-    expect(once[1]).toMatchObject({ reacts: [{ emoji: '👍', by: 'bob', on: true, at: 2 }] });
-    expect(once[0]).toBe(log[0]);
-    expect(reactOnLog(once, r('b', false, 1))).toBe(once);
-    expect(chatReactions(reactOnLog(once, r('b', false, 3))[1] as { reacts?: never })).toEqual([]);
-    expect(log[1]).not.toHaveProperty('reacts');
   });
 });

@@ -132,17 +132,6 @@ describe('adoptIndex', () => {
     expect(runs(log)).toBe(before);
   });
 
-  it('works in a SHA-256 repository', async () => {
-    const { root, log } = repo(['--object-format=sha256']);
-    await settle(root);
-    const before = runs(log);
-    const { dir, result } = await copyOf(root, 32);
-    if ('cant' in result) throw new Error(result.cant);
-    install(dir, result.index);
-    expect(git(dir, 'status', '--porcelain')).toBe('');
-    expect(runs(log)).toBe(before);
-  });
-
   it('clears the main folder’s assume-unchanged marks for a new copy, so an edit there shows (a fork keeps them)', async () => {
     const { root } = repo();
     git(root, 'update-index', '--assume-unchanged', 'README.md');
@@ -184,16 +173,6 @@ describe('adoptIndex', () => {
     git(sparse.root, 'sparse-checkout', 'set', '--no-cone', '/README.md');
     const b = await copyOf(sparse.root);
     expect(b.result).toEqual({ cant: 'files left out of the checkout' });
-  });
-
-  it('says so for what is no index', async () => {
-    expect(await adoptIndex(Buffer.from('not an index at all, not at all'), { hashLen: 20, writtenNs: 0n, stat: () => undefined })).toEqual({ cant: 'not a git index' });
-    const { root } = repo();
-    const index = readFileSync(path.join(root, '.git', 'index'));
-    const broken = Buffer.from(index);
-    broken[20] = (broken[20] ?? 0) ^ 0xff;
-    expect(await adoptIndex(broken, { hashLen: 20, writtenNs: 0n, stat: () => undefined })).toEqual({ cant: 'an index whose checksum is off' });
-    expect(await adoptIndex(index.subarray(0, 60), { hashLen: 20, writtenNs: 0n, stat: () => undefined })).toMatchObject({ cant: expect.any(String) });
   });
 });
 

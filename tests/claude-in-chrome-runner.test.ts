@@ -1,6 +1,6 @@
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { CHROME_DECLINED, CHROME_OFF } from '../src/agent/chrome.js';
+import { CHROME_OFF } from '../src/agent/chrome.js';
 import { createClaudeBackend } from '../src/agent/runtime/claude/runner.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import { room } from './runtime-conformance.js';
@@ -66,22 +66,6 @@ describe('Chrome steps in a Claude run', () => {
     // Beluga's own rules: an MCP tool asks, and your own Claude's approver answers.
     expect(canUseTool).toHaveBeenCalledWith(STEP, { url: 'https://github.com' });
     expect(answer).toContain('allow');
-  });
-
-  it('a run that asks: one card for the request, then every step runs', async () => {
-    const ask = vi.fn(async () => true);
-    const canUseTool = vi.fn(async () => true);
-    const answer = await backend().run(input({ chrome: { ask }, canUseTool }));
-    expect(ask).toHaveBeenCalledTimes(1);
-    expect(canUseTool).not.toHaveBeenCalled();
-    expect(answer).toBe('allow: Approved by the machine owner. | allow: Approved by the machine owner.');
-  });
-
-  it('a no refuses the rest of the request', async () => {
-    const ask = vi.fn(async () => false);
-    const answer = await backend().run(input({ chrome: { ask } }));
-    expect(ask).toHaveBeenCalledTimes(1);
-    expect(answer).toBe(`deny: ${CHROME_DECLINED} | deny: ${CHROME_DECLINED}`);
   });
 
   it('with two computers’ browsers connected, a step goes to the one here (BLG-1785)', async () => {

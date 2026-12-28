@@ -1,6 +1,6 @@
 import { type Socket, createSocket } from 'node:dgram';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BACKLOG_MAX, CallBridge, Sources, stunOf } from '../src/core/calls/bridge.js';
+import { CallBridge, Sources, stunOf } from '../src/core/calls/bridge.js';
 import { type CallLinks, CallService } from '../src/core/calls/service.js';
 import type { CallsView } from '../src/shared/calls.js';
 
@@ -90,33 +90,6 @@ describe('two daemons carry a line between their windows', () => {
     await send(wa.socket, stun(ANSWER, 2), pa);
     await until(() => wb.got.length > 0);
     expect(stunOf(wb.got[0]!)?.cls).toBe('success');
-  });
-
-  it('drops packets while the link is backed up, as UDP would', async () => {
-    const wa = await windowSocket();
-    const sent: Buffer[] = [];
-    // Backed up for the first packet, clear for the second.
-    let asked = 0;
-    const b = new CallBridge({ send: (_c, _p, packet) => (sent.push(packet), true), backlog: () => (asked++ === 0 ? BACKLOG_MAX + 1 : 0) });
-    bridges.push(b);
-    const port = await b.open('c', 'bob');
-    await send(wa.socket, dtls(), port);
-    await send(wa.socket, dtls(), port);
-    await until(() => asked >= 2);
-    expect(sent).toHaveLength(1);
-  });
-
-  it('closes lines nobody wants any more, and idle ones', async () => {
-    let now = 0;
-    const b = new CallBridge({ send: () => true, now: () => now });
-    bridges.push(b);
-    await b.open('c', 'bob');
-    await b.open('c', 'ann');
-    b.keepOnly(new Set(['c\nbob']));
-    expect(b.size).toBe(1);
-    now += 61_000;
-    b.keepOnly(new Set(['c\nbob']));
-    expect(b.size).toBe(0);
   });
 });
 

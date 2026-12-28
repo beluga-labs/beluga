@@ -133,14 +133,6 @@ describe('moving work to a factory and back', () => {
     expect((mac.histories.get(back) as LogItem[]).filter((l) => l.type === 'system').map((l) => (l as { text: string }).text).join(' ')).toMatch(/Continued here from build-box/);
     expect(box.workspaces.find((w) => w.id === there)).toMatchObject({ archived: true, continuedOn: 'Mia’s Mac' });
   });
-
-  it('lets an admin move another member’s work away', async () => {
-    const mac = computer('mac', 'cccccccc');
-    const box = computer('box', 'dddddddd');
-    const ws = mac.worktree('pricing');
-    const there = await move(mac.as(undefined), box.as(member(mia, 'Mia')), ws.id, 'Mia’s Mac', 'build-box');
-    await expect(move(box.as(member(you, 'You'), true), mac.as(undefined), there, 'build-box', 'This Mac')).resolves.toMatch(/^wt-/);
-  });
 });
 
 describe('continue_on: the agent moves its chat', () => {

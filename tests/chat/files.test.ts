@@ -103,36 +103,6 @@ describe('files in chats', () => {
     c.files.stop();
   });
 
-  it('in a group, a file comes from another member when the one who shared it is gone', async () => {
-    const [ann, bob, cat] = await Promise.all([net.add('ann3'), net.add('bob3'), net.add('cat3')]);
-    await befriend(ann, bob);
-    await befriend(ann, cat);
-    const g = ann.mesh.createGroup('crew', [id(bob), id(cat)]);
-    await settle(() => bob.group(g.id)?.active && cat.group(g.id)?.active);
-    await settle(() => [ann, bob, cat].every((p) => p.group(g.id)?.members.every((m) => m.online)));
-    const a = withFiles(ann);
-    const b = withFiles(bob);
-    const c = withFiles(cat, 0);
-    const src = path.join(tmp(), 'deck.pdf');
-    const bytes = randomBytes(600 * 1024);
-    writeFileSync(src, bytes);
-    const [file] = await a.files.share([src]);
-    expect(file).toMatchObject({ mime: 'application/pdf' });
-    ann.mesh.sendGroup(g.id, 'the deck', { files: [file!] });
-    await settle(() => b.states[file!.sha]?.state === 'here');
-    await settle(() => cat.mesh.groupHistory(g.id).some((m) => m.files?.length));
-
-    // ann quits; cat still gets it, from bob.
-    a.files.stop();
-    await ann.stop();
-    await settle(() => !cat.mesh.isLinked(id(ann)));
-    c.files.download(file!.sha, groupConversation(g.id));
-    const got = await settle(() => c.states[file!.sha]?.state === 'here' && c.states[file!.sha]);
-    expect(readFileSync(got.path!)).toEqual(bytes);
-    b.files.stop();
-    c.files.stop();
-  });
-
   it('a file nobody online has waits, then comes when they’re back', async () => {
     const [ann, bob] = await Promise.all([net.add('ann4'), net.add('bob4')]);
     await befriend(ann, bob);

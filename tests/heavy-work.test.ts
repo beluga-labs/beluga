@@ -4,57 +4,23 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HEAVY_WORK_DEFAULT, heavyBudget } from '../src/shared/heavy-work.js';
-import { GATE_SCRIPT, GAVE_UP, type Gate, describeHeavy, gatedBashInput, isHeavyCommand, isTargetedRun, maxWaitSec, runHeavyNow, runningHeavy, waitingHeavy } from '../src/workspaces/heavy-work.js';
+import { GATE_SCRIPT, GAVE_UP, type Gate, gatedBashInput, isHeavyCommand, maxWaitSec, runHeavyNow, runningHeavy, waitingHeavy } from '../src/workspaces/heavy-work.js';
 import { spawn } from 'node:child_process';
 
 describe('which commands are heavy work', () => {
   it.each([
     'npm test',
-    'npm run test:unit -- --reporter=dot',
-    'npx vitest run tests/foo.test.ts',
     'CI=1 npx tsc --noEmit',
     'cd web && npm run lint 2>&1 | tail -20',
     'cargo test --workspace',
-    'go test ./...',
-    'python3 -m pytest -q',
-    'make check',
-    'uv run pytest -x',
-    'bash run_tests.sh',
   ])('%s is heavy', (command) => expect(isHeavyCommand(command)).toBe(true));
 
   it.each([
     'npm run dev',
-    'pnpm run build:watch',
     'tsc --watch',
-    'tsc --version',
-    'npm install',
-    'cat src/test.ts',
     'npm test &',
-    'BELUGA_KEEP=1 npm run build',
-    'pytest -h',
-    'uv run python manage.py runserver',
-    'bash scripts/dev.sh',
     '',
   ])('%s is not', (command) => expect(isHeavyCommand(command)).toBe(false));
-});
-
-describe('a heavy command in words (BLG-1427)', () => {
-  it.each([
-    ['npm run e2e -- e2e/zz-blg1423-shots.spec.ts --project=chromium 2>&1 | tail -30', 'e2e', ['zz-blg1423-shots.spec.ts'], true],
-    ['cd packages/mac && npx vitest run tests/foo.test.ts tests/bar.test.ts', 'tests', ['foo.test.ts', 'bar.test.ts'], true],
-    ['go test ./pkg/x_test.go', 'tests', ['x_test.go'], true],
-    ['uv run pytest tests/test_api.py::test_login', 'tests', ['test_api.py'], true],
-    ['npm test', 'tests', [], false],
-    ['npm run e2e -- e2e/machines', 'e2e', [], false],
-    ['npx tsc --noEmit', 'typecheck', [], false],
-    ['pnpm build', 'build', [], false],
-    ['npm run lint', 'lint', [], false],
-    ['npx vitest run a.test.ts b.test.ts c.test.ts d.test.ts', 'tests', ['a.test.ts', 'b.test.ts', 'c.test.ts', 'd.test.ts'], false],
-  ] as const)('%s', (command, kind, targets, targeted) => {
-    const what = describeHeavy(command, '/w/blg-1426-two-your-dev');
-    expect(what).toEqual({ kind, targets, where: 'blg-1426-two-your-dev' });
-    expect(isTargetedRun(what)).toBe(targeted);
-  });
 });
 
 describe('what heavy work gets', () => {

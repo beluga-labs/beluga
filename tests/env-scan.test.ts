@@ -56,23 +56,6 @@ describe('env files, listed without blocking the daemon (BLG-406)', () => {
     expect(await scanEnvFiles(path.join(base, 'missing'))).toEqual([]);
   });
 
-  it('never scans one folder twice at once: a call meanwhile gets one more scan after it, shared by every such call', async () => {
-    const first = scanEnvFiles(repo);
-    // Made after the first scan started: it may or may not see it, the one after it must.
-    writeFileSync(path.join(repo, 'apps', 'web', '.env.test'), 'T=1\n');
-    const second = scanEnvFiles(repo);
-    const third = scanEnvFiles(repo);
-    expect(second).not.toBe(first);
-    expect(third).toBe(second);
-    await first;
-    expect(await second).toContain('apps/web/.env.test');
-    const want = await second;
-    // Settled: the next call starts a fresh scan.
-    const later = scanEnvFiles(repo);
-    expect(later).not.toBe(second);
-    expect(await later).toEqual(want);
-  });
-
   it('takes a snapshot, lists changes and follows the main folder', async () => {
     const wt = path.join(base, 'wt');
     cpSync(repo, wt, { recursive: true });

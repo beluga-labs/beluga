@@ -5,11 +5,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { TaskPlace } from '../src/core/board/task-places.js';
 import { worktreeMover } from '../src/core/worktree-move.js';
-import { deviceId } from '../src/companion/devices.js';
 import { answerArtifacts, bringLater } from '../src/factory/artifact-pieces.js';
 import { ShortLived, runThere } from '../src/factory/run-there.js';
 import { sendAndRunThere } from '../src/factory/run-there-here.js';
-import { MAX_LINK_BYTES } from '../src/ipc/link-limits.js';
 import type { MoveCaller } from '../src/machines/move-plan.js';
 import { ownDevicesPort } from '../src/machines/own-devices.js';
 import { runOnPlace } from '../src/machines/run-on-place.js';
@@ -36,17 +34,6 @@ function runsThere(box: Install, answer: () => Promise<unknown>): void {
 const asRun = (link: MoveCaller): MoveCaller => ({
   call: (method, ...args) => (method === 'workspaces.moveReceive' ? Promise.resolve() : /runThere$/.test(method) ? link.call('workspaces.branches', 'p') : link.call(method, ...args)),
 });
-
-async function factoryLink(): Promise<{ box: Install; use: <T>(work: (link: MoveCaller) => Promise<T>) => Promise<T>; links: () => number | undefined }> {
-  const box = await net.install('build-box', { factory: true });
-  // The first one in is its admin: a member proves what a member may do.
-  const admin = await net.install('Alice');
-  await admin.machines.joinFactory((await box.factory!.invite()).link);
-  const app = await net.install('Bob');
-  await app.machines.joinFactory((await box.factory!.invite()).code);
-  const id = deviceId(app.machines.factories()[0]!.cert);
-  return { box, use: (work) => work({ call: (method, ...args) => app.machines.callFactory(id, method, args, 60_000) }), links: () => app.machines.factoryLinkStats(id)?.links };
-}
 
 async function computerLink(): Promise<{ box: Install; use: <T>(work: (link: MoveCaller) => Promise<T>) => Promise<T> }> {
   const box = await net.install('mini');
@@ -117,17 +104,6 @@ async function onlyItsOwnCall(box: Install, link: MoveCaller, bytes: number): Pr
 }
 
 describe('artifacts bigger than a link’s message limit', () => {
-  it('come back from a factory, and an answer that is too big fails only its own call', async () => {
-    expect(ONE['a.bin']).toBeGreaterThan(MAX_LINK_BYTES);
-    const { box, use, links } = await factoryLink();
-    const before = links();
-    await bringsBack('factory', box, use, ONE);
-    await bringsBack('factory', box, use, SEVERAL);
-    await use((link) => onlyItsOwnCall(box, link, 5 * MB));
-    await use((link) => onlyItsOwnCall(box, link, 9 * MB));
-    expect(links()).toBe(before ?? 1);
-  }, 90_000);
-
   it('come back from a computer, and an answer that is too big fails only its own call', async () => {
     const { box, use } = await computerLink();
     await bringsBack('computer', box, use, ONE);

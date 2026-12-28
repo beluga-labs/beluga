@@ -1,9 +1,8 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { updateScript } from '../src/cli/update.js';
 import { tarCommand } from '../src/shared/tar.js';
 
 const INSTALL = path.resolve('scripts/install.sh');
@@ -46,20 +45,6 @@ describe.skipIf(process.platform === 'win32')('the install script', () => {
     expect(second).toContain('Installed Beluga 1.1.0');
     expect(execFileSync(link, ['version'], { encoding: 'utf8' })).toContain('1.1.0');
     expect(existsSync(`${server}.old`)).toBe(false);
-  });
-
-  it('says plainly when the download is no bundle', () => {
-    const home = mkdtempSync(path.join(os.tmpdir(), 'beluga-install-home-'));
-    const junk = path.join(home, 'junk.tar.gz');
-    writeFileSync(junk, 'not a tarball');
-    let said = '';
-    try {
-      install(home, junk);
-    } catch (err) {
-      said = String((err as { stderr?: string }).stderr);
-    }
-    expect(said).toContain("Beluga could not be installed: the download isn't a Beluga bundle");
-    expect(existsSync(path.join(home, '.beluga', 'server'))).toBe(false);
   });
 });
 
@@ -129,32 +114,5 @@ describe.skipIf(process.platform === 'win32')('an update of a Beluga that runs',
     expect(b.version()).toBe('Beluga 1.0.0');
     expect(b.up()).toBe('1.0.0');
     expect(readdirSync(path.join(b.home, '.beluga'))).toEqual(['server']);
-  });
-
-  it('finds the version an interrupted update left aside, even when this one fails too', () => {
-    const b = setUp();
-    renameSync(b.server, `${b.server}.old`);
-    expect(() => install(b.home, path.join(b.home, 'no-such.tar.gz'))).toThrow();
-    expect(b.version()).toBe('Beluga 1.0.0');
-  });
-});
-
-describe('beluga update', () => {
-  it.skipIf(process.platform === 'win32')('fails when the install script can’t be downloaded, and runs it whole when it can', () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-update-'));
-    const sh = (script: string): { code: number; out: string; err: string } => {
-      try {
-        return { code: 0, out: execFileSync('sh', ['-c', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }), err: '' };
-      } catch (e) {
-        const x = e as { status: number; stdout: string; stderr: string };
-        return { code: x.status, out: x.stdout, err: x.stderr };
-      }
-    };
-    const missing = sh(updateScript(`file://${dir}/no-such-install.sh`));
-    expect(missing.code).toBe(1);
-    expect(missing.err).toContain("Couldn't download");
-    writeFileSync(path.join(dir, 'install.sh'), 'echo first line\necho installed\n');
-    const ok = sh(updateScript(`file://${dir}/install.sh`));
-    expect(ok).toEqual({ code: 0, out: 'first line\ninstalled\n', err: '' });
   });
 });

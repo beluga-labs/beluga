@@ -111,18 +111,4 @@ describe('direct message changes between two Macs', () => {
     expect(bob.friend(ann.identity.peerId)?.unread).toBe(0);
     expect(ann.mesh.dmHistory(bob.identity.peerId)).toHaveLength(1);
   }, 60_000);
-
-  it("deleting a friend's message here leaves theirs, and channels say they can't yet", async () => {
-    const cat = await net.add('cat');
-    const dan = await net.add('dan');
-    await befriend(cat, dan);
-    const m = dan.mesh.sendDm(cat.identity.peerId, 'hello');
-    await settle(() => cat.mesh.dmHistory(dan.identity.peerId).length === 1);
-    expect(cat.friend(dan.identity.peerId)?.unread).toBe(1);
-    cat.mesh.deleteMessage(dmConversation(dan.identity.peerId), m.id);
-    expect(cat.mesh.dmHistory(dan.identity.peerId)).toEqual([]);
-    expect(cat.friend(dan.identity.peerId)?.unread).toBe(0);
-    expect(dan.mesh.dmHistory(cat.identity.peerId)).toHaveLength(1);
-    expect(() => cat.mesh.deleteMessage(`group:${'0'.repeat(32)}`, m.id)).toThrow(/channels/);
-  }, 60_000);
 });

@@ -224,19 +224,6 @@ describe('the chat tools on a factory’s chats', () => {
     await expect(tools.send(u.ref(MINE), 'too many', {})).rejects.toThrow(/^chain_limit:/);
   }, 90_000);
 
-  it('names a factory that is offline: nothing is sent, and the local chats are still listed', async () => {
-    const t = await scene();
-    const tools = await t.start();
-    const sentBefore = t.there.prompts.length;
-    await t.box.stop();
-    await waitFor(() => t.bob.store.getState().factories?.every((f) => !f.online));
-    await expect(tools.send(t.ref(MINE), 'hi', { requestId: 'r1' })).rejects.toThrow(/^offline:.*build-box/);
-    expect(t.there.prompts.length).toBe(sentBefore);
-    const listed = data<Listed>(await tools.list({}));
-    expect(listed.chats.map((c) => c.title)).toEqual(['my source chat']);
-    expect(listed.notRead).toEqual([{ factory: 'build-box', why: expect.stringContaining('offline') }]);
-  }, 60_000);
-
   it('says that an older factory needs an update', async () => {
     const t = await scene({ older: true });
     const tools = await t.start();

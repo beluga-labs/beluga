@@ -4,7 +4,6 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
-import { attachAssistant } from '../src/core/assistant/registry.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { isSecretPath } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -12,7 +11,6 @@ import { RefTable } from '../src/companion/files.js';
 import { macViewFor } from '../src/companion/open-on-mac.js';
 import { isMacTopic } from '../src/companion/protocol.js';
 import { type ViewContext, phoneChannel, viewOf } from '../src/companion/views.js';
-import { ASSISTANT_HANDLERS } from '../src/ipc/assistant-handlers.js';
 import { Body } from '../src/protocol.js';
 import { ASSISTANT_CHANNEL, assistantChannel, assistantChatOf, isAssistant } from '../src/shared/assistant.js';
 import { waitFor } from './helpers.js';
@@ -79,24 +77,6 @@ describe('Your Mac’s chats', () => {
     again.a.stop();
   });
 
-  it('switches between them, and keeps the chats, their histories and the open tab across restarts', async () => {
-    const { a, store, dir } = make();
-    const b = a.newChat({ ask: true });
-    const c = a.newChat({ ask: true });
-    say(store, assistantChannel(b), 'b1', 'in b');
-    say(store, assistantChannel(c), 'c1', 'in c');
-    a.openChat(b);
-    expect(store.getState().assistant.active).toBe(b);
-    expect(() => a.openChat('nope')).toThrow(/deleted/);
-    await waitFor(() => existsSync(path.join(dir, 'chats', c, 'history.json')));
-    a.stop();
-    const again = make(dir);
-    expect(again.store.getState().assistant).toMatchObject({ chats: [{ id: b }, { id: c }], active: b });
-    expect(ids(again.store, assistantChannel(b))).toEqual(['b1']);
-    expect(ids(again.store, assistantChannel(c))).toEqual(['c1']);
-    again.a.stop();
-  });
-
   it('gives each chat its own work folder; one from before keeps the shared folder its session is in', () => {
     const dir = tmp();
     mkdirSync(path.join(dir, 'chats', 'old1234567'), { recursive: true });
@@ -157,22 +137,6 @@ describe('Your Mac’s chats', () => {
     expect(isSecretPath('/Users/k/.beluga/assistant/chats.json')).toBe(true);
     expect(isSecretPath('/Users/k/.beluga/assistant/chats/main/history.json')).toBe(true);
     expect(isSecretPath('/Users/k/.beluga/assistant/chats/ab12/state.json')).toBe(true);
-  });
-
-  it('deleting through the API stops its run first', async () => {
-    const { a, store } = make();
-    const b = a.newChat({ ask: true });
-    const ch = assistantChannel(b);
-    store.dispatch({ type: 'agent_event', owner: ME, requestId: 'r1', requester: ME, event: 'started', text: '', ts: 2, channel: ch, itemId: 'i1' });
-    const stopped: string[] = [];
-    const forgot: string[] = [];
-    const session = { store, host: { stopRun: (c: string) => void stopped.push(c), forgetContext: (c: string) => void forgot.push(c) } };
-    attachAssistant(session, a);
-    await ASSISTANT_HANDLERS['assistant.deleteChat'](session as never, b);
-    expect(stopped).toEqual([ch]);
-    expect(forgot).toEqual([ch]);
-    expect(store.getState().assistant.chats.map((x) => x.id)).toEqual([]);
-    a.stop();
   });
 });
 

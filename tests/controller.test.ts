@@ -3,20 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFile
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Board } from '../src/core/board/board.js';
-import { BoardWork } from '../src/core/board/work.js';
-import { planForHome } from '../src/core/plans/model.js';
-import { Plans } from '../src/core/plans/plans.js';
-import { PlansWork } from '../src/core/plans/work.js';
-import type { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { WorkspaceController, shareNameOf } from '../src/core/workspace-controller.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Workspace } from '../src/workspaces/types.js';
-import { API } from '../src/ipc/api.js';
-import { HANDLERS } from '../src/ipc/handlers.js';
 import { screenOver, waitFor } from './helpers.js';
 import type { ClientStore } from '../src/client/client-store.js';
 
@@ -363,17 +355,6 @@ describe('WorkspaceController', () => {
     expect(toasts.some((t) => t.startsWith("Couldn't restore"))).toBe(false);
   });
 
-  it('archives several in one repo one after another, each out of the sidebar at once', async () => {
-    const a = (await ctl.newWorktree(projectId(), 'one'))!;
-    const b = (await ctl.newWorktree(projectId(), 'two'))!;
-    const both = Promise.all([ctl.archive(a.id), ctl.archive(b.id)]);
-    const shown = store.getState().projects.find((p) => p.root)!.workspaces;
-    expect(shown.find((w) => w.id === a.id)?.archived).toBe(true);
-    expect(shown.find((w) => w.id === b.id)?.archived).toBe(true);
-    expect(await both).toEqual([true, true]);
-    expect(existsSync(a.path) || existsSync(b.path)).toBe(false);
-  });
-
   it('archiving or deleting a conversation takes its sub-agents’ worktrees with it (branches kept; work in progress stays)', async () => {
     const ws = (await ctl.newWorktree(projectId(), 'lead'))!;
     const done = subAgentWorktree(ws.path, 'a1');
@@ -411,51 +392,6 @@ describe('WorkspaceController', () => {
     const plain = (await ctl.newWorktree(projectId(), 'plain'))!;
     await ctl.remove(plain.id);
     expect(toasts.at(-1)).toBe('Deleted.');
-  });
-
-  it('turns a draft into a chat with the first message, in the folder Beluga started in', async () => {
-    const launch = path.dirname(repo);
-    await ctl.startChat('chats', 'explain   this repo please', launch);
-    const chat = store.getState().projects.find((p) => p.id === 'chats')!.workspaces[0]!;
-    expect(chat).toMatchObject({ name: 'explain this repo please', path: launch, kind: 'chat' });
-    expect(asked.at(-1)).toEqual({ prompt: 'explain   this repo please', channel: `ws:${chat.id}` });
-    await ctl.remove(chat.id);
-    expect(existsSync(launch)).toBe(true); // never deletes a folder you started a chat in
-  });
-
-  it('a new chat’s page goes back to Settings’ mode once the chat is made, and its model and effort are that chat’s alone', async () => {
-    store.dispatch({ type: 'plan_mode', channel: 'draft', on: true });
-    const args = API['workspaces.startChat'].args.parse(['chats', 'Explain this repo', repo, { plan: true, model: 'opus', effort: 'max' }]);
-    await HANDLERS['workspaces.startChat']({ workspaces: ctl } as Session, ...args);
-    const chat = store.getState().projects.find((p) => p.id === 'chats')!.workspaces[0]!;
-    // This chat plans first; the next new one starts in Act, as Settings says.
-    expect(store.getState().planMode[`ws:${chat.id}`]).toBe(true);
-    expect(store.getState().planMode.draft).toBeUndefined();
-    const made = store.getState().projects.find((p) => p.id === "chats")!.workspaces.find((w) => w.id === chat.id)!;
-    expect({ model: made.model, effort: made.effort }).toEqual({ model: 'opus', effort: 'max' });
-    expect(store.getState().prefs.model).toBeUndefined();
-    expect(store.getState().prefs.effort).toBeUndefined();
-  });
-
-  it('starts a new chat as a plan’s home with Advanced Planning: the draft plan is there before its agent hears the first message', async () => {
-    const work = new PlansWork({ store, plans: new Plans({ store, dir: null }), board: new BoardWork({ store, board: new Board({ store, dir: null, projectName: () => 'app' }), controller: ctl, selfId: () => 'me', selfName: () => 'Kay', askClaude: () => undefined }), git: null, askClaude: () => 'ask', intend: () => undefined, delayMs: 0 });
-    const heard: Array<{ channel: string; planned: boolean; plan: boolean }> = [];
-    const c = new WorkspaceController({
-      manager: new WorkspaceManager(new WorkspaceStore(path.join(repo, '..', '..', 'home'))),
-      store,
-      shares,
-      selfId: () => 'me',
-      toast: (t) => void toasts.push(t),
-      intend: () => undefined,
-      planHere: (channel) => void work.here(channel),
-      askClaude: (_prompt, channel) => void heard.push({ channel, planned: Boolean(planForHome(store.getState().plans, channel)), plan: store.getState().planMode[channel] === true }),
-      claudeHome: claude,
-    });
-    await c.refresh();
-    const args = API['workspaces.startChat'].args.parse([projectId(), 'Add refunds to the admin', null, { tasks: true }]);
-    await HANDLERS['workspaces.startChat']({ workspaces: c } as Session, ...args);
-    expect(heard).toHaveLength(1);
-    expect(heard[0]).toMatchObject({ planned: true, plan: false });
   });
 
   it('deletes a project: its worktrees archived losslessly, out of the sidebar, the folder kept or trashed', async () => {

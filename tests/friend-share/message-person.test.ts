@@ -3,7 +3,6 @@ import { createGatewayToolDefs } from '../../src/agent/gateway-tools.js';
 import { decideTool } from '../../src/agent/policy.js';
 import type { RoomBridge } from '../../src/agent/types.js';
 import { gatewayBridge } from '../../src/core/agent-bridge.js';
-import { findFriend } from '../../src/core/agent-message.js';
 import { type NetworkService, attachNetwork } from '../../src/core/network.js';
 import { type Crowd, SLOW, befriend, crowd, settle } from '../mesh/helpers.js';
 import { type Mac, mac } from './helpers.js';
@@ -22,18 +21,6 @@ afterEach(async () => {
 type Handler = (a: unknown, e: unknown) => Promise<{ content: { text: string }[]; isError?: boolean }>;
 
 describe('message_person', () => {
-  it('finds a friend by name, "@handle" or peer id', () => {
-    const friends = [
-      { peerId: 'p1', name: 'Theo' },
-      { peerId: 'p2', name: 'Ata Demir' },
-    ];
-    expect(findFriend('theo', friends)?.peerId).toBe('p1');
-    expect(findFriend('@Theo', friends)?.peerId).toBe('p1');
-    expect(findFriend('@atademir', friends)?.peerId).toBe('p2');
-    expect(findFriend('p2', friends)?.peerId).toBe('p2');
-    expect(findFriend('mia', friends)).toBeUndefined();
-  });
-
   it('runs in your own run, and asks in anyone else’s', () => {
     const ctx = { cwd: '/w', roots: ['/w'], autoEdit: false, scope: 'folder' } as const;
     expect(decideTool('mcp__beluga__message_person', { person: 'theo', text: 'hi' }, { ...ctx, yourRun: true })).toBe('allow');

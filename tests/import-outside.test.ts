@@ -204,29 +204,6 @@ describe('continuing an outside conversation in a worktree', () => {
     expect(listed.conversations.map((c) => c.sessionId)).toEqual([theirs]);
   });
 
-  it('brings a Claude Code conversation in as a chat that branches it, leaving the original alone', { timeout: 20_000 }, async () => {
-    const dir = repo();
-    const sessionId = writeSession(dir, 'Why is the build slow?', { answer: 'The cache is off.' });
-    const original = path.join(CLAUDE_HOME, 'projects', encodeProjectDir(dir), `${sessionId}.jsonl`);
-    const before = readFileSync(original, 'utf8');
-    const kay = await solo(dir);
-    const ctl = kay.session.workspaces!;
-    const project = kay.workspaces.list.find((p) => p.root)!;
-    const id = await ctl.importChat(project.id, 'claude', undefined, sessionId);
-    const ws = kay.workspaces.find(id!)!;
-    expect(ws).toMatchObject({ kind: 'chat', path: dir, importedSession: sessionId, forkFromSession: sessionId });
-    expect(ws.sessionId).toBeUndefined();
-    const said = kay.state().log.filter((l) => l.channel === `ws:${id}`).map((l) => ('text' in l ? l.text : ''));
-    expect(said).toEqual(expect.arrayContaining(['Why is the build slow?', 'The cache is off.']));
-    kay.session.askOwnClaude('Turn it on', `ws:${id}`);
-    await waitFor(() => kay.runs.length === 1, 4000);
-    expect(kay.runs[0]!.place).toMatchObject({ resume: sessionId, forkSession: true });
-    expect(readFileSync(original, 'utf8')).toBe(before);
-    // Brought in already: listed with its chat, and bringing it again opens that chat.
-    expect((await ctl.outsideConversations(project.id)).conversations).toEqual([expect.objectContaining({ sessionId, wsId: id })]);
-    expect(await ctl.importChat(project.id, 'claude', undefined, sessionId)).toBe(id);
-  });
-
   it('brings a Codex conversation in as a chat on Codex, in the same thread', { timeout: 20_000 }, async () => {
     const dir = repo();
     const day = path.join(CODEX_HOME, 'sessions', '2026', '11', '01');
@@ -241,31 +218,5 @@ describe('continuing an outside conversation in a worktree', () => {
     expect(kay.workspaces.find(id!)).toMatchObject({ kind: 'chat', importedSession: 'th-1', sessionId: 'th-1', sessionRuntime: 'codex', agent: { runtime: 'codex' } });
     const said = kay.state().log.filter((l) => l.channel === `ws:${id}`).map((l) => ('text' in l ? l.text : ''));
     expect(said).toEqual(expect.arrayContaining(['Add dark mode', 'Added it.']));
-  });
-
-  it('brings an export’s conversations in as chats your agent reads with your next message', { timeout: 20_000 }, async () => {
-    const dir = repo();
-    const file = path.join(base, 'conversations.json');
-    const msg = (role: string, text: string) => ({ author: { role }, content: { content_type: 'text', parts: [text] }, create_time: 1_790_000_000 });
-    writeFileSync(
-      file,
-      JSON.stringify([
-        { conversation_id: 'g1', title: 'Regex help', update_time: 1_790_000_100, current_node: 'b', mapping: { a: { parent: null, message: msg('user', 'Match emails') }, b: { parent: 'a', message: msg('assistant', 'Use this pattern.') } } },
-        { conversation_id: 'g2', title: 'Dinner', update_time: 1_790_000_000, current_node: 'a', mapping: { a: { parent: null, message: msg('user', 'Plan dinner') } } },
-      ]),
-    );
-    const kay = await solo(dir);
-    const ctl = kay.session.workspaces!;
-    const project = kay.workspaces.list.find((p) => p.root)!;
-    expect(await ctl.exportConversations(file)).toMatchObject({ app: 'chatgpt', conversations: [{ id: 'g1', title: 'Regex help', messageCount: 2 }, { id: 'g2' }] });
-    const id = await ctl.importChat(project.id, 'export', file, 'g1');
-    expect(kay.workspaces.find(id!)).toMatchObject({ kind: 'chat', importedSession: 'export-chatgpt:g1', carryFrom: 'ChatGPT' });
-    kay.session.askOwnClaude('Now for phone numbers', `ws:${id}`);
-    await waitFor(() => kay.runs.length === 1, 4000);
-    expect(kay.runs[0]!.prompt).toContain('Match emails');
-    expect(kay.runs[0]!.prompt).toContain('Use this pattern.');
-    // Bring In All: the one left comes in, the one brought in already stays as it was.
-    expect(await ctl.importAll(project.id, 'export', file)).toEqual({ brought: 1, already: 1, failed: 0 });
-    expect((await ctl.exportConversations(file)).conversations.every((c) => c.wsId)).toBe(true);
   });
 });

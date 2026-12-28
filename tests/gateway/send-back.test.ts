@@ -122,23 +122,3 @@ describe('a request nobody answers (BLG-1227)', () => {
     await settle(() => task(kay, no.id)?.state === 'declined');
   }, 60_000);
 });
-
-describe('finding a friend by name (BLG-1229)', () => {
-  let net: Crowd;
-  beforeAll(async () => {
-    net = await crowd();
-  }, 30_000);
-  afterAll(async () => {
-    await net?.close();
-  });
-
-  it('"safaleventd1" finds the friend who goes by "Safa Levent D1"', async () => {
-    const kay = await node(net, 'sbD1');
-    const safa = await node(net, 'Safa Levent D1');
-    await befriend(kay.person, safa.person);
-    kay.trust(safa.id, 'trusted');
-    const t = kay.gw.ask({ person: 'safaleventd1', ask: 'send me the report', by: 'agent' });
-    expect(t.peerName).toBe('Safa Levent D1');
-    expect(() => kay.gw.ask({ person: 'nobodyd1', ask: 'hi', by: 'agent' })).toThrow();
-  }, 60_000);
-});

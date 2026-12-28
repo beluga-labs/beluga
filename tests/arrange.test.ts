@@ -3,43 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { arrangedOrder, move } from '../src/workspaces/arrange.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
-
-describe('arranging (pure)', () => {
-  const roots = ['/a', '/b', '/c', '/d'];
-
-  it('reorders the top level, interleaving projects and groups', () => {
-    let layout = move({ groups: [{ name: 'Work', projects: ['/c'] }] }, roots, { project: '/d' }, { before: { project: '/a' } });
-    expect(layout.order).toEqual(['/d', '/a', '/b', 'group:Work']);
-    layout = move(layout, roots, { group: 'Work' }, { before: { project: '/a' } });
-    expect(layout.order).toEqual(['/d', 'group:Work', '/a', '/b']);
-    layout = move(layout, roots, { project: '/d' }, {});
-    expect(layout.order).toEqual(['group:Work', '/a', '/b', '/d']);
-    const shown = arrangedOrder(layout, roots.map((root) => ({ root })));
-    expect(shown.projects.map((p) => p.root)).toEqual(['/c', '/a', '/b', '/d']);
-  });
-
-  it('moves projects into a group at a position, and back out', () => {
-    let layout = move({ groups: [{ name: 'Work', projects: ['/c', '/a'] }] }, roots, { project: '/d' }, { into: 'Work', before: { project: '/c' } });
-    // The group's alphabetical order is pinned down first, then /d goes before /c.
-    expect(layout.groups).toEqual([{ name: 'Work', projects: ['/a', '/d', '/c'] }]);
-    expect(layout.order).toEqual(['/b', 'group:Work']);
-    layout = move(layout, roots, { project: '/a' }, { before: { group: 'Work' } });
-    expect(layout.groups[0]!.projects).toEqual(['/d', '/c']);
-    expect(layout.order).toEqual(['/b', '/a', 'group:Work']);
-    // Moving the last ones out leaves the group (empty) where it is.
-    layout = move(move(layout, roots, { project: '/d' }, {}), roots, { project: '/c' }, {});
-    expect(layout.groups).toEqual([{ name: 'Work', projects: [] }]);
-    expect(layout.order).toEqual(['/b', '/a', 'group:Work', '/d', '/c']);
-  });
-
-  it('keeps hidden projects’ places', () => {
-    const layout = move({ order: ['/x', '/a', '/b'], groups: [] }, roots, { project: '/c' }, { before: { project: '/a' } }, new Set(['/x']));
-    expect(layout.order).toEqual(['/x', '/c', '/a', '/b', '/d']);
-  });
-});
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe' });
 

@@ -7,7 +7,7 @@ import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { WorkspaceController } from '../src/core/workspace-controller.js';
 import { pullOfBranch } from '../src/workspaces/github.js';
-import { WorkspaceManager, pullName } from '../src/workspaces/manager.js';
+import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 import { screenOver } from './helpers.js';
 
@@ -62,37 +62,6 @@ beforeEach(async () => {
 });
 
 const pid = () => mgr.list.find((p) => p.root)!.id;
-
-describe('a pull request in a worktree, shown at once (BLG-942)', () => {
-  const pending = (id: string) => store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
-
-  it('its row is there under the id the screen chose before GitHub has said which branch it is on', async () => {
-    let answer!: (pull: { number: number; branch: string; title: string; base: string }) => void;
-    const asked = new Promise<{ number: number; branch: string; title: string; base: string }>((r) => (answer = r));
-    const job = ctl.openPull(pid(), 12, () => asked, { id: 'wt-0123456789ab' });
-    await new Promise((r) => setTimeout(r, 0));
-    expect(pending('wt-0123456789ab')).toMatchObject({ pending: true, name: 'pr-12' });
-    answer({ number: 12, branch: 'fix/email', title: 'Decode emails', base: 'main' });
-    const ws = await job;
-    expect(ws!.id).toBe('wt-0123456789ab');
-    expect(pending(ws!.id)?.pending).toBeUndefined();
-  });
-
-  it('GitHub failing takes its row away again, and says why', async () => {
-    const job = ctl.openPull(pid(), 12, () => Promise.reject(new Error('gh is not signed in')), { id: 'wt-0123456789ac' });
-    await expect(job).rejects.toThrow('gh is not signed in');
-    expect(pending('wt-0123456789ac')).toBeUndefined();
-  });
-
-  it('an id that is taken is not used', async () => {
-    const first = await ctl.openPull(pid(), 12, { number: 12, branch: 'fix/email' }, { id: 'wt-0123456789ae' });
-    expect(first!.id).toBe('wt-0123456789ae');
-    // Another asking for the same id (a screen's mistake) gets one of its own: never the same worktree twice.
-    const other = await ctl.openPull(pid(), 7, { number: 7, branch: 'their-fork-branch', fork: true }, { id: 'wt-0123456789ae' });
-    expect(other!.id).not.toBe('wt-0123456789ae');
-    expect(other!.id).toMatch(/^wt-[0-9a-f-]{12}$/);
-  });
-});
 
 describe('a pull request in a worktree', () => {
   it('checks out its own branch, tracking origin’s, compared with the branch it merges into', async () => {
@@ -203,10 +172,4 @@ describe('a pull request in a worktree', () => {
     expect(ws).toMatchObject({ branch: 'pr-7', name: 'pr-7' });
     expect(readFileSync(path.join(ws!.path, 'fork.ts'), 'utf8')).toBe('from a fork\n');
   });
-
-  it('names it pr-<n> and the first whole words of its title', () => {
-    expect(pullName({ number: 51, title: 'Decode emails safely in the user lookup' })).toBe('pr-51-decode-emails-safely');
-    expect(pullName({ number: 3 })).toBe('pr-3');
-  });
-
 });

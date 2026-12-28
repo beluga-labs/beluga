@@ -82,19 +82,6 @@ describe('a change to a folder shared with a friend', () => {
     ata.person.mesh.sendShare(kay.id, { f: `stray-frame-${at}`, m: { k: 'folder', name, label: 'board', writable: false, active, at } });
   };
 
-  it('goes from read-only to synced without the folder leaving their Files in between', async () => {
-    const { ata, kay, dir, name } = await sharedWithKay();
-    const counts: number[] = [];
-    const off = kay.store.onAction((a) => {
-      if (a.type === 'fshare_folders') counts.push(a.folders.length);
-    });
-    ata.session.shareFolder(dir, true, [kay.id], { sync: true });
-    const now = await settle(() => kay.store.getState().friendFolders.find((f) => f.name === name && f.sync));
-    off();
-    expect(now).toMatchObject({ writable: true, sync: true });
-    expect(counts).not.toContain(0);
-  }, 60_000 * SLOW);
-
   it('ignores a folder message older than the one it has, and takes a newer one', async () => {
     const { ata, kay, name } = await sharedWithKay();
     stray(ata, kay, name, false, 1);

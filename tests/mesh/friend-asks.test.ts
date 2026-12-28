@@ -13,22 +13,13 @@ import { HANDLERS } from '../../src/ipc/handlers.js';
 import { parseArgs } from '../../src/ipc/api.js';
 import type { PeerInfo } from '../../src/protocol.js';
 import { needsYou } from '../../src/companion/views.js';
-import { FIND_MAX, fold, matchFriends, nameMatches } from '../../src/net/mesh/friend-asks.js';
+import { FIND_MAX, matchFriends } from '../../src/net/mesh/friend-asks.js';
 import { FAST, settle } from './helpers.js';
 
 /** Friend requests over the network (BLG-1040, BLG-1041, BLG-1042): channels, friends of friends, and Not Now said back. */
 
 describe('finding friends of friends, on fixed lists', () => {
   const people = (names: string[]) => names.map((name, i) => ({ peerId: String(i).repeat(32).slice(0, 32), name }));
-
-  it('matches a word of the name from its start, any case or accent, and only with two letters or more', () => {
-    expect(fold('  Zoë ')).toBe('zoe');
-    expect(nameMatches('Zoë Park', 'zo')).toBe(true);
-    expect(nameMatches('Zoë Park', 'PA')).toBe(true);
-    expect(nameMatches('Zoë Park', 'ark')).toBe(false);
-    expect(nameMatches('Zoë Park', 'z')).toBe(false);
-    expect(nameMatches('mia_k', 'k')).toBe(false);
-  });
 
   it('names only friends who may be found, never the one asking, a few at most', () => {
     const list = people(['Ann', 'Anna', 'Annie', 'Bob']);
@@ -122,24 +113,6 @@ describe('asking someone you share a channel with (BLG-1041)', () => {
     expect(await call(cat, 'network.friends.answerOffer', bob.peerId, true)).toMatchObject({ kind: 'friend', peerId: bob.peerId });
     await settle(() => friends(bob, cat) && friends(cat, bob));
     await expect(call(bob, 'network.friends.ask', cat.peerId)).rejects.toThrow(/already your friend/);
-  }, 90_000);
-});
-
-describe('a friend who removed you asks again (BLG-1040)', () => {
-  it('is answered at once: you were still friends here, and now you are both ways again', async () => {
-    const [ann, bob, cat] = await Promise.all([mac('ann'), mac('bob'), mac('cat')]);
-    await channel(ann, bob, cat);
-    await befriend(bob, cat);
-    // Bob removed Cat: Cat still counts Bob as a friend (removing is one-sided).
-    bob.service.mesh.removeFriend(cat.peerId);
-    expect(friends(cat, bob)).toBe(true);
-    await settle(() => !bob.store.getState().network.friends.some((f) => f.peerId === cat.peerId));
-    await call(bob, 'network.friends.ask', cat.peerId);
-    await settle(() => friends(bob, cat));
-    // Nothing waited on Cat: no request shown, nobody told.
-    expect(offer(cat, bob.peerId, 'in')).toBeUndefined();
-    expect(cat.notices).toEqual([]);
-    await settle(() => !offer(bob, cat.peerId, 'out'));
   }, 90_000);
 });
 

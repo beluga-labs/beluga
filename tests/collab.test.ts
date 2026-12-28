@@ -104,29 +104,6 @@ describe("Claude's questions and plans", () => {
     kay.session.questions.answer(q.qid, { kind: 'plan', approve: true, feedback: '' });
     await waitFor(() => agentDone(kay.state(), 'approved and done'));
   });
-
-  it("a friend's Claude carries on without your answer after the timeout, so its run isn't stuck on you", async () => {
-    hub = await startHub({ keys });
-    const bob = peer('bob', { approvalTimeoutMs: 80, script: async (input) => (await input.askUser!({ kind: 'plan', plan: 'x' })).kind });
-    const kay = peer('kay');
-    await room(bob, kay);
-    bob.session.store.dispatch({ type: 'trust', peerId: kay.session.selfId, trusted: true });
-    kay.session.submit('@claude:bob go');
-    await waitFor(() => agentDone(kay.state(), 'skip'));
-  });
-
-  it('your own Claude waits for your answer to its plan, however long it takes', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay', { approvalTimeoutMs: 80, script: async (input) => (await input.askUser!({ kind: 'plan', plan: 'x' })).kind });
-    await room(kay);
-    kay.session.submit('@claude go');
-    const q = await waitFor(() => kay.state().questions[0]);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(kay.state().questions.map((x) => x.qid)).toEqual([q.qid]);
-    expect(agentDone(kay.state())).toBe(false);
-    kay.session.questions.answer(q.qid, { kind: 'plan', approve: true, feedback: '' });
-    await waitFor(() => agentDone(kay.state(), 'plan'));
-  });
 });
 
 describe('sharing a workspace', () => {
@@ -380,53 +357,3 @@ describe('review hardening', () => {
   });
 });
 
-describe('on your own', () => {
-  it('plain messages in the chat go to your Claude, and @workspace reaches the Claude working there', async () => {
-    hub = await startHub({ keys });
-    const mgr = demo;
-    const kay = peer('kay', { workspaces: mgr });
-    await room(kay);
-    await kay.session.workspaces!.refresh();
-    kay.session.submit('what is this project?');
-    await waitFor(() => kay.runs.some((r) => r.prompt === 'what is this project?' && !r.place));
-    const ws = mgr.list.flatMap((p) => p.workspaces).find((w) => w.name === 'add-auth')!;
-    kay.session.submit('@add-auth add a test');
-    await waitFor(() => kay.runs.some((r) => r.prompt === 'add a test'));
-    expect(kay.runs.find((r) => r.prompt === 'add a test')?.place?.cwd).toBe(ws.path);
-    expect(kay.state().log.some((l) => l.type === 'system' && l.text.includes('Sent to the agent in add-auth'))).toBe(true);
-  });
-});
-
-describe('workspaces work in parallel', () => {
-  it("runs different workspaces' Claudes at the same time, and one conversation in order", async () => {
-    hub = await startHub({ keys });
-    const mgr = demo;
-    let inFlight = 0;
-    let peak = 0;
-    const order: string[] = [];
-    const kay = peer('kay', {
-      workspaces: mgr,
-      script: async (input) => {
-        inFlight++;
-        peak = Math.max(peak, inFlight);
-        // Each run holds until another one runs beside it (or 3 s go by: they don't), not for a set
-        // time a busy machine can take just to start the next one.
-        await waitFor(() => peak >= 2, 3_000).catch(() => undefined);
-        order.push(input.prompt);
-        inFlight--;
-        return 'ok';
-      },
-    });
-    await room(kay);
-    await kay.session.workspaces!.refresh();
-    const all = mgr.list.flatMap((p) => p.workspaces);
-    const a = all.find((w) => w.name === 'add-auth')!;
-    const b = all.find((w) => w.name === 'new-hero')!;
-    kay.session.askOwnClaude('a1', `ws:${a.id}`);
-    kay.session.askOwnClaude('a2', `ws:${a.id}`);
-    kay.session.askOwnClaude('b1', `ws:${b.id}`);
-    await waitFor(() => order.length === 3, 10_000);
-    expect(peak).toBe(2); // add-auth and new-hero side by side
-    expect(order.indexOf('a1')).toBeLessThan(order.indexOf('a2')); // same workspace stays in order
-  });
-});

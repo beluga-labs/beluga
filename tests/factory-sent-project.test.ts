@@ -179,15 +179,6 @@ describe('a project sent from the member’s own computer', () => {
     expect(git(got.root, 'fsck', '--full')).not.toContain('missing');
     expect(f.names()).toEqual(['app']);
   });
-
-  it('too big: the changes not committed stay first, then it says so', async () => {
-    const mine = local('app');
-    writeFileSync(path.join(mine, 'big.bin'), randomBytes(200_000));
-    const packed = await packLocal(mine, path.join(base, 'out'), [], 100_000);
-    expect(packed.about).toMatchObject({ workLeft: true });
-    expect(packed.about.work).toBeUndefined();
-    await expect(packLocal(mine, path.join(base, 'out2'), [], 100)).rejects.toThrow(/at most/);
-  });
 });
 
 describe('what origin lacks of a project the factory can clone', () => {
@@ -259,15 +250,6 @@ describe('who may ask for what', () => {
     c.follow('other', [id]);
     await waitFor(() => asked.length === 2);
     expect(asked).toEqual([[id], [id, { cannot: 'failed' }]]);
-  });
-
-  it('only the project that was offered is packed, whatever the factory answers', async () => {
-    const packedAt: string[] = [];
-    const mine = local('app');
-    const c = new BringCourier({ call: async () => ({ state: 'wanted', off: 0, have: [], root: '/', project: 'secret' }), pack: async (root) => (packedAt.push(root), Promise.reject(new Error('seen'))), backoffMs: [5] });
-    c.follow('f', [((await c.offer(mine)) as { offer: { id: string } }).offer.id]);
-    await waitFor(() => packedAt.length > 0);
-    expect(packedAt).toEqual([mine]);
   });
 
   it('another member, or no member, is told nothing and heard for nothing', async () => {

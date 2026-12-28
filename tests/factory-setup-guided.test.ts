@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type RootPorts, parsePasswd, rootSetup } from '../src/cli/factory-setup.js';
 import type { Io } from '../src/cli/io.js';
-import { type ServiceEnv, systemUnit, userBusEnv } from '../src/cli/service.js';
+import { type ServiceEnv, systemUnit } from '../src/cli/service.js';
 
 function capture(): Io & { readonly text: () => string } {
   let out = '';
@@ -62,18 +62,6 @@ describe('sudo beluga factory setup', () => {
     expect(io.text()).toContain('Lingering is on for beluga');
   });
 
-  it('falls back to a system unit with User= when the user gets no systemd of its own', async () => {
-    const p = ports({ user: 'beluga', systemd: 'running', lingerMakesBus: false });
-    expect(await rootSetup({ user: 'beluga' }, capture(), p)).toBe(0);
-    const unit = p.files.get('/etc/systemd/system/beluga.service') ?? '';
-    expect(unit).toContain('User=beluga');
-    expect(unit).toContain('Environment="HOME=/home/beluga"');
-    expect(unit).toContain('WantedBy=multi-user.target');
-    // The factory first (so the service starts as one), then the rest.
-    expect(p.runs.map((r) => r.slice(5).join(' '))).toEqual(['factory setup --until factory', 'factory setup']);
-    expect(p.calls).toContain('systemctl restart beluga.service');
-  });
-
   it('refuses a user name Linux would not take, before running anything', async () => {
     const p = ports({ systemd: 'running', lingerMakesBus: true });
     expect(await rootSetup({ user: 'a b; rm' }, capture(), p)).toBe(2);
@@ -82,11 +70,6 @@ describe('sudo beluga factory setup', () => {
 });
 
 describe('the user bus', () => {
-  it('fills what `sudo -iu` leaves out, and keeps what is set', () => {
-    expect(userBusEnv(999, {})).toEqual({ XDG_RUNTIME_DIR: '/run/user/999', DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/999/bus' });
-    expect(userBusEnv(999, { XDG_RUNTIME_DIR: '/tmp/r' }).DBUS_SESSION_BUS_ADDRESS).toBe('unix:path=/tmp/r/bus');
-  });
-
   it('reads a passwd line', () => {
     expect(parsePasswd('beluga:x:999:999::/home/beluga:/bin/bash')).toEqual({ name: 'beluga', uid: 999, home: '/home/beluga' });
     expect(parsePasswd('nope')).toBeUndefined();

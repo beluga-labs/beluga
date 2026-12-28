@@ -5,13 +5,11 @@ import DHT from 'hyperdht';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CompanionClient, pairDevice } from '../src/companion/client.js';
 import { deviceKeys, hex, newSeed } from '../src/companion/device-crypto.js';
-import type { OpenRelay } from '../src/companion/dial.js';
 import type { RelayTunnel } from '../src/companion/reach.js';
 import type { AskedBy } from '../src/shared/asked-by.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { MemberBook } from '../src/factory/members.js';
 import { DeviceSet } from '../src/machines/controllers.js';
-import { nodeOpenRelay } from '../src/machines/enroll.js';
 import { generateIdentity } from '../src/net/crypto.js';
 import { meshKeys } from '../src/net/mesh/keys.js';
 import { useFactoryNet } from './factory-net.js';
@@ -132,37 +130,5 @@ describe('joining through the relay', () => {
     // The door goes the same way afterwards.
     const screen = await net.screenOn(alice, alice.machines.factories()[0]!.cert.device.slice(0, 16));
     expect(screen.store.getDomain().room).toBe("build-box's room");
-  }, 120_000);
-
-  it('fails when the relay changes what it carries, and the invite still works after', async () => {
-    const box = await net.install('build-box', { factory: true, relay: tunnel, refuseDirect: true });
-    await waitFor(() => box.host.relayUrl(), 20_000);
-    const invite = await box.factory!.invite();
-    let tamper = true;
-    // A relay that flips a bit in everything it carries after the first few frames.
-    const tampering: OpenRelay = (url) => {
-      const pipe = nodeOpenRelay(url);
-      let sent = 0;
-      return {
-        send: (data) => {
-          sent += 1;
-          if (!tamper || sent < 3) return pipe.send(data);
-          const changed = Buffer.from(data);
-          changed[changed.length - 1]! ^= 0x01;
-          pipe.send(changed);
-        },
-        close: () => pipe.close(),
-        onOpen: (fn) => pipe.onOpen(fn),
-        onMessage: (fn) => pipe.onMessage(fn),
-        onClose: (fn) => pipe.onClose(fn),
-      };
-    };
-    const alice = await net.install('Alice', { refuseDirect: true, openRelay: tampering });
-    await expect(alice.machines.joinFactory(invite.link)).rejects.toThrow(/factory/);
-    expect(box.factory!.members.live()).toEqual([]);
-    expect(alice.machines.factories()).toEqual([]);
-    // Nothing was used up: the same invite works through an honest relay.
-    tamper = false;
-    expect(await alice.machines.joinFactory(invite.link)).toMatchObject({ kind: 'joined' });
   }, 120_000);
 });

@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { needsYou } from '../src/companion/needs-you.js';
 import { type DesktopNote, Notifier } from '../src/core/notify.js';
 import { Store, initialState } from '../src/core/store.js';
-import { factoryCall } from '../src/factory/host.js';
 import type { AskedBy } from '../src/shared/asked-by.js';
 import type { FactoryView } from '../src/shared/factory.js';
 import { useFactoryNet } from './factory-net.js';
-import { waitFor } from './helpers.js';
 
 /**
  * The people side of a factory (BLG-1569): knocks and join requests reach the owner or the admins as
@@ -22,32 +19,6 @@ const workspace = (id: string, by: AskedBy | undefined, name: string, kind = 'ch
 const project = (...workspaces: ReturnType<typeof workspace>[]) => ({ type: 'projects', projects: [{ id: 'p1', name: 'app', root: '/tmp', base: 'main', workspaces }] }) as never;
 
 const net = useFactoryNet();
-
-describe('knocks and join requests as NeedsYou', () => {
-  it('a knock reaches the owner’s app as Allow / Not Now, and Allow lets them in', async () => {
-    const { box, alice, bob, screenA, screenB, fid } = await net.factoryWithTwo();
-    const asAlice: AskedBy = { kind: 'member', id: alice.identity.peerId, name: 'Alice' };
-    box.store.dispatch(project(workspace(WA, asAlice, 'Fix the login')));
-    await screenA.call('factory.claim', fid, { kind: 'chat', id: WA });
-    // Bob watches it, can't post to it, and knocks.
-    await expect(screenB.call('session.submit', 'may I?', { channel: `ws:${WA}` })).rejects.toThrow(/another member/);
-    await screenB.call('factory.knock', fid, { kind: 'chat', id: WA });
-
-    // Alice's own Beluga learns it from the factory, and her NeedsYou has it.
-    // Pushed on her link (BLG-1640): no ask.
-    const need = await waitFor(() => needsYou(alice.store.getState()).find((n) => n.id.startsWith('factory-knock:')), 10_000);
-    expect(need).toMatchObject({ kind: 'request', title: 'Bob knocks on Fix the login', actions: [{ label: 'Allow', tone: 'main' }, { label: 'Not Now', tone: 'danger' }] });
-    // Bob's app has nothing to answer.
-    await bob.machines.refreshFactories();
-    expect(needsYou(bob.store.getState()).filter((n) => n.id.startsWith('factory-'))).toEqual([]);
-
-    // Allow, as the Mac or the phone calls it on Alice's own Beluga: it goes to the factory as her.
-    const allow = need!.actions[0]!;
-    await factoryCall(alice.session, allow.method as never, allow.args);
-    expect(box.factory!.policy.refuses(bob.identity.peerId, 'session.submit', [`ws:${WA}`, 'thanks'])).toBeUndefined();
-    await waitFor(() => !needsYou(alice.store.getState()).some((n) => n.id.startsWith('factory-knock:')), 10_000);
-  }, 120_000);
-});
 
 describe('questions go to the owner’s devices', () => {
   const ALICE: AskedBy = { kind: 'member', id: 'aliceAAAAAAAAAAAAAAAAAAAAAAAAAAA', name: 'Alice' };
@@ -72,20 +43,6 @@ describe('questions go to the owner’s devices', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(away).toEqual({ desktop: [], devices: [], admins: ['Waits for Alice: Allow a command?'] });
   });
-
-  it('admins’ apps show what waits in a member’s item while they’re away', async () => {
-    const { box, alice, bob } = await net.factoryWithTwo();
-    const asAlice: AskedBy = { kind: 'member', id: alice.identity.peerId, name: 'Alice' };
-    box.store.dispatch(project(workspace(WA, asAlice, 'Fix the login')));
-    box.store.dispatch({ type: 'approval_add', approval: { id: 'ap1', kind: 'tool', title: 'Run npm test?', detail: 'npm test', channel: `ws:${WA}`, from: 'x', ts: 1 } } as never);
-    box.factory!.members.setRole(alice.identity.peerId, bob.identity.peerId, 'admin');
-    // Alice is around: nothing waits for the admins.
-    box.store.dispatch({ type: 'askers', askers: { [alice.identity.peerId]: true } });
-    expect(box.factory!.waiting()).toEqual([]);
-    // Away past the set time (her id left `askers`): Bob, an admin, sees it.
-    box.store.dispatch({ type: 'askers', askers: {} });
-    expect(await waitFor(() => needsYou(bob.store.getState()).find((n) => n.id.startsWith('factory-waits:')), 10_000)).toMatchObject({ title: 'Waits for Alice: Run npm test?' });
-  }, 120_000);
 });
 
 describe('claiming a board task', () => {

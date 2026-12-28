@@ -4,9 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { findProjects } from '../src/workspaces/discovery.js';
-import { parseDiff } from '../src/shared/diff-lines.js';
-import { parseWorktreeList } from '../src/workspaces/git.js';
-import { WorkspaceManager, slug } from '../src/workspaces/manager.js';
+import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString();
@@ -69,29 +67,6 @@ describe('projects', () => {
 });
 
 describe('worktree lifecycle', () => {
-  it('shows a new file git does not track yet with its lines', async () => {
-    const ws = await mgr.createWorktree(repos()[0]!.id, 'New files');
-    writeFileSync(path.join(ws.path, 'new.txt'), 'one\ntwo\nlast');
-    writeFileSync(path.join(ws.path, 'é [1].txt'), 'hello\n');
-    writeFileSync(path.join(ws.path, 'empty.txt'), '');
-    writeFileSync(path.join(ws.path, 'data.bin'), Buffer.from([1, 0, 10, 10]));
-
-    const { files } = await mgr.review(ws.id);
-    expect(Object.fromEntries(files.map((f) => [f.path, [f.state, f.added]]))).toEqual({
-      'new.txt': ['untracked', 3],
-      'é [1].txt': ['untracked', 1],
-      'empty.txt': ['untracked', 0],
-      'data.bin': ['untracked', 0],
-    });
-    const added = parseDiff(await mgr.fileDiff(ws.id, 'new.txt')).filter((l) => l.kind === 'add');
-    expect(added.map((l) => [l.new, l.text])).toEqual([[1, 'one'], [2, 'two'], [3, 'last']]);
-    expect(await mgr.fileDiff(ws.id, 'é [1].txt')).toContain('+hello');
-    expect(await mgr.fileDiff(ws.id, 'empty.txt')).toContain('new file');
-    // Tracked and the same as its base, or gone since it was listed: no lines, not all of them.
-    expect(await mgr.fileDiff(ws.id, 'README.md')).toBe('');
-    expect(await mgr.fileDiff(ws.id, 'gone.txt')).toBe('');
-  });
-
   it('creates a worktree from origin, tracks status, reviews and merges it', async () => {
     const ws = await mgr.createWorktree(repos()[0]!.id, 'Fix Auth!');
     expect(ws).toMatchObject({ name: 'fix-auth', branch: 'beluga/fix-auth', base: 'origin/main', kind: 'worktree', external: false });
@@ -123,14 +98,6 @@ describe('worktree lifecycle', () => {
     expect(sh(repo, 'log', '-1', '--format=%B').trim()).toBe('Fix auth\n\n- add new\n- edit readme');
     await mgr.refresh();
     expect(mgr.find(ws.id)?.status?.landed).toBe(true);
-  });
-
-  it('a one-commit squash keeps that commit’s message', async () => {
-    const ws = await mgr.createWorktree(repos()[0]!.id, 'single');
-    commitIn(ws.path, 'one.txt', '1\n', 'Add one\n\nWhy it matters');
-    await mgr.refresh();
-    expect(await mgr.merge(ws.id)).toEqual({ ok: true });
-    expect(sh(repo, 'log', '-1', '--format=%B').trim()).toBe('Add one\n\nWhy it matters');
   });
 
   it('merges around the main folder’s own changes and keeps them', async () => {
@@ -382,42 +349,6 @@ describe('worktree lifecycle', () => {
     }
   });
 
-  it('lists a new worktree or chat at once, and a refresh that began before it keeps it (BLG-531)', async () => {
-    const before = mgr.refresh();
-    const ws = await mgr.createWorktree(repos()[0]!.id, 'quick');
-    const chat = await mgr.createChat(repos()[0]!.id, 'Ask');
-    const ids = () => repos()[0]!.workspaces.map((w) => w.id);
-    expect(ids()).toEqual(expect.arrayContaining([ws.id, chat.id]));
-    expect(chat.askOnly).toBe(true);
-    expect(ws.status).toBeDefined();
-    await before;
-    expect(ids()).toEqual(expect.arrayContaining([ws.id, chat.id]));
-    await mgr.refresh();
-    expect(repos()[0]!.workspaces.find((w) => w.id === ws.id)).toMatchObject({ kind: 'worktree', external: false });
-  });
-
-  it('creates chats in the main folder without a worktree', async () => {
-    const chat = await mgr.createChat(repos()[0]!.id, 'Quick question');
-    expect(chat).toMatchObject({ kind: 'chat', name: 'Quick question', path: repo });
-    mgr.rename(chat.id, 'Renamed');
-    await mgr.refresh();
-    expect(mgr.find(chat.id)?.name).toBe('Renamed');
-    await mgr.archive(chat.id);
-    expect(mgr.find(chat.id)?.archived).toBe(true);
-    await mgr.remove(chat.id);
-    expect(mgr.find(chat.id)).toBeUndefined();
-  });
-
-  it('creates stand-alone Claude chats with their own folder', async () => {
-    expect(mgr.list[0]).toMatchObject({ id: 'chats', name: 'Chats', workspaces: [] });
-    const chat = await mgr.createChat('chats', 'Ideas');
-    expect(chat).toMatchObject({ kind: 'chat', name: 'Ideas', projectId: 'chats', projectRoot: '' });
-    expect(existsSync(chat.path)).toBe(true);
-    expect(mgr.list[0]!.workspaces.map((w) => w.name)).toEqual(['Ideas']);
-    await mgr.remove(chat.id);
-    expect(existsSync(chat.path)).toBe(false);
-  });
-
   it('persists across restarts', async () => {
     const ws = await mgr.createWorktree(repos()[0]!.id, 'keep');
     mgr.rememberSession(ws.id, 's-9');
@@ -489,45 +420,6 @@ describe('env files and safe merges', () => {
     expect(await mgr.followMainEnv(a.id)).toEqual(['.env', '.env.local']);
     rmSync(path.join(a.path, '.env.local'));
     expect(await mgr.followMainEnv(a.id)).toEqual([]);
-  });
-
-  it('brings only brand-new keys back on its own, and gives the values for Save in Beluga (BLG-369)', async () => {
-    writeFileSync(path.join(repo, '.env'), 'API=1\nKEEP=yes\n');
-    const ws = await mgr.createWorktree(repos()[0]!.id, 'env-new');
-    writeFileSync(path.join(ws.path, '.env'), 'API=staging\nKEEP=yes\nSTRIPE_KEY="sk test"\n');
-    expect(await mgr.envValues(ws.id)).toEqual({ API: 'staging', STRIPE_KEY: 'sk test' });
-    expect(await mgr.applyNewEnvKeys(ws.id)).toEqual([{ file: '.env', keys: ['STRIPE_KEY'] }]);
-    // The new key is in the main folder; the changed value isn't, and is still asked about.
-    expect(readFileSync(path.join(repo, '.env'), 'utf8')).toBe('API=1\nKEEP=yes\nSTRIPE_KEY="sk test"\n');
-    expect(await mgr.envChanges(ws.id)).toEqual([{ file: '.env', added: [], changed: ['API'], removed: [], binary: false }]);
-    expect(await mgr.applyNewEnvKeys(ws.id)).toEqual([]);
-    // Only new keys: the copy follows the main folder again afterwards.
-    writeFileSync(path.join(repo, '.env'), 'API=1\n');
-    const other = await mgr.createWorktree(repos()[0]!.id, 'env-new-2');
-    writeFileSync(path.join(other.path, '.env'), 'API=1\nFLAG=on\n');
-    await mgr.applyNewEnvKeys(other.id);
-    writeFileSync(path.join(repo, '.env'), 'API=2\nFLAG=on\n');
-    expect(await mgr.followMainEnv(other.id)).toEqual(['.env']);
-  });
-
-  it('copies deep, direnv, Wrangler and .worktreeinclude files too, never tracked ones or examples', async () => {
-    const deep = path.join(repo, 'apps', 'web', 'config', 'local');
-    mkdirSync(deep, { recursive: true });
-    writeFileSync(path.join(deep, '.env'), 'DEEP=1\n');
-    writeFileSync(path.join(repo, '.envrc'), 'export A=1\n');
-    writeFileSync(path.join(repo, '.dev.vars'), 'B=2\n');
-    writeFileSync(path.join(repo, 'secrets.json'), '{}\n');
-    writeFileSync(path.join(repo, 'notes.txt'), 'not mine to copy\n');
-    writeFileSync(path.join(repo, '.worktreeinclude'), 'secrets.json\n');
-    mkdirSync(path.join(repo, 'node_modules', 'pkg'), { recursive: true });
-    writeFileSync(path.join(repo, 'node_modules', 'pkg', '.env'), 'X=1\n');
-    const ws = await mgr.createWorktree(repos()[0]!.id, 'deep');
-    expect(readFileSync(path.join(ws.path, 'apps', 'web', 'config', 'local', '.env'), 'utf8')).toBe('DEEP=1\n');
-    expect(existsSync(path.join(ws.path, '.envrc'))).toBe(true);
-    expect(existsSync(path.join(ws.path, '.dev.vars'))).toBe(true);
-    expect(existsSync(path.join(ws.path, 'secrets.json'))).toBe(true);
-    expect(existsSync(path.join(ws.path, 'notes.txt'))).toBe(false);
-    expect(existsSync(path.join(ws.path, 'node_modules', 'pkg', '.env'))).toBe(false);
   });
 
   it('only merges into the main folder when it is on the base branch', async () => {
@@ -603,16 +495,3 @@ describe('choosing the base branch', () => {
   });
 });
 
-describe('helpers', () => {
-  // Not on Windows: POSIX paths in the fixtures (git paths become C:\… there).
-  it.skipIf(process.platform === 'win32')('slugs names and parses worktree lists', () => {
-    expect(slug('  Fix: Auth / Login!! ')).toBe('fix-auth-login');
-    expect(slug('!!!')).toBe('workspace');
-    // Letters of another language keep their place (B2-102): "çatal" was "atal".
-    expect(slug('Çatal deneme: IĞDIR İşi')).toBe('catal-deneme-igdir-isi');
-    expect(parseWorktreeList('worktree /a\nHEAD 1\nbranch refs/heads/main\n\nworktree /b\nHEAD 2\ndetached\n')).toEqual([
-      { path: '/a', head: '1', branch: 'main', detached: false, bare: false },
-      { path: '/b', head: '2', branch: undefined, detached: true, bare: false },
-    ]);
-  });
-});

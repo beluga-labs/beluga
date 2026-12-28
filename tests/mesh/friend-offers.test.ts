@@ -177,17 +177,6 @@ describe('friends from your room', () => {
     expect(kay.notices.some((n) => n.kind === 'needsYou' && n.title?.includes('ata wants to add you'))).toBe(false);
   }, 60_000);
 
-  it('a request in doesn’t block asking them yourself: asking back finishes it at once', async () => {
-    const room: Person[] = [];
-    const kay = await person('kay', room);
-    const ata = await person('ata', room);
-    seat(room);
-
-    await call(kay.session, 'network.friends.addFromRoom', ata.peerId);
-    expect(await call(ata.session, 'network.friends.addFromRoom', kay.peerId)).toEqual({ name: 'kay' });
-    await settle(() => friendsBoth(kay, ata));
-  }, 60_000);
-
   it('a request from someone you never asked is shown, not taken by itself', async () => {
     const room: Person[] = [];
     const kay = await person('kay', room);

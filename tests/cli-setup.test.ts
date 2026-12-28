@@ -16,6 +16,7 @@ import { Store, initialState } from '../src/core/store.js';
 import { clearDaemonInfo, readDaemonInfo, releaseLock, runningDaemon } from '../src/daemon/files.js';
 import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import type { SocketClient } from '../src/ipc/socket-client.js';
+import './no-public-peers.js';
 
 const TOKEN = `sk-ant-oat01-${'Q'.repeat(90)}`;
 

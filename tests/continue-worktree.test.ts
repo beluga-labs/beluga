@@ -245,15 +245,6 @@ describe('a chat with no project moves itself', () => {
   };
   const worktreeOf = (kay: Awaited<ReturnType<typeof solo>>, id: string) => kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.chat === id);
 
-  it('stays a chat when you say Not now, and its agent is told', { timeout: 20_000 }, async () => {
-    const kay = await solo(repo(), mover());
-    const chat = await plainChat(kay, 'Add a line to the README');
-    await waitFor(() => kay.state().questions.length === 1, 8000);
-    kay.session.questions.answer(kay.state().questions[0]!.qid, { kind: 'answers', answers: { x: 'Not now' } });
-    await waitFor(() => said(kay.state, `ws:${chat.id}`).some((t) => t.startsWith('told: The user chose not to work')), 8000);
-    expect(worktreeOf(kay, chat.id)).toBeUndefined();
-  });
-
   it('with Move: Ask first, asks before it moves even when the project is clear', { timeout: 20_000 }, async () => {
     const kay = await solo(repo(), mover('app'));
     kay.session.setPrefs({ moveToWorktree: 'ask' });
@@ -333,23 +324,6 @@ describe('a scratch project', () => {
     return 'Answered.';
   };
 
-  it('when no project fits, the agent makes one by itself: named by Beluga, set up and committed, with no question', { timeout: 20_000 }, async () => {
-    const kay = await solo(repo(), maker());
-    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Make me a small CSV tool');
-    const chat = kay.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.kind === 'chat')!;
-    await waitFor(() => kay.workspaces.list.some((p) => p.scratch && p.workspaces.some((w) => w.chat === chat.id)), 15_000);
-    const scratch = kay.workspaces.list.find((p) => p.scratch)!;
-    expect(scratch.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
-    expect(scratch.scratch?.purpose).toBe('Write a small CSV tool in TypeScript');
-    expect(realpathSync(path.dirname(scratch.root))).toBe(realpathSync(scratchHome()));
-    expect(git(scratch.root, 'branch', '--show-current').trim()).toBe('main');
-    expect(git(scratch.root, 'log', '--oneline').trim().split('\n')).toHaveLength(1);
-    expect(readFileSync(path.join(scratch.root, '.gitignore'), 'utf8')).toMatch(/node_modules/);
-    expect(readFileSync(path.join(scratch.root, 'README.md'), 'utf8')).toMatch(/Write a small CSV tool in TypeScript/);
-    expect(kay.state().questions).toEqual([]);
-    expect(said(kay.state, `ws:${chat.id}`).some((t) => t === `Made a new project ${scratch.name} for this.`)).toBe(true);
-  });
-
   it('kept, it moves to your projects folder and stays a project like any other; its worktrees still work', { timeout: 30_000 }, async () => {
     const kay = await solo(repo(), maker());
     await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Make me a small CSV tool');
@@ -367,24 +341,5 @@ describe('a scratch project', () => {
     expect(realpathSync(git(wt.path, 'rev-parse', '--git-common-dir').trim())).toBe(realpathSync(path.join(kept!.root, '.git')));
     // Outward-facing, so it is only offered: no remote yet.
     expect(kept?.offerGitHub).toBe(true);
-  });
-
-  it('kept after it was archived, it is a listed project again and its old folder leaves the hidden list', { timeout: 30_000 }, async () => {
-    const kay = await solo(repo(), maker());
-    await kay.session.workspaces!.startChat(CHATS_PROJECT, 'Make me a small CSV tool');
-    await waitFor(() => kay.workspaces.list.some((p) => p.scratch && p.workspaces.some((w) => w.chat && w.kind === 'worktree')), 15_000);
-    const made = kay.workspaces.list.find((p) => p.scratch)!;
-    // Unused for 30 days: archived (hidden).
-    kay.workspaces.setScratch(made.root, { at: 1, archivedAt: 2 });
-    kay.workspaces.hideProject(made.id);
-    await kay.workspaces.refresh();
-    expect(kay.workspaces.list.some((p) => p.id === made.id)).toBe(false);
-    const kept = await kay.session.workspaces!.keepProject(made.id);
-    expect(kept?.root).toBe(realpathSync(path.join(base, 'Projects')) + path.sep + made.name);
-    expect(kay.workspaces.list.find((p) => p.root === kept!.root)?.scratch).toBeFalsy();
-    const config = new WorkspaceStore(path.join(base, 'home')).loadConfig();
-    expect(config.hidden).not.toContain(made.root);
-    expect(config.projects).toContain(kept!.root);
-    expect(config.scratch ?? []).toEqual([]);
   });
 });

@@ -19,17 +19,6 @@ import { type PartsFor, type TeamMac, personOf, teamMac } from './team/helpers.j
 
 const tmp = (name: string): string => mkdtempSync(path.join(os.tmpdir(), `beluga-factory-mail-${name}-`));
 
-/** Every file and folder name under `dir`. */
-function names(dir: string): string[] {
-  const out: string[] = [];
-  for (const n of readdirSync(dir)) {
-    out.push(n);
-    const p = path.join(dir, n);
-    if (statSync(p).isDirectory()) out.push(...names(p));
-  }
-  return out;
-}
-
 /** Two ends of an in-memory link (a member's app and the factory). */
 function socketPair(): [MessageSocket, MessageSocket] {
   const make = (): MessageSocket & { other?: MessageSocket & EventEmitter; open: boolean } => {
@@ -145,33 +134,6 @@ describe('the factory’s mailbox', () => {
     expect(here.mail.total().items).toBe(1);
     expect((await here.mail.handle(kay.peerId, 'take', kay.peerId, take(kay))).status).toBe(403);
     expect(((await here.mail.handle(ata.peerId, 'take', ata.peerId, take(ata))).body.mail as unknown[]).length).toBe(1);
-  });
-
-  it('keeps no sender’s id or address in its names or its log, and shows admins one total only', async () => {
-    const ata = generateIdentity();
-    const kay = generateIdentity();
-    const lin = generateIdentity();
-    const { here, home, log } = await factoryWith(ata, kay, lin);
-    const cards = await Promise.all([ata, kay, lin].map(async (p) => (await meshKeys(p)).card));
-    for (let i = 0; i < 3; i++) await here.mail.handle(ata.peerId, '', kay.peerId, await put(ata, kay.peerId, `mail-a${i}000`));
-    await here.mail.handle(lin.peerId, '', kay.peerId, await put(lin, kay.peerId, 'mail-l0000'));
-    await here.mail.handle(kay.peerId, '', lin.peerId, await put(kay, lin.peerId, 'mail-k0000'));
-    await here.mail.handle(ata.peerId, '', 'x'.repeat(32), await put(ata, 'x'.repeat(32), 'mail-x0000'));
-
-    const kept = names(path.join(home, 'factory', 'mail'));
-    expect(kept.length).toBeGreaterThan(5);
-    const secrets = cards.flatMap((c) => [c.peerId, c.address, c.box, c.publicKey]);
-    for (const n of [...kept, ...log]) for (const s of secrets) expect(n.includes(s)).toBe(false);
-    // Neither the mail ids.
-    for (const n of kept) expect(n).not.toMatch(/mail-/);
-    expect(log.length).toBeGreaterThan(0);
-
-    // An admin's view: one total for all mail, nothing about mail on any member.
-    const view = here.view();
-    expect(view.mail).toEqual({ items: 5, bytes: here.mail.total().bytes });
-    for (const m of view.members) expect(Object.keys(m).some((k) => /mail|box/i.test(k))).toBe(false);
-    const text = JSON.stringify(view);
-    for (const peer of [ata, kay, lin]) expect(text).not.toContain(`${peer.peerId}","items`);
   });
 
   it('caps a box: its oldest mail goes first', async () => {

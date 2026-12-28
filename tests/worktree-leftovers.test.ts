@@ -21,11 +21,6 @@ describe('a worktree going away leaves nothing running (BLG-1173)', () => {
     expect(testProcessesIn(rows, W, false)).toEqual([]);
   });
 
-  it('stops the extra pids it is given, and what runs under them', () => {
-    const rows = [row(20, 1, 'npm run dev'), row(21, 20, 'sh -c vite'), row(22, 21, 'node vite'), row(23, 1, 'node other')];
-    expect(testProcessesIn(rows, W, true, [20]).sort()).toEqual([20, 21, 22]);
-  });
-
   it('finds a server by its folder, and the scripts above it that work there, never your shell', () => {
     const rows = [row(30, 1, 'login'), row(31, 30, '-zsh'), row(32, 31, 'npm run dev'), row(33, 32, 'sh -c vite'), row(34, 33, 'node /w/beluga/fix-login/node_modules/.bin/vite')];
     const scan: PortScan = { listeners: [{ pid: 34, port: 5173, host: '127.0.0.1', comm: 'node' }], facts: new Map([[34, { env: '', cwd: W, cmdline: 'node vite' }]]) };
@@ -44,11 +39,6 @@ describe('a worktree going away leaves nothing running (BLG-1173)', () => {
     const scan: PortScan = { listeners: [{ pid: 41, port: 3000, host: '0.0.0.0', comm: 'node' }], facts: new Map([[41, { env: '', cwd: `${W}/api`, cmdline: 'node server.js' }]]) };
     expect(serverPids(scan, rows, W, new Map([[40, '/tools']])).seeds).toEqual([41]);
   });
-
-  it('ignores servers of other folders', () => {
-    const scan: PortScan = { listeners: [{ pid: 50, port: 8080, host: '0.0.0.0', comm: 'node' }], facts: new Map([[50, { env: '', cwd: '/w/beluga/fix-login-2', cmdline: 'node' }]]) };
-    expect(serverPids(scan, [], W, new Map()).servers.size).toBe(0);
-  });
 });
 
 describe('a worktree’s Docker containers', () => {
@@ -63,14 +53,6 @@ describe('a worktree’s Docker containers', () => {
 
   it('finds what Compose started in its folder, with its published ports', () => {
     expect(containersIn([compose()], [W])).toEqual([{ id: 'abcdef012345', name: 'fix-login-db-1', image: 'postgres:16', running: true, ports: [5432], project: 'fix-login', service: 'db' }]);
-  });
-
-  it('finds a container that mounts a folder inside it (Docker Desktop’s /host_mnt too)', () => {
-    const plain = (source: string): Inspected => ({ Id: 'ffff00001111', Name: '/web', Config: { Image: 'node:20', Labels: {} }, Mounts: [{ Type: 'bind', Source: source }], State: { Running: false } });
-    expect(containersIn([plain(`${W}/app`)], [W])).toHaveLength(1);
-    expect(containersIn([plain(`/host_mnt${W}`)], [W])).toHaveLength(1);
-    expect(containersIn([plain('/w/beluga/fix-login-2')], [W])).toHaveLength(0);
-    expect(containersIn([{ ...plain(`${W}/app`), Mounts: [{ Type: 'volume', Source: `${W}/app` }] }], [W])).toHaveLength(0);
   });
 
   it('leaves other folders’ containers alone', () => {

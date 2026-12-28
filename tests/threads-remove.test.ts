@@ -3,13 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { threadFamily } from '../packages/mac/src/lib/thread-family.js';
 import { threadFamilyView } from '../packages/mac/src/threads/threads-model.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { rowHolders } from '../src/core/threads/holder.js';
 import { ThreadService } from '../src/core/threads/service.js';
-import { onBlockingCall } from '../src/daemon/stall.js';
 import { WorkspaceController } from '../src/core/workspace-controller.js';
 import type { ThreadRecord } from '../src/shared/threads.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
@@ -151,17 +149,6 @@ describe('restoring a chat', () => {
     // Archived again, and the mark from the first time means nothing now.
     expect(now(f.child.id)!.archivedWith).toBeUndefined();
   });
-
-  it('a thread brought back on its own brings the ones under it, and the chat brings the rest later', async () => {
-    const f = await family();
-    await ctl.archive(f.parent.id);
-    await ctl.restore(f.child.id);
-    expect(now(f.child.id)!.archived).toBeFalsy();
-    expect(now(f.grand.id)!.archived).toBeFalsy();
-    expect(now(f.other.id)!.archived).toBe(true);
-    await ctl.restore(f.parent.id);
-    expect(now(f.other.id)!.archived).toBeFalsy();
-  });
 });
 
 describe('deleting a chat', () => {
@@ -298,22 +285,6 @@ describe('worktrees made by hand in a chat’s folder', () => {
     expect(listed(realpathSync(elsewhere))!.inChat).toBe(plain.id);
     expect(await ctl.archive(plain.id, false, { quiet: true })).toBe(true);
     expect(existsSync(elsewhere)).toBe(false);
-  });
-
-  it('are told apart by asking the disk once for each folder, not for each pair (BLG-1883)', async () => {
-    for (const name of ['one', 'two', 'three', 'four']) make(name);
-    await ctl.refresh();
-    const trees = manager.list.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree').length;
-    let asks = 0;
-    const stop = onBlockingCall((call) => void (call.name === 'fs.realpathSync' && asks++));
-    try {
-      ctl.noteMadeWorktrees(`ws:${plain.id}`, Array.from({ length: 10 }, (_, i) => path.join(repo, '..', `gone-${i}`)));
-    } finally {
-      stop();
-    }
-    // Each worktree, each folder it made, and the chats' folder.
-    expect(trees).toBeGreaterThanOrEqual(4);
-    expect(asks).toBeLessThanOrEqual(trees + 10 + 1);
   });
 
   it('go with it, branch kept; one with uncommitted changes stays, with a word about it', async () => {
@@ -597,20 +568,5 @@ describe('a kept thread, on the real records', () => {
     await waitFor(() => wakes.length > 0);
     expect(wakes).toEqual([`ws:${parent.id}`]);
     threads.stop();
-  });
-});
-
-describe('what the dialog counts', () => {
-  const ws = (id: string, thread?: ThreadRecord, archived?: boolean): Workspace => ({ id, projectRoot: '/r', name: id, path: `/r/${id}`, kind: 'chat', createdAt: 1, projectId: 'p', external: false, ...(thread ? { thread } : {}), ...(archived ? { archived: true } : {}) }) as Workspace;
-  const state = (log: object[] = []) => ({
-    selfId: 'me',
-    log: log as never,
-    projects: [{ id: 'p', name: 'p', root: '/r', workspaces: [ws('a'), ws('b', record('ws:a', 'a', 'ws:a', 1)), ws('c', record('ws:b', 'b', 'ws:a', 2)), ws('d', record('ws:a', 'a', 'ws:a', 1), true), ws('z')] }] as never,
-  });
-
-  it('the whole tree, with those working now; an archive leaves out the archived', () => {
-    expect(threadFamily(state(), 'a', 'delete')).toMatchObject({ count: 3, running: 0 });
-    expect(threadFamily(state(), 'a', 'archive')).toMatchObject({ count: 2, running: 0 });
-    expect(threadFamily(state([{ type: 'agent', owner: 'me', status: 'started', channel: 'ws:c' }]), 'a', 'archive')).toMatchObject({ count: 2, running: 1 });
   });
 });

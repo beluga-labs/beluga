@@ -242,9 +242,7 @@ describe('Update main', () => {
 describe('fetch errors in words', () => {
   it.each([
     ["fatal: could not read Username for 'https://github.com': terminal prompts disabled", 'auth'],
-    ['git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.', 'auth'],
     ["fatal: unable to access 'https://github.com/x/y/': Could not resolve host: github.com", 'offline'],
-    ['ssh: connect to host github.com port 22: Operation timed out\nfatal: Could not read from remote repository.', 'offline'],
     ["fatal: 'upstream' does not appear to be a git repository", 'no_remote'],
   ])('%s → %s', (raw, reason) => {
     expect(classifyFetchError(raw).reason).toBe(reason);

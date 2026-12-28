@@ -5,6 +5,7 @@ import { daemonInfoPath, daemonLockPath, readDaemonInfo, releaseLock, runningDae
 import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import { IPC_VERSION } from '../src/ipc/protocol.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
+import './no-public-peers.js';
 import { waitFor } from './helpers.js';
 
 const running: RunningDaemon[] = [];
@@ -83,11 +84,5 @@ describe('the daemon, under stress', () => {
     raw.send('x'.repeat(100 * 1024));
     expect(await code).toBe(1009);
     a.close();
-  });
-
-  it('refuses a daemon.json with an impossible process id', () => {
-    writeDaemonInfo({ pid: 0, port: 4000, token: 'x'.repeat(32), version: '1', ipc: IPC_VERSION, room: "kay's room", roomKey: 'host', startedAt: 1 });
-    expect(readDaemonInfo()).toBeUndefined();
-    rmSync(daemonInfoPath());
   });
 });

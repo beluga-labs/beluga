@@ -39,7 +39,7 @@ function stop(child: ChildProcess): Promise<void> {
 }
 
 function startDaemon(home: string): Started {
-  const child = spawn(process.execPath, ['--import', 'tsx', path.join(ROOT, 'src/cli.ts'), 'daemon', '--keep-alive'], {
+  const child = spawn(process.execPath, ['--import', 'tsx', '--import', path.join(ROOT, 'tests/no-public-peers.ts'), path.join(ROOT, 'src/cli.ts'), 'daemon', '--keep-alive'], {
     cwd: ROOT,
     env: { ...process.env, BELUGA_HOME: home, FORCE_COLOR: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
