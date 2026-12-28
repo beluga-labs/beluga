@@ -154,6 +154,7 @@ describe('a turn you did not type in a Sentinel chat', () => {
     const [act] = s.quietly;
     const h = host(s);
     await h.ask(act!.channel, act!.requestId);
+    await until(() => h.runs.length > 0);
     const [run] = h.runs;
     expect(run!.threadTools).toBeUndefined();
     await expect(run!.board!.start('API-1')).rejects.toThrow('only looks');

@@ -95,7 +95,7 @@ export function useFactoryTools(factory: Pick<FactoryView, 'id' | 'online'>): To
 
   const signIn = useCallback(
     async (target: SignInTarget, tool: Pick<ToolRow, 'id' | 'label'>) => {
-      if (cantComeBack()) return toast(client, 'Sign in from the Beluga app on your computer: the page has to come back to it.', 'warn');
+      if (cantComeBack()) return toast(client, 'Sign in from the app on the computer that runs this Beluga: the page has to come back to it.', 'warn');
       wait(id, tool.id, true);
       try {
         const started = (await client.call('factory.tools.signIn', id, target, tool.id)) as ToolSignIn;
