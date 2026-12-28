@@ -125,9 +125,13 @@ function throughSubscription(abs: string): boolean {
   return !homes.some((home) => real === home || real.startsWith(home + path.sep));
 }
 
+/** The archives a drive of its own keeps (workspaces/archive-place.ts): your ignored files, as ~/.beluga/archives has them. */
+const DRIVE_ARCHIVES = /^[a-z]:[\\/]\.beluga[\\/]archives([\\/]|$)/i;
+
 function secretInHome(abs: string): boolean {
   if (throughSubscription(abs)) return false;
   for (const candidate of new Set([fold(abs), fold(realOf(abs))])) {
+    if (DRIVE_ARCHIVES.test(candidate)) return true;
     for (const home of belugaHomes()) {
       if (candidate === home) return true;
       if (!candidate.startsWith(home + path.sep)) continue;

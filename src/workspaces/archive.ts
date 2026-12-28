@@ -1,6 +1,7 @@
 import { type Dirent, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { readdir, rm } from 'node:fs/promises';
+import { cp, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
+import type { CloneResult } from './clone-tree.js';
 import { folderSize, ownSize } from './disk.js';
 import { parseWorktreeList } from './git.js';
 import { deleteFolderInBackground, deleteOrKeepTrying, isCheckout, movedLeftover, removeWorktreeKeepingBranch, renameFolder } from './others.js';
@@ -37,6 +38,8 @@ export interface ArchiveManifest {
   readonly snapshot: string;
   /** The packed ignored files (in the archive's folder), when there were any. */
   readonly keptFile?: string;
+  /** They're clones in this folder of the archive instead (on a drive that clones: see archive-place.ts). */
+  readonly keptDir?: string;
   readonly keptBytes: number;
   /** What was thrown away, how big, and what makes it again. */
   readonly dropped: ReadonlyArray<{ readonly path: string; readonly what: string; readonly bytes: number }>;
@@ -83,6 +86,8 @@ const REF = (id: string): string => `refs/klaud/archive/${id}`;
 const SAFE_ID = /^[\w.-]{1,128}$/;
 /** What's kept, packed: xz where tar can, else gzip (Windows' own tar often has no xz). */
 const KEPT = 'kept.tar';
+/** What's kept, cloned file by file where the drive can. */
+const KEPT_DIR = 'kept';
 const MANIFEST = 'manifest.json';
 /** A folder that keeps changing while it's archived: tries this many times, then gives up. */
 const ATTEMPTS = 2;
@@ -288,6 +293,19 @@ export interface ArchiveOptions {
   readonly since?: number;
   /** Finishing an archive a quit cut short: what it already saved is kept, not saved again. */
   readonly resume?: boolean;
+  /** Clones entries of one folder into another (clone-tree.ts), when `archivesDir` is on the worktree's drive and it clones. Unset: packed. */
+  readonly clone?: (from: string, to: string, entries: readonly string[]) => Promise<CloneResult>;
+}
+
+/** What's kept, cloned into `to`: every file is there as it was. → false when it can't be (it's packed then). */
+async function cloneKept(dir: string, keep: readonly string[], to: string, clone: NonNullable<ArchiveOptions['clone']>): Promise<boolean> {
+  mkdirSync(to, { recursive: true });
+  const rels = keep.map((r) => r.replace(/\/$/, ''));
+  const made = await clone(dir, to, rels);
+  if (made.ok && (await fingerprint(to, rels, true)) === (await fingerprint(dir, rels, true))) return true;
+  console.warn(`[archive] the kept files of ${dir} couldn't be cloned, packing them instead:`, made.error ?? 'they changed meanwhile');
+  await rm(to, { recursive: true, force: true });
+  return false;
 }
 
 /** What's saved of a folder: its snapshot, what's packed and how that was (the same twice in a row: nothing changed meanwhile). */
@@ -380,7 +398,9 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
         o.onPhase?.('compressing');
         let keptBytes = 0;
         let keptFile: string | undefined;
-        if (keep.length) {
+        const cloned = keep.length > 0 && o.clone !== undefined && (await cloneKept(o.dir, keep, path.join(work, KEPT_DIR), o.clone));
+        if (cloned) keptBytes = (await folderSize(path.join(work, KEPT_DIR))) ?? 0;
+        else if (keep.length) {
           keptFile = path.basename(await pack(o.dir, keep, path.join(work, KEPT)));
           keptBytes = lstatSync(path.join(work, keptFile)).size;
         }
@@ -401,6 +421,7 @@ export function archiveWorktree(o: ArchiveOptions): Promise<ArchiveManifest> {
           ...(snap.clean && again.clean ? { clean: true as const } : {}),
           snapshot: snap.commit,
           ...(keptFile ? { keptFile } : {}),
+          ...(cloned ? { keptDir: KEPT_DIR } : {}),
           keptBytes,
           dropped: plan.drop.map((d) => ({ path: d.path, what: d.rule.what, bytes: d.bytes })),
           freedBytes: plan.dropBytes,
@@ -466,6 +487,8 @@ export function restoreWorktree(o: Omit<ArchiveOptions, 'onPhase'> & { /** Its b
       await git(o.dir, [...RAW_ARGS, 'read-tree', '-u', '--reset', `${m.snapshot}^{tree}`], RAW_ENV, LONG_MS);
       await git(o.dir, ['read-tree', `${m.snapshot}^2^{tree}`], undefined, LONG_MS);
       if (m.keptFile) await unpackKeeping(path.join(folder, m.keptFile), o.dir);
+      // Windows' own copy: clones again on a Dev Drive.
+      if (m.keptDir) await cp(path.join(folder, m.keptDir), o.dir, { recursive: true, force: false, verbatimSymlinks: true });
     } catch (err) {
       await tryGit(o.repo, ['worktree', 'remove', '--force', o.dir]);
       await removeTree(o.dir);
@@ -475,7 +498,7 @@ export function restoreWorktree(o: Omit<ArchiveOptions, 'onPhase'> & { /** Its b
       throw err;
     }
     await tryGit(o.repo, ['update-ref', '-d', REF(o.id)]);
-    await rm(folder, { recursive: true, force: true });
+    await removeTree(folder);
     return m;
   });
 }
@@ -518,7 +541,7 @@ export async function sweepArchivedLeftovers(archivesDir: string, inUse: (dir: s
 /** Forget an archive (the worktree is deleted for good). */
 export async function dropArchive(repo: string, archivesDir: string, id: string): Promise<void> {
   if (repo) await tryGit(repo, ['update-ref', '-d', REF(id)]);
-  await rm(folderOf(archivesDir, id), { recursive: true, force: true });
+  await removeTree(folderOf(archivesDir, id));
 }
 
 /**

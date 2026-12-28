@@ -93,7 +93,8 @@ export type MainUpdate = MainFolderUpdate & { readonly branch?: string; readonly
 import { type ProjectScripts, type ResolvedScripts, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
 import { RepoWeights } from './repo-weight.js';
 import { canClone, cloneEntries } from './clone-tree.js';
-import { makeDevDrive, moveOnto, readVolumes } from './dev-drive.js';
+import { type DriveArchives, driveArchives } from './archive-place.js';
+import { makeDevDrive, moveOnto, onDevDrive, readVolumes } from './dev-drive.js';
 import { type DevDriveMade, type DevDriveMoved, type DevDrivePlan, planDevDrive } from '../shared/dev-drive.js';
 import { NEEDS_GIT_WORKTREES, SPACE_MARGIN, devDriveHelps, hasDevDrives, pickCopy, plasticCopy } from '../shared/copy-choice.js';
 import { type ChatStart, dropStart, layWork, startOf } from './chat-start.js';
@@ -921,10 +922,11 @@ export class WorkspaceManager {
         // Archives cut short by a quit (their worktree is still there): once a run, before any new archive starts.
         if (!this.archivesSwept) {
           this.archivesSwept = true;
-          void sweepSetAside([this.store.archivesDir]).then(() => sweepPartialArchives(this.store.archivesDir));
+          const places = [...new Set([this.store.archivesDir, ...this.records.flatMap((r) => (r.kind === 'worktree' ? (this.archiveDrive.of(r.path)?.dir ?? []) : []))])];
+          void sweepSetAside(places).then(() => Promise.all(places.map(sweepPartialArchives)));
           // Folders an archive or delete couldn't remove yet (held on Windows): tried again now, and until they go.
           void trackLeftovers(path.join(this.store.home, 'leftover-folders.json'))
-            .then(() => sweepArchivedLeftovers(this.store.archivesDir, (dir) => this.records.some((r) => !r.archived && samePath(r.path, dir))))
+            .then(() => Promise.all(places.map((at) => sweepArchivedLeftovers(at, (dir) => this.records.some((r) => !r.archived && samePath(r.path, dir))))))
             .catch((err: unknown) => console.warn('[workspaces] cleaning up leftover folders failed:', err));
         }
         if (!this.sessionsSwept) {
@@ -1070,7 +1072,7 @@ export class WorkspaceManager {
           workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds && !this.worksInWorktrees(rec)) || rec.thread?.readOnly ? { askOnly: true } : {}) });
         }
         // Restored while this read (its folder is in git's list already): listed once.
-        else if (rec.archived && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
+        else if (rec.archived && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.driveAwayOf(rec), ...this.chatFolderOf(rec.path) });
         // Its folder went before a quit cut its archive short: still listed, so the archive can be finished.
         else if (rec.archiving && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
       }
@@ -1958,6 +1960,8 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (ws.kind === 'main') throw new WorkspaceError("The main folder can't be archived");
     const resume = Boolean(ws.archiving);
+    // Its mark stays: finished at a start with the drive there.
+    this.needsDrive(ws, 'archive');
     // Saved before the slow work (B2-62): a quit meanwhile leaves the mark, and the next start finishes it.
     this.patchRecord(id, { archiving: true });
     try {
@@ -1967,6 +1971,59 @@ export class WorkspaceManager {
       this.patchRecord(id, { archiving: undefined });
       throw err;
     }
+  }
+
+  /** What the archives ask of a worktree's drive (tests give their own). */
+  archiveDrive: { readonly of: (worktree: string) => DriveArchives | undefined; readonly isDev: (dir: string) => Promise<boolean>; readonly clones: (from: string, to: string) => Promise<boolean> } = {
+    of: (worktree) => driveArchives(worktree, this.store.archivesDir, this.platform),
+    isDev: (dir) => onDevDrive(dir, undefined, this.platform),
+    clones: async (from, to) => (await canClone(from, to, this.platform)).ok,
+  };
+
+  /** The archives folder that has `name` of this worktree: Beluga's own (every archive of before), or its drive's. Neither: Beluga's own. */
+  private archivesOf(ws: WorkspaceRecord, name: string = ws.id): string {
+    const main = this.store.archivesDir;
+    const own = this.archiveDrive.of(ws.path);
+    return own && !existsSync(path.join(main, name)) && existsSync(path.join(own.dir, name)) ? own.dir : main;
+  }
+
+  /** Where a new archive of this worktree goes: on its own drive when that's a Dev Drive (the kept files are clones there), else Beluga's own folder. */
+  private async newArchivesOf(ws: WorkspaceRecord, name: string = ws.id): Promise<string> {
+    const at = this.archivesOf(ws, name);
+    const own = this.archiveDrive.of(ws.path);
+    if (!own || existsSync(path.join(at, name)) || !(await this.archiveDrive.isDev(ws.path))) return at;
+    try {
+      mkdirSync(own.dir, { recursive: true });
+      return own.dir;
+    } catch {
+      return at;
+    }
+  }
+
+  /** What archiveWorktree is told of where: the folder, and how to clone into it when it's on the worktree's Dev Drive. */
+  private async archiveInto(ws: WorkspaceRecord): Promise<{ readonly archivesDir: string; readonly clone?: typeof cloneEntries }> {
+    const archivesDir = await this.newArchivesOf(ws);
+    const clones = archivesDir !== this.store.archivesDir && (await this.archiveDrive.clones(path.dirname(ws.path), archivesDir));
+    return { archivesDir, ...(clones ? { clone: cloneEntries } : {}) };
+  }
+
+  /** The drive ("E:") this worktree is on, when it isn't connected now. */
+  private awayDrive(ws: WorkspaceRecord): string | undefined {
+    const own = this.archiveDrive.of(ws.path);
+    return own && !existsSync(own.drive) ? own.drive.replace(/\\$/, '') : undefined;
+  }
+
+  /** Its drive isn't connected, and nothing Beluga keeps of it is in its own folder: what it holds must not go, or be taken for gone. */
+  private driveAwayOf(rec: WorkspaceRecord): { readonly driveAway?: string } {
+    if (!rec.archived || rec.kind !== 'worktree' || !(rec.archive || rec.carried?.files.length) || inMainFolder(rec)) return {};
+    const away = this.awayDrive(rec);
+    return away && ![rec.id, this.carriedName(rec.id)].some((name) => existsSync(path.join(this.store.archivesDir, name))) ? { driveAway: away } : {};
+  }
+
+  private needsDrive(ws: WorkspaceRecord, to: 'archive' | 'restore' | 'delete'): void {
+    if (ws.kind !== 'worktree' || inMainFolder(ws)) return;
+    const away = to === 'delete' ? this.driveAwayOf(ws).driveAway : this.awayDrive(ws);
+    if (away) throw new WorkspaceError(`${ws.name} is on drive ${away}, and that drive isn’t connected. Connect it, then ${to} again. Nothing was changed`);
   }
 
   /** Archives a quit cut short: marked, and never finished. */
@@ -2003,7 +2060,7 @@ export class WorkspaceManager {
       const at = !keeps && existsSync(ws.path) ? await taskPoint(this.cm, ws.path).catch(() => undefined) : undefined;
       // What came along and is still local goes to the archive as plain files, and comes back with Restore.
       const { left } = await this.carriedIn(ws);
-      if (left.length) layPending(left.filter((p) => existsSync(path.join(ws.path, p))).map((p) => ({ path: p, added: 0, removed: 0, state: 'modified' as const })), ws.path, this.carriedPack(id));
+      if (left.length) layPending(left.filter((p) => existsSync(path.join(ws.path, p))).map((p) => ({ path: p, added: 0, removed: 0, state: 'modified' as const })), ws.path, await this.newCarriedPack(ws));
       // What the owner changed by hand since the last turn is checked in on the task's branch first, so Archive keeps it (the dialog says so).
       // One with no branch of its own (B2-171) is on the branch it lands on: nothing goes there unasked, so pending work refuses Archive (putAwayTask).
       folderFree(ws.path);
@@ -2021,8 +2078,8 @@ export class WorkspaceManager {
       // Deleted by hand already: nothing to keep; forget it in git.
       if (!existsSync(ws.path)) {
         await g.git(ws.projectRoot, ['worktree', 'prune']).catch(() => undefined);
-        if (resume) manifest = readManifest(this.store.archivesDir, id);
-      } else manifest = await archiveWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, resume, ...(onPhase ? { onPhase } : {}), ...(ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}) });
+        if (resume) manifest = readManifest(this.archivesOf(ws), id);
+      } else manifest = await archiveWorktree({ repo: ws.projectRoot, dir: ws.path, id, ...(await this.archiveInto(ws)), resume, ...(onPhase ? { onPhase } : {}), ...(ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}) });
       if (manifest && !keeps && (await this.dropGitBranch(ws, manifest, opts).catch(() => false))) gone = manifest.head;
     }
     if (gone) opts.say?.(`Its branch ${ws.branch} had nothing on it, so it’s removed. Restore makes it again.`);
@@ -2234,7 +2291,7 @@ export class WorkspaceManager {
     const plan = await this.deletePlan(id, mergedHeads);
     const unpushed = plan?.unpushed ?? 0;
     const unchecked = plan?.unchecked ? { unchecked: true as const } : {};
-    if (ws.archived) return { files: ws.archive ? await archivedChanges(ws.projectRoot, this.store.archivesDir, id) : 0, unpushed, ...unchecked };
+    if (ws.archived) return { files: ws.archive ? await archivedChanges(ws.projectRoot, this.archivesOf(ws), id) : 0, unpushed, ...unchecked };
     // Another tool's, or a folder that is gone: git refuses to drop changes in the first, and has none in the second.
     if (ws.external || !this.inOwnFolder(ws.path) || !existsSync(ws.path)) return { files: 0, unpushed, ...unchecked };
     const files = (await g.git(ws.path, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=all'])).split('\n').filter(Boolean).length;
@@ -2380,6 +2437,7 @@ export class WorkspaceManager {
       this.patchRecord(id, { archived: false, archive: undefined });
       return undefined;
     }
+    this.needsDrive(ws, 'restore');
     let manifest: ArchiveManifest | undefined;
     // Its branch went with the archive (nothing was on it): made again where it started, under its name when that's free.
     // A pending changes task (B2-55) has no branch of its own: its folder is on the branch it began from.
@@ -2422,11 +2480,11 @@ export class WorkspaceManager {
         const owners = Object.fromEntries(Object.entries(came).filter(([rel]) => !(rel in laid)));
         this.patchRecord(id, { plasticTask: { ...ws.plasticTask, pendingMode: { laid, ...(Object.keys(owners).length ? { came: owners } : {}) } } });
       }
-    } else if (ws.kind === 'worktree' && readManifest(this.store.archivesDir, id)) {
+    } else if (ws.kind === 'worktree' && readManifest(this.archivesOf(ws), id)) {
       if (gone) {
         for (let i = 2; (await g.isCommit(ws.projectRoot, `refs/heads/${branch}`)) || (await this.onRemote(ws.projectRoot, branch!)); i++) branch = `${ws.branch}-${i}`;
       }
-      manifest = await restoreWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, ...(gone && branch ? { remake: branch } : {}) });
+      manifest = await restoreWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.archivesOf(ws), ...(gone && branch ? { remake: branch } : {}) });
       // As `git worktree add -b` from a remote branch set it when the worktree was made.
       if (gone && ws.base && (await g.isCommit(ws.projectRoot, `refs/remotes/${ws.base}`))) await g.tryGit(ws.projectRoot, ['branch', `--set-upstream-to=${ws.base}`, branch!]);
     } else if (ws.kind === 'worktree' && ws.branch) {
@@ -2474,6 +2532,7 @@ export class WorkspaceManager {
   async remove(id: string): Promise<void> {
     const ws = this.require(id);
     if (ws.kind === 'main') throw new WorkspaceError("The main folder can't be deleted from Beluga");
+    if (ws.archived) this.needsDrive(ws, 'delete');
     // Only ever delete Beluga's own scratch folders, never a folder you started a chat in.
     const scratch = ws.projectRoot === '' && this.isChatScratch(ws.path);
     // Its folder goes with it, so a worktree in there that no list shows would go too.
@@ -2509,8 +2568,8 @@ export class WorkspaceManager {
     }
     rmSync(this.store.historyFile(id), { force: true });
     if (ws.kind === 'worktree' && !ws.plasticTask && existsSync(ws.projectRoot)) await dropSnapshots(ws.projectRoot, id).catch(() => undefined);
-    if (ws.archived) await dropArchive(ws.projectRoot, this.store.archivesDir, id).catch(() => undefined);
-    await rm(this.carriedPack(id), { recursive: true, force: true });
+    if (ws.archived) await dropArchive(ws.projectRoot, this.archivesOf(ws), id).catch(() => undefined);
+    await rm(this.carriedPack(ws), { recursive: true, force: true });
     await rm(this.pointsOf(id), { recursive: true, force: true });
     if (scratch) await this.clearChatFolder(ws.path);
     // A chat in a folder that stays (yours, or a worktree it was forked in): only what you sent it goes.
@@ -3437,8 +3496,18 @@ export class WorkspaceManager {
   }
 
   /** Where an archived Plastic task's carried files wait for Restore. */
-  private carriedPack(id: string): string {
-    return path.join(this.store.archivesDir, `${id.replace(/[^\w.-]/g, '_')}-carried`);
+  private carriedPack(ws: WorkspaceRecord): string {
+    const name = this.carriedName(ws.id);
+    return path.join(this.archivesOf(ws, name), name);
+  }
+
+  private async newCarriedPack(ws: WorkspaceRecord): Promise<string> {
+    const name = this.carriedName(ws.id);
+    return path.join(await this.newArchivesOf(ws, name), name);
+  }
+
+  private carriedName(id: string): string {
+    return `${id.replace(/[^\w.-]/g, '_')}-carried`;
   }
 
   /**
@@ -3448,7 +3517,7 @@ export class WorkspaceManager {
   async layCarriedBack(id: string, now = false): Promise<boolean> {
     const ws = this.find(id);
     if (!ws?.carriedAside || ws.archived || !existsSync(ws.path)) return false;
-    const pack = this.carriedPack(id);
+    const pack = this.carriedPack(ws);
     if (existsSync(pack)) {
       if (!now && (await pendingFiles(this.cm, ws.path)).length) return false;
       const deleted = new Set((ws.carried?.files ?? []).filter((c) => !c.hash).map((c) => c.path));
@@ -3463,7 +3532,7 @@ export class WorkspaceManager {
 
   /** Restore: the carried files an archive kept go back over the task's folder (a carried delete is deleted again). */
   private async layCarriedPack(ws: WorkspaceRecord): Promise<void> {
-    const pack = this.carriedPack(ws.id);
+    const pack = this.carriedPack(ws);
     if (!ws.carried || !existsSync(pack)) return;
     // A folder has no hash (fingerprint): one in the pack came as a folder (a new or moved one), not as a delete.
     const isDir = (rel: string): boolean => statSync(path.join(pack, rel), { throwIfNoEntry: false })?.isDirectory() ?? false;
@@ -3908,7 +3977,7 @@ export class WorkspaceManager {
       if (rec.kind === 'chat') workspaces.push({ ...rec, projectId: id, external: false, ...((real(rec.path) === real(root) && !this.worksInWorktrees(rec)) || rec.thread?.readOnly ? { askOnly: true } : {}) });
       else if (rec.kind === 'worktree') {
         const status = rec.archived ? undefined : this.taskStatuses.get(rec.id);
-        workspaces.push({ ...rec, projectId: id, external: false, ...(status ? { status } : {}) });
+        workspaces.push({ ...rec, projectId: id, external: false, ...this.driveAwayOf(rec), ...(status ? { status } : {}) });
       }
     }
     const sync: ProjectSync = { branch: on, local: true, ahead: 0, behind: 0, onDefault: true, dirty: 0, ...this.fetchState.get(root) };
@@ -4947,7 +5016,7 @@ export class WorkspaceManager {
     const into = ws.base ?? this.projectOf(ws).base;
     // Local changes that came along step out while the merge is brought in and checked in (it checks in everything), and come back after (layCarriedBack, B2-147).
     const { left } = await this.carriedIn(ws);
-    if (left.length) this.patchRecord(id, { carriedAside: { ...ws.carriedAside, ...(await setAside(this.cm, ws.path, left, this.carriedPack(id))) } });
+    if (left.length) this.patchRecord(id, { carriedAside: { ...ws.carriedAside, ...(await setAside(this.cm, ws.path, left, await this.newCarriedPack(ws))) } });
     const out = await bringIntoTask(this.cm, { dir: ws.path, branch: ws.branch, rep: ws.plasticTask.rep, from: into }, keep).catch(async (err: unknown) => {
       // Nothing to check in: they go back now.
       await this.layCarriedBack(id, true).catch(() => undefined);
