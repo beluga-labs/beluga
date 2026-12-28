@@ -33,6 +33,7 @@ import { plasticDeps, plasticPort } from './plastic-port.js';
 import { Sentinels, type SentinelsDeps } from './sentinels.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { runAsAsker } from '../client-context.js';
+import { careOf } from '../../factory/chrome/registry.js';
 import { factoriesOf, factoryExtensionOf, memberPolicyOf } from '../../factory/host.js';
 import { accountOf, askerFor, memberOf, teamBehind } from '../../factory/sentinel-rule.js';
 import { coverFile, launchCoverHere } from '../../factory/cover-launch.js';
@@ -195,12 +196,21 @@ function modelHere(store: Store): NonNullable<SentinelsDeps['ready']> {
  * worktrees are theirs and Private, its steps run on what they picked with their sign-in, git name
  * and token there, and an agent working for one member never reaches another's.
  */
-function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'as' | 'ready' | 'scope' | 'unlocked' | 'maySee' | 'mayWake' | 'notify' | 'envFor' | 'places'> {
+function onFactory(session: Session, store: Store): Pick<SentinelsDeps, 'care' | 'planUsed' | 'as' | 'ready' | 'scope' | 'unlocked' | 'maySee' | 'mayWake' | 'notify' | 'envFor' | 'places'> {
   const ctl = session.workspaces;
   const places = sentinelPlaces(session);
   const ext = () => factoryExtensionOf(session);
   return {
     as: (s, make) => runAsAsker(askerFor(s), make),
+    // Up a moment after the pod: until then nothing is held up by it.
+    care: {
+      before: async (s, runs) => careOf(session)?.before(s, runs),
+      failed: async (s, run, runs) => careOf(session)?.failed(s, run, runs),
+      check: async (s) => (await careOf(session)?.check(s)) ?? 'Beluga is still starting there: look again in a minute.',
+      fix: async (s) => (await careOf(session)?.fix(s)) ?? 'Beluga is still starting there: try again in a minute.',
+      limits: () => careOf(session)?.limits() ?? [],
+    },
+    planUsed: (s) => ext()?.memberPlan?.(accountOf(s), 'claude'),
     unlocked: (id) => memberPolicyOf(session)?.unlocked?.(id) ?? false,
     ready: async (s, choice) => {
       const look = ext()?.sentinelModel;

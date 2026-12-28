@@ -10,7 +10,7 @@ import type { Live } from '../machines/setup.js';
 import { askedByOf } from '../shared/asked-by.js';
 import { isUnder } from '../shared/path-inside.js';
 import type { AgentRef } from '../protocol.js';
-import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryAgent as FactoryAgentName, FactoryTool, SignInTarget, type FactoryView, type ItemEnding, type ItemPick, PeerId, type QueueItem, QueueLimits, type RanOn, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
+import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryAgent as FactoryAgentName, FactoryInstall, SignInTarget, type FactoryView, type ItemEnding, type ItemPick, PeerId, type QueueItem, QueueLimits, type RanOn, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
 import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, hasSubscriptions, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
 import { attachGitAs } from '../workspaces/git-as.js';
 import { type FactoryExtension, type PickChange, factoriesOf, factoryChanged, memberPolicyOf } from './host.js';
@@ -729,7 +729,7 @@ export class FactoryRuns implements FactoryExtension {
       case 'factory.setup.status':
         return this.setup!.status();
       case 'factory.setup.install':
-        return this.setup!.install(FactoryTool.parse(a));
+        return this.setup!.install(FactoryInstall.parse(a));
       case 'factory.setup.addProject':
         return this.setup!.addProject(String(a));
       case 'factory.setup.importEnv':
@@ -1075,6 +1075,18 @@ export class FactoryRuns implements FactoryExtension {
     return id === MAIN_SUBSCRIPTION ? {} : this.deps.subscriptions.env(agent, id);
   }
 
+  /** How an owner's own Claude there signs in ('' the factory's own); undefined: none of theirs there. */
+  claudeEnv(owner: string): Readonly<Record<string, string>> | undefined {
+    if (owner === '') return this.envOf('claude', MAIN_SUBSCRIPTION);
+    const mine = memberSubscriptions(this.signIns.book(), this.deps.store.getState().prefs.subscriptions, 'claude', owner)[0];
+    return mine && this.envOf('claude', mine.id);
+  }
+
+  /** An owner's own agents there, and whether each is signed in, as last known. */
+  agentsOf(owner: string): Array<{ readonly agent: string; readonly signedIn?: boolean }> {
+    return this.signInReadings().filter((r) => r.owner === owner).map((r) => ({ agent: r.key.split(':')[0]!, ...(r.signedIn !== undefined ? { signedIn: r.signedIn } : {}) }));
+  }
+
   /** A sign-in there ended well: what's known of it is asked again at once. */
   private async signedIn(agent: SubscriptionRuntime, id: string): Promise<void> {
     const key = stateKey(agent, id);
@@ -1279,9 +1291,46 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   attachFactoryExtension(session, runs);
   // Tools there (MCP servers): each member's own, and the factory's.
   const { FactoryToolsHere } = await import('./tools/service.js');
-  const tools = new FactoryToolsHere({ dir, name, isAdmin: (peer) => memberPolicyOf(session)?.admins().includes(peer) ?? false, turnOf: (channel) => runs.turnOf(channel) });
+  const isAdmin = (peer: string): boolean => memberPolicyOf(session)?.admins().includes(peer) ?? false;
+  const tools: InstanceType<typeof FactoryToolsHere> = new FactoryToolsHere({ dir, name, isAdmin, turnOf: (channel) => runs.turnOf(channel), chrome: (owner, still) => chrome.forRun(owner, still), changed: () => void care.recheck().catch(() => undefined) });
   attachFactoryExtension(session, tools, 'tools');
   session.host.attachTools?.((channel, acts) => tools.openFor(channel, acts));
+  // A Chrome for each person, and what looks after the whales there (factory/chrome, factory/doctor).
+  const [{ Chromes }, { realChromePorts }, { FactoryChromeHere }, { attachCare, attachChromeHere }, { FactoryCare }, { sentinelOf }, { accountOf }] = await Promise.all([import('./chrome/chromes.js'), import('./chrome/real.js'), import('./chrome/service.js'), import('./chrome/registry.js'), import('./doctor/care.js'), import('../core/sentinel/registry.js'), import('./sentinel-rule.js')]);
+  const asks = new JsonFile(path.join(dir, 'chrome-asks.json'), z.object({ peers: z.array(z.string().max(200)).max(200) }), { peers: [] });
+  const chromes = new Chromes(tools.homes, realChromePorts({ claudeEnv: (owner) => runs.claudeEnv(owner), changed: () => (factoryChanged(session), void care.recheck().catch(() => undefined)) }));
+  const care: InstanceType<typeof FactoryCare> = new FactoryCare({
+    dir,
+    name,
+    ownerOf: accountOf,
+    facts: async (owner) => {
+      const [rows, disk] = await Promise.all([tools.rows(owner), upkeepParts.healthPorts(runs, home, () => undefined).disk().catch(() => undefined)]);
+      return { tools: rows, agents: runs.agentsOf(owner), ...(chromes.isSetUp(owner) ? { chrome: chromes.view(owner) } : {}), ...(disk ? { disk: { freeBytes: disk.freeBytes, minFreeBytes: Math.min(runs.upkeep().minFreeGb, 1) * 1024 ** 3 } } : {}) };
+    },
+    repair: async (owner, f) => {
+      if (f.part === 'chrome') return chromes.restart(owner);
+      if (f.fix?.do === 'tool') tools.tryAgain(owner, f.fix.tool);
+    },
+    goOn: (id) => {
+      const s = sentinelOf(session)?.list().find((x) => x.id === id && !x.paused);
+      if (s) sentinelOf(session)!.start(s.id, 'event', { kind: 'manual', summary: 'What it waited for is there now' });
+    },
+    changed: () => factoryChanged(session),
+  });
+  const chrome: InstanceType<typeof FactoryChromeHere> = new FactoryChromeHere(chromes, {
+    name,
+    isAdmin,
+    isMember: (peer) => memberPolicyOf(session)?.isMember(peer) ?? false,
+    asks: { get: () => asks.get().peers, set: (peers) => asks.set({ peers: [...peers] }) },
+    care: () => care,
+    whaleName: (id) => sentinelOf(session)?.list().find((x) => x.id === id)?.name,
+  });
+  attachFactoryExtension(session, chrome, 'chrome');
+  attachChromeHere(session, chrome);
+  attachCare(session, care);
+  setInterval(() => chromes.tick(), 60_000).unref();
+  process.once('exit', () => chromes.stopAll());
+  care.watch();
   // Who runs and waits changed: members' counts and places in line reach their links (BLG-1641).
   runs.queue?.onChange(() => factoryChanged(session));
   return runs;

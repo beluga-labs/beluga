@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Care } from './factory-care.js';
 import { FactoryAway } from './factory-away.js';
 import { LaterView } from './factory-later.js';
 
@@ -165,6 +166,9 @@ export type Health = z.infer<typeof Health>;
 export const FACTORY_TOOLS = ['git', 'gh', 'node', 'python', 'docker', 'sshd', 'claude', 'codex', 'opencode', 'desktop'] as const;
 export const FactoryTool = z.enum(FACTORY_TOOLS);
 export type FactoryTool = z.infer<typeof FactoryTool>;
+/** What `factory.setup.install` takes: those, and the Chrome for each person. It says how it is by itself (factory.chrome.status): an older app refuses a checklist with a tool it doesn't know. */
+export const FactoryInstall = z.enum([...FACTORY_TOOLS, 'chrome']);
+export type FactoryInstall = z.infer<typeof FactoryInstall>;
 
 /** A factory's Set Up checklist (BLG-1557): each line's state in plain words; names of variables, never values. */
 export const SetupChecklist = z
@@ -538,6 +542,8 @@ export const FactoryView = z
         sortsLetIn: z.literal(true).optional(),
         /** BLG-1646: per agent, your account there and the factory's own, with their names. An older daemon leaves it out. */
         accounts: z.array(AgentAccounts).max(3).optional(),
+        /** What of yours there waits for you, and the whales that wait with it. */
+        care: z.array(Care).max(50).optional(),
         /** BLG-1746: your commit name there, whether you're signed in to GitHub there, and whether work of yours just needed that. An older factory leaves it out. */
         git: z.object({ name: z.string().max(120).optional(), email: z.string().max(200).optional(), github: z.boolean(), needed: z.boolean().optional() }).strict().optional(),
       })
@@ -592,6 +598,11 @@ export const FactoryView = z
       .optional(),
     /** The device lock (BLG-1581), read-only; left out: an older factory. */
     lock: FactoryLock.optional(),
+  })
+  .extend({
+    /** What waits for an admin there, and who asked for a Chrome to be installed (docs/factory.md, When something is wrong there). */
+    care: z.array(Care).max(50).optional(),
+    chromeAsks: z.array(PeerId).max(200).optional(),
   })
   .strict();
 export type FactoryView = z.infer<typeof FactoryView>;

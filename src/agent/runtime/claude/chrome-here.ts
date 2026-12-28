@@ -29,6 +29,8 @@ const LOST_TAB = /is not in Claude['’]s tab group for this session|Couldn['’
 const BACK_MS = 2_000;
 /** Lost tabs in one run before its Chrome steps stop: one may be a tab the user moved. */
 const LOST_MAX = 2;
+/** One that just started gets this many looks, two seconds apart, to reach the account. */
+const WAKE_LOOKS = 6;
 
 export interface ChromeBrowser {
   readonly deviceId: string;
@@ -50,12 +52,16 @@ export interface ChromeHereDeps {
   readonly onMissing?: () => void;
   /** Whose computer this is, in the words of the agent that reads it. */
   readonly computer?: string;
+  /** Starts the user's Chrome when none is there, where Beluga can (a factory). → why it can't be used. */
+  readonly wake?: () => Promise<string | undefined>;
+  /** What to tell the user when none is connected; unset: how to open Chrome here. */
+  readonly howTo?: string;
   /** How long a browser that is missing gets to come back. */
   readonly backMs?: number;
 }
 
 /** What a run gives its guard. */
-export type ChromeHereOptions = Pick<ChromeHereDeps, 'askElsewhere' | 'onMissing' | 'computer'>;
+export type ChromeHereOptions = Pick<ChromeHereDeps, 'askElsewhere' | 'onMissing' | 'computer' | 'wake' | 'howTo'> & { /** Where the ids of the Chromes that count as here come from (unset: every one running on this computer). */ readonly ids?: () => Promise<readonly string[]> };
 
 const NOT_RUN = 'This Chrome step did not run';
 const SAME_ID =
@@ -145,10 +151,25 @@ export class ChromeHere {
   private async checkTwice(): Promise<string | undefined> {
     const first = await this.check();
     if (!first || this.waited) return this.settled(first);
+    if (this.absent && this.deps.wake) return this.settled(await this.woken(this.deps.wake));
     await new Promise((r) => setTimeout(r, this.deps.backMs ?? BACK_MS));
     const still = await this.check();
     if (still && this.absent) this.tell();
     return this.settled(still);
+  }
+
+  /** It started: the account hears of it a moment later. */
+  private async woken(wake: () => Promise<string | undefined>): Promise<string | undefined> {
+    const why = await wake().catch(() => 'it couldn’t be started');
+    if (why) return `${NOT_RUN}: ${why}. ${this.deps.howTo ?? ''}`.trim();
+    let still: string | undefined;
+    for (let i = 0; i < WAKE_LOOKS; i++) {
+      still = await this.check();
+      if (!still || !this.absent) return still;
+      await new Promise((r) => setTimeout(r, this.deps.backMs ?? BACK_MS));
+    }
+    this.tell();
+    return still;
   }
 
   private settled(said: string | undefined): string | undefined {
@@ -180,6 +201,7 @@ export class ChromeHere {
 
   private missing(list: readonly ChromeBrowser[]): string {
     this.absent = true;
+    if (this.deps.howTo) return `${NOT_RUN}: ${this.computer} isn’t connected to the Claude account this run uses. ${this.deps.howTo}`;
     return `${NOT_RUN}: no Chrome of the user’s is connected on ${this.computer}. Tell the user how to connect it: open Chrome on ${this.computer} with the Claude extension on, signed in to the Claude account that Beluga uses there. If it is open already, update the extension and restart Chrome. Then try again.${this.connected(list)}`;
   }
 
@@ -219,10 +241,11 @@ export function chromeHere(channel: ControlChannel, pick: ChromePick, options: C
     const answer = await within(sdkMcpCall(channel, SERVER, tool, args), CALL_MS);
     return answer && !answer.isError ? answer.content.map((c) => ('text' in c && typeof c.text === 'string' ? c.text : '')) : undefined;
   };
+  const { ids, ...rest } = options;
   return new ChromeHere({
-    ...options,
+    ...rest,
     pick,
-    localIds: () => localChromeIds(),
+    localIds: ids ?? (() => localChromeIds()),
     select: async (deviceId) => void (await call(SELECT, { deviceId })),
     list: async () => {
       const text = (await call(LIST, {}))?.[0];
@@ -231,7 +254,7 @@ export function chromeHere(channel: ControlChannel, pick: ChromePick, options: C
   });
 }
 
-function browsersIn(text: string): readonly ChromeBrowser[] | undefined {
+export function browsersIn(text: string): readonly ChromeBrowser[] | undefined {
   try {
     const parsed = Listed.safeParse(JSON.parse(text));
     return parsed.success ? parsed.data.map((b, i) => ({ ...b, name: b.name ?? `Browser ${i + 1}`, inUse: b.inUse === true })) : undefined;

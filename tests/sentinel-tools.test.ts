@@ -12,7 +12,9 @@ const call = (defs: ReturnType<typeof createSentinelToolDefs>, name: string, arg
 
 /** What only a run has, a thought (conclude), and one that thinks by itself (think_again). */
 const ONLY_IN_A_RUN = /sentinel_(stop|tell_user|ask_user)$/;
-const ANYWHERE = SENTINEL_TOOL_NAMES.filter((n) => !ONLY_IN_A_RUN.test(n) && !/sentinel_(conclude|think_again)$/.test(n));
+/** About the factory it runs on: nowhere else (tests/factory-chrome.test.ts). */
+const ON_A_FACTORY = /sentinel_place_(?:check|fix)$/;
+const ANYWHERE = SENTINEL_TOOL_NAMES.filter((n) => !ON_A_FACTORY.test(n) && !ONLY_IN_A_RUN.test(n) && !/sentinel_(conclude|think_again)$/.test(n));
 
 describe('beluga_sentinel', () => {
   it('your own runs get the tools, never asking; sentinel_stop only inside a run', async () => {

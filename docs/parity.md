@@ -737,6 +737,11 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.tools.signIn` | ✓ Sign in to a tool there: its page opens in your browser. Settings › Devices › the factory › Tools |
 | `factory.tools.signedIn` | ✓ What the sign-in page answered, brought back to the factory by your computer. Settings › Devices › the factory › Tools |
 | `factory.tools.signOut` | ✓ Sign out of a tool there. Settings › Devices › the factory › Tools |
+| `factory.chrome.status` | ✓ Your Chrome on the factory and its own: how each is, and what an admin installs first. Settings › Devices › the factory › Chrome |
+| `factory.chrome.open` | ✓ Open the screen of your own Chrome there (admins: the factory’s own). Settings › Devices › the factory › Chrome |
+| `factory.chrome.stop` | ✓ Stop it; it starts again when it is needed. Settings › Devices › the factory › Chrome |
+| `factory.chrome.remove` | ✓ Remove it, with every sign-in in it. Settings › Devices › the factory › Chrome |
+| `factory.chrome.ask` | ✓ Ask the admins to install Chrome there. Settings › Devices › the factory › Chrome |
 | `factory.github.signIn` | Your own GitHub sign-in on the factory: gh's device sign-in, its link and code to your app. Settings › Devices › the factory › Accounts, and above a chat whose push needed it (BLG-1746) |
 | `factory.github.signOut` | Your own GitHub sign-in on the factory: remove it, in its Accounts (BLG-1746) |
 | `factory.git.identity` | Your git name and email on the factory, on every commit of your work there: asked once, and in its Accounts (BLG-1746) |

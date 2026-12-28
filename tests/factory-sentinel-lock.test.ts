@@ -234,3 +234,37 @@ it('a whale given to the factory leaves its owner’s accounts with what it work
   expect([refused(alice.id, false, 'sentinel.update', one.id), refused(bob.id, true, 'sentinel.update', one.id)]).toEqual([true, false]);
   expect([refused(bob.id, true, 'sentinel.runGet', its), refused(bob.id, true, 'sentinel.runGet', hers)]).toEqual([false, true]);
 });
+
+it('on a factory, a run whose cause was put right goes once more; one that waits for a person is no failure of the whale', async () => {
+  let says: { again: string } | { waits: string } | undefined = { again: 'Slack answers again' };
+  let ready: string | undefined;
+  let fails = true;
+  const seen: string[][] = [];
+  const care = { before: async (_s: unknown, runs: ReadonlyArray<{ id: string }>) => (seen.push(runs.map((r) => r.id)), ready), failed: async () => says, check: async () => '', fix: async () => '', limits: () => [] };
+  const f = factory({ care, shell: async () => ({ exitCode: fails ? 1 : 0, output: 'x', truncated: false, timedOut: false, ms: 1 }) });
+  const one = f.make('One', [sh('one')]);
+  const past = () => [...f.s.runsOf(one.id)].reverse();
+  const states = () => past().map((r) => r.state);
+  f.s.start(one.id, 'you');
+  // It fails again for the same reason: told then, never a third time.
+  await waitFor(() => states().length === 2 && f.s.runsOf(one.id).every((r) => r.endedAt), 5000);
+  expect([states(), past()[1]!.trigger.retryOf]).toEqual([['failed', 'failed'], past()[0]!.id]);
+
+  says = { waits: 'Slack needs you to sign in' };
+  f.s.start(one.id, 'you');
+  await f.ended(one.id, 3);
+  expect([states()[2], past()[2]!.headline, f.s.need(one.id).failures]).toEqual(['skipped', 'Waits: Slack needs you to sign in', 0]);
+
+  // Not even started while what it needs isn't there.
+  ready = 'Slack needs you to sign in';
+  fails = false;
+  f.s.start(one.id, 'you');
+  await f.ended(one.id, 4);
+  expect(states()[3]).toBe('skipped');
+  ready = undefined;
+  f.s.start(one.id, 'you');
+  await f.ended(one.id, 5);
+  expect(states()[4]).toBe('done');
+  // It is told of its runs oldest first, as what a whale needs is read from the last ones.
+  expect(seen.at(-1)!.slice(0, 4)).toEqual(past().slice(0, 4).map((r) => r.id));
+});

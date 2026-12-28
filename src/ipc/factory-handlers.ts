@@ -1,9 +1,10 @@
 import { belugaChannel } from '../core/channel.js';
 import type { Session } from '../core/session.js';
 import { needMachines } from '../machines/registry.js';
+import type { ChromeScreen } from '../shared/factory-chrome.js';
 import { factoriesOf, factoryCall, factoryChanged, type FactoryMethod, hostOwnsUpdate } from '../factory/host.js';
 import type { Args } from './api.js';
-import { fromPhone } from '../core/client-context.js';
+import { currentAsker, fromPhone } from '../core/client-context.js';
 import type { FactoryView } from '../shared/factory.js';
 import { phoneJoined } from '../shared/factory-join.js';
 
@@ -26,6 +27,13 @@ const via =
       throw err;
     }
   };
+
+/** Its viewer's address here: a port on this computer that leads to that screen alone, once. The factory itself has no app to show it in. */
+async function chromeScreen(s: Session, fid: string, screen: ChromeScreen): Promise<ChromeScreen> {
+  if (hostOwnsUpdate(s) || currentAsker()?.kind === 'member') return screen;
+  const { factoryScreen } = await import('./machine-handlers.js');
+  return { ...screen, url: await factoryScreen(s, fid.slice(0, 16), screen.port) };
+}
 
 export const FACTORY_HANDLERS = {
   'factory.list': (s) => factoriesOf(s),
@@ -58,8 +66,9 @@ export const FACTORY_HANDLERS = {
     const demo = hostOwnsUpdate(s) ? (factoryCall(s, 'factory.repair', [fid, run]) as { host: string; command: string }) : undefined;
     if (!run) return { host: demo?.host ?? needMachines(s).factoryRepairHost(fid) };
     const { repairCommand } = await import('../machines/factory-repair.js');
-    const command = demo?.command ?? repairCommand(run.host, belugaChannel() === 'pre' ? ['.beluga-pre', '.beluga'] : ['.beluga', '.beluga-pre']);
-    const pty = s.workbench?.runInHome(`repair:${fid.slice(0, 16)}`, command, 'Repair over SSH', run.size);
+    const chrome = run.what === 'chrome';
+    const command = demo?.command ?? (chrome ? (await import('../factory/chrome/install.js')).installOver(run.host) : repairCommand(run.host, belugaChannel() === 'pre' ? ['.beluga-pre', '.beluga'] : ['.beluga', '.beluga-pre']));
+    const pty = s.workbench?.runInHome(`${chrome ? 'chrome' : 'repair'}:${fid.slice(0, 16)}`, command, chrome ? 'Install Chrome' : 'Repair over SSH', run.size);
     if (!pty) throw new Error('There’s no terminal here to run it in');
     if (!demo) needMachines(s).factoryRepairHost(fid, run.host);
     return { host: run.host, key: pty.id };
@@ -95,6 +104,12 @@ export const FACTORY_HANDLERS = {
   },
   'factory.tools.signedIn': via('factory.tools.signedIn'),
   'factory.tools.signOut': via('factory.tools.signOut'),
+  'factory.chrome.status': via('factory.chrome.status'),
+  // Its screen travels over your link, to a viewer on this computer only.
+  'factory.chrome.open': async (s, fid, target) => chromeScreen(s, fid, (await factoryCall(s, 'factory.chrome.open', [fid, target])) as ChromeScreen),
+  'factory.chrome.stop': via('factory.chrome.stop'),
+  'factory.chrome.remove': via('factory.chrome.remove'),
+  'factory.chrome.ask': via('factory.chrome.ask'),
   'factory.github.signIn': via('factory.github.signIn'),
   'factory.github.signOut': via('factory.github.signOut'),
   'factory.git.identity': via('factory.git.identity'),

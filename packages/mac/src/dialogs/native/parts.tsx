@@ -24,13 +24,15 @@ export interface SheetProps {
   readonly footer?: ReactNode;
   readonly children: ReactNode;
   readonly wide?: boolean;
+  /** Escape was pressed: preventDefault keeps the sheet open (a screen in it takes the key itself). */
+  readonly onEscape?: (e: KeyboardEvent) => void;
   /** Extra class on the sheet (a reader-sized one…). */
   readonly className?: string;
   /** Return presses this (unless you're in a text box or on a button). */
   readonly onReturn?: () => void;
 }
 
-export function Sheet({ title, subtitle, icon, badge, close, footer, children, wide, className, onReturn }: SheetProps) {
+export function Sheet({ title, subtitle, icon, badge, close, footer, children, wide, className, onReturn, onEscape }: SheetProps) {
   return (
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : close())}>
       <Dialog.Portal>
@@ -38,6 +40,7 @@ export function Sheet({ title, subtitle, icon, badge, close, footer, children, w
         <Dialog.Content
           className={cx(s.sheet, wide && s.wide, className)}
           aria-describedby={undefined}
+          {...(onEscape ? { onEscapeKeyDown: onEscape } : {})}
           onKeyDown={(e) => {
             const t = e.target as HTMLElement;
             if (e.key !== 'Enter' || !onReturn || primaryKey(e) || e.shiftKey || t.closest('button, textarea, select, input[type="text"], [role="radio"], [role="checkbox"]')) return;

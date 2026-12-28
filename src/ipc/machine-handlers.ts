@@ -56,6 +56,9 @@ function memberEnv(s: Session): MemberEnv | undefined {
   return { peer: by.id, ownerOf: (id) => memberPolicyOf(s)?.workOwner?.(id), note: (id, files) => s.workspaces?.manager.noteEnvSent(id, files) };
 }
 
+/** A viewer's address on this computer for one screen on a factory (its Chrome of yours). */
+export const factoryScreen = (s: object, machineId: string, port: number): Promise<string> => desktopBridgeOf(s).url(machineId, port);
+
 let demoKept: DemoDesktops | undefined;
 const demoDesktops = (): DemoDesktops => (demoKept ??= new DemoDesktops());
 

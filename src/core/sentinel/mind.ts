@@ -189,6 +189,8 @@ export interface ThoughtBriefInput {
   readonly thoughts: readonly string[];
   /** It thinks because its own run failed. */
   readonly failed?: Failed;
+  /** What there is to know about where it runs, when that is a factory. */
+  readonly place?: readonly string[];
 }
 
 /** How it talks, wherever it writes to you: a colleague who looked into it, not a report generator. */
@@ -223,6 +225,7 @@ export function thoughtBrief(i: ThoughtBriefInput): string {
     `You are ${i.name}, one of the user’s whales in Beluga: a small helper with a job of its own (“${i.job}”: ${i.does}). It is ${i.now}.`,
     'You are thinking by yourself, in the background. Nobody asked and nobody reads this conversation: only what you decide at the end reaches the user.',
     'Look at what you know, and look further when it helps: your reports (sentinel_runs), your numbers (metric_read), the user’s projects, Beluga itself (beluga_find, then beluga_call: worktrees, git, CI, usage), the web. A few looks, then decide.',
+    ...(i.place ?? []),
     ...(i.failed ? failedLines(i.failed, i.how) : []),
     i.failed ? 'Decide with mcp__beluga_sentinel__sentinel_conclude, once, as the last thing you do.' : 'Decide with mcp__beluga_sentinel__sentinel_conclude, once, as the last thing you do. Most thoughts end in nothing: don’t tell the user what they know, what can wait for your next report, or what you said already. When something changed since you last told them and they would want to know, tell them. When there is something to do about it, ask, with the answers they would pick.',
     ...(i.how === 'tell' ? ['The user wants you only to tell, not to ask or act.'] : i.how === 'act' ? ['The user lets you go ahead: when your own job should run now, decide run. What your access allows you may start (a thread, a task); tell them what you started and why.'] : ['You change nothing here: what should be done, you offer.']),

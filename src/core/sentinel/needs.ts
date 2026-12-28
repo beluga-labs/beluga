@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ChromeView } from '../../shared/factory-chrome.js';
 import type { FactoryTools, ToolRow } from '../../shared/factory-tools.js';
 import { HOME_PATH, coverAgent, coverChoices, whyStays } from './cover.js';
 import type { ModelChoice, RunSummary, Sentinel } from './model.js';
@@ -26,6 +27,8 @@ export const FixSchema = z.discriminatedUnion('do', [
   z.object({ do: z.literal('files') }),
   z.object({ do: z.literal('places') }),
   z.object({ do: z.literal('update') }),
+  /** Your own Chrome there: set it up, or sign in to Claude in it. */
+  z.object({ do: z.literal('chrome'), how: z.enum(['install', 'set-up', 'sign-in']) }),
 ]);
 export type Fix = z.infer<typeof FixSchema>;
 
@@ -117,6 +120,8 @@ export function toolsOf(s: Pick<Sentinel, 'steps'>, runs: readonly Pick<RunSumma
 export interface FactoryFacts {
   readonly name: string;
   readonly tools?: FactoryTools;
+  /** Your own Chrome there, once that factory can have one. */
+  readonly chrome?: ChromeView['state'];
   readonly projects?: ReadonlyArray<{ readonly name: string; readonly variables: readonly string[] }>;
   /** Programs it looked for, by name: there or not. */
   readonly programs?: Readonly<Record<string, boolean>>;
@@ -146,9 +151,15 @@ const rowOf = (tools: FactoryTools, key: string): ToolRow | undefined => {
 };
 
 /** What it lacks of the tools it uses there. */
-export function toolBlocks(s: Pick<Sentinel, 'id' | 'steps'>, w: Pick<WhaleFacts, 'runs' | 'servers'>, f: Pick<FactoryFacts, 'name' | 'tools' | 'agents'>): Block[] {
+export function toolBlocks(s: Pick<Sentinel, 'id' | 'steps'>, w: Pick<WhaleFacts, 'runs' | 'servers'>, f: Pick<FactoryFacts, 'name' | 'tools' | 'agents' | 'chrome'>): Block[] {
   return toolsOf(s, w.runs, w.servers).flatMap((need): Block[] => {
     const uses = need.sure ? 'It uses' : 'It may need';
+    if (need.key === CHROME && f.chrome) {
+      if (f.chrome === 'ready' || f.chrome === 'starting' || f.chrome === 'failed') return [];
+      const how = f.chrome === 'missing' ? 'install' : f.chrome === 'new' ? 'set-up' : 'sign-in';
+      const why = how === 'install' ? `Chrome isn’t installed on ${f.name} yet` : how === 'set-up' ? `You have no Chrome of your own on ${f.name} yet` : `Your Chrome on ${f.name} isn’t signed in to Claude`;
+      return [{ whale: s.id, kind: 'chrome', what: 'Chrome', sure: need.sure, why: `${uses} Chrome. ${why}`, fix: { do: 'chrome', how } }];
+    }
     if (need.key === CHROME) return [{ whale: s.id, kind: 'chrome', what: 'Chrome', sure: need.sure, why: `${uses} your Chrome, where you are signed in. ${f.name} has none of yours` }];
     if (isConnector(need.name) && f.agents.includes('claude')) return [];
     const what = serverName(need.name);

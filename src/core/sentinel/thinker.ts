@@ -7,6 +7,7 @@ import { givesWay } from './bot-tips.js';
 import type { SentinelChats } from './chat.js';
 import type { RunFolders } from './files.js';
 import { ASK_HOLDS_MS, type Decision, type Failed, type MomentInput, PLAN_FULL, allowed, aboutMoments, doesLine, dueMoments, freeAt, metMoments, momentLine, momentOf, neverIdle, refused, thoughtBrief, undecided, withMoment, withThought, withoutMoment } from './mind.js';
+import type { PlaceCare } from './place-care.js';
 import { thoughtFields } from './minds.js';
 import { type Late, type MetricSeries, type Mind, type Moment, type Run, type Sentinel, type Thinking, type Thinks, firstLine } from './model.js';
 import type { ActiveRun, SentinelPlaces, SentinelRunner } from './runner.js';
@@ -80,6 +81,9 @@ export interface ThinkerDeps {
   readonly covers?: boolean;
   /** One shared with a friend, as its agent is told of it: what comes of a thought may reach them (none: it isn't shared). */
   readonly told?: (s: Sentinel) => Sentinel | undefined;
+  /** On a factory: what looks after its work there, and where the end of a failed run it looked into goes (its owner reads it on their own computer). */
+  readonly care?: PlaceCare;
+  readonly lookedInto?: (runId: string, say?: string) => void;
 }
 
 /** Why it thinks now: the line that is kept, and what its agent is told when that is more. */
@@ -116,7 +120,7 @@ export class Thinker {
   }
 
   /** Yours, and here to be thought for: whether or not it thinks by itself, a failed run of its is looked into. */
-  private mine = (s: Sentinel): boolean => !((s.askedBy && !this.deps.covers) || s.team || s.from || isNewborn(s));
+  private mine = (s: Sentinel): boolean => !((s.askedBy && !this.deps.covers && !this.deps.care) || s.team || s.from || isNewborn(s));
 
   private may(s: Sentinel, failed?: { readonly stopped: boolean }): boolean {
     return !this.closed && (!s.paused || failed?.stopped === true) && !s.away && (failed ? this.mine(s) : this.pace(s) !== 'off') && this.deps.able() && !this.going.has(s.id) && !this.deps.busy(s.id) && this.deps.here(s.id) && (this.deps.planUsed?.(s) ?? this.unknown) < PLAN_FULL;
@@ -289,6 +293,7 @@ export class Thinker {
     // Paused while it thought: it keeps its thought to itself, but never that its run failed.
     if (!d || (s.paused && !g.failed?.stopped) || !allowed(g.how, g.failed).includes(d.decide)) return ofRun ? deps.failedUntold(s.id, ofRun) : undefined;
     const say = deps.clean(s.id, d.say ?? '').trim();
+    if (ofRun) deps.lookedInto?.(ofRun, d.decide === 'run' ? undefined : say);
     // A second try that doesn't start leaves the first one's failure to tell; one that runs says how it went.
     if (d.decide === 'run') return deps.start(s.id, words, ofRun) || !ofRun ? undefined : deps.failedUntold(s.id, ofRun);
     if (d.decide === 'mend') return !g.failed || deps.mend(s.id, { failed: g.failed, change: d.change!, say, thought: words, thoughtId: g.run.id }) ? undefined : deps.failedUntold(s.id, g.failed.runId);
@@ -316,6 +321,7 @@ export class Thinker {
       about: about.brief ?? about.line,
       how,
       ...(about.failed ? { failed: about.failed } : {}),
+      ...(deps.care ? { place: deps.care.limits() } : {}),
       now: new Date(now).toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', ...(tz ? { timeZone: tz } : {}) }),
       runs: deps.runs(s, RUN_LINES),
       metrics: deps.numbers(s),

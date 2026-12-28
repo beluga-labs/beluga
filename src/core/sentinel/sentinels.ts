@@ -118,6 +118,7 @@ import { subscribedModels } from '../../shared/subscriptions.js';
 import { NOBODY, currentAsker, runAsAsker } from '../client-context.js';
 import { actorOf, memberOf, sameOwner, teamOf } from '../../factory/sentinel-rule.js';
 import { linkedWith, namedBy } from './links.js';
+import type { PlaceCare } from './place-care.js';
 import { type CoverView, didOutside, missingThere } from './cover.js';
 import type { CoverEngine, CoverPort, WhalePort } from './cover-port.js';
 import { tileSentinels } from './move.js';
@@ -188,7 +189,7 @@ export interface SentinelsDeps {
   /** Your own chats, for Wake one of your chats (BLG-397). Without it, such a step fails. */
   readonly wake?: SentinelWake;
   /** How much of your plan is used now, in percent (none: unknown): thinking waits when it is nearly gone. */
-  readonly planUsed?: () => number | undefined;
+  readonly planUsed?: (s: Sentinel) => number | undefined;
   readonly friends?: SentinelFriends;
   /** How often pending checks are looked at again (15 s). */
   readonly pollMs?: number;
@@ -228,6 +229,8 @@ export interface SentinelsDeps {
   readonly held?: (s: Sentinel) => boolean;
   /** On a factory: these are standby copies of its members' own sentinels, run while their computer is off (factory/cover-here.ts). */
   readonly covers?: CoverEngine;
+  /** On a factory: looks after what its whales need there (place-care.ts). */
+  readonly care?: PlaceCare;
   /**
    * A friend's whale, shared with you (core/friend-share/whales.ts). `stays`: why it can't run on this
    * computer now, in words, also when you ask it to. `agent`: does its agent steps. `lacked`: a run
@@ -556,7 +559,8 @@ export class Sentinels {
         }
       },
       mend: (id, m) => this.mendItself(id, m),
-      failedUntold: (id, runId) => this.failedUntold(id, runId),
+      failedUntold: (id, runId) => (this.lookedInto(runId), this.failedUntold(id, runId)),
+      ...(deps.care ? { care: deps.care, lookedInto: (runId, say) => this.lookedInto(runId, say) } : {}),
       shows: (id, thinking) => deps.store.dispatch({ type: 'sentinel_thinking', id, ...(thinking ? { thinking } : {}) }),
       newId: short,
       covers: deps.covers !== undefined,
@@ -2068,7 +2072,8 @@ export class Sentinels {
     this.folders.write(run.id, 'trigger.json', `${JSON.stringify(run.trigger, null, 2)}\n`);
     this.record(run);
     // A run is the sentinel's, not the call's that started it (Run Now from a member's app): nothing in it asks as them.
-    void runAsAsker(undefined, () => this.runner.execute(active, (r) => !this.closed && this.record(r)))
+    void (this.deps.care?.before(s, this.pastOf(s.id)).catch(() => undefined) ?? Promise.resolve(undefined))
+      .then((why) => (why === undefined || active.abort.signal.aborted ? runAsAsker(undefined, () => this.runner.execute(active, (r) => !this.closed && this.record(r))) : this.waitsFor(active, active.run, why)))
       .catch((err: unknown) => ({ ...active.run, state: 'failed' as const, why: this.clean(active.sentinel.id, err instanceof Error ? err.message : String(err)), headline: 'Something went wrong', endedAt: this.now() }))
       .then((final) => this.finished(active, { ...final, ...this.madeSince(s.id, before) }));
     return active.run;
@@ -2097,8 +2102,45 @@ export class Sentinels {
     if (s && made) queueMicrotask(() => !this.closed && this.voice.says(s, made.length === 1 ? `Here is ${baseName(made[0]!.name)}.` : `Here are ${made.length} files.`, { kind: 'note', made }));
   }
 
+  /** Its runs, oldest first. */
+  private pastOf = (id: string): RunSummary[] => this.runs.filter((r) => r.sentinelId === id);
+
+  /** A run that can't go on until someone did something: no failure of the whale, and it runs by itself after. */
+  private waitsFor(active: ActiveRun, run: Run, why: string): Run {
+    this.careWaits.add(active);
+    return { ...run, state: 'skipped', why, headline: `Waits: ${why}`, endedAt: this.now(), steps: run.steps.map((st) => (st.state === 'waiting' || st.state === 'running' ? { ...st, state: 'skipped' as const } : st)) };
+  }
+  /** Runs whose end is what a person has to do first. */
+  private readonly careWaits = new WeakSet<ActiveRun>();
+  /** Runs whose failure was looked into already. */
+  private readonly tended = new WeakSet<ActiveRun>();
+
+  /** On a factory: is the cause there? Put right, it runs once more; else it waits for a person, or is told as any failure. */
+  private tend(active: ActiveRun, run: Run): boolean {
+    const { care } = this.deps;
+    if (!care || run.state !== 'failed' || this.tended.has(active) || active.abort.signal.aborted || didOutside(active.sentinel, run)) return false;
+    this.tended.add(active);
+    void care.failed(active.sentinel, run, this.pastOf(active.sentinel.id)).catch(() => undefined).then((c) => {
+      if (c && 'waits' in c) return this.finished(active, this.waitsFor(active, run, c.waits));
+      if (!c || run.trigger.retryOf) return this.finished(active, run);
+      const sid = active.sentinel.id;
+      if (this.closed) return;
+      if (this.active.get(sid) === active) this.active.delete(sid);
+      this.extra.delete(sid);
+      if (!this.items.some((i) => i.id === sid)) return this.folders.remove(run.id);
+      this.record({ ...run, headline: `${run.headline} · put right, trying again` });
+      try {
+        this.again(sid, run.id, c.again);
+      } catch {
+        this.startQueued(sid);
+      }
+    });
+    return true;
+  }
+
   private finished(active: ActiveRun, run: Run): void {
     if (this.closed) return;
+    if (this.tend(active, run)) return;
     const sid = active.sentinel.id;
     if (this.active.get(sid) === active) this.active.delete(sid);
     const s = this.items.find((i) => i.id === sid);
@@ -2108,7 +2150,7 @@ export class Sentinels {
       return;
     }
     // It lacked something its own computer has: no failure of the sentinel, and that computer does it.
-    const lacked = this.deps.covers && (missingThere(s, run) ?? (active.asked && `it needed your yes: ${active.asked}`));
+    const lacked = this.deps.covers && (missingThere(s, run) ?? (active.asked && `it needed your yes: ${active.asked}`) ?? (this.careWaits.has(active) ? run.why : undefined));
     if (lacked) {
       this.letGo(run.id);
       this.deps.covers!.left(s, { by: run.by, trigger: run.trigger, at: run.startedAt, why: lacked, tried: true });
@@ -2168,6 +2210,16 @@ export class Sentinels {
     }
   }
 
+  /** Failed runs on a factory that their whale looks into now, as they ended. */
+  private readonly lookingInto = new Map<string, Run>();
+  /** It knows why (or doesn't): the run ends with its words. */
+  private lookedInto(runId: string, say?: string): void {
+    const run = this.lookingInto.get(runId);
+    if (!run) return;
+    this.lookingInto.delete(runId);
+    this.record({ ...run, ...(say ? { why: say, headline: firstLine(say, 200) } : {}) });
+  }
+
   /** A run ended. One that failed, it looks at itself first (thinker.ts): it tries once more, or tells you what is wrong. */
   private tell(s: Sentinel, run: Run, paused: boolean): void {
     for (const w of this.endWatchers) w(s, run);
@@ -2175,7 +2227,15 @@ export class Sentinels {
     if (run.state === 'failed' && !failedOnModel(run) && run.why !== 'usage limit') {
       // The network's was tried a few times already (retryLater).
       const step = s.steps.find((st) => run.steps.some((x) => x.id === st.id && x.state === 'failed'))?.name;
-      if (this.thinker.failed(s, { runId: run.id, retried: run.trigger.retryOf !== undefined || (run.by === 'schedule' && failedOnNetwork(run)), stopped: paused, ...(undone ? { undone } : {}), step, why: firstLine(run.why ?? run.headline, 300) })) return;
+      if (this.thinker.failed(s, { runId: run.id, retried: run.trigger.retryOf !== undefined || (run.by === 'schedule' && failedOnNetwork(run)), stopped: paused, ...(undone ? { undone } : {}), step, why: firstLine(run.why ?? run.headline, 300) })) {
+        // Its owner reads it on their own computer: they get the run once it knows why.
+        if (this.deps.care && s.askedBy) {
+          this.lookingInto.set(run.id, run);
+          const { endedAt: _e, ...going } = run;
+          this.record({ ...going, state: 'running', headline: 'Finding out what went wrong' });
+        }
+        return;
+      }
     }
     // Unless it thinks about another failed one right now: that one is told by itself.
     if ((run.state === 'failed' || run.state === 'done') && !this.thinker.thinking(s.id)) this.chats.settles(s.id);
@@ -3727,8 +3787,10 @@ export class Sentinels {
     };
     const me = external ? undefined : (active?.sentinel ?? sentinelOfBotChannel(this.items, here));
     const thinks = me && this.thinker.pace(me) !== 'off' ? me : undefined;
+    const { care } = this.deps;
     const tools: SentinelTools = {
       ...(asking ? { asking } : {}),
+      ...(care && me ? { placeCheck: () => care.check(me), placeFix: () => care.fix(me) } : {}),
       ...(active
         ? {
             stop: (reason: string) => {

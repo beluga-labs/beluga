@@ -1,4 +1,5 @@
-import type { FactoryTool } from '../shared/factory.js';
+import { FACTORY_TOOLS, type FactoryInstall, type FactoryTool } from '../shared/factory.js';
+import { CHROME_TOOL } from './chrome/install.js';
 import { DESKTOP_TOOL } from './desktop-tool.js';
 
 /**
@@ -16,6 +17,8 @@ interface ToolSpec {
   readonly label: string;
   /** The program that says it is there. */
   readonly bin: string;
+  /** When that isn't enough: a fixed check that ends well when all of it is there. */
+  readonly there?: string;
   /** Per package manager: the command, and whether it needs the administrator. */
   readonly how: Partial<Record<PackageTool, { readonly command: string; readonly admin: boolean }>>;
   /** Installed with npm (the agents' CLIs): the same everywhere node is. */
@@ -28,7 +31,7 @@ const brew = (pkg: string): { command: string; admin: boolean } => ({ command: `
 const winget = (id: string): { command: string; admin: boolean } => ({ command: `winget install --silent --accept-source-agreements --accept-package-agreements --id ${id}`, admin: false });
 
 /** The fixed list. A tool's id is the only thing a request names. */
-export const TOOLS: Readonly<Record<FactoryTool, ToolSpec>> = {
+export const TOOLS: Readonly<Record<FactoryInstall, ToolSpec>> = {
   git: { label: 'git', bin: 'git', how: { apt: apt('git'), dnf: dnf('git'), brew: brew('git'), winget: winget('Git.Git') } },
   gh: { label: 'GitHub CLI', bin: 'gh', how: { apt: apt('gh'), dnf: dnf('gh'), brew: brew('gh'), winget: winget('GitHub.cli') } },
   node: { label: 'Node.js', bin: 'node', how: { apt: apt('nodejs npm'), dnf: dnf('nodejs npm'), brew: brew('node'), winget: winget('OpenJS.NodeJS.LTS') } },
@@ -40,12 +43,13 @@ export const TOOLS: Readonly<Record<FactoryTool, ToolSpec>> = {
   opencode: { label: 'OpenCode', bin: 'opencode', how: {}, npm: 'opencode-ai' },
   // The factory's desktop (BLG-1664): Linux only, admins install it from the factory's page.
   desktop: DESKTOP_TOOL,
+  chrome: CHROME_TOOL,
 };
 
-export const isKnownTool = (id: string): id is FactoryTool => Object.hasOwn(TOOLS, id);
+export const isKnownTool = (id: string): id is FactoryInstall => Object.hasOwn(TOOLS, id);
 
 /** How one tool installs on a system: its command and whether it needs the administrator; undefined: this system has no way here. */
-export function installStep(id: FactoryTool, manager: PackageTool | undefined): { readonly command: string; readonly admin: boolean } | undefined {
+export function installStep(id: FactoryInstall, manager: PackageTool | undefined): { readonly command: string; readonly admin: boolean } | undefined {
   const spec = TOOLS[id];
   if (spec.npm) return { command: `npm install -g ${spec.npm}`, admin: false };
   return manager ? spec.how[manager] : undefined;
@@ -57,9 +61,9 @@ export interface InstallPorts {
 }
 
 export type InstallResult =
-  | { readonly state: 'installed' | 'already'; readonly tool: FactoryTool }
-  | { readonly state: 'needsAdmin'; readonly tool: FactoryTool; readonly command: string; readonly why: string }
-  | { readonly state: 'noWay' | 'failed'; readonly tool: FactoryTool; readonly why: string };
+  | { readonly state: 'installed' | 'already'; readonly tool: FactoryInstall }
+  | { readonly state: 'needsAdmin'; readonly tool: FactoryInstall; readonly command: string; readonly why: string }
+  | { readonly state: 'noWay' | 'failed'; readonly tool: FactoryInstall; readonly why: string };
 
 /** The package manager this system has (undefined: none Beluga knows). */
 export async function packageTool(ports: InstallPorts): Promise<PackageTool | undefined> {
@@ -71,7 +75,7 @@ export async function packageTool(ports: InstallPorts): Promise<PackageTool | un
 
 /** Which tools of the list are there. */
 export async function toolsThere(ports: InstallPorts): Promise<Record<FactoryTool, boolean>> {
-  const ids = Object.keys(TOOLS) as FactoryTool[];
+  const ids = FACTORY_TOOLS;
   const there = await Promise.all(ids.map(async (id) => (await ports.sh(`command -v ${TOOLS[id].bin}`)).code === 0));
   return Object.fromEntries(ids.map((id, n) => [id, there[n]!])) as Record<FactoryTool, boolean>;
 }
@@ -80,7 +84,8 @@ export async function toolsThere(ports: InstallPorts): Promise<Record<FactoryToo
 export async function installTool(id: string, ports: InstallPorts): Promise<InstallResult> {
   if (!isKnownTool(id)) throw new Error(`${String(id).slice(0, 40)} isn’t on the list Beluga installs. Open a Terminal There for anything else.`);
   const spec = TOOLS[id];
-  if ((await ports.sh(`command -v ${spec.bin}`)).code === 0) return { state: 'already', tool: id };
+  const there = spec.there ?? `command -v ${spec.bin}`;
+  if ((await ports.sh(there)).code === 0) return { state: 'already', tool: id };
   const step = installStep(id, await packageTool(ports));
   if (!step) return { state: 'noWay', tool: id, why: `This system has no package tool Beluga knows for ${spec.label}. Open a Terminal There to install it.` };
   if (step.admin && (await ports.sh('sudo -n true')).code !== 0) {
@@ -88,5 +93,6 @@ export async function installTool(id: string, ports: InstallPorts): Promise<Inst
   }
   const ran = await ports.sh(step.command);
   if (ran.code !== 0) return { state: 'failed', tool: id, why: `${spec.label} didn’t install:\n${ran.out.trim().slice(-600)}` };
+  if (spec.there && (await ports.sh(there)).code !== 0) return { state: 'failed', tool: id, why: `${spec.label} is only partly there:\n${ran.out.trim().slice(-600)}` };
   return { state: 'installed', tool: id };
 }
