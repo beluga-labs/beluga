@@ -7,6 +7,7 @@ import { revealInFinder, systemOpen } from '../core/os-open.js';
 import type { ChatFile, MessageView } from '../net/mesh/views.js';
 import { saveSettings } from '../core/settings.js';
 import type { Session } from '../core/session.js';
+import { opensNotices } from '../core/work-store.js';
 import type { Args, Method } from './api.js';
 import { localMentions, portableMentions, sharedTasks } from '../core/team/mentions.js';
 
@@ -115,6 +116,7 @@ export const NETWORK_HANDLERS = {
   // Read on a screen of yours (the phone's open conversation): read, and Seen unless you turned that off (BLG-798).
   'network.read': (s, conversation) => {
     net(s).markRead(conversation);
+    if (opensNotices(s.store.getState().inbox, conversation)) s.store.dispatch({ type: 'notice_read', channel: conversation });
     if (s.store.getState().prefs.readReceipts !== false) net(s).markSeen(conversation);
   },
   'network.messages.delete': (s, conversation, id, opts) => net(s).deleteMessage(conversation, id, opts?.everyone ?? false),

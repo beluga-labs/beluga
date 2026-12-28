@@ -2,6 +2,7 @@ import { sentinelBehind } from '../factory/sentinel-rule.js';
 import type { AskedBy } from '../shared/asked-by.js';
 import type { NotifySettings } from './settings.js';
 import { type DomainState, type LogItem, type Store, isRunning } from './store.js';
+import { opensNotices } from './work-store.js';
 import { dndActive } from '../shared/quiet.js';
 import { isSentinelChat } from './sentinel/model.js';
 import { botOf, sentinelOfBotChannel } from './sentinel/bot.js';
@@ -575,7 +576,7 @@ export class Notifier {
     const prev = this.prev;
     this.prev = next;
     if (prev === next) return;
-    // Opening a conversation reads its notices; answering something reads the notice about it.
+    // Opening a conversation reads its notices (its messages' leave the inbox); answering something reads the notice about it.
     if (prev.attention !== next.attention) this.markSeen(next);
     if (prev.approvals !== next.approvals || prev.questions !== next.questions) this.markAnswered(next);
     if (WAITING.some((k) => prev[k] !== next[k]) && next.inbox.some((n) => !n.read && n.need !== undefined)) this.markSettled(prev, next);
@@ -585,7 +586,7 @@ export class Notifier {
 
   private markSeen(state: DomainState): void {
     for (const channel of state.attention.visible) {
-      if (state.inbox.some((n) => !n.read && n.channel === channel)) this.deps.store.dispatch({ type: 'notice_read', channel });
+      if (opensNotices(state.inbox, channel)) this.deps.store.dispatch({ type: 'notice_read', channel });
     }
   }
 
