@@ -524,15 +524,15 @@ export const API = {
   'workspaces.otherActivity': args(id),
   'workspaces.worktreeInfo': args(id),
   'workspaces.showConversation': args(id, z.string().min(1).max(100)),
-  // Conversations from outside Beluga in a project's folder (or `path`): Claude Code's (BLG-321), Codex's or Gemini CLI's (BLG-1597), and going on with one in a new worktree.
+  // Conversations from outside Beluga in a project's folder (or `path`; 'chats' and no path: in any folder): Claude Code's (BLG-321), Codex's or Gemini CLI's (BLG-1597), and going on with one in a new worktree.
   'workspaces.outsideConversations': args(id, opt(path), opt(z.enum(['claude', 'codex', 'gemini']))),
   'workspaces.importOutside': args(id, path, z.string().regex(/^[\w-]{1,100}$/), opt(z.string().max(120)), opt(z.enum(['claude', 'codex', 'gemini']))),
   // An export file from claude.ai, ChatGPT or Gemini (a zip, its folder, or its JSON; BLG-1597) → { app, conversations }.
   'workspaces.exportConversations': args(path),
-  // Bring one conversation into a new chat of a project ('chats': a chat of its own): from Claude Code, Codex or Gemini CLI in `path` (else the project's folder), or from the export file `path` → the chat's id.
+  // Bring one conversation into a new chat of a project ('chats': a chat of its own): from Claude Code, Codex or Gemini CLI in `path` (else the project's folder; 'chats': any folder), or from the export file `path` → the chat's id.
   'workspaces.importChat': args(id, z.enum(['claude', 'codex', 'gemini', 'export']), opt(path), z.string().regex(/^[\w-]{1,100}$/), opt(z.string().max(120))),
-  // Bring every conversation of a source into a project at once, each as a chat (BLG-1597): `path` is the folder looked in, or the export file → { brought, already, failed }.
-  'workspaces.importAll': args(id, z.enum(['claude', 'codex', 'gemini', 'export']), opt(path)),
+  // Bring every conversation of a source into a project at once, each as a chat (BLG-1597): `path` is the folder looked in, or the export file; the last, only these conversations → { brought, already, failed }.
+  'workspaces.importAll': args(id, z.enum(['claude', 'codex', 'gemini', 'export']), opt(path), opt(z.array(z.string().regex(/^[\w-]{1,100}$/)).max(5000))),
   'workspaces.removeOther': args(id, opt(bool)),
   'workspaces.staleOthers': args(id, opt(z.enum(['conductor', 'claude', 'other']))),
   'workspaces.cleanUpOthers': args(id, z.array(id).max(500)),

@@ -66,6 +66,8 @@ describe('Codex rollouts', () => {
     write('c3', '/code/app', 'beluga');
     const found = await codexConversationsUnder('/code/app', home);
     expect(found.map((c) => [c.sessionId, c.title, c.cwd])).toEqual([['a1', 'Hello from a1', '/code/app/web']]);
+    // No folder: everyone's but Beluga's own.
+    expect((await codexConversationsUnder(undefined, home)).map((c) => c.sessionId).sort()).toEqual(['a1', 'b2']);
   });
 });
 
@@ -99,6 +101,7 @@ describe('Gemini CLI chats', () => {
     const found = await geminiConversationsUnder('/code/app', home);
     expect(found.map((c) => [c.sessionId, c.title, c.cwd])).toEqual([['abcd1234-x', 'Add a cache', '/code/app/api']]);
     expect(await geminiConversationsUnder('/code/other', home)).toEqual([]);
+    expect((await geminiConversationsUnder(undefined, home)).map((c) => c.sessionId)).toEqual(expect.arrayContaining(found.map((c) => c.sessionId)));
   });
 });
 

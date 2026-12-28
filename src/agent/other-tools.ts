@@ -10,7 +10,7 @@ import { findCreators } from './runtime/claude/worktree-creators.js';
 /** The real readers of other tools' data on this Mac (read-only): Claude Code's, Codex's and Gemini CLI's conversations, and Conductor's database. */
 export const otherTools: OtherTools = {
   conversations: (dir) => listConversations(dir),
-  conversationsUnder: (dir) => conversationsUnder(dir),
+  conversationsUnder: (dir, skip) => conversationsUnder(dir, skip ? { skip } : {}),
   conductor: () => readConductorWorkspaces(),
   creators: (paths, since) => findCreators(paths, { since }),
 };
