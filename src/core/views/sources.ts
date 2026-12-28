@@ -328,11 +328,11 @@ async function folderRows(source: Extract<Source, { kind: 'folder' }>, opts: Fet
       return;
     }
     await lookAhead(dir, entries.map((e) => e.name));
-    for (const e of entries) {
+    // All checked now: the loop waits for the disk, and the answers don't last that long.
+    const open = entries.filter((e) => (source.hidden || !e.name.startsWith('.')) && !isSecretPath(path.join(dir, e.name)));
+    for (const e of open) {
       if (rows.length >= MAX_ENTRIES) return void (truncated = true);
-      if (!source.hidden && e.name.startsWith('.')) continue;
       const full = path.join(dir, e.name);
-      if (isSecretPath(full)) continue;
       const rel = path.relative(root, full);
       const isDir = e.isDirectory();
       if (isDir && deep && depth < 12 && e.name !== 'node_modules' && e.name !== '.git') await walk(full, depth + 1);

@@ -477,10 +477,11 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   const judged = confined ?? toolInput;
                   const decision = decideTool(hookInput.tool_name, judged, policy);
                   if (decision === 'deny') return verdict('deny', denyReason(hookInput.tool_name, judged, policy));
+                  // The plan file it writes: what the card shows when ExitPlanMode brings no plan text. Asked before the wait below.
+                  const writesPlan = planFileOf(hookInput.tool_name, judged, policy);
                   const before = await input.beforeTool?.(hookInput.tool_name, judged);
                   if (before) return verdict('deny', before);
-                  // The plan file it writes: what the card shows when ExitPlanMode brings no plan text.
-                  planFile = planFileOf(hookInput.tool_name, judged, policy) ?? planFile;
+                  planFile = writesPlan ?? planFile;
                   // A sub-agent is told where its own scratch folder is, so what it makes shows on its page.
                   const scratched = scratchRoot ? withAgentScratch(hookInput.tool_name, judged, hookInput.tool_use_id, scratchRoot) : undefined;
                   // In a worktree, what's kept on purpose is made to outlive the turn (see workspaces/test-procs.ts).

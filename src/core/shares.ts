@@ -98,25 +98,29 @@ export async function realOfAside(p: string): Promise<string> {
  * network folder that doesn't answer, holds this up and not everybody, and the check finds the answer ready.
  */
 export async function lookAhead(cwd: string, paths: readonly unknown[]): Promise<void> {
+  const found = new Map<string, string>();
   await Promise.all(
     paths.map(async (p) => {
       if (typeof p !== 'string' || !p) return;
       const abs = path.resolve(cwd, p);
       const real = await realOfAside(abs);
-      for (const known of new Set([abs, real])) {
-        asked.delete(known);
-        asked.set(known, { real, at: performance.now() });
-      }
-      for (const [old, { at }] of asked) {
-        if (asked.size <= ASKED_KEPT && performance.now() - at < ASKED_MS) break;
-        asked.delete(old);
-      }
+      found.set(abs, real).set(real, real);
     }),
   );
+  // Kept together once the last is known, however many and however long it took: an answer that is gone before
+  // its check makes a normal file a secret. Only what is too old to count goes.
+  const at = performance.now();
+  for (const [old, known] of asked) {
+    if (at - known.at < ASKED_MS) break;
+    asked.delete(old);
+  }
+  for (const [p, real] of found) {
+    asked.delete(p);
+    asked.set(p, { real, at });
+  }
 }
-/** An answer counts this long: the check it was asked for comes right after it, and a link can be changed later. */
+/** An answer counts this long: check right after lookAhead, with no wait between. A link can be changed later. */
 const ASKED_MS = 5_000;
-const ASKED_KEPT = 5_000;
 const asked = new Map<string, { readonly real: string; readonly at: number }>();
 
 let waits = true;

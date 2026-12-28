@@ -514,11 +514,13 @@ export function scanSearch(root: string, now: number = Date.now()): SearchScan |
  * the folders of its run lead, and for a directory search its walk. Await it right before the check.
  */
 export async function lookAtCall(toolName: string, input: Record<string, unknown>, ctx: Pick<PolicyContext, 'cwd' | 'roots' | 'alsoEdit' | 'plans' | 'fixup' | 'whaleFolder' | 'movesFor'>): Promise<void> {
-  await lookAhead(ctx.cwd, [input.file_path, input.notebook_path, input.path, ...namesOf(toolName, input), ctx.cwd, ...ctx.roots, ...(ctx.alsoEdit ?? []), ...(ctx.movesFor ?? []), ctx.plans, ctx.fixup, ctx.whaleFolder]);
   const field = READ_TOOLS[toolName];
-  if (!SEARCH_TOOLS.has(toolName) || !field) return;
-  const root = resolveTarget(ctx.cwd, input[field]);
-  keepScan(root, await walkAside(root), Date.now());
+  if (SEARCH_TOOLS.has(toolName) && field) {
+    const root = resolveTarget(ctx.cwd, input[field]);
+    keepScan(root, await walkAside(root), Date.now());
+  }
+  // Last: a long walk would outlast these answers.
+  await lookAhead(ctx.cwd, [input.file_path, input.notebook_path, input.path, ...namesOf(toolName, input), ctx.cwd, ...ctx.roots, ...(ctx.alsoEdit ?? []), ...(ctx.movesFor ?? []), ctx.plans, ctx.fixup, ctx.whaleFolder]);
 }
 
 function keepScan(root: string, scan: SearchScan | undefined, now: number): SearchScan | undefined {
