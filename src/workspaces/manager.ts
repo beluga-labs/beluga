@@ -2492,7 +2492,7 @@ export class WorkspaceManager {
       else if (!ws.archived) {
         // Git already let the folder go (an earlier delete stopped halfway): `worktree remove` would only say
         // "is not a working tree", so take what's left away here. Another tool's folder only when it's empty.
-        if (existsSync(ws.path) && (!foreign || !readdirSync(ws.path).length)) await deleteFolderInBackground(ws.path).catch(() => rm(ws.path, { recursive: true, force: true }));
+        if (existsSync(ws.path) && (!foreign || !readdirSync(ws.path).length)) await deleteFolderInBackground(ws.path);
         // Folder deleted by hand: forget it in git too, or the branch stays "checked out" and the worktree comes back.
         await g.git(ws.projectRoot, ['worktree', 'prune']).catch(() => undefined);
       }

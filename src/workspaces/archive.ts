@@ -6,6 +6,7 @@ import { parseWorktreeList } from './git.js';
 import { deleteFolderInBackground, deleteOrKeepTrying, isCheckout, movedLeftover, removeWorktreeKeepingBranch, renameFolder } from './others.js';
 import { ArchiveError, LONG_MS, RAW_ARGS, RAW_ENV, assertSettled, fingerprint, git, gitLiteral, ignoredByProject, ignoredIn, pack, snapshot, submoduleOnlyHere, submodulesIn, tryGit, unpackKeeping, untrackedDirs } from './archive-git.js';
 import { type RegenRule, regenRule, remakeSteps } from './regenerable.js';
+import { removeTree } from './remove-tree.js';
 import { LEGACY_PROJECT_DIR, PROJECT_DIR, SENT_DIR } from '../shared/scratch-dir.js';
 
 /**
@@ -467,7 +468,7 @@ export function restoreWorktree(o: Omit<ArchiveOptions, 'onPhase'> & { /** Its b
       if (m.keptFile) await unpackKeeping(path.join(folder, m.keptFile), o.dir);
     } catch (err) {
       await tryGit(o.repo, ['worktree', 'remove', '--force', o.dir]);
-      await rm(o.dir, { recursive: true, force: true });
+      await removeTree(o.dir);
       await tryGit(o.repo, ['worktree', 'prune']);
       // Made here and still where it was made: nothing is on it.
       if (o.remake && m.head) await tryGit(o.repo, ['branch', '-D', o.remake]);
@@ -534,7 +535,7 @@ export async function freeSpace(dir: string, since?: number): Promise<{ bytes: n
     const fresh = await gitLiteral(dir, ['ls-files', '-z', '--others', '--exclude-standard', '--', d.path]);
     if (tracked || fresh) continue;
     // Not rmSync (BLG-1322): a node_modules takes seconds to delete, and the daemon would wait with it.
-    await rm(path.join(dir, d.path), { recursive: true, force: true });
+    await removeTree(path.join(dir, d.path));
     removed.push(d.path);
     bytes += d.bytes;
   }

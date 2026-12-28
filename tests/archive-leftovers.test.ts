@@ -62,7 +62,8 @@ describe('what an archive could not remove', () => {
     await once(holder.stdout!, 'data');
     const m = await archiveWorktree({ repo, dir: wt, id: 'held', archivesDir: archives });
     expect(m.leftover).toBe(true);
-    expect(m.leftoverBytes).toBeGreaterThan(0);
+    // Every file went: only the folder it works in stays, and what leads there.
+    expect(m.leftoverBytes).toBe(0);
     expect(archivedText(m)).toMatch(/still on disk/);
     expect(sh(repo, 'worktree', 'list')).not.toContain('held');
     // Recorded, so the next start tries it too.
