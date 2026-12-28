@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { configDefaults, defineConfig } from 'vitest/config';
+import { BalancedSequencer } from './scripts/test-balance.mjs';
 import { workerCount } from './scripts/test-lock.mjs';
 import { simpleFiles } from './scripts/test-simple-files.mjs';
 
@@ -21,6 +22,8 @@ export default defineConfig({
       { extends: true, test: { name: 'simple', include: SIMPLE, isolate: false } },
       { extends: true, test: { name: 'alone', include: ALL, exclude: [...configDefaults.exclude, ...SIMPLE] } },
     ],
+    // CI's parts (--shard) take about the same time each.
+    sequence: { sequencer: BalancedSequencer },
     setupFiles: ['tests/setup.ts'],
     // Ten worktrees testing at once leave the Mac usable: half the cores per run (KLAUD_TEST_WORKERS
     // overrides it), and a few runs at a time machine-wide (scripts/test-lock.mjs, KLAUD_TEST_SLOTS).

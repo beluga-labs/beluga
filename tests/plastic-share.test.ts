@@ -32,11 +32,18 @@ const REP = 'Cloud Repositories/my game@team@example.com';
 const ID = `plastic:${REP}`;
 
 const dirs: string[] = [];
+const managers: { mgr: WorkspaceManager; store: WorkspaceStore }[] = [];
 const home = process.env.BELUGA_HOME;
 beforeEach(() => {
   process.env.BELUGA_HOME = tmp('home');
 });
-afterEach(() => {
+afterEach(async () => {
+  // A handoff archives your worktree in the background: its last save lands before its folder goes.
+  for (const { mgr, store } of managers.splice(0)) {
+    await store.saved();
+    await mgr.refresh();
+    await store.saved();
+  }
   process.env.BELUGA_HOME = home;
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
@@ -66,6 +73,7 @@ async function computer(label: string, extra: (args: readonly string[], cwd: str
   const store = new WorkspaceStore(path.join(base, 'home'));
   store.saveConfig({ roots: [], projects: [], hidden: [] });
   const mgr = new WorkspaceManager(store);
+  managers.push({ mgr, store });
   mgr.cm = cm;
   mgr.plasticIgnore = path.join(base, 'ignore.conf');
   mgr.addProject(root);
