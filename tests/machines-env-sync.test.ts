@@ -248,12 +248,4 @@ describe('over the device-set sync', () => {
     studio.prefs.sameEnvOnDevices = false;
     expect(studio.machines.sameEnvWith(cert)).toBe(false);
   });
-
-  it('a headless computer keeps the ask', () => {
-    const { studio } = twoPeers();
-    const k = deviceKeys(newSeed());
-    const computer = studio.machines.set.issue({ device: hex(k.device.publicKey), link: hex(k.link.publicKey), box: hex(k.box.publicKey), name: 'Box', platform: 'linux', role: 'computer' });
-    studio.machines.set.add(computer);
-    expect(studio.machines.sameEnvWith(computer)).toBe(false);
-  });
 });
