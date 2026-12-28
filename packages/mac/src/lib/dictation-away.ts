@@ -1,13 +1,15 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { inApp } from './boot.js';
 import { type EndedSaid, endedWords, isAway } from './dictation-away-model.js';
-import { type DictationState, dictationWave, getDictation, homeShows, onSound, subscribeDictation, type WaveFrame } from './dictation.js';
+import { type DictationState, dictatingBoxless, dictationWave, getDictation, homeShows, onSound, subscribeDictation, type WaveFrame } from './dictation.js';
 
 /**
  * You left the chat you're dictating in (BLG-1833): for another page, or another app. This window
  * goes on recording and writing it down, and the pill over the screen (src/voicepill) shows it: it
  * gets the words and the sound's levels from here, and never opens a microphone of its own. Back in
  * the chat, the pill goes and the message box shows it all again.
+ *
+ * One that began on a page with no message box (Work, Pod, Files) shows there from its start.
  *
  * In a browser there's no pill over other apps: the same pill shows in the page, on its other pages.
  */
@@ -45,12 +47,17 @@ export const useFollowedInPage = (): Followed | undefined =>
 export function useDictationAway(shortcut: string | undefined): void {
   useEffect(() => {
     let away = false;
+    /** The shortcut is held for every app: only while Beluga isn't in front (in front, its window hears it). */
+    let lent = false;
     let toldAt = 0;
     let newest: WaveFrame | undefined;
     // In the order they're made: the pill's window first, what it shows after.
     let turn: Promise<unknown> = Promise.resolve();
     const native = (run: () => Promise<unknown>): void => void (turn = turn.then(run).catch(() => undefined));
-    const follow = (on: boolean): void => native(async () => (await import('@tauri-apps/api/core')).invoke('voice_pill_follow', { on, shortcut: shortcut ?? null }));
+    const follow = (on: boolean, lend = false): void => {
+      lent = lend;
+      native(async () => (await import('@tauri-apps/api/core')).invoke('voice_pill_follow', { on, shortcut: lend ? (shortcut ?? null) : null }));
+    };
 
     const tell = (more: Omit<Followed, 'wave'>): void => {
       toldAt = performance.now();
@@ -65,9 +72,9 @@ export function useDictationAway(shortcut: string | undefined): void {
     const focused = (): boolean => !inApp() || document.hasFocus();
     const look = (): void => {
       const d = getDictation();
-      const now = isAway(d.kind, homeShows(), focused());
+      const now = isAway(d.kind, homeShows(), focused(), dictatingBoxless());
       if (now) {
-        if (!away && inApp()) follow(true);
+        if (inApp() && (!away || lent === focused())) follow(true, !focused());
         away = true;
         return tell({ state: d });
       }

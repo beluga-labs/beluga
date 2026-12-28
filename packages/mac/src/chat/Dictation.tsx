@@ -131,7 +131,7 @@ const LetterWord = memo(
         {space ? ' ' : null}
         <span className={s.unbroken}>
           {(space ? letters.slice(1) : letters).map((g) => (
-            <span key={g.id} className={s.letter}>
+            <span key={g.id} className={cx(s.letter, g.still && s.still)}>
               {g.text}
             </span>
           ))}
@@ -254,6 +254,9 @@ const BACK_MS = 260;
 /** The words give way to the field's own, the same in the same place. */
 const HANDOVER_MS = 140;
 
+/** More than speaking adds at once: they were said while you were away, so it doesn't scroll through them. */
+const FAR_PX = 72;
+
 /** Your words, drawn exactly over the box's text field, which waits under them and grows with them. */
 function Spoken({ state: d, landed, input, around }: { readonly state: DictationState; readonly landed: Landed | undefined; readonly input: HTMLTextAreaElement; readonly around: HTMLElement }) {
   const view = useRef<HTMLDivElement>(null);
@@ -324,18 +327,26 @@ function Spoken({ state: d, landed, input, around }: { readonly state: Dictation
     const least = rest.current;
     const most = landed ? input.offsetHeight : MOST;
     Object.assign(el.style, { font: its.font, letterSpacing: its.letterSpacing, padding: its.padding, lineHeight: its.lineHeight });
-    const fit = (): void => {
+    const fit = (first = false): void => {
       // Handed over: the field has its own height again.
       if (field.dataset.voiceField === undefined) return;
       el.style.top = `${field.offsetTop}px`;
       const need = words.offsetHeight + parseFloat(its.paddingTop) + parseFloat(its.paddingBottom);
       const height = Math.min(most, Math.max(least, need));
+      // Back in a chat with words already: the field has their height at once, it doesn't grow to it.
+      const there = first && !landed;
+      if (there) field.style.transition = 'none';
       field.style.height = `${height}px`;
+      if (there) {
+        void field.offsetHeight;
+        field.style.transition = '';
+      }
       el.style.height = `${height}px`;
-      el.scrollTo({ top: el.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' });
+      const far = el.scrollHeight - el.clientHeight - el.scrollTop > FAR_PX;
+      el.scrollTo({ top: el.scrollHeight, behavior: far || there || reduced() ? 'auto' : 'smooth' });
     };
-    fit();
-    const watch = new ResizeObserver(fit);
+    fit(true);
+    const watch = new ResizeObserver(() => fit());
     watch.observe(words);
     // What's over the field (a question, an error) closes meanwhile: the words go with the field.
     watch.observe(around);

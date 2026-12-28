@@ -8,7 +8,8 @@
 //! stay on the clipboard too. In Beluga's own window the shortcut talks into the message box.
 //!
 //! A dictation that began in Beluga's window shows in the pill too while you're elsewhere (BLG-1833):
-//! that window listens, the pill only shows it, and the shortcut stops it there. Your own shortcuts
+//! that window listens, the pill only shows it, and the shortcut stops it there. So does one that began
+//! there on a page with no message box. Your own shortcuts
 //! (BLG-1836) always use the pill: a model works on the words first, so where you were typing is
 //! looked at when you stop speaking, and the words go there only while you're still there.
 
@@ -349,6 +350,12 @@ pub async fn voice_pill_follow(app: AppHandle, on: bool, shortcut: Option<String
             crate::popup::hide_quietly(&w);
         }
     }
+}
+
+/// Beluga's window asks what to do with your words and the pill shows it: your answer there.
+#[tauri::command]
+pub fn voice_pill_answer(app: AppHandle, copy: bool) {
+    let _ = app.emit_to("main", KEY, if copy { "copy" } else { "drop" });
 }
 
 /// You stopped speaking: the words go where you're typing now, if you're still there when they come.

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useFollowedInPage } from '../lib/dictation-away.js';
+import { cancelDictation, copyKept } from '../lib/dictation.js';
 import { usePrefs } from '../lib/prefs.js';
 import { pillLift } from './pill-look.js';
 import { type Said, PillView } from './PillView.js';
@@ -8,7 +9,6 @@ import { SAYS_MS, LEAVES_MS } from './pill-times.js';
 import { useFollowed } from './use-followed.js';
 import s from './page-pill.module.css';
 
-const nothing = (): void => undefined;
 const OFF = { kind: 'off' } as const;
 
 /** In a browser, the pill in the page itself, while you're on another page than the chat you're dictating in (BLG-1833). */
@@ -43,7 +43,7 @@ export function PagePill() {
   if (!shown) return null;
   return createPortal(
     <div className={s.over} style={{ [look.side]: `${pillLift(look) * 100}%` }}>
-      <PillView state={state ?? OFF} levels={levels} there={there} said={said} boxed onCopy={nothing} onDrop={nothing} />
+      <PillView state={state ?? OFF} levels={levels} there={there} said={said} boxed onCopy={copyKept} onDrop={cancelDictation} />
     </div>,
     document.body,
   );

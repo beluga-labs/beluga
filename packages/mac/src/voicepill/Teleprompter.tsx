@@ -76,7 +76,7 @@ export function Teleprompter({ text, quiet, away, fromStart, onWidth }: { readon
       <span className={s.said}>{text}</span>
       <span ref={line} className={s.line} aria-hidden="true">
         {letters.map((l) => (
-          <span key={l.id} data-id={l.id} className={s.letter}>
+          <span key={l.id} data-id={l.id} className={cx(s.letter, l.still && s.still)}>
             {l.text}
           </span>
         ))}

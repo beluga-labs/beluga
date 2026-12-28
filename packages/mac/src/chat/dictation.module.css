@@ -146,6 +146,9 @@
   display: inline-block;
   animation: rise 560ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+.still {
+  animation: none;
+}
 @keyframes rise {
   from {
     clip-path: inset(-0.3em -0.2em 0.48em -0.2em);

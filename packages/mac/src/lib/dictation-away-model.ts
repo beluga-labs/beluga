@@ -4,20 +4,23 @@
 interface Ended {
   readonly kind: string;
   readonly error?: string | undefined;
-  readonly ended?: 'box' | 'sent' | undefined;
+  readonly ended?: 'box' | 'sent' | 'field' | 'copied' | undefined;
 }
 export interface EndedSaid {
-  readonly kind: 'pasted' | 'waits' | 'error';
+  readonly kind: 'pasted' | 'copied' | 'waits' | 'error';
   readonly text: string;
 }
 
-/** It's going on, and you can't see it in the message box. */
-export const isAway = (kind: string, homeShown: boolean, focused: boolean): boolean => (kind === 'listening' || kind === 'writing') && !(homeShown && focused);
+/** It's going on, and you can't see it in the message box. `boxless`: it has none, so all of it shows elsewhere (getting ready and what esc asks too). */
+export const isAway = (kind: string, homeShown: boolean, focused: boolean, boxless = false): boolean =>
+  boxless ? kind !== 'off' : (kind === 'listening' || kind === 'writing') && !(homeShown && focused);
 
 /** What the pill says when it ended while you were away (nothing: you see it in the chat, or it was thrown away). */
 export function endedWords(d: Ended): EndedSaid | undefined {
   if (d.kind !== 'off') return undefined;
   if (d.error) return { kind: 'error', text: d.error };
   if (d.ended === 'sent') return { kind: 'pasted', text: 'Sent' };
+  if (d.ended === 'field') return { kind: 'pasted', text: 'Written in' };
+  if (d.ended === 'copied') return { kind: 'copied', text: 'It’s on the clipboard' };
   return d.ended === 'box' ? { kind: 'waits', text: 'It’s in your message box' } : undefined;
 }

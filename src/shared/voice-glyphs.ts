@@ -7,7 +7,12 @@
 export interface Glyph {
   readonly id: number;
   readonly text: string;
+  /** It was said before you looked: it's simply there, without rising in. */
+  readonly still?: boolean;
 }
+
+/** These letters, the ones from `from` on simply there. */
+export const stillFrom = (letters: readonly Glyph[], from: number): Glyph[] => letters.map((g, i) => (i < from ? g : { ...g, still: true }));
 
 /** Scripts whose letters join or stack: taken a word at a time, or they'd fall apart. */
 const JOINED = /[\u0590-\u109f\u1780-\u17ff]/;
