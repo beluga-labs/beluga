@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFileSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 /**
@@ -158,11 +158,13 @@ const tmpOf = (file: string): string => `${file}.${process.pid}.${++made}.soon.t
 function atExit(): void {
   if (onExit) return;
   onExit = () => {
-    for (const file of [...soon.keys()]) {
-      try {
-        saveNow(file);
-      } catch (err) {
-        console.warn(`[files] couldn't save ${file}:`, err);
+    for (const [files, land] of [[soon, saveNow], [lines, landLines]] as const) {
+      for (const file of [...files.keys()]) {
+        try {
+          land(file);
+        } catch (err) {
+          console.warn(`[files] couldn't save ${file}:`, err);
+        }
       }
     }
     finishPlacing();
@@ -263,6 +265,79 @@ export function saveNow(to: string): void {
   placeFile(tmp, file);
 }
 
+/** Lines on their way to the end of a file. */
+interface Lines {
+  /** In the write that is going on. */
+  going: string;
+  next: string;
+  waiters: { readonly done: () => void; readonly failed: (err: unknown) => void }[];
+}
+const lines = new Map<string, Lines>();
+
+/**
+ * Add `text` (whole lines) to the end of a log without the thread waiting for the disk. In order, and
+ * written before the process ends or anything here reads the file. Only for lines that may be in the log
+ * twice: one whose write was still going on then is written again. Who is told that it's kept waits for `savedLines`.
+ */
+export function appendSoon(to: string, text: string): void {
+  const file = path.resolve(to);
+  const going = lines.get(file);
+  if (going) {
+    going.next += text;
+    return;
+  }
+  const l: Lines = { going: '', next: text, waiters: [] };
+  lines.set(file, l);
+  atExit();
+  void putLines(file, l);
+}
+
+async function putLines(file: string, l: Lines): Promise<void> {
+  const mine = (): boolean => lines.get(file) === l;
+  while (l.next) {
+    // Another program holds the file and its newest save waits beside it: the lines belong there, now.
+    if (newestPlace(file) !== file) return landLines(file);
+    l.going = l.next;
+    l.next = '';
+    try {
+      // A log that's there is never made again: it can be moved away during this, its lines written by who moved it.
+      await appendFile(file, l.going, { flag: constants.O_WRONLY | constants.O_APPEND }).catch(async (err: NodeJS.ErrnoException) => {
+        if (err.code !== 'ENOENT' || !mine()) throw err;
+        await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+        await appendFile(file, l.going, { mode: 0o600 });
+      });
+      l.going = '';
+    } catch (err) {
+      if (!mine()) return;
+      console.warn(`[files] couldn't add to ${file}, trying again:`, err);
+      // Part of it can be there: a new line first, so that part spoils none of these.
+      l.next = `\n${l.going}${l.next}`;
+      l.going = '';
+      for (const w of l.waiters.splice(0)) w.failed(err);
+      await new Promise<void>((resolve) => void setTimeout(resolve, SAVE_AGAIN_MS).unref());
+    }
+    if (!mine()) return;
+  }
+  lines.delete(file);
+  for (const w of l.waiters.splice(0)) w.done();
+}
+
+/** Write what `appendSoon` still has for `file` now, on the thread. */
+function landLines(file: string): void {
+  const l = lines.get(file);
+  if (!l) return;
+  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  appendFileSync(newestPlace(file), `${l.going ? `\n${l.going}` : ''}${l.next}`, { mode: 0o600 });
+  lines.delete(file);
+  for (const w of l.waiters.splice(0)) w.done();
+}
+
+/** Once every line added to `file` so far is on the disk; rejects when a write fails (it is still tried again). */
+export function savedLines(to: string): Promise<void> {
+  const l = lines.get(path.resolve(to));
+  return l ? new Promise((done, failed) => l.waiters.push({ done, failed })) : Promise.resolve();
+}
+
 const pause = (ms: number): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** Quitting: the only place that waits on the thread. What still can't go is read from its `.next` at the next start. */
@@ -287,6 +362,7 @@ export function finishPlacing(wait: (ms: number) => void = pause, under = ''): v
 export function landWaiting(dir: string, { platform = process.platform, move = renameSync, wait = pause }: PlaceOptions & { readonly wait?: (ms: number) => void } = {}): void {
   const root = path.resolve(dir) + path.sep;
   for (const file of [...soon.keys()]) if (file.startsWith(root)) saveNow(file);
+  for (const file of [...lines.keys()]) if (file.startsWith(root)) landLines(file);
   if (platform !== 'win32' || !existsSync(dir)) return;
   for (const name of readdirSync(root)) {
     const file = path.join(root, name.slice(0, -'.next'.length));
@@ -304,6 +380,11 @@ export function landWaiting(dir: string, { platform = process.platform, move = r
 /** Where the newest save of `file` is: itself, or what waits to replace it (after a crash too). */
 export function newestOf(file: string, platform: NodeJS.Platform = process.platform): string {
   saveNow(file);
+  landLines(path.resolve(file));
+  return newestPlace(file, platform);
+}
+
+function newestPlace(file: string, platform: NodeJS.Platform = process.platform): string {
   if (platform !== 'win32') return file;
   const w = waiting.get(path.resolve(file));
   if (w) return overtaken(path.resolve(file), w) ? file : w.from;

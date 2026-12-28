@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { placeFile, readNewest, saveNow, saveSoon, savedFile } from '../src/core/place-file.js';
+import { appendSoon, placeFile, readNewest, saveNow, saveSoon, savedFile, savedLines } from '../src/core/place-file.js';
 
 describe('a save the thread does not wait for', () => {
   let dir: string;
@@ -57,5 +57,46 @@ describe('a save the thread does not wait for', () => {
     await vi.advanceTimersByTimeAsync(5000);
     await savedFile(file);
     expect(readFileSync(file, 'utf8')).toBe('kept');
+  });
+});
+
+describe('lines added to a log the thread does not wait for', () => {
+  let dir: string;
+  let log: string;
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'append-soon-'));
+    log = path.join(dir, 'dms', 'friend.jsonl');
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  /** Each line once, where it first is: one can be there twice when it was read during its write. */
+  const inLog = (text: string): string[] => [...new Set(text.split('\n').filter(Boolean))];
+  const upTo = (n: number): string[] => Array.from({ length: n }, (_, i) => `line ${i}`);
+
+  it('all of them, in order, whoever reads the log meanwhile', async () => {
+    for (let i = 0; i < 100; i++) {
+      appendSoon(log, `line ${i}\n`);
+      if (i % 10 === 0) await new Promise((r) => setImmediate(r));
+      if (i % 25 === 0) expect(inLog(readNewest(log))).toEqual(upTo(i + 1));
+    }
+    await savedLines(log);
+    expect(inLog(readFileSync(log, 'utf8'))).toEqual(upTo(100));
+  });
+
+  it('says when they could not be written, and tries again without a torn line', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    writeFileSync(path.dirname(log), 'x');
+    appendSoon(log, 'line 0\n');
+    await expect(savedLines(log)).rejects.toThrow();
+    rmSync(path.dirname(log));
+    appendSoon(log, 'line 1\n');
+    await vi.advanceTimersByTimeAsync(5000);
+    await savedLines(log);
+    appendFileSync(log, 'line 2\n');
+    expect(inLog(readFileSync(log, 'utf8'))).toEqual(upTo(3));
   });
 });

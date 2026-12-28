@@ -1126,7 +1126,16 @@ export class Mesh extends EventEmitter<MeshEvents> {
     if (msg.data.t !== 'dm') return;
     if (!this.takeDm(from, msg.data)) return;
     const ack: LinkMessage = { t: 'dm_ack', id: msg.data.id };
-    if (this.sendAll(from, ack) === 0) void this.mailbox.post(from, 'dm', ack);
+    this.onceKept(from, () => {
+      if (this.sendAll(from, ack) === 0) void this.mailbox.post(from, 'dm', ack);
+    });
+  }
+
+  /** The ack makes their computer drop the message, so it goes once it's on the disk here. Not written: no ack, and they send it again. */
+  private onceKept(from: string, ack: () => void): void {
+    void this.dms.kept(from).then(() => {
+      if (!this.closed) ack();
+    }, () => undefined);
   }
 
   /** A friend's direct message (by link or by mail): kept once, and shown. */
@@ -2094,7 +2103,7 @@ export class Mesh extends EventEmitter<MeshEvents> {
         return;
       case 'dm': {
         if (!this.friends.has(from) || !this.takeDm(from, msg)) return;
-        link.send({ t: 'dm_ack', id: msg.id });
+        this.onceKept(from, () => link.isOpen && link.send({ t: 'dm_ack', id: msg.id }));
         return;
       }
       case 'dm_sum':

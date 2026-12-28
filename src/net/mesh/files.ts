@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { newestOf, placeFile, readNewest, saveNow, saveSoon, savedFile } from '../../core/place-file.js';
+import { appendSoon, newestOf, placeFile, readNewest, saveNow, saveSoon, savedFile } from '../../core/place-file.js';
 
 /**
  * Small helpers for the network's files under ~/.beluga: everything is written readable only
@@ -110,6 +110,11 @@ export function readLines(file: string): unknown[] {
 export function appendLine(file: string, value: unknown): void {
   mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   appendFileSync(newestOf(file), `${JSON.stringify(value)}\n`, { mode: 0o600 });
+}
+
+/** appendLine without the thread waiting for the disk (appendSoon): for a line that may be in the log twice. */
+export function appendLineSoon(file: string, value: unknown): void {
+  appendSoon(file, `${JSON.stringify(value)}\n`);
 }
 
 /** Rewrite a JSON-lines file in one go (used to compact or drop entries). */

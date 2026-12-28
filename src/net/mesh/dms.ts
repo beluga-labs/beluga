@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import { ExtrasSchema, parseExtras } from './extras.js';
-import { appendLine, readJson, readLines, safeName, writeJson } from './files.js';
+import { savedLines } from '../../core/place-file.js';
+import { appendLine, appendLineSoon, readJson, readLines, safeName, writeJson } from './files.js';
 import { mergeDmLog } from './moves.js';
 import type { ChatExtras } from './views.js';
 
@@ -189,7 +190,7 @@ export class DmBook {
     this.saveOutbox(this.outbox.filter((o) => o !== waiting));
     const c = this.load(peerId);
     c.delivered.add(id);
-    appendLine(this.file(peerId), { ack: id });
+    appendLineSoon(this.file(peerId), { ack: id });
     return c.messages.find((m) => m.id === id);
   }
 
@@ -200,7 +201,7 @@ export class DmBook {
   seenBy(peerId: string, id: string): Dm[] {
     const c = this.load(peerId);
     const fresh = this.markSeen(c, peerId, id);
-    if (fresh.length) appendLine(this.file(peerId), { seen: id });
+    if (fresh.length) appendLineSoon(this.file(peerId), { seen: id });
     return fresh;
   }
 
@@ -340,7 +341,12 @@ export class DmBook {
     c.messages.push(dm);
     c.byId.set(dm.id, dm);
     c.ids.add(dm.id);
-    appendLine(this.file(peerId), lineOf(dm));
+    appendLineSoon(this.file(peerId), lineOf(dm));
+  }
+
+  /** Once this conversation's messages so far are on the disk: before the friend is told theirs arrived, and drops it. */
+  kept(peerId: string): Promise<void> {
+    return savedLines(this.file(peerId));
   }
 
   private drop(c: Conversation, id: string): void {
