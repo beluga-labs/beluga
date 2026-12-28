@@ -280,6 +280,18 @@ A friend's whale may run on your computer while theirs is away, once you accepte
 
 A script step you accepted runs as you, as a command from a friend you approved does. It can read the files you can read. Read the steps before you accept, and give Full trust only to someone who may run anything on your computer.
 
+## A whale given to a friend (BLG-1885)
+
+A clone is a one-time message with the whale's definition ([the pod](sentinel-bots.md#clone), `src/core/sentinel/clone.ts`).
+
+- **Nothing of the giver's by accident.** No variable's value, file, run, number, chat or learned fact is in it. Email addresses, the giver's name, home paths and long numbers are taken out, and shown to the giver first. A step with a key in it isn't sent. The finder knows patterns, not meaning, so the sheet shows every step.
+- **Nothing before a yes, and nothing runs after it.** The friend's card shows all of each step. An accepted clone sleeps until its new owner wakes it.
+- **It is then theirs in full.** Unlike a mirrored whale, it uses their variables and their sign-ins, with no friend's limits: that is what makes it their own. So the yes is given on the computer, where all of it shows, never on the phone.
+
+## A whale on your own computers (BLG-1883)
+
+Its runs, numbers and files go only between computers of your account, over their end-to-end encrypted link. They are never put in the sealed updates that friends keep for a computer that is off. Its variables go only between devices with the app while **Your devices keep the same .env files and variables** is on. No value is logged. A file in its folder with a secret's name isn't sent, also not to a factory.
+
 ## Machines: your computers
 
 Your Beluga app can drive your other computers (a Mac mini, a cloud server, a Linux box): see

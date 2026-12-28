@@ -153,6 +153,25 @@ describe('the factory takes over, and gives back', () => {
     expect(p.runs(s.id)[2]!.on).toBeUndefined();
   });
 
+  it('its scripts and notes go along, and what it changed there comes back with the run', async () => {
+    const dirs = [0, 1].map(() => mkdtempSync(path.join(os.tmpdir(), 'beluga-cover-files-')));
+    stops.push(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+    const p = pair(Date.now(), { here: { filesHome: dirs[0]! }, there: { filesHome: dirs[1]! } });
+    const s = p.make({ ...look, trigger: { kind: 'schedule', every: 'hours', hours: 1, missed: 'catch-up' } as never });
+    const [mine, theirs] = [p.sentinels.whaleFiles, p.there.engine.whaleFiles];
+    const text = (f: typeof mine, name: string): string | undefined => ((x) => x && Buffer.from(x.bytes).toString())(f.read(s.id, name));
+    mine.write(s.id, 'work/told.json', Buffer.from('[1]'));
+    await p.home.beat();
+    expect(text(theirs, 'work/told.json')).toBe('[1]');
+    await p.home.goodbye();
+    theirs.write(s.id, 'work/told.json', Buffer.from('[1,2]'));
+    theirs.write(s.id, 'brief.md', Buffer.from('# Brief'));
+    await p.tick('there', p.clock.t + 65 * 60_000);
+    expect(p.runsThere(s.id)).toHaveLength(1);
+    await p.back(p.clock.t + 60_000);
+    expect([text(mine, 'work/told.json'), text(mine, 'brief.md')]).toEqual(['[1,2]', '# Brief']);
+  });
+
   it('a sentinel that changes things goes over only when the computer gave it up, and waits for its word', async () => {
     const p = pair(at('02T08:00'));
     const s = p.make({ ...look, access: 'work' });

@@ -372,6 +372,7 @@ export class Sentinels {
   private readonly changeWatchers = new Set<(c: SentinelChange) => void>();
   /** Told each run's end (BLG-1539: a factory tells the sentinel's owner and followers). */
   private readonly endWatchers = new Set<(s: Sentinel, run: Run) => void>();
+  private readonly adoptWatchers = new Set<() => void>();
   /** A change taken from another computer of yours is being applied (it isn't said back as this one's). */
   private fromSibling = false;
   /** Events that came while a run went and another waited: the history's note of them, by sentinel. */
@@ -2320,8 +2321,10 @@ export class Sentinels {
   /** `at`: when it ended, for one that comes later from a friend's computer. */
   private tellEnd(s: Sentinel, run: RunSummary, paused: boolean, at?: number): void {
     this.voice.ran(s, run, paused, undefined, at);
-    if (run.state === 'done') this.voice.offerTile(s);
-    if (!run.ranBy) this.voice.notices(s, this.runs.filter((r) => r.sentinelId === s.id).slice(-NOTICE_RUNS).reverse(), paused);
+    // Another computer of yours ran it: what it has to ask, it asks there, once.
+    const elsewhere = run.on?.own === true;
+    if (run.state === 'done' && !elsewhere) this.voice.offerTile(s);
+    if (!run.ranBy && !elsewhere) this.voice.notices(s, this.runs.filter((r) => r.sentinelId === s.id).slice(-NOTICE_RUNS).reverse(), paused);
     // One from a while ago is in its chat, with its time: no notification now for each of a night's.
     if (at !== undefined && this.now() - at > NEWS_MS && run.state !== 'failed') return;
     const where = s.notify;
@@ -2550,6 +2553,12 @@ export class Sentinels {
     return () => void this.endWatchers.delete(fn);
   }
 
+  /** Runs that ended somewhere else came into the history here. → stop. */
+  onAdopted(fn: () => void): () => void {
+    this.adoptWatchers.add(fn);
+    return () => void this.adoptWatchers.delete(fn);
+  }
+
   /** Changes for your other computers (BLG-1499): made here, or taken from one of them (`remote`). → stop. */
   onChange(fn: (c: SentinelChange) => void): () => void {
     this.changeWatchers.add(fn);
@@ -2601,6 +2610,7 @@ export class Sentinels {
       cursor: (id) => this.cursors[id],
       folders: this.folders,
       metricFiles: this.metricFiles,
+      files: this.whaleFiles,
       voice: this.voice,
       pick: (id) => this.chats.stepPick(id),
       chats: this.chats,
@@ -2629,6 +2639,7 @@ export class Sentinels {
         this.save();
         this.showAll();
         for (const id of new Set(runs.map((r) => r.sentinelId))) this.syncOutputs(id);
+        if (runs.length) for (const w of this.adoptWatchers) w();
       },
       numbersCame: (id) => {
         this.tookNumbers(id);
