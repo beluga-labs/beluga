@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import { ExtrasSchema, parseExtras } from './extras.js';
-import { savedLines } from '../../core/place-file.js';
-import { appendLine, appendLineSoon, readJson, readLines, safeName, writeJson } from './files.js';
+import { savedFile, savedLines } from '../../core/place-file.js';
+import { appendLine, appendLineSoon, readJson, readLines, safeName, writeJson, writeJsonSoon } from './files.js';
 import { mergeDmLog } from './moves.js';
 import type { ChatExtras } from './views.js';
 
@@ -349,6 +349,11 @@ export class DmBook {
     return savedLines(this.file(peerId));
   }
 
+  /** Once what you wrote to them is on the disk: in the conversation, and in the outbox until they have it. */
+  async sentKept(peerId: string): Promise<void> {
+    await Promise.all([this.kept(peerId), savedFile(path.join(this.dir, 'outbox.json'))]);
+  }
+
   private drop(c: Conversation, id: string): void {
     const was = c.byId.get(id);
     if (was) {
@@ -545,7 +550,7 @@ export class DmBook {
 
   private saveOutbox(next: readonly Outgoing[]): void {
     this.outbox = next;
-    writeJson(path.join(this.dir, 'outbox.json'), next);
+    writeJsonSoon(path.join(this.dir, 'outbox.json'), next);
   }
 
   private saveChanges(next: readonly DmChange[]): void {

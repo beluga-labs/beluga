@@ -754,6 +754,11 @@ export class Mesh extends EventEmitter<MeshEvents> {
     return view;
   }
 
+  /** Once your messages to this friend are on the disk here. A write that fails is tried again on its own: the message is on its way all the same. */
+  dmKept(peerId: string): Promise<void> {
+    return this.dms.sentKept(peerId).catch(() => undefined);
+  }
+
   /** Delete a message (`dm:` only): here, or (`everyone`, your own) on their Mac too. */
   deleteMessage(conversation: string, id: string, everyone = false): void {
     const peerId = this.dmPeer(conversation);
