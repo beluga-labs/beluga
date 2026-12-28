@@ -35,6 +35,7 @@ function setup(reply: (prompt: string) => Promise<string> | string = () => '{}')
       approvals.push({ id, answer });
       store.dispatch({ type: 'approval_remove', id });
     },
+    allowSetup: () => false,
     approvePlan: (id) => void approved.push(id),
     tell: (_c, text) => void told.push(text),
     delayMs: 0,

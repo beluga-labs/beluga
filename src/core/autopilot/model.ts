@@ -266,10 +266,19 @@ export function readApproval(raw: string | undefined, a: Approval): StandInDecis
   return { answer: allow ? 'yes' : 'no', said: `${allow ? (a.kind === 'chain' ? 'let' : 'allowed') : 'declined'} ${what}${allow && a.kind === 'chain' ? ' go on' : ''}`, why: whyOf(json, allow ? 'it keeps the work going' : 'it couldn’t tell it was safe') };
 }
 
+/**
+ * A reply that is one JSON object and nothing else (a code fence around it is fine). Words around it can
+ * quote the command, and a command can hold a yes. A character's code (\\u{…}) it repeats is text, not JSON's own.
+ */
+function replyOnly(raw: string | undefined): Record<string, unknown> | undefined {
+  const text = (raw ?? '').trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1').replace(/(?<!\\)\\u\{/g, '\\\\u{');
+  return text.startsWith('{') && text.endsWith('}') ? jsonOf(text) : undefined;
+}
+
 /** A setup card: the stand-in's yes, or why the card is left to you. Only a clear yes is one. */
 export function readSetup(raw: string | undefined, a: Approval, trouble?: string): { readonly yes: StandInDecision<'yes'> } | { readonly left: string } {
   if (trouble !== undefined) return { left: `it couldn’t reach its stand-in (${trouble})` };
-  const json = jsonOf(raw);
+  const json = replyOnly(raw);
   if (json?.allow === true) return { yes: { answer: 'yes', said: `allowed “${clip(a.title, 80)}”`, why: whyOf(json, 'it only prepares the project') } };
   if (json?.allow === false) return { left: `its stand-in didn’t allow the command (${whyOf(json, 'it gave no reason').replace(/[.!?]+$/, '')})` };
   return { left: 'its stand-in’s answer couldn’t be read' };

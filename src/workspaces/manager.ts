@@ -3112,6 +3112,12 @@ export class WorkspaceManager {
     return Boolean(project?.root && this.config.refusedScripts?.[project.root]?.includes(commandHash(command)));
   }
 
+  /** Whether you said no to any command of this project. */
+  hasRefusedScripts(projectId: string): boolean {
+    const root = this.projects.find((p) => p.id === projectId)?.root;
+    return Boolean(root && this.config.refusedScripts?.[root]?.length);
+  }
+
   refuseScript(projectId: string, command: string): void {
     this.keepScript('refusedScripts', projectId, command);
   }

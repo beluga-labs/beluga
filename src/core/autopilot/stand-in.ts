@@ -36,7 +36,7 @@ export interface AutopilotDeps {
   /** Allow or decline your own agent's approval (AgentHost.answerApproval). */
   readonly answerApproval: (id: string, answer: 'yes' | 'no') => void;
   /** Allow a setup card once, as the stand-in (AgentHost.allowSetupAsStandIn). → false: it may not any more, and the card stays. */
-  readonly allowSetup?: (id: string) => boolean;
+  readonly allowSetup: (id: string) => boolean;
   /** Approve a plan's draft (PlansWork.approve). */
   readonly approvePlan?: (planId: string) => void;
   /** Tell a plan's head agent what to change in its draft (queued, not echoed as yours). */
@@ -181,10 +181,11 @@ export class AutopilotStandIn {
   private async setup(a: Approval, plan: Plan | undefined): Promise<void> {
     const channel = a.channel!;
     const { raw, trouble } = await this.decide(setupPrompt(a), channel, plan, setupSystem);
-    if (!this.still(channel, () => this.deps.store.getState().approvals.some((x) => x.id === a.id))) return;
+    // Turned off meanwhile: its answer is dropped, and turned on again, the card is read anew.
+    if (!this.still(channel, () => this.deps.store.getState().approvals.some((x) => x.id === a.id))) return void this.done.delete(`a:${a.id}`);
     const read = readSetup(raw, a, trouble);
     if ('left' in read) return this.waitsOnYou(a, read.left);
-    if (!this.deps.allowSetup?.(a.id)) return this.waitsOnYou(a, 'its stand-in may not answer this one any more');
+    if (!this.deps.allowSetup(a.id)) return this.waitsOnYou(a, 'its stand-in may not answer this one any more');
     this.say(channel, read.yes);
   }
 

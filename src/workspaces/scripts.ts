@@ -29,7 +29,7 @@ export interface ProjectScripts {
    */
   readonly setupAsks?: string;
   /**
-   * Yours only: your own agent found this setup, and it builds on nothing that an external agent (at any
+   * Yours only: your own agent found this setup, and it doesn't come after one that an external agent (at any
    * trust) or the repository's own file set. Only then may Full Autopilot's stand-in answer its card.
    */
   readonly setupOwn?: true;
