@@ -976,6 +976,8 @@ function writesInProject(toolName: string, input: Record<string, unknown>, ctx: 
   const raw = field ? input[field] : toolName === 'mcp__beluga__get_peer_file' && typeof input.save_to === 'string' ? expandHome(input.save_to) : undefined;
   if (raw === undefined) return false;
   const target = resolveTarget(ctx.cwd, raw);
+  // The places its owner approved in the main folder (changesMain lets them through too).
+  if (field && ctx.askOnly && ctx.mainWrites && mayWrite(ctx.mainWrites, target)) return false;
   return ctx.movesFor.some((root) => within(root, target));
 }
 
