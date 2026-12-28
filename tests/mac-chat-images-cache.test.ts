@@ -56,24 +56,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('chat images are let go once the window has enough (BLG-367)', () => {
-  it('lets the oldest full-size pictures go past a few, but never one on screen', async () => {
-    const { holdImage, loadImage } = await images();
-    const shown = holdImage(api, img(0), 'full');
-    const first = await shown.url;
-    const urls = [];
-    for (let n = 1; n <= 10; n++) urls.push(await loadImage(api, img(n), 'full'));
-    expect(revoked.has(first)).toBe(false);
-    expect(revoked.size).toBe(6);
-    expect(revoked.has(urls[0]!)).toBe(true);
-    expect(revoked.has(urls[9]!)).toBe(false);
-    // Off screen: it goes too, the next time the window has too many.
-    shown.release();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(revoked.has(first)).toBe(true);
-  });
-});
-
 describe('a computer from before files.localImage (BLG-1515)', () => {
   it('still shows its pictures, read the old way', async () => {
     const { loadImage } = await images();

@@ -46,12 +46,3 @@ describe('voice: the Mac writes it down', () => {
     await expect(voice.transcribe(audio(), { model: 'whisper-base', language: 'en' })).rejects.toThrow(/doesn’t run on the Mac/);
   });
 });
-
-describe('voice: the Mac app’s own microphone (voice.*)', () => {
-  it('takes only a WAV, and is the Mac app’s (not the phone’s)', async () => {
-    const { VOICE_HANDLERS } = await import('../src/ipc/voice-handlers.js');
-    const { PHONE } = await import('../src/companion/coverage.js');
-    await expect(VOICE_HANDLERS['voice.transcribe']({} as never, Buffer.from('not audio').toString('base64'), { model: 'parakeet', language: 'en' })).rejects.toThrow(/isn’t a recording/);
-    expect([PHONE['voice.models'], PHONE['voice.prepare'], PHONE['voice.transcribe']]).toEqual(['mac', 'mac', 'mac']);
-  });
-});

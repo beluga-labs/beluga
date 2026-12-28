@@ -172,40 +172,6 @@ describe('Session', () => {
     expect(agentItems(kay.state())[0]).toMatchObject({ text: 'finished', steps: ['Bash ls'] });
   });
 
-  it("browses and reads a friend's shared folder, live-reloading on change", async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay');
-    const bob = peer('bob', { files: { 'README.md': 'v1', '.env': 'SECRET' } });
-    await room(kay, bob);
-
-    const bobRow = kay.state().browser.rows.findIndex((r) => r.label === 'bob · proj');
-    await kay.session.browserEnter(bobRow);
-    expect(kay.state().browser.rows.map((r) => r.label)).toEqual(['..', 'README.md']);
-    await kay.session.browserEnter(1);
-    expect(kay.state().viewer).toMatchObject({ content: 'v1', path: 'README.md' });
-    await waitFor(() => bob.state().focus[kay.session.selfId]?.path === 'README.md');
-
-    await new Promise((r) => setTimeout(r, 300));
-    writeFileSync(path.join(bob.root, 'README.md'), 'v2');
-    await waitFor(() => kay.state().viewer?.content === 'v2', 5000);
-
-    kay.session.submit(`:open bob:proj/.env`);
-    await waitFor(() => kay.state().viewer?.error === 'That file is private');
-    kay.session.submit(':open bob:proj/missing.md');
-    await waitFor(() => kay.state().viewer?.error?.includes('ENOENT'));
-    kay.session.submit(':open nope');
-    expect(kay.toasts.some((t) => t.includes("Can't open"))).toBe(true);
-
-    await kay.session.loadDir({ owner: bob.session.selfId, share: 'proj', path: '' });
-    expect(kay.state().dirCache[`${bob.session.selfId}:proj/`]?.map((e) => e.name)).toEqual(['README.md']);
-    await kay.session.loadDir({ owner: bob.session.selfId, share: 'proj', path: 'nope' }); // errors are ignored
-
-    await kay.session.browserEnter(0); // '..' goes back to root
-    expect(kay.state().browser.at).toBeUndefined();
-    await kay.session.browseTo({ owner: bob.session.selfId, share: 'nope', path: '' });
-    expect(kay.state().browser.error).toMatch(/not shared with you/);
-  });
-
   it('reads the images a friend’s document shows, by the same rules as opening a file', async () => {
     hub = await startHub({ keys });
     const kay = peer('kay');

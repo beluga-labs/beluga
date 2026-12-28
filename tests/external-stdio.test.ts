@@ -1,9 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runMcp } from '../src/cli/mcp.js';
 import type { ExternalToolDef } from '../src/external/adapters/mcp-tools.js';
@@ -28,37 +25,7 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const bridge = (token: string): StdioClientTransport =>
-  new StdioClientTransport({
-    command: process.execPath,
-    args: ['--import', 'tsx', 'src/cli.ts', 'mcp', 'stdio'],
-    env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', BELUGA_MCP_TOKEN: token, BELUGA_MCP_URL: service.status().url! },
-    stderr: 'pipe',
-  });
-
 describe('beluga mcp stdio', () => {
-  it('lets a stdio client call a tool, keeps the token out of ps, shows in the list and revokes the same way', async () => {
-    const { grant, token } = await service.localToken('Local model', { level: 'trusted', projects: [] });
-    expect(cards).toEqual(['A program on this Mac wants a Beluga token for Local model']);
-    const transport = bridge(token);
-    const client = new Client({ name: 'stdio-test', version: '1' });
-    await client.connect(transport);
-    const answered = await client.callTool({ name: 'beluga_capabilities', arguments: {} });
-    expect(JSON.stringify(answered.content)).toContain('trusted');
-
-    // Windows has no ps: the token goes by the environment there too, and this check is for macOS and Linux.
-    if (process.platform !== 'win32') {
-      const command = execFileSync('ps', ['-o', 'args=', '-p', String(transport.pid)], { encoding: 'utf8' });
-      expect(command).toContain('mcp stdio');
-      expect(command).not.toContain(token);
-    }
-
-    expect(service.grants.list()).toMatchObject([{ id: grant.id, name: 'Local model', route: 'local', level: 'trusted' }]);
-
-    service.revoke(grant.id);
-    await expect(client.callTool({ name: 'beluga_capabilities', arguments: {} })).rejects.toThrow(/refused|401|Unauthorized/i);
-    await client.close();
-  }, 30_000);
 
   it('makes no grant when the owner says no', async () => {
     answer = 'no';

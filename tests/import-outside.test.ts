@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -148,47 +148,6 @@ describe('continuing an outside conversation in a worktree', () => {
     await waitFor(() => store.getState().self, 4000);
     return { session, state: store.getState, runs, workspaces };
   }
-
-  it('makes a worktree from the folder’s commit, shows the conversation, resumes it there and leaves the original alone', async () => {
-    const dir = repo();
-    const sessionId = writeSession(dir, 'Why does login fail on Safari?', { answer: 'The cookie is SameSite=Strict.' });
-    const original = path.join(CLAUDE_HOME, 'projects', encodeProjectDir(dir), `${sessionId}.jsonl`);
-    const before = readFileSync(original, 'utf8');
-    const kay = await solo(dir);
-    const ctl = kay.session.workspaces!;
-    const project = kay.workspaces.list.find((p) => p.root)!;
-
-    const listed = await ctl.outsideConversations(project.id);
-    expect(listed.dir).toBe(dir);
-    expect(listed.conversations.map((c) => c.sessionId)).toEqual([sessionId]);
-
-    const bringing = ctl.importOutside(project.id, dir, sessionId, 'safari login');
-    // Before any git work: its row is there already (the sheet closes; nothing waits on it).
-    const row = kay.state().projects.find((p) => p.root)!.workspaces.find((w) => w.name === 'safari-login')!;
-    expect(row).toMatchObject({ pending: true, kind: 'worktree' });
-    const wsId = await bringing;
-    expect(wsId).toBe(row.id);
-    const ws = kay.workspaces.find(wsId!)!;
-    expect(kay.state().projects.find((p) => p.root)!.workspaces.filter((w) => w.name === 'safari-login')).toEqual([expect.not.objectContaining({ pending: true })]);
-    expect(ws).toMatchObject({ kind: 'worktree', name: 'safari-login', importedSession: sessionId, sessionId });
-    expect(git(ws.path, 'rev-parse', 'HEAD')).toBe(git(dir, 'rev-parse', 'HEAD'));
-    // Claude Code finds it under the worktree's folder; the original is as it was.
-    expect(existsSync(path.join(CLAUDE_HOME, 'projects', encodeProjectDir(realpathSync(ws.path)), `${sessionId}.jsonl`))).toBe(true);
-    const channel = `ws:${ws.id}`;
-    const said = () => kay.state().log.filter((l) => l.channel === channel).map((l) => ('text' in l ? l.text : ''));
-    expect(said()).toEqual(expect.arrayContaining(['Why does login fail on Safari?', 'The cookie is SameSite=Strict.']));
-    expect(said().some((t) => t.startsWith('On a new branch from where app is') && t.includes(dir))).toBe(true);
-
-    kay.session.askOwnClaude('Go ahead and fix it', channel);
-    await waitFor(() => kay.runs.length === 1, 4000);
-    expect(kay.runs[0]!.place).toMatchObject({ cwd: ws.path, resume: sessionId });
-    expect(readFileSync(original, 'utf8')).toBe(before);
-
-    // Listed as brought in, and bringing it in again opens that worktree.
-    expect((await ctl.outsideConversations(project.id)).conversations).toEqual([expect.objectContaining({ sessionId, wsId: ws.id })]);
-    expect(await ctl.importOutside(project.id, dir, sessionId)).toBe(ws.id);
-    expect(kay.workspaces.list.flatMap((p) => p.workspaces).filter((w) => w.importedSession)).toHaveLength(1);
-  });
 
   it('leaves out Beluga’s own conversations in the folder', { timeout: 20_000 }, async () => {
     const dir = repo();

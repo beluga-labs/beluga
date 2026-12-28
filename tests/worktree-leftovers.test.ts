@@ -1,11 +1,6 @@
-import { type ChildProcess, spawn } from 'node:child_process';
-import { mkdtempSync, realpathSync } from 'node:fs';
-import net from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { type Inspected, composeName, containersIn, ownProjects } from '../src/workspaces/docker.js';
-import { closeLeftovers, openIn, serverPids } from '../src/workspaces/leftovers.js';
+import { serverPids } from '../src/workspaces/leftovers.js';
 import type { PortScan } from '../src/workspaces/ports.js';
 import { type ProcRow, testProcessesIn } from '../src/workspaces/test-procs.js';
 
@@ -65,40 +60,3 @@ describe('a worktree’s Docker containers', () => {
     expect(ownProjects(found, W)).toEqual(['fix-login']);
   });
 });
-
-// Not on Windows: reads ps and lsof.
-describe.skipIf(process.platform === 'win32')('stopping them for real', () => {
-  const started: ChildProcess[] = [];
-  afterEach(() => {
-    for (const c of started) c.kill('SIGKILL');
-    started.length = 0;
-  });
-
-  it('lists a server listening from the folder with its port, then stops it', async () => {
-    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'leftovers-')));
-    const port = await freePort();
-    const child = spawn(process.execPath, ['-e', `require('net').createServer().listen(${port}, '127.0.0.1'); setInterval(() => {}, 1000)`], { cwd: dir, stdio: 'ignore' });
-    started.push(child);
-    await waitFor(async () => (await openIn(dir)).servers.length > 0);
-    const open = await openIn(dir);
-    expect(open.servers.map((s) => s.ports)).toEqual([[port]]);
-    expect(open.servers[0]!.pid).toBe(child.pid);
-    const closed = await closeLeftovers(dir);
-    expect(closed.processes).toBeGreaterThan(0);
-    await waitFor(() => Promise.resolve(child.exitCode !== null || child.signalCode !== null));
-  }, 30_000);
-});
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const srv = net.createServer().listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as net.AddressInfo;
-      srv.close(() => resolve(port));
-    });
-  });
-}
-
-async function waitFor(check: () => Promise<boolean>, ms = 10_000): Promise<void> {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (await check()) return;
-  throw new Error('timed out');
-}

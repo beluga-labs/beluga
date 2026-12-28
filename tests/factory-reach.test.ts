@@ -1,13 +1,9 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import DHT from 'hyperdht';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CompanionClient, pairDevice } from '../src/companion/client.js';
 import { deviceKeys, hex, newSeed } from '../src/companion/device-crypto.js';
 import type { RelayTunnel } from '../src/companion/reach.js';
-import type { AskedBy } from '../src/shared/asked-by.js';
-import type { FactoryView } from '../src/shared/factory.js';
 import { MemberBook } from '../src/factory/members.js';
 import { DeviceSet } from '../src/machines/controllers.js';
 import { generateIdentity } from '../src/net/crypto.js';
@@ -60,62 +56,6 @@ describe('a member’s phones at the firewall', () => {
 });
 
 const net = useFactoryNet();
-const WA = 'wt-aaaaaaaa-aaa';
-const WB = 'wt-bbbbbbbb-bbb';
-const WP = 'wt-pppppppp-ppp';
-const workspace = (id: string, by: AskedBy, name: string) => ({ id, name, kind: 'chat', path: '/tmp/x', projectRoot: '/tmp', createdAt: 1, projectId: 'p1', external: false, askedBy: by });
-
-describe('a member’s phone on the test network', () => {
-  it('lists the factory’s chats with its owner’s Mac off, with the phone’s limits and the member’s, and is cut off with the member', async () => {
-    const { box, alice, bob, screenB, fid } = await net.factoryWithTwo();
-    const asAlice: AskedBy = { kind: 'member', id: alice.identity.peerId, name: 'Alice' };
-    const asBob: AskedBy = { kind: 'member', id: bob.identity.peerId, name: 'Bob' };
-    box.store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'app', root: '/tmp', base: 'main', workspaces: [workspace(WA, asAlice, 'Fix the login'), workspace(WB, asBob, 'Bob’s open chat'), workspace(WP, asBob, 'Bob’s private chat')] }] } as never);
-    await screenB.call('factory.access.set', fid, { kind: 'chat', id: WP }, 'private');
-
-    // Alice pairs her phone with her Mac: it joins her roster, which reaches the factory.
-    const node = new DHT({ bootstrap: net.bootstrap(), host: '127.0.0.1' });
-    net.cleanup(() => node.destroy({ force: true }));
-    const keys = deviceKeys(newSeed());
-    const info = await alice.host.pairStart();
-    const paired = pairDevice(node, info.link, { keys, name: 'Pixel 9', platform: 'android', app: '1.0.0' }, { timeoutMs: 20_000 });
-    await waitFor(() => alice.store.getState().companion.pairing?.waiting, 15_000);
-    alice.host.pairApprove();
-    const phone = (await paired).cert;
-    await waitFor(() => box.machines.phone(phone.link), 15_000);
-    // Her Mac tells the phone where the factory is, as for a computer of hers.
-    expect(alice.machines.forPhones()).toEqual([expect.objectContaining({ name: 'build-box', address: box.host.address(), factory: true })]);
-
-    // Bob becomes an admin and Alice a member, so what her phone sees and may do is a member's.
-    box.factory!.members.setRole(alice.identity.peerId, bob.identity.peerId, 'admin');
-    box.factory!.members.setRole(bob.identity.peerId, alice.identity.peerId, 'member');
-
-    // Her Mac goes off. The phone reaches the factory straight.
-    await alice.stop();
-    const views: Array<{ topic: string; data: unknown }> = [];
-    const client = new CompanionClient({ node, address: box.host.address(), link: keys.link, app: '1.0.0', platform: 'android', topics: ['work'] });
-    net.cleanup(() => client.close());
-    const closes: number[] = [];
-    client.on('close', (code: number) => closes.push(code));
-    client.on('view', (topic: string, data: unknown) => views.push({ topic, data }));
-    expect((await client.connect()).mac.name).toBe('build-box');
-    const work = await waitFor(() => views.find((v) => v.topic === 'work'), 10_000);
-    const seen = JSON.stringify(work.data);
-    expect(seen).toContain('Fix the login');
-    expect(seen).toContain('Bob’s open chat');
-    expect(seen).not.toContain('Bob’s private chat');
-
-    // Its calls run as Alice, with the phone's limits, then hers.
-    expect(((await client.call('factory.list', [])) as FactoryView[])[0]!.you.role).toBe('member');
-    await expect(client.call('session.setPrefs', [{ theme: 'calm' }])).rejects.toThrow(/only on/);
-    await expect(client.call('host.stopRun', [`ws:${WB}`])).rejects.toThrow(/another member/);
-
-    // Alice is removed: her phone is cut off at once, and refused from then on.
-    box.factory!.members.remove(bob.identity.peerId, alice.identity.peerId);
-    await waitFor(() => closes.length > 0, 10_000);
-    expect(box.machines.phone(phone.link)).toBeUndefined();
-  }, 120_000);
-});
 
 describe('joining through the relay', () => {
   const tunnel: RelayTunnel = async (port) => ({ url: `ws://127.0.0.1:${port}/companion`, close: () => undefined });

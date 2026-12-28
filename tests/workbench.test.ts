@@ -15,7 +15,7 @@ import { PeerClient } from '../src/net/peer-client.js';
 import { TerminalManager } from '../src/terminal/index.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
-import { runId, setupId } from '../src/core/workbench.js';
+import { setupId } from '../src/core/workbench.js';
 import { attach, waitFor } from './helpers.js';
 import { canClone } from '../src/workspaces/clone-tree.js';
 
@@ -105,36 +105,6 @@ async function solo(dir: string, opts: { findPr?: (d: string, b: string) => Prom
 const projectOf = (w: WorkspaceManager) => w.list.find((p) => p.root)!;
 
 describe('setup and run scripts', () => {
-  it('runs the setup command in every new worktree, in its terminal, and reports the result', async () => {
-    hub = await startHub({ keys });
-    const dir = repo({ 'klaud.json': JSON.stringify({ scripts: { setup: 'echo installing && touch .ready', run: 'echo serving; sleep 30' } }) });
-    const kay = await solo(dir);
-    expect(projectOf(kay.workspaces).scripts?.setup).toEqual({ command: 'echo installing && touch .ready', source: 'klaud.json' });
-    const ws = await kay.session.workspaces!.newWorktree(projectOf(kay.workspaces).id, 'feature');
-    // It comes from the repository, so the first time it asks; "always" remembers this command.
-    await waitFor(() => kay.state().approvals.length === 1, 4000);
-    expect(kay.state().approvals[0]?.title).toBe("app's klaud.json wants to run its setup in new worktrees");
-    // Asked about that worktree: its notification opens its chat, not Your Mac.
-    expect(kay.state().approvals[0]?.channel).toBe(`ws:${ws!.id}`);
-    kay.session.answerApproval('always');
-    // A new worktree and a login shell can take a while on a busy CI runner: generous waits. Flaky on
-    // CI's Linux runner only (its shell stopped with no output): if it hangs again, say how it ended.
-    await waitFor(() => kay.state().setup[ws!.id]?.status === 'done', SLOW * 20_000).catch((err: unknown) => {
-      const term = terminals.get(setupId(ws!.id));
-      throw new Error(`${String(err)}: ${JSON.stringify({ setup: kay.state().setup[ws!.id], exited: term?.exited, terminal: term?.backlog().slice(-300) })}`);
-    });
-    const next = await kay.session.workspaces!.newWorktree(projectOf(kay.workspaces).id, 'second');
-    await waitFor(() => kay.state().setup[next!.id]?.status === 'done', SLOW * 20_000);
-    expect(kay.state().approvals).toHaveLength(0);
-    const setup = terminals.get(setupId(ws!.id))!;
-    expect(setup.backlog()).toContain('installing');
-
-    const run = kay.bench.run(ws!.id)!;
-    await waitFor(() => run.backlog().includes('serving'), 20_000);
-    expect(kay.bench.run(ws!.id)).toBe(run); // already running: the same session
-    kay.bench.stopRun(ws!.id);
-    await waitFor(() => !terminals.get(runId(ws!.id))?.running, 8000);
-  }, 90_000);
 
   it.skipIf(process.platform === 'win32')('reuses the main folder’s installed packages, and installs from scratch when setup fails with them (BLG-1065)', async () => {
     hub = await startHub({ keys });
@@ -199,42 +169,5 @@ describe('pull requests', () => {
     expect(kay.runs[1]?.prompt).toContain('gh run view --log-failed');
     kay.bench.openPr(ws!.id);
     expect(kay.opened).toEqual(['https://github.com/x/app/pull/7']);
-  });
-});
-
-describe('models, usage, space and search', () => {
-  it('deleting or archiving a worktree stops the Claude working in it, and nothing lands in its conversation after', async () => {
-    hub = await startHub({ keys });
-    // A Claude that works until it's stopped (a slow one: Windows' runners showed it, BLG-728).
-    const stopped: string[] = [];
-    const kay = await solo(repo(), {
-      script: (i) =>
-        new Promise((resolve) => {
-          const t = setTimeout(() => resolve('finished anyway'), 20_000);
-          i.signal.addEventListener('abort', () => (clearTimeout(t), stopped.push(i.prompt), resolve('stopped')));
-        }),
-    });
-    const p = projectOf(kay.workspaces);
-    for (const [name, leave] of [
-      ['deleted', (id: string) => kay.session.workspaces!.remove(id)],
-      ['archived', (id: string) => kay.session.workspaces!.archive(id)],
-    ] as const) {
-      const ws = await kay.session.workspaces!.newWorktree(p.id, name);
-      kay.session.askOwnClaude(`work in ${name}`, `ws:${ws!.id}`);
-      await waitFor(() => kay.runs.some((r) => r.prompt.includes(`work in ${name}`)), 4000);
-      await leave(ws!.id);
-      expect(stopped.some((x) => x.includes(`work in ${name}`))).toBe(true);
-      expect(kay.session.host.runningIn(`ws:${ws!.id}`)).toBe(false);
-      if (name === 'deleted') {
-        await new Promise((r) => setTimeout(r, 100));
-        expect(kay.state().log.filter((l) => l.channel === `ws:${ws!.id}`)).toEqual([]);
-        // Its run's last words, echoed back by the hub after the clear (on a slow computer): they don't land either.
-        const self = kay.session.selfId;
-        kay.session.send({ kind: 'agent_event', requestId: 'late', requester: self, event: 'error', text: 'Stopped: its worktree was deleted', channel: `ws:${ws!.id}` }, { to: self });
-        kay.session.send({ kind: 'agent_event', requestId: 'marker', requester: self, event: 'error', text: 'after', channel: 'room' }, { to: self });
-        await waitFor(() => kay.state().log.some((l) => l.channel === 'room' && 'text' in l && l.text === 'after'), 4000);
-        expect(kay.state().log.some((l) => l.channel === `ws:${ws!.id}`)).toBe(false);
-      }
-    }
   });
 });

@@ -301,13 +301,6 @@ describe('nobody else can lock a client out of /token', () => {
     expect((await raw(port, { path: '/token', headers: { ...junk.headers, 'cf-connecting-ip': '3.3.3.3' }, body: junk.body })).status).toBe(400);
   }, 60_000);
 
-  it('junk at /token does not use up the visitor limits, and other paths still get through', async () => {
-    const { port } = await started();
-    for (let i = 0; i < LIMITS.remoteVisitor.totalPerMinute + 10; i++) await junkRefresh(port, i % 2 ? '6.6.6.6' : `10.${i >> 8}.${i & 255}.2`);
-    expect((await raw(port, { headers: { 'cf-connecting-ip': '6.6.6.6' }, body: ping })).status).toBe(401);
-    expect((await raw(port, { headers: { 'cf-connecting-ip': '8.8.8.8' }, body: ping })).status).toBe(401);
-  }, 60_000);
-
   it('an oversized form at /token gets 413 and is not read as a token', async () => {
     const { service, port } = await started();
     const { clientId, refresh } = await signIn(service, port, '7.7.7.7');

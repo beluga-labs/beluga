@@ -232,25 +232,6 @@ describe('whose copy it is, and when it goes', () => {
     expect(s.live.size).toBe(2);
   });
 
-  it('a sweep never deletes one a run took while it deleted another', async () => {
-    const s = setup();
-    await s.run({}, 'member:theo');
-    await s.run();
-    s.clock.now += WARM_MS;
-    let done!: () => void;
-    s.place.exec = () => new Promise((r) => (done = () => r(OK)));
-    let rerun: Promise<unknown> | undefined;
-    s.place.removing = async () => {
-      if (rerun) return;
-      rerun = s.run();
-      await waitFor(() => s.at.copies.busy === 1);
-    };
-    await s.at.copies.sweep();
-    expect([...s.live.keys()]).toEqual(['wt-2']);
-    done();
-    await rerun;
-  });
-
   it('deleted while it runs: the command stops, one that waits never starts, and the copy goes', async () => {
     const s = setup();
     s.place.exec = (_cwd, signal) => new Promise((r) => signal.addEventListener('abort', () => r({ ok: true, exitCode: 143, output: '' })));

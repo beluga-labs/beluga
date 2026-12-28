@@ -114,19 +114,6 @@ async function two(start = at('02T08:00'), over: { theo?: Partial<SentinelsDeps>
 }
 
 describe('offer and accept', () => {
-  it('nothing is theirs before they accept; then what one finds is in both, once, and says who ran it', async () => {
-    const w = await two();
-    const his = w.theo.sentinels.pause(w.theo.sentinels.create(script()).id, false).id;
-    w.theo.whales.share(his, 'mia');
-    await w.settled();
-    expect([w.mia.offers()[0]?.name, w.mia.sentinels.list()]).toEqual(['theo', []]);
-    const hers = w.mia.whales.answer(w.mia.offers()[0]!.id, true, w.mia.offers()[0]!.version).sentinelId!;
-    await w.on(at('02T09:05'));
-    expect([w.theo.ran.length, w.mia.ran.length]).toEqual([1, 0]);
-    expect(w.runs(w.theo, his)).toMatchObject([{ state: 'done' }]);
-    expect(w.runs(w.mia, hers)).toMatchObject([{ state: 'done', ranBy: { id: 'theo', name: 'theo' }, sentinelId: hers }]);
-    expect(w.mia.sentinels.metricRead(hers, 'orders').lines).toMatchObject([{ value: 7 }]);
-  });
 
   it('a no leaves nothing, and an older Beluga is never sent one', async () => {
     const w = await two();

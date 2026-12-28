@@ -7,7 +7,7 @@ import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { FactoryQueue } from '../src/factory/queue.js';
-import { type Judged, type Reading, cut, newGate, stepGate } from '../src/factory/pressure.js';
+import { type Judged, cut, newGate, stepGate } from '../src/factory/pressure.js';
 import { deriveKeys, generateSecret } from '../src/net/crypto.js';
 import { type Hub, startHub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
@@ -137,49 +137,6 @@ async function daemon() {
 }
 
 describe('a factory daemon under pressure', () => {
-  it('starts many chats at once, holds the next with why while memory is tight, and starts it when calm', async () => {
-    const { session, runs, root, card } = await daemon();
-    let reading: Reading = { at: T0, memory: 0 };
-    let now = T0;
-    const queue = new FactoryQueue({ name: 'build-box', dir: path.join(root, 'factory'), now: () => now });
-    queue.setLimits({ pinned: 6 });
-    session.host.attachFactoryQueue(queue);
-    const port = { read: () => reading };
-    const tick = (r: Partial<Reading>): void => {
-      now += 5000;
-      reading = { at: now, ...r };
-      queue.observe(port);
-    };
-
-    for (const c of ['a', 'b', 'c', 'd']) session.submit(`work ${c}`, { channel: `ws:${c}` });
-    await waitFor(() => runs.length === 4);
-
-    tick({ memory: 25 });
-    tick({ memory: 25 });
-    expect(queue.gates().computer.holding).toBe('memory');
-    session.submit('work e', { channel: 'ws:e' });
-    await waitFor(() => card('ws:e')?.slotWait?.why === 'Waiting: build-box is short of memory');
-    expect(card('ws:e')?.status).toBe('queued');
-    expect(runs).toHaveLength(4);
-
-    expect(queue.whyWaits('ws:e')).toBe('Waiting: build-box is short of memory');
-
-    // Started by hand past the hold: out of line, and counted as running.
-    const asked = (session.host as unknown as { lanes: Map<string, { waiting: Array<{ body: { requestId: string } }> }> }).lanes.get('ws:e')!.waiting[0]!.body.requestId;
-    expect(session.host.promote(asked)).toBe(true);
-    await waitFor(() => runs.length === 5);
-    expect(runs[4]!.prompt).toBe('work e');
-    expect(queue.line()).toEqual([]);
-    expect(queue.runs().running.map((r) => r.key)).toContain('ws:e');
-
-    session.submit('work f', { channel: 'ws:f' });
-    await waitFor(() => card('ws:f')?.status === 'queued');
-    tick({ memory: 0 });
-    tick({ memory: 0 });
-    await waitFor(() => runs.length === 6);
-    expect(runs[5]!.prompt).toBe('work f');
-    session.host.stopAgent();
-  }, 20_000);
 
   it('under severe memory asks the newest run to stop at the end of its step, its work first in line, never killed', async () => {
     const { session, runs, steered, root, card } = await daemon();

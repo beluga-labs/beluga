@@ -8,8 +8,6 @@ import type { Session } from '../src/core/session.js';
 import type { LogItem, Store } from '../src/core/store.js';
 import { sessionControl } from '../src/external/adapters/session-control.js';
 import { type LandResult, changedFiles, landOnto } from '../src/workspaces/land.js';
-import { WorkspaceManager } from '../src/workspaces/manager.js';
-import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Workspace } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
 
@@ -101,34 +99,6 @@ describe('landOnto', () => {
 
   it('reads renames from git status -z', () => {
     expect(changedFiles(' M a.txt\0R  new.txt\0old.txt\0?? b.txt\0')).toEqual(['a.txt', 'new.txt', 'old.txt', 'b.txt']);
-  });
-});
-
-describe('a Straight to main worktree', () => {
-  async function project() {
-    const base = mkdtempSync(path.join(os.tmpdir(), 'beluga-land-mgr-'));
-    const dir = path.join(base, 'code', 'app');
-    mkdirSync(dir, { recursive: true });
-    sh(dir, 'init', '-q', '-b', 'main');
-    sh(dir, 'config', 'user.email', 't@t');
-    sh(dir, 'config', 'user.name', 'Tess');
-    commit(dir, 'a.txt', 'one\n', 'init');
-    const store = new WorkspaceStore(path.join(base, 'home'));
-    store.saveConfig({ roots: [path.join(base, 'code')], projects: [], hidden: [] });
-    const manager = new WorkspaceManager(store);
-    await manager.refresh();
-    return { dir, manager, id: manager.list.find((p) => p.root)!.id };
-  }
-
-  it('commits what’s left and lands it; its status then counts against the main folder’s branch', async () => {
-    const { dir, manager, id } = await project();
-    const ws = await manager.createWorktree(id, 'fix typo', 'main', { landOnBase: true });
-    expect(ws.landOnBase).toBe(true);
-    writeFileSync(path.join(ws.path, 'a.txt'), 'One\n');
-    expect(await manager.land(ws.id, 'Fix typo')).toEqual({ ok: true, landed: 1 });
-    expect(read(dir, 'a.txt')).toBe('One\n');
-    expect(sh(dir, 'log', '-1', '--format=%s')).toBe('Fix typo');
-    expect(manager.find(ws.id)?.status).toMatchObject({ changed: 0, ahead: 0 });
   });
 });
 

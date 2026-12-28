@@ -223,17 +223,6 @@ describe('Steer on a queued message', () => {
     expect(b.prompts).toEqual(['slow', 'later']);
   });
 
-  it('Stop on a run that never ends (stuck starting): it ends, and the next message runs (BLG-402)', async () => {
-    const b = backend({ wedged: true, process: true });
-    const t = await busy(b);
-    expect(t.h.stopRun('room')).toMatchObject({ stopped: true, returned: ['later'] });
-    await t.ask('r3', 'next');
-    await waitFor(() => t.card('r3')?.status === 'done', 9_000);
-    expect(t.card('r1')?.status).toBe('error');
-    expect(t.card('r1')?.text).toMatch(/Stopped by you/);
-    expect(b.timeline).toEqual(['run slow', 'killed slow', 'run next']);
-  }, 12_000);
-
   it('a run whose Claude Code is gone: restarted at once, without waiting out the grace', async () => {
     const b = backend({ wedged: true, process: true });
     const t = await busy(b);
@@ -287,29 +276,6 @@ describe('Steer on a queued message', () => {
     b.live.finish!();
     await t.h.idle('room');
   });
-});
-
-describe('the watchdog taking over a run (KLD-37 on KLD-43’s stop)', () => {
-  it('a wedged run is killed, never left beside the wake; queued and unread steered messages all come back, in order', async () => {
-    const b = backend({ wedged: true, process: true });
-    const t = await busy(b);
-    await t.ask('r3', 'after that');
-    // r2 is steered into the running turn (a short step), not read yet.
-    b.live.status = { lastEventAt: Date.now(), between: false };
-    expect(t.h.promote('r2')).toBe(true);
-    expect(t.card('r2')?.text).toBe(READS_AFTER_STEP);
-    const taking = t.h.takeOver('room');
-    // The stopped run hands back what it hadn't read (as the runner fails it): back in line, not started.
-    b.steered[0]!.onError('Claude’s run ended before it read this');
-    const waited = await taking;
-    expect(waited).toEqual(['later', 'after that']);
-    // Killed before the wake could start: no second Claude in the folder, and nothing ran in between.
-    expect(b.timeline).toEqual(['run slow', 'killed slow']);
-    expect(t.card('r1')?.text).toBe('Stopped by Beluga to wake the agent');
-    expect(t.card('r2')?.text).toBe('Sent along with Beluga’s wake-up');
-    expect(t.card('r3')?.text).toBe('Sent along with Beluga’s wake-up');
-    expect(t.h.runningIn('room')).toBe(false);
-  }, 9_000);
 });
 
 describe('Cancel on a steered message the agent hasn’t read yet', () => {

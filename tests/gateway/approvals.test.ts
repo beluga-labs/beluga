@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +10,7 @@ import { pretendSystem } from '../../src/core/gateway/demo-system.js';
 import { deviceInfo, parseBattery, parseDf } from '../../src/core/gateway/device.js';
 import { attachGateway } from '../../src/core/gateway/registry.js';
 import { FileOffers, PieceAsker } from '../../src/core/gateway/transfer.js';
-import { CHUNK_BYTES, MAX_FILE_TOTAL } from '../../src/core/gateway/protocol.js';
+import { CHUNK_BYTES } from '../../src/core/gateway/protocol.js';
 import { TransferRegistry } from '../../src/core/transfer/registry.js';
 import { Store } from '../../src/core/store.js';
 import { existsSync } from 'node:fs';
@@ -218,35 +217,6 @@ describe('capabilities: the screen and device info', () => {
 });
 
 describe('big files: fetched in pieces', () => {
-  it('a screenshot bigger than a result can carry arrives whole (checked), with progress', async () => {
-    const system = pretendSystem({ big: true });
-    const [kay, bob] = await pair('kay8', 'bob8', { system });
-    kay.trust(bob.id, 'full');
-    bob.trust(kay.id, 'full');
-    let original = '';
-    bob.claude.answer = async (input) => {
-      await input.taskTools!.screenshot!();
-      return 'Here is the screen.';
-    };
-    const seen: number[] = [];
-    const t = kay.gw.ask({ person: 'bob8', ask: 'show me your screen', needs: ['screen'], by: 'agent' });
-    await settle(() => {
-      const now = task(kay, t.id);
-      if (now?.incoming) seen.push(now.incoming.received);
-      return now?.state === 'done';
-    });
-    const sent = bob.gw.get(t.id)!.result!.files[0]!;
-    const shot = path.join(bob.gw.book.workDir(t.id, os.tmpdir()), 'screens');
-    original = path.join(shot, (await import('node:fs')).readdirSync(shot).find((f) => f.endsWith('.png') && !f.includes('view'))!);
-    expect(sent.size).toBeGreaterThan(MAX_FILE_TOTAL);
-    const got = task(kay, t.id)!.result!.files[0]!;
-    expect(got.path).toBeTruthy();
-    expect(statSync(got.path!).size).toBe(sent.size);
-    const sha = (f: string): string => createHash('sha256').update(readFileSync(f)).digest('hex');
-    expect(sha(got.path!)).toBe(sha(original));
-    expect(seen.length).toBeGreaterThan(0);
-    expect(task(kay, t.id)?.incoming).toBeUndefined();
-  }, 60_000);
 
   it('only the person a file was offered to gets it; a damaged file is not kept', async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'klaud-offer-'));

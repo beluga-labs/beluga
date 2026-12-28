@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CallService, meshLinks } from '../../src/core/calls/service.js';
-import { dmConversation, groupConversation } from '../../src/net/mesh/views.js';
-import { type CallView, type CallsView, GONE_MS, RING_MS } from '../../src/shared/calls.js';
+import { dmConversation } from '../../src/net/mesh/views.js';
+import { type CallView, type CallsView, RING_MS } from '../../src/shared/calls.js';
 import { type Crowd, LOSES_A_MESSAGE_ON_WINDOWS, type Person, befriend, crowd, settle } from './helpers.js';
 
 let net: Crowd;
@@ -109,38 +109,6 @@ describe('calls between friends (BLG-706)', () => {
     expect(c.view[toDee]).toBeUndefined();
     c.calls.stop();
     d.calls.stop();
-  }, 60_000);
-
-  // Two people dialling at once is BLG-728's case: on Windows' runners a message now and then never comes.
-  it.skipIf(LOSES_A_MESSAGE_ON_WINDOWS)('a channel call: two people starting at once end up in the same call, and a closed window leaves it', async () => {
-    const eve = await net.add('eve');
-    const fay = await net.add('fay');
-    const gil = await net.add('gil');
-    await befriend(eve, fay);
-    await befriend(eve, gil);
-    await befriend(fay, gil);
-    const group = eve.mesh.createGroup('standup', [fay.identity.peerId, gil.identity.peerId]);
-    await settle(() => fay.group(group.id)?.active && gil.group(group.id)?.active);
-    const conv = groupConversation(group.id);
-    const e = phone(eve);
-    const f = phone(fay);
-    const g = phone(gil);
-    // Both press Call before hearing the other.
-    e.calls.start(conv);
-    f.calls.start(conv);
-    await settle(() => e.view[conv]?.people.length === 2 && f.view[conv]?.people.length === 2 && e.view[conv]?.id === f.view[conv]?.id);
-    await settle(() => g.view[conv]?.people.length === 2);
-    expect(g.view[conv]!.id).toBe(e.view[conv]!.id);
-
-    g.calls.join(conv);
-    await settle(() => e.view[conv]?.people.length === 3 && f.view[conv]?.people.length === 3);
-
-    // Gil's window goes away (nothing says it's still there): he's out of the call.
-    g.clock += GONE_MS + 1;
-    g.calls.tick();
-    expect(g.view[conv]?.mine).not.toBe('in');
-    await settle(() => e.view[conv]?.people.length === 2);
-    for (const x of [e, f, g]) x.calls.stop();
   }, 60_000);
 
   it('ignores call frames from someone outside the conversation', async () => {

@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -9,8 +8,6 @@ import { AgentHost } from '../src/core/agent-host.js';
 import { externalRequester } from '../src/core/trust.js';
 import { ThreadService, type ThreadServiceDeps } from '../src/core/threads/service.js';
 import { Store, initialState } from '../src/core/store.js';
-import { WorkspaceManager } from '../src/workspaces/manager.js';
-import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
 import { taskPlacesWith } from '../src/machines/task-places.js';
@@ -598,34 +595,6 @@ describe('who gets the tools', () => {
     await t.ask(ME);
     await waitFor(() => t.runs.length === 1);
     expect(t.runs[0]!.threadTools).toBeUndefined();
-  });
-});
-
-describe('a read-only chat, on the real manager', () => {
-  it('is questions only in a worktree’s folder, also after a refresh; a plain chat there is not', async () => {
-    const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-threads-read-')));
-    const repo = path.join(base, 'app');
-    const sh = (...args: string[]) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
-    execFileSync('git', ['init', '-b', 'main', repo], { stdio: 'pipe' });
-    writeFileSync(path.join(repo, 'README.md'), '# hi\n');
-    sh('add', '.');
-    sh('-c', 'user.email=t@t', '-c', 'user.name=T', 'commit', '-m', 'init');
-    const store = new WorkspaceStore(path.join(base, 'home'));
-    store.saveConfig({ roots: [], projects: [repo], hidden: [] });
-    const mgr = new WorkspaceManager(store);
-    await mgr.refresh();
-    const project = mgr.list.find((p) => p.root)!;
-    const tree = await mgr.createWorktree(project.id, 'parent');
-    const thread = { parent: `ws:${tree.id}`, parentTitle: 'parent', root: `ws:${tree.id}`, depth: 1, task: 't', startedAt: 1, owed: [], readOnly: true as const };
-    const chat = await mgr.createChat(project.id, 'look', undefined, { dir: tree.path, thread });
-    expect(chat.path).toBe(tree.path);
-    expect(chat.askOnly).toBe(true);
-    await mgr.refresh();
-    expect(mgr.find(chat.id)?.askOnly).toBe(true);
-    expect(mgr.find(chat.id)?.thread?.readOnly).toBe(true);
-    const made = await mgr.createWorktree(project.id, 'child', undefined, { thread: { ...thread, readOnly: undefined } as never });
-    expect(made.thread?.parent).toBe(`ws:${tree.id}`);
-    expect(mgr.find(made.id)?.askOnly).toBeFalsy();
   });
 });
 

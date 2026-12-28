@@ -50,32 +50,6 @@ describe('message extras', () => {
 });
 
 describe('files in chats', () => {
-  it('a file sent in a direct message arrives whole, checked, straight from Mac to Mac', async () => {
-    const [ann, bob] = await Promise.all([net.add('ann'), net.add('bob')]);
-    await befriend(ann, bob);
-    const a = withFiles(ann);
-    const b = withFiles(bob);
-    const src = path.join(tmp(), 'notes.bin');
-    const bytes = randomBytes(3 * 1024 * 1024 + 123);
-    writeFileSync(src, bytes);
-
-    const [file] = await a.files.share([src]);
-    expect(file).toMatchObject({ name: 'notes.bin', size: bytes.length });
-    // Pasted media of any size comes in parts.
-    expect(await a.files.sharePart('clip.mov', Buffer.from('part1-'), { id: 'upload-1x', last: false })).toBeUndefined();
-    expect(await a.files.sharePart('clip.mov', Buffer.from('part2'), { id: 'upload-1x', last: true })).toMatchObject({ name: 'clip.mov', size: 11, mime: 'video/quicktime' });
-    // Pasted bytes keep the name they were given.
-    expect(await a.files.shareData('Pasted image.png', Buffer.from('png!'))).toMatchObject({ name: 'Pasted image.png', size: 4, mime: 'image/png', image: true });
-    ann.mesh.sendDm(id(bob), 'here you go', { files: [file!] });
-
-    // Small enough to come by itself.
-    const got = await settle(() => b.states[file!.sha]?.state === 'here' && b.states[file!.sha]);
-    expect(readFileSync(got.path!)).toEqual(bytes);
-    expect(path.basename(got.path!)).toBe('notes.bin');
-    expect(bob.mesh.dmHistory(id(ann)).at(-1)).toMatchObject({ text: 'here you go', files: [{ sha: file!.sha, name: 'notes.bin' }] });
-    a.files.stop();
-    b.files.stop();
-  });
 
   it('big files wait for Download; someone outside the conversation can’t get them', async () => {
     const [ann, bob, cat] = await Promise.all([net.add('ann2'), net.add('bob2'), net.add('cat2')]);

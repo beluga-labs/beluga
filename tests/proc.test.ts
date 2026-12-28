@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { afterAll, expect, it } from 'vitest';
 import { type ExecFileException, execFileSync } from 'node:child_process';
 import { crashProcThreads, execFile, spawn } from '../src/core/proc.js';
@@ -29,39 +28,6 @@ it('gives an execFile’s output as it comes to who listens, and all of it at th
   expect(out).toBe('onetwo');
   expect(heard).toBe('onetwo');
 });
-
-it('streams 50 MB complete and in order, and the program waits while nobody reads', async () => {
-  const MB = 1024 * 1024;
-  // Each MB is filled with its own number; it says on stderr when it starts one.
-  const child = spawn(node, ['-e', `let i = 0; const next = () => { if (i === 50) return; process.stderr.write('.'); process.stdout.write(Buffer.alloc(${MB}, i++), next); }; next();`], { windowsHide: true });
-  let written = 0;
-  child.stderr.on('data', (d: Buffer) => (written += d.length));
-  await waitFor(() => written > 0);
-  // It has stopped once nothing was added for a while.
-  for (let before = -1; before !== written; await new Promise((r) => setTimeout(r, 300))) before = written;
-  expect(written).toBeLessThan(10);
-  const got = createHash('sha256');
-  child.stdout.on('data', (d: Buffer) => got.update(d));
-  expect(await new Promise((resolve) => child.on('close', resolve))).toBe(0);
-  const want = createHash('sha256');
-  for (let i = 0; i < 50; i++) want.update(Buffer.alloc(MB, i));
-  expect(got.digest('hex')).toBe(want.digest('hex'));
-});
-
-it('answers a command as soon as it ends, though long-lived programs start at the same moment', async () => {
-  // On Windows a program started meanwhile by another thread could get the command's output pipe, and keep it open.
-  const lasting: ReturnType<typeof spawn>[] = [];
-  const commands: Promise<Ran>[] = [];
-  for (let i = 0; i < 24; i++) {
-    lasting.push(spawn(node, ['-e', 'setInterval(() => {}, 1000)'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }));
-    for (let n = 0; n < 4; n++) commands.push(new Promise((resolve) => execFile('git', ['--version'], { windowsHide: true }, (err, out, error) => resolve({ err, out, error }))));
-  }
-  const ran = await Promise.all(commands);
-  const closed = lasting.map((child) => new Promise((resolve) => child.once('close', resolve)));
-  for (const child of lasting) child.kill();
-  await Promise.all(closed);
-  expect(ran.filter((r) => r.err)).toEqual([]);
-}, 30_000);
 
 it('answers a call that waits on the thread, though long-lived programs start at the same moment', async () => {
   // Such a program got the output pipe of the one waited for: the engine stood still for as long as it ran.

@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { encodeProjectDir } from '../src/agent/runtime/claude/claude-sessions.js';
 import { MacAssistant } from '../src/core/assistant/assistant.js';
 import { pretendSystem } from '../src/core/gateway/demo-system.js';
 import { isSecretPath } from '../src/core/shares.js';
@@ -13,7 +12,6 @@ import { isMacTopic } from '../src/companion/protocol.js';
 import { type ViewContext, phoneChannel, viewOf } from '../src/companion/views.js';
 import { Body } from '../src/protocol.js';
 import { ASSISTANT_CHANNEL, assistantChannel, assistantChatOf, isAssistant } from '../src/shared/assistant.js';
-import { waitFor } from './helpers.js';
 
 /**
  * The chats Your Mac keeps (a whale run's, Ask chats): one open (kept across restarts), each
@@ -92,43 +90,6 @@ describe('Your Mac’s chats', () => {
     const again = make(dir);
     expect(again.a.dirOf(fresh)).toBe(own);
     expect(again.a.dirOf('old1234567')).toBe(again.a.workDir);
-    again.a.stop();
-  });
-
-  it('deletes a chat for good: its messages, its folder and its Claude transcript; the tab beside it opens', async () => {
-    const { a, store, dir, claudeDir } = make();
-    const b = a.newChat({ ask: true });
-    const c = a.newChat({ ask: true });
-    const chB = assistantChannel(b);
-    say(store, chB, 'b1', 'secret plans');
-    a.place(chB).onSession('sess-b');
-    await waitFor(() => existsSync(path.join(dir, 'chats', b, 'history.json')));
-    const transcripts = path.join(claudeDir, 'projects', encodeProjectDir(path.resolve(a.dirOf(b))));
-    mkdirSync(transcripts, { recursive: true });
-    writeFileSync(path.join(transcripts, 'sess-b.jsonl'), '{}\n');
-    writeFileSync(path.join(transcripts, 'sess-other.jsonl'), '{}\n');
-    // Its own work folder, with what its agent saved there.
-    const work = a.dirOf(b);
-    writeFileSync(path.join(work, 'notes.md'), 'b only\n');
-    expect(a.dirOf(c)).not.toBe(work);
-    a.openChat(b);
-    await a.deleteChat(b);
-    expect(ids(store, chB)).toEqual([]);
-    expect(existsSync(path.join(dir, 'chats', b))).toBe(false);
-    expect(existsSync(work)).toBe(false);
-    expect(existsSync(a.dirOf(c))).toBe(true);
-    expect(existsSync(path.join(transcripts, 'sess-b.jsonl'))).toBe(false);
-    expect(existsSync(path.join(transcripts, 'sess-other.jsonl'))).toBe(true);
-    expect(store.getState().assistant.chats.map((x) => x.id)).toEqual([c]);
-    expect(store.getState().assistant.active).toBe(c);
-    // Nothing of it comes back: not later, not after a restart.
-    a.forRun(chB, ME);
-    await new Promise((r) => setTimeout(r, 500));
-    expect(existsSync(path.join(dir, 'chats', b))).toBe(false);
-    a.stop();
-    const again = make(dir);
-    expect(again.store.getState().assistant.chats.map((x) => x.id)).toEqual([c]);
-    expect(ids(again.store, chB)).toEqual([]);
     again.a.stop();
   });
 

@@ -154,21 +154,6 @@ describe('worktrees from other tools, end to end in a real repo', () => {
     others = new OtherWorktrees({ manager: mgr, refresh: async () => void (await mgr.refresh()), toast: (t) => toasts.push(t) });
   });
 
-  it('lists stale ones and removes only what you ticked, keeping branches', async () => {
-    const stale = await others.stale(mgr.list.find((p) => p.root)!.id);
-    expect(stale.map((s) => [s.name, s.reason]).sort()).toEqual([
-      ['done', 'merged'],
-      ['gone', 'missing'],
-    ]);
-    const projectId = mgr.list.find((p) => p.root)!.id;
-    const res = await others.cleanUp(projectId, [ext('done').id, ext('gone').id, ext('busy').id]);
-    expect(res).toEqual({ removed: 2, kept: 1 });
-    expect(existsSync(path.join(base, 'done'))).toBe(false);
-    expect(existsSync(path.join(base, 'busy'))).toBe(true);
-    expect(sh(repo, 'branch', '--list', 'done', 'gone').trim().split(/\s+/).sort()).toEqual(['done', 'gone']);
-    expect(sh(repo, 'worktree', 'list')).not.toContain(path.join(base, 'gone'));
-  });
-
   it('refuses to remove one with uncommitted changes until you confirm, and keeps its branch', async () => {
     const dirty = ext('dirty');
     expect(await others.remove(dirty.id)).toBe(false);

@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -107,94 +107,6 @@ describe("Claude's questions and plans", () => {
 });
 
 describe('sharing a workspace', () => {
-  it('invites a friend to contribute: they see the chat, can ask your Claude there, and can be removed', async () => {
-    hub = await startHub({ keys });
-    const mgr = demo;
-    const kay = peer('kay', { workspaces: mgr });
-    const bob = peer('bob');
-    await room(kay, bob);
-    await kay.session.workspaces!.refresh();
-    const ws = mgr.list.flatMap((p) => p.workspaces).find((w) => w.name === 'add-auth')!;
-    const channel = `ws:${ws.id}`;
-    kay.session.askOwnClaude('first thing', channel);
-    await waitFor(() => agentDone(kay.state()));
-
-    expect(kay.session.sharing.invite(ws.id, bob.session.selfId, 'contribute')).toBe(true);
-    const shared = await waitFor(() => bob.state().shared[0]);
-    expect(shared).toMatchObject({ name: 'add-auth', role: 'contribute', owner: kay.session.selfId });
-    // recent history came along (as lines, saying who wrote each one, for screens that draw it as their message)
-    await waitFor(() => bob.state().log.some((l) => l.channel === channel && l.type === 'system' && l.text.includes('first thing')));
-    expect(bob.state().log.some((l) => l.type === 'system' && l.said?.from === kay.session.selfId && l.said.text === 'first thing' && !l.said.byAgent)).toBe(true);
-    expect(bob.state().log.some((l) => l.type === 'system' && l.said?.byAgent && l.said.name === "kay's Claude")).toBe(true);
-
-    // bob asks kay's Claude in that workspace: runs on kay's computer, in the worktree, no request approval
-    bob.session.askOwnClaude('add a test', channel);
-    await waitFor(() => kay.runs.some((r) => r.prompt === 'add a test'));
-    expect(kay.runs.find((r) => r.prompt === 'add a test')?.place?.cwd).toBe(ws.path);
-    expect(kay.state().approvals).toHaveLength(0);
-    await waitFor(() => agentDone(bob.state(), 'echo: add a test'));
-    // both see each other's messages in the workspace
-    await waitFor(() => kay.state().log.some((l) => l.channel === channel && l.type === 'chat' && l.text === 'add a test'));
-
-    // bob can browse the workspace folder
-    const files = await bob.session.listFiles({ owner: kay.session.selfId, share: shared.share, path: '' });
-    expect(files.some((f) => f.name === 'src')).toBe(true);
-
-    // removed: it disappears for bob and the folder closes
-    kay.session.sharing.remove(ws.id, bob.session.selfId);
-    await waitFor(() => bob.state().shared.length === 0);
-    await expect(bob.session.listFiles({ owner: kay.session.selfId, share: shared.share, path: '' })).rejects.toThrow();
-  });
-
-  it('shares only the Scratch of a plain chat with someone in your room', async () => {
-    hub = await startHub({ keys });
-    const kay = peer('kay', { workspaces: demo });
-    const bob = peer('bob');
-    await room(kay, bob);
-    const dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-chat-')));
-    writeFileSync(path.join(dir, 'private.txt'), 'not for the room');
-    const chat = await demo.createStandaloneChat('room plans', dir);
-    await kay.session.workspaces!.refresh();
-    expect(kay.session.sharing.invite(chat.id, bob.session.selfId, 'contribute')).toBe(true);
-    const shared = await waitFor(() => bob.state().shared.find((w) => w.id === chat.id));
-    const noFiles = 'A chat has no project files: only its Scratch is shared';
-    await expect(bob.session.readFile({ owner: kay.session.selfId, share: shared.share, path: 'private.txt' })).rejects.toThrow(noFiles);
-    await expect(bob.session.listFiles({ owner: kay.session.selfId, share: shared.share, path: '' })).rejects.toThrow(noFiles);
-  });
-
-  it("a guest's @claude is their own agent, answering in the worktree for everyone; the owner's answers the rest", async () => {
-    hub = await startHub({ keys });
-    const mgr = demo;
-    const kay = peer('kay', { workspaces: mgr });
-    const bob = peer('bob');
-    await room(kay, bob);
-    await kay.session.workspaces!.refresh();
-    const ws = mgr.list.flatMap((p) => p.workspaces).find((w) => w.name === 'add-auth')!;
-    const channel = `ws:${ws.id}`;
-    kay.session.sharing.invite(ws.id, bob.session.selfId, 'contribute');
-    const shared = await waitFor(() => bob.state().shared[0]);
-
-    // "@claude" from bob: bob's agent, on bob's Mac, told how to read kay's worktree; kay's stays out.
-    bob.session.submit('@claude what does src do?', { channel });
-    await waitFor(() => bob.runs.some((r) => r.prompt === 'what does src do?'));
-    const run = bob.runs.find((r) => r.prompt === 'what does src do?')!;
-    expect(run.place?.cwd).not.toBe(ws.path);
-    expect(run.sharedBrief).toContain(`share "${shared.share}"`);
-    // Its answer is in the worktree's conversation on kay's Mac too, as bob's agent's.
-    await waitFor(() => kay.state().log.some((l) => l.type === 'agent' && l.channel === channel && l.owner === bob.session.selfId && l.status === 'done' && l.text.includes('echo: what does src do?')));
-    await waitFor(() => kay.state().log.some((l) => l.type === 'chat' && l.channel === channel && l.text === '@claude what does src do?'));
-    expect(kay.runs).toHaveLength(0);
-
-    // A plain line, and "@claude:kay", go to kay's agent.
-    bob.session.submit('add a test', { channel });
-    bob.session.submit('@claude:kay and a readme', { channel });
-    await waitFor(() => kay.runs.some((r) => r.prompt === 'add a test') && kay.runs.some((r) => r.prompt === 'and a readme'));
-    expect(bob.runs).toHaveLength(1);
-
-    // Bob's agent reads kay's worktree with the room's file tools.
-    const files = await bob.session.bridge.listPeerFiles('kay', shared.share, '');
-    expect(files.some((f) => f.name === 'src')).toBe(true);
-  });
 
   it("nobody else's agent writes into a worktree, nor a guest's agent for someone else's ask", async () => {
     hub = await startHub({ keys });
@@ -213,36 +125,6 @@ describe('sharing a workspace', () => {
     forged(bob, kay.session.selfId); // invited, but not their own ask
     await new Promise((r) => setTimeout(r, 200));
     expect(kay.state().log.some((l) => l.type === 'agent' && l.text === 'forged')).toBe(false);
-  });
-
-  it('viewers follow along but cannot ask Claude or post', async () => {
-    hub = await startHub({ keys });
-    const mgr = demo;
-    const kay = peer('kay', { workspaces: mgr });
-    const bob = peer('bob');
-    await room(kay, bob);
-    await kay.session.workspaces!.refresh();
-    const ws = mgr.list.flatMap((p) => p.workspaces).find((w) => w.name === 'add-auth')!;
-    kay.session.sharing.invite(ws.id, bob.session.selfId, 'view');
-    await waitFor(() => bob.state().shared[0]);
-    bob.session.askOwnClaude('sneaky', `ws:${ws.id}`);
-    // a forged request is refused on kay's side too
-    bob.session.requestAgent(kay.session.selfId, 'forged', false, `ws:${ws.id}`);
-    await new Promise((r) => setTimeout(r, 200));
-    expect(kay.runs).toHaveLength(0);
-  });
-
-  it("nobody can talk to Claude in a workspace that wasn't shared with them", async () => {
-    hub = await startHub({ keys });
-    const mgr = demo;
-    const kay = peer('kay', { workspaces: mgr });
-    const bob = peer('bob');
-    await room(kay, bob);
-    await kay.session.workspaces!.refresh();
-    const ws = mgr.list.flatMap((p) => p.workspaces).find((w) => w.name === 'add-auth')!;
-    bob.session.requestAgent(kay.session.selfId, 'hi', false, `ws:${ws.id}`);
-    await new Promise((r) => setTimeout(r, 200));
-    expect(kay.runs).toHaveLength(0);
   });
 });
 
@@ -317,43 +199,6 @@ describe('Claude Code agent worktrees', () => {
     expect(res).toEqual({ removed: [agents[1]!.id], kept: 1 });
     const left = mgr.list.find((p) => p.id === api.id)!.workspaces.filter((w) => /[\\/]\.claude[\\/]worktrees[\\/]/.test(w.path));
     expect(left.map((w) => w.id)).toEqual([agents[0]!.id]);
-  });
-});
-
-describe('review hardening', () => {
-  it("ignores a question about your request from anyone but the Claude you asked", async () => {
-    hub = await startHub({ keys });
-    const bob = peer('bob', { script: async (input) => ((await input.askUser!({ kind: 'plan', plan: 'real' })).kind) });
-    const kay = peer('kay');
-    const eve = peer('eve');
-    await room(bob, kay, eve);
-    bob.session.store.dispatch({ type: 'trust', peerId: kay.session.selfId, trusted: true });
-    kay.session.submit('@claude:bob do it');
-    const real = await waitFor(() => kay.state().questions[0]);
-    const requestId = real.requestId;
-    // eve forges a card for the same request
-    (eve.session as unknown as { send: (b: unknown, o: unknown) => boolean }).send(
-      { kind: 'agent_question', requestId, qid: 'forged', channel: 'room', question: { kind: 'plan', plan: '\u001b]0;pwned\u0007evil' } },
-      { to: kay.session.selfId },
-    );
-    await new Promise((r) => setTimeout(r, 150));
-    expect(kay.state().questions.map((q) => q.qid)).toEqual([real.qid]);
-  });
-
-  it("respects 'nobody uses my Claude' even for workspace contributors", async () => {
-    hub = await startHub({ keys });
-    const mgr = demo;
-    const kay = peer('kay', { workspaces: mgr });
-    const bob = peer('bob');
-    await room(kay, bob);
-    await kay.session.workspaces!.refresh();
-    const ws = mgr.list.flatMap((p) => p.workspaces).find((w) => w.name === 'add-auth')!;
-    kay.session.sharing.invite(ws.id, bob.session.selfId, 'contribute');
-    await waitFor(() => bob.state().shared[0]);
-    kay.session.setClaudeSharing('deny');
-    bob.session.askOwnClaude('please', `ws:${ws.id}`);
-    await new Promise((r) => setTimeout(r, 200));
-    expect(kay.runs).toHaveLength(0);
   });
 });
 

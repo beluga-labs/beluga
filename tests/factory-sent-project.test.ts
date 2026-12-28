@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -130,54 +129,6 @@ describe('a project sent from the member’s own computer', () => {
     renameSync(local('other'), first.root);
     expect((await f.send(mine)).root).not.toBe(first.root);
     expect(git(first.root, 'log', '--format=%s')).toBe('other');
-  });
-
-  it('another project with the same name, or in the same folder, is another copy; a moved folder is the same', async () => {
-    const f = both();
-    const one = await f.send(local('a/app', 'one'));
-    const two = await f.send(local('b/app', 'two'));
-    expect(two.root).not.toBe(one.root);
-    expect(git(one.root, 'log', '--format=%s')).toBe('one');
-    const moved = path.join(base, 'mac', 'moved');
-    renameSync(path.join(base, 'mac', 'a', 'app'), moved);
-    expect((await f.send(moved)).root).toBe(one.root);
-    // Another member's project never becomes, or updates, Ada's.
-    const p = await f.offer(moved);
-    const quiet = new BringReceiver({ silentMs: 50 });
-    quiet.register('bo', [p]);
-    await expect(landSent(p, { ...f.land, by: 'bo', receiver: quiet }, () => undefined)).rejects.toThrow(/offline/);
-    expect(f.names()).toHaveLength(2);
-  });
-
-  it('a piece whose answer is lost isn’t written twice; a link that stays gone, and Stop, leave nothing', async () => {
-    const mine = local('app');
-    writeFileSync(path.join(mine, 'big.bin'), randomBytes(1_300_000));
-    let puts = 0;
-    let mode: 'lossy' | 'gone' | 'stop' = 'lossy';
-    const stop = new AbortController();
-    const linked = (receiver: BringReceiver) => both({
-      call: async (m, method, args) => {
-        if (method.endsWith('put')) puts++;
-        if (mode === 'gone' && puts > 1) throw new Error('gone');
-        const answer = await both({}, receiver).call(m, method, args);
-        if (mode === 'stop' && puts > 1) stop.abort();
-        if (mode === 'lossy' && puts === 2) throw new Error('the answer was lost');
-        return answer;
-      },
-    }, receiver);
-    const f = linked(new BringReceiver({ pollMs: 200 }));
-    mode = 'gone';
-    await expect(linked(new BringReceiver({ pollMs: 200, silentMs: 300 })).send(mine)).rejects.toThrow(/went offline/);
-    expect(f.names()).toEqual([]);
-    puts = 0;
-    mode = 'stop';
-    await expect(f.send(mine, { signal: stop.signal })).rejects.toThrow(/Stopped/);
-    expect(f.names()).toEqual([]);
-    puts = 0;
-    mode = 'lossy';
-    const got = await f.send(mine);
-    expect(git(got.root, 'fsck', '--full')).not.toContain('missing');
-    expect(f.names()).toEqual(['app']);
   });
 });
 

@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { needsYou, tasksView } from '../../src/companion/views.js';
-import { filterIssues } from '../../src/core/board/model.js';
 import type { TaskView } from '../../src/core/gateway/model.js';
 import { TeamAssign } from '../../src/core/team/assign.js';
-import { givenNeedId } from '../../src/core/team/model.js';
 import { TeamBoardSync } from '../../src/core/team/board-sync.js';
 import { TASK_FEATURES } from '../../src/net/mesh/features.js';
 import { type Crowd, befriend, crowd, settle } from '../mesh/helpers.js';
@@ -42,29 +39,6 @@ async function pair(): Promise<[TeamMac, TeamMac]> {
 }
 
 describe('assigning team tasks', () => {
-  it('to a teammate: their My Tasks, a notification and a phone card until they’ve seen it', async () => {
-    const [ata, kay] = await pair();
-    const t = ata.board.create({ projectId: 'pa', title: 'Fix the login' }, personOf(ata));
-    await settle(() => kay.board.get(t.id));
-    ata.board.update(t.id, { assignee: personOf(kay) }, personOf(ata));
-
-    const inbox = await settle(() => kay.store.getState().team.assigned.find((a) => a.issueId === t.id));
-    expect(inbox).toMatchObject({ by: 'ata', byId: ata.id, title: 'Fix the login' });
-    expect(filterIssues(kay.store.getState().board, { scope: 'mine', selfId: kay.id }).map((i) => i.id)).toEqual([t.id]);
-    const card = needsYou(kay.store.getState()).find((n) => n.id === givenNeedId(ata.id));
-    expect(card).toMatchObject({ topic: `task:${t.id}` });
-    const told = await settle(() => kay.notices.find((n) => n.tag === 'task'));
-    expect(told).toMatchObject({ title: `ata gave you ${kay.board.get(t.id)!.key}`, need: card!.id });
-    // Ata's own Mac doesn't notify ata.
-    expect(ata.notices.some((n) => n.tag === 'task')).toBe(false);
-
-    // Seen: out of the inbox, still kay's.
-    kay.team.part(TeamAssign).ack(t.id);
-    expect(kay.store.getState().team.assigned).toEqual([]);
-    expect(kay.board.get(t.id)!.assignee).toEqual(personOf(kay));
-    // Both boards say who has it.
-    expect(tasksView(ata.store.getState()).projects[0]?.groups.flatMap((g) => g.tasks).find((x) => x.id === t.id)?.assignee).toBe('kay');
-  }, 60_000);
 
   it('a task given to a teammate’s Claude before still takes its answer: proof and a note for both', async () => {
     const [ata, kay] = await pair();

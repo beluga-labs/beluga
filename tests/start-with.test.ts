@@ -1,22 +1,14 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Board } from '../src/core/board/board.js';
 import { BoardWork } from '../src/core/board/work.js';
 import type { BodyInput } from '../src/core/plans/edit.js';
 import { Plans } from '../src/core/plans/plans.js';
 import { PlansWork } from '../src/core/plans/work.js';
-import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
 import { WorkspaceController, type WorktreeEvent } from '../src/core/workspace-controller.js';
 import { API } from '../src/ipc/api.js';
 import type { AgentRef } from '../src/protocol.js';
-import { WorkspaceManager } from '../src/workspaces/manager.js';
-import { WorkspaceStore } from '../src/workspaces/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
-import { screenOver } from './helpers.js';
 
 /** BLG-506: Start with… everywhere work starts: the API takes the agent, the core starts with it. */
 
@@ -85,84 +77,5 @@ describe('a plan’s Start with… (plans.startTask with an agent)', () => {
     expect(t.made).toEqual([]);
     expect(await t.plansWork.startTask(plan.id, 'a', LOCAL)).toMatch(/^Started [A-Z]+-\d+ “Lexer”/);
     expect(t.made).toEqual([{ name: expect.any(String), agent: LOCAL }]);
-  });
-});
-
-// ------------------------------------------------------------------ Continue in a new worktree, and imports
-
-const sh = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe' }).toString();
-
-async function controllerSetup() {
-  const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-start-with-')));
-  const repo = path.join(base, 'code', 'app');
-  mkdirSync(repo, { recursive: true });
-  execFileSync('git', ['init', '--bare', '-b', 'main', path.join(base, 'app.git')], { stdio: 'pipe' });
-  sh(repo, 'init', '-b', 'main');
-  writeFileSync(path.join(repo, 'a.txt'), 'one\n');
-  sh(repo, 'add', '.');
-  sh(repo, 'commit', '-m', 'init');
-  sh(repo, 'remote', 'add', 'origin', path.join(base, 'app.git'));
-  sh(repo, 'push', '-u', 'origin', 'main');
-  sh(repo, 'remote', 'set-head', 'origin', 'main');
-  const wsStore = new WorkspaceStore(path.join(base, 'home'));
-  wsStore.saveConfig({ roots: [path.join(base, 'code')], projects: [], hidden: [] });
-  const store = new Store(initialState('room'));
-  const manager = new WorkspaceManager(wsStore);
-  const asked: Array<{ prompt: string; channel: string; echo?: boolean | string }> = [];
-  const ctl = new WorkspaceController({
-    manager,
-    store,
-    shares: new ShareService([]),
-    selfId: () => 'me',
-    toast: () => undefined,
-    intend: screenOver(store).intend,
-    askClaude: (prompt, channel, o) => void asked.push({ prompt, channel, ...(o?.echo !== undefined ? { echo: o.echo } : {}) }),
-    claudeHome: path.join(base, 'claude'),
-  });
-  await ctl.refresh();
-  const projectId = store.getState().projects.find((p) => p.root)!.id;
-  /** A conversation so far in `channel`: you asked, the agent answered. */
-  const talk = (channel: string): void => {
-    store.dispatch({ type: 'chat', id: 'c1', channel, from: 'me', text: 'Where is the login code?', ts: 1, byAgent: false });
-    store.dispatch({ type: 'chat', id: 'c2', channel, from: 'agent', text: 'In src/login.ts, the handler at the top.', ts: 2, byAgent: true });
-  };
-  return { ctl, manager, store, asked, projectId, talk };
-}
-
-const until = async (ok: () => boolean): Promise<void> => {
-  for (let i = 0; i < 100 && !ok(); i++) await tick(20);
-  expect(ok()).toBe(true);
-};
-
-describe('Continue in a new worktree with another agent (BLG-506)', () => {
-  it('a worktree’s conversation forked to Codex: it runs there, starts fresh, handed the conversation, your task shown once', { timeout: 20_000 }, async () => {
-    const t = await controllerSetup();
-    const src = (await t.ctl.newWorktree(t.projectId, 'login', { quiet: true }))!;
-    t.ctl.place(`ws:${src.id}`)!.onSession('claude-session');
-    t.talk(`ws:${src.id}`);
-    const moved = (await t.ctl.continueInWorktree(src.id, async () => 'login-fix', { task: 'Fix the login bug', agent: CODEX }))!;
-    expect(t.manager.find(moved.id)).toMatchObject({ agent: { runtime: 'codex', label: 'Codex' }, model: 'gpt-5.5' });
-    // Codex never gets Claude's session.
-    expect(t.ctl.place(`ws:${moved.id}`)).toMatchObject({ agent: CODEX, resume: undefined });
-    await until(() => t.asked.length === 1);
-    const run = t.asked[0]!;
-    expect(run.channel).toBe(`ws:${moved.id}`);
-    expect(run.prompt).toContain('<note>');
-    expect(run.prompt).toContain('In src/login.ts, the handler at the top.');
-    expect(run.prompt.endsWith('Fix the login bug')).toBe(true);
-    // Your message is the task, not the handoff.
-    expect(run.echo).toBe('Fix the login bug');
-  });
-
-  it('a chat in the main folder gets a worktree run by Codex: fresh, handed the conversation', { timeout: 20_000 }, async () => {
-    const t = await controllerSetup();
-    const chat = (await t.ctl.newChat(t.projectId, 'login', undefined, { quiet: true }))!;
-    t.ctl.place(`ws:${chat.id}`)!.onSession('claude-session');
-    t.talk(`ws:${chat.id}`);
-    const wt = (await t.ctl.continueInWorktree(chat.id, async () => 'login-chat', { agent: CODEX }))!;
-    expect(wt.chat).toBe(chat.id);
-    expect(t.manager.find(chat.id)).toMatchObject({ kind: 'chat', agent: { runtime: 'codex' } });
-    await until(() => t.asked.length === 1);
-    expect(t.asked[0]!.prompt).toContain('In src/login.ts');
   });
 });

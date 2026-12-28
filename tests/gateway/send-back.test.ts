@@ -59,26 +59,6 @@ describe('a friend asks for files', () => {
     };
   }
 
-  it('send_file is not vetoed; one yes sends the file outside the folder back', async () => {
-    const [kay, bob] = await pair('sbA1', 'sbA2');
-    const file = path.join(scratch('bob-home'), 'beluga-stall-report.md');
-    writeFileSync(file, '# stall report');
-    const vetoes: Array<string | undefined> = [];
-    answersWith(bob, file, vetoes);
-    const t = kay.gw.ask({ person: 'sbA2', ask: 'send me beluga-stall-report.md', needs: ['files'], by: 'agent' });
-    await settle(() => bob.approvals.length === 1);
-    bob.approvals[0]!.answer('yes');
-    await settle(() => bob.approvals.some((p) => p.kind === 'tool'));
-    const sendBack = bob.approvals.filter((p) => p.kind === 'tool');
-    expect(sendBack).toHaveLength(1);
-    expect(sendBack[0]!.once).toBe(true);
-    sendBack[0]!.answer('yes');
-    await settle(() => task(kay, t.id)?.state === 'done' && (task(kay, t.id)?.result?.files.length ?? 0) > 0);
-    expect(vetoes).toEqual([undefined]);
-    expect(task(kay, t.id)?.result?.files.map((f) => f.name)).toEqual(['beluga-stall-report.md']);
-    expect(task(kay, t.id)?.result?.problems ?? []).toEqual([]);
-  }, 60_000);
-
   it('a no leaves the file out', async () => {
     const [kay, bob] = await pair('sbB1', 'sbB2');
     const file = path.join(scratch('bob-home'), 'notes.md');

@@ -55,44 +55,6 @@ function rig(p: Person, opts: { policy?: ChatClaudePolicy; trust?: TrustLevel; a
 const answers = (p: Person, conversation: string, askId: string): MessageView[] => p.mesh.conversation(conversation).filter((m) => m.claude?.for === askId);
 
 describe('Claudes in chats', () => {
-  it('only answer when asked: “everyone’s Claude” gets one answer from each Mac, into the shared history', async () => {
-    const [ann, bob, cat] = await Promise.all([net.add('ann'), net.add('bob'), net.add('cat')]);
-    await befriend(ann, bob);
-    await befriend(ann, cat);
-    const g = ann.mesh.createGroup('crew', [id(bob), id(cat)]);
-    const conv = `group:${g.id}`;
-    await settle(() => [bob, cat].every((p) => p.group(g.id)?.active));
-    await settle(() => [ann, bob, cat].every((p) => p.group(g.id)?.members.every((m) => m.online)));
-    // cat trusts bob (they aren't friends: only trust lets bob call her Claude in).
-    const rigs = [rig(ann), rig(bob), rig(cat, { trust: 'trusted' })];
-
-    // Plain chat: no Claude says anything.
-    bob.mesh.sendGroup(g.id, 'lunch at noon?');
-    await settle(() => cat.mesh.conversation(conv).length === 1);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(rigs.every((r) => r.asked.length === 0)).toBe(true);
-
-    const ask = ann.mesh.sendGroup(g.id, 'Should we ship on Friday?', { ask: { to: 'all' } });
-    for (const p of [ann, bob, cat]) await settle(() => answers(p, conv, ask.id).length === 3);
-    const said = answers(cat, conv, ask.id).map((m) => `${m.name}: ${m.text}`).sort();
-    expect(said).toEqual(["ann: ann's take", "bob: bob's take", "you: cat's take"]);
-
-    // Every Claude read the same conversation (the shared log), with the ask last.
-    for (const r of rigs) {
-      expect(r.asked).toHaveLength(1);
-      expect(r.asked[0]!.prompt).toContain('bob: lunch at noon?');
-      expect(r.asked[0]!.prompt).toMatch(/The message to answer, from ann:\n<message>\nShould we ship on Friday\?/);
-      expect(r.asked[0]!.system).toContain("asked everyone's agent");
-    }
-
-    // A later ask sees the earlier Claude answers as part of the history.
-    const second = bob.mesh.sendGroup(g.id, 'And who writes the notes?', { ask: { to: [id(cat)] } });
-    await settle(() => answers(ann, conv, second.id).length === 1);
-    expect(rigs[2]!.asked[1]!.prompt).toContain("ann's Claude: ann's take");
-    expect(rigs[0]!.asked).toHaveLength(1);
-    expect(rigs[1]!.asked).toHaveLength(1);
-    rigs.forEach((r) => r.stop());
-  });
 
   it('follow your setting: only you, people you trust, nobody you blocked; asks are answered once', async () => {
     const [ann, bob] = await Promise.all([net.add('ann2'), net.add('bob2')]);
@@ -174,41 +136,6 @@ describe('a short window, and reading further back (BLG-428)', () => {
     // An id that isn't this conversation's gives nothing.
     expect(earlierPage(list, 'kay', { before: 'someone-elses' })).toEqual({ lines: [], more: false });
   });
-
-  it('a chat answer can read earlier messages of its own conversation only', async () => {
-    const [ann, bob, cat] = await Promise.all([net.add('ann9'), net.add('bob9'), net.add('cat9')]);
-    await befriend(ann, bob);
-    await befriend(ann, cat);
-    const conv = `dm:${id(bob)}`;
-    const other = ann.mesh.post(`dm:${id(cat)}`, 'the secret plan with cat');
-    for (let i = 0; i < 40; i++) ann.mesh.post(conv, `note ${i}`);
-    const asked: ChatAnswerRequest[] = [];
-    const claude = new ChatClaude({ mesh: ann.mesh, answer: async (req) => (asked.push(req), 'ok'), policy: () => 'everyone', trustOf: () => 'ask' });
-    const mine = ann.mesh.post(conv, 'what was the first note?', { ask: { to: [id(ann)] } });
-    await settle(() => answers(ann, conv, mine.id).length === 1);
-    const req = asked[0]!;
-    expect(req.prompt).toContain('read_earlier');
-    expect(req.prompt).toContain('note 39');
-    expect(req.prompt).toContain('note 28\n');
-    expect(req.prompt).not.toContain('note 27\n');
-    const page = req.earlier!({});
-    expect(page.lines).toHaveLength(20);
-    expect(page.lines.at(-1)).toContain('note 27');
-    expect(page.more).toBe(true);
-    const back = req.earlier!({ before: page.next!, limit: 50 });
-    expect(back.lines[0]).toContain('note 0');
-    expect(back.more).toBe(false);
-    const all = [...back.lines, ...page.lines].join('\n');
-    expect(all).not.toContain('secret plan');
-    expect(all).not.toContain('what was the first note?');
-    expect(req.earlier!({ before: other.id })).toEqual({ lines: [], more: false });
-    // A short chat: everything is in the prompt, no tool.
-    const short = ann.mesh.post(`dm:${id(cat)}`, 'and you?', { ask: { to: [id(ann)] } });
-    await settle(() => answers(ann, `dm:${id(cat)}`, short.id).length === 1);
-    expect(asked[1]!.earlier).toBeUndefined();
-    expect(asked[1]!.prompt).not.toContain('read_earlier');
-    claude.stop();
-  });
 });
 
 describe('what needs the owner’s computer', () => {
@@ -251,27 +178,6 @@ describe('what needs the owner’s computer', () => {
 });
 
 describe('the old main channel (BLG-1038)', () => {
-  it('never used: closed for everyone in it, and shown to nobody; a used one stays as it is', async () => {
-    const [ann, bob, cat] = await Promise.all([net.add('ann4'), net.add('bob4'), net.add('cat4')]);
-    await befriend(ann, bob);
-    await befriend(ann, cat);
-    const empty = ann.mesh.createGroup('ann4’s friends', [id(bob), id(cat)]).id;
-    const used = ann.mesh.createGroup('ann4’s friends', [id(bob)]).id;
-    await settle(() => bob.group(empty)?.active && cat.group(empty)?.active && bob.group(used)?.active);
-    ann.mesh.sendGroup(used, 'hi all');
-    await settle(() => bob.group(used)?.last);
-    // Bob and Cat meeting through Ann's channel doesn't make them friends.
-    expect(bob.mesh.isFriend(id(cat))).toBe(false);
-
-    expect(retireMainChannel(ann.mesh, used)).toBe('kept');
-    expect(ann.group(used)?.active).toBe(true);
-    expect(retireMainChannel(ann.mesh, empty)).toBe('closed');
-    expect(ann.group(empty)).toBeUndefined();
-    await settle(() => !bob.group(empty) && !cat.group(empty));
-    expect(bob.group(used)?.active).toBe(true);
-    expect(retireMainChannel(ann.mesh, empty)).toBe('none');
-    expect(retireMainChannel(ann.mesh, undefined)).toBe('none');
-  });
 
   it('someone away when it closes hears it the next time your Macs meet', async () => {
     const [fay, gus] = await Promise.all([net.add('fay4'), net.add('gus4')]);

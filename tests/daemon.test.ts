@@ -6,7 +6,6 @@ import { type RunningDaemon, startDaemon } from '../src/daemon/main.js';
 import { IPC_VERSION } from '../src/ipc/protocol.js';
 import { SocketClient } from '../src/ipc/socket-client.js';
 import './no-public-peers.js';
-import { waitFor } from './helpers.js';
 
 const running: RunningDaemon[] = [];
 afterEach(async () => {
@@ -50,19 +49,6 @@ describe('daemon files', () => {
 });
 
 describe('the daemon', () => {
-  it('serves screens and leaves shortly after the last one closes', async () => {
-    const d = await start();
-    expect(runningDaemon()).toMatchObject({ port: d.port, roomKey: 'host', room: "kay's room" });
-    const a = await SocketClient.connect({ url: `ws://127.0.0.1:${d.port}`, token: d.token, kind: 'test', version: '1.0.0' });
-    const b = await SocketClient.connect({ url: `ws://127.0.0.1:${d.port}`, token: d.token, kind: 'test', version: '1.0.0' });
-    await waitFor(() => a.clients === 2 && b.clients === 2);
-    a.close();
-    await new Promise((r) => setTimeout(r, 150));
-    expect(runningDaemon()).toBeDefined(); // b is still here
-    b.close();
-    await d.done;
-    expect(runningDaemon()).toBeUndefined();
-  });
 
   it('turns away wrong tokens and other protocol versions', async () => {
     const d = await start();

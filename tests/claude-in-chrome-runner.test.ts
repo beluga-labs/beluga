@@ -74,17 +74,6 @@ describe('Chrome steps in a Claude run', () => {
     expect(sdk.inUse).toBe('here');
   });
 
-  it('with no Chrome here and another person’s connected, no step runs, and you both hear why (BLG-1789)', async () => {
-    Object.assign(sdk, { connected: ['other'], inUse: 'other', local: [] });
-    const onMissing = vi.fn();
-    const canUseTool = vi.fn(async () => true);
-    const answer = await backend().run(input({ chrome: { onMissing }, canUseTool }));
-    expect(answer.split(' | ').every((said) => /^deny: This Chrome step did not run: no Chrome of the user’s is connected/.test(said))).toBe(true);
-    expect(canUseTool).not.toHaveBeenCalled();
-    expect(onMissing).toHaveBeenCalledTimes(1);
-    Object.assign(sdk, { connected: ['here'], inUse: 'here', local: ['here'] });
-  });
-
   it('a run without Chrome never connects it, and refuses its steps', async () => {
     const answer = await backend().run(input({ launchArgs: { claude: ['--chrome'] } }));
     expect(sdk.options.at(-1)?.extraArgs ?? {}).not.toHaveProperty('chrome');

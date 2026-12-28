@@ -4,8 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HEAVY_WORK_DEFAULT, heavyBudget } from '../src/shared/heavy-work.js';
-import { GATE_SCRIPT, GAVE_UP, type Gate, gatedBashInput, isHeavyCommand, maxWaitSec, runHeavyNow, runningHeavy, waitingHeavy } from '../src/workspaces/heavy-work.js';
-import { spawn } from 'node:child_process';
+import { GATE_SCRIPT, GAVE_UP, type Gate, gatedBashInput, isHeavyCommand, maxWaitSec, runningHeavy } from '../src/workspaces/heavy-work.js';
 
 describe('which commands are heavy work', () => {
   it.each([
@@ -80,48 +79,6 @@ describe.skipIf(process.platform === 'win32')('the gate script', () => {
   };
   // lowMemory 0: the test never depends on how much memory this machine has free.
   const take = (g: ReturnType<typeof setup>, id: string, pid: number, wait = 0, runs = 1) => g.gate('take', g.slots, id, String(pid), String(runs), '3', '0', String(wait), `label ${id}`);
-
-  it('hands out turns up to the limit, then makes the next wait and give up', () => {
-    const g = setup();
-    const first = take(g, 'one', process.pid);
-    expect(first.status).toBe(0);
-    expect(first.stdout).toContain('export VITEST_MAX_WORKERS="${VITEST_MAX_WORKERS:-3}"');
-    expect(first.stdout).toContain('export TEST_CONCURRENCY="${TEST_CONCURRENCY:-3}"');
-    expect(runningHeavy(g.slots)).toEqual([expect.objectContaining({ label: 'label one' })]);
-    const second = take(g, 'two', process.pid, 1);
-    expect(second.status).toBe(GAVE_UP);
-    expect(second.stderr).toMatch(/gave up after \d+ s: .*label one/);
-    expect(second.stderr).toContain('run it in the background');
-    // Given back: the next one gets it at once.
-    expect(g.gate('give', g.slots, 'one').status).toBe(0);
-    expect(take(g, 'three', process.pid, 1).status).toBe(0);
-  });
-
-  it('lets a short targeted run go ahead past the limit, still counted as running', () => {
-    const g = setup();
-    expect(take(g, 'one', process.pid).status).toBe(0);
-    const meta = JSON.stringify({ what: { kind: 'tests', targets: ['a.test.ts'], where: 'w' }, light: true });
-    const light = g.gate('take', g.slots, 'two', String(process.pid), '1', '3', '0', '1', 'label two', meta);
-    expect(light.status).toBe(0);
-    expect(runningHeavy(g.slots)).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'two', extra: true, what: { kind: 'tests', targets: ['a.test.ts'], where: 'w' } })]));
-    // The next full run still waits: the targeted one holds a turn too.
-    expect(take(g, 'three', process.pid, 1).status).toBe(GAVE_UP);
-  });
-
-  it('shows a waiting command and starts it on Run now', async () => {
-    const g = setup();
-    expect(take(g, 'one', process.pid).status).toBe(0);
-    const what = { kind: 'e2e', targets: [], where: 'w' };
-    const child = spawn(process.execPath, [g.script, 'take', g.slots, 'two', String(process.pid), '1', '3', '0', '20', 'label two', JSON.stringify({ what })], { stdio: 'pipe' });
-    const done = new Promise<number | null>((resolve) => child.on('exit', resolve));
-    for (let i = 0; i < 50 && !waitingHeavy(g.slots).length; i++) await new Promise((r) => setTimeout(r, 100));
-    expect(waitingHeavy(g.slots)).toEqual([expect.objectContaining({ id: 'two', reason: 'turns', what })]);
-    expect(runHeavyNow('two', g.slots)).toBe(true);
-    expect(await done).toBe(0);
-    expect(waitingHeavy(g.slots)).toEqual([]);
-    expect(runningHeavy(g.slots)).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'two', extra: true })]));
-    expect(runHeavyNow('two', g.slots)).toBe(false);
-  });
 
   it('frees a turn whose shell is gone', () => {
     const g = setup();

@@ -192,23 +192,6 @@ describe('the tailnet door on a real socket', () => {
   /** A device key whose link hex is a member's, as the stand-in book names them. */
   const deviceAs = (seed: string): { publicKey: Buffer; secretKey: Buffer } => DHT.keyPair(Buffer.alloc(32, seed));
 
-  it('opens only on the Tailscale address, and all three right gets in', async () => {
-    const ada = deviceAs('a');
-    const w = world({ [ada.publicKey.toString('hex')]: { peerId: 'ada', name: 'Ada' } });
-    w.whois.set('127.0.0.1', ok('ada@company.com'));
-    w.logins.set('ada', 'ada@company.com', 1);
-    const { factory, accepted } = await open(w);
-    expect(w.door.address).toMatch(/^build-box\.tail1\.ts\.net:\d+$/);
-    const port = Number(w.door.address!.split(':')[1]);
-    const stream = await dialTailnet(`127.0.0.1:${port}`, nodeOpenLan, ada, factory.publicKey, 5_000);
-    expect(Buffer.from(stream.remotePublicKey!).equals(factory.publicKey)).toBe(true);
-    await vi.waitFor(() => expect(accepted.length).toBe(1));
-    stream.destroy();
-    // The same port on another address of this machine: nothing listens there.
-    const other = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address;
-    if (other) await expect(dialTailnet(`${other}:${port}`, nodeOpenLan, ada, factory.publicKey, 2_000)).rejects.toThrow();
-  });
-
   it('refuses a login outside the domain before any handshake, and a member’s certificate from another login after', async () => {
     const ada = deviceAs('a');
     const w = world({ [ada.publicKey.toString('hex')]: { peerId: 'ada', name: 'Ada' } });

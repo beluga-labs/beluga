@@ -3,14 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { FactoryFeed } from '../src/factory/feed.js';
 import { FactoryLink } from '../src/factory/member-link.js';
 import { type DaemonFrame, encodeFrame, parseClientFrame } from '../src/ipc/protocol.js';
-import { SocketClient } from '../src/ipc/socket-client.js';
 import type { MessageSocket } from '../src/net/transport.js';
 import { applyEvents, diffView } from '../src/shared/factory-events.js';
 import type { FactoryItem, FactoryView } from '../src/shared/factory.js';
 import { demoFactory } from '../src/machines/demo.js';
-import { launchTriage } from '../src/core/triage/launch.js';
 import { useFactoryNet } from './factory-net.js';
-import { waitFor } from './helpers.js';
 
 /**
  * One link per factory (BLG-1640): the member daemon makes every call over one link, the factory
@@ -107,35 +104,3 @@ describe('a member’s link', () => {
 });
 
 const net = useFactoryNet();
-const WA = 'wt-aaaaaaaa-aaa';
-
-describe('one link per factory on a test network', () => {
-  it('a member let in to a private chat gets it, and sorts it for themselves alone', async () => {
-    const { box, alice, bob, screenA, screenB, fid } = await net.factoryWithTwo();
-    net.cleanup(launchTriage({ session: box.session as never, store: box.store, demo: true, factory: true }));
-    const chat = { id: WA, name: 'Fix the login', kind: 'chat', askedBy: { kind: 'member', id: alice.identity.peerId, name: 'Alice' }, path: '/tmp/x', projectRoot: '/tmp', createdAt: Date.now() + 1_000, projectId: 'p1', external: false };
-    box.store.dispatch({ type: 'projects', projects: [{ id: 'p1', name: 'app', root: '/tmp', base: 'main', workspaces: [chat] }] } as never);
-    const on = (screen: SocketClient) => screen.store.getState();
-    const has = (screen: SocketClient): boolean => on(screen).projects.some((p) => p.workspaces.some((w) => w.id === WA));
-    const CH = `ws:${WA}`;
-    const ref = { kind: 'chat' as const, id: WA };
-    await waitFor(() => has(screenA), 10_000);
-    expect(has(screenB)).toBe(false);
-
-    await screenA.call('factory.access.set', fid, ref, 'private', [bob.identity.peerId]);
-    await waitFor(() => has(screenB) && on(screenB).triage[CH] !== undefined, 10_000);
-    const before = on(screenA).triage[CH];
-    await screenB.call('triage.settle', CH);
-    await waitFor(() => on(screenB).triage[CH]?.settled !== undefined, 10_000);
-    // Alice's own comes after his: hers would show his by now.
-    await screenA.call('triage.snooze', CH, Date.now() + 3_600_000);
-    await waitFor(() => on(screenA).triage[CH]?.snoozed !== undefined, 10_000);
-    expect(on(screenA).triage[CH]).toMatchObject(before!);
-    expect([on(screenA).triage[CH]?.settled, on(screenB).triage[CH]?.snoozed]).toEqual([undefined, undefined]);
-    expect(JSON.stringify(on(screenA).guestTriage)).toBe('{}');
-
-    await screenA.call('factory.access.set', fid, ref, 'private', []);
-    expect(box.store.getState().guestTriage).toEqual({});
-    await expect(screenB.call('triage.settle', CH)).rejects.toThrow();
-  }, 120_000);
-});

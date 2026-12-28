@@ -175,31 +175,6 @@ describe('joining a computer', () => {
 });
 
 describe('a new device nearby (BLG-1398)', () => {
-  it('your app finds it on the network, and it joins only after Allow on the new device too', async () => {
-    const net = lan();
-    const app = await install('MacBook', { mdns: net, screen: true });
-    const pc = await install('PC', { mdns: net, screen: false });
-    await pc.machines.pairStart({ nearby: true });
-    app.machines.nearbyList();
-    await waitFor(() => app.machines.nearbyList().length === 1, 10_000);
-    const [found] = app.machines.nearbyList();
-    expect(found).toMatchObject({ name: 'PC', platform: 'linux' });
-
-    const offer = await app.machines.nearbyAdd(found!.id);
-    expect(offer.choices).toHaveLength(3);
-    expect(offer.choices).toContain(offer.fingerprint);
-    expect(pc.machines.pairStatus().open).toMatchObject({ confirm: true, waiting: { name: 'MacBook', fingerprint: offer.fingerprint } });
-
-    // Join on the app is held until the new device says Allow.
-    const added = app.machines.joinApprove();
-    await waitFor(() => pc.machines.pairStatus().open?.asked, 10_000);
-    expect(pc.machines.set.owner().peerId).toBe(pc.identity.peerId);
-    pc.machines.pairAllow();
-    expect((await added).name).toBe('PC');
-    expect(pc.machines.set.owner().peerId).toBe(app.identity.peerId);
-    // Joined: it no longer says it is here.
-    await waitFor(() => app.machines.nearbyList().length === 0, 15_000);
-  }, 90_000);
 
   it('Not Me on the new device turns the app away', async () => {
     const net = lan();

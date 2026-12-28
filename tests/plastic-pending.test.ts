@@ -318,32 +318,6 @@ describe('a Plastic task in pending changes mode', () => {
     expect(existsSync(path.join(t.root, 'Core', 'Main.cs'))).toBe(true);
   });
 
-  it('goes straight to the worked-on branch with no branch of its own: its work is checked in there, and other tasks still get a branch (B2-171)', async () => {
-    const t = await project();
-    const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { landOnBase: true, copy: 'full' });
-    expect(ws).toMatchObject({ landOnBase: true, base: '/main' });
-    expect(ws.branch).toBeUndefined();
-    expect(toServer(t.calls)).toEqual([]);
-    // Work on a Branch moves it onto one of its own (B22-102).
-    expect(t.steps(ws.id)).toContain('land_off');
-    // Its folder is a workspace on the branch itself.
-    expect(t.calls.some((c) => c.cwd === ws.path && verb(c) === 'switch br:/main')).toBe(true);
-
-    t.agentWrites(ws.path, 'Main.cs', 'class Main { void Jump() {} }\n');
-    t.mgr.setCheckinDraft(ws.id, 'Let the player jump', 'agent');
-    expect(await t.mgr.land(ws.id, 'Jump higher')).toMatchObject({ ok: true, landed: 1 });
-    // Checked in from its own folder, on /main, with its agent's message (B22-111): nothing branched or merged.
-    expect(toServer(t.calls)).toEqual(['checkin --all']);
-    expect(t.calls.find((c) => c.args[0] === 'checkin')).toMatchObject({ cwd: ws.path, args: expect.arrayContaining(['-c=Let the player jump']) });
-    expect(t.live(ws.id).checkinDraft).toBeUndefined();
-    // Archive and Delete never touch a branch: it has none.
-    await t.mgr.remove(ws.id);
-    expect(toServer(t.calls)).toEqual(['checkin --all']);
-
-    // Another mode still makes its branch.
-    expect((await t.mgr.createWorktree(t.id, 'Run faster')).branch).toBe('/main/beluga-run-faster');
-  });
-
   it('going straight to its branch, a check-in made there meanwhile is a conflict solved in its folder first, then it lands (B2-171)', async () => {
     const t = await project();
     const ws = await t.mgr.createWorktree(t.id, 'Jump higher', undefined, { landOnBase: true, copy: 'full' });

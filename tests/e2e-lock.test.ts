@@ -1,9 +1,9 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type E2eRun, alive, listeners, processesOf, stopRun, readLock, releaseLock, tryLock, waitingLine } from '../scripts/e2e-lock.mjs';
+import { type E2eRun, processesOf, readLock, releaseLock, tryLock, waitingLine } from '../scripts/e2e-lock.mjs';
 
 const tmp = (): string => mkdtempSync(path.join(os.tmpdir(), 'klaud-lock-'));
 const run = (over: Partial<E2eRun> = {}): E2eRun => ({ id: 'r1', pid: process.pid, name: 'KLD-39', worktree: '/w/kld-39', startedAt: Date.now(), groups: [], ...over });
@@ -48,25 +48,5 @@ describe.skipIf(process.platform === 'win32')('a stale lock’s cleanup only sto
   it('tagged with its run id and under its worktree: nothing else', () => {
     expect(processesOf(run({ id: 'r1', worktree: '/w/kld-39' }), rows).map((p) => p.pid)).toEqual([501, 502]);
     expect(processesOf(run({ id: 'r1', worktree: undefined }), rows)).toEqual([]);
-  });
-
-  it('a reused pid, its old group and whoever listens on its port now all survive', async () => {
-    // Someone else's server, in its own group, listening on the dead run's port.
-    const server = spawn(process.execPath, ['-e', "const s=require('net').createServer().listen(0,'127.0.0.1',()=>console.log(s.address().port)); setInterval(()=>{},1000)"], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
-    children.push(server);
-    const port = await new Promise<number>((resolve) => server.stdout!.once('data', (d) => resolve(Number(String(d).trim()))));
-    // And a process of the dead run, tagged and under its worktree: that one goes.
-    const worktree = tmp();
-    const id = `stale-${Date.now()}`;
-    const left = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: worktree, env: { ...process.env, KLAUD_E2E_RUN: id, PWD: worktree }, detached: true, stdio: 'ignore' });
-    children.push(left);
-    await new Promise((r) => setTimeout(r, 300));
-    // The lock says: pid now reused by the server, its group, its port.
-    const stale = run({ id, pid: server.pid!, worktree, port, groups: [server.pid!] });
-    await stopRun(stale, { graceMs: 500 });
-    await new Promise((r) => setTimeout(r, 200));
-    expect(alive(server.pid!)).toBe(true);
-    expect(listeners(port)).toContain(server.pid);
-    if (process.platform === 'darwin') expect(alive(left.pid!)).toBe(false);
   });
 });

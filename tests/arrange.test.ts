@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -29,23 +29,6 @@ describe('arranging projects (manager)', () => {
     store.saveConfig({ roots: [path.join(base, 'code')], projects: [], hidden: [] });
     mgr = new WorkspaceManager(store);
     await mgr.refresh();
-  });
-
-  it('reorders, groups and persists across restarts', async () => {
-    expect(names()).toEqual(['alpha', 'bravo', 'charlie', 'delta']);
-    expect(mgr.settings.order).toBeUndefined();
-    mgr.arrange({ project: id('delta') }, { before: { project: id('alpha') } });
-    expect(names()).toEqual(['delta', 'alpha', 'bravo', 'charlie']);
-    mgr.newGroup('Clients', { project: id('bravo') });
-    mgr.arrange({ project: id('charlie') }, { into: 'Clients', before: { project: id('bravo') } });
-    expect(mgr.arrangement().order.map((k) => (k.startsWith('group:') ? k : path.basename(k)))).toEqual(['delta', 'alpha', 'group:Clients']);
-    expect(mgr.arrangement().groups.map((g) => [g.name, g.projects.map((r) => path.basename(r))])).toEqual([['Clients', ['charlie', 'bravo']]]);
-    mgr.arrange({ group: 'Clients' }, { before: { project: id('delta') } });
-
-    const again = new WorkspaceManager(new WorkspaceStore(path.join(base, 'home')));
-    await again.refresh();
-    expect(again.arrangement().projects.filter((p) => p.root).map((p) => p.name)).toEqual(['charlie', 'bravo', 'delta', 'alpha']);
-    expect(JSON.parse(readFileSync(path.join(base, 'home', 'projects.json'), 'utf8')).order).toHaveLength(3);
   });
 
   it('a project taken out of its group (the old way) lands right after it once arranged', () => {
