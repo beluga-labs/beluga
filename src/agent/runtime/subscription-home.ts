@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { claudeHome, codexHome } from '../../core/claude-code/launch.js';
 import { belugaHome } from '../../core/home.js';
 import type { SubscriptionRuntime } from '../../shared/subscriptions.js';
-import { shareMcpSignIns } from './claude/mcp-sign-ins.js';
+import { shareMcpSignIns, takeBackMcpSignIns } from './claude/mcp-sign-ins.js';
 import { mcpServersOnlyIn } from './claude/owner-mcp.js';
 import { SETTINGS } from './endpoint-home.js';
 import { linkHome, writeSettings } from './linked-home.js';
@@ -130,6 +130,12 @@ export function subscriptionEnv(runtime: SubscriptionRuntime, id: string): { rea
 export async function shareSignIns(runtime: SubscriptionRuntime, id: string): Promise<void> {
   const dir = subscriptionHomeDir(runtime, id);
   if (runtime === 'claude' && existsSync(dir)) await shareMcpSignIns(dir);
+}
+
+/** The same taken back out, for one that must not have them (a member's, on a factory). */
+export async function takeBackSignIns(runtime: SubscriptionRuntime, id: string): Promise<void> {
+  const dir = subscriptionHomeDir(runtime, id);
+  if (runtime === 'claude' && existsSync(dir)) await takeBackMcpSignIns(dir);
 }
 
 /**

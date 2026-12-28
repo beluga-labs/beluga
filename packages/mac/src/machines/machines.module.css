@@ -772,3 +772,12 @@
   align-items: center;
   gap: 6px;
 }
+
+/* A factory's page: Mine or Shared by Everyone, and what that means under it. */
+.sides {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 4px 0 22px;
+  text-align: center;
+}

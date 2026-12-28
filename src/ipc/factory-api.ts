@@ -171,6 +171,8 @@ export const FACTORY_API = {
   // Follow a factory's sentinel (its reports reach you), or stop.
   'factory.follow': { args: z.tuple([fid, sentinelId]) },
   'factory.unfollow': { args: z.tuple([fid, sentinelId]) },
+  // Give a whale of yours to the factory: it runs on the factory's accounts and tools, and its admins look after it.
+  'factory.giveWhale': { args: z.tuple([fid, sentinelId]) },
   // How you sort your chats (Settings › Sidebar categories), for yours there only: your daemon says it by itself.
   'factory.sorting.set': { args: z.tuple([fid, Sorting]) },
 

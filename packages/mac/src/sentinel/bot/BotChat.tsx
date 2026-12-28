@@ -105,7 +105,7 @@ export function BotHead({ item }: { item: Sentinel }) {
         ...share(item),
         ...(folder && !item.from ? [{ label: runsFolder, icon: 'folder' as const, onSelect: () => a.openFolder(folder) }] : []),
         ...(moveTo ? [moveTo] : []),
-        ...(item.from?.mine === false ? [] : [{ label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(item, () => a.openList()) }]),
+        ...(item.from?.mine === false && !(item.from.own && item.from.edit) ? [] : [{ label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(item, () => a.openList()) }]),
       ];
   const thinking = useApp((st) => st.sentinel.thinking?.[item.id] !== undefined);
   const dark = useDark();

@@ -52,6 +52,7 @@ import { withWork } from './minds.js';
 import { type ReadyModel, choicesOf, modelWentAway, noModelWords, takeOverNote, withPick } from './fallback.js';
 import { type Measured, keptWords, measureFrom, readOutput } from './metrics.js';
 import { asSentinel } from './acting.js';
+import { serversUsed } from './needs.js';
 import { lookedAt } from './looked.js';
 import { headOf, tailOf } from '../text-cut.js';
 import { type RunBriefInput, sentinelRunPrompt, stepMaterial } from './prompt.js';
@@ -1130,7 +1131,10 @@ export class SentinelRunner {
         }
         if (choices.length > 1 || this.deps.ready) live.step({ ranWith: ready.label });
         const said = await this.askOnce(active, claude, broken ? `${takeOverNote(broken)}\n\n${prompt}` : prompt, prompt, channel, remaining);
-        const looked = lookedAt((active.claude?.requestId && claude.steps?.(active.claude.requestId)) || []);
+        const did = (active.claude?.requestId && claude.steps?.(active.claude.requestId)) || [];
+        const looked = lookedAt(did);
+        const used = serversUsed(did);
+        if (used.length) live.step({ used });
         if (looked.length) live.step({ looked: looked.map((l) => this.clean(active.sentinel, l)) });
         if (said.kind !== 'failed' || !modelWentAway(said.why)) return said;
         broken = ready.label;

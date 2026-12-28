@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CLAIM, FWD, OwnAsks } from '../src/core/gateway/own-asks.js';
+import { placesNow } from '../src/shared/whale-places.js';
 import { HERE_CHANNEL, OwnWork, askGoesTo, runsScheduled } from '../src/machines/own-work.js';
 
 /** Work only one computer of yours does (BLG-1486): scheduled sentinels and friends' asks, over the duties' holder. */
@@ -19,6 +20,33 @@ describe('a scheduled sentinel kept on more than one computer', () => {
     // On B and C, A holds the duty but doesn't keep it: the first by address of B and C.
     expect(runsScheduled('s1', B, A, new Map([[C, sentinels('s1')]]))).toBe(true);
     expect(runsScheduled('s1', C, A, new Map([[B, sentinels('s1')]]))).toBe(false);
+  });
+});
+
+describe('your order for your whales', () => {
+  const dev = (x: string) => x.repeat(16);
+  const at = (x: string, more: object = {}) => ({ sentinels: ['s1'], dev: x.repeat(64), ordered: true, takes: true, ...more });
+  // B first, then A; A holds the duty.
+  const order = (self: string, takes = true) => ({ ids: [dev('b'), dev('a')], dev: dev(self), takes });
+
+  it('the first of them that is on runs it, once it has been on for a moment', () => {
+    expect(runsScheduled('s1', A, A, new Map([[B, at('b')]]), order('a'))).toBe(false);
+    expect(runsScheduled('s1', B, A, new Map([[A, at('a')]]), order('b'))).toBe(true);
+    // B just came on: A goes on until B says that it takes its place. Both see the same.
+    expect(runsScheduled('s1', A, A, new Map([[B, at('b', { takes: false })]]), order('a'))).toBe(true);
+    expect(runsScheduled('s1', B, A, new Map([[A, at('a')]]), order('b', false))).toBe(false);
+  });
+
+  it('with an older Beluga among them the duty decides, as before', () => {
+    expect(runsScheduled('s1', A, A, new Map([[B, at('b', { ordered: undefined })]]), order('a'))).toBe(true);
+    expect(runsScheduled('s1', B, A, new Map([[A, sentinels('s1')]]), order('b'))).toBe(false);
+  });
+
+  it('an older Beluga that changes only the factory is followed', () => {
+    const [f, g] = ['f'.repeat(64), 'e'.repeat(64)];
+    expect(placesNow({ coverFactory: f }, dev('a'), [dev('b')])).toEqual([dev('a'), dev('b'), f]);
+    expect(placesNow({ whalePlaces: [f, dev('b'), dev('a')], coverFactory: '' }, dev('a'), [dev('b')])).toEqual([dev('b'), dev('a')]);
+    expect(placesNow({ whalePlaces: [f, dev('b'), dev('a')], coverFactory: g }, dev('a'), [dev('b')])).toEqual([g, dev('b'), dev('a')]);
   });
 });
 

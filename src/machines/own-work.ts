@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { BlockSchema } from '../core/sentinel/needs.js';
 import { pickComputer } from '../core/slack/pick.js';
+import { rankIn } from '../shared/whale-places.js';
 
 /**
  * Work that only one of your computers does (BLG-1486). Every computer of yours runs your friends
@@ -42,16 +44,45 @@ export const OwnHere = z.object({
   shows: z.boolean().optional(),
   /** It tells the factory that covers for your computers when it is on (BLG-1810); none: it doesn't, so the factory can't know. */
   covers: z.boolean().optional(),
+  /** It follows the order you set for your whales (shared/whale-places.ts); none: an older Beluga, which goes by the duty alone. */
+  ordered: z.boolean().optional(),
+  /** It has been on for a while: from here on it takes its place in that order. Said, so the one before lets go as this one takes over. */
+  takes: z.boolean().optional(),
+  /** What it lacks for whales it can't run, for your other screens (core/sentinel/needs.ts). */
+  blocks: z.array(BlockSchema).max(200).optional().catch(undefined),
+  /** How many of your whales it looked at for that. */
+  looked: z.number().int().min(0).optional().catch(undefined),
 });
 export type OwnHere = z.infer<typeof OwnHere>;
+
+/** Your order for one whale, as this computer stands in it. */
+export interface Order {
+  readonly ids: readonly string[];
+  /** This computer's id in it. */
+  readonly dev: string;
+  readonly takes: boolean;
+}
+
+/** On for this long, a computer takes its place in the order: until then the one that ran them meanwhile goes on, and what it did gets here. */
+export const TAKES_AFTER_MS = 60_000;
+/** A gap this long between two looks: it slept. */
+const SLEPT_MS = 60_000;
 
 /**
  * Whether this computer runs the scheduled sentinel `id` now: `have` says which of your other linked
  * computers keep it too, `holder` holds the sentinels duty (an address, or none known).
  */
-export function runsScheduled(id: string, self: string, holder: string | undefined, have: ReadonlyMap<string, Pick<OwnHere, 'sentinels'>>): boolean {
-  const others = [...have].filter(([, h]) => h.sentinels.includes(id)).map(([addr]) => addr);
-  if (!others.length || holder === self) return true;
+export function runsScheduled(id: string, self: string, holder: string | undefined, have: ReadonlyMap<string, Pick<OwnHere, 'sentinels' | 'dev' | 'ordered' | 'takes'>>, order?: Order): boolean {
+  const keep = [...have].filter(([, h]) => h.sentinels.includes(id));
+  const others = keep.map(([addr]) => addr);
+  if (!others.length) return true;
+  // Only when each of them goes by it too: with one that doesn't, two could think it is theirs.
+  if (order?.ids.length && keep.every(([, h]) => h.ordered && h.dev)) {
+    const all = [{ addr: self, dev: order.dev, takes: order.takes }, ...keep.map(([addr, h]) => ({ addr, dev: h.dev!.slice(0, 16), takes: h.takes === true }))];
+    const able = all.some((x) => x.takes) ? all.filter((x) => x.takes) : all;
+    return able.sort((a, b) => rankIn(order.ids, a.dev) - rankIn(order.ids, b.dev) || (a.addr < b.addr ? -1 : 1))[0]!.addr === self;
+  }
+  if (holder === self) return true;
   if (holder !== undefined && others.includes(holder)) return false;
   return [self, ...others].sort()[0] === self;
 }
@@ -124,6 +155,11 @@ export interface OwnWorkOptions {
   readonly here: () => OwnHere;
   /** Run New Work On as synced (prefs.runOn). */
   readonly runOn: () => string | undefined;
+  /** Your order for a whale, by place ids; empty or none: the duty decides. */
+  readonly orderOf?: (id: string) => readonly string[];
+  /** This computer's id in it. */
+  readonly dev?: string;
+  readonly now?: () => number;
 }
 
 /** Your other computers' word on what they have, and the two one-runner rules over it. */
@@ -133,7 +169,13 @@ export class OwnWork {
   /** When this computer was last used, as it told the others: they all judge by the same times. */
   private saidUsed: number | undefined;
 
+  private onSince: number;
+  private lastLook: number;
+  /** It takes its place in the order, as it told the others. */
+  private takes = false;
+
   constructor(private readonly opts: OwnWorkOptions) {
+    this.onSince = this.lastLook = this.now();
     opts.port.duties.offer(SENTINELS_DUTY);
     opts.port.duties.offer(ASKS_DUTY);
   }
@@ -142,9 +184,23 @@ export class OwnWork {
     return this.opts.port.self;
   }
 
+  private now(): number {
+    return this.opts.now?.() ?? Date.now();
+  }
+
+  /** Whether it has been on long enough to take its place; a computer that slept starts again. */
+  private look(): void {
+    const now = this.now();
+    if (now - this.lastLook > SLEPT_MS) this.onSince = now;
+    this.lastLook = now;
+    this.takes = now - this.onSince >= TAKES_AFTER_MS;
+  }
+
   /** Say what this computer has: to one that just linked (`to`), or to all when it changed (`force`: anyway). */
   announce(to?: string, force = false): void {
-    const here = this.opts.here();
+    // All hear it as it takes its place, never one alone.
+    if (!to) this.look();
+    const here: OwnHere = { ...this.opts.here(), ...(this.opts.orderOf ? { ordered: true, takes: this.takes } : {}) };
     const text = JSON.stringify(here);
     if (!to && !force && text === this.said) return;
     if (!to) {
@@ -170,7 +226,9 @@ export class OwnWork {
 
   /** Run the scheduled sentinel `id` here now. */
   scheduledHere(id: string): boolean {
-    return runsScheduled(id, this.self, this.opts.port.duties.holder(SENTINELS_DUTY), this.theirs);
+    const ids = this.opts.orderOf?.(id) ?? [];
+    const { dev } = this.opts;
+    return runsScheduled(id, this.self, this.opts.port.duties.holder(SENTINELS_DUTY), this.theirs, dev ? { ids, dev, takes: this.takes } : undefined);
   }
 
   /** Where a friend's ask naming `project` goes (an address; this computer's own when here). */

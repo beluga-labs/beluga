@@ -23,6 +23,9 @@ export const SyncEntry = z.object({
   sentinel: SavedSentinelSchema,
   mine: z.boolean(),
   owner: z.string().max(200),
+  /** It is the factory's own, no member's; `edit`: you look after it, as one of its admins. An older app reads neither. */
+  own: z.literal(true).optional(),
+  edit: z.literal(true).optional(),
   access: z.enum(['private', 'claimed', 'open']),
   project: z.object({ name: z.string().max(200), origin: z.string().max(500).optional() }).optional(),
   nextAt: z.number().optional(),
@@ -41,6 +44,8 @@ export interface SyncEntryOf {
   readonly sentinel: Sentinel;
   readonly mine: boolean;
   readonly owner: string;
+  readonly own?: true;
+  readonly edit?: true;
   readonly access: SentinelAccess;
   readonly project?: { readonly name: string; readonly origin?: string };
   readonly nextAt?: number;

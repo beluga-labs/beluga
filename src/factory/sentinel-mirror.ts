@@ -402,7 +402,7 @@ export class SentinelMirror implements SentinelGuests {
     return {
       ...rest,
       ...(projectId ? { projectId } : {}),
-      from: { factory, name: this.view(factory)?.name ?? 'Factory', mine: entry.mine, edit: mayEdit(entry), owner: entry.owner, access: entry.access, ...(entry.project ? { project: entry.project.name } : {}), ...(entry.runsWith ? { runsWith: entry.runsWith } : {}) },
+      from: { factory, name: this.view(factory)?.name ?? 'Factory', mine: entry.mine, edit: mayEdit(entry), owner: entry.own ? (this.view(factory)?.name ?? 'The factory') : entry.owner, ...(entry.own ? { own: true as const } : {}), access: entry.access, ...(entry.project ? { project: entry.project.name } : {}), ...(entry.runsWith ? { runsWith: entry.runsWith } : {}) },
     };
   }
 
@@ -494,7 +494,7 @@ export class SentinelMirror implements SentinelGuests {
   }
 }
 
-const mayEdit = (e: Pick<SyncEntryOf, 'mine' | 'access'>): boolean => e.mine || e.access === 'open';
+const mayEdit = (e: Pick<SyncEntryOf, 'mine' | 'access' | 'edit'>): boolean => e.mine || e.edit === true || e.access === 'open';
 
 /** Calls that open a file in an app or a folder: that computer's, not this one's. */
 const OPENS_THERE: ReadonlySet<string> = new Set(['sentinel.documentOpen', 'sentinel.storageOpen', 'sentinel.runFileOpen', 'sentinel.dataExport', 'sentinel.dataReveal', 'sentinel.filesReveal']);

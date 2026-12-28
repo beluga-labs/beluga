@@ -120,6 +120,8 @@ export interface AgentRunInput {
    * server may then say less to the model, as the view shows the rest.
    */
   readonly appsShown?: boolean;
+  /** On a factory only: this run's tools there, its member's or the factory's own (factory/tools/service.ts). */
+  readonly toolsHere?: RunToolsHere;
   /** Claude in Chrome (agent/chrome.ts): as usual on a run you typed, asking you on any other. Unset: no Chrome (a guest's run). */
   readonly chrome?: import('./chrome.js').ChromeAccess;
   /** Auto-compact threshold (percent) for Claude Code's own compaction; unset: auto-compact is off. */
@@ -942,6 +944,20 @@ export interface McpTools {
   servers(): Promise<string>;
   /** Sign in to one (by name or label): its page opens in your browser, and this waits a while for it. */
   signIn(name: string): Promise<{ readonly ok: boolean; readonly text: string }>;
+}
+
+/** One MCP server of a run on a factory: a web one at the door made for the run (no sign-in in it), or a program with its values. */
+export type RunToolServer = { readonly type: 'http'; readonly url: string } | { readonly type: 'stdio'; readonly command: string; readonly args: string[]; readonly env: Record<string, string> };
+
+/** A run's tools on a factory (factory/tools/service.ts). */
+export interface RunToolsHere {
+  readonly servers: Readonly<Record<string, RunToolServer>>;
+  /** It works for a member: nothing the factory's own agents are set up with (servers, plugins', connectors, Chrome) comes along. */
+  readonly member: boolean;
+  /** Why a call of one can't run now (another member joined the turn). */
+  readonly refuses: (toolName: string) => string | undefined;
+  /** What mcp_servers and mcp_sign_in say in a member's run. */
+  readonly about?: McpTools;
 }
 
 /** Call notes as tools (core/calls/notes-tools.ts): each answers in words an agent reads. */

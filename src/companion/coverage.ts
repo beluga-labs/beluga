@@ -476,6 +476,7 @@ export const PHONE: Record<Method, Side> = {
   'factory.pickUp': 'phone',
   'factory.follow': 'mac',
   'factory.unfollow': 'mac',
+  'factory.giveWhale': 'mac',
   'factory.sorting.set': 'mac',
   // Your own agent's chat tools ask them: no screen does.
   'factory.chats.list': 'mac',
@@ -1067,6 +1068,8 @@ export const PHONE: Record<Method, Side> = {
   'sentinel.syncMetric': 'mac',
   'sentinel.syncNow': 'mac',
   'sentinel.setCover': 'mac',
+  'sentinel.places': 'mac',
+  'sentinel.setPlaces': 'mac',
   'sentinel.coverSay': 'mac',
   'sentinel.coverTake': 'mac',
   'sentinel.coverChunk': 'mac',

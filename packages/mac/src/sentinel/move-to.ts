@@ -8,6 +8,7 @@ import { type MoveTarget, openMoved, projectHere, useMoveTargets } from '../mach
 import { factoryOf } from '../machines/move-targets-model.js';
 import { useFactories } from '../factory/join/factories.js';
 import { thisComputer } from '../lib/os-words.js';
+import { stopsAt } from './places/use-places.js';
 import { placeMark } from '../machines/MachineMark.js';
 import type { MachineView } from '@beluga/machines/machines.js';
 
@@ -64,6 +65,12 @@ export function useSentinelMoves(item: Sentinel): { readonly homes: readonly Sen
   // Others could change it: its owner locks it and takes it to their accounts first (its page says so).
   if (item.team) return undefined;
 
+  /** What it lacks there is said before it goes; it may still go. */
+  const move = async (target: MoveTarget): Promise<void> => {
+    const stops = target.machine && !back ? await stopsAt(home, item.id, target.machine.id) : [];
+    if (!stops.length) return go(target, running);
+    openSheet({ kind: 'confirm', title: `Move “${item.name}” to ${target.place.name}?`, message: `It can’t do its work there yet. ${stops.map((w) => `${w}.`).join(' ')} You can move it now and fix that after.`, confirm: running ? 'Pause and Move Anyway' : 'Move Anyway', run: () => void go(target, running) });
+  };
   const go = async (target: MoveTarget, pause: boolean): Promise<void> => {
     toast(home, `Moving “${item.name}” to ${target.place.name}…`, 'info');
     try {
@@ -112,7 +119,7 @@ export function useSentinelMoves(item: Sentinel): { readonly homes: readonly Sen
   };
 
   const kindOf = (t: MoveTarget): SentinelHome['kind'] => (!t.machine ? 'here' : factoryOf(t, factories) ? 'factory' : 'computer');
-  const to = (t: MoveTarget): SentinelHome => ({ id: t.machine?.id ?? 'here', name: t.place.name, kind: kindOf(t), machine: t.machine, now: false, go: () => void go(t, running) });
+  const to = (t: MoveTarget): SentinelHome => ({ id: t.machine?.id ?? 'here', name: t.place.name, kind: kindOf(t), machine: t.machine, now: false, go: () => void move(t) });
   if (back) {
     const here: MoveTarget = { place: where.from };
     return { running, elsewhere: true, homes: [{ id: back.machine?.id ?? 'there', name: back.place.name, kind: 'factory', machine: back.machine, now: true }, to(here)] };

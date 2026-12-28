@@ -464,6 +464,7 @@ export const MEMBER: Record<Method, MemberSide> = {
   'factory.pickUp': 'refuse',
   'factory.follow': 'all',
   'factory.unfollow': 'all',
+  'factory.giveWhale': 'all',
   'factory.sorting.set': 'all',
   // Each checks its own chat (factory/chats-here.ts): a send by the rule of `session.submit`.
   'factory.chats.list': 'all',
@@ -657,6 +658,8 @@ export const MEMBER: Record<Method, MemberSide> = {
   'sentinel.syncMetric': 'all',
   'sentinel.syncNow': 'refuse',
   'sentinel.setCover': 'refuse',
+  'sentinel.places': 'refuse',
+  'sentinel.setPlaces': 'refuse',
   'sentinel.coverSay': 'all',
   'sentinel.coverTake': 'all',
   'sentinel.coverChunk': 'all',

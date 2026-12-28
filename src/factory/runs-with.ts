@@ -127,6 +127,8 @@ export function defaultRunsWith(peer: PeerId, ctx: Pick<RunsWithContext, 'book' 
  */
 export interface FactoryRunsGate {
   chosen(runtime: SubscriptionRuntime, at: CallFor): string | undefined;
+  /** Whether the factory's own MCP sign-ins may be lent to that one: never to a member's. */
+  lends(runtime: SubscriptionRuntime, id: string): boolean;
 }
 
 export interface FactoryRunsDeps {
@@ -157,5 +159,6 @@ export function factoryRunsGate(deps: FactoryRunsDeps): FactoryRunsGate {
       // A local model or a key: no sign-in of anyone's. Beluga's own short calls about it (a title) go on the factory's own.
       return MAIN_SUBSCRIPTION;
     },
+    lends: (runtime, id) => ownerOf(deps.context().book, runtime, id).kind === 'factory',
   };
 }

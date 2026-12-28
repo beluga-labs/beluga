@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import type { OpenTools } from './tools/service.js';
 import { type Socket, connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { z } from 'zod';
@@ -133,6 +134,8 @@ export interface FactoryRunsDeps {
 
 /** What the queue needs of the agent host (core/agent-host.ts). */
 export interface FactoryHostSide {
+  /** Whose MCP servers a run here gets (tools/service.ts). */
+  attachTools?(open: ((channel: string, acts: () => string | undefined) => Promise<OpenTools>) | undefined): void;
   attachFactoryQueue(queue: FactoryQueue | undefined): void;
   yieldRun(channel: string, why: string): boolean;
   /** Told whose message is next in a conversation, before anything reads what it runs with. */
@@ -301,7 +304,7 @@ export class FactoryRuns implements FactoryExtension {
     const token = !git.book.hasToken(owner) && !git.book.hasToken(FACTORY_GIT);
     if (!name && !token) return undefined;
     this.gitNoted.add(noted);
-    const where = `Settings › Devices › ${this.deps.name()} › Accounts`;
+    const where = `Settings › Devices › ${this.deps.name()} › My Accounts There`;
     return [
       name ? `[Beluga: the member this turn works for has no commit name on this factory yet, so git commit may say “Author identity unknown”. Their Beluga asks them for it, or they set it in ${where}; it counts from the next message. Never make up an author or take one from the git log.]` : '',
       token ? `[Beluga: the member this turn works for is not signed in to GitHub on this factory, so git push and gh do not work here. Use user_computer with push_branch (their computer pushes it), or they sign in at ${where}.]` : '',
@@ -1274,6 +1277,11 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   );
   upkeepParts.startDailyUpkeep(runs, { home, dir, notify, ...(session.workspaces ? { workspaces: session.workspaces } : {}), store: session.store });
   attachFactoryExtension(session, runs);
+  // Tools there (MCP servers): each member's own, and the factory's.
+  const { FactoryToolsHere } = await import('./tools/service.js');
+  const tools = new FactoryToolsHere({ dir, name, isAdmin: (peer) => memberPolicyOf(session)?.admins().includes(peer) ?? false, turnOf: (channel) => runs.turnOf(channel) });
+  attachFactoryExtension(session, tools, 'tools');
+  session.host.attachTools?.((channel, acts) => tools.openFor(channel, acts));
   // Who runs and waits changed: members' counts and places in line reach their links (BLG-1641).
   runs.queue?.onChange(() => factoryChanged(session));
   return runs;

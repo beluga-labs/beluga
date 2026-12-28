@@ -542,6 +542,26 @@ nothing else. A key the admin adds for the factory is kept on the factory and is
 Every run on a factory runs as one Linux user. So a run could read a sign-in kept in another
 folder there. This is why a factory is for people who work together.
 
+**Tools on a factory.** A member's MCP servers there, and the factory's own, are kept apart in a folder for
+each owner (`src/factory/member-home.ts`: folders 0700, files 0600, named after a digest of the member's id).
+The factory checks who asks: a member changes only their own, and only an admin changes the factory's.
+
+- **A run never gets a web tool's sign-in.** The factory signs in itself (`src/factory/tools/oauth.ts`) and
+  keeps the tokens. A run gets an address on the factory's loopback, with 256 random bits, good for that run
+  and its tools alone (`src/factory/tools/door.ts`). The door adds the sign-in, sends each request only to the
+  address that was set up, follows no redirect, and is gone when the run ends.
+- **A program tool's keys are in its process.** A run of its owner can read them.
+- **The sign-in page comes back to your own computer,** to a door that is open for one answer with the right
+  state. Your computer brings the code to the factory over its link.
+- **What your computer offers holds no value.** A server with a key in its address or arguments is not offered.
+- **A member's run never gets the factory's own tools by itself.** The servers and plugins of the factory's
+  Claude Code are denied by name, its connectors are off, and its tool sign-ins are never lent to a member's
+  folder. If another person writes into a turn, the member's own tools stop in it.
+- **Not covered.** All members share one Linux user, so a run could read these files, or use another run's
+  address while that run goes on. For OpenCode and Copilot the
+  factory's own servers are turned off as a member's turn starts, and the turn doesn't start when their settings
+  can't be read. Other ACP agents have no common way to do that, and may still read the factory's own settings.
+
 **What a factory's agent can ask of your computer.** The request comes over the link your app keeps to
 the factory, and your computer decides it (`src/machines/factory-asks.ts`), as if the factory were
 hostile. It answers only for a chat you wrote in from that computer (`src/machines/factory-chats.ts`,

@@ -34,6 +34,11 @@
   display: grid;
   gap: 6px;
 }
+/* One agent's rows, or GitHub's and the commit name's, as far apart as the groups. */
+.signIns > [role='group'] {
+  display: grid;
+  gap: 6px;
+}
 /* A friend's invite to a factory, under their message in a DM. */
 .card {
   display: flex;

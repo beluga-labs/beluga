@@ -117,7 +117,7 @@ export function sentinelMenu(s: Sentinel, last: RunSummary | undefined, a: Senti
     ...(s.friend ? [] : [{ label: 'Duplicate', icon: 'copy' as const, onSelect: () => void a.duplicate(s) }]),
     ...share,
     // Unlocked for you, it is still its owner's to delete.
-    ...(s.from?.mine === false ? [] : [{ label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(s) }]),
+    ...(s.from?.mine === false && !(s.from.own && s.from.edit) ? [] : [{ label: 'Delete…', danger: true, separate: true, onSelect: () => a.remove(s) }]),
   ];
 }
 

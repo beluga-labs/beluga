@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { hereServers, hereToolName, openCodeOff, takesOf, withoutWords } from '../here-servers.js';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -168,7 +169,7 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
       try {
         const env = { ...process.env, ...input.env };
         const resolved = await resolve(cwd, env);
-        conn = await connect({ cwd, env: { ...env, OPENCODE_CONFIG_CONTENT: configContent(runConfig(resolved, { instructions }), env.OPENCODE_CONFIG_CONTENT) }, ...(opts.bin ? { bin: opts.bin } : {}) });
+        conn = await connect({ cwd, env: { ...env, OPENCODE_CONFIG_CONTENT: configContent({ ...runConfig(resolved, { instructions }), ...openCodeOff(resolved, input.toolsHere) }, env.OPENCODE_CONFIG_CONTENT) }, ...(opts.bin ? { bin: opts.bin } : {}) });
         const link = conn;
         input.onProcess?.(link.proc);
         const { rpc } = link;
@@ -216,13 +217,15 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
           if ((planning || readOnly) && EDITS.has(call.tool)) return planning ? 'Planning only looks: nothing changes until you approve the plan.' : 'This conversation only looks: nothing may change here.';
           for (const c of asked) {
             if (PATHED.has(c.name) && !c.input.file_path) return 'OpenCode didn’t say which file, so Beluga turned it down.';
-            const denied = await gateTool(c.name, c.input, input, policy);
+            const denied = await gateTool(hereToolName(call.tool, c.name, input.toolsHere), c.input, input, policy);
             if (denied) return denied;
           }
           return undefined;
         };
 
-        const servers = acpServers(mounted.servers);
+        const its = hereServers(input, takesOf(link.init));
+        if (its.without.length) input.onEvent('progress', withoutWords('OpenCode', its.without));
+        const servers = [...its.servers, ...acpServers(mounted.servers)];
         const forked = Boolean(place?.forkSession && place.resume);
         const resume = place ? place.resume : sessionId;
         let opened: SessionResponse | undefined;

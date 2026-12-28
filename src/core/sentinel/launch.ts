@@ -39,6 +39,8 @@ import { coverFile, launchCoverHere } from '../../factory/cover-launch.js';
 import { readKept, stillThere } from '../../factory/cover-kept.js';
 import { coverHomeOf } from '../../factory/cover-home.js';
 import { COVER_HOLD_MS } from './cover.js';
+import { placesOf } from '../../factory/places-here.js';
+import { isFactoryPlace } from '../../shared/whale-places.js';
 import { CHATS_PROJECT } from '../../workspaces/manager.js';
 import { type Sentinel, stepAgent } from './model.js';
 import { launchWhales, sharedWhaleDeps } from '../friend-share/whale-launch.js';
@@ -129,7 +131,7 @@ export function launchSentinel(host: SentinelHost): () => void {
     ...parts,
     // A factory that covers for this computer may have run what is due (BLG-1810): asked first. Until its part here is up, for a moment, all wait.
     // And one that came from another computer of yours waits for it while something it needs isn't here (can-run-here.ts).
-    ...(onAFactory ? {} : { held: (s: Sentinel) => (factoryHas?.(s) ?? false) || shared.held(s) || lacksHere?.of(s) !== undefined, sharedIn: shared.sharedIn }),
+    ...(onAFactory ? {} : { held: (s: Sentinel) => (s.places?.only === true && notHere(session, s)) || (factoryHas?.(s) ?? false) || shared.held(s) || lacksHere?.of(s) !== undefined, sharedIn: shared.sharedIn }),
   });
   attachSentinel(session, sentinels);
   const port = sentinels.whalePort();
@@ -161,6 +163,9 @@ export function launchSentinel(host: SentinelHost): () => void {
     store.dispatch({ type: 'sentinel_off' });
   };
 }
+
+/** It runs on another place alone. Until this computer knows which it is, only what is a factory's waits. */
+const notHere = (session: Session, s: Sentinel): boolean => placesOf(session)?.notHere(s) ?? isFactoryPlace(s.places?.ids[0] ?? '');
 
 /**
  * Whether a sentinel waits because a factory may have it (factory/cover-home.ts). Until that part is up

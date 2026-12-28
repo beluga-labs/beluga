@@ -75,6 +75,11 @@ export const CoverSay = z.object({
   leased: z.boolean().optional(),
   /** Every sentinel the factory may cover, with its stamp; one that isn't named any more is deleted there. */
   items: z.array(z.tuple([id, stamp])).max(COVER_ITEMS_MAX),
+  /**
+   * Of those, the ones it leaves to the factory though it is on: the factory comes first for them
+   * (shared/whale-places.ts). An older factory doesn't know this, and runs none of them while the computer is on.
+   */
+  gives: z.array(id).max(COVER_ITEMS_MAX).optional(),
   /** The copies it asked for. */
   put: z.array(CoverItem).max(COVER_ITEMS_MAX).optional(),
   /** Runs this computer has now: the factory lets go of them. */
@@ -104,7 +109,7 @@ const Back = z.object({
   /** It thought there: the moments that came or were dropped, the new ones, its thoughts, and what it said without a run. */
   mind: z.object({ id, gone: z.array(id).max(100), moments: z.array(Moment).max(20), thoughts: z.array(Thought).max(40), said: z.array(Said).max(40) }).optional(),
 });
-const Heard = z.object({ v: z.literal(1), /** Why it doesn't cover for this computer now. */ why: z.string().max(400).optional(), want: z.array(id).max(COVER_ITEMS_MAX), back: z.array(z.unknown()).max(500) });
+const Heard = z.object({ v: z.literal(1), /** Why it doesn't cover for this computer now. */ why: z.string().max(400).optional(), want: z.array(id).max(COVER_ITEMS_MAX), back: z.array(z.unknown()).max(500), /** Of what it was given, the ones it has now. None: an older factory. */ gives: z.array(id).max(COVER_ITEMS_MAX).optional() });
 
 /** What the factory answered, each sentinel read by itself: one that doesn't read is left out, and the others come home. */
 export function heardIn(raw: unknown): CoverHeardOf {
@@ -127,7 +132,7 @@ const RunHome = z.object({
   endedAt: z.number().optional(),
   headline: cut(2000).catch(''),
   steps: z
-    .array(z.object({ id: z.string().max(80), state: z.enum(['waiting', 'running', 'done', 'failed', 'skipped']), startedAt: z.number().optional(), endedAt: z.number().optional(), why: cut(4000).optional(), ranWith: cut(200).optional(), looked: z.array(cut(160)).max(40).optional().catch(undefined), tried: z.array(z.object({ label: cut(200), why: cut(400) })).max(10).optional() }))
+    .array(z.object({ id: z.string().max(80), state: z.enum(['waiting', 'running', 'done', 'failed', 'skipped']), startedAt: z.number().optional(), endedAt: z.number().optional(), why: cut(4000).optional(), ranWith: cut(200).optional(), looked: z.array(cut(160)).max(40).optional().catch(undefined), used: z.array(cut(100)).max(30).optional().catch(undefined), tried: z.array(z.object({ label: cut(200), why: cut(400) })).max(10).optional() }))
     .max(40),
   pr: z.object({ number: z.number().int().positive(), url: z.string().max(500).regex(/^(?:https:\/\/\S+)?$/), label: cut(80).optional(), on: cut(40).optional() }).optional().catch(undefined),
   prHead: z.string().max(80).optional().catch(undefined),
@@ -178,6 +183,7 @@ export interface CoverSayOf {
   readonly state: 'here' | 'leaves';
   readonly leased?: boolean;
   readonly items: ReadonlyArray<readonly [string, string]>;
+  readonly gives?: readonly string[];
   readonly put?: readonly CoverItemOf[];
   readonly took?: readonly string[];
   readonly tookLeft?: readonly string[];
@@ -212,6 +218,7 @@ export interface CoverHeardOf {
   readonly why?: string;
   readonly want: readonly string[];
   readonly back: readonly CoverBack[];
+  readonly gives?: readonly string[];
 }
 export type CoverSaid = { readonly at: number; readonly tell: string; readonly thought?: string } | { readonly at: number; readonly ask: string; readonly choices: readonly string[]; readonly thought?: string };
 export interface CoverRun {

@@ -11,17 +11,24 @@ const valueName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,99}$/);
 export const ToolId = z.string().regex(/^tool-[0-9a-f]{12}$/);
 export type ToolId = z.infer<typeof ToolId>;
 
+/** Encrypted, or on the factory itself: a sign-in goes along with each request. */
+const safeAddress = (url: string): boolean => /^https:\/\//i.test(url) || /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(url);
+
 /** Credentials in an address or an argument never go along: `toolOffer` (factory/tools/offers.ts) leaves such a server out, or names the value. */
 export const ToolConfig = z.discriminatedUnion('kind', [
   /** A web server (streamable HTTP). `headers`: the ones it needs, by name. */
-  z.object({ kind: z.literal('web'), url: z.string().url().max(2_000).regex(/^https?:\/\//), headers: z.array(valueName).max(20).default([]) }).strict(),
+  z.object({ kind: z.literal('web'), url: z.string().url().max(2_000).refine(safeAddress, 'Its address starts with https://'), headers: z.array(valueName).max(20).default([]) }).strict(),
   /** A program started there. `env`: the variables it needs, by name. */
   z.object({ kind: z.literal('program'), command: z.string().min(1).max(400), args: z.array(z.string().max(2_000)).max(60).default([]), env: z.array(valueName).max(40).default([]) }).strict(),
 ]);
 export type ToolConfig = z.infer<typeof ToolConfig>;
 
 /** The name an agent calls it by, as Claude Code allows it (mcp__<name>__<tool>). */
-export const ToolName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/);
+export const ToolName = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/)
+  // Some agents name a tool `<server>_<tool>`: one that starts like Beluga's own would pass for it.
+  .refine((n) => !/^(?:beluga|claude-in-chrome|mcp_)/i.test(n), 'That name is Beluga’s own: pick another one');
 
 export const ToolAdd = z.object({ name: ToolName, label: z.string().trim().min(1).max(80), config: ToolConfig }).strict();
 export type ToolAdd = z.infer<typeof ToolAdd>;

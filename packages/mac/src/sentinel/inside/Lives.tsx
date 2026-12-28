@@ -1,5 +1,5 @@
 import { botOf } from '@beluga/core/sentinel/bot.js';
-import type { Sentinel } from '@beluga/core/sentinel/model.js';
+import type { Sentinel, SentinelPatch } from '@beluga/core/sentinel/model.js';
 import { Icon } from '../../components/Icon.js';
 import { MachineMark } from '../../machines/MachineMark.js';
 import { Creature } from '../bot/Creature.js';
@@ -9,6 +9,7 @@ import { useApp } from '../../lib/beluga.js';
 import { Portable } from '../Portable.js';
 import { useItsFactory } from '../place.js';
 import { WithFriend } from '../friend/WithFriend.js';
+import { ItsPlaces } from '../places/ItsPlaces.js';
 import { useShareOf } from '../friend/use-whales.js';
 import s from './lives.module.css';
 
@@ -24,7 +25,7 @@ const MEANS: Readonly<Record<SentinelHome['kind'], string>> = {
  * another sends it there with all it has. Only for someone with more than one place: with just this
  * computer there is nothing to say.
  */
-export function Lives({ item }: { item: Sentinel }) {
+export function Lives({ item, save }: { item: Sentinel; save: (patch: SentinelPatch) => void }) {
   const moves = useSentinelMoves(item);
   const lacks = useApp((st) => st.sentinel.lacks?.[item.id]);
   const factory = useItsFactory(item);
@@ -36,6 +37,7 @@ export function Lives({ item }: { item: Sentinel }) {
       <section className={s.lives} aria-label={share ? 'Where I live' : 'Share me'}>
         <h3>{share ? 'Where I live' : 'Share me'}</h3>
         <WithFriend item={item} />
+        {share ? null : <ItsPlaces item={item} save={save} />}
       </section>
     );
   }
@@ -75,6 +77,7 @@ export function Lives({ item }: { item: Sentinel }) {
       </p>
       {lacks ? <p data-lacks-here="">{`Another computer of yours runs me, because this one doesn’t have ${lacks}. What I find is here too.`}</p> : null}
       <Portable item={item} />
+      <ItsPlaces item={item} save={save} />
       <WithFriend item={item} />
     </section>
   );

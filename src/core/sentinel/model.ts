@@ -13,6 +13,7 @@ import type { AskedBy } from '../../shared/asked-by.js';
 import type { CreatureTint, Species, Wears } from '../../shared/creature.js';
 import type { RunsWith } from '../../shared/factory.js';
 import type { CoverView } from './cover.js';
+import type { OwnPlaces } from '../../shared/whale-places.js';
 
 /**
  * Sentinel (docs/sentinel.md): watchers that run on a schedule, by hand, or when something
@@ -454,6 +455,8 @@ export interface SentinelFrom {
   /** You may change it and run it: it's yours, or its owner unlocked it. */
   readonly edit: boolean;
   readonly owner: string;
+  /** The factory's own, no member's: its admins look after it. */
+  readonly own?: true;
   /** `private`: only its owner sees it. `claimed`: the team may follow it. `open`: unlocked, the team may change it too. */
   readonly access: SentinelAccess;
   /** Its project's name there. */
@@ -626,6 +629,8 @@ export interface Sentinel {
    * when your Claude changed what it can do (pausedWords says it in words).
    */
   readonly pausedWhy?: string;
+  /** Where it runs, when that's not as your list says (places.ts); none: it follows the list. */
+  readonly places?: OwnPlaces;
   /** Failed runs in a row. */
   readonly failures: number;
   /** The schedule's last slot that ran or was skipped (or when it was turned on): the next one comes after it. */
@@ -677,6 +682,8 @@ export interface SentinelDraft {
 
 /** sentinel.update: what changes (projectId null: Your Mac). */
 export type SentinelPatch = Partial<Omit<SentinelDraft, 'recipe'>> & {
+  /** Its own places; null: as your list says. */
+  readonly places?: OwnPlaces | null;
   /** What it knows about you, all of it. */
   readonly learned?: readonly string[];
   /** The `updatedAt` this change was made from: someone else's change since then refuses it, instead of being lost. */
@@ -719,6 +726,8 @@ export interface StepRun {
   readonly ranWith?: string;
   /** What its agent looked at and did, one line each (looked.ts): how it got there, after its chat is gone too. */
   readonly looked?: readonly string[];
+  /** The tool servers it used, by the names its agent has for them (needs.ts): what it needs at another place. */
+  readonly used?: readonly string[];
   /** The models before it that could not. */
   readonly tried?: readonly TriedModel[];
 }
