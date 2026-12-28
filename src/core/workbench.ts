@@ -395,6 +395,9 @@ interface SetupAsk {
   readonly main?: true;
 }
 
+/** Cards of their own that worktrees on Full Autopilot get for one command. More wait in line, so other cards have room (agent-host's MAX_PENDING_APPROVALS). */
+const MAX_OWN_CARDS = 5;
+
 /** How a question about a setup command ended. `again`: look at it anew (it was answered on another card, or its yes was for another worktree). */
 type SetupAnswer = SetupHeld['why'] | 'yes' | 'again' | { readonly onlyIn: string };
 
@@ -2007,7 +2010,8 @@ export class Workbench {
     const shared = `${projectId}\n${command}${ask.main && !keeps ? '\nmain' : ''}`;
     // One on Full Autopilot has a card of its own: its stand-in answers for that worktree alone, and its chat says why it waits.
     const own = ws && this.standInMay(ask, ws) ? ws : undefined;
-    const key = own && autopilotIn(this.deps.store.getState(), `ws:${own.id}`) ? `${shared}\nautopilot ${own.id}` : shared;
+    const room = [...this.askingSetup].filter(([k, q]) => k !== shared && q.shared === shared).length < MAX_OWN_CARDS;
+    const key = own && room && autopilotIn(this.deps.store.getState(), `ws:${own.id}`) ? `${shared}\nautopilot ${own.id}` : shared;
     let asking = this.askingSetup.get(key);
     if (!asking) {
       const name = this.manager.list.find((p) => p.id === projectId)?.name ?? 'the project';
@@ -2068,11 +2072,16 @@ export class Workbench {
     return !who && this.deps.store.getState().prefs.selfApproval === 'never';
   }
 
-  /** Whether `command` is the project's setup now, and it is yours, Beluga's guess, or one your own agent found (ProjectScripts.setupOwn). */
+  /** Whether `command` is the project's setup now, and it is yours, Beluga's guess, or one your own agent found, with no one else's before it. */
   private ownSetup(projectId: string, command: string): boolean {
-    const setup = this.manager.scripts(projectId).setup;
-    if (setup?.command !== command) return false;
-    return setup.source === 'yours' || setup.source === 'detected' || (setup.source === 'claude' && Boolean(this.manager.yourScripts(projectId).setupOwn));
+    return this.manager.scripts(projectId).setup?.command === command && !this.foreignSetup(projectId);
+  }
+
+  /** Whether a project's setup is, or was since you last set one yourself, someone else's or the repository's own file's (ProjectScripts.setupForeign). */
+  private foreignSetup(projectId: string): boolean {
+    const yours = this.manager.yourScripts(projectId);
+    // One in the repository's file counts while another hides it: your agent reads that file too.
+    return Boolean(yours.setupForeign) || this.manager.repoSetsUp(projectId) || Boolean(yours.setup && yours.byClaude?.includes('setup') && !yours.setupOwn);
   }
 
   /**
@@ -2122,7 +2131,9 @@ export class Workbench {
   /** Remember a project's setup for you (a command an agent or Beluga found, or none), so the next worktree gets it right. */
   private learnSetup(projectId: string, fix: SetupFix, note: string, who?: string, own = false): void {
     try {
-      if ('none' in fix) this.manager.setScripts(projectId, { setup: undefined, skipSetup: true });
+      // Another worktree that waited on the same card kept it already.
+      if ('command' in fix && !who && this.manager.scripts(projectId).setup?.command === fix.command) return;
+      if ('none' in fix) this.manager.setScripts(projectId, { setup: undefined, skipSetup: true, ...this.stillForeign(projectId) });
       else this.remember(projectId, { setup: fix.command, skipSetup: undefined, setupAsks: who, setupOwn: own || undefined }, ['setup']);
       void this.deps.controller.refresh();
       this.deps.toast(note, 'success');
@@ -2316,9 +2327,15 @@ export class Workbench {
   private remember(projectId: string, scripts: ProjectScripts, byClaude: ReadonlyArray<'setup' | 'run'>): void {
     const had = this.manager.yourScripts(projectId).byClaude ?? [];
     const marked = [...new Set([...had, ...byClaude])];
-    // A new setup is your own agent's only when who keeps it says so.
-    this.manager.setScripts(projectId, { ...('setup' in scripts ? { setupOwn: undefined } : {}), ...scripts, ...(marked.length ? { byClaude: marked } : {}) });
+    // A new setup is your own agent's only when who keeps it says so. Anything else marks the project until you set one.
+    const foreign = 'setup' in scripts ? { setupOwn: undefined, ...(scripts.setup && !scripts.setupOwn ? { setupForeign: true as const } : this.stillForeign(projectId)) } : {};
+    this.manager.setScripts(projectId, { ...foreign, ...scripts, ...(marked.length ? { byClaude: marked } : {}) });
     void this.deps.controller.refresh();
+  }
+
+  /** The mark to keep with a change that takes a project's setup away or replaces it. */
+  private stillForeign(projectId: string): Pick<ProjectScripts, 'setupForeign'> {
+    return this.foreignSetup(projectId) ? { setupForeign: true } : {};
   }
 
   /** Setup failed: ask what it should be, remember the answer, and run that (once). */
@@ -2428,7 +2445,7 @@ export class Workbench {
     else {
       const held = await this.setupHeldFor(project.id, fix.command);
       if (held) return { held };
-      this.remember(project.id, { setup: fix.command, skipSetup: undefined, setupTrouble: undefined, setupAsks: undefined }, ['setup']);
+      this.remember(project.id, { setup: fix.command, skipSetup: undefined, setupTrouble: undefined, setupAsks: undefined, setupOwn: actingVia() || this.foreignSetup(project.id) ? undefined : true }, ['setup']);
     }
     return fix;
   }
@@ -2440,7 +2457,7 @@ export class Workbench {
   setupTroubleFor(projectId: string, words: string): void {
     if (!this.manager.list.some((p) => p.id === projectId)) return;
     const claudes = (this.manager.yourScripts(projectId).byClaude ?? []).filter((k) => k !== 'setup');
-    this.manager.setScripts(projectId, { setup: undefined, skipSetup: true, setupTrouble: words, byClaude: claudes.length ? claudes : undefined });
+    this.manager.setScripts(projectId, { setup: undefined, skipSetup: true, setupTrouble: words, byClaude: claudes.length ? claudes : undefined, ...this.stillForeign(projectId) });
     void this.deps.controller.refresh();
   }
 
@@ -2478,7 +2495,7 @@ export class Workbench {
         } else if (setup) {
           learned.setup = setup.command;
           learned.setupAsks = whose?.();
-          learned.setupOwn = learned.setupAsks || byOther ? undefined : true;
+          learned.setupOwn = learned.setupAsks || byOther || this.foreignSetup(project.id) ? undefined : true;
           mine.push('setup');
           said.push(`setup \`${setup.command}\``);
         }
@@ -2567,7 +2584,7 @@ export class Workbench {
       const value = command.trim() || undefined;
       // Choosing a setup yourself overrides one learned as unneeded; either one is no longer Claude's.
       const claudes = (this.manager.yourScripts(projectId).byClaude ?? []).filter((k) => k !== kind);
-      const learned = { ...(kind === 'setup' ? { skipSetup: undefined, setupTrouble: undefined, setupAsks: undefined } : {}), byClaude: claudes.length ? claudes : undefined };
+      const learned = { ...(kind === 'setup' ? { skipSetup: undefined, setupTrouble: undefined, setupAsks: undefined, setupOwn: undefined, ...(value && !actingVia() ? { setupForeign: undefined } : this.stillForeign(projectId)) } : {}), byClaude: claudes.length ? claudes : undefined };
       // An external agent's setup is one an agent found: it asks before it first runs, and it
       // never goes in beluga.json, where it would apply without that yes.
       const agent = kind === 'setup' && value ? actingVia() : undefined;
@@ -2616,8 +2633,7 @@ export class Workbench {
         // One that an external agent sets, or that builds on a command from someone else's files, is still theirs.
         const who = this.whose(ws, actingVia()) ?? (had.setup && value.includes(had.setup) ? had.setupAsks : undefined);
         // Your own agent's only when what was there is too: no words tell a new command from another's, reworded.
-        const now = this.manager.scripts(project.id).setup;
-        const own = !who && !actingVia() && !had.setupTrouble && (!now || this.ownSetup(project.id, now.command)) ? true : undefined;
+        const own = !who && !actingVia() && !this.foreignSetup(project.id) ? true : undefined;
         this.remember(project.id, { setup: value, skipSetup: undefined, setupTrouble: undefined, setupAsks: who, setupOwn: own }, ['setup']);
         this.deps.toast(`Setup for ${project.name} is now \`${value}\`: ${why}`, 'success');
         return `Saved: new worktrees of ${project.name} run \`${value}\`, once the owner says yes to this command.`;

@@ -272,7 +272,10 @@ export function readApproval(raw: string | undefined, a: Approval): StandInDecis
  */
 function replyOnly(raw: string | undefined): Record<string, unknown> | undefined {
   const text = (raw ?? '').trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1').replace(/(?<!\\)\\u\{/g, '\\\\u{');
-  return text.startsWith('{') && text.endsWith('}') ? jsonOf(text) : undefined;
+  // The verdict comes first, before any words of the reply: a quote in them that breaks out can't change it.
+  const verdict = /^\{\s*"allow"\s*:\s*(true|false)\s*[,}]/.exec(text)?.[1];
+  const json = text.endsWith('}') ? jsonOf(text) : undefined;
+  return json && verdict !== undefined && json.allow === (verdict === 'true') ? json : undefined;
 }
 
 /** A setup card: the stand-in's yes, or why the card is left to you. Only a clear yes is one. */

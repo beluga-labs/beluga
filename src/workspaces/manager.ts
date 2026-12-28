@@ -89,7 +89,7 @@ export interface PendingCheckIn {
 
 /** Update from Plastic of a main folder with tasks in it (B22-81): how it went, and each task left with conflict markers or sides to pick. */
 export type MainUpdate = MainFolderUpdate & { readonly branch?: string; readonly tasks?: readonly { readonly id: string; readonly name: string; readonly conflicts?: readonly string[]; readonly sides?: readonly string[] }[] };
-import { type ProjectScripts, type ResolvedScripts, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
+import { type ProjectScripts, type ResolvedScripts, readProjectFile, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
 import { RepoWeights } from './repo-weight.js';
 import { canClone, cloneEntries } from './clone-tree.js';
 import { makeDevDrive, moveOnto, readVolumes } from './dev-drive.js';
@@ -3110,6 +3110,14 @@ export class WorkspaceManager {
   isScriptRefused(projectId: string, command: string): boolean {
     const project = this.projects.find((p) => p.id === projectId);
     return Boolean(project?.root && this.config.refusedScripts?.[project.root]?.includes(commandHash(command)));
+  }
+
+  /** Whether the project's own file (beluga.json, klaud.json, conductor.json) has a setup, whichever one applies. */
+  repoSetsUp(projectId: string): boolean {
+    const root = this.projects.find((p) => p.id === projectId)?.root;
+    if (!root) return false;
+    const { file, conductor } = readProjectFile(root);
+    return Boolean(file?.scripts.setup ?? conductor?.setup);
   }
 
   /** Whether you said no to any command of this project. */
