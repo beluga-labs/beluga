@@ -5,8 +5,9 @@ import { Sentinels, type SentinelsDeps } from '../src/core/sentinel/sentinels.js
 import { Store, initialState } from '../src/core/store.js';
 import { answerForMember } from '../src/factory/access.js';
 import { botChannel } from '../src/core/sentinel/bot.js';
-import { accountOf, actorOf, askerFor, openChatBehind } from '../src/factory/sentinel-rule.js';
+import { accountOf, actorOf, askerFor, memberOf, openChatBehind, sentinelRefuses } from '../src/factory/sentinel-rule.js';
 import { askedByOfChannel } from '../src/machines/attention.js';
+import { FactorySentinels } from '../src/factory/sentinels-here.js';
 import { waitFor } from './helpers.js';
 import { fakeClaude, fakePlaces, project } from './sentinel-fakes.js';
 
@@ -210,4 +211,26 @@ it('an unlocked whale’s own chat, and a thread from it, are open: anyone may h
     return [botChannel('sn_1'), 'ws:th', 'ws:mine'].map((c) => openChatBehind(state, c));
   };
   expect([at(true), at(false)]).toEqual([[true, true, false], [false, false, false]]);
+});
+
+it('a whale given to the factory leaves its owner’s accounts with what it works with, and only admins change it or read its new runs', async () => {
+  const f = factory();
+  const one = f.make('One', [sh('one')]);
+  const next = f.make('Next', [sh('next')], { trigger: { kind: 'after', sentinelId: one.id, on: 'success' } });
+  f.s.start(one.id, 'you');
+  await f.ended(one.id, 1);
+  const hers = f.s.runsOf(one.id)[0]!.id;
+  const here = new FactorySentinels({ sentinels: f.s, store: f.store, heard: () => [], nameOf: () => undefined, access: () => 'claimed', runsWith: () => undefined });
+  here.giveToFactory([one.id, ...here.linked(one.id)]);
+  expect([one, next].map((x) => [memberOf(f.s.need(x.id)), accountOf(f.s.need(x.id))])).toEqual([['', ''], ['', '']]);
+  f.s.start(one.id, 'you');
+  await f.ended(one.id, 2);
+  expect(f.ran.map((r) => r.account)).toEqual([alice.id, 'factory']);
+  const refused = (peer: string, admin: boolean, method: string, ref: string): boolean => {
+    const found = here.find(ref, method === 'sentinel.runGet' ? 'run' : 'sentinel')!;
+    return sentinelRefuses({ method, args: [ref], peer, admin }, { ...found, access: 'claimed' }) !== undefined;
+  };
+  const its = f.s.runsOf(one.id).find((r) => r.id !== hers)!.id;
+  expect([refused(alice.id, false, 'sentinel.update', one.id), refused(bob.id, true, 'sentinel.update', one.id)]).toEqual([true, false]);
+  expect([refused(bob.id, true, 'sentinel.runGet', its), refused(bob.id, true, 'sentinel.runGet', hers)]).toEqual([false, true]);
 });

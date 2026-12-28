@@ -52,6 +52,8 @@ export interface SubscriptionFolders {
   readonly remove: (runtime: SubscriptionRuntime, id: string) => Kept | undefined;
   /** Your first subscription's MCP sign-ins on an added one too. */
   readonly share?: (runtime: SubscriptionRuntime, id: string) => Promise<void>;
+  /** The same taken back out of one that must not have them (a member's, on a factory). */
+  readonly takeBack?: (runtime: SubscriptionRuntime, id: string) => Promise<void>;
 }
 
 export interface SubscriptionsDeps {
@@ -234,7 +236,8 @@ export class Subscriptions implements SubscriptionDesk {
 
   /** Your MCP sign-ins on an added one before it's used (agent/runtime/claude/mcp-sign-ins.ts). Never fails: without them a server asks you to sign in, as before. */
   ready(runtime: SubscriptionRuntime, id: string): Promise<void> {
-    const share = this.deps.home.share;
+    // On a factory your first one is the factory's own: a member's never gets its tools.
+    const share = this.factory?.lends(runtime, id) === false ? this.deps.home.takeBack : this.deps.home.share;
     if (!share || id === MAIN_SUBSCRIPTION || !this.has(runtime, id)) return Promise.resolve();
     const key = stateKey(runtime, id);
     const had = this.shared.get(key);

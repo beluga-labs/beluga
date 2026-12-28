@@ -64,7 +64,8 @@ import { factorySentinelsOf } from '../factory/sentinels-here.js';
 import { serveFactorySentinels, startSentinelMirror } from '../factory/sentinel-launch.js';
 import { coverHereOf } from '../factory/cover-here.js';
 import { coverHomeOf } from '../factory/cover-home.js';
-import { startCoverHome } from '../factory/cover-launch.js';
+import { startCoverHome, startPlaces } from '../factory/cover-launch.js';
+import { placesOf } from '../factory/places-here.js';
 import { watchPickUps } from '../factory/pick-up.js';
 import { pickUpHere } from '../factory/pick-up-here.js';
 import { gitNameAsk } from '../machines/git-name-ask.js';
@@ -252,13 +253,16 @@ function startOwnWork(session: Session, store: Store, mesh: Mesh, dev: string): 
       dev,
       projects: store.getState().projects.map((p) => p.name).slice(0, 500),
       // One that runs on its own (a schedule, or an event it watches for) or thinks by itself, and can run here (BLG-1499).
-      sentinels: (sentinelOf(session)?.list() ?? []).filter((x) => !x.paused && !x.away && store.getState().sentinel.lacks?.[x.id] === undefined && (ONE_RUNNER.has(x.trigger.kind) || (x.bot?.thinks ?? 'off') !== 'off')).map((x) => x.id).slice(0, 500),
+      sentinels: (sentinelOf(session)?.list() ?? []).filter((x) => !x.paused && !x.away && store.getState().sentinel.lacks?.[x.id] === undefined && !placesOf(session)?.notHere(x) && !coverHomeOf(session)?.gone(x.id) && (ONE_RUNNER.has(x.trigger.kind) || (x.bot?.thinks ?? 'off') !== 'off')).map((x) => x.id).slice(0, 500),
       linked: mesh.summary().friends.map((f) => f.peerId).filter((id) => mesh.isLinked(id)),
       ...(used !== undefined ? { used } : {}),
       shows: true,
       // The factory that covers for your computers hears from this one when it is on.
       ...(['ready', 'covering'].includes(store.getState().sentinel.cover?.state ?? '') ? { covers: true } : {}),
+      ...(placesOf(session) ? { blocks: placesOf(session)!.blocksHere() } : {}),
     }),
+    dev: dev.slice(0, 16),
+    orderOf: (id) => placesOf(session)?.orderOf(id) ?? [],
     runOn: () => store.getState().prefs.runOn,
   });
   const heard = (e: { readonly from: string; readonly channel: string; readonly payload: unknown }): void => void own.heard(e.from, e.channel, e.payload);
@@ -684,6 +688,16 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
           },
           notify: (e) => opts.session.notifier.notify(e),
         });
+  const callFactory = (fid: string, method: string, args: readonly unknown[]): Promise<unknown> => {
+    const record = machines.factories().find((r) => r.cert.device === fid);
+    return record ? machines.callFactory(deviceId(record.cert), method, args) : Promise.reject(new Error('You aren’t in that factory any more.'));
+  };
+  const thisOne = (): { id: string; name: string } => ({ id: hex(machines.keys.device.publicKey).slice(0, 16), name: macName().slice(0, 80) || 'Computer' });
+  // Where your whales run, in your order (docs/machines.md).
+  const places =
+    factory || !sentinelsHere
+      ? undefined
+      : startPlaces({ session: opts.session, store: opts.store, sentinels: sentinelsHere, call: callFactory, here: thisOne, computers: () => machines.list().filter((m) => m.peer || m.standsIn).map((m) => ({ id: m.id, name: m.name, online: m.status === 'online' })) });
   // A factory that keeps your sentinels going while this computer is off (docs/factory.md, BLG-1810).
   const stopCover =
     factory || !sentinelsHere
@@ -694,11 +708,9 @@ export function launchCompanion(opts: CompanionLaunch): () => Promise<void> {
           sentinels: sentinelsHere,
           home: dir,
           joined: (fid) => machines.factories().some((r) => r.cert.device === fid),
-          call: (fid, method, args) => {
-            const record = machines.factories().find((r) => r.cert.device === fid);
-            return record ? machines.callFactory(deviceId(record.cert), method, args) : Promise.reject(new Error('You aren’t in that factory any more.'));
-          },
-          computer: () => ({ id: hex(machines.keys.device.publicKey).slice(0, 16), name: macName().slice(0, 80) || 'Computer' }),
+          call: callFactory,
+          computer: thisOne,
+          ...(places ? { places } : {}),
           notify: (e) => opts.session.notifier.notify(e),
           ...(opts.log ? { log: opts.log } : {}),
         });

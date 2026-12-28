@@ -74,6 +74,27 @@ export const FACTORY_HANDLERS = {
   'factory.signIn.start': via('factory.signIn.start'),
   'factory.signIn.paste': via('factory.signIn.paste'),
   'factory.signIn.remove': via('factory.signIn.remove'),
+  'factory.tools.list': via('factory.tools.list'),
+  // Of this computer: its servers, names and settings only. The factory is never asked, nor told of them.
+  'factory.tools.offers': async (s, fid) => {
+    if (hostOwnsUpdate(s)) return factoryCall(s, 'factory.tools.offers', [fid]);
+    const { offersHere } = await import('../factory/tools/here.js');
+    return offersHere(s.store.getState().projects.map((p) => p.root));
+  },
+  'factory.tools.add': via('factory.tools.add'),
+  'factory.tools.remove': via('factory.tools.remove'),
+  'factory.tools.setOn': via('factory.tools.setOn'),
+  'factory.tools.setForAll': via('factory.tools.setForAll'),
+  'factory.tools.setValue': via('factory.tools.setValue'),
+  // The page opens in the browser of this computer, so its answer comes to a door here, which brings it there.
+  'factory.tools.signIn': async (s, fid, target, id, redirect) => {
+    const call = (method: 'factory.tools.signIn' | 'factory.tools.signedIn', ...args: readonly unknown[]): Promise<unknown> => Promise.resolve(factoryCall(s, method, [fid, target, id, ...args])).finally(() => factoryChanged(s));
+    if (redirect || hostOwnsUpdate(s)) return call('factory.tools.signIn', ...(redirect ? [redirect] : []));
+    const { signInFromHere } = await import('../factory/tools/here.js');
+    return signInFromHere(`${fid} ${target} ${id}`, call);
+  },
+  'factory.tools.signedIn': via('factory.tools.signedIn'),
+  'factory.tools.signOut': via('factory.tools.signOut'),
   'factory.github.signIn': via('factory.github.signIn'),
   'factory.github.signOut': via('factory.github.signOut'),
   'factory.git.identity': via('factory.git.identity'),
@@ -100,6 +121,7 @@ export const FACTORY_HANDLERS = {
   'factory.task.doHere': via('factory.task.doHere'),
   'factory.follow': via('factory.follow'),
   'factory.unfollow': via('factory.unfollow'),
+  'factory.giveWhale': via('factory.giveWhale'),
   'factory.sorting.set': via('factory.sorting.set'),
   'factory.chats.list': via('factory.chats.list'),
   'factory.chats.read': via('factory.chats.read'),

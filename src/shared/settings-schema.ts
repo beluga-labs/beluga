@@ -16,6 +16,7 @@ import { INBOX_NEW_CHATS, INBOX_NEW_CHATS_DEFAULT } from './inbox-order.js';
 import { WRITING_STYLE_DEFAULT, WRITING_STYLES } from './writing-style.js';
 import { PlanDefaultsSchema } from './plan-defaults.js';
 import { StarterListSetting } from './starters.js';
+import { PLACES_MAX, PlaceId } from './whale-places.js';
 import { WHEN_DONE_DEFAULT, WHEN_DONE_PICKS } from './when-done.js';
 /** How long one check's name may be, and how many a project may have not counted (core/ci/deploy.ts). */
 export const UNCOUNTED_CHECK_MAX = 300;
@@ -153,6 +154,8 @@ export const Settings = z.object({
   coverFactory: z.string().regex(/^(?:[0-9a-f]{64})?$/).catch('').default(''),
   /** A factory you run (you are its admin) does so without being asked to; false once you turned it off. Synced. */
   coverAuto: z.boolean().catch(true).default(true),
+  /** Where your whales run, in order (computers and factories, by id); empty: Beluga picks. Synced. */
+  whalePlaces: z.array(PlaceId).max(PLACES_MAX).catch([]).default([]),
   /** Whales hidden on this computer, by id: they go on, and your other computers show them. Never synced. */
   hiddenWhales: z.array(z.string().max(80)).max(500).catch([]).default([]),
   /** Low Power mode: Beluga does less and shows less to save the battery (core/power-saver.ts). */

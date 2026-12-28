@@ -37,6 +37,7 @@ import { launchSentinel } from '../core/sentinel/launch.js';
 import { whalesOf } from '../core/friend-share/whales.js';
 import { coverHomeOf } from '../factory/cover-home.js';
 import { sentinelOf } from '../core/sentinel/registry.js';
+import { startDemoPlaces } from '../factory/places-demo.js';
 import { startSentinelMirror } from '../factory/sentinel-launch.js';
 import { launchSlack } from '../core/slack/launch.js';
 import { launchTriage, sendAutomatic } from '../core/triage/launch.js';
@@ -66,7 +67,7 @@ import { identitiesAtStart } from '../machines/identity-load.js';
 import { hardwareMarkHere, startUnlessCopied } from '../machines/copy-check.js';
 import { closePreviews } from '../preview/off.js';
 import { Store, initialState, prefsFrom } from '../core/store.js';
-import { attachFactoryExtension, attachFactoryHost } from '../factory/host.js';
+import { attachFactoryExtension, attachFactoryHost, factoryCall } from '../factory/host.js';
 import { demoFactoryHost } from '../machines/demo-scene.js';
 import { createDemoFolders, createDemoWorkspaces, seedDemoContext, seedDemoOneYou, seedDemoTeamPlan, startDemoFriend, startDemoGuest } from '../demo.js';
 import { type Identity, deriveKeys, generateIdentity, generateSecret } from '../net/crypto.js';
@@ -556,6 +557,7 @@ export async function buildCore(input: Config, hooks: CoreHooks, opts: { readonl
     // The demo factory's sentinels, copied as a real one's are (companion/launch.ts).
     const demoCall = demoSentinelCall;
     const demoSentinels = demoCall && sentinelOf(session);
+    if (demoCall && demoSentinels) startDemoPlaces(session, store, demoSentinels, thisComputerName(), (method, args) => factoryCall(session, method as never, args));
     if (demoCall && demoSentinels) startSentinelMirror({ store, sentinels: demoSentinels, home: null, call: (_f, method, args) => Promise.resolve(demoCall(method, args)), notify: () => undefined });
     // The Slack bot: a mention of @Beluga in your team's Slack starts work on your computer used last (docs/slack.md).
     if (opts.network) stopSlack = launchSlack({ session, store, demo: Boolean(demo) });

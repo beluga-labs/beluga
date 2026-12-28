@@ -21,6 +21,8 @@ export type ChromeLaunch = { readonly on: true } | { readonly on: false; readonl
 export interface ChromeLaunchFacts {
   /** The run may use Chrome (AgentRunInput.chrome). */
   readonly allowed: boolean;
+  /** A member's turn on a factory: the Chrome there is not theirs. */
+  readonly onFactory?: boolean;
   /** Your launch flags say --no-chrome. */
   readonly noChromeFlag: boolean;
   /** The variable Claude Code signs in with in this run, if not your claude.ai login. */
@@ -30,6 +32,7 @@ export interface ChromeLaunchFacts {
 }
 
 export function chromeLaunch(facts: ChromeLaunchFacts): ChromeLaunch {
+  if (facts.onFactory) return { on: false, why: 'a Chrome on this factory is on the screen all its members share, so it is never used for one member. Their own Chrome is on their own computer: user_computer finds and calls its tools while that computer is on, after they allow it.' };
   if (facts.noChromeFlag) return { on: false, why: 'the owner’s Claude launch flags say --no-chrome (Settings › Advanced › Launch flags). Removing it there brings Claude in Chrome back from the next message on, in this same chat.' };
   if (!facts.allowed) return { on: false, why: 'this kind of run doesn’t get Claude in Chrome (only the owner’s own runs, and runs they approve, do).' };
   if (facts.signIn) {

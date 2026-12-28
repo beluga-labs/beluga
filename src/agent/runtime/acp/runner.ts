@@ -1,4 +1,5 @@
 import { claudeHome } from '../../../core/claude-code/launch.js';
+import { hereServers, hereToolName, takesOf, withoutWords } from '../here-servers.js';
 import { isYourRun } from '../../policy.js';
 import { buildPrompt } from '../../prompt.js';
 import { runInstructions } from '../../run-instructions.js';
@@ -221,13 +222,15 @@ export function createAcpBackend(spec: AcpAgentSpec, ext: AcpExtension, opts: Ac
           if ((planning || readOnly) && calls.some((c) => WRITES.has(c.name))) return planning ? 'Planning only looks: nothing changes until you approve the plan.' : 'This conversation only looks: nothing may change here.';
           for (const c of calls) {
             if (PATHED.has(c.name) && !c.input.file_path) return `${spec.label} didn’t say which file, so Beluga turned it down.`;
-            const denied = await gateTool(c.name, c.input, input, policy);
+            const denied = await gateTool(hereToolName(call.tool, c.name, input.toolsHere), c.input, input, policy);
             if (denied) return denied;
           }
           return undefined;
         };
 
-        const servers = mcpServersFor(mounted, link.init, ext.mount);
+        const its = hereServers(input, takesOf(link.init));
+        if (its.without.length) input.onEvent('progress', withoutWords(spec.label, its.without));
+        const servers = [...its.servers, ...mcpServersFor(mounted, link.init, ext.mount)];
         const withMeta = meta ? { _meta: meta } : {};
         const resume = place ? place.resume : sessionId;
         let opened: AcpSession | undefined;

@@ -455,6 +455,8 @@ export interface Prefs {
   readonly coverFactory: string;
   /** A factory of your own does that by itself (false: you turned it off): synced. */
   readonly coverAuto: boolean;
+  /** Where your whales run, in order (core/sentinel/places.ts); empty: Beluga picks. */
+  readonly whalePlaces: readonly string[];
   /** Whales you don't want to see on this computer, by id: this computer's own. */
   readonly hiddenWhales: readonly string[];
   /** Run New Work On (BLG-780): `here`, `best`, or one of your computers by id (src/machines/placement.ts). */
@@ -1047,6 +1049,7 @@ export const DEFAULT_PREFS: Prefs = {
   standbyComputers: [],
   coverFactory: '',
   coverAuto: true,
+  whalePlaces: [],
   hiddenWhales: [],
   runOn: 'here',
   lowPower: 'off',

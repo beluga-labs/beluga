@@ -59,6 +59,8 @@ export interface CoverView {
   readonly ending?: string;
   /** The sentinels that are on and wait for this computer when it is off, and why. */
   readonly waits?: ReadonlyArray<{ readonly id: string; readonly why: string }>;
+  /** It comes first for some, but runs a Beluga that only takes over once your computers are off. */
+  readonly older?: true;
 }
 
 /** Why this factory can't cover for you, in words; undefined: it can. */
@@ -86,6 +88,10 @@ export interface CoverContext {
   readonly pick: (s: Sentinel) => ModelChoice;
   /** A Plastic project here (by id): its merges go through this computer. */
   readonly plastic?: (projectId: string | undefined) => boolean;
+  /** Why the factory can't do its work, though a run of it would start there: a tool it uses isn't signed in there (needs.ts). */
+  readonly missing?: (s: Sentinel) => string | undefined;
+  /** It runs on one place alone, and that isn't the factory (shared/whale-places.ts). */
+  readonly elsewhereOnly?: (s: Sentinel) => string | undefined;
   /** Another computer of yours runs it too, and doesn't tell the factory when it is on (an older Beluga, or it isn't in that factory). */
   readonly elsewhere?: (id: string) => boolean;
   /** What this computer lacks for one, in words (can-run-here.ts): another of yours runs it, and tells the factory of it. */
@@ -126,11 +132,13 @@ export function whyStays(s: Sentinel, ctx: Omit<CoverContext, 'items'>): string 
   const lacks = ctx.lacks?.(s.id);
   if (lacks) return `Another computer of yours runs it: ${lacks} isn’t on this one`;
   if (ctx.elsewhere?.(s.id)) return 'Another computer of yours runs it too, and can’t tell the factory when it is on';
+  const only = ctx.elsewhereOnly?.(s);
+  if (only) return only;
   for (const st of s.steps) {
     const why = whyStepStays(s, st, ctx, mine);
     if (why) return why;
   }
-  return undefined;
+  return ctx.missing?.(s);
 }
 
 function whyStepStays(s: Sentinel, st: Step, ctx: Omit<CoverContext, 'items'>, mine: string): string | undefined {

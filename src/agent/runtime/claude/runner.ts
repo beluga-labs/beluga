@@ -38,11 +38,12 @@ import { chromeLaunch, chromeNote, withChrome } from './chrome-status.js';
 import { LIVE_VARS, LiveVars } from './live-vars.js';
 import { heldForCommands, holdSignIn, onSubscription, signInChanges, signedInWith } from './sign-in-env.js';
 import { claudeSettingsRouting } from '../subscription-home.js';
-import { settingsFor, settingsOver } from './settings-over.js';
+import { settingsFor, settingsOver, settingsWith } from './settings-over.js';
 import { ViewShelf } from '../../view-tools.js';
 import { runToolSuites } from '../../run-tools.js';
 import { sdkServers } from './sdk-mount.js';
 import { ownerMcpServers } from './owner-mcp.js';
+import { accountToolsOff, factoryOwnDenied } from './member-run.js';
 import { ClaudeOwnTools, claudeToolsSession } from './own-tools.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
@@ -403,7 +404,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // Planning: no command is rewritten (a rewrite is an "allow", and plan mode's own checks must still apply).
       let planning = launch.permissionMode === 'plan';
       const { settings: yourSettings, ...others } = launch.extraArgs;
-      const extraArgs = signInEnv ? others : launch.extraArgs;
+      const extraArgs = signInEnv || input.toolsHere?.member ? others : launch.extraArgs;
       // Claude in Chrome: as usual on a run you typed; any other asks you once before it first uses it (agent/chrome.ts).
       const chrome = chromeGate(input.chrome);
       // Its steps stay on this computer's Chrome, or one elsewhere the user allowed in this conversation (chrome-here.ts, BLG-1785, BLG-1789).
@@ -424,11 +425,13 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // Another subscription's Claude Code gets none of your keys or routes; its commands see what they would on your first one.
       const holds = !signInEnv && Boolean(compat.CLAUDE_ENV_FILE) && inheritsDaemonEnv(input) && !input.signsInFromEnv;
       const mainsEnv = withAppsHost(holds ? holdSignIn(withZshCompat(baseLaunchEnv, compat), input.env) : withZshCompat(baseLaunchEnv, compat), input);
-      const launchEnv = signInEnv ? heldForCommands(mainsEnv ?? process.env, signInEnv, { file: heldEnvFile(), ...(inheritsDaemonEnv(input) ? { settings: claudeSettingsRouting() } : {}), over: Object.keys(settingsOver(signInEnv).env) }) : mainsEnv;
+      const signedEnv = signInEnv ? heldForCommands(mainsEnv ?? process.env, signInEnv, { file: heldEnvFile(), ...(inheritsDaemonEnv(input) ? { settings: claudeSettingsRouting() } : {}), over: Object.keys(settingsOver(signInEnv).env) }) : mainsEnv;
+      // A member's turn on a factory, on the factory's own account: not its connectors too.
+      const launchEnv = accountToolsOff(input, Boolean(signInEnv)) ? ({ ...(signedEnv ?? process.env), ...accountToolsOff(input, Boolean(signInEnv)) } as Record<string, string>) : signedEnv;
       const signIn = signedInWith(launchEnv ?? process.env);
       /** Default, by name: a resumed session given no model stays on its last one, whatever the picker says. */
       const byDefault = (): string => defaultModel({ env: launchEnv ?? process.env, settings: own, subscribed: Boolean(signInEnv) });
-      const browser = chromeLaunch({ allowed: Boolean(input.chrome), noChromeFlag: chromeOffByFlags(input.launchArgs?.claude), ...(signIn ? { signIn, signInFromPlace: signInChanges(input.env).includes(signIn) } : {}) });
+      const browser = chromeLaunch({ allowed: Boolean(input.chrome), ...(input.toolsHere?.member ? { onFactory: true } : {}), noChromeFlag: chromeOffByFlags(input.launchArgs?.claude), ...(signIn ? { signIn, signInFromPlace: signInChanges(input.env).includes(signIn) } : {}) });
       // mcp_servers lists Claude in Chrome as this session has it, and mcp_sign_in reconnects it here.
       const tooled: AgentRunInput = input.mcpTools ? { ...input, mcpTools: withChrome(input.mcpTools, { launch: browser, servers: () => q.mcpServerStatus(), reconnect: (name) => q.reconnectMcpServer(name), enable: (name) => q.toggleMcpServer(name, true) }) } : input;
       /** Never on a local model: there it would be a whole request on your own computer. */
@@ -449,7 +452,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         ...(Object.keys(extraArgs).length ? { extraArgs } : {}),
         // Your own MCP servers first, so a name of Beluga's always means Beluga's.
         // A lean run on a local endpoint leaves your own MCP servers and connectors out (agent/lean-run.ts).
-        mcpServers: { ...(input.ownerMcp && !input.guest && !input.lean ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
+        mcpServers: { ...(input.ownerMcp && !input.guest && !input.lean && !input.toolsHere?.member ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}), ...(input.lean ? {} : input.toolsHere?.servers), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
         // The hook runs before Claude Code's own permission logic, even for commands it would
         // auto-approve, so the machine owner stays in control of every risky action.
         hooks: {
@@ -464,7 +467,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   if (INTERACTIVE.has(hookInput.tool_name)) return {}; // answered in canUseTool
                   const toolInput = (hookInput.tool_input ?? {}) as Record<string, unknown>;
                   await lookAtCall(hookInput.tool_name, toolInput, policy);
-                  const veto = input.vetTool?.(hookInput.tool_name, toolInput);
+                  const veto = input.vetTool?.(hookInput.tool_name, toolInput) ?? input.toolsHere?.refuses(hookInput.tool_name);
                   if (veto) return verdict('deny', veto);
                   const over = turnOverVeto(hookInput.tool_name, toolInput, input, policy);
                   if (over) return verdict('deny', over);
@@ -849,7 +852,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       };
       const ends = () => ({ stderr, ...(rejectedUntil !== undefined ? { rejectedUntil } : {}), ...(apiError ? { apiError } : {}) });
       // Another subscription's settings, over your settings.json and over settings your flags name.
-      const over = signInEnv ? settingsFor(signInEnv, yourSettings, cwd) : undefined;
+      // In a member's turn on a factory they also leave out the servers the factory's own Claude Code has.
+      const denied = factoryOwnDenied(input, cwd);
+      const over = signInEnv ? settingsFor(signInEnv, yourSettings, cwd, denied) : denied ? settingsWith(yourSettings, cwd, denied) : undefined;
       const start = (): Query => {
         try {
           return query({ prompt: prompts, options: { ...options, ...(over ? { settings: over.file?.file ?? (over.settings as Settings) } : {}) } });

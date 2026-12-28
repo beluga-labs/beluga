@@ -947,7 +947,8 @@ export class Sentinels {
     // A project chosen here: the one it waited for on another computer of yours no longer counts.
     const { projectId: _p, ...kept } = was;
     const { away: _away, ...placed } = kept;
-    const { team, ...rest } = patch.projectId !== undefined ? placed : kept;
+    const { team, places, ...rest } = patch.projectId !== undefined ? placed : kept;
+    const itsPlaces = patch.places === undefined ? places : patch.places;
     const triggerChanged = patch.trigger !== undefined && JSON.stringify(patch.trigger) !== JSON.stringify(was.trigger);
     // Only a new moment is checked: `missed` alone can change after a one-time trigger ran.
     const newMoment = patch.trigger?.kind === 'once' && (was.trigger.kind !== 'once' || Date.parse(was.trigger.at) !== Date.parse(patch.trigger.at));
@@ -962,6 +963,7 @@ export class Sentinels {
       ...(team ? { team } : {}),
       ...this.changer(by),
       ...(patch.name !== undefined ? { name: job } : {}),
+      ...(itsPlaces ? { places: itsPlaces } : {}),
       ...(patch.icon ? { icon: patch.icon } : {}),
       ...(patch.bot || firstJob ? { bot: firstJob ? dressed(named, job) : named } : {}),
       ...(patch.remember !== undefined ? { remember: patch.remember } : firstJob ? { remember: autoRemember(patch.trigger ?? was.trigger) } : {}),

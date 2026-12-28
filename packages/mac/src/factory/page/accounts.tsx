@@ -26,18 +26,18 @@ const AGENTS: Readonly<Record<FactoryAgent, { readonly label: string; readonly i
 
 const words = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/^Error:\s*/, '');
 
-/** Both accounts for each agent; `only: 'mine'` (joining) lists your own sign-ins alone. */
-export function FactoryAccounts({ factory, only }: { readonly factory: FactoryView; readonly only?: 'mine' }) {
+/** Both accounts for each agent; `only`: one side's alone (joining, and each side of the factory's page). */
+export function FactoryAccounts({ factory, only }: { readonly factory: FactoryView; readonly only?: SignInTarget }) {
   const admin = factory.you.role === 'admin';
   return (
     <div className={f.signIns} data-factory-accounts-section={factory.id}>
       {accountsOf(factory).map((a) => (
         <div key={a.agent} role="group" aria-label={AGENTS[a.agent].label}>
-          <AccountRow factory={factory} agent={a.agent} target="mine" side={a.mine} />
-          {only ? null : <AccountRow factory={factory} agent={a.agent} target="factory" side={a.factory} admin={admin} />}
+          {only === 'factory' ? null : <AccountRow factory={factory} agent={a.agent} target="mine" side={a.mine} bare={Boolean(only)} />}
+          {only === 'mine' ? null : <AccountRow factory={factory} agent={a.agent} target="factory" side={a.factory} admin={admin} bare={Boolean(only)} />}
         </div>
       ))}
-      <GitAccounts factory={factory} />
+      {only === 'factory' ? null : <GitAccounts factory={factory} bare={Boolean(only)} />}
     </div>
   );
 }
@@ -50,7 +50,8 @@ interface Started {
   readonly words?: string;
 }
 
-function AccountRow({ factory, agent, target, side, admin }: { readonly factory: FactoryView; readonly agent: FactoryAgent; readonly target: SignInTarget; readonly side: AccountSide | undefined; readonly admin?: boolean }) {
+/** `bare`: under a title that says whose they are. */
+function AccountRow({ factory, agent, target, side, admin, bare }: { readonly factory: FactoryView; readonly agent: FactoryAgent; readonly target: SignInTarget; readonly side: AccountSide | undefined; readonly admin?: boolean; readonly bare?: boolean }) {
   const { home: client } = useBeluga();
   const [pasting, setPasting] = useState(false);
   const [code, setCode] = useState('');
@@ -63,7 +64,7 @@ function AccountRow({ factory, agent, target, side, admin }: { readonly factory:
   const signedIn = Boolean(side) && side?.signedIn !== false;
   // The factory's own: only its admins change it; everyone sees whose it is.
   const mayChange = mine || Boolean(admin);
-  const title = mine ? `My sign-in there · ${label}` : `The factory’s own · ${label}`;
+  const title = bare ? label : mine ? `My sign-in there · ${label}` : `The factory’s own · ${label}`;
 
   const settle = (p: Promise<unknown>, after?: (v: unknown) => void): void => {
     setBusy(true);

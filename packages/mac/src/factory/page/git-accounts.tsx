@@ -40,18 +40,18 @@ export function useGitHubSignIn(factory: FactoryView): { readonly code: string |
   return { code: link ? (link.code ?? '') : undefined, busy, start, open };
 }
 
-export function GitAccounts({ factory }: { readonly factory: FactoryView }) {
+export function GitAccounts({ factory, bare }: { readonly factory: FactoryView; readonly bare?: boolean }) {
   const git = factory.you.git;
   if (!git) return null;
   return (
     <div role="group" aria-label="GitHub and commits">
-      <GitHubRow factory={factory} signedIn={git.github} />
+      <GitHubRow factory={factory} signedIn={git.github} bare={Boolean(bare)} />
       <CommitName factory={factory} name={git.name} email={git.email} />
     </div>
   );
 }
 
-function GitHubRow({ factory, signedIn }: { readonly factory: FactoryView; readonly signedIn: boolean }) {
+function GitHubRow({ factory, signedIn, bare }: { readonly factory: FactoryView; readonly signedIn: boolean; readonly bare: boolean }) {
   const call = useFactoryCall();
   const signIn = useGitHubSignIn(factory);
   const [signingOut, setSigningOut] = useState(false);
@@ -60,7 +60,8 @@ function GitHubRow({ factory, signedIn }: { readonly factory: FactoryView; reado
       <div className={c.addRow}>
         <Icon name="branch" size={16} />
         <span className={c.grow}>
-          My sign-in there · GitHub<span className={c.kind}> · {signedIn ? 'Signed in' : 'Not signed in'}</span>
+          {bare ? 'GitHub' : 'My sign-in there · GitHub'}
+          <span className={c.kind}> · {signedIn ? 'Signed in' : 'Not signed in'}</span>
         </span>
         {signedIn ? (
           <Button size="small" onClick={() => setSigningOut(true)}>

@@ -35,6 +35,9 @@ const Kept = z.object({
   /** When this computer gave them up (it quit or slept), until the factory has answered again. */
   gaveAt: time,
   since: time,
+  /** Those the factory runs while this computer is on, as it comes first for them (shared/whale-places.ts), and when that was last said. */
+  given: ids,
+  givenAt: time,
   /** What this computer has from there and hasn't said so yet. */
   took: ids,
   tookLeft: ids,
@@ -51,7 +54,7 @@ export const NOTHING_KEPT: CoverKept = Kept.parse({});
 
 /** The sentinels a factory may still run and that change something, by the record alone: for the time (or the Beluga) with no word from it to be had. */
 export const stillThere = (kept: CoverKept, now: number): ReadonlySet<string> =>
-  new Set([...(kept.gaveAt !== undefined && now < kept.gaveAt + COVER_OVER_MS ? kept.known : []), ...kept.before.flatMap((b) => (now < b.until ? b.holds : []))]);
+  new Set([...(kept.gaveAt !== undefined && now < kept.gaveAt + COVER_OVER_MS ? kept.known : []), ...(kept.givenAt !== undefined && now < kept.givenAt + COVER_OVER_MS ? kept.given : []), ...kept.before.flatMap((b) => (now < b.until ? b.holds : []))]);
 
 /** The record as it was saved. `lost`: there is one, and nothing of it reads: what the factory has isn't known any more. */
 export function readKept(file: string | null): { readonly kept: CoverKept; readonly lost: boolean } {

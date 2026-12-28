@@ -261,7 +261,7 @@ export function stepText(st: Step): string {
 
 /** An address inside one home's or office's network. */
 const PRIVATE_HOST = /\bhttps?:\/\/(?:[^/\s@]*@)?(?:10\.\d|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|\[f[cd])/i;
-const ITS_BROWSER = /claude[- ]in[- ]chrome|\b(?:my|the user[’']s) (?:own )?(?:browser|chrome)\b/i;
+export const ITS_BROWSER = /claude[- ]in[- ]chrome|\b(?:my|the user[’']s) (?:own )?(?:browser|chrome)\b/i;
 /** Beluga's own data filled in: the tasks and chats of the computer it runs on, never another person's. */
 const OWN_DATA = /\{\{\s*(?:tasks|worktrees|plans)\s*\}\}/i;
 

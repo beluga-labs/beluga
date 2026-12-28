@@ -239,6 +239,7 @@ export class CoverHere {
     this.takenBy(peer, new Set(msg.took ?? []), new Set(msg.tookLeft ?? []));
     const named = new Map(msg.items);
     const me = msg.computer.id;
+    const given = new Set(msg.gives ?? []);
     for (const [id, c] of this.of(peer)) {
       const stamp = named.get(id);
       const { [me]: mine, ...others } = c.keepers;
@@ -246,10 +247,11 @@ export class CoverHere {
         if (mine) this.change(id, { keepers: others });
         continue;
       }
-      this.change(id, { keepers: { ...others, [me]: { seen: now, ...(msg.state === 'leaves' ? { left: now } : {}), ...(msg.leased ? { leased: true } : {}), ...(mine?.stamp !== undefined ? { stamp: mine.stamp } : {}), has: stamp } } });
+      // Given up while it is on: counted from when it first said so, as each word would start the wait again.
+      this.change(id, { keepers: { ...others, [me]: { seen: now, ...(given.has(id) || msg.state === 'leaves' ? { left: mine?.left ?? now } : {}), ...(msg.leased ? { leased: true } : {}), ...(mine?.stamp !== undefined ? { stamp: mine.stamp } : {}), has: stamp } } });
     }
     const why = this.cant(peer);
-    if (!why) for (const item of msg.put ?? []) if (named.get(item.sentinel.id) === item.stamp) this.accept(peer, name, me, item, { ...(msg.state === 'leaves' ? { left: now } : {}), ...(msg.leased ? { leased: true } : {}) });
+    if (!why) for (const item of msg.put ?? []) if (named.get(item.sentinel.id) === item.stamp) this.accept(peer, name, me, item, { ...(given.has(item.sentinel.id) ? { left: this.copies[item.sentinel.id]?.keepers[me]?.left ?? now, given: true as const } : msg.state === 'leaves' ? { left: now } : {}), ...(msg.leased ? { leased: true } : {}) });
     // Its computer is back: what waited its turn here, or was trying again, is that computer's.
     this.port.heldChanged();
     this.keepMinds();
@@ -258,13 +260,14 @@ export class CoverHere {
     for (const [id, c] of this.of(peer)) if (!Object.keys(c.keepers).length && !back.some((b) => b.id === id)) this.drop(id);
     this.save();
     const want = why ? [] : msg.items.filter(([id, stamp]) => (this.copies[id] ? this.copies[id]!.owner === peer && this.copies[id]!.keepers[me]?.stamp !== stamp : SENTINEL_ID.test(id))).map(([id]) => id);
-    return { v: 1, ...(why ? { why } : {}), want, back };
+    const has = this.port.items().filter((s) => given.has(s.id) && this.copies[s.id]?.owner === peer && !this.held(s)).map((s) => s.id);
+    return { v: 1, ...(why ? { why } : {}), want, back, gives: has };
   }
 
   private of = (peer: string): Array<[string, CopyOf]> => Object.entries(this.copies).filter(([, c]) => c.owner === peer);
 
   /** A copy as its computer has it now. */
-  private accept(peer: string, name: string, computer: string, item: CoverItemOf, how: { readonly left?: number; readonly leased?: boolean }): void {
+  private accept(peer: string, name: string, computer: string, item: CoverItemOf, { given, ...how }: { readonly left?: number; readonly leased?: boolean; readonly given?: true }): void {
     const { id } = item.sentinel;
     const had = this.copies[id];
     if ((had && had.owner !== peer) || !SENTINEL_ID.test(id) || (!had && this.of(peer).length >= COVER_ITEMS_MAX)) return;
@@ -279,6 +282,12 @@ export class CoverHere {
     const keepers: Keepers = { ...had?.keepers, [computer]: { seen: this.now(), ...how, stamp: item.stamp, has: item.stamp } };
     if (had && was && was.updatedAt > rest.updatedAt) {
       this.change(id, { keepers, slot });
+      if (slot !== undefined && slot > (was.lastScheduledAt ?? 0)) this.port.put({ ...was, lastScheduledAt: slot });
+      return;
+    }
+    // It runs here now, and only what came of that changed at its computer: what it knows here is newer.
+    if (given && had && was && had.does === does && was.updatedAt === rest.updatedAt) {
+      this.change(id, { keepers, slot, ran: item.ran });
       if (slot !== undefined && slot > (was.lastScheduledAt ?? 0)) this.port.put({ ...was, lastScheduledAt: slot });
       return;
     }

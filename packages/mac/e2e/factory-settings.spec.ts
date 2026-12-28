@@ -39,6 +39,14 @@ test('a factory’s people and settings in Settings, its card under friends, and
   await page.locator('[data-factory]').getByRole('button', { name: 'Settings…' }).click();
   const pane = page.locator('[data-factory-settings]');
   await expect(pane).toBeVisible();
+  // Yours opens first: a tool is added from this computer's list and signed in to; then what everyone shares.
+  const tools = pane.locator('[data-factory-tools="mine"]');
+  await tools.getByRole('button', { name: 'Add…' }).click();
+  await page.locator('[data-offer="figma"]').getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await tools.locator('[data-tool="figma"]').getByRole('button', { name: 'Sign In…' }).click();
+  await expect(tools.locator('[data-tool="figma"][data-state="ready"]')).toBeVisible({ timeout: 15_000 });
+  await pane.getByRole('tab', { name: 'Shared by Everyone' }).click();
   await expect(pane.locator('[data-member]')).toHaveCount(3);
 
   // Approve the join request; make Mia an admin; invite from the one main action.

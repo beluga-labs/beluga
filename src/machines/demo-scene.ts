@@ -7,6 +7,7 @@ import type { FactoryHost } from '../factory/host.js';
 import { type Access, type FactoryView, type SetupChecklist, type ItemRef, type Owned, type QueueItem, type Role, type Runner, type RunsWith, mayChangeRole, normalizeJoin } from '../shared/factory.js';
 import { FactoryAway } from '../shared/factory-away.js';
 import { DemoSentinels } from './demo-sentinels.js';
+import { DemoTools } from './demo-tools.js';
 import type { UpdateAnswer } from './versions.js';
 import { YOUR_COMPUTER } from '../shared/assistant.js';
 
@@ -85,9 +86,14 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
     (key) => joined?.items.find((it) => it.item.id === key)?.owned.access ?? 'private',
     () => onChange?.(list()),
   );
+  const tools = new DemoTools(() => onChange?.(list()));
 
   const call = (method: FactoryCall[0], args: FactoryCall[1]): unknown => {
     const [id, a, b, c] = args as [string, unknown, unknown, unknown];
+    if (method.startsWith('factory.tools.')) {
+      need(id);
+      return tools.call(method, args);
+    }
     switch (method) {
       case 'factory.join': {
         const typed = normalizeJoin(String(args[0]));
@@ -138,6 +144,10 @@ export function demoFactoryHost(now: () => number = Date.now, workspaceOf?: (nam
       case 'factory.unfollow':
         need(id);
         sentinels.follow(a as string, method === 'factory.follow');
+        return { ok: true };
+      case 'factory.giveWhale':
+        joined = withItem(need(id), { kind: 'sentinel', id: a as string }, (o) => ({ ...o, access: 'claimed' }));
+        sentinels.give(a as string);
         return { ok: true };
       case 'factory.claim':
         joined = (a as ItemRef).kind === 'task' ? withTask(need(id), (a as ItemRef).id, you) : withItem(need(id), a as ItemRef, (o) => ({ ...o, owner: you, access: 'claimed' }));

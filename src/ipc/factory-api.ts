@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Access, FactoryAgent, FactoryId, FactoryTool, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, SignInTarget, RunsWith, TaskReport, Upkeep } from '../shared/factory.js';
 import { FactoryChatChannel, FactoryChatRead, FactoryChatSend, FactoryChatsFind, FactoryChatsSearch, MAX_WAIT_THERE_MS } from '../shared/factory-chats.js';
 import { SlackMine } from '../core/slack/protocol.js';
+import { ToolAdd, ToolBack, ToolId, ToolRedirect, ToolTarget } from '../shared/factory-tools.js';
 import { Sorting } from '../shared/sorting.js';
 
 /**
@@ -78,6 +79,27 @@ export const FACTORY_API = {
   'factory.github.signIn': { args: z.tuple([fid]) },
   'factory.github.signOut': { args: z.tuple([fid]) },
   'factory.git.identity': { args: z.tuple([fid, z.object({ name: z.string().trim().min(1).max(120), email: z.string().trim().email().max(200) }).strict()]) },
+  // Tools (MCP servers) there: yours, and the factory's own (shared/factory-tools.ts, docs/factory.md).
+  // Your tools on the factory and its own, each with how it is.
+  'factory.tools.list': { args: z.tuple([fid]) },
+  // The MCP servers of this computer that could be used there too. Asked here, never of the factory.
+  'factory.tools.offers': { args: z.tuple([fid]) },
+  // Add a tool there: yours, or (admins) the factory’s own.
+  'factory.tools.add': { args: z.tuple([fid, ToolTarget, ToolAdd]) },
+  // Remove a tool there, with its sign-in.
+  'factory.tools.remove': { args: z.tuple([fid, ToolTarget, ToolId]) },
+  // Turn a tool there on or off.
+  'factory.tools.setOn': { args: z.tuple([fid, ToolTarget, ToolId, z.boolean()]) },
+  // Let every member’s work use one of the factory’s own tools (admins).
+  'factory.tools.setForAll': { args: z.tuple([fid, ToolId, z.boolean()]) },
+  // One value a tool needs there (a key): typed in, never shown again.
+  'factory.tools.setValue': { args: z.tuple([fid, ToolTarget, ToolId, z.string().min(1).max(100), z.string().max(20_000)]) },
+  // Sign in to a tool there: its page opens in your browser.
+  'factory.tools.signIn': { args: z.tuple([fid, ToolTarget, ToolId, ToolRedirect.optional()]) },
+  // What the sign-in page answered, brought back to the factory by your computer.
+  'factory.tools.signedIn': { args: z.tuple([fid, ToolTarget, ToolId, ToolBack]) },
+  // Sign out of a tool there.
+  'factory.tools.signOut': { args: z.tuple([fid, ToolTarget, ToolId]) },
   // The factory's own runners (admins): a subscription, a key or a local model.
   'factory.runners.add': { args: z.tuple([fid, RunnerAdd]) },
   'factory.runners.remove': { args: z.tuple([fid, z.string().min(1).max(64)]) },
@@ -149,6 +171,8 @@ export const FACTORY_API = {
   // Follow a factory's sentinel (its reports reach you), or stop.
   'factory.follow': { args: z.tuple([fid, sentinelId]) },
   'factory.unfollow': { args: z.tuple([fid, sentinelId]) },
+  // Give a whale of yours to the factory: it runs on the factory's accounts and tools, and its admins look after it.
+  'factory.giveWhale': { args: z.tuple([fid, sentinelId]) },
   // How you sort your chats (Settings › Sidebar categories), for yours there only: your daemon says it by itself.
   'factory.sorting.set': { args: z.tuple([fid, Sorting]) },
 

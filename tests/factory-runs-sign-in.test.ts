@@ -265,8 +265,8 @@ describe('two kinds of account on a factory, kept apart (BLG-1646)', () => {
   const EXERCISED = ['factory.signIn.start', 'factory.signIn.paste', 'factory.signIn.remove', 'factory.runners.add', 'factory.runners.remove'];
   // A member's own GitHub, kept under their peer id (git-owner.ts); the factory's own is FACTORY_GIT, which no member is (runs-here member()).
   const OWN_GITHUB = ['factory.github.signIn', 'factory.github.signOut'];
-  // An MCP server's own sign-in (admins only), not Claude's or Codex's account.
-  const NOT_AN_AGENT_ACCOUNT = ['claudeCode.mcpSignIn', 'claudeCode.mcpSignedIn'];
+  // An MCP server's own sign-in, not Claude's or Codex's account: admins only, or whose it is checked there (factory-tools.test.ts).
+  const NOT_AN_AGENT_ACCOUNT = ['claudeCode.mcpSignIn', 'claudeCode.mcpSignedIn', 'factory.tools.signIn', 'factory.tools.signedIn', 'factory.tools.signOut'];
 
   it('every sign-in entry point called by a member never writes the factory’s own store', async () => {
     const outs: string[] = [];

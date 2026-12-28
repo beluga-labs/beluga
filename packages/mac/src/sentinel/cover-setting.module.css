@@ -1,17 +1,4 @@
-/* Keep them going when this computer is off (CoverSetting.tsx): a settings row, and who waits under it. */
-
-.controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-.ending {
-  display: block;
-  margin-top: 4px;
-}
-.waits {
-  padding: 0 14px 12px;
-}
+/* The line that opens a quiet list at the end of the pod (HiddenHere.tsx), and the mark on a run a factory did. */
 .more {
   padding: 0;
   border: 0;
@@ -45,9 +32,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-2);
-}
-.why {
-  color: var(--text-3);
 }
 
 /* The mark on a run a factory did (CoveredMark.tsx). */
