@@ -48,13 +48,15 @@ export function SentinelSidebar() {
   // The lists themselves (the same until they change), not a deep look at every run on each event (KLD-48).
   const state = useApp((s) => s.sentinel);
   const { items, runs, nextAt } = state;
-  const groups = useMemo(() => sentinelRunGroups({ items, runs }), [items, runs]);
+  const hidden = useApp((s) => s.prefs.hiddenWhales);
+  const all = useMemo(() => sentinelRunGroups({ items, runs }), [items, runs]);
+  const groups = useMemo(() => all.filter((g) => !hidden.includes(g.sentinel.id)), [all, hidden]);
   const list = useApp((s) => s.view.kind === 'sentinel' && !s.view.making);
   const chatting = useApp((s) => s.view.kind === 'sentinel_chat');
   const folded = usePrefs().folded;
   const waits = useFriendWaits();
   if (!enabled) return <div className={x.sideNone}>Your pod needs the Beluga app</div>;
-  if (!groups.length && !waits.length) return <div className={x.sideNone}>No whales yet</div>;
+  if (!all.length && !waits.length) return <div className={x.sideNone}>No whales yet</div>;
   const needs = new Map(needsOf(state).map((n) => [n.sentinel.id, n]));
   const on = groups.filter((g) => !needs.has(g.sentinel.id) && !g.sentinel.paused);
   const paused = groups.filter((g) => !needs.has(g.sentinel.id) && g.sentinel.paused);

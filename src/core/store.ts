@@ -450,6 +450,10 @@ export interface Prefs {
   readonly standbyComputers: readonly string[];
   /** The factory that keeps your sentinels going while your computers are off, by its id ('' none; core/sentinel/cover.ts): synced. */
   readonly coverFactory: string;
+  /** A factory of your own does that by itself (false: you turned it off): synced. */
+  readonly coverAuto: boolean;
+  /** Whales you don't want to see on this computer, by id: this computer's own. */
+  readonly hiddenWhales: readonly string[];
   /** Run New Work On (BLG-780): `here`, `best`, or one of your computers by id (src/machines/placement.ts). */
   readonly runOn: Settings['runOn'];
   /** Low Power mode: when Beluga saves power (core/power-saver.ts). */
@@ -1039,6 +1043,8 @@ export const DEFAULT_PREFS: Prefs = {
   sameEnvOnDevices: true,
   standbyComputers: [],
   coverFactory: '',
+  coverAuto: true,
+  hiddenWhales: [],
   runOn: 'here',
   lowPower: 'off',
   selfApproval: 'never',
@@ -1786,6 +1792,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'sentinel_chats':
     case 'sentinel_thinking':
     case 'sentinel_cover':
+    case 'sentinel_lacks':
     case 'sentinel_off':
       return { ...state, ...reduceSentinel(state, action) };
     case 'plans_init':

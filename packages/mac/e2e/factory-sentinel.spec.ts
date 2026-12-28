@@ -41,7 +41,13 @@ test('yours on a factory, and one a teammate shares', async ({ page }) => {
   await expect(mine).toContainText('build-box', { timeout: 8_000 });
   await expect(inPod(page, 'Preview deploys')).toHaveCount(0);
   // Only now, in a factory, it is offered to keep them going there.
-  await expect(main(page).getByRole('switch', { name: /^Keep them going/ })).toBeVisible();
+  await expect(main(page).getByRole('switch', { name: /when my computers are off$/ })).toBeVisible();
+  // It has another admin, so it asks once and never starts by itself.
+  const cover = main(page).locator('[data-cover-ask]');
+  await expect(cover).toContainText('Keys never go along');
+  await shoot(page, 'cover-ask');
+  await cover.getByRole('button', { name: 'No', exact: true }).click();
+  await expect(cover).toHaveCount(0);
   await mine.scrollIntoViewIfNeeded();
   await shoot(page, 'list');
 

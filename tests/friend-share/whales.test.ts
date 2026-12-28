@@ -131,6 +131,25 @@ describe('offer and accept', () => {
     expect(w.mia.sentinels.metricRead(hers, 'orders').lines).toMatchObject([{ value: 7 }]);
   });
 
+  it('a clone is theirs alone: awake or not, nothing of either reaches the other', async () => {
+    const w = await two();
+    const his = w.theo.sentinels.pause(w.theo.sentinels.create(script()).id, false).id;
+    w.theo.vars[his] = { KEY: 'theos-own-value' };
+    w.theo.whales.giveOne(his, 'mia', []);
+    await w.settled();
+    expect(w.mia.offers()).toMatchObject([{ clone: true, name: 'theo' }]);
+    const hers = w.mia.whales.answer(w.mia.offers()[0]!.id, true, w.mia.offers()[0]!.version).sentinelId!;
+    const got = w.mia.sentinels.get(hers)!;
+    expect([got.paused, got.friend, got.steps.length]).toEqual([true, undefined, 2]);
+    w.mia.sentinels.pause(hers, false);
+    await w.on(at('02T09:05'));
+    // Each ran its own, and one frame ever went between them.
+    expect([w.runs(w.theo, his).length, w.runs(w.mia, hers).length]).toEqual([1, 1]);
+    expect(w.runs(w.mia, hers)[0]!.ranBy).toBeUndefined();
+    expect(w.wire.map((x) => x.m.k)).toEqual(['whale_clone']);
+    expect(JSON.stringify(w.wire)).not.toContain('theos-own-value');
+  });
+
   it('a no leaves nothing, and an older Beluga is never sent one', async () => {
     const w = await two();
     const his = w.theo.sentinels.create(script()).id;

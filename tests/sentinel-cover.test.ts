@@ -154,6 +154,25 @@ describe('the factory takes over, and gives back', () => {
     expect(p.runs(s.id)[2]!.on).toBeUndefined();
   });
 
+  it('its scripts and notes go along, and what it changed there comes back with the run', async () => {
+    const dirs = [0, 1].map(() => mkdtempSync(path.join(os.tmpdir(), 'beluga-cover-files-')));
+    stops.push(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+    const p = pair(Date.now(), { here: { filesHome: dirs[0]! }, there: { filesHome: dirs[1]! } });
+    const s = p.make({ ...look, trigger: { kind: 'schedule', every: 'hours', hours: 1, missed: 'catch-up' } as never });
+    const [mine, theirs] = [p.sentinels.whaleFiles, p.there.engine.whaleFiles];
+    const text = (f: typeof mine, name: string): string | undefined => ((x) => x && Buffer.from(x.bytes).toString())(f.read(s.id, name));
+    mine.write(s.id, 'work/told.json', Buffer.from('[1]'));
+    await p.home.beat();
+    expect(text(theirs, 'work/told.json')).toBe('[1]');
+    await p.home.goodbye();
+    theirs.write(s.id, 'work/told.json', Buffer.from('[1,2]'));
+    theirs.write(s.id, 'brief.md', Buffer.from('# Brief'));
+    await p.tick('there', p.clock.t + 65 * 60_000);
+    expect(p.runsThere(s.id)).toHaveLength(1);
+    await p.back(p.clock.t + 60_000);
+    expect([text(mine, 'work/told.json'), text(mine, 'brief.md')]).toEqual(['[1,2]', '# Brief']);
+  });
+
   it('a sentinel that changes things goes over only when the computer gave it up, and waits for its word', async () => {
     const p = pair(at('02T08:00'));
     const s = p.make({ ...look, access: 'work' });
@@ -472,7 +491,7 @@ describe('the rules', () => {
   it('only a lack of something is left for the computer', () => {
     const run = (why: string, more: Partial<Run> = {}): Run => ({ id: 'r', sentinelId: 'sn_1', by: 'schedule', trigger: { kind: 'schedule', summary: '' }, state: 'failed', startedAt: 0, headline: '', steps: [{ id: 'a', state: 'failed', why }], tasks: [], why, ...more });
     const s = sentinel({});
-    for (const why of ['the project api isn’t on the Linux: add it here, or pick another one for this step', '$API_KEY isn’t set: add it in Settings › Environment', 'exit 127: sh: ffmpeg: command not found', 'exit 1: cat: notes.md: No such file or directory', 'exit 1: Error: Cannot find module \'pg\'', 'exit 4: To get started with GitHub CLI, please run:  gh auth login']) expect([why, missingThere(s, run(why)) !== undefined]).toEqual([why, true]);
+    for (const why of ['the project api isn’t on the Linux: add it here, or pick another one for this step', '$API_KEY isn’t set: add it in Settings › Environment', 'exit 127: sh: ffmpeg: command not found', 'exit 1: cat: notes.md: No such file or directory', 'exit 1: Error: Cannot find module \'pg\'', 'exit 4: To get started with GitHub CLI, please run:  gh auth login', 'Latest orders: the source didn’t answer: No database found: set DATABASE_URL to its connection string']) expect([why, missingThere(s, run(why)) !== undefined]).toEqual([why, true]);
     for (const why of ['exit 1: 3 tests failed', 'example.com answered 500', 'timed out', 'exit 2']) expect([why, missingThere(s, run(why))]).toEqual([why, undefined]);
     const noModel = (why: string): Run => run(`No model could run it. Your Claude: ${why}`, { steps: [{ id: 'a', state: 'failed', why, tried: [{ label: 'Your Claude', why }] }] });
     expect(missingThere(s, noModel('Your Claude sign-in is not signed in. Sign in again in Accounts, or pick another account.'))).toBeDefined();

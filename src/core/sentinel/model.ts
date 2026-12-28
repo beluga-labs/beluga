@@ -784,8 +784,8 @@ export interface Run {
   readonly made?: readonly RunMade[];
   /** Its conversations were put away, as its sentinel keeps them (or it was the oldest of 200). */
   readonly putAway?: true;
-  /** A factory ran it while this computer was off (cover.ts). */
-  readonly on?: { readonly factory: string; /** Documents that stayed there: too big to come along. */ readonly without?: readonly string[] };
+  /** Where it ran, when not here: a factory while your computers were off (cover.ts), or (`own`) another computer of yours (mirror.ts). */
+  readonly on?: { readonly factory: string; readonly own?: true; /** Documents that stayed there: too big to come along. */ readonly without?: readonly string[] };
   /** A friend's computer ran it (a whale shared with them, or theirs): who. */
   readonly ranBy?: { readonly id: string; readonly name: string };
   /** You deleted its conversations (BLG-577): put away too, and its page says you did. */
@@ -904,6 +904,8 @@ export interface SentinelState {
   readonly chats?: SentinelChats;
   /** The factory that covers for this computer while it is off (none: off). */
   readonly cover?: CoverView;
+  /** Whales of yours this computer can't run, and what it lacks for them (can-run-here.ts): another computer of yours runs them. */
+  readonly lacks?: Readonly<Record<string, string>>;
   /** The ones thinking now, and where (the conversation nobody needs to read). */
   readonly thinking?: Readonly<Record<string, Thinking>>;
 }
@@ -1104,6 +1106,7 @@ export type SentinelAction =
   | { type: 'sentinel_thinking'; id: string; thinking?: Thinking }
   /** How the factory that covers for this computer stands (none: off). */
   | { type: 'sentinel_cover'; cover?: CoverView }
+  | { type: 'sentinel_lacks'; lacks: Readonly<Record<string, string>> }
   | { type: 'sentinel_off' };
 
 export const SENTINEL_ACTIONS: ReadonlySet<string> = new Set(['sentinel_init', 'sentinel_put', 'sentinel_remove', 'sentinel_run', 'sentinel_ask', 'sentinel_trouble', 'sentinel_webhook', 'sentinel_metric', 'sentinel_dashboards', 'sentinel_refresh', 'sentinel_dashboard_ask', 'sentinel_output', 'sentinel_chats', 'sentinel_thinking', 'sentinel_off']);
@@ -1201,6 +1204,8 @@ export function reduceSentinel(state: SentinelSlice, action: SentinelAction): Se
       const { cover: _was, ...rest } = s;
       return { sentinel: action.cover ? { ...rest, cover: action.cover } : rest };
     }
+    case 'sentinel_lacks':
+      return { sentinel: { ...s, lacks: action.lacks } };
     case 'sentinel_off':
       return { sentinel: NO_SENTINEL };
     default:

@@ -25,11 +25,12 @@ import { Offers } from './friend/Offers.js';
 import { Pod } from './bot/Pod.js';
 import { useDark } from '../lib/use-dark.js';
 import { NewOne } from './bot/NewOne.js';
-import { CoverSetting } from './CoverSetting.js';
+import { CoverAsk, CoverSetting } from './CoverSetting.js';
+import { HiddenHere, useHiddenWhales } from './HiddenHere.js';
 import { FirstMeeting } from './bot/FirstMeeting.js';
 import { PodChat } from './bot/PodChat.js';
 import { SidePanel } from './SidePanel.js';
-import { filterSentinels } from './sentinel-model.js';
+import { filterSentinels, needsOf } from './sentinel-model.js';
 import { lastDashboard, showDashboard, useRunsFolder, useSentinelActions, useSentinelState, useShownDashboard } from './use-sentinel.js';
 import s from './home.module.css';
 import { thisComputer } from '../lib/os-words.js';
@@ -201,9 +202,14 @@ function Lived({ state, query }: { state: SentinelState; query: string }) {
 
   // Yours, not a project's: finding one by a project it works in is a matter of typing its name.
   const nameIn = (x: Sentinel): readonly string[] => projectsOf(x, projects).flatMap((id) => projects.find((p) => p.id === id)?.name ?? []);
-  const shown = filterSentinels(state.items, { show: 'all', query, alsoBy: nameIn });
+  const { ids: hidden } = useHiddenWhales();
+  // One that waits for you shows, hidden or not; and so does one you look for by name.
+  const waits = new Set(needsOf(state).map((n) => n.sentinel.id));
+  const here = query ? state.items : state.items.filter((x) => !hidden.includes(x.id) || waits.has(x.id));
+  const shown = filterSentinels(here, { show: 'all', query, alsoBy: nameIn });
   return (
     <>
+      {query ? null : <CoverAsk />}
       {query ? null : <Offers />}
       {query ? null : <PodNeeds items={state.items} />}
       {query ? null : <Moved items={state.items} />}
@@ -221,6 +227,7 @@ function Lived({ state, query }: { state: SentinelState; query: string }) {
           <CoverSetting />
         </div>
       )}
+      {query ? null : <HiddenHere items={state.items.filter((x) => !waits.has(x.id))} />}
       {/* Sentinels and dashboards on your computers (BLG-785). */}
       <RemoteSentinels />
     </>

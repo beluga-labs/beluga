@@ -20,7 +20,7 @@ test('offer, accept, and a report on both sides', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Sidebar' }).getByRole('group', { name: 'Places' }).getByRole('button', { name: /^Pod/ }).click();
   await main.getByRole('tablist', { name: 'Show', exact: true }).getByRole('tab', { name: 'Whales' }).click();
-  const offer = main.locator('[data-whale-offer]');
+  const offer = main.locator('[data-whale-offer]').filter({ hasText: 'Plucky Doris' });
   await expect(offer).toContainText('Plucky Doris', { timeout: 20_000 });
   await expect(offer).toContainText('STAGING_KEY');
   // It is in the sidebar's Needs You too, wherever you are.
@@ -56,6 +56,33 @@ test('offer, accept, and a report on both sides', async ({ page }) => {
   const mine = main.locator('[data-sentinel]').filter({ hasText: 'Stripe revenue' }).first();
   await mine.click({ button: 'right' });
   await page.getByRole('menuitem', { name: /Share with a Friend/ }).click();
-  await page.getByRole('button', { name: 'Share with mia' }).click();
+  // Clone comes first; Mirror says that they read what it finds.
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.locator('[data-share-how="clone"]')).toBeVisible();
+  await shoot('share-clone');
+  await sheet.getByRole('radio', { name: 'Mirror' }).click();
+  await shoot('share-mirror');
+  await page.getByRole('button', { name: 'Mirror with mia' }).click();
   await expect(mine.locator('[data-shared="mia"]')).toHaveText(/mia$/, { timeout: 15_000 });
+
+  // Hidden here, one that waits for nobody is off the page and one line away.
+  const quiet = main.locator('[data-sentinel]:not([data-need])').first();
+  const one = await quiet.getAttribute('data-sentinel');
+  await quiet.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Hide on/ }).click();
+  await expect(main.locator(`[data-sentinel="${one}"]`)).toHaveCount(0);
+  await main.getByRole('button', { name: /^1 hidden on/ }).click();
+  await shoot('hidden');
+  await main.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(main.locator(`[data-sentinel="${one}"]`)).toHaveCount(1);
+
+  // mia gives you one of your own: asleep, linked to nobody, and it asks for what is yours to fill in.
+  const clone = main.locator('[data-whale-offer]').filter({ hasText: 'Mellow Fitz' });
+  await clone.scrollIntoViewIfNeeded();
+  await expect(clone).toContainText('yours alone');
+  await shoot('clone-offer');
+  await clone.getByRole('button', { name: 'Accept' }).click();
+  await expect(main.locator('[data-sentinel-page]')).toContainText('your email address', { timeout: 15_000 });
+  await expect(main.locator('[data-shared]')).toHaveCount(0);
+  await shoot('clone-mine');
 });

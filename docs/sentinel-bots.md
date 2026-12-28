@@ -217,7 +217,21 @@ It cannot turn a sentinel on, approve a merge, answer for you or change its own 
 
 ### While your computer is off
 
-**Keep them going when this Mac is off**, at the end of the Pod page, lets a factory you are signed in on run your sentinels meanwhile, thinking included. It shows only to someone in a factory: without one, nothing in the pod speaks of factories. When your computer is back, what they did is in their own chats, runs and numbers, at the time it happened. Only a small factory icon says where. What the factory could not do for lack of something, your computer does then. How it works: [Factories](factory.md).
+A factory runs your whales meanwhile, thinking included. Your own factory does so by itself; one with another admin is asked for once on the Pod page (`CoverAsk`). The row **When your computers are off**, at the end of the Pod page, says how it stands. It shows only to someone in a factory: without one, nothing in the pod speaks of factories. When your computer is back, what they did is in their own chats, runs and numbers, at the time it happened. Only a small factory icon says where. What the factory could not do for lack of something, your computer does then. How it works: [Factories](factory.md).
+
+### On all your computers
+
+A whale of yours is one whale on all your computers (BLG-1883). There is nothing to turn on.
+
+- **The same everywhere:** its settings, its runs with their reports, outputs and documents, its numbers, and the files in its own folder. A change, a new run or a deleted one is on the others a moment later. A computer that was off fills in what it missed when the two meet (`src/core/sentinel/mirror.ts`, three stores of the account: `whale-runs`, `whale-numbers`, `whale-files`).
+- **One computer does each run** (`machines/own-work.ts`). The others show it, with a small mark that says which one did it.
+- **Its keys go too:** the variables it holds and the pod's, between your devices that keep the same .env files (`machines/env-sync.ts`). A computer without the app gets none.
+- **A computer that lacks something leaves the run to one that has it** (`can-run-here.ts`): a file or a folder that a step names, a program, or a variable. About › Where I live says what is missing. This counts for a whale made on another computer that never ran on this one.
+- **Hide on This Computer**, in its menu, takes it off this computer's pod and sidebar. It goes on, and your other computers show it. One that waits for you shows anyway.
+
+What stays on each computer: the chat with it, a run's conversation, and a worktree. The newest 100 runs of each whale go, files up to 20 MB each and 100 MB for a whale. A file whose name looks like a secret's never goes: put a secret in the whale's variables. A whale that listens to a computer, starts from a webhook or writes in a chat stays on its own computer.
+
+A script outside the whale's folder doesn't go along. For a whale that every computer can run, its scripts belong in `$WHALE_FILES/work`. **Bring Its Files Along** (About › Where I live, and beside a whale that waits in **When your computers are off**) asks its agent to move a copy there. Its agent never copies a key: it says which variable to add.
 
 ## 4. Safety
 
@@ -343,7 +357,27 @@ The window says **Pod** for the section, **whale** for one, and calls each by it
 
 ## 11. Shared with a friend
 
-One whale for two people (BLG-1825, `core/friend-share/whales.ts`). It is one automation, not two: it runs once, and both get what it finds.
+**Share with a Friend…** offers two ways, and says of each whose data it uses.
+
+| | Clone | Mirror |
+| --- | --- | --- |
+| What they get | A whale of their own | The same whale as yours |
+| Whose accounts and data | Theirs | Yours |
+| Who sees what it finds | Each only their own | Both the same |
+| For example | A check of your mail | The numbers of a product you run together |
+
+### Clone
+
+BLG-1885, `core/sentinel/clone.ts`. The friend gets the steps, when it runs, its look, its access and its limits. They get no variable, file, run, number, chat or anything it learned about you. Nothing links the two afterwards.
+
+- **What is yours is taken out before it goes:** email addresses, your name, your home folder's path and long numbers. The sheet lists each one, and you can leave one in. It shows every step as they will get it: read them, as Beluga can't know every private word.
+- **Left out:** steps that write in your chats or to your people, or that start another whale of yours. A whale that runs after another one becomes one they start by hand.
+- **On their side** a card shows all of it. Once accepted, it is a whale like any they made. It sleeps until they wake it, and its first message lists what it needs from them: the places to fill in, variables, programs and files.
+- It runs with their variables and sign-ins, as their own whales do. So they read its steps before they accept.
+
+### Mirror
+
+One whale for two people (BLG-1825, `core/friend-share/whales.ts`). It is one automation, not two: it runs once, and both get what it finds. The sheet warns when the whale looks like one that reads your mail, your calendar or your messages.
 
 **Offer and accept.** ••• › **Share with a Friend…**, or About › Where I live. The friend gets a card on top of their pod, in the bell and on the phone. It shows the whale, when it runs, its access, each step (a click shows all of what the step would run) and what is missing on their computer. Nothing is theirs before **Accept**. An accepted whale falls into their water.
 
@@ -375,4 +409,4 @@ Back home, the first word asks the friend's side how far it came. That side stop
 
 **Stop.** Either stops at any time (••• › **Stop Sharing…**). The copy sleeps for good and the variables the friend sent go. Runs, reports and numbers stay with both. Unfriending, blocking and deleting the whale end it the same way.
 
-One friend for each whale. How it is kept safe: [Security](security.md#a-whale-shared-with-a-friend-blg-1825). The messages: [Network](network.md#sharing-with-friends).
+One friend for each mirrored whale; a clone can go to anyone. How it is kept safe: [Security](security.md#a-whale-shared-with-a-friend-blg-1825). The messages: [Network](network.md#sharing-with-friends).
