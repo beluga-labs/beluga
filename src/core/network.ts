@@ -10,6 +10,7 @@ import { parkPreFix } from '../machines/identity-prefix.js';
 import { Settings } from '../shared/settings-schema.js';
 import type { Timing } from '../net/mesh/links.js';
 import type { Store } from './store.js';
+import { opensNotices } from './work-store.js';
 import { belugaEnv } from './beluga-env.js';
 import { installedVersion } from './version.js';
 import { localMentions } from './team/mentions.js';
@@ -208,9 +209,9 @@ export async function startNetwork(opts: NetworkOptions): Promise<NetworkService
       blackbox.record('error', `network: couldn't keep the name from your other computer: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
-  // Read on another computer of yours (BLG-1483): its notices here are read too.
+  // Read on another computer of yours (BLG-1483): its notices here go too.
   mesh.on('read', (conversation) => {
-    if (store.getState().inbox.some((n) => !n.read && n.channel === conversation)) store.dispatch({ type: 'notice_read', channel: conversation });
+    if (opensNotices(store.getState().inbox, conversation)) store.dispatch({ type: 'notice_read', channel: conversation });
   });
   const offAction = store.onAction((action) => {
     if (action.type === 'attention') readShown();

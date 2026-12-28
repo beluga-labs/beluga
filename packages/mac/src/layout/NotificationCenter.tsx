@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import type { View } from '@beluga/core/store.js';
 import type { ApiProxy } from '@beluga/ipc/client.js';
 import type { Method } from '@beluga/ipc/api.js';
-import type { Notice } from '@beluga/core/work-store.js';
+import { type Notice, openedNotice } from '@beluga/core/work-store.js';
 import { dndActive, dndLabel } from '@beluga/shared/quiet.js';
 import { type NoticeFilter, type NoticeLook, NOTICE_FILTERS, filterNotices, foldPlanNotices, groupNotices, noticeAgo, noticeLook, noticeSetting } from '@beluga/ui/notice-models.js';
 import { notifyKindLabel } from '../dialogs/NotificationSettings.js';
@@ -343,7 +343,9 @@ function Center({ close }: { close: () => void }) {
       return;
     }
     const target = macNoticeTarget(places, n.channel, n.plan ? { id: n.plan, ...(n.planTask ? { task: n.planTask } : {}) } : undefined);
-    if (!n.read) void api.inbox.read({ id: n.id });
+    // A message's notices leave the list with its conversation opened, read before or not.
+    const read = openedNotice(n);
+    if (!n.read || 'channel' in read) void api.inbox.read(read);
     if (!target) return;
     openNoticeTarget(actions, target, (id) => client.store.dispatch({ type: 'view', view: { kind: 'conversation', id } }));
     close();

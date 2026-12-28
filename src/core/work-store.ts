@@ -265,6 +265,7 @@ export interface WorkState {
 export type WorkAction =
   /** `ts` is stamped before reducing (see stampAction in store.ts). */
   | { type: 'notice_add'; notice: Omit<Notice, 'id' | 'ts' | 'read'>; ts?: number; read?: boolean }
+  /** By `channel`: you opened that conversation (its messages' notices leave the inbox, the rest are read). By `id`, or all: marked read. */
   | { type: 'notice_read'; channel?: string; id?: number }
   /** Which askers are around (BLG-1341, src/machines/asker-presence.ts). */
   | { type: 'askers'; askers: Readonly<Record<string, boolean>> }
@@ -343,6 +344,15 @@ const without = <T>(record: Readonly<Record<string, T>>, key: string): Record<st
   return rest;
 };
 
+/** Someone wrote to you or mentioned you: once you open that conversation the notice has nothing left to say. */
+const isMessageNotice = (n: Pick<Notice, 'kind'>): boolean => n.kind === 'mentions';
+
+/** Opening this conversation changes the inbox: something of it is unread, or a message's notice is still listed. */
+export const opensNotices = (inbox: readonly Notice[], channel: string): boolean => inbox.some((n) => n.channel === channel && (!n.read || isMessageNotice(n)));
+
+/** What to read when you open a notice: a message's whole conversation, or just this one. */
+export const openedNotice = (n: Pick<Notice, 'id' | 'kind' | 'channel'>): { readonly channel: string } | { readonly id: number } => (isMessageNotice(n) && n.channel !== undefined ? { channel: n.channel } : { id: n.id });
+
 export function reduceWork(state: WorkState, action: WorkAction): WorkState {
   switch (action.type) {
     case 'notice_add': {
@@ -355,11 +365,14 @@ export function reduceWork(state: WorkState, action: WorkAction): WorkState {
       return { ...state, factories: action.factories };
     case 'away_threads':
       return { ...state, awayThreads: action.threads };
-    case 'notice_read':
+    case 'notice_read': {
+      const { id, channel } = action;
+      const kept = id === undefined && channel !== undefined ? state.inbox.filter((n) => n.channel !== channel || !isMessageNotice(n)) : state.inbox;
       return {
         ...state,
-        inbox: state.inbox.map((n) => (n.read || (action.id !== undefined ? n.id !== action.id : action.channel !== undefined && n.channel !== action.channel) ? n : { ...n, read: true })),
+        inbox: kept.map((n) => (n.read || (id !== undefined ? n.id !== id : channel !== undefined && n.channel !== channel) ? n : { ...n, read: true })),
       };
+    }
     case 'notice_unread':
       return state.inbox.some((n) => n.id === action.id && n.read) ? { ...state, inbox: state.inbox.map((n) => (n.id === action.id ? { ...n, read: false } : n)) } : state;
     case 'notice_clear':

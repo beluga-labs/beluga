@@ -108,5 +108,22 @@ describe('Notifier settings', () => {
       ['a1', true],
     ]);
   });
-});
 
+  it('opening a conversation takes its messages’ notices out of the inbox, and no other’s', () => {
+    start(base());
+    const add = (kind: 'mentions' | 'done', channel: string, read = false): void => store.dispatch({ type: 'notice_add', notice: { kind, title: channel, body: '', channel }, read });
+    const listed = (): unknown[] => store.getState().inbox.map((n) => [n.kind, n.channel, n.read]);
+    add('mentions', 'dm:bob');
+    add('mentions', 'dm:bob', true);
+    add('mentions', 'dm:cat');
+    add('done', 'dm:bob');
+    screen.dispatch({ type: 'view', view: { kind: 'conversation', id: 'dm:bob' } });
+    expect(listed()).toEqual([
+      ['done', 'dm:bob', true],
+      ['mentions', 'dm:cat', false],
+    ]);
+    // Mark as Read keeps it in the list.
+    store.dispatch({ type: 'notice_read' });
+    expect(listed()).toContainEqual(['mentions', 'dm:cat', true]);
+  });
+});
