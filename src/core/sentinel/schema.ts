@@ -9,6 +9,7 @@ import { ACCESS, BELUGA_EVENTS, INITIATIVES, LEARNED_AT_MOST, LEARNED_MAX, THINK
 import { CREATURE_TINTS, SPECIES, WEARS, lookOf } from '../../shared/creature.js';
 import { BOT_NAME_MAX } from './bot.js';
 import { MANNERS } from './personality.js';
+import { PLACES_MAX, PlaceId } from '../../shared/whale-places.js';
 
 /**
  * Sentinels as zod checks: what the API takes (sentinel-api.ts), what sentinel.json holds, and
@@ -187,7 +188,10 @@ export const SentinelDraftSchema = z.object({
   remember: remember.optional(),
 });
 
-export const SentinelPatchSchema = SentinelDraftSchema.omit({ recipe: true }).partial().extend({ learned: learned.optional(), base: z.number().optional(), accounts: z.literal('owner').optional() });
+const PlaceIds = z.array(PlaceId).min(1).max(PLACES_MAX);
+export const WhalePlacesSchema = z.object({ ids: PlaceIds, only: z.literal(true).optional() });
+
+export const SentinelPatchSchema = SentinelDraftSchema.omit({ recipe: true }).partial().extend({ places: WhalePlacesSchema.nullable().optional(), learned: learned.optional(), base: z.number().optional(), accounts: z.literal('owner').optional() });
 
 /** A sentinel as saved in sentinel.json: checked (it's our own file), the rest kept as it is. */
 export const SavedSentinelSchema = z
@@ -210,6 +214,8 @@ export const SavedSentinelSchema = z
     limits: LimitsSchema.default({ minutes: 30, pauseAfter: 3 }),
     keepChats: z.enum(KEEP_CHATS).optional().catch(undefined),
     notify: z.enum(NOTIFY_WHERE).default('mac'),
+    // One this Beluga can't read follows your list.
+    places: WhalePlacesSchema.optional().catch(undefined),
     paused: z.boolean().default(true),
     pausedWhy: z.string().optional(),
     failures: z.number().int().min(0).default(0),

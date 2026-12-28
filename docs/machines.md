@@ -426,6 +426,16 @@ show the same in a moment. A computer that was off catches up when it's back.
 - **Each run happens once.** Your linked computers pick one to run each scheduled time and each
   event (see What still has one runner). When that one sleeps, the next one takes over, and a slot
   that already ran is never run again.
+- **You choose the order.** **Where my whales run**, at the end of the Pod page, lists your computers and
+  the factories you are in. The first one that is on runs them. Drag a row, use the arrow keys on its
+  handle, or **Move Up** and **Move Down** in its **•••**. Until you change the list, Beluga picks by itself.
+  A computer that was off takes its place again after a minute. Every computer that keeps the whale needs
+  this version of Beluga; until then Beluga picks as before.
+- **One whale can differ.** Under **Where I live** on its page, **Runs on** has your list, another place
+  first, or one place only. An older Beluga ignores that.
+- **Why one can't run somewhere.** Each place says how many of your whales can run there. Click **Fix…** to
+  see the others: the reason, the whales it is about, and a button that helps when something does. "May need"
+  is a guess: it never stops a whale.
 - **Its project, there.** A whale's project is found on the other computer by its git origin,
   else by its name. When the project isn't there, the whale still shows there and says **Its
   project … isn't on the Mac: your other computers run it**. It never runs there until you add

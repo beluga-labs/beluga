@@ -17,7 +17,9 @@ const RELEASES = 'factory-sentinel-releases';
 interface Held {
   sentinel: Sentinel;
   readonly owner: string;
-  readonly mine: boolean;
+  mine: boolean;
+  /** Given to the factory: its own, looked after by its admins (you are one). */
+  own?: true;
   runs: readonly RunSummary[];
 }
 
@@ -81,15 +83,23 @@ export class DemoSentinels {
   }
 
   /** Those your app keeps a copy of. */
-  private heard = (): Held[] => this.held.filter((h) => h.mine || (this.follows.has(h.sentinel.id) && this.access(h.sentinel.id) !== 'private'));
+  private heard = (): Held[] => this.held.filter((h) => h.mine || h.own || (this.follows.has(h.sentinel.id) && this.access(h.sentinel.id) !== 'private'));
   /** All of it, or what a teammate gets of a locked one. */
-  private whole = (h: Held): boolean => h.mine || this.access(h.sentinel.id) === 'open';
+  private whole = (h: Held): boolean => h.mine || h.own === true || this.access(h.sentinel.id) === 'open';
 
   rev = (): string => this.heard().map((h) => `${h.sentinel.id}:${h.sentinel.updatedAt}:${h.sentinel.paused}:${this.access(h.sentinel.id)}:${h.runs.length}`).join().slice(-80);
 
   follow(id: string, on: boolean): void {
     if (on) this.follows.add(id);
     else this.follows.delete(id);
+  }
+
+  give(id: string): void {
+    const held = this.held.find((h) => h.sentinel.id === id);
+    if (!held) return;
+    held.mine = false;
+    held.own = true;
+    held.sentinel = { ...held.sentinel, team: true };
   }
 
   call(method: string, args: readonly unknown[]): unknown {
@@ -148,7 +158,7 @@ export class DemoSentinels {
     const whole = this.whole(h);
     const last = runs.at(-1)?.endedAt;
     const next = sentinel.paused || sentinel.trigger.kind !== 'schedule' ? undefined : nextRunAt(sentinel.trigger, last, this.now());
-    return { ...(next !== undefined ? { nextAt: next } : {}), sentinel: whole ? sentinel : sentinelForTeam(sentinel), mine, owner, access: this.access(sentinel.id), project: { name: 'bob-api' }, runs: runs.map((r) => [r.id, runStamp(r, whole)] as const), metrics: sentinel.id === NIGHTLY && last ? [['tests', last]] : [] };
+    return { ...(next !== undefined ? { nextAt: next } : {}), sentinel: whole ? sentinel : sentinelForTeam(sentinel), mine, owner, ...(h.own ? { own: true as const, edit: true as const } : {}), access: this.access(sentinel.id), project: { name: 'bob-api' }, runs: runs.map((r) => [r.id, runStamp(r, whole)] as const), metrics: sentinel.id === NIGHTLY && last ? [['tests', last]] : [] };
   }
 
   private metric(): SyncedMetric {

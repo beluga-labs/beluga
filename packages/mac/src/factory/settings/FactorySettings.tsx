@@ -4,7 +4,7 @@ import { type FactoryView, type JoinRequest, type Member, lockLine, mayChangeRol
 import { Alert } from '../../components/Alert.js';
 import { Icon } from '../../components/Icon.js';
 import { ActionsDropdown, type ActionItem } from '../../components/SpecMenu.js';
-import { Button, IconButton } from '../../components/ui.js';
+import { Button, IconButton, Segmented } from '../../components/ui.js';
 import { Group, Row, Switch } from '../../dialogs/settings-controls.js';
 import { useBeluga } from '../../lib/beluga.js';
 import { thisComputer, upFirst } from '../../lib/os-words.js';
@@ -24,7 +24,9 @@ import { SlackRow } from '../page/slack.js';
 import { FactorySaidLine } from '../page/said.js';
 import { useFactoryCall, useYouIn } from '../page/use-factory-call.js';
 import { showFactoryWork } from '../sidebar/show-work.js';
-import { setFactoryPane } from './open-settings.js';
+import { ToolsGroup } from '../page/tools.js';
+import { OwnWhales } from '../page/own-whales.js';
+import { type FactorySide, setFactoryPane, useFactorySide } from './open-settings.js';
 import { runnerPorts } from '@beluga/shared/factory-models.js';
 import { factoryModelsRow, useModelsHere } from '../../machines/models-here.js';
 import s from '../../dialogs/settings.module.css';
@@ -32,10 +34,9 @@ import c from '../../machines/machines.module.css';
 
 /**
  * Settings › Devices › a factory (BLG-1588): its own page, built with Settings' rows and
- * groups. New Chat on it is the one main action (BLG-1639); then Work (how much is there, what runs now),
- * People (presence, role as a value, Invite People… for admins, join requests,
- * Make Admin or Member and Remove… behind •••), My Sign-Ins There, and for admins its own sign-ins
- * and models, how much runs at once, Upkeep, Set Up, Slack, the mailbox and the lock's line.
+ * groups. New Chat on it is the one main action (BLG-1639). Below it two sides (BLG-1891): Mine (your
+ * work, accounts and tools there; nothing here affects anyone else), and Shared by Everyone (its
+ * people, its own accounts, tools, whales and models, and how it runs), which its admins change.
  * The longer controls open the sheets they always had.
  */
 export function FactorySettings({ id }: { readonly id: string }) {
@@ -59,6 +60,7 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
   const { ui } = useBeluga();
   const you = useYouIn(factory);
   const admin = factory.you.role === 'admin';
+  const side = useFactorySide();
   const [inviting, setInviting] = useState(false);
   const [sheet, setSheet] = useState<FactorySheet>();
   const toConnect = factory.modelServers?.some((x) => x.lucebox && !x.hasKey) ?? false;
@@ -122,90 +124,118 @@ function Pane({ factory }: { readonly factory: FactoryView }) {
         </Group>
       ) : null}
 
-      <WorkGroup factory={factory} showInSidebar={showInSidebar} />
+      <div className={c.sides}>
+        <Segmented<FactorySide>
+          label={`Yours on ${factory.name}, or shared`}
+          value={side}
+          onChange={(v) => setFactoryPane(factory.id, v)}
+          options={[
+            { value: 'mine', label: 'Mine' },
+            { value: 'shared', label: 'Shared by Everyone' },
+          ]}
+        />
+        <div className={s.rowDetail}>{side === 'mine' ? 'Nothing you change here affects anyone else.' : admin ? `Changes here are for all ${factory.members.length} people on ${factory.name}.` : `Everyone on ${factory.name} shares this. Its admins change it.`}</div>
+      </div>
 
-      <Group title="People">
-        {admin ? (
-          <Row label="Invite People" detail={`Anyone you invite works on ${factory.name} with you.`}>
-            <Button icon="plus" onClick={() => setInviting(true)}>
-              Invite People…
-            </Button>
-          </Row>
-        ) : null}
-        {factory.members.map((m) => (
-          <MemberRow key={m.peerId} factory={factory} member={m} you={you} />
-        ))}
-      </Group>
+      {side === 'mine' ? (
+        <>
+          <WorkGroup factory={factory} showInSidebar={showInSidebar} />
 
-      <HealthGroup factory={factory} />
+          <Group title="My Accounts There">
+            <div style={{ padding: '10px 14px' }}>
+              <FactoryAccounts factory={factory} only="mine" />
+            </div>
+          </Group>
 
-      {admin ? null : <ModelsGroup factory={factory} />}
+          <ToolsGroup factory={factory} target="mine" />
 
-      <FilesGroup factory={factory} />
+          <ModelsHereGroup factory={factory} />
 
-      <DesktopGroup factory={factory} />
-
-      <Group title="Accounts">
-        <div style={{ padding: '10px 14px' }}>
-          <div className={s.rowDetail} style={{ marginBottom: 8 }}>
-            Work there runs with your own sign-in or the factory’s own. {admin ? 'You sign the factory’s own in and out here.' : 'Its admins sign the factory’s own in and out.'}
-          </div>
-          <FactoryAccounts factory={factory} />
-        </div>
-      </Group>
-
-      {admin ? (
-        <Group title={`${factory.name}’s Own Models`}>
-          {factory.runners.filter((r) => r.kind !== 'subscription').length ? (
-            factory.runners
-              .filter((r) => r.kind !== 'subscription')
-              .map((r) => (
-                <Row key={r.id} label={r.label} detail={runnerLine(r)}>
-                  <IconButton icon="x" label={`Remove ${r.label}`} onClick={() => void call('factory.runners.remove', [factory.id, r.id], `Removed ${r.label}.`)} />
-                </Row>
-              ))
-          ) : (
-            <Row label="None Yet" detail="Work there runs with an account above." />
-          )}
-          {toConnect ? (
-            <Row label="Connect Its Lucebox" detail={`${factory.name} runs on a Lucebox. With its API key, work goes through Lucebox’s own entrance.`}>
-              <Button onClick={() => setSheet('runners')}>Connect…</Button>
+          <Group title="Mailbox">
+            <Row label="Mailbox for Outside Friends" detail={factory.drop?.on ? (factory.drop.mine ? 'Your messages wait there while you’re offline.' : 'Off for you.') : `${factory.name}’s admins haven’t turned this on.`}>
+              <Button onClick={() => setSheet('mailbox')}>Change…</Button>
             </Row>
-          ) : null}
-          <Row label="Add a Local Model" detail="What anyone’s work there can run with besides an account.">
-            <Button onClick={() => setSheet('runners')}>Add…</Button>
-          </Row>
-        </Group>
-      ) : null}
-
-      {admin ? (
-        <Group title="How It Runs">
-          <Row label="How Much Runs at Once" detail={`${factory.limits.running} at once, ${factory.limits.perMember} for each person. More waits in the queue.`}>
-            <Button onClick={() => setSheet('limits')}>Change…</Button>
-          </Row>
-          <Row label="Upkeep" detail={factory.health?.line ?? 'Cleaning up finished work, backups, free disk and updates.'}>
-            <Button onClick={() => setSheet('upkeep')}>Change…</Button>
-          </Row>
-          <Row label="Set Up" detail="Projects, tools and what each project needs there.">
-            <Button onClick={() => setSheet('setup')}>Set Up…</Button>
-          </Row>
-          <SlackRow factory={factory} />
-        </Group>
+          </Group>
+        </>
       ) : (
-        <Group title="How It Runs">
-          <Row label="Set Up" detail="Projects, tools and what each project needs there.">
-            <Button onClick={() => setSheet('setup')}>Set Up…</Button>
-          </Row>
-        </Group>
+        <>
+          <Group title="People">
+            {admin ? (
+              <Row label="Invite People" detail={`Anyone you invite works on ${factory.name} with you.`}>
+                <Button icon="plus" onClick={() => setInviting(true)}>
+                  Invite People…
+                </Button>
+              </Row>
+            ) : null}
+            {factory.members.map((m) => (
+              <MemberRow key={m.peerId} factory={factory} member={m} you={you} />
+            ))}
+          </Group>
+
+          <HealthGroup factory={factory} />
+
+          <Group title={`${factory.name}’s Own Accounts`}>
+            <div style={{ padding: '10px 14px' }}>
+              <FactoryAccounts factory={factory} only="factory" />
+            </div>
+          </Group>
+
+          <ToolsGroup factory={factory} target="factory" />
+
+          <OwnWhales factory={factory} />
+
+          {admin ? (
+            <Group title={`${factory.name}’s Own Models`}>
+              {factory.runners.filter((r) => r.kind !== 'subscription').length ? (
+                factory.runners
+                  .filter((r) => r.kind !== 'subscription')
+                  .map((r) => (
+                    <Row key={r.id} label={r.label} detail={runnerLine(r)}>
+                      <IconButton icon="x" label={`Remove ${r.label}`} onClick={() => void call('factory.runners.remove', [factory.id, r.id], `Removed ${r.label}.`)} />
+                    </Row>
+                  ))
+              ) : (
+                <Row label="None Yet" detail="Work there runs with an account above." />
+              )}
+              {toConnect ? (
+                <Row label="Connect Its Lucebox" detail={`${factory.name} runs on a Lucebox. With its API key, work goes through Lucebox’s own entrance.`}>
+                  <Button onClick={() => setSheet('runners')}>Connect…</Button>
+                </Row>
+              ) : null}
+              <Row label="Add a Local Model" detail="What anyone’s work there can run with besides an account.">
+                <Button onClick={() => setSheet('runners')}>Add…</Button>
+              </Row>
+            </Group>
+          ) : (
+            <ModelsGroup factory={factory} />
+          )}
+
+          {admin ? (
+            <Group title="How It Runs">
+              <Row label="How Much Runs at Once" detail={`${factory.limits.running} at once, ${factory.limits.perMember} for each person. More waits in the queue.`}>
+                <Button onClick={() => setSheet('limits')}>Change…</Button>
+              </Row>
+              <Row label="Upkeep" detail={factory.health?.line ?? 'Cleaning up finished work, backups, free disk and updates.'}>
+                <Button onClick={() => setSheet('upkeep')}>Change…</Button>
+              </Row>
+              <Row label="Set Up" detail="Projects, tools and what each project needs there.">
+                <Button onClick={() => setSheet('setup')}>Set Up…</Button>
+              </Row>
+              <SlackRow factory={factory} />
+            </Group>
+          ) : (
+            <Group title="How It Runs">
+              <Row label="Set Up" detail="Projects, tools and what each project needs there.">
+                <Button onClick={() => setSheet('setup')}>Set Up…</Button>
+              </Row>
+            </Group>
+          )}
+
+          <FilesGroup factory={factory} />
+
+          <DesktopGroup factory={factory} />
+        </>
       )}
-
-      <ModelsHereGroup factory={factory} />
-
-      <Group title="Mailbox">
-        <Row label="Mailbox for Outside Friends" detail={factory.drop?.on ? (factory.drop.mine ? 'Your messages wait there while you’re offline.' : 'Off for you.') : `${factory.name}’s admins haven’t turned this on.`}>
-          <Button onClick={() => setSheet('mailbox')}>Change…</Button>
-        </Row>
-      </Group>
 
       {inviting ? <InviteSheet factory={factory} close={() => setInviting(false)} /> : null}
       {sheet ? <FactorySheets factory={factory} sheet={sheet} close={() => setSheet(undefined)} /> : null}

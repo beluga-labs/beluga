@@ -41,7 +41,7 @@ export class FactorySentinels {
       return s && { id: s.id, owner: memberOf(s) };
     }
     const s = this.deps.sentinels.ofRun(ref);
-    return s && { id: s.id, owner: memberOf(s), ownersRun: !this.deps.sentinels.runGet(ref).run.team };
+    return s && { id: s.id, owner: memberOf(s), ownersRun: !this.deps.sentinels.runGet(ref).run.team && (memberOf(s) !== '' || s.team === true) };
   }
 
   /** Its owner locked it: its webhook's address is new, and what waited on the other side doesn't start. */
@@ -57,6 +57,12 @@ export class FactorySentinels {
   /** Its owner unlocks it: it runs on the factory's accounts from its next run. */
   unlock(ids: readonly string[]): void {
     this.deps.sentinels.unlock(...ids);
+  }
+
+  /** Its owner gave these to the factory: on its accounts from their next run, and no member's any more. */
+  giveToFactory(ids: readonly string[]): void {
+    this.deps.sentinels.unlock(...ids);
+    for (const id of ids) this.deps.sentinels.passTo(id, undefined);
   }
 
   owners(): Array<{ readonly id: string; readonly owner: string }> {
@@ -104,6 +110,7 @@ export class FactorySentinels {
           sentinel: edit ? own : sentinelForTeam(s),
           mine,
           owner: this.deps.nameOf(memberOf(s)) ?? '',
+          ...(memberOf(s) ? {} : { own: true as const, ...(edit ? { edit: true as const } : {}) }),
           access: this.deps.access(id),
           ...(project ? { project: edit ? project : { name: project.name } } : {}),
           ...(nextAt !== undefined ? { nextAt } : {}),

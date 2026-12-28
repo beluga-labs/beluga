@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { botChannel } from '../src/core/sentinel/bot.js';
 import { coversNow, sameWork, waitsHere } from '../src/core/sentinel/cover.js';
 import { COVER_ACK_MAX, CoverSay, type CoverSayOf } from '../src/core/sentinel/cover-model.js';
+import { serverKey, toolBlocks } from '../src/core/sentinel/needs.js';
 import type { Sentinel, SentinelDraft } from '../src/core/sentinel/model.js';
 import { Sentinels, type SentinelsDeps } from '../src/core/sentinel/sentinels.js';
 import { Store, initialState } from '../src/core/store.js';
@@ -26,7 +27,7 @@ const stops: Array<() => void> = [];
 afterEach(() => stops.splice(0).forEach((stop) => stop()));
 
 /** A member's computer and the factory that covers for it: two engines, one clock, a link that can be cut. */
-function pair(start: number, o: { readonly tz?: string; readonly file?: string; readonly packageMax?: number; /** What the factory answers, changed on its way. */ readonly lies?: (method: string, value: unknown) => unknown; readonly there?: Partial<SentinelsDeps>; readonly here?: Partial<SentinelsDeps>; readonly answer?: (a: Asked) => string | undefined } = {}) {
+function pair(start: number, o: { readonly tz?: string; readonly file?: string; readonly packageMax?: number; /** What the factory answers, changed on its way. */ readonly lies?: (method: string, value: unknown) => unknown; readonly there?: Partial<SentinelsDeps>; readonly here?: Partial<SentinelsDeps>; readonly answer?: (a: Asked) => string | undefined; /** The factory comes before the computer. */ readonly first?: boolean } = {}) {
   const clock = { t: start };
   const link = { up: true };
   const has = { v: 'one' };
@@ -79,6 +80,7 @@ function pair(start: number, o: { readonly tz?: string; readonly file?: string; 
     computer: () => ({ id: 'a'.repeat(16), name: 'MacBook' }),
     projectRef: (id) => sync.projectRef(id),
     pick: () => ({ runtime: 'claude' }),
+    factoryFirst: () => o.first === true,
     notify: (e) => void c.notices.push(e),
   });
   cover = home;
@@ -245,6 +247,60 @@ describe('the factory takes over, and gives back', () => {
     await p.settled();
     await p.on(at('02T09:07'));
     expect(p.runs(s.id)).toMatchObject([{ state: 'done', headline: 'Done late' }]);
+  });
+});
+
+describe('a factory that comes first runs them while the computer is on', () => {
+  const work: SentinelDraft = { ...look, name: 'Fixer', access: 'work', steps: [{ kind: 'claude', name: 'Fix', where: 'worktree', prompt: 'Fix it' }] };
+
+  it('each time runs once, there; what it did comes home, and one that changes something waits for its word when it falls silent', async () => {
+    const p = pair(at('02T08:00'), { first: true });
+    const [a, b] = [p.make(look), p.make(work)];
+    await p.on(at('02T08:10'));
+    expect(p.said.at(-1)!.gives).toEqual(expect.arrayContaining([a.id, b.id]));
+    // Both clocks pass nine: only the factory's starts something.
+    await p.tick('here', at('02T09:00') + 10_000);
+    await p.tick('there', at('02T09:00') + 20_000);
+    await p.on(at('02T09:10'));
+    for (const s of [a, b]) expect(p.runs(s.id).map((r) => [r.trigger.slot, r.on?.factory])).toEqual([[at('02T09:00'), 'lucebox']]);
+
+    // No link, and the factory is at work: only what looks runs here too.
+    p.link.up = false;
+    await p.on(at('03T09:01'));
+    await p.settled();
+    expect(p.runs(a.id)).toHaveLength(2);
+    expect(p.runs(b.id)).toHaveLength(1);
+  });
+
+  it('an older factory runs none of them while the computer is on: they run here', async () => {
+    const older = (method: string, value: unknown): unknown => (method === 'sentinel.coverSay' ? (({ gives: _g, ...rest }) => rest)(value as { gives?: unknown }) : value);
+    const p = pair(at('02T08:00'), { first: true, lies: older });
+    const s = p.make(work);
+    await p.on(at('02T09:01'));
+    await p.settled();
+    expect(p.runs(s.id).map((r) => r.on)).toEqual([undefined]);
+    expect(p.home.shown()?.older).toBe(true);
+  });
+});
+
+describe('what a whale needs there', () => {
+  const s = (prompt: string) => ({ id: 'sn_1', steps: [{ kind: 'claude' as const, id: 'a', name: 'A', where: 'mac' as const, prompt }] });
+  const ran = (...used: string[]) => [{ state: 'done' as const, steps: [{ id: 'a', state: 'done' as const, used }] }];
+  const row = (state: 'ready' | 'sign-in') => ({ id: 'tool-000000000000', name: 'slack', label: 'Slack', kind: 'web' as const, state });
+  const there = (...mine: ReturnType<typeof row>[]) => ({ name: 'lucebox', agents: ['claude'], tools: { v: 1 as const, mine, factory: [] } });
+
+  it('a tool its runs used keeps it here until it is signed in there; a guess from its words never does', () => {
+    expect(toolBlocks(s('Post it'), { runs: ran('plugin_slack_slack') }, there(row('sign-in')))).toMatchObject([{ kind: 'tool', sure: true, fix: { do: 'tool', how: 'sign-in' } }]);
+    expect(toolBlocks(s('Post it'), { runs: ran('plugin_slack_slack') }, there(row('ready')))).toEqual([]);
+    // Said only in the prompt, or nobody knows what the factory has.
+    expect(toolBlocks(s('Post it in Slack'), { runs: [], servers: ['plugin:slack:slack'] }, there()).map((b) => b.sure)).toEqual([false]);
+    expect(toolBlocks(s('Post it'), { runs: ran('slack') }, { name: 'lucebox', agents: ['claude'] }).map((b) => b.sure)).toEqual([false]);
+    // A connector of claude.ai comes with the account; your Chrome doesn't.
+    expect(toolBlocks(s('Post it'), { runs: ran('claude_ai_Slack', 'claude-in-chrome') }, there()).map((b) => b.kind)).toEqual(['chrome']);
+  });
+
+  it('knows a server by any of its names', () => {
+    for (const n of ['slack', 'plugin:slack:slack', 'plugin_slack_slack', 'plugin slack slack', 'claude.ai Slack', 'claude_ai_Slack', 'slack-mcp']) expect(serverKey(n)).toBe('slack');
   });
 });
 

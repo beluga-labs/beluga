@@ -78,6 +78,7 @@ import { localSpeaker } from '../shared/agent-label.js';
 import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { agentForAsk } from './gateway/serve.js';
 import { type ActingRun, actingRun, asActingRun } from './acting-run.js';
+import type { OpenTools } from '../factory/tools/service.js';
 import type { ActsKept } from '../factory/acts-book.js';
 import { NOBODY, currentAsker, fromMachine, runAsAsker } from './client-context.js';
 import type { AskCard } from '../machines/factory-asks.js';
@@ -538,6 +539,8 @@ export class AgentHost {
   /** On a factory: the run's owner's git and GitHub environment. */
   private nextTurn?: NextTurn;
   private ranOn?: (channel: string) => RanOn | undefined;
+  /** On a factory: the tools of a conversation's next run (factory/tools/service.ts). */
+  private toolsThere?: (channel: string, acts: () => string | undefined) => Promise<OpenTools>;
   private ownerEnv?: (channel: string) => Readonly<Record<string, string>> | undefined;
   /** Each chat's keys as its agent last heard of them (see keysNote). */
   private readonly toldKeys = new Map<string, Readonly<Record<string, string>>>();
@@ -1943,6 +1946,11 @@ export class AgentHost {
     return [...new Set(Object.entries(env).flatMap(([k, v]) => (/^GIT_(AUTHOR|COMMITTER)_|^GIT_CONFIG_|^GIT_TERMINAL/.test(k) || v.length < 8 ? [] : [v])))].sort((a, b) => b.length - a.length);
   }
 
+  /** On a factory: whose MCP servers a run gets, made as it starts and gone as it ends. */
+  attachTools(open: ((channel: string, acts: () => string | undefined) => Promise<OpenTools>) | undefined): void {
+    this.toolsThere = open;
+  }
+
   /** On a factory: what a conversation's runs get as its owner's (git identity and GitHub token: factory/git-owner.ts). */
   attachOwnerEnv(env: ((channel: string) => Readonly<Record<string, string>> | undefined) | undefined): void {
     this.ownerEnv = env;
@@ -2152,6 +2160,7 @@ export class AgentHost {
     let night: NightRun | undefined;
     let nightStuck: string | undefined;
     let nightIdle: NodeJS.Timeout | undefined;
+    let toolsHere: OpenTools | undefined;
     const external = this.agentOf(from, body);
     lane.runAgent = external;
     const requesterName = this.requesterOf(from, body);
@@ -2243,9 +2252,11 @@ export class AgentHost {
       const phone = from === this.selfId ? this.deps.phone?.(scratch && place ? path.join(place.cwd, scratch) : undefined) : undefined;
       // Calls you were in (BLG-715): your own runs look up what was said, a page at a time.
       const callNotes = from === this.selfId ? this.deps.callNotes?.() : undefined;
+      // On a factory: its member's tools there, or the factory's own. Another agent's run in a member's chat acts for nobody there.
+      toolsHere = yours ? await this.toolsThere?.(body.channel, () => acts.member) : undefined;
       // Your MCP servers: runs you asked for sign in to one from the chat (never a friend's, a guest's or an external agent's); its page opens on your screen.
       const openPage = this.deps.openPage;
-      const mcpTools = from === this.selfId && !external && openPage && agent.mcpSignIn && !this.deps.nobodyAt?.(body.channel) ? mcpSignInTools(agent.forCall?.({ channel: body.channel }) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined;
+      const mcpTools = (external ? undefined : toolsHere?.here.about) ?? (from === this.selfId && !external && openPage && agent.mcpSignIn && !this.deps.nobodyAt?.(body.channel) ? mcpSignInTools(agent.forCall?.({ channel: body.channel }) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined);
       // Live previews (Settings › Advanced › Experimental): your own runs in a project's folder learn to show what they build.
       // In a project's conversations (a worktree, its main folder, its chats), a chat of your own
       // (which works in worktrees through its threads) and Your Mac: the chat draws previews there, a
@@ -2477,11 +2488,13 @@ export class AgentHost {
         ...(localRun ? { model: localRun.target.model, localTarget: localRun.target } : {}),
         // Your MCP servers (your logins: Figma, Linear…) are for runs you asked for, never a friend's.
         ...(yours ? { ownerMcp: true } : {}),
+        ...(toolsHere ? { toolsHere: toolsHere.here } : {}),
         // Its MCP Apps are drawn for you to see (a server may tell the model so and say less): not for a
         // Sentinel run's report, an external agent or another chat's agent, who read only the answer.
         ...(yours && !external && !sentinel?.inRun && !body.viaAgent ? { appsShown: true } : {}),
         // Claude in Chrome: as usual on what you sent yourself, asking you on anything else (a Sentinel run included).
-        ...this.chromeFor({ requestId: body.requestId, from, ...(external ? { external } : {}), guest: from !== this.selfId && Boolean(this.deps.isGuest?.(from)), automatic: Boolean(sentinel?.inRun || night), channel: body.channel, ...(place?.cwd ? { dir: place.cwd } : {}), who: chromeAsker(from === this.selfId, external ? requesterName : undefined, requesterName, sentinel?.inRun) }),
+        // Never one on a factory for a member's turn: it is on the screen they all share.
+        ...(toolsHere?.here.member ? {} : this.chromeFor({ requestId: body.requestId, from, ...(external ? { external } : {}), guest: from !== this.selfId && Boolean(this.deps.isGuest?.(from)), automatic: Boolean(sentinel?.inRun || night), channel: body.channel, ...(place?.cwd ? { dir: place.cwd } : {}), who: chromeAsker(from === this.selfId, external ? requesterName : undefined, requesterName, sentinel?.inRun) })),
         // Your own flags for `claude` and `codex` (Settings › Agents), never on a friend's run or an agent's below full.
         ...(yours ? this.launchArgs() : {}),
         // Your variables can hold secrets: only runs you asked for get them, never a friend's.
@@ -2526,6 +2539,7 @@ export class AgentHost {
       endedWith = reason;
       await night?.end({ ok: false, why: reason, ...(nightStuck ? { stuck: nightStuck } : {}) }).catch(() => undefined);
     } finally {
+      toolsHere?.close();
       clearInterval(nightIdle);
       clearTimeout(movedLate);
       ended = true;
@@ -2602,8 +2616,10 @@ export class AgentHost {
     // On a factory it acts for the member who opens it, and what goes on here after it for them too.
     const by = currentAsker();
     const opener = by?.kind === 'member' && !openChatBehind(this.store.getState(), channel) ? by.id : undefined;
-    // Its account and git are read as it launches: the member's who opens it.
-    return this.turnFor(channel, () => this.asActing(this.actIn(this.lane(channel), opener), by === undefined, () => outsideYourHand(() => agent.terminal!(
+    // Its account, git and tools are read as it launches: the member's who opens it.
+    const acts = this.actIn(this.lane(channel), opener);
+    const tools = await this.turnFor(channel, () => this.toolsThere?.(channel, () => acts.member));
+    const launch = this.turnFor(channel, () => this.asActing(acts, by === undefined, () => outsideYourHand(() => agent.terminal!(
       {
         terminal: true,
         ...this.links.linkOf(channel),
@@ -2628,11 +2644,19 @@ export class AgentHost {
         ...(setup ? { setup } : {}),
         ...this.modelFor(place.model, place.agent, place.effort),
         ownerMcp: true,
+        ...(tools ? { toolsHere: tools.here } : {}),
         ...this.launchArgs(),
         env: { ...this.deps.envFor?.(channel, place.cwd), ...this.ownerEnv?.(channel), ...(phone?.env ?? {}), ...tag },
       },
       sink,
     ))));
+    return Promise.resolve(launch).then(
+      (l) => (tools ? { ...l, close: () => (tools.close(), l.close()) } : l),
+      (err: unknown) => {
+        tools?.close();
+        throw err;
+      },
+    );
   }
 
   /**

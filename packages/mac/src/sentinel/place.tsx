@@ -27,14 +27,15 @@ export const useItsFactory = (item: Pick<Sentinel, 'from'> | undefined): Factory
 export function PlaceTag({ item, lock = true }: { item: Pick<Sentinel, 'from'> & { readonly id?: string }; lock?: boolean }) {
   const factory = useItsFactory(item);
   if (!item.from) return item.id ? <FriendTag id={item.id} /> : null;
-  const { name, mine, owner } = item.from;
+  const { from } = item;
+  const { name, mine, owner } = from;
   const off = !factory?.online;
   return (
-    <span className={h.place} data-off={off || undefined} data-place={name} title={`${mine ? 'Yours' : `${owner}’s`}, runs on ${name}${item.from.access === 'open' ? '. Unlocked: everyone there can change it' : ''}${off ? `. It can’t be reached now: this is what it last said` : ''}`}>
+    <span className={h.place} data-off={off || undefined} data-place={name} title={`${mine ? 'Yours' : from.own ? 'The factory’s own' : `${owner}’s`}, runs on ${name}${item.from.access === 'open' ? '. Unlocked: everyone there can change it' : ''}${off ? `. It can’t be reached now: this is what it last said` : ''}`}>
       <Icon name="factory" size={11} />
       <span>
         {name}
-        {mine ? null : ` · ${owner}`}
+        {mine ? null : from.own ? ' · its own' : ` · ${owner}`}
       </span>
       {off ? <Icon name="alert" size={10} /> : null}
       {lock && item.from.access === 'open' ? <Icon name="lockOpen" size={10} /> : null}
@@ -76,11 +77,32 @@ export function useLock(): (item: Sentinel) => (() => void) | undefined {
   };
 }
 
+/** Give one of yours to its factory: it leaves your accounts for good, so what comes with that is said first. */
+function useGive(): (item: Sentinel) => (() => void) | undefined {
+  const call = useFactoryCall();
+  const factories = useFactories();
+  const items = useApp((st) => st.sentinel.items);
+  return (item) => {
+    const { from } = item;
+    if (!from?.mine) return undefined;
+    const others = linkedWith(items.filter((s) => s.from?.mine && s.from.factory === from.factory), item.id).map((s) => `“${s.name}”`);
+    const without = withoutOwn(item, factories.find((f) => f.id === from.factory));
+    return () =>
+      openSheet({
+        kind: 'confirm',
+        title: `Give “${item.name}” to ${from.name}?`,
+        message: `It becomes ${from.name}’s own${others.length ? `, with ${others.join(', ')}` : ''}. It uses only the factory’s accounts and tools, never yours, and stays when you leave. Its admins change it, and members can follow it. You can’t take it back; duplicate it first to keep one.${without.length ? ` ${from.name} has no ${without.join(' or ')} of its own yet, so an admin picks another model for those steps.` : ''} Its runs until now stay private.`,
+        confirm: `Give to ${from.name}`,
+        run: () => void call('factory.giveWhale', [from.factory, item.id], `“${item.name}” is ${from.name}’s own now`),
+      });
+  };
+}
+
 /** The lock in its page's header: how it is now, and a click changes it. On a teammate's it only says. */
 export function LockButton({ item }: { item: Sentinel }) {
   const toggle = useLock()(item);
   const { from } = item;
-  if (!from) return null;
+  if (!from || from.own) return null;
   const open = from.access === 'open';
   const label = open ? `Everyone on ${from.name} can change it${toggle ? '. Click to lock it' : `: ${from.owner} unlocked it`}` : toggle ? `Only you can change it. Click to let everyone on ${from.name} change it` : `Only ${from.owner} can change it`;
   return (
@@ -113,14 +135,17 @@ export function WhoSees({ item }: { item: Sentinel }) {
 export function useShareItem(): (item: Sentinel) => ActionItem[] {
   const call = useFactoryCall();
   const lockOf = useLock();
+  const giveOf = useGive();
   const friend = useFriendItems();
   const hide = useHideItem();
   return (item) => {
     const { from } = item;
     if (!from) return [...friend(item), ...hide(item)];
+    if (!from.mine && from.own && from.edit) return [];
     if (!from.mine) return [{ label: 'Stop Following', icon: 'eyeOff', hint: 'It and its numbers leave your page', separate: true, onSelect: () => void call('factory.unfollow', [from.factory, item.id], `You no longer follow “${item.name}”`) }];
     const next = from.access === 'private' ? 'claimed' : 'private';
     const toggle = lockOf(item);
+    const give = giveOf(item);
     return [
       ...(toggle ? [{ label: from.access === 'open' ? 'Lock' : 'Unlock…', icon: from.access === 'open' ? ('lock' as const) : ('lockOpen' as const), hint: from.access === 'open' ? 'Only you change it' : `Everyone on ${from.name} can change it and run it`, separate: true, onSelect: toggle }] : []),
       {
@@ -129,6 +154,7 @@ export function useShareItem(): (item: Sentinel) => ActionItem[] {
         hint: SEES[next].description,
         onSelect: () => void call('factory.access.set', [from.factory, { kind: 'sentinel', id: item.id }, next], next === 'claimed' ? `Members of ${from.name} can follow “${item.name}” now` : `Only you see “${item.name}” now`),
       },
+      ...(give ? [{ label: `Give to ${from.name}…`, icon: 'factory' as const, hint: 'It becomes the factory’s own. Its admins look after it', onSelect: give }] : []),
     ];
   };
 }
@@ -184,7 +210,7 @@ export function FollowedBanner({ item }: { item: Sentinel }) {
     <div className={s.banner} data-tone="info" role="status" data-testid="sentinel-followed">
       <PersonAvatar name={from.owner || 'A teammate'} id={from.owner} size={16} />
       <span className={s.bannerText}>
-        {from.owner || 'A teammate'} shared this from {from.name}. You see its reports and numbers, and can put them on your boards. Only {from.owner || 'its owner'} changes or runs it.
+        {from.own ? `This is ${from.name}’s own` : `${from.owner || 'A teammate'} shared this from ${from.name}`}. You see its reports and numbers, and can put them on your boards. Only {from.own ? 'its admins change or run' : `${from.owner || 'its owner'} changes or runs`} it.
       </span>
       <Button size="small" onClick={() => void call('factory.unfollow', [from.factory, item.id], `You no longer follow “${item.name}”`)}>
         Stop Following

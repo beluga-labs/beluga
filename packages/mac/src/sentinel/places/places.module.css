@@ -1,0 +1,172 @@
+/* Where my whales run (WhalePlaces.tsx), a whale's own part of it (ItsPlaces.tsx), and what is missing (Blocks.tsx). */
+.places {
+  padding: 14px 0 6px;
+}
+.places header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px 8px;
+}
+.places h3 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 620;
+}
+.places header span {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.places ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.places li {
+  position: relative;
+  border-top: 0.5px solid var(--hairline);
+  background: var(--bg-raised);
+}
+.places li[data-held] {
+  z-index: 1;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 4px 14px rgb(0 0 0 / 0.1);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 12px 8px 10px;
+}
+.grip {
+  display: inline-flex;
+  padding: 5px 3px;
+  border: 0;
+  border-radius: 6px;
+  outline: none;
+  background: none;
+  color: var(--text-3);
+  cursor: grab;
+  touch-action: none;
+}
+.grip:hover {
+  color: var(--text-2);
+}
+.grip:active {
+  cursor: grabbing;
+}
+.grip:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+.number {
+  width: 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+.mark {
+  display: inline-flex;
+  justify-content: center;
+  width: 20px;
+}
+.words {
+  flex: 1;
+  min-width: 0;
+}
+.name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 560;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.line {
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.line[data-off] {
+  color: var(--text-3);
+}
+.foot {
+  padding: 6px 10px 4px;
+  border-top: 0.5px solid var(--hairline);
+}
+.ending {
+  margin: 0;
+  padding: 8px 16px;
+  border-top: 0.5px solid var(--hairline);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.blocks {
+  display: grid;
+  gap: 2px;
+  margin: 0 12px 12px;
+  padding: 4px 12px;
+  border-radius: 10px;
+  background: var(--bg-sunken);
+}
+.block {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 34px;
+  padding: 6px 0;
+}
+.block + .block {
+  border-top: 0.5px solid var(--hairline);
+}
+.blockText {
+  flex: 1;
+  min-width: 0;
+}
+.why {
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.names {
+  overflow: hidden;
+  margin-top: 1px;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+.may {
+  padding: 8px 0 2px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.ask {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.its {
+  margin: 14px 0;
+}
+.itsRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.itsPlace {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.itsPlace strong {
+  font-weight: 600;
+}
+.itsPlace .blocks {
+  margin: 6px 0 0;
+}

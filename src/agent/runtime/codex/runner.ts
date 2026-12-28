@@ -145,6 +145,16 @@ export function mcpConfig(servers: Readonly<Record<string, StdioServerConfig>>):
   return Object.fromEntries(Object.entries(servers).map(([name, s]) => [`mcp_servers.${name}`, { command: s.command, args: s.args, env: s.env, tool_timeout_sec: TOOL_TIMEOUT_SEC, default_tools_approval_mode: 'approve' }]));
 }
 
+/** A factory run's tools (AgentRunInput.toolsHere) as Codex config: Codex asks before their calls, as before your own servers'. */
+export function toolsHereConfig(here: AgentRunInput['toolsHere'], factorys: readonly string[]): Record<string, unknown> {
+  if (!here) return {};
+  const mounted = Object.fromEntries(Object.entries(here.servers).map(([name, s]) => [`mcp_servers.${name}`, s.type === 'http' ? { url: s.url } : { command: s.command, args: s.args, env: s.env }]));
+  if (!here.member) return mounted;
+  // A member's turn: the servers of the factory's own config.toml are off, and so are its plugins' and its apps.
+  const off = Object.fromEntries(factorys.filter((n) => !Object.hasOwn(here.servers, n)).map((n) => [`mcp_servers.${n}.enabled`, false]));
+  return { ...off, 'features.plugins': false, 'features.apps': false, ...mounted };
+}
+
 /**
  * Codex's own features a side call (complete.ts) never uses: its multi-agent (a one-shot answer
  * spawns no helpers).
@@ -327,7 +337,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
             throw new Error(`${method} isn’t supported in Beluga`);
           });
           // A friend's task gets none of your own Codex MCP servers: their names, to switch them off.
-          const yourServers = trustRow(origin, input.scope).yourTools ? [] : await rpc.request<{ config?: { mcp_servers?: Record<string, unknown> } }>('config/read', {}).then((r) => Object.keys(r.config?.mcp_servers ?? {}), () => []);
+          const yourServers = trustRow(origin, input.scope).yourTools && !input.toolsHere?.member ? [] : await rpc.request<{ config?: { mcp_servers?: Record<string, unknown> } }>('config/read', {}).then((r) => Object.keys(r.config?.mcp_servers ?? {}), () => []);
           const writableRoots = planning || !autoEdit ? (fixup ? [fixup] : []) : [cwd, ...extraDirs, ...(fixup ? [fixup] : [])];
           const confined = codexConfinement(origin, input.scope, { cwd, folders: [...extraDirs, ...(fixup ? [fixup] : [])], writable: writableRoots, ...(place?.ownFolder && !planning && !askOnly && !input.dialogue?.readOnly ? { ownFolder: place.ownFolder } : {}), yourServers, handed: isYourRun(input) });
           approval = approvalFor(confined.row, { planning, ...(input.askBeforeCommands ? { askBeforeCommands: true } : {}) });
@@ -340,7 +350,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
           const provider = await providerHere(rpc);
           const instructions = runInstructions(input, opts.bridge.selfName(), CODEX_AGENT);
           const begin = async (c: CodexConfinement, loose: boolean): Promise<ThreadStartResponse> => {
-            const params = { cwd, ...(model ? { model } : {}), developerInstructions: loose ? `${instructions}\n\n${LOOSE_NOTE}` : instructions, config: { ...c.config, ...PROJECT_DOCS, ...runFeatures(c.row.yourTools), ...mcpConfig(mounted.servers), ...commands }, approvalPolicy: approval };
+            const params = { cwd, ...(model ? { model } : {}), developerInstructions: loose ? `${instructions}\n\n${LOOSE_NOTE}` : instructions, config: { ...c.config, ...PROJECT_DOCS, ...runFeatures(c.row.yourTools), ...(input.lean ? {} : toolsHereConfig(input.toolsHere, yourServers)), ...mcpConfig(mounted.servers), ...commands }, approvalPolicy: approval };
             let thread: ThreadStartResponse | undefined;
             if (resume) {
               // Its sandbox refusing the profile isn't a lost conversation: that's told by opening it again below.

@@ -3,6 +3,7 @@ import { MAX_RUN_AT_ONCE } from '../core/sentinel/model.js';
 import { SentinelDraftSchema, SentinelPatchSchema } from '../core/sentinel/schema.js';
 import { MAX_ENV_VALUE } from '../shared/env-vars.js';
 import { FactoryId, RunsWith } from '../shared/factory.js';
+import { PLACES_MAX, PlaceId } from '../shared/whale-places.js';
 import { SYNC_RUNS_MAX } from '../core/sentinel/sync-model.js';
 import { COVER_RUNS_MAX, CoverSay } from '../core/sentinel/cover-model.js';
 
@@ -126,6 +127,10 @@ export const SENTINEL_API = {
   // The factory that keeps your sentinels going while this computer is off (docs/factory.md, BLG-1810), by its id; none: off.
   // It is asked first: one that can't cover says why, and nothing changes.
   'sentinel.setCover': { args: z.tuple([FactoryId.optional()]) },
+  // Where your whales run, in order, and what each place lacks for them → PlacesView (core/sentinel/needs.ts).
+  'sentinel.places': { args: z.tuple([]) },
+  // A new order, by the places' ids. Its first factory is the one that covers; it is asked first, as with setCover.
+  'sentinel.setPlaces': { args: z.tuple([z.array(PlaceId).min(1).max(PLACES_MAX)]) },
   // On that factory, for a member's own computer: it is here, or goes, and the sentinels it keeps → CoverHeard (core/sentinel/cover-model.ts).
   'sentinel.coverSay': { args: z.tuple([CoverSay]) },
   // What they did there meanwhile, those runs by id, in one package → { token, chunks }.

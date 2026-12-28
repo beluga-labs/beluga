@@ -128,7 +128,7 @@ You can join with an invite link or with its code. Beluga guides you through it.
 5. **What you can use there** says which account your work there runs with: your own sign-in, or
    the factory's own until you sign in yourself.
 6. Under **Sign In There**, click **Sign In…** beside Claude, Codex or OpenCode to add your own
-   sign-in there. You can skip this and do it later in the factory's **Accounts**.
+   sign-in there. You can skip this and do it later on the factory's page, under **My Accounts There**.
 7. Click **Start Something on \<factory\>**. A new chat opens with **Runs on** set to the factory.
 
 An invite works once, for 24 hours, for one person. Ask an admin for a new one if it expires.
@@ -232,29 +232,35 @@ request, when it was last active, and its size.
 
 ### The factory's page
 
-Open **Settings › Devices**, and click the factory's row. Its page has these sections, from
-the top:
+Open **Settings › Devices**, and click the factory's row. At the top are its name, your role and its
+line, with **New Chat**, the one main action. Its **•••** has **Show in Sidebar**, and for admins
+**Rename…** and **Update Beluga on \<factory\>…**, then **Leave \<factory\>…**. Admins also see who asks
+to join there.
 
-1. **The header.** Its name, your role and its line, with **New Chat on \<factory\>**, the one main
-   action. Its **•••** has **Show in Sidebar**, and for admins **Rename…** and **Update Beluga on
-   \<factory\>…**, then **Leave \<factory\>…**.
-2. **Asking to Join** (admins, when someone asked).
-3. **Work.** How many chats and worktrees are there, and how many run now. **Show in Sidebar** lists
+Below it the page has two sides.
+
+**Mine** opens first. Nothing you change there affects anyone else:
+
+1. **Work.** How many chats and worktrees are there, and how many run now. **Show in Sidebar** lists
    them, and **Manage Worktrees…** opens **Worktrees**.
-4. **People.** Who is in it and who is online. Admins have **Invite People…** here, and **•••**
-   beside a name for **Make Admin**, **Make Member** and **Remove…**.
-5. **Health.** Its disk, sign-ins and models, checked every few minutes.
-6. **Models** (members). What it can run your work with.
-7. **Files.** **Browse Files** opens its project folders. A chat's or worktree's own files are in its
-   **Files** tab.
-8. **Desktop.** See and use its screen (see [Desktop](#desktop)).
-9. **Accounts.** For each agent, your sign-in there and the factory's own (see
+2. **My Accounts There.** Your own agents and GitHub (see
    [Which account it runs with](#which-account-it-runs-with-and-signing-in-there)).
-10. **\<factory\>'s Own Models** (admins). The local models it found and the ones an admin added.
-11. **How It Runs.** **How Much Runs at Once**, **Upkeep** and Slack (admins), and **Set Up** (everyone
-    reads it).
-12. **Its Models on This Mac.** Whether its local models are in your picker.
-13. **Mailbox.** **Mailbox for Outside Friends**.
+3. **My Tools There.** Slack, Linear and the rest, signed in as you (see [Tools there](#tools-there)).
+4. **Its Models on This Computer.** Whether its local models are in your picker.
+5. **Mailbox.** **Mailbox for Outside Friends**.
+
+**Shared by Everyone** is the factory itself. Its admins change it, and members read it:
+
+1. **People.** Who is in it and who is online. Admins have **Invite People…** here, and **•••**
+   beside a name for **Make Admin**, **Make Member** and **Remove…**.
+2. **Health.** Its disk, sign-ins and models, checked every few minutes.
+3. **\<factory\>'s Own Accounts**, **Own Tools**, **Own Whales** and **Own Models.** What work that
+   belongs to no one person uses.
+4. **How It Runs.** **How Much Runs at Once**, **Upkeep** and Slack (admins), and **Set Up** (everyone
+   reads it).
+5. **Files.** **Browse Files** opens its project folders. A chat's or worktree's own files are in its
+   **Files** tab.
+6. **Desktop.** See and use its screen (see [Desktop](#desktop)).
 
 ## Who can see it, and who can edit it
 
@@ -340,7 +346,7 @@ member's sign-in is never a choice.
 **To sign in on the factory:**
 
 1. Click **Sign In…** in the model selector, or open the factory's page (**Settings › Your
-   Computers** › the factory's row) › **Accounts**.
+   Computers** › the factory's row) › **My Accounts There**.
 2. On the agent's **My sign-in there** row, click **Sign In…**.
 3. Open the page that appears, and sign in there.
 4. Copy the code the page gives, paste it into Beluga in **Paste the code the page gives**, and
@@ -348,12 +354,12 @@ member's sign-in is never a choice.
 
 **To sign out on the factory:**
 
-1. Open the factory's page › **Accounts**, or click **Sign In…** in the model selector.
+1. Open the factory's page › **My Accounts There**, or click **Sign In…** in the model selector.
 2. Click **Sign Out…** on the agent's **My sign-in there** row.
 3. Click **Sign Out** to confirm. Your sign-in is deleted from the factory. Work there that runs
    with it waits until you sign in again or pick another account.
 
-There are two accounts for each agent, side by side in **Accounts**:
+There are two accounts for each agent, one on each side of the factory's page:
 
 - **My sign-in there.** Your own account. Only your work runs with it. Nobody else sees which
   account it is.
@@ -363,7 +369,7 @@ There are two accounts for each agent, side by side in **Accounts**:
 
 Signing in or out of your own account never changes the factory's own.
 
-**Admins add the factory's own sign-in:** on the agent's **The factory's own** row in **Accounts**,
+**Admins add the factory's own sign-in:** on the agent's **The factory's own** row in **Shared by Everyone**,
 click **Sign In…**, confirm, and sign in on the page that opens.
 
 **Admins add a local model:** the factory finds the model servers on its own computer by itself (see
@@ -378,12 +384,56 @@ Each of the factory's own sign-ins says whether it is signed in, and as which ac
 **Admins sign out the factory's own Claude or Codex:**
 
 1. Open **Settings › Devices** › the factory's row.
-2. In **Accounts**, click **Sign Out…** on the agent's **The factory's own** row.
+2. In **Shared by Everyone**, click **Sign Out…** on the agent's **The factory's own** row.
 3. Click **Sign Out** to confirm. The factory runs the provider's own logout there. Work that runs
    with it waits until someone signs it in again or picks another account.
 
 A factory can also keep its own GitHub sign-in. The factory uses it to clone projects and to push
 work it makes for a project.
+
+### Tools there
+
+Slack, Linear, Figma and the other MCP servers can work on the factory too, also while your computer is
+off. As with accounts, there are two of each: yours, and the factory's own.
+
+**Add yours:**
+
+1. Open the factory's page › **My Tools There**, and click **Add…**.
+2. Click **Add** beside a tool. The list is what your Claude Code has on your computer. You can also type
+   a name and an address.
+3. Click **Sign In…** beside the tool, and sign in on the page that opens. If it needs a key instead,
+   click **Set It…** and type the key. It is not shown again.
+
+- **Only your own work uses yours:** your chats, your whales, and what the factory runs while your
+  computer is off. Other members never see or use them.
+- **No key goes along.** Beluga sends a tool's name and settings, never a key or a sign-in.
+- **Some stay on your computer.** The list says why, for example because a tool reads files there. An
+  agent on the factory can still ask for those while your computer is on (see
+  [Use your own tools there](#use-your-own-tools-there)).
+- **When you leave the factory,** Beluga deletes your tools there, and signs you out where the service
+  allows it.
+
+**The factory's own** are under **Shared by Everyone**. Admins add them, sign them in, turn them off and
+remove them. Work on the factory's own accounts uses them: its own whales, and unlocked ones. A member's
+work does not, unless an admin picks **Let Everyone's Work Use It** in the tool's **•••**. That work then
+acts as the factory's account. If you have a tool of the same name, yours is used.
+
+**Before you sign in:** everything on a factory runs under one login. A teammate who can run commands
+there may be able to read sign-ins kept on it (see [What a factory is not](#what-a-factory-is-not)).
+
+**Chrome.** The factory has one desktop, and every member can see it. A Chrome signed in as you would not
+be private there, so your work never uses one on the factory. It asks for Chrome on your own computer,
+while that is on. Work on the factory's own accounts can use a Chrome on that desktop, with the Claude
+extension signed in to the factory's own Claude.
+
+**What doesn't work yet:**
+
+- Copilot takes web tools only, not programs. Another agent takes web tools only when it says it can.
+- Claude, Codex, OpenCode and Copilot leave the factory's own tools out of your work. Other agents have no
+  common way to do that, so they may also show tools an admin set up in that agent on the factory.
+- A tool that uses the older `sse` connection, or that only accepts apps it knows.
+- Signing in from the browser version of Beluga on another computer. Use the app on your computer.
+- The list comes from Claude Code. Add a server that only Codex has by its address.
 
 ## The queue
 
@@ -881,13 +931,34 @@ How it works: `src/factory/sentinel-rule.ts` (who may do what), `sentinels-here.
 side), `sentinel-mirror.ts` (your computer's copy, in `~/.beluga/factory-sentinels`, never in
 `sentinel.json`) and `src/core/sentinel/sync-model.ts` (what goes over, and what a teammate gets).
 
+### The factory's own whales
+
+A whale can belong to the factory itself, and to no member. In the **•••** of one of yours that lives
+there, click **Give to \<factory\>…**, and confirm.
+
+- It uses only the factory's own accounts and [tools](#tools-there), never yours.
+- Every admin can change it, run it, pause it and delete it. Members can follow it: they see its
+  reports and numbers.
+- It stays when a member leaves.
+- The whales it works together with go with it.
+- You can't take it back. Duplicate it first to keep one of your own.
+- What it ran before stays private, also from the admins.
+
+The factory's page lists them on **Shared by Everyone**.
+
 ### While your computer is off
 
 The factory keeps your own whales going while all your computers sleep or are off. When you are the
 factory's only admin, it does so by itself: Beluga tells you once. On a factory with another admin,
-the Pod page asks you once, because its admins could read what your whales do there. The row **When
-your computers are off**, at the end of the Pod page, turns it on and off, and says what waits. Once
-you turn it off, it stays off.
+the Pod page asks you once, because its admins could read what your whales do there. The factory is then in
+the list **Where my whales run**, at the end of the Pod page (see
+[Your whales follow you](machines.md#your-whales-follow-you)). Take it out of the list to stop it. It then
+stays out.
+
+**A factory can come first.** Put it above your computers, and it runs your whales also while they are on.
+One that changes something comes back to your computer only once the factory has let go of it. With more
+than one factory in the list, only the first one is used. An older factory only takes over when your
+computers are off: the list says so.
 
 A whale's agent steps run on your own sign-in there, never on the factory's shared accounts. Sign in
 to your own agent on the factory for those. A whale with only scripts, service calls or numbers needs
@@ -906,12 +977,13 @@ is. Runs per day count on both together. One that thinks by itself does so there
 and not when your own five-hour window there is nearly used up or can't be read. A run's files come
 along whole; a document too big to bring stays behind, and the run says so.
 
-**Some wait for your computer.** The setting lists them, each with why:
+**Some wait for your computer.** Click **Fix…** beside the factory to see them, each with why:
 
 - one that listens to your computer, that a webhook starts, or that watches what happens in Beluga;
 - one that writes in your chats or to people, or works with your tasks;
 - one that reads files on your computer, or uses something that runs on it;
 - one whose model runs on your computer only;
+- one that uses a tool you haven't signed in to there, or your Chrome;
 - one that works together with one of these.
 
 **Something is missing on the factory.** It may not have a project, a variable, a program or a

@@ -106,6 +106,12 @@ A Look sentinel's agent can't message your chats, wherever it runs (Your Mac too
 
 The agent's own permissions are yours: with *Approvals › Ask me* a sentinel's run can stop on an approval card like any run of yours, and the card reaches the phone; unanswered, it expires as "no" after five minutes and the run fails with "needed an approval". The sentinel's page says so, with a link to Settings. The default (`selfApproval: 'never'`) doesn't ask.
 
+### Its places (`places`, BLG-1887)
+
+`{ ids, only? }`: its own order of places, or the first of them alone. None: your list (`prefs.whalePlaces`).
+It syncs with the whale, and an older Beluga keeps it without reading it. A run's step also keeps `used`, the
+MCP servers it called: `needs.ts` reads what a whale needs from there, before it guesses from its words.
+
 ### Its projects (`uses`, BLG-1817)
 
 A sentinel is tied to no project. `projectId` is where a step works that names none, and each step may name its own. `uses` lists more projects whose variables it may use; the order is its own, then its step's project's, then `uses`, then yours. It is only for sentinels on your own computer. See [Your pod §3](sentinel-bots.md).

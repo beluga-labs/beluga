@@ -25,7 +25,8 @@ import { Offers } from './friend/Offers.js';
 import { Pod } from './bot/Pod.js';
 import { useDark } from '../lib/use-dark.js';
 import { NewOne } from './bot/NewOne.js';
-import { CoverAsk, CoverSetting } from './CoverSetting.js';
+import { CoverAsk } from './CoverAsk.js';
+import { WhalePlaces } from './places/WhalePlaces.js';
 import { HiddenHere, useHiddenWhales } from './HiddenHere.js';
 import { FirstMeeting } from './bot/FirstMeeting.js';
 import { PodChat, PodChatTools } from './bot/PodChat.js';
@@ -218,7 +219,7 @@ function Lived({ state, query }: { state: SentinelState; query: string }) {
       {query ? null : <SharedByTeam />}
       {query ? null : (
         <div className={s.cover}>
-          <CoverSetting />
+          <WhalePlaces />
         </div>
       )}
       {query ? null : <HiddenHere items={state.items.filter((x) => !waits.has(x.id))} />}

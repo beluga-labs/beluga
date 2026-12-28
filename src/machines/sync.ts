@@ -85,6 +85,7 @@ export const SYNCED_SETTINGS = [
   // The factory can only cover while none of your computers is on, so each of them tells it (BLG-1810).
   'coverFactory',
   'coverAuto',
+  'whalePlaces',
 ] as const satisfies ReadonlyArray<keyof Settings>;
 export type SyncedSetting = (typeof SYNCED_SETTINGS)[number];
 
@@ -204,6 +205,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   standbyComputers: 'Computers on your friends network while your devices sleep',
   coverFactory: 'The factory that keeps your whales going',
   coverAuto: 'Your own factory keeps your whales going',
+  whalePlaces: 'Where your whales run',
 };
 
 const MAX_CONFLICTS = 20;
