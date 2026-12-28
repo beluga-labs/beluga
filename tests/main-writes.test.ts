@@ -45,6 +45,11 @@ describe('what a chat with approved places may do in a main folder', () => {
     symlinkSync(path.join(root, 'src'), path.join(root, 'board', 'out'), 'junction');
     expect(edit('board/out/a.ts')).toBe('deny');
     rmSync(path.join(root, 'board', 'out'), { recursive: true });
+    // A chat that gets worktrees for its work (movesFor) writes in them too, and nowhere else in a project.
+    const movesFor = [root, path.join(base, 'other')];
+    expect(edit('board/items/new.md', { movesFor })).toBe('allow');
+    for (const f of ['src/a.ts', path.join(base, 'other', 'a.ts')]) expect(edit(f, { movesFor }), f).toBe('deny');
+    expect(decideTool('mcp__beluga__get_peer_file', { save_to: path.join(root, 'board', 'a.md') }, ctx({ movesFor }))).toBe('deny');
     // Without the approval nothing changes, and a secret or a file that runs code is no plain file there either.
     expect(edit('board/a.md', { mainWrites: undefined })).toBe('deny');
     expect(edit('board/.env')).toBe('deny');
