@@ -7,6 +7,9 @@
  * - a pull stops a little past the strap's length (MAX_PULL), so the card can't be stretched away;
  * - `passThrough`: the canvas takes the pointer only over the card, so it can be bigger than its
  *   place and the card swing over what's around it while all that stays clickable;
+ * - `spill`: how far past its place the canvas may grow while the card is pulled or swings out of
+ *   it, so the card is never cut off; it grows only then and only as far as needed (a bigger canvas
+ *   all the time would cost every frame), and the card's framing stays the same;
  * - `wiggle`: a new number gives the card a small wiggle by itself (Usage on opening: it's there to play with);
  * - `anchor` can be a number (0–1 across), so a layer can reach past its place and keep the card where it was;
  * - the shine: the environment turns to face the card at rest, its bright stripes cross the card's
@@ -71,6 +74,10 @@ const FACE_GLOSS = 0.5;
 // ms, when the whole tab is still opening), twice in a row, if most frames take longer than SLOW_FRAME_MS, the card
 // draws at the next lower pixel ratio (PIXEL_RATIOS). Gaps over STALL_MS are a stall, not a pace.
 const PIXEL_RATIOS = [2, 1.5, 1];
+// Beluga: the canvas grows past its place in steps (px), a margin ahead of what's drawn (`spill`).
+const SPILL_STEP = 240;
+const SPILL_MARGIN = 32;
+const NO_SPILL = { top: 0, right: 0, bottom: 0 };
 const SLOW_FRAME_MS = 26;
 const PACE_WINDOW = 600;
 const PACE_MIN_FRAMES = 6;
@@ -791,6 +798,7 @@ const Lanyard = ({
   breeze = 0.5,
   interactive = true,
   passThrough = false,
+  spill,
   wiggle = 0,
   intro = true,
   onFail,
@@ -827,6 +835,7 @@ const Lanyard = ({
     breeze,
     interactive,
     passThrough,
+    spill,
     intro
   };
 
@@ -986,6 +995,12 @@ const Lanyard = ({
     const tuck = new THREE.Vector3();
     const curve = new THREE.CatmullRomCurve3(controls, false, 'centripetal');
     const view = { width: 1, height: 1 };
+    // Beluga: how far the canvas reaches past its place now (px), and the strap's cut at the
+    // place's top, so it still comes out from there when the canvas reaches higher.
+    let spilled = NO_SPILL;
+    const strapTop = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+    bandMaterial.clippingPlanes = [strapTop];
+    renderer.localClippingEnabled = true;
     let layout = cardLayout('portrait', 0.3);
     let applied = {};
     let strapScale = STRAP_WIDTH;
@@ -1037,6 +1052,12 @@ const Lanyard = ({
       start();
     };
 
+    // Beluga: the camera frames the card's place; what the canvas spills past it is drawn around that.
+    const applyViewOffset = () => {
+      const { top, right, bottom } = spilled;
+      camera.setViewOffset(view.width, view.height, 0, -top, view.width + right, view.height + top + bottom);
+    };
+
     const frameView = () => {
       const s = settingsRef.current;
       const aspect = view.width / view.height;
@@ -1047,7 +1068,8 @@ const Lanyard = ({
       camera.aspect = aspect;
       camera.position.set(0, 0, viewHeight / 2 / Math.tan((FOV * Math.PI) / 360));
       camera.lookAt(0, 0, 0);
-      camera.updateProjectionMatrix();
+      strapTop.constant = viewHeight / 2;
+      applyViewOffset();
       camera.updateMatrixWorld();
       foilUniforms.foilKey.value.set(-2.5, 4, 6).normalize().transformDirection(camera.matrixWorldInverse);
       foilUniforms.foilFill.value.set(3, -1, 4).normalize().transformDirection(camera.matrixWorldInverse);
@@ -1243,7 +1265,55 @@ const Lanyard = ({
     // Beluga: the card's pixel ratio, at most what the GPU keeps up with.
     const applyPixelRatio = () => {
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, pixelCap));
-      renderer.setSize(view.width, view.height, false);
+      renderer.setSize(view.width + spilled.right, view.height + spilled.top + spilled.bottom, false);
+    };
+
+    // Beluga: how far past the place the card and its strap reach now (px, with a margin).
+    const corner = new THREE.Vector3();
+    const reachPast = () => {
+      const pxPerSlope = view.height / 2 / Math.tan((FOV * Math.PI) / 360);
+      let top = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+      const include = (point, margin) => {
+        const scale = pxPerSlope / Math.max(0.1, camera.position.z - point.z);
+        const x = view.width / 2 + point.x * scale;
+        const y = view.height / 2 - point.y * scale;
+        top = Math.min(top, y - margin);
+        right = Math.max(right, x + margin);
+        bottom = Math.max(bottom, y + margin);
+      };
+      for (const sx of [-0.5, 0.5]) {
+        for (const sy of [-0.5, 0.5]) {
+          corner.set(sx * layout.width, sy * layout.height, 0).applyQuaternion(sim.body.quaternion).add(sim.body.position);
+          include(corner, SPILL_MARGIN);
+        }
+      }
+      // Past the top only the strap's end (its clamp) shows: the rest is cut there (strapTop).
+      include(sim.nodes[JOINTS], SPILL_MARGIN * 2);
+      const above = top;
+      for (let i = 1; i < JOINTS; i++) include(sim.nodes[i], SPILL_MARGIN * 2);
+      return { top: -above, right: right - view.width, bottom: bottom - view.height };
+    };
+
+    // Beluga: the canvas grows as the card leaves it, and goes back once the card rests (`settle`).
+    const fitSpill = (settle = false) => {
+      const most = settingsRef.current.spill;
+      if (!most && spilled === NO_SPILL) return;
+      const past = reachPast();
+      const side = name => {
+        const wanted = Math.min(Math.ceil(Math.max(0, past[name]) / SPILL_STEP) * SPILL_STEP, Math.floor(most?.[name] ?? 0));
+        return settle ? wanted : Math.max(spilled[name], wanted);
+      };
+      const next = { top: side('top'), right: side('right'), bottom: side('bottom') };
+      if (next.top === spilled.top && next.right === spilled.right && next.bottom === spilled.bottom) return;
+      spilled = next;
+      canvas.style.top = `${-next.top}px`;
+      canvas.style.width = `calc(100% + ${next.right}px)`;
+      canvas.style.height = `calc(100% + ${next.top + next.bottom}px)`;
+      applyViewOffset();
+      applyPixelRatio();
+      forgetRect();
     };
 
     // Beluga: most frames slow while the card moves, after the tab has opened: one step fewer pixels.
@@ -1309,10 +1379,11 @@ const Lanyard = ({
         sim.grab = null;
         placeHanging(sim, layout, false);
       }
+      const resting = sim.calm > 1.2 && !sim.grab && current.breeze === 0;
+      fitSpill(resting);
       render();
       // Beluga: the card moved under a still pointer: whether it's over the card now.
       if (lastPoint && !sim.grab && settingsRef.current.passThrough) passThroughAt(lastPoint, false);
-      const resting = sim.calm > 1.2 && !sim.grab && current.breeze === 0;
       if (visible && !resting) raf = requestAnimationFrame(tick);
     };
 
@@ -1458,6 +1529,7 @@ const Lanyard = ({
       forgetRect();
       applyPixelRatio();
       apply();
+      fitSpill(true);
       render();
     };
 
@@ -1496,7 +1568,8 @@ const Lanyard = ({
       visible = entry.isIntersecting;
       if (visible) start();
     });
-    intersectionObserver.observe(container);
+    // Beluga: the canvas, not its place: it can reach further (`spill`).
+    intersectionObserver.observe(canvas);
     const onVisibility = () => {
       if (!document.hidden) start();
     };
