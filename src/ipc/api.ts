@@ -123,6 +123,8 @@ export const PrefsPatch = z
     awakeWhileWorking: bool,
     othersRunHere: bool,
     sameEnvOnDevices: bool,
+    coverAuto: bool,
+    hiddenWhales: z.array(z.string().max(80)).max(500),
     runOn: z.string().regex(RUN_ON),
     lowPower: z.enum(LOW_POWER),
     selfApproval: z.enum(['never', 'ask']),
