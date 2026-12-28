@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { API, type Method } from '../ipc/api.js';
 import { FactoryView, QueueItem } from '../shared/factory.js';
-import { ChatMessageView, DataListView, DocumentView, FilePageView, FolderView, FoundView, MergeCheckView, MergeView, SignedLinkView, SubAgentDetailView, TerminalView, TerminalsView, TranscriptView, TurnView, VoiceMacView } from './protocol.js';
+import { ChatMessageView, DataListView, DictationView, DocumentView, FilePageView, FolderView, FoundView, MergeCheckView, MergeView, SignedLinkView, SubAgentDetailView, TerminalView, TerminalsView, TranscriptView, TurnView, VoiceMacView } from './protocol.js';
 
 /**
  * Every call the phone may make, typed: each `phone` method of coverage.ts with its arguments
@@ -236,6 +236,10 @@ export const PhoneCalls = {
   'companion.voice': entry('companion.voice', VoiceMacView),
   'companion.voicePrepare': entry('companion.voicePrepare', VoiceMacView),
   'companion.transcribe': entry('companion.transcribe', TranscriptView),
+  'companion.dictateStart': entry('companion.dictateStart', z.object({ id: z.string() })),
+  'companion.dictateHear': entry('companion.dictateHear', DictationView),
+  'companion.dictateStop': entry('companion.dictateStop', z.object({ text: z.string() })),
+  'companion.dictateCancel': entry('companion.dictateCancel', done),
   // Sentinel (docs/sentinel.md): Run Now, Pause / Resume, a sentinel's runs, one run with its
   // report, and Merge / Not Now on a run waiting for you.
   'sentinel.run': entry('sentinel.run', SentinelRunResult),

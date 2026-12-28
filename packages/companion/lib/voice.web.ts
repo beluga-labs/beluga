@@ -19,6 +19,7 @@ const hasMic = (): boolean => typeof navigator !== 'undefined' && typeof navigat
 export const voiceAvailable = (): boolean => hasMic() && store.supports('voice');
 export const voiceSetting = (): VoiceSetting => coerceVoice(kv.get('voice'));
 export const setVoiceSetting = (v: VoiceSetting): void => kv.set('voice', v);
+export const phoneLocale = (): string => navigator.language;
 export const phoneGB = (): number | undefined => undefined;
 /** Always the Mac here (its model by the setting's language: Parakeet for English, Whisper Turbo otherwise). */
 export const voiceChoice = (set: VoiceSetting = voiceSetting()): VoiceChoice => {
