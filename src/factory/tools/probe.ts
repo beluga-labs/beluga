@@ -10,7 +10,7 @@ import type { MemberHome } from '../member-home.js';
 
 const PROBE_MS = 12_000;
 
-/** `web`: its address at the door. → undefined: it works; else why not. */
+/** `web`: its address at the relay. → undefined: it works; else why not. */
 export async function probeTool(at: { readonly web: string } | { readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly home: MemberHome }, ms = PROBE_MS): Promise<string | undefined> {
   const client = new Client({ name: 'Beluga', version: '1' });
   let late = false;

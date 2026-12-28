@@ -955,7 +955,7 @@ export interface McpTools {
   signIn(name: string): Promise<{ readonly ok: boolean; readonly text: string }>;
 }
 
-/** One MCP server of a run on a factory: a web one at the door made for the run (no sign-in in it), or a program with its values. */
+/** One MCP server of a run on a factory: a web one at the relay, with an address made for the run (no sign-in in it), or a program with its values. */
 export type RunToolServer = { readonly type: 'http'; readonly url: string } | { readonly type: 'stdio'; readonly command: string; readonly args: string[]; readonly env: Record<string, string> };
 
 /** The one Chrome a run on a factory may use. */
@@ -976,6 +976,10 @@ export interface RunToolsHere {
   readonly member: boolean;
   /** Why a call of one can't run now (another member joined the turn). */
   readonly refuses: (toolName: string) => string | undefined;
+  /** For an agent that tells Beluga each call it means to make (Claude, Codex): from now on its web tools run only the calls that passed. The others' calls are not checked at the relay. */
+  readonly check?: (calls: import('./mcp-gateway.js').PassedCalls) => void;
+  /** The agent's process starts, or opens its servers again (MountedGateway.agentStarts). */
+  readonly agentStarts?: () => void;
   /** Its owner's own Chrome there, when they set one up: the only one it may use (factory/chrome). */
   readonly chrome?: RunChromeHere;
   /** What mcp_servers and mcp_sign_in say in a member's run. */

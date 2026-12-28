@@ -1,14 +1,13 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { auth, extractWWWAuthenticateParams, type OAuthClientProvider, type OAuthDiscoveryState, refreshAuthorization } from '@modelcontextprotocol/sdk/client/auth.js';
-import { InvalidClientError, InvalidGrantError, UnauthorizedClientError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
-import type { AuthorizationServerMetadata, OAuthClientInformationMixed, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
+import type { OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { McpSignIn } from '../shared/mcp.js';
 import { carefulFetch, type FetchRules } from './adapters/careful-fetch.js';
-import { type Callback, listenForCallback } from './adapters/sign-in-callback.js';
+import { listenForCallback } from './adapters/sign-in-callback.js';
 import type { Account, SignInFile } from './adapters/sign-in-file.js';
 import { hasOwnKey, type McpServer, notSafe, type Reach, secretsOf, webAddress } from './domain/server.js';
 import { withoutSecrets } from './domain/words.js';
+import { FOR_SECRETS, SignInFlow, issuerOf, renewTokens, tokenValues, whatItAsks } from './oauth.js';
 import { ServerError } from './ports/server-link.js';
 
 /**
@@ -203,17 +202,12 @@ export class SignIns {
     if (over.signal.aborted) callback.close();
     over.signal.throwIfAborted();
     over.signal.addEventListener('abort', callback.close, { once: true });
-    const asked = await whatItAsks(reach, this.fetchWithin({ own: Object.keys(reach.headers) }, over.signal));
+    const asked = (await whatItAsks(reach, this.fetchWithin({ own: Object.keys(reach.headers) }, over.signal))) ?? {};
     const scope = own.scopes?.join(' ') ?? asked.scope;
-    const flow = new Flow(callback, state, own.clientId, scope);
+    const flow = new SignInFlow(callback.redirectUrl, state, { ...(own.clientId ? { clientId: own.clientId } : {}), ...(scope ? { scope } : {}) });
     const fetchFn = this.fetchWithin(FOR_SECRETS, over.signal);
-    const options = { serverUrl: reach.url, fetchFn, ...(scope ? { scope } : {}), ...(asked.resourceMetadataUrl ? { resourceMetadataUrl: asked.resourceMetadataUrl } : {}) };
-    await auth(flow, options);
+    const page = await flow.open(reach, asked, fetchFn);
     over.signal.throwIfAborted();
-    const { page } = flow;
-    if (!page) throw new Error('The server gave no page to sign in on.');
-    const unsafe = notSafe(page);
-    if (unsafe) throw new Error(unsafe);
 
     const stopped = new Promise<never>((_, reject) => over.signal.addEventListener('abort', () => reject(over.signal.reason), { once: true }));
     stopped.catch(() => undefined);
@@ -222,9 +216,8 @@ export class SignIns {
     const finish = async (): Promise<boolean> => {
       try {
         const { code, iss } = await Promise.race([callback.answer, stopped]);
-        flow.code = code;
         flow.checkSender(iss);
-        await Promise.race([auth(flow, { ...options, authorizationCode: code }), stopped]);
+        await Promise.race([flow.finish(reach, asked, code, fetchFn), stopped]);
         // Stopped as the tokens came: they're not kept.
         over.signal.throwIfAborted();
         this.keep(key, flow, again);
@@ -241,7 +234,7 @@ export class SignIns {
     return { page, finish };
   }
 
-  private keep(url: string, flow: Flow, again: string | undefined): void {
+  private keep(url: string, flow: SignInFlow, again: string | undefined): void {
     const { client, given, discovery } = flow;
     if (!client || !given || !discovery) throw new Error('The server gave no token.');
     // Who signed in is all that the OpenID token is for.
@@ -252,10 +245,10 @@ export class SignIns {
         id: old?.id ?? randomUUID(),
         url,
         name: old?.name ?? freeName(emailIn(who) ?? 'Account', all.filter((a) => a.url === url).map((a) => a.name)),
-        client,
+        client: client as Account['client'],
         tokens,
         ...this.ends(tokens),
-        issuer: { url: discovery.authorizationServerUrl, ...(discovery.authorizationServerMetadata ? { metadata: discovery.authorizationServerMetadata } : {}), ...(discovery.resourceMetadata ? { resource: discovery.resourceMetadata.resource } : {}) },
+        issuer: issuerOf(discovery),
         added: old?.added ?? this.now(),
       };
       this.remember(account);
@@ -300,17 +293,11 @@ export class SignIns {
     };
     if (!account.tokens.refresh_token) return refused();
     try {
-      const tokens = await refreshAuthorization(account.issuer.url, {
-        clientInformation: account.client as OAuthClientInformationMixed,
-        refreshToken: account.tokens.refresh_token,
-        ...(account.issuer.metadata ? { metadata: account.issuer.metadata as unknown as AuthorizationServerMetadata } : {}),
-        ...(account.issuer.resource ? { resource: account.issuer.resource } : {}),
-        fetchFn: this.fetchWithin(FOR_SECRETS),
-      });
+      const tokens = await renewTokens({ client: account.client, refreshToken: account.tokens.refresh_token, issuer: account.issuer }, this.fetchWithin(FOR_SECRETS));
+      if (tokens === 'refused') return refused();
       this.remember({ ...account, tokens });
       return change(({ expiresAt: _end, ...rest }) => ({ ...rest, tokens, ...this.ends(tokens) }));
     } catch (err) {
-      if (err instanceof InvalidGrantError || err instanceof InvalidClientError || err instanceof UnauthorizedClientError) return refused();
       // The server is away: the sign-in may still be good.
       throw new ServerError('failed', `Its sign-in couldn’t be renewed: ${cut(withoutSecrets(reason(err), secretsIn(account)))}`);
     }
@@ -343,101 +330,8 @@ export class SignIns {
   }
 }
 
-/** Codes and tokens go there: only on https, and not on to another address. */
-const FOR_SECRETS: FetchRules = { refuse: notSafe, keepsBody: true };
-
 /** The owner stopped it, or started another: nothing went wrong. */
 class Canceled extends Error {}
-
-/** One sign-in on its way, as the SDK asks for it. Kept in memory until it's done. */
-class Flow implements OAuthClientProvider {
-  page?: URL;
-  client?: Account['client'];
-  given?: OAuthTokens;
-  discovery?: OAuthDiscoveryState;
-  code?: string;
-  private verifier = '';
-
-  constructor(
-    private readonly callback: Callback,
-    private readonly nonce: string,
-    clientId: string | undefined,
-    private readonly scope: string | undefined,
-  ) {
-    if (clientId) this.client = { client_id: clientId };
-  }
-
-  get redirectUrl(): string {
-    return this.callback.redirectUrl;
-  }
-  get clientMetadata(): OAuthClientProvider['clientMetadata'] {
-    return { client_name: 'Beluga', redirect_uris: [this.redirectUrl], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', ...(this.scope ? { scope: this.scope } : {}) };
-  }
-  state = (): string => this.nonce;
-  clientInformation = (): OAuthClientInformationMixed | undefined => this.client;
-  saveClientInformation(client: OAuthClientInformationMixed): void {
-    this.client = client as Account['client'];
-  }
-  /** None to reuse: this is a new sign-in. */
-  tokens = (): undefined => undefined;
-  saveTokens(tokens: OAuthTokens): void {
-    this.given = tokens;
-  }
-  redirectToAuthorization(url: URL): void {
-    this.page = url;
-  }
-  saveCodeVerifier(verifier: string): void {
-    this.verifier = verifier;
-  }
-  codeVerifier = (): string => this.verifier;
-  /**
-   * The SDK checks none of this (1.32): a server could name another service's sign-in page, and have
-   * the code that service gives sent to itself. Here before Beluga registers, or asks for anything.
-   */
-  saveDiscoveryState(state: OAuthDiscoveryState): void {
-    const issuer = state.authorizationServerMetadata?.issuer;
-    if (issuer !== undefined && !sameIssuer(issuer, state.authorizationServerUrl)) throw new Error(`Its sign-in is set up for another service (${issuer}, not ${state.authorizationServerUrl}), so Beluga stopped.`);
-    const says = state.authorizationServerMetadata;
-    for (const url of [state.authorizationServerUrl, says?.authorization_endpoint, says?.token_endpoint, says?.registration_endpoint]) {
-      const unsafe = url === undefined ? undefined : notSafe(url);
-      if (unsafe) throw new Error(unsafe);
-    }
-    this.discovery = state;
-  }
-  /** Before the code goes anywhere: the service that gave it is the one it goes to (RFC 9207). */
-  checkSender(iss: string | undefined): void {
-    const { authorizationServerUrl: expected = '', authorizationServerMetadata: says } = this.discovery ?? {};
-    if (iss === undefined) {
-      if (says && 'authorization_response_iss_parameter_supported' in says && says.authorization_response_iss_parameter_supported === true) throw new Error('The answer doesn’t say which service it came from, and this one always does, so Beluga stopped.');
-    } else if (!sameIssuer(iss, expected)) throw new Error('The answer came from another service than the one you’re signing in to, so Beluga stopped.');
-  }
-  discoveryState = (): OAuthDiscoveryState | undefined => this.discovery;
-
-  secrets(): string[] {
-    return [this.verifier, this.nonce, ...(this.code ? [this.code] : []), ...(this.client?.client_secret ? [this.client.client_secret] : []), ...(this.given ? tokenValues(this.given) : [])];
-  }
-}
-
-/** What a server says when it refuses: where to sign in, and for what. */
-async function whatItAsks(reach: WebReach, fetchFn: FetchLike): Promise<{ scope?: string; resourceMetadataUrl?: URL }> {
-  const hello = { jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'beluga', version: '1' } } };
-  const headers = new Headers(reach.headers);
-  headers.delete('authorization');
-  headers.set('accept', 'application/json, text/event-stream');
-  headers.set('content-type', 'application/json');
-  const res = await fetchFn(reach.url, reach.kind === 'sse' ? { headers } : { method: 'POST', headers, body: JSON.stringify(hello) });
-  void res.body?.cancel().catch(() => undefined);
-  if (res.status !== 401 && res.status !== 403) return {};
-  const { scope, resourceMetadataUrl } = extractWWWAuthenticateParams(res);
-  return { ...(scope ? { scope } : {}), ...(resourceMetadataUrl ? { resourceMetadataUrl } : {}) };
-}
-
-/** One authorization server, spelled with or without a slash at its end. */
-function sameIssuer(a: string, b: string): boolean {
-  if (!URL.canParse(a) || !URL.canParse(b)) return false;
-  const [x, y] = [a, b].map((url) => new URL(url).href.replace(/\/$/, ''));
-  return x === y;
-}
 
 function asAccount(init: RequestInit | undefined, account: Account): RequestInit {
   const headers = new Headers(init?.headers);
@@ -460,7 +354,6 @@ function freeName(name: string, taken: readonly string[]): string {
   for (let n = 2; ; n++) if (!taken.includes(`${name} ${n}`)) return `${name} ${n}`;
 }
 
-const tokenValues = (t: OAuthTokens | NonNullable<Account['tokens']>): string[] => [t.access_token, t.refresh_token, t.id_token].filter((v): v is string => typeof v === 'string');
 const secretsIn = (a: Account): string[] => [...(a.tokens ? tokenValues(a.tokens) : []), ...(a.client.client_secret ? [a.client.client_secret] : [])];
 const needsYou = (): ServerError => new ServerError('needs-auth', 'It needs you to sign in.');
 const cut = (text: string): string => (text.length > ERROR_MAX ? `${text.slice(0, ERROR_MAX - 1)}…` : text);

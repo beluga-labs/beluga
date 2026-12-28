@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { readJson, writeJson } from '../../net/mesh/files.js';
 import { ToolAdd, ToolConfig, ToolId, ToolName } from '../../shared/factory-tools.js';
+import { withLockNow } from '../../capabilities/adapters/file-lock.js';
 import { type HomeOwner, type MemberHomes } from '../member-home.js';
 
 /**
@@ -20,6 +21,7 @@ const Secret = z.object({ values: z.record(z.string(), z.string()).default({}), 
 export type ToolSecret = z.infer<typeof Secret>;
 
 const MAX_TOOLS = 60;
+const EDIT_WAIT_MS = 5_000;
 /** Beluga's own servers, Claude in Chrome's, and what names a plugin's or a connector's. */
 const RESERVED = /^(beluga|claude-in-chrome$|claude_ai|plugin)/i;
 
@@ -65,22 +67,36 @@ export class ToolsBook {
   }
 
   setSecret(owner: HomeOwner, id: string, secret: ToolSecret | undefined): void {
-    const { [id]: _was, ...rest } = this.secrets(owner);
-    writeJson(this.homes.of(owner).secrets, { v: 1, tools: secret ? { ...rest, [id]: secret } : rest });
+    this.editSecret(owner, id, () => secret);
+  }
+
+  /** The lock of one sign-in: whoever has it may spend its refresh token. */
+  lockOf(owner: HomeOwner, id: string): string {
+    return `${this.homes.of(owner).secrets}.${id}.lock`;
+  }
+
+  /** Made on what the file holds by then: another Beluga on this computer may write there too. */
+  private editSecret(owner: HomeOwner, id: string, change: (had: ToolSecret) => ToolSecret | undefined): void {
+    const file = this.homes.of(owner).secrets;
+    withLockNow(`${file}.lock`, EDIT_WAIT_MS, () => {
+      const { [id]: had = { values: {} }, ...rest } = this.secrets(owner);
+      const secret = change(had);
+      writeJson(file, { v: 1, tools: secret ? { ...rest, [id]: secret } : rest });
+    });
   }
 
   setValue(owner: HomeOwner, id: string, name: string, value: string): void {
     const tool = this.need(owner, id);
     if (!valuesOf(tool).includes(name)) throw new Error(`${tool.label} doesn’t ask for ${name}.`);
     if (tool.config.kind === 'web' && /[\r\n]/.test(value)) throw new Error('A header’s value is one line.');
-    const secret = this.secret(owner, id);
-    const { [name]: _was, ...rest } = secret.values;
-    this.setSecret(owner, id, { ...secret, values: value ? { ...rest, [name]: value } : rest });
+    this.editSecret(owner, id, (had) => {
+      const { [name]: _was, ...rest } = had.values;
+      return { ...had, values: value ? { ...rest, [name]: value } : rest };
+    });
   }
 
   setSignIn(owner: HomeOwner, id: string, signIn: ToolSignInKept | undefined): void {
-    const { signIn: _was, ...rest } = this.secret(owner, id);
-    this.setSecret(owner, id, { ...rest, ...(signIn ? { signIn } : {}) });
+    this.editSecret(owner, id, ({ signIn: _was, ...rest }) => ({ ...rest, ...(signIn ? { signIn } : {}) }));
   }
 
   /** The values it needs that aren't set. */

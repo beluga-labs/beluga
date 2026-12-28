@@ -31,7 +31,7 @@ export async function signInFromHere(key: string, call: (method: 'factory.tools.
     const url = new URL(started.url);
     const state = url.searchParams.get('state');
     if (!isSignInPage(url) || !state) throw new Error('The factory gave no page to sign in on.');
-    door.expect(state, (back) => call('factory.tools.signedIn', back));
+    door.expect(state, ({ iss, ...back }) => call('factory.tools.signedIn', started.iss ? { ...back, iss } : back));
     return { url: url.href };
   } catch (err) {
     door.close();

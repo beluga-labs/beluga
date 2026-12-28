@@ -1,3 +1,10 @@
+import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { patientFetch } from '../../capabilities/adapters/careful-fetch.js';
+import { wayTo } from '../../capabilities/adapters/mcp-link.js';
+import type { McpServer } from '../../capabilities/domain/server.js';
+import { Relay, type RelayServer } from '../../capabilities/adapters/relay.js';
+import { tokenValues } from '../../capabilities/oauth.js';
+import { ServerError } from '../../capabilities/ports/server-link.js';
 import { currentAsker } from '../../core/client-context.js';
 import type { RunChromeHere, RunToolServer, RunToolsHere } from '../../agent/types.js';
 import { type FactoryTools, ToolAdd, ToolBack, ToolId, type ToolRow, ToolTarget } from '../../shared/factory-tools.js';
@@ -5,16 +12,16 @@ import type { FactoryView, SignInTarget } from '../../shared/factory.js';
 import type { FactoryExtension } from '../host.js';
 import { FACTORY_HOME, type HomeOwner, MemberHomes } from '../member-home.js';
 import { ToolsBook, type SavedTool } from './book.js';
-import { type DoorTool, ToolDoor } from './door.js';
 import { ToolSignIns } from './oauth.js';
 import { probeTool } from './probe.js';
 import { MEMBER_PEER } from '../sign-ins.js';
-import { runTools, toolsFor } from './run-tools.js';
+import { type RunTool, runTools, toolsFor } from './run-tools.js';
 
 /**
  * Tools (MCP servers) on a factory: each member's own, and the factory's own, kept and used apart as
  * its accounts are (docs/factory.md, Tools there). It answers `factory.tools.*` for the member who
- * asks, and gives each run its servers: a web one through the door, a program with its values.
+ * asks, and gives each run its servers: a web one through the relay that your own computer's runs use too
+ * (capabilities/adapters/relay.ts), a program with its values.
  */
 
 const FRESH_MS = 60_000;
@@ -53,7 +60,9 @@ export class FactoryToolsHere implements FactoryExtension {
   readonly homes: MemberHomes;
   readonly book: ToolsBook;
   readonly signIns: ToolSignIns;
-  readonly door: ToolDoor;
+  readonly relay: Relay;
+  /** Which tool each server at the relay is: whose sign-in its requests carry. */
+  private readonly servers = new WeakMap<McpServer, RunTool>();
   /** How each was when last tried, by owner and id. */
   private readonly seen = new Map<string, { readonly at: number; readonly why: Promise<string | undefined> }>();
   /** Those whose server asked for a sign-in, or took none of it. */
@@ -63,15 +72,8 @@ export class FactoryToolsHere implements FactoryExtension {
     this.homes = new MemberHomes(deps.dir);
     this.book = new ToolsBook(this.homes);
     this.signIns = new ToolSignIns(this.book, deps.now);
-    this.door = new ToolDoor({
-      headers: (t, refused) => this.headers(t, refused),
-      stands: ({ owner, tool }) => this.book.list(owner).some((x) => x.id === tool.id && x.on && (owner !== FACTORY_HOME || !tool.forAll || x.forAll === true)),
-      refused: ({ owner, tool }) => {
-        this.refused.add(keyOf(owner, tool.id));
-        this.seen.delete(keyOf(owner, tool.id));
-      },
-      answered: ({ owner, tool }) => void this.refused.delete(keyOf(owner, tool.id)),
-    });
+    const opts = { vars: () => ({}), home: deps.dir, fetchFor: (s: McpServer) => this.fetchFor(this.toolOf(s)), secretsFor: (s: McpServer) => this.secretsOf(this.toolOf(s)) };
+    this.relay = new Relay({ wayTo: (server, lost) => wayTo(server, opts, lost) });
   }
 
   handles(method: string): boolean {
@@ -190,11 +192,11 @@ export class FactoryToolsHere implements FactoryExtension {
   private async ask(owner: HomeOwner, tool: SavedTool): Promise<string | undefined> {
     const probe = this.deps.probe ?? probeTool;
     if (tool.config.kind === 'program') return probe({ command: tool.config.command, args: tool.config.args, env: this.values(owner, tool), home: this.homes.of(owner) });
-    const door = await this.door.open(new Map([[tool.name, { owner, tool }]]));
+    const way = await this.relay.mount([this.served({ owner, tool }, () => true)], undefined, 'address');
     try {
-      return await probe({ web: door.url(tool.name) });
+      return await probe({ web: way.servers[tool.name]!.url });
     } finally {
-      door.close();
+      way.close();
     }
   }
 
@@ -207,19 +209,20 @@ export class FactoryToolsHere implements FactoryExtension {
     const who = said.kind === 'member' && !MEMBER_PEER.test(said.peer) ? ({ kind: 'nobody' } as const) : said;
     const list = runTools(who, (owner) => this.book.list(owner)).filter(({ owner, tool }) => !this.book.missing(owner, tool).length);
     const still = (owner: HomeOwner): boolean => owner === FACTORY_HOME || acts() === owner;
-    const web = new Map(list.filter(({ tool }) => tool.config.kind === 'web').map((t) => [t.tool.name, t] as const));
-    const door = web.size ? await this.door.open(web, (t) => still(t.owner)) : undefined;
+    const web = list.filter(({ tool }) => tool.config.kind === 'web');
+    const way = web.length ? await this.relay.mount(web.map((t) => this.served(t, () => still(t.owner))), undefined, 'address') : undefined;
     const servers = Object.fromEntries(
       list.map(({ owner, tool }): [string, RunToolServer] => [
         tool.name,
         // A program's values are in its process, and the run starts it: what it needs, a run of its owner can read.
-        tool.config.kind === 'program' ? { type: 'stdio', command: tool.config.command, args: [...tool.config.args], env: this.values(owner, tool) } : { type: 'http', url: door!.url(tool.name) },
+        tool.config.kind === 'program' ? { type: 'stdio', command: tool.config.command, args: [...tool.config.args], env: this.values(owner, tool) } : { type: 'http', url: way!.servers[tool.name]!.url },
       ]),
     );
     const theirs = new Map(list.filter(({ owner }) => owner !== FACTORY_HOME).map(({ owner, tool }) => [tool.name, owner] as const));
     const chrome = who.kind === 'nobody' ? undefined : this.deps.chrome?.(who.kind === 'factory' ? FACTORY_HOME : who.peer, () => still(who.kind === 'factory' ? FACTORY_HOME : who.peer));
     const here: RunToolsHere = {
       servers,
+      ...(way ? { check: (calls) => way.check(calls), agentStarts: () => way.agentStarts() } : {}),
       ...(chrome ? { chrome } : {}),
       member: who.kind !== 'factory',
       refuses: (toolName) => {
@@ -228,7 +231,7 @@ export class FactoryToolsHere implements FactoryExtension {
       },
       ...(who.kind === 'factory' ? {} : { about: this.about(who.kind === 'member' ? who.peer : undefined) }),
     };
-    return { here, close: () => door?.close() };
+    return { here, close: () => way?.close() };
   }
 
   /** mcp_servers and mcp_sign_in in a member's run: their tools there, and where they sign in. An agent never starts a sign-in there. */
@@ -250,15 +253,72 @@ export class FactoryToolsHere implements FactoryExtension {
     return { ...this.book.secret(owner, tool.id).values };
   }
 
-  private async headers({ owner, tool }: DoorTool, refused?: string): Promise<{ readonly headers: Readonly<Record<string, string>>; readonly bearer?: string } | undefined> {
-    const had = Boolean(this.book.secret(owner, tool.id).signIn);
-    const bearer = await this.signIns.bearer(owner, tool, refused);
-    if (had && !bearer) return undefined;
-    return { headers: { ...this.values(owner, tool), ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) }, ...(bearer ? { bearer } : {}) };
+  /** A web tool as the relay has it for one run. `may`: asked at each request (a turn another member joined no longer uses this one's tools). */
+  private served(t: RunTool, may: () => boolean): RelayServer {
+    const { owner, tool } = t;
+    if (tool.config.kind !== 'web') throw new Error(`${tool.label} is a program.`);
+    const server: McpServer = { runtime: 'claude', name: tool.name, label: tool.label, from: 'user', except: [], reach: { kind: 'http', url: tool.config.url, headers: {} } };
+    this.servers.set(server, t);
+    // One removed or turned off while a run goes on is gone for it too.
+    const stands = (): boolean => this.book.list(owner).some((x) => x.id === tool.id && x.on && (owner !== FACTORY_HOME || !tool.forAll || x.forAll === true));
+    return {
+      name: tool.name,
+      server,
+      refuses: () => (!stands() ? { status: 404, words: 'No such tool for this run.' } : may() ? undefined : { status: 403, words: 'Another person joined this turn, so their tools are not used in it any more.' }),
+    };
+  }
+
+  private toolOf(server: McpServer): RunTool {
+    const t = this.servers.get(server);
+    if (!t) throw new Error('No such tool here.');
+    return t;
+  }
+
+  /** Requests to exactly the address that was set up, with its values and its owner's sign-in. No redirect is followed: it would take the sign-in along. */
+  private fetchFor({ owner, tool }: RunTool): FetchLike {
+    const key = keyOf(owner, tool.id);
+    const signIn = (): never => {
+      this.refused.add(key);
+      this.seen.delete(key);
+      throw new ServerError('needs-auth', `${tool.label} needs its owner to sign in, in Beluga.`);
+    };
+    const patient = patientFetch();
+    const send = (url: string | URL, init: RequestInit | undefined, bearer: string | undefined): Promise<Response> => {
+      const headers = new Headers(init?.headers);
+      for (const [name, value] of Object.entries(this.values(owner, tool))) headers.set(name, value);
+      headers.set('user-agent', 'Beluga');
+      if (bearer) headers.set('authorization', `Bearer ${bearer}`);
+      return patient(url, { ...init, headers, redirect: 'manual' });
+    };
+    return async (url, init) => {
+      const had = Boolean(this.book.secret(owner, tool.id).signIn);
+      const bearer = await this.signIns.bearer(owner, tool);
+      if (had && !bearer) return signIn();
+      let res = await send(url, init, bearer);
+      if (res.status === 401) {
+        await res.body?.cancel().catch(() => undefined);
+        const again = bearer === undefined ? undefined : await this.signIns.bearer(owner, tool, bearer);
+        if (!again) return signIn();
+        res = await send(url, init, again);
+        if (res.status === 401) return signIn();
+      }
+      if (res.status >= 300 && res.status < 400) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new ServerError('failed', 'The tool’s server sent the request somewhere else. Its address may have changed.');
+      }
+      this.refused.delete(key);
+      return res;
+    };
+  }
+
+  /** What no answer of the tool's may repeat to a run. */
+  private secretsOf({ owner, tool }: RunTool): string[] {
+    const { values, signIn } = this.book.secret(owner, tool.id);
+    return [...Object.values(values), ...(signIn ? tokenValues(signIn.tokens) : [])];
   }
 
   stop(): void {
-    this.door.stop();
+    this.relay.kill();
   }
 }
 

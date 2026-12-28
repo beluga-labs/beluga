@@ -167,8 +167,8 @@ export function gatewayConfig(gateway: Pick<MountedGateway, 'servers'> | undefin
     entries.flatMap(({ name, config }) => {
       const served = gateway?.servers[name];
       if (!served) return [];
-      const { command, args, env } = served.program;
-      return [[`mcp_servers.${name}`, typeof config.command === 'string' ? { command, args: [...args], env: { ...env } } : { url: served.url, http_headers: { ...served.headers } }]];
+      const { program } = served;
+      return [[`mcp_servers.${name}`, typeof config.command === 'string' && program ? { command: program.command, args: [...program.args], env: { ...program.env } } : { url: served.url, http_headers: { ...served.headers } }]];
     }),
   );
 }
@@ -290,6 +290,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
       let conn: CodexConnection | undefined;
       // Your servers through Beluga (agent/mcp-gateway.ts): Codex says each call before it makes it, and asks about some.
       const passed = new PassedCalls(async (name, args) => !(await gateTool(name, args, input, policy)));
+      input.toolsHere?.check?.(passed);
       let gateway: MountedGateway | undefined;
       let served: Record<string, unknown> | undefined;
       // Codex's sub-agents (BLG-519): rows and steps on the request's card, as Claude's are.
@@ -395,14 +396,18 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
           const instructions = runInstructions(input, opts.bridge.selfName(), CODEX_AGENT);
           const begin = async (c: CodexConfinement, loose: boolean): Promise<ThreadStartResponse> => {
             const params = { cwd, ...(model ? { model } : {}), developerInstructions: loose ? `${instructions}\n\n${LOOSE_NOTE}` : instructions, config: { ...c.config, ...PROJECT_DOCS, ...runFeatures(c.row.yourTools), ...(input.lean ? {} : toolsHereConfig(input.toolsHere, yourServers)), ...served, ...mcpConfig(mounted.servers), ...commands }, approvalPolicy: approval };
+            // Codex opens its servers with each thread it starts or opens again.
+            const agentStarts = (): void => (gateway?.agentStarts(), input.toolsHere?.agentStarts?.());
             let thread: ThreadStartResponse | undefined;
+            agentStarts();
             if (resume) {
               // Its sandbox refusing the profile isn't a lost conversation: that's told by opening it again below.
               thread = await rpc.request<ThreadStartResponse>('thread/resume', { threadId: resume, ...params }).catch((err: unknown) => (readsUndeniable(err) ? Promise.reject(err) : undefined));
               // A conversation keeps the model provider it began with, and Codex won't change it: a copy of it goes on here instead.
-              if (thread && provider && thread.modelProvider && thread.modelProvider !== provider) thread = await rpc.request<ThreadStartResponse>('thread/fork', { threadId: resume, ...params, modelProvider: provider }).catch(() => undefined);
+              if (thread && provider && thread.modelProvider && thread.modelProvider !== provider) agentStarts(), (thread = await rpc.request<ThreadStartResponse>('thread/fork', { threadId: resume, ...params, modelProvider: provider }).catch(() => undefined));
               if (!thread) input.onEvent('progress', 'Started a new Codex conversation (the last one couldn’t be opened)');
             }
+            if (!thread) agentStarts();
             return thread ?? rpc.request<ThreadStartResponse>('thread/start', params);
           };
           // Codex's sandbox here can't hide a file (unelevated Windows, #425): your own run opens without its read denials, anyone else's not at all.

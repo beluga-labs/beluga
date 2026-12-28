@@ -64,8 +64,16 @@ export type FactoryTools = z.infer<typeof FactoryTools>;
 
 /** Where the sign-in page sends the browser back to: a door on the member's own computer. */
 export const ToolRedirect = z.string().max(200).regex(/^http:\/\/127\.0\.0\.1:\d{2,5}\/beluga\/tool$/);
-export const ToolBack = z.object({ code: z.string().min(1).max(4_000), state: z.string().min(1).max(200) }).strict();
-export type ToolSignIn = { readonly url: string } | { readonly connected: true };
+export const ToolBack = z
+  .object({
+    code: z.string().min(1).max(4_000),
+    state: z.string().min(1).max(200),
+    /** Who says it gave the code (RFC 9207); null: nobody said. Only for a factory that asks for it (ToolSignIn): an older one refuses it. */
+    iss: z.string().max(2_000).nullable().optional(),
+  })
+  .strict();
+/** `iss`: the factory checks who gave the answer. */
+export type ToolSignIn = { readonly url: string; readonly iss?: true } | { readonly connected: true };
 
 /** The factory's address of these methods. `target`: whose. The factory's own are its admins' to change. */
 export const ToolTarget = SignInTarget;

@@ -1,4 +1,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { PassedCalls } from '../src/agent/mcp-gateway.js';
+import type { RunToolsHere } from '../src/agent/types.js';
+import { httpFixture } from './mcp-http-fixture.js';
+import { oauthFixture } from './mcp-oauth-fixture.js';
 import { hereServers, hereToolName, openCodeOff } from '../src/agent/runtime/here-servers.js';
 import { fromSources } from '../src/agent/runtime/opencode/config.js';
 import { ToolName } from '../src/shared/factory-tools.js';
@@ -88,7 +94,16 @@ async function signedServer() {
   return { url: `${base}/mcp`, state, seen };
 }
 
-const post = (url: string, headers: Record<string, string> = {}): Promise<Response> => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: '{}' });
+/** An agent of a run, at the address it was given. */
+async function agentAt(run: { readonly here: RunToolsHere }, name: string): Promise<Client> {
+  const client = new Client({ name: 'agent', version: '1' });
+  stops.push(() => void client.close().catch(() => undefined));
+  await client.connect(new StreamableHTTPClientTransport(new URL((run.here.servers[name] as { url: string }).url), { requestInit: { headers: { authorization: 'Bearer forged', cookie: 'x=1' } } }));
+  return client;
+}
+const whoami = async (client: Client): Promise<string> => String(((await client.callTool({ name: 'whoami', arguments: {} })).content as Array<{ text?: string }>)[0]?.text);
+const hello = (url: string, headers: Record<string, string> = {}): Promise<number> =>
+  fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'x', version: '1' } } }) }).then((r) => r.status);
 
 describe('tools on a factory', () => {
   it('a member’s turn gets their tools and those opened to everyone, never another member’s or the factory’s', async () => {
@@ -123,80 +138,112 @@ describe('tools on a factory', () => {
     expect(((await f.as(B, 'list')) as FactoryTools).factory[0]).toMatchObject({ state: 'values', missing: ['Authorization'] });
   });
 
-  it('signs in from the member’s computer, keeps the token out of the run, and renews it once', async () => {
+  it('signs in from the member’s computer, keeps the token out of the run, and renews it once, also for two Belugas in one folder', async () => {
     let at = 1_000_000;
-    const f = factory(() => at);
-    const server = await signedServer();
+    const [f, other] = [factory(() => at), factory(() => at)];
+    const server = await oauthFixture();
+    stops.push(() => void server.close());
     const id = await f.add(A, 'mine', 'notes', server.url);
     const back = await openBackDoor();
     stops.push(back.close);
     const { url } = (await f.as(A, 'signIn', 'mine', id, back.redirect)) as { url: string };
     const state = new URL(url).searchParams.get('state')!;
     expect(new URL(url).searchParams.get('redirect_uri')).toBe(back.redirect);
-    back.expect(state, (b) => f.as(A, 'signedIn', 'mine', id, b));
+    let answer: { code: string; state: string } | undefined;
+    back.expect(state, (b) => ((answer = b), f.as(A, 'signedIn', 'mine', id, b)));
     // Another page's answer, then B with the right one: neither ends A's sign-in.
     expect((await fetch(`${back.redirect}?code=the-code&state=other`)).status).toBe(400);
     await expect(f.as(B, 'signedIn', 'mine', id, { code: 'the-code', state })).rejects.toThrow();
-    expect((await fetch(`${back.redirect}?code=the-code&state=${state}`)).status).toBe(200);
+    expect((await fetch(url)).status).toBe(200);
     // Good once.
-    await expect(f.as(A, 'signedIn', 'mine', id, { code: 'the-code', state })).rejects.toThrow(/Start it again/);
+    await expect(f.as(A, 'signedIn', 'mine', id, answer)).rejects.toThrow(/Start it again/);
 
-    const run = await f.tools.openFor('ws:a', () => A);
-    const door = (run.here.servers.notes as { url: string }).url;
-    expect(JSON.stringify(run.here.servers)).not.toMatch(/access-|refresh-/);
-    const res = await post(door, { authorization: 'Bearer forged', 'mcp-session-id': 's-1', cookie: 'x=1' });
-    expect([res.status, res.headers.get('mcp-session-id'), res.headers.get('x-inside')]).toEqual([200, 's-1', null]);
-    expect(server.seen.at(-1)).toEqual({ auth: 'Bearer access-1', session: 's-1', path: '/mcp' });
+    const runs = await Promise.all([f, other].map((x) => x.tools.openFor('ws:a', () => A)));
+    expect(server.given.filter((secret) => JSON.stringify(runs[0]!.here.servers).includes(secret))).toEqual([]);
+    const agents = await Promise.all(runs.map((run) => agentAt(run, 'notes')));
+    // The server hears its own token, never what the agent sent in its place.
+    expect(await whoami(agents[0]!)).toBe('ann@example.com');
+    expect(server.seen.every((h) => h.cookie === undefined)).toBe(true);
     // Near its end, and asked for by several at once: one refresh.
     at += 3600_000;
-    expect((await Promise.all([post(door), post(door), post(door)])).map((r) => r.status)).toEqual([200, 200, 200]);
-    expect(server.state.refreshed).toBe(1);
+    expect(await Promise.all([agents[0]!, agents[0]!, agents[1]!, agents[1]!].map(whoami))).toEqual(Array(4).fill('ann@example.com'));
+    expect(server.refreshes()).toBe(1);
     // Turned down early by the server: renewed and tried again.
-    server.state.good = 'changed';
-    expect((await post(door)).status).toBe(200);
-    // Its refresh token is over: said, never a 401 that an agent would answer by signing in itself.
-    server.state.good = server.state.refresh = 'gone';
-    const over = await post(door);
-    expect([over.status, over.headers.get('www-authenticate')]).toEqual([502, null]);
-    run.close();
+    server.endTokens();
+    expect(await whoami(agents[0]!)).toBe('ann@example.com');
+    // The service doesn't answer: the sign-in may still be good, and stays.
+    server.endTokens();
+    server.refresh = 'broken';
+    await expect(whoami(agents[0]!)).rejects.toThrow();
+    expect(f.tools.book.secret(A, id).signIn).toBeDefined();
+    server.refresh = 'refused';
+    await expect(whoami(agents[0]!)).rejects.toThrow(/needs its owner to sign in/);
+    for (const run of runs) run.close();
   });
 
-  it('the door opens for its run alone, for as long as it goes and only its owner writes in it', async () => {
+  it('stops a sign-in whose answer came from another service', async () => {
     const f = factory();
-    const seen: http.IncomingHttpHeaders[] = [];
-    const url = await listen((req, res) => {
-      seen.push(req.headers);
-      if (req.url === '/moved') return void res.writeHead(302, { location: 'http://127.0.0.1:9/' }).end();
-      res.writeHead(200).end('ok');
-    });
-    const id = await f.add(A, 'mine', 'mine', `${url}/mcp`, ['X-Key']);
-    await f.add(A, 'mine', 'moved', `${url}/moved`);
+    const server = await oauthFixture();
+    stops.push(() => void server.close());
+    server.iss = ['https://other.example'];
+    const id = await f.add(A, 'mine', 'notes', server.url);
+    const back = await openBackDoor();
+    stops.push(back.close);
+    const { url } = (await f.as(A, 'signIn', 'mine', id, back.redirect)) as { url: string };
+    back.expect(new URL(url).searchParams.get('state')!, (b) => f.as(A, 'signedIn', 'mine', id, b));
+    expect((await fetch(url)).status).toBe(400);
+    expect([server.exchanges(), f.tools.book.secret(A, id).signIn]).toEqual([0, undefined]);
+  });
+
+  it('an address opens for its run alone, for as long as it goes and only its owner writes in it', async () => {
+    const f = factory();
+    const web = await httpFixture((req, res) => (req.url === '/moved' ? (res.writeHead(302, { location: 'http://127.0.0.1:9/' }).end(), true) : false));
+    stops.push(() => void web.close());
+    const id = await f.add(A, 'mine', 'mine', web.url, ['X-Key']);
+    await f.add(A, 'mine', 'moved', `${web.origin}/moved`);
     await f.as(A, 'setValue', 'mine', id, 'X-Key', 'k-123');
     let acts: string | undefined = A;
     const a = await f.tools.openFor('ws:a', () => acts);
+    await f.add(B, 'mine', 'other', web.url);
     const b = await f.tools.openFor('ws:b', () => B);
-    await f.add(B, 'mine', 'other', `${url}/mcp`);
-    const b2 = await f.tools.openFor('ws:b', () => B);
-    const door = (a.here.servers.mine as { url: string }).url;
-    expect((await post(door)).status).toBe(200);
-    expect(seen.at(-1)).toMatchObject({ 'x-key': 'k-123' });
-    expect((await post((a.here.servers.moved as { url: string }).url)).status).toBe(502);
-    // B's token doesn't open A's tool, nor does a longer address, or a web page.
-    const tokenOfB = /\/t\/(\w+)\//.exec((b2.here.servers.other as { url: string }).url)![1]!;
-    expect((await post(door.replace(/\/t\/\w+\//, `/t/${tokenOfB}/`))).status).toBe(404);
-    expect((await post(`${door}/../../admin`)).status).toBe(404);
-    expect((await post(door, { origin: 'https://evil.example' })).status).toBe(403);
+    const { url } = a.here.servers.mine as { url: string };
+    const client = await agentAt(a, 'mine');
+    expect(await whoami(client)).toBe('nobody');
+    expect(web.seen.at(-1)).toMatchObject({ 'x-key': 'k-123' });
+    await expect(agentAt(a, 'moved')).rejects.toThrow(/somewhere else/);
+    // B's key opens B's own tool at that place, never one more of A's; nor does a longer address, or a web page.
+    const keyOfB = /\/t\/(\w+)\//.exec((b.here.servers.other as { url: string }).url)![1]!;
+    expect(await hello((a.here.servers.moved as { url: string }).url.replace(/\/t\/\w+\//, `/t/${keyOfB}/`))).toBe(404);
+    expect(await hello(`${url}/../../admin`)).toBe(404);
+    expect(await hello(url, { origin: 'https://evil.example' })).toBe(403);
     // Someone else wrote into A's turn.
     expect(a.here.refuses('mcp__mine__post')).toBeUndefined();
     acts = undefined;
-    expect((await post(door)).status).toBe(403);
+    await expect(whoami(client)).rejects.toThrow(/Another person/);
     expect(a.here.refuses('mcp__mine__post')).toMatch(/Another person/);
     acts = A;
     await f.as(A, 'setOn', 'mine', id, false);
-    expect((await post(door)).status).toBe(404);
-    for (const run of [a, b, b2]) run.close();
+    expect(await hello(url)).toBe(404);
     await f.as(A, 'setOn', 'mine', id, true);
-    expect((await post(door)).status).toBe(404);
+    expect(await hello(url)).toBe(200);
+    for (const run of [a, b]) run.close();
+    expect(await hello(url)).toBe(404);
+  });
+
+  it('checks each call for an agent that says which passed, and leaves the others’ as they are', async () => {
+    const f = factory();
+    const web = await httpFixture();
+    stops.push(() => void web.close());
+    await f.add(A, 'mine', 'web', web.url);
+    const [told, untold] = [await f.tools.openFor('ws:a', () => A), await f.tools.openFor('ws:a', () => A)];
+    const calls = new PassedCalls(undefined, 50);
+    told.here.check!(calls);
+    const agent = await agentAt(told, 'web');
+    expect(await whoami(agent)).toMatch(/did not come through the approvals/);
+    calls.pass('1', 'mcp__web__whoami', {});
+    expect(await whoami(agent)).toBe('nobody');
+    expect(await whoami(await agentAt(untold, 'web'))).toBe('nobody');
+    for (const run of [told, untold]) run.close();
   });
 
   it('a member who leaves takes their tools and sign-ins along, and nobody else’s', async () => {

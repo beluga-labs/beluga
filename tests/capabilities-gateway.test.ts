@@ -57,7 +57,7 @@ function gatewayFor(backend: AgentBackend): { gateway: McpGateway; connections: 
   const signIns = new SignIns(new SignInFile(path.join(home, 'beluga', SIGN_IN_FILE)));
   const links: McpLinkOptions = { vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) };
   const connections = new ServerConnections(mcpLinks(links));
-  const relay = new Relay({ wayTo: (s, lost) => wayTo(s, links, lost), serve: CLI, keys: path.join(home, 'beluga', 'run-keys'), failed: (s, p) => connections.found(s, p) });
+  const relay = new Relay({ wayTo: (s, lost) => wayTo(s, links, lost), programs: { serve: CLI, keys: path.join(home, 'beluga', 'run-keys') }, failed: (s, p) => connections.found(s, p) });
   const gateway = new McpGateway({
     on: () => true,
     connections: () => connections,
@@ -148,7 +148,8 @@ describe('the same calls, natively and through the gateway', () => {
     expect((native.answers as unknown[]).length).toBe(10);
     expect(JSON.stringify((native.answers as unknown[]).at(-1))).toContain('again');
     expect(JSON.stringify(native.answers)).toContain('A note.');
-    expect(through.asked).toEqual(native.asked);
+    // `die` ended the program. Claude Code starts it again, and the relay can't know that it is Claude Code: that call is asked about once more.
+    expect(through.asked).toEqual([...native.asked, native.asked.at(-1)]);
     expect(native.asked.length).toBeGreaterThan(3);
     for (const seen of [native, through]) expect(JSON.stringify(seen.requests[0])).toContain('Say echo first.');
   });

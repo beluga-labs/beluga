@@ -10,7 +10,8 @@ import { toolName } from './tool-kit.js';
 export interface ServedServer {
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
-  readonly program: { readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> };
+  /** For a server that is a program. */
+  readonly program?: { readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> };
 }
 
 export interface GatewayRun {
@@ -27,6 +28,8 @@ export interface GatewayRun {
 export interface MountedGateway {
   /** By the server's name in its agent's settings. The others stay with the agent. */
   readonly servers: Readonly<Record<string, ServedServer>>;
+  /** An agent's process starts now, and its model runs nothing yet: the next session with each server is its own (see Relay). */
+  agentStarts(): void;
   close(): void;
 }
 
@@ -93,9 +96,13 @@ export class PassedCalls {
     this.calls.delete(id);
   }
 
-  /** Whether this call may run. `id`: the agent's own for it, when the call says it. */
-  async may(server: string, tool: string, args: unknown, id?: string): Promise<boolean> {
+  /**
+   * Whether this call may run. `id`: the agent's own for it, when the call says it. `stranger`: it came
+   * in a session that may not be the agent's, so its yes doesn't count: you're asked, about a call the agent did name.
+   */
+  async may(server: string, tool: string, args: unknown, id?: string, stranger = false): Promise<boolean> {
     const name = toolName(normalizeServer(server), normalizeServer(tool));
+    if (stranger) return this.askAgain(name, args);
     const until = Date.now() + this.waitMs;
     for (;;) {
       if (this.take(name, canonical(args), id)) return true;
@@ -109,14 +116,34 @@ export class PassedCalls {
   }
 
   /** Whether a resource may be read: the agent's tool for it passed, or you say so now (as when a message of yours names it). */
-  async mayRead(server: string, uri: string): Promise<boolean> {
+  async mayRead(server: string, uri: string, stranger = false): Promise<boolean> {
     const args = { server, uri };
+    if (stranger) return this.ask(READ, args);
     const until = Date.now() + Math.min(READ_WAIT_MS, this.waitMs);
     while (!this.take(READ, canonical(args), undefined)) {
       const left = until - Date.now();
       if (left <= 0) return this.ask(READ, args);
       await this.news(left);
     }
+    return true;
+  }
+
+  /** One yes is one run, whoever comes first: the agent's own call may have used it up while you were asked. */
+  private async askAgain(name: string, args: unknown): Promise<boolean> {
+    const key = canonical(args);
+    // Also one that the agent's own rules let run: Beluga only saw it.
+    const open = (c: Passed): boolean => c.state === 'ready' || c.state === 'seen';
+    const named = (): Passed | undefined => [...this.calls.values()].find((c) => c.name === name && c.args === key && open(c));
+    const until = Date.now() + this.waitMs;
+    let call = named();
+    while (!call) {
+      const left = until - Date.now();
+      if (left <= 0) return false;
+      await this.news(left);
+      call = named();
+    }
+    if (!(await this.ask(name, record(args))) || !open(call)) return false;
+    call.state = 'ran';
     return true;
   }
 

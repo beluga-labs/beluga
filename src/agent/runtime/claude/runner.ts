@@ -454,6 +454,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const failure = (end: RunEnd): RunFailedError => new RunFailedError(withSignInHint(classifyRun(end), launchEnv, inheritsDaemonEnv(input) || Boolean(signInEnv)));
       // Your MCP servers, those that Beluga reaches for this run in place of Claude Code's own copies (agent/mcp-gateway.ts).
       const passed = new PassedCalls(async (name, args) => !(await gateTool(name, args, input, policy)));
+      input.toolsHere?.check?.(passed);
       const ownVars = { ...process.env, ...input.env };
       const mounts = own && !input.lean;
       const gateway = mounts ? await input.mcpGateway?.({ runtime: 'claude', cwd, vars: ownVars, env: launchEnv ?? process.env }, passed).catch(() => undefined) : undefined;

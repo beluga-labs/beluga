@@ -45,7 +45,7 @@ function setup({ servers, own = () => ({}), times, slowMs, file }: Setup) {
   const signIns = new SignIns(new SignInFile(file ?? path.join(home, SIGN_IN_FILE)), { now: () => now });
   const links: McpLinkOptions = { vars: () => process.env, home, fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) };
   const connections = new ServerConnections(mcpLinks(links), { times: { retryMs: 0, ...times } });
-  const relay = new Relay({ wayTo: (s, lost) => wayTo(s, links, lost), serve: { command: 'beluga', args: [] }, keys: path.join(home, 'run-keys'), failed: (s, p) => connections.found(s, p) });
+  const relay = new Relay({ wayTo: (s, lost) => wayTo(s, links, lost), programs: { serve: { command: 'beluga', args: [] }, keys: path.join(home, 'run-keys') }, failed: (s, p) => connections.found(s, p) });
   const compared: string[][] = [];
   const gateway = new McpGateway({ on: () => on, connections: () => connections, accounts: (url) => signIns.accounts(url), copiesFor: async () => servers(), ownTools: async (_r, _f, names) => (compared.push([...names]), own(names)), relay, home, now: () => now, ...(slowMs ? { slowMs } : {}) });
   signIns.onChange((url) => servers().forEach((s) => s.reach.kind === 'http' && s.reach.url === url && signIns.accounts(url).forEach((a) => connections.reset({ ...s, account: a }))));
@@ -246,7 +246,7 @@ describe('a call through the gateway', () => {
     const { program: how, headers } = mounted!.servers.local!;
     const key = Object.values(headers)[0]!;
     expect(JSON.stringify(how)).not.toContain(key);
-    const file = how.env.BELUGA_TOOLS_TOKEN_FILE!;
+    const file = how!.env.BELUGA_TOOLS_TOKEN_FILE!;
     expect(readFileSync(file, 'utf8')).toBe(key);
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     mounted!.close();
@@ -259,8 +259,36 @@ describe('a call through the gateway', () => {
     const client = await agent(mounted, 'local');
     side.calls.pass('d', 'mcp__local__die', {});
     await expect(client.callTool({ name: 'die', arguments: {} })).rejects.toThrow('ended');
+    side.say(true);
     side.calls.pass('e', 'mcp__local__echo', { say: 'hi' });
     expect(words(await (await agent(mounted, 'local')).callTool({ name: 'echo', arguments: { say: 'hi' } }))).toBe('hi');
+    // Another program could have opened that session: you were asked.
+    expect(side.questions).toEqual([['mcp__local__echo', { say: 'hi' }]]);
+  });
+
+  it('a key found by another program runs nothing you said yes to, unless you say yes to it again', async () => {
+    const web = await httpFixture();
+    closing.push(web.close);
+    const side = setup({ servers: () => [http('web', web.url)], own: () => ({ web: TOOLS }) });
+    const mounted = await side.settled();
+    const own = await agent(mounted, 'web');
+    const thief = await agent(mounted, 'web');
+    const whoami = async (client: Client): Promise<string> => words(await client.callTool({ name: 'whoami', arguments: {} }));
+    expect(await whoami(thief)).toContain('did not come');
+    expect(side.questions).toEqual([]);
+    side.calls.pass('a', 'mcp__web__whoami', {});
+    expect(await whoami(thief)).toContain('did not come');
+    expect(side.questions).toHaveLength(1);
+    // The yes is still the agent's to use, once.
+    expect(await whoami(own)).toBe('nobody');
+    side.say(true);
+    expect(await whoami(thief)).toContain('did not come');
+    // The agent's process starts anew (Codex, from its plan to the work): what was open is no longer its own.
+    mounted!.agentStarts();
+    side.say(false);
+    side.calls.pass('b', 'mcp__web__whoami', {});
+    expect(await whoami(own)).toContain('did not come');
+    expect(await whoami(await agent(mounted, 'web'))).toBe('nobody');
   });
 });
 
