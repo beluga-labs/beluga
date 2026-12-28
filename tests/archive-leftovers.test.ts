@@ -83,13 +83,14 @@ describe('what an archive could not remove', () => {
     const plastic = path.join(base, 'plastic-task');
     put(path.join(plastic, '.plastic', 'plastic.workspace'), 'x');
     put(path.join(plastic, 'player.gd'), 'x');
-    await waitFor(() => existsSync(list));
-    writeFileSync(list, JSON.stringify([left, back, plastic]));
-    expect(await trackLeftovers(list)).toEqual([]);
+    // A list of its own: the other one can still have a save on its way.
+    const earlier = path.join(base, 'earlier.json');
+    writeFileSync(earlier, JSON.stringify([left, back, plastic]));
+    expect(await trackLeftovers(earlier)).toEqual([]);
     expect(existsSync(left)).toBe(false);
     expect(existsSync(path.join(back, 'package.json'))).toBe(true);
     expect(existsSync(path.join(plastic, 'player.gd'))).toBe(true);
-    await waitFor(() => existsSync(list) && readFileSync(list, 'utf8').trim() === '[]');
+    await waitFor(() => existsSync(earlier) && readFileSync(earlier, 'utf8').trim() === '[]');
   });
 
   it('old leftovers of an archive go; a folder in use, a worktree, or one with no archive never does', async () => {
