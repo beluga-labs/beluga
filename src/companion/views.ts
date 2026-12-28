@@ -1,5 +1,6 @@
 import { botChannel, botOf, isNewborn, moodOf, sentinelOfBotChannel } from '../core/sentinel/bot.js';
 import { chatProjectsOf, chatWorktreesOf, ownerChatOf } from '../ui/workspace-models.js';
+import { listedProjectOf } from '../workspaces/listed-in.js';
 import { phoneFactories } from './factory-views.js';
 import path from 'node:path';
 import { splitStarters } from '../shared/starters.js';
@@ -290,7 +291,13 @@ export function phoneChannel(state: DomainState, channel: string): string {
  */
 export function conversations(state: DomainState): Conversation[] {
   const own = state.projects.flatMap((p) =>
-    p.workspaces.filter((w) => !w.archived && !w.pending && w.kind !== 'main').map((w) => ({ channel: `ws:${w.id}`, title: w.name, project: p.name, projectId: p.id, cwd: w.path, mine: true })),
+    p.workspaces
+      .filter((w) => !w.archived && !w.pending && w.kind !== 'main')
+      .map((w) => {
+        // In the project the Mac's sidebar lists it in.
+        const at = state.projects.find((x) => x.id === listedProjectOf(state.projects, w)) ?? p;
+        return { channel: `ws:${w.id}`, title: w.name, project: at.name, projectId: at.id, cwd: w.path, mine: true };
+      }),
   );
   const shared = state.shared.map((w) => ({ channel: `ws:${w.id}`, title: w.name, project: `${nameOf(state, w.owner) ?? 'a friend'} · ${w.project}`, mine: w.role === 'contribute' }));
   const room = state.log.some((l) => l.channel === 'room') ? [{ channel: 'room', title: state.room || 'The room', mine: true }] : [];
@@ -721,7 +728,7 @@ function worktreeRows(state: DomainState, summaries: ReadonlyMap<string, ConvSum
     return p.workspaces.flatMap((w) => {
       const chat = w.kind === 'worktree' && !w.archived ? ownerChatOf(state.projects, w) : undefined;
       const of = chat ? summaries.get(`conv:ws:${chat.id}`) : undefined;
-      if (!chat || !of || listed.has(chat.id)) return [];
+      if (!chat || !of || of.projectId === p.id || listed.has(chat.id)) return [];
       listed.add(chat.id);
       const { worksIn: _w, ...rest } = of;
       return [{ projectId: p.id, project: p.name, row: { ...rest, project: clip(p.name, 200), projectId: clip(p.id, 200), ...iconOf(ctx, p.id), worktreeOf: clip(of.title, 300) } }];

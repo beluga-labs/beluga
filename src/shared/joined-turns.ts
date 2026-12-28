@@ -12,6 +12,8 @@ type AgentCard = Extract<LogItem, { type: 'agent' }>;
 /** Beluga's words about a move. Written and recognized here only, so the two can't drift apart. */
 export const makingLine = (project: string): string => `Making a worktree in ${project}…`;
 export const workingLine = (project: string, first: boolean, where: string): string => `${first ? 'Working' : 'Also working'} in ${project} · ${where}`;
+/** A chat started in one project whose work is all in another: it is listed there now (ui/workspace-models.ts listedProjectOf). */
+export const listedLine = (project: string): string => `Moved to ${project}`;
 export const goesOnLine = (project: string, task: string): string => `Beluga asked the agent to go on in ${project}: ${task}`;
 export const movedAnswer = (names: readonly string[]): string => `The work goes on in the ${names.length > 1 ? 'worktrees' : 'worktree'} ${names.map((n) => `“${n}”`).join(' and ')}.`;
 /** The id of a line that starts a run (Session.noticeToOwnClaude): this, then the run's request id. */

@@ -233,7 +233,8 @@ import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, ensureScratch, scratchTotalSoon } from '../workspaces/scratch.js';
 import { scratchListing } from '../workspaces/scratch-listing.js';
 import { isUnder } from '../shared/path-inside.js';
-import { goesOnLine, makingLine, workingLine } from '../shared/joined-turns.js';
+import { goesOnLine, listedLine, makingLine, workingLine } from '../shared/joined-turns.js';
+import { listedProjectOf } from '../workspaces/listed-in.js';
 import { randomUUID } from 'node:crypto';
 import { type HeldAsk, HeldAsks } from './held-asks.js';
 import type { BeforeStep, Preparing } from './before-run.js';
@@ -2169,6 +2170,7 @@ export class WorkspaceController {
     // No pick comes with a chat's move: When done is the project's default, else Settings' (shared/when-done.ts).
     const land = this.landsByDefault(project.id);
     const mark = actingSentinel();
+    const listedBefore = listedProjectOf(this.deps.manager.list, source);
     const made = await this.act("Couldn't create the worktree", () => this.deps.manager.attachWorktree(source.id, name, { base: opts.base ?? project.base, project: project.id, ...(land ? { landOnBase: true } : {}), ...withMark(mark) }), undefined, { failed: (why) => this.deps.store.dispatch({ type: 'system', channel, text: `Couldn’t make this chat a worktree: ${why}` }) });
     if (!made) return undefined;
     // Started with another agent (BLG-506): it goes on from the next turn.
@@ -2186,6 +2188,8 @@ export class WorkspaceController {
     const into = landTarget(wt.base ?? project.base);
     const where = wt.landOnBase ? `straight to ${into}. Each time its agent finishes, Beluga commits its work to ${into} in your main folder. The branch button changes this.` : `branch ${(wt.branch ?? wt.name).split('/').pop()}${made.start ? `, from your computer’s version (${made.start.tip.slice(0, 9)}${made.start.work ? ' with your changes not committed' : ''})` : ''}`;
     this.deps.store.dispatch({ type: 'system', channel, text: workingLine(project.name, made.primary, `${where}${fresh}`) });
+    const listed = listedProjectOf(this.deps.manager.list, chat);
+    if (listed !== listedBefore) this.deps.store.dispatch({ type: 'system', channel, text: listedLine(this.deps.manager.list.find((p) => p.id === listed)?.name ?? project.name) });
     this.deps.toast(wt.landOnBase ? `Working in ${wt.name} in ${project.name}, straight to ${into}` : `Working in ${wt.name} in ${project.name}`, 'success');
     this.created(wt, { from: source.id, about: opts.about });
     void (async () => {

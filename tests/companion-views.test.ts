@@ -349,6 +349,14 @@ describe('the views of a known Mac', () => {
     expect(ConvView.parse(viewOf(pushed, ctx, 'conv:ws:w1')).branch?.next?.id).toBe('merge_pr');
   });
 
+  it('a chat whose worktrees are all in another project is listed there once, as on the Mac', () => {
+    const chat = { ...workspace('c1', 'Dictation', '/Users/k/landing'), kind: 'chat', worktrees: ['x1'] };
+    const wt = { ...workspace('x1', 'app', '/Users/k/app'), projectId: 'p2', chat: 'c1' };
+    const with2 = { ...state, projects: [{ ...state.projects[0]!, workspaces: [...state.projects[0]!.workspaces, chat] }, { id: 'p2', name: 'app', root: '/Users/k/app', base: 'main', workspaces: [wt] }] } as unknown as DomainState;
+    const rows = WorkView.parse(viewOf(with2, ctx, 'work')).projects.flatMap((p) => p.conversations.filter((c) => c.topic === 'conv:ws:c1').map((c) => [p.id, c.project, c.worktreeOf]));
+    expect(rows).toEqual([['p2', 'app', undefined]]);
+  });
+
   it('on a factory, a member’s phone shows their own messages as theirs and another member’s by name', () => {
     const store = new Store(state);
     for (const by of [{ id: 'mia', name: 'Mia' }, { id: 'theo', name: 'Theo' }]) store.dispatch({ type: 'chat', id: `by-${by.id}`, from: ME, text: 'hi', ts: T0 + 60, byAgent: false, channel: 'ws:w1', by });
