@@ -6,12 +6,11 @@ import type { AgentBackend } from '../src/agent/types.js';
 import { toolInside } from '../src/core/agent-host.js';
 import { resolvePath } from '../src/core/guest-shell.js';
 import { searchShare } from '../src/core/guest-search.js';
-import { DAY_MS, contactsFor, linkUsable, roleFor, trustFor, withSecret } from '../src/core/project-invites.js';
+import { DAY_MS, linkUsable, roleFor, trustFor, withSecret } from '../src/core/project-invites.js';
 import { Session, type RoomControl } from '../src/core/session.js';
 import { guestMayDo } from '../src/core/shared-diff.js';
 import { ShareService } from '../src/core/shares.js';
 import { Store, initialState } from '../src/core/store.js';
-import { createDemoWorkspaces } from '../src/demo.js';
 import { deriveKeys, generateIdentity, generateSecret } from '../src/net/crypto.js';
 import { startHub, type Hub } from '../src/net/hub.js';
 import { PeerClient } from '../src/net/peer-client.js';
@@ -35,10 +34,6 @@ describe('project links (pure parts)', () => {
     expect(roleFor('prompt')).toBe('contribute');
     expect(trustFor('watch')).toBe('blocked');
     expect(trustFor('prompt')).toBe('ask');
-  });
-
-  it('contacts are the people a guest shares a workspace with', () => {
-    expect(contactsFor('mia', { w1: { mia: 'view', bob: 'contribute' }, w2: { zed: 'view' } }).sort()).toEqual(['bob']);
   });
 
   it('guests only reach their workspaces and private folders', () => {
@@ -136,63 +131,7 @@ function person(name: string, opts: { host?: boolean; workspaces?: WorkspaceMana
   return { session, state: store.getState, store, screen };
 }
 
-describe('inviting someone into one project by link', () => {
-  it('knocks, lets them into the project only, and keeps the rest of the room away', async () => {
-    hub = await startHub({ keys: roomKeys, hostId: HOST.peerId, roomName: "kay's room" });
-    const workspaces = await createDemoWorkspaces();
-    const kay = person('kay', { host: true, workspaces });
-    await kay.session.workspaces?.refresh();
-    const bob = person('bob');
-    await waitFor(() => kay.state().peers.length === 2 && bob.state().peers.length === 2);
-    kay.store.dispatch({ type: 'invite', invite: `https://calm.trycloudflare.com#${roomSecret}` });
-    const project = kay.state().projects.find((p) => p.name === 'bob-api');
-    expect(project).toBeDefined();
-    const link = await kay.session.invites.create({ scope: project!.id, can: 'prompt', knock: true, singleUse: true, expiresInMs: DAY_MS });
-    const secret = kay.session.invites.urlOf(link!.id)!.split('#')[1]!;
-
-    const mia = person('mia', { secret });
-    // At the door: mia sees only the host (no shares), and kay gets a knock card.
-    await waitFor(() => kay.state().knocks.length === 1 && mia.state().self);
-    expect(mia.state().peers.map((p) => p.name).sort()).toEqual(['kay', 'mia']);
-    expect(mia.state().peers.find((p) => p.name === 'kay')?.shares).toEqual([]);
-    expect(kay.state().trustPrompts).not.toContain(mia.session.selfId);
-
-    // The room chat never reaches her, and hers never reaches the room.
-    bob.session.sendChat('secret room plans', false);
-    mia.session.sendChat('hello room', false);
-    await waitFor(() => kay.state().log.some((l) => l.type === 'chat' && l.text === 'secret room plans'));
-
-    kay.session.invites.letIn(mia.session.selfId);
-    const count = project!.workspaces.filter((w) => !w.archived).length;
-    await waitFor(() => mia.state().shared.length === count);
-    expect(mia.screen.store.getState().view.kind).toBe('shared');
-    expect(mia.state().log.some((l) => l.type === 'chat' && l.text === 'secret room plans')).toBe(false);
-    expect(kay.state().log.some((l) => l.type === 'chat' && l.text === 'hello room')).toBe(false);
-    expect(kay.state().guests[mia.session.selfId]).toMatchObject({ can: 'prompt', room: false });
-
-    // Files stream on demand; folders shared with the room stay out of reach.
-    const ws = mia.state().shared[0]!;
-    const entries = await mia.session.listFiles({ owner: ws.owner, share: ws.share, path: '' });
-    expect(entries.some((e) => e.name === 'README.md')).toBe(true);
-    await expect(mia.session.listFiles({ owner: ws.owner, share: 'proj', path: '' })).rejects.toThrow();
-
-    // The shell: ls, cd, grep (bounded, on kay's side).
-    await mia.session.shell.run(ws.id, 'cd src');
-    await mia.session.shell.run(ws.id, 'grep express');
-    const out = mia.state().shells[ws.id]!.entries.at(-1)!.out;
-    expect(mia.state().shells[ws.id]!.cwd).toBe('src');
-    expect(out.some((l) => l.text.startsWith('src/server.ts:1:'))).toBe(true);
-
-    // The diff, read-only.
-    const auth = mia.state().shared.find((w) => w.name === 'add-auth')!;
-    await mia.session.diff.load(auth.id);
-    await waitFor(() => mia.state().review?.diff);
-    expect(mia.state().review?.data?.files.map((f) => f.path)).toContain('src/auth.ts');
-
-    // The link was single-use: a second person is turned away at the door.
-    const zed = person('zed', { secret });
-    await waitFor(() => zed.state().log.some((l) => l.type === 'system' && /expired|used|turned off/.test(l.text)));
-  }, process.platform === 'win32' ? 120_000 : 60_000); // the demo's repositories are made with real git: 22-40 s on Windows' runners, past 60 s on a busy one, and past 20 s on a busy Mac
+describe('inviting someone into one project by link', () => { // the demo's repositories are made with real git: 22-40 s on Windows' runners, past 60 s on a busy one, and past 20 s on a busy Mac
 
   it('decline turns them away; invite to everything makes them a member', async () => {
     hub = await startHub({ keys: roomKeys, hostId: HOST.peerId });

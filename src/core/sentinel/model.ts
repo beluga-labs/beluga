@@ -541,7 +541,10 @@ export interface BotAsk {
   readonly runId?: string;
   /** Beluga's own offer: the first choice does this at once, with no agent. `mend`: the change it wants to make to itself. */
   /** `whale`: a friend's whale lacks something here (core/friend-share/whales.ts). */
-  readonly offer?: 'tile' | 'mend' | 'whale';
+  /** `reach`: where it tells you (bot-tips.ts). */
+  readonly offer?: 'tile' | 'mend' | 'whale' | 'reach';
+  /** One thing more it could do: turning a few down ends them. */
+  readonly tip?: true;
   /** Something it noticed: what its agent is asked, by the answer you tap; an answer that isn't here is only an answer. */
   readonly does?: Readonly<Record<string, string>>;
   /** The number it is about, shown with it. */

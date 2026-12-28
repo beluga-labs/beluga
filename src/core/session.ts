@@ -7,6 +7,7 @@ import { carriedPlaces } from './mentioned-places.js';
 import { type PlaceMention, placesNote } from '../shared/place-mentions.js';
 import { mentionedPlaces } from '../machines/mentioned-places.js';
 import { machinesOf } from '../machines/registry.js';
+import { NOTICE_ID } from '../shared/joined-turns.js';
 import { TASK_RUN_ID, type TaskRunMark, taskRunText } from '../shared/task-run-notice.js';
 import { ROOM_CHANNEL } from './gateway/model.js';
 import { closePreviews } from '../preview/off.js';
@@ -916,7 +917,7 @@ export class Session {
     if (this.sharing.sharedFor(channel)) return undefined;
     if (channel.startsWith('ws:')) this.workspaces?.ensureLoaded(channel.slice(3));
     const requestId = randomUUID();
-    if (typeof mark === 'string') this.store.dispatch({ type: 'system', id: `notice-${requestId}`, ts: Date.now(), channel, text: mark });
+    if (typeof mark === 'string') this.store.dispatch({ type: 'system', id: `${NOTICE_ID}${requestId}`, ts: Date.now(), channel, text: mark });
     else this.store.dispatch({ type: 'system', id: `${TASK_RUN_ID}${requestId}`, ts: Date.now(), channel, text: taskRunText(mark), taskRun: mark });
     this.host.markFromBeluga(requestId);
     this.notYourWords.add(requestId);

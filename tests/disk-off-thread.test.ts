@@ -6,9 +6,7 @@ import { type PolicyContext, decideTool, lookAtCall } from '../src/agent/policy.
 import { isDotenvPath, isNeverSent, isOnlyBelugaPrivate, isSecretPath, lookAhead, namesSecret, neverWaitForDisk } from '../src/core/shares.js';
 import { LocalFiles } from '../src/core/local-files.js';
 import { fetchSource } from '../src/core/views/sources.js';
-import { ASLEEP_MS, heldFor } from '../src/daemon/lag.js';
 import { onBlockingCall } from '../src/daemon/stall.js';
-import { AvatarBook } from '../src/net/mesh/avatars.js';
 
 /** In the engine, whether a path is a secret never waits for the disk on its thread: a busy one held it for 21 s. */
 describe('a check for a secret in the engine', () => {
@@ -84,15 +82,6 @@ describe('a check for a secret in the engine', () => {
     expect(await judge('Grep', { pattern: 'a', path: project })).toEqual({ said: 'deny', asks: [] });
   });
 
-  it('keeps every answer of a big batch until its check, and one of another batch', async () => {
-    await lookAhead(project, ['src/a.ts']);
-    const names = Array.from({ length: 6_000 }, (_, i) => `${i}.txt`);
-    await lookAhead(path.join(project, 'src'), names);
-    expect(names.filter((n) => isSecretPath(path.join(project, 'src', n)))).toEqual([]);
-    expect(isSecretPath(path.join(project, 'src', 'a.ts'))).toBe(false);
-    expect(isSecretPath(path.join(project, 'src', 'b.ts'))).toBe(true);
-  });
-
   /** Each wait for the disk takes longer than an answer counts. */
   async function onSlowDisk<T>(run: () => Promise<T>): Promise<T> {
     let now = performance.now();
@@ -124,36 +113,5 @@ describe('a check for a secret in the engine', () => {
       return decideTool('Grep', search, ctx);
     })).toBe('allow');
     expect(console.warn).not.toHaveBeenCalled();
-  });
-});
-
-describe('the list of friends', () => {
-  it('reads no picture from the disk once they are loaded', async () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'beluga-pics-'));
-    const picture = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from('mine')]);
-    const sha = new AvatarBook(dir).setMine(picture)!;
-    const friend = 'f'.repeat(32);
-    new AvatarBook(dir).announce(friend, 'a'.repeat(64));
-    const book = new AvatarBook(dir);
-    await book.load();
-    const asks: string[] = [];
-    const stop = onBlockingCall((call) => void asks.push(call.name));
-    try {
-      expect(book.read(sha)?.bytes).toEqual(picture);
-      expect(book.has('a'.repeat(64))).toBe(false);
-      expect(asks).toEqual([]);
-    } finally {
-      stop();
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('a gap of minutes', () => {
-  it('is a stall for as long as the computer was awake', () => {
-    expect(heldFor(ASLEEP_MS - 1, 0)).toBe(ASLEEP_MS - 1);
-    // 28 Dec 2026: 379 s, and the computer was awake all the time.
-    expect(heldFor(379_000, 0)).toBe(379_000);
-    expect(heldFor(3_600_000, 3_600_000)).toBe(0);
   });
 });

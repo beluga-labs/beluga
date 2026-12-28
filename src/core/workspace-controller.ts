@@ -233,6 +233,7 @@ import { fallbackFor } from '../shared/runtime-fallbacks.js';
 import { SCRATCH_DIR, type ScratchFile, type ScratchTotal, ensureScratch, scratchTotalSoon } from '../workspaces/scratch.js';
 import { scratchListing } from '../workspaces/scratch-listing.js';
 import { isUnder } from '../shared/path-inside.js';
+import { goesOnLine, makingLine, workingLine } from '../shared/joined-turns.js';
 import { randomUUID } from 'node:crypto';
 import { type HeldAsk, HeldAsks } from './held-asks.js';
 import type { BeforeStep, Preparing } from './before-run.js';
@@ -2163,7 +2164,7 @@ export class WorkspaceController {
     opts: { task?: string | undefined; repeat: boolean; about: string; base?: string | undefined; after?: Promise<void> | undefined; agent?: AgentRef | undefined; quiet?: boolean | undefined },
   ): Promise<Workspace | undefined> {
     const channel = `${WS_PREFIX}${source.id}`;
-    this.deps.store.dispatch({ type: 'system', channel, text: `Making a worktree in ${project.name}…` });
+    this.deps.store.dispatch({ type: 'system', channel, text: makingLine(project.name) });
     const fromName = this.nameIn(source.id);
     // No pick comes with a chat's move: When done is the project's default, else Settings' (shared/when-done.ts).
     const land = this.landsByDefault(project.id);
@@ -2184,7 +2185,7 @@ export class WorkspaceController {
     // Straight to main says so, with where to change it: its work lands on main as each turn ends.
     const into = landTarget(wt.base ?? project.base);
     const where = wt.landOnBase ? `straight to ${into}. Each time its agent finishes, Beluga commits its work to ${into} in your main folder. The branch button changes this.` : `branch ${(wt.branch ?? wt.name).split('/').pop()}${made.start ? `, from your computer’s version (${made.start.tip.slice(0, 9)}${made.start.work ? ' with your changes not committed' : ''})` : ''}`;
-    this.deps.store.dispatch({ type: 'system', channel, text: `${made.primary ? 'Working' : 'Also working'} in ${project.name} · ${where}${fresh}` });
+    this.deps.store.dispatch({ type: 'system', channel, text: workingLine(project.name, made.primary, `${where}${fresh}`) });
     this.deps.toast(wt.landOnBase ? `Working in ${wt.name} in ${project.name}, straight to ${into}` : `Working in ${wt.name} in ${project.name}`, 'success');
     this.created(wt, { from: source.id, about: opts.about });
     void (async () => {
@@ -2201,7 +2202,7 @@ export class WorkspaceController {
       const first = rules ? `${prompt}\n\n<note>\nThis chat works in a worktree now: you can change files there. ${where} These rules replace the earlier ones.\n${rules}\n</note>` : prompt;
       // Beluga goes on with the task, not you: a small line of Beluga's, never a message that looks like yours.
       const text = goesOn ? first : this.handedOff(fromName, channel, prompt);
-      const line = `Beluga asked the agent to go on in ${project.name}: ${opts.task ? clipLine(opts.task) : 'the task so far'}`;
+      const line = goesOnLine(project.name, opts.task ? clipLine(opts.task) : 'the task so far');
       if (!this.inChannel(channel)) return;
       if (this.deps.noticeClaude) this.deps.noticeClaude(text, channel, line);
       else this.deps.askClaude(text, channel, { echo: false });

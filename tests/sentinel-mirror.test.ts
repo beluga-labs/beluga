@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SentinelSync, syncable } from '../src/core/sentinel/account-sync.js';
 import { lacksOf } from '../src/core/sentinel/can-run-here.js';
+import { missingThere } from '../src/core/sentinel/cover.js';
 import { FileMirror, NumberMirror, RunMirror } from '../src/core/sentinel/mirror.js';
 import type { RunSummary } from '../src/core/sentinel/model.js';
 import { WhaleFiles } from '../src/core/sentinel/whale-files.js';
@@ -117,5 +118,11 @@ describe('what a computer lacks for a whale', () => {
     expect(look({}, false)).toMatch(/^the program /);
     expect(look({})).toBe('the variable MAIL_KEY');
     expect(look({ MAIL_KEY: 'x' })).toBeUndefined();
+  });
+
+  it('a project’s database that isn’t named on the factory is a lack, not a failure of the whale', () => {
+    const run = (why: string) => missingThere({ steps: [] }, { state: 'failed', why, steps: [{ id: 'a', state: 'failed', why }] });
+    expect(run('Orders: the source didn’t answer: No database found: set DATABASE_URL to its connection string')).toBeDefined();
+    expect(run('Orders: the source didn’t answer: connection refused')).toBeUndefined();
   });
 });

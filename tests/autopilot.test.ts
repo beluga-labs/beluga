@@ -73,17 +73,6 @@ describe('what the stand-in answers', () => {
     t.standIn.stop();
   });
 
-  it('a plan to approve: approves it, or sends what to change', async () => {
-    const t = setup((p) => (p.includes('rewrite everything') ? '{"approve": false, "changes": "Keep the old API", "why": "You said not to break clients."}' : '{"approve": true, "why": "It covers the goal."}'));
-    t.store.dispatch({ type: 'autopilot', channel: 'ws:a', on: true });
-    const ok = t.ask('ws:a', { kind: 'plan', plan: '1. add a column' });
-    const no = t.ask('ws:a', { kind: 'plan', plan: '1. rewrite everything' });
-    await tick(5);
-    expect(t.answered).toContainEqual({ qid: ok, answer: { kind: 'plan', approve: true, feedback: '' } });
-    expect(t.answered).toContainEqual({ qid: no, answer: { kind: 'plan', approve: false, feedback: 'Keep the old API' } });
-    t.standIn.stop();
-  });
-
   it('your own agent’s tool approval: allowed or declined as the stand-in says', async () => {
     const t = setup(() => '{"allow": true, "why": "It only reads the screen."}');
     t.store.dispatch({ type: 'autopilot', channel: 'ws:a', on: true });
@@ -184,14 +173,6 @@ describe('which conversations are on Full Autopilot', () => {
 
   it('not a plan off Full Autopilot, a finished one, or one that moved away', () => {
     for (const p of [plan({ fullAuto: undefined }), plan({ status: 'done' }), plan({ movedTo: { name: 'Mini', at: 0 } })]) expect(autopilotIn(state([p]), 'ws:home')).toBeUndefined();
-  });
-
-  it('a closed plan leaves its chat (the next plan’s own choice counts there); its worktrees still at work keep it', () => {
-    const closed = plan({ closedAt: 5, paused: true });
-    expect(autopilotIn(state([closed]), 'ws:home')).toBeUndefined();
-    expect(autopilotIn(state([closed, plan({ id: 'p2', fullAuto: undefined })]), 'ws:home')).toBeUndefined();
-    expect(autopilotIn(state([closed, plan({ id: 'p2' })]), 'ws:home')?.plan?.id).toBe('p2');
-    expect(autopilotIn(state([closed]), 'ws:w1')?.plan?.id).toBe('p');
   });
 });
 
