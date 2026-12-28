@@ -21,6 +21,9 @@ export interface StartOptions {
   readonly stdio?: 'pipe' | 'ignore' | 'inherit' | ('pipe' | 'ignore' | 'inherit' | 'ipc' | number | null | undefined)[];
 }
 
+/** The phone's typecheck reads this file too, and React Native's types ask for a NODE_ENV in every env. */
+type ExecOptions = Omit<StartOptions, 'env'> & { readonly env?: NodeJS.ProcessEnv };
+
 export type Out = 'stdout' | 'stderr';
 
 interface Start {
@@ -126,7 +129,7 @@ function watchPipes(id: number, child: ChildProcess): void {
 }
 
 function exec(id: number, h: Held, file: string, args: readonly string[], options: StartOptions): void {
-  const child = execFile(file, [...args], { ...options, encoding: 'buffer', ...(h.abort ? { signal: h.abort.signal } : {}) }, (error: ExecFileException | null, stdout: Buffer, stderr: Buffer) => {
+  const child = execFile(file, [...args], { ...(options as ExecOptions), encoding: 'buffer', ...(h.abort ? { signal: h.abort.signal } : {}) }, (error: ExecFileException | null, stdout: Buffer, stderr: Buffer) => {
     held.delete(id);
     const [o, e] = [bytes(stdout), bytes(stderr)];
     tell({ on: 'done', id, stdout: o, stderr: e, ...(error ? { error: sent(error) } : {}) }, [o, e]);
