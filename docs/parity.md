@@ -723,6 +723,16 @@ Columns: **Core** is the API method or intent it uses; **Mac** is where you find
 | `factory.signIn.start` | Your own sign-in on the factory: start it. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.signIn.paste` | Your own sign-in on the factory: paste its code. Not built yet: answers that factories aren't ready (the demo answers) (BLG-1521) |
 | `factory.signIn.remove` | Your own sign-in on the factory: remove it. ✓ Sign Out… on a signed-in row (with a confirm) in Settings › Devices › the factory › My Sign-Ins There, and in the model selector's My Sign-Ins sheet (packages/mac/src/factory/join/JoinFactory.tsx SignInRows). Mac only, as signing in there is (src/companion/coverage.ts) |
+| `factory.tools.list` | ✓ Your tools on the factory and its own, each with how it is. Settings › Devices › the factory › Tools |
+| `factory.tools.offers` | ✓ The MCP servers of this computer that could be used there too. Asked here, never of the factory. Settings › Devices › the factory › Tools |
+| `factory.tools.add` | ✓ Add a tool there: yours, or (admins) the factory’s own. Settings › Devices › the factory › Tools |
+| `factory.tools.remove` | ✓ Remove a tool there, with its sign-in. Settings › Devices › the factory › Tools |
+| `factory.tools.setOn` | ✓ Turn a tool there on or off. Settings › Devices › the factory › Tools |
+| `factory.tools.setForAll` | ✓ Let every member’s work use one of the factory’s own tools (admins). Settings › Devices › the factory › Tools |
+| `factory.tools.setValue` | ✓ One value a tool needs there (a key): typed in, never shown again. Settings › Devices › the factory › Tools |
+| `factory.tools.signIn` | ✓ Sign in to a tool there: its page opens in your browser. Settings › Devices › the factory › Tools |
+| `factory.tools.signedIn` | ✓ What the sign-in page answered, brought back to the factory by your computer. Settings › Devices › the factory › Tools |
+| `factory.tools.signOut` | ✓ Sign out of a tool there. Settings › Devices › the factory › Tools |
 | `factory.github.signIn` | Your own GitHub sign-in on the factory: gh's device sign-in, its link and code to your app. Settings › Devices › the factory › Accounts, and above a chat whose push needed it (BLG-1746) |
 | `factory.github.signOut` | Your own GitHub sign-in on the factory: remove it, in its Accounts (BLG-1746) |
 | `factory.git.identity` | Your git name and email on the factory, on every commit of your work there: asked once, and in its Accounts (BLG-1746) |
