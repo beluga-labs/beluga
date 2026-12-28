@@ -4,11 +4,10 @@ import { query, type Options, type Query, type Settings } from '@anthropic-ai/cl
 import { MAX_ATTACHMENT_BYTES, linkedImages, mediaTypeOf, withImagePaths } from '../../../core/attachments.js';
 import { buildPrompt, summarizeTool } from '../../prompt.js';
 import { runInstructions } from '../../run-instructions.js';
-import { SECRET_DECLINED, confineSearch, declinedReason, decideTool, denyReason, isYourRun, planFileOf } from '../../policy.js';
+import { SECRET_DECLINED, confineSearch, declinedReason, decideTool, denyReason, isYourRun, lookAtCall, planFileOf } from '../../policy.js';
 import { NO_PLAN_TEXT, claudePlansDir, planText } from './plan-text.js';
 import { baseEnv } from '../../../core/peer-run.js';
-import { lookAhead } from '../../../core/shares.js';
-import { gateTool, pathsNamed, turnOverVeto } from '../../tool-gate.js';
+import { gateTool, turnOverVeto } from '../../tool-gate.js';
 import { syncProbes } from '../../sync-main.js';
 import { fromRateLimitEvent, fromUsageResponse, toMs } from './usage.js';
 import { FableLimit } from './fable-limit.js';
@@ -460,7 +459,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   if (hookInput.tool_name === 'Bash') vars?.refresh();
                   if (INTERACTIVE.has(hookInput.tool_name)) return {}; // answered in canUseTool
                   const toolInput = (hookInput.tool_input ?? {}) as Record<string, unknown>;
-                  await lookAhead(policy.cwd, pathsNamed(toolInput));
+                  await lookAtCall(hookInput.tool_name, toolInput, policy);
                   const veto = input.vetTool?.(hookInput.tool_name, toolInput);
                   if (veto) return verdict('deny', veto);
                   const over = turnOverVeto(hookInput.tool_name, toolInput, input, policy);

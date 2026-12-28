@@ -1008,6 +1008,7 @@ export class WorkspaceManager {
 
   /** Stand-alone Claude chats, always listed first. */
   private chatsProject(roots: ReadonlySet<string> = new Set()): Project {
+    const real = realOnce();
     const workspaces = this.records
       .filter((r) => r.projectRoot === '')
       // A chat started in a project's main folder is questions only, like any run there.
@@ -3971,6 +3972,7 @@ export class WorkspaceManager {
     const round = newRound();
     await mapLimit(records.filter((r) => r.kind === 'worktree' && !r.archived && !this.taskStatuses.has(r.id)), TASKS_AT_ONCE, (r) => this.readTaskStatus(r, round));
     const main: WorkspaceRecord = records.find((r) => r.kind === 'main') ?? { id: mainId(root), projectRoot: root, name: 'main', path: root, kind: 'main', createdAt: 0 };
+    const real = realOnce();
     const workspaces: Workspace[] = [{ ...main, branch: on, base, projectId: id, external: false, askOnly: true }];
     for (const rec of records) {
       // Chats in the main folder are questions only, as in any project: work happens in tasks.
