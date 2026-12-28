@@ -57,7 +57,14 @@ const { ShareService } = await import('../src/core/shares.js');
 type WorkspaceController = import('../src/core/workspace-controller.js').WorkspaceController;
 
 const dirs: string[] = [];
-afterEach(() => {
+const managers: { mgr: InstanceType<typeof WorkspaceManager>; store: InstanceType<typeof WorkspaceStore> }[] = [];
+afterEach(async () => {
+  // What still goes on in the background saves before its folder goes.
+  for (const { mgr, store } of managers.splice(0)) {
+    await store.saved();
+    await mgr.refresh();
+    await store.saved();
+  }
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
@@ -109,6 +116,7 @@ describe('a Plastic-mode project (no git)', () => {
     const store = new WorkspaceStore(path.join(base, 'home'));
     store.saveConfig({ roots: [], projects: [], hidden: [] });
     const mgr = new WorkspaceManager(store);
+    managers.push({ mgr, store });
     mgr.cm = cm;
     mgr.plasticIgnore = path.join(base, 'ignore.conf');
 
@@ -195,6 +203,7 @@ describe('a Plastic-mode project (no git)', () => {
     const laptopStore = new WorkspaceStore(path.join(base, 'laptop-home'));
     laptopStore.saveConfig({ roots: [], projects: [], hidden: [] });
     const laptop = new WorkspaceManager(laptopStore);
+    managers.push({ mgr: laptop, store: laptopStore });
     laptop.cm = there.cm;
     laptop.plasticIgnore = path.join(base, 'laptop-ignore.conf');
     laptop.addProject(laptopRoot);
@@ -261,6 +270,7 @@ describe('a Plastic-mode project (no git)', () => {
     const store = new WorkspaceStore(path.join(base, 'home'));
     store.saveConfig({ roots: [], projects: [], hidden: [] });
     const mgr = new WorkspaceManager(store);
+    managers.push({ mgr, store });
     mgr.cm = cm;
     mgr.plasticIgnore = path.join(base, 'ignore.conf');
 
@@ -337,6 +347,7 @@ describe('a Plastic-mode project (no git)', () => {
     const store = new WorkspaceStore(path.join(base, 'home'));
     store.saveConfig({ roots: [], projects: [], hidden: [] });
     const mgr = new WorkspaceManager(store);
+    managers.push({ mgr, store });
     mgr.cm = fake.cm;
     mgr.plasticIgnore = path.join(base, 'ignore.conf');
     // Normal workspaces, whatever disk the temp folder is on (an APFS one clones).
