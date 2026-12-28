@@ -47,7 +47,7 @@ export interface MainWritersDeps {
 export class MainWriters {
   private log: unknown;
   private readonly open = new Map<string, Promise<MainState | undefined>>();
-  private readonly closing = new Map<string, Promise<void>>();
+  private readonly closing = new Map<string, { readonly chat: Workspace | undefined; readonly done: Promise<void> }>();
   private waiting: Array<() => void> = [];
   private readonly unsubscribe: () => void;
 
@@ -65,9 +65,9 @@ export class MainWriters {
     this.release();
   }
 
-  /** The chat writing in main folder `root` now. */
+  /** The chat writing in main folder `root` now, or whose changes there are being checked (what a merge brings then would count as its own). */
   writer(root: string): Workspace | undefined {
-    return this.deps.chats().find((c) => c.projectRoot === root && (this.open.has(c.id) || this.deps.working(c.id)));
+    return this.deps.chats().find((c) => c.projectRoot === root && (this.open.has(c.id) || this.deps.working(c.id))) ?? [...this.closing.values()].find((c) => c.chat?.projectRoot === root)?.chat;
   }
 
   /** Once no chat writes in `root`. `wait`: told the first one it waits for. */
@@ -94,14 +94,16 @@ export class MainWriters {
   }
 
   private close(id: string): Promise<void> {
-    const closing = this.closing.get(id) ?? this.compare(id);
-    this.closing.set(id, closing);
-    return closing;
+    const closing = this.closing.get(id);
+    if (closing) return closing.done;
+    const chat = this.deps.chats().find((c) => c.id === id);
+    const done = this.compare(id, chat);
+    this.closing.set(id, { chat, done });
+    return done;
   }
 
-  private async compare(id: string): Promise<void> {
+  private async compare(id: string, chat: Workspace | undefined): Promise<void> {
     try {
-      const chat = this.deps.chats().find((c) => c.id === id);
       const before = await this.open.get(id);
       const files = chat && before ? await changedSince(chat.projectRoot, before) : [];
       const stray = chat ? files.filter((f) => !mayWrite(chat.mainWrites!, path.join(chat.projectRoot, f))) : [];

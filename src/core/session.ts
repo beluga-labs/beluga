@@ -198,10 +198,10 @@ export interface RoomControl {
   readonly guests?: GuestControl;
 }
 
-/** `mirror`: the conversation your Claude asked from, where the friend's progress is shown too. */
 /** Whether a request is your own word (AgentHost.ownWord). 'continues': it goes on with the chat's last run, so it is when that run was. */
 type OwnWord = boolean | 'continues';
 
+/** `mirror`: the conversation your Claude asked from, where the friend's progress is shown too. */
 type AgentWaiter = { peer: string; resolve: (text: string) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; mirror?: string };
 
 const USAGE_REFRESH_MS = 10 * 60_000;

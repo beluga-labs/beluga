@@ -8,12 +8,14 @@ import { boardOf } from '../src/core/board/registry.js';
 import { gatewayOf } from '../src/core/gateway/registry.js';
 import { byYourHand } from '../src/core/by-hand.js';
 import { asSentinel } from '../src/core/sentinel/acting.js';
+import type { MainWriters } from '../src/core/main-writers.js';
 import { launchSentinel } from '../src/core/sentinel/launch.js';
 import { botChannel } from '../src/core/sentinel/bot.js';
 import { sentinelOf } from '../src/core/sentinel/registry.js';
 import { externalRequester } from '../src/core/trust.js';
 import { dispatchCall } from '../src/daemon/dispatch.js';
 import { sessionControl } from '../src/external/adapters/session-control.js';
+import { sessionWorkspace } from '../src/external/adapters/session-workspace.js';
 import { CONTINUE_PROMPT, encodeFailure } from '../src/shared/run-failure.js';
 import { waitFor } from './helpers.js';
 import { type Person, type World, end, git, isFree, person, together, world } from './main-folder-world.js';
@@ -504,12 +506,18 @@ describe('what main added: whales, and places approved for an external agent’s
     kay.session.host.runExternal(externalRequester(EXT.id), channel, 'go');
     await waitFor(() => kay.runs.length === 1, 6000);
     // What it was before its turn is read while it begins: hold until then, as an agent's first step does.
-    const { mainWriters } = kay.session.workspaces as unknown as { mainWriters: { open: Map<string, Promise<unknown>> } };
-    await mainWriters.open.get(channel.slice(3));
+    const { mainWriters, freeTurns } = kay.session.workspaces as unknown as { mainWriters: Pick<MainWriters, 'writer'> & { open: Map<string, Promise<unknown>> }; freeTurns: Set<string> };
+    const before = await mainWriters.open.get(channel.slice(3));
+    let read!: () => void;
+    mainWriters.open.set(channel.slice(3), new Promise((r) => (read = () => r(before))));
     writeFileSync(path.join(kay.dir, 'stray.txt'), 'x');
     void kay.type('mine', channel);
     await waitFor(() => kay.state().log.some((l) => l.type === 'agent' && l.status === 'queued'));
     ends[0]!();
+    // Until that is read nothing merges there: it would count as the agent's.
+    await waitFor(() => freeTurns.has(channel), 6000);
+    expect([mainWriters.writer(kay.workspaces!.find(channel.slice(3))!.projectRoot)?.name, kay.runs.length]).toEqual(['Approved', 1]);
+    read();
     await waitFor(() => kay.runs.length === 2, 6000);
     ends[1]!();
     await kay.idle(channel);
@@ -580,6 +588,8 @@ describe('a free run and Beluga’s own changes to that folder', () => {
     void kay.type('work here', mine);
     await waitFor(() => readFileSync(path.join(kay.dir, 'README.md'), 'utf8').includes('my edit'), 6000);
     expect(await ctl.merge(fix.id)).toBeUndefined();
+    // merge_worktree tells an external agent `busy` for it, so it can try again.
+    expect(sessionWorkspace(kay.session).mainWriter!(fix.id)).toBeDefined();
     await expect(ctl.mainSync.switchToDefault(kay.project().id, 'stash')).rejects.toThrow();
     kay.workspaces!.setCopy(kay.project().id, 'turns');
     await ctl.refresh();
