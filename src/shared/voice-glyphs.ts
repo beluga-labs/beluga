@@ -74,3 +74,46 @@ export function typed(shown: number, total: number, dt: number, quick = false): 
   if (shown >= total) return total;
   return Math.min(total, shown + (dt / 1000) * (quick ? Math.max(70, (total - shown) / 0.16) : Math.max(26, (total - shown) / 0.4)));
 }
+
+/** A line may break between these two, with no space there: after a hyphen or a dash, and beside a Chinese or Japanese character. */
+const DASH = /[-\u2010\u2013\u2014]$/;
+const IDEOGRAPH = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
+const breaks = (before: string, next: string): boolean => (DASH.test(before) && /^[\p{L}\p{N}]/u.test(next)) || IDEOGRAPH.test(next) || (IDEOGRAPH.test(before) && /^[\p{L}\p{N}]/u.test(next));
+
+/** Letters side by side in a word that still moves: `rests` when they've stopped, drawn as one piece. */
+export interface Piece extends Glyph {
+  readonly rests: boolean;
+}
+/** Plain text, or a word with letters still moving in it. */
+export type Run = string | readonly Piece[];
+
+/**
+ * The letters as they're drawn: a word is plain text once its letters rest, and all that rests side by
+ * side is one text (after `lead`), so it's laid out exactly as a text field lays out the same words.
+ */
+export function runsOf(letters: readonly Glyph[], rests: (g: Glyph) => boolean, lead = ''): Run[] {
+  const words: Glyph[][] = [];
+  letters.forEach((g, i) => {
+    if (i === 0 || /^\s/.test(g.text) || breaks(letters[i - 1]!.text, g.text)) words.push([g]);
+    else words[words.length - 1]!.push(g);
+  });
+  const runs: Run[] = lead ? [lead] : [];
+  for (const word of words) {
+    const last = runs[runs.length - 1];
+    if (word.every(rests)) {
+      const text = word.map((g) => g.text).join('');
+      if (typeof last === 'string') runs[runs.length - 1] = last + text;
+      else runs.push(text);
+      continue;
+    }
+    const pieces: Piece[] = [];
+    for (const g of word) {
+      const before = pieces[pieces.length - 1];
+      // The space before it stays a piece of its own: the line may break there.
+      if (before?.rests && rests(g) && !/^\s/.test(before.text)) pieces[pieces.length - 1] = { ...before, text: before.text + g.text };
+      else pieces.push({ ...g, rests: rests(g) });
+    }
+    runs.push(pieces);
+  }
+  return runs;
+}

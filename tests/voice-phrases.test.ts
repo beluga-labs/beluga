@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { piecesOf, runsOf } from '../src/shared/voice-glyphs.js';
 import { FRAME, PhraseCutter, PHRASE_RATE } from '../src/shared/voice-phrases.js';
 
 /** Phrases while you talk (BLG-160): cut at pauses, so each is written down while you keep talking. */
@@ -32,4 +33,12 @@ describe('cutting phrases at pauses', () => {
     feed(silent, quiet(1));
     expect(silent.end()).toBeUndefined();
   });
+});
+
+it('draws letters at rest as one plain text, and only words that still move letter by letter', () => {
+  const letters = piecesOf('a well-known 好的 end').map((text, id) => ({ id, text }));
+  const drawn = (rests: (id: number) => boolean): string[] => runsOf(letters, (g) => rests(g.id), 'So ').map((r) => (typeof r === 'string' ? r : `[${r.map((p) => p.text).join('|')}]`));
+  expect(drawn(() => true)).toEqual(['So a well-known 好的 end']);
+  // Nothing is lost or moved while some still rise, and a line may break wherever the field's would.
+  expect(drawn((id) => id < 9)).toEqual(['So a well-', '[kn|o|w|n]', '[ ]', '[好]', '[的]', '[ |e|n|d]']);
 });

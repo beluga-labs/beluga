@@ -403,6 +403,15 @@ through `companion.files.*` and `companion.terminals` / `termOpen` / `termClose`
   deletes the recording and answers `{text, language?, ms}`. Models (`src/shared/voice-models.ts`)
   come once, into `~/.beluga/voice`, the first time they're asked for; until one is here,
   `transcribe` starts it and says how far it is, and the phone writes it down itself.
+- `companion.dictateStart(language)` → `{id}`, `dictateHear(id, sound)` → `{text, listening}`,
+  `dictateStop(id)` → `{text}`, `dictateCancel(id)` (1.87, BLG-1893): Claude Code's own dictation, on
+  the computer, of what the phone hears. The sound (16 kHz 16-bit mono, base64, at most 6 s a call)
+  goes as it comes, one call at a time (`packages/companion/lib/live-dictation.ts`), and each answer is
+  the words so far. The computer runs the same `src/agent/claude-voice.ts` the desktop app uses, with
+  the phone's sound in place of the microphone (`src/agent/fed-sound.ts`): a macOS sandbox denies that
+  Claude Code the microphone and its built-in recorder, so it records with `rec`, a script of ours that
+  plays the sound. Only on a Mac so far; `companion.voice` says whether it can, and why not (`claude`).
+  Only a paired phone may call it. Nobody sending sound for 8 s ends it.
 
 **Answering.** Every needs-you item carries its buttons as calls (`actions`), and, when it takes
 picks or words, an `answer` template: call `method` with `args` after putting the answer at
@@ -762,7 +771,9 @@ Advanced at the bottom. Learn it once and it works everywhere.
   light tick at each pause, and under them your voice as bars, with the time (`components/VoicePill.tsx`,
   drawn on the UI thread, from `src/shared/voice-pill.ts` as on the desktop). The microphone opens at the tap:
   what you say while the model gets ready is kept and written down once it's there. Where and by which model is
-  **Settings › Voice** (BLG-142): four presets (Quick or Best on this phone: Whisper Base 57 MB,
+  **Settings › Voice** (BLG-142): Claude on your computer (BLG-1893: the words come while you speak, the
+  sound goes to Anthropic; suggested when it can, and when it can't the computer's model writes down the same
+  recording), and four more presets (Quick or Best on this phone: Whisper Base 57 MB,
   Whisper Turbo 547 MB; Best or Fastest on your Mac: Whisper Turbo, Parakeet), the one Beluga
   suggests marked and chosen until you pick another (your Mac when it can; Parakeet there only for
   English, since it has no Turkish; without the Mac, Turbo on a phone with 8 GB or more), the

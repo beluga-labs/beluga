@@ -828,6 +828,10 @@ export const EXTERNAL_ACCESS: Record<Method, ExternalAccess> = {
   'companion.voice': { refused: PHONE_SCREEN },
   'companion.voicePrepare': { refused: PHONE_SCREEN },
   'companion.transcribe': { refused: PHONE_SCREEN },
+  'companion.dictateStart': { refused: PHONE_SCREEN },
+  'companion.dictateHear': { refused: PHONE_SCREEN },
+  'companion.dictateStop': { refused: PHONE_SCREEN },
+  'companion.dictateCancel': { refused: PHONE_SCREEN },
   // ---- what upstream added: read in BLG-246, classed at the merge (BLG-270).
   'session.react': 'covered',
   'session.dismissTaskRun': 'ui_only',

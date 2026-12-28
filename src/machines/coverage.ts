@@ -863,6 +863,10 @@ export const MACHINE: Record<Method, MachineSide> = {
   'companion.voice': 'drive',
   'companion.voicePrepare': 'drive',
   'companion.transcribe': 'drive',
+  'companion.dictateStart': 'drive',
+  'companion.dictateHear': 'drive',
+  'companion.dictateStop': 'drive',
+  'companion.dictateCancel': 'drive',
   // ---- machines
   // Refused: your devices are joined and forgotten from your own app.
   'machines.pair.start': 'refuse',

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { type SharedValue, useSharedValue } from 'react-native-reanimated';
-import type { VoiceChoice, VoiceModelId, VoiceWhere } from '../../../src/shared/voice-models';
+import { type VoiceChoice, VOICE_MODELS, type VoiceModelId, type VoiceWhere } from '../../../src/shared/voice-models';
 import { FORGOTTEN_MS, joinPhrases, PhraseCutter, promptFrom, Recorded } from '../../../src/shared/voice-phrases';
 import { cleanTranscript, pcm16 } from './dictate';
+import type { LiveDictation } from './live-dictation';
 
 /**
  * One time speaking into the phone (BLG-160, BLG-161), the same on the phone and in the web build:
@@ -14,6 +15,10 @@ import { cleanTranscript, pcm16 } from './dictate';
  * The microphone opens at the tap, while the model gets ready (or comes, the first time): what's said
  * meanwhile is cut and kept, and written down once it's there. The first words are never lost.
  *
+ * Claude on your computer writes first when it's chosen (`live`, BLG-1893): it hears the sound as it comes and its
+ * words replace each other as they firm up. The phrases are cut all the same, and kept: if Claude can't, or
+ * stops, or heard nothing, they're all written down the other way. Nothing said is lost.
+ *
  * The platforms (lib/voice.ts, lib/voice.web.ts) give the microphone and the writing down; this
  * keeps the phrases, the queue and what the screen shows. Your voice's level is a shared value, so
  * the animation follows it on the UI thread without re-rendering.
@@ -23,14 +28,16 @@ export interface Phrase {
   readonly id: number;
   readonly status: 'writing' | 'done' | 'failed';
   readonly text?: string;
+  /** Claude's words so far, still changing. */
+  readonly live?: boolean;
 }
 
 export type VoiceView =
   | { readonly phase: 'off'; readonly error?: string; readonly note?: string }
   | { readonly phase: 'getting'; readonly model: VoiceModelId; readonly progress: number; /** You spoke already: the words are kept, and written down once it's here. */ readonly kept?: boolean }
-  | { readonly phase: 'listening'; readonly since: number; readonly phrases: readonly Phrase[]; readonly where: VoiceWhere; readonly note?: string; /** The model is still coming: the words wait for it. */ readonly getting?: { readonly model: VoiceModelId; readonly progress: number } }
+  | { readonly phase: 'listening'; readonly since: number; readonly phrases: readonly Phrase[]; readonly where: VoiceWhere; /** Who writes it down, by name. */ readonly by: string; readonly note?: string; /** The model is still coming: the words wait for it. */ readonly getting?: { readonly model: VoiceModelId; readonly progress: number } }
   /** Stopped: the last phrases are being written down; then they go in (`send`: or are sent). */
-  | { readonly phase: 'writing'; readonly phrases: readonly Phrase[]; readonly where: VoiceWhere; readonly send: boolean; readonly note?: string };
+  | { readonly phase: 'writing'; readonly phrases: readonly Phrase[]; readonly where: VoiceWhere; readonly by: string; readonly send: boolean; readonly note?: string };
 
 /** The microphone: 16 kHz floats as they come. */
 export interface AudioSource {
@@ -48,11 +55,17 @@ export interface VoicePlatform {
   source(): AudioSource;
   /** One phrase (16-bit PCM) → its words, and a note when it was written somewhere else than chosen (the Mac away). */
   write(pcm: Uint8Array, choice: VoiceChoice, prompt: string | undefined): Promise<{ text: string; note?: string }>;
+  /** Claude on your computer hears it as it comes; undefined: it can't be reached. */
+  live?(language: NonNullable<VoiceChoice['claude']>, on: { readonly words: (text: string) => void; readonly failed: (e: unknown) => void }): LiveDictation | undefined;
+  /** Said when Claude couldn't and the model writes instead (undefined: nothing to say). */
+  claudeCant?(): string | undefined;
   /** A new time speaking: forget the last one's trouble (the Mac being away is asked again). */
   begin(): void;
 }
 
 const NOTHING_HEARD = 'Didn’t catch that. Try again a little closer.';
+/** Who writes it down, as the line under the words says it. */
+const modelName = (c: VoiceChoice): string => `${VOICE_MODELS[c.model].label} ${c.where === 'mac' ? 'on your computer' : 'on this phone'}`;
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export interface VoiceSession {
@@ -80,6 +93,10 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
     phrases: [] as Phrase[],
     queue: Promise.resolve() as Promise<void>,
     choice: undefined as VoiceChoice | undefined,
+    /** Claude, hearing it now. */
+    live: undefined as LiveDictation | undefined,
+    /** The phrases cut while Claude writes, in case it can't. */
+    held: [] as Uint8Array[],
     note: undefined as string | undefined,
     /** The model can write down now. */
     ready: false,
@@ -96,7 +113,14 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
   };
   const refresh = (): void => {
     const v = s.view;
-    if (v.phase === 'listening' || v.phase === 'writing') show({ ...v, phrases: s.phrases, ...(s.note ? { note: s.note } : {}) });
+    if (v.phase === 'listening' || v.phase === 'writing') show({ ...v, phrases: s.phrases, by: by(), ...(s.note ? { note: s.note } : {}) });
+  };
+  const by = (): string => (s.live ? 'Claude' : modelName(s.choice!));
+  const dropLive = (): void => {
+    const live = s.live;
+    s.live = undefined;
+    s.held = [];
+    live?.cancel();
   };
 
   const stopSource = (): void => {
@@ -107,11 +131,26 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
   };
 
   /** A phrase cut out: written down after the ones before it. */
-  const writeDown = (from: number, to: number): void => {
-    const mine = s.run;
-    const id = s.phrases.length;
+  const cutOut = (from: number, to: number): void => {
     const pcm = pcm16(s.recorded.slice(from, to));
     s.recorded.forget(to);
+    if (s.live) s.held.push(pcm);
+    else writeDown(pcm);
+  };
+  /** Claude can't: what was said until now is written down by the model, and so is what comes. */
+  const withoutClaude = (): void => {
+    const held = s.held;
+    s.live = undefined;
+    s.held = [];
+    s.phrases = [];
+    const why = platform.claudeCant?.();
+    if (why) s.note = `${why}: ${modelName(s.choice!)} writes it instead.`;
+    refresh();
+    for (const pcm of held) writeDown(pcm);
+  };
+  const writeDown = (pcm: Uint8Array): void => {
+    const mine = s.run;
+    const id = s.phrases.length;
     s.phrases = [...s.phrases, { id, status: 'writing' }];
     refresh();
     const choice = s.choice!;
@@ -136,6 +175,7 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
   const fail = (e?: unknown): void => {
     s.run++;
     stopSource();
+    dropLive();
     s.cutter = undefined;
     s.phrases = [];
     if (e === undefined) return show({ phase: 'off' });
@@ -164,7 +204,7 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
     if (v.phase === 'listening' && v.getting) {
       const { getting: _, ...rest } = v;
       show(rest);
-    } else if (v.phase === 'getting') show({ phase: 'writing', phrases: s.phrases, where: choice.where, send: s.send });
+    } else if (v.phase === 'getting') show({ phase: 'writing', phrases: s.phrases, where: choice.where, by: by(), send: s.send });
   };
 
   const start = async (): Promise<void> => {
@@ -178,12 +218,23 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
     s.getting = undefined;
     s.phrases = [];
     s.recorded = new Recorded();
+    dropLive();
     const choice = (s.choice = platform.choice());
     let source: AudioSource | undefined;
     try {
       if (!(await platform.allowed())) throw new Error('Beluga needs the microphone to hear you (Settings › Apps › Beluga).');
       if (mine !== s.run) return;
       s.queue = getReady(mine, choice);
+      if (choice.claude) {
+        s.live = platform.live?.(choice.claude, {
+          words: (text) => {
+            if (mine !== s.run || !s.live) return;
+            s.phrases = [{ id: 0, status: 'done', text: cleanTranscript(text), live: true }];
+            refresh();
+          },
+          failed: () => mine === s.run && s.live && withoutClaude(),
+        });
+      }
       const cutter = (s.cutter = new PhraseCutter());
       let spokeAt = Date.now();
       cutter.onFrame = (l, sp) => {
@@ -195,20 +246,33 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
       await source.start((chunk) => {
         if (mine !== s.run) return;
         s.recorded.push(chunk);
+        s.live?.push(pcm16(chunk));
         // A phrase of noise (a click, a cough) isn't worth writing down.
-        for (const cut of cutter.push(chunk)) if (cut.speechMs >= 200) writeDown(cut.start, cut.end);
+        for (const cut of cutter.push(chunk)) if (cut.speechMs >= 200) cutOut(cut.start, cut.end);
         // Forgotten: what was said goes into the box.
         if (Date.now() - spokeAt > FORGOTTEN_MS) finish('edit');
       });
       // Cancelled (or the screen left, or no model) while the microphone was starting: let go of it.
       if (mine !== s.run) return source.stop();
-      show({ phase: 'listening', since: Date.now(), phrases: s.phrases, where: choice.where, ...(s.getting ? { getting: s.getting } : {}) });
+      show({ phase: 'listening', since: Date.now(), phrases: s.phrases, where: choice.where, by: by(), ...(s.note ? { note: s.note } : {}), ...(s.getting ? { getting: s.getting } : {}) });
     } catch (e) {
       source?.stop();
       if (mine === s.run) fail(e);
     } finally {
       s.starting = false;
     }
+  };
+
+  /** Stopped: Claude's words, all of them. It heard nothing, or can't: the model writes down what was kept. */
+  const lastOfClaude = async (mine: number): Promise<void> => {
+    const live = s.live;
+    if (!live) return;
+    const text = cleanTranscript(await live.stop().catch(() => ''));
+    if (mine !== s.run) return;
+    if (!text) return withoutClaude();
+    s.live = undefined;
+    s.held = [];
+    s.phrases = [{ id: 0, status: 'done', text, live: true }];
   };
 
   const finish = (how: 'edit' | 'send'): void => {
@@ -228,13 +292,13 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
     stopSource();
     const last = s.cutter?.end();
     s.cutter = undefined;
-    if (last && last.speechMs >= 200) writeDown(last.start, last.end);
+    if (last && last.speechMs >= 200) cutOut(last.start, last.end);
     // Nothing was said: no waiting for a model to say so.
-    if (!s.phrases.length) return fail(new Error(NOTHING_HEARD));
+    if (!s.phrases.length && !s.held.length) return fail(new Error(NOTHING_HEARD));
     s.send = how === 'send';
     if (!s.ready && s.getting) show({ phase: 'getting', ...s.getting, kept: true });
-    else show({ phase: 'writing', phrases: s.phrases, where: v.where, send: s.send, ...(s.note ? { note: s.note } : {}) });
-    void s.queue.then(() => {
+    else show({ phase: 'writing', phrases: s.phrases, where: v.where, by: by(), send: s.send, ...(s.note ? { note: s.note } : {}) });
+    void lastOfClaude(mine).then(() => s.queue).then(() => {
       const now = s.view;
       if (mine !== s.run || now.phase !== 'writing') return;
       const words = joinPhrases(s.phrases.map((p) => p.text));
@@ -251,6 +315,7 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
   const cancel = (): void => {
     s.run++;
     stopSource();
+    dropLive();
     s.cutter = undefined;
     s.phrases = [];
     show({ phase: 'off' });
@@ -261,6 +326,7 @@ export function useVoiceSession(platform: VoicePlatform, on: { readonly text: (w
     () => () => {
       s.run++;
       stopSource();
+      dropLive();
     },
     [],
   );

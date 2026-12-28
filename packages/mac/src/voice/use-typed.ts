@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { type Glyph, regraph, typed } from '@beluga/shared/voice-glyphs.js';
 
 let ids = 0;
@@ -9,7 +9,8 @@ export function useTyped(text: string, atOnce = false, quick = false): readonly 
   const all = useRef<readonly Glyph[]>([]);
   const count = useRef(0);
   const [shown, setShown] = useState<readonly Glyph[]>([]);
-  useEffect(() => {
+  // Before it's painted: what's cut from the text's start must never show twice for a frame.
+  useLayoutEffect(() => {
     // What shows stays, wherever new letters came between.
     const last = all.current[Math.floor(count.current) - 1];
     all.current = regraph(all.current, text, nextId);
