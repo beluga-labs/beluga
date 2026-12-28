@@ -424,7 +424,12 @@ export interface Toast {
   readonly id: number;
   readonly text: string;
   readonly level: 'info' | 'success' | 'warn' | 'error';
+  /** What Undo does for a few seconds (the Mac's Undo bar). */
+  readonly undo?: ToastUndo;
 }
+
+/** Undo of something you did: the workspace (a chat or a worktree) you archived comes back. */
+export type ToastUndo = { readonly kind: 'restore_ws'; readonly id: string };
 
 export type Overlay = 'help' | 'settings' | 'welcome' | 'clear' | 'model' | 'inbox' | 'handoff' | 'add_friend';
 
@@ -989,7 +994,7 @@ export type Action =
   | { type: 'task_run_dismiss'; channel: string; id: string }
   | { type: 'main_stuck'; projectId: string; stuck?: MainStuck }
   /** One chat's category record changed (none: removed). `read`: the conversations whose unread count clears too (you settled it). `member`: whose it is, on a factory, when it isn't the chat's owner's. */
-  | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[]; member?: string }
+  | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[]; /** Counts an Undo brings back. */ unread?: Readonly<Record<string, number>>; member?: string }
   | CollabAction
   | WorkAction
   | NetworkAction
@@ -1814,7 +1819,8 @@ function reduceTriage(state: DomainState, action: Extract<Action, { type: 'triag
   const { [action.channel]: was, ...rest } = state.triage;
   if (!action.record && !was) return state;
   const read = action.read ?? [];
-  const unread = read.length ? Object.fromEntries(Object.entries(state.unread).filter(([c]) => !read.includes(c))) : state.unread;
+  const left = read.length ? Object.fromEntries(Object.entries(state.unread).filter(([c]) => !read.includes(c))) : state.unread;
+  const unread = action.unread ? { ...left, ...Object.fromEntries(Object.entries(action.unread).map(([c, n]) => [c, n + (left[c] ?? 0)])) } : left;
   return { ...state, triage: action.record ? { ...state.triage, [action.channel]: action.record } : rest, unread };
 }
 

@@ -66,7 +66,6 @@ test('the picked chats regenerate their titles and settle at once, and a settled
   const project = client.store.getState().projects.find((p) => p.name === 'bob-api')!.id;
   const names = ['bulk-1', 'bulk-2', 'bulk-3'];
   for (const name of names) await client.api.workspaces.newChat(project, name);
-  client.close();
   await page.goto('/');
   const row = (name: string) => categories(page).locator('[data-chat-id]').filter({ has: page.getByText(name, { exact: true }) });
   const inList = (list: string, name: string) => sidebar(page).getByRole('region', { name: list }).locator('[data-chat-id]').filter({ has: page.getByText(name, { exact: true }) });
@@ -76,14 +75,26 @@ test('the picked chats regenerate their titles and settle at once, and a settled
     await page.locator('textarea:not(.xterm-helper-textarea)').first().fill(asks[i]!);
     await page.locator('textarea:not(.xterm-helper-textarea)').first().press('Enter');
   }
-  for (const name of names) await expect(inList('Inbox', name)).toBeVisible({ timeout: 45_000 });
-  const order = await categories(page).locator('[data-chat-id]').evaluateAll((rows) => rows.map((r) => r.textContent ?? ''));
-  const ours = names.slice().sort((a, b) => order.findIndex((t) => t.includes(a)) - order.findIndex((t) => t.includes(b)));
+  // Each turn ended: a chat sits in the Inbox before its turn starts too.
+  const answered = (name: string): boolean => {
+    const st = client.store.getState();
+    const id = st.projects.flatMap((p) => p.workspaces).find((w) => w.name === name)?.id;
+    return st.log.some((l) => l.type === 'agent' && l.channel === `ws:${id}` && l.status === 'done');
+  };
+  await expect.poll(() => names.every(answered), { timeout: 45_000 }).toBe(true);
+  client.close();
+  for (const name of names) await expect(inList('Inbox', name)).toBeVisible();
+  // One by one, not a range: news moves the rows, and a range is whatever is between two of them.
+  // The plain click clears what was picked and opens the chat; it picks nothing.
+  const pick = async (rows: readonly string[]): Promise<void> => {
+    await row(rows[0]!).click();
+    for (const name of rows) await row(name).click({ modifiers: ['ControlOrMeta'] });
+    await expect(sidebar(page).getByRole('status').filter({ hasText: `${rows.length} chats selected` })).toBeVisible();
+    await row(rows[1]!).click({ button: 'right' });
+  };
 
   // Regenerate 3 Titles: each takes a name from its own conversation.
-  await row(ours[0]!).click();
-  await row(ours[2]!).click({ modifiers: ['Shift'] });
-  await row(ours[1]!).click({ button: 'right' });
+  await pick(names);
   await expect(page.getByRole('menuitem', { name: 'Remind Me Later About 3 Chats' })).toBeVisible();
   await shot(page, 'bulk-1-menu');
   await page.getByRole('menuitem', { name: 'Regenerate 3 Titles' }).click();
@@ -91,12 +102,7 @@ test('the picked chats regenerate their titles and settle at once, and a settled
   await shot(page, 'bulk-2-regenerated');
 
   // Settle 3 Chats: all three go to Settled.
-  await row(asks[0]!).click();
-  const sorted = await categories(page).locator('[data-chat-id]').evaluateAll((rows) => rows.map((r) => r.textContent ?? ''));
-  const titled = asks.slice().sort((a, b) => sorted.findIndex((t) => t.includes(a)) - sorted.findIndex((t) => t.includes(b)));
-  await row(titled[0]!).click();
-  await row(titled[2]!).click({ modifiers: ['Shift'] });
-  await row(titled[1]!).click({ button: 'right' });
+  await pick(asks);
   await page.getByRole('menuitem', { name: 'Settle 3 Chats' }).click();
   for (const ask of asks) await expect(inList('Settled', ask)).toBeVisible({ timeout: 15_000 });
 
