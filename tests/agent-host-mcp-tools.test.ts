@@ -9,7 +9,7 @@ import { waitFor } from './helpers.js';
 
 const ME = 'me';
 
-function setup(opened: string[]) {
+function setup(opened: string[], more: object = {}) {
   const store = new Store(initialState('room', 'auto'));
   const runs: AgentRunInput[] = [];
   const agent: AgentBackend = {
@@ -35,6 +35,7 @@ function setup(opened: string[]) {
     system: () => undefined,
     approvalTimeoutMs: () => 60_000,
     refreshUsage: async () => undefined,
+    ...more,
   } as never);
   return { host, runs };
 }
@@ -63,5 +64,24 @@ describe('MCP sign-in tools in a run', () => {
     await host.onAgentRequest('friend', { kind: 'agent_request', requestId: 'r2', prompt: 'hi', viaAgent: false, channel: 'room', urgent: false, plan: false });
     await waitFor(() => runs.length > 0);
     expect(runs[0]!.mcpTools).toBeUndefined();
+  });
+
+  it('only what you asked for yourself goes through Beluga to your servers: Full trust is not enough', async () => {
+    const open = async () => undefined;
+    const ask = (from: string, more: object = {}) => ({ kind: 'agent_request', requestId: `r-${from}-${JSON.stringify(more).length}`, prompt: 'hi', viaAgent: false, channel: 'room', urgent: false, plan: false, ...more }) as never;
+    const gets = async (from: string, more: object = {}, deps: object = {}, before: (host: AgentHost) => void = () => undefined): Promise<boolean> => {
+      const { host, runs } = setup([], { mcpGateway: () => open, ...deps });
+      host.setExternalAgents((requester) => (requester === externalRequester('ext1') ? { name: 'Cursor', level: 'full' } : undefined));
+      before(host);
+      await host.onAgentRequest(from, ask(from, more));
+      await waitFor(() => runs.length > 0);
+      return runs[0]!.mcpGateway !== undefined;
+    };
+    expect(await gets(ME)).toBe(true);
+    expect(await gets('friend')).toBe(false);
+    expect(await gets('guest', {}, { isGuest: () => true })).toBe(false);
+    expect(await gets(ME, { via: { id: 'ext1', name: 'Cursor', creationSource: 'mcp' } })).toBe(false);
+    // Off: nothing to give.
+    expect(await gets(ME, {}, { mcpGateway: () => undefined })).toBe(false);
   });
 });

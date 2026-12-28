@@ -44,6 +44,7 @@ describe('core boundaries', () => {
 /** On Windows a process start holds its thread up, for seconds at worst: the engine's own must never do it (src/core/proc.ts). */
 describe('the engine starts programs through core/proc.ts', () => {
   const DIRECT: Readonly<Record<string, string>> = {
+    'src/capabilities/adapters/process-family.ts': 'macOS and Linux only, and once more as Beluga ends',
     'src/core/proc.ts': 'the runner itself',
     'src/core/proc-worker.ts': 'the thread that starts them',
     'src/daemon/stall.ts': 'times the starts that go around the runner',
