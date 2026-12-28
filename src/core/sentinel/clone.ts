@@ -1,3 +1,4 @@
+import { CREATURE_TINTS } from '../../shared/creature.js';
 import type { Step } from './model.js';
 import { type WhaleDef, readDef } from './whale-def.js';
 
@@ -72,12 +73,14 @@ export function cloneOf(def: WhaleDef, names: readonly string[], keep: readonly 
   const texts = strings(rest);
   const personal = personalIn(texts, names);
   const out = personal.filter((p) => !keep.includes(p.text));
+  // A colour of its own, far from this one's: two whales, never taken for one.
+  const tint = CREATURE_TINTS[(CREATURE_TINTS.indexOf(look.tint) + Math.floor(CREATURE_TINTS.length / 2)) % CREATURE_TINTS.length]!;
   // Its look and its project are no text of a step: they go as they are, and the sheet names the project.
   const clean = swapped(rest, out) as Omit<typeof own, 'look' | 'project'>;
   // A path a program opens itself knows "~", not a shell's variable.
   const homed = { ...clean, steps: clean.steps.map((st) => (st.kind === 'measure' && st.source && 'path' in st.source ? { ...st, source: { ...st.source, path: st.source.path.replace(/^\$HOME(?=$|[\\/])/, '~') } } : st)) };
   return {
-    def: steps.length ? readDef({ ...homed, look, ...(project ? { project } : {}) }) : { ...def, steps: [] },
+    def: steps.length ? readDef({ ...homed, look: { ...look, tint }, ...(project ? { project } : {}) }) : { ...def, steps: [] },
     personal,
     files: [...new Set(texts.flatMap((t) => [...t.matchAll(FILE)].map((m) => m[0].split('/').at(-1)!.replace(/\.$/, ''))))].filter((f) => f.includes('.')),
     without: def.steps.filter((st) => GIVERS.has(st.kind)).map((st) => st.name),

@@ -369,7 +369,7 @@ The window says **Pod** for the section, **whale** for one, and calls each by it
 
 ## 11. Shared with a friend
 
-**Share with a Friend…** offers two ways, and says of each whose data it uses.
+**Share with a Friend…** offers two ways, and says of each whose data it uses. You pick the friend, then the way, and a picture shows the result: one whale you both read, or two in waters of their own (`ShareWhaleSheet.tsx`, `ShareScene.tsx`). One button says what it does and to whom.
 
 | | Clone | Mirror |
 | --- | --- | --- |
@@ -380,7 +380,7 @@ The window says **Pod** for the section, **whale** for one, and calls each by it
 
 ### Clone
 
-BLG-1885, `core/sentinel/clone.ts`. The friend gets the steps, when it runs, its look, its access and its limits. They get no variable, file, run, number, chat or anything it learned about you. Nothing links the two afterwards.
+BLG-1885, `core/sentinel/clone.ts`. The friend gets the steps, when it runs, its look, its access and its limits. They get no variable, file, run, number, chat or anything it learned about you. The clone has another colour, so nobody takes one for the other. Nothing links the two afterwards.
 
 - **What is yours is taken out before it goes:** email addresses, your name, your home folder's path and long numbers. The sheet lists each one, and you can leave one in. It shows every step as they will get it: read them, as Beluga can't know every private word.
 - **Left out:** steps that write in your chats or to your people, or that start another whale of yours. A whale that runs after another one becomes one they start by hand.
