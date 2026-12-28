@@ -58,8 +58,8 @@ const CARD_PX = 430;
 const OVERHANG_PX = 56;
 /** When narrow, how far down the card's top is from the box's. */
 const NARROW_TOP_PX = 96;
-/** The layer reaches this far below your card's box, so the card can swing out over the page. */
-export const BLEED_BELOW = 280;
+/** The layer reaches this far below your card's box; pulled further, its canvas grows (`spill`). */
+const BLEED_BELOW = 280;
 
 /** How far past the box's right side the layer reaches. */
 const BLEED_RIGHT = 40;
@@ -72,26 +72,37 @@ function clipperOf(el: HTMLElement): HTMLElement | null {
 
 /**
  * Your pass hangs in a layer bigger than its place (out to the page's left edge, over the words,
- * down into the next chapter): its strap starts at the box's top, the card hangs a little past the
+ * down into the next chapter), and may spill as far as the page goes when it's pulled: its strap starts at the box's top, the card hangs a little past the
  * box's bottom, and it swings out of the box without being cut off; the layer takes the pointer only
  * over the card. Lanyard sizes the card to the layer and hangs it a share of the way across, so it's
  * given the size and the place that keep the card where it belongs.
  */
-function useLayer(): { ref: React.RefObject<HTMLElement | null>; size: number; strapLength: number; anchor: number; style: React.CSSProperties; flat: { x: number; top: number; height: number } } {
+function useLayer(): { ref: React.RefObject<HTMLElement | null>; size: number; strapLength: number; anchor: number; spill: NonNullable<LanyardProps['spill']>; style: React.CSSProperties; flat: { x: number; top: number; height: number } } {
   const ref = useRef<HTMLElement | null>(null);
   // `left`: from the box's left side to the left edge of the page around it.
-  const [box, setBox] = useState({ width: 1000, height: 580, left: 40 });
+  const [box, setBox] = useState({ width: 1000, height: 580, left: 40, spill: { top: 0, right: 0, bottom: 0 } });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const clipper = clipperOf(el);
     const measure = (): void => {
-      const left = clipper ? el.getBoundingClientRect().left - clipper.getBoundingClientRect().left - clipper.clientLeft : 40;
-      setBox({ width: el.clientWidth, height: el.clientHeight, left: Math.max(0, Math.round(left)) });
+      const at = el.getBoundingClientRect();
+      const around = clipper?.getBoundingClientRect();
+      const left = clipper && around ? at.left - around.left - clipper.clientLeft : 40;
+      // From the layer to the ends of what the page holds: past them it would only make the page scroll further.
+      const room = (px: number): number => Math.max(0, Math.floor(px));
+      const spill = {
+        top: clipper && around ? room(at.top - around.top - clipper.clientTop + clipper.scrollTop) : 0,
+        right: clipper && around ? room(around.left + clipper.clientLeft + clipper.clientWidth - at.right - BLEED_RIGHT) : 0,
+        bottom: room((el.parentElement?.getBoundingClientRect().bottom ?? at.bottom) - at.bottom - BLEED_BELOW),
+      };
+      setBox({ width: el.clientWidth, height: el.clientHeight, left: Math.max(0, Math.round(left)), spill });
     };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     if (clipper) ro.observe(clipper);
+    // The page's length: it grows as the chapters below fill in.
+    if (el.parentElement) ro.observe(el.parentElement);
     return () => ro.disconnect();
   }, []);
   const narrow = box.width < 736;
@@ -106,7 +117,7 @@ function useLayer(): { ref: React.RefObject<HTMLElement | null>; size: number; s
   const anchor = (box.left + hangX) / (box.left + box.width + BLEED_RIGHT);
   // The same place for the flat pass (FlatPass), from the box's own corner.
   const flat = { x: hangX, top: cardTop, height: CARD_PX };
-  return { ref, size, strapLength, anchor, style: { top: 0, left: -box.left, right: -BLEED_RIGHT, height: tall }, flat };
+  return { ref, size, strapLength, anchor, spill: box.spill, style: { top: 0, left: -box.left, right: -BLEED_RIGHT, height: tall }, flat };
 }
 
 type Faces = PassFaces;
@@ -257,7 +268,7 @@ export function YourCard({ state, stats, now }: { state: AppState; stats: StatsS
       {/* Its place in the layout; the pass itself hangs in the layer below. */}
       <div className={s.lanyard} />
       <div className={s.layer} style={layer.style}>
-        {faces && !recap && !drawn.flat ? <Suspense fallback={null}>{pass(faces, title.color, layer.size, drawn, { strapLength: layer.strapLength, passThrough: true, anchor: layer.anchor, wiggle: 1 })}</Suspense> : null}
+        {faces && !recap && !drawn.flat ? <Suspense fallback={null}>{pass(faces, title.color, layer.size, drawn, { strapLength: layer.strapLength, passThrough: true, anchor: layer.anchor, spill: layer.spill, wiggle: 1 })}</Suspense> : null}
       </div>
       {faces && !recap && drawn.flat ? <FlatPass faces={faces} {...layer.flat} /> : null}
       <div className={s.words}>

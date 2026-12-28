@@ -47,7 +47,7 @@
 }
 .top {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -208,10 +208,11 @@
 /*
  * The pass hangs over the whole stage (from 69% across), so it swings out to the left without
  * being cut off; only the card takes the pointer (Lanyard's passThrough), the words stay clickable.
+ * It starts at the window's top, behind the slides' bar (38px), so the strap isn't cut off in the air.
  */
 .pass {
   position: absolute;
-  inset: 0;
+  inset: -38px 0 0;
   pointer-events: none;
 }
 /* Room for the pass: the words keep to the left. */
