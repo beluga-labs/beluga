@@ -5,8 +5,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentBackend } from '../src/agent/types.js';
 import { waitingNeeds } from '../src/companion/needs-you.js';
-import { asActingAgent } from '../src/core/acting-agent.js';
+import { asActingAgent, outsideActingAgent } from '../src/core/acting-agent.js';
 import { AutopilotStandIn } from '../src/core/autopilot/stand-in.js';
+import { runAsAsker } from '../src/core/client-context.js';
 import { runCommand } from '../src/core/commands.js';
 import { Session } from '../src/core/session.js';
 import { ShareService } from '../src/core/shares.js';
@@ -19,12 +20,15 @@ import { PeerClient } from '../src/net/peer-client.js';
 import { TerminalManager } from '../src/terminal/index.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
+import type { Workspace } from '../src/workspaces/types.js';
 import { waitFor } from './helpers.js';
 
 /** Which setup commands start by themselves, and which ask first. Real worktrees; what would start is noted, never run. */
 
 const BOB = 'bob-peer-id';
 const GROK = { id: 'a1b2c3d4e5f6', name: 'GrokBot' };
+/** A call from another computer, as the daemon runs it: which device asks is known, never on whose behalf. */
+const fromAnother = <T>(work: () => T): T => outsideActingAgent(() => runAsAsker({ kind: 'device', id: 'd'.repeat(16), name: 'Studio' }, work));
 const closing: Array<() => Promise<void> | void> = [];
 const homeWas = process.env.BELUGA_HOME;
 afterEach(async () => {
@@ -353,6 +357,10 @@ describe('Full Autopilot’s stand-in answers the card of a command that your ow
     { way: 'the same, cleared as it could not work here', grok: 'full', first: async (o) => (await asActingAgent(GROK, () => o.found('./x.sh')), o.bench.setupTroubleFor(o.id, 'failed'), o.found('./x.sh')) },
     { way: 'your agent set the one in beluga.json once it was skipped', files: { 'beluga.json': '{"scripts":{"setup":"./team.sh"}}' }, first: (o) => (o.workspaces.setScripts(o.id, { skipSetup: true }), o.found('./team.sh')) },
     { way: 'your agent found it for an external agent at Full trust', grok: 'full', agent: { workOutScripts: async () => ({ setup: { command: './x.sh' } }) }, first: (o) => asActingAgent(GROK, () => o.bench.workOutFor(o.id, 'macOS')) },
+    { way: 'your agent found it as another computer had the project made ready', agent: { workOutScripts: async () => ({ setup: { command: './x.sh' } }) }, first: (o) => asActingAgent(GROK, () => fromAnother(() => o.bench.workOutFor(o.id, 'macOS'))) },
+    { way: 'your agent found it in a worktree that another computer started', agent: { workOutScripts: async () => ({ setup: { command: './x.sh' } }) }, first: async (o) => (o.session.setPrefs({ autoSetup: false }), await fromAnother(() => o.make()), await waitFor(() => Boolean(o.workspaces.yourScripts(o.id).setup))) },
+    { way: 'your agent set it later in a worktree that another computer started', first: async (o) => (o.session.setPrefs({ autoSetup: false }), o.bench.setupForRun((await fromAnother(() => o.make())).id)!.set('./x.sh', 'it was missing'), o.session.setPrefs({ autoSetup: true })) },
+    { way: 'your agent set it later in a worktree that an external agent started', grok: 'full', first: async (o) => { const { ws } = await o.found('./own.sh'); o.workspaces.setStartedBy(ws.id, GROK); o.bench.setupForRun(ws.id)!.set('./x.sh', 'it was missing'); } },
     { way: 'the owner said no to one like it', first: async (o) => (await o.found('./x.sh'), o.workspaces.refuseScript(o.id, './x.sh'), o.found('./x.sh && true')) },
     { way: 'it is the one in beluga.json', files: { 'beluga.json': '{"scripts":{"setup":"./team.sh"}}' }, first: () => undefined },
     { way: 'it replaces the one in beluga.json', files: { ...PKG, 'pnpm-lock.yaml': '', 'beluga.json': '{"scripts":{"setup":"npm ci"}}' }, first: () => undefined },
@@ -463,6 +471,34 @@ describe('Full Autopilot’s stand-in answers the card of a command that your ow
     o.answer('yes');
     await waitFor(() => o.starts.length === 2);
     expect(o.store.getState().approvals).toEqual([]);
+  });
+
+  it.each<[string, (o: Owner, ws: Workspace, go: () => Promise<void>) => Promise<void>]>([
+    ['another computer started the worktree', (_o, ws, go) => (ws.askedBy ? go() : Promise.reject(new Error('no asker')))],
+    ['another computer asked for the setup', (_o, _ws, go) => fromAnother(go)],
+    ['an external agent at Full trust started the worktree', (o, ws, go) => (o.workspaces.setStartedBy(ws.id, GROK), go())],
+    ['an external agent at Full trust asked for the setup', (_o, _ws, go) => asActingAgent(GROK, go)],
+  ])('a repair stays with the owner when %s', async (what, when) => {
+    const o = await owner({}, { grok: 'full', agent: { fixSetup: async () => ({ command: './fixed.sh' }) } });
+    o.bench.setScript(o.id, 'setup', './mine.sh');
+    const s = standIn(o, YES);
+    const ws = what === 'another computer started the worktree' ? (await fromAnother(() => o.make()), o.workspaces.list.flatMap((p) => p.workspaces).find((w) => w.askedBy)!) : await s.wt();
+    o.store.dispatch({ type: 'autopilot', channel: `ws:${ws.id}`, on: true });
+    await waitFor(() => what !== 'another computer started the worktree' || o.starts.length === 1);
+    const had = o.starts.length;
+    void when(o, ws, () => (o.bench as unknown as { retrySetup: (ws: unknown, command: string, code: number, output: string) => Promise<void> }).retrySetup(ws, './mine.sh', 1, 'no such file'));
+    await waitFor(() => s.lines(ws.id).length === 1);
+    expect([s.asked, o.starts.length, o.cards.at(-1)?.command]).toEqual([[], had, './fixed.sh']);
+  });
+
+  it('a command of your own agent runs in a worktree that another computer started, once the stand-in says yes', async () => {
+    const o = await owner();
+    await o.found('./x.sh');
+    const s = standIn(o, YES);
+    const ws = (await fromAnother(() => o.make()))!;
+    o.store.dispatch({ type: 'autopilot', channel: `ws:${ws.id}`, on: true });
+    await waitFor(() => o.starts.length === 1);
+    expect(s.asked.length).toBe(1);
   });
 
   it('many worktrees at once leave room for other cards, and each gets its setup', async () => {

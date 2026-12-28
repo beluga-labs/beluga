@@ -59,6 +59,7 @@ import { openCode } from '../workspaces/open-code.js';
 import type { WorkspaceController } from './workspace-controller.js';
 import type { Intent } from './intents.js';
 import { actingVia } from './acting-agent.js';
+import { currentAsker } from './client-context.js';
 import { type TrustLevel, externalRequester, trustOf } from './trust.js';
 import { agentName } from '../shared/agent-label.js';
 import { isSentinelChat, sentinelChatOf, sentinelChatTitle } from './sentinel/model.js';
@@ -391,6 +392,8 @@ interface SetupAsk {
   readonly who?: string;
   /** The project's setup that it is, or replaces: whose that is counts for Full Autopilot (standInMay). */
   readonly base?: string;
+  /** It replaces another command, found as something else than you here had it done (causedElsewhere). */
+  readonly elsewhere?: boolean;
   /** It would run in the project's main folder, not in a worktree. */
   readonly main?: true;
 }
@@ -1946,8 +1949,9 @@ export class Workbench {
     if (byYou) this.manager.forgetRefusal(project.id, fit.kind === 'swap' ? fit.command : command);
     if (fit.kind === 'swap') {
       const who = this.whose(ws);
-      const learned = (): void => this.learnSetup(project.id, { command: fit.command }, `Setup for ${project.name} is now \`${fit.command}\`: ${fit.reason}`, who, this.ownSetup(project.id, command));
-      return this.startOnceAllowed(ws, { projectId: project.id, command: fit.command, source: 'claude', title: `${project.name}'s setup needs another command`, from: `It replaces \`${command}\`: ${fit.reason}.`, who, base: command }, learned);
+      const elsewhere = this.causedElsewhere(ws);
+      const learned = (): void => this.learnSetup(project.id, { command: fit.command }, `Setup for ${project.name} is now \`${fit.command}\`: ${fit.reason}`, who, !elsewhere && this.ownSetup(project.id, command));
+      return this.startOnceAllowed(ws, { projectId: project.id, command: fit.command, source: 'claude', title: `${project.name}'s setup needs another command`, from: `It replaces \`${command}\`: ${fit.reason}.`, who, base: command, elsewhere }, learned);
     }
     if (byYou && setup.source !== 'claude') return this.startSetup(ws, command);
     this.startOnceAllowed(ws, this.setupAsk(project, command, setup.source));
@@ -2067,7 +2071,7 @@ export class Workbench {
    * it can be the same thing in other words. Asked when its card is made, and again when the stand-in says yes.
    */
   private standInMay(ask: SetupAsk, ws: Workspace): boolean {
-    if (!ask.base || !this.ownSetup(ask.projectId, ask.base) || ask.main || this.manager.hasRefusedScripts(ask.projectId) || ask.source !== 'claude' || this.setupGate(ask) !== 'ask' || mentionsSecret(ask.command)) return false;
+    if (!ask.base || !this.ownSetup(ask.projectId, ask.base) || ask.main || ask.elsewhere || this.manager.hasRefusedScripts(ask.projectId) || ask.source !== 'claude' || this.setupGate(ask) !== 'ask' || mentionsSecret(ask.command)) return false;
     const who = ask.who ?? this.manager.yourScripts(ask.projectId).setupAsks ?? this.copiedFrom(ask.projectId) ?? this.whose(ws);
     return !who && this.deps.store.getState().prefs.selfApproval === 'never';
   }
@@ -2160,8 +2164,9 @@ export class Workbench {
   /**
    * `learn`: if it fails, a small model works out the right setup once, and that runs instead.
    * `fresh`: nothing is reused (it failed with what was: BLG-1065).
+   * `elsewhere`: read as it starts, for its repair: when it fails, nobody's call is being handled any more.
    */
-  private startSetup(ws: Workspace, command: string, learn = true, fresh = false): void {
+  private startSetup(ws: Workspace, command: string, learn = true, fresh = false, elsewhere = this.causedElsewhere(ws)): void {
     const wsId = ws.id;
     this.setupHeld.delete(wsId);
     this.closeTerminal(setupId(wsId));
@@ -2201,10 +2206,10 @@ export class Workbench {
           this.deps.toast(`Setup failed in ${ws.name} with reused packages. Installing them from scratch…`);
           void undoReuse(ws.path, reuse.reused)
             .catch(() => undefined)
-            .then(() => this.startSetup(ws, command, learn, true));
+            .then(() => this.startSetup(ws, command, learn, true, elsewhere));
           return;
         }
-        if (learn && this.deps.fixSetup) return void this.retrySetup(ws, command, code, session.backlog(), session.exited?.signal, progress);
+        if (learn && this.deps.fixSetup) return void this.retrySetup(ws, command, code, session.backlog(), session.exited?.signal, progress, elsewhere);
         this.setupFailed(ws, command, code, session.backlog(), session.exited?.signal, progress);
       });
     });
@@ -2311,6 +2316,19 @@ export class Workbench {
     return now.othersFiles ?? this.below(acting) ?? this.below(now.startedByAgent) ?? chat?.othersFiles ?? this.below(chat?.startedByAgent) ?? (parent && this.whose(parent));
   }
 
+  /**
+   * Whether work here is, or can be, an external agent's (at any trust): one has it done now or started the
+   * worktree, or another computer did. That one's name comes along from its link, not on whose behalf it asks.
+   */
+  private causedElsewhere(ws?: Workspace): boolean {
+    if (actingVia() || currentAsker()) return true;
+    const now = ws && (this.manager.find(ws.id) ?? ws);
+    if (!now) return false;
+    const chat = now.chat ? this.manager.find(now.chat) : undefined;
+    const parent = now.forkedFrom ? this.manager.find(now.forkedFrom) : undefined;
+    return [now, chat].some((w) => Boolean(w?.startedByAgent ?? w?.askedBy)) || Boolean(parent && this.causedElsewhere(parent));
+  }
+
   /** An external agent's name, when it is below Full trust. */
   private below(agent: { readonly id: string; readonly name: string } | undefined): string | undefined {
     return agent && this.deps.externalLevel?.(externalRequester(agent.id)) !== 'full' ? agent.name : undefined;
@@ -2339,7 +2357,7 @@ export class Workbench {
   }
 
   /** Setup failed: ask what it should be, remember the answer, and run that (once). */
-  private async retrySetup(ws: Workspace, command: string, code: number | null, output: string, signal?: number, progress?: SetupProgress): Promise<void> {
+  private async retrySetup(ws: Workspace, command: string, code: number | null, output: string, signal?: number, progress?: SetupProgress, elsewhere = this.causedElsewhere(ws)): Promise<void> {
     this.deps.toast(`Setup failed in ${ws.name}. Looking for the right one…`);
     const fix = await this.deps.fixSetup!(ws.path, command, output);
     const project = this.manager.find(ws.id) && this.manager.list.find((p) => p.id === ws.projectId);
@@ -2350,7 +2368,7 @@ export class Workbench {
     }
     // A new command: kept, and started, only with your yes to it. The one it replaces stays until then.
     const who = this.whose(ws);
-    const ask: SetupAsk = { projectId: project.id, command: fix.command, source: 'claude', title: `${this.agent()} worked out another setup for ${project.name}`, from: `\`${command}\` failed in ${ws.name}.`, who, base: command };
+    const ask: SetupAsk = { projectId: project.id, command: fix.command, source: 'claude', title: `${this.agent()} worked out another setup for ${project.name}`, from: `\`${command}\` failed in ${ws.name}.`, who, base: command, elsewhere };
     const gate = this.setupGate(ask);
     if (gate === 'no') return this.setupFailed(ws, command, code, output, signal, progress);
     if (gate === 'ask') {
@@ -2359,7 +2377,7 @@ export class Workbench {
       if (held === 'once') return this.startSetup(ws, fix.command, false);
       if (held) return;
     }
-    this.learnSetup(project.id, fix, `Setup for ${project.name} is now \`${fix.command}\` (\`${command}\` failed)`, who, this.ownSetup(project.id, command));
+    this.learnSetup(project.id, fix, `Setup for ${project.name} is now \`${fix.command}\` (\`${command}\` failed)`, who, !elsewhere && this.ownSetup(project.id, command));
     this.startSetup(ws, fix.command, false);
   }
 
@@ -2415,7 +2433,7 @@ export class Workbench {
   private workOut(ws: Workspace): Promise<void> | undefined {
     // Who has it made, read now; who else came to work in it, when the answer is in.
     const acting = actingVia();
-    return this.workOutIn(ws.projectId, ws.path, undefined, () => this.whose(ws, acting));
+    return this.workOutIn(ws.projectId, ws.path, undefined, () => this.whose(ws, acting), ws);
   }
 
   /**
@@ -2445,7 +2463,7 @@ export class Workbench {
     else {
       const held = await this.setupHeldFor(project.id, fix.command);
       if (held) return { held };
-      this.remember(project.id, { setup: fix.command, skipSetup: undefined, setupTrouble: undefined, setupAsks: undefined, setupOwn: actingVia() || this.foreignSetup(project.id) ? undefined : true }, ['setup']);
+      this.remember(project.id, { setup: fix.command, skipSetup: undefined, setupTrouble: undefined, setupAsks: undefined, setupOwn: this.causedElsewhere() || this.foreignSetup(project.id) ? undefined : true }, ['setup']);
     }
     return fix;
   }
@@ -2461,7 +2479,7 @@ export class Workbench {
     void this.deps.controller.refresh();
   }
 
-  private workOutIn(projectId: string, dir: string, system?: string, whose?: () => string | undefined): Promise<void> | undefined {
+  private workOutIn(projectId: string, dir: string, system?: string, whose?: () => string | undefined, ws?: Workspace): Promise<void> | undefined {
     const project = this.manager.list.find((p) => p.id === projectId);
     if (!project?.root || !this.deps.workOutScripts) return undefined;
     const pending = this.workingOut.get(project.id);
@@ -2475,7 +2493,7 @@ export class Workbench {
     const guessed = now.setup?.source === 'detected' && (system || !/^(make|just) /.test(now.setup.command)) ? now.setup.command : undefined;
     const want = { setup: (!now.setup || Boolean(guessed)) && !yours.skipSetup, run: !now.run };
     if (!want.setup && !want.run) return undefined;
-    const byOther = actingVia() !== undefined;
+    const elsewhere = this.causedElsewhere(ws);
     const asked = this.deps.workOutScripts(dir, { ...want, ...(system ? { system } : {}) });
     if (!asked) return undefined;
     this.deps.toast(`Working out how to ${want.setup && want.run ? 'set up and run' : want.setup ? 'set up' : 'run'} ${project.name}…`);
@@ -2495,7 +2513,7 @@ export class Workbench {
         } else if (setup) {
           learned.setup = setup.command;
           learned.setupAsks = whose?.();
-          learned.setupOwn = learned.setupAsks || byOther || this.foreignSetup(project.id) ? undefined : true;
+          learned.setupOwn = learned.setupAsks || elsewhere || this.foreignSetup(project.id) ? undefined : true;
           mine.push('setup');
           said.push(`setup \`${setup.command}\``);
         }
@@ -2633,7 +2651,7 @@ export class Workbench {
         // One that an external agent sets, or that builds on a command from someone else's files, is still theirs.
         const who = this.whose(ws, actingVia()) ?? (had.setup && value.includes(had.setup) ? had.setupAsks : undefined);
         // Your own agent's only when what was there is too: no words tell a new command from another's, reworded.
-        const own = !who && !actingVia() && !this.foreignSetup(project.id) ? true : undefined;
+        const own = !who && !this.causedElsewhere(ws) && !this.foreignSetup(project.id) ? true : undefined;
         this.remember(project.id, { setup: value, skipSetup: undefined, setupTrouble: undefined, setupAsks: who, setupOwn: own }, ['setup']);
         this.deps.toast(`Setup for ${project.name} is now \`${value}\`: ${why}`, 'success');
         return `Saved: new worktrees of ${project.name} run \`${value}\`, once the owner says yes to this command.`;
