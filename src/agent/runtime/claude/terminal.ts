@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathVariants } from './claude-sessions.js';
 import type { AgentRef } from '../../../protocol.js';
 import { claudeCodeCommand, claudeCodeReady } from '../../claude-code.js';
-import { type PolicyContext, isYourRun } from '../../policy.js';
+import { type PolicyContext, isYourRun, lookAtCall } from '../../policy.js';
 import { runInstructions } from '../../run-instructions.js';
 import { runToolSuites } from '../../run-tools.js';
 import { GATE_TOKEN_ENV, GATE_URL_ENV, gateHookFile, gateHookSettings, terminalHookAnswer } from '../../terminal-hook.js';
@@ -123,7 +123,10 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
   const mounted = await (opts.toolHost ?? toolHost()).mount(
     runToolSuites(input, bridge, new TerminalShelf(sink), cwd),
     (name, args) => gateTool(name, args, input, policy),
-    async (hook) => terminalHookAnswer(hook, input, policy),
+    async (hook) => {
+      if (typeof hook.tool_name === 'string') await lookAtCall(hook.tool_name, (hook.tool_input ?? {}) as Record<string, unknown>, policy);
+      return terminalHookAnswer(hook, input, policy);
+    },
   );
   const files: RunFile[] = [];
   const close = (): void => {

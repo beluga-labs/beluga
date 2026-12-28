@@ -30,7 +30,7 @@ import type { QuestionBroker } from './questions.js';
 import { OutsideGrants, editFolderOf, outsideEditTitle } from './outside-edits.js';
 import { CHATS_PROJECT } from '../workspaces/manager.js';
 import { MOVE_NEW_PROJECT, moveConfirmQuestion, moveConfirmed, movePick, moveQuestion } from './move-question.js';
-import { type ShareService, realOf } from './shares.js';
+import { lookAhead, type ShareService, realOf } from './shares.js';
 import type { DotenvAccess } from './env-vars.js';
 import { confirmPhrase, typedConfirmOk } from '../shared/transfer-policy.js';
 import { type Approval, type LogItem, type Store, type TransferAsk, peerName, viaName, viaRequester } from './store.js';
@@ -3103,6 +3103,7 @@ export class AgentHost {
    */
   private async authorizeSecret(toolName: string, input: Record<string, unknown>, channel = 'room', cwd?: string, external?: string): Promise<boolean> {
     const access = this.deps.dotenvAccess;
+    await lookAhead(cwd ?? process.cwd(), [input.file_path, input.notebook_path, input.path]);
     const command = typeof input.command === 'string' ? input.command : undefined;
     const project = access?.project(cwd);
     // A credential file itself (a key, a cloud login, a token file): Allow once or not, every time; no Always covers it.
