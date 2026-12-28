@@ -873,6 +873,10 @@ export const MEMBER: Record<Method, MemberSide> = {
   'companion.voice': 'refuse',
   'companion.voicePrepare': 'refuse',
   'companion.transcribe': 'refuse',
+  'companion.dictateStart': 'refuse',
+  'companion.dictateHear': 'refuse',
+  'companion.dictateStop': 'refuse',
+  'companion.dictateCancel': 'refuse',
   // ---- machines
   'machines.pair.start': 'refuse',
   'machines.pair.allow': 'refuse',

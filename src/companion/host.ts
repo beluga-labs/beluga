@@ -21,6 +21,7 @@ import type { MergeBook } from './merge.js';
 import { DevicePairing, type PairingInfo } from './pair.js';
 import { Uploads } from './uploads.js';
 import { type MacVoice, sharedVoice } from '../core/voice.js';
+import { type ClaudeVoice, phoneClaudeVoice } from '../agent/claude-voice.js';
 import type { VoiceModelId } from '../shared/voice-models.js';
 import type { TerminalManager } from '../terminal/pty-host.js';
 import { TermRelay, isWorkspaceTerminal, keysOf, nextShellKey, terminalView, workspaceOf } from './terminals.js';
@@ -56,6 +57,7 @@ import {
   VIEW_COALESCE_MS,
   VIEW_TURNS,
   parsePhoneFrame,
+  type VoiceMacView,
 } from './protocol.js';
 import { documentMime, runFileMime } from '../core/sentinel/columns.js';
 import { baseName } from '../core/sentinel/whale-file-model.js';
@@ -845,6 +847,18 @@ export class CompanionHost {
     const [up] = await this.uploads.resolve(device, [a.audio]);
     if (!up || !/^audio\/(wav|x-wav|wave)$/.test(up.mime)) throw new Error('That isn’t a recording');
     return this.voice.transcribe(up.path, { model: a.model, language: a.language, prompt: a.prompt });
+  }
+
+  /** What can write down the phone's words here: the models (one asked for starts coming), and Claude. */
+  async voiceView(get?: VoiceModelId): Promise<VoiceMacView> {
+    const [view, claude] = await Promise.all([get ? this.voice.prepare(get) : this.voice.status(), phoneClaudeVoice().status()]);
+    return { ...view, claude };
+  }
+
+  /** Claude Code's dictation of what a phone of yours hears (BLG-1893). */
+  dictation(caller: string): ClaudeVoice {
+    if (!this.deviceOf(caller)) throw new Error('Only your phone can have its words written down this way');
+    return phoneClaudeVoice();
   }
 
   /** Write in a friends' chat, with files from the phone (taken in as chat files are on the Mac). */

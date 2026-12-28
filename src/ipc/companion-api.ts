@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { MAX_UPLOADS, PHONE_BRANCH_STEPS, PHONE_USE, PhoneOp, UploadRef, VoiceModelId } from '../companion/protocol.js';
+import { DICTATION_PIECE, MAX_UPLOADS, PHONE_BRANCH_STEPS, PHONE_USE, PhoneOp, UploadRef, VoiceModelId } from '../companion/protocol.js';
 import { NEEDS } from '../core/gateway/protocol.js';
 import { AgentRef } from '../protocol.js';
 import { KEEP_AWAKE } from '../shared/settings-schema.js';
+import { CLAUDE_VOICE_LANGUAGES } from '../shared/claude-voice.js';
 import { SourceSchema, ViewQuerySchema } from '../shared/view-spec.js';
 
 /**
@@ -167,4 +168,13 @@ export const COMPANION_API = {
   'companion.voice': { args: z.tuple([]) },
   'companion.voicePrepare': { args: z.tuple([VoiceModelId]) },
   'companion.transcribe': { args: z.tuple([z.object({ audio: UploadRef, model: VoiceModelId, language: z.string().regex(/^(auto|[a-z]{2,3})$/), prompt: z.string().max(400).optional() }).strict()]) },
+  // 1.87 (BLG-1893): Claude Code's own dictation, on this computer, of what the phone hears (never this
+  // computer's microphone). Listening from when it answers → { id }; it fails when it can't.
+  'companion.dictateStart': { args: z.tuple([z.enum(CLAUDE_VOICE_LANGUAGES)]) },
+  // More sound (16 kHz 16-bit mono, base64) → DictationView: the words so far. Unasked for 8 s, it ends.
+  'companion.dictateHear': { args: z.tuple([z.string().max(40), z.string().min(1).max(Math.ceil(DICTATION_PIECE / 3) * 4)]) },
+  // Stop → { text }: all the words ('' when it heard none).
+  'companion.dictateStop': { args: z.tuple([z.string().max(40)]) },
+  // Throw it away.
+  'companion.dictateCancel': { args: z.tuple([z.string().max(40)]) },
 } as const;

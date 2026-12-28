@@ -8,6 +8,7 @@ import { floatsOf, SAMPLE_RATE, wavOf } from './dictate';
 import { type AudioSource, useVoiceSession, type VoicePlatform, type VoiceSession } from './voice-session';
 export type { Phrase, VoiceSession, VoiceView } from './voice-session';
 import { kv } from './kv';
+import { liveDictation } from './live-dictation';
 import { calls } from './link/calls';
 import type { TranscriptView } from './link/protocol';
 import { store } from './store';
@@ -16,6 +17,9 @@ import { store } from './store';
  * Speak instead of typing on the phone (the Ask sheet's and a conversation's microphone): each pause
  * cuts a phrase that's written down at once while you keep talking (lib/voice-session.ts). Where and
  * by which model is Settings › Voice (src/shared/voice-models.ts: presets, and the one suggested):
+ * - **Claude, on your computer** (BLG-1893, suggested): the sound goes to the computer as you speak, Claude Code's own
+ *   dictation writes it down there, and the words come back live (lib/live-dictation.ts). When it can't, the
+ *   computer's model writes down the same recording.
  * - **On this phone**: Whisper Base, Whisper Turbo or Parakeet (whisper.cpp through whisper.rn).
  *   The model comes once, the first time it's needed, into the app's documents.
  * - **On your Mac**: each phrase goes to the Mac as a WAV (`put`, then companion.transcribe); its
@@ -38,7 +42,9 @@ export const setVoiceSetting = (v: VoiceSetting): void => kv.set('voice', v);
 /** This phone's memory in GB (the suggestion runs Turbo here only with enough of it). */
 export const phoneGB = (): number | undefined => (Device.totalMemory ? Device.totalMemory / 1024 ** 3 : undefined);
 /** What the setting means with this Mac (its version, not whether it's awake now: that's decided when you speak). */
-export const voiceChoice = (set: VoiceSetting = voiceSetting()): VoiceChoice => resolveVoice(set, { macVoice: store.supports('voice'), phoneGB: phoneGB() });
+export const voiceChoice = (set: VoiceSetting = voiceSetting()): VoiceChoice => resolveVoice(set, { macVoice: store.supports('voice'), macClaude: store.supports('claudeVoice'), locale: phoneLocale(), phoneGB: phoneGB() });
+/** The phone's own language: what Claude is told when none is picked. */
+export const phoneLocale = (): string => Intl.DateTimeFormat().resolvedOptions().locale;
 const macOpen = (): boolean => store.supports('voice') && store.getState().phase === 'open';
 
 /* ---------- The phone's models ---------- */
@@ -172,7 +178,29 @@ function micSource(): AudioSource {
 /** Why the Mac didn't write this time speaking (asked once, then the phone carries on). */
 let macTrouble: string | undefined;
 
+/** The first time Claude writes it down, say where what you say goes, and how to keep it at home. */
+function sayOnce(): void {
+  if (kv.get('voiceClaudeTold')) return;
+  kv.set('voiceClaudeTold', true);
+  store.toast({ text: `Claude writes down what you say now, so the sound goes to Anthropic. To keep it on ${store.words().your}, pick Whisper Turbo in Settings › Voice.`, tone: 'info' });
+}
+
 const nativePlatform: VoicePlatform = {
+  live(language, on) {
+    if (!macOpen()) return undefined;
+    const ask = async <T,>(c: Parameters<typeof store.call>[0]): Promise<T> => (await store.call<T>(c, { queue: false }))!;
+    return liveDictation(
+      {
+        start: () => ask(calls.dictateStart(language)),
+        hear: (id, b64) => ask(calls.dictateHear(id, b64)),
+        stop: (id) => ask(calls.dictateStop(id)),
+        cancel: (id) => ask(calls.dictateCancel(id)),
+      },
+      { words: (text) => (sayOnce(), on.words(text)), failed: on.failed },
+    );
+  },
+  // Left to Beluga, the name beside the time says who writes; picked, you hear that it isn't Claude.
+  claudeCant: () => (voiceSetting().preset === 'claude' ? 'Claude couldn’t listen' : undefined),
   choice: () => voiceChoice(),
   begin: () => void (macTrouble = undefined),
   async prepare(choice, onProgress) {

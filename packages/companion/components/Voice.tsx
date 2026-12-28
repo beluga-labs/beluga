@@ -124,7 +124,7 @@ function Words({ before, phrases, listening, type }: { readonly before: string; 
             …
           </T>
         ) : (
-          (p.text ?? '').split(/\s+/).filter(Boolean).map((w, i) => <Word key={`${p.id}:${i}`} w={w} i={i} type={type} />)
+          (p.text ?? '').split(/\s+/).filter(Boolean).map((w, i) => <Word key={`${p.id}:${i}`} w={w} i={p.live ? 0 : i} type={type} />)
         ),
       )}
       {listening ? <Caret height={type.lineHeight * 0.8} /> : null}
@@ -150,7 +150,7 @@ function Caret({ height }: { readonly height: number }) {
   return <Animated.View style={[{ width: 2, height, borderRadius: 1, backgroundColor: ink.rose }, st]} />;
 }
 
-/** At the end of the bars' line: how long you've talked, what's still happening, or where it's written. Nothing you'd have to read while you speak. */
+/** At the end of the bars' line: who writes it down (Claude, or a model and where it runs), what's still happening, and how long you've talked. */
 function Line({ view }: { readonly view: Extract<VoiceView, { phase: 'listening' | 'writing' }> }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -159,7 +159,7 @@ function Line({ view }: { readonly view: Extract<VoiceView, { phase: 'listening'
     return () => clearInterval(t);
   }, [view.phase]);
   const secs = view.phase === 'listening' ? Math.max(0, Math.floor((now - view.since) / 1000)) : 0;
-  const line = view.note ?? (view.phase === 'listening' ? '' : view.send ? 'Sending…' : 'Finishing…');
+  const line = view.note ?? (view.phase === 'listening' ? view.by : view.send ? 'Sending…' : 'Finishing…');
   return (
     <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 }}>
       {line ? (

@@ -955,6 +955,10 @@ export const PHONE: Record<Method, Side> = {
   'companion.voice': 'phone',
   'companion.voicePrepare': 'phone',
   'companion.transcribe': 'phone',
+  'companion.dictateStart': 'phone',
+  'companion.dictateHear': 'phone',
+  'companion.dictateStop': 'phone',
+  'companion.dictateCancel': 'phone',
   // The Mac app's own microphone; the phone has companion.transcribe.
   'voice.models': 'mac',
   'voice.prepare': 'mac',
