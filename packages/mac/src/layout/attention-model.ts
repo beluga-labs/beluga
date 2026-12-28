@@ -14,6 +14,7 @@ import { dateLocale } from '../i18n/index.js';
 import { type InboxPlace, inboxOrder } from '../../../../src/shared/inbox-order.js';
 import { remindLabel } from '../../../../src/shared/remind.js';
 import { activityOf } from '../../../../src/ui/workspace-models.js';
+import { listedProjectOf } from '../../../../src/workspaces/listed-in.js';
 import type { Project, Workspace } from '../../../../src/workspaces/types.js';
 
 /**
@@ -202,7 +203,7 @@ const isSnoozed = (state: QuietSource, channel: string): boolean => {
   return key !== undefined && state.triage[key]?.snoozed !== undefined && categoryOf(state.triage[key], triageFacts(state, key)) === 'snoozed';
 };
 
-/** What counts where its row is: a worktree under a chat of another project counts in that project. */
+/** What counts where its row is: a worktree under a chat of another project, or a chat that moved to one, counts in that project. */
 const inListOf = (state: LaterSource, p: Project, rowsOf: (p: Project) => readonly Workspace[]): readonly Workspace[] => {
   const { home } = nestingOf(state);
   const own = state.projects.flatMap((x) => (x.id === p.id || x.workspaces.some((w) => home.get(w.id) === p.id) ? rowsOf(x).filter((w) => (home.get(w.id) ?? x.id) === p.id) : []));
@@ -396,7 +397,8 @@ export function conversationEntries(state: ListSource): UnreadEntry[] {
   const out: UnreadEntry[] = [];
   for (const p of state.projects) {
     for (const ws of projectConversations(state, p)) {
-      out.push({ kind: 'workspace', channel: `ws:${ws.id}`, name: ws.name, ws, ...(p.root ? { project: p } : {}), signal: workspaceSignal(state, ws), ts: activityOf(state.log, `ws:${ws.id}`).lastTs ?? 0 });
+      const project = state.projects.find((x) => x.id === listedProjectOf(state.projects, ws)) ?? p;
+      out.push({ kind: 'workspace', channel: `ws:${ws.id}`, name: ws.name, ws, ...(project.root ? { project } : {}), signal: workspaceSignal(state, ws), ts: activityOf(state.log, `ws:${ws.id}`).lastTs ?? 0 });
     }
     for (const plan of projectPlans(state, p)) {
       const { at, ...signal } = planSignal(state, plan);

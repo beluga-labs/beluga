@@ -1,4 +1,5 @@
 import type { Workspace } from '@beluga/workspaces/types.js';
+import { listedProjectOf } from '@beluga/workspaces/listed-in.js';
 import type { ActionItem } from '../components/SpecMenu.js';
 import { useApp } from '../lib/beluga.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
@@ -21,9 +22,9 @@ function setRowColor(key: string, choice: RowColorChoice | undefined): void {
   setPrefs({ rowColors: withColor(getPrefs().rowColors, key, choice) });
 }
 
-/** The project a workspace is in, when it's a real one (the Chats bucket has no folder: nothing to inherit). */
+/** The project a workspace is listed in, when it's a real one (the Chats bucket has no folder: nothing to inherit). */
 function useProjectIdOf(ws: Workspace | undefined): string | undefined {
-  return useApp((state) => (ws ? state.projects.find((p) => p.root && p.workspaces.some((w) => w.id === ws.id))?.id : undefined));
+  return useApp((state) => (ws ? state.projects.find((p) => p.root && p.id === listedProjectOf(state.projects, ws))?.id : undefined));
 }
 
 export function useProjectColor(projectId: string | undefined): RowColor | undefined {
