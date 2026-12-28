@@ -152,8 +152,7 @@ describe('StepBook (the details beside the chat)', () => {
     const book = new StepBook(dir);
     book.put('k', rec('a'));
     book.flush('k');
-    await vi.waitFor(() => expect(readdirSync(dir).filter((f) => !f.endsWith('.json'))).toEqual([]));
-    expect(readdirSync(dir)).toHaveLength(1);
+    await vi.waitFor(() => expect(readdirSync(dir)).toEqual([expect.stringMatching(/\.json$/)]));
     const again = new StepBook(dir);
     expect(again.get('k', 'a')).toMatchObject({ output: 'out a' });
     expect(again.page('k').steps).toHaveLength(1);
