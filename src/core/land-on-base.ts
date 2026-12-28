@@ -1,5 +1,6 @@
 import { shortBranch } from '../shared/branch-label.js';
 import type { LandState } from './board/model.js';
+import { keptWords } from '../workspaces/carried-git.js';
 import type { LandResult } from '../workspaces/land.js';
 import { type Workspace, inMainFolder } from '../workspaces/types.js';
 import { titleOfBranch } from '../workspaces/pr.js';
@@ -70,10 +71,22 @@ export function landingWords(result: LandResult, into: string, pendingMode = fal
 }
 
 /** What the agent is asked when its work conflicts with what landed on its base meanwhile (once in a row). */
-export const rebasePrompt = (into: string, files: readonly string[]): string =>
+export const rebasePrompt = (into: string, files: readonly string[], carried = false): string =>
   `Your work couldn't land on ${into}: ${into} changed since, in the same places (${files.join(', ')}). ` +
   `Rebase your work onto ${into} (\`git rebase ${into}\`), resolve each conflict keeping both changes' intent, finish the rebase, ` +
-  `and end your turn: Beluga lands it on ${into} again then.`;
+  `and end your turn: Beluga lands it on ${into} again then.${carried ? ` ${CARRIED_STAY}` : ''}`;
+
+const CARRIED_STAY = 'Uncommitted files here that you did not change are mine: they came along when this task started. If one is in the way of a rebase, copy it outside the repo first and put it back after. Never commit or discard one.';
+
+/** What the agent is asked when landing its work stopped with an error that is no conflict (once in a row). */
+export const landErrorPrompt = (into: string, error: string, carried = false): string =>
+  [
+    `Your work couldn't land on ${into}. When your turn ended, Beluga committed what was left here, rebased it onto ${into} and moved ${into} in the main folder to it. One of these steps stopped with:`,
+    error.trim().slice(0, 1500),
+    `Find out why, and fix what is in the way in this worktree. Do not change the main folder: when the cause is there, or a decision is mine (credentials, permissions, a hook to skip), tell me. ` +
+      `Never discard anything, committed or not (no reset --hard, clean, checkout -- <file>, restore or stash drop), and never force-push.${carried ? ` ${CARRIED_STAY}` : ''} ` +
+      `Then end your turn: Beluga lands it on ${into} again.`,
+  ].join('\n\n');
 
 export interface LanderDeps {
   readonly store: Store;
@@ -119,6 +132,8 @@ export class Lander {
   private readonly askedToRebase = new Set<string>();
   /** Worktrees whose agent was asked to merge into a main folder with the owner's own changes: a second such refusal in a row stops there. */
   private readonly askedToMerge = new Set<string>();
+  /** Worktrees whose agent was asked to find out why a land stopped with an error: a second error in a row stops there. */
+  private readonly askedToFix = new Set<string>();
   /** How many times in a row its agent was asked to solve a land (said in its task's land state; the limit is 1). */
   private readonly tries = new Map<string, number>();
   private readonly unsubscribe: () => void;
@@ -185,6 +200,10 @@ export class Lander {
     this.landing.add(id);
     try {
       const result = await this.deps.land(id, titleOfBranch(ws.branch ?? ws.name));
+      if (result.carriedKept?.length) {
+        this.deps.ensureLoaded(id);
+        this.deps.store.dispatch({ type: 'system', channel: `${WS}${id}`, text: keptWords(result.carriedKept, into), level: 'warn' });
+      }
       // Said to the caller too: an agent that landed it must not start the same solve again (B2-131).
       return this.say(ws, result, into) && !result.ok && (result.reason === 'conflict' || result.reason === 'dirty' || result.reason === 'moved') ? { ...result, solving: true } : result;
     } catch (err) {
@@ -192,6 +211,15 @@ export class Lander {
       this.deps.toast(why, 'error');
       // In its chat too, with where its work is (B22-12): a toast is gone in seconds.
       this.deps.ensureLoaded(id);
+      const now = this.deps.find(id);
+      if (now && !now.archived && !now.plasticTask && !this.askedToFix.has(id)) {
+        this.askedToFix.add(id);
+        const tries = (this.tries.get(id) ?? 0) + 1;
+        this.tries.set(id, tries);
+        this.deps.went?.(id, { state: 'solving', reason: 'error', why, tries });
+        this.deps.askClaude(landErrorPrompt(into, err instanceof Error ? err.message : String(err), Boolean(now.carried?.files.length)), `${WS}${id}`);
+        return undefined;
+      }
       this.deps.store.dispatch({ type: 'system', channel: `${WS}${id}`, text: `${why.replace(/\.?$/, '.')} Its work stays in its folder. It lands at the end of the next turn, or with Land on ${shortBranch(into)} Now.`, level: 'warn' });
       this.deps.went?.(id, { state: 'stopped', reason: 'error', why });
       return undefined;
@@ -250,6 +278,7 @@ export class Lander {
       const merged = result.landed > 0 || this.askedToMerge.has(ws.id);
       this.askedToRebase.delete(ws.id);
       this.askedToMerge.delete(ws.id);
+      this.askedToFix.delete(ws.id);
       this.tries.delete(ws.id);
       if (!merged) return false;
       this.deps.ensureLoaded(ws.id);
@@ -280,7 +309,7 @@ export class Lander {
       went({ state: 'solving', reason: 'conflict', files });
       // A Plastic task has no git to rebase with: Beluga brings the branch in, with conflict markers, and its agent solves them.
       if (ws.plasticTask && this.deps.solvePlastic) void this.deps.solvePlastic(ws.id);
-      else this.deps.askClaude(rebasePrompt(into, result.files), channel);
+      else this.deps.askClaude(rebasePrompt(into, result.files, Boolean(ws.carried?.files.length)), channel);
       return true;
     }
     const text = words?.text ?? `Didn’t land on ${into}`;

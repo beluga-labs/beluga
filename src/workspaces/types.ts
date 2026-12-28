@@ -156,7 +156,7 @@ export interface WorkspaceRecord {
   readonly forkedFrom?: string;
   /** Local changes that came along from another workspace as it started (B2-57, carried.ts): never committed or checked in while they are as they came. */
   readonly carried?: Carried;
-  /** Carried files set aside while a Plastic task's merge is solved and checked in (bringParentIn, B2-147), each with its hash in the folder once set aside ('' : none there): they wait in its carried pack and come back after (layCarriedBack), unless the folder's file changed meanwhile. */
+  /** Carried files set aside while a Plastic task's merge is solved and checked in (bringParentIn, B2-147), each with its hash in the folder once set aside ('' : none there): they wait in its carried pack and come back after (layCarriedBack), unless the folder's file changed meanwhile. A git worktree's, while Beluga rebases it to land (carried-git.ts): each with its blob in HEAD then; still here at the next land, Beluga was stopped midway and they go back first. */
   readonly carriedAside?: Readonly<Record<string, string>>;
   /** Brought in from a conversation outside Beluga: Claude Code's or Codex's session id (BLG-321), else "gemini-cli:<id>" or "<app>:<id>" for an export's (BLG-1597). */
   readonly importedSession?: string;

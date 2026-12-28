@@ -125,7 +125,7 @@ describe('the lander', () => {
   const card = (status: Card['status'], id = 'r1'): LogItem => ({ id, type: 'agent', owner: 'me', requestId: id, requester: 'me', status, text: '', ts: 0, channel: 'ws:w1', subagents: [] }) as unknown as LogItem;
   const worktree = { id: 'w1', kind: 'worktree', branch: 'beluga/fix', landOnBase: true } as Workspace;
 
-  function setup(results: LandResult[], ws: Workspace = worktree) {
+  function setup(results: Array<LandResult | Error>, ws: Workspace = worktree) {
     let state = { log: [card('started')] as LogItem[], selfId: 'me' };
     const listeners: Array<() => void> = [];
     const said: string[] = [];
@@ -140,7 +140,12 @@ describe('the lander', () => {
     const lander = new Lander({
       store,
       find: () => ws,
-      land: async (id) => (lands.push(id), results.shift() ?? { ok: true, landed: 0 }),
+      land: async (id) => {
+        lands.push(id);
+        const r = results.shift() ?? { ok: true as const, landed: 0 };
+        if (r instanceof Error) throw r;
+        return r;
+      },
       target: () => 'main',
       hasPr: () => false,
       toast: () => undefined,
@@ -241,6 +246,19 @@ describe('the lander', () => {
     await t.step([card('done'), card('done', 'r2')]);
     expect(t.asked).toHaveLength(1);
     expect(t.said.at(-1)).toContain('Didn’t land on main');
+  });
+
+  it('an error asks the agent once, with what it said; a second in a row stops with a line in the chat', async () => {
+    const t = setup([new Error('a hook said no'), new Error('a hook said no')]);
+    await t.step([card('done')]);
+    expect(t.asked).toHaveLength(1);
+    expect(t.asked[0]).toContain('a hook said no');
+    expect(t.said).toEqual([]);
+    await t.step([card('done'), card('started', 'r2')]);
+    await t.step([card('done'), card('done', 'r2')]);
+    expect(t.lands).toHaveLength(2);
+    expect(t.asked).toHaveLength(1);
+    expect(t.said.at(-1)).toContain('a hook said no');
   });
 
   it('a Plastic task’s conflict is never a git rebase: Beluga brings the branch in for its agent to solve, once in a row (B2-82)', async () => {

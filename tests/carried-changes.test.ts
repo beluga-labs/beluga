@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { takeOut } from '../src/workspaces/carried-git.js';
 import { CARRY_MAX_FILES, checkCarrySize } from '../src/workspaces/carried.js';
 import { WorkspaceManager } from '../src/workspaces/manager.js';
 import { WorkspaceStore } from '../src/workspaces/store.js';
@@ -87,6 +88,64 @@ describe('a git task started with the main folder’s local changes', () => {
     expect(sh(dir, 'for-each-ref', 'refs/beluga/fork')).toBe('');
     // Its numbers: none of it is the task's own unfinished work.
     expect(manager.find(ws.id)?.status).toMatchObject({ changed: 0, carried: 6 });
+  });
+
+  /** A Straight to main task with every kind of local change of the main folder, its own work in `task.txt`, and main moved on since. */
+  async function landing(onMain: (dir: string) => void) {
+    const { dir, manager, id } = await project();
+    dirty(dir);
+    const carry = await manager.prepareCarry(id);
+    const ws = await manager.createWorktree(id, 'lands', 'main', { landOnBase: true });
+    await carry.lay(ws.id);
+    sh(dir, 'reset', '-q', '--hard');
+    rmSync(path.join(dir, 'sub'), { recursive: true });
+    onMain(dir);
+    sh(dir, 'add', '.', ':!server.pem');
+    sh(dir, 'commit', '-qm', 'main moved on');
+    write(ws.path, 'task.txt', 'work\n');
+    return { dir, manager, ws, status: sh(ws.path, 'status', '--porcelain', '--untracked-files=all').replace('\n?? task.txt', '') };
+  }
+
+  it('main moved on: its work lands, and what came along is there as before, still not committed', async () => {
+    const { dir, manager, ws, status } = await landing((d) => write(d, 'c.txt', 'theirs\n'));
+    expect(await manager.land(ws.id, 'Task')).toEqual({ ok: true, landed: 1 });
+    expect(sh(dir, 'show', '--name-only', '--format=', 'main')).toBe('task.txt');
+    expect(sh(ws.path, 'status', '--porcelain', '--untracked-files=all')).toBe(status);
+    expect(read(ws.path, 'a.txt')).toBe('a.txt ONE\ntwo\nthree\n');
+    expect(read(ws.path, 'sub/new.txt')).toBe('new\n');
+    // Still what came along, so the next land leaves it out too.
+    expect(manager.find(ws.id)?.status).toMatchObject({ changed: 0, carried: 6 });
+    expect(manager.find(ws.id)?.carriedAside).toBeUndefined();
+  });
+
+  it('main changed what came along: main’s version is there, and the other one is kept', async () => {
+    const { dir, manager, ws } = await landing((d) => {
+      write(d, 'a.txt', 'a.txt main\n');
+      write(d, 'sub/new.txt', 'new on main\n');
+      write(d, 'gone.txt', 'main still needs it\n');
+      // The same as what came along: nothing to keep.
+      write(d, 'b.txt', 'b.txt one\ntwo\nTHREE\n');
+    });
+    const result = await manager.land(ws.id, 'Task');
+    expect(result).toMatchObject({ ok: true, landed: 1 });
+    const kept = Object.fromEntries((result.carriedKept ?? []).map((k) => [k.path, k.copy && readFileSync(k.copy, 'utf8')]));
+    expect(kept).toEqual({ 'a.txt': 'a.txt ONE\ntwo\nthree\n', 'sub/new.txt': 'new\n', 'gone.txt': '' });
+    for (const [f, text] of [['a.txt', 'a.txt main\n'], ['sub/new.txt', 'new on main\n'], ['gone.txt', 'main still needs it\n']] as const) expect([read(dir, f), read(ws.path, f)]).toEqual([text, text]);
+    expect(existsSync(path.join(ws.path, 'old.txt'))).toBe(false);
+  });
+
+  it('a conflict puts what came along back; so does the next land after Beluga stopped midway', async () => {
+    const { manager, ws, status } = await landing((d) => write(d, 'task.txt', 'theirs\n'));
+    expect(await manager.land(ws.id, 'Task')).toEqual({ ok: false, reason: 'conflict', files: ['task.txt'] });
+    expect(sh(ws.path, 'status', '--porcelain', '--untracked-files=all')).toBe(status);
+
+    // Stopped with the files out: only the record and the pack know of them.
+    const left = manager.find(ws.id)!.carried!.files.map((f) => f.path);
+    const inside = manager as unknown as { newCarriedPack(w: unknown): Promise<string>; patchRecord(id: string, patch: object): void };
+    await takeOut(ws.path, left, await inside.newCarriedPack(ws), async (carriedAside) => inside.patchRecord(ws.id, { carriedAside }));
+    expect(sh(ws.path, 'status', '--porcelain')).toBe('');
+    expect(await manager.land(ws.id, 'Task')).toMatchObject({ ok: false, reason: 'conflict' });
+    expect(sh(ws.path, 'status', '--porcelain', '--untracked-files=all')).toBe(status);
   });
 
   it('refuses with the reason before anything is made: an unknown source, changes that don’t apply, too many files', async () => {
