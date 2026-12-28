@@ -68,6 +68,18 @@ Each sentinel has its own conversation, kept with the Sentinel chat's (`src/core
 - **A word during a run**, with `sentinel_tell_user`: three at most per run.
 - **An offer**, once: when it first keeps numbers that no dashboard shows, it asks where you want them: on your dashboard, on your desktop, or not now. Beluga does that itself when you tap an answer.
 
+- **Where to tell you**, once: when you turn it on for the first time, it asks if you want it on your phone too, or only when it matters (`BotVoice.asksReach`). With no phone paired, the answer says how to pair one. It doesn't ask when you said it already, when its settings were changed by hand, or while another whale waits for the same answer. So turning on several at once asks once.
+
+**It shows you what it can do** (`bot-tips.ts`). After a good run with nothing to notice, a whale may offer one thing more that fits its job: your phone, a task for what it finds, or a fix when it fails. You tap an answer; only then something changes.
+
+- Each tip comes once per whale, after two good runs at least, and three days lie between two tips in the whole pod.
+- After two Not Now in the whole pod, no whale gives a tip again.
+- It gives none when it may only tell you, sleeps, waits for an answer, has messages you didn't open, runs on a factory, or is shared with a friend.
+
+**What can you do for me?** is a button at the top of its chat, and in its ••• on the phone. Its agent looks at your projects and its job, and offers two or three things that fit, as answers to tap.
+
+**How it reaches you** can be said in its chat too: “say it out loud” (`aloud`), “stop popping up” (`comes_by`), “on my phone” (`notify`). Its agent knows whether a phone is paired and never promises a notification that can't arrive. A run can't change `aloud` or `comes_by`, nor can a turn you didn't ask for.
+
 **One can make another.** `sentinel_create` in its chat makes a new one with a character and a chat of its own.
 
 **What it notices by itself** (`bot-notice.ts`). After each run Beluga looks at what the sentinel keeps. This costs no agent. It speaks up when:
