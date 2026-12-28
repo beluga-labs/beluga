@@ -1,6 +1,7 @@
 import { appendFileSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { appendFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { limiter } from '../workspaces/limit.js';
 
 /**
  * Put a written file in place of another without ever holding up the thread. Windows refuses
@@ -192,33 +193,45 @@ export function saveSoon(to: string, text: () => string, mode = 0o600): void {
   void putSoon(file, s);
 }
 
+/** Node has 4 file threads for everything. Windows can hold a write for seconds: more than 2 at once could leave none for a read. */
+const inTurn = limiter(2);
+
 async function putSoon(file: string, s: Soon): Promise<void> {
   const mine = (): boolean => soon.get(file) === s;
   do {
-    s.again = false;
     const tmp = (s.tmp = tmpOf(file));
     try {
-      const text = s.text();
-      const write = (): Promise<void> => writeFile(tmp, text, { mode: s.mode });
-      await write().catch(async (err: NodeJS.ErrnoException) => {
-        if (err.code !== 'ENOENT') throw err;
-        await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-        await write();
+      const over = await inTurn(async () => {
+        // Written on the thread while it waited for its turn.
+        if (!mine()) return true;
+        s.again = false;
+        const text = s.text();
+        const write = (): Promise<void> => writeFile(tmp, text, { mode: s.mode });
+        await write().catch(async (err: NodeJS.ErrnoException) => {
+          if (err.code !== 'ENOENT') throw err;
+          await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+          await write();
+        });
+        if (!mine()) {
+          await rm(tmp, { force: true }).catch(() => undefined);
+          return true;
+        }
+        let held = false;
+        await rename(tmp, file).catch((err: unknown) => {
+          if (!mine() || process.platform !== 'win32' || !isHeld(err)) throw err;
+          held = true;
+          place(tmp, file);
+        });
+        if (!mine()) {
+          // Written on the thread meanwhile, and this older one may have landed on it.
+          if (!soon.has(file)) saveSoon(file, s.text, s.mode);
+          return true;
+        }
+        s.tmp = undefined;
+        if (!held && process.platform === 'win32') await settleAside(file);
+        return false;
       });
-      if (!mine()) return void (await rm(tmp, { force: true }).catch(() => undefined));
-      let held = false;
-      await rename(tmp, file).catch((err: unknown) => {
-        if (!mine() || process.platform !== 'win32' || !isHeld(err)) throw err;
-        held = true;
-        place(tmp, file);
-      });
-      if (!mine()) {
-        // Written on the thread meanwhile, and this older one may have landed on it.
-        if (!soon.has(file)) saveSoon(file, s.text, s.mode);
-        return;
-      }
-      s.tmp = undefined;
-      if (!held && process.platform === 'win32') await settleAside(file);
+      if (over) return;
       s.failed = false;
     } catch (err) {
       await rm(tmp, { force: true }).catch(() => undefined);
@@ -301,10 +314,13 @@ async function putLines(file: string, l: Lines): Promise<void> {
     l.next = '';
     try {
       // A log that's there is never made again: it can be moved away during this, its lines written by who moved it.
-      await appendFile(file, l.going, { flag: constants.O_WRONLY | constants.O_APPEND }).catch(async (err: NodeJS.ErrnoException) => {
-        if (err.code !== 'ENOENT' || !mine()) throw err;
-        await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-        await appendFile(file, l.going, { mode: 0o600 });
+      await inTurn(async () => {
+        if (!mine()) return;
+        await appendFile(file, l.going, { flag: constants.O_WRONLY | constants.O_APPEND }).catch(async (err: NodeJS.ErrnoException) => {
+          if (err.code !== 'ENOENT' || !mine()) throw err;
+          await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+          await appendFile(file, l.going, { mode: 0o600 });
+        });
       });
       l.going = '';
     } catch (err) {
