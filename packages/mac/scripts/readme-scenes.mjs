@@ -1,11 +1,12 @@
-// The README's scene GIFs: the onboarding's scenes (src/showcase), one frame at a time.
-//   node scripts/readme-scenes.mjs [scene…]   → assets/scenes/<scene>-dark.gif
+// The README's pictures: the onboarding's scenes over its sea (src/showcase), one frame at a time.
+//   node scripts/readme-scenes.mjs [scene…]   → assets/scenes/<scene>-<dark|light>.gif, and a -still.png of each
 // Needs ffmpeg. Starts its own vite; no daemon. Time is stepped by hand (Playwright's clock for
 // timers and frames, and every CSS and Web animation moved to match), so each frame is exact at any
-// speed, and a scene that loops is cut at its loop and its end blends into its start.
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+// speed. Each GIF is cut where its story starts over, and its end blends into its start.
+import { execFile } from 'node:child_process';
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
@@ -15,35 +16,41 @@ const out = path.join(repo, 'assets/scenes');
 const tmp = path.join(repo, '.context/scenes');
 const only = process.argv.slice(2);
 
-// Drawn at 1x (about 720p): smooth beats sharp. Phones get a still instead (readme-stills.mjs).
-const FPS = 24;
-const TICK = 8;
-/** How long a loop's end blends into its start (a scene's timers start a tick late, so even a whole loop drifts a little). */
+const run = promisify(execFile);
+
+// Drawn at 1x: smooth beats sharp. 20 a second is a whole number of a GIF's hundredths.
+const FPS = 20;
+const TICK = 10;
+/** How long the end blends into the start. */
 const BLEND_MS = 600;
-/** GitHub's dark page behind a README, so the GIF looks cut out on it. One theme: dark reads well on both. */
-const THEMES = { dark: '#0d1117' };
+/** So many are recorded at a time. */
+const AT_ONCE = 6;
+/** The page is this much taller than the picture: the sea lies lower and leaves the scene its air (showcase.css). */
+const DROP = 44;
+/** GitHub's own page colours: the corners of each picture are cut out on them. */
+const THEMES = { dark: '#0d1117', light: '#ffffff' };
 
 /**
- * Each scene's frame (CSS px, drawn at 1x) and which stretch of it to keep. `loop` scenes repeat on
- * their own: `from` skips the entrance and `ms` is one loop (or a part of one). The others play once
- * (`ms` covers the entrance and a hold) and fade to the page at the end. `fps` for a busy one, to keep it small.
+ * Each picture's size (CSS px, drawn at 1x) and which stretch of it to keep: `from` skips the first round
+ * and `ms` is one round. `still`: how far into it (0 to 1) the still is, a moment that reads on its own.
  */
 const SCENES = {
-  parallel: { w: 720, h: 460, loop: true, from: 13_500, ms: 13_500 },
-  // A request of three: files land in Scratch while the agent is still working (beats: 0.8 + 3 × 1.4 + 3.2 s).
-  scratch: { w: 720, h: 480, loop: true, from: 8200, ms: 8200 },
-  // The answer, then a pointer sorting, paging, filtering and searching it (showcase/TablesTour).
-  tables: { w: 800, h: 680, ms: 14_500 },
-  // One errand of three, the next one blended in.
-  friends: { w: 780, h: 500, loop: true, from: 11_400, ms: 11_400 },
-  // A friend invited to Work here, then to Follow.
-  together: { w: 720, h: 440, loop: true, from: 19_400, ms: 19_400 },
-  // Two sentinels of five: Fix the build, then Failed payments.
-  sentinel: { w: 760, h: 440, loop: true, from: 6700, ms: 13_400 },
-  // One task: Runs on flips to AWS, it runs there, the lid closes and the phone keeps up.
-  machines: { w: 720, h: 460, loop: true, from: 10_300, ms: 10_300 },
-  earnings: { w: 640, h: 420, loop: true, from: 5400, ms: 5400 },
-  archive: { w: 680, h: 360, loop: true, from: 6600, ms: 6600 },
+  // The fall, the splash, the name, the pod. It plays from the start.
+  hello: { w: 880, h: 520, ms: 7600, still: 0.85, drop: 0 },
+  task: { w: 880, h: 620, from: 15_400, ms: 15_400, still: 0.68 },
+  parallel: { w: 880, h: 520, from: 13_500, ms: 13_500, still: 0.3 },
+  scratch: { w: 880, h: 590, from: 8200, ms: 8200, still: 0.8 },
+  tables: { w: 880, h: 640, ms: 14_400, still: 0.55 },
+  look: { w: 880, h: 600, ms: 10_800, still: 0.5 },
+  friends: { w: 880, h: 580, from: 11_400, ms: 11_400, still: 0.93 },
+  // One friend invited to Work here.
+  together: { w: 880, h: 540, from: 19_400, ms: 9700, still: 0.88 },
+  // One whale of five and its job.
+  pod: { w: 880, h: 580, from: 12_800, ms: 12_800, still: 0.6 },
+  machines: { w: 880, h: 600, from: 10_300, ms: 10_300, still: 0.6 },
+  earnings: { w: 880, h: 500, from: 5400, ms: 5400, still: 0.75 },
+  // Afloat in the wormhole. A still only (no `ms`): every pixel of it moves, and a GIF of it is past 10 MB.
+  ready: { w: 880, h: 500, from: 5000, drop: 0 },
 };
 
 /** Moves every CSS and Web animation on by `dt` (a new one starts at 0), and finishes what has run its course. */
@@ -66,9 +73,8 @@ function stepAnimations(dt) {
 }
 
 async function frames(browser, base, name, scene, theme, dir) {
-  const fps = scene.fps ?? FPS;
-  const dt = 1000 / fps;
-  const context = await browser.newContext({ viewport: { width: scene.w, height: scene.h }, deviceScaleFactor: 1, colorScheme: theme });
+  const dt = 1000 / FPS;
+  const context = await browser.newContext({ viewport: { width: scene.w, height: scene.h + (scene.drop ?? DROP) }, deviceScaleFactor: 1, colorScheme: theme });
   const page = await context.newPage();
   // Time stands still between frames: only the steps below move it.
   const start = new Date('2026-11-02T09:00:00Z').getTime();
@@ -83,25 +89,25 @@ async function frames(browser, base, name, scene, theme, dir) {
     await page.evaluate(stepAnimations, dt);
   };
   for (let t = 0; t < (scene.from ?? 0); t += dt) await step();
-  const count = Math.round(((scene.ms + (scene.loop ? BLEND_MS : 0)) / 1000) * fps);
+  const count = scene.ms ? Math.round(((scene.ms + BLEND_MS) / 1000) * FPS) : 1;
   for (let i = 0; i < count; i++) {
     await step();
-    writeFileSync(path.join(dir, `${String(i).padStart(5, '0')}.png`), await page.screenshot());
+    writeFileSync(path.join(dir, `${String(i).padStart(5, '0')}.png`), await page.screenshot({ clip: { x: 0, y: 0, width: scene.w, height: scene.h } }));
   }
   await context.close();
   return count;
 }
 
 /** The last frames, past the loop, blended over the first ones: the end flows into the start. */
-function blendSeam(dir, count, fps) {
-  const tail = Math.round((BLEND_MS / 1000) * fps);
+async function blendSeam(dir, count) {
+  const tail = Math.round((BLEND_MS / 1000) * FPS);
   const keep = count - tail;
   for (let i = 0; i < tail; i++) {
     const head = path.join(dir, `${String(i).padStart(5, '0')}.png`);
     const after = path.join(dir, `${String(keep + i).padStart(5, '0')}.png`);
     // Frame i of the loop: mostly what comes after the end at first, the start itself by the last.
     const opacity = (1 - (i + 1) / (tail + 1)).toFixed(3);
-    execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', after, '-i', head, '-filter_complex', `[0][1]blend=all_mode=normal:all_opacity=${opacity}`, '-update', '1', `${head}.tmp.png`]);
+    await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', after, '-i', head, '-filter_complex', `[0][1]blend=all_mode=normal:all_opacity=${opacity}`, '-update', '1', `${head}.tmp.png`]);
     renameSync(`${head}.tmp.png`, head);
   }
   for (let i = keep; i < count; i++) rmSync(path.join(dir, `${String(i).padStart(5, '0')}.png`));
@@ -139,37 +145,43 @@ async function exactPalette(browser, file, hex) {
   await page.close();
 }
 
+async function gifOf(browser, dir, gif, page) {
+  const input = ['-framerate', String(FPS), '-i', path.join(dir, '%05d.png')];
+  const palette = path.join(dir, 'palette.png');
+  await run('ffmpeg', ['-y', '-loglevel', 'error', ...input, '-vf', 'format=rgb24,palettegen=max_colors=256:stats_mode=full', palette]);
+  await exactPalette(browser, palette, page);
+  await run('ffmpeg', ['-y', '-loglevel', 'error', ...input, '-i', palette, '-lavfi', '[0]format=rgb24[v];[v][1]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', gif]);
+}
+
 async function record(browser, base, name, scene, theme) {
   const dir = path.join(tmp, `${name}-${theme}`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const count = await frames(browser, base, name, scene, theme, dir);
-  const fps = scene.fps ?? FPS;
-  if (scene.loop) blendSeam(dir, count, fps);
-  const seconds = readdirSync(dir).filter((f) => f.endsWith('.png')).length / fps;
-  const hex = THEMES[theme];
-  // Played once: fade out to the page at the end, so starting over is a fade in from nothing.
-  const fade = scene.loop ? '' : `,fade=t=out:st=${(seconds - 0.7).toFixed(2)}:d=0.7:color=${hex}`;
-  const look = `format=rgb24${fade}`;
-  const input = ['-framerate', String(fps), '-i', path.join(dir, '%05d.png')];
-  const palette = path.join(dir, 'palette.png');
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...input, '-vf', `${look},palettegen=max_colors=256:stats_mode=full`, palette]);
-  await exactPalette(browser, palette, hex);
-  const gif = path.join(out, `${name}-${theme}.gif`);
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...input, '-i', palette, '-lavfi', `[0]${look}[v];[v][1]paletteuse=dither=none:diff_mode=rectangle`, '-loop', '0', gif]);
-  console.log(`${name} (${theme}): ${path.relative(repo, gif)}`);
+  if (scene.ms) await blendSeam(dir, count);
+  const file = path.join(out, `${name}-${theme}`);
+  if (scene.ms) await gifOf(browser, dir, `${file}.gif`, THEMES[theme]);
+  // The still, in its own 256 colours. Narrow screens get it (GitHub's phone app flickers the whole README while GIFs play).
+  const kept = readdirSync(dir).filter((f) => /^\d+\.png$/.test(f)).length;
+  const frame = path.join(dir, `${String(Math.round((kept - 1) * (scene.still ?? 0))).padStart(5, '0')}.png`);
+  await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', frame, '-lavfi', 'split[a][b];[a]palettegen=max_colors=256:stats_mode=single[p];[b][p]paletteuse=dither=none', '-frames:v', '1', `${file}-still.png`]);
+  console.log(`${path.relative(repo, file)}: ${scene.ms ? `${(statSync(`${file}.gif`).size / 1e6).toFixed(1)} MB` : 'a still'}`);
 }
 
 mkdirSync(out, { recursive: true });
+const unknown = only.filter((name) => !(name in SCENES));
+if (unknown.length) throw new Error(`No such scene: ${unknown.join(', ')}. There are ${Object.keys(SCENES).join(', ')}.`);
 const server = await createServer({ root: mac, configFile: path.join(mac, 'vite.config.ts'), server: { port: 0, strictPort: false }, logLevel: 'error' });
 await server.listen();
 const base = server.resolvedUrls.local[0];
-const browser = await chromium.launch();
+// Chromium's compositor draws a clip-path that waits for its delay unclipped: the typed words flashed.
+const browser = await chromium.launch({ args: ['--disable-blink-features=CompositeClipPathAnimation'] });
+const jobs = Object.entries(SCENES).flatMap(([name, scene]) => (only.length && !only.includes(name) ? [] : Object.keys(THEMES).map((theme) => () => record(browser, base, name, scene, theme))));
+const worker = async () => {
+  for (let job = jobs.shift(); job; job = jobs.shift()) await job();
+};
 try {
-  for (const [name, scene] of Object.entries(SCENES)) {
-    if (only.length && !only.includes(name)) continue;
-    for (const theme of Object.keys(THEMES)) await record(browser, base, name, scene, theme);
-  }
+  await Promise.all(Array.from({ length: AT_ONCE }, worker));
 } finally {
   await browser.close();
   await server.close();

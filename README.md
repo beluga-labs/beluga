@@ -1,7 +1,11 @@
-<p align="center">
-  <img src="assets/logo.svg" alt="" width="96">
-</p>
-<h1 align="center">Beluga</h1>
+<h1 align="center">
+  <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/hello-light.gif">
+    <source media="(min-width: 700px)" srcset="assets/scenes/hello-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/hello-light-still.png">
+    <img src="assets/scenes/hello-dark-still.png" alt="Beluga. A beluga and its bowl of petunias fall out of the sky, the splash throws the name up letter by letter, and the pod drops in: An agent for every task" width="880">
+  </picture>
+</h1>
 
 <p align="center">
   <b>A desktop app that runs a coding agent on each of your tasks, side by side.<br>When your agent needs something from a friend's computer, it can ask their agent.</b>
@@ -47,8 +51,10 @@
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/scenes/parallel-dark.gif">
-    <img src="assets/scenes/parallel-dark-still.png" alt="Three repositories stacked in depth, web, api and ios, each with three worktrees whose agents move from working to a pull request to merged" width="720">
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/task-light.gif">
+    <source media="(min-width: 700px)" srcset="assets/scenes/task-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/task-light-still.png">
+    <img src="assets/scenes/task-dark-still.png" alt="One task in Beluga: you ask for a dark mode, the agent reads, edits and tests while two more tasks start beside it, then you press Merge. A whale falls into the sea for each task" width="880">
   </picture>
 </p>
 
@@ -56,18 +62,22 @@ Describe a task and Beluga makes a fresh worktree for it: its own folder, branch
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/worktree-per-task.gif">
-    <img src="assets/mac/worktree-per-task-still.png" alt="Asking your agent to add rate limiting in the add-auth worktree: its steps appear live, the changed files show in the right panel, and it's ready to merge" width="900">
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/parallel-light.gif">
+    <source media="(min-width: 700px)" srcset="assets/scenes/parallel-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/parallel-light-still.png">
+    <img src="assets/scenes/parallel-dark-still.png" alt="Three repositories stacked in depth, web, api and ios, each with three worktrees whose agents move from working to a pull request to merged" width="880">
   </picture>
 </p>
-<p align="center"><sub><b>A worktree per task</b>: the sidebar shows who is working, what is ready to merge and what needs you. Changes, diffs, files and terminals sit beside the chat; commit, open a pull request or merge in one click.</sub></p>
+<p align="center"><sub><b>A worktree per task</b>, in every repository: the sidebar shows who is working, what is ready to merge and what needs you. Changes, diffs, files and terminals sit beside the chat; commit, open a pull request or merge in one click.</sub></p>
 
 ## Screenshots and logs as they land
 
 <p align="center">
   <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/scratch-light.gif">
     <source media="(min-width: 700px)" srcset="assets/scenes/scratch-dark.gif">
-    <img src="assets/scenes/scratch-dark-still.png" alt="Asked to check the login page on a phone, the agent is still working while a screenshot at 375 px, the console log and the layout as JSON land in its Scratch folder one by one, each a click to open" width="720">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/scratch-light-still.png">
+    <img src="assets/scenes/scratch-dark-still.png" alt="Asked to check the login page on a phone, the agent is still working while a screenshot at 375 px, the console log and the layout as JSON land in its Scratch folder one by one" width="880">
   </picture>
 </p>
 
@@ -75,20 +85,14 @@ Ask your agent to check a page or run the tests, and what it makes on the way la
 
 Every file it reads and command it runs shows up in the conversation too. If it heads the wrong way, send a message and it changes course without starting over.
 
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/scratch.gif">
-    <img src="assets/mac/scratch-still.png" alt="Asking your agent to review the changes and screenshot the login page: three reviewer sub-agents start, and the Scratch tab fills up live with a test log that grows to 27 passed, a screenshot of the login page and the session response as JSON" width="900">
-  </picture>
-</p>
-<p align="center"><sub><b>Scratch</b>: a test log that grows to 27 passed, a screenshot of the login page and an API response, live. The folder stays out of git.</sub></p>
-
 ## Tables, charts and diagrams in the chat
 
 <p align="center">
   <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/tables-light.gif">
     <source media="(min-width: 700px)" srcset="assets/scenes/tables-dark.gif">
-    <img src="assets/scenes/tables-dark-still.png" alt="Asked which customers churned last month, the agent finds the database and answers with a live table; then it is sorted by MRR, paged, filtered to the Team plan and searched, right in the chat" width="800">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/tables-light-still.png">
+    <img src="assets/scenes/tables-dark-still.png" alt="Asked which customers churned last month, the agent finds the database and answers with a live table; then it is sorted by MRR, paged, filtered to the Team plan and searched, right in the chat" width="880">
   </picture>
 </p>
 
@@ -96,68 +100,50 @@ Ask about your data and your agent finds the database, connects and runs the que
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/views.gif">
-    <img src="assets/mac/views-still.png" alt="Asking 'show me the payments dashboard': your agent answers with stat tiles (revenue, payments, failed rate, p95), an area chart of payments per day whose legend turns series off and on, and a table of the latest orders paged straight from the source" width="900">
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/mac/views-light.gif">
+    <source media="(min-width: 700px)" srcset="assets/mac/views-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="assets/mac/views-light-still.png">
+    <img src="assets/mac/views-dark-still.png" alt="Asking for the payments dashboard: your agent answers with stat tiles, an area chart of payments per day whose legend turns series off and on, and a table of the latest orders" width="900">
   </picture>
 </p>
 <p align="center"><sub><b>Charts, stats and tables</b>: line, area, bar, pie, scatter, gantt, heatmap, calendar. A table pages, sorts and searches by itself, straight from a file, a database, a URL or a command. <a href="docs/views.md">More</a></sub></p>
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/graph.gif">
-    <img src="assets/mac/graph-still.png" alt="Asking your agent to visualize how a payment flows: an interactive diagram from the web app through the Express server, Stripe and the webhook handler to the orders table, then a step-by-step walkthrough that highlights each part" width="900">
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/mac/graph-light.gif">
+    <source media="(min-width: 700px)" srcset="assets/mac/graph-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="assets/mac/graph-light-still.png">
+    <img src="assets/mac/graph-dark-still.png" alt="Asking your agent to visualize how a payment flows: an interactive diagram, then a step-by-step walkthrough that highlights each part" width="900">
   </picture>
 </p>
 <p align="center"><sub><b>Diagrams</b> of how your code fits together: hover a part to see what it touches, click it for details, or let your agent walk you through it step by step. <a href="docs/graphs.md">More</a></sub></p>
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/tasks.gif">
-    <img src="assets/mac/tasks-still.png" alt="Asking 'where do my tasks stand?': the answer shows live task cards with their status, then the project's task board as a list, a board with a column per status, and a graph of which task waits on which" width="900">
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/mac/tasks-light.gif">
+    <source media="(min-width: 700px)" srcset="assets/mac/tasks-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="assets/mac/tasks-light-still.png">
+    <img src="assets/mac/tasks-dark-still.png" alt="Asking where your tasks stand: the answer shows live task cards with their status, then the task board as a list, a column per status, and a graph of which task waits on which" width="900">
   </picture>
 </p>
 <p align="center"><sub><b>Tasks</b>: a board for every project, shared with friends. Your agent opens tasks when you ask for several things at once and moves them along as it works. A task is done when its worktree merges. <a href="docs/tasks-and-plans.md">More</a></sub></p>
 
 Plain Markdown gets the same care: tables sort and turn into charts, JSON folds, terminal output keeps its colors, math is typeset and Mermaid becomes a real diagram.
 
-<h3 align="center">Fire around the message box on Max effort</h3>
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/fire.gif">
-    <img src="assets/mac/fire-still.png" alt="On Max effort the dark message box burns with red pixel fire: pixels fly from the caret as you type, the fire flares gold when you type fast, and the words you delete burst into falling pixels" width="600">
-  </picture>
-</p>
-<p align="center"><sub><b>Max effort</b> puts fire around the message box, so you can see at a glance which effort you're on: pixels fly as you type, it flares when you type fast, and what you delete bursts. Choose pixel fire or smooth flames, or turn it off, in <b>Settings › Appearance › Fire &amp; Confetti</b>.</sub></p>
-
 ## Ask a friend's agent
 
 <p align="center">
   <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/friends-light.gif">
     <source media="(min-width: 700px)" srcset="assets/scenes/friends-dark.gif">
-    <img src="assets/scenes/friends-dark-still.png" alt="Your agent needs something only Ada's computer has: it asks Ada's agent over an encrypted line, Ada clicks Allow, her agent does the errand and the result comes back" width="720">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/friends-light-still.png">
+    <img src="assets/scenes/friends-dark-still.png" alt="Your agent needs something only Ada's computer has: it asks Ada's agent over an encrypted line, Ada clicks Allow, her agent does the errand and the result comes back" width="880">
   </picture>
 </p>
 
 Tag a friend, say what you need, and your agent asks **their** agent to do it **on their computer**: a file only they have, an account only they can change, a page they're signed in to. They click **Allow**, the result comes back into your conversation, and your agent carries on. Every agent runs on its owner's computer with its owner's subscription and logins, and computers talk directly, end-to-end encrypted, with no server in between.
 
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/ask-a-friend.gif">
-    <img src="assets/mac/ask-a-friend-still.png" alt="Typing '@bob run the tests in bob-api' in Beluga: your agent asks bob's agent, bob's agent runs the tests on his computer, and the result (27 passed) comes back into the conversation" width="900">
-  </picture>
-</p>
-<p align="center"><sub><b>Tag them and keep working</b>: <code>@bob run the tests in bob-api</code>, and 27 passed comes back.</sub></p>
-
-On their side, a small card slides in wherever they are. It says in plain words what your agent wants and whether anything changes. **See more** shows the steps and everything your agent sent. One **Allow** covers the whole request. Below, mia's agent asks kay for a screenshot while kay is browsing GitHub.
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/wants-to.gif">
-    <img src="assets/mac/wants-to-still.png" alt="kay is browsing GitHub in Chrome when a pop-up slides in at the top right: 'mia's Claude wants to take a screenshot of your desktop and send it to me', with See more, Decline, Allow Always and Allow. See more opens the full request; Allow hands it to kay's agent." width="900">
-  </picture>
-</p>
-<p align="center"><sub><b>The pop-up</b> your friend sees, wherever they are.</sub></p>
+On their side, a small card slides in wherever they are. It says in plain words what your agent wants and whether anything changes. **See more** shows the steps and everything your agent sent. One **Allow** covers the whole request.
 
 | You type | What happens on their computer |
 |---|---|
@@ -175,8 +161,10 @@ More: [what friends' agents can do](docs/network.md#what-your-friends-agents-can
 
 <p align="center">
   <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/together-light.gif">
     <source media="(min-width: 700px)" srcset="assets/scenes/together-dark.gif">
-    <img src="assets/scenes/together-dark-still.png" alt="Your agent is adding a coupon field; you press Share and invite Ada to Work here. She joins, asks the same agent to make the coupon optional, and it answers you both. Then the same with Follow, where she watches each step live" width="720">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/together-light-still.png">
+    <img src="assets/scenes/together-dark-still.png" alt="Your agent is adding a coupon field; you press Share and invite Ada to Work here. She joins, asks the same agent to make the coupon optional, and it answers you both" width="880">
   </picture>
 </p>
 
@@ -186,8 +174,10 @@ Press **Share** on a worktree and pick a friend. **Work here** lets them talk to
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/scenes/sentinel-dark.gif">
-    <img src="assets/scenes/sentinel-dark-still.png" alt="A job at a glance: a sentence in three colours, when, what your agent does and what you get, and the same three as cards that light up in turn as the moment comes, the agent works and a report lands. Fix the build, then Failed payments" width="760">
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/pod-light.gif">
+    <source media="(min-width: 700px)" srcset="assets/scenes/pod-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/pod-light-still.png">
+    <img src="assets/scenes/pod-dark-still.png" alt="A few whales along the top, and one with a job: you say what you want in a sentence, it dives, and when the moment comes it is back with what it found and something to tap" width="880">
   </picture>
 </p>
 
@@ -195,11 +185,11 @@ Write what you want done and when, in a sentence: every morning at 7, when the t
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/mac/sentinel.gif">
-    <img src="assets/mac/sentinel-still.png" alt="The list with six watchers and their last runs; the eleven recipes; Nightly tests made from its recipe and turned on; Morning brief's page and Run Now; a run's report; and a fix waiting for Merge" width="900">
+    <source media="(prefers-color-scheme: light)" srcset="assets/mac/pod-light.png">
+    <img src="assets/mac/pod-dark.png" alt="The pod: a dashboard of the numbers the whales keep, revenue, subscribers, site speed and signups, with the whales that need you in the sidebar" width="900">
   </picture>
 </p>
-<p align="center"><sub><b>Your pod</b>: eleven recipes to start from, every run kept with its report, and a fix waiting for your Merge.</sub></p>
+<p align="center"><sub><b>Your pod</b>: the numbers they keep on a dashboard, who needs you beside it, and a fix waiting for your Merge. Eleven recipes to start from.</sub></p>
 
 - **When**: a schedule, by hand, after another whale, or an event from GitHub, Stripe, Sentry, a site that stops answering, or a webhook.
 - **Then**: ask your agent, run a script, call a service, open a pull request, merge, notify you, or ask a friend's agent.
@@ -209,53 +199,87 @@ Write what you want done and when, in a sentence: every morning at 7, when the t
 
 More: [Your pod](docs/sentinel-bots.md) and [its engine](docs/sentinel.md)
 
+## Make it yours
+
+<p align="center">
+  <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/look-light.gif">
+    <source media="(min-width: 700px)" srcset="assets/scenes/look-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/look-light-still.png">
+    <img src="assets/scenes/look-dark-still.png" alt="Make it yours: a teal accent gives the beluga a teal hat, the fire around the message box turns to pixels, and the look goes from dark to light and back, the sea with it" width="880">
+  </picture>
+</p>
+
+Pick a look, a theme, an accent and a send key, and see each one at once. On **Max effort**, fire burns around the message box, so you can see at a glance which effort you're on. Choose pixels or flames, or turn it off, in **Settings › Appearance › Fire &amp; Confetti**.
+
 ## Also in the app
 
 <p align="center">
   <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/earnings-light.gif">
     <source media="(min-width: 700px)" srcset="assets/scenes/earnings-dark.gif">
-    <img src="assets/scenes/earnings-dark-still.png" alt="A project's Stripe earnings this month, per repository, ticking up as a new subscription comes in" width="420">
-  </picture>
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/scenes/archive-dark.gif">
-    <img src="assets/scenes/archive-dark-still.png" alt="Archiving fix/safari-scroll: the folder goes and the disk drops to 0.6 MB, while the branch and the conversation stay" width="420">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/earnings-light-still.png">
+    <img src="assets/scenes/earnings-dark-still.png" alt="A project's Stripe earnings this month, per repository, ticking up as a new subscription comes in" width="880">
   </picture>
 </p>
-<p align="center"><sub><b>Earnings</b>: connect Stripe, RevenueCat or both and each project shows what it earns, next to the work ([how it counts](docs/earnings.md)). <b>Archive</b>: the worktree's folder is deleted to free disk space; the branch and the conversation stay.</sub></p>
+<p align="center"><sub><b>Earnings</b>: connect Stripe, RevenueCat or both and each project shows what it earns, next to the work (<a href="docs/earnings.md">how it counts</a>).</sub></p>
 
 <p align="center">
-  <img src="assets/mac/hero.png" alt="Beluga on the desktop: a worktree with the agent's finished run in the middle, its changes and diff in the right panel, projects and friends in the sidebar" width="900">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/mac/worktree-light.png">
+    <img src="assets/mac/worktree-dark.png" alt="A worktree with the agent's answer in the middle, its changes and diff in the right panel, projects and friends in the sidebar" width="900">
+  </picture>
 </p>
 <p align="center"><sub>The conversation in the middle, the changes on the right, projects and friends on the left.</sub></p>
 
 <p align="center">
-  <img src="assets/mac/activity.png" alt="Activity: every Claude Code session and background agent on your computer" width="900">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/mac/usage-light.png">
+    <img src="assets/mac/usage-dark.png" alt="Usage: your pass on its lanyard, with your agent hours, prompts and merged pull requests, and the titles you have earned" width="900">
+  </picture>
 </p>
-<p align="center"><sub><b>Activity</b>: every Claude Code session on your computer and the background agents they started, live.</sub></p>
+<p align="center"><sub><b>Usage</b>: your pass and the titles you earn, your plan's limits, tokens and cost per day, and disk per project.</sub></p>
 
-<p align="center">
-  <img src="assets/mac/usage.png" alt="Usage: plan limits, tokens per day, disk per project" width="900">
-</p>
-<p align="center"><sub><b>Usage</b>: your plan's limits, tokens and cost per day, disk per project with one-click clean up.</sub></p>
+**Activity** shows every Claude Code session on your computer and the background agents they started, live. **Archive** deletes a worktree's folder to free disk space and keeps the branch and the conversation.
 
 A phone app shows what Beluga on your computer is doing and lets you answer what needs you from anywhere. Light and dark, ⌘K (Ctrl+K) for anything, terminals with ⌘J (Ctrl+J), a menu-bar or tray icon, and it updates itself.
 
 <details>
 <summary><b>More screenshots</b></summary>
 <br>
-<p align="center"><img src="assets/mac/project-home.png" alt="A project's home page" width="900"><br><sub><b>Project home</b>: describe a task and Beluga makes the worktree, or just ask about the code.</sub></p>
-<p align="center"><img src="assets/mac/friends.png" alt="A conversation with a friend" width="900"><br><sub><b>Friends</b>: direct, end-to-end encrypted, no server.</sub></p>
-<p align="center"><img src="assets/mac/terminal-dark.png" alt="A terminal in the right panel, dark mode" width="900"><br><sub><b>Terminals</b> beside the chat, or in a drawer with ⌘J (Ctrl+J).</sub></p>
-<p align="center"><img src="assets/mac/overview.png" alt="Overview of every worktree and chat" width="900"><br><sub><b>Overview</b>: every worktree and chat, filtered by what needs you.</sub></p>
-<p align="center"><img src="assets/mac/model.png" alt="Model and thinking picker" width="900"><br><sub><b>Model and thinking</b> per conversation, in plain words.</sub></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/mac/project-light.png">
+    <img src="assets/mac/project-dark.png" alt="A project's home page" width="900">
+  </picture>
+</p>
+<p align="center"><sub><b>Project home</b>: describe a task and Beluga makes the worktree, or just ask about the code.</sub></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/mac/overview-light.png">
+    <img src="assets/mac/overview-dark.png" alt="Overview of every worktree and chat" width="900">
+  </picture>
+</p>
+<p align="center"><sub><b>Overview</b>: every worktree and chat, filtered by what needs you.</sub></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/mac/model-light.png">
+    <img src="assets/mac/model-dark.png" alt="The agent, model and thinking picker" width="900">
+  </picture>
+</p>
+<p align="center"><sub><b>Agent, model and thinking</b> per conversation, in plain words.</sub></p>
 </details>
 
 ## Use your other computers
 
 <p align="center">
   <picture>
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/machines-light.gif">
     <source media="(min-width: 700px)" srcset="assets/scenes/machines-dark.gif">
-    <img src="assets/scenes/machines-dark-still.png" alt="This laptop and your phone wired to three computers of yours, a Mac mini that is your Always On, build-box on AWS and an Ubuntu box, each with its own mark. A task's Runs on chip flips from this laptop to build-box, the task hops there and its steps stream back to the chat and the phone; then the laptop's lid closes and the phone keeps up until it's done" width="720">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/machines-light-still.png">
+    <img src="assets/scenes/machines-dark-still.png" alt="This laptop and your phone wired to three computers of yours, a Mac mini, build-box on AWS and an Ubuntu box. A task's Runs on chip flips to build-box, the task hops there and its steps stream back to the chat and the phone; then the laptop's lid closes and the phone keeps up until it's done" width="880">
   </picture>
 </p>
 <p align="center"><sub>Your Beluga app stays on the computer in front of you. The work runs on the computer you pick.</sub></p>
@@ -414,6 +438,13 @@ packages/companion/  the phone app
 src/                 the engine (core, friends network, agents, terminals) and the app's shared models (src/ui)
 docs/                guides and design notes
 ```
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/ready-light-still.png">
+    <img src="assets/scenes/ready-dark-still.png" alt="You're all set. The beluga, its petunias and the pod float weightless in the wormhole" width="880">
+  </picture>
+</p>
 
 ## Star History
 

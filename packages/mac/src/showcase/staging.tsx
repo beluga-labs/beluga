@@ -1,6 +1,5 @@
 import { motion } from 'motion/react';
 import type { ReactNode } from 'react';
-import s from '../onboarding/scenes/scenes.module.css';
 
 /**
  * How the README shows a scene: the onboarding's own scene, tilted in 3D like the Parallel scene.
@@ -16,23 +15,27 @@ export interface Pose {
 }
 
 export interface Staging {
+  /** How much nearer the camera is (1: as the scene draws itself). */
+  readonly near?: number;
   /** Where the camera sits. */
   readonly pose?: Pose;
   /** Or where it looks over time: poses at times (ms), held between, round and round every `period` ms. */
   readonly shots?: { readonly period: number; readonly at: readonly (readonly [number, Pose])[] };
-  /** Depth for parts of the scene instead of tilting all of it. */
-  readonly css?: string;
 }
 
 const LEFT: Pose = { rx: 14, ry: 13, rz: -1, x: 55 };
 const RIGHT: Pose = { rx: 14, ry: -13, rz: 1, x: -55 };
 
-/** Parallel is tilted already, so it isn't here. */
 export const STAGING: Record<string, Staging> = {
-  tables: { pose: { rx: 12, ry: -14, rz: 1.2 } },
+  // Tilted by itself.
+  parallel: { near: 1.22 },
+  look: { near: 0.98 },
+  task: { pose: { rx: 11, ry: -12, rz: 1 } },
+  tables: { near: 0.94, pose: { rx: 12, ry: -14, rz: 1.2 } },
   // The camera turns to whoever is doing something (Friends' beats): your Mac while yours works and
   // asks, Ada's while she allows it and her agent works, yours again when the result comes back.
   friends: {
+    near: 1.08,
     shots: {
       period: 11_400,
       at: [
@@ -46,25 +49,21 @@ export const STAGING: Record<string, Staging> = {
     },
   },
   // Your chat on the left, Scratch filling up on the right: turned toward Scratch.
-  scratch: { pose: { rx: 12, ry: -13, rz: 1 } },
+  scratch: { near: 1.04, pose: { rx: 12, ry: -13, rz: 1 } },
   // The Share sheet opens at the top right.
-  together: { pose: { rx: 12, ry: -12, rz: 1 } },
-  sentinel: { pose: { rx: 12, ry: 12, rz: -1 } },
+  together: { near: 1.12, pose: { rx: 12, ry: -12, rz: 1 } },
   // Your app and phone on the left, your computers on the right: turned toward the computers, where the work goes.
-  machines: { pose: { rx: 14, ry: -14, rz: 1 } },
+  machines: { near: 1.06, pose: { rx: 14, ry: -14, rz: 1 } },
   earnings: { pose: { rx: 14, ry: 16, rz: -1 } },
-  // Only the cards tilt; the size beside them reads straight on.
-  archive: { css: `.${s.archive} { transform-style: preserve-3d; } .${s.pile} { transform-style: preserve-3d; transform: rotateX(16deg) rotateY(22deg) rotateZ(-2deg); }` },
 };
 
 const transformOf = (p: Pose): string => `translateX(${p.x ?? 0}px) rotateX(${p.rx}deg) rotateY(${p.ry}deg) rotateZ(${p.rz ?? 0}deg)`;
 
 export function Staged({ staging, children }: { readonly staging: Staging; readonly children: ReactNode }) {
   const box = { width: '100%', height: '100%', display: 'grid', placeItems: 'center' } as const;
-  const { shots, pose } = staging;
+  const { shots, pose, near = 1 } = staging;
   return (
-    <div style={{ ...box, perspective: 1500 }}>
-      {staging.css ? <style>{staging.css}</style> : null}
+    <div style={{ ...box, perspective: 1500, scale: String(near) }}>
       {shots ? (
         <motion.div
           style={{ ...box, transformStyle: 'preserve-3d' }}

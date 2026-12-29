@@ -14,7 +14,7 @@ const COPY: ReadonlyArray<{ readonly title: string; readonly body: string }> = [
 ];
 
 /** The guide's word on each part. */
-const SAYS = ['Just tell us.', 'One whale per task!', 'Nothing lands without you.'] as const;
+export const SAYS = ['Just tell us.', 'One whale per task!', 'Nothing lands without you.'] as const;
 
 /** How Beluga works, on one task from the first words to the merge. The three parts light up as it plays; click one to see it. */
 export function HowStep() {

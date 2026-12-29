@@ -118,7 +118,7 @@
   opacity: 0.6;
 }
 
-/* ── Welcome and the end (the README's banner uses these too: src/showcase) ── */
+/* ── Welcome and the end (the README's pictures use these too: src/showcase) ── */
 
 .hello,
 .ready {
@@ -176,25 +176,12 @@
   font-weight: 640;
   letter-spacing: -0.022em;
 }
-.wordmark {
-  margin-top: 22px;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.32em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  padding-left: 0.32em;
-}
 .heroTitle {
   margin: 26px 0 0;
   font-size: clamp(38px, 5vw, 56px);
   line-height: 1.04;
   font-weight: 680;
   letter-spacing: -0.038em;
-}
-.heroSoft {
-  display: inline-block;
-  color: var(--text-3);
 }
 .heroBody {
   margin: 8px 0 22px;

@@ -1,0 +1,50 @@
+/* The README's pictures (main.tsx): a scene over the sea, cut like a card. */
+.frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  /* The wormhole and its drifters are fixed: they stay in the frame. */
+  transform: translateZ(0);
+  font-size: 13px;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+.frame .act {
+  position: absolute;
+  inset: 0;
+  z-index: 85;
+  margin: 0;
+  max-width: none;
+}
+/* Room for the water and whoever is in it. */
+.frame:not([data-scene='hello'], [data-scene='ready']) .act {
+  bottom: 164px;
+}
+/* The sea lies lower than the window's foot, so the scene has more air (the page is as much taller: readme-scenes.mjs, DROP). */
+.frame:not([data-scene='hello'], [data-scene='ready']) [class*='_voyage_'] {
+  bottom: -44px;
+}
+/* A picture has no buttons to press. */
+.frame:is([data-scene='hello'], [data-scene='ready']) [class*='heroActions'] {
+  display: none;
+}
+/* Solid cards over the sea: no waves through the words. */
+.frame [class*='glass'],
+.frame [class*='_mac_'],
+.frame [class*='_repo_'],
+.frame [class*='_window_'] {
+  background: var(--bg-raised);
+  backdrop-filter: none;
+}
+/* The beluga is beside the table, not under it. */
+.frame[data-scene='tables'] .act {
+  bottom: 84px;
+}
+/* The whale that has the job is the one in the water. */
+.frame[data-scene='pod'] .act {
+  top: 26px;
+  bottom: 34px;
+}
+.frame[data-scene='pod'] [class*='_guide_'] {
+  display: none;
+}

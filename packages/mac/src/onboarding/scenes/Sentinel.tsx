@@ -16,7 +16,7 @@ import n from './sentinel-scene.module.css';
 
 /**
  * Sentinel as you meet it (BLG-1807): a few of them along the top, and one in the water. You tell it
- * what you want in a sentence, it swims off to do it, and when its moment comes it is back with
+ * what you want in a sentence, it dives to do it, and when its moment comes it is back with
  * what it found and something to tap. Pick another, or tap an answer; left alone they take turns.
  * The characters, the bubble and the number are the app's own.
  */
@@ -106,13 +106,13 @@ export function Sentinel() {
         </div>
         <div className={n.water}>
           <AnimatePresence mode="wait" initial={false}>
-            {/* It looks at what it says. Off to work it turns round and swims away; back it comes the same way. */}
+            {/* It looks at what it says. Off to work it dives, and it comes up again with what it found: a flat drawing never turns round. */}
             {beat === AWAY && !still ? null : (
               <motion.div
                 key={x.id}
-                initial={{ x: 230, scaleX: -1, rotate: -7 }}
-                animate={{ x: 0, scaleX: -1, rotate: 0, transition: { type: 'spring', stiffness: 70, damping: 14 } }}
-                exit={{ x: [0, 0, 250], scaleX: [-1, 1, 1], rotate: [0, -3, 4], transition: { duration: 0.95, times: [0, 0.26, 1], ease: ['easeOut', 'easeIn'] } }}
+                initial={{ y: 130, scaleX: -1, rotate: 14, opacity: 0 }}
+                animate={{ y: 0, scaleX: -1, rotate: 0, opacity: 1, transition: { type: 'spring', stiffness: 90, damping: 13, opacity: { duration: 0.25 } } }}
+                exit={{ y: [0, -16, 130], rotate: [0, 6, -20], opacity: [1, 1, 0], transition: { duration: 0.7, times: [0, 0.3, 1], ease: ['easeOut', 'easeIn'] } }}
               >
                 <Creature bot={x.bot} size={168} mood={MOODS[beat]!} />
               </motion.div>
