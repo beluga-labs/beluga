@@ -40,7 +40,7 @@ describe('a replayed request', () => {
     const bob = await node(net, 'repA2');
     await befriend(kay.person, bob.person);
     kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
+    bob.trust(kay.id, 'full');
     const frames = tap(bob);
     const t = kay.gw.ask({ person: 'repA2', ask: 'say hi', by: 'agent' });
     await settle(() => task(kay, t.id)?.state === 'done');
@@ -60,7 +60,7 @@ describe('a replayed request', () => {
     const bob = await node(net, 'repB2');
     await befriend(kay.person, bob.person);
     kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
+    bob.trust(kay.id, 'full');
     const frames = tap(bob);
     const t = kay.gw.ask({ person: 'repB2', ask: 'say hi', by: 'agent' });
     await settle(() => task(kay, t.id)?.state === 'done');

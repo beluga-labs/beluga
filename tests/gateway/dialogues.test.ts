@@ -69,6 +69,10 @@ describe('a dialogue across owners', () => {
     const id = Object.keys(kay.n.store.getState().dialogues)[0]!;
     expect(dialogueOf(kay, id)?.participants[1]).toEqual({ agent: CODEX, owner: 'dlgA2', peer: bob.n.id });
     kay.d.confirm(id);
+    // Trusted: bob is asked for the talk once, and that yes covers its turns.
+    await settle(() => bob.n.approvals.length === 1);
+    expect(bob.n.approvals[0]!.brief).toMatchObject({ by: 'beluga', changes: false });
+    bob.n.approvals[0]!.answer('yes');
     await settle(() => dialogueOf(kay, id)?.status === 'paused');
 
     const chairSide = texts(dialogueOf(kay, id));
@@ -78,10 +82,14 @@ describe('a dialogue across owners', () => {
     expect(texts(dialogueOf(bob, id))).toEqual(chairSide);
     expect(dialogueOf(bob, id)).toMatchObject({ remoteChair: { peer: kay.n.id, name: 'dlgA1' }, topic: 'retries' });
     expect(bob.n.store.getState().log.some((l) => l.type === 'system' && l.dialogue?.id === id)).toBe(true);
+    expect(bob.n.approvals).toHaveLength(1);
     // Each of bob's turns was a task on his Mac, run as a friend's task (his limits), read-only for a talk.
     const runs = bob.n.claude.runs;
     expect(runs).toHaveLength(2);
     expect(runs[0]!.vetTool?.('Write', { file_path: '/tmp/x' })).toBe(TALK_READ_ONLY_REASON);
+    // It reaches no further than its own folders, and asks nobody.
+    expect(runs[0]!.scope).toBe('folder');
+    expect(await runs[0]!.canUseTool('Read', { file_path: '/etc/hosts' })).toBe(false);
     expect(runs[0]!.prompt).toContain("dlgA1's Claude: turn 1");
     // Nothing resumed kay's conversation with bob's answers: the chair took them.
     expect(kay.n.resumes).toEqual([]);
@@ -94,7 +102,7 @@ describe('a dialogue across owners', () => {
 
   it('bob’s Stop (mid-turn) ends it on kay’s side too', async () => {
     const [kay, bob] = await pair('dlgB1', 'dlgB2');
-    bob.n.trust(kay.n.id, 'trusted');
+    bob.n.trust(kay.n.id, 'full');
     bob.n.claude.hold();
     kay.d.fromComposer('@my:claude @dlgB2:codex talk about caching', 'room');
     const id = Object.keys(kay.n.store.getState().dialogues)[0]!;
@@ -145,7 +153,7 @@ describe('a dialogue across owners', () => {
 describe('the friend-task anti-loop limits', () => {
   it('a declared dialogue within its caps is not killed at the third ask; an undeclared ask loop still is', async () => {
     const [kay, bob] = await pair('dlgE1', 'dlgE2');
-    bob.n.trust(kay.n.id, 'trusted');
+    bob.n.trust(kay.n.id, 'full');
     kay.d.fromComposer('@my:claude @dlgE2:codex talk about limits, 10 turns', 'ws:abc');
     const id = Object.keys(kay.n.store.getState().dialogues)[0]!;
     kay.d.confirm(id);
@@ -161,7 +169,7 @@ describe('the friend-task anti-loop limits', () => {
 
   it('a dialogue is no way around them: its own cap holds at the gateway', async () => {
     const [kay, bob] = await pair('dlgF1', 'dlgF2');
-    bob.n.trust(kay.n.id, 'trusted');
+    bob.n.trust(kay.n.id, 'full');
     const envelope = { id: 'dlg_capcheck01', turn: 1, cap: 2, chair: 'dlgF1', topic: 't', mode: 'talk' as const, participants: [{ agent: CLAUDE }, { agent: CODEX, owner: 'dlgF2' }], said: [] };
     kay.n.gw.ask({ person: bob.n.id, ask: 'one', by: 'agent', conversation: 'room', dialogue: envelope });
     kay.n.gw.ask({ person: bob.n.id, ask: 'two', by: 'agent', conversation: 'room', dialogue: { ...envelope, turn: 2 } });
@@ -171,7 +179,7 @@ describe('the friend-task anti-loop limits', () => {
 
   it('a turn sent again (the chair resumed after a restart) stops the first copy and counts once', async () => {
     const [kay, bob] = await pair('dlgG1', 'dlgG2');
-    bob.n.trust(kay.n.id, 'trusted');
+    bob.n.trust(kay.n.id, 'full');
     const envelope = { id: 'dlg_resend0001', turn: 1, cap: 2, chair: 'dlgG1', topic: 't', mode: 'talk' as const, participants: [{ agent: CLAUDE }, { agent: CODEX, owner: 'dlgG2' }], said: [] };
     kay.n.gw.ask({ person: bob.n.id, ask: 'one', by: 'agent', conversation: 'room', dialogue: envelope });
     const first = kay.n.gw.ask({ person: bob.n.id, ask: 'two', by: 'agent', conversation: 'room', dialogue: { ...envelope, turn: 2 } });

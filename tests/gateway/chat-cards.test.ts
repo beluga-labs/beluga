@@ -27,7 +27,7 @@ describe('a task’s card in the chat both people share', () => {
     const bob = await node(net, 'bobC', { notify: (e) => void heard.push(e) });
     await befriend(kay.person, bob.person);
     kay.trust(bob.id, 'trusted');
-    bob.trust(kay.id, 'trusted');
+    bob.trust(kay.id, 'full');
     const t = kay.gw.ask({ person: 'bobC', ask: 'tidy the hero copy', summary: 'tidy the hero copy', by: 'agent', conversation: 'ws:abc' });
     expect(task(kay, t.id)?.chat).toBe(`dm:${bob.id}`);
     // Kay's own DM with bob holds the card at once; bob's when it arrives.

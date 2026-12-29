@@ -1,6 +1,6 @@
 //! A friend's request, on top of whatever you're doing: a small card in the top-right corner of
 //! the screen ("Mia's Claude wants to take a screenshot of your desktop") with See more, Allow,
-//! Allow Always and Decline. It floats above other apps without taking the keyboard from them.
+//! and Decline. It floats above other apps without taking the keyboard from them.
 //!
 //! The window decides what's shown (it knows the requests) and what each answer means; this side
 //! only owns the floating window, hands it the requests, and passes its buttons back to the
@@ -410,7 +410,7 @@ pub fn request_popup_action(
     task: Option<String>,
 ) -> Result<(), String> {
     let action = match action.as_str() {
-        "review" | "approve" | "always" | "allow_always" | "decline" => action,
+        "review" | "approve" | "decline" => action,
         _ => return Err(format!("Unknown action {action}")),
     };
     if action == "review" {

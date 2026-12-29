@@ -26,6 +26,8 @@ import { guardedBackend } from '../agent/runtime/guard.js';
 import { type SideRoute, routeSideCall, routedBackend } from '../agent/runtime/router.js';
 import { observeRuntime } from '../telemetry/hook.js';
 import { sideCalls } from '../agent/side-calls.js';
+import type { BriefAsk } from '../agent/request-brief.js';
+import type { BriefView, RequestBrief } from '../shared/request-brief.js';
 import type { ChatAnswerRequest } from './chat/claude-prompt.js';
 import { localRuntime } from '../agent/runtime/local.js';
 import { withLocalModels } from '../agent/runtime/local-any.js';
@@ -757,7 +759,7 @@ export class Session {
 
   /** Ask an agent (ours or a peer's) to do something. Returns the request id. */
   /** `chain`: the chain your own agent sent it on in (see AgentRequestBody.chain). */
-  requestAgent(target: string, prompt: string, viaAgent: boolean, channel = 'room', urgent = false, project?: string, requestId: string = randomUUID(), agent?: AgentRef, via: MessageVia | undefined = actingVia(), chain?: ChatChain): string {
+  requestAgent(target: string, prompt: string, viaAgent: boolean, channel = 'room', urgent = false, project?: string, requestId: string = randomUUID(), agent?: AgentRef, via: MessageVia | undefined = actingVia(), chain?: ChatChain, brief?: RequestBrief): string {
     const plan = this.store.getState().planMode[channel] === true;
     this.questions.track(requestId, target, channel);
     // The message you just sent from a screen (core/by-hand.ts): its run uses Claude in Chrome as usual. Before it's sent: the run may start at once.
@@ -774,7 +776,7 @@ export class Session {
       this.namedAsks.set(requestId, { peer: target, agent: named.agent });
       if (this.namedAsks.size > 200) this.namedAsks.delete(this.namedAsks.keys().next().value!);
     }
-    this.send({ kind: 'agent_request', requestId, prompt: prompt.slice(0, MAX_TEXT), viaAgent, channel, urgent, plan, ...(project ? { project: project.slice(0, 80) } : {}), ...(via ? { via } : {}), ...named, ...(chain ? { chain } : {}) }, { to: target });
+    this.send({ kind: 'agent_request', requestId, prompt: prompt.slice(0, MAX_TEXT), viaAgent, channel, urgent, plan, ...(project ? { project: project.slice(0, 80) } : {}), ...(via ? { via } : {}), ...named, ...(chain ? { chain } : {}), ...(brief ? { brief } : {}) }, { to: target });
     return requestId;
   }
 
@@ -1024,8 +1026,8 @@ export class Session {
   }
 
   /** Ask you to approve something; `peer` is who it's for, `channel` the conversation it's about (Your Mac when none). */
-  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel?: string): Promise<'yes' | 'no' | 'always'> {
-    return this.host.ask(kind, title, detail, peer, channel);
+  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel?: string, brief?: BriefView): Promise<'yes' | 'no' | 'always'> {
+    return this.host.ask(kind, title, detail, peer, channel, brief ? { brief } : {});
   }
 
   /**
@@ -1033,13 +1035,13 @@ export class Session {
    * one of their projects to work in. Its progress also shows in `mirror` (the conversation
    * your Claude asked from), not only in the group chat.
    */
-  askPeerAgent(peerId: string, name: string, prompt: string, opts: { project?: string; mirror?: string; via?: MessageVia } = {}): Promise<string> {
+  askPeerAgent(peerId: string, name: string, prompt: string, opts: { project?: string; mirror?: string; via?: MessageVia; brief?: RequestBrief } = {}): Promise<string> {
     return new Promise<string>((resolve, reject) => {
       // In a workspace shared with you, their Claude works right there (you were invited to).
       const shared = opts.project ? this.store.getState().shared.find((w) => w.owner === peerId && w.role === 'contribute' && (w.name === opts.project || w.project === opts.project)) : undefined;
       const requestId = shared
         ? this.requestAgent(peerId, prompt, true, `ws:${shared.id}`, false, undefined, undefined, undefined, opts.via)
-        : this.requestAgent(peerId, prompt, true, 'room', false, opts.project, undefined, undefined, opts.via);
+        : this.requestAgent(peerId, prompt, true, 'room', false, opts.project, undefined, undefined, opts.via, undefined, opts.brief);
       const timer = setTimeout(() => {
         this.agentWaiters.delete(requestId);
         reject(new Error(`${name}'s agent did not finish in time`));
@@ -1050,7 +1052,7 @@ export class Session {
   }
 
   /** Run a command on a friend's computer (through their Beluga) and show it with its output here. */
-  async runOnPeer(name: string, command: string, opts: { cwd?: string; project?: string; timeoutSec?: number; why?: string; viaAgent?: boolean; channel?: string; via?: MessageVia } = {}): Promise<string> {
+  async runOnPeer(name: string, command: string, opts: { cwd?: string; project?: string; timeoutSec?: number; why?: string; viaAgent?: boolean; channel?: string; via?: MessageVia; brief?: RequestBrief } = {}): Promise<string> {
     const peer = this.findPeer(name);
     if (!peer || peer.peerId === this.selfId) throw new Error(`No friend named "${name}" is here. Call list_peers first.`);
     const res = await this.peerRun.run(peer.peerId, command, { ...opts, viaAgent: opts.viaAgent ?? false, channel: opts.channel ?? 'room' });
@@ -1202,6 +1204,11 @@ export class Session {
   /** A short summary of a chat for its Slack thread (undefined without an agent to ask, or when the model couldn't). */
   async slackSummary(content: string, channel?: string): Promise<string | undefined> {
     return routeSideCall(this.sideRoute({ ...(channel ? { channel } : {}) }), (on) => on.slackSummary?.(content), undefined);
+  }
+
+  /** What a friend's request comes down to, read by your own agent (undefined when it couldn't): what you decide on. */
+  async briefRequest(ask: BriefAsk): Promise<RequestBrief | undefined> {
+    return routeSideCall(this.sideRoute(), (on) => on.briefRequest?.(ask), undefined);
   }
 
   /** What a project's setup should be after it failed in a worktree (undefined without an agent to ask). */

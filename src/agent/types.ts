@@ -8,6 +8,7 @@ import type { ChatAnswerRequest } from '../core/chat/claude-prompt.js';
 import type { ScriptFix, SetupFix, WorkedOutScripts } from './setup-fixer.js';
 import type { DraftContext, TaskDraft } from './task-drafter.js';
 import type { AgentRef, ClaudeAnswer, ClaudeQuestion, FsEntry, PeerInfo } from '../protocol.js';
+import type { RequestBrief } from '../shared/request-brief.js';
 import type { PlanUsage, UsageUpdate } from './usage.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { StepRecord } from '../shared/steps.js';
@@ -267,6 +268,8 @@ export interface AgentRunInput {
   readonly shareTools?: ShareTools;
   /** A turn of a chaired dialogue (core/dialogues): its brief and end_dialogue tool. */
   readonly dialogue?: import('./dialogue-tools.js').DialogueTurnTools;
+  /** A friend's request its owner allowed as read only: a runtime that confines itself (Codex) writes nowhere. */
+  readonly onlyLooks?: boolean;
 }
 
 /** What Claude writes down about a piece of work: the task in its own words, never the request pasted in. */
@@ -834,6 +837,8 @@ export interface AgentBackend {
   titleChat?(content: string, model?: string): Promise<string | undefined>;
   /** What a Slack thread hears when its chat's owner clicks Send: a short summary of the chat (a small model, agent/slack-summary.ts). */
   slackSummary?(content: string): Promise<string | undefined>;
+  /** What a friend's request comes down to, for you to decide on (one answer, no tools; agent/request-brief.ts). */
+  briefRequest?(ask: import('./request-brief.js').BriefAsk): Promise<import('../shared/request-brief.js').RequestBrief | undefined>;
   /** Answer in a friends' chat from its history (one turn, no tools; core/chat/claude.ts). */
   answerChat?(req: ChatAnswerRequest): Promise<string>;
   /** A side question about a conversation (/btw): a fork of its session, no tools, nothing kept (agent/btw.ts). */
@@ -903,9 +908,9 @@ export interface RoomBridge {
   sendChat(text: string): void;
   listPeers(): readonly PeerInfo[];
   /** `project`: one of their projects (from list_peers) to work in. */
-  askAgent(peerName: string, prompt: string, project?: string): Promise<string>;
+  askAgent(peerName: string, prompt: string, project?: string, brief?: RequestBrief): Promise<string>;
   /** Run a shell command on a peer's computer through their Beluga; returns exit code and output. */
-  runOnPeer?(peerName: string, command: string, opts?: { cwd?: string; project?: string; timeoutSec?: number; why?: string }): Promise<string>;
+  runOnPeer?(peerName: string, command: string, opts?: { cwd?: string; project?: string; timeoutSec?: number; why?: string; brief?: RequestBrief }): Promise<string>;
   /** People with what they offer you and what their trust in you lets you do (for list_peers). */
   describePeers?(): readonly PeerSummary[];
   listPeerFiles(peerName: string, share: string, path: string): Promise<readonly FsEntry[]>;

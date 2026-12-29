@@ -19,6 +19,8 @@ export interface MacUi extends UiState {
   /** A query for the Search page to take up (the sidebar's field searched it, or See All opens it). */
   searchQuery?: string;
   readonly palette: boolean;
+  /** When you last signed in to Claude from a failed card here: chats that stopped on it before can continue. */
+  readonly claudeSignedInAt?: number;
   /** What ⌘K's field starts with (the sidebar's field opened it with its text). */
   readonly paletteQuery?: string;
   /** ⌘K picks a chat to open beside the one on screen (BLG-1498): its chats open in a pane of their own. */

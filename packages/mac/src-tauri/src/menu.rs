@@ -538,23 +538,16 @@ fn status_items<R: Runtime>(
     ])
 }
 
-/// One request waiting for you: a submenu with Approve / Always Allow / Decline / Review….
+/// One request waiting for you: a submenu with Allow / Decline / Review….
 fn request_item<R: Runtime>(
     app: &AppHandle<R>,
     r: &crate::requests::TrayRequest,
 ) -> tauri::Result<Submenu<R>> {
-    let mut items: Vec<MenuItem<R>> =
-        vec![item(app, &format!("req-yes:{}", r.id), "Approve", None)?];
-    if r.always {
-        items.push(item(
-            app,
-            &format!("req-always:{}", r.id),
-            "Always Allow for a Week",
-            None,
-        )?);
-    }
-    items.push(item(app, &format!("req-no:{}", r.id), "Decline", None)?);
-    items.push(item(app, &format!("req-open:{}", r.id), "Review…", None)?);
+    let items: Vec<MenuItem<R>> = vec![
+        item(app, &format!("req-yes:{}", r.id), "Allow", None)?,
+        item(app, &format!("req-no:{}", r.id), "Decline", None)?,
+        item(app, &format!("req-open:{}", r.id), "Review…", None)?,
+    ];
     let refs: Vec<&dyn tauri::menu::IsMenuItem<R>> = items
         .iter()
         .map(|i| i as &dyn tauri::menu::IsMenuItem<R>)

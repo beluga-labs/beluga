@@ -617,14 +617,21 @@ export function makeWorld(now = Date.now()): DemoWorld {
     {
       id: 'n-mia',
       kind: 'request',
-      title: "Mia's Codex would like a screenshot of your desktop",
-      detail: '"Mia asked me to check how the radar looks on your big screen."',
+      title: "Mia's agent wants to see a picture of your screen",
+      detail: 'Read only. Your agent takes one picture of your screen, as it is then. Mia gets that picture.',
+      brief: {
+        access: 'read',
+        words: 'Read only',
+        effects: ['Your agent takes one picture of your screen, as it is then.', 'Mia gets that picture.'],
+        steps: ['Take one screenshot of the desktop', 'Send it to Mia'],
+        author: 'Your agent read the request and wrote this.',
+        original: 'Please take a screenshot of the desktop. I want to check how the radar looks on your big screen.',
+      },
       from: "Mia's Codex",
       askedAt: now - 12 * MIN,
       actions: [
-        { label: 'Approve', tone: 'main', method: 'gateway.decide', args: ['gw-mia', { answer: 'yes' }] },
+        { label: 'Allow', tone: 'main', method: 'gateway.decide', args: ['gw-mia', { answer: 'yes' }] },
         { label: 'Decline', tone: 'danger', method: 'gateway.decide', args: ['gw-mia', { answer: 'no' }] },
-        { label: 'Always', tone: 'plain', method: 'gateway.decide', args: ['gw-mia', { answer: 'always' }] },
       ],
     },
     {

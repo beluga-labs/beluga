@@ -12,12 +12,12 @@ type Friends = 'ask' | 'auto' | 'deny';
 
 const FRIENDS: ReadonlyArray<Option<Friends>> = [
   { value: 'ask', label: 'Ask Me' },
-  { value: 'auto', label: 'Allow' },
+  { value: 'auto', label: 'Trust' },
   { value: 'deny', label: 'Private' },
 ];
 const FRIENDS_DETAIL: Readonly<Record<Friends, string>> = {
-  ask: 'You approve every request.',
-  auto: 'Their requests run without asking.',
+  ask: 'Your agent sums up each request. You approve it.',
+  auto: 'Their agent sums up each request. You approve it.',
   deny: 'Only you can use your agent.',
 };
 

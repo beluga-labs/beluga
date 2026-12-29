@@ -7,7 +7,7 @@ import { isNeverSent, isReceivedTaskFile, secretKindOf } from '../../src/core/sh
 import type { Approval } from '../../src/core/store.js';
 import { cannotTake } from '../../src/net/mesh/features.js';
 import { popupButtons } from '../../packages/mac/src/gateway/popup-model.js';
-import { notificationActions, outsideStep, trayRequests } from '../../packages/mac/src/gateway/request-actions.js';
+import { notificationActions, outsideStep } from '../../packages/mac/src/gateway/request-actions.js';
 
 /** Secrets with their own approval (BLG-209): what kind each is, what never goes, and what every screen offers. */
 
@@ -55,12 +55,9 @@ describe('the requester’s side', () => {
 
 describe('its approval offers only Allow once / Decline, everywhere', () => {
   const secret: Approval = { id: 'a1', kind: 'request', title: "kay's Claude wants your private SSH key id_ed25519", detail: '', peer: 'kay-peer-0001', task: 't_abcdefghijk', once: true };
-  it('the pop-up, the menu bar and the notification have no Always', () => {
-    expect(popupButtons({ kind: 'file', secret: 'your private SSH key id_ed25519' }).map((b) => b.label)).toEqual(['Decline', 'Allow Once']);
-    expect(trayRequests([secret])[0]!.always).toBe(false);
+  it('on the pop-up; its notification only opens it', () => {
+    expect(popupButtons({ secret: 'your private SSH key id_ed25519' }).map((b) => b.label)).toEqual(['Decline', 'Allow Once']);
     expect(notificationActions({ approval: 'a1', task: 't_abcdefghijk', once: true })).toEqual({ actionTypeId: 'beluga-review' });
-    // An "Always" that comes anyway only opens it.
-    expect(outsideStep('always', secret, undefined)).toEqual({ kind: 'review', task: 't_abcdefghijk' });
     expect(outsideStep('approve', secret, undefined)).toMatchObject({ kind: 'decide', decision: { answer: 'yes' } });
   });
 });

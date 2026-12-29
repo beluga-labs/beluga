@@ -1935,7 +1935,7 @@ function chatTaskOf(state: DomainState, m: MessageView): ChatMessageView['task']
   return {
     id: clip(t.id, 200),
     title: clip(title, 200),
-    ask: clip(plainLine(t.kind === 'run' && t.command ? `$ ${t.command}` : requestGist(t, 300), 300), 300),
+    ask: clip(plainLine(t.kind === 'run' && t.command && !t.brief ? `$ ${t.command}` : requestGist(t, 300), 300), 300),
     state: clip(stateLabel(t), 80),
     tone: stateTone(t),
     ...(summary ? { summary: clip(summary, 600) } : {}),

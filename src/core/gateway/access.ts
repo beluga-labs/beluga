@@ -13,10 +13,10 @@ import { knownOr } from '../../shared/known-or.js';
  *   2. it needs a capability that is Off for their trust level → declined, saying which;
  *   3. a Decline or Ask rule of yours catches it → declined / you're asked
  *      (rules can always narrow what trust allows);
- *   4. you trust them (Trusted / Full trust) and every capability it needs is Allow → it runs
- *      (trust decides first: no rule needed);
- *   5. an Allow rule covers it → it runs (rules widen trust only where you'd otherwise be asked);
- *   6. otherwise you're asked (Approve once / Always / Decline).
+ *   4. you trust them fully and every capability it needs is Allow → it runs;
+ *   5. an Allow rule of yours covers it → it runs;
+ *   6. otherwise you're asked, once for the whole request (Allow / Decline). Trusted differs from
+ *      Ask me each time in who sums it up for you (core/request-briefer.ts), not in whether you're asked.
  */
 
 // ------------------------------------------------------------------ capabilities
@@ -37,7 +37,11 @@ export const Capabilities = z.object({
 });
 export type Capabilities = z.infer<typeof Capabilities>;
 
-/** Sensible defaults: trusted friends get the everyday things, the screen asks, full trust gets all. */
+/**
+ * Sensible defaults. For Ask me each time and Trusted, Allow and Ask me mean the same for a request
+ * (you're asked once for all of it); Trusted's Allow still counts for one step of work you let in
+ * another way (a whale they share with you, a rule of yours).
+ */
 export const DEFAULT_CAPABILITIES: Capabilities = {
   levels: {
     project: { ask: 'ask', trusted: 'allow', full: 'allow' },
@@ -127,6 +131,8 @@ export interface RequestFacts {
   /** Where it would run or read (absolute, resolved). */
   readonly folder?: string;
   readonly command?: string;
+  /** One step of work that was let in already, not a request of its own. */
+  readonly step?: true;
 }
 
 export const ruleKindOf = (kind: TaskKind): RuleKind => (kind === 'run' ? 'command' : kind === 'file' ? 'file' : 'task');
@@ -185,7 +191,7 @@ export function decideAccess(input: { trust: string; caps: Capabilities; rules: 
   const narrow = matching.find((r) => r.decision === 'decline') ?? matching.find((r) => r.decision === 'ask');
   if (narrow) return { verdict: narrow.decision === 'decline' ? 'decline' : 'ask', by: 'rule', rule: narrow };
   const asks = needed.filter((n) => capFor(caps, n, trust) === 'ask');
-  if ((trust === 'trusted' || trust === 'full') && !asks.length) return { verdict: 'allow', by: 'trust' };
+  if ((trust === 'full' || (trust === 'trusted' && facts.step)) && !asks.length) return { verdict: 'allow', by: 'trust' };
   const allow = matching.find((r) => r.decision === 'allow');
   if (allow) return { verdict: 'allow', by: 'rule', rule: allow };
   return { verdict: 'ask', by: 'default', ...(asks.length ? { caps: asks } : {}) };
@@ -199,43 +205,15 @@ export function declineReason(d: AccessDecision, owner: string): string {
   return `${owner} declined`;
 }
 
-// ------------------------------------------------------------------ "Always" from a request
+// ------------------------------------------------------------------ your answer
 
-export const EXPIRIES = ['never', 'day', 'week'] as const;
-export type Expiry = (typeof EXPIRIES)[number];
-export const EXPIRY_INFO: Readonly<Record<Expiry, string>> = knownOr({ never: 'Never expires', day: 'For 1 day', week: 'For 1 week' }, (v) => v);
-const EXPIRY_MS: Readonly<Record<Expiry, number | undefined>> = { never: undefined, day: 86_400_000, week: 7 * 86_400_000 };
-
-/** Your answer to a request: once, always (with the rule's scope), or no (with a reason). */
+/** Your answer to a request: yes or no (with a reason). `always` comes from an older phone or computer of yours: a yes to this request, and no rule. */
 export const Decision = z.object({
   answer: z.enum(['yes', 'no', 'always']),
-  /** Always: this project / folder only, or anywhere. */
-  scope: z.enum(['this', 'any']).default('this'),
-  /** Always, for a command: this exact command, or any. */
-  command: z.enum(['this', 'any']).default('this'),
-  expiry: z.enum(EXPIRIES).default('never'),
   reason: z.string().max(300).optional(),
 });
 export type Decision = z.infer<typeof Decision>;
 export type DecisionInput = z.input<typeof Decision>;
-
-/** The rule "Always" writes for a request: this person, this kind, these needs, the scope you chose. */
-export function ruleFor(facts: RequestFacts, peerName: string, decision: Pick<Decision, 'scope' | 'command' | 'expiry'>, now: number, id: string): Rule {
-  const expires = EXPIRY_MS[decision.expiry];
-  const scoped = decision.scope === 'this';
-  return {
-    id,
-    peerId: facts.peerId,
-    peerName: peerName.slice(0, 64),
-    kind: facts.kind,
-    needs: facts.kind === 'task' ? capsNeeded(facts) : [],
-    ...(scoped && facts.project ? { project: facts.project } : scoped && facts.folder && facts.kind !== 'task' ? { folder: facts.folder } : {}),
-    ...(facts.kind === 'command' && decision.command === 'this' && facts.command ? { command: facts.command.trim() } : {}),
-    ...(expires ? { expiresAt: now + expires } : {}),
-    decision: 'allow',
-    createdAt: now,
-  };
-}
 
 // ------------------------------------------------------------------ words for screens
 
@@ -260,9 +238,3 @@ export function expiryLabel(rule: Pick<Rule, 'expiresAt'>, now = Date.now()): st
 }
 
 export const DECISION_INFO: Readonly<Record<RuleDecision, string>> = knownOr({ allow: 'Allow', ask: 'Ask me', decline: 'Decline' }, (v) => v);
-
-/** How the scope of "Always" reads for this request (the sheet spells it out). */
-export function scopeChoices(facts: Pick<RequestFacts, 'kind' | 'project' | 'folder'>): { this: string; any: string } | undefined {
-  if (facts.kind === 'task') return facts.project ? { this: `Only in ${facts.project}`, any: 'In any project' } : undefined;
-  return facts.project ? { this: `Only in ${facts.project}`, any: 'Anywhere' } : facts.folder ? { this: `Only in ${facts.folder}`, any: 'Anywhere' } : undefined;
-}

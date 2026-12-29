@@ -282,7 +282,8 @@ describe('environment variables never leave this computer', () => {
     await waitFor(() => kay.runs.length === 1, 4000);
     expect(kay.runs[0]!.env).toEqual({ STRIPE_KEY: 'sk_live_TOPSECRET' });
 
-    // A friend's request runs without your variables.
+    // A friend's request runs without your variables, however much you trust them.
+    kay.store.dispatch({ type: 'trust_level', peerId: bob.session.selfId, level: 'full' });
     bob.session.submit('@claude:kay print the env');
     await waitFor(() => kay.runs.length === 2, 4000);
     expect(kay.runs[1]!.requesterName).toBe('bob');

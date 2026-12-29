@@ -106,7 +106,9 @@ export function decodeFailure(text: string | undefined): RunFailure | undefined 
   if (!text || at < 0) return undefined;
   try {
     const f = JSON.parse(text.slice(at + MARK.length)) as RunFailure;
-    return typeof f.kind === 'string' && typeof f.detail === 'string' ? f : undefined;
+    if (typeof f.kind !== 'string' || typeof f.detail !== 'string') return undefined;
+    // Saved (or sent by a computer on an older Beluga) before these sign-in words were known: Sign In, not Continue.
+    return f.kind === 'api' && SIGNED_OUT.test(f.detail) ? { ...f, kind: 'signed_out' } : f;
   } catch {
     return undefined;
   }
@@ -196,10 +198,11 @@ const CODEX_LIMIT_INFO = 'usageLimitExceeded';
 /** Codex's limit words: "You've hit your usage limit. …" (longer than Claude's notice, so not one of those). */
 const CODEX_LIMIT = /you['’]ve hit your usage limit/i;
 // Claude Code has no login here ("Not logged in · Please run /login"), or the one it had stopped working
-// ("401 OAuth access token has expired. Re-authenticate to continue.").
-const SIGNED_OUT = /\bnot logged in\b|please run \/login|oauth (access )?token (has )?(expired|been revoked)|oauth token revoked|auth session expired|please log in again|re-?authenticate to continue/i;
+// ("401 OAuth access token has expired. Re-authenticate to continue.", "this login reached its time limit
+// and cannot be renewed. Run `claude auth login` to sign in again").
+const SIGNED_OUT = /\bnot logged in\b|please run \/login|oauth (access )?token (has )?(expired|been revoked)|oauth token revoked|auth session expired|please log in again|re-?authenticate to continue|login (has )?reached its time limit|run `?(claude (auth login|\/login)|\/login)`? to sign in again/i;
 // The login it had stopped working ("Failed to authenticate: OAuth session expired and could not be refreshed").
-const EXPIRED = /expired|could not be refreshed|revoked|log in again/i;
+const EXPIRED = /expired|could not be refreshed|reached its time limit|cannot be renewed|revoked|log in again/i;
 
 const NETWORK = /\b(ECONNRESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|socket hang up|fetch failed|network error|connection error|getaddrinfo)\b/i;
 const EXIT = /exited with code (-?\d+)|terminated by signal (\w+)/i;

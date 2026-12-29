@@ -19,7 +19,7 @@ import { type SignInHow, signInChoices } from './sign-in-choices.js';
 import { cancelSteer, sendSteerNow, stopClaude } from '../lib/commands.js';
 import { copyText } from '../lib/copy.js';
 import { useActions } from '../lib/actions.js';
-import { toast, useApp, useBeluga } from '../lib/beluga.js';
+import { toast, useApp, useBeluga, useUi } from '../lib/beluga.js';
 import { usePrefs } from '../lib/prefs.js';
 import { useClock } from '../lib/window-active.js';
 import { countRender } from '../lib/render-count.js';
@@ -48,7 +48,7 @@ import { type TaskView, isFinal } from '@beluga/core/gateway/model.js';
 import { ChatKnockCard } from '../network/ChatKnock.js';
 import { TaskCard } from '../gateway/TaskCard.js';
 import { SlotWaitNotice } from './SlotWait.js';
-import { continuedWords, stalledChats } from './stalled-chats.js';
+import { continuedWords, signedInSince, stalledChats } from './stalled-chats.js';
 import { EditPrompt } from './EditPrompt.js';
 import { SlackBriefCard } from './SlackBriefCard.js';
 import { parseSlackBrief } from '@beluga/shared/slack-brief.js';
@@ -564,6 +564,7 @@ function TurnCard({
   const group = useApp((st) => st.peers.length > 1);
   // A run that failed on its own (a usage limit, a crash): what happened in words, and Continue.
   const failure = item.status === 'error' ? decodeFailure(item.text) : undefined;
+  const signedInAt = useUi((u) => u.claudeSignedInAt);
   // On a factory's page: its Accounts, opened from a signed-out run's card.
   const factoryHere = useFactoryHere();
   const [accountsOpen, setAccountsOpen] = useState(false);
@@ -575,13 +576,19 @@ function TurnCard({
     void client.api.session.submit(`${item.channel === 'room' && group ? '@claude ' : ''}${CONTINUE_PROMPT}`, { channel: item.channel, urgent: true }).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
   // Claude Code isn't signed in (or its sign-in expired): Continue would fail the same way. Sign In
   // offers /login's choices; a Claude or Console account runs `claude auth login` in a shell you can
-  // see (the worktree's own, else the Terminal's), and Claude goes on once it ends well.
+  // see (the worktree's own, else the Terminal's), and Claude goes on once it ends well. Other chats
+  // that stopped on the same sign-in offer Continue from then on.
   const signIn = (how: SignInHow): void => {
     const terminals = client.store.getState().terminals;
     const key = item.channel.startsWith('ws:') ? claimShell(item.channel.slice(3), terminals) : globalShellId(Math.max(0, ...Object.keys(terminals).filter(isGlobalShell).map(globalShellNumber)) + 1);
     ui.patch({ termKey: key });
     requestAnimationFrame(() => revealTerminal(client.store.getState(), true));
-    void client.api.workbench.signInClaude(key, item.channel, how).catch((err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'));
+    void client.api.workbench.signInClaude(key, item.channel, how).then(
+      (done) => {
+        if (done?.ok) ui.patch({ claudeSignedInAt: Date.now() });
+      },
+      (err: unknown) => toast(client, err instanceof Error ? err.message : String(err), 'error'),
+    );
   };
   // What it asked other people's Claudes: a finished one is history, kept with the steps (BLG-1461).
   const openTasks = tasks?.filter((t) => !isFinal(t.state)) ?? [];
@@ -686,7 +693,7 @@ function TurnCard({
               </Button>
               {accountsOpen ? <FactorySheets factory={factoryHere} sheet="signIns" close={() => setAccountsOpen(false)} /> : null}
             </div>
-          ) : limited && failure?.kind === 'signed_out' && !failure.on && (failure.runtime ?? 'claude') === 'claude' ? (
+          ) : limited && failure?.kind === 'signed_out' && !failure.on && (failure.runtime ?? 'claude') === 'claude' && !signedInSince(failure, item.endTs ?? item.ts, signedInAt) ? (
             <div className={s.limitActions}>
               <ActionsDropdown items={signInChoices(signIn, (url) => void openExternal(url))} align="start">
                 <Button size="small" icon="person" title="Sign in to Claude Code again; then the run picks up where it stopped">
@@ -799,7 +806,8 @@ function LimitResume({ channel, failure, stoppedAt, agent, onContinue }: { chann
 function ContinueActions({ channel, agent, onContinue, note }: { channel: string; agent: AgentRef | undefined; onContinue: () => void; note?: string | undefined }) {
   const { client } = useBeluga();
   // A string, so the card redraws only when the set of stopped chats changes.
-  const key = useApp((st) => stalledChats(st).map((c) => `${c.channel}\t${c.title}`).join('\n'));
+  const signedInAt = useUi((u) => u.claudeSignedInAt);
+  const key = useApp((st) => stalledChats(st, signedInAt).map((c) => `${c.channel}\t${c.title}`).join('\n'));
   const others = key
     .split('\n')
     .filter(Boolean)

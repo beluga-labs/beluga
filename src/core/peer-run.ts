@@ -11,7 +11,9 @@ import { killTree, ownGroup } from './process-tree.js';
 import { expandPath } from './remote-work.js';
 import { type ShareService, isSecretPath } from './shares.js';
 import { type ShellItem, type Store, clean, peerName, viaName } from './store.js';
-import type { AccessDecision, Decision, RequestFacts } from './gateway/access.js';
+import type { BriefView, RequestBrief } from '../shared/request-brief.js';
+import { type Summarize, briefFor } from './request-briefer.js';
+import type { AccessDecision, RequestFacts } from './gateway/access.js';
 import { declineReason } from './gateway/access.js';
 import { type TrustLevel, reachOf, shellGate, trustOf } from './trust.js';
 import type { WorkspaceController } from './workspace-controller.js';
@@ -153,7 +155,9 @@ export interface PeerRunDeps {
   /** The room's folder (where your Claude works when no workspace is open). */
   readonly agentCwd: string;
   /** Ask you to approve something for `peer`. */
-  readonly approve: (title: string, detail: string, peer: string) => Promise<'yes' | 'no' | 'always'>;
+  readonly approve: (title: string, detail: string, peer: string, brief: BriefView) => Promise<boolean>;
+  /** Your agent says what a command does before you're asked (request-briefer.ts). */
+  readonly summarize?: Summarize;
   /** How commands run here (injected by the demo and tests). */
   readonly runShell?: ShellRunner;
   readonly home?: string;
@@ -164,7 +168,6 @@ export interface PeerRunDeps {
 /** Your rules and capabilities (the Mac app's gateway attaches them; without it, trust alone decides). */
 export interface PeerRunAccess {
   decide(facts: RequestFacts, trust: TrustLevel): AccessDecision;
-  remember(facts: RequestFacts, peerName: string, decision: Pick<Decision, 'scope' | 'command' | 'expiry'>): void;
 }
 
 type ServeHooks = { started: (cwd: string) => void; asking?: () => void; approved?: boolean };
@@ -178,8 +181,6 @@ type Waiter = { peer: string; item: ShellItem; resolve: (r: BodyOf<'shell_result
  */
 export class PeerRun {
   private readonly waiters = new Map<string, Waiter>();
-  /** People whose commands you said "Always" to (this session only). */
-  private readonly always = new Set<string>();
   private readonly running = new Map<string, number>();
   private readonly told = new Map<string, string>();
   /** When each of your commands started running there (after their approval). */
@@ -204,7 +205,7 @@ export class PeerRun {
     return this.deps.store.getState();
   }
 
-  /** Decide by your rules and capabilities too (and "Always" writes a rule instead of lasting until Beluga quits). */
+  /** Decide by your rules and capabilities too. */
   useAccess(access: PeerRunAccess | undefined): void {
     this.access = access;
   }
@@ -243,7 +244,7 @@ export class PeerRun {
    * Run a command on a friend's computer and show it (with its output) in `channel`.
    * Resolves with their answer; rejects only when it couldn't be asked at all.
    */
-  async run(peerId: string, command: string, opts: { cwd?: string; project?: string; timeoutSec?: number; why?: string; viaAgent: boolean; channel: string; via?: MessageVia }): Promise<BodyOf<'shell_result'>> {
+  async run(peerId: string, command: string, opts: { cwd?: string; project?: string; timeoutSec?: number; why?: string; viaAgent: boolean; channel: string; via?: MessageVia; brief?: RequestBrief }): Promise<BodyOf<'shell_result'>> {
     const reqId = randomUUID();
     const timeoutSec = Math.min(MAX_SHELL_SECONDS, Math.max(1, Math.round(opts.timeoutSec ?? DEFAULT_SHELL_SECONDS)));
     const item: ShellItem = {
@@ -278,6 +279,7 @@ export class PeerRun {
       why: (opts.why ?? '').slice(0, 500),
       ...(opts.cwd ? { cwd: opts.cwd.slice(0, 4096) } : {}),
       ...(opts.project ? { project: opts.project.slice(0, 80) } : {}),
+      ...(opts.brief ? { brief: opts.brief } : {}),
     };
     if (!this.deps.send(body, { to: peerId })) {
       const w = this.waiters.get(reqId);
@@ -428,18 +430,19 @@ export class PeerRun {
       if (decided.verdict === 'decline') return reply({ ok: false, error: declineReason(decided, owner) });
       gate = decided.verdict === 'allow' ? 'run' : 'ask';
     }
-    if (gate === 'ask' && (this.access || !this.always.has(from))) {
+    if (gate === 'ask') {
       hooks.asking?.();
-      const answer = await this.deps.approve(
-        `${name} (#${from.slice(0, 6)})${body.viaAgent ? "'s agent" : ''}${body.via ? ` (via ${viaName(body.via)})` : ''} wants to run a command on your computer`,
-        `in ${tilde(cwd, this.home)}\n$ ${clean(body.command)}\nstops after ${formatDuration(body.timeoutSec * 1000)} · no input${body.why ? `\nwhy: ${clean(body.why)}` : ''}\n${this.access ? `Always = run this command from ${name} in this folder without asking (a rule you can change in Settings › People & access)` : `Always = run ${name}'s commands without asking until Beluga quits`}`,
+      const why = clean(body.why);
+      const brief = await briefFor({ trust: level, sent: body.brief, ask: { from: name, kind: 'run', text: body.command, ...(why ? { why } : {}), where: body.project ? `in the project ${body.project}` : `in the folder ${tilde(cwd, this.home)}`, back: 'what the command prints' }, summarize: this.deps.summarize });
+      // You may have blocked them while your agent read it.
+      if (trustOf(this.state, from) === 'blocked') return reply({ ok: false, error: `${owner} declined (blocked)` });
+      const ok = await this.deps.approve(
+        `${name} (#${from.slice(0, 6)})${body.viaAgent ? "'s agent" : ''}${body.via ? ` (via ${viaName(body.via)})` : ''} wants to ${brief.what}`,
+        `$ ${clean(body.command)}\nin ${tilde(cwd, this.home)}\nstops after ${formatDuration(body.timeoutSec * 1000)} · no input${why ? `\nwhy: ${why}` : ''}`,
         from,
+        brief,
       );
-      if (answer === 'no') return reply({ ok: false, error: `${owner} declined` });
-      if (answer === 'always') {
-        if (this.access) this.access.remember(facts, name, { scope: 'this', command: 'this', expiry: 'never' });
-        else this.always.add(from);
-      }
+      if (!ok) return reply({ ok: false, error: `${owner} declined` });
     }
     const place = tilde(cwd, this.home);
     hooks.started(place);

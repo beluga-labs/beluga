@@ -34,4 +34,12 @@ describe('chats that stopped together', () => {
     ];
     expect(stalledChats({ log, selfId: 'me', projects })).toEqual([]);
   });
+
+  it('a chat stopped on Claude’s sign-in can continue once you signed in, not one that stopped again after', () => {
+    const before = card('ws:a', 'error', failed('signed_out'));
+    const codex = card('ws:b', 'error', encodeFailure({ kind: 'signed_out', detail: 'x', runtime: 'codex' }));
+    const signedInAt = ++n;
+    const after = card('ws:c', 'error', failed('signed_out'));
+    expect(stalledChats({ log: [before, codex, after], selfId: 'me', projects }, signedInAt).map((c) => c.channel)).toEqual(['ws:a']);
+  });
 });

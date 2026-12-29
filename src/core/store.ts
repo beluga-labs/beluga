@@ -1,3 +1,4 @@
+import type { BriefView } from '../shared/request-brief.js';
 import { shortBranch } from '../shared/branch-label.js';
 import { WHEN_DONE_DEFAULT, type WhenDonePick } from '../shared/when-done.js';
 import type { AgentEventKind, AgentRef, ChatOrigin, FsEntry, MessageVia, PeerInfo } from '../protocol.js';
@@ -333,6 +334,8 @@ export interface Approval {
   readonly detail: string;
   /** In plain words, what saying yes means (a secret: what the file is, what your agent would see); shown above `detail`. */
   readonly why?: string;
+  /** A friend's request in plain words, and who wrote them: screens show this, and `detail` (the request, word for word) behind See more. */
+  readonly brief?: BriefView;
   /** Every screen shows `detail` as it is and in full: the yes covers exactly that command. */
   readonly whole?: true;
   /** A setup command that your own agent found, with nobody else known behind it (only Workbench.askSetup says so): Full Autopilot's stand-in may allow it, once. */

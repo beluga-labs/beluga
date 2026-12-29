@@ -7,16 +7,16 @@ export type { TrustLevel } from '../shared/settings-schema.js';
 /** Plain-language names and what each level means, used everywhere it's shown. */
 export const TRUST_INFO: Readonly<Record<TrustLevel, { label: string; short: string; detail: string }>> = knownOr({
   blocked: { label: "Can't use my agent", short: 'blocked', detail: 'They can chat, but requests for your agent are declined.' },
-  ask: { label: 'Ask me each time', short: 'asks you', detail: 'You approve each request. Their agent only reaches your shared folders; reading anything else asks you.' },
-  trusted: { label: 'Trusted', short: 'trusted', detail: 'Requests run without asking. Commands, edits and files outside your shared folders still ask you.' },
-  full: { label: 'Full trust', short: 'full trust', detail: 'Anything on this computer, without asking, like you would yourself. Beluga refuses commands and files that name secrets (.env, keys) and keeps your tokens out of their commands, but a determined friend could still get around that.' },
+  ask: { label: 'Ask me each time', short: 'asks you', detail: 'You approve each request. Your own agent reads it first and tells you what it does. One Allow covers that whole request.' },
+  trusted: { label: 'Trusted', short: 'trusted', detail: 'You approve each request, and their agent tells you what it does. One Allow covers that whole request.' },
+  full: { label: 'Full trust', short: 'full trust', detail: 'Requests start at once, without asking. They can do anything on this computer, like you would yourself. Beluga refuses commands and files that name secrets (.env, keys) and keeps your tokens out of their commands, but a determined friend could still get around that.' },
 }, (v) => ({ label: v, short: v, detail: '' }));
 
 /** The same levels seen from the other side: what a friend's trust lets you (and your Claude) do there. */
 export const GRANT_INFO: Readonly<Record<TrustLevel, { short: string; line: string; detail: string }>> = knownOr({
   blocked: { short: 'nothing', line: 'Doesn’t let you use their agent', detail: 'requests to their agent and their computer are declined' },
-  ask: { short: 'ask each time', line: 'Approves each of your requests', detail: 'they approve every request and every command' },
-  trusted: { short: 'use their agent without asking', line: 'Lets you use their agent without asking', detail: 'requests run right away; commands and files outside shared folders ask them' },
+  ask: { short: 'ask each time', line: 'Approves each of your requests', detail: 'they approve each request once, after their own agent sums it up' },
+  trusted: { short: 'ask, with your agent’s summary', line: 'Trusts your agent’s summary of each request', detail: 'they approve each request once, from the summary your agent writes' },
   full: { short: 'anything, without asking', line: 'Fully trusts you', detail: 'requests and commands run right away, anywhere on their computer (Beluga refuses anything naming secrets)' },
 }, (v) => ({ short: v, line: v, detail: '' }));
 
@@ -40,7 +40,7 @@ export const canRunOn = (level: TrustLevel | undefined): boolean => level !== un
 
 /**
  * A command someone asks your Beluga to run on this computer: 'run' without asking (full trust),
- * 'ask' you first (Yes / No / Always for this person), or 'decline' (blocked).
+ * 'ask' you first, or 'decline' (blocked).
  */
 export function shellGate(level: TrustLevel): 'run' | 'ask' | 'decline' {
   return level === 'full' ? 'run' : level === 'blocked' ? 'decline' : 'ask';

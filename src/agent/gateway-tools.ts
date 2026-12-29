@@ -2,6 +2,7 @@ import { tool } from './tool-kit.js';
 import { z } from 'zod';
 import { NEEDS, type Need } from '../core/gateway/protocol.js';
 import type { RoomBridge } from './types.js';
+import { MAX_BRIEF_STEPS, MAX_EFFECTS, type RequestBrief, cleanBrief } from '../shared/request-brief.js';
 
 /**
  * Your Claude's tools for tasks between Claudes (the gateway, core/gateway): find who can do
@@ -16,8 +17,8 @@ export interface GatewayBridge {
   available(): boolean;
   whoCan(need?: Need): unknown;
   /** Send (or ask the user first); returns what Claude is told right away. */
-  askPerson(input: { person: string; ask: string; summary?: string; needs?: readonly Need[]; project?: string; expects?: 'files' | Record<string, unknown>; deadlineSec?: number }): string;
-  runOn(input: { person: string; command: string; cwd?: string; project?: string; timeoutSec?: number; why?: string }): string;
+  askPerson(input: { person: string; ask: string; summary?: string; brief?: RequestBrief; needs?: readonly Need[]; project?: string; expects?: 'files' | Record<string, unknown>; deadlineSec?: number }): string;
+  runOn(input: { person: string; command: string; cwd?: string; project?: string; timeoutSec?: number; why?: string; brief?: RequestBrief }): string;
   /** Ask their Beluga for one file (from the folders they share with friends); big files come in pieces. */
   getFile(input: { person: string; path: string; why?: string }): string;
   /** Send a friend a direct message from your user, written by their Claude (no Claude on their side). */
@@ -51,6 +52,23 @@ const taskArg = z
   .describe('The task id (t_…) that ask_person, run_on or get_file returned, or a transfer id (x_…) from get_peer_file or send_file');
 const need = z.enum(NEEDS);
 
+/**
+ * What your agent says its request comes down to. Someone who trusts you decides on this; for anyone
+ * else their own agent reads the request and writes it again.
+ */
+export const briefArgs = {
+  summary: z.string().min(1).max(140).optional().describe('What you want in a few plain words that follow "wants to", e.g. "take a screenshot of your desktop". They read this first. Always give it.'),
+  effects: z.array(z.string().min(1).max(200)).max(MAX_EFFECTS).optional().describe('What it does on their computer or accounts, and exactly what comes back to you: 1 to 3 short sentences in plain words, no commands. Always give it, and be exact: they decide on it.'),
+  changes: z.boolean().optional().describe('false only when it just reads files or facts about their computer. Their Beluga then blocks anything that could change something, tests, builds and installs included. Otherwise true.'),
+  steps: z.array(z.string().min(1).max(200)).max(MAX_BRIEF_STEPS).optional().describe('What would be done there, in order, in short plain lines (behind See more)'),
+};
+
+/** Those words as they go with the request (undefined without the ones that matter: their agent reads it instead). */
+export const briefFrom = (a: { readonly summary?: string | undefined; readonly effects?: readonly string[] | undefined; readonly changes?: boolean | undefined; readonly steps?: readonly string[] | undefined }): { brief?: RequestBrief } => {
+  const brief = cleanBrief({ what: a.summary, effects: a.effects, changes: a.changes, steps: a.steps });
+  return brief ? { brief } : {};
+};
+
 export function createGatewayToolDefs(bridge: RoomBridge) {
   const gw = (): GatewayBridge => {
     if (!bridge.gateway) throw new Error('Asking other people’s Claudes needs the Beluga app (it is not available here). Use ask_agent for people in this room.');
@@ -69,7 +87,7 @@ export function createGatewayToolDefs(bridge: RoomBridge) {
       {
         person: z.string().min(1).max(80).describe('Their name (from who_can)'),
         ask: z.string().min(1).max(16_000).describe('What to do, complete and self-contained: they see only this'),
-        summary: z.string().min(1).max(140).optional().describe('A few words their notification shows, e.g. "take a screenshot of your desktop" (the full ask is one click away). Always give one.'),
+        ...briefArgs,
         needs: z.array(need).max(5).optional().describe('What it needs on their side'),
         project: z.string().min(1).max(80).optional().describe('One of their projects to work in (from who_can)'),
         expects: z.union([z.literal('files'), z.record(z.string(), z.unknown())]).optional().describe('What to get back: a JSON schema for structured data (checked on arrival), or "files"'),
@@ -81,6 +99,7 @@ export function createGatewayToolDefs(bridge: RoomBridge) {
             person: a.person,
             ask: a.ask,
             ...(a.summary ? { summary: a.summary } : {}),
+            ...briefFrom(a),
             ...(a.needs ? { needs: a.needs } : {}),
             ...(a.project ? { project: a.project } : {}),
             ...(a.expects ? { expects: a.expects } : {}),
@@ -106,7 +125,8 @@ export function createGatewayToolDefs(bridge: RoomBridge) {
         cwd: z.string().max(4096).optional().describe('Folder on their computer (~ is their home)'),
         project: z.string().min(1).max(80).optional().describe('Run in one of their projects'),
         timeout_sec: z.number().int().min(1).max(600).optional().describe('Stop it after this long (default 120)'),
-        why: z.string().max(500).optional().describe('One line shown to them when they approve'),
+        why: z.string().max(500).optional().describe('Why you need it, in one line'),
+        ...briefArgs,
       },
       (a) =>
         guarded(() =>
@@ -117,6 +137,7 @@ export function createGatewayToolDefs(bridge: RoomBridge) {
             ...(a.project ? { project: a.project } : {}),
             ...(a.timeout_sec ? { timeoutSec: a.timeout_sec } : {}),
             ...(a.why ? { why: a.why } : {}),
+            ...briefFrom(a),
           }),
         ),
     ),

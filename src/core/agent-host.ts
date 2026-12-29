@@ -1,3 +1,7 @@
+import { type AccessDecision, CAP_INFO, type RequestFacts } from './gateway/access.js';
+import { type BriefAsk, heldToLooking, scopeNote } from '../agent/request-brief.js';
+import { type BriefView, type RequestBrief } from '../shared/request-brief.js';
+import { briefFor } from './request-briefer.js';
 import { memberOf, openChatBehind, sentinelBehind } from '../factory/sentinel-rule.js';
 import { askedByOf } from '../shared/asked-by.js';
 import { sentinelOfBotChannel } from './sentinel/bot.js';
@@ -76,7 +80,7 @@ import type { LocalRun } from '../factory/local-run.js';
 import { LOCAL_AGENT_PREFIX, LOCAL_RUNTIME } from '../shared/local-endpoints.js';
 import { localSpeaker } from '../shared/agent-label.js';
 import { fallbackFor } from '../shared/runtime-fallbacks.js';
-import { agentForAsk } from './gateway/serve.js';
+import { agentForAsk, toolNeeds } from './gateway/serve.js';
 import { type ActingRun, actingRun, asActingRun } from './acting-run.js';
 import type { OpenTools } from '../factory/tools/service.js';
 import type { ActsKept } from '../factory/acts-book.js';
@@ -130,6 +134,8 @@ export type ExternalDelivery = 'started' | 'queued' | 'steered' | 'restarted' | 
 export type ExternalInterrupt = 'stopped' | 'no_active_run' | 'not_yours';
 
 export interface AgentHostDeps {
+  /** Your agent sums up a friend's request before you're asked (request-briefer.ts). */
+  readonly summarize?: (ask: BriefAsk) => Promise<RequestBrief | undefined>;
   readonly store: Store;
   readonly selfId: () => string;
   readonly send: (body: BodyInput, opts?: { to?: string; keep?: boolean }) => boolean;
@@ -321,6 +327,8 @@ interface Lane {
   current?: AbortController;
   /** The request the current run is for (with its controller: a compaction after it isn't it). */
   currentRequest?: { readonly id: string; readonly controller: AbortController };
+  /** The current run is a friend's request you allowed: it runs alone. */
+  runAllowed?: boolean;
   interruptedBy?: string;
   /** Why the current run was stopped for a newer message, when there's more to say (see rush). */
   interruptNote?: string;
@@ -520,7 +528,13 @@ export class AgentHost {
   /** Requests Beluga itself sends your agent (a task-run notice, BLG-1258): their prompt names Beluga, not you. */
   private readonly belugaRequests = new Set<string>();
   /** "person:project" pairs you said Always to (this session). */
-  private readonly alwaysProjects = new Set<string>();
+  private friendAccess: ((facts: RequestFacts, trust: TrustLevel) => AccessDecision) | undefined;
+  /**
+   * Friends' requests you said yes to that haven't started, and what you read, by person and request
+   * (a request's id is its sender's to choose). Taken once, by its own run, which nothing else joins
+   * (sendFollowUp), or that would get the yes too.
+   */
+  private readonly allowedRuns = new Map<string, BriefView>();
   /** Claude in Chrome: the projects you said Always for, and your last answers (Settings › People & access). */
   readonly chromeAccess: ChromeAccessBook;
   /**
@@ -1367,6 +1381,11 @@ export class AgentHost {
   }
 
   /** Who stands behind each `ext:` requester. */
+  /** Your capability settings and rules (the app's gateway attaches them): Off and Decline hold for a room's requests too. */
+  useFriendAccess(decide: ((facts: RequestFacts, trust: TrustLevel) => AccessDecision) | undefined): void {
+    this.friendAccess = decide;
+  }
+
   setExternalAgents(lookup: ExternalLookup): void {
     this.externalLookup = lookup;
   }
@@ -1633,6 +1652,8 @@ export class AgentHost {
   private sendFollowUp(lane: Lane, from: string, body: BodyOf<'agent_request'>): boolean {
     // Another member's message gets a turn of its own, on their own account (BLG-1766).
     if (this.othersTurn(lane, body.requestId)) return false;
+    // What you allowed is one request: it runs alone, and nothing that came after joins it.
+    if (lane.runAllowed || this.allowedRuns.has(`${from}:${body.requestId}`)) return false;
     // A request for one of your projects runs in that project's folder, so it never joins a run elsewhere.
     if (!lane.followUps || lane.runFrom !== from || lane.runAgent !== this.agentOf(from, body) || body.plan || body.project || this.missesPlanTools(lane, from, body.channel) || this.missesKeys(lane, from, body.channel)) return false;
     // Claude went on working (a background job reported back): it isn't between turns, so the
@@ -2051,30 +2072,32 @@ export class AgentHost {
   private async authorizeRequest(from: string, body: BodyOf<'agent_request'>): Promise<boolean> {
     if (from === this.selfId) return true;
     const state = this.store.getState();
-    const { level, reach: reachLevel } = this.trustIn(from);
+    const { level } = this.trustIn(from);
     if (level === 'blocked') return false;
     const name = peerName(state, from);
-    // A project isn't a shared folder: working in one asks you unless you fully trust them.
-    if (body.project && body.channel === 'room') {
-      const scope = `${from}:${body.project}`;
-      if (level === 'full' || this.alwaysProjects.has(scope)) return true;
-      this.emitAgent(body.requestId, from, 'awaiting_approval', `Waiting for ${state.self?.name ?? 'owner'} to approve`, body.channel);
-      const answer = await this.ask('request', `${name}${body.viaAgent ? "'s agent" : ''}${viaLabel(body.via)} wants your agent to work in ${body.project} (Always: for ${body.project}, until Beluga quits)`, body.prompt, from);
-      if (answer === 'always') this.alwaysProjects.add(scope);
-      return answer !== 'no';
-    }
-    if (level === 'trusted' || level === 'full') return true;
+    if (level === 'full') return true;
+    const facts: RequestFacts = { peerId: from, kind: 'task', needs: [], ...(body.project ? { project: body.project } : {}) };
+    if (this.friendAccess?.(facts, level).verdict === 'decline') return false;
     this.emitAgent(body.requestId, from, 'awaiting_approval', `Waiting for ${state.self?.name ?? 'owner'} to approve`, body.channel);
-    const reach = reachLevel === 'full' ? 'whole computer' : 'shared folders; anything else asks you';
+    const brief = await briefFor({
+      trust: level,
+      sent: body.brief,
+      ask: { from: name, kind: 'ask', text: body.prompt, where: body.project ? `in the project ${body.project}` : 'in the folders shared with them', back: 'an answer in the chat everyone here reads' },
+      summarize: this.deps.summarize,
+    });
+    // You may have blocked them while your agent read it.
+    if (this.trustIn(from).level === 'blocked') return false;
     // A message from their chat says which chat sent it: its title is theirs, so it is one line at most.
     const who = this.links.approvalAsker(body, name) ?? `${name}${body.viaAgent ? "'s agent" : ''}${viaLabel(body.via)}`;
-    const answer = await this.ask('request', `${who} wants your agent to run this (${reach})`, body.prompt, from, body.channel);
-    if (answer === 'always') this.deps.people.setTrust(from, 'trusted');
-    return answer !== 'no';
+    // One yes, to this request: an "always" (an older phone of yours) is no more than that.
+    if ((await this.ask('request', `${who} wants to ${brief.what}`, body.prompt, from, body.channel, { brief })) === 'no') return false;
+    this.allowedRuns.set(`${from}:${body.requestId}`, brief);
+    if (this.allowedRuns.size > 200) this.allowedRuns.delete(this.allowedRuns.keys().next().value!);
+    return true;
   }
 
   /** Ask you to approve something; `peer` is who it's for (each person can have a few waiting at most). */
-  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; once?: boolean; why?: string; whole?: true; ownSetup?: () => boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; words?: Approval['words']; mirror?: string } = {}): Promise<'yes' | 'no' | 'always'> {
+  ask(kind: 'request' | 'tool', title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; once?: boolean; why?: string; whole?: true; ownSetup?: () => boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; words?: Approval['words']; mirror?: string; brief?: BriefView } = {}): Promise<'yes' | 'no' | 'always'> {
     // Only a secret offers "for this project": anywhere else it's a plain yes. `once` offers no Always: one that comes anyway is a yes.
     return this.pose(kind, title, detail, peer, channel, meta).then((answer) => (answer === 'project' || answer === 'message' || (meta.once && answer === 'always') ? 'yes' : answer));
   }
@@ -2088,7 +2111,7 @@ export class AgentHost {
     return this.pose('transfer', title, detail, peer, channel, { transfer: info, ...(big ? { once: true } : {}), ...(signal ? { signal } : {}) }).then((a) => (a === 'project' || a === 'message' || (big && a === 'always') ? 'yes' : a));
   }
 
-  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; whole?: true; ownSetup?: () => boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; transfer?: TransferAsk; words?: Approval['words']; factory?: Approval['factory']; message?: boolean; mirror?: string } = {}): Promise<ApprovalAnswer> {
+  private pose(kind: Approval['kind'], title: string, detail: string, peer?: string, channel = 'room', meta: { task?: string; project?: string; once?: boolean; why?: string; whole?: true; ownSetup?: () => boolean; asker?: string; call?: boolean; signal?: AbortSignal; onExpired?: () => void; onFull?: () => void; transfer?: TransferAsk; words?: Approval['words']; factory?: Approval['factory']; message?: boolean; mirror?: string; brief?: BriefView } = {}): Promise<ApprovalAnswer> {
     if (this.deps.nobodyAt?.(channel, title)) return Promise.resolve('no');
     // Too many cards waiting: no card is shown, and the caller hears it is not a person's no.
     const full = this.approvals.size >= MAX_PENDING_APPROVALS || (peer && peer !== this.selfId && (this.approvalsBy.get(peer) ?? 0) >= MAX_APPROVALS_PER_PERSON);
@@ -2115,7 +2138,7 @@ export class AgentHost {
         if (peer) this.approvalsBy.set(peer, Math.max(0, (this.approvalsBy.get(peer) ?? 1) - 1));
         resolve(answer);
       });
-      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.whole ? { whole: true } : {}), ...(meta.ownSetup ? { ownSetup: true } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(meta.transfer ? { transfer: meta.transfer } : {}), ...(meta.words ? { words: meta.words } : {}), ...(meta.factory ? { factory: meta.factory } : {}), ...(meta.message ? { message: true } : {}), ...(meta.mirror ? { mirror: meta.mirror } : {}), ...(channel !== 'room' ? { channel } : {}) } });
+      this.store.dispatch({ type: 'approval_add', approval: { id, kind, title, detail, askedAt: Date.now(), timeoutMs: this.approvalTimeoutMs, ...(peer && peer !== this.selfId ? { peer } : {}), ...(meta.task ? { task: meta.task } : {}), ...(meta.project ? { project: meta.project } : {}), ...(meta.once ? { once: true } : {}), ...(meta.why ? { why: meta.why } : {}), ...(meta.brief ? { brief: meta.brief } : {}), ...(meta.whole ? { whole: true } : {}), ...(meta.ownSetup ? { ownSetup: true } : {}), ...(meta.asker ? { asker: meta.asker } : {}), ...(meta.transfer ? { transfer: meta.transfer } : {}), ...(meta.words ? { words: meta.words } : {}), ...(meta.factory ? { factory: meta.factory } : {}), ...(meta.message ? { message: true } : {}), ...(meta.mirror ? { mirror: meta.mirror } : {}), ...(channel !== 'room' ? { channel } : {}) } });
     });
   }
 
@@ -2296,7 +2319,11 @@ export class AgentHost {
       const checking = Boolean(place?.askOnly && plans?.checker && !sentinel?.inRun);
       const noBoard = place?.syncMain;
       // A friend's run gets its repo's board too, as their trust allows (BLG-701; see boardAccess).
-      const friendBoard = from === this.selfId ? undefined : this.boardAccess(from);
+      // Allowed by you, having read this: no more questions, and one you allowed as read only only reads (no board to change).
+      const allowed = this.allowedRuns.get(`${from}:${body.requestId}`);
+      this.allowedRuns.delete(`${from}:${body.requestId}`);
+      lane.runAllowed = allowed !== undefined;
+      const friendBoard = from === this.selfId ? undefined : allowed ? (allowed.changes ? this.boardAccess(from) && 'free' : undefined) : this.boardAccess(from);
       const runBoard = noBoard || (from !== this.selfId && !friendBoard) ? undefined : this.deps.board?.(body.channel, from, { plan: planFirst && from === this.selfId, ...(friendBoard ? { friend: { id: from, name: requesterName } } : {}) });
       // A sentinel run makes tasks, and starts one only with Work or Ship access: it reports to the sentinel's own chat.
       // It never archives, deletes or moves one to another place (task_archive, task_delete, task_move_to are your own runs').
@@ -2402,18 +2429,20 @@ export class AgentHost {
         ...(appTools ? { appTools } : {}),
         ...(sentinel ? { sentinelTools: sentinel.tools, sentinelBrief: sentinel.brief, ...(sentinel.inRun ? { sentinelRun: true } : {}), ...(sentinel.dashboard ? { dashboardTools: sentinel.dashboard } : {}) } : {}),
         // What MCP Apps here said for the model: your own runs only, wrapped as data (apps are third-party).
-        prompt: withAppContext((cutBefore ? midStepNote(cutBefore) : '') + this.promptOf(body, from, lane.sent, lane.pastes) + (night ? `\n\n${night.brief}` : ''), from === this.selfId ? (this.deps.appContext?.(body.channel) ?? []) : []),
+        prompt: withAppContext((cutBefore ? midStepNote(cutBefore) : '') + this.promptOf(body, from, lane.sent, lane.pastes) + (allowed ? `\n\n${scopeNote(allowed, this.nameOf(this.selfId), requesterName)}` : '') + (night ? `\n\n${night.brief}` : ''), from === this.selfId ? (this.deps.appContext?.(body.channel) ?? []) : []),
         ...this.promptIdOf(body),
         ...this.ownWordsOf(from, body),
         requesterName: this.askerOf(body, from),
         viaAgent: body.viaAgent,
-        context: this.recentChat(body.channel),
+        // One you allowed gets what you read, and nothing they (or anyone) wrote beside it.
+        context: allowed ? [] : this.recentChat(body.channel),
         // Named as a folder of the run too, where it may write: a sandboxed runtime opens only those.
         ...(runPlace ? { place: yours && sentinel?.whaleFolder && !runPlace.askOnly ? { ...runPlace, additionalDirectories: [...runPlace.additionalDirectories, sentinel.whaleFolder] } : runPlace } : {}),
         channel: body.channel,
-        scope: external ? this.trustIn(external).reach : from === this.selfId ? 'full' : this.trustIn(from).reach,
+        scope: external ? this.trustIn(external).reach : from === this.selfId || allowed ? 'full' : this.trustIn(from).reach,
         outsideEdits: this.store.getState().prefs.outsideEdits,
         ...(from !== this.selfId && this.deps.isGuest?.(from) ? { guest: true } : {}),
+        ...(allowed && !allowed.changes ? { onlyLooks: true } : {}),
         ...(board?.tools && friendBoard && friendBoard !== 'free' ? { boardAsks: friendBoard } : {}),
         signal: controller.signal,
         onEvent: (kind, text) => {
@@ -2450,7 +2479,7 @@ export class AgentHost {
         ...(suggests ? { onSuggestion: (text: string) => this.suggest(lane, controller, text) } : {}),
         onFileTouched: (abs) => this.announceAgentFocus(abs),
         // Unattended: what its night run didn't refuse runs without asking (as Full Autopilot).
-        canUseTool: night ? async () => true : (toolName, input) => this.authorizeTool(external ?? from, requesterName, toolName, input, body.channel, place?.cwd),
+        canUseTool: night || allowed ? async () => !allowed || this.trustIn(from).level !== 'blocked' : (toolName, input) => this.authorizeTool(external ?? from, requesterName, toolName, input, body.channel, place?.cwd),
         // A Plastic task: a file someone else holds locked is refused before it's written, and a lockable one is checked out (B22-94).
         ...(place?.plasticTask ? { beforeTool: writeLockGate(runCm, place.cwd, place.plasticTask.branch) } : {}),
         // Only your own Claude may ask for a .env file; for anyone else it stays refused.
@@ -2462,8 +2491,8 @@ export class AgentHost {
         ...(yours && sentinel?.whaleFolder ? { whaleFolder: sentinel.whaleFolder } : {}),
         // "My agent asks before commands": a runtime that doesn't ask per command on its own (Codex) asks for each.
         ...(from === this.selfId && this.store.getState().prefs.selfApproval === 'ask' ? { askBeforeCommands: true } : {}),
-        ...withNight(night, this.chatRunGates(body.channel, external ? this.externalRunGates(external) : {}, { canStart: Boolean(board?.tools) && !onlyLooks && (!sentinel?.inRun || Boolean(starts)), ...(from !== this.selfId ? { askedBy: requesterName } : {}) }), yours ? sentinel?.whaleFolder : undefined),
-        askUser: night ? async (question) => night!.question(question) : this.deps.nobodyAt?.(body.channel) ? async (question) => nobodyAnswers(question) : (question) => this.deps.questions.ask(askTo, body.requestId, body.channel, question),
+        ...withNight(night, this.chatRunGates(body.channel, external ? this.externalRunGates(external) : allowed ? { vetTool: (tool, input) => this.vetAllowed(from, allowed, tool, input, place?.cwd) } : {}, { canStart: Boolean(board?.tools) && !onlyLooks && (!sentinel?.inRun || Boolean(starts)), ...(from !== this.selfId ? { askedBy: requesterName } : {}) }), yours ? sentinel?.whaleFolder : undefined),
+        askUser: allowed?.changes ? async () => ({ kind: 'skip' }) : night ? async (question) => night!.question(question) : this.deps.nobodyAt?.(body.channel) ? async (question) => nobodyAnswers(question) : (question) => this.deps.questions.ask(askTo, body.requestId, body.channel, question),
         plan: body.plan,
         // A plan's conversation plans; it doesn't move to a worktree.
         ...(move && !planHome ? { continueInWorktree: mark ? (task, where) => asSentinel(mark, () => move(task, where)) : move, turnOver: () => moves.over } : {}),
@@ -2556,6 +2585,7 @@ export class AgentHost {
         lane.followUps = undefined;
         lane.steer = undefined;
         lane.runFrom = undefined;
+        lane.runAllowed = undefined;
         lane.runMember = undefined;
         lane.runPlanTools = undefined;
         lane.runKeys = undefined;
@@ -3110,6 +3140,17 @@ export class AgentHost {
     const answer = await this.askTool(requester, `${wants} use ${toolName}`, detail, channel);
     if (answer === 'always') this.alwaysTools.add(scope);
     return answer !== 'no';
+  }
+
+  /** What a request you allowed still can't do: change anything when you allowed it as read only, or edit outside your folders when Settings says never. */
+  private vetAllowed(from: string, brief: BriefView, toolName: string, input: Record<string, unknown>, cwd?: string): string | undefined {
+    if (this.trustIn(from).level === 'blocked') return 'The owner no longer takes requests from this person. Stop here.';
+    const needs = toolNeeds(toolName, input);
+    if (needs.length && this.friendAccess?.({ peerId: from, kind: 'task', needs, step: true }, this.trustIn(from).level).verdict === 'decline') return `The owner doesn't let friends' agents ${needs.map((n) => CAP_INFO[n].doing).join(' or ')} here. Don't try another way; say so in your answer.`;
+    const held = brief.changes ? undefined : heldToLooking(toolName, input, undefined);
+    if (held || this.store.getState().prefs.outsideEdits !== 'never') return held;
+    const outside = this.outsideFile(toolName, input, cwd);
+    return outside ? `The owner never lets friends' requests edit files outside the shared folders (${path.basename(outside)}). Don't try another way; say so in your answer.` : undefined;
   }
 
   /** A file tool's edit outside the run's folder and every shared folder: the file, else undefined. */

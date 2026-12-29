@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react';
-import { type TaskView, approvalTitle, isFinal, stateLabel, stateTone, targetLabel } from '@beluga/core/gateway/model.js';
+import { type TaskView, approvalTitle, isFinal, originalOf, stateLabel, stateTone, targetLabel } from '@beluga/core/gateway/model.js';
 import { formatDuration } from '@beluga/shared/text.js';
 import { agentLabel } from '@beluga/shared/agent-label.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
@@ -10,6 +10,7 @@ import { Avatar, Button, Dot } from '../components/ui.js';
 import { revealInFinder } from '../lib/files.js';
 import { useApi, useApp, useBeluga } from '../lib/beluga.js';
 import { openRequest } from './request-native.js';
+import { Effects, SeeMore } from './Brief.js';
 import { TaskStep } from './TaskStep.js';
 import a from './access.module.css';
 import s from './gateway.module.css';
@@ -183,12 +184,12 @@ function Result({ task }: { task: TaskView }) {
   );
 }
 
-/** A friend's request waiting for you: Approve, Always (a rule for requests like it), Decline, or the full sheet. */
+/** A friend's request waiting for you: Allow (all of it, this once), Decline, or the full sheet. */
 function Approve({ task, inChat }: { task: TaskView; inChat?: boolean }) {
   const api = useApi();
   const call = useCall();
   const waiting = useApp((st) => st.approvals.some((x) => x.task === task.id || x.title === approvalTitle(task)));
-  const answer = (decision: 'yes' | 'always' | 'no'): Promise<unknown> => api.gateway.decide(task.id, { answer: decision, scope: 'this', command: 'this', expiry: 'never' });
+  const answer = (decision: 'yes' | 'no'): Promise<unknown> => api.gateway.decide(task.id, { answer: decision });
   // In a friends' chat the card is where you answer: there's no approval above the message box there.
   if (!waiting && inChat)
     return (
@@ -203,10 +204,8 @@ function Approve({ task, inChat }: { task: TaskView; inChat?: boolean }) {
   return (
     <div className={s.actions}>
       <Button size="small" variant="primary" onClick={() => call('approve it', answer('yes'))}>
-        {task.secret ? 'Allow Once' : 'Approve'}
+        {task.secret ? 'Allow Once' : 'Allow'}
       </Button>
-      {/* A secret is asked about each time: nothing to make "Always". */}
-      {task.secret ? null : <Button size="small" onClick={() => call('approve it', answer('always'))}>Always Allow from {task.peerName}</Button>}
       <Button size="small" variant="quiet" onClick={() => call('decline it', answer('no'))}>
         Decline
       </Button>
@@ -346,8 +345,15 @@ export const TaskCard = memo(function TaskCard({ task, inChat }: { task: TaskVie
         <Confirm task={task} />
       ) : (
         <>
-          {task.kind === 'run' && task.command ? <div className={`${s.command} selectable`}>$ {task.command}</div> : relayed(task) ? null : <div className={`${s.ask} selectable`}>{task.ask}</div>}
-          {live && task.steps.length ? (
+          {/* A friend's request, in plain words; what they sent is behind See more. */}
+          {task.brief ? (
+            <div className={s.plain}>
+              <div>Wants to {task.brief.what}</div>
+              <Effects brief={task.brief} />
+              <SeeMore brief={task.brief} peer={task.peerName} original={originalOf(task)} />
+            </div>
+          ) : task.kind === 'run' && task.command ? <div className={`${s.command} selectable`}>$ {task.command}</div> : relayed(task) ? null : <div className={`${s.ask} selectable`}>{task.ask}</div>}
+          {live && task.steps.length && !(task.brief && task.state === 'awaiting_approval') ? (
             <div className={s.steps} aria-label="Steps">
               {task.steps.slice(-4).map((step, i) => (
                 <TaskStep key={i} line={step} owner={sent ? task.peerName : undefined} className={s.step} />

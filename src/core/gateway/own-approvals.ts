@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { BriefView } from '../../shared/request-brief.js';
 import { Decision } from './access.js';
 import { type TaskView, approvalTitle } from './model.js';
 import { NEEDS, PeerId, TASK_KINDS, TaskId } from './protocol.js';
@@ -35,6 +36,8 @@ const Shown = z.object({
   kind: z.enum(TASK_KINDS),
   ask: z.string().max(100_000),
   summary: z.string().max(1000).optional(),
+  /** An older computer of yours leaves it out: it shows the request itself. */
+  brief: BriefView.optional().catch(undefined),
   needs: z.array(z.enum(NEEDS)).max(NEEDS.length),
   project: z.string().max(200).optional(),
   expects: z.union([z.literal('files'), z.record(z.string(), z.unknown())]).optional(),
@@ -62,6 +65,7 @@ const Wait = z.object({
   peer: PeerId,
   once: z.boolean().optional(),
   conversation: z.string().max(200).optional(),
+  brief: BriefView.optional().catch(undefined),
   /** The request itself; a step of one that already runs has none. */
   task: Shown.optional(),
 });
@@ -146,6 +150,7 @@ export class OwnApprovals {
       peer: a.task.peerId,
       ...(a.opts.once ? { once: true } : {}),
       ...(a.opts.conversation ? { conversation: a.opts.conversation } : {}),
+      ...(a.opts.brief ? { brief: a.opts.brief } : {}),
       ...(a.kind === 'request' ? { task } : {}),
     });
     let resolve!: (d: Decision) => void;
@@ -191,7 +196,7 @@ export class OwnApprovals {
     const h: Here = { id: w.id, from, on: w.on, ...(w.task ? { task: w.task.id } : {}) };
     this.here.set(key, h);
     if (w.task) this.deps.put({ ...w.task, direction: 'received', state: 'awaiting_approval', steps: [], updatedAt: w.task.createdAt, runsOn: w.on, mirrored: true } as TaskView);
-    const pending = this.deps.show(w.kind, w.title, w.detail, w.peer, w.task?.id, { ...(w.once ? { once: true } : {}), ...(w.conversation ? { conversation: w.conversation } : {}), mirror: w.id });
+    const pending = this.deps.show(w.kind, w.title, w.detail, w.peer, w.task?.id, { ...(w.once ? { once: true } : {}), ...(w.conversation ? { conversation: w.conversation } : {}), ...(w.brief ? { brief: w.brief } : {}), mirror: w.id });
     h.pending = pending;
     // Too many cards wait here: none was shown, and that is no answer.
     if (notShown(pending)) return this.clear(h);

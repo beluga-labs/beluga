@@ -1,5 +1,6 @@
 import { AgentRef, MessageVia, ProviderUsage } from '../../protocol.js';
 import { z } from 'zod';
+import { RequestBrief } from '../../shared/request-brief.js';
 
 /**
  * The gateway's wire protocol: tasks between Claudes. A task is a request from one person's
@@ -96,6 +97,11 @@ export const TaskRequest = z.object({
   ask: z.string().min(1).max(MAX_ASK),
   /** A few words for the notification ("take a screenshot of your desktop"); the full ask is behind See more. */
   summary: z.string().min(1).max(MAX_REQUEST_SUMMARY).optional(),
+  /**
+   * What it comes down to, by the sender's agent: shown to someone who trusts them, never used for
+   * Ask me each time. An older Beluga drops it, or sends none; a malformed one is dropped alone.
+   */
+  brief: RequestBrief.optional().catch(undefined),
   needs: z.array(z.enum(NEEDS)).max(NEEDS.length).default([]),
   /** One of their projects (by name) to work or run in. */
   project: z.string().min(1).max(80).optional(),

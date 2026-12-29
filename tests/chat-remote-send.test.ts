@@ -158,8 +158,8 @@ function setup(opts: { trust?: TrustLevel; ownerOnline?: boolean } = {}) {
 const SHARED_REF = `${OWNER}/${SHARED}`;
 
 describe('an agent sends to a chat another person shared with its user', () => {
-  it.each<TrustLevel>(['trusted', 'full'])('%s: the owner’s agent runs it at once, and the answer comes back', async (trust) => {
-    const t = setup({ trust });
+  it('full: the owner’s agent runs it at once, and the answer comes back', async () => {
+    const t = setup({ trust: 'full' });
     const send = t.tools();
     const receipt = await send.send(SHARED_REF, 'please look', {});
     const answer = await t.wait(send, receipt);
@@ -170,8 +170,8 @@ describe('an agent sends to a chat another person shared with its user', () => {
     expect(t.toOwner[0]?.origin).toMatchObject({ ref: `${SENDER}/${SOURCE}`, title: 'Source chat' });
   });
 
-  it('ask: the owner sees an approval that says whose agent and which chat; Allow runs it', async () => {
-    const t = setup({ trust: 'ask' });
+  it.each<TrustLevel>(['ask', 'trusted'])('%s: the owner sees an approval that says whose agent and which chat; Allow runs it', async (trust) => {
+    const t = setup({ trust });
     const send = t.tools();
     const receipt = await send.send(SHARED_REF, 'please look', {});
     await waitFor(() => t.owner.getState().approvals.length === 1);

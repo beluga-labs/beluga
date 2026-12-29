@@ -290,6 +290,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       selfId: () => session.selfId,
       send: (body, o) => session.send(body, o),
       agent: () => session.backend,
+      summarize: (ask) => session.briefRequest(ask),
       ...(opts.openPage ? { openPage: opts.openPage } : opts.open ? { openPage: async (url: string) => opts.open?.(url) } : {}),
       ...(opts.drawPreview ? { drawPreview: opts.drawPreview } : {}),
       runsAs: (channel, agent) => subscriptions.runsAs(channel, agent),
@@ -423,7 +424,8 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       shares: opts.shares,
       controller: workspaces,
       sharing,
-      approve: (title, detail, peer) => session.ask('request', title, detail, peer).then((a) => a !== 'no'),
+      approve: (title, detail, peer, brief) => session.ask('request', title, detail, peer, undefined, brief).then((a) => a !== 'no'),
+      summarize: (ask) => session.briefRequest(ask),
       approveOrExpire: (title, detail, peer) => {
         let expired = false;
         return session.host.ask('request', title, detail, peer, 'room', { onExpired: () => (expired = true) }).then((a) => (a !== 'no' ? 'yes' : expired ? 'expired' : 'no'));
@@ -446,7 +448,8 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       shares: opts.shares,
       controller: workspaces,
       agentCwd: opts.agentCwd,
-      approve: (title, detail, peer) => session.ask('request', title, detail, peer),
+      approve: (title, detail, peer, brief) => session.ask('request', title, detail, peer, undefined, brief).then((a) => a !== 'no'),
+      summarize: (ask) => session.briefRequest(ask),
       ...(opts.runShell ? { runShell: opts.runShell } : {}),
     });
     const invites: ProjectInvites = new ProjectInvites({

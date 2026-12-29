@@ -4,12 +4,12 @@ import { Avatar, Button } from '../components/ui.js';
 import type { PopupPort } from '../gateway/popup-bridge.js';
 import { POPUP_MAX, type PopupItem, type PopupNeed, type PopupRequest, isNeed, popupButtons, popupWho } from '../gateway/popup-model.js';
 import type { RequestAction } from '../gateway/request-actions.js';
+import { Effects, SeeMore } from '../gateway/Brief.js';
 import s from './popup.module.css';
 
 /**
- * A friend's request, on top of whatever you're doing: who, a few words of what they want,
- * and Allow / Allow Always / Decline. See more shows everything their Claude sent (the full
- * ask, what it needs, where it runs, what goes back) before you answer.
+ * A friend's request, on top of whatever you're doing: who, what they want and what it does, in
+ * plain words, and Allow / Decline. See more shows the steps, and the request word for word.
  */
 
 const KIND_ICON = { ask: 'claude', run: 'terminal', file: 'file' } as const;
@@ -50,7 +50,6 @@ function NeedCard({ r, open, later }: { r: PopupNeed; open: () => void; later: (
 }
 
 function Card({ r, act }: { r: PopupRequest; act: (action: RequestAction, r: PopupRequest) => void }) {
-  const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const press = (action: RequestAction): void => {
     if (action === 'review') return act(action, r);
@@ -72,26 +71,11 @@ function Card({ r, act }: { r: PopupRequest; act: (action: RequestAction, r: Pop
             <span>{r.secret ?? r.gist}</span>
           </div>
           {r.secret ? <div className={s.said}>A secret: you’re asked each time, and only this one file goes.</div> : null}
-          {r.said ? <div className={s.said}>{r.said}</div> : null}
         </div>
       </header>
-      {r.needs.length ? (
-        <div className={s.needs}>
-          {r.needs.map((n) => (
-            <span key={n} className={s.need}>
-              {n}
-            </span>
-          ))}
-        </div>
-      ) : null}
-      <button type="button" className={s.more} aria-expanded={more} onClick={() => setMore(!more)}>
-        <Icon name={more ? 'chevronDown' : 'chevronRight'} size={11} />
-        {more ? 'See less' : 'See more'}
-      </button>
-      {more ? (
-        <div className={s.detail} data-testid="request-popup-detail">
-          <div className={s.label}>{r.kind === 'ask' ? `What ${popupWho(r)} sends your agent` : r.kind === 'run' ? 'The command' : 'The file'}</div>
-          <pre className={s.full}>{r.full}</pre>
+      <div className={s.body}>
+        {r.brief ? <Effects brief={r.brief} /> : null}
+        <SeeMore brief={r.brief} peer={r.peerName} original={r.full}>
           <dl className={s.facts}>
             <dt>Where</dt>
             <dd>{r.where}</dd>
@@ -99,10 +83,10 @@ function Card({ r, act }: { r: PopupRequest; act: (action: RequestAction, r: Pop
             <dd>{r.back}</dd>
           </dl>
           <button type="button" className={s.link} onClick={() => press('review')}>
-            Open in Beluga for more choices…
+            Open in Beluga…
           </button>
-        </div>
-      ) : null}
+        </SeeMore>
+      </div>
       <footer className={s.buttons}>
         {popupButtons(r).map((b) => (
           <Button key={b.action} size="small" variant={b.action === 'approve' ? 'primary' : 'plain'} disabled={busy} onClick={() => press(b.action)}>

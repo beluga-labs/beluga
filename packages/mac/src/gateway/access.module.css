@@ -1,29 +1,17 @@
 /* Approvals, rules and capabilities: the request sheet, Settings › People & access, a friend's
    card. The window's own greys; the accent only where you're asked to act. */
 
-.ask {
-  padding: 8px 12px;
-  border-left: 2px solid var(--hairline-strong);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 10em;
-  overflow: auto;
-  color: var(--text);
-}
-.command {
-  padding: 8px 12px;
-  border-radius: var(--radius);
-  background: var(--code-bg);
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+/* The request in plain words, then See more. */
+.request {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .facts {
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 7px 14px;
-  margin: 14px 0 2px;
+  margin: 6px 0 2px;
   font-size: 0.92rem;
 }
 .factLabel {
@@ -33,22 +21,6 @@
   color: var(--text);
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.chips {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.chip {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--bg-sunken);
-  box-shadow: 0 0 0 0.5px var(--hairline-strong);
-  font-size: 0.85rem;
-  white-space: nowrap;
-}
-.chipAsk {
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 55%, var(--hairline-strong));
 }
 .linkButton {
   margin-left: 8px;
@@ -62,27 +34,6 @@
 }
 .linkButton:hover {
   text-decoration: underline;
-}
-.options {
-  margin-top: 14px;
-  padding: 12px;
-  border-radius: var(--radius-l);
-  background: var(--bg-sunken);
-  box-shadow: 0 0 0 0.5px var(--hairline);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.optionRow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.optionLabel {
-  width: 5.5rem;
-  flex: none;
-  color: var(--text-2);
-  font-size: 0.9rem;
 }
 .preview {
   color: var(--text-2);

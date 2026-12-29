@@ -9,11 +9,12 @@ import type { TrustLevel } from '../trust.js';
 import { Gateway } from './gateway.js';
 import { meshNode } from './launch.js';
 import { sample } from './schema.js';
+import type { RequestBrief } from '../../shared/request-brief.js';
 
 /**
  * The demo's friends answer tasks: bob and mia (simulated mesh nodes, see network-demo.ts)
- * each get a real gateway with a simulated Claude. bob trusts you, so your requests run at
- * once; mia has you on "Ask me each time" and approves after a moment. Writing "Claude" to
+ * each get a real gateway with a simulated Claude. Both approve
+ * your requests after a moment: bob trusts your Claude's summary, mia's Claude writes its own. Writing "Claude" to
  * either of them in a direct message makes their Claude ask yours something back.
  */
 
@@ -30,6 +31,8 @@ interface Persona {
   readonly asksBack: string;
   /** The few words their notification shows for it. */
   readonly asksBackSummary: string;
+  /** What their Claude says it does (used when you trust them; else your own Claude reads the ask). */
+  readonly asksBackBrief: Omit<RequestBrief, 'what'>;
   readonly asksIn?: string;
   /** Their plans' usage, shared on their card with those they trust (BLG-597): percent used, and hours until each resets. */
   readonly usage: ReadonlyArray<{ readonly agent: AgentRef; readonly plan: string; readonly fiveHour: readonly [number, number]; readonly week: readonly [number, number] }>;
@@ -39,6 +42,8 @@ interface Persona {
 const SCREENSHOT_ASK = {
   ask: 'Please take a screenshot of your whole desktop and send it back to me. I want to see how the new dock and menu bar layout looks on your Mac before I copy it. Nothing else is needed: no files, no commands.',
   summary: 'take a screenshot of your desktop and send it to me',
+  effects: ['Your agent takes one picture of your screen, as it is then.', 'They get that picture.'],
+  steps: ['Take one screenshot of the desktop', 'Send it back'],
 } as const;
 
 const PERSONAS: Readonly<Record<'bob' | 'mia', Persona>> = {
@@ -55,6 +60,7 @@ const PERSONAS: Readonly<Record<'bob' | 'mia', Persona>> = {
     fallback: 'Done. I looked into it in bob-api; nothing needed changing.',
     asksBack: 'Could you check the landing page links still work after the domain change? A short list of anything broken is enough.',
     asksBackSummary: 'check the landing page links after the domain change',
+    asksBackBrief: { effects: ['Nothing on your computer changes.', 'bob gets a short list of links that do not work.'], changes: false, steps: ['Find the links on the landing page', 'Check that each one opens', 'Write a short list of the broken ones'] },
     usage: [
       { agent: CLAUDE_AGENT, plan: 'max', fiveHour: [34, 2.5], week: [61, 76] },
       { agent: { runtime: 'codex', label: 'Codex' }, plan: 'plus', fiveHour: [12, 4], week: [40, 100] },
@@ -71,6 +77,7 @@ const PERSONAS: Readonly<Record<'bob' | 'mia', Persona>> = {
     fallback: 'Looked at it on my side: all good from the landing page.',
     asksBack: 'What does your auth middleware return for an expired session? I need the exact status code for the error page.',
     asksBackSummary: 'tell me what auth returns for an expired session',
+    asksBackBrief: { effects: ['Nothing on your computer changes.', 'mia gets the status code and one line about it.'], changes: false, steps: ['Read the sign-in code', 'Answer with the status code'] },
     asksIn: 'bob-api',
     // She has you on "Ask me each time": her usage stays hers.
     usage: [{ agent: CLAUDE_AGENT, plan: 'pro', fiveHour: [72, 1], week: [48, 50] }],
@@ -151,7 +158,7 @@ export function demoResponder(mesh: Mesh, persona: 'bob' | 'mia', meId: string, 
     selfId: () => mesh.peerId,
     selfName: () => p.name,
     agent: () => demoClaude(p),
-    // "Ask me each time": mia looks at the request and approves it after a moment.
+    // They look at the request and approve it after a moment.
     approve: () => {
       let timer: NodeJS.Timeout | undefined;
       const answer = new Promise<'yes' | 'no'>((resolve) => {
@@ -186,8 +193,8 @@ export function demoResponder(mesh: Mesh, persona: 'bob' | 'mia', meId: string, 
       try {
         const t =
           what === 'screenshot'
-            ? gateway.ask({ person: meId, ask: SCREENSHOT_ASK.ask, summary: SCREENSHOT_ASK.summary, needs: ['screen'], expects: 'files', by: 'agent' })
-            : gateway.ask({ person: meId, ask: p.asksBack, summary: p.asksBackSummary, by: 'agent', ...(p.asksIn ? { project: p.asksIn, needs: ['project'] } : {}) });
+            ? gateway.ask({ person: meId, ask: SCREENSHOT_ASK.ask, summary: SCREENSHOT_ASK.summary, brief: { what: SCREENSHOT_ASK.summary, effects: [...SCREENSHOT_ASK.effects], steps: [...SCREENSHOT_ASK.steps], changes: false }, needs: ['screen'], expects: 'files', by: 'agent' })
+            : gateway.ask({ person: meId, ask: p.asksBack, summary: p.asksBackSummary, brief: { what: p.asksBackSummary, ...p.asksBackBrief }, by: 'agent', ...(p.asksIn ? { project: p.asksIn, needs: ['project'] } : {}) });
         // Their user said yes to asking you (it's a demo).
         if (t.state === 'confirm') gateway.confirm(t.id, true);
       } catch {
