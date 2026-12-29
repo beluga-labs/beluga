@@ -1,3 +1,4 @@
+import { withoutMarks } from '@beluga/core/sentinel/ends.js';
 import { botChannel, moodOf } from '@beluga/core/sentinel/bot.js';
 import type { Sentinel } from '@beluga/core/sentinel/model.js';
 import { type LogItem, busyChannels } from '@beluga/core/store.js';
@@ -28,5 +29,5 @@ export function useMood(item: Sentinel): Mood {
 export function useLastSaid(id: string): { readonly text: string; readonly at: number; readonly you: boolean } | undefined {
   const last = useApp((st) => readLog(st.log).last.get(botChannel(id)));
   if (!last || !('text' in last) || !last.text) return undefined;
-  return { text: last.text, at: last.type === 'agent' ? (last.endTs ?? last.ts) : last.ts, you: last.type === 'chat' && !last.byAgent };
+  return { text: withoutMarks(last.text), at: last.type === 'agent' ? (last.endTs ?? last.ts) : last.ts, you: last.type === 'chat' && !last.byAgent };
 }

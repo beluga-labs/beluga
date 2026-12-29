@@ -694,3 +694,11 @@
   line-height: 1.45;
   color: var(--text-3);
 }
+
+/* What a run found and its report didn't place. */
+.forgot {
+  container-type: inline-size;
+  margin: 8px 0 12px;
+  padding: 0;
+  list-style: none;
+}

@@ -1,3 +1,4 @@
+import { shownEnds } from '../core/sentinel/ends.js';
 import { botOf } from '../core/sentinel/bot.js';
 import { isExternalRequester } from '../core/trust.js';
 import { isQuietPlan } from '../core/plans/owner.js';
@@ -781,7 +782,25 @@ function sentinelItems(state: DomainState): NeedsYou[] {
       },
     ];
   });
-  return [...waiting, ...asked];
+  // What can't wait among their loose ends. The rest stays with its whale: a list of all of them would bury these.
+  const pressing = shownEnds(s.pod?.ends, Date.now()).flatMap((e): NeedsYou[] => {
+    const sn = e.urgency === 'now' && e.state === 'waiting' ? sentinelById(s, e.sentinelId) : undefined;
+    const topic = sn && sentinelTopic(sn.id);
+    if (!sn) return [];
+    return [
+      {
+        id: `sentinel-end:${e.id}`,
+        kind: 'decision',
+        title: clip(e.title, 500),
+        detail: clip(e.why, 64_000),
+        from: clip(botOf(sn).name, 100),
+        ...(topic ? { topic } : {}),
+        askedAt: Math.round(e.at),
+        actions: [...e.options.slice(0, 3).map((o) => ({ label: clip(o.label, 40), tone: 'plain' as const, method: 'sentinel.endTap', args: [e.id, o.label] })), { label: 'Not Important', tone: 'plain' as const, method: 'sentinel.endSettle', args: [e.id, 'ignored'] }],
+      },
+    ];
+  });
+  return [...waiting, ...asked, ...pressing];
 }
 
 /**

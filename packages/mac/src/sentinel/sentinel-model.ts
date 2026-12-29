@@ -1,3 +1,4 @@
+import { silentOf } from '@beluga/core/sentinel/last-heard.js';
 import { NEEDS_GITHUB } from '@beluga/shared/copy-choice.js';
 import {
   type BotAsk,
@@ -131,7 +132,8 @@ export function whenText(ts: number, now: number): string {
 /** When it runs next, short: "7:00" today, "Tue 7:00" this week, "Nov 3" later. */
 export function nextText(ts: number, now: number): string {
   const days = Math.round((startOf(ts) - startOf(now)) / DAY);
-  if (days <= 0) return clockOf(ts);
+  if (days === 0) return clockOf(ts);
+  if (days < 0) return new Date(ts).toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric' });
   if (days === 1) return `tomorrow ${clockOf(ts)}`;
   if (days < 7) return `${new Date(ts).toLocaleDateString(dateLocale(), { weekday: 'short' })} ${clockOf(ts)}`;
   return new Date(ts).toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric' });
@@ -219,7 +221,7 @@ export function rowOf(state: SentinelState, s: Sentinel, now: number): Row {
     sentence: scheduleSentence(s.trigger, nameOfIn(state)),
     ...(trouble ? { trouble } : {}),
     ...(last && info ? { last: { id: last.id, state: last.state, label: info.label, tone: info.tone, headline: headlineOf(last), when: ago(last.startedAt, now) } } : {}),
-    ...(next !== undefined && !s.paused ? { next: `next ${nextText(next, now)}` } : {}),
+    ...(next !== undefined && !s.paused && !silentOf(state, s, now) ? { next: `next ${nextText(next, now)}` } : {}),
     live: Boolean(last && isLive(last.state) && last.state !== 'needs-you'),
     steps: s.steps.map((st) => ({ kind: st.kind, name: st.name })),
   };

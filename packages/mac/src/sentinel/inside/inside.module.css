@@ -561,3 +561,46 @@
   color: var(--text-2);
   text-wrap: pretty;
 }
+
+/* ---------- now, and whether it was of use ---------- */
+
+.sum[data-tone='error'] {
+  color: var(--error);
+}
+.open {
+  margin: -6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.open li + li {
+  border-top: 1px solid var(--hairline);
+}
+.facts {
+  display: flex;
+  gap: 26px;
+  margin: 0 0 18px;
+}
+.facts div {
+  display: flex;
+  flex-direction: column;
+}
+.facts dd {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.facts dt {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.offer {
+  margin: 0 0 18px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.settings {
+  padding-top: 18px;
+  border-top: 1px solid var(--hairline);
+}

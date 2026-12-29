@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { BOT_NAME_MAX, botChannel, botOf, isNewborn } from '@beluga/core/sentinel/bot.js';
 import { CLAUDE_CHANGED, type Sentinel, awayWords, lastRunOf, scheduleSentence } from '@beluga/core/sentinel/model.js';
+import { silentOf, silentWords } from '@beluga/core/sentinel/last-heard.js';
 import { Attention } from '../../chat/Attention.js';
 import { FriendNeeds } from '../friend/FriendNeeds.js';
 import { ChatLog } from '../../chat/ChatLog.js';
@@ -165,7 +166,7 @@ export function BotHead({ item }: { item: Sentinel }) {
               }}
             />
           )}
-          <span title={next !== undefined && !item.paused ? `Next ${nextText(next, now)}` : undefined}>{when}</span>
+          <span title={next !== undefined && next > now && !item.paused ? `Next ${nextText(next, now)}` : undefined}>{when}</span>
         </span>
       </div>
       <span className={s.grow} />
@@ -212,8 +213,10 @@ function Waking({ item }: { item: Sentinel }) {
   const a = useSentinelActions();
   const me = botOf(item).name;
   const state = useApp((st) => st.sentinel);
+  const now = useClock(true, 60_000);
   if (isNewborn(item)) return null;
-  const trouble = item.away ? `${awayWords(item.away)}.` : troubleOf(state, item);
+  const silent = silentOf(state, item, now);
+  const trouble = item.away ? `${awayWords(item.away)}.` : (troubleOf(state, item) ?? (silent && `${silentWords(silent, now)}. Nothing is watched until it is back.`));
   if (!item.paused) {
     return trouble ? (
       <div className={s.waking} data-tone="error" role="status" data-testid={item.away ? 'sentinel-away' : 'sentinel-trouble'}>

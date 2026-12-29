@@ -214,6 +214,10 @@ export const calls = {
   sentinelPause: (id: string, paused: boolean, name: string): Call => make('sentinel.pause', [id, paused], `${paused ? 'Pause' : 'Turn on'} ${short(name)}`),
   /** 1.84: undo what a whale changed about itself. */
   sentinelPutBack: (id: string): Call => make('sentinel.putBack', [id], 'Put it back'),
+  /** 1.89: a loose end: one of its options, what became of it, or later. */
+  endTap: (id: string, label: string): Call => make('sentinel.endTap', [id, label], short(label)),
+  endSettle: (id: string, how: 'done' | 'ignored' | 'open'): Call => make('sentinel.endSettle', [id, how], how === 'done' ? 'Done' : how === 'open' ? 'Open again' : 'Not important'),
+  endLater: (id: string, until: number): Call => make('sentinel.endLater', [id, until], 'Remind me'),
   sentinelRunGet: (runId: string): Call => make('sentinel.runGet', [runId], 'Read the report'),
   /** 1.22 (BLG-244): Refresh a dashboard (Run Now on each sentinel it draws from, one at a time) → { total }; a number over time. */
   dashboardRefresh: (id: string, name: string): Call => make('dashboard.refresh', [id], `Refresh ${short(name)}`),

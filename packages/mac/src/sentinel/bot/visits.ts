@@ -1,5 +1,6 @@
 import type { AppState } from '@beluga/core/store.js';
 import { botChannel, botOf } from '@beluga/core/sentinel/bot.js';
+import { withoutMarks } from '@beluga/core/sentinel/ends.js';
 import { type Sentinel, firstLine } from '@beluga/core/sentinel/model.js';
 
 /**
@@ -45,6 +46,8 @@ function freshNews(st: Seen, since: number, now: number): ReadonlyArray<{ readon
     if (l.type !== 'chat' || !l.bot) continue;
     if (l.ts <= since || now - l.ts > FRESH_MS) break;
     const item = byChannel.get(l.channel);
+    // The pod interrupted you enough for now: it is in its chat.
+    if (l.bot.quiet) continue;
     if (item && !found.has(item.id) && (l.bot.kind === 'run' || l.bot.kind === 'note')) found.set(item.id, { item, said: l });
   }
   return [...found.values()];
@@ -66,12 +69,12 @@ export function nextVisit(st: Seen, been: ReadonlySet<string>, since: number, no
   const comes = (s: Sentinel | undefined): s is Sentinel => Boolean(s && botOf(s).visits !== false && s.from?.mine !== false);
   const asks = (st.sentinel.chats?.chats ?? []).flatMap((c): Visit[] => {
     const s = c.sentinelId ? items.get(c.sentinelId) : undefined;
-    return c.ask && comes(s) && !been.has(c.ask.id) ? [{ key: c.ask.id, sentinelId: s.id, text: c.ask.text, at: c.ask.at, askId: c.ask.id, ...(c.ask.runId ? { runId: c.ask.runId } : {}), ...(c.ask.metric ? { metric: c.ask.metric } : {}), ...(c.ask.thought ? { thought: c.ask.thought } : {}) }] : [];
+    return c.ask && !c.ask.quiet && comes(s) && !been.has(c.ask.id) ? [{ key: c.ask.id, sentinelId: s.id, text: c.ask.text, at: c.ask.at, askId: c.ask.id, ...(c.ask.runId ? { runId: c.ask.runId } : {}), ...(c.ask.metric ? { metric: c.ask.metric } : {}), ...(c.ask.thought ? { thought: c.ask.thought } : {}) }] : [];
   });
   if (asks.length) return asks.sort((a, b) => b.at - a.at)[0];
   const news = freshNews(st, since, now).find(({ item, said }) => !been.has(said.id) && comes(item) && (newsComes(item) || waits(st, said)));
   if (!news) return undefined;
   const { item, said } = news;
   const { runId, metric, thought } = said.bot ?? {};
-  return { key: said.id, sentinelId: item.id, text: firstLine(said.text, WORDS), at: said.ts, ...(runId ? { runId } : {}), ...(metric ? { metric } : {}), ...(thought ? { thought } : {}) };
+  return { key: said.id, sentinelId: item.id, text: firstLine(withoutMarks(said.text), WORDS), at: said.ts, ...(runId ? { runId } : {}), ...(metric ? { metric } : {}), ...(thought ? { thought } : {}) };
 }

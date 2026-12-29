@@ -199,6 +199,7 @@ export const SETTINGS: readonly Entry[] = [
     ['Writing style', 'How your agents write their answers, summaries and reports in English: Plain English, Strict or Off.', 'writing style voice tone plain english simplified technical english ste asd-ste100 concise readable prose'],
     ['Ask before running commands', 'Your own agent. Secrets stay blocked either way.', 'approval permission self approval bash'],
     ['When a chat needs to change files', 'The chat gets a worktree of the project right away, or asks you first.', 'move worktree chat change files ask project'],
+    ['Look for whales that would help you', 'Your agent’s quiet look for ideas on the Pod page.', 'pod whale sentinel offers suggestions ideas background weekly'],
     ['Let your agents start threads', 'Child chats, each with its own agent, for parallel work.', 'threads child sub-agent family orchestrate parallel'],
   ]),
   ...(keyPlatform() === 'mac' ? rows('claude', PERMISSIONS_GROUP, MAC_PERMISSIONS.map((p) => [p.name, p.why, 'macos permission permissions privacy security allow screenshot system settings'] as const)) : []),
