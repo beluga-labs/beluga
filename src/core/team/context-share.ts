@@ -55,6 +55,10 @@ export class TeamContext implements TeamPart {
     for (const link of this.team.allLinks()) if (link.peerId === peerId) this.push(link);
   }
 
+  relinked(from: string): void {
+    this.sent.delete(from);
+  }
+
   left(link: TeamLink): void {
     this.sent.delete(link.id);
   }

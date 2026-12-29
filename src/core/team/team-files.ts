@@ -6,7 +6,8 @@ import type { AcctLink, AcctOffer, DeviceRepos, Was } from './account.js';
 /**
  * teams.json (BLG-1484): your account's team-ups as this computer keeps them (`v: 2`): links by
  * repository, the links left (and when), offers, each computer's repositories, and which project
- * here carries a repository's team (`pins`).
+ * here carries a repository's team (`pins`). `merged` (a link's id → the one it was merged into) and
+ * `heard` (the ids friends used themselves) came with BLG-1907.
  *
  * Read from before:
  * - BLG-1476 (the hub): `at` is the computer that wrote it; each link's `machine` says which computer
@@ -25,6 +26,8 @@ const OUTBOX = 'team-outbox.json';
 export interface TeamsFile {
   readonly links: readonly AcctLink[];
   readonly gone: ReadonlyArray<readonly [string, number]>;
+  readonly merged: Readonly<Record<string, string>>;
+  readonly heard: readonly string[];
   readonly offers: readonly AcctOffer[];
   readonly devices: Readonly<Record<string, DeviceRepos>>;
   readonly pins: Readonly<Record<string, string>>;
@@ -37,6 +40,7 @@ export interface LoadedTeams extends TeamsFile {
 
 const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+const strings = (v: unknown): Record<string, string> => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => str(e[1]))) : {});
 /** A computer's own ids as saved (BLG-1489): only when it said some. */
 const idsOf = (v: unknown): { ids?: string[] } => {
   const ids = Array.isArray(v) ? v.filter(str) : [];
@@ -57,10 +61,12 @@ function current(saved: Record<string, unknown>): LoadedTeams {
   const offers = (Array.isArray(saved.offers) ? saved.offers : []).filter((o): o is AcctOffer => o && str(o.peerId) && str(o.state) && (str(o.repo) || (o.was && typeof o.was.machine === 'string' && str(o.was.project))));
   const gone = (Array.isArray(saved.gone) ? saved.gone : []).filter((g): g is [string, number] => Array.isArray(g) && str(g[0]) && typeof g[1] === 'number');
   const devices = saved.devices && typeof saved.devices === 'object' ? (saved.devices as Record<string, DeviceRepos>) : {};
-  const pins = saved.pins && typeof saved.pins === 'object' ? Object.fromEntries(Object.entries(saved.pins as Record<string, unknown>).filter((e): e is [string, string] => str(e[1]))) : {};
+  const pins = strings(saved.pins);
   return {
     links: links.map((l) => ({ ...l, theirProject: typeof l.theirProject === 'string' ? l.theirProject : '', since: num(l.since), rev: num(l.rev) })),
     gone,
+    merged: strings(saved.merged),
+    heard: Array.isArray(saved.heard) ? saved.heard.filter(str) : [],
     offers: offers.map((o) => ({ ...o, at: num(o.at), rev: num(o.rev) })),
     devices: Object.fromEntries(Object.entries(devices).filter(([, d]) => d && Array.isArray(d.repos)).map(([k, d]) => [k, { repos: d.repos.filter((r) => r && str(r.key)).map((r) => ({ key: r.key, label: typeof r.label === 'string' ? r.label : r.key })), at: num(d.at), ...idsOf(d.ids) }])),
     pins,
@@ -85,7 +91,7 @@ function legacy(saved: Record<string, unknown>): LoadedTeams {
       const { projectId, ...rest } = o as { projectId: string } & Record<string, unknown>;
       return { ...(rest as unknown as Omit<AcctOffer, 'was' | 'rev'>), was: wasOf(projectId, writer), at: num(o.at), rev: 0 };
     });
-  return { links, gone: [], offers, devices: {}, pins: {}, legacy: { writer } };
+  return { links, gone: [], merged: {}, heard: [], offers, devices: {}, pins: {}, legacy: { writer } };
 }
 
 /** A project key as a computer wrote it before BLG-1484 (`<computer>:<project>`, or the writer's own project), as where it was. */

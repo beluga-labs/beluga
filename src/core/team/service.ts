@@ -56,6 +56,9 @@ const ACCOUNT_KINDS: ReadonlySet<string> = new Set(['repos', 'invite', 'accept',
 const NO_REPOS_NEEDED: ReadonlySet<string> = new Set(['repos', 'leave', 'removed', 'roster', 'befriend']);
 /** A friend's requests: handled by one computer of yours, once. */
 const REQUESTS: ReadonlySet<string> = new Set(['knock', 'env_ask', 'review']);
+/** Messages about a link id itself: sent with exactly that id. */
+const EXACT_LINK: ReadonlySet<string> = new Set(['invite', 'accept', 'leave', 'removed']);
+const idsOfLink = (l: TeamLink): string[] => [l.id, ...(l.also ?? [])];
 const newLink = (): string => `tl_${randomBytes(9).toString('base64url')}`;
 
 export class TeamBoards {
@@ -72,7 +75,7 @@ export class TeamBoards {
   private reposTimer: NodeJS.Timeout | undefined;
   /** Friend requests already passed on (each goes through a Mac once). */
   private readonly befriended = new Set<string>();
-  /** The links the parts work on now (this computer's projects), as last told. */
+  /** The links the parts work on now (this computer's projects), as last told, by each of their ids. */
   private here = new Map<string, TeamLink>();
   private partsTold = false;
   /** The boards your own computers keep in step, as the parts were last told. */
@@ -161,6 +164,8 @@ export class TeamBoards {
 
   async start(): Promise<void> {
     this.rosters.dropOwn(this.mine, this.self);
+    // Saved twice for one friend and repository by an older version: one from here on (BLG-1907).
+    this.account.fold();
     const { mesh, store } = this.deps;
     const onTeam = (from: string, payload: unknown): void => this.onFrame(from, payload, false);
     const onLink = (peerId: string): void => this.linkUp(peerId);
@@ -223,7 +228,11 @@ export class TeamBoards {
   /** A team-up as this computer's parts see it (none: its repository isn't here). */
   private toLocal(l: AcctLink): TeamLink | undefined {
     const projectId = l.repo ? this.projectFor(l.repo) : undefined;
-    return projectId ? { id: l.id, peerId: l.peerId, projectId, repo: l.repo!, theirProject: l.theirProject, since: l.since } : undefined;
+    if (!projectId) return undefined;
+    // The id they use themselves: an older Beluga may know only that one.
+    const id = this.account.knownIds(l.id)[0]!;
+    const also = this.account.idsOf(l.id).filter((x) => x !== id);
+    return { id, ...(also.length ? { also } : {}), peerId: l.peerId, projectId, repo: l.repo!, theirProject: l.theirProject, since: l.since };
   }
 
   /** The links of this computer's projects, whether or not they're friends now. */
@@ -237,7 +246,7 @@ export class TeamBoards {
   }
 
   linkById(id: string): TeamLink | undefined {
-    const l = this.account.links.get(id);
+    const l = this.account.byId(id);
     const link = l && this.toLocal(l);
     return link && this.deps.mesh.isFriend(link.peerId) && !this.isMine(link.peerId) ? link : undefined;
   }
@@ -300,9 +309,39 @@ export class TeamBoards {
     return cannotTake(mesh.nameFor(peerId), mesh.belugaOf(peerId), feature, mesh.isLinked(peerId));
   }
 
-  /** A message for a teammate that must arrive (it waits for their Mac). */
+  /**
+   * A message for a teammate that must arrive (it waits for their Mac). On a link merged from a few
+   * (BLG-1907) it goes under the id they use; until they used one, under each: their Beluga drops
+   * the ids it doesn't know, and takes the same message twice as once.
+   */
   send(to: string, m: TeamMsg, key?: string): void {
+    const link = 'link' in m && !EXACT_LINK.has(m.k) ? this.account.byId(m.link) : undefined;
+    if (!link || !('link' in m) || this.account.isHeard(m.link)) return this.sendExact(to, m, key);
+    const known = this.account.knownIds(link.id);
+    const ids = this.account.isHeard(known[0]!) ? known.slice(0, 1) : known;
+    ids.forEach((id, i) => this.sendExact(to, { ...m, link: id }, key && (i ? `${key}@${id}` : key)));
+  }
+
+  /** Send with exactly the link id it names (its content is made for that id: env fingerprints). */
+  sendExact(to: string, m: TeamMsg, key?: string): void {
     this.courier.send(to, m, { reliable: true, ...(key ? { key } : {}) });
+  }
+
+  /** The ids of a link its teammate surely knows (all of them until they used one). */
+  knownIds(link: TeamLink): readonly string[] {
+    return this.account.knownIds(this.account.byId(link.id)?.id ?? link.id);
+  }
+
+  /** A teammate used this link id: what goes to them uses it too, and what they may have dropped is compared again. */
+  private hear(from: string, id: string): void {
+    const link = this.account.byId(id);
+    if (!link || link.peerId !== from || this.account.isHeard(id)) return;
+    const before = this.account.knownIds(link.id)[0];
+    this.account.hear(id);
+    if (this.account.knownIds(link.id)[0] === before) return;
+    this.syncParts();
+    this.sendRoster(link);
+    for (const p of this.parts) p.linkUp?.(from);
   }
 
   // ------------------------------------------------------------------ your computers (BLG-1484)
@@ -366,13 +405,16 @@ export class TeamBoards {
   /** Tell the parts which links are this computer's now: new ones joined (fresh after start), gone ones left. */
   private syncParts(): void {
     if (!this.reposReady || this.stopped) return;
-    const now = new Map(this.localLinks().map((l) => [l.id, l]));
-    for (const [id, l] of this.here) if (now.get(id)?.projectId !== l.projectId) for (const p of this.parts) p.left?.(l);
+    const links = this.localLinks();
+    // By every id: a link merged into another, or known by another of its ids, is still there.
+    const now = new Map(links.flatMap((l) => idsOfLink(l).map((id) => [id, l] as const)));
     const before = this.here;
     this.here = now;
+    for (const l of links) for (const id of l.also ?? []) if (before.get(id)?.id !== l.id) for (const p of this.parts) p.relinked?.(id, l);
+    for (const l of new Set(before.values())) if (!idsOfLink(l).some((id) => now.get(id)?.projectId === l.projectId)) for (const p of this.parts) p.left?.(l);
     const fresh = this.partsTold;
     this.partsTold = true;
-    for (const [id, l] of now) if (before.get(id)?.projectId !== l.projectId) for (const p of this.parts) p.joined?.(l, fresh);
+    for (const l of links) if (!idsOfLink(l).some((id) => before.get(id)?.projectId === l.projectId)) for (const p of this.parts) p.joined?.(l, fresh);
   }
 
   /**
@@ -508,7 +550,7 @@ export class TeamBoards {
 
   /** Tell someone taken off the team so, and drop the link with them. */
   private cutOff(link: AcctLink, by: string): void {
-    this.send(link.peerId, { k: 'removed', link: link.id, by: by.slice(0, 80) });
+    for (const id of this.account.idsOf(link.id)) this.send(link.peerId, { k: 'removed', link: id, by: by.slice(0, 80) });
     this.drop(link);
   }
 
@@ -519,7 +561,7 @@ export class TeamBoards {
     // All of them (or the last ones you had): you're off the team for everyone, not only off these links (BLG-510).
     const all = gone.length === this.linksIn(key).length;
     for (const link of gone) {
-      this.send(link.peerId, { k: 'leave', link: link.id, ...(all ? { all: true as const } : {}) });
+      for (const id of this.account.idsOf(link.id)) this.send(link.peerId, { k: 'leave', link: id, ...(all ? { all: true as const } : {}) });
       this.drop(link);
     }
     // A teammate's link still on its way (asked, not yet accepted) goes too: its late accept gets a
@@ -567,7 +609,8 @@ export class TeamBoards {
 
   /** `quiet`: two friends already on the team, linked by themselves (nothing new to tell). */
   private join(peerId: string, repo: string, id: string, theirProject: string, quiet = false): void {
-    if (this.account.live().some((l) => l.peerId === peerId && l.repo === repo)) return;
+    const had = this.account.live().find((l) => l.peerId === peerId && l.repo === repo);
+    if (had) return this.alsoKnown(had, id);
     const label = this.labelOf(repo);
     const others = this.namesIn(repo).filter((n) => n !== this.nameOf(peerId));
     const link = this.account.putLink({ id, peerId, repo, label, theirProject: theirProject.slice(0, 200), since: this.now() });
@@ -576,6 +619,14 @@ export class TeamBoards {
     if (rec) this.account.putOffer({ ...rec, state: 'found', dismissed: true, link: undefined, auto: undefined });
     this.onRoster(link, link.since);
     if (!quiet) this.deps.notify?.({ kind: 'people', tag: 'joined', title: others.length ? `${this.nameOf(peerId)} is on the ${label} team with you` : `You and ${this.nameOf(peerId)} are a team on ${label}`, body: `Your tasks for it stay in step from now on. Chats stay on your own ${COMPUTER_WORD}.`, key: `team:${id}` });
+    this.syncParts();
+    this.publish();
+  }
+
+  /** They keep a team-up you have under another id (each side said yes twice at once): it works under both. */
+  private alsoKnown(link: AcctLink, id: string): void {
+    if (this.account.byId(id) || this.account.gone.has(id)) return;
+    this.account.putLink({ ...link, id });
     this.syncParts();
     this.publish();
   }
@@ -722,7 +773,7 @@ export class TeamBoards {
   /** Which computer of yours takes a friend's frame for a project. */
   private routeOf(from: string, m: TeamMsg): TeamRoute | 'hold' {
     const id = 'link' in m ? m.link : undefined;
-    const acct = id ? this.account.links.get(id) : undefined;
+    const acct = id ? this.account.byId(id) : undefined;
     // Not a team-up of yours (any more): taken here, and let go as before.
     if (!acct || acct.peerId !== from) return 'here';
     const link = this.toLocal(acct);
@@ -746,6 +797,7 @@ export class TeamBoards {
   }
 
   private dispatch(from: string, m: TeamMsg): void {
+    if ('link' in m && !EXACT_LINK.has(m.k)) this.hear(from, m.link);
     switch (m.k) {
       case 'repos':
         return this.onRepos(from, m.prints);
@@ -756,7 +808,7 @@ export class TeamBoards {
       case 'decline':
         return this.onDecline(from, m.print);
       case 'leave': {
-        const link = this.account.links.get(m.link);
+        const link = this.account.byId(m.link);
         if (!link || link.peerId !== from) return;
         const name = this.nameOf(from);
         const key = rosterKey(link);
@@ -770,7 +822,7 @@ export class TeamBoards {
         return;
       }
       case 'removed': {
-        const link = this.account.links.get(m.link);
+        const link = this.account.byId(m.link);
         if (!link || link.peerId !== from) return;
         const label = link.repo ? this.labelOf(link.repo) : link.theirProject;
         // Off the whole team: the rest hear it from us too (a teammate on an older Beluga only knows "leave").
@@ -779,12 +831,12 @@ export class TeamBoards {
         return;
       }
       case 'roster': {
-        const link = this.account.links.get(m.link);
+        const link = this.account.byId(m.link);
         if (!link || link.peerId !== from) return;
         return this.takeRoster(link, m.members);
       }
       case 'befriend': {
-        const link = this.account.links.get(m.link);
+        const link = this.account.byId(m.link);
         if (!link || link.peerId !== from) return;
         return this.onBefriend(link, m);
       }
@@ -835,12 +887,12 @@ export class TeamBoards {
   private onInvite(from: string, print: string, link: string, theirProject: string, team?: readonly string[]): void {
     const repo = this.repoForPrint(from, print);
     // An invite for a team that's since been left, come late (a retry): it was answered back then.
-    if (!repo || this.account.gone.has(link)) return;
+    if (!repo || (this.account.gone.has(link) && !this.account.byId(link))) return;
     const project = this.projectNameOf(repo);
     const joined = this.linksIn(repo).find((l) => l.peerId === from);
     if (joined) {
       // Already a team (an accept of ours got lost): say it again.
-      this.send(from, { k: 'accept', print, link: joined.id, project });
+      this.send(from, { k: 'accept', print, link: this.account.idsOf(joined.id).includes(link) ? link : joined.id, project });
       return;
     }
     const rec = this.account.offer(from, repo);
@@ -865,7 +917,8 @@ export class TeamBoards {
   private onAccept(from: string, print: string, link: string, theirProject: string): void {
     const repo = this.repoForPrint(from, print);
     if (!repo) return;
-    if (this.linksIn(repo).some((l) => l.peerId === from)) return;
+    const joined = this.linksIn(repo).find((l) => l.peerId === from);
+    if (joined) return this.alsoKnown(joined, link);
     // An invite from before BLG-1484 is still keyed by where its project was: found by its link.
     const legacy = [...this.account.offers.values()].find((o) => !o.repo && !o.moved && o.peerId === from && o.state === 'asked' && o.link === link);
     if (legacy) this.account.moveOffer(legacy, { key: repo, label: this.labelOf(repo) });

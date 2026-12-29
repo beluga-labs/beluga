@@ -77,6 +77,8 @@ export interface TeamDeps {
 /** One pair of teammates on one project of this computer: the id both Macs use for it. */
 export interface TeamLink {
   readonly id: string;
+  /** Its other ids (BLG-1907): it was saved more than once, and they may still use one of these. */
+  readonly also?: readonly string[];
   readonly peerId: string;
   /** This computer's project with the team's repository. */
   readonly projectId: string;
@@ -113,6 +115,8 @@ export type TeamRoute = 'here' | 'siblings' | { readonly to: string };
 export interface TeamPart {
   /** A link formed (or was there at start): catch up with that teammate. */
   joined?(link: TeamLink, fresh: boolean): void;
+  /** What was kept under link id `from` is this link's now: two were merged, or they use another of its ids. */
+  relinked?(from: string, link: TeamLink): void;
   /** A link went (someone left). */
   left?(link: TeamLink): void;
   /** The projects whose board your own computers keep in step now, teamed or not: project id → repository (BLG-1901). */
