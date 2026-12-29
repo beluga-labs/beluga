@@ -340,6 +340,41 @@ a.chip:hover {
   gap: 2px;
 }
 
+/* Its words are on two lines, so it's on the one with the most of them (key-chip-fit.ts): cut at its end. */
+.chipFace[data-placed] {
+  justify-content: flex-start;
+}
+.chipFace[data-placed] .chipName {
+  direction: ltr;
+}
+
+/* Typed words that broke over two lines ("@add-" and "auth"): no chip over them, each part is a pill. */
+.imageChip[data-split] .chipFace {
+  display: none;
+}
+.imageChip[data-split] .chipRoom {
+  --pick: var(--accent);
+  visibility: visible;
+  border-radius: 5px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  color: color-mix(in srgb, var(--pick) 82%, var(--text));
+  background: color-mix(in srgb, var(--pick) 13%, var(--bg));
+}
+.imageChip[data-split][data-kind='claude'] .chipRoom {
+  --pick: var(--claude);
+}
+.imageChip[data-split][data-kind='key'] .chipRoom {
+  --pick: var(--worktree);
+}
+.imageChip[data-split]:is([data-kind='task'], [data-kind='time']) .chipRoom {
+  --pick: var(--info);
+}
+.imageChip[data-split]:is([data-kind='folder'], [data-kind='file']) .chipRoom {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
 /*
  * Picked from the @ or / list (a person, an agent, a project, a worktree, a folder, a file, a task, a
  * command): a chip over the room its words take, as a key's is. Its icon stands in for the "@" or "/",

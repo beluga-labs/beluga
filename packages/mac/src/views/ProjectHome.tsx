@@ -47,6 +47,7 @@ import { useTaskActions } from "../tasks/use-tasks.js";
 import { useAskDevDriveOnce } from "../chat/dev-drive-ask.js";
 import { useBoxSuggestions } from "../chat/BoxSuggestions.js";
 import { useAttachments } from "../chat/use-attachments.js";
+import { plainWords } from "../chat/chat-box.js";
 import { useKeyPaste } from "../chat/KeyPasteCard.js";
 import { forgetHeld, heldFor } from "../chat/key-paste-model.js";
 import { MentionHighlighter } from "../chat/MentionHighlighter.js";
@@ -313,7 +314,7 @@ function HomeComposer({ project }: { project: Project }) {
     const own = { ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...runsWithHere() };
     if (task.startsWith("/")) {
       setText("");
-      actions.submit(task);
+      actions.submit(plainWords(task, client.store.getState()));
       return;
     }
     if (!ready || busy) {

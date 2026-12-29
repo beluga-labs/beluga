@@ -15,5 +15,8 @@ describe('a worktree link is written short in the message box (BLG-887)', () => 
   it('goes out as the whole link again', () => {
     const boxed = toBox('see worktree:wt-1a2b3c4d5e6f and worktree:wt-aaaaaaaaaaaa', names);
     expect(plainWorktrees(boxed, names)).toBe('see worktree:wt-1a2b3c4d5e6f and worktree:wt-aaaaaaaaaaaa');
+    // One written before its name was held together, and one whose worktree is gone.
+    expect(plainWorktrees('[\u2007release-3-1-0-tests]', names)).toBe('worktree:wt-1a2b3c4d5e6f');
+    expect(plainWorktrees(toBox('worktree:wt-1a2b3c4d5e6f', names), new Map())).toBe('[\u2007release-3-1-0-tests]');
   });
 });

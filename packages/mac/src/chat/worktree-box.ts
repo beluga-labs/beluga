@@ -1,9 +1,10 @@
 import { splitWorktreeRefs, worktreeRef } from '../../../../src/shared/worktree-refs.js';
+import { rejoined, unbroken } from './unbroken.js';
 
 /**
  * A worktree's link in the message box (BLG-887), written short as an image's is: "[\u2007name]",
- * a figure space and its name in brackets (nothing that breaks, so it never wraps). The chip is drawn
- * over exactly the room those characters take, and the brackets and space pay for its icon and
+ * a figure space and its name in brackets, held together (unbroken.ts) so it never
+ * wraps. The chip is drawn over exactly the room those characters take, and the brackets and space pay for its icon and
  * padding, so the chip is as wide as its name and the words after it follow right on. Out it goes
  * as "worktree:wt-…" again. A bare "worktree:wt-…" in the box (⌘⇧V, a draft from before) still
  * shows as a chip, over its longer room. Pure.
@@ -11,18 +12,18 @@ import { splitWorktreeRefs, worktreeRef } from '../../../../src/shared/worktree-
 
 const GAP = '\u2007';
 
-/** "[\u2007name]": no digit before the space (that's an image's, "[1\u2007name]"). */
-export const WORKTREE_BOX = /\[\u2007([^\]\n\u2007]{1,80})\]/g;
+/** "[\u2007name]", no digit before the space (that's an image's, "[1\u2007name]"). Up to 80 characters, and one between each. */
+const WORKTREE_BOX = /\[\u2007([^\]\n\u2007]{1,159})\]/g;
 
 /** A name as the box writes it: spaces that never break, nothing that would end it early. */
 export const boxLabel = (name: string): string =>
-  name
+  rejoined(name)
     .replace(/[\]\n\u2007]/g, ' ')
     .trim()
     .replace(/\s+/g, '\u00a0')
     .slice(0, 80);
 
-export const boxWorktree = (name: string): string => `[${GAP}${boxLabel(name)}]`;
+export const boxWorktree = (name: string): string => `[${GAP}${unbroken(boxLabel(name))}]`;
 
 /** Each worktree you have, by id, with its name. */
 export type WorktreeNames = ReadonlyMap<string, string>;
@@ -63,22 +64,24 @@ export interface BoxedWorktree {
 export function boxedWorktrees(text: string, names: WorktreeNames): BoxedWorktree[] {
   if (!names.size || !text.includes(GAP)) return [];
   return [...text.matchAll(WORKTREE_BOX)].flatMap((m) => {
-    const id = worktreeOf(m[1]!, names);
-    return id ? [{ start: m.index, end: m.index + m[0].length, id, label: m[1]! }] : [];
+    const label = rejoined(m[1]!);
+    const id = worktreeOf(label, names);
+    return id ? [{ start: m.index, end: m.index + m[0].length, id, label }] : [];
   });
 }
 
-/** The words as they go out: every short link back to "worktree:wt-…". */
+/**
+ * The words as they go out: every short link back to "worktree:wt-…". What holds names together
+ * never goes out, also not from one whose worktree is gone or a chip half deleted.
+ */
 export function plainWorktrees(text: string, names: WorktreeNames): string {
-  const found = boxedWorktrees(text, names);
-  if (!found.length) return text;
   let out = '';
   let at = 0;
-  for (const w of found) {
+  for (const w of boxedWorktrees(text, names)) {
     out += text.slice(at, w.start) + worktreeRef(w.id);
     at = w.end;
   }
-  return out + text.slice(at);
+  return rejoined(out + text.slice(at));
 }
 
 /** Each worktree you have (not a chat or a main folder), by id, with its name. */
