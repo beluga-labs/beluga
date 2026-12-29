@@ -93,7 +93,7 @@ test('chat and worktree chips at the end of a line go to the next one whole, and
       if (pad % 40 === 1) await expectAligned(page, 'together');
     }
   }
-  await shot(page, `${CHATS} -> Put together these three chats`, 'chats');
+  await shot(page, `${CHAT_LIST[0]!} ${chat('Read this thread: example.com/ab', 1)} ${CHAT_LIST[2]!} -> Put together these three chats`, 'chats');
 });
 
 test('chips whose words must break, and one wider than the box, still show their name', async ({ page }) => {
