@@ -14,6 +14,12 @@ import { usePlanActions, usePlanView } from '../plans/use-plans.js';
 import { useDeleteBoard } from '../tasks/boards.js';
 import { type BoardChoice, boardChoices, doneCount } from '../tasks/tasks-model.js';
 import { useTaskActions } from '../tasks/use-tasks.js';
+import { useBoardsElsewhere } from '../tasks/use-boards-elsewhere.js';
+import { MachineChip } from '../machines/RemoteRows.js';
+import { onMachine, paneOf } from '../machines/pane-model.js';
+import { whereLine } from '../machines/remote-work.js';
+import { cx } from '../components/ui.js';
+import c from '../machines/machines.module.css';
 import w from './work.module.css';
 
 /**
@@ -30,7 +36,15 @@ export function WorkSidebar() {
   const projects = useApp((s) => s.projects);
   const plans = useMemo(() => (plansOn ? sidebarPlans(allPlans) : []), [plansOn, allPlans]);
   const boards = useMemo(() => (boardOn ? boardChoices(board, projects.filter((p) => p.root && !p.error)) : []), [boardOn, board, projects]);
+  const elsewhere = useBoardsElsewhere();
+  // A project whose folder can't be read keeps its board's row: it opens on why (BLG-1908).
+  const unread = useMemo(() => (boardOn ? projects.filter((p) => p.root && p.error) : []), [boardOn, projects]);
+  const count = boards.length + unread.length + (boardOn ? elsewhere.length : 0);
   const boardShown = useApp((s) => (s.view.kind === 'tasks' ? s.view.projectId : undefined));
+  const shownThere = useApp((s) => {
+    const { machine, view } = paneOf(s.view);
+    return machine && view.kind === 'tasks' ? `${machine}/${view.projectId}` : undefined;
+  });
   return (
     <>
       {plansOn ? (
@@ -42,11 +56,27 @@ export function WorkSidebar() {
         </Section>
       ) : null}
       {boardOn ? (
-        <Section id="work-boards" title="Boards" count={boards.length || undefined}>
+        <Section id="work-boards" title="Boards" count={count || undefined}>
           {boards.map((b) => (
             <BoardLine key={b.id} board={b} selected={boardShown === b.id} onOpen={() => actions.run({ type: 'view', view: { kind: 'tasks', projectId: b.id } })} />
           ))}
-          {boards.length ? null : <div className={w.none}>No boards yet</div>}
+          {unread.map((p) => (
+            <Row key={p.id} icon={<Icon name="alert" size={13} />} label={p.name} detail={`${p.name}: its folder can’t be read`} selected={boardShown === p.id} onClick={() => actions.run({ type: 'view', view: { kind: 'tasks', projectId: p.id } })} />
+          ))}
+          {elsewhere.map((b) => (
+            <Row
+              key={`${b.machine.id}/${b.item.id}`}
+              className={cx(b.offline && c.offlineRow)}
+              icon={<Icon name="columns" size={13} />}
+              label={b.item.name}
+              aria-label={`${b.item.name} on ${b.machine.name}`}
+              detail={`${b.item.name} · ${whereLine(b)}`}
+              selected={shownThere === `${b.machine.id}/${b.item.id}`}
+              trailing={<MachineChip machine={b.machine} offline={b.offline} />}
+              onClick={() => actions.run({ type: 'view', view: onMachine(b.machine.id, { kind: 'tasks', projectId: b.item.id }) })}
+            />
+          ))}
+          {count ? null : <div className={w.none}>No boards yet</div>}
         </Section>
       ) : null}
     </>

@@ -564,6 +564,10 @@ A repository on two of your computers is one board, with a team-up or without on
   A project with no origin is not matched: two folders with the same name can be different projects.
   Its tasks on another computer still show under the board, in **Tasks on your computers**. When two
   projects on one computer have the same repository, one of them carries the shared board.
+- **A project that only another computer has.** Its board is in the board switcher and in Work's
+  sidebar, with that computer's mark, and it opens on that computer (BLG-1908). While the computer is
+  offline, you see the board as it last was. A board that can't open says why
+  (`packages/mac/src/tasks/board-page.ts`).
 - **Where a task runs.** A card, its row and its page say it: "On Mac mini", or "Working on Mac mini"
   while its agent works there. A task that computer started on a factory says the factory's name.
   Worktrees, branches, pull requests and proof files stay on their own computer.
