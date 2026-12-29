@@ -41,7 +41,9 @@ declare global {
 const params = new URLSearchParams(location.search);
 const { Draw, high, takes } = PICTURES[params.get('name') ?? ''] ?? PICTURES.tanks!;
 document.documentElement.dataset.theme = 'light';
-document.body.style.cssText = 'margin:0;background:transparent';
+// Nothing behind the drawing: its corners are the README's own page.
+for (const el of [document.documentElement, document.body, document.getElementById('root')!]) el.style.setProperty('background', 'transparent', 'important');
+document.body.style.margin = '0';
 const root = createRoot(document.getElementById('root')!);
 const show = (t: number): void =>
   flushSync(() =>
