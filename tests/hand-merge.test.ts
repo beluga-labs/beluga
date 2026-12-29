@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { status } from '../src/workspaces/git.js';
 import { branchState } from '../src/core/branch-state.js';
 import { handMergeDue } from '../src/core/hand-merge.js';
+import { type DomainState, initialState, reduce } from '../src/core/store.js';
 import type { Workspace } from '../src/workspaces/types.js';
 
 // BLG-1428: a worktree merged into main by hand (git merge in the main folder, then a push) reads as
@@ -53,6 +54,19 @@ describe('merged by hand', () => {
     sh(repo, 'push', '-q', 'origin', 'main');
     sh(tree, 'fetch', '-q', 'origin');
     expect(await status(tree, 'origin/main')).toMatchObject({ ahead: 0, landed: true });
+  });
+
+  it('a merge conflict stays until the branch is in main, and goes then even with uncommitted files left', async () => {
+    workCommit();
+    const ws = { id: 'w1', kind: 'worktree', projectId: 'p', branch: 'beluga/work', base: 'origin/main', path: tree, name: 'work', projectRoot: repo, createdAt: 0, external: false } as Workspace;
+    const read = async (s: DomainState): Promise<DomainState> => reduce(s, { type: 'projects', projects: [{ id: 'p', name: 'app', root: repo, base: 'origin/main', workspaces: [{ ...ws, status: await status(tree, 'origin/main') }] }] });
+    const stopped = await read(reduce(initialState('r'), { type: 'conflicts', id: 'w1', files: ['w.txt'] }));
+    expect(stopped.conflicts).toEqual({ w1: ['w.txt'] });
+    sh(repo, 'merge', '-q', '--no-ff', '--no-edit', 'beluga/work');
+    writeFileSync(path.join(tree, 'left.txt'), 'left\n');
+    const merged = await read(stopped);
+    expect(merged.conflicts).toEqual({});
+    expect(branchState(merged, merged.projects[0]!.workspaces[0]!)?.kind).toBe('uncommitted');
   });
 
   it('work thrown away (reset to main) never reads as landed', async () => {
