@@ -2,7 +2,7 @@ import { expect, test, type Page } from './fixtures.js';
 
 /**
  * A pasted worktree link is a chip in the message box as wide as its name (BLG-887): the box holds
- * it short, "[\u2007name]", so the words after it follow right on, and it goes out as the whole link.
+ * it short, "[\u2007name]" (held together: chat/unbroken.ts), so the words after it follow right on, and it goes out as the whole link.
  * The words under a chip are one piece: a click inside it puts the caret at its edge, the arrows
  * step over it, and Backspace takes it whole (⌘Z brings it back).
  */
@@ -33,7 +33,7 @@ test('a pasted worktree link is a chip as wide as its name, and one piece', asyn
   await box.click();
   await page.keyboard.insertText('see ');
   await paste(page, `worktree:${wt.id}`);
-  const short = `[\u2007${wt.name.replace(/\s+/g, '\u00a0')}]`;
+  const short = `[\u2007${[...wt.name.replace(/\s+/g, '\u00a0')].join('\u2060')}]`;
   await expect(box).toHaveValue(`see ${short}`);
   await page.keyboard.insertText(' and');
   const start = 4;

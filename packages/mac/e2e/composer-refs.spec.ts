@@ -211,8 +211,8 @@ async function aWorktree(page: Page): Promise<{ name: string; ref: string; id: s
 
 const options = (page: Page) => page.getByRole('listbox', { name: 'Suggestions' }).getByRole('option');
 
-/** A chat's mention as the box writes it (chat/chat-box.ts): its title in brackets, a chip over it, no ref. */
-const short = (title: string): string => `[@\u2007${title.replace(/\s+/g, '\u00a0')}]`;
+/** A chat's mention as the box writes it (chat/chat-box.ts): its title in brackets, held together, a chip over it, no ref. */
+const short = (title: string): string => `[@\u2007${[...title.replace(/\s+/g, '\u00a0')].join('\u2060')}]`;
 
 /** What the box would send: each short mention whole again, ref and all. */
 async function sentFrom(page: Page, box: ReturnType<typeof composer>): Promise<string> {
