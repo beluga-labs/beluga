@@ -57,7 +57,8 @@ async function setup(autocrlf = 'false') {
   await mgr.refresh();
   const projectId = mgr.list.find((p) => p.root)!.id;
   const store = new Store(initialState('room'));
-  const ctl = new WorkspaceController({ manager: mgr, store, shares: new ShareService([]), selfId: () => 'me', toast: () => undefined, intend: () => undefined, askClaude: () => undefined, claudeHome: path.join(base, 'claude'), otherTools });
+  const asked: string[] = [];
+  const ctl = new WorkspaceController({ manager: mgr, store, shares: new ShareService([]), selfId: () => 'me', toast: () => undefined, intend: () => undefined, askClaude: (text: string) => void asked.push(text), claudeHome: path.join(base, 'claude'), otherTools });
   const carry = await mgr.prepareCarry(projectId);
   const ws = await mgr.createWorktree(projectId, 'the task', 'main');
   await carry.lay(ws.id);
@@ -72,11 +73,11 @@ async function setup(autocrlf = 'false') {
   const deps = { audit: { append: () => undefined, recent: () => [] }, ask: async () => 'yes' as const, now: Date.now, always: new Set<string>(), live: () => true, cards: new Map() };
   const grant: Grant = { id: 'g', name: 'Board', clientId: 'c', redirectHost: 'h', route: 'local', level: 'full', projects: 'all', chats: { dms: false, groups: false }, createdAt: 0, expiresAt: Date.now() + 60_000, lastSeen: 0 };
   /** The call as the MCP server makes it: what the caller reads, and whether it came as an error. */
-  const merge = async (): Promise<{ isError: boolean; said: Record<string, unknown> }> => {
-    const out = await callTool(tools.find((t) => t.name === 'merge_worktree')!, { worktree: ws.id }, grant, deps as never);
+  const merge = async (args: Record<string, unknown> = {}): Promise<{ isError: boolean; said: Record<string, unknown> }> => {
+    const out = await callTool(tools.find((t) => t.name === 'merge_worktree')!, { worktree: ws.id, ...args }, grant, deps as never);
     return { isError: Boolean(out.isError), said: JSON.parse((out.content[0] as { text: string }).text) };
   };
-  return { root, mgr, ws, merge, ctl, store, projectId };
+  return { root, mgr, ws, merge, asked, ctl, store, projectId };
 }
 
 describe('merge_worktree on a git task started with the main folder’s uncommitted files (B2-74)', () => {
@@ -120,6 +121,30 @@ describe('merge_worktree on a git task started with the main folder’s uncommit
     expect(read(root, 'card.json')).toBe('{"status":"doing"}\n');
     expect(read(root, 'rules.txt')).toBe('ONE\ntwo\nthree\n');
     expect(sh(root, 'stash', 'list')).toBe('');
+  });
+
+  it('a conflict in another file goes to its agent, told which of your uncommitted copies the branch replaces; one you changed since is not among them', async () => {
+    const { root, mgr, ws, merge, asked } = await setup();
+    write(ws.path, 'rules.txt', 'ONE\ntwo\nthree\nfour\n');
+    write(ws.path, 'card.json', '{"status":"done"}\n');
+    write(ws.path, 'both.txt', 'theirs\n');
+    await mgr.commitAll(ws.id, 'The task’s work');
+    write(root, 'both.txt', 'ours\n');
+    sh(root, 'add', 'both.txt');
+    sh(root, 'commit', '-qm', 'Another task', '--', 'both.txt');
+
+    expect(await merge({ handleConflicts: true })).toMatchObject({ said: { merged: false, reason: 'conflict', files: ['both.txt'], resolving: true } });
+    const replaced = (): string => asked.at(-1)!.split('\n').find((l) => l.includes('git stash push --include-untracked')) ?? '';
+    expect(replaced()).toContain('card.json');
+    expect(replaced()).toContain('rules.txt');
+    expect(replaced()).not.toContain('notes.txt');
+
+    write(root, 'card.json', '{"status":"doing"}\n');
+    await mgr.refresh();
+    await merge({ handleConflicts: true, force: true });
+    expect(asked).toHaveLength(2);
+    expect(replaced()).toContain('rules.txt');
+    expect(replaced()).not.toContain('card.json');
   });
 
   it('a merge that can’t be tried is an error that says why', async () => {
