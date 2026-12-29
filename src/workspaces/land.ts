@@ -1,5 +1,5 @@
 import type { CarriedKept } from './carried-git.js';
-import { conflictedFiles, git, isAncestor, tryGit } from './git.js';
+import { conflictedFiles, git, isAncestor, tryGit, withoutTaken } from './git.js';
 
 /**
  * "Straight to main": a worktree whose work lands on its base in the main folder as soon as its
@@ -55,8 +55,9 @@ export function changedFiles(porcelainZ: string): string[] {
  * checkout at `mainDir`, which must be on `target` (undefined: whatever it's on). A conflict with what's on
  * `target` now leaves the work as it was; so does main having changes of its own in the same files.
  * `around` runs the rebase, only when one is needed: git wants a folder with nothing uncommitted for it.
+ * `taken`: which of main's own changed files the work was built on (carried.ts carriedAtSource): its version takes their place.
  */
-export async function landOnto(mainDir: string, worktreeDir: string, target?: string, around: (rebase: () => Promise<LandResult | undefined>) => Promise<LandResult | undefined> = (rebase) => rebase()): Promise<LandResult> {
+export async function landOnto(mainDir: string, worktreeDir: string, target?: string, around: (rebase: () => Promise<LandResult | undefined>) => Promise<LandResult | undefined> = (rebase) => rebase(), taken: (files: readonly string[]) => readonly string[] = () => []): Promise<LandResult> {
   const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
   if (target && current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
   const onto = target ?? (await git(mainDir, ['rev-parse', 'HEAD'])).trim();
@@ -83,7 +84,11 @@ export async function landOnto(mainDir: string, worktreeDir: string, target?: st
   const touched = new Set(lines(await git(mainDir, ['--no-optional-locks', 'diff', '--name-only', '-z', onto, tip])));
   const mine = changedFiles(await git(mainDir, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all']));
   const overlap = [...new Set(mine.filter((f) => touched.has(f)))];
-  if (overlap.length) return { ok: false, reason: 'dirty', files: overlap };
-  await git(mainDir, ['merge', '--ff-only', '--no-edit', tip]);
-  return { ok: true, landed: ahead };
+  const replaced = overlap.length ? taken(overlap) : [];
+  const clash = overlap.filter((f) => !replaced.includes(f));
+  if (clash.length) return { ok: false, reason: 'dirty', files: clash };
+  return withoutTaken(mainDir, tip.slice(0, 9), replaced, async () => {
+    await git(mainDir, ['merge', '--ff-only', '--no-edit', tip]);
+    return { ok: true, landed: ahead };
+  });
 }

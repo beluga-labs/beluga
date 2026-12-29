@@ -826,11 +826,16 @@ export async function mergeInto(mainDir: string, branch: string, target?: string
     const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
     if (current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
   }
-  const taken = opts.taken?.length ? await stashPush(mainDir, `in ${branch} already`, { paths: opts.taken }) : undefined;
-  if (!taken) return mergeAround(mainDir, branch, opts);
-  let merged: MergeResult;
+  return withoutTaken(mainDir, branch, opts.taken, () => mergeAround(mainDir, branch, opts));
+}
+
+/** `merge` with the main folder's `files` set aside, as `branch` has those changes already (B2-74): they are back only if nothing is merged. */
+export async function withoutTaken<T extends { readonly ok: boolean }>(mainDir: string, branch: string, files: readonly string[] | undefined, merge: () => Promise<T>): Promise<T> {
+  const taken = files?.length ? await stashPush(mainDir, `in ${branch} already`, { paths: files }) : undefined;
+  if (!taken) return merge();
+  let merged: T;
   try {
-    merged = await mergeAround(mainDir, branch, opts);
+    merged = await merge();
   } catch (err) {
     // If they can't go back either, the stash keeps them: the merge's own reason is the one to say.
     await reapply(mainDir, taken).catch(() => undefined);

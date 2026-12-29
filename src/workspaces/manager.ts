@@ -4,7 +4,7 @@ import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
 import { type LandResult, type TurnDecided, changedFiles, landOnto } from './land.js';
 import { type CarriedKept, endStoppedRebase, keptWords, layBack, takeOut } from './carried-git.js';
-import { type Carried, type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint, splitCarried } from './carried.js';
+import { type Carried, type CarriedFile, carriable, carriedAtSource, checkCarrySize, fingerprint, splitCarried } from './carried.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
 import { type KeptMergeResult, mergeKeepingChanges } from './merge-keep.js';
 import { catchUpForMerge } from './merge-catch-up.js';
@@ -3795,7 +3795,7 @@ export class WorkspaceManager {
     if (!ws.carried?.files.length || !ws.branch) return [];
     const inBranch = new Set((await g.git(ws.projectRoot, ['diff', '--name-only', '-z', `${target ?? 'HEAD'}...${ws.branch}`])).split('\0'));
     const dirty = new Set(changedFiles(await g.git(ws.projectRoot, ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all'])));
-    return carriedLeft(ws.projectRoot, ws.carried, dirty).filter((f) => inBranch.has(f));
+    return carriedAtSource(ws.projectRoot, ws.carried, dirty).filter((f) => inBranch.has(f));
   }
 
   /** Straight to main on or off for a worktree (see WorkspaceRecord.landOnBase). */
@@ -3863,7 +3863,8 @@ export class WorkspaceManager {
         } finally {
           kept.push(...(await this.layGitCarriedBack(id)));
         }
-      });
+        // Carried files the work took are its own: main's copy, still as it came, is no clash (as takenInMain for a merge).
+      }, (files) => carriedAtSource(ws.projectRoot, ws.carried, new Set(files)));
       return kept.length ? { ...result, carriedKept: kept } : result;
     } catch (err) {
       if (!kept.length) throw err;

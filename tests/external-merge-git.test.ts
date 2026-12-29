@@ -33,7 +33,7 @@ const write = (dir: string, rel: string, text: string): void => writeFileSync(pa
 const read = (dir: string, rel: string): string => readFileSync(path.join(dir, rel), 'utf8');
 
 /** A git project whose main folder has uncommitted work, and a task started with it, as start_task with localChanges does. */
-async function setup() {
+async function setup(autocrlf = 'false') {
   const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'beluga-external-merge-')));
   dirs.push(base);
   const root = path.join(base, 'code', 'app');
@@ -41,7 +41,7 @@ async function setup() {
   sh(root, 'init', '-q', '-b', 'main');
   sh(root, 'config', 'user.email', 't@example.com');
   sh(root, 'config', 'user.name', 'Tess');
-  sh(root, 'config', 'core.autocrlf', 'false');
+  sh(root, 'config', 'core.autocrlf', autocrlf);
   write(root, 'rules.txt', 'one\ntwo\nthree\n');
   write(root, 'notes.txt', 'notes\n');
   sh(root, 'add', '.');
@@ -92,6 +92,17 @@ describe('merge_worktree on a git task started with the main folder’s uncommit
     // Only what the task never took is still uncommitted, as it was; nothing is left in the stash.
     expect(sh(root, 'status', '--porcelain')).toBe(' M notes.txt');
     expect(read(root, 'notes.txt')).toBe('notes of mine\n');
+    expect(sh(root, 'stash', 'list')).toBe('');
+  });
+
+  it('merges too where git gave the task’s folder CRLF and your copy has the LF its tool wrote (core.autocrlf)', async () => {
+    const { root, mgr, ws, merge } = await setup('true');
+    expect(read(ws.path, 'card.json')).toContain('\r\n');
+    write(ws.path, 'card.json', '{"status":"done"}\n');
+    await mgr.commitAll(ws.id, 'The task’s work');
+
+    expect(await merge()).toEqual({ isError: false, said: { merged: true } });
+    expect(sh(root, 'show', 'HEAD:card.json')).toBe('{"status":"done"}');
     expect(sh(root, 'stash', 'list')).toBe('');
   });
 
