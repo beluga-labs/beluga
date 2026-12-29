@@ -2,6 +2,7 @@ import { useChatFilter } from '../layout/ChatFilter.js';
 import { IDLE_SIGNAL, type Signal } from '../layout/attention-model.js';
 import { DotMark, LaterMark, SignalMark, nameClass, signalClass } from '../layout/signal-marks.js';
 import { type ReactNode, useMemo } from 'react';
+import type { View } from '@beluga/core/store.js';
 import type { MachineView } from '@beluga/machines/machines.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { Icon } from '../components/Icon.js';
@@ -222,6 +223,11 @@ export function RemoteWorkRows({ project, indent, onlyHere = false, chats = fals
 /** Your computers' and factories' projects this Mac doesn't have: each with its place, and its worktrees and chats. */
 export function RemoteProjects({ local }: { local: readonly LocalProject[] }) {
   const { sources, projectSources, marks } = useSidebarWork();
+  const actions = useActions();
+  const shown = useApp((st) => {
+    const { machine, view } = paneOf(st.view);
+    return machine && view.kind === 'project' ? `${machine}/${view.id}` : undefined;
+  });
   const projects = useMemo(() => {
     const rows = placedRows(projectSources);
     return remoteOnlyProjects(local, sources).map((t) => {
@@ -234,9 +240,14 @@ export function RemoteProjects({ local }: { local: readonly LocalProject[] }) {
     <div role="group" aria-label="On your computers">
       {projects.map(({ t, nodes }) => {
         const first = t.item.workspaces.map((w) => marks.get(`${t.machine.id}/${w.id}`)).find(Boolean);
+        const go = (view: View) => (): void => actions.run({ type: 'view', view: onMachine(t.machine.id, view) });
+        const home = go({ kind: 'project', id: t.item.id });
         return (
           <div key={`${t.machine.id}/${t.item.id}`}>
+            <ActionsContext items={() => [{ label: 'Open', icon: 'chevronRight', onSelect: home }, { label: 'Open Board', icon: 'columns', onSelect: go({ kind: 'tasks', projectId: t.item.id }) }]}>
             <Row
+              selected={shown === `${t.machine.id}/${t.item.id}`}
+              onClick={home}
               className={cx(side.projectRow, t.offline && c.offlineRow)}
               aria-label={`${t.item.name} on ${first?.factoryName ?? t.machine.name}`}
               icon={<Icon name="folder" size={13} />}
@@ -244,6 +255,7 @@ export function RemoteProjects({ local }: { local: readonly LocalProject[] }) {
               detail={`${t.item.name} · ${first ? first.factoryName : whereLine(t)}`}
               trailing={first ? <FactoryChip mark={first} offline={t.offline} /> : <MachineChip machine={t.machine} offline={t.offline} />}
             />
+            </ActionsContext>
             {nodes.map((n) => (
               <RemoteTree key={rowKey(n.row)} node={n} indent={2} marks={marks} inProject={t.item.name} />
             ))}

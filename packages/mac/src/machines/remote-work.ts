@@ -263,6 +263,26 @@ export function remoteOnlyProjects(locals: readonly LocalProject[], sources: rea
   );
 }
 
+/** A board of a project that only another computer has: its project there, and its unfinished tasks. */
+export interface BoardThere {
+  readonly id: string;
+  readonly name: string;
+  readonly open: number;
+}
+
+const FINISHED: ReadonlySet<string> = new Set(['done', 'canceled']);
+
+/**
+ * The boards of the projects this Mac doesn't have, one per project and computer (BLG-1908): they open
+ * on that computer. A project both have is one board, already in this Mac's own list (BLG-1901).
+ */
+export function boardsElsewhere(locals: readonly LocalProject[], sources: readonly RemoteSource[]): Array<Tagged<BoardThere>> {
+  return remoteOnlyProjects(locals, sources).map((t) => {
+    const tasks = sources.find((s) => s.machine.id === t.machine.id)?.snapshot?.tasks ?? [];
+    return { ...t, item: { id: t.item.id, name: t.item.name, open: tasks.filter((x) => x.projectId === t.item.id && !FINISHED.has(x.status)).length } };
+  });
+}
+
 /** The project's name on its computer (for a plan's or a task's row). */
 const projectName = (src: RemoteSource, id: string | undefined): string | undefined => src.snapshot?.projects.find((p) => p.id === id)?.name;
 
