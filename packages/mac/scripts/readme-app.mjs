@@ -1,7 +1,7 @@
 // The README's screenshots of the app itself, in dark and light.
 //   node scripts/readme-app.mjs [name…]   → assets/mac/<name>-<dark|light>.png
 // Needs ffmpeg. Every take has a demo daemon and a vite of its own, in an empty home, so it starts in a
-// conversation nobody used yet. The moving pictures are readme-film.mjs and readme-scenes.mjs.
+// conversation nobody used yet. The moving pictures are readme-pictures.mjs and readme-scenes.mjs.
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/film/header.webp">
-    <img src="assets/film/header-still.webp" alt="Beluga" width="880">
+    <source media="(min-width: 700px)" srcset="assets/pictures/header.webp">
+    <img src="assets/pictures/header-still.webp" alt="Beluga, over a small pod of whales that float on the sea" width="880">
   </picture>
 </p>
 
@@ -25,8 +25,8 @@
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/film/lanes.webp">
-    <img src="assets/film/lanes-still.webp" alt="Every task gets its own agent, branch and copy of the code: five whales swim in five lanes, one per branch, leave commits behind, turn Ready to merge, and flow into main" width="880">
+    <source media="(min-width: 700px)" srcset="assets/pictures/tanks.webp">
+    <img src="assets/pictures/tanks-still.webp" alt="Four whales, each in a tank of its own with the name of its task. The water rises while it works, the tank says Ready to merge, and the water runs into one basin under them all, main" width="880">
   </picture>
 </p>
 
@@ -36,8 +36,8 @@ Say what you want. Beluga makes a separate copy of your code for it (a git workt
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/film/friend.webp">
-    <img src="assets/film/friend-still.webp" alt="Need something from a friend's computer? kay types @bob run the tests in bob-api. The request crosses the sea in a bottle, bob clicks Allow, and the answer comes back: all 24 tests pass" width="880">
+    <source media="(min-width: 700px)" srcset="assets/pictures/phone.webp">
+    <img src="assets/pictures/phone-still.webp" alt="Your agent and your friend's agent on a tin-can telephone. You ask to run the tests in bob-api, your friend clicks Allow on their computer, and the answer comes back over the string: all 24 tests pass" width="880">
   </picture>
 </p>
 
@@ -52,13 +52,6 @@ A file only they have. An account only they can change. A test that only runs on
 Each agent stays on its owner's computer, with its owner's login. Computers talk directly, end-to-end encrypted. You can also press **Share** and let a friend work in your chat, or only follow it live. [What friends' agents can do](docs/network.md#what-your-friends-agents-can-do-here) · [Security](docs/security.md)
 
 ## Jobs that never end
-
-<p align="center">
-  <picture>
-    <source media="(min-width: 700px)" srcset="assets/film/whales.webp">
-    <img src="assets/film/whales-still.webp" alt="Some jobs never end. Give them to a whale: Bob fixes failing tests, Orla writes the morning brief, Walter watches the site, Luna counts the sales. In the morning Bob asks: Merge it?" width="880">
-  </picture>
-</p>
 
 A whale is a small agent with one job. Tell it the job and when: every morning, when a test fails, when a payment fails, when your site goes down. It does the work while you are away, and asks you only when the decision is yours:
 
@@ -75,8 +68,8 @@ A new whale does nothing until you turn it on. [More about whales](docs/sentinel
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/film/lighthouse.webp">
-    <img src="assets/film/lighthouse-still.webp" alt="Close the laptop. The work goes on: the tests run on build-box, a lighthouse across the water, and the phone shows 214 passed" width="880">
+    <source media="(min-width: 700px)" srcset="assets/pictures/night.webp">
+    <img src="assets/pictures/night-still.webp" alt="The laptop closes, the sun goes down, and the small server on the desk works on: install, build, test. In the morning the phone shows a green tick" width="880">
   </picture>
 </p>
 
@@ -86,8 +79,8 @@ Pick where each task runs: this computer, or another one you own, such as a Mac 
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px)" srcset="assets/film/ask.webp">
-    <img src="assets/film/ask-still.webp" alt="Ask for a chart, get a chart. Ask how it works, get a map of the code" width="880">
+    <source media="(min-width: 700px)" srcset="assets/pictures/spouts.webp">
+    <img src="assets/pictures/spouts-still.webp" alt="You ask to chart the orders of last week. Seven whales, Monday to Sunday, blow spouts as high as their numbers. Saturday is the best day, with 71" width="880">
   </picture>
 </p>
 
@@ -134,10 +127,10 @@ Everything from the first words to the merge is in one place: the agent, the cod
 
 <p align="center">
   <picture>
-    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/look-light.gif">
-    <source media="(min-width: 700px)" srcset="assets/scenes/look-dark.gif">
-    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/look-light-still.png">
-    <img src="assets/scenes/look-dark-still.png" alt="Make it yours: a teal accent, pixel fire around the message box, and the look goes from dark to light and back" width="880">
+    <source media="(min-width: 700px) and (prefers-color-scheme: light)" srcset="assets/scenes/look-light.webp">
+    <source media="(min-width: 700px)" srcset="assets/scenes/look-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/look-light-still.webp">
+    <img src="assets/scenes/look-dark-still.webp" alt="Make it yours: a teal accent, pixel fire around the message box, and the look goes from dark to light and back" width="880">
   </picture>
 </p>
 
@@ -320,9 +313,9 @@ npm run app:dev            # the desktop app, running Beluga from this repo
 npm run e2e                # Playwright tests against the demo
 npm run app:build          # the installers for this platform (.dmg, .exe, AppImage…)
 npm run release            # build, sign and publish a release (see docs/updates.md)
-node scripts/readme-film.mjs <film.mp4>  # cut the README's moving pictures from the film (needs ffmpeg and webp)
+node scripts/readme-pictures.mjs  # draw the README's moving pictures again (needs webp)
 node scripts/readme-app.mjs       # take the README's screenshots again (needs ffmpeg)
-node scripts/readme-scenes.mjs    # record Make it yours again (needs ffmpeg)
+node scripts/readme-scenes.mjs    # record Make it yours again (needs ffmpeg and webp)
 ```
 
 ```
