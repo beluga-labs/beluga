@@ -12,7 +12,7 @@ import type { Effort, NotifySettings, Settings, ThemeName, TrustLevel } from './
 import type { BranchPins } from './branch-state.js';
 import { ARCHIVE_SETTLED_DAYS_DEFAULT, BRANCH_PREFIX_DEFAULT, NotifySettings as NotifySchema, SETTLE_IDLE_DAYS_DEFAULT } from '../shared/settings-schema.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
-import type { JoinedTurn } from '../shared/joined-turns.js';
+import { type JoinedTurn, NOTICE_ID } from '../shared/joined-turns.js';
 import { type MergeHowMethod, mergedHowText } from '../shared/merge-how.js';
 import type { NamingRules } from '../shared/naming.js';
 import { AUTOPILOT_WAIT_DEFAULT } from '../shared/autopilot-wait.js';
@@ -155,7 +155,7 @@ export type LogItem =
       readonly origin?: ChatOrigin;
       /** Queued only because your Claude works in as many other conversations as it may at once. */
       readonly slotWait?: SlotWait;
-      /** BLG-1422: Beluga asked (a task-run notice, drawn as its own row): never in your queue, never your message. */
+      /** BLG-1422: Beluga asked (a task-run notice, going on in a new worktree: drawn as its own row): never in your queue, never your message. */
       readonly fromBeluga?: true;
       /** When it left the queue (it waited its turn): where the chat draws it and the message it answers (see shared/claude-notices.ts asSent). */
       readonly queuedUntil?: number;
@@ -1317,8 +1317,8 @@ function reduceAgent(state: DomainState, raw: Extract<Action, { type: 'agent_eve
     subagents: [],
     channel: a.channel ?? 'room',
     ts: a.ts,
-    // A task-run notice's turn (Session.noticeToOwnClaude posts its row first, under the request's id).
-    ...(state.log.some((l) => l.type === 'system' && l.id === `${TASK_RUN_ID}${a.requestId}`) ? { fromBeluga: true as const } : {}),
+    // A turn Beluga asked for (Session.noticeToOwnClaude posts its row first, under the request's id).
+    ...(state.log.some((l) => l.type === 'system' && (l.id === `${TASK_RUN_ID}${a.requestId}` || l.id === `${NOTICE_ID}${a.requestId}`)) ? { fromBeluga: true as const } : {}),
   };
   // A new step starts with no count; a count says how far the step it's on has got.
   // Waiting for a free Claude lasts until anything else is said about it (it starts, goes back in line, is dropped).
