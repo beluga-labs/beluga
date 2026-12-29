@@ -19,7 +19,7 @@ import { OnBoardChip, RepoChip, useSeveralRepos, useVisitingFrom } from './board
 import { blockersOf, doneOf, issueAt, kidsOf } from './board-index.js';
 import type { AppState, LogItem } from '@beluga/core/store.js';
 import { revealSubTasks, setTasksPrefs, tuckSubTasks, useTaskActions, useTasksPrefs } from './use-tasks.js';
-import { teammatesOf, workingOn } from '@beluga/core/team/model.js';
+import { ownPlaceWords, teammatesOf, workingOn } from '@beluga/core/team/model.js';
 import { sameDeep } from '../lib/stable.js';
 import { askAboutTask } from '../network/chat-model.js';
 import { draftIn } from '../network/NetComposer.js';
@@ -185,7 +185,9 @@ export function OnItLine({ issue, self }: { issue: Issue; self: { readonly id: s
   const doing = pulse ? pulseWords(pulse, Date.now()).sub : undefined;
   const mates = useApp((s) => (STATUS_INFO[issue.status].open ? workingOn(s.team, issue.id) : NONE), sameDeep);
   const people = onIt(self, { here: Boolean(worktree), running }, mates);
-  if (!people.length) return null;
+  // On another computer of yours, or where that one started it (BLG-1901).
+  const elsewhere = useApp((s) => (STATUS_INFO[issue.status].open ? ownPlaceWords(s.team, issue.id) : undefined));
+  if (!people.length && !elsewhere) return null;
   const live = people.some((p) => p.running);
   return (
     <div className={t.onIt}>
@@ -204,7 +206,8 @@ export function OnItLine({ issue, self }: { issue: Issue; self: { readonly id: s
           </Tip>
         ))}
       </span>
-      <span className={t.onItWords}>{onItWords(people)}</span>
+      {elsewhere ? <Icon name="laptop" size={12} /> : null}
+      <span className={t.onItWords}>{[people.length ? onItWords(people) : undefined, elsewhere].filter(Boolean).join(' · ')}</span>
       {live ? <span className={t.onItSheen} aria-hidden="true" /> : null}
     </div>
   );

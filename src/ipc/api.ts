@@ -4,6 +4,7 @@ import { Bring } from '../shared/bring.js';
 import { PlaceMentions } from '../shared/place-mentions.js';
 import { EDITABLE_PROMPT_IDS } from '../shared/editable-prompts.js';
 import { COPY_KINDS, COPY_MODES } from '../shared/worktree-copy.js';
+import { DockerChoice, DockerRule } from '../shared/docker-choice.js';
 import { WHEN_DONE_PICKS } from '../shared/when-done.js';
 import { PlanDone } from '../shared/plan-done.js';
 import { AgentRef, ClaudeAnswer, GuestCan, WsRole } from '../protocol.js';
@@ -122,6 +123,8 @@ export const PrefsPatch = z
     awakeWhileWorking: bool,
     othersRunHere: bool,
     sameEnvOnDevices: bool,
+    coverAuto: bool,
+    hiddenWhales: z.array(z.string().max(80)).max(500),
     runOn: z.string().regex(RUN_ON),
     lowPower: z.enum(LOW_POWER),
     selfApproval: z.enum(['never', 'ask']),
@@ -162,7 +165,6 @@ export const PrefsPatch = z
     whenDone: z.enum(WHEN_DONE_PICKS),
     threadLimits: ThreadLimitsSchema,
     chatCategories: bool,
-    yourMacInChats: bool,
     inboxNewChats: z.enum(INBOX_NEW_CHATS),
     settleOnMerge: bool,
     settleIdleDays: z.number().int().min(0).max(SETTLE_IDLE_DAYS_MAX),
@@ -182,6 +184,7 @@ export const PrefsPatch = z
     // How you plan (BLG-1366), whole; null: back to the built-in defaults.
     planDefaults: PlanDefaultsPatch.nullable().optional(),
     scratchFolder: bool,
+    promptSuggestions: bool,
     panelWrap: bool,
     chatPlans: bool,
     writingStyle: z.enum(WRITING_STYLES),
@@ -222,6 +225,7 @@ const LinkOptions = z.object({ scope: id, can: GuestCan, knock: bool, singleUse:
 const GuestPatch = z.object({ addProject: opt(id), room: opt(bool), can: opt(GuestCan) });
 /** A project (by id) or a group (by name) in the sidebar's arrangement. */
 const ArrangeTarget = z.union([z.object({ project: id }).strict(), z.object({ group: z.string().min(1).max(80) }).strict()]);
+const DockerId = z.string().regex(/^[0-9a-f]{12}$/);
 const TermSize = z.object({ cols: z.number().int().min(1).max(1000), rows: z.number().int().min(1).max(500) });
 
 export const API = {
@@ -422,6 +426,10 @@ export const API = {
   'workspaces.movePack': args(id, z.object({ commit: opt(bool), to: z.string().min(1).max(80), snapshot: opt(bool), noPush: opt(bool) }).strict()),
   // A copy of someone else's chat or worktree on a factory you may see (BLG-1768): nothing there changes → { token, chunks, project, chat? }.
   'workspaces.copyPack': args(id),
+  // The project of a chat or worktree here, whole (its branches with their history), for a computer that can't clone it: it has no git remote → { token, chunks }.
+  'workspaces.moveProject': args(id),
+  // There: it landed in the projects folder, or was there already (token, its name) → its project id.
+  'workspaces.moveProjectLand': args(z.string().uuid(), z.string().trim().min(1).max(200)),
   'workspaces.moveChunk': args(z.string().uuid(), z.number().int().min(0).max(200)),
   // There: one piece coming in, then landed as a worktree on its branch in that project → its id (the .env ask follows).
   'workspaces.moveReceive': args(z.string().uuid(), z.number().int().min(0).max(200), z.number().int().min(1).max(201), z.string().max(2 * 1024 * 1024)),
@@ -434,15 +442,18 @@ export const API = {
   // `children`: from a screen of before threads followed their chat; "keep" is refused (core/threads/family.ts).
   // `quiet`: no success toast; a batch says it once for all its chats (the sidebar's chat selection).
   'workspaces.archive': args(id, opt(bool), opt(z.object({ children: opt(z.enum(['with', 'keep'])), quiet: opt(bool) }).strict())),
-  'workspaces.restore': args(id),
+  // `undo`: it takes back your archive, so its chats sit where they did (Settled, Later). `stay`: the window doesn't go to it.
+  'workspaces.restore': args(id, opt(z.object({ undo: opt(bool), stay: opt(bool) }).strict())),
   // What archiving (or freeing space) would throw away and keep → ArchivePreview (none: not a worktree that's there).
   'workspaces.archivePlan': args(id),
   // What deleting would lose that archiving keeps → DeletePlan (none: nothing pushed nowhere, or not a worktree of ours).
   'workspaces.deletePlan': args(id),
   // The work that deleting it drops, read now → DeleteLoss: uncommitted files (an archived one's too) and commits pushed nowhere. It rejects when Beluga cannot tell.
   'workspaces.deleteLoss': args(id),
-  // What deleting or archiving would close → LeavePreview: its servers and ports, processes, Docker containers and terminals (BLG-1173).
+  // What deleting or archiving would close → LeavePreview: its servers and ports, processes and terminals (BLG-1173), and its Docker containers and volumes with what happens to each (BLG-1839).
   'workspaces.leavePreview': args(id),
+  // What was picked in that dialog for its containers and volumes, just before the archive or delete (BLG-1839).
+  'workspaces.chooseDocker': args(id, DockerChoice),
   // Throw away a worktree's dependencies, builds and caches → bytes freed.
   'workspaces.freeSpace': args(id),
   // Keep a chat or a worktree (on) or stop keeping it: Beluga never puts a kept one away by itself.
@@ -482,6 +493,12 @@ export const API = {
   'workspaces.checkEnv': args(id),
   // The ports a worktree's processes listen on now (BLG-801): [{ port, pid, name (vite, next…), host }].
   'workspaces.ports': args(id),
+  // The Docker tab (BLG-1840): one container of the workspace's project, by its short id. The list itself is in the state (`docker`).
+  'workspaces.dockerAct': args(id, DockerId, z.enum(['start', 'stop', 'restart'])),
+  'workspaces.dockerUse': args(id),
+  'workspaces.dockerLog': args(id, DockerId),
+  // A shell in it, as one of the workspace's own terminals (a global shell's key).
+  'workspaces.dockerShell': args(id, DockerId, z.string().regex(/^shell:\d+$/), opt(TermSize)),
   'workspaces.askClaudeToReview': args(id),
   // `keep`: a Plastic task's files that aren't text and changed on both sides, each with the side to keep (workspaces.binarySides lists them).
   'workspaces.askClaudeToMerge': { args: z.tuple([id]).rest(z.record(z.string().min(1).max(2000), z.enum(['task', 'branch']))) },
@@ -511,15 +528,15 @@ export const API = {
   'workspaces.otherActivity': args(id),
   'workspaces.worktreeInfo': args(id),
   'workspaces.showConversation': args(id, z.string().min(1).max(100)),
-  // Conversations from outside Beluga in a project's folder (or `path`): Claude Code's (BLG-321), Codex's or Gemini CLI's (BLG-1597), and going on with one in a new worktree.
+  // Conversations from outside Beluga in a project's folder (or `path`; 'chats' and no path: in any folder): Claude Code's (BLG-321), Codex's or Gemini CLI's (BLG-1597), and going on with one in a new worktree.
   'workspaces.outsideConversations': args(id, opt(path), opt(z.enum(['claude', 'codex', 'gemini']))),
   'workspaces.importOutside': args(id, path, z.string().regex(/^[\w-]{1,100}$/), opt(z.string().max(120)), opt(z.enum(['claude', 'codex', 'gemini']))),
   // An export file from claude.ai, ChatGPT or Gemini (a zip, its folder, or its JSON; BLG-1597) → { app, conversations }.
   'workspaces.exportConversations': args(path),
-  // Bring one conversation into a new chat of a project ('chats': a chat of its own): from Claude Code, Codex or Gemini CLI in `path` (else the project's folder), or from the export file `path` → the chat's id.
+  // Bring one conversation into a new chat of a project ('chats': a chat of its own): from Claude Code, Codex or Gemini CLI in `path` (else the project's folder; 'chats': any folder), or from the export file `path` → the chat's id.
   'workspaces.importChat': args(id, z.enum(['claude', 'codex', 'gemini', 'export']), opt(path), z.string().regex(/^[\w-]{1,100}$/), opt(z.string().max(120))),
-  // Bring every conversation of a source into a project at once, each as a chat (BLG-1597): `path` is the folder looked in, or the export file → { brought, already, failed }.
-  'workspaces.importAll': args(id, z.enum(['claude', 'codex', 'gemini', 'export']), opt(path)),
+  // Bring every conversation of a source into a project at once, each as a chat (BLG-1597): `path` is the folder looked in, or the export file; the last, only these conversations → { brought, already, failed }.
+  'workspaces.importAll': args(id, z.enum(['claude', 'codex', 'gemini', 'export']), opt(path), opt(z.array(z.string().regex(/^[\w-]{1,100}$/)).max(5000))),
   'workspaces.removeOther': args(id, opt(bool)),
   'workspaces.staleOthers': args(id, opt(z.enum(['conductor', 'claude', 'other']))),
   'workspaces.cleanUpOthers': args(id, z.array(id).max(500)),
@@ -682,6 +699,8 @@ export const API = {
   'projects.setCopy': args(id, z.enum(COPY_MODES), opt(bool)),
   /** Where the project's new worktrees' work goes when no pick comes with one (shared/when-done.ts); null: Settings' When done. */
   'projects.setWhenDone': args(id, z.enum(WHEN_DONE_PICKS).nullish()),
+  // What happens to the containers of its chats when they go (null: Archive stops them, Delete removes them).
+  'projects.setDocker': args(id, DockerRule.nullish()),
   /** A Plastic project's tasks: Plastic workspaces (no git), or git worktrees with git kept in Beluga's folder. */
   'projects.setTasksUse': args(id, z.enum(['plastic', 'git'])),
   /** Windows Settings › Disks & volumes, where a Dev Drive is made (BLG-1062). → whether it opened (Windows only). */

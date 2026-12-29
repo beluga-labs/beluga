@@ -128,4 +128,3 @@ describe('a member’s factory link over time', () => {
     link.close();
   });
 });
-

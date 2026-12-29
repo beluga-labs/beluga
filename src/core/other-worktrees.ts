@@ -18,10 +18,10 @@ import type { Project, Workspace } from '../workspaces/types.js';
 /** Reads other tools' data (Claude Code transcripts, Conductor's database). Omitted in the demo and tests. */
 export interface OtherTools {
   conversations(dir: string): Promise<readonly ConversationSummary[]>;
-  /** Those that ran in a folder or any folder inside it (BLG-321). */
-  conversationsUnder(dir: string): Promise<readonly FoundConversation[]>;
-  /** Codex's or Gemini CLI's that ran in a folder or any folder inside it, each with its file (BLG-1597). */
-  appConversationsUnder?(app: 'codex' | 'gemini', dir: string): Promise<readonly AppConversation[]>;
+  /** Those that ran in a folder or any folder inside it (BLG-321); no `dir`: in any folder. Not those in `skip`'s folders. */
+  conversationsUnder(dir: string | undefined, skip?: readonly string[]): Promise<readonly FoundConversation[]>;
+  /** Codex's or Gemini CLI's that ran in a folder or any folder inside it, each with its file (BLG-1597); no `dir`: anywhere. */
+  appConversationsUnder?(app: 'codex' | 'gemini', dir: string | undefined): Promise<readonly AppConversation[]>;
   /** One of those, as messages. */
   readAppConversation?(app: 'codex' | 'gemini', file: string): Promise<ImportedConversation | undefined>;
   conductor(): Promise<readonly ConductorWorkspace[]>;

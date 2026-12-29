@@ -163,9 +163,12 @@ export default function Chats() {
         <SearchField value={query} onChange={setQuery} />
         {/* Inbox · Working · Later · Settled, held under the header while the list scrolls. */}
         {sorted ? (
-          <View style={{ backgroundColor: color.bg, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8, gap: 8, opacity: q ? 0.4 : 1 }} pointerEvents={q ? 'none' : 'auto'}>
-            <Segments value={tab} onChange={(k) => (haptic.tap(), setTab(k))} options={CATEGORY_TABS.map((t) => ({ key: t.key, label: t.label, badge: counts[t.key] }))} />
-            <ProjectChips projects={projects} value={project} onChange={setProject} />
+          <View style={{ backgroundColor: color.bg, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 8, opacity: q ? 0.4 : 1 }} pointerEvents={q ? 'none' : 'auto'}>
+            {/* The gap is on a view of its own: a sticky header's style moves to a wrapper around it, so a gap there spaces nothing. */}
+            <View style={{ gap: 10 }}>
+              <Segments value={tab} onChange={(k) => (haptic.tap(), setTab(k))} options={CATEGORY_TABS.map((t) => ({ key: t.key, label: t.label, badge: counts[t.key] }))} />
+              <ProjectChips projects={projects} value={project} onChange={setProject} />
+            </View>
           </View>
         ) : (
           <View />

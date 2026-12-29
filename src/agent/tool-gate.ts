@@ -1,4 +1,4 @@
-import { OWNER_DECLINED, type PolicyContext, SECRET_DECLINED, TURN_OVER_REASON, changesSomething, declinedReason, decideTool, denyReason } from './policy.js';
+import { OWNER_DECLINED, type PolicyContext, SECRET_DECLINED, TURN_OVER_REASON, changesSomething, declinedReason, decideTool, denyReason, lookAtCall } from './policy.js';
 import { signInStoreVeto } from './sign-in-stores.js';
 import { lockWriteVeto } from '../factory/lock.js';
 import type { AgentRunInput } from './types.js';
@@ -15,14 +15,15 @@ export const turnOverVeto = (toolName: string, toolInput: Record<string, unknown
  * the rest). Undefined: allowed; a string: denied, and why. Claude's canUseTool asks this, and so
  * does the stdio tool server (agent/tool-host.ts), so a call denied one way is denied the other.
  */
-export async function gateTool(toolName: string, toolInput: Record<string, unknown>, input: Pick<AgentRunInput, 'vetTool' | 'turnOver' | 'canUseTool' | 'canUseSecret' | 'asksFirst'>, policy: PolicyContext): Promise<string | undefined> {
+export async function gateTool(toolName: string, toolInput: Record<string, unknown>, input: Pick<AgentRunInput, 'vetTool' | 'turnOver' | 'canUseTool' | 'canUseSecret' | 'asksFirst' | 'toolsHere'>, policy: PolicyContext): Promise<string | undefined> {
+  await lookAtCall(toolName, toolInput, policy);
   // Sign-in stores (yours, a teammate's on a factory): refused first, whoever would approve (BLG-1541).
   const store = signInStoreVeto(toolName, toolInput, policy.cwd);
   if (store) return store;
   // The device lock's folder (BLG-1581): read it, never write it.
   const lock = lockWriteVeto(toolName, toolInput, policy.cwd);
   if (lock) return lock;
-  const veto = input.vetTool?.(toolName, toolInput);
+  const veto = input.vetTool?.(toolName, toolInput) ?? input.toolsHere?.refuses(toolName);
   if (veto) return veto;
   const over = turnOverVeto(toolName, toolInput, input, policy);
   if (over) return over;

@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn } from '../../core/proc.js';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
@@ -33,7 +33,7 @@ function obfuscate(vncpasswd: string, password: string): Promise<Buffer> {
 }
 
 /** The password file Xvnc reads (-rfbauth): the full password's 8 bytes, then the view-only one's. Made new, 0600. */
-async function writePasswords(home: string, full: string, viewOnly: string): Promise<string> {
+export async function writePasswords(home: string, full: string, viewOnly: string): Promise<string> {
   const vncpasswd = findProgram('vncpasswd');
   if (!vncpasswd) throw new Error('vncpasswd isn’t installed');
   const dir = path.join(home, 'desktop');
@@ -45,7 +45,7 @@ async function writePasswords(home: string, full: string, viewOnly: string): Pro
   return file;
 }
 
-function running(child: ReturnType<typeof spawn>, display: Promise<string>): Running {
+export function running(child: ReturnType<typeof spawn>, display: Promise<string>): Running {
   const exits: Array<(code: number | null) => void> = [];
   let ended: { code: number | null } | undefined;
   const end = (code: number | null): void => {
@@ -63,7 +63,7 @@ function running(child: ReturnType<typeof spawn>, display: Promise<string>): Run
   };
 }
 
-function startXvnc(args: readonly string[]): Running {
+export function startXvnc(args: readonly string[]): Running {
   const xvnc = findProgram('Xvnc') ?? 'Xvnc';
   const child = spawn(xvnc, [...args], { stdio: ['ignore', 'ignore', 'pipe', 'pipe'], detached: ownGroup(), windowsHide: true });
   let err = '';
@@ -101,7 +101,7 @@ function startSession(session: { readonly program: string; readonly args: readon
   return running(child, Promise.resolve(display));
 }
 
-function waitForPort(port: number): Promise<void> {
+export function waitForPort(port: number): Promise<void> {
   const until = Date.now() + START_MS;
   return new Promise((resolve, reject) => {
     const tryOnce = (): void => {

@@ -58,7 +58,7 @@ count) are pills in both.
 **Small** is for controls that sit inside dense content, beside text that is itself small.
 
 - Rows of a list or table: a row's own actions (Merge, Open, Retry).
-- Cards (tasks, sentinels, usage), and the header of a card or panel section.
+- Cards (tasks, whales, usage), and the header of a card or panel section.
 - The right panel's and the dock's own toolbars and switchers (Changes / History, the shells'
   buttons).
 - Controls inside a conversation: an answer's actions, a step's buttons, a question's choices.
@@ -99,7 +99,8 @@ Never more than one large button in a view outside the toolbar. One row never mi
   6px padding (8px in large). Code is in the monospaced face a pixel under the system text.
   A text area (`TextArea`) is at least three lines tall and grows.
 - **Segmented control** (`Segmented`): the button's height for its size; segments are 2px shorter,
-  inside the track's 1px inset.
+  inside the track's 1px inset. The chosen segment is one raised thumb that slides to the next
+  choice (`useThumb`), and holds still with Reduce Motion.
 - **Checkbox** and **switch**: by size, from the table above; the label beside them is the system text.
 
 Keyboard focus is the same everywhere: a 3px accent ring outside the control (`--focus-ring`).
@@ -189,5 +190,5 @@ move in steps, each a PR that changes no behaviour:
    row's own actions in a sheet's list stay Small.
 4. Lists, cards and the conversation's own buttons to Small. Done: every `Button`, `IconButton`,
    `Select` and `Segmented` outside Settings, sheets, onboarding, calls and the phone view now names
-   its size; the Overview's filter bar and the sentinel page's pickers moved too. Two designs keep
+   its size; the Overview's filter bar and the whale page's pickers moved too. Two designs keep
    their own shape on purpose: the composer (its chips and round send button) and the stat pills.

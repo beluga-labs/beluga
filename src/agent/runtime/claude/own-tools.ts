@@ -6,11 +6,13 @@ import { type ControlChannel, sdkMcpCall } from '../../../mcp-apps/adapters/sdk-
 import { normalizeServer, splitMcpToolName } from '../../../mcp-apps/domain/tool-name.js';
 import type { AppToolResult } from '../../../shared/mcp-apps.js';
 import { claudeExecutable } from '../../claude-code.js';
+import { shortCallSpawn } from './claude-process.js';
 import type { OwnTool, OwnToolList, OwnTools } from '../../own-tools.js';
 import { onSignIn } from '../routing-env.js';
 import type { SignInEnv } from '../types.js';
 import { isChromeTool } from '../../chrome.js';
 import { type ChromeHere, chromeHere } from './chrome-here.js';
+import type { Picked } from './chrome-picks.js';
 import { KeptSessions } from './kept-sessions.js';
 import { ownerMcpEntries } from './owner-mcp.js';
 
@@ -68,7 +70,7 @@ export function claudeToolsSession(claudePath?: string, signInEnv?: SignInEnv): 
     let closed = false;
     const started = api.url.then((url) => {
       if (closed) throw new Error('Closed.');
-      q = query({ prompt: messages, options: { cwd, settingSources: [], persistSession: false, tools: [], mcpServers: withRealApi(mcpServers, env), ...(chrome ? { extraArgs: { chrome: null } } : {}), env: apiHere(env, signInEnv?.(), url), ...claudeExecutable(claudePath) } }) as ReturnType<typeof query> & ControlChannel;
+      q = query({ prompt: messages, options: { cwd, settingSources: [], persistSession: false, tools: [], mcpServers: withRealApi(mcpServers, env), ...(chrome ? { extraArgs: { chrome: null } } : {}), env: apiHere(env, signInEnv?.(), url), ...claudeExecutable(claudePath), ...shortCallSpawn() } }) as ReturnType<typeof query> & ControlChannel;
       // Read to its end, or its answers don't come; how it ends says nothing.
       void (async () => {
         for await (const _ of q!) void _;
@@ -184,7 +186,7 @@ interface Kept {
   readonly session: ToolsSession;
   /** Each server's settings, as a hash. */
   readonly setups: ReadonlyMap<string, string>;
-  /** Keeps its Chrome steps on this computer's Chrome (BLG-1785); a browser picked in it holds as long as it does. */
+  /** Keeps its Chrome steps on this computer's Chrome (BLG-1785); one elsewhere is never picked here, as no card asks for it (BLG-1789). */
   readonly chrome: ChromeHere;
   listed?: Promise<Listed>;
   close(): void;
@@ -220,7 +222,7 @@ export class ClaudeOwnTools implements OwnTools {
         await orAborted(this.listed(kept), signal);
         if (setupOf(kept, tool.server) !== tool.setup) throw new Error('That server is set up otherwise now.');
         const onChrome = isChromeTool(tool.name);
-        const astray = onChrome ? await orAborted(kept.chrome.before(tool.name), signal) : undefined;
+        const astray = onChrome ? await orAborted(kept.chrome.before(tool.name, input), signal) : undefined;
         if (astray) return { result: { content: [{ type: 'text', text: astray }], isError: true } };
         const result = await orAborted(sdkMcpCall(kept.session.channel, tool.server, tool.name.slice(`mcp__${normalizeServer(tool.server)}__`.length), input), signal);
         const said = onChrome ? await kept.chrome.after(tool.name, input, JSON.stringify(result.content), result.isError === true) : undefined;
@@ -246,8 +248,8 @@ export class ClaudeOwnTools implements OwnTools {
       key,
       () => {
         const session = this.open(this.opts.cwd, Object.fromEntries(entries.map((e) => [e.name, e.config])), env, chrome);
-        let picked: string | undefined;
-        const here = chromeHere(session.channel, { get: () => picked, set: (id) => void (picked = id) });
+        let picked: Picked | undefined;
+        const here = chromeHere(session.channel, { get: () => picked, set: (to) => void (picked = to) }, { computer: 'the user’s computer' });
         return { session, chrome: here, setups: new Map(entries.map((e) => [e.name, hash(e.config)])), close: () => session.close() };
       },
       work,

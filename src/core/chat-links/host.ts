@@ -10,8 +10,10 @@ import { chatMessageAsker, chatMessagePrompt, withoutSkillMentions } from './mes
 import { type SourceReaders, originSeenBy, originSeenByAll } from './private-title.js';
 import { handBetween } from '../handed-files.js';
 import { resolveChat } from './resolve.js';
+import type { RunView } from './run-view.js';
 import { ChatSendService, type ChatSendDeps, refusalText } from './service.js';
-import { chatToolsOf } from './transcript.js';
+import { type FactoryChats, withFactoryChats } from './factories.js';
+import { type ChatToolsDeps, chatToolsOf } from './transcript.js';
 
 /**
  * Chat links in the agent host (BLG-308): the one seam between core/agent-host.ts and the
@@ -56,6 +58,8 @@ export interface HostChatLinksDeps {
   readonly deliver: ChatSendDeps['deliver'];
   /** Send to one person. False: it did not go. */
   readonly send: (body: BodyInput, to: string) => boolean;
+  /** The factories you're in, whose chats the tools reach too. */
+  readonly factories?: FactoryChats;
   readonly askChain: ChatSendDeps['askChain'];
   readonly cancelChain: ChatSendDeps['cancelChain'];
   /** Refuse a request: its card says why. */
@@ -87,6 +91,7 @@ export class HostChatLinks {
       terminalDriving: (channel) => deps.terminalDriving?.(channel) ?? false,
       load: deps.load,
       ...(deps.restore ? { restore: deps.restore } : {}),
+      ...(deps.factories ? { factories: deps.factories } : {}),
       system: (channel, text, level) => deps.store.dispatch({ type: 'system', channel, level, text }),
       askChain: deps.askChain,
       cancelChain: deps.cancelChain,
@@ -122,11 +127,16 @@ export class HostChatLinks {
     return { chatLink: { owner: this.self, channel } };
   }
 
-  /** Other chats for this run to find, read and message (only when it `sends`); undefined when it may not. `external`: an external agent asked for it (see agentOf). */
-  toolsFor(run: { readonly from: string; readonly external: boolean; readonly channel: string; readonly chain: () => RunChain; readonly signal: AbortSignal; readonly sends: boolean; readonly settle?: () => void }): ChatTools | undefined {
+  /** Other chats for this run to find, read and message (only when it `sends`); undefined when it may not. `external`: an external agent asked for it (see agentOf). `view`: on a factory, what the run may see. */
+  toolsFor(run: { readonly from: string; readonly external: boolean; readonly channel: string; readonly chain: () => RunChain; readonly signal: AbortSignal; readonly sends: boolean; readonly settle?: () => void; readonly view?: RunView | undefined }): ChatTools | undefined {
     if (!this.readsChats(run.from, run.external, run.channel)) return undefined;
     const chain = (): RunChain => ({ ...run.chain() });
-    const tools = chatToolsOf({ state: () => this.deps.store.getState(), requester: run.from, here: run.channel, chain, load: this.deps.load, ...(this.deps.history ? { history: this.deps.history } : {}), ...(run.sends ? { messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal }) } : {}), ...(run.settle ? { settle: run.settle } : {}) });
+    const { view } = run;
+    const { history } = this.deps;
+    const deps: ChatToolsDeps = { state: () => view?.state() ?? this.deps.store.getState(), requester: run.from, here: run.channel, chain, load: this.deps.load, ...(view ? { only: view.sees } : {}), ...(history ? { history: view ? (channel) => view.clean(history(channel)) : history } : {}), ...(run.sends ? { messages: this.sends.forRun({ channel: run.channel, requester: run.from, chain, signal: run.signal, ...(view ? { view } : {}) }) } : {}), ...(run.settle ? { settle: run.settle } : {}) };
+    const local = chatToolsOf(deps);
+    // A factory that is itself in another one is there as its own user, not as the member this run acts for.
+    const tools = this.deps.factories && !view ? withFactoryChats(local, deps, this.deps.factories) : local;
     // The rule at the run's start holds at each call: a chat shared since then reads and sends nothing.
     const still = (): void => {
       if (!this.readsChats(run.from, run.external, run.channel)) throw new Error(NOT_ANY_MORE);

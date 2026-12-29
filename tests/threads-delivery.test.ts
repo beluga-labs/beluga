@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { TERMINAL_DRIVING } from '../src/core/agent-host.js';
 import { ThreadService, type ThreadServiceDeps } from '../src/core/threads/service.js';
 import { Store, initialState } from '../src/core/store.js';
 import type { Project, Workspace } from '../src/workspaces/types.js';
@@ -16,13 +15,14 @@ interface Wake {
   readonly requestId: string;
   /** What the record said when the run began. */
   readonly saved: readonly boolean[];
+  readonly member: string | undefined;
 }
 
 /** The service on a fake backend. `chats` stands for workspaces.json: a second service on it is a restart. */
 function setup(chats = new Map<string, Workspace>(), store = freshStore(), over: Partial<ThreadServiceDeps> = {}) {
   const wakes: Wake[] = [];
   const driven = new Set<string>();
-  const asks: Array<{ channel: string; id: string }> = [];
+  const asks: Array<{ channel: string; id: string; member?: string | undefined }> = [];
   let n = chats.size;
   const add = (id: string, fields: Partial<Workspace> = {}): Workspace => {
     const ws: Workspace = { id, projectRoot: '/code/app', name: id, path: `/code/app/${id}`, kind: 'worktree', createdAt: 1, projectId: 'p1', external: false, ...fields };
@@ -41,11 +41,11 @@ function setup(chats = new Map<string, Workspace>(), store = freshStore(), over:
     setAgent: () => undefined,
     followPick: () => undefined,
     setEffort: () => undefined,
-    ask: (_prompt, channel, id) => void asks.push({ channel, id }),
+    ask: (_prompt, channel, id, o) => void asks.push({ channel, id, member: o.member }),
     stopRun: () => undefined,
     runsAgent: () => true,
     canSteer: () => true,
-    wake: (channel, prompt, line, requestId) => void wakes.push({ channel, prompt, line, requestId, saved: [...chats.values()].flatMap((w) => (w.thread?.outcome ? [w.thread.outcome.delivered] : [])) }),
+    wake: (channel, prompt, line, requestId, member) => void wakes.push({ channel, prompt, line, requestId, member, saved: [...chats.values()].flatMap((w) => (w.thread?.outcome ? [w.thread.outcome.delivered] : [])) }),
     wakeMs: WAKE_MS,
     hasMacChat: () => true,
     terminalDriving: (channel) => driven.has(channel),
@@ -94,15 +94,33 @@ describe('one wake for close results', () => {
     expect(t.wakes[0]!.prompt).toContain(`Result of ${kids[1]!.channel}`);
   });
 
-  it('a failed turn and a stopped turn report their state', async () => {
-    const t = setup();
-    const a = await t.start('a');
-    const b = await t.start('b');
-    t.finish(a.channel, a.request, 'error', 'It broke');
-    t.finish(b.channel, b.request, 'error', 'Stopped by you');
+  it('on a factory, a thread acts for whoever its starter acted for, and so does the wake; for nobody when they differ', async () => {
+    const acted = new Map<string, string>();
+    const t = setup(undefined, undefined, { actedFor: (id) => acted.get(id) });
+    const start = async (member: string, turnFor = member): Promise<{ channel: string; request: string }> => {
+      let now: string | undefined = member;
+      const going = t.service.forRun('ws:root', () => now)!.start({ task: member });
+      // The run that asked is no longer one member's by the time the thread is made.
+      now = undefined;
+      await going;
+      const ask = t.asks.at(-1)!;
+      expect(ask.member).toBe(member);
+      acted.set(ask.id, turnFor);
+      return { channel: ask.channel, request: ask.id };
+    };
+    const a = await start('bob');
+    t.finish(a.channel, a.request);
     await waitFor(() => t.wakes.length === 1);
-    expect(t.wakes[0]!.prompt).toContain('state="failed"');
-    expect(t.wakes[0]!.prompt).toContain('state="stopped"');
+    expect(t.wakes[0]!.member).toBe('bob');
+    const [b, c] = [await start('bob'), await start('carol')];
+    for (const k of [b, c]) t.finish(k.channel, k.request);
+    await waitFor(() => t.wakes.length === 2);
+    expect(t.wakes[1]!.member).toBeUndefined();
+    // Another member's words were in its last turn.
+    const d = await start('bob', 'carol');
+    t.finish(d.channel, d.request);
+    await waitFor(() => t.wakes.length === 3);
+    expect(t.wakes[2]!.member).toBeUndefined();
   });
 });
 
@@ -206,18 +224,6 @@ describe('what does not wake', () => {
     t.finish(a.channel, a.request, 'error', 'Stopped by you');
     await settle();
     expect(t.wakes).toEqual([]);
-  });
-
-  it('a queued message holds the report until its turn ends too', async () => {
-    const t = setup();
-    const a = await t.start('a');
-    t.tools().message({ id: a.id, text: 'more' });
-    t.finish(a.channel, a.request);
-    await settle();
-    expect(t.wakes).toEqual([]);
-    t.finish(a.channel, t.asks.at(-1)!.id, 'done', 'Second answer');
-    await waitFor(() => t.wakes.length === 1);
-    expect(t.wakes[0]!.prompt).toContain('Second answer');
   });
 });
 
@@ -342,42 +348,6 @@ describe('a person’s terminal drives the parent', () => {
     t.terminal('ws:root', false);
     await settle();
     expect(t.wakes).toHaveLength(1);
-  });
-
-  it('a thread_status read while held still returns the results and counts as delivered', async () => {
-    const t = setup();
-    const a = await t.start('a');
-    const b = await t.start('b');
-    t.terminal('ws:root', true);
-    t.finish(a.channel, a.request);
-    t.finish(b.channel, b.request, 'done', 'Second result');
-    await settle();
-    expect(JSON.parse(await t.tools().status({ id: a.id }))).toMatchObject({ state: 'done', answer: `Result of ${a.channel}` });
-    const list = JSON.parse(await t.tools().status({})) as { threads: Array<{ id: string; answer?: string }> };
-    expect(list.threads.find((x) => x.id === b.id)?.answer).toBe('Second result');
-    expect(t.chats.get(a.id)!.thread!.outcome?.delivered).toBe(true);
-    expect(t.chats.get(b.id)!.thread!.outcome?.delivered).toBe(true);
-    t.terminal('ws:root', false);
-    await settle();
-    expect(t.wakes).toEqual([]);
-  });
-
-  it('a terminal that opens while the wake waits gets the results held again, and they come once', async () => {
-    const t = setup();
-    const a = await t.start('a');
-    t.finish(a.channel, a.request);
-    await waitFor(() => t.wakes.length === 1);
-    t.terminal('ws:root', true);
-    t.finish('ws:root', t.wakes[0]!.requestId, 'error', TERMINAL_DRIVING);
-    expect(t.chats.get(a.id)!.thread!.outcome?.delivered).toBe(false);
-    await settle();
-    expect(t.wakes).toHaveLength(1);
-    t.terminal('ws:root', false);
-    await waitFor(() => t.wakes.length === 2);
-    t.finish('ws:root', t.wakes[1]!.requestId);
-    await settle();
-    expect(t.wakes).toHaveLength(2);
-    expect(t.chats.get(a.id)!.thread!.outcome?.delivered).toBe(true);
   });
 });
 

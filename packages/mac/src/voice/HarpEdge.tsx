@@ -13,6 +13,15 @@ const rgba = (css: string): Rgba | undefined => {
   return n && n.length >= 3 ? [n[0]!, n[1]!, n[2]!, n[3] ?? 1] : undefined;
 };
 
+/** At once: the box's own transition would fade the outline out and in again, a flash as the strings go. */
+function shadowNow(box: HTMLElement, shadow: string): void {
+  const before = box.style.transition;
+  box.style.transition = 'none';
+  box.style.boxShadow = shadow;
+  void getComputedStyle(box).boxShadow;
+  box.style.transition = before;
+}
+
 /** The box's outline (the ring in its box-shadow), taken over while the strings are drawn. */
 function takeOutline(box: HTMLElement): { readonly color: Rgba; readonly width: number; readonly giveBack: () => void } {
   const parts = getComputedStyle(box).boxShadow.split(/,(?![^(]*\))/).map((p) => p.trim());
@@ -20,8 +29,8 @@ function takeOutline(box: HTMLElement): { readonly color: Rgba; readonly width: 
   const ring = parts[at];
   const width = ring ? Number(RING.exec(ring)![1]) : 0.5;
   const before = box.style.boxShadow;
-  if (ring) box.style.boxShadow = parts.filter((_, i) => i !== at).join(', ') || 'none';
-  return { color: (ring && rgba(ring)) || [128, 128, 128, 0.35], width: Math.min(1, width), giveBack: () => (box.style.boxShadow = before) };
+  if (ring) shadowNow(box, parts.filter((_, i) => i !== at).join(', ') || 'none');
+  return { color: (ring && rgba(ring)) || [128, 128, 128, 0.35], width: Math.min(1, width), giveBack: () => shadowNow(box, before) };
 }
 
 /**
@@ -40,6 +49,9 @@ export function HarpEdge({ box, levels, listening, onClosed }: { readonly box: H
     const g = el?.getContext('2d');
     if (!el || !g) return;
     const outline = takeOutline(box);
+    // Its own place to be drawn in, also while it closes after the box is itself again.
+    const position = box.style.position;
+    box.style.position = 'relative';
     const ink = rgba(getComputedStyle(box).color) ?? [128, 128, 128, 1];
     const radius = parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0;
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -132,6 +144,7 @@ export function HarpEdge({ box, levels, listening, onClosed }: { readonly box: H
     return () => {
       cancelAnimationFrame(raf);
       outline.giveBack();
+      box.style.position = position;
     };
   }, [box, levels]);
   return <canvas ref={canvas} aria-hidden="true" style={{ position: 'absolute', top: -ROOM, left: -ROOM, zIndex: 3, pointerEvents: 'none' }} />;

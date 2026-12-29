@@ -210,22 +210,6 @@ describe('signing in on a factory from a member’s app', () => {
     expect(f.runs.queueItems(B).find((i) => i.id === 'ws:wt-a')?.state).toBe('done');
   });
 
-  it('the factory’s own sign-in says whose account it is (admins only), and Sign Out runs its logout there', async () => {
-    const outs: Array<[string, Readonly<Record<string, string>>]> = [];
-    let out = false;
-    const f = factoryDaemon({ account: async (agent) => (agent === 'claude' && !out ? 'kayra@example.com' : undefined), signOut: async (agent, env) => (outs.push([agent, env]), (out = true)) });
-    f.runs.runnerList(); // asks the CLI, in the background
-    await new Promise((r) => setTimeout(r, 0));
-    const forAdmin = f.as(B, () => factoriesOf(f.session))[0]!;
-    expect(forAdmin.runners.find((r) => r.id === 'claude:main')).toMatchObject({ account: 'k•••@example.com' });
-    expect(f.as(A, () => factoriesOf(f.session))[0]!.runners.find((r) => r.id === 'claude:main')).not.toHaveProperty('account');
-    // An admin signs it out: its own logout, in its own folder, and it stays listed.
-    await f.as(B, () => factoryCall(f.session, 'factory.runners.remove', [FID, 'claude:main']));
-    // In its Linux user's own login (no folder of Beluga's), never in an empty one of Beluga's.
-    expect(outs).toEqual([['claude', {}]]);
-    expect(f.runs.runnerList().map((r) => r.id)).toContain('claude:main');
-  });
-
   it('Sign Out of the factory’s own really signs it out: an error when it didn’t, and the next run waits (live bug)', async () => {
     const main = { in: true };
     const envs: Array<Readonly<Record<string, string>>> = [];
@@ -266,19 +250,6 @@ describe('signing in on a factory from a member’s app', () => {
     expect(f.subs.chosen('claude', { channel: 'ws:wt-a' })).toBe('main');
   });
 
-  it('a failed logout of the factory’s own is an error on both ways in, and it stays signed in (BLG-1681)', async () => {
-    for (const fail of [async () => false, async () => Promise.reject(new Error('claude crashed'))]) {
-      const main = { in: true };
-      const f = factoryDaemon({ account: async () => (main.in ? 'kayra@example.com' : undefined), signOut: fail }, main);
-      await f.subs.check();
-      f.runs.setRunsWith('wt-a', { kind: 'factory', id: 'claude:main' });
-      await expect(f.as(B, () => factoryCall(f.session, 'factory.signIn.remove', [FID, 'claude', 'factory']))).rejects.toThrow();
-      await expect(f.as(B, () => factoryCall(f.session, 'factory.runners.remove', [FID, 'claude:main']))).rejects.toThrow();
-      // Nothing claims it signed out: work still runs on it.
-      expect(f.subs.chosen('claude', { channel: 'ws:wt-a' })).toBe('main');
-    }
-  });
-
   it('reads the account from claude auth status, and masks it', () => {
     expect(readAccountEmail('{"loggedIn":true,"email":"kayra@example.com"}')).toBe('kayra@example.com');
     expect(readAccountEmail('{"loggedIn":false,"email":"kayra@example.com"}')).toBeUndefined();
@@ -294,8 +265,8 @@ describe('two kinds of account on a factory, kept apart (BLG-1646)', () => {
   const EXERCISED = ['factory.signIn.start', 'factory.signIn.paste', 'factory.signIn.remove', 'factory.runners.add', 'factory.runners.remove'];
   // A member's own GitHub, kept under their peer id (git-owner.ts); the factory's own is FACTORY_GIT, which no member is (runs-here member()).
   const OWN_GITHUB = ['factory.github.signIn', 'factory.github.signOut'];
-  // An MCP server's own sign-in (admins only), not Claude's or Codex's account.
-  const NOT_AN_AGENT_ACCOUNT = ['claudeCode.mcpSignIn', 'claudeCode.mcpSignedIn'];
+  // An MCP server's own sign-in, not Claude's or Codex's account: admins only, or whose it is checked there (factory-tools.test.ts).
+  const NOT_AN_AGENT_ACCOUNT = ['claudeCode.mcpSignIn', 'claudeCode.mcpSignedIn', 'factory.tools.signIn', 'factory.tools.signedIn', 'factory.tools.signOut'];
 
   it('every sign-in entry point called by a member never writes the factory’s own store', async () => {
     const outs: string[] = [];

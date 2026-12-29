@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AppState } from '@beluga/core/store.js';
 import { type MenuKind, menuSpec } from '@beluga/ui/menus.js';
 import { Icon, type IconName } from '../../components/Icon.js';
-import { Button, cx } from '../../components/ui.js';
+import { Button, cx, useThumb } from '../../components/ui.js';
 import { tildePath } from '../../lib/brand.js';
 import s from './sharing.module.css';
 import { primaryKey } from '../../lib/shortcuts-model.js';
@@ -24,13 +24,15 @@ export interface SheetProps {
   readonly footer?: ReactNode;
   readonly children: ReactNode;
   readonly wide?: boolean;
+  /** Escape was pressed: preventDefault keeps the sheet open (a screen in it takes the key itself). */
+  readonly onEscape?: (e: KeyboardEvent) => void;
   /** Extra class on the sheet (a reader-sized one…). */
   readonly className?: string;
   /** Return presses this (unless you're in a text box or on a button). */
   readonly onReturn?: () => void;
 }
 
-export function Sheet({ title, subtitle, icon, badge, close, footer, children, wide, className, onReturn }: SheetProps) {
+export function Sheet({ title, subtitle, icon, badge, close, footer, children, wide, className, onReturn, onEscape }: SheetProps) {
   return (
     <Dialog.Root open onOpenChange={(v) => (v ? undefined : close())}>
       <Dialog.Portal>
@@ -38,6 +40,7 @@ export function Sheet({ title, subtitle, icon, badge, close, footer, children, w
         <Dialog.Content
           className={cx(s.sheet, wide && s.wide, className)}
           aria-describedby={undefined}
+          {...(onEscape ? { onEscapeKeyDown: onEscape } : {})}
           onKeyDown={(e) => {
             const t = e.target as HTMLElement;
             if (e.key !== 'Enter' || !onReturn || primaryKey(e) || e.shiftKey || t.closest('button, textarea, select, input[type="text"], [role="radio"], [role="checkbox"]')) return;
@@ -109,6 +112,8 @@ export interface ChoiceOption<T extends string> {
 /** One of a few (a segmented control), as radio buttons: ←→ move between them. */
 export function Choice<T extends string>({ value, options, onChange, label, tone, wide }: { value: T; options: ReadonlyArray<ChoiceOption<T>>; onChange: (v: T) => void; label: string; tone?: (v: T) => string | undefined; wide?: boolean }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const track = useRef<HTMLDivElement>(null);
+  useThumb(track, value, options.length);
   const at = options.findIndex((o) => o.value === value);
   const move = (d: number): void => {
     const next = options[(at + d + options.length) % options.length];
@@ -117,7 +122,8 @@ export function Choice<T extends string>({ value, options, onChange, label, tone
     refs.current[(at + d + options.length) % options.length]?.focus();
   };
   return (
-    <div className={cx(s.choice, wide && s.choiceWide)} role="radiogroup" aria-label={label}>
+    <div ref={track} className={cx(s.choice, wide && s.choiceWide)} role="radiogroup" aria-label={label}>
+      <span className={s.thumb} aria-hidden="true" />
       {options.map((o, i) => (
         <button
           key={o.value}

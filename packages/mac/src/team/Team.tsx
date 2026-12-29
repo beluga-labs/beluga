@@ -1,4 +1,4 @@
-import { OFFER_DETAIL, andNames, knockOf, knockWords, myKnockOn, myKnockWords, offerWords, teamShareChoices, teammateOn, teammatesOf, waitingDetail, waitingOn, waitingWords, workingOn, workingWords } from '@beluga/core/team/model.js';
+import { OFFER_DETAIL, andNames, knockOf, knockWords, myKnockOn, myKnockWords, offerWords, teamShareChoices, ownPlaceWords, teammateOn, teammatesOf, waitingDetail, waitingOn, waitingWords, workingOn, workingWords } from '@beluga/core/team/model.js';
 import * as Popover from '@radix-ui/react-popover';
 import { type ReactNode, useState } from 'react';
 import { useActions } from '../lib/actions.js';
@@ -191,9 +191,16 @@ export function WorkingOn({ issueId }: { issueId: string }) {
   const people = useApp((st) => workingOn(st.team, issueId), sameDeep);
   const knocked = useApp((st) => Boolean(myKnockOn(st.team, issueId)));
   const words = workingWords(people.map((p) => p.name));
-  if (!words && !knocked) return null;
+  const elsewhere = useApp((st) => ownPlaceWords(st.team, issueId));
+  if (!words && !knocked && !elsewhere) return null;
   return (
     <span className={s.working}>
+      {elsewhere ? (
+        <>
+          <Icon name="laptop" size={12} />
+          {elsewhere}
+        </>
+      ) : null}
       {words ? (
         <>
           <AvatarStack people={people} size={14} max={3} />
@@ -280,14 +287,16 @@ export function KnockCard({ id, text, children }: { id: string; text: string; ch
   );
 }
 
-/** A teammate working on a task, as their avatars only (a row in Tasks). */
+/** A teammate working on a task, as their avatars only, and another computer of yours that has it (a row in Tasks). */
 export function WorkingMark({ issueId }: { issueId: string }) {
   const people = useApp((st) => workingOn(st.team, issueId), sameDeep);
-  const words = workingWords(people.map((p) => p.name));
+  const elsewhere = useApp((st) => ownPlaceWords(st.team, issueId));
+  const words = [workingWords(people.map((p) => p.name)), elsewhere].filter(Boolean).join(' · ');
   if (!words) return null;
   return (
     <span className={s.badge} title={words} aria-label={words} role="img">
-      <AvatarStack people={people} size={14} max={2} />
+      {people.length ? <AvatarStack people={people} size={14} max={2} /> : null}
+      {elsewhere ? <Icon name="laptop" size={12} /> : null}
     </span>
   );
 }

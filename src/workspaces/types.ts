@@ -1,3 +1,5 @@
+import type { MainWrites } from '../agent/main-writes.js';
+import type { SentinelMark } from '../shared/sentinel-mark.js';
 import type { AgentRef } from '../protocol.js';
 import type { Effort } from '../shared/settings-schema.js';
 import type { ThreadRecord } from '../shared/threads.js';
@@ -154,7 +156,7 @@ export interface WorkspaceRecord {
   readonly forkedFrom?: string;
   /** Local changes that came along from another workspace as it started (B2-57, carried.ts): never committed or checked in while they are as they came. */
   readonly carried?: Carried;
-  /** Carried files set aside while a Plastic task's merge is solved and checked in (bringParentIn, B2-147), each with its hash in the folder once set aside ('' : none there): they wait in its carried pack and come back after (layCarriedBack), unless the folder's file changed meanwhile. */
+  /** Carried files set aside while a Plastic task's merge is solved and checked in (bringParentIn, B2-147), each with its hash in the folder once set aside ('' : none there): they wait in its carried pack and come back after (layCarriedBack), unless the folder's file changed meanwhile. A git worktree's, while Beluga rebases it to land (carried-git.ts): each with its blob in HEAD then; still here at the next land, Beluga was stopped midway and they go back first. */
   readonly carriedAside?: Readonly<Record<string, string>>;
   /** Brought in from a conversation outside Beluga: Claude Code's or Codex's session id (BLG-321), else "gemini-cli:<id>" or "<app>:<id>" for an export's (BLG-1597). */
   readonly importedSession?: string;
@@ -176,12 +178,18 @@ export interface WorkspaceRecord {
   readonly handedTo?: string;
   /** Came from a friend's handoff (their name). */
   readonly handedFrom?: string;
+  /** A chat in a project's main folder: what the owner approved it to change there, when it was started (agent/main-writes.ts). */
+  readonly mainWrites?: MainWrites;
   /** An external agent started it: its grant's id and name, for the label and for what it may do here. */
   readonly startedByAgent?: { readonly id: string; readonly name: string };
+  /** Who below Full trust its files came from, by name (a friend's handoff or fork, a fork's pull request, who can write in it), kept by a fork of it. */
+  readonly othersFiles?: string;
   /** A mention of Beluga in Slack started it (BLG-1512): where it was asked ("#general", or a direct message), for its row's mark. */
   readonly fromSlack?: { readonly where: string };
   /** Started from a chat (BLG-1172): it reports back there, and who asked may follow it (core/chat-work). */
   readonly askedFrom?: AskedFrom;
+  /** A sentinel had it made with nobody asking (docs/sentinel-bots.md): what it does counts as the sentinel's (core/sentinel/run-behind.ts). */
+  readonly sentinel?: SentinelMark;
   /** Another of your devices asked for it, over a device link (BLG-1340): that device owns it; Take Over Here clears it. */
   readonly askedBy?: AskedBy;
   /** The chat whose agent started this task's worktree with task_start (its channel): told when a run here ends or asks. */
@@ -373,6 +381,8 @@ export const stuckInArchive = (ws: Workspace): boolean => ws.kind === 'worktree'
 /** A workspace as shown in the UI: record + live git status. */
 export interface Workspace extends WorkspaceRecord {
   readonly projectId: string;
+  /** Archived on a drive that isn't connected now ("E:"): it can't be restored or deleted until it is. */
+  readonly driveAway?: string;
   /** A worktree that exists in git but wasn't created by Beluga (e.g. by another tool). */
   readonly external: boolean;
   /**
@@ -472,8 +482,10 @@ export interface ProjectsConfig {
   readonly order?: readonly string[];
   /** Setup / run commands you set per project (by project root), over beluga.json and guesses. */
   readonly scripts?: Readonly<Record<string, ProjectScripts>>;
-  /** Setup commands from a project's own beluga.json/conductor.json you allowed to run (by root → command hashes). */
+  /** Setup commands your agent worked out, or a project's own beluga.json/conductor.json names, that you allowed to run (by root → command hashes). */
   readonly approvedScripts?: Readonly<Record<string, readonly string[]>>;
+  /** Setup commands you said no to, kept the same way. */
+  readonly refusedScripts?: Readonly<Record<string, readonly string[]>>;
   /** Projects whose git folder Beluga keeps outside them (side-git.ts): root → git folder. */
   readonly gitDirs?: Readonly<Record<string, string>>;
   /** Projects moved onto a Dev Drive: the path each keeps (a link there) → where its files are now (manager.ts setKeptPaths). */

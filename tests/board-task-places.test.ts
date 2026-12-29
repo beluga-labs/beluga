@@ -26,6 +26,7 @@ function setup(places?: TaskPlaces) {
   const store = new Store(initialState('room'));
   store.dispatch({ type: 'projects', projects: [project('api', 'bob-api')] });
   const asked: string[] = [];
+  const followed: unknown[] = [];
   const calls: Array<[string, unknown[]]> = [];
   // The factory's daemon over its link: its project is there already, and it makes the worktree.
   const remote: MoveCaller = {
@@ -57,8 +58,8 @@ function setup(places?: TaskPlaces) {
     sleep: async () => undefined,
   });
   const board = new Board({ store, dir: null, projectName: (id) => store.getState().projects.find((p) => p.id === id)?.name });
-  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt) => void asked.push(prompt), places: places ?? real });
-  return { store, board, work, calls, asked };
+  const work = new BoardWork({ store, board, controller, selfId: () => 'p-me', selfName: () => 'Kay', askClaude: (prompt) => void asked.push(prompt), places: places ?? real, followAway: (t) => void followed.push(t) });
+  return { store, board, work, calls, asked, followed };
 }
 
 /** A board whose task has a worktree here, and the real place rules over a move that lands (or does what `there` says). */
@@ -87,22 +88,13 @@ const toolCall = (work: BoardWork, name: string, channel = 'room') => {
 };
 
 describe('a board task started on a factory (BLG-1666)', () => {
-  it('its first run there uses the model and Runs With asked for, and the task keeps where it runs', async () => {
-    const { board, work, calls, asked } = setup();
-    const t = board.create({ projectId: 'api', title: 'Fix login', brief: { goal: 'Login works again.' } }, work.me());
-    const there = await work.start(t.id, { claude: true, place: 'lucebox', agent: { runtime: 'claude', label: 'Claude', model: 'qwen3-coder' } });
-    expect(there).toBe('there-1');
-    const [method, [projectThere, prompt, opts]] = calls.find(([m]) => m === 'workspaces.startWorktree')!;
-    expect(method).toBe('workspaces.startWorktree');
-    expect(projectThere).toBe('api-there');
-    expect(prompt).toContain(`Work on ${t.key}: Fix login.`);
-    expect(prompt).toContain('Login works again.');
-    expect(opts).toMatchObject({ agent: { model: 'qwen3-coder' }, runsWith: { kind: 'local', model: 'qwen3-coder', endpoint: QWEN.endpoint } });
-    // Nothing started here: no worktree, no agent.
-    expect(asked).toEqual([]);
-    expect(board.need(t.id)).toMatchObject({ status: 'in_progress', assignee: work.me(), runsOn: { place: lucebox.id, name: 'lucebox', kind: 'factory', worktree: 'there-1', model: 'qwen3-coder', state: 'working' }, worktrees: [] });
-    // A second start is refused: it runs there.
-    await expect(work.start(t.id, { claude: true })).rejects.toThrow(/on lucebox/);
+  it('started from a sentinel’s own chat it is followed there, so its result comes back to that chat', async () => {
+    const { board, work, followed } = setup();
+    const own = 'sentinel-chat:bpearl';
+    const t = board.create({ projectId: 'api', title: 'Fix login' }, work.me());
+    const { start } = work.forRun(own, 'p-me')!.tools!;
+    expect(await start(t.key, { place: 'lucebox', forChat: own })).toContain('comes back to this chat');
+    expect(followed).toMatchObject([{ parent: own, worktree: 'there-1', state: 'running', title: `${t.key} Fix login` }]);
   });
 });
 
@@ -149,21 +141,6 @@ describe('Move To on a task (BLG-1666)', () => {
     await work.start(t.id, { claude: true });
     await expect(work.moveTo(t.key, 'lucebox')).rejects.toThrow('link dropped');
     expect(board.need(t.id).runsOn).toBeUndefined();
-  });
-
-  it('task_move_to moves it with the Runs With asked for, and lists the choices for one that isn’t there', async () => {
-    const { store, board, places, moves } = movable();
-    const work = boardWork(store, board, places);
-    const t = board.create({ projectId: 'api', title: 'Fix login' }, work.me());
-    board.linkWorktree(t.id, 'w1', { branch: 'beluga/w1', name: 'w1' }, work.me());
-    const move = toolCall(work, 'task_move_to');
-    expect((await move({ key: t.key, place: 'lucebox', runs_with: 'mine:codex' }, {})).content[0]!.text).toMatch(/Choices there: mine:claude .*qwen3-coder/);
-    expect((await move({ key: t.key, place: 'nowhere' }, {})).content[0]!.text).toBe('There is no place called nowhere. Places: here, lucebox.');
-    expect(moves).toEqual([]);
-    const out = await move({ key: t.key, place: 'lucebox', runs_with: 'qwen3-coder' }, {});
-    expect(out.isError).toBeUndefined();
-    expect(moves).toEqual([{ worktree: 'w1', runsWith: { kind: 'local', endpoint: QWEN.endpoint, model: 'qwen3-coder' } }]);
-    expect(board.need(t.id).runsOn).toMatchObject({ name: 'lucebox', worktree: 'there-7', model: 'qwen3-coder', state: 'working' });
   });
 
   it('task_move_to on its own worktree answers before the move, which waits for this turn to end', async () => {

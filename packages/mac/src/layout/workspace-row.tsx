@@ -1,6 +1,7 @@
 import type { AppState } from '@beluga/core/store.js';
 import type { Workspace } from '@beluga/workspaces/types.js';
 import { chatGitOf, chatProjectsOf, findWorkspace, ownerChatOf, stateOf } from '@beluga/ui/workspace-models.js';
+import { listedProjectOf } from '@beluga/workspaces/listed-in.js';
 import { type SharedWithPerson, sharedWithWords, worktreeSharedWith } from '@beluga/ui/worktree-share.js';
 import { notOnPr, notOnPrLabel } from '@beluga/core/branch-state.js';
 import { heldIn, rowHolders } from '@beluga/core/threads/holder.js';
@@ -160,7 +161,7 @@ export const WorkspaceRow = memo(function WorkspaceRow({ ws, indent, fold, extra
       scheduled: state.selfId ? scheduleMark(chatSchedules(state.sentinel, `${state.selfId}/ws:${ws.id}`)) : undefined,
       // A worktree a chat works in: that chat (its row opens it). A chat that works in worktrees: their projects.
       owner: ownerChatOf(state.projects, ws)?.name,
-      worksIn: ws.kind === 'chat' ? chatProjectsOf(state.projects, ws).filter((p) => p.id !== listedIn && (byPlace || p.id !== ws.projectId)) : [],
+      worksIn: ws.kind === 'chat' ? chatProjectsOf(state.projects, ws).filter((p) => p.id !== listedIn && (byPlace || p.id !== listedProjectOf(state.projects, ws))) : [],
     }),
     sameDeep,
   );

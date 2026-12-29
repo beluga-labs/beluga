@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { ENV_KEY, type EnvKeys, type EnvVar, MAX_ENV_VALUE, MAX_ENV_VARS, envProblems, envRecord, importEnv, mergeEnv, parseEnvText } from '../shared/env-vars.js';
+import { ENV_KEY, type EnvKeys, type EnvVar, type SentinelEnvNames, MAX_ENV_VALUE, MAX_ENV_VARS, envProblems, envRecord, importEnv, mergeEnv, parseEnvText } from '../shared/env-vars.js';
 import { DEFAULT_EXAMPLE_FILE, EXAMPLE_FILES, exampleKeys, syncExample } from '../shared/env-example.js';
 import { type FoundKey, findKeys, mayHoldKey } from '../shared/key-detect.js';
 import { ENDPOINT_ID, type EndpointFormat, type EndpointTools, endpointIdFor } from '../shared/local-endpoints.js';
@@ -16,6 +16,7 @@ import { TRACE_FIELD_KEY, TRACE_FIELD_MAX, TRACE_PROVIDER_IDS, type TraceProvide
 import type { Project, Workspace } from '../workspaces/types.js';
 import { varsElsewhere } from './env-elsewhere.js';
 import { belugaHome } from './home.js';
+import { findProject } from './sentinel/find-project.js';
 import type { Store } from './store.js';
 import { hasDatabase } from './views/database-url.js';
 
@@ -72,6 +73,10 @@ export const EnvFile = z.object({
    * Archiving keeps them (restoring brings them back); deleting drops them unless carried to the project.
    */
   worktrees: z.record(z.string(), z.object({ vars: Vars.default({}), base: z.array(z.string().regex(ENV_KEY)).max(MAX_ENV_VARS * 2).optional() })).default({}),
+  /** The pod's (docs/sentinel-bots.md): every whale of yours gets them, over a project's and yours, under what a whale holds itself. */
+  pod: Vars.default({}),
+  /** By sentinel id (docs/sentinel-bots.md): its own variables, over its project's and yours, for its runs and its own chat. Gone with it. */
+  sentinels: z.record(z.string(), z.object({ vars: Vars.default({}) })).default({}),
   /**
    * Anthropic-compatible endpoints your Claude Code can run against (BLG-449): kept here with your
    * other secrets, never published. Screens get them without the key (local-endpoints.ts).
@@ -88,7 +93,7 @@ export const EnvFile = z.object({
 });
 export type EnvFile = z.infer<typeof EnvFile>;
 
-const EMPTY: EnvFile = { global: {}, claudeDotenv: false, claudeKeys: false, projects: {}, worktrees: {}, endpoints: [], notKeys: [], traces: [], v: 2 };
+const EMPTY: EnvFile = { global: {}, claudeDotenv: false, claudeKeys: false, projects: {}, worktrees: {}, pod: {}, sentinels: {}, endpoints: [], notKeys: [], traces: [], v: 2 };
 
 /** A file from before .env loaded by default: its "off" was only never switched on, so it's the default now. */
 function upgrade(file: EnvFile): EnvFile {
@@ -588,6 +593,86 @@ export class EnvVars {
     this.publish();
   }
 
+  // ---- a sentinel's own (docs/sentinel-bots.md): never in the state, names only on a screen
+
+  /** A sentinel's own variables, values and all: for its runs and its chat's commands only. */
+  sentinelVars(id: string): Readonly<Record<string, string>> {
+    return { ...this.data.sentinels[id]?.vars };
+  }
+
+  /** The pod's variables, values and all: for the runs and the chats of your whales only. */
+  podVars(): Readonly<Record<string, string>> {
+    return { ...this.data.pod };
+  }
+
+  /** Set one of the pod's variables; none given: it goes. */
+  setPodVar(key: string, value: string | undefined): void {
+    const { [key]: _was, ...rest } = this.data.pod;
+    this.data = { ...this.data, pod: checkedVars([...toRows(rest), ...(value === undefined ? [] : [{ key, value }])]) };
+    this.save();
+  }
+
+  /**
+   * The names it can use: its own, the pod's, its project's (the main folder's .env too, when it loads) and yours.
+   * Never a value. For your agent (`claude`) the .env counts only where it may read it, as in envFor.
+   */
+  sentinelNames(id: string, projectId?: string, opts: { readonly claude?: boolean; readonly uses?: ReadonlyArray<{ readonly name: string; readonly origin?: string }> | undefined } = {}): SentinelEnvNames {
+    const project = this.project(projectId);
+    const keysOf = (root: string): string[] => {
+      const saved = this.data.projects[root];
+      const dotenv = loadsDotenv(saved) && (!opts.claude || saved?.dotenv === true || this.data.claudeDotenv || Boolean(saved?.claudeDotenv));
+      return [...new Set([...Object.keys(saved?.vars ?? {}), ...(dotenv ? Object.keys(readDotenv(root)) : [])])];
+    };
+    const uses = (opts.uses ?? []).map((u) => {
+      const here = this.project(findProject(this.projects, u));
+      return { name: here?.name ?? u.name, ...(u.origin ? { origin: u.origin } : {}), here: here !== undefined, keys: here ? keysOf(here.root) : [] };
+    });
+    const pod = Object.keys(this.data.pod);
+    return { own: Object.keys(this.data.sentinels[id]?.vars ?? {}), ...(pod.length ? { pod } : {}), ...(project ? { project: { name: project.name, keys: keysOf(project.root) } } : {}), ...(uses.length ? { uses } : {}), yours: Object.keys(this.data.global) };
+  }
+
+  /** Set one of a sentinel's own variables; none given: it goes. */
+  setSentinelVar(id: string, key: string, value: string | undefined): void {
+    const { [key]: _was, ...rest } = this.data.sentinels[id]?.vars ?? {};
+    const vars = checkedVars([...toRows(rest), ...(value === undefined ? [] : [{ key, value }])]);
+    this.saveSentinel(id, vars);
+  }
+
+  /** A deleted sentinel's variables go with it. */
+  forgetSentinel(id: string): void {
+    if (id in this.data.sentinels) this.saveSentinel(id, {});
+  }
+
+  /**
+   * What your whales hold, for your other devices (machines/env-sync.ts): one text for the pod and one
+   * for each whale. `yours`: whether a whale is one your devices share (a friend's never goes).
+   */
+  whaleVarFiles(yours: (id: string) => boolean): ReadonlyMap<string, string> {
+    const text = (vars: Readonly<Record<string, string>>): string => JSON.stringify(Object.fromEntries(Object.entries(vars).sort(([a], [b]) => (a < b ? -1 : 1))));
+    const pod = Object.keys(this.data.pod).length ? [['.env.pod', text(this.data.pod)] as const] : [];
+    return new Map([...pod, ...Object.entries(this.data.sentinels).flatMap(([id, s]) => (yours(id) ? [[`.env.${id}`, text(s.vars)] as const] : []))]);
+  }
+
+  /** The same from another device: the pod's or that whale's variables are these now. */
+  takeWhaleVarFile(name: string, text: string | undefined, yours: (id: string) => boolean): boolean {
+    const vars = checkedVars(toRows(z.record(z.string(), z.string()).parse(text === undefined ? {} : JSON.parse(text))));
+    if (name === '.env.pod') {
+      this.data = { ...this.data, pod: vars };
+      this.save();
+      return true;
+    }
+    const id = /^\.env\.(sn_[\w-]+)$/.exec(name)?.[1];
+    if (!id || !yours(id)) return false;
+    this.saveSentinel(id, vars);
+    return true;
+  }
+
+  private saveSentinel(id: string, vars: Readonly<Record<string, string>>): void {
+    const { [id]: _before, ...others } = this.data.sentinels;
+    this.data = { ...this.data, sentinels: Object.keys(vars).length ? { ...others, [id]: { vars } } : others };
+    this.save();
+  }
+
   /** A project's environment in names and counts (its page, the phone): never a value. */
   overview(projectId: string): EnvOverview {
     const project = this.project(projectId);
@@ -771,8 +856,8 @@ export class EnvVars {
   }
 
   /**
-   * Every secret value this computer's Beluga knows: your variables, each project's and worktree's
-   * saved ones (keys pasted into a chat too), its main folder's .env files, and the endpoints' keys. Only for masking them out of text on this
+   * Every secret value this computer's Beluga knows: your variables, each project's, worktree's and
+   * sentinel's saved ones (keys pasted into a chat too), its main folder's .env files, and the endpoints' keys. Only for masking them out of text on this
    * computer before it's sent (src/telemetry/mask.ts); never shown, never sent.
    */
   secretValues(): string[] {
@@ -784,7 +869,7 @@ export class EnvVars {
         return [];
       }
     });
-    return [...Object.values(data.global), ...Object.values(data.projects).flatMap((p) => Object.values(p.vars)), ...Object.values(data.worktrees).flatMap((w) => Object.values(w.vars)), ...dotenvs, ...data.endpoints.flatMap((e) => (e.key ? [e.key] : [])), ...data.traces.flatMap(traceSecrets)];
+    return [...Object.values(data.global), ...Object.values(data.projects).flatMap((p) => Object.values(p.vars)), ...Object.values(data.worktrees).flatMap((w) => Object.values(w.vars)), ...Object.values(data.pod), ...Object.values(data.sentinels).flatMap((x) => Object.values(x.vars)), ...dotenvs, ...data.endpoints.flatMap((e) => (e.key ? [e.key] : [])), ...data.traces.flatMap(traceSecrets)];
   }
 
   /** Your trace destinations, keys and all: for sending from this Mac only (never a screen: see telemetry/destinations.ts). */

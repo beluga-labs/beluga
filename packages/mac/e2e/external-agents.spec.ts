@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { expect, test } from './fixtures.js';
 
 /**
- * Settings › External agents: turn the server on, make a pairing code, sign an agent in through the
+ * Settings › Connections › External agents: turn the server on, make a pairing code, sign an agent in through the
  * real OAuth pages with only what this screen gave, see it listed, and revoke it.
  * Screenshots go to $BELUGA_SHOTS_DIR when it's set.
  */
@@ -15,9 +15,10 @@ test.use({ video: 'on' });
 test('an agent connects with only this screen, and Revoke ends it', async ({ page, request }) => {
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Sidebar' })).toBeVisible();
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog');
-  await settings.getByRole('button', { name: 'External agents' }).click();
+  await settings.getByRole('button', { name: 'Connections', exact: true }).click();
+  await settings.getByRole('tab', { name: 'External Agents', exact: true }).click();
   await expect(settings.getByText('Off: nothing listens.')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/01-external-off.png` });
 

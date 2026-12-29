@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { hereServers, hereToolName, openCodeOff, takesOf, withoutWords } from '../here-servers.js';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -130,7 +131,7 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
       const autoEdit = !readOnly && (place?.autoEdit ?? opts.autoEdit);
       const fixup = place?.fixup;
       const syncMain = askOnly ? place?.syncMain : undefined;
-      const policy = { cwd, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), askOnly: Boolean(askOnly), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(place?.plasticTask ? { plasticTask: place.plasticTask.pending ? ('pending' as const) : true } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}), ...(place?.movesFor?.length ? { movesFor: place.movesFor } : {}) };
+      const policy = { cwd, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), ...(input.stepFolder ? { stepFolder: input.stepFolder } : {}), ...(input.whaleFolder ? { whaleFolder: input.whaleFolder } : {}), askOnly: Boolean(askOnly), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(place?.plasticTask ? { plasticTask: place.plasticTask.pending ? ('pending' as const) : true } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}), ...(place?.movesFor?.length ? { movesFor: place.movesFor } : {}) };
       const remember = (id: string): void => (place ? place.onSession(id) : void (sessionId = id));
       const shelf = new ViewShelf();
 
@@ -168,7 +169,7 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
       try {
         const env = { ...process.env, ...input.env };
         const resolved = await resolve(cwd, env);
-        conn = await connect({ cwd, env: { ...env, OPENCODE_CONFIG_CONTENT: configContent(runConfig(resolved, { instructions }), env.OPENCODE_CONFIG_CONTENT) }, ...(opts.bin ? { bin: opts.bin } : {}) });
+        conn = await connect({ cwd, env: { ...env, OPENCODE_CONFIG_CONTENT: configContent({ ...runConfig(resolved, { instructions }), ...openCodeOff(resolved, input.toolsHere) }, env.OPENCODE_CONFIG_CONTENT) }, ...(opts.bin ? { bin: opts.bin } : {}) });
         const link = conn;
         input.onProcess?.(link.proc);
         const { rpc } = link;
@@ -216,13 +217,15 @@ export function createOpenCodeBackend(opts: OpenCodeBackendOptions): AgentBacken
           if ((planning || readOnly) && EDITS.has(call.tool)) return planning ? 'Planning only looks: nothing changes until you approve the plan.' : 'This conversation only looks: nothing may change here.';
           for (const c of asked) {
             if (PATHED.has(c.name) && !c.input.file_path) return 'OpenCode didn’t say which file, so Beluga turned it down.';
-            const denied = await gateTool(c.name, c.input, input, policy);
+            const denied = await gateTool(hereToolName(call.tool, c.name, input.toolsHere), c.input, input, policy);
             if (denied) return denied;
           }
           return undefined;
         };
 
-        const servers = acpServers(mounted.servers);
+        const its = hereServers(input, takesOf(link.init));
+        if (its.without.length) input.onEvent('progress', withoutWords('OpenCode', its.without));
+        const servers = [...its.servers, ...acpServers(mounted.servers)];
         const forked = Boolean(place?.forkSession && place.resume);
         const resume = place ? place.resume : sessionId;
         let opened: SessionResponse | undefined;

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,8 +9,6 @@ import { AccessBook } from '../src/factory/access.js';
 import { makeBackup, restoreBackup, saveBackup } from '../src/factory/backup.js';
 import { type CleanupItem, planCleanup, runCleanup } from '../src/factory/cleanup.js';
 import { GitOwnerBook } from '../src/factory/git-owner.js';
-import { FactoryHealth, type HealthPorts } from '../src/factory/health.js';
-import { FactoryQueue } from '../src/factory/queue.js';
 import { FactoryRuns } from '../src/factory/runs-here.js';
 import type { Project } from '../src/workspaces/types.js';
 
@@ -60,62 +58,6 @@ describe('cleanup', () => {
   });
 });
 
-describe('health', () => {
-  it('a model server that stops answering holds only its own items, and lets them go when it answers again', async () => {
-    const endpointOf: Record<string, string> = { 'ws:on-a': 'http://127.0.0.1:11434', 'ws:on-b': 'http://10.0.0.2:8080' };
-    const queue = new FactoryQueue({ name: 'build-box', now: () => NOW, endpointOf: (c) => (endpointOf[c] ? { url: endpointOf[c]!, parallel: true } : undefined) });
-    let up = false;
-    const notices: string[] = [];
-    const ports: HealthPorts = {
-      disk: async () => ({ freeBytes: 50 * 1024 ** 3, totalBytes: 100 * 1024 ** 3 }),
-      endpoints: () => Object.values(endpointOf),
-      probe: async (url) => url !== 'http://127.0.0.1:11434' || up,
-      signIns: () => [],
-      hold: (scope, why) => queue.hold(scope, why),
-      notify: (text) => void notices.push(text),
-      now: () => NOW,
-    };
-    const health = new FactoryHealth(ports);
-    const report = await health.check();
-    expect(report.level).toBe('warn');
-    expect(report.line).toBe('model server http://127.0.0.1:11434 not answering');
-    const a = queue.admit('ws:on-a', ADA);
-    expect(a).toMatchObject({ go: false, why: 'Waiting: the model server at http://127.0.0.1:11434 doesn’t answer; it goes on when it does' });
-    expect(queue.admit('ws:on-b', BO)).toEqual({ go: true });
-    queue.start('ws:on-b');
-    expect(queue.admit('ws:no-model', ADMIN)).toEqual({ go: true });
-    queue.start('ws:no-model');
-    // Checked again, still down: no second notice.
-    await health.check();
-    expect(notices).toEqual(['the model server at http://127.0.0.1:11434 doesn’t answer; it goes on when it does']);
-    up = true;
-    expect((await health.check()).line).toBe('Healthy · 50 GB free');
-    expect(queue.admit('ws:on-a', ADA)).toEqual({ go: true });
-    expect(notices.at(-1)).toBe('Back to normal: the model server at http://127.0.0.1:11434 doesn’t answer');
-  });
-
-  it('a full disk holds all new work with why; a signed-out sign-in holds only the work on it', async () => {
-    let free = 1 * 1024 ** 3;
-    const signInOf: Record<string, string> = { 'ws:bo': 'claude:sub-0000000b' };
-    const queue = new FactoryQueue({ name: 'build-box', now: () => NOW, signInOf: (c) => signInOf[c] });
-    const health = new FactoryHealth({
-      disk: async () => ({ freeBytes: free, totalBytes: 100 * 1024 ** 3 }),
-      endpoints: () => [],
-      probe: async () => true,
-      signIns: () => [{ key: 'claude:sub-0000000b', owner: BO, label: 'Claude (Bo)', signedIn: false }],
-      hold: (scope, why) => queue.hold(scope, why),
-      notify: () => undefined,
-      now: () => NOW,
-    });
-    expect((await health.check()).level).toBe('bad');
-    expect(queue.admit('ws:ada', ADA)).toMatchObject({ go: false, why: 'Waiting: the factory has 1.0 GB free, under 5.0 GB' });
-    free = 40 * 1024 ** 3;
-    await health.check();
-    expect(queue.admit('ws:ada', ADA)).toEqual({ go: true });
-    expect(queue.admit('ws:bo', BO)).toMatchObject({ go: false, why: 'Waiting: Claude (Bo) is signed out there. Sign In Again on the factory.' });
-  });
-});
-
 describe('backup', () => {
   it('holds the factory’s state and no token, and restores on a new computer', () => {
     const home = tmp();
@@ -123,7 +65,10 @@ describe('backup', () => {
     mkdirSync(dir, { recursive: true });
     const put = (name: string, body: unknown): void => writeFileSync(path.join(dir, name), JSON.stringify(body));
     put('factory.json', { name: 'build-box' });
-    put('members.json', { v: 1, members: [{ peerId: BO, name: 'Bo', role: 'member', joinedAt: 1 }] });
+    // The newest save still waits for another program to let go of the file (Windows: core/place-file.ts).
+    put('members.json', { v: 1, members: [] });
+    utimesSync(path.join(dir, 'members.json'), 1, 1);
+    put(process.platform === 'win32' ? 'members.json.next' : 'members.json', { v: 1, members: [{ peerId: BO, name: 'Bo', role: 'member', joinedAt: 1 }] });
     put('access.json', { v: 1, items: { 'wt-0123456789ab': { owner: BO, access: 'open', letIn: [] } }, knocks: [], tasks: {} });
     put('runners.json', { local: [{ id: 'local-0123abcd', endpoint: 'http://127.0.0.1:11434', model: 'qwen3', apiKey: 'sk-local-123' }] });
     put('sign-ins.json', { owners: { 'claude:sub-0000000b': BO } });
@@ -140,6 +85,8 @@ describe('backup', () => {
     for (const secret of ['gho_bosTokenValue', 'ghp_factoryToken', 'sk-local-123', 'invite-secret-1', 'xoxb-slack', 'sign-ins.json', 'claude:sub-0000000b']) expect(text).not.toContain(secret);
     expect(Object.keys(backup.files).sort()).toEqual(['access.json', 'factory.json', 'members.json', 'queue.json', 'runners.json']);
     expect(text).toContain('qwen3');
+    expect(text).toContain(BO);
+    expect(backup.files['members.json']).toMatchObject({ members: [{ name: 'Bo' }] });
 
     const file = path.join(tmp(), 'backup.json');
     saveBackup(file, backup);

@@ -62,11 +62,18 @@ export function settingsFor(signInEnv: Readonly<Record<string, string>>, flag: s
   return { settings, ...(Object.keys(yours).length ? { file: writeRunFile('settings', settings, home) } : {}) };
 }
 
+/** `more` of Beluga's over what your `--settings` flag says, on your first subscription: its keys and routes stay, so with any of it they go in a file. */
+export function settingsWith(flag: string | null | undefined, cwd: string, more: Settings, home?: string): { readonly settings: Settings; readonly file?: RunFile } {
+  const yours = settingsFlag(flag, cwd, (s) => s);
+  const settings = { ...yours, ...more };
+  return { settings, ...(Object.keys(yours).length ? { file: writeRunFile('settings', settings, home) } : {}) };
+}
+
 /** What that flag says (a file, or the settings themselves), without its keys and routes. */
-function settingsFlag(value: string | null | undefined, cwd: string): Settings {
+function settingsFlag(value: string | null | undefined, cwd: string, kept: (s: Settings) => Settings = settingsWithoutRouting): Settings {
   if (!value) return {};
   try {
-    return settingsWithoutRouting(JSON.parse(value.trimStart().startsWith('{') ? value : readFileSync(path.resolve(cwd, value), 'utf8')) as Settings);
+    return kept(JSON.parse(value.trimStart().startsWith('{') ? value : readFileSync(path.resolve(cwd, value), 'utf8')) as Settings);
   } catch {
     return {};
   }

@@ -6,7 +6,7 @@ import { createPlanToolDefs } from '../../../agent/plan-tools.js';
 import { createSentinelToolDefs } from '../../../agent/sentinel-tools.js';
 import type { BoardTools, CallNotesTools, DashboardTools, PlanTools, SentinelTools } from '../../../agent/types.js';
 import { criteria } from '../../../core/board/criteria.js';
-import { isSecretPath } from '../../../core/shares.js';
+import { isSecretHere } from '../../../core/shares.js';
 import { withFamily } from '../chat-family.js';
 import { ToolRefusal } from '../../domain/decide.js';
 import { reachedProjects, reachesProject, type Grant } from '../../domain/grant.js';
@@ -96,13 +96,13 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
   const proofTarget = (args: Args, grant: Grant): Resolved => {
     const target = taskTarget(args.key, grant);
     if ('denial' in target || typeof args.path !== 'string') return target;
-    if (isSecretPath(args.path)) return { denial: 'capability_denied', message: 'That file holds secrets.' };
+    if (isSecretHere(args.path)) return { denial: 'capability_denied', message: 'That file holds secrets.' };
     return also(target, reachedProjects(grant, port.projectIds()).some((id) => port.projectDirs(id).some((dir) => isInside(args.path as string, dir))));
   };
 
   const tryTarget = (args: Args, grant: Grant): Resolved => {
     const source = args.source as Record<string, unknown>;
-    if ([source.path, source.file].some((p) => typeof p === 'string' && isSecretPath(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
+    if ([source.path, source.file].some((p) => typeof p === 'string' && isSecretHere(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
     const projectId = args.project ? port.projectId(String(args.project)) : undefined;
     if (args.project && !projectId) return notFound('project');
     // No project: Your Mac's variables and folder, which no grant holds.
@@ -175,7 +175,7 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
       { name: 'task_attach_proof', shape: keyed, resolve: proofTarget, extra: ' A file must be in a project this agent reaches.' },
     ]),
     ...adapt(sentinelDefs, runSentinel, [
-      { name: 'sentinel_list', resolve: () => nothing, extra: ' It shows only sentinels in the projects this agent reaches.' },
+      { name: 'sentinel_list', resolve: () => nothing, extra: ' It shows only whales in the projects this agent reaches.' },
       { name: 'sentinel_get', resolve: (a, g) => sentinelTarget(a.id, g) },
       { name: 'sentinel_create', resolve: (a, g) => (a.project && !port.projectId(String(a.project)) ? notFound('project') : { target: a.project ? `project:${port.projectId(String(a.project))!}` : '', inScope: Boolean(a.project) && named(a.project, g), ...askEachTime(g) }), extra: ' An external agent must name a project it reaches.' },
       { name: 'sentinel_run', resolve: (a, g) => sentinelTarget(a.id, g) },
@@ -202,7 +202,7 @@ export function stateTools(port: StatePort, control: ChatControl): ExternalToolD
       { name: 'dashboard_update_tile', resolve: tileTarget },
       { name: 'dashboard_move_tile', resolve: (a) => dashboardTarget(a.dashboard) },
       { name: 'dashboard_remove_tile', resolve: (a) => dashboardTarget(a.dashboard) },
-      { name: 'metric_list', resolve: () => nothing, extra: ' It shows only sentinels in the projects this agent reaches.' },
+      { name: 'metric_list', resolve: () => nothing, extra: ' It shows only whales in the projects this agent reaches.' },
       { name: 'metric_read', resolve: (a, g) => sentinelTarget(a.sentinel, g) },
     ]),
     {

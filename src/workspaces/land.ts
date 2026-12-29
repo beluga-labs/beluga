@@ -1,3 +1,4 @@
+import type { CarriedKept } from './carried-git.js';
 import { conflictedFiles, git, isAncestor, tryGit } from './git.js';
 
 /**
@@ -12,7 +13,9 @@ export interface TurnDecided {
   readonly byShell?: readonly string[];
 }
 
-export type LandResult =
+export type LandResult = LandOutcome & { /** Carried files the base changed too: they did not go back after the rebase (carried-git.ts). */ readonly carriedKept?: readonly CarriedKept[] };
+
+type LandOutcome =
   /** `landed`: the commits that are on the base now (0: there was nothing to land). */
   | ({ readonly ok: true; readonly landed: number; /** A Plastic task in pending changes mode: `landed` files are pending changes in the main folder, nothing is checked in. */ readonly pending?: true; /** A Plastic task's merge on the server: what the main folder did after it, as merge_worktree says (B2-160). */ readonly mainFolder?: { readonly kind: 'updated' | 'up_to_date' | 'skipped' | 'failed'; readonly message: string; /** Your own pending edits there are in the way (followBranch's clash). */ readonly clash?: true; /** Your pending files there the update merged its changes into (still pending). */ readonly merged?: readonly string[]; readonly kept?: number } } & TurnDecided)
   /** Pending changes mode: these files changed on the branch between the task's folder and the main folder; `newer` is ahead. */
@@ -51,23 +54,28 @@ export function changedFiles(porcelainZ: string): string[] {
  * Land what `worktreeDir` has committed (its branch, or a detached HEAD: B2-164) on `target` in the main
  * checkout at `mainDir`, which must be on `target` (undefined: whatever it's on). A conflict with what's on
  * `target` now leaves the work as it was; so does main having changes of its own in the same files.
+ * `around` runs the rebase, only when one is needed: git wants a folder with nothing uncommitted for it.
  */
-export async function landOnto(mainDir: string, worktreeDir: string, target?: string): Promise<LandResult> {
+export async function landOnto(mainDir: string, worktreeDir: string, target?: string, around: (rebase: () => Promise<LandResult | undefined>) => Promise<LandResult | undefined> = (rebase) => rebase()): Promise<LandResult> {
   const current = (await tryGit(mainDir, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? 'HEAD';
   if (target && current !== target) return { ok: false, reason: 'wrong_branch', files: [], current, expected: target };
   const onto = target ?? (await git(mainDir, ['rev-parse', 'HEAD'])).trim();
   const ahead = Number((await git(worktreeDir, ['rev-list', '--count', `${onto}..HEAD`])).trim()) || 0;
   if (!ahead) return { ok: true, landed: 0 };
   if (!(await isAncestor(worktreeDir, onto, 'HEAD'))) {
-    try {
-      await git(worktreeDir, ['rebase', onto], 120_000, QUIET);
-    } catch (err) {
-      const files = await conflictedFiles(worktreeDir);
-      await tryGit(worktreeDir, ['rebase', '--abort']);
-      // Not a conflict (a hook said no, no git identity): git's own reason.
-      if (!files.length) throw err;
-      return { ok: false, reason: 'conflict', files };
-    }
+    const stopped = await around(async () => {
+      try {
+        await git(worktreeDir, ['rebase', onto], 120_000, QUIET);
+        return undefined;
+      } catch (err) {
+        const files = await conflictedFiles(worktreeDir);
+        await tryGit(worktreeDir, ['rebase', '--abort']);
+        // Not a conflict (a hook said no, no git identity): git's own reason.
+        if (!files.length) throw err;
+        return { ok: false, reason: 'conflict', files };
+      }
+    });
+    if (stopped) return stopped;
   }
   // By commit, not name: the main folder can't see a worktree's detached HEAD by name.
   const tip = (await git(worktreeDir, ['rev-parse', 'HEAD'])).trim();

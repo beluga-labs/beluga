@@ -1,5 +1,6 @@
 import type { MoveCheck } from '../core/plans/move.js';
 import type { Plan } from '../core/plans/model.js';
+import { linkGone } from '../ipc/repeat-safe.js';
 
 /**
  * Move To (BLG-806): your app moves a plan from the computer it runs on to another one of yours
@@ -80,12 +81,51 @@ export function moveQuestion(check: MoveCheck, opts: { readonly pause?: boolean 
   return undefined;
 }
 
+/** A link that dropped is waited for this long, asked this often. */
+const BACK_MS = 60_000;
+const BACK_EVERY_MS = 2_000;
+
+/** `call` never gave an answer: its link went and did not come back in time, so it may or may not have run there. */
+export class NoAnswer extends Error {}
+
+/**
+ * A call that does nothing twice when it is made twice, over a link that may drop before its answer:
+ * asked again until the computer answers. An older Beluga there may refuse the second ask (it did the
+ * first): that is no answer either.
+ */
+export async function untilAnswered<T>(call: () => Promise<T>, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<T> {
+  let lost: string | undefined;
+  for (let waited = 0; ; waited += BACK_EVERY_MS) {
+    try {
+      return await call();
+    } catch (err) {
+      if (!linkGone(err) && lost === undefined) throw err;
+      lost ??= err instanceof Error ? err.message : String(err);
+      if (!linkGone(err) || waited >= BACK_MS) throw new NoAnswer(lost);
+      await sleep(BACK_EVERY_MS);
+    }
+  }
+}
+
 /** A packed package from one computer to the other, a piece at a time (`api`: plans, sentinel or workspaces). */
-export async function sendOver(from: MoveCaller, to: MoveCaller, api: 'plans' | 'sentinel' | 'workspaces', packed: { readonly token: string; readonly chunks: number }, say: (words: string) => void, toName: string): Promise<void> {
+export async function sendOver(from: MoveCaller, to: MoveCaller, api: 'plans' | 'sentinel' | 'workspaces', packed: { readonly token: string; readonly chunks: number }, say: (words: string) => void, toName: string, sleep?: (ms: number) => Promise<void>): Promise<void> {
   for (let n = 0; n < packed.chunks; n++) {
     say(packed.chunks > 1 ? `Sending it to ${toName} (${n + 1} of ${packed.chunks})…` : `Sending it to ${toName}…`);
-    const data = (await from.call(`${api}.moveChunk`, packed.token, n)) as string;
-    await to.call(`${api}.moveReceive`, packed.token, n, packed.chunks, data);
+    const data = (await untilAnswered(() => from.call(`${api}.moveChunk`, packed.token, n), sleep)) as string;
+    await untilAnswered(() => to.call(`${api}.moveReceive`, packed.token, n, packed.chunks, data), sleep);
+  }
+}
+
+/** A project with no git remote, sent whole from where work of it (`workspaceId`, there) comes from → its id where it goes. */
+export async function sendProject(from: MoveCaller, to: MoveCaller, workspaceId: string, name: string, say: (words: string) => void, toName: string, sleep?: (ms: number) => Promise<void>): Promise<string> {
+  say(`Sending ${name} to ${toName}: it has no git remote to get it from…`);
+  try {
+    const packed = (await from.call('workspaces.moveProject', workspaceId)) as { token: string; chunks: number };
+    await sendOver(from, to, 'workspaces', packed, say, toName, sleep);
+    return (await untilAnswered(() => to.call('workspaces.moveProjectLand', packed.token, name), sleep)) as string;
+  } catch (err) {
+    if (/^Unknown method/.test(err instanceof Error ? err.message : String(err))) throw new Error(`${name} has no git remote, and sending it needs the newest Beluga on both computers: update them, then try again`);
+    throw err;
   }
 }
 

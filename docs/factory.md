@@ -14,7 +14,7 @@ This page is for everyone on a team. Steps that only an admin can take say so. R
 
 - **One factory, many people.** Everyone works on the same computer. A new chat is private to
   the member who started it, until they let people see it or edit it.
-- **Work runs there.** A chat, a plan or a sentinel can run on the factory. It runs while your
+- **Work runs there.** A chat, a plan or a whale can run on the factory. It runs while your
   Mac is off.
 - **A queue keeps order.** When the factory is busy, new work waits its turn. The queue is fair
   to everyone.
@@ -29,7 +29,7 @@ A factory is a Beluga that runs with no window. It has:
 
 - its own name and its own key, kept on the factory;
 - a list of its members, and whether each one is an admin or a member;
-- its chats, worktrees, plans and sentinels, each with an owner;
+- its chats, worktrees, plans and whales, each with an owner;
 - a queue of work, and the sign-ins and models it can run work with;
 - its own Slack app, if an admin connects one.
 
@@ -91,7 +91,7 @@ the first invite. The setup stops, and changes nothing, when:
 
 ### What Set Up checks
 
-After setup, an admin opens **Settings › Your Computers**, clicks the factory's row, and clicks **Set Up…**.
+After setup, an admin opens **Settings › Devices**, clicks the factory's row, and clicks **Set Up…**.
 This shows the Set Up checklist. Every member can read it. It has five lines:
 
 1. **Tools.** Beluga checks these: git, GitHub CLI, Node.js, Python, Docker, SSH server, Claude
@@ -117,7 +117,7 @@ Beluga shows only the names afterwards, never the values.
 
 You can join with an invite link or with its code. Beluga guides you through it.
 
-1. Click **Join a Factory…** in Beluga. You can also find it in **Settings › Your Computers › Add a
+1. Click **Join a Factory…** in Beluga. You can also find it in **Settings › Devices › Add a
    Computer**.
 2. Paste the link (it starts with `beluga://factory#`), or type the code. The code looks like
    `BUIL-DBOX-2468`: 12 letters and digits. Spaces and dashes don't matter.
@@ -128,7 +128,7 @@ You can join with an invite link or with its code. Beluga guides you through it.
 5. **What you can use there** says which account your work there runs with: your own sign-in, or
    the factory's own until you sign in yourself.
 6. Under **Sign In There**, click **Sign In…** beside Claude, Codex or OpenCode to add your own
-   sign-in there. You can skip this and do it later in the factory's **Accounts**.
+   sign-in there. You can skip this and do it later on the factory's page, under **My Accounts There**.
 7. Click **Start Something on \<factory\>**. A new chat opens with **Runs on** set to the factory.
 
 An invite works once, for 24 hours, for one person. Ask an admin for a new one if it expires.
@@ -144,7 +144,7 @@ do everything a member can do. They also manage the factory. A member does their
 | Admins can | Members can |
 |---|---|
 | Invite people, and approve or decline a join request | Join with an invite, and ask to join |
-| Make a member an admin, make an admin a member, and remove someone | Keep their own chats, plans and sentinels |
+| Make a member an admin, make an admin a member, and remove someone | Keep their own chats, plans and whales |
 | Change how much runs at once, and set the upkeep | Take tasks, and knock on work they can't edit |
 | Add or change the factory's own sign-ins, keys and local models | Add their own sign-ins there |
 | Rename the factory, connect Slack, and update Beluga on the factory | Run their own work with their own sign-ins |
@@ -153,7 +153,7 @@ do everything a member can do. They also manage the factory. A member does their
 The factory keeps at least one admin. The last admin can't be removed, can't leave, and can't be
 made a member.
 
-To change a member's role, an admin opens **Settings › Your Computers**, and clicks the factory's
+To change a member's role, an admin opens **Settings › Devices**, and clicks the factory's
 row. Its pane lists **People**, and **Asking to Join** above it when someone asked. The admin
 clicks **•••** beside a name, then **Make Admin** or **Make Member**. To remove someone, the admin
 clicks **Remove…** and confirms. **Invite People…** is at the top of the pane.
@@ -163,7 +163,7 @@ clicks **Remove…** and confirms. **Invite People…** is at the top of the pan
 A factory is not a friend. It shows in the places you already use, marked with its name.
 
 - **Factories.** The section is under **Projects** in the sidebar, only while you're in a factory.
-  To join or set up your first one, open an invite, or use Settings › Your Computers ›
+  To join or set up your first one, open an invite, or use Settings › Devices ›
   **Add a Computer…** › •••. Each factory you're in is one
   group: its mark, its name and a dot for whether it is online. Hover its name for your role, who
   is online ("2 of 3 online", you included while you reach it) and its line. Click the name to fold
@@ -180,7 +180,7 @@ A factory is not a friend. It shows in the places you already use, marked with i
   beside your own work in it, with the factory's mark. Your work on This Mac and on the factory
   shows in one list.
 - **Your chats.** A factory chat that is not in a project is under **Factories** only. To see those
-  in **Chats** too, turn on **Settings › Your Computers › Factories › Show factory work with my
+  in **Chats** too, turn on **Settings › Devices › Factories › Show factory work with my
   own**. The filter beside search has **Whose** (Mine, Everyone's, or one person), **Place** (This
   Mac, a computer or a factory) and **Group By** (nothing, place or person).
 - **Marks.** Someone else's item shows their avatar at the start of its row. An eye means people
@@ -190,13 +190,25 @@ A factory is not a friend. It shows in the places you already use, marked with i
   \<factory\>** pins it (a chat's worktrees stay with it), and **Stop Keeping** takes that back.
   **Remind Me Later** and **Settle** work as on your own computer's chats, also from the row's buttons in
   the Inbox. The factory saves them, so they stay after a restart and on your other computers.
+- **While the factory is offline.** **Settle**, **Un-settle**, **Archive…** and **Delete…** still work on its
+  rows and in its chats. The row changes at once, and Beluga sends the change when the factory is
+  back, also after a restart of Beluga. Under the factory's name, "2 changes wait"
+  lists them, each with **Undo**. Before it sends one, Beluga looks at the chat again. If an agent
+  works in it or something new happened, the chat stays and you get a notification. If a delete would
+  lose work that is nowhere else, or the factory can't check it, the factory archives it instead.
 - **Each member's own Sidebar categories.** One member can have **Settings › Sidebar categories** on
   and another off. Your app tells the factory your choice, with **Settle when a pull request merges**,
-  **Settle idle chats** and the days until a settled chat is archived. They apply to your chats there
-  and never to another member's. A member whose app is too old to say has nothing settled by itself.
+  **Settle idle chats** and the days until a settled chat is archived. They apply to your chats there,
+  and to your own lists only. A member whose app is too old to say has nothing settled by itself.
+- **Chats you were let in to.** Another member's chat or worktree that lets you in is in your **Inbox**,
+  **Working**, **Later** and **Settled** too, by your own settings, with its owner's avatar. It stays in
+  **Others'** under **Factories**. **Settle**, **Un-settle**, **Remind Me Later** and **Show Again Now**
+  there are for you alone: the owner's lists, reminders and notifications don't change. Your settings
+  never archive it. When the owner takes the access back, it leaves your lists. The factory needs a
+  version of Beluga that has this: with an older one, these chats show only under **Factories**.
 - **Runs on.** Starting work on the factory is the same as on This Mac: pick it under **Runs on**.
-- **Work and Sentinel.** The factory's plans are in **Work › Plans**, and its sentinels in
-  **Sentinel**, with the same marks. **Work › Queue** shows what runs and waits on the factory.
+- **Work and Pod.** The factory's plans are in **Work › Plans**, and its whales in
+  **Pod**, with the same marks. **Work › Queue** shows what runs and waits on the factory.
 - **Phone.** The phone shows a factory in **Work**, on a tab of its own: its people, its chats and
   worktrees with their owners, and its queue. Its Chats list has only your own computers' chats, as
   the Mac does by default.
@@ -220,33 +232,39 @@ request, when it was last active, and its size.
 
 ### The factory's page
 
-Open **Settings › Your Computers**, and click the factory's row. Its page has these sections, from
-the top:
+Open **Settings › Devices**, and click the factory's row. At the top are its name, your role and its
+line, with **New Chat**, the one main action. Its **•••** has **Show in Sidebar**, and for admins
+**Rename…** and **Update Beluga on \<factory\>…**, then **Leave \<factory\>…**. Admins also see who asks
+to join there.
 
-1. **The header.** Its name, your role and its line, with **New Chat on \<factory\>**, the one main
-   action. Its **•••** has **Show in Sidebar**, and for admins **Rename…** and **Update Beluga on
-   \<factory\>…**, then **Leave \<factory\>…**.
-2. **Asking to Join** (admins, when someone asked).
-3. **Work.** How many chats and worktrees are there, and how many run now. **Show in Sidebar** lists
+Below it the page has two sides.
+
+**Mine** opens first. Nothing you change there affects anyone else:
+
+1. **Work.** How many chats and worktrees are there, and how many run now. **Show in Sidebar** lists
    them, and **Manage Worktrees…** opens **Worktrees**.
-4. **People.** Who is in it and who is online. Admins have **Invite People…** here, and **•••**
-   beside a name for **Make Admin**, **Make Member** and **Remove…**.
-5. **Health.** Its disk, sign-ins and models, checked every few minutes.
-6. **Models** (members). What it can run your work with.
-7. **Files.** **Browse Files** opens its project folders. A chat's or worktree's own files are in its
-   **Files** tab.
-8. **Desktop.** See and use its screen (see [Desktop](#desktop)).
-9. **Accounts.** For each agent, your sign-in there and the factory's own (see
+2. **My Accounts There.** Your own agents and GitHub (see
    [Which account it runs with](#which-account-it-runs-with-and-signing-in-there)).
-10. **\<factory\>'s Own Models** (admins). The local models it found and the ones an admin added.
-11. **How It Runs.** **How Much Runs at Once**, **Upkeep** and Slack (admins), and **Set Up** (everyone
-    reads it).
-12. **Its Models on This Mac.** Whether its local models are in your picker.
-13. **Mailbox.** **Mailbox for Outside Friends**.
+3. **My Tools There.** Slack, Linear and the rest, signed in as you (see [Tools there](#tools-there)).
+4. **Its Models on This Computer.** Whether its local models are in your picker.
+5. **Mailbox.** **Mailbox for Outside Friends**.
+
+**Shared by Everyone** is the factory itself. Its admins change it, and members read it:
+
+1. **People.** Who is in it and who is online. Admins have **Invite People…** here, and **•••**
+   beside a name for **Make Admin**, **Make Member** and **Remove…**.
+2. **Health.** Its disk, sign-ins and models, checked every few minutes.
+3. **\<factory\>'s Own Accounts**, **Own Tools**, **Own Whales** and **Own Models.** What work that
+   belongs to no one person uses.
+4. **How It Runs.** **How Much Runs at Once**, **Upkeep** and Slack (admins), and **Set Up** (everyone
+   reads it).
+5. **Files.** **Browse Files** opens its project folders. A chat's or worktree's own files are in its
+   **Files** tab.
+6. **Desktop.** See and use its screen (see [Desktop](#desktop)).
 
 ## Who can see it, and who can edit it
 
-Every chat, worktree, plan and sentinel on a factory has an owner. A new chat or worktree is
+Every chat, worktree, plan and whale on a factory has an owner. A new chat or worktree is
 **Private**: only its owner, whom they let in, and the factory's admins see it. Its name, pull
 request and messages are not sent to anyone else's app.
 
@@ -261,7 +279,7 @@ change is for everyone.
 
 What was on the factory before this rule keeps the access it had. A thread has the access of the
 chat that started it. A chat that starts in Slack can be seen and edited by the team, because the
-people in the Slack thread answer in it. A sentinel, and the factory's own work, start that way too.
+people in the Slack thread answer in it. A whale, and the factory's own work, start that way too.
 
 The owner can also let specific people in.
 
@@ -271,6 +289,9 @@ The owner can also let specific people in.
 2. The owner clicks **Allow** to let you in, or **Not Now** to say no.
 
 Admins see every knock. An admin can also answer it.
+
+**Agents on the factory** follow the same permissions. When you write in a chat, its agent finds and reads
+the chats that you can see, and writes in, merges or archives only what you can.
 
 Only the owner, the people the owner lets in, or an admin can stop, archive, merge, move or type
 in a terminal on an item. The other buttons stay, and their tooltip says who can use them.
@@ -307,7 +328,7 @@ sent it. The conversation is one: the next member's agent goes on from what was 
 
 On a factory, the model selector picks the model and the account it runs with in one click. It is
 the same selector as on your Mac, in a chat on the factory, and in **New Plan** and **New
-Sentinel**. Your pick is kept for each factory on your Mac, and the last pick is your default there.
+Pod**. Your pick is kept for each factory on your Mac, and the last pick is your default there.
 
 Each agent's models are listed under the account they use there:
 
@@ -325,7 +346,7 @@ member's sign-in is never a choice.
 **To sign in on the factory:**
 
 1. Click **Sign In…** in the model selector, or open the factory's page (**Settings › Your
-   Computers** › the factory's row) › **Accounts**.
+   Computers** › the factory's row) › **My Accounts There**.
 2. On the agent's **My sign-in there** row, click **Sign In…**.
 3. Open the page that appears, and sign in there.
 4. Copy the code the page gives, paste it into Beluga in **Paste the code the page gives**, and
@@ -333,12 +354,12 @@ member's sign-in is never a choice.
 
 **To sign out on the factory:**
 
-1. Open the factory's page › **Accounts**, or click **Sign In…** in the model selector.
+1. Open the factory's page › **My Accounts There**, or click **Sign In…** in the model selector.
 2. Click **Sign Out…** on the agent's **My sign-in there** row.
 3. Click **Sign Out** to confirm. Your sign-in is deleted from the factory. Work there that runs
    with it waits until you sign in again or pick another account.
 
-There are two accounts for each agent, side by side in **Accounts**:
+There are two accounts for each agent, one on each side of the factory's page:
 
 - **My sign-in there.** Your own account. Only your work runs with it. Nobody else sees which
   account it is.
@@ -348,7 +369,7 @@ There are two accounts for each agent, side by side in **Accounts**:
 
 Signing in or out of your own account never changes the factory's own.
 
-**Admins add the factory's own sign-in:** on the agent's **The factory's own** row in **Accounts**,
+**Admins add the factory's own sign-in:** on the agent's **The factory's own** row in **Shared by Everyone**,
 click **Sign In…**, confirm, and sign in on the page that opens.
 
 **Admins add a local model:** the factory finds the model servers on its own computer by itself (see
@@ -362,13 +383,82 @@ Each of the factory's own sign-ins says whether it is signed in, and as which ac
 
 **Admins sign out the factory's own Claude or Codex:**
 
-1. Open **Settings › Your Computers** › the factory's row.
-2. In **Accounts**, click **Sign Out…** on the agent's **The factory's own** row.
+1. Open **Settings › Devices** › the factory's row.
+2. In **Shared by Everyone**, click **Sign Out…** on the agent's **The factory's own** row.
 3. Click **Sign Out** to confirm. The factory runs the provider's own logout there. Work that runs
    with it waits until someone signs it in again or picks another account.
 
 A factory can also keep its own GitHub sign-in. The factory uses it to clone projects and to push
 work it makes for a project.
+
+### Tools there
+
+Slack, Linear, Figma and the other MCP servers can work on the factory too, also while your computer is
+off. As with accounts, there are two of each: yours, and the factory's own.
+
+**Add yours:**
+
+1. Open the factory's page › **My Tools There**, and click **Add…**.
+2. Click **Add** beside a tool. The list is what your Claude Code has on your computer. You can also type
+   a name and an address.
+3. Click **Sign In…** beside the tool, and sign in on the page that opens. If it needs a key instead,
+   click **Set It…** and type the key. It is not shown again.
+
+- **Only your own work uses yours:** your chats, your whales, and what the factory runs while your
+  computer is off. Other members never see or use them.
+- **No key goes along.** Beluga sends a tool's name and settings, never a key or a sign-in.
+- **Some stay on your computer.** The list says why, for example because a tool reads files there. An
+  agent on the factory can still ask for those while your computer is on (see
+  [Use your own tools there](#use-your-own-tools-there)).
+- **When you leave the factory,** Beluga deletes your tools there, and signs you out where the service
+  allows it.
+
+**The factory's own** are under **Shared by Everyone**. Admins add them, sign them in, turn them off and
+remove them. Work on the factory's own accounts uses them: its own whales, and unlocked ones. A member's
+work does not, unless an admin picks **Let Everyone's Work Use It** in the tool's **•••**. That work then
+acts as the factory's account. If you have a tool of the same name, yours is used.
+
+**Before you sign in:** everything on a factory runs under one login. A teammate who can run commands
+there may be able to read sign-ins kept on it (see [What a factory is not](#what-a-factory-is-not)).
+
+**What doesn't work yet:**
+
+- Copilot takes web tools only, not programs. Another agent takes web tools only when it says it can.
+- Claude, Codex, OpenCode and Copilot leave the factory's own tools out of your work. Other agents have no
+  common way to do that, so they may also show tools an admin set up in that agent on the factory.
+- A tool that uses the older `sse` connection, or that only accepts apps it knows.
+- Signing in from the browser version of Beluga on another computer. Use the app on your computer.
+- The list comes from Claude Code. Add a server that only Codex has by its address.
+
+### Your Chrome there
+
+Work that needs a site where you are signed in can use a Chrome of your own on the factory, also while your
+computer is off. The factory needs no screen, and nothing installed before.
+
+**An admin installs it once, for everyone:** on the factory's page › **My Tools There** or **Shared by
+Everyone** › **Chrome**, click **Install…**. It takes a minute or two. It installs Google Chrome, a screen
+that needs no monitor, and the Claude extension. If the factory asks for its administrator's password, a
+terminal opens in Beluga: type it there. Members can click **Ask an Admin**.
+
+**Then each person sets up their own:**
+
+1. Open the factory's page › **My Tools There** › **Chrome**, and click **Set Up…**. A window shows your
+   Chrome on the factory.
+2. Sign in to Claude in it, with the Claude account you use on that factory. Beluga notices it by itself.
+3. Sign in to the sites your work needs, and click **Done**.
+
+- **Only you open it,** and only your own work uses it. Admins have no way to it in Beluga.
+- **It starts when your work needs it,** and stops after ten minutes without use. Your sign-ins stay.
+- **Sites may ask you to sign in again,** as the factory is a new device for them. Nothing is copied from your
+  own computer.
+- **Leave your bank out.** Everything on a factory runs under one login, so a teammate who can run commands
+  there may be able to read what your Chrome keeps (see [What a factory is not](#what-a-factory-is-not)).
+- **Remove…** in its **•••** deletes it with every sign-in in it. Leaving the factory does the same.
+
+Until you set yours up, an agent there asks for Chrome on your own computer, while that is on. The factory
+has a Chrome of its own too, for its own whales: admins sign it in under **Shared by Everyone**.
+
+It needs a factory on Linux, with Ubuntu, Debian or Fedora.
 
 ## The queue
 
@@ -473,8 +563,10 @@ Beluga moves the branch, the changes you have not committed, the scratch folder,
 conversation, with its steps, pictures and pastes. The agent goes on in the same Claude Code or
 Codex session. If the session can't move, it gets the recent conversation instead. The chat's
 threads move with it. Secrets such as `.env` files stay behind, and so does what is too big: the
-chat says how many files stayed, and the old copy is then kept. The project is made ready on the other side if it needs to be. The old copy is
-archived once the new one is there. If the agent is at work, Beluga asks if you want to continue
+chat says how many files stayed, and the old copy is then kept. The project is made ready on the other side if it needs to be. A project with no git remote is sent there
+([A project the other computer doesn't have](machines.md#a-project-the-other-computer-doesnt-have)). The old copy is
+archived once the new one is there. A link that drops on the way is waited for, and nothing is done
+twice. If the agent is at work, Beluga asks if you want to continue
 once its turn ends.
 
 **Copy someone else's chat.** Open the chat's **•••** menu, and click **Copy to This Mac**. The
@@ -483,7 +575,7 @@ is yours. It has a branch of its own, and it runs with your model and account. T
 the factory as it is. Files that hold secrets stay there too, and Beluga takes the tokens it knows out
 of the conversation. You can copy each chat that you can see.
 
-**Board tasks.** A task starts where **Settings › Your Computers › Run New Work On** says. Set it to
+**Board tasks.** A task starts where **Settings › Devices › Run New Work On** says. Set it to
 the factory, and **Start** on a task starts its worktree there, with your pick of what it runs with.
 To move a started task, open its **•••** › **Move To ▸**, and pick the factory, another computer, or
 **This Mac**. Its worktree moves as Continue On moves it, and the task stays yours.
@@ -589,7 +681,7 @@ made it from a chat.
 3. The agent waits for your answer. Then it starts, with the files in its worktree.
 
 - **Always for This Project** counts for that one factory. A yes for your own computers does not
-  count for a factory. **Settings › Your Computers › Env files sent without asking** takes it back.
+  count for a factory. **Settings › Devices › Env files sent without asking** takes it back.
 - **The work is not blocked.** The agent starts without the files if you choose **Don't Send**, or if
   you do not answer in two minutes. It is told which files are missing, by name. You can still
   answer later, and the files then go to the worktree.
@@ -655,7 +747,7 @@ you mentioned: it checks its own record of what you sent from there.
   command, it covers exactly that command, word for word, in that project. It is not a permission for
   other commands. A command with shell signs such as `;`, `|` or `>` has no Always. One with `*` or `$` is refused, because you would not see what really runs. Each Always is
   for one factory. The command still runs what your project says it runs: `npm test` runs the test
-  script in your folder. Take an Always back in **Settings › Your Computers › What factories take
+  script in your folder. Take an Always back in **Settings › Devices › What factories take
   without asking**.
 - **Allow for this message.** On a command's card. The agent then runs any command in that project,
   as you, without asking. It ends after an hour, when you write in that chat again, or when you press
@@ -703,7 +795,7 @@ answer, never a token.
 
 - **Always your own account.** Each member's turn reaches only that member's computer. If two members
   write in one chat, each turn uses the Slack account of the member who started it. A schedule, a
-  sentinel or another member's turn gets none of your tools.
+  whale or another member's turn gets none of your tools.
 - **You allow each call.** The card shows the tool and exactly what it is given. **Always** is there
   only for a tool that its server says only reads. It covers that tool, whatever it is asked for, for
   that one factory. If you set that server up in another way, you are asked again. A tool that sends or
@@ -711,7 +803,8 @@ answer, never a token.
 - **After Stop**, no new call starts. A call that already runs can not be taken back.
 - **Your Chrome.** One Allow covers the rest of that message's work, for an hour at most. The agent can
   open web pages, read them, click and type, signed in as you. It can not run JavaScript, read the
-  network log or the console, upload a file, or open a page that is not http or https.
+  network log or the console, upload a file, or open a page that is not http or https. It only uses a
+  Chrome that is open on your computer, never another one signed in to the same Claude account.
 - **Which servers.** The ones you set up for everywhere, your plugins' servers, and the ones of a
   project you typed with @ in that chat. A server that needs a sign-in is named to the agent, and you
   sign in on your computer.
@@ -758,8 +851,8 @@ Your agent can work with the factory for you. These are the things it can do:
 - see your factories, their queue, and what you may see on them;
 - say if people can see or edit one of your items, and who may come in;
 - knock on an item you can't edit, take a task, or give it back;
-- make a sentinel on a factory, change it, lock or unlock it, run it and read its results (the sentinel tools);
-- follow a factory's sentinel, or stop following it;
+- make a whale on a factory, change it, lock or unlock it, run it and read its results (the whale tools);
+- follow a factory's whale, or stop following it;
 - move or cancel one of your own waiting items;
 - run a command of your worktree on the factory;
 - let one of your items run unattended, or read how an unattended item ended;
@@ -769,16 +862,36 @@ Your agent can work with the factory for you. These are the things it can do:
 
 Each of these asks you first, every time. Nothing happens until you say yes.
 
-## Sentinels and Follow
+### Your agent and the factory's chats
 
-A sentinel can live on the factory. It runs there on its own schedule and events, also while your
+Your agent can find, read, search and message the chats on your factories, as it does with the chats on
+your computer. Say "send a message to the test chat on lucebox". You are not asked first, as with your
+own chats.
+
+- **Which chats.** It finds and reads each chat that you can see there. It writes only where you can
+  write: your own chats, the ones you were let in to, and the ones that people can edit. The factory decides, with the
+  same check as for your app. A private chat of another member is never named.
+- **How the message reads.** It shows as a message from an agent in another chat, not from you, and it
+  approves nothing. The run is on your account there. The name of the chat it came from shows only
+  when nobody else can read the chat it goes to.
+- **What the agent there gets of your computer.** Nothing more. Only a message that you write yourself
+  lets it [ask your computer](#what-its-agent-can-ask-of-your-computer).
+- **Limits.** The limits that stop loops between agents hold on both sides. A chat that others can
+  write in, or that is not yours, takes at most 3 messages from your agents in 10 minutes.
+- **Offline.** Nothing is sent and nothing waits. The agent is told which factory did not answer.
+
+Both your computer and the factory need a Beluga version that has this.
+
+## Whales and Follow
+
+A whale can live on the factory. It runs there on its own schedule and events, also while your
 computer is off.
 
-**Make one.** In **New Sentinel**, set **Runs on** to the factory. Or ask your agent: "every night on
+**Make one.** In **New Whale**, set **Runs on** to the factory. Or ask your agent: "every night on
 build-box, run the tests and read what failed with Qwen, else with my Claude". It starts paused.
 **Move To ▸** takes one you have to the factory, and **Bring It Here** takes it back.
 
-**It is on your own Sentinel page**, marked with the factory's name. You edit it, run it and pause it
+**It is on your own Pod page**, marked with the factory's name. You edit it, run it and pause it
 there as any other, and its numbers go on your dashboards. Pick **On \<factory\>** in the project
 menu to see only those.
 
@@ -799,17 +912,17 @@ sign-in there.
 | Delete it, move it, lock or unlock it | ✓ | | | delete |
 
 Beluga keeps to this table in its app, its agents and its phone. The factory is still one shared
-computer: someone who runs commands there can read its files, also a sentinel's (see
-[What a factory is not](#what-a-factory-is-not)). An unlocked sentinel's script is such a command.
+computer: someone who runs commands there can read its files, also a whale's (see
+[What a factory is not](#what-a-factory-is-not)). An unlocked whale's script is such a command.
 
 A new one is **Only me**. **Who sees it › My team** lets members follow it: it is then one folded
-line, **Shared by your team**, on their Sentinel page. Nothing else reaches them until they click
+line, **Shared by your team**, on their Pod page. Nothing else reaches them until they click
 **Follow**. Then it is with their own, they hear of its results, and can put its numbers on their
 dashboards. Take it back, and it leaves their page.
 
 **Lock and unlock.** A new one is locked: only you change it. Click **Locked** on its page (or
 **Unlock…** in its menu, or ask your agent) and every member of the factory can change it and run it,
-from their own Sentinel page once they follow it. Its page says who changed it last. Two people can
+from their own Pod page once they follow it. Its page says who changed it last. Two people can
 change it at the same time: the second one is told, and nothing is lost without a word.
 
 - **Unlocked, it uses nobody's sign-in.** Its steps run on the factory's own accounts and local
@@ -817,13 +930,13 @@ change it at the same time: the second one is told, and nothing is lost without 
   Claude; if the factory has none, that step's next fallback takes over. Anyone there may write what
   it does, so it never runs as you.
 - **What it ran before stays yours.** The team reads the runs made since you unlocked it.
-- **Sentinels that work together go together.** If one starts another, unlocking or locking one does
+- **Whales that work together go together.** If one starts another, unlocking or locking one does
   the same to the other: Beluga names it first. Taken back to your accounts, the one you looked at goes
   on, and the others wait, paused, until you turn them on. One that writes in a chat of yours stays locked.
 - **A copy** of it is its maker's own, but also stays on the factory's accounts until they take it to
   theirs.
-- **A chat it made keeps to it.** Whoever writes there, the agent reaches this sentinel only: not the
-  writer's other sentinels, and nobody's computer.
+- **A chat it made keeps to it.** Whoever writes there, the agent reaches this whale only: not the
+  writer's other whales, and nobody's computer.
 - **Locked again,** members still follow it, without its insides. A run that waited its turn doesn't
   start, and a webhook gets a new address. It stays on the factory's accounts, and on the factory,
   until you have looked over its steps and click **Use My Accounts**.
@@ -831,19 +944,124 @@ change it at the same time: the second one is told, and nothing is lost without 
 
 **When you were away.** Your computer keeps a copy of each: its runs, reports and numbers. When it is
 back, it takes what it lacks: each run once, by its id. One notice says what you missed. A factory
-keeps the last 200 runs of a sentinel, so older ones are gone from the list after a long time away;
+keeps the last 200 runs of a whale, so older ones are gone from the list after a long time away;
 its numbers are kept for two years, and all of them come. While the factory can't be reached you can
 still read the copy. A change then says that nothing changed.
 
-**When you leave the factory,** your locked sentinels there stop, and an admin gets them with their runs, paused. The
+**When you leave the factory,** your locked whales there stop, and an admin gets them with their runs, paused. The
 unlocked ones go on, as they use nothing of yours.
 
-**An older factory** (before this) runs a sentinel on its own account and shows it to everyone, so
+**An older factory** (before this) runs a whale on its own account and shows it to everyone, so
 your app doesn't make one there from an agent: an admin updates Beluga on it first.
 
 How it works: `src/factory/sentinel-rule.ts` (who may do what), `sentinels-here.ts` (the factory's
 side), `sentinel-mirror.ts` (your computer's copy, in `~/.beluga/factory-sentinels`, never in
 `sentinel.json`) and `src/core/sentinel/sync-model.ts` (what goes over, and what a teammate gets).
+
+### The factory's own whales
+
+A whale can belong to the factory itself, and to no member. In the **•••** of one of yours that lives
+there, click **Give to \<factory\>…**, and confirm.
+
+- It uses only the factory's own accounts and [tools](#tools-there), never yours.
+- Every admin can change it, run it, pause it and delete it. Members can follow it: they see its
+  reports and numbers.
+- It stays when a member leaves.
+- The whales it works together with go with it.
+- You can't take it back. Duplicate it first to keep one of your own.
+- What it ran before stays private, also from the admins.
+
+The factory's page lists them on **Shared by Everyone**.
+
+### When something is wrong there
+
+A whale on a factory finds out by itself why its work doesn't go on.
+
+- **Before a run,** Beluga looks whether the tools and the Chrome it uses there are ready.
+- **What Beluga can put right, it does:** it starts your Chrome again when it is stuck, and tries a tool again
+  that didn't answer. Then the whale runs once more. It tries the same thing twice at most in half an hour.
+- **What only you can do is one card** on the Pod page, with one button, such as **Sign In to Slack…**. It is
+  one card however many whales wait. Your phone tells you too. Once it is done, they go on by themselves.
+- **What only an admin can do,** such as a full disk, goes to the admins.
+- **When nothing there explains it,** the whale thinks about its own run: it tries once more, changes a small
+  thing about itself, or tells you the cause in its run.
+
+A whale never signs in, types a key, installs a program or changes who may do what.
+
+### While your computer is off
+
+The factory keeps your own whales going while all your computers sleep or are off. When you are the
+factory's only admin, it does so by itself: Beluga tells you once. On a factory with another admin,
+the Pod page asks you once, because its admins could read what your whales do there. The factory is then in
+the list **Where my whales run**, at the end of the Pod page (see
+[Your whales follow you](machines.md#your-whales-follow-you)). Take it out of the list to stop it. It then
+stays out.
+
+**A factory can come first.** Put it above your computers, and it runs your whales also while they are on.
+One that changes something comes back to your computer only once the factory has let go of it. With more
+than one factory in the list, only the first one is used. An older factory only takes over when your
+computers are off: the list says so.
+
+A whale's agent steps run on your own sign-in there, never on the factory's shared accounts. Sign in
+to your own agent on the factory for those. A whale with only scripts, service calls or numbers needs
+no sign-in.
+
+What a whale works with goes along: the files in `work/` in [its own folder](sentinel.md#its-own-folder),
+up to 2 MB, never one with a secret's name. What it makes or changes there comes back with its runs.
+
+You don't have to do anything else. When your computer is back, what they did is there as if your
+computer had done it: the runs with their reports in each history, what they said in their chats at
+the time they said it, and their numbers on your charts. A small factory mark on a run says where it
+ran. You hear of it in one line. A question, or a merge that waits for your yes, waits for you.
+
+Its 9:00 stays yours: a schedule and a day go by the time zone of your computer, wherever the factory
+is. Runs per day count on both together. One that thinks by itself does so there too, but only looks,
+and not when your own five-hour window there is nearly used up or can't be read. A run's files come
+along whole; a document too big to bring stays behind, and the run says so.
+
+**Some wait for your computer.** Click **Fix…** beside the factory to see them, each with why:
+
+- one that listens to your computer, that a webhook starts, or that watches what happens in Beluga;
+- one that writes in your chats or to people, or works with your tasks;
+- one that reads files on your computer, or uses something that runs on it;
+- one whose model runs on your computer only;
+- one that uses a tool you haven't signed in to there, or your Chrome;
+- one that works together with one of these.
+
+**Something is missing on the factory.** It may not have a project, a variable, a program or a
+sign-in that your computer has. Beluga looks for the variables that a script names in its code, too, and for the
+project's database. That is no failure: nothing is said, and your computer does that run
+when it is back. After two in a row the factory leaves that whale alone until you change it, or
+until the factory has something new. Set the variables it needs for the project there: values never
+leave your computer.
+
+**Nobody is there to say yes.** When an agent there needs a permission, a run that only looks stops,
+and your computer does it when it is back. One that changes things is refused that step and goes on
+without it. A question gets the answer that nobody is there; what only you can say, it asks you in its
+chat.
+
+**Nothing runs twice.** A time on a schedule runs on one of the two. A whale that changes things
+(Work or Ship access) goes to the factory only when your computer says that it goes: it is quit, shut
+down, or a Mac goes to sleep. A lost network alone doesn't move it. Back on, it waits for the
+factory's word first. If the factory can't be reached then, those wait until it can, and the setting
+says so. The same when you turn the setting off, or pick another factory, while the first one may still
+have them: they wait until it has answered. A factory that hears nothing from your computer for thirty
+days lets go of them, so they never wait longer than that. **Run Now** always works.
+
+**Who sees it.** Nobody there: the copies are on no list and no page of the factory, for its admins
+neither, and a run's chat is deleted once your computer has the run. A worktree with work in it stays
+there as yours, as any other of your worktrees on the factory. The factory is still one shared
+computer (see [What a factory is not](#what-a-factory-is-not)).
+
+With several computers of yours, the factory starts only when none that keeps the whale is on. A
+computer with an older Beluga doesn't know this setting and can't tell the factory when it is on, so
+what it keeps too isn't covered, also for a week after your other computer last saw it. An older factory
+can't do this: an admin updates Beluga on it first.
+
+How it works: `src/core/sentinel/cover.ts` (the rules: what may go, when the factory takes over, which
+side runs a slot, what is only missing), `cover-model.ts` (what the two tell each other),
+`src/factory/cover-home.ts` and `cover-kept.ts` (your computer's side) and `cover-here.ts` (the factory's: standby copies
+in a `Sentinels` of their own, in `~/.beluga/factory/cover`).
 
 ## Slack
 
@@ -921,8 +1139,8 @@ Your phone shows your factories under **Work**. It shows each factory's members,
 plans, its queue, and what each one runs with.
 
 Your phone also shows the things that wait for you as **Needs You** items: a knock on your item,
-a join request (for an admin), a question a run parked, a result from a sentinel, and a health
-problem, and your work that is **Ready to pick up**. You can answer a knock and a join request
+a join request (for an admin), a question a run parked, a result from a whale, and your work
+that is **Ready to pick up**. A health problem sends no notification: it shows on the factory's page. You can answer a knock and a join request
 there, and press **Continue Here** to move your work to your computer. You can also use **Continue Here With…**
 and turn an item's **Run Unattended** switch on or off.
 
@@ -975,7 +1193,7 @@ fails, it tries that release again a day later, and says why in the factory's ro
 
 If the factory's computer is on but Beluga there stopped, an admin can start it again from the app:
 
-1. Open **Settings › Your Computers**, then the factory.
+1. Open **Settings › Devices**, then the factory.
 2. Click **Repair Over SSH…**. It shows while the factory is offline.
 3. Check who to sign in as, for example `admin@build-box`. Use an account that may use `sudo`, or the
    one Beluga runs as. Beluga remembers it for next time.
@@ -1033,7 +1251,7 @@ On macOS and Windows, `check` works the same, and `harden` gives the lines to ru
 When a screen and keyboard are plugged into the device and the Beluga app runs there, you can do
 steps 6 to 9 without typing a command:
 
-1. In the app on the device, open **Settings › Factory**.
+1. In the app on the device, open **Settings › Devices › Factory**.
 2. Check the company domain. Beluga suggests the one from this device's Tailscale login.
 3. Click **Lock This Factory…**. Read what changes, and click **Lock**.
 4. Type an administrator's password in your system's own prompt. Beluga never sees it.
@@ -1083,7 +1301,7 @@ terminal on the device or over ssh. Whoever holds that password is the root of t
 
 To leave a factory:
 
-1. Open **Settings › Your Computers** › the factory's row, click **•••**, and click **Leave \<name\>…**.
+1. Open **Settings › Devices** › the factory's row, click **•••**, and click **Leave \<name\>…**.
 2. Click **Leave** to confirm.
 
 You stop seeing the factory's chats, plans and queue, and your work there stops. A teammate can

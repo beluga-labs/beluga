@@ -201,9 +201,9 @@ const ProjectBlock = memo(function ProjectBlock({ p, depth, entries, arrange }: 
   // Work another device asked for stays in its project here, its row marked with a laptop (BLG-1342).
   // A chat's own worktrees have no row (nesting.ts): the chat's stands for them. One whose chat is gone or archived keeps its own here.
   const filter = useFilterView();
-  // A chat of no project that works only here is listed here too; its row in Chats or its category stays.
+  // A chat that works only here is listed here: one of no project keeps its row in Chats or its category too, one started in another project has none there.
   const guests = useApp((st) => guestsOf(st, p.id), sameDeep);
-  const live = withGuests(p.workspaces, guests).filter((w) => !w.archived && !holders.has(w.id) && hasOwnRow(nesting, w.id, filter.shows));
+  const live = withGuests(p.workspaces.filter((w) => !w.archived && !holders.has(w.id) && hasOwnRow(nesting, w.id, filter.shows)), guests);
   // Not the main checkout (work happens in worktrees); questions asked in its folder stay, as chats.
   // A plan is one row: its conversation and its tasks' worktrees stay off the tree (they're reached
   // from the plan). A finished plan's conversation shows only while you're in it.

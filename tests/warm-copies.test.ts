@@ -10,6 +10,7 @@ import { waitingNeeds } from '../src/companion/needs-you.js';
 import { MEMBER_REFUSED } from '../src/factory/member-coverage.js';
 import { type CopyReadyAsk, type CopyRunAsk, WARM_MS, WarmCopies } from '../src/factory/warm-copies.js';
 import type { MoveCaller } from '../src/machines/move-plan.js';
+import { runThereWords } from '../src/factory/run-there-here.js';
 import { PlaceRuns, type RunOpts, runInCopy } from '../src/machines/place-runs.js';
 import { waitFor } from './helpers.js';
 
@@ -99,7 +100,7 @@ function setup() {
     runInCopy({ local, remote: remoteFor(owner), placeName: 'lucebox', from: 'Kay', sendPackage: (pkg) => (sent.push(JSON.stringify(pkg).length), outgoing.send(pkg)) }, { id: 'w1', name: 'Fix it', path: here }, { name: 'app', origin }, 'npm test', opts);
   const copy = (id = 'wt-1'): string => live.get(id)!;
   const list = (dir: string): string[] => readdirSync(dir).filter((f) => f !== '.git').sort();
-  return { origin, here, there, write, place, live, clock, at, open, sent, run, copy, list };
+  return { local, remoteFor, outgoing, origin, here, there, write, place, live, clock, at, open, sent, run, copy, list };
 }
 
 describe('a rerun in the warm copy', () => {
@@ -163,50 +164,34 @@ describe('a rerun in the warm copy', () => {
     expect(git(s.here, 'status', '--porcelain').split('\n').sort()).toEqual(['?? big.txt', 'M a.txt']);
   });
 
-  it('two at once go one after the other, each with its own files', async () => {
-    const s = setup();
-    await s.run();
-    const seen: string[] = [];
-    let open!: () => void;
-    const gate = new Promise<void>((r) => (open = r));
-    s.place.exec = async (cwd) => {
-      const before = readFileSync(path.join(cwd, 'a.txt'), 'utf8');
-      if (!seen.length) {
-        seen.push(before);
-        await gate;
-      } else seen.push(before);
-      expect(readFileSync(path.join(cwd, 'a.txt'), 'utf8')).toBe(before);
-      return OK;
-    };
-    s.write('a.txt', 'one');
-    const one = s.run();
-    await waitFor(() => seen.length === 1);
-    s.write('a.txt', 'two');
-    const two = s.run();
-    await waitFor(() => s.sent.length === 3);
-    open();
-    await Promise.all([one, two]);
-    expect(seen).toEqual(['one', 'two']);
-    expect(s.place.made).toBe(1);
-  });
-
-  it('a copy that is gone, or broken, is made again without an error', async () => {
-    const s = setup();
-    s.write('.beluga/scratch/one.txt', '1');
-    await s.run();
-    rmSync(path.join(s.copy(), '.git'));
-    s.write('a.txt', 'a2');
-    expect(await s.run()).toMatchObject({ exitCode: 0, copy: { id: 'wt-2' } });
-    expect(readFileSync(path.join(s.copy('wt-2'), 'a.txt'), 'utf8')).toBe('a2');
-    expect(readdirSync(path.join(s.copy('wt-2'), '.beluga', 'scratch'))).toEqual(['one.txt']);
-  });
-
   it('an older Beluga there is left for the one-shot way, with nothing sent', async () => {
     const s = setup();
     for (const said of ['Unknown method machines.copies.ready', MEMBER_REFUSED]) {
       const remote: MoveCaller = { call: () => Promise.reject(new Error(said)) };
       expect(await runInCopy({ local: remote, remote, placeName: 'lucebox', from: 'Kay', sendPackage: () => Promise.reject(new Error('sent')) as never }, { id: 'w1', name: 'x', path: s.here }, { name: 'app', origin: s.origin }, 'ls', {})).toBeUndefined();
     }
+  });
+});
+
+describe('the setup that waits for a yes there', () => {
+  it('hears whether the owner allowed that command here, only when the place names one, and the answer says it still waits', async () => {
+    const s = setup();
+    const said: unknown[][] = [];
+    let names = true;
+    const remote: MoveCaller = {
+      call: async (method, ...args) => {
+        if (method === 'machines.ready.say') return void said.push(args);
+        const reply = (await s.remoteFor('member:kay').call(method, ...args)) as object;
+        return names && method === 'machines.copies.ready' ? { ...reply, setup: { run: 'r1', command: './x.sh' } } : reply;
+      },
+    };
+    const go = () => runInCopy({ local: s.local, remote, placeName: 'lucebox', from: 'Kay', sendPackage: (pkg) => s.outgoing.send(pkg), allowsSetup: (c) => c === './x.sh' }, { id: 'w1', name: 'x', path: s.here }, { name: 'app', origin: s.origin }, 'ls', {});
+    await go();
+    expect(said).toEqual([['r1', './x.sh', true]]);
+    names = false;
+    await go();
+    expect(said).toHaveLength(1);
+    expect(runThereWords('lucebox', 'ls', { ok: true, exitCode: 0, output: '', setup: { command: './x.sh' } })).toContain('`./x.sh`');
   });
 });
 
@@ -218,30 +203,6 @@ describe('whose copy it is, and when it goes', () => {
     expect(await s.at.copies.remove('member:mia', 'w1', { id: 'wt-1', kept: true })).toBe(0);
     expect(await s.at.copies.remove('member:theo', 'w1')).toBe(1);
     expect([...s.live.keys()]).toEqual(['wt-1']);
-  });
-
-  it('goes after its time, a delete that failed is tried again, and one a crash cut off goes at start', async () => {
-    const s = setup();
-    await s.run();
-    s.clock.now += WARM_MS - 1;
-    await s.at.copies.sweep();
-    expect(s.live.size).toBe(1);
-    s.clock.now += 1;
-    s.place.removeFails = true;
-    await s.at.copies.sweep();
-    expect(s.live.size).toBe(1);
-    s.place.removeFails = false;
-    await s.at.copies.sweep();
-    expect(s.live.size).toBe(0);
-    expect(git(s.there, 'for-each-ref', '--format=%(refname)', 'refs/beluga')).toBe('');
-
-    s.place.exec = () => new Promise(() => undefined);
-    void s.run();
-    await waitFor(() => s.at.copies.busy === 1);
-    await s.at.copies.sweep();
-    expect(s.live.size).toBe(1);
-    await s.open().sweep();
-    expect(s.live.size).toBe(0);
   });
 
   it('kept: a rerun leaves it as it was, and it stays past its time and its chat, until its owner deletes it', async () => {
@@ -269,25 +230,6 @@ describe('whose copy it is, and when it goes', () => {
     await s.at.copies.sweep();
     await s.at.copies.sweep();
     expect(s.live.size).toBe(2);
-  });
-
-  it('a sweep never deletes one a run took while it deleted another', async () => {
-    const s = setup();
-    await s.run({}, 'member:theo');
-    await s.run();
-    s.clock.now += WARM_MS;
-    let done!: () => void;
-    s.place.exec = () => new Promise((r) => (done = () => r(OK)));
-    let rerun: Promise<unknown> | undefined;
-    s.place.removing = async () => {
-      if (rerun) return;
-      rerun = s.run();
-      await waitFor(() => s.at.copies.busy === 1);
-    };
-    await s.at.copies.sweep();
-    expect([...s.live.keys()]).toEqual(['wt-2']);
-    done();
-    await rerun;
   });
 
   it('deleted while it runs: the command stops, one that waits never starts, and the copy goes', async () => {

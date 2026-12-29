@@ -8,10 +8,11 @@ import { tildePath } from '../../layout/outside-model.js';
 import { useApi, useApp, useMachine } from '../../lib/beluga.js';
 import { sayFailed } from '../../lib/step-attempt.js';
 import { pickFiles, pickFolders } from '../../lib/projects.js';
+import { NO_PROJECT_LABEL } from '../../plans/PlanSheets.js';
 import { agoText } from '../../views/project/home-model.js';
 import s from './import-conversation.module.css';
 
-/** A chat of its own, in no project (the core's CHATS_PROJECT): an export's, when there's no project. */
+/** A chat of its own, in no project (the core's CHATS_PROJECT): it goes under Chats in the sidebar. */
 const NO_PROJECT = 'chats';
 
 /** More than this many, and the list gets a search field. */
@@ -33,7 +34,7 @@ const EXPORT_APPS: Readonly<Record<ExportApp, { name: string; icon: IconName }>>
   gemini: { name: 'Gemini', icon: 'antigravity' },
 };
 
-/** Where a conversation ran, said from the folder looked in ("" when it's that folder). */
+/** Where a conversation ran, said from the folder looked in ("" when it's that folder, or not known). */
 function whereIn(dir: string, cwd: string, home: string): string {
   if (cwd === dir) return '';
   return underPart(dir, cwd) ?? tildePath(home, cwd);
@@ -60,9 +61,9 @@ type Added = { readonly file: string; readonly rows: readonly Row[] } | { readon
 
 /**
  * Import Conversations (BLG-321, BLG-1597): every conversation Beluga finds from your AI apps, in
- * one list, newest first. Claude Code, Codex and Gemini CLI: those that ran in the project's
- * folder (or one you choose). Add Export File… adds the chats of an export from claude.ai, ChatGPT
- * or Gemini. Each one comes in as a chat; Bring In All brings the whole list in.
+ * one list, newest first. Claude Code, Codex and Gemini CLI: with No project (how it opens), those
+ * of every folder; with a project, those that ran in its folder; or in a folder you choose. Add
+ * Export File… adds the chats of an export from claude.ai, ChatGPT or Gemini. Each one comes in as a chat; Bring In All brings the whole list in.
  */
 export function ImportConversationSheet({ projectId: given, close }: { projectId?: string; close: () => void }) {
   const api = useApi();
@@ -71,7 +72,7 @@ export function ImportConversationSheet({ projectId: given, close }: { projectId
   const projects = useApp((st) => st.projects);
   const home = useApp((st) => st.home);
   const local = useMemo(() => projects.filter((p) => p.root), [projects]);
-  const [chosenProject, setProjectId] = useState(given ?? local[0]?.id ?? NO_PROJECT);
+  const [chosenProject, setProjectId] = useState(given ?? NO_PROJECT);
   const project = local.find((p) => p.id === chosenProject);
   const [dir, setDir] = useState<string>();
   const [found, setFound] = useState<{ dir: string; rows: readonly Row[] }>();
@@ -85,16 +86,15 @@ export function ImportConversationSheet({ projectId: given, close }: { projectId
   const [bringing, setBringing] = useState(false);
 
   // Every app on this Mac at once: their conversations in the folder, in one list.
-  const projectKey = project?.id;
+  const target = project?.id ?? NO_PROJECT;
   const projectRoot = project?.root;
   useEffect(() => {
-    if (!projectKey) return setFound({ dir: '', rows: [] });
     let live = true;
     setFound(undefined);
     void Promise.all(
       LOCAL_APPS.map(({ app, name: appName, icon }) =>
         api.workspaces
-          .outsideConversations(projectKey, dir, app)
+          .outsideConversations(target, dir, app)
           .then((r) => ({ dir: r.dir, rows: r.conversations.map((c): Row => ({ key: `${app}:${c.sessionId}`, source: app, id: c.sessionId, app: appName, icon, title: c.title, detail: [c.wsId ? 'Brought in already' : '', appName, whereIn(r.dir, c.cwd, home), agoText(c.lastModified), formatBytes(c.bytes)].filter(Boolean).join(' · '), lastModified: c.lastModified, ...(c.wsId ? { wsId: c.wsId } : {}) })) }))
           .catch(() => ({ dir: '', rows: [] as Row[] })),
       ),
@@ -104,7 +104,7 @@ export function ImportConversationSheet({ projectId: given, close }: { projectId
     return () => {
       live = false;
     };
-  }, [api, projectKey, projectRoot, dir, home]);
+  }, [api, target, projectRoot, dir, home]);
 
   const addExports = (files: readonly string[]): void => {
     for (const file of files.filter((f) => !added.some((a) => a.file === f))) {
@@ -143,16 +143,20 @@ export function ImportConversationSheet({ projectId: given, close }: { projectId
   const opening = Boolean(chosen?.wsId);
   const errors = added.flatMap((a) => ('error' in a ? [`${tildePath(home, a.file)}: ${a.error}`] : []));
   const looking = found?.dir || dir || project?.root || '';
-  const target = project?.id ?? NO_PROJECT;
 
   const bringAll = async (): Promise<void> => {
     if (bringing || !fresh.length) return;
     setBringing(true);
     try {
       // One call per app on this Mac, and per export file: each brings in what it has that isn't here yet.
-      const groups = new Map<string, { source: Row['source']; where: string | undefined }>();
-      for (const r of fresh) groups.set(r.file ?? r.source, { source: r.source, where: r.file ?? found?.dir });
-      for (const g of groups.values()) await api.workspaces.importAll(g.source === 'export' ? target : (project?.id ?? ''), g.source, g.where).catch(() => undefined);
+      const groups = new Map<string, { source: Row['source']; where: string | undefined; ids: readonly string[] }>();
+      for (const r of fresh) {
+        const key = r.file ?? r.source;
+        groups.set(key, { source: r.source, where: r.file ?? (found?.dir || undefined), ids: [...(groups.get(key)?.ids ?? []), r.id] });
+      }
+      // Searched or one app shown: only those in the list come in.
+      const narrowed = shown.length < rows.length;
+      for (const g of groups.values()) await api.workspaces.importAll(target, g.source, g.where, narrowed ? [...g.ids] : undefined).catch(() => undefined);
       close();
     } finally {
       setBringing(false);
@@ -169,7 +173,7 @@ export function ImportConversationSheet({ projectId: given, close }: { projectId
       onSubmit={() => {
         if (!chosen) return;
         // The chat opens when it's made; a failure opens an alert that says why.
-        void api.workspaces.importChat(chosen.source === 'export' ? target : (project?.id ?? ''), chosen.source, chosen.file ?? found?.dir, chosen.id, opening ? undefined : name.trim()).catch((err: unknown) => sayFailed('Couldn’t bring in the conversation', err));
+        void api.workspaces.importChat(target, chosen.source, chosen.file ?? (found?.dir || undefined), chosen.id, opening ? undefined : name.trim()).catch((err: unknown) => sayFailed('Couldn’t bring in the conversation', err));
         close();
       }}
       onCancel={close}
@@ -182,15 +186,29 @@ export function ImportConversationSheet({ projectId: given, close }: { projectId
         ) : undefined
       }
     >
-      {!given && local.length > 1 ? (
-        <Field label="Project" htmlFor="import-project">
-          <Popup id="import-project" label="Project" value={chosenProject} options={local.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => setProjectId(v)} />
+      {local.length ? (
+        <Field label="Project" htmlFor="import-project" {...(project ? {} : { hint: 'Each one comes in as a chat of its own, under Chats in the sidebar.' })}>
+          <Popup
+            id="import-project"
+            label="Project"
+            value={target}
+            options={[...local.map((p) => ({ value: p.id, label: p.name })), { value: NO_PROJECT, label: NO_PROJECT_LABEL }]}
+            onChange={(v) => {
+              setProjectId(v);
+              setDir(undefined);
+            }}
+          />
         </Field>
       ) : null}
-      {project ? (
-        <Field
-          label="From"
-          aside={
+      <Field
+        label="From"
+        aside={
+          <>
+            {!project && dir ? (
+              <Button size="small" variant="quiet" icon="search" onClick={() => setDir(undefined)}>
+                Every Folder
+              </Button>
+            ) : null}
             <Button
               size="small"
               variant="quiet"
@@ -201,16 +219,20 @@ export function ImportConversationSheet({ projectId: given, close }: { projectId
                 })
               }
             >
-              Choose Another Folder…
+              {looking ? 'Choose Another Folder…' : 'Choose a Folder…'}
             </Button>
-          }
-          hint="Claude Code, Codex and Gemini CLI, in this folder and the folders inside it"
-        >
+          </>
+        }
+        hint={looking ? 'Claude Code, Codex and Gemini CLI, in this folder and the folders inside it' : 'Claude Code, Codex and Gemini CLI, whichever folder they worked in'}
+      >
+        {looking ? (
           <span className={s.where} title={looking}>
             {tildePath(home, looking)}
           </span>
-        </Field>
-      ) : null}
+        ) : (
+          <span className={s.none}>Every folder</span>
+        )}
+      </Field>
       <Field
         label="Exports"
         aside={
@@ -247,7 +269,7 @@ export function ImportConversationSheet({ projectId: given, close }: { projectId
         {!found || (reading > 0 && !rows.length) ? (
           <p className={s.quiet}>Looking for conversations…</p>
         ) : !rows.length ? (
-          <p className={s.quiet}>{project ? 'No Claude Code, Codex or Gemini CLI conversation ran in this folder. Choose another folder, or add an export file.' : 'Add an export file from claude.ai, ChatGPT or Gemini.'}</p>
+          <p className={s.quiet}>{looking ? 'No Claude Code, Codex or Gemini CLI conversation ran in this folder. Choose another folder, or add an export file.' : 'No Claude Code, Codex or Gemini CLI conversation found. Add an export file from claude.ai, ChatGPT or Gemini.'}</p>
         ) : (
           <ul className={s.list} role="radiogroup" aria-label="Conversations">
             {shown.map((r) => {

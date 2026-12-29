@@ -5,7 +5,7 @@ import path from 'node:path';
 import { pathVariants } from './claude-sessions.js';
 import type { AgentRef } from '../../../protocol.js';
 import { claudeCodeCommand, claudeCodeReady } from '../../claude-code.js';
-import { type PolicyContext, isYourRun } from '../../policy.js';
+import { type PolicyContext, isYourRun, lookAtCall } from '../../policy.js';
 import { runInstructions } from '../../run-instructions.js';
 import { runToolSuites } from '../../run-tools.js';
 import { GATE_TOKEN_ENV, GATE_URL_ENV, gateHookFile, gateHookSettings, terminalHookAnswer } from '../../terminal-hook.js';
@@ -17,8 +17,10 @@ import { claudeShellSetup, heldEnvFile, zshCompatEnv } from './zsh-compat.js';
 import { heldForCommands, holdSignIn } from './sign-in-env.js';
 import { claudeSettingsRouting } from '../subscription-home.js';
 import { type RunFile, writeRunFile } from './run-file.js';
-import { settingsFor, settingsOver, takeSettings } from './settings-over.js';
+import { defaultModel } from './default-model.js';
+import { settingsFor, settingsOver, settingsWith, takeSettings } from './settings-over.js';
 import { ownerMcpEntries } from './owner-mcp.js';
+import { accountToolsOff, factoryOwnDenied } from './member-run.js';
 import type { SignInEnv } from '../types.js';
 import { claudePlansDir } from './plan-text.js';
 
@@ -118,12 +120,15 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
   const autoEdit = !askOnly && place.autoEdit;
   const extraDirs = place.additionalDirectories;
   // Its plan file, in Claude Code's plan folder, is written from a main folder too (#607).
-  const policy: PolicyContext = { cwd, plans: claudePlansDir({ ...process.env, ...input.env, ...signInEnv }), roots: [cwd, ...extraDirs], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), askOnly: Boolean(askOnly), ...(place.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}), ...(place.movesFor?.length ? { movesFor: place.movesFor } : {}) };
+  const policy: PolicyContext = { cwd, plans: claudePlansDir({ ...process.env, ...input.env, ...signInEnv }), roots: [cwd, ...extraDirs], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), ...(input.stepFolder ? { stepFolder: input.stepFolder } : {}), ...(input.whaleFolder ? { whaleFolder: input.whaleFolder } : {}), askOnly: Boolean(askOnly), ...(place.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}), ...(place.movesFor?.length ? { movesFor: place.movesFor } : {}) };
   const bridge = input.channel && opts.bridge.inChannel ? opts.bridge.inChannel(input.channel) : opts.bridge;
   const mounted = await (opts.toolHost ?? toolHost()).mount(
     runToolSuites(input, bridge, new TerminalShelf(sink), cwd),
     (name, args) => gateTool(name, args, input, policy),
-    async (hook) => terminalHookAnswer(hook, input, policy),
+    async (hook) => {
+      if (typeof hook.tool_name === 'string') await lookAtCall(hook.tool_name, (hook.tool_input ?? {}) as Record<string, unknown>, policy);
+      return terminalHookAnswer(hook, input, policy);
+    },
   );
   const files: RunFile[] = [];
   const close = (): void => {
@@ -132,20 +137,23 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
   };
   try {
     // Your MCP servers come from your own .claude.json, which another subscription's Claude Code doesn't read (its plugins' do: they're linked).
-    const servers = signInEnv && input.ownerMcp && !input.guest && !input.lean ? Object.fromEntries(ownerMcpEntries([cwd]).flatMap((e) => (e.from === 'plugin' ? [] : [[e.name, e.config]]))) : {};
-    const config = writeRunFile('mcp', { mcpServers: { ...servers, ...mounted.servers } }, opts.home);
+    // A member's terminal on a factory: their tools there, never the factory's.
+    const servers = input.toolsHere?.member ? {} : signInEnv && input.ownerMcp && !input.guest && !input.lean ? Object.fromEntries(ownerMcpEntries([cwd]).flatMap((e) => (e.from === 'plugin' ? [] : [[e.name, e.config]]))) : {};
+    const config = writeRunFile('mcp', { mcpServers: { ...servers, ...(input.lean ? {} : input.toolsHere?.servers), ...mounted.servers } }, opts.home);
     files.push(config);
     const { args: session, session: id, fresh } = sessionArgs(place.resume, Boolean(place.forkSession));
-    const model = input.model ?? opts.model;
     // zsh-compat.sh makes Claude Code's zsh take the bash it writes (zsh-compat.ts); the prompt says what's left.
     const env = { ...process.env, ...input.env };
+    // On Default, a resumed session is told so by name: with no model it stays on its last one.
+    const model = (input.model ?? opts.model) || (place.resume ? defaultModel({ env, settings: true, subscribed: Boolean(signInEnv) }) : undefined);
     const compat = zshCompatEnv(env, opts.home);
     const instructions = runInstructions({ ...input, terminal: true }, opts.bridge.selfName(), opts.agentOf?.(input) ?? place.agent, claudeShellSetup(env, compat));
     const gate = gateHookSettings(opts.node ?? process.execPath, gateHookFile(opts.home));
     // Claude Code takes one --settings: on another subscription, yours goes in with ours.
     const flags = input.launchArgs?.claude ?? [];
-    const yours = signInEnv ? takeSettings(flags) : { args: flags };
-    const over = signInEnv ? settingsFor(signInEnv, yours.settings, cwd, gate, opts.home) : { settings: gate };
+    const more = { ...gate, ...factoryOwnDenied(input, cwd) };
+    const yours = signInEnv || input.toolsHere?.member ? takeSettings(flags) : { args: flags };
+    const over: { readonly settings: Readonly<Record<string, unknown>>; readonly file?: RunFile } = signInEnv ? settingsFor(signInEnv, yours.settings, cwd, more, opts.home) : input.toolsHere?.member ? settingsWith(yours.settings, cwd, more, opts.home) : { settings: more };
     if (over.file) files.push(over.file);
     const args = [
       ...session,
@@ -177,7 +185,7 @@ export async function claudeTerminal(input: AgentRunInput, sink: TerminalSink, o
       file: opts.claudePath ?? claudeCodeCommand(),
       args,
       // A project's or chat's Anthropic key goes to its commands, never to how Claude Code signs in (sign-in-env.ts).
-      env: { ...(signInEnv ? overDaemon({ ...compat, ...input.env }, signInEnv, opts.home) : compat.CLAUDE_ENV_FILE ? holdSignIn({ ...compat, ...input.env }, input.env) : { ...compat, ...input.env }), [GATE_URL_ENV]: mounted.hookUrl ?? '', [GATE_TOKEN_ENV]: mounted.token },
+      env: { ...(signInEnv ? overDaemon({ ...compat, ...input.env }, signInEnv, opts.home) : compat.CLAUDE_ENV_FILE ? holdSignIn({ ...compat, ...input.env }, input.env) : { ...compat, ...input.env }), ...accountToolsOff(input, Boolean(signInEnv)), [GATE_URL_ENV]: mounted.hookUrl ?? '', [GATE_TOKEN_ENV]: mounted.token },
       session: id,
       fresh,
       close,

@@ -6,11 +6,12 @@ import type { BringProject } from '../shared/bring.js';
 import type { EnvOffer } from '../shared/env-send.js';
 import type { PlaceMention } from '../shared/place-mentions.js';
 import type { TextRange } from '../shared/text-range.js';
-import { mayHaveRun, safeToRepeat } from '../ipc/repeat-safe.js';
+import { linkGone, mayHaveRun, safeToRepeat } from '../ipc/repeat-safe.js';
 import type { StateCache } from './cache.js';
 import { FRESH_MS, type FileCache, type RangeAsk, rangeAsk } from './files.js';
 import type { Machines } from './machines.js';
 import { type MachineOutbox, WAITS } from './outbox.js';
+import { laterOf } from '../shared/factory-later.js';
 
 /**
  * The app's door to your computers (BLG-775): a screen of this app opens
@@ -23,7 +24,8 @@ import { type MachineOutbox, WAITS } from './outbox.js';
  * hands the screen the fresh state as a snapshot and re-attaches its terminals and attention, so it
  * catches up by itself. A call the drop cut off goes again once it's back when it only reads, else it
  * says it may have run (BLG-1724). Calls made while it's down are answered at once with why, except a message
- * (outbox.ts WAITS, BLG-1333): it waits in the outbox and sends itself, in order, at the next welcome. A computer that
+ * (outbox.ts WAITS, BLG-1333): it waits in the outbox and sends itself, in order, at the next welcome; and Settle,
+ * Archive and Delete on a factory, which wait in factory-later.ts. A computer that
  * forgot this app, or speaks another protocol, closes the screen with its reason.
  *
  * What the computer may ask of this app's screen is only COMPUTER_CAPS (BLG-776): the screen's
@@ -42,7 +44,7 @@ type Hello = Extract<ScreenFrame, { t: 'hello' }>;
 type CallFrame = Extract<ScreenFrame, { t: 'call' }>;
 
 /** Calls that make a worktree on the computer → its id (BLG-800: the .env ask follows). */
-const MAKES_WORKTREE = new Set(['workspaces.startWorktree', 'workspaces.newWorktree', 'workspaces.continueInWorktree', 'workspaces.fork', 'workspaces.moveLand']);
+export const MAKES_WORKTREE = new Set(['workspaces.startWorktree', 'workspaces.newWorktree', 'workspaces.continueInWorktree', 'workspaces.fork', 'workspaces.moveLand']);
 /** The app daemon's own calls on a link carry this id prefix; their answers never reach the screen. */
 const OWN_CALL = 'door:';
 const OWN_CALL_MS = 30_000;
@@ -67,14 +69,14 @@ export interface DoorOptions {
   /** Messages that wait for a computer that's offline (BLG-1333). */
   readonly outbox?: MachineOutbox;
   readonly now?: () => number;
-  /** The projects here that a message to a factory @mentions (bring-mentioned.ts); undefined: none. */
+  /** The projects here that a message to a computer or a factory @mentions (bring-mentioned.ts); undefined: none. */
   readonly mentioned?: (text: string) => Promise<BringProject[]> | undefined;
   /** You wrote in a chat on a factory from this computer, or stopped its agent (factory-asks.ts: what its agent may ask here). */
   /** `made`: the chat's id is the factory's answer to words that start one. */
   readonly onSaid?: (factory: string, chat: string, words: string, made?: boolean) => void;
   /** No chat: every agent there. */
   readonly onStopped?: (factory: string, chat?: string) => void;
-  /** A message with these offers of projects went to factory `machineId` (bring-courier.ts). */
+  /** A message with these offers of projects went to `machineId` (bring-courier.ts). */
   readonly offered?: (machineId: string, offers: readonly string[]) => void;
   /** The places a message to computer `machineId` @mentions, as they are known here (mentioned-places.ts). */
   readonly places?: (text: string, machineId: string) => PlaceMention[];
@@ -351,11 +353,11 @@ class MachineScreen {
     this.pass(frame, text);
   }
 
-  /** Words for an agent there that tag a project here (to a factory: sent with its address, so it can get it) or a place. False: as usual. */
+  /** Words for an agent there that tag a project here (sent with its address, so it can get it) or a place. False: as usual. */
   private say(frame: CallFrame, text: string): boolean {
     const at = SAYS[frame.method];
     const words = at && frame.args[at[0]];
-    const found = this.factory && typeof words === 'string' ? this.opts.mentioned?.(words) : undefined;
+    const found = typeof words === 'string' ? this.opts.mentioned?.(words) : undefined;
     const places = typeof words === 'string' ? (this.opts.places?.(words, this.machineId) ?? []) : [];
     if (!found && !places.length && !this.saying) return false;
     const turn: Promise<void> = Promise.all([found?.catch(() => []), this.saying]).then(([bring]) => {
@@ -394,7 +396,7 @@ class MachineScreen {
     const link = this.link;
     if (!link?.isOpen || !this.welcomed) {
       if (frame.t === 'call' && this.opts.outbox && WAITS.has(frame.method) && !frame.id.startsWith(OWN_CALL)) return this.wait(frame, this.opts.outbox);
-      if (frame.t === 'call') this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: `${this.name} can’t be reached right now; Beluga keeps trying` }));
+      if (frame.t === 'call' && !this.later(frame)) this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: `${this.name} can’t be reached right now; Beluga keeps trying` }));
       return;
     }
     if (frame.t === 'ping') {
@@ -423,7 +425,7 @@ class MachineScreen {
     const at = SAYS[method];
     const words = at && args[at[0]];
     if (typeof words !== 'string') return args;
-    const bring = this.machines.book.get(this.machineId)?.kind === 'factory' ? await this.opts.mentioned?.(words)?.catch(() => []) : undefined;
+    const bring = await this.opts.mentioned?.(words)?.catch(() => []);
     const places = this.opts.places?.(words, this.machineId) ?? [];
     if (!bring?.length && !places.length) return args;
     return withExtras({ t: 'call', id: '', method, args: [...args] } as CallFrame, { ...(bring?.length ? { bring } : {}), ...(places.length ? { places } : {}) }).args;
@@ -454,6 +456,22 @@ class MachineScreen {
     if (chat) this.opts.onSaid?.(this.machineId, chat, words!, true);
   }
 
+  /**
+   * Settle, Archive and Delete on a factory that's away (factory-later.ts): kept here and answered as
+   * done. Also one a drop cut off: asked there again, it changes nothing twice. False: not one of those.
+   */
+  private later(frame: CallFrame): boolean {
+    const change = this.factory && !frame.id.startsWith(OWN_CALL) ? laterOf(frame.method, frame.args) : undefined;
+    if (!change) return false;
+    try {
+      this.machines.changeLater(this.machineId, change.id, change.change);
+      this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: true, value: true }));
+    } catch (err) {
+      this.toScreen(encodeFrame({ t: 'result', id: frame.id, ok: false, error: err instanceof Error ? err.message : String(err) }));
+    }
+    return true;
+  }
+
   /** A message while the computer is offline (BLG-1333): it waits, and the screen hears it does. */
   private wait(frame: CallFrame, outbox: MachineOutbox): void {
     try {
@@ -477,8 +495,9 @@ class MachineScreen {
           this.offered(method, now);
           await answer;
           return 'sent';
-        } catch {
-          return this.live ? 'refused' : 'unreachable';
+        } catch (err) {
+          // Only the computer's own no ends it: with no answer in time it waits on, and is known there when it comes again.
+          return this.live && !linkGone(err) ? 'refused' : 'unreachable';
         }
       })
       .then((n) => n && this.opts.log?.(`machines: sent ${n} waiting message${n === 1 ? '' : 's'} to ${this.name}`));
@@ -528,7 +547,7 @@ class MachineScreen {
     this.failOwn(mayHaveRun(this.name), (own) => !safeToRepeat(own.frame.method));
     for (const id of this.own.keys()) this.againOwn.add(id);
     this.again.push(...cut.filter((f) => safeToRepeat(f.method)));
-    for (const f of cut) if (!safeToRepeat(f.method)) this.toScreen(encodeFrame({ t: 'result', id: f.id, ok: false, error: mayHaveRun(this.name) }));
+    for (const f of cut) if (!safeToRepeat(f.method) && !this.later(f)) this.toScreen(encodeFrame({ t: 'result', id: f.id, ok: false, error: mayHaveRun(this.name) }));
     if (this.closed) return;
     if (this.again.length && !this.againTimer) {
       this.againTimer = setTimeout(() => this.dropAgain(), AGAIN_MS);

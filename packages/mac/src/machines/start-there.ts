@@ -1,10 +1,13 @@
 import { useSyncExternalStore } from 'react';
-import { FIRST_SENTINEL_CHAT, sentinelChatChannel } from '@beluga/core/sentinel/model.js';
+import { botChannel } from '@beluga/core/sentinel/bot.js';
 import type { View } from '@beluga/core/store.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import type { MachineView } from '@beluga/machines/machines.js';
 import type { PlasticReady, ReadyRun } from '@beluga/machines/ready-model.js';
 import { readyLine } from '@beluga/machines/ready-model.js';
+import type { SentId } from '@beluga/shared/bring.js';
+import { sendProject } from '@beluga/machines/move-plan.js';
+import { matchProject } from '@beluga/machines/project-match.js';
 import { type Route, projectThere, routeWork } from '@beluga/machines/route.js';
 import { toast, type UiStore, useBeluga } from '../lib/beluga.js';
 import { useActions } from '../lib/actions.js';
@@ -137,7 +140,8 @@ export async function reachNow(home: SocketClient, machine: MachineView, runtime
 async function projectOn(id: string, client: SocketClient, machine: MachineView, project: { readonly id: string; readonly name: string }, d: StartDeps): Promise<string> {
   const origin = ((await d.home.call('projects.origin', project.id).catch(() => null)) as string | null) ?? undefined;
   const plastic = origin?.startsWith('plastic:') ? await plasticReady(d.home, project.id) : undefined;
-  return projectReadyOn(client, machine, { name: project.name, ...(origin ? { origin } : {}), ...(plastic ? { plastic } : {}) }, (run) => patchStart(id, { phase: 'ready', run, client }));
+  const one = d.home.store.getState().projects.find((p) => p.id === project.id)?.workspaces[0];
+  return projectReadyOn(client, machine, { name: project.name, ...(origin ? { origin } : {}), ...(plastic ? { plastic } : {}) }, (run) => patchStart(id, { phase: 'ready', run, client }), one ? { client: d.home, workspaceId: one.id, say: () => undefined } : undefined);
 }
 
 /** A Plastic project's branch here, and whether its tasks leave the art out: the other computer's workspace is made the same. */
@@ -152,17 +156,31 @@ export async function plasticReady(home: SocketClient, projectId: string): Promi
   return { branch: branches?.base || p.base, ...(choice?.use === 'lean' ? { codeOnly: true } : {}) };
 }
 
+/** Where a project with no git remote is sent from: a chat or worktree of it there. */
+export interface ProjectFrom {
+  readonly client: Pick<SocketClient, 'call'>;
+  readonly workspaceId: string;
+  readonly say: (words: string) => void;
+}
+
 /**
- * A project (by its git origin, else its name) on a computer: there already, or got ready there
- * from its origin, each step of that run told to `onRun` → its id there. Move To uses it too (BLG-806).
+ * A project (by its git origin, else its name) on a computer: there already, sent there from `from`
+ * (it has no origin), or got ready there from its origin, each step of that run told to `onRun` → its id there. Move To uses it too (BLG-806).
  */
-export async function projectReadyOn(client: SocketClient, machine: MachineView, project: { readonly name: string; readonly origin?: string; readonly plastic?: PlasticReady }, onRun?: (run: ReadyRun) => void): Promise<string> {
-  const { origin } = project;
+export async function projectReadyOn(client: SocketClient, machine: MachineView, project: { readonly name: string; readonly origin?: string; readonly sent?: SentId; readonly plastic?: PlasticReady }, onRun?: (run: ReadyRun) => void, from?: ProjectFrom): Promise<string> {
+  const { origin, sent } = project;
+  const there = client.store.getState().projects.filter((p) => p.root);
+  // One with no address: by the id it goes by, never by its name alone.
+  if (!origin && sent) {
+    const own = (await client.call('machines.bring.mine', sent, project.name).catch(() => null)) as string | null;
+    if (own) return own;
+  }
   // There already: the project with the same origin (as the computer reports its projects), else the same name.
   // A Plastic project is never taken by its name alone: Get Ready there finds it by its repository, or makes it.
-  const named = projectThere(machine, project) ?? (project.origin?.startsWith('plastic:') ? undefined : project.name);
-  const known = named ? client.store.getState().projects.find((p) => p.name === named && p.root) : undefined;
+  const named = projectThere(machine, project);
+  const known = (origin && named ? there.find((p) => p.name === named) : undefined) ?? (origin?.startsWith('plastic:') || (!origin && sent) ? undefined : await matchProject(there, project, async (id) => (await client.call('projects.origin', id)) as string | null));
   if (known) return known.id;
+  if (!origin && from) return sendProject(from.client, client, from.workspaceId, project.name, from.say, machine.name);
   // Not there: the computer gets it ready from its origin.
   if (!origin) throw new Error(`${project.name} has no git origin here to get it from, so ${machine.name} can’t get it`);
   let run = (await client.call('machines.ready.start', origin, project.name, ...(project.plastic ? [project.plastic] : []))) as ReadyRun;
@@ -241,17 +259,16 @@ async function make(home: SocketClient, client: SocketClient, projectId: string 
     case 'sentinel': {
       const draft = { ...what.draft, projectId: projectId ?? null } as never;
       const made = (await (what.runsWith ? client.call('sentinel.create', draft, what.runsWith) : client.call('sentinel.create', draft))) as { id: string } | undefined;
-      if (!made?.id) throw new Error('The sentinel wasn’t made there');
+      if (!made?.id) throw new Error('The whale wasn’t made there');
       if (what.then) await client.call('sentinel.create', { ...what.then.draft, projectId: projectId ?? null, trigger: { kind: 'after', sentinelId: made.id, on: what.then.on } } as never, ...(what.runsWith ? [what.runsWith] : []));
       if (factory?.sentinels) {
         // On a factory: its page is your own, where its copy is; your agent sets it up from there, beside it.
         await home.call('sentinel.syncNow', factory.id);
         if (!what.ask) return { kind: 'sentinel_page', id: made.id };
-        const chat = home.store.getState().sentinel.chats?.active ?? FIRST_SENTINEL_CHAT;
-        void home.call('session.submit', `Set up “${String(what.draft.name)}” (\`sentinel:${made.id}\`, on ${factory.name}): ${what.ask}`, { channel: sentinelChatChannel(chat) });
-        return { kind: 'sentinel_chat', chat, about: made.id };
+        void home.call('session.submit', what.ask, { channel: botChannel(made.id) });
+        return { kind: 'sentinel_page', id: made.id };
       }
-      if (what.ask) void client.call('sentinel.ask', made.id, what.ask).catch(() => undefined);
+      if (what.ask) void client.call('session.submit', what.ask, { channel: botChannel(made.id) }).catch(() => undefined);
       return { kind: 'sentinel_page', id: made.id };
     }
   }
@@ -290,7 +307,7 @@ async function sendQueued(client: SocketClient, home: SocketClient, page: View, 
  * failure keeps the page with Try Again, which reaches the computer first.
  */
 export async function startThere(d: StartDeps, machine: MachineView, project: { readonly id: string; readonly name: string } | undefined, what: WorkToStart, how?: StartHow): Promise<boolean> {
-  const words = what.kind === 'worktree' ? 'a worktree' : what.kind === 'chat' ? 'a chat' : what.kind === 'plan' ? 'a plan' : 'a sentinel';
+  const words = what.kind === 'worktree' ? 'a worktree' : what.kind === 'chat' ? 'a chat' : what.kind === 'plan' ? 'a plan' : 'a whale';
   const id = how?.id ?? newStartId();
   // Try Again keeps what you added meanwhile (read when it's clicked), and its place.
   const retry = how ? () => void startThere(d, machine, project, what, { ...how, id, reach: true, queued: startOf(id)?.queued ?? [] }) : undefined;

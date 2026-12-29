@@ -2,11 +2,14 @@
 import type { ChatCategory } from '../../../../../src/core/triage/model.js';
 import type { CategoryPlace, Signal } from '../../layout/attention-model.js';
 import { type RemoteNode, rowKey, signalWith } from '../../machines/remote-nesting.js';
+import { whereLine } from '../../machines/remote-work.js';
+import { t } from '../../i18n/index.js';
 import type { FactoryGroup } from './factory-groups.js';
 
 /**
  * Your chats and worktrees on the factories you're in, for the sidebar's categories (Inbox, Working,
- * Later, Settled), as plain data. Only yours: other members' stay under Factories. No DOM
+ * Later, Settled), as plain data: yours, and other members' that let you in, each by your own record
+ * there. The rest stay under Factories. No DOM
  * (tests/factory-sidebar-model.test.ts).
  */
 
@@ -28,12 +31,22 @@ export function factoryCategory(place: CategoryPlace | undefined, signal: Signal
 
 export function factoryInboxRows(groups: readonly FactoryGroup[], signalOf: (row: RemoteNode['row']) => Signal): FactoryInboxRow[] {
   return groups.flatMap((g) =>
-    g.mine.map((node) => {
+    [...g.mine, ...g.letIn].map((node) => {
       const { place } = node.row.item;
       const signal = signalWith(node, true, signalOf);
       return { key: rowKey(node.row), node, signal, category: factoryCategory(place, signal), handRaised: place?.handRaised ?? signal.level === 'needs', sortAt: place?.sortAt ?? 0 };
     }),
   );
+}
+
+/**
+ * The row's second line, as your own chats' have: where it lives, and what happened last there.
+ * Offline, when the factory was last seen instead: what it was doing then may be over. No words yet (its
+ * screen isn't open): what the row waits on, else only where it lives.
+ */
+export function factorySecondLine({ node, signal }: Pick<FactoryInboxRow, 'node' | 'signal'>, now = Date.now()): { readonly where: string; readonly line: string } {
+  const { item, offline } = node.row;
+  return { where: item.projectId === 'chats' ? 'Chats' : item.project, line: offline ? t(whereLine(node.row, now)) : (item.line ?? t(signal.tip)) };
 }
 
 /** `rows` with `more` put among them by `order`. `rows` keep the order they came in: one held in place while you're in it doesn't move. */

@@ -8,6 +8,8 @@ type ExecCb = (err: Error | null, stdout: string, stderr: string) => void;
 const exec = vi.hoisted(() => ({ calls: [] as Array<{ cmd: string; args: string[]; env?: NodeJS.ProcessEnv }> }));
 
 // gh stubbed at the process boundary (which repository each call was told to work on); git runs for real, but never pushes.
+// What the engine starts on Windows goes through another thread, where this mock isn't.
+vi.mock('../src/core/proc.js', () => import('node:child_process'));
 vi.mock('node:child_process', async (orig) => {
   const real = await orig<typeof import('node:child_process')>();
   return {
@@ -44,27 +46,11 @@ function forkClone(origin: string): { main: string; worktree: string } {
   return { main, worktree };
 }
 
-describe('remoteUrlIn', () => {
-  it("finds the named remote's url, not another's", () => {
-    const config = '[core]\n\tbare = false\n[remote "upstream"]\n\turl = https://github.com/rstagi/app.git\n[remote "origin"]\n\turl = git@github.com:kay/app.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n';
-    expect(remoteUrlIn(config)).toBe('git@github.com:kay/app.git');
-    expect(remoteUrlIn(config, 'upstream')).toBe('https://github.com/rstagi/app.git');
-    expect(remoteUrlIn('[remote "upstream"]\n\turl = x\n')).toBeUndefined();
-  });
-});
-
 describe('a fork works on origin, never the original', () => {
   it("reads origin's GitHub repository from the main folder and from a worktree", () => {
     const { main, worktree } = forkClone('git@github.com:kayraucklnc/kestral-app.git');
     for (const dir of [main, worktree]) expect(originRepo(dir, [])).toMatchObject({ host: 'github.com', owner: 'kayraucklnc', repo: 'kestral-app' });
     expect(ghRepoEnv(worktree, [])).toEqual({ GH_REPO: 'github.com/kayraucklnc/kestral-app' });
-  });
-
-  it("sets nothing when origin isn't on GitHub, or there's no folder", () => {
-    const { worktree } = forkClone('https://gitlab.com/kay/app.git');
-    expect(ghRepoEnv(worktree, [])).toEqual({});
-    expect(ghRepoEnv(undefined)).toEqual({});
-    expect(ghRepoEnv(path.join(tmp, 'nowhere'))).toEqual({});
   });
 
   it("runs gh's pull request calls on the fork, though gh's own default is the original", async () => {

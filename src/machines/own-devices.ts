@@ -5,7 +5,7 @@ import { IPC_VERSION, encodeFrame, parseDaemonFrame } from '../ipc/protocol.js';
 import type { MessageSocket } from '../net/transport.js';
 import { mayHaveRun, safeToRepeat } from '../ipc/repeat-safe.js';
 import type { MachineRecord } from './book.js';
-import { LINK_TOKEN } from './door.js';
+import { LINK_TOKEN, MAKES_WORKTREE } from './door.js';
 import type { MachineView } from './machines.js';
 import { pullTo } from './uploads.js';
 import { when } from './words.js';
@@ -24,6 +24,8 @@ export interface DeviceLinks {
   drives(r: MachineRecord): boolean;
   openLink(r: MachineRecord): Promise<MessageSocket>;
   list(): MachineView[];
+  /** A worktree was made there over such a link. */
+  madeThere?(id: string, workspaceId: string): void;
 }
 
 export interface OwnDevicesOptions {
@@ -48,7 +50,7 @@ const LINK_CALL_MS = 10 * 60_000;
 export function ownDevicesPort(machines: DeviceLinks, opts: OwnDevicesOptions): DevicePort {
   const now = () => opts.now?.() ?? Date.now();
   const viewOf = (id: string): MachineView | undefined => machines.list().find((m) => m.id === id);
-  const withLink = async <T>(id: string, work: (call: Call) => Promise<T>, signal?: AbortSignal): Promise<T> => {
+  const dial = async (id: string): Promise<LinkClient> => {
     const record = machines.book.get(id);
     const name = viewOf(id)?.name ?? record?.name ?? 'That device';
     if (!record || !machines.drives(record)) throw new Error(`${name} isn't one of your devices here any more`);
@@ -58,7 +60,10 @@ export function ownDevicesPort(machines: DeviceLinks, opts: OwnDevicesOptions): 
     } catch {
       throw new Error(offlineWords(name, viewOf(id), now()));
     }
-    const link = new LinkClient(socket, name);
+    return new LinkClient(socket, name);
+  };
+  const withLink = async <T>(id: string, work: (call: Call) => Promise<T>, signal?: AbortSignal): Promise<T> => {
+    const link = await dial(id);
     const close = (): void => link.close();
     signal?.addEventListener('abort', close, { once: true });
     try {
@@ -69,12 +74,37 @@ export function ownDevicesPort(machines: DeviceLinks, opts: OwnDevicesOptions): 
       link.close();
     }
   };
+  /** The same for work of many calls (a move): a call made after the link dropped opens it again. */
+  const withLasting = async <T>(id: string, work: (call: Call) => Promise<T>): Promise<T> => {
+    const open = async (): Promise<LinkClient> => {
+      const link = await dial(id);
+      try {
+        await link.hello(opts.version, opts.helloMs ?? HELLO_MS);
+      } catch (err) {
+        link.close();
+        throw err;
+      }
+      return link;
+    };
+    let link = await open();
+    try {
+      return await work(async (method, args, ms) => {
+        if (!link.open) link = await open();
+        const value = await link.call(method, args, ms);
+        // Its .env files are asked about as for one made from the window (door.ts).
+        if (MAKES_WORKTREE.has(method) && typeof value === 'string') machines.madeThere?.(id, value);
+        return value;
+      });
+    } finally {
+      link.close();
+    }
+  };
   return {
     list: () => machines.list().filter((m) => machines.book.get(m.id) && machines.drives(machines.book.get(m.id)!)).map((m) => deviceOf(m, now())),
     run: (id: string, ask: DeviceRunAsk) => withLink(id, async (call) => (await call('machines.exec', [ask.command, { ...(ask.cwd ? { cwd: ask.cwd } : {}), timeoutSec: ask.timeoutSec }], ask.timeoutSec * 1000 + RUN_GRACE_MS)) as ShellReply).catch((err: unknown) => Promise.reject(older(err, viewOf(id)?.name ?? 'That device', 'run commands'))),
     fetch: (id: string, file: string, to: string, signal: AbortSignal) => withLink(id, (call) => pullTo((method, args) => call(method, args, opts.pieceMs ?? PIECE_MS), file, to, signal)),
     // Each call on it may take a while (a move's pieces, its landing there).
-    link: <T>(id: string, work: (remote: { call(method: string, ...args: unknown[]): Promise<unknown> }) => Promise<T>, o: { readonly callMs?: number } = {}) => withLink(id, (call) => work({ call: (method, ...args) => call(method, args, o.callMs ?? LINK_CALL_MS) })),
+    link: <T>(id: string, work: (remote: { call(method: string, ...args: unknown[]): Promise<unknown> }) => Promise<T>, o: { readonly callMs?: number } = {}) => withLasting(id, (call) => work({ call: (method, ...args) => call(method, args, o.callMs ?? LINK_CALL_MS) })),
     ask: (id: string, job: DeviceJob, started: (title: string) => void, signal: AbortSignal) => {
       const name = viewOf(id)?.name ?? machines.book.get(id)?.name ?? 'That device';
       return askThere(name, (work, stop) => withLink(id, work, stop), job, started, signal, opts.ask ?? {}).catch((err: unknown) => Promise.reject(older(err, name, 'take a job')));
@@ -157,6 +187,10 @@ class LinkClient {
       this.waiting.set(id, { method, resolve, reject, timer });
       this.socket.send(encodeFrame({ t: 'call', id, method, args: [...args] }));
     });
+  }
+
+  get open(): boolean {
+    return this.welcomed && this.socket.isOpen && this.ended === undefined;
   }
 
   close(): void {

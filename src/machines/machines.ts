@@ -24,6 +24,7 @@ import { FileCache } from './files.js';
 import { readJson } from '../net/mesh/files.js';
 import { FileCopies } from './copies.js';
 import { MachineDoor, type DoorOptions } from './door.js';
+import { FactoryLater, LATER_FILE, type LaterNews, seenIn } from './factory-later.js';
 import { MachineOutbox, OUTBOX_FILE } from './outbox.js';
 import { isTunnelsHello, serveMember } from './forward.js';
 import { factoryRoute, isMailHello, mailOverLink } from '../factory/mailbox.js';
@@ -58,6 +59,7 @@ import { meshKeys } from '../net/mesh/keys.js';
 import { type FactoryView, meOn } from '../shared/factory.js';
 import { FactoryLink, type FactoryLinkState, type FactoryLinkStats } from '../factory/member-link.js';
 import { applyChange, changeOf } from '../shared/factory-changes.js';
+import { type LaterChange, withLater } from '../shared/factory-later.js';
 import { FactoryAways, fixTailnet, tailnetAway } from './factory-away.js';
 import { type Place, buildPlaces, placeMachines } from '../shared/places.js';
 
@@ -236,6 +238,8 @@ export interface MachinesOptions {
   readonly onStopped?: import('./door.js').DoorOptions['onStopped'];
   /** You left a factory: what this computer kept of its chats goes. */
   readonly onLeft?: (factory: string) => void;
+  /** Something you did while a factory was away went another way there (factory-later.ts): why. */
+  readonly onLaterNews?: (news: LaterNews) => void;
   /** In the app: a message with offers of those projects went to a factory (bring-courier.ts). */
   readonly offered?: import('./door.js').DoorOptions['offered'];
   /** In the app: the places a message to another computer @mentions (mentioned-places.ts). */
@@ -312,6 +316,8 @@ export class Machines {
   readonly door: MachineDoor;
   /** Messages waiting for a computer that's offline (BLG-1333). */
   readonly outbox: MachineOutbox;
+  /** What you settled, archived or deleted on a factory that's offline. */
+  private readonly later: FactoryLater;
   /** The computers' files your screens read, kept on this Mac (files.ts, BLG-791): cleared for a computer forgotten. */
   readonly files: FileCache;
   /** Local copies of the computers' files you used or that a chat posted (copies.ts, BLG-1417): cleared for a computer forgotten. */
@@ -354,6 +360,11 @@ export class Machines {
     this.copies = new FileCopies({ dir: path.join(opts.dir, 'cache', 'computer-copies'), ...(opts.log ? { log: opts.log } : {}) });
     this.states = new StateCache({ dir: path.join(opts.dir, 'cache', 'computer-state'), ...(opts.log ? { log: opts.log } : {}) });
     this.outbox = new MachineOutbox(path.join(opts.dir, OUTBOX_FILE), { ...(opts.log ? { log: opts.log } : {}) });
+    this.later = new FactoryLater(path.join(opts.dir, LATER_FILE), {
+      changed: () => this.opts.onFactories?.(this.factoryViewList()),
+      tell: (news) => this.opts.onLaterNews?.(news),
+      ...(opts.log ? { log: opts.log } : {}),
+    });
     this.door = new MachineDoor(this, { files: this.files, states: this.states, outbox: this.outbox, ...(opts.backoffMs ? { backoffMs: opts.backoffMs } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.onWorktree ? { onWorktree: opts.onWorktree } : {}), ...(opts.offerEnv ? { offerEnv: opts.offerEnv } : {}), ...(opts.mentioned ? { mentioned: opts.mentioned } : {}), ...(opts.offered ? { offered: opts.offered } : {}), ...(opts.mentionedPlaces ? { places: opts.mentionedPlaces } : {}), ...(opts.onSaid ? { onSaid: opts.onSaid } : {}), ...(opts.onStopped ? { onStopped: opts.onStopped } : {}) });
     this.nearby = new Nearby({ ...(opts.log ? { log: opts.log } : {}), ...opts.nearby });
     this.invite = new InviteHost({
@@ -442,6 +453,7 @@ export class Machines {
     clearInterval(this.poller);
     for (const link of this.factoryLinks.values()) link.close();
     this.aways.stop();
+    this.later.stop();
     this.factoryLinks.clear();
     this.door.closeAll('Beluga is shutting down');
     await Promise.all([this.states.flush(), this.files.flush()]);
@@ -822,7 +834,11 @@ export class Machines {
     try {
       stream = await dialTailnet(tailnet, this.opts.openLan ?? nodeOpenLan, keyPair, Buffer.from(r.address, 'hex'));
     } catch (err) {
-      this.aways.dialed(deviceId(r.cert), (err as { code?: unknown }).code === 'ECONNREFUSED');
+      const id = deviceId(r.cert);
+      this.aways.dialed(id, (err as { code?: unknown }).code === 'ECONNREFUSED');
+      // Its door doesn't open now: a link that still looks open is asked too, so the factory doesn't show online for nothing.
+      const link = this.factoryLinks.get(id);
+      if (link?.open) link.check();
       throw new Error(await tailnetProblem(r.name, err, this.opts.onTailnet));
     }
     const socket = fromStream(stream as unknown as Duplex, { maxBytes: MAX_LINK_BYTES, open: true, compress: true });
@@ -1103,6 +1119,11 @@ export class Machines {
     return placeMachines(this.places(), this.list());
   }
 
+  /** This daemon made a worktree there itself (a board task, an agent's move): as one made from a screen (door.ts). A factory asks for its .env files by itself. */
+  madeThere(id: string, workspaceId: string): void {
+    if (this.book.get(id)?.kind !== 'factory') this.opts.onWorktree?.(id, workspaceId);
+  }
+
   /** What this install is called (its own name, as its computers know it). */
   hereName(): string {
     return this.opts.name();
@@ -1259,7 +1280,14 @@ export class Machines {
     for (const r of this.factories()) {
       const link = this.factoryLink(deviceId(r.cert));
       if (!link.open) void link.ready().catch(() => undefined);
+      // One the factory didn't answer in time: tried again.
+      else this.sendLater(deviceId(r.cert));
     }
+  }
+
+  /** This computer woke or its network changed (Tailscale off or on): each factory's link is checked, or tried again, now. */
+  networkChanged(): void {
+    for (const link of this.factoryLinks.values()) link.check();
   }
 
   /** A factory's link pushed its view (or went): kept, the book follows its name, and the screens hear at once. */
@@ -1283,6 +1311,38 @@ export class Machines {
       if (stale || r.name !== name || r.version !== mine.version || r.tailnet !== tailnet) this.book.update(id, { lastSeen: Date.now(), name, version: mine.version, tailnet });
     }
     this.opts.onFactories?.(this.factoryViewList());
+    if (online && mine) this.sendLater(id);
+  }
+
+  /**
+   * Settle, Un-settle, Archive or Delete on a factory that can't be reached: it shows as done here
+   * now, and goes when the factory is back (at once, when it is by now).
+   */
+  changeLater(id: string, item: string, change: LaterChange): void {
+    const r = this.book.get(id);
+    if (r?.kind !== 'factory') throw new Error('You aren’t in that factory');
+    const known = this.factoryViews.get(id)?.items.find((i) => i.item.id === item);
+    const state = this.states.get(id)?.snapshot;
+    const ws = state?.projects?.flatMap((p) => p.workspaces).find((w) => w.id === item);
+    this.later.add(id, { id: item, change, name: known?.title ?? ws?.name ?? 'A chat', worktree: (known?.item.kind ?? ws?.kind) !== 'chat', seen: seenIn(state, item) ?? Date.now() });
+    if (this.factoryLinks.get(id)?.open) this.sendLater(id);
+  }
+
+  /** Undo one of those while it waits. → whether it did. */
+  undoLater(id: string, item: string): boolean {
+    return this.later.cancel(id, item);
+  }
+
+  private sendLater(id: string): void {
+    const r = this.book.get(id);
+    if (!r || this.stopped || !this.later.waits(id)) return;
+    void this.later.flush(id, {
+      fid: r.cert.device,
+      name: r.name,
+      // Over the link itself: what callFactory shows and takes back, the waiting change shows already.
+      call: (method, args, timeoutMs) => this.factoryLink(id).call(method, args, timeoutMs),
+      listsChats: () => (this.factoryLinks.get(id)?.view()?.items ?? []).some((i) => i.item.kind === 'chat' || i.item.kind === 'worktree'),
+    });
   }
 
   /**
@@ -1361,7 +1421,7 @@ export class Machines {
       const id = deviceId(r.cert);
       const view = this.factoryViews.get(id);
       const away = this.aways.reason(id);
-      return view ? (away ? { ...view, online: false, reconnecting: true, away } : view) : [];
+      return view ? [withLater(away ? { ...view, online: false, reconnecting: true, away } : view, this.later.list(id))] : [];
     });
   }
 
@@ -1422,6 +1482,7 @@ export class Machines {
     this.factoryLinks.delete(id);
     this.factoryViews.delete(id);
     this.aways.clear(id);
+    this.later.drop(id);
     this.opts.onLeft?.(id);
     this.opts.onFactories?.(this.factoryViewList());
     this.opts.onChange?.();

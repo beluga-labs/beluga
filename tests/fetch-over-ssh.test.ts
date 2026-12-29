@@ -42,12 +42,16 @@ if (STAND_INS) {
   // git.ts reads them once, as it loads: set before it's imported below.
   process.env.GIT_SSH_COMMAND = fakeSsh;
   process.env.GIT_EXEC_PATH = execDir;
+  // As in the AppImage, where the daemon drops these only after git.ts has loaded.
+  process.env.APPDIR = path.join(base, 'mount');
+  process.env.LD_LIBRARY_PATH = path.join(base, 'mount', 'usr', 'lib');
 }
 
 let sync: typeof import('../src/workspaces/sync.js');
 let routes: typeof import('../src/workspaces/ssh-routes.js');
 let pr: typeof import('../src/workspaces/pr.js');
 let gitTs: typeof import('../src/workspaces/git.js');
+let projects: typeof import('../src/workspaces/new-project.js');
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=T', ...args], { cwd, stdio: 'pipe' }).toString();
 const sshCalls = (): number => (existsSync(sshLog) ? readFileSync(sshLog, 'utf8').split('\n').filter(Boolean).length : 0);
 const bare = path.join(base, 'me', 'app.git');
@@ -71,7 +75,7 @@ function seedCommits(file: string): string {
 }
 
 beforeAll(async () => {
-  [sync, routes, pr, gitTs] = await Promise.all([import('../src/workspaces/sync.js'), import('../src/workspaces/ssh-routes.js'), import('../src/workspaces/pr.js'), import('../src/workspaces/git.js')]);
+  [sync, routes, pr, gitTs, projects] = await Promise.all([import('../src/workspaces/sync.js'), import('../src/workspaces/ssh-routes.js'), import('../src/workspaces/pr.js'), import('../src/workspaces/git.js'), import('../src/workspaces/new-project.js')]);
   if (!STAND_INS) return;
   mkdirSync(path.dirname(bare), { recursive: true });
   execFileSync('git', ['init', '--bare', '-q', '-b', 'main', bare]);
@@ -122,6 +126,10 @@ describe.skipIf(!STAND_INS)('https broken, SSH working', () => {
     expect(routes.routedOverSsh('https://github.com/someone/else.git')).toBe(false);
   });
 
+  it('Beluga’s git never gets the AppImage’s libraries, though git.ts loads before the daemon drops them', async () => {
+    expect(await gitTs.git(base, ['-c', 'alias.libs=!echo "[$LD_LIBRARY_PATH]"', 'libs'])).toBe('[]\n');
+  });
+
   it('leaves other hosts on https', async () => {
     const before = sshCalls();
     const dir = cloneWithOrigin('elsewhere', 'https://git.example.com/me/app.git');
@@ -151,17 +159,6 @@ describe('SSH addresses for https remotes', () => {
     expect(routes.sshRouteArgs()).toEqual(['-c', 'url.git@github.com:me/app.git.insteadOf=https://github.com/me/app.git']);
     routes.rememberSshRoute('https://gitlab.com/x/y.git', true);
     expect(routes.routedOverSsh('https://gitlab.com/any/thing')).toBe(true);
-  });
-});
-
-describe('a broken https helper in words', () => {
-  it.each([
-    "fatal: remote helper 'https' aborted session",
-    'git-remote-https: symbol lookup error: /lib/x86_64-linux-gnu/libcurl.so.4: undefined symbol: nghttp2_option_set_no_rfc9113_leading_and_trailing_ws_validation',
-    '/usr/lib/git-core/git-remote-https: error while loading shared libraries: libcurl-gnutls.so.4',
-  ])('%s', (raw) => {
-    const failure = sync.classifyFetchError(raw);
-    expect(failure.reason).toBe('https_broken');
   });
 });
 

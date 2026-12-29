@@ -3,11 +3,13 @@ import { runsWithOptions } from '../core/run-settings.js';
 import type { Session } from '../core/session.js';
 import { installedVersion } from '../core/version.js';
 import { type FactoryView, type RunsWith, runsNow } from '../shared/factory.js';
+import type { SentId } from '../shared/bring.js';
 import { type Place, elsewhere } from '../shared/places.js';
 import { tryGit } from '../workspaces/git.js';
 import { defaultRunsWithOn, localCaller } from './continue-on-agent.js';
 import { continueHere, continueThere, readyThere } from './continue-there.js';
 import type { MoveCaller } from './move-plan.js';
+import { sentIdHere } from './send-project.js';
 import { ownDevicesPort } from './own-devices.js';
 import { machinesOf } from './registry.js';
 
@@ -25,8 +27,8 @@ export interface TaskPlacesDeps {
   readonly link: <T>(placeId: string, work: (remote: MoveCaller) => Promise<T>) => Promise<T>;
   /** This daemon, called as a screen would. */
   readonly local: MoveCaller;
-  /** A project here: its name and git origin. */
-  readonly project: (id: string) => Promise<{ readonly name: string; readonly origin?: string } | undefined>;
+  /** A project here: its name and git origin; with no origin, the id it goes by and a workspace of it to send it by. */
+  readonly project: (id: string) => Promise<{ readonly name: string; readonly origin?: string; readonly sent?: SentId; readonly workspaceId?: string } | undefined>;
   readonly hereName: () => string;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly pollMs?: number;
@@ -63,7 +65,7 @@ export function taskPlacesWith(d: TaskPlacesDeps): TaskPlaces {
       const project = await d.project(req.project);
       if (!project) throw new Error('Its project isn’t on this computer');
       return d.link(place.id, async (remote) => {
-        const there = await readyThere(remote, place.name, project, sleep, d.pollMs);
+        const there = await readyThere(remote, place.name, project, sleep, d.pollMs, project.workspaceId ? { caller: d.local, workspaceId: project.workspaceId } : undefined);
         const opts = { name: req.name, ...(req.agent ? { agent: req.agent } : {}), ...(req.runsWith ? { runsWith: req.runsWith } : {}) };
         const id = (await remote.call('workspaces.startWorktree', there, req.prompt, opts)) as string | undefined;
         if (!id) throw new Error(`The worktree wasn’t made on ${place.name}`);
@@ -96,7 +98,9 @@ export function taskPlaces(session: Session): TaskPlaces {
       const p = session.store.getState().projects.find((x) => x.id === id && x.root);
       if (!p?.root) return undefined;
       const origin = (await tryGit(p.root, ['remote', 'get-url', 'origin']))?.trim();
-      return { name: p.name, ...(origin ? { origin } : {}) };
+      if (origin) return { name: p.name, origin };
+      const sent = p.plastic?.native ? undefined : await sentIdHere(p.root);
+      return { name: p.name, ...(sent ? { sent } : {}), ...(p.workspaces[0] ? { workspaceId: p.workspaces[0].id } : {}) };
     },
     hereName: () => machinesOf(session)?.hereName?.() ?? 'this computer',
   });

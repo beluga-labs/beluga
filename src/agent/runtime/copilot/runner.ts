@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { copilotOff, hereServers, hereToolName, withoutWords } from '../here-servers.js';
 import { claudeHome } from '../../../core/claude-code/launch.js';
 import { buildPrompt } from '../../prompt.js';
 import { isYourRun } from '../../policy.js';
@@ -88,7 +89,7 @@ export function createCopilotBackend(opts: CopilotBackendOptions): AgentBackend 
       const autoEdit = !readOnly && (place?.autoEdit ?? opts.autoEdit);
       const fixup = place?.fixup;
       const syncMain = askOnly ? place?.syncMain : undefined;
-      const policy = { cwd, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), askOnly: Boolean(askOnly), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(place?.plasticTask ? { plasticTask: place.plasticTask.pending ? ('pending' as const) : true } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}), ...(place?.movesFor?.length ? { movesFor: place.movesFor } : {}) };
+      const policy = { cwd, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), ...(input.stepFolder ? { stepFolder: input.stepFolder } : {}), ...(input.whaleFolder ? { whaleFolder: input.whaleFolder } : {}), askOnly: Boolean(askOnly), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(place?.plasticTask ? { plasticTask: place.plasticTask.pending ? ('pending' as const) : true } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}), ...(place?.movesFor?.length ? { movesFor: place.movesFor } : {}) };
       const remember = (id: string): void => (place ? place.onSession(id) : void (sessionId = id));
       const shelf = new ViewShelf();
 
@@ -121,7 +122,7 @@ export function createCopilotBackend(opts: CopilotBackendOptions): AgentBackend 
       let failed = true;
       let closed = false;
       try {
-        conn = await connect({ cwd, env: { ...env, ...instructions.env }, args: copilotArgs({ ...(wanted ? { model: wanted } : {}), ...(effortOf(input, place) ? { effort: effortOf(input, place) } : {}), own: ownModel(env) }), ...(opts.bin ? { bin: opts.bin } : {}) });
+        conn = await connect({ cwd, env: { ...env, ...instructions.env }, args: [...copilotArgs({ ...(wanted ? { model: wanted } : {}), ...(effortOf(input, place) ? { effort: effortOf(input, place) } : {}), own: ownModel(env) }), ...copilotOff(input.toolsHere, env)], ...(opts.bin ? { bin: opts.bin } : {}) });
         const link = conn;
         input.onProcess?.(link.proc);
         const { rpc } = link;
@@ -168,13 +169,15 @@ export function createCopilotBackend(opts: CopilotBackendOptions): AgentBackend 
           if ((planning || readOnly) && calls.some((c) => WRITES.has(c.name))) return planning ? 'Planning only looks: nothing changes until you approve the plan.' : 'This conversation only looks: nothing may change here.';
           for (const c of calls) {
             if (PATHED.has(c.name) && !c.input.file_path) return 'Copilot didn’t say which file, so Beluga turned it down.';
-            const denied = await gateTool(c.name, c.input, input, policy);
+            const denied = await gateTool(hereToolName(call.tool, c.name, input.toolsHere), c.input, input, policy);
             if (denied) return denied;
           }
           return undefined;
         };
 
-        const servers = httpServers(mounted.http);
+        const its = hereServers(input, { web: true, programs: false });
+        if (its.without.length) input.onEvent('progress', withoutWords('Copilot', its.without));
+        const servers = [...its.servers, ...httpServers(mounted.http)];
         const resume = place ? place.resume : sessionId;
         let opened: SessionResponse | undefined;
         if (resume && !place?.forkSession) {

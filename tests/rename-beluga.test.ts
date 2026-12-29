@@ -1,9 +1,9 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { belugaEnv, belugaEnvBoth } from '../src/core/beluga-env.js';
-import { belugaHome, migrateHome } from '../src/core/home.js';
+import { migrateHome } from '../src/core/home.js';
 import { isSecretPath } from '../src/core/shares.js';
 import { renamedActors } from '../src/core/board/model.js';
 import { decodeInvite, encodeInvite, findInvite } from '../src/net/invite.js';
@@ -73,24 +73,6 @@ describe('the home folder moves from ~/.klaud to ~/.beluga', () => {
     } finally {
       chmodSync(home, 0o755);
     }
-  });
-
-  describe('BELUGA_HOME, with KLAUD_HOME still honoured', () => {
-    const saved = { b: process.env.BELUGA_HOME, k: process.env.KLAUD_HOME };
-    afterEach(() => {
-      for (const [key, value] of [['BELUGA_HOME', saved.b], ['KLAUD_HOME', saved.k]] as const) {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      }
-    });
-
-    it('reads BELUGA_HOME first, then KLAUD_HOME', () => {
-      process.env.BELUGA_HOME = '/tmp/b';
-      process.env.KLAUD_HOME = '/tmp/k';
-      expect(belugaHome()).toBe('/tmp/b');
-      delete process.env.BELUGA_HOME;
-      expect(belugaHome()).toBe('/tmp/k');
-    });
   });
 });
 

@@ -1,4 +1,5 @@
 import type { PhoneArgs, PhoneMethod } from '../../../../src/companion/calls';
+import type { ClaudeVoiceLanguage } from '../../../../src/shared/claude-voice';
 import type { FactoryRunsWithView, NeedsYou, PhoneBranchStep, Topic, VoiceModelId } from './protocol';
 
 /**
@@ -180,6 +181,11 @@ export const calls = {
   voice: (): Call => make('companion.voice', [], 'Voice on your computer'),
   voicePrepare: (model: VoiceModelId): Call => make('companion.voicePrepare', [model], 'Get a voice model on your computer'),
   transcribe: (audio: string, model: VoiceModelId, language: string, prompt?: string): Call => make('companion.transcribe', [{ audio, model, language, ...(prompt ? { prompt } : {}) }], 'Write down what you said'),
+  /** 1.87 (BLG-1893): Claude Code's dictation on the computer, of what the phone hears. */
+  dictateStart: (language: ClaudeVoiceLanguage): Call => make('companion.dictateStart', [language], 'Claude writes down what you say'),
+  dictateHear: (id: string, b64: string): Call => make('companion.dictateHear', [id, b64], 'What you say'),
+  dictateStop: (id: string): Call => make('companion.dictateStop', [id], 'Write down what you said'),
+  dictateCancel: (id: string): Call => make('companion.dictateCancel', [id], 'Stop dictating'),
   /** Write in a friends' chat (with photos, or asking Claude). */
   /** Ask a friend's Claude to do it on their Mac (their chat answer offered it): a request, as from their card. */
   request: (to: string, ask: string, needs?: readonly ('project' | 'shell' | 'files' | 'screen' | 'device')[]): Call => make('gateway.ask', [to, ask, needs?.length ? { needs: [...needs] } : undefined], `Ask "${short(ask)}"`),
@@ -206,6 +212,8 @@ export const calls = {
   // Sentinel (1.21, docs/sentinel.md): Run Now, Pause / Turn On, one run with its report's text.
   sentinelRun: (id: string, name: string): Call => make('sentinel.run', [id], `Run ${short(name)}`),
   sentinelPause: (id: string, paused: boolean, name: string): Call => make('sentinel.pause', [id, paused], `${paused ? 'Pause' : 'Turn on'} ${short(name)}`),
+  /** 1.84: undo what a whale changed about itself. */
+  sentinelPutBack: (id: string): Call => make('sentinel.putBack', [id], 'Put it back'),
   sentinelRunGet: (runId: string): Call => make('sentinel.runGet', [runId], 'Read the report'),
   /** 1.22 (BLG-244): Refresh a dashboard (Run Now on each sentinel it draws from, one at a time) → { total }; a number over time. */
   dashboardRefresh: (id: string, name: string): Call => make('dashboard.refresh', [id], `Refresh ${short(name)}`),
@@ -215,6 +223,8 @@ export const calls = {
   /** 1.29 (BLG-392): what a sentinel keeps (its metrics' histories and runs' files, as refs), and a run's file opened on the Mac. */
   dataList: (sentinelId: string): Call => make('sentinel.dataList', [sentinelId], 'Read what it keeps'),
   runFileOpen: (runId: string, name: string, label: string): Call => make('sentinel.runFileOpen', [runId, name], `Open ${short(label)} on your computer`),
+  /** 1.86: a file in a whale's own folder, opened on the computer. */
+  whaleFileOpen: (sentinelId: string, name: string, label: string): Call => make('sentinel.fileOpen', [sentinelId, name], `Open ${short(label)} on your computer`),
   documentOpen: (sentinelId: string, metric: string, column: string, value: string, storage: boolean, name: string): Call => make(storage ? 'sentinel.storageOpen' : 'sentinel.documentOpen', [sentinelId, metric, column, value], `Open ${short(name)} on your computer`),
   /** This phone signs out on the Mac (its certificate goes). */
   signOut: (): Call => make('companion.signOut', [], 'Sign out'),

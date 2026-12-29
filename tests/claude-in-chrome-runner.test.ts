@@ -1,6 +1,6 @@
 import type { HookCallback, Options } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { CHROME_DECLINED, CHROME_OFF } from '../src/agent/chrome.js';
+import { CHROME_OFF } from '../src/agent/chrome.js';
 import { createClaudeBackend } from '../src/agent/runtime/claude/runner.js';
 import type { AgentRunInput } from '../src/agent/types.js';
 import { room } from './runtime-conformance.js';
@@ -13,8 +13,8 @@ import { room } from './runtime-conformance.js';
 const STEP = 'mcp__claude-in-chrome__navigate';
 
 // Claude Code behind a scripted `query`: it tries two Chrome steps and says what the hook decided.
-const sdk = vi.hoisted(() => ({ options: [] as Options[], inUse: 'here', connected: ['here'] }));
-vi.mock('../src/agent/runtime/claude/chrome-local-ids.js', () => ({ localChromes: () => ({ ids: async () => ['here'] }) }));
+const sdk = vi.hoisted(() => ({ options: [] as Options[], inUse: 'here', connected: ['here'], local: ['here'] }));
+vi.mock('../src/agent/runtime/claude/chrome-local-ids.js', () => ({ localChromeIds: async () => sdk.local }));
 /** Its Chrome server: which browsers are connected, and the one its steps go to. */
 const request = async (req: { tool?: string; arguments?: { deviceId?: string } }) => {
   if (req.tool?.endsWith('select_browser')) sdk.inUse = req.arguments!.deviceId!;
@@ -68,32 +68,10 @@ describe('Chrome steps in a Claude run', () => {
     expect(answer).toContain('allow');
   });
 
-  it('a run that asks: one card for the request, then every step runs', async () => {
-    const ask = vi.fn(async () => true);
-    const canUseTool = vi.fn(async () => true);
-    const answer = await backend().run(input({ chrome: { ask }, canUseTool }));
-    expect(ask).toHaveBeenCalledTimes(1);
-    expect(canUseTool).not.toHaveBeenCalled();
-    expect(answer).toBe('allow: Approved by the machine owner. | allow: Approved by the machine owner.');
-  });
-
-  it('a no refuses the rest of the request', async () => {
-    const ask = vi.fn(async () => false);
-    const answer = await backend().run(input({ chrome: { ask } }));
-    expect(ask).toHaveBeenCalledTimes(1);
-    expect(answer).toBe(`deny: ${CHROME_DECLINED} | deny: ${CHROME_DECLINED}`);
-  });
-
   it('with two computers’ browsers connected, a step goes to the one here (BLG-1785)', async () => {
     Object.assign(sdk, { connected: ['other', 'here'], inUse: 'other' });
     expect(await backend().run(input({ chrome: {} }))).toContain('allow');
     expect(sdk.inUse).toBe('here');
-  });
-
-  it('with only another computer’s browser connected, a step stops and says why (BLG-1785)', async () => {
-    Object.assign(sdk, { connected: ['other'], inUse: 'other' });
-    expect(await backend().run(input({ chrome: {} }))).toMatch(/deny: This Chrome step did not run: Chrome on this computer is not connected/);
-    Object.assign(sdk, { connected: ['here'], inUse: 'here' });
   });
 
   it('a run without Chrome never connects it, and refuses its steps', async () => {

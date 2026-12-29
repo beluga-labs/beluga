@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { shownChannel } from '@beluga/core/store.js';
 import { Icon } from '../components/Icon.js';
 import { Avatar } from '../components/ui.js';
 import { useApp } from '../lib/beluga.js';
@@ -30,6 +31,11 @@ export function MessageBanner() {
     const t = setTimeout(() => setBanner(undefined), BANNER_MS);
     return () => clearTimeout(t);
   }, [banner, hover]);
+  // You opened that conversation another way: the banner has nothing left to say.
+  const opened = useApp((st) => shownChannel(st.view) ?? '');
+  useEffect(() => {
+    if (opened) setBanner((b) => (b?.channel === opened ? undefined : b));
+  }, [opened]);
   if (!banner) return null;
   const { channel } = banner;
   const friend = channel?.startsWith('dm:') ? network.friends.find((f) => `dm:${f.peerId}` === channel) : undefined;

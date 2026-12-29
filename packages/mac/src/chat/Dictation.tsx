@@ -1,9 +1,11 @@
-import type { Glyph } from '@beluga/shared/voice-glyphs.js';
-import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { movingFrom, type Piece, runsOf } from '@beluga/shared/voice-glyphs.js';
+import { memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon.js';
-import { Tip, cx } from '../components/ui.js';
+import { Button, Tip, cx } from '../components/ui.js';
+import { thisComputer } from '../lib/os-words.js';
 import { accelLabel } from '../lib/dictation-model.js';
-import { cancelDictation, dictatingInto, dictationWave, type DictationState, errorIn, finishDictation, gettingLine, toggleDictation, useDictation, warmDictation } from '../lib/dictation.js';
+import { aroundWords, askingIn, cancelDictation, clearDictationError, copyKept, dictatingInto, dictationRun, dictationWave, type DictationState, doneLanding, errorIn, finishDictation, gettingLine, holdsItsWords, keptIn, type Landed, landedIn, pickWriter, stopDictation, toggleDictation, useDictation, voiceModelOf, warmDictation, writerName } from '../lib/dictation.js';
+import { joinPhrases } from '@beluga/shared/voice-phrases.js';
 import { usePrefs } from '../lib/prefs.js';
 import { chordLabel } from '../lib/shortcuts-model.js';
 import { HarpEdge } from '../voice/HarpEdge.js';
@@ -14,7 +16,8 @@ import s from './dictation.module.css';
  * The composer's voice (BLG-145, BLG-1778): the message box itself listens. Its top edge becomes strings
  * that swing with your voice, and holds a slowly beating bead of light while you're quiet (voice/HarpEdge.tsx), and your words
  * rise into the very place they'll have in the box, letter by letter, so nothing moves when they become
- * text. Beside them only esc, and the check that takes them (in place of Send). Still for reduced motion.
+ * text. When you're done, all of it goes into the field at once, and the last letters still run in over
+ * it before the field shows itself. Beside them only esc, and the check that takes them (in place of Send). Still for reduced motion.
  */
 
 const reduced = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -30,8 +33,8 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
     return (
       // Send and what's beside it wait while you talk (dictation.module.css): the check has their place.
       <span className={s.controls} data-voice-keep="">
-        <Tip label="Throw it away" keys="esc">
-          <button type="button" className={s.esc} aria-label="Cancel" onMouseDown={(e) => e.preventDefault()} onClick={cancelDictation}>
+        <Tip label="Stop" keys="esc">
+          <button type="button" className={s.esc} aria-label="Stop" onMouseDown={(e) => e.preventDefault()} onClick={stopDictation}>
             esc
           </button>
         </Tip>
@@ -61,33 +64,74 @@ export function MicButton({ box }: { readonly box: React.RefObject<HTMLTextAreaE
   );
 }
 
-/** The words as they come: letter by letter, each rising into the line. */
-function Letters({ text }: { readonly text: string }) {
-  const letters = useTyped(text, reduced());
-  const words: Array<{ id: number; letters: Glyph[] }> = [];
-  for (const g of letters) {
-    const last = words[words.length - 1];
-    if (!last || /^\s/.test(g.text)) words.push({ id: g.id, letters: [g] });
-    else last.letters.push(g);
-  }
+/** Before the first time: who should write it down. */
+function AskWriter() {
+  const prefs = usePrefs();
+  const local = voiceModelOf(prefs);
   return (
-    <span>
-      {words.map((w) => (
-        <LetterWord key={w.id} letters={w.letters} />
-      ))}
-    </span>
+    <div className={cx(s.error, s.ask)} role="group" aria-label="Who writes down what you say?">
+      <Icon name="mic" size={12} />
+      <span className={s.askText}>
+        <b>Who writes down what you say?</b> With Claude, the sound goes to Anthropic{prefs.voiceMic ? ' and it uses the system microphone, not the one you picked' : ''}. {writerName(local)} stays on {thisComputer()}. Settings › Voice changes it later.
+      </span>
+      <Button onClick={() => pickWriter(local)}>{writerName(local)}</Button>
+      <Button onClick={() => pickWriter('claude')}>Claude</Button>
+      <Button variant="quiet" onClick={clearDictationError}>
+        Not Now
+      </Button>
+    </div>
   );
+}
+
+/** Esc stopped it: copy what you said, or let it go. */
+function Kept({ words }: { readonly words: string }) {
+  return (
+    <div className={cx(s.error, s.ask)} role="group" aria-label="Keep what you said?">
+      <Icon name="mic" size={12} />
+      <span className={cx(s.askText, s.keptText)}>
+        <b>Keep what you said?</b> {words}
+      </span>
+      <Button variant="quiet" onClick={cancelDictation}>
+        Discard <kbd className={s.key}>esc</kbd>
+      </Button>
+      <Button onClick={copyKept}>
+        Copy <kbd className={s.key}>↩</kbd>
+      </Button>
+    </div>
+  );
+}
+
+/** A letter has come to rest (its last moves can't be seen). */
+const RISEN_MS = 400;
+
+/** The words as they come: letter by letter, each rising into the line. At rest (or said while you were away) they're plain text, right after `lead`, so they lie as the field's own do. */
+function Letters({ lead, text, quick, allAt }: { readonly lead: string; readonly text: string; /** You're done speaking. */ readonly quick: boolean; /** Since when all of them show (performance.now). */ readonly allAt: RefObject<number | undefined> }) {
+  const letters = useTyped(text, reduced(), quick);
+  const born = useRef<ReadonlyMap<number, number>>(new Map());
+  const [, look] = useState(0);
+  const now = performance.now();
+  born.current = new Map(letters.map((g) => [g.id, born.current.get(g.id) ?? now]));
+  useEffect(() => {
+    if (letters.map((g) => g.text).join('') !== text) allAt.current = undefined;
+    else allAt.current ??= performance.now();
+    // The last ones come to rest with nothing new said.
+    const t = setTimeout(() => look((n) => n + 1), RISEN_MS);
+    return () => clearTimeout(t);
+  }, [letters, text, allAt]);
+  const still = reduced();
+  const runs = runsOf(letters, (g) => still || Boolean(g.still) || now - born.current.get(g.id)! >= RISEN_MS - 1, lead);
+  return <>{runs.map((run) => (typeof run === 'string' ? run : <LetterWord key={run[0]!.id} pieces={run} />))}</>;
 }
 /** A word never breaks in its middle, and one that hasn't changed isn't drawn again. */
 const LetterWord = memo(
-  function LetterWord({ letters }: { readonly letters: readonly Glyph[] }) {
-    const space = /^\s/.test(letters[0]!.text);
+  function LetterWord({ pieces }: { readonly pieces: readonly Piece[] }) {
+    const space = /^\s/.test(pieces[0]!.text);
     return (
       <>
-        {space ? ' ' : null}
+        {space ? pieces[0]!.text : null}
         <span className={s.unbroken}>
-          {(space ? letters.slice(1) : letters).map((g) => (
-            <span key={g.id} className={s.letter}>
+          {(space ? pieces.slice(1) : pieces).map((g) => (
+            <span key={`${g.id}${g.rests ? '-rests' : ''}`} className={g.rests ? undefined : s.letter}>
               {g.text}
             </span>
           ))}
@@ -95,7 +139,7 @@ const LetterWord = memo(
       </>
     );
   },
-  (a, b) => a.letters.length === b.letters.length && a.letters.every((g, i) => g.id === b.letters[i]!.id),
+  (a, b) => a.pieces.length === b.pieces.length && a.pieces.every((g, i) => g.id === b.pieces[i]!.id && g.text === b.pieces[i]!.text && g.rests === b.pieces[i]!.rests),
 );
 
 /** As tall as the field itself gets (Composer.tsx). */
@@ -139,13 +183,18 @@ function Unfold({ children }: { readonly children: ReactNode }) {
 export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLTextAreaElement | null> }) {
   const d = useDictation();
   const on = d.kind !== 'off' && dictatingInto(box.current);
+  const landed = landedIn(box.current);
   const error = errorIn(box.current);
-  // The strings close into the outline after it's over.
+  const asking = askingIn(box.current);
+  const kept = keptIn(box.current);
+  // The strings swing while it listens, and close into the outline as soon as you're done.
+  const hears = on && d.kind !== 'writing';
   const [closing, setClosing] = useState(false);
   const closed = useCallback(() => setClosing(false), []);
   useEffect(() => {
-    if (on) setClosing(true);
-  }, [on]);
+    if (hears) setClosing(true);
+  }, [hears]);
+  const drawn = useItsWords(box, on || Boolean(landed));
   const around = box.current?.parentElement?.parentElement;
   return (
     <>
@@ -155,16 +204,32 @@ export function DictationStrip({ box }: { readonly box: React.RefObject<HTMLText
             <Icon name="mic" size={12} />
             <span className={s.text}>{error}</span>
           </div>
+        ) : asking ? (
+          <AskWriter />
+        ) : kept ? (
+          <Kept words={kept} />
         ) : null}
       </Unfold>
-      {(on || closing) && around ? <HarpEdge box={around} levels={dictationWave} listening={on} onClosed={closed} /> : null}
-      {on && box.current && around ? <Spoken state={d} input={box.current} around={around} /> : null}
+      {(hears || closing) && around ? <HarpEdge box={around} levels={dictationWave} listening={hears} onClosed={closed} /> : null}
+      {(on || landed) && drawn && box.current && around ? <Spoken key={dictationRun()} state={d} landed={landed} input={box.current} around={around} /> : null}
     </>
   );
 }
 
+/** Back in the chat, its box holds the other chat's words for one more frame: the words are drawn once it holds its own. */
+function useItsWords(box: RefObject<HTMLTextAreaElement | null>, shown: boolean): boolean {
+  const [ready, setReady] = useState(false);
+  useLayoutEffect(() => {
+    if (!shown) return setReady(false);
+    if (box.current && holdsItsWords(box.current)) return setReady(true);
+    const raf = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(raf);
+  }, [shown, box]);
+  return ready;
+}
+
 /** What the words so far are, in one text ('…' for a part that couldn't be written down). */
-const textOf = (d: DictationState): string => (d.kind === 'listening' || d.kind === 'writing' ? d.phrases.map((p) => (p.status === 'failed' ? '…' : (p.text ?? ''))).filter(Boolean).join(' ') : '');
+const textOf = (d: DictationState): string => (d.kind === 'listening' || d.kind === 'writing' ? joinPhrases(d.phrases.map((p) => p.text ?? (p.status === 'failed' ? '…' : ''))) : '');
 
 /** The microphone gives nothing at all (unplugged, muted by the system): said, or you'd talk for nothing. */
 function useDeaf(listening: boolean): boolean {
@@ -183,15 +248,46 @@ function useDeaf(listening: boolean): boolean {
   return deaf;
 }
 
+/** The last letter has come to rest. */
+const REST_MS = 440;
+/** The buttons are back (dictation.module.css). */
+const BACK_MS = 260;
+/** The words give way to the field's own, the same in the same place. */
+const HANDOVER_MS = 140;
+/** The field takes its own height again. */
+const SETTLE_MS = 260;
+
+/** The field has its own height again: it glides there from the height the words had (they were sent, or let go). */
+function settle(field: HTMLElement): void {
+  const from = field.getBoundingClientRect().height;
+  field.style.height = '';
+  const to = field.getBoundingClientRect().height;
+  if (!field.isConnected || reduced() || Math.abs(from - to) < 1) return;
+  field.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: SETTLE_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+}
+
+/** More than speaking adds at once: they were said while you were away, so it doesn't scroll through them. */
+const FAR_PX = 72;
+
 /** Your words, drawn exactly over the box's text field, which waits under them and grows with them. */
-function Spoken({ state: d, input, around }: { readonly state: DictationState; readonly input: HTMLTextAreaElement; readonly around: HTMLElement }) {
+function Spoken({ state: d, landed, input, around }: { readonly state: DictationState; readonly landed: Landed | undefined; readonly input: HTMLTextAreaElement; readonly around: HTMLElement }) {
   const view = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLSpanElement>(null);
   const caret = useRef<HTMLSpanElement>(null);
-  const [before] = useState(() => input.value.slice(0, input.selectionStart ?? input.value.length));
-  const [after] = useState(() => input.value.slice(input.selectionStart ?? input.value.length));
+  const allAt = useRef<number | undefined>(undefined);
+  const heldFrom = useRef(0);
+  const [{ before: beforeIt, after: afterIt }] = useState(() => aroundWords(input));
+  const rest = useRef<number | undefined>(undefined);
   const deaf = useDeaf(d.kind === 'listening');
-  const text = textOf(d);
+  const before = landed?.before ?? beforeIt;
+  const after = landed?.after ?? afterIt;
+  const text = landed?.words ?? textOf(d);
+  const speaking = d.kind === 'listening';
+  // Once you're done, the end that moves only grows: all that's still to come is in it.
+  const from = speaking ? movingFrom(text) : movingFrom(text, heldFrom.current);
+  useEffect(() => {
+    heldFrom.current = from;
+  }, [from]);
 
   // The box is told: its field and its other buttons step back (dictation.module.css).
   useLayoutEffect(() => {
@@ -200,10 +296,38 @@ function Spoken({ state: d, input, around }: { readonly state: DictationState; r
     field.dataset.voiceField = '';
     return () => {
       delete around.dataset.voice;
+      // (Read while its height still glides, when it does.)
+      settle(field);
       delete field.dataset.voiceField;
-      field.style.minHeight = '';
     };
   }, [input, around]);
+
+  // The words are in the field: once the last letter rests here, the field shows them itself. Typing,
+  // sending, moving the cursor or another chat's words in the box end it at once.
+  useLayoutEffect(() => {
+    if (!landed) return;
+    around.dataset.voice = 'landing';
+    const field = input.parentElement!;
+    const done = (): void => doneLanding(landed);
+    const since = performance.now();
+    let handedAt: number | undefined;
+    let raf = 0;
+    const step = (now: number): void => {
+      if (reduced() || input.value !== landed.value || input.selectionStart !== landed.caret || input.selectionEnd !== landed.caret) return done();
+      if (handedAt !== undefined) {
+        if (now - handedAt >= HANDOVER_MS) return done();
+      } else if (allAt.current !== undefined && now - allAt.current >= REST_MS && now - since >= BACK_MS) {
+        handedAt = now;
+        delete field.dataset.voiceField;
+        field.style.height = '';
+        input.scrollTop = view.current!.scrollTop;
+        view.current!.animate([{ opacity: 1 }, { opacity: 0 }], { duration: HANDOVER_MS, easing: 'ease', fill: 'forwards' });
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [landed, input, around]);
 
   // The same place, type and width as the field's own text; the field grows as the words need.
   useLayoutEffect(() => {
@@ -211,20 +335,42 @@ function Spoken({ state: d, input, around }: { readonly state: DictationState; r
     const words = el.firstElementChild as HTMLElement;
     const field = input.parentElement!;
     const its = getComputedStyle(input);
+    // As tall as it was before you spoke, at least. The words going into it don't make it jump: it grows with the letters.
+    rest.current ??= input.offsetHeight;
+    const least = rest.current;
+    const most = landed ? input.offsetHeight : MOST;
     Object.assign(el.style, { font: its.font, letterSpacing: its.letterSpacing, padding: its.padding, lineHeight: its.lineHeight });
-    const fit = (): void => {
+    const fit = (first = false): void => {
+      // Handed over: the field has its own height again.
+      if (field.dataset.voiceField === undefined) return;
       el.style.top = `${field.offsetTop}px`;
       const need = words.offsetHeight + parseFloat(its.paddingTop) + parseFloat(its.paddingBottom);
-      const height = Math.min(MOST, Math.max(input.offsetHeight, need));
-      field.style.minHeight = `${height}px`;
+      const height = Math.min(most, Math.max(least, need));
+      // Back in a chat with words already: the field has their height at once, it doesn't grow to it.
+      const there = first && !landed;
+      if (there) {
+        // Nor does it finish closing from a moment ago (settle).
+        for (const a of field.getAnimations()) a.cancel();
+        field.style.transition = 'none';
+      }
+      field.style.height = `${height}px`;
+      if (there) {
+        void field.offsetHeight;
+        field.style.transition = '';
+      }
       el.style.height = `${height}px`;
-      el.scrollTo({ top: el.scrollHeight, behavior: reduced() ? 'auto' : 'smooth' });
+      // By the words' own height: letters still rising reach below it, and the text would shake.
+      const top = Math.max(0, need - height);
+      const far = top - el.scrollTop > FAR_PX;
+      el.scrollTo({ top, behavior: far || there || reduced() ? 'auto' : 'smooth' });
     };
-    fit();
-    const watch = new ResizeObserver(fit);
+    fit(true);
+    const watch = new ResizeObserver(() => fit());
     watch.observe(words);
+    // What's over the field (a question, an error) closes meanwhile: the words go with the field.
+    watch.observe(around);
     return () => watch.disconnect();
-  }, [input]);
+  }, [input, around, landed]);
 
   // The cursor glides after the last letter; to a new line it goes at once.
   useEffect(() => {
@@ -247,11 +393,9 @@ function Spoken({ state: d, input, around }: { readonly state: DictationState; r
 
   const hint = deaf ? 'No sound from the microphone. Is it on?' : d.kind === 'getting' ? gettingLine(d) : d.kind === 'writing' ? 'Writing it down…' : 'Listening…';
   return (
-    <div ref={view} className={s.spoken} role="status">
+    <div ref={view} className={cx(s.spoken, landed && s.landed)} role="status">
       <div className={s.words}>
-        {before}
-        {before && text && !/\s$/.test(before) ? ' ' : null}
-        <Letters text={text} />
+        <Letters lead={`${before}${before && text && !/\s$/.test(before) ? ' ' : ''}${text.slice(0, from)}`} text={text.slice(from)} quick={!speaking} allAt={allAt} />
         <span ref={end} className={s.end} />
         <span ref={caret} className={s.caret} aria-hidden="true" />
         {!text || deaf ? <span key={hint} className={cx(s.hint, deaf && s.deaf, d.kind === 'getting' && s.late)}>{hint}</span> : null}

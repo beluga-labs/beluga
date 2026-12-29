@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from './proc.js';
 import { copyFileSync, existsSync, mkdirSync, promises as fs, realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -157,6 +157,39 @@ export function isProofFile(target: string, home = belugaHome()): boolean {
   return parts.length === 2 && parts.every((p) => p && p !== '..') && !parts[1]!.startsWith('.') && !isSecretPath(parts[1]!) && !isSecretPath(parts[1]!.replace(KEPT_PREFIX, '')) && isFile(real);
 }
 
+const PICTURE_EXT = /\.(png|jpe?g|gif|webp|svg|heic|heif|tiff?|bmp)$/i;
+
+/**
+ * A picture Beluga keeps in ~/.beluga/proof (isProofFile): your own screens may show it, though the
+ * rest of that home is private. Only for reads by your own devices: isSecretPath still says it's
+ * private, so friends, a factory's members and what is sent get nothing more. A link counts by where
+ * it leads.
+ */
+export function isProofPicture(target: string): boolean {
+  return PICTURE_EXT.test(target) && PICTURE_EXT.test(realOf(target)) && isProofFile(target);
+}
+
+/** A picture in a whale's own folder (~/.beluga/sentinel/files/<id>): your own screens show it in what the whale says. As isProofPicture: private to everyone else. */
+export function isWhalePicture(target: string, home = belugaHome()): boolean {
+  let real: string;
+  let root: string;
+  try {
+    real = realpathSync.native(target);
+    root = realpathSync.native(path.join(home, 'sentinel', 'files'));
+  } catch {
+    return false;
+  }
+  const rel = path.relative(root, real);
+  const parts = rel.split(path.sep);
+  return PICTURE_EXT.test(target) && PICTURE_EXT.test(real) && !path.isAbsolute(rel) && parts.length >= 2 && parts.every((p) => p && !p.startsWith('.')) && !isSecretPath(rel) && isFile(real);
+}
+
+/**
+ * Whether `remote`, a path on another computer of yours, reads like a proof picture there. The file
+ * isn't here to check, so this only lets the ask go out: that computer decides (isProofPicture).
+ */
+export const namesProofPicture = (remote: string): boolean => PICTURE_EXT.test(remote) && /[\\/]proof[\\/][^\\/]+[\\/][^\\/]+$/.test(remote) && isOnlyBelugaPrivate(remote, remote);
+
 /**
  * A file in ~/.beluga/scratch: Beluga keeps nothing there. Agents make it by mistake, reading
  * `.beluga/scratch` as a folder of your home, and then couldn't open their own screenshots.
@@ -164,7 +197,7 @@ export function isProofFile(target: string, home = belugaHome()): boolean {
 export function isHomeScratchFile(target: string, home = belugaHome()): boolean {
   const real = realOf(target);
   const rel = path.relative(realOf(path.join(home, 'scratch')), real);
-  return Boolean(rel) && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel) && isFile(real) && (!isSecretPath(real) || isOnlyBelugaPrivate(real));
+  return Boolean(rel) && rel.split(path.sep)[0] !== '..' && !path.isAbsolute(rel) && isFile(real) && (!isSecretPath(real, real) || isOnlyBelugaPrivate(real, real));
 }
 
 /** A chat file's folder name: its checksum (core/chat/file-store.ts). */
@@ -472,6 +505,19 @@ export function pastesNamedIn(prompt: string, dir = pastesDir()): string[] {
     if (real && !out.includes(real)) out.push(real);
   }
   return out;
+}
+
+/** A whale step's output as its run keeps it (core/sentinel/runner.ts). */
+const STEP_FILE = /^step-\d+\.(txt|json)$/;
+
+/** A step's output right in `folder` (one whale run's), where it really is: never a link out, nor anything else there. */
+export function isStepFile(target: string, folder: string): boolean {
+  try {
+    const real = realpathSync.native(target);
+    return path.dirname(real) === realpathSync.native(folder) && STEP_FILE.test(path.basename(real)) && isFile(real);
+  } catch {
+    return false;
+  }
 }
 
 /** Put a copy where friends can fetch it; returns the file name to link to. */

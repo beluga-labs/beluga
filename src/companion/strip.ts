@@ -1,4 +1,5 @@
 import { isGraphFence } from '../shared/graph-spec.js';
+import { humanizeTool } from '../shared/step-titles.js';
 import { TASKS_FENCE } from '../shared/task-refs.js';
 import { PREVIEW_FENCE, STILL_SCHEME, parsePreviewRef, previewTitle, stillName } from '../shared/preview/ref.js';
 import { isViewFence } from '../shared/view-spec.js';
@@ -115,7 +116,7 @@ export function stripCode(markdown: string): ProseView {
       if (close && close[1]![0] === fence[0] && close[1]!.length >= fence.length) break;
       n++;
     }
-    // A live preview (Settings › Experimental) runs only on the Mac: the phone says what it is, in words.
+    // A live preview (Settings › Advanced › Experimental) runs only on the Mac: the phone says what it is, in words.
     if (lang === PREVIEW_FENCE) {
       const ref = parsePreviewRef(lines.slice(i + 1, i + 1 + n).join('\n'));
       // Its newest picture where the Mac drew one (views.ts withPictures), else these words.
@@ -226,6 +227,11 @@ export function stepWords(step: string): StepWords {
     const v = verb(arg);
     return w(clip(v.did, 300), clip(v.doing, 300), v.tool);
   }
+  // The pod's tools keep their old name (sentinel_…): said in words, as on the Mac.
+  if (/^mcp__(?:beluga|klaud)\w*?__sentinel_/.test(tool)) {
+    const pod = humanizeTool(tool);
+    return w(pod.done, pod.doing, 'tool');
+  }
   // MCP tools and Beluga's own: their name in words ("task define" → "Used task define").
   const name = tool.replace(/^mcp__.+?__/, '').replace(/[_-]+/g, ' ').trim();
   if (/^[a-z][\w ]*$/i.test(name) && name.length <= 40 && (tool.startsWith('mcp__') || /_/.test(tool))) return w(clip(`Used ${name}`, 300), clip(`Using ${name}`, 300), 'tool');
@@ -236,7 +242,7 @@ export function stepWords(step: string): StepWords {
 
 /**
  * A step as the phone says it, from its record's summary: a step whose tool has an MCP App
- * (Settings › Experimental › MCP Apps) is drawn on the Mac only, so the phone says where
+ * (Settings › Advanced › Experimental › MCP Apps) is drawn on the Mac only, so the phone says where
  * ("Get time app, on your Mac"); any other step reads as stepWords says.
  */
 export function summaryWords(step: { readonly title: string; readonly hasApp?: boolean }): StepWords {

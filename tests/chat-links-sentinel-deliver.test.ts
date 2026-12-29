@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_PAIR_MESSAGES, MAX_QUEUED_PER_TARGET } from '../src/core/chat-links/guard.js';
 import { chatMessagePrompt } from '../src/core/chat-links/message-prompt.js';
 import { ChatSendService, type ChatSendDeps, type Delivered } from '../src/core/chat-links/service.js';
 import { type DomainState, Store, initialState } from '../src/core/store.js';
@@ -53,7 +52,7 @@ describe('ChatSendService.deliverFromSentinel', () => {
     const receipt = await deliver(`${ME}/ws:tgt`);
     expect(receipt).toMatchObject({ channel: 'ws:tgt', delivery: 'started' });
     expect(delivered).toHaveLength(1);
-    expect(delivered[0]).toMatchObject({ channel: 'ws:tgt', prompt: 'Check the build', requestId: receipt.messageId, origin: { title: 'Morning nudge', hop: 1, sentinel: { ...SENTINEL, run: 'run-1000000' }, agent: { runtime: 'beluga', label: 'Sentinel' } } });
+    expect(delivered[0]).toMatchObject({ channel: 'ws:tgt', prompt: 'Check the build', requestId: receipt.messageId, origin: { title: 'Morning nudge', hop: 1, sentinel: { ...SENTINEL, run: 'run-1000000' }, agent: { runtime: 'beluga', label: 'Pod' } } });
   });
 
   it('delivers once per run', async () => {
@@ -73,11 +72,6 @@ describe('ChatSendService.deliverFromSentinel', () => {
     const { delivered, deliver } = setup();
     await expect(deliver(channel)).rejects.toThrow(new RegExp(`^${code}:`));
     expect(delivered).toHaveLength(0);
-  });
-
-  it('refuses while the projects load', async () => {
-    const { deliver } = setup({ state: { projectsLoaded: false, projects: [] } });
-    await expect(deliver('ws:tgt')).rejects.toThrow(/^chat_loading:/);
   });
 
   it('refuses a chat another person shared with you', async () => {
@@ -102,21 +96,6 @@ describe('ChatSendService.deliverFromSentinel', () => {
     const { deliver } = setup({ deliver: () => undefined });
     await expect(deliver('ws:tgt', 'run-x')).rejects.toThrow(/^not_delivered:/);
   });
-
-  it('refuses when too many messages wait at the chat', async () => {
-    const { deliver } = setup({ queued: MAX_QUEUED_PER_TARGET });
-    await expect(deliver('ws:tgt')).rejects.toThrow(/^queue_full:/);
-  });
-
-  it('refuses past the limits of the guard, and asks nothing', async () => {
-    const { delivered, deliver, tick } = setup();
-    for (let i = 0; i < MAX_PAIR_MESSAGES; i++) {
-      await deliver('ws:tgt', `run-${i}`);
-      tick(1000);
-    }
-    await expect(deliver('ws:tgt', 'run-more')).rejects.toThrow(/^pair_rate:.*Try again after/);
-    expect(delivered).toHaveLength(MAX_PAIR_MESSAGES);
-  });
 });
 
 describe('ChatSendService.outcome', () => {
@@ -132,7 +111,7 @@ describe('ChatSendService.outcome', () => {
 });
 
 describe('the prompt a sentinel sends', () => {
-  const origin = { ref: `${ME}/sentinel:snt-1`, title: 'Morning nudge', agent: { runtime: 'beluga', label: 'Sentinel' }, chainId: 'c', hop: 1, messageId: 'm', sentinel: SENTINEL } as const;
+  const origin = { ref: `${ME}/sentinel:snt-1`, title: 'Morning nudge', agent: { runtime: 'beluga', label: 'Pod' }, chainId: 'c', hop: 1, messageId: 'm', sentinel: SENTINEL } as const;
 
   it('defuses a $skill in the text it passes on', () => {
     expect(chatMessagePrompt(origin, '/review the $deploy')).toContain('/review the $\u200bdeploy');

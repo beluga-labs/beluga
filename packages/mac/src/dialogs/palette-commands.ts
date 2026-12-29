@@ -1,3 +1,4 @@
+import { runButton } from '../lib/commands.js';
 import { type AppState, channelOf } from '@beluga/core/store.js';
 import { canRunOn } from '@beluga/core/trust.js';
 import { type WorkspaceAction, findWorkspace, workspaceButtons } from '@beluga/ui/workspace-models.js';
@@ -50,7 +51,7 @@ function workspaceCommands({ ui, actions, state }: Ctx): PaletteCommand[] {
     ['commit', cmd('commit', 'commit', plastic ? 'Check In All Changes…' : 'Commit All Changes…', 'commit', act('commit')), worktree && Boolean(ws.status?.changed) && !ws.plasticTask?.pendingMode],
     ['merge', cmd('merge', 'merge', plastic ? `Merge into ${shortBranch(mergeTargetOf(state, ws))}…` : 'Merge into the Main Folder…', 'merge', act('merge')), worktree],
     ['compact', cmd('compact', 'compact', 'Compact the Conversation…', 'wand', act('compact'), 'Your agent keeps what matters'), true],
-    ['run', cmd('run', 'run', 'Run the Project', 'play', act('run')), Boolean(project?.scripts?.run)],
+    ['run', cmd('run', 'run', 'Run the Project', 'play', act('run')), Boolean(runButton(state, ws))],
     ['setup', cmd('setup', 'setup', 'Run Setup Again', 'refresh', act('setup')), Boolean(project?.scripts?.setup)],
     ['finder', cmd('finder', 'finder', revealLabel(), 'folder', act('finder')), true],
     ['archive', cmd('archive', 'archive', 'Archive This Workspace…', 'archive', act('archive')), ws.kind !== 'main'],
@@ -100,16 +101,16 @@ export function paletteCommands(ctx: Ctx): PaletteCommand[] {
       : []),
     ...(state.sentinel.enabled
       ? [
-          { id: 'sentinel:open', label: 'Go to Sentinels', icon: 'sentinel' as const, hint: 'Watchers that run your agent, a script or a notification on a schedule', keywords: ['sentinel', 'schedule', 'cron', 'watch', 'every morning', 'brief', 'recurring'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'sentinel' } }) },
-          { id: 'dashboard:open', label: 'Go to Dashboards', icon: 'gauge' as const, hint: 'What your sentinels bring back, as tiles', keywords: ['dashboard', 'numbers', 'metrics', 'kpi', 'stats', 'revenue', 'subscribers', 'tiles'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'dashboard' } }) },
-          { id: 'sentinel:chat', label: 'Go to Sentinel Chat', icon: 'chat' as const, hint: 'Talk to your agent about all of Sentinel', keywords: ['sentinel', 'chat', 'ask', 'watchers'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'sentinel_chat', ...(ctx.state.sentinel.chats?.active ? { chat: ctx.state.sentinel.chats.active } : {}) } }) },
-          { id: 'sentinel:new', label: 'New Sentinel…', icon: 'sentinel' as const, hint: 'Say what it should do, start from a recipe, or build it yourself', keywords: ['sentinel', 'schedule', 'cron', 'watch', 'recipe', 'automate'], run: () => openSheet({ kind: 'new_sentinel' }) },
+          { id: 'sentinel:open', label: 'Go to Pod', icon: 'sentinel' as const, hint: 'Your whales: each has a job, a chat and a personality', keywords: ['sentinel', 'whale', 'pod', 'bot', 'schedule', 'cron', 'watch', 'every morning', 'brief', 'recurring'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'sentinel' } }) },
+          { id: 'dashboard:open', label: 'Go to Dashboards', icon: 'gauge' as const, hint: 'What your whales bring back, as tiles', keywords: ['dashboard', 'numbers', 'metrics', 'kpi', 'stats', 'revenue', 'subscribers', 'tiles'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'dashboard' } }) },
+          { id: 'sentinel:chat', label: 'Go to Pod Chat', icon: 'chat' as const, hint: 'Talk to your agent about your whole pod', keywords: ['sentinel', 'whale', 'pod', 'chat', 'ask', 'watchers'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'sentinel_chat', ...(ctx.state.sentinel.chats?.active ? { chat: ctx.state.sentinel.chats.active } : {}) } }) },
+          { id: 'sentinel:new', label: 'New Whale…', icon: 'sentinel' as const, hint: 'Say what it should do, start from a recipe, or build it yourself', keywords: ['sentinel', 'whale', 'bot', 'schedule', 'cron', 'watch', 'recipe', 'automate'], run: () => ctx.actions.run({ type: 'view', view: { kind: 'sentinel', making: true } }) },
         ]
       : []),
     ...(canRun ? [cmd('run', 'peer-run', 'Run a Command on a Friend’s Computer…', 'terminal', () => openSheet({ kind: 'peer_run' }), 'The output shows in the chat')] : []),
     ...(following ? [cmd('unfollow', 'unfollow', `Stop Following ${following.name}`, 'eye', () => void api.session.follow(undefined))] : []),
     ...(state.myShares.length ? [cmd('unshare', 'unshare', 'Stop Sharing a Folder…', 'share', () => ui.openMenu({ kind: 'share_folder', launchDir: client.launchDir, mine: state.myShares }))] : []),
-    cmd('name', 'name', 'Change Your Name…', 'person', () => openSettings(ui, 'general', 'settings-name'), state.self?.name ? `Now: ${state.self.name}` : undefined),
+    cmd('name', 'name', 'Change Your Name…', 'person', () => openSettings(ui, 'account', 'settings-name'), state.self?.name ? `Now: ${state.self.name}` : undefined),
     cmd('people', 'people', 'People & Access…', 'people', () => openSettings(ui, 'people'), 'Who can use your agent, and how'),
     earningsCommand(state),
     { id: 'cmd:support', label: 'Star Beluga on GitHub…', icon: 'star', hint: 'Stars are how other developers find Beluga', keywords: ['support', 'star', 'github', 'sponsor'], run: () => openSupport() },

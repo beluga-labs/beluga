@@ -1,31 +1,39 @@
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { useEffect, useRef, useState } from 'react';
-import { Icon } from '../components/Icon.js';
-import { cx } from '../components/ui.js';
 import { connect, inApp } from '../lib/boot.js';
-import { accelLabel, HOLD_MS } from '../lib/dictation-model.js';
-import { cancelDictation, dictateThrough, dictateTo, dictationWave, type DictationState, finishDictation, getDictation, gettingLine, startDictation, useDictation } from '../lib/dictation.js';
-import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
-import { VoicePill } from '../voice/VoicePill.js';
-import { Teleprompter } from './Teleprompter.js';
-import s from './voicepill.module.css';
+import { FOLLOW, type Followed } from '../lib/dictation-away.js';
+import { HOLD_MS } from '../lib/dictation-model.js';
+import { askAbout, cancelDictation, dictateThrough, dictateTo, finishDictation, getDictation, startDictation, stopDictation, useDictation } from '../lib/dictation.js';
+import { getPrefs } from '../lib/prefs.js';
+import { type Said, PillView } from './PillView.js';
+import { LEAVES_MS, SAYS_MS } from './pill-times.js';
+import { openShaper, type Shaper } from './shaper.js';
+import { useFollowed } from './use-followed.js';
+import { actionReady, type VoiceAction } from './voice-actions.js';
 
 /**
  * Speaking into any app (BLG-1780): the talk shortcut shows this pill over what you're doing, with
- * and opens to hold your last words, gliding by in it (Teleprompter.tsx). Hold and talk, let go; or tap, talk, tap again. Esc throws
- * it away. The words go where you were typing (src-tauri/src/voice_pill.rs pastes them), or wait on
+ * your last words gliding by in it (Teleprompter.tsx). Hold and talk, let go; or tap, talk, then Return or the
+ * shortcut again. Esc stops it and asks: copy what you said, or let it go. The words go where you were typing (src-tauri/src/voice_pill.rs pastes them), or wait on
  * the clipboard when they can't.
  *
  * It listens itself, in its own window: Beluga's window may be hidden, and nothing about your
- * voice has to cross windows to be drawn. Mouse clicks pass through it, and it never takes the keyboard.
+ * voice has to cross windows to be drawn. The one exception: a dictation that began in Beluga's
+ * window and that you left (lib/dictation-away.ts) is only shown here, as that window tells it.
+ *
+ * A talk shortcut of your own (BLG-1836) puts what you said through its prompt first. The words go
+ * where you were when you stopped speaking; if you've moved on by then, they wait on the clipboard.
+ * Mouse clicks pass through it (but not while it asks), and it never takes the keyboard.
  */
 
-type Key = 'down' | 'up' | 'escape';
-type Pasted = 'pasted' | 'unsure' | 'copied';
-/** How long the last word on it stays. */
-const SAYS_MS = { pasted: 700, unsure: 2_600, copied: 2_600, error: 3_200 } as const;
-/** The pill's way out (voicepill.module.css). */
-const LEAVES_MS = 320;
+/** `down:<id>`: with one of your own shortcuts. */
+type Key = 'down' | `down:${string}` | 'up' | 'escape' | 'enter';
+type Pasted = 'pasted' | 'unsure' | 'copied' | 'moved';
+const PASTED: Readonly<Record<Exclude<Pasted, 'pasted'>, string>> = {
+  unsure: 'Not there? It’s on the clipboard',
+  copied: 'Couldn’t paste here. It’s on the clipboard',
+  moved: 'You moved, so it’s on the clipboard',
+};
 /** Beluga stays connected this long after, for the next time. */
 const CONNECTED_MS = 10 * 60_000;
 
@@ -53,14 +61,23 @@ function reach(): Promise<SocketClient> {
   return link;
 }
 
-const wordsOf = (d: DictationState): string => (d.kind === 'listening' || d.kind === 'writing' ? d.phrases.map((p) => p.text ?? '').join(' ').trim() : '');
-
 export function VoicePillWindow() {
   const d = useDictation();
-  const [said, setSaid] = useState<{ readonly kind: Pasted | 'error'; readonly text: string } | undefined>();
+  const [said, setSaid] = useState<Said | undefined>();
+  const followed = useFollowed();
   const [there, setThere] = useState(false);
   const downAt = useRef(0);
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  /** Esc stopped it: with nothing to ask about, it leaves. */
+  const stopping = useRef(false);
+
+  /** Your own shortcut it began with, its model, and what you said while that works on it. */
+  const action = useRef<VoiceAction | undefined>(undefined);
+  const shaper = useRef<Shaper | undefined>(undefined);
+  const atWork = useRef<string | undefined>(undefined);
+  const marked = useRef<Promise<unknown>>(Promise.resolve());
+  const [shaping, setShaping] = useState<string | undefined>();
 
   /** Its last word, then away. */
   const leave = (after: number): void => {
@@ -74,12 +91,37 @@ export function VoicePillWindow() {
     }, after);
   };
 
+  /** Beluga's window asks, and only shows it here: it hears your answer. */
+  const asksThere = useRef(false);
+  const copy = (): void => {
+    if (asksThere.current) return void native('voice_pill_answer', { copy: true });
+    const now = getDictation();
+    if (now.kind !== 'kept') return;
+    stopping.current = false;
+    cancelDictation();
+    void native('voice_pill_copy', { text: now.words }).then(
+      () => {
+        setSaid({ kind: 'copied', text: 'Copied' });
+        leave(1_100);
+      },
+      () => {
+        setSaid({ kind: 'error', text: 'Couldn’t copy that' });
+        leave(SAYS_MS.error);
+      },
+    );
+  };
+  const drop = (): void => {
+    if (asksThere.current) return void native('voice_pill_answer', { copy: false });
+    cancelDictation();
+    leave(0);
+  };
+
   useEffect(() => {
     if (!inApp()) return;
-    dictateTo((words) => {
-      void native<Pasted>('voice_pill_paste', { text: words }).then(
+    const paste = (text: string, whereYouWere: boolean): void =>
+      void native<Pasted>('voice_pill_paste', { text, marked: whereYouWere }).then(
         (how) => {
-          setSaid({ kind: how, text: how === 'pasted' ? words : how === 'unsure' ? 'Not there? It’s on the clipboard too' : 'Copied. Paste it where you want it' });
+          setSaid({ kind: how, text: how === 'pasted' ? text : PASTED[how] });
           leave(SAYS_MS[how]);
         },
         () => {
@@ -87,28 +129,75 @@ export function VoicePillWindow() {
           leave(SAYS_MS.error);
         },
       );
+    const shapeThenPaste = async (words: string, its: VoiceAction, by: Shaper): Promise<void> => {
+      atWork.current = words;
+      setShaping(`${its.name || 'Working on it'}…`);
+      const text = await by.shape(words).catch(() => undefined);
+      await marked.current;
+      // Esc meanwhile: its answer isn't wanted any more.
+      if (shaper.current !== by || atWork.current === undefined) return;
+      atWork.current = undefined;
+      shaper.current = undefined;
+      setShaping(undefined);
+      if (text !== undefined) return paste(text, true);
+      const kept = await native('voice_pill_copy', { text: words }).then(() => true, () => false);
+      setSaid({ kind: 'error', text: kept ? 'No answer. What you said is on the clipboard' : 'No answer, and couldn’t copy what you said' });
+      leave(SAYS_MS.error);
+    };
+    dictateTo((words) => {
+      const its = action.current;
+      if (its && shaper.current) void shapeThenPaste(words, its, shaper.current);
+      else paste(words, false);
     });
+    const begin = (id: string | undefined): void => {
+      shaper.current?.cancel();
+      shaper.current = undefined;
+      const its = id === undefined ? undefined : getPrefs().voiceActions.find((a) => a.id === id && actionReady(a));
+      action.current = its;
+      downAt.current = Date.now();
+      stopping.current = false;
+      clearTimeout(leaving.current);
+      setSaid(undefined);
+      setThere(true);
+      const here = reach();
+      void startDictation(undefined, here, its?.language || undefined);
+      if (its) shaper.current = openShaper(its, () => here);
+    };
     const key = (k: Key): void => {
       const now = getDictation();
-      if (k === 'escape') {
-        cancelDictation();
-        return leave(0);
+      if (atWork.current !== undefined) {
+        // A model works on it: only esc says anything now, and what you said is asked about.
+        if (k !== 'escape') return;
+        const words = atWork.current;
+        atWork.current = undefined;
+        shaper.current?.cancel();
+        shaper.current = undefined;
+        setShaping(undefined);
+        return askAbout(words);
       }
-      if (k === 'down') {
+      if (k === 'escape') {
+        stopping.current = true;
+        stopDictation();
+        if (getDictation().kind === 'off') leave(0);
+        return;
+      }
+      if (k === 'enter') {
+        downAt.current = 0;
+        if (now.kind === 'kept') return copy();
+        if (now.kind === 'listening') void finishDictation({ send: false });
+        return;
+      }
+      if (k !== 'up') {
         if (now.kind === 'listening') {
           downAt.current = 0;
           return void finishDictation({ send: false });
         }
-        if (now.kind === 'writing') return;
+        if (now.kind === 'writing' || now.kind === 'kept') return;
         if (now.kind === 'getting') {
           cancelDictation();
           return leave(0);
         }
-        downAt.current = Date.now();
-        clearTimeout(leaving.current);
-        setSaid(undefined);
-        setThere(true);
-        return void startDictation(undefined, reach());
+        return begin(k.startsWith('down:') ? k.slice('down:'.length) : undefined);
       }
       const held = downAt.current > 0 && Date.now() - downAt.current >= HOLD_MS;
       downAt.current = 0;
@@ -119,20 +208,63 @@ export function VoicePillWindow() {
         leave(0);
       }
     };
-    let off: (() => void) | undefined;
+    const follow = (f: Followed): void => {
+      // It listens itself: that one is over, or ends with this.
+      if (getDictation().kind !== 'off' || atWork.current !== undefined) return;
+      followed.hear(f);
+      clearTimeout(leaving.current);
+      setSaid(f.said);
+      if (f.state) setThere(true);
+      else leave(f.said ? SAYS_MS[f.said.kind] : 0);
+    };
+    const offs: Array<() => void> = [];
     let gone = false;
+    const letGo = (): void => {
+      for (const off of offs.splice(0)) off();
+    };
     void import('@tauri-apps/api/event').then(async ({ listen }) => {
-      off = await listen<Key>('voice-pill-key', ({ payload }) => key(payload));
-      if (gone) return off();
+      offs.push(await listen<Key>('voice-pill-key', ({ payload }) => key(payload), { target: 'voice-pill' }));
+      offs.push(await listen<Followed>(FOLLOW, ({ payload }) => follow(payload), { target: 'voice-pill' }));
+      if (gone) return letGo();
       // The press that made this window came before it could hear it.
       const first = await native<Key | null>('voice_pill_ready');
       if (first) key(first);
     });
     return () => {
       gone = true;
-      off?.();
+      letGo();
     };
   }, []);
+
+  // Return is the pill's only while it listens or asks: the app you're in has it back at once. Clicks reach it while it asks.
+  const itAsks = d.kind === 'off' && followed.state?.kind === 'kept';
+  asksThere.current = itAsks;
+  const asks = d.kind === 'kept';
+  const listening = d.kind === 'listening';
+  useEffect(() => {
+    if (!inApp()) return;
+    const say = (): void => void native('voice_pill_listening', { on: listening || asks, asks: asks || itAsks }).catch(() => undefined);
+    say();
+    // Said again while it listens: the keyboard gets Return back by itself when this page stops saying so.
+    const t = listening ? setInterval(say, 60_000) : undefined;
+    return () => clearInterval(t);
+  }, [listening, asks, itAsks]);
+
+  // You stopped speaking: where you're typing now is where a model's answer goes. Nothing said: the model isn't needed.
+  useEffect(() => {
+    if (!inApp() || !shaper.current) return;
+    if (d.kind === 'writing') marked.current = native('voice_pill_mark').catch(() => undefined);
+    if ((d.kind !== 'off' && d.kind !== 'kept') || atWork.current !== undefined) return;
+    shaper.current.cancel();
+    shaper.current = undefined;
+  }, [d.kind]);
+
+  // Stopped, and there was nothing to ask about.
+  useEffect(() => {
+    if (d.kind !== 'off' || !stopping.current) return;
+    stopping.current = false;
+    leave(0);
+  }, [d.kind]);
 
   // What went wrong shows on it, then it leaves.
   const error = d.kind === 'off' ? d.error : undefined;
@@ -142,50 +274,5 @@ export function VoicePillWindow() {
     leave(SAYS_MS.error);
   }, [error]);
 
-  return <PillView state={d} there={there} said={said} />;
-}
-
-/** The words drift away when you've been quiet this long, and come back with the next one. */
-const QUIET_MS = 2_600;
-/** How to end it is said the first few times only. */
-const HINTS = 3;
-
-/** The pill and the words under it, from what's going on. */
-export function PillView({ state: d, there, said }: { readonly state: DictationState; readonly there: boolean; readonly said?: { readonly kind: Pasted | 'error'; readonly text: string } | undefined }) {
-  const prefs = usePrefs();
-  const words = prefs.voicePillWords ? wordsOf(d) : '';
-  const [resting, setResting] = useState(false);
-  useEffect(() => {
-    setResting(false);
-    if (!words) return;
-    const t = setTimeout(() => setResting(true), QUIET_MS);
-    return () => clearTimeout(t);
-  }, [words]);
-  // Counted when it's over, so it stays while it shows.
-  useEffect(() => {
-    if (there) return () => setPrefs({ voicePillHints: Math.min(HINTS, getPrefs().voicePillHints + 1) });
-    return undefined;
-  }, [there]);
-  const hint = d.kind === 'listening' && !words && prefs.voicePillHints < HINTS ? `${accelLabel(prefs.voiceShortcut)} again to write it · esc to cancel` : '';
-  const news = said && said.kind !== 'pasted' ? said.text : d.kind === 'getting' && d.progress > 0 ? gettingLine(d) : hint;
-  // What leaves keeps its text while it fades.
-  const kept = useRef({ words: '', news: '' });
-  if (words) kept.current.words = words;
-  if (!there && !words) kept.current.words = '';
-  if (news) kept.current.news = news;
-  const talking = Boolean(words) && !resting && !news;
-  return (
-    <div className={cx(s.stage, there && s.there, Boolean(said) && s.done, (talking || Boolean(news)) && s.open)} role="status">
-      <div className={s.shell}>
-        <VoicePill levels={dictationWave} listening={d.kind === 'listening'} className={s.bars} />
-        <span className={s.mark} aria-hidden="true">
-          <Icon name={said?.kind === 'error' ? 'alert' : said?.kind === 'unsure' || said?.kind === 'copied' ? 'copy' : 'check'} size={16} />
-        </span>
-        <div className={s.under}>
-          <Teleprompter key={`w${there}`} text={kept.current.words} away={!talking} />
-          <Teleprompter text={kept.current.news} quiet away={!news} />
-        </div>
-      </div>
-    </div>
-  );
+  return <PillView state={d.kind === 'off' ? (followed.state ?? d) : d} {...(d.kind === 'off' && followed.state ? { levels: followed.levels } : {})} there={there} said={said} shaping={shaping} onCopy={copy} onDrop={drop} />;
 }

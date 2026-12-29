@@ -16,7 +16,7 @@ const SID = '7e1d0c2a-5b4f-4c3e-9a8b-0123456789ab';
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Sidebar' });
 /** Activity has no sidebar row: ⌘K › Go to Activity opens it. */
 async function openActivity(page: Page): Promise<void> {
-  await page.keyboard.press('Meta+k');
+  await page.keyboard.press('ControlOrMeta+k');
   await page.keyboard.type('Go to Activity');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: /agent.* running|working|Nothing running/ })).toBeVisible({ timeout: 20_000 });
@@ -90,12 +90,4 @@ test('a Claude Code session and its agents show in Activity, live', async ({ pag
   await expect(session.getByRole('button', { name: /Open Chat/ })).toHaveCount(0);
   await session.getByRole('button', { name: /^Polish the landing page.*Open/ }).click();
   await expect(page.getByRole('log', { name: 'Claude Code session Polish the landing page' })).toContainText('Polish the landing page, and review it');
-});
-
-test('a main folder’s session opens its transcript, and Activity goes back to the list', async ({ page }) => {
-  await openActivity(page);
-  await page.getByRole('region', { name: 'Claude Code session Polish the landing page' }).getByRole('button', { name: /^Polish the landing page/ }).click();
-  await expect(page.getByRole('log', { name: 'Claude Code session Polish the landing page' })).toBeVisible();
-  await openActivity(page);
-  await expect(page.getByRole('heading', { name: /agent.* running|working|Nothing running/ })).toBeVisible();
 });

@@ -4,15 +4,17 @@ import { query, type Options, type Query, type Settings } from '@anthropic-ai/cl
 import { MAX_ATTACHMENT_BYTES, linkedImages, mediaTypeOf, withImagePaths } from '../../../core/attachments.js';
 import { buildPrompt, summarizeTool } from '../../prompt.js';
 import { runInstructions } from '../../run-instructions.js';
-import { SECRET_DECLINED, confineSearch, declinedReason, decideTool, denyReason, isYourRun, planFileOf } from '../../policy.js';
+import { SECRET_DECLINED, confineSearch, declinedReason, decideTool, denyReason, isYourRun, lookAtCall, planFileOf } from '../../policy.js';
 import { NO_PLAN_TEXT, claudePlansDir, planText } from './plan-text.js';
 import { baseEnv } from '../../../core/peer-run.js';
+import { lookAhead } from '../../../core/shares.js';
 import { gateTool, turnOverVeto } from '../../tool-gate.js';
 import { syncProbes } from '../../sync-main.js';
 import { fromRateLimitEvent, fromUsageResponse, toMs } from './usage.js';
 import { FableLimit } from './fable-limit.js';
 import { STAND_IN_MODEL, isFable } from '../../../shared/fable-limit.js';
 import { CONTINUE_PROMPT, type RunEnd, type RunFailure, RunFailedError, classifyRun } from '../../../shared/run-failure.js';
+import { type Lingering, keepLingering, settleLingering } from './lingering.js';
 import { SubAgentTracker, withAgentScratch } from './subagents.js';
 import { type RecorderMessage, StepRecorder } from '../../step-recorder.js';
 import { type TrackedMessage, McpAppTracker } from '../../../mcp-apps/tracker.js';
@@ -27,29 +29,32 @@ import { claudeComplete } from './complete.js';
 import { askBtw } from './btw.js';
 import { claudeTerminal } from './terminal.js';
 import { claudeLaunch } from './launch-args.js';
+import { type ListedModel, defaultModel, setupModel, withSetupDefault } from './default-model.js';
 import { CHROME_TOOL_PREFIX, chromeGate, chromeOffByFlags, isChromeTool } from '../../chrome.js';
 import type { ControlChannel } from '../../../mcp-apps/adapters/sdk-mcp-call.js';
-import { type ChromeHere, chromeHere } from './chrome-here.js';
+import { type ChromeHere, type ChromeHereOptions, chromeHere } from './chrome-here.js';
 import { chromePicks } from './chrome-picks.js';
 import { chromeLaunch, chromeNote, withChrome } from './chrome-status.js';
 import { LIVE_VARS, LiveVars } from './live-vars.js';
 import { heldForCommands, holdSignIn, onSubscription, signInChanges, signedInWith } from './sign-in-env.js';
 import { claudeSettingsRouting } from '../subscription-home.js';
-import { settingsFor, settingsOver } from './settings-over.js';
+import { settingsFor, settingsOver, settingsWith } from './settings-over.js';
 import { ViewShelf } from '../../view-tools.js';
 import { runToolSuites } from '../../run-tools.js';
 import { sdkServers } from './sdk-mount.js';
 import { ownerMcpServers } from './owner-mcp.js';
+import { accountToolsOff, factoryOwnDenied } from './member-run.js';
 import { ClaudeOwnTools, claudeToolsSession } from './own-tools.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
 import type { AgentBackend, AgentRunInput, FollowUp, HarnessFacts, LiveStatus, RoomBridge, RunProcess, Steer } from '../../types.js';
-import { keepLines, trackedSpawn } from './claude-process.js';
+import { keepLines, shortCallSpawn, trackedSpawn } from './claude-process.js';
 import { heavyBashInput } from '../../../workspaces/heavy-work.js';
 import { keptBashInput } from '../../../workspaces/test-procs.js';
 import { SCRATCH_DIR } from '../../../shared/scratch-dir.js';
 import { type AgentRef, CLAUDE_AGENT, type ClaudeAnswer, ClaudeQuestion } from '../../../protocol.js';
 import type { PlanUsage } from '../../usage.js';
 import { claudeCodeReady, claudeExecutable } from '../../claude-code.js';
+import { takeTurns } from '../../../core/take-turns.js';
 import { claudeHome } from '../../../core/claude-code/launch.js';
 import { belugaHome } from '../../../core/home.js';
 import { expandCommand, mayBeCommand, skillOptions } from './skill-plugins.js';
@@ -228,9 +233,9 @@ export function usageOf(
 /** Claude Code's name for a model, without its "(recommended)": the picker says "Default", not "Default (recommended)". */
 const plainModelName = (name: string): string => name.replace(/\s*\(recommended\)\s*$/i, '') || name;
 
-/** Friendly rows for the model picker from Claude Code's own list. */
-export function toModelChoices(models: ReadonlyArray<{ value: string; displayName: string; description: string; supportedEffortLevels?: readonly string[] }>) {
-  return models.map((m) => ({ value: m.value === 'default' ? '' : m.value, label: plainModelName(m.displayName), description: m.description, ...(m.supportedEffortLevels ? { efforts: m.supportedEffortLevels } : {}) }));
+/** Friendly rows for the model picker from Claude Code's own list. `setup`: the model your own setup makes the default. */
+export function toModelChoices(models: readonly ListedModel[], setup?: string) {
+  return withSetupDefault(models, setup).map((m) => ({ value: m.value === 'default' ? '' : m.value, label: plainModelName(m.displayName), description: m.description, ...(m.supportedEffortLevels ? { efforts: m.supportedEffortLevels } : {}) }));
 }
 
 /**
@@ -316,6 +321,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
   const mcp = opts.mcp ?? new McpConnect(claudeMcpSession(opts.claudePath, opts.signInEnv), opts.ownEnv ? { ownEnv: opts.ownEnv } : {});
   const ownTools = new ClaudeOwnTools(claudeToolsSession(opts.claudePath, opts.signInEnv), { cwd: opts.cwd, ...(opts.ownEnv ? { ownEnv: opts.ownEnv } : {}) });
   mcp.onSignedIn(() => ownTools.fresh());
+  const turn = takeTurns();
   // Every Claude Code query running now with your servers: a sign-in that connects reaches each of them.
   const live = new Set<Query>();
   mcp.onSignedIn((name) => {
@@ -340,6 +346,10 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const extraDirs = place ? place.additionalDirectories : opts.additionalDirectories;
       // A project's main folder is questions only: nothing there changes (see policy.ts).
       const askOnly = place?.askOnly;
+      // The last turn here may still be waiting for its suggestion: it goes first, so one Claude Code has the session at a time.
+      const resuming = place ? place.resume : room.id;
+      if (resuming) await settleLingering(resuming);
+      if (input.signal.aborted) throw new Error('aborted');
       const autoEdit = !askOnly && (place?.autoEdit ?? opts.autoEdit);
       const remember = (id: string): void => (place ? place.onSession(id) : void (room.id = id));
       const subagents = new SubAgentTracker(cwd);
@@ -354,14 +364,14 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const plans = claudePlansDir(onSubscription(claudeLaunchEnv(input), signInEnv) ?? process.env);
       /** The plan file this run last wrote (planFileOf). */
       let planFile: string | undefined;
-      const policy = { cwd, plans, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), askOnly: Boolean(askOnly), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(place?.plasticTask ? { plasticTask: place.plasticTask.pending ? ('pending' as const) : true } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}), ...(place?.movesFor?.length ? { movesFor: place.movesFor } : {}) };
+      const policy = { cwd, plans, roots: [cwd, ...extraDirs, ...(fixup ? [fixup] : []), ...(askOnly?.writes?.paths ?? [])], autoEdit, scope: input.scope, outsideAsks: input.outsideEdits === 'ask', guest: input.guest, boardAsks: input.boardAsks, dotenv: Boolean(input.canUseSecret) && !input.guest, yourRun: isYourRun(input), ...(input.pastes ? { pastes: input.pastes } : {}), ...(input.stepFolder ? { stepFolder: input.stepFolder } : {}), ...(input.whaleFolder ? { whaleFolder: input.whaleFolder } : {}), askOnly: Boolean(askOnly), ...(askOnly?.writes ? { mainWrites: askOnly.writes } : {}), ...(syncMain ? { syncMain: syncProbes(cwd, syncMain) } : {}), ...(place?.plasticTask ? { plasticTask: place.plasticTask.pending ? ('pending' as const) : true } : {}), ...(fixup ? { fixup } : {}), ...(place?.alsoEdit?.length ? { alsoEdit: place.alsoEdit } : {}), ...(place?.movesFor?.length ? { movesFor: place.movesFor } : {}) };
       // How the run ends, when it fails: Claude Code's stderr, a limit that said no, an API error.
       const stderr: string[] = [];
       const keepStderr = (data: string): void => keepLines(stderr, data, STDERR_KEEP);
       // Claude Code's process, so a run that won't end can be told dead and killed (see AgentRunInput.onProcess).
       // The SDK reads no stderr from a process we spawn: ours feeds the same lines a crash is told by.
       let proc: RunProcess | undefined;
-      const tracked = input.onProcess
+      const tracked = input.onProcess || process.platform === 'win32'
         ? trackedSpawn((p) => {
             proc = p;
             input.onProcess?.(p);
@@ -382,6 +392,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const own = Boolean(input.ownerMcp && !input.guest);
       const home = claudeHome();
       const skills = await skillOptions(own, cwd, home, path.join(belugaHome(), 'claude-plugins'));
+      // From here to the start is one long piece of work (every tool's schema): runs that begin together take turns.
+      await turn();
       /** A message as Claude gets it: a custom command (`/fruit apples`) filled in first, on your own runs. */
       const content = (msg: Pick<FollowUp, 'prompt' | 'requesterName' | 'viaAgent' | 'context'>): PromptContent | Promise<PromptContent> => {
         const build = (prompt: string): PromptContent => imageContent(buildPrompt({ ...msg, prompt }), linkedImages(msg.prompt));
@@ -392,12 +404,12 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // Planning: no command is rewritten (a rewrite is an "allow", and plan mode's own checks must still apply).
       let planning = launch.permissionMode === 'plan';
       const { settings: yourSettings, ...others } = launch.extraArgs;
-      const extraArgs = signInEnv ? others : launch.extraArgs;
+      const extraArgs = signInEnv || input.toolsHere?.member ? others : launch.extraArgs;
       // Claude in Chrome: as usual on a run you typed; any other asks you once before it first uses it (agent/chrome.ts).
       const chrome = chromeGate(input.chrome);
-      // Its steps stay on this computer's Chrome, or the one the user picked in this conversation (chrome-here.ts, BLG-1785).
+      // Its steps stay on this computer's Chrome, or one elsewhere the user allowed in this conversation (chrome-here.ts, BLG-1785, BLG-1789).
       let here: ChromeHere | undefined;
-      const chromeOf = (session: string): ChromeHere => (here ??= chromeHere(q as Query & ControlChannel, chromePicks().of(session)));
+      const chromeOf = (session: string): ChromeHere => (here ??= chromeHere(q as Query & ControlChannel, chromePicks().of(session), { ...(input.chrome?.askElsewhere ? { askElsewhere: input.chrome.askElsewhere } : {}), ...(input.chrome?.onMissing ? { onMissing: input.chrome.onMissing } : {}), ...(input.toolsHere?.chrome ? { ...input.toolsHere.chrome, askElsewhere: undefined, onMissing: undefined } : {}) } as ChromeHereOptions));
       // Set, this replaces Claude Code's whole environment. A friend or a guest gets a scrubbed one
       // (never the daemon's tokens); your own run inherits unless it already passes variables.
       // zsh-compat.sh makes Claude Code's zsh take the bash it writes (zsh-compat.ts); the prompt says what's left.
@@ -413,11 +425,17 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // Another subscription's Claude Code gets none of your keys or routes; its commands see what they would on your first one.
       const holds = !signInEnv && Boolean(compat.CLAUDE_ENV_FILE) && inheritsDaemonEnv(input) && !input.signsInFromEnv;
       const mainsEnv = withAppsHost(holds ? holdSignIn(withZshCompat(baseLaunchEnv, compat), input.env) : withZshCompat(baseLaunchEnv, compat), input);
-      const launchEnv = signInEnv ? heldForCommands(mainsEnv ?? process.env, signInEnv, { file: heldEnvFile(), ...(inheritsDaemonEnv(input) ? { settings: claudeSettingsRouting() } : {}), over: Object.keys(settingsOver(signInEnv).env) }) : mainsEnv;
+      const signedEnv = signInEnv ? heldForCommands(mainsEnv ?? process.env, signInEnv, { file: heldEnvFile(), ...(inheritsDaemonEnv(input) ? { settings: claudeSettingsRouting() } : {}), over: Object.keys(settingsOver(signInEnv).env) }) : mainsEnv;
+      // A member's turn on a factory, on the factory's own account: not its connectors too.
+      const launchEnv = accountToolsOff(input, Boolean(signInEnv)) ? ({ ...(signedEnv ?? process.env), ...accountToolsOff(input, Boolean(signInEnv)) } as Record<string, string>) : signedEnv;
       const signIn = signedInWith(launchEnv ?? process.env);
-      const browser = chromeLaunch({ allowed: Boolean(input.chrome), noChromeFlag: chromeOffByFlags(input.launchArgs?.claude), ...(signIn ? { signIn, signInFromPlace: signInChanges(input.env).includes(signIn) } : {}) });
+      /** Default, by name: a resumed session given no model stays on its last one, whatever the picker says. */
+      const byDefault = (): string => defaultModel({ env: launchEnv ?? process.env, settings: own, subscribed: Boolean(signInEnv) });
+      const browser = chromeLaunch({ allowed: Boolean(input.chrome), ...(input.toolsHere?.member && !input.toolsHere.chrome ? { onFactory: true } : {}), noChromeFlag: chromeOffByFlags(input.launchArgs?.claude), ...(signIn ? { signIn, signInFromPlace: signInChanges(input.env).includes(signIn) } : {}) });
       // mcp_servers lists Claude in Chrome as this session has it, and mcp_sign_in reconnects it here.
       const tooled: AgentRunInput = input.mcpTools ? { ...input, mcpTools: withChrome(input.mcpTools, { launch: browser, servers: () => q.mcpServerStatus(), reconnect: (name) => q.reconnectMcpServer(name), enable: (name) => q.toggleMcpServer(name, true) }) } : input;
+      /** Never on a local model: there it would be a whole request on your own computer. */
+      const suggests = Boolean(input.onSuggestion && !input.signsInFromEnv);
       const failure = (end: RunEnd): RunFailedError => new RunFailedError(withSignInHint(classifyRun(end), launchEnv, inheritsDaemonEnv(input) || Boolean(signInEnv)));
       const options: Options = {
         cwd,
@@ -425,6 +443,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         resume: place ? place.resume : room.id,
         ...(place?.forkSession && place.resume ? { forkSession: true } : {}),
         abortController,
+        ...(suggests ? { promptSuggestions: true } : {}),
         ...(input.maxTurns ? { maxTurns: input.maxTurns } : {}),
         permissionMode: launch.permissionMode,
         // A lean run on a local endpoint leaves some of Claude Code's own tools out (agent/lean-run.ts).
@@ -433,7 +452,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         ...(Object.keys(extraArgs).length ? { extraArgs } : {}),
         // Your own MCP servers first, so a name of Beluga's always means Beluga's.
         // A lean run on a local endpoint leaves your own MCP servers and connectors out (agent/lean-run.ts).
-        mcpServers: { ...(input.ownerMcp && !input.guest && !input.lean ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
+        mcpServers: { ...(input.ownerMcp && !input.guest && !input.lean && !input.toolsHere?.member ? ownerMcpServers(cwd, { ...process.env, ...input.env }) : {}), ...(input.lean ? {} : input.toolsHere?.servers), ...sdkServers(runToolSuites(tooled, bridge, shelf, cwd)) },
         // The hook runs before Claude Code's own permission logic, even for commands it would
         // auto-approve, so the machine owner stays in control of every risky action.
         hooks: {
@@ -447,14 +466,15 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   if (hookInput.tool_name === 'Bash') vars?.refresh();
                   if (INTERACTIVE.has(hookInput.tool_name)) return {}; // answered in canUseTool
                   const toolInput = (hookInput.tool_input ?? {}) as Record<string, unknown>;
-                  const veto = input.vetTool?.(hookInput.tool_name, toolInput);
+                  await lookAtCall(hookInput.tool_name, toolInput, policy);
+                  const veto = input.vetTool?.(hookInput.tool_name, toolInput) ?? input.toolsHere?.refuses(hookInput.tool_name);
                   if (veto) return verdict('deny', veto);
                   const over = turnOverVeto(hookInput.tool_name, toolInput, input, policy);
                   if (over) return verdict('deny', over);
                   if (isChromeTool(hookInput.tool_name)) {
                     const said = await chrome(hookInput.tool_name, toolInput);
                     if (said.kind === 'deny') return verdict('deny', said.reason);
-                    const astray = await chromeOf(hookInput.session_id).before(hookInput.tool_name);
+                    const astray = await chromeOf(hookInput.session_id).before(hookInput.tool_name, toolInput);
                     if (astray) return verdict('deny', astray);
                     if (said.kind === 'allow') return verdict('allow', 'Approved by the machine owner.');
                   }
@@ -463,10 +483,11 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   const judged = confined ?? toolInput;
                   const decision = decideTool(hookInput.tool_name, judged, policy);
                   if (decision === 'deny') return verdict('deny', denyReason(hookInput.tool_name, judged, policy));
+                  // The plan file it writes: what the card shows when ExitPlanMode brings no plan text. Asked before the wait below.
+                  const writesPlan = planFileOf(hookInput.tool_name, judged, policy);
                   const before = await input.beforeTool?.(hookInput.tool_name, judged);
                   if (before) return verdict('deny', before);
-                  // The plan file it writes: what the card shows when ExitPlanMode brings no plan text.
-                  planFile = planFileOf(hookInput.tool_name, judged, policy) ?? planFile;
+                  planFile = writesPlan ?? planFile;
                   // A sub-agent is told where its own scratch folder is, so what it makes shows on its page.
                   const scratched = scratchRoot ? withAgentScratch(hookInput.tool_name, judged, hookInput.tool_use_id, scratchRoot) : undefined;
                   // In a worktree, what's kept on purpose is made to outlive the turn (see workspaces/test-procs.ts).
@@ -478,7 +499,11 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
                   const allow = (reason: string) => (patched ? { hookSpecificOutput: { ...verdict('allow', reason).hookSpecificOutput, updatedInput: patched } } : verdict('allow', reason));
                   if (decision === 'allow' && !input.asksFirst?.(hookInput.tool_name)) return patched ? allow('Allowed by Beluga.') : {};
                   if (decision === 'secret') return (await input.canUseSecret?.(hookInput.tool_name, toolInput)) ? allow('Approved by the machine owner.') : verdict('deny', SECRET_DECLINED);
-                  return (await input.canUseTool(hookInput.tool_name, toolInput)) ? allow('Approved by the machine owner.') : verdict('deny', declinedReason(hookInput.tool_name, judged, policy));
+                  const yes = await input.canUseTool(hookInput.tool_name, toolInput);
+                  // The card may have waited for minutes: its browser may be gone, and Claude Code on another one.
+                  const gone = yes && isChromeTool(hookInput.tool_name) ? await chromeOf(hookInput.session_id).again(hookInput.tool_name) : undefined;
+                  if (gone) return verdict('deny', gone);
+                  return yes ? allow('Approved by the machine owner.') : verdict('deny', declinedReason(hookInput.tool_name, judged, policy));
                 },
               ],
             },
@@ -502,7 +527,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
               matcher: `${CHROME_TOOL_PREFIX}.*`,
               hooks: [
                 async (hookInput) => {
-                  if (hookInput.hook_event_name === 'PostToolUse') await chromeOf(hookInput.session_id).after(hookInput.tool_name, (hookInput.tool_input ?? {}) as Record<string, unknown>, '', false);
+                  if (hookInput.hook_event_name === 'PostToolUse') await chromeOf(hookInput.session_id).after(hookInput.tool_name, (hookInput.tool_input ?? {}) as Record<string, unknown>, JSON.stringify(hookInput.tool_response ?? ''), false);
                   return {};
                 },
               ],
@@ -535,7 +560,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         systemPrompt: { type: 'preset', preset: 'claude_code', ...(input.stablePrompt ? { excludeDynamicSections: true } : {}), append: runInstructions(input, opts.bridge.selfName(), opts.agentOf?.(input) ?? input.place?.agent, claudeShellSetup(baseLaunchEnv ?? process.env, compat)) + chromeNote(browser, Boolean(input.chrome)) },
         ...ownerSettings(input),
         ...skills,
-        ...(model ? { model } : {}),
+        ...(model ? { model } : resuming ? { model: byDefault() } : {}),
         ...(input.effort ? { effort: input.effort } : {}),
         // Claude Code's own auto-compact follows Beluga's threshold (see shared/context-usage.ts), and zsh-compat.sh.
         ...(launchEnv ? { env: launchEnv } : {}),
@@ -568,6 +593,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
           return { behavior: 'deny' as const, message: 'Before asking for approval, call mcp__beluga_board__task_define with the task this plan is for (title, goal in your own words, context, acceptance criteria, decisions, open questions, estimate, priority). Then call ExitPlanMode again.' };
         }
         // Its plan, never the last thing it said: that's a chat line, not the plan (#607).
+        await lookAhead(cwd, [plans, planFile]);
         const answer = await ask({ kind: 'plan', plan: planText(toolInput, plans, planFile) ?? NO_PLAN_TEXT });
         if (answer.kind === 'plan' && answer.approve) {
           input.planTask?.approved();
@@ -621,7 +647,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       };
       /** A message into the live session. `steer`: Claude works on a turn, and takes it in at its next step. */
       const deliver = (followUp: FollowUp, steer: boolean): string | false => {
-        if (prompts.closed) return false;
+        if (prompts.closed || left) return false;
         // Another model was picked for the conversation meanwhile: Claude Code switches before the
         // message reaches it (the control request goes down the same pipe, ahead of the prompt).
         if (followUp.model !== undefined) picked = followUp.model || undefined;
@@ -632,7 +658,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
           sayOpus = false;
           bridge.standIn?.();
           if (model !== picked) opusAnswers();
-          void q.setModel(model).catch(() => undefined);
+          void q.setModel(model ?? byDefault()).catch(() => undefined);
           report.switched(model);
         }
         // Between turns it starts one now: thinking before its first step counts from here.
@@ -677,6 +703,8 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       };
       /** After an answer: end the run, or keep it open (taking follow-ups) while agents work. */
       const settle = (): void => {
+        // Its work is over, and only the suggestion is still to come: the run returns now, Claude Code stays for that.
+        if (suggests && answered && sessionId && interrupting === undefined && !turns.waiting && !background.busy && input.turnOver?.() === undefined) return linger(sessionId);
         // A turn that ended for a worktree waits for no background work: the next turn, there, is what goes on.
         const over = input.turnOver?.() !== undefined;
         if (interrupting === undefined && !turns.waiting && (over || !background.busy)) {
@@ -688,6 +716,30 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
         armLimit();
         if (!offered) input.onFollowUps?.(send);
       };
+      /** The session this run is on, and whether its last turn ended well. */
+      let sessionId: string | undefined;
+      let answered = false;
+      /** Set once the run returned while Claude Code still writes the suggestion: only that is read from then on. */
+      let left = false;
+      let leave: () => void = () => undefined;
+      const returned = new Promise<void>((resolve) => (leave = resolve));
+      const linger = (session: string): void => {
+        left = true;
+        clearTimeout(limit);
+        clearTimeout(quiet);
+        if (keptOpen) input.onFollowUps?.(undefined);
+        input.onSteer?.(undefined);
+        lingering = keepLingering(session, {
+          // Interrupted, it drops the suggestion and exits as fast as without one.
+          cancel: () => {
+            void q.interrupt().catch(() => undefined);
+            prompts.close();
+          },
+          kill: () => q.close(),
+        });
+        leave();
+      };
+      let lingering: Lingering | undefined;
       const done = (): boolean => turns.between && !background.busy && !turns.waiting;
       const watchQuiet = (): void => {
         clearTimeout(quiet);
@@ -800,7 +852,9 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       };
       const ends = () => ({ stderr, ...(rejectedUntil !== undefined ? { rejectedUntil } : {}), ...(apiError ? { apiError } : {}) });
       // Another subscription's settings, over your settings.json and over settings your flags name.
-      const over = signInEnv ? settingsFor(signInEnv, yourSettings, cwd) : undefined;
+      // In a member's turn on a factory they also leave out the servers the factory's own Claude Code has.
+      const denied = factoryOwnDenied(input, cwd);
+      const over = signInEnv ? settingsFor(signInEnv, yourSettings, cwd, denied) : denied ? settingsWith(yourSettings, cwd, denied) : undefined;
       const start = (): Query => {
         try {
           return query({ prompt: prompts, options: { ...options, ...(over ? { settings: over.file?.file ?? (over.settings as Settings) } : {}) } });
@@ -813,150 +867,166 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       // Only runs that have your MCP servers (never a friend's or a guest's) reload one you signed in to.
       if (input.ownerMcp && !input.guest) live.add(q);
       showThinking(q);
-      let failed = true;
-      try {
-        for await (const msg of q) {
-          lastEventAt = Date.now();
-          background.observe(msg as Parameters<BackgroundAgents['observe']>[0]);
-          watchQuiet();
-          if (msg.type === 'system' && msg.subtype === 'init') {
-            remember(msg.session_id);
-            input.onHarness?.(harnessFacts(msg));
-            running = msg.model ?? model;
-            // A turn begins, though the router only sees it at its first word: the limit must not close it meanwhile.
-            armLimit();
-          }
-          // Claude Code retrying the API (busy, a limit, no network): said on the working line, not a silent "Starting" (BLG-403).
-          if (msg.type === 'system' && msg.subtype === 'api_retry') input.onEvent('progress', retryWords(msg.error_status, msg.attempt, msg.max_retries, Boolean(msg.no_response)));
-          if (msg.type === 'rate_limit_event') {
-            const update = fromRateLimitEvent(msg.rate_limit_info);
-            if (update) opts.bridge.reportUsage(update, CLAUDE_AGENT);
-            refusedBy = msg.rate_limit_info.status === 'rejected' ? msg.rate_limit_info.rateLimitType : undefined;
-            if (msg.rate_limit_info.status === 'rejected') rejectedUntil = toMs(msg.rate_limit_info.resetsAt) ?? 0;
-          }
-          if (msg.type === 'assistant' && msg.error) apiError = msg.error;
-          if (sayOpus && msg.type === 'assistant' && !msg.error && msg.parent_tool_use_id === null && !isFable(running)) {
-            sayOpus = false;
-            const line = fable.line(input.channel);
-            if (line) bridge.note?.(line);
-          }
-          if (msg.type === 'assistant') {
-            for (const e of subagents.assistant(msg.parent_tool_use_id, msg.message.content)) input.onEvent('sub', JSON.stringify(e));
-          }
-          report.observe(msg as ContextMessage);
-          if (msg.type === 'system' && 'task_id' in msg) {
-            for (const e of subagents.task(msg as Parameters<SubAgentTracker['task']>[0])) input.onEvent('sub', JSON.stringify(e));
-          }
-          const route = msg.type === 'assistant' && msg.parent_tool_use_id === null ? turns.current() : undefined;
-          if (route) stepTo = route.onStep;
-          // A message steered in, read now (not only once the turn ends).
-          if (route && msg.type === 'assistant' && msg.user_message_uuids?.length) turns.read(msg.user_message_uuids);
-          // Claude Code took it off its queue into the running turn (between turns, read ignores it: it's a turn of its own).
-          const started = startedPrompt(msg);
-          if (started) turns.read([started]);
-          apps?.observe(msg as TrackedMessage);
-          recorder.observe(msg as RecorderMessage);
-          if (msg.type === 'user' && msg.parent_tool_use_id === null) {
-            for (const e of subagents.user(msg.message.content as never)) input.onEvent('sub', JSON.stringify(e));
-            // A command's output that says how far it got (a test run polled in the background): its card shows "137/215".
-            const count = progressCount(toolOutput(msg.message.content));
-            if (count) turns.current().onEvent('progress', count);
-            const content = msg.message.content;
-            const returned = Array.isArray(content) && content.some((block) => block.type === 'tool_result');
-            if (Array.isArray(content))
-              for (const block of content)
-                if (block.type === 'tool_result') {
-                  tools.delete(block.tool_use_id);
-                  launches.delete(block.tool_use_id);
+      const readAll = async (): Promise<void> => {
+        let failed = true;
+        try {
+          for await (const msg of q) {
+            if (msg.type === 'prompt_suggestion') {
+              // Only for the turn that just ended: a message sent meanwhile makes it an old one.
+              const wanted = left ? !lingering?.cancelled : turns.between && !turns.waiting;
+              if (wanted && msg.suggestion.trim()) input.onSuggestion?.(msg.suggestion.trim());
+              if (left) prompts.close();
+              continue;
+            }
+            if (left) continue;
+            lastEventAt = Date.now();
+            background.observe(msg as Parameters<BackgroundAgents['observe']>[0]);
+            watchQuiet();
+            if (msg.type === 'system' && msg.subtype === 'init') {
+              remember(msg.session_id);
+              sessionId = msg.session_id;
+              input.onHarness?.(harnessFacts(msg));
+              running = msg.model ?? model;
+              // A turn begins, though the router only sees it at its first word: the limit must not close it meanwhile.
+              armLimit();
+            }
+            // Claude Code retrying the API (busy, a limit, no network): said on the working line, not a silent "Starting" (BLG-403).
+            if (msg.type === 'system' && msg.subtype === 'api_retry') input.onEvent('progress', retryWords(msg.error_status, msg.attempt, msg.max_retries, Boolean(msg.no_response)));
+            if (msg.type === 'rate_limit_event') {
+              const update = fromRateLimitEvent(msg.rate_limit_info);
+              if (update) opts.bridge.reportUsage(update, CLAUDE_AGENT);
+              refusedBy = msg.rate_limit_info.status === 'rejected' ? msg.rate_limit_info.rateLimitType : undefined;
+              if (msg.rate_limit_info.status === 'rejected') rejectedUntil = toMs(msg.rate_limit_info.resetsAt) ?? 0;
+            }
+            if (msg.type === 'assistant' && msg.error) apiError = msg.error;
+            if (sayOpus && msg.type === 'assistant' && !msg.error && msg.parent_tool_use_id === null && !isFable(running)) {
+              sayOpus = false;
+              const line = fable.line(input.channel);
+              if (line) bridge.note?.(line);
+            }
+            if (msg.type === 'assistant') {
+              for (const e of subagents.assistant(msg.parent_tool_use_id, msg.message.content)) input.onEvent('sub', JSON.stringify(e));
+            }
+            report.observe(msg as ContextMessage);
+            if (msg.type === 'system' && 'task_id' in msg) {
+              for (const e of subagents.task(msg as Parameters<SubAgentTracker['task']>[0])) input.onEvent('sub', JSON.stringify(e));
+            }
+            const route = msg.type === 'assistant' && msg.parent_tool_use_id === null ? turns.current() : undefined;
+            if (route) stepTo = route.onStep;
+            // A message steered in, read now (not only once the turn ends).
+            if (route && msg.type === 'assistant' && msg.user_message_uuids?.length) turns.read(msg.user_message_uuids);
+            // Claude Code took it off its queue into the running turn (between turns, read ignores it: it's a turn of its own).
+            const started = startedPrompt(msg);
+            if (started) turns.read([started]);
+            apps?.observe(msg as TrackedMessage);
+            recorder.observe(msg as RecorderMessage);
+            if (msg.type === 'user' && msg.parent_tool_use_id === null) {
+              for (const e of subagents.user(msg.message.content as never)) input.onEvent('sub', JSON.stringify(e));
+              // A command's output that says how far it got (a test run polled in the background): its card shows "137/215".
+              const count = progressCount(toolOutput(msg.message.content));
+              if (count) turns.current().onEvent('progress', count);
+              const content = msg.message.content;
+              const returned = Array.isArray(content) && content.some((block) => block.type === 'tool_result');
+              if (Array.isArray(content))
+                for (const block of content)
+                  if (block.type === 'tool_result') {
+                    tools.delete(block.tool_use_id);
+                    launches.delete(block.tool_use_id);
+                  }
+              // Every tool and sub-agent of its step came back: Claude thinks about what's next (an empty progress says so; older peers ignore it).
+              if (returned && !count && !tools.size && !launches.size) turns.current().onEvent('progress', '');
+            }
+            if (msg.type === 'result' || (msg.type === 'user' && msg.parent_tool_use_id === null)) thinking = false;
+            if (msg.type === 'assistant' && msg.parent_tool_use_id === null) {
+              const last = msg.message.content.at(-1)?.type;
+              thinking = last === 'thinking' || last === 'redacted_thinking';
+              for (const block of msg.message.content) {
+                // Claude Code's "switch to another model" is no answer when Opus goes on.
+                if (block.type === 'text' && block.text.trim() && !(msg.error === 'rate_limit' && opusGoesOn(msg.user_message_uuids ?? []))) {
+                  route?.onEvent('text', shelf.expand(block.text.trim()));
                 }
-            // Every tool and sub-agent of its step came back: Claude thinks about what's next (an empty progress says so; older peers ignore it).
-            if (returned && !count && !tools.size && !launches.size) turns.current().onEvent('progress', '');
-          }
-          if (msg.type === 'result' || (msg.type === 'user' && msg.parent_tool_use_id === null)) thinking = false;
-          if (msg.type === 'assistant' && msg.parent_tool_use_id === null) {
-            const last = msg.message.content.at(-1)?.type;
-            thinking = last === 'thinking' || last === 'redacted_thinking';
-            for (const block of msg.message.content) {
-              // Claude Code's "switch to another model" is no answer when Opus goes on.
-              if (block.type === 'text' && block.text.trim() && !(msg.error === 'rate_limit' && opusGoesOn(msg.user_message_uuids ?? []))) {
-                route?.onEvent('text', shelf.expand(block.text.trim()));
-              }
-              if (block.type === 'tool_use' && subagents.isLaunch(block)) launches.add(block.id);
-              if (block.type === 'tool_use' && !subagents.isLaunch(block)) {
-                const toolInput = (block.input ?? {}) as Record<string, unknown>;
-                const label = summarizeTool(block.name, toolInput, cwd);
-                tools.set(block.id, { label: block.name === 'Bash' && typeof toolInput.command === 'string' ? (toolInput.command.split('\n')[0] ?? '').slice(0, 80) : label, since: Date.now() });
-                route?.onEvent('tool', label);
-                if (WRITE_TOOLS.has(block.name) && typeof toolInput.file_path === 'string') {
-                  input.onFileTouched(toolInput.file_path);
+                if (block.type === 'tool_use' && subagents.isLaunch(block)) launches.add(block.id);
+                if (block.type === 'tool_use' && !subagents.isLaunch(block)) {
+                  const toolInput = (block.input ?? {}) as Record<string, unknown>;
+                  const label = summarizeTool(block.name, toolInput, cwd);
+                  tools.set(block.id, { label: block.name === 'Bash' && typeof toolInput.command === 'string' ? (toolInput.command.split('\n')[0] ?? '').slice(0, 80) : label, since: Date.now() });
+                  route?.onEvent('tool', label);
+                  if (WRITE_TOOLS.has(block.name) && typeof toolInput.file_path === 'string') {
+                    input.onFileTouched(toolInput.file_path);
+                  }
                 }
               }
             }
-          }
-          if (msg.type === 'result') {
-            remember(msg.session_id);
-            await report.result(msg.modelUsage, breakdownReader(q));
-            const turn = turns.current();
-            turn.onEvent('usage', JSON.stringify(usageOf(msg.modelUsage ?? {}, msg.total_cost_usd ?? 0, msg.session_id, msg.usage as Parameters<typeof usageOf>[3])));
-            // A turn that ended on an API error (a usage limit, an outage) is a failure, whatever its subtype.
-            const ok = msg.subtype === 'success' && !msg.is_error;
-            if (!ok) failedResult = msg.subtype === 'success' ? msg.result : [`Agent stopped: ${msg.subtype.replace(/_/g, ' ')}`, ...(msg.errors ?? [])].join('\n');
-            // Opus, running for Fable, isn't there for this account: Fable's limit is what stopped the run.
-            if (!ok && report.standIn !== undefined && msg.subtype === 'success' && msg.api_error_status === 404) {
-              rejectedUntil = fable.withoutOpus();
-              model = picked;
-              void q.setModel(model).catch(() => undefined);
-              report.standIn = undefined;
-              bridge.standIn?.();
-              report.switched(model);
-            }
-            const stopped = ok ? '' : failure({ result: failedResult, ...ends() }).message;
-            // The prompts this turn took in: a message steered in mid-turn is answered by it.
-            const named = msg.user_message_uuids ?? (msg.user_message_uuid ? [msg.user_message_uuid] : undefined);
-            tools.clear();
-            launches.clear();
-            if (!ok && msg.subtype === 'success' && msg.api_error_status === 429 && opusGoesOn(named) && goOnWithOpus(named)) continue;
-            const took = named && [...refused.splice(0), ...named];
-            if (goingOn !== undefined && named?.includes(goingOn)) goingOn = undefined;
-            const note = interrupting;
-            if (note !== undefined) {
-              // Interrupted for a message: the turn ends saying so, and the message's turn comes next.
-              const said = msg.subtype === 'success' && msg.result ? `${shelf.finish(msg.result)}\n\n${note}` : note;
-              turn.onEvent('text', note);
-              // Its result can come after the message was sent and list it: the message still gets its own turn.
-              const own = interruptFor;
-              const now = forced;
-              forced = undefined;
-              turns.end(true, said, took?.filter((uuid) => uuid !== own && uuid !== now?.uuid));
-              // Send now: Claude Code took the message in before it stopped, so it starts no turn for
-              // it (it said nothing more and the run went quiet). Sent again, it's answered next.
-              if (now && took?.includes(now.uuid) && turns.drop(now.uuid)) deliver(now.followUp, false);
-              if (turns.waiting) {
-                interrupting = undefined;
-                interruptFor = undefined;
+            if (msg.type === 'result') {
+              remember(msg.session_id);
+              await report.result(msg.modelUsage, breakdownReader(q));
+              const turn = turns.current();
+              turn.onEvent('usage', JSON.stringify(usageOf(msg.modelUsage ?? {}, msg.total_cost_usd ?? 0, msg.session_id, msg.usage as Parameters<typeof usageOf>[3])));
+              // A turn that ended on an API error (a usage limit, an outage) is a failure, whatever its subtype.
+              const ok = msg.subtype === 'success' && !msg.is_error;
+              if (!ok) failedResult = msg.subtype === 'success' ? msg.result : [`Agent stopped: ${msg.subtype.replace(/_/g, ' ')}`, ...(msg.errors ?? [])].join('\n');
+              // Opus, running for Fable, isn't there for this account: Fable's limit is what stopped the run.
+              if (!ok && report.standIn !== undefined && msg.subtype === 'success' && msg.api_error_status === 404) {
+                rejectedUntil = fable.withoutOpus();
+                model = picked;
+                void q.setModel(model ?? byDefault()).catch(() => undefined);
+                report.standIn = undefined;
+                bridge.standIn?.();
+                report.switched(model);
               }
+              const stopped = ok ? '' : failure({ result: failedResult, ...ends() }).message;
+              // The prompts this turn took in: a message steered in mid-turn is answered by it.
+              const named = msg.user_message_uuids ?? (msg.user_message_uuid ? [msg.user_message_uuid] : undefined);
+              tools.clear();
+              launches.clear();
+              if (!ok && msg.subtype === 'success' && msg.api_error_status === 429 && opusGoesOn(named) && goOnWithOpus(named)) continue;
+              const took = named && [...refused.splice(0), ...named];
+              if (goingOn !== undefined && named?.includes(goingOn)) goingOn = undefined;
+              const note = interrupting;
+              if (note !== undefined) {
+                // Interrupted for a message: the turn ends saying so, and the message's turn comes next.
+                const said = msg.subtype === 'success' && msg.result ? `${shelf.finish(msg.result)}\n\n${note}` : note;
+                turn.onEvent('text', note);
+                // Its result can come after the message was sent and list it: the message still gets its own turn.
+                const own = interruptFor;
+                const now = forced;
+                forced = undefined;
+                turns.end(true, said, took?.filter((uuid) => uuid !== own && uuid !== now?.uuid));
+                // Send now: Claude Code took the message in before it stopped, so it starts no turn for
+                // it (it said nothing more and the run went quiet). Sent again, it's answered next.
+                if (now && took?.includes(now.uuid) && turns.drop(now.uuid)) deliver(now.followUp, false);
+                if (turns.waiting) {
+                  interrupting = undefined;
+                  interruptFor = undefined;
+                }
+              }
+              // A later turn failing (e.g. reporting a finished agent) doesn't throw away answers already given.
+              else if (!turns.end(ok, ok ? shelf.finish((msg as { result: string }).result) : stopped, took) && !turns.answers.length) throw failure({ result: failedResult, ...ends() });
+              answered = ok;
+              settle();
             }
-            // A later turn failing (e.g. reporting a finished agent) doesn't throw away answers already given.
-            else if (!turns.end(ok, ok ? shelf.finish((msg as { result: string }).result) : stopped, took) && !turns.answers.length) throw failure({ result: failedResult, ...ends() });
-            settle();
           }
+          failed = false;
+        } catch (err) {
+          // The run returned with its answer already: how Claude Code ends now changes nothing.
+          if (left) return;
+          if (err instanceof RunFailedError || abortController.signal.aborted) throw err;
+          // Done, and let go: Claude Code exits 1 when its last turn was one that was stopped (Send now,
+          // a steer's interrupt). Every turn has been answered by then, so that's no crash.
+          if (prompts.closed) failed = false;
+          // Claude Code itself failed ("process exited with code 1"): say how, in words.
+          else throw failure({ error: err instanceof Error ? err.message : String(err), ...(failedResult ? { result: failedResult } : {}), ...ends() });
+        } finally {
+          // Stopped, it may still be ending.
+          if (over?.file) void (proc?.exited ?? Promise.resolve()).then(over.file.remove);
+          if (vars) void (proc?.exited ?? Promise.resolve()).then(() => vars.remove());
+          live.delete(q);
+          recorder.finish(!left && (failed || abortController.signal.aborted));
+          finish();
+          lingering?.ended();
         }
-        failed = false;
-      } catch (err) {
-        if (err instanceof RunFailedError || abortController.signal.aborted) throw err;
-        // Done, and let go: Claude Code exits 1 when its last turn was one that was stopped (Send now,
-        // a steer's interrupt). Every turn has been answered by then, so that's no crash.
-        if (prompts.closed) failed = false;
-        // Claude Code itself failed ("process exited with code 1"): say how, in words.
-        else throw failure({ error: err instanceof Error ? err.message : String(err), ...(failedResult ? { result: failedResult } : {}), ...ends() });
-      } finally {
-        // Stopped, it may still be ending.
-        if (over?.file) void (proc?.exited ?? Promise.resolve()).then(over.file.remove);
-        if (vars) void (proc?.exited ?? Promise.resolve()).then(() => vars.remove());
-        live.delete(q);
-        recorder.finish(failed || abortController.signal.aborted);
-        finish();
-      }
+      };
+      await Promise.race([readAll(), returned]);
       return turns.answers.join('\n\n');
     },
 
@@ -982,11 +1052,11 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       const idle = (async function* () {
         await new Promise(() => undefined);
       })() as AsyncIterable<never>;
-      const q = query({ prompt: idle, options: { cwd: opts.cwd, settingSources: [], ...ownCallEnv(), ...claudeExecutable(opts.claudePath) } });
+      const q = query({ prompt: idle, options: { cwd: opts.cwd, settingSources: [], ...ownCallEnv(), ...claudeExecutable(opts.claudePath), ...shortCallSpawn() } });
       try {
         const timeout = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), USAGE_TIMEOUT_MS).unref());
         const models = await Promise.race([q.supportedModels(), timeout]);
-        return models?.length ? toModelChoices(models) : undefined;
+        return models?.length ? toModelChoices(models, setupModel({ settings: true, subscribed: Boolean(opts.signInEnv?.()) })) : undefined;
       } catch {
         return undefined;
       } finally {
@@ -1005,7 +1075,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       })() as AsyncIterable<never>;
       const q = query({
         prompt: idle,
-        options: { cwd: opts.cwd, settingSources: [], ...ownCallEnv(), ...claudeExecutable(opts.claudePath) },
+        options: { cwd: opts.cwd, settingSources: [], ...ownCallEnv(), ...claudeExecutable(opts.claudePath), ...shortCallSpawn() },
       });
       const getUsage = (q as unknown as Record<string, unknown>).usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
       try {

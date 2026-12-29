@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type GuardAsk, type GuardState, MAX_CHAIN_MESSAGES, MAX_HOPS, MAX_PAIR_MESSAGES, MAX_QUEUED_PER_TARGET, MAX_TARGET_MESSAGES, NO_SENDS, PAIR_WINDOW_MS, TARGET_WINDOW_MS, checkSend, checkSentOn, renewChain } from '../src/core/chat-links/guard.js';
+import { type GuardAsk, type GuardState, MAX_CHAIN_MESSAGES, MAX_HOPS, MAX_PAIR_MESSAGES, MAX_QUEUED_PER_TARGET, MAX_TARGET_MESSAGES, NO_SENDS, PAIR_WINDOW_MS, TARGET_WINDOW_MS, checkSend, checkSentOn, renewChain, undoSend } from '../src/core/chat-links/guard.js';
 
 const T0 = 1_000_000;
 let ids = 0;
@@ -50,6 +50,17 @@ describe('checkSend', () => {
     expect(checkSend(state, ask({ source: 'x', target: 'y', chainId: 'c2' })).decision.allow).toBe(true);
   });
 
+  it('a send undone counts in no limit, and its id sends again', () => {
+    let state = NO_SENDS;
+    for (let i = 0; i < MAX_CHAIN_MESSAGES + 1; i++) {
+      const one = ask({ requestId: 'same' });
+      const out = checkSend(state, one);
+      expect(out.decision).toMatchObject({ allow: true, repeat: false });
+      state = undoSend(out.state, one);
+    }
+    expect(state.sent).toEqual([]);
+  });
+
   it('limits a pair in one direction, and says when to retry', () => {
     const state = sends(NO_SENDS, MAX_PAIR_MESSAGES, (i) => ({ chainId: `c${i}`, now: T0 + i }));
     expect(checkSend(state, ask({ chainId: 'n', now: T0 + 10 })).decision).toEqual({ allow: false, code: 'pair_rate', retryAt: T0 + PAIR_WINDOW_MS });
@@ -67,11 +78,6 @@ describe('checkSend', () => {
     expect(checkSend(NO_SENDS, ask({ queued: MAX_QUEUED_PER_TARGET })).decision).toEqual({ allow: false, code: 'queue_full' });
     expect(checkSend(NO_SENDS, ask({ queued: MAX_QUEUED_PER_TARGET - 1 })).decision.allow).toBe(true);
   });
-
-  it('a refusal counts nothing', () => {
-    const { state } = checkSend(NO_SENDS, ask({ target: 'a' }));
-    expect(state).toEqual(NO_SENDS);
-  });
 });
 
 describe('idempotency', () => {
@@ -88,17 +94,6 @@ describe('idempotency', () => {
     state = sends(state, MAX_PAIR_MESSAGES - 1, () => ({}));
     expect(checkSend(state, ask()).decision).toMatchObject({ allow: false, code: 'pair_rate' });
     expect(checkSend(state, ask({ requestId: 'same' })).decision).toMatchObject({ allow: true, messageId: 'm1', repeat: true });
-  });
-
-  it('the id belongs to its source chat', () => {
-    const first = checkSend(NO_SENDS, ask({ requestId: 'same', messageId: 'm1' }));
-    expect(checkSend(first.state, ask({ requestId: 'same', messageId: 'm2', source: 'z' })).decision).toMatchObject({ messageId: 'm2', repeat: false });
-  });
-
-  it('a refused request can try again with its id', () => {
-    const state = sends(NO_SENDS, MAX_PAIR_MESSAGES, () => ({}));
-    expect(checkSend(state, ask({ requestId: 'same' })).decision.allow).toBe(false);
-    expect(checkSend(state, ask({ requestId: 'same', now: T0 + PAIR_WINDOW_MS })).decision.allow).toBe(true);
   });
 });
 

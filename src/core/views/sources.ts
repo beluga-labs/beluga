@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { spawn } from '../proc.js';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
@@ -23,8 +24,9 @@ import {
   totalOf,
 } from '../../shared/view-spec.js';
 import { mentionsSecret } from '../../agent/policy.js';
-import { isSecretPath } from '../shares.js';
+import { isSecretPath, lookAhead } from '../shares.js';
 import { loadEnvFile } from '../env-vars.js';
+import { baseEnv } from '../peer-run.js';
 import { type FoundDatabase, databaseUrl, databaseUrlOf } from './database-url.js';
 import { PSQL_MISSING, type Psql, connectPostgres } from './postgres-connect.js';
 import { belugaHome } from '../home.js';
@@ -61,6 +63,13 @@ export interface FetchOptions {
    * its rows only that long. `fresh` wins.
    */
   readonly cache?: 'prefer' | 'only';
+  /** A sentinel's source: its own variables, over the folder's. What it brings is its alone (never kept for a view). */
+  readonly vars?: Readonly<Record<string, string>>;
+  /**
+   * A friend's whale's source (core/friend-share/whales.ts): it runs with `vars` and the basics only
+   * (PATH, HOME, language, temp). No variable of yours, of a project or of Beluga itself is there to find.
+   */
+  readonly bare?: boolean;
 }
 
 const expandHome = (p: string): string => p.replace(/^~(?=$|\/)/, os.homedir());
@@ -120,7 +129,7 @@ function askFor(source: Source): string | undefined {
 /** Why a source may never run here, if it may not. */
 export function refusal(source: Source, cwd?: string): string | undefined {
   const paths = 'path' in source ? [resolvePath(source.path, cwd)] : [];
-  if (paths.some(isSecretPath)) return 'Beluga never reads credential files';
+  if (paths.some((p) => isSecretPath(p))) return 'Beluga never reads credential files';
   if (source.kind === 'command' && mentionsSecret(source.command)) return 'Beluga never runs commands that touch credential files';
   if (source.kind === 'http' && !/^https?:\/\//i.test(source.url)) return 'Only http and https addresses';
   return undefined;
@@ -141,10 +150,11 @@ const inFlight = new Map<string, Promise<Whole>>();
 
 /** One page of a source's rows (or its text), sorted and searched as asked. */
 export async function fetchSource(source: Source, query: ViewQuery, opts: FetchOptions = {}): Promise<ViewFetchResult> {
+  const bound = bind(source, query.params);
+  await lookAhead('', [source, bound].map((s) => ('path' in s ? resolvePath(s.path, opts.cwd) : undefined)));
   const why = refusal(source, opts.cwd);
   if (why) throw new Error(why);
   if (opts.confirm) approve(source, opts.cwd);
-  const bound = bind(source, query.params);
   if (refusal(bound, opts.cwd)) throw new Error(refusal(bound, opts.cwd));
   const keys = keysOfFetch(source, bound, query, opts);
   // What it brought before (it ran with its owner's yes then): shown again without running it.
@@ -157,6 +167,11 @@ export async function fetchSource(source: Source, query: ViewQuery, opts: FetchO
   const ask = needsYes(source, opts.cwd);
   if (ask) return { needsApproval: true, what: ask };
   source = bound;
+  // With variables of its own, the same words can reach another database: never shared with a view's rows, nor kept.
+  if (opts.vars || opts.bare) {
+    const { vars = {}, bare = false, ...rest } = opts;
+    return runsWith.run({ vars, bare, cwd: opts.cwd }, async () => (keys.page ? (await pushedDown(source, query, rest))! : pageOfWhole(await fetchWhole(source, rest), query, rest)));
+  }
   if (keys.page) {
     const pushed = (await pushedDown(source, query, opts))!;
     keep(keys.group, keys.page, pushed.at, pushed);
@@ -312,11 +327,12 @@ async function folderRows(source: Extract<Source, { kind: 'folder' }>, opts: Fet
     } catch {
       return;
     }
-    for (const e of entries) {
+    await lookAhead(dir, entries.map((e) => e.name));
+    // All checked now: the loop waits for the disk, and the answers don't last that long.
+    const open = entries.filter((e) => (source.hidden || !e.name.startsWith('.')) && !isSecretPath(path.join(dir, e.name)));
+    for (const e of open) {
       if (rows.length >= MAX_ENTRIES) return void (truncated = true);
-      if (!source.hidden && e.name.startsWith('.')) continue;
       const full = path.join(dir, e.name);
-      if (isSecretPath(full)) continue;
       const rel = path.relative(root, full);
       const isDir = e.isDirectory();
       if (isDir && deep && depth < 12 && e.name !== 'node_modules' && e.name !== '.git') await walk(full, depth + 1);
@@ -441,8 +457,8 @@ async function sqlite(db: string, sql: string, timeout: number): Promise<Row[]> 
 async function postgres(source: Extract<Source, { kind: 'postgres' }>, sql: string, timeout: number, cwd: string | undefined): Promise<Row[]> {
   // Without "env" or "url": the project's own database (DATABASE_URL…, or Supabase's variables).
   // Read each time: a change in Settings › Environment or env.json applies to the next run.
-  const place = viewEnv.database(source.cwd ?? cwd);
-  const env = { ...process.env, ...place.vars };
+  const place = isBare() ? { vars: {}, where: 'the whale’s own variables' } : viewEnv.database(source.cwd ?? cwd);
+  const env = { ...(isBare() ? baseEnv() : process.env), ...place.vars, ...ownVars() };
   const found = source.url && !source.env ? databaseUrlOf(source.url, 'its address', env) : databaseUrl(env, source.env);
   if ('problem' in found) throw new Error(`${found.problem}. Looked in ${place.where}.`);
   return queryPostgres(found, sql, timeout);
@@ -513,9 +529,21 @@ export function addViewVars(more: (cwd: string) => Record<string, string>): () =
 /** Your variables for a command run in `cwd` (as a view's command gets them): sentinels' scripts use them too. */
 export const commandEnv = (cwd?: string): Record<string, string> => viewEnv.commands(cwd);
 
-/** A variable from your Beluga environment (Settings), else Beluga's own. */
+/** What a sentinel's source runs with (FetchOptions.vars): its own variables, over the folder's. */
+interface RunsWith {
+  readonly vars: Readonly<Record<string, string>>;
+  readonly bare: boolean;
+  readonly cwd: string | undefined;
+}
+const runsWith = new AsyncLocalStorage<RunsWith>();
+const ownVars = (): Readonly<Record<string, string>> => runsWith.getStore()?.vars ?? {};
+const isBare = (): boolean => runsWith.getStore()?.bare === true;
+
+/** A variable from your Beluga environment (Settings), else Beluga's own. A sentinel's source finds its own and its project's too. */
 function envValue(name: string): string | undefined {
-  return loadEnvFile().global[name] ?? process.env[name];
+  const its = runsWith.getStore();
+  if (its?.bare) return its.vars[name] ?? baseEnv()[name];
+  return (its ? (its.vars[name] ?? commandEnv(its.cwd)[name]) : undefined) ?? loadEnvFile().global[name] ?? process.env[name];
 }
 
 // ---------------------------------------------------------------- commands and addresses
@@ -570,7 +598,7 @@ function fill(template: string, q: ViewQuery | undefined, quote: (s: string) => 
 
 async function shell(command: string, cwd: string, timeout: number): Promise<string> {
   // The same variables your Claude's own commands get there (yours, the project's, its .env when on).
-  return run(needPosixSh(), ['-c', command], { cwd, timeout, env: viewEnv.commands(cwd) });
+  return run(needPosixSh(), ['-c', command], { cwd, timeout, env: { ...(isBare() ? {} : viewEnv.commands(cwd)), ...ownVars() } });
 }
 
 async function httpGet(source: Extract<Source, { kind: 'http' }>, url: string, timeout: number, body?: string): Promise<{ text: string; json?: unknown }> {
@@ -607,7 +635,7 @@ function run(cmd: string, args: readonly string[], opts: { cwd?: string; timeout
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: ownGroup(),
       windowsHide: true,
-      env: { ...process.env, ...opts.env, NO_COLOR: '1', TERM: 'dumb', PAGER: 'cat', GIT_PAGER: 'cat', CI: '1' },
+      env: { ...(isBare() ? baseEnv() : process.env), ...opts.env, NO_COLOR: '1', TERM: 'dumb', PAGER: 'cat', GIT_PAGER: 'cat', CI: '1' },
     });
     const out: Buffer[] = [];
     let size = 0;

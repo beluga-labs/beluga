@@ -16,6 +16,7 @@ import { INBOX_NEW_CHATS, INBOX_NEW_CHATS_DEFAULT } from './inbox-order.js';
 import { WRITING_STYLE_DEFAULT, WRITING_STYLES } from './writing-style.js';
 import { PlanDefaultsSchema } from './plan-defaults.js';
 import { StarterListSetting } from './starters.js';
+import { PLACES_MAX, PlaceId } from './whale-places.js';
 import { WHEN_DONE_DEFAULT, WHEN_DONE_PICKS } from './when-done.js';
 /** How long one check's name may be, and how many a project may have not counted (core/ci/deploy.ts). */
 export const UNCOUNTED_CHECK_MAX = 300;
@@ -149,6 +150,14 @@ export const Settings = z.object({
   sameEnvOnDevices: z.boolean().default(true),
   /** Computers without the app you let on your friends network too (Be Me While My Devices Sleep, BLG-1440/1486), by device id. Synced. */
   standbyComputers: z.array(z.string().regex(/^[0-9a-f]{16}$/)).max(32).default([]),
+  /** The factory that keeps your sentinels going while your computers are off, by its id ('' none; BLG-1810). Synced. */
+  coverFactory: z.string().regex(/^(?:[0-9a-f]{64})?$/).catch('').default(''),
+  /** A factory you run (you are its admin) does so without being asked to; false once you turned it off. Synced. */
+  coverAuto: z.boolean().catch(true).default(true),
+  /** Where your whales run, in order (computers and factories, by id); empty: Beluga picks. Synced. */
+  whalePlaces: z.array(PlaceId).max(PLACES_MAX).catch([]).default([]),
+  /** Whales hidden on this computer, by id: they go on, and your other computers show them. Never synced. */
+  hiddenWhales: z.array(z.string().max(80)).max(500).catch([]).default([]),
   /** Low Power mode: Beluga does less and shows less to save the battery (core/power-saver.ts). */
   lowPower: z.enum(LOW_POWER).default('off'),
   /** Whether your own Claude asks before shell commands and other risky actions. */
@@ -210,7 +219,7 @@ export const Settings = z.object({
   parallelRuns: z.number().int().min(PARALLEL_RUNS_MIN).max(PARALLEL_RUNS_MAX).catch(PARALLEL_RUNS_DEFAULT),
   /** How your agents' tests, builds and type checks take turns on this computer (shared/heavy-work.ts, BLG-1212). */
   heavyWork: HeavyWork.catch(HEAVY_WORK_DEFAULT),
-  /** How many chats Your Mac and Sentinel each keep open (shared/chat-limit.ts); 0: no limit. */
+  /** How many chats Your Pod keeps open (shared/chat-limit.ts); 0: no limit. */
   chatLimit: z.number().int().min(0).max(CHAT_LIMIT_MAX).catch(CHAT_LIMIT_DEFAULT),
   /** Your agents may start child threads (core/threads). On until you turn it off. */
   agentThreads: z.boolean().default(true),
@@ -224,8 +233,6 @@ export const Settings = z.object({
   threadLimits: ThreadLimitsSchema.catch(THREAD_LIMITS_DEFAULT),
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
   chatCategories: z.boolean().catch(false),
-  /** A proposal (core/assistant): chats with no project use this computer's tools; Your Mac's chats move into Chats. */
-  yourMacInChats: z.boolean().catch(true),
   /** Where a chat that newly comes to the Inbox goes, with the categories on (inbox-order.ts). */
   inboxNewChats: z.enum(INBOX_NEW_CHATS).catch(INBOX_NEW_CHATS_DEFAULT),
   /** A merged PR settles its chat. */
@@ -252,6 +259,8 @@ export const Settings = z.object({
   planDefaults: PlanDefaultsSchema.optional().catch(undefined),
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder. */
   scratchFolder: z.boolean().default(true),
+  /** Your agent suggests your next message in the empty box after a turn you sent (BLG-1799). */
+  promptSuggestions: z.boolean().catch(true).default(true),
   /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines. This computer's own. */
   panelWrap: z.boolean().catch(true).default(true),
   /** A project chat's agent can open and close plans of the chat's own (plan_open, plan_close). Off until you turn it on. */

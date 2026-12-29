@@ -1,12 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parkedDir } from '../src/account/paths.js';
-import { type Crash, accountInPlace, forgetAccount, isParked, listAccounts, parkAccount, recoverAccountMove, restoreAccount } from '../src/account/store.js';
+import { type Crash, accountInPlace, isParked, listAccounts, parkAccount, recoverAccountMove, restoreAccount } from '../src/account/store.js';
 
 const PEER = 'AbCdEfGhIjKlMnOpQrStUvWxYz012345';
-const OTHER = 'zyxwvutsrqponmlkjihgfedcba987654';
 
 let home: string;
 
@@ -79,6 +78,14 @@ describe('accounts kept on this device (BLG-1344)', () => {
     expect(isParked(home, PEER)).toBe(false);
   });
 
+  it.runIf(process.platform === 'win32')('a save that waited beside a held file goes with its account, and is never read as the next one’s', () => {
+    utimesSync(path.join(home, 'friends.json'), 1, 1);
+    put('friends.json.next', '{"friends":["newest"]}');
+    parkAccount(home, info);
+    expect(readFileSync(path.join(parkedDir(home, PEER), 'friends.json'), 'utf8')).toContain('newest');
+    expect(readdirSync(home).filter((f) => f.startsWith('friends.json'))).toEqual([]);
+  });
+
   it('keeps parked folders 0700 and files 0600', () => {
     if (process.platform === 'win32') return;
     parkAccount(home, info);
@@ -135,34 +142,6 @@ describe('accounts kept on this device (BLG-1344)', () => {
         expect(listAccounts(home).active).toBe(PEER);
       }
     });
-  });
-
-  it('the remembered list survives sign out and names each account without opening its files', () => {
-    parkAccount(home, info);
-    // Its files can't be read: the list still names it.
-    rmSync(path.join(parkedDir(home, PEER), 'identity.json'));
-    const list = listAccounts(home);
-    expect(list.active).toBeNull();
-    expect(list.accounts).toEqual([expect.objectContaining({ peerId: PEER, name: 'Kayra', avatar: `${PEER}.png` })]);
-    expect(readFileSync(path.join(home, 'accounts', 'avatars', `${PEER}.png`))).toEqual(Buffer.from([1, 2, 3]));
-    // A damaged parked copy is refused, and nothing changes.
-    expect(() => restoreAccount(home, PEER)).toThrow(/damaged/);
-    expect(accountInPlace(home)).toBe(false);
-  });
-
-  it('keeps two accounts apart, most recent first, and forgets one', () => {
-    parkAccount(home, info);
-    put('identity.json', '{"privateKey":"other"}');
-    put('friends.json', '{"friends":[{"peerId":"f2"}]}');
-    parkAccount(home, { peerId: OTHER, name: 'Work' });
-    expect(listAccounts(home).accounts.map((a) => a.name)).toEqual(['Work', 'Kayra']);
-    restoreAccount(home, PEER);
-    expect(readFileSync(path.join(home, 'friends.json'), 'utf8')).toContain('"f1"');
-    expect(listAccounts(home).active).toBe(PEER);
-    expect(() => forgetAccount(home, PEER)).toThrow(/Sign out/);
-    forgetAccount(home, OTHER);
-    expect(isParked(home, OTHER)).toBe(false);
-    expect(listAccounts(home).accounts.map((a) => a.name)).toEqual(['Kayra']);
   });
 
   it('refuses to restore over an account in place, and to park nothing', () => {

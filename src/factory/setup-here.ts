@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { FACTORY_TOOLS, type FactoryTool, type SetupChecklist } from '../shared/factory.js';
+import { FACTORY_TOOLS, type FactoryInstall, type SetupChecklist } from '../shared/factory.js';
 import type { SignInReading } from './health.js';
 import { type InstallPorts, type InstallResult, TOOLS, installTool, toolsThere } from './install.js';
 
@@ -93,7 +93,7 @@ export class FactorySetupHere {
     return { lines, tools, projects, adding, history: this.history() };
   }
 
-  async install(id: FactoryTool): Promise<InstallResult> {
+  async install(id: FactoryInstall): Promise<InstallResult> {
     const result = await installTool(id, this.deps);
     if (result.state === 'installed') this.note(`Installed ${TOOLS[id].label}`);
     return result;

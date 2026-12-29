@@ -64,6 +64,7 @@ const PATHS = {
   copy: 'M5.5 5.5h7v7h-7z M3.5 10.5v-7h7',
   send: 'M8 13V3.5 M4 7.5l4-4 4 4',
   /** Speak instead of typing (Settings › Voice). */
+  keyboard: 'M2.8 4.3h10.4a1.3 1.3 0 0 1 1.3 1.3v4.8a1.3 1.3 0 0 1-1.3 1.3H2.8a1.3 1.3 0 0 1-1.3-1.3V5.6a1.3 1.3 0 0 1 1.3-1.3z M4.2 6.9h.01 M6.7 6.9h.01 M9.2 6.9h.01 M11.7 6.9h.01 M5.3 9.3h5.4',
   mic: 'M8 2.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1-4 0V4.5a2 2 0 0 1 2-2z M4.5 7.5a3.5 3.5 0 0 0 7 0 M8 11v2.5 M6 13.5h4',
   trash: 'M3 4.5h10 M6.5 4.5V3h3v1.5 M4.5 4.5l.7 8.5h5.6l.7-8.5 M7 7v3.5 M9 7v3.5',
   pencil: 'M10.5 2.75l2.75 2.75-7.5 7.5H3v-2.75z M9 4.25l2.75 2.75',
@@ -152,14 +153,23 @@ const PATHS = {
   gantt: 'M2.5 2.5v11 M4.5 4.5h4.5 M6.5 8h6.5 M5.5 11.5h3.5',
   /** A heatmap: a grid of cells, some filled. */
   heat: 'M2.5 2.5h11v11h-11z M2.5 8h11 M8 2.5v11 M4.5 4.5h1.5v1.5h-1.5z M10 10h1.5v1.5H10z',
-  /** Your phone (the companion): the sidebar footer's mark, Settings › Phone. */
+  /** Your phone (the companion): the sidebar footer's mark, Settings › Devices › Phone. */
   phone: 'M5.5 1.75h5a1 1 0 0 1 1 1v10.5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1z M7.25 12.25h1.5',
   /** Supporting Beluga (a star on GitHub), a cup (Food & Drink emoji), and a heart. */
   star: 'M8 2.25l1.75 3.55 3.9.57-2.83 2.76.67 3.89L8 11.18l-3.49 1.84.67-3.89L2.35 6.37l3.9-.57z',
   cup: 'M3 6.5h7.5v3a3.5 3.5 0 0 1-3.5 3.5h-.5A3.5 3.5 0 0 1 3 9.5z M10.5 7.5h.75a1.75 1.75 0 0 1 0 3.5h-1.1 M5.5 2.5c-.4.6.4 1.1 0 1.75 M8 2.5c-.4.6.4 1.1 0 1.75',
   heart: 'M8 13.25S2.75 10.1 2.75 6.4A2.65 2.65 0 0 1 8 5.1a2.65 2.65 0 0 1 5.25 1.3C13.25 10.1 8 13.25 8 13.25z',
-  /** Sentinel (docs/sentinel.md): a shield with a small dot at its centre, a watcher. */
-  sentinel: 'M8 2l5 1.9v4c0 3-2.1 5.1-5 6.1-2.9-1-5-3.1-5-6.1v-4z M8 7.1a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z',
+  /** The pod (docs/sentinel.md): a whale's tail over the water. */
+  sentinel: 'M8 6.2C7.2 4.3 4.8 2.9 1.6 3.1c.5 3.1 2.4 4.9 5 5.4.3 1.2.2 2.3-.3 3.4 M8 6.2c.8-1.9 3.2-3.3 6.4-3.1-.5 3.1-2.4 4.9-5 5.4-.3 1.2-.2 2.3.3 3.4 M2.3 13.3c.95-.8 1.9-.8 2.85 0s1.9.8 2.85 0 1.9-.8 2.85 0 1.9.8 2.85 0',
+  /** Put back as it was. */
+  undo: 'M5.5 3.5L2.5 6.5l3 3 M2.5 6.5h6.75a3.75 3.75 0 0 1 0 7.5H6',
+  /** The Edit menu's (layout/AppMenu.tsx): undo's mirror, scissors, a clipboard, a page of lines picked. */
+  redo: 'M10.5 3.5l3 3-3 3 M13.5 6.5H6.75a3.75 3.75 0 0 0 0 7.5H10',
+  cut: 'M4.5 13.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5z M11.5 13.5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5z M5.4 10.2L10.75 2.5 M10.6 10.2L5.25 2.5',
+  paste: 'M6 3.5H4v10h8v-10h-2 M6 2.5h4v2.25H6z',
+  selectAll: 'M3 3h10v10H3z M5.5 6h5 M5.5 8h5 M5.5 10h5',
+  /** A window put away: its outline in dashes. */
+  hideWindow: 'M2.5 5.5v-2h2 M6.75 3.5h2.5 M11.5 3.5h2v2 M13.5 7.25v1.5 M13.5 10.5v2h-2 M9.25 12.5h-2.5 M4.5 12.5h-2v-2 M2.5 8.75v-1.5 M5 6h.01 M7 6h.01',
   /** Paused: two bars. */
   pause: 'M5.75 3.75v8.5 M10.25 3.75v8.5',
   /** Labels (core/board/labels.ts): a bug, an exclamation in a ring, sparkles, an open book, a bolt. */

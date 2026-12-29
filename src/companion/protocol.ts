@@ -9,7 +9,7 @@ import { z } from 'zod';
  * ignores what it doesn't know. A breaking change bumps the major, and the Mac keeps answering the
  * previous major for a release.
  */
-export const COMPANION_PROTO = { major: 1, minor: 83 } as const;
+export const COMPANION_PROTO = { major: 1, minor: 87 } as const;
 
 /**
  * What came in which minor, for a phone talking to an older Mac: it subscribes to a topic (and
@@ -212,8 +212,20 @@ export const COMPANION_PROTO = { major: 1, minor: 83 } as const;
  * 1.83: a link to a friend's chat offers to knock (`chats.resolve`'s `knock`, `chats.knock`, `chats.cancelKnock`), and a
  * friend at your chat's door is a Needs You item (`chats.answerKnock`). An older Mac offers none; an older phone says
  * whose computer the chat is on, and shows the item as a plain card.
+ * 1.84 (BLG-1798): sentinels as bots (docs/sentinel-bots.md): `SentinelSummary.bot`, `said` and `chat` (its own
+ * conversation, a `conv:sentinel-chat:<id>`), `ConvView.bot`, `TurnView.thought`, `SentinelRunView.on`, and what one asked you as a `decision` whose buttons
+ * answer it (`sentinel.answer`). A whale shared with a friend: `SentinelSummary.friend`, `SentinelRunView.ranBy`, and three
+ * `request` items (`sentinel.shareAnswer`, `sentinel.shareUse`, `sentinel.shareSend`). An older Mac sends none (the phone shows its icon and opens its page); an older phone
+ * shows the sentinel by its job, and the question as any decision.
+ * 1.85 (BLG-1840): `ConvView.docker`: the containers of a chat and its project, their state and what is wrong, read only. An older
+ * Mac sends none; an older phone drops them.
+ * 1.86: `DataListView.files`: what a whale made for you in its own folder, as refs, and `sentinel.fileOpen`. Its scripts and
+ * notes are never listed. An older Mac sends none; an older phone drops them.
+ * 1.87 (BLG-1893): what you say on the phone, written down by Claude Code's own dictation on your computer while you speak
+ * (`companion.dictateStart` / `dictateHear` / `dictateStop` / `dictateCancel`), and `VoiceMacView.claude`: whether it can. An
+ * older computer has neither: the phone sends it phrases for its own model, as before.
  */
-export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83 } as const;
+export const SINCE = { tasks: 4, openOnMac: 4, icon: 4, merge: 4, draftTask: 4, viewFetch: 4, assistant: 5, askModes: 5, files: 7, terminal: 7, branchSteps: 8, subAgent: 10, gone: 11, worktreePhotos: 12, keepAwake: 13, awayBeat: 13, macChats: 14, voice: 16, control: 17, video: 18, proof: 19, sentinel: 21, dashboard: 22, sentinelChat: 23, severalTasks: 24, documents: 25, widgets: 26, forget: 27, dismiss: 27, editPrompt: 28, docRefs: 29, keptData: 29, chatEdits: 30, agentPicker: 32, providers: 33, dialogues: 34, workAgents: 35, terminalView: 36, reactions: 41, cancelSteer: 43, triage: 44, draftReview: 45, threads: 47, threadAgents: 47, seen: 48, computers: 49, externalAgents: 50, chatLinks: 51, chatOrigin: 52, queuedOrigin: 53, telemetry: 54, sharedMark: 55, chatSchedules: 57, autopilot: 58, planRoles: 58, chatPlans: 65, oneYou: 69, setup: 70, outboxAdd: 71, rename: 72, factories: 74, chatKnock: 83, bots: 84, docker: 85, claudeVoice: 87 } as const;
 
 /** One frame's biggest payload, and a file piece. */
 export const MAX_COMPANION_FRAME = 1024 * 1024;
@@ -308,6 +320,8 @@ export const DataListView = z.object({
   metrics: z.array(z.object({ name: z.string().max(80), label: z.string().max(100), kind: z.string().max(10), unit: z.string().max(40), lines: z.number().int().min(0), first: ts.optional(), last: ts.optional(), rows: z.number().int().min(0).optional(), ref: OutputView.shape.ref }).passthrough()).max(200),
   runs: z.array(z.object({ runId: z.string().max(200), at: ts, headline: z.string().max(2000), state: z.string().max(20), files: z.array(z.object({ name: z.string().max(220), label: z.string().max(200), kind: z.string().max(10), size: z.number().int().min(0), ref: OutputView.shape.ref, mime: z.string().max(100) }).passthrough()).max(60) }).passthrough()).max(200),
   keepsDays: z.number().int().min(0),
+  /** 1.86: the files in its own folder that it made for you, newest first. */
+  files: z.array(z.object({ name: z.string().max(500), label: z.string().max(256), size: z.number().int().min(0), at: ts, ref: OutputView.shape.ref, mime: z.string().max(100) }).passthrough()).max(200).optional(),
 });
 export type DataListView = z.infer<typeof DataListView>;
 
@@ -572,6 +586,10 @@ export const TurnView = z.object({
   reactions: z.array(ChatReactionView).max(20).optional(),
   /** 1.41: it takes reactions (a message of the room's or a workspace's chat, not an earlier line). */
   reactable: z.boolean().optional(),
+  /** 1.84: a sentinel's message: the thought that led to it, in a line. */
+  thought: z.string().max(400).optional(),
+  /** 1.84: it says what it changed about itself: the sentinel to undo that on (`sentinel.putBack`), while nothing changed since. */
+  mended: z.string().max(200).optional(),
   /**
    * 1.34 (BLG-466): where a dialogue between agents begins (core/dialogues view.ts, in words): its
    * topic, who talks, turn n of the cap, the budget left, and whether Stop / Continue apply now.
@@ -907,6 +925,20 @@ export const ThreadFamilyView = z.object({
 });
 export type ThreadFamilyView = z.infer<typeof ThreadFamilyView>;
 
+/**
+ * 1.84: who a sentinel is: what you call it, its animal and colour (src/shared/creature.ts; one a phone doesn't know is
+ * drawn as a beluga), and how it is now.
+ */
+export const BotView = z.object({
+  name: z.string().max(40),
+  species: z.string().max(20),
+  tint: z.string().max(20),
+  /** The one small thing it has on ("beanie"); none, or one a phone doesn't know: nothing. */
+  wears: z.string().max(20).optional(),
+  mood: z.union([z.enum(['idle', 'working', 'asking', 'happy', 'sorry', 'asleep']), z.string().max(20)]),
+});
+export type BotView = z.infer<typeof BotView>;
+
 export const ConvView = z.object({
   topic: Topic,
   title: z.string().max(300),
@@ -922,6 +954,8 @@ export const ConvView = z.object({
   /** You may write here (it's yours, or shared with you to work in). */
   canSend: z.boolean(),
   working: z.boolean(),
+  /** 1.84: it is a sentinel's own conversation: whose, its page, and while it sleeps that it can be turned on (`sentinel.pause`). */
+  bot: z.object({ id, topic: Topic, job: z.string().max(100), sentence: z.string().max(300), who: BotView, asleep: z.boolean() }).optional(),
   /** 1.47: its parent and child threads. Unset: it has neither, or threads are off. */
   threadFamily: ThreadFamilyView.optional(),
   /** 1.3: its project's id and icon, everything its worktree made (scratch files, reports, its Claude's and sub-agents' outputs, newest first), and what of yours waits its turn. */
@@ -971,6 +1005,8 @@ export const ConvView = z.object({
    * (sentinel.run) and pauses or turns on (sentinel.pause) one; it never makes or changes one.
    */
   schedules: z.array(z.object({ id, name: z.string().max(200), sentence: z.string().max(200), nextAt: z.number().optional(), paused: z.boolean(), running: z.boolean() })).max(20).optional(),
+  /** 1.85: what this chat (`here`) and its project have in Docker. Read only: it is started and stopped on the computer. */
+  docker: z.array(z.object({ id, name: z.string().max(200), state: z.string().max(40), running: z.boolean(), here: z.boolean(), trouble: z.string().max(200).optional(), whose: z.string().max(300).optional() })).max(40).optional(),
   /**
    * 1.58 (BLG-981): Full Autopilot is on here: a stand-in agent answers what your agent asks. `plan`:
    * on through the plan it works for (named; switched on the plan, not here). Off: left out.
@@ -1188,6 +1224,15 @@ export const SentinelSummary = z.object({
   /** 1.83: a teammate's you follow, by their name: to read, and to run or pause only when they unlocked it (`unlocked`). */
   sharedBy: z.string().max(200).optional(),
   unlocked: z.boolean().optional(),
+  /** 1.84: who it is, its own conversation, and the last thing said there (`you`: by you) with how much of it is new. */
+  bot: BotView.optional(),
+  chat: Topic.optional(),
+  said: z.object({ text: z.string().max(300), at: ts, you: z.boolean() }).optional(),
+  unread: z.number().int().min(0).optional(),
+  /** 1.84: the first number it keeps, with how it moved and its last points. */
+  number: z.object({ label: z.string().max(100), value: z.string().max(60), change: z.string().max(60).optional(), tone: z.union([z.enum(['good', 'bad', 'flat', 'none']), z.string().max(10)]), trend: z.array(z.number()).max(40) }).optional(),
+  /** 1.84: shared with a friend, or theirs shared with you: who, whether it lives here (`home`), and where it runs, in words. */
+  friend: z.object({ name: z.string().max(100), home: z.boolean(), where: z.string().max(400) }).optional(),
 });
 export type SentinelSummary = z.infer<typeof SentinelSummary>;
 
@@ -1234,6 +1279,10 @@ export const SentinelRunView = z.object({
   report: OutputView.optional(),
   /** BLG-330: its Claude step's conversation (a channel the phone's conversation screen opens), to watch it work. */
   chat: z.string().max(200).optional(),
+  /** 1.84: the factory that did it while your computer was off (its name). */
+  on: z.string().max(80).optional(),
+  /** 1.84: the friend whose computer ran it. */
+  ranBy: z.string().max(100).optional(),
 });
 export type SentinelRunView = z.infer<typeof SentinelRunView>;
 
@@ -1244,6 +1293,8 @@ export const SentinelPageView = SentinelSummary.extend({
   needsYou: z.array(NeedsYou).max(10),
   /** 1.25 (BLG-352): its workflow as a `beluga-graph` (JSON): what starts it, its steps, where results land, its last run's states. */
   graph: z.string().max(200_000).optional(),
+  /** 1.84: what it keeps, as its widgets draw it (its numbers, days, tables). */
+  tiles: z.array(z.lazy(() => DashboardTileView)).max(12).optional(),
 });
 export type SentinelPageView = z.infer<typeof SentinelPageView>;
 
@@ -1312,6 +1363,23 @@ export const DashboardTileView = z.object({
   text: z.string().max(2000).optional(),
   runId: z.string().max(200).optional(),
   at: ts.optional(),
+  /**
+   * 1.84 (BLG-1829): what it really is, for a phone that draws it so (goal, share, rank, days, status,
+   * says, next); `kind` stays what an older one draws. `name`: its title without what an older phone
+   * needs told in it. `bot`: who keeps it, drawn in it.
+   */
+  look: z.string().max(20).optional(),
+  name: z.string().max(100).optional(),
+  bot: BotView.optional(),
+  /** A goal: how much of it is reached (1: all), and what it is. */
+  goal: z.object({ share: z.number(), of: z.string().max(60) }).optional(),
+  /** Parts of a whole, or a ranking: each with its value in words and its share of the most (rank) or of all (share). */
+  parts: z.array(z.object({ label: z.string().max(100), value: z.string().max(60), share: z.number() })).max(12).optional(),
+  /** Everyone, each with how its last runs went (true: well), oldest first; who needs a look and why. */
+  pod: z.array(z.object({ bot: BotView, topic: Topic, name: z.string().max(100), runs: z.array(z.boolean()).max(6) })).max(24).optional(),
+  wrong: z.array(z.object({ name: z.string().max(100), why: z.string().max(300), topic: Topic })).max(6).optional(),
+  /** Who runs next, soonest first. */
+  next: z.array(z.object({ bot: BotView, topic: Topic, name: z.string().max(100), at: ts })).max(6).optional(),
 });
 export type DashboardTileView = z.infer<typeof DashboardTileView>;
 
@@ -1365,6 +1433,12 @@ export const WidgetTileView = z.object({
   tone: NumberTone,
   vs: z.string().max(60).optional(),
   points: z.array(z.number()).max(40).optional(),
+  /** 1.84: a goal, how much of it is reached (1: all): drawn as a tank that fills. */
+  share: z.number().optional(),
+  /** 1.84: its points stand beside each other (a day each): bars, not a line. */
+  bars: z.boolean().optional(),
+  /** 1.84: who keeps it, drawn in it. */
+  bot: BotView.optional(),
   from: z.string().max(80).optional(),
   to: z.string().max(80).optional(),
   text: z.string().max(1000).optional(),
@@ -1540,13 +1614,22 @@ export type VoiceModelId = z.infer<typeof VoiceModelId>;
 /** 1.16: the Mac's voice models, here or coming (companion.voice). */
 export const VoiceMacView = z.object({
   models: z
-    .array(z.object({ model: VoiceModelId, bytes: z.number().int().min(0), ready: z.boolean(), progress: z.number().min(0).max(1).optional(), error: z.string().max(300).optional() }))
+    .array(z.object({ model: VoiceModelId, bytes: z.number().int().min(0), ready: z.boolean(), progress: z.number().min(0).max(1).optional(), error: z.string().max(300).optional(), /** What it last ran on: a graphics card's name, or 'cpu' (Linux and Windows). */ on: z.string().max(120).optional() }))
     .max(10),
+  /** Graphics card support, where the computer can get it (Linux and Windows). */
+  gpu: z.object({ bytes: z.number().int().min(0), ready: z.boolean(), progress: z.number().min(0).max(1).optional(), error: z.string().max(300).optional() }).optional(),
+  /** 1.87: whether Claude Code's dictation can write down what the phone hears, and why not (src/agent/claude-voice.ts). */
+  claude: z.object({ available: z.boolean(), why: z.string().max(40).optional() }).optional(),
 });
 export type VoiceMacView = z.infer<typeof VoiceMacView>;
 /** 1.16: what the Mac wrote down (companion.transcribe). */
 export const TranscriptView = z.object({ text: z.string().max(64_000), language: z.string().max(16).optional(), ms: z.number().int().min(0) });
 export type TranscriptView = z.infer<typeof TranscriptView>;
+/** 1.87: Claude's words so far (companion.dictateHear). Not listening: it's over, and the phone's own recording is written down another way. */
+export const DictationView = z.object({ text: z.string().max(64_000), listening: z.boolean() });
+export type DictationView = z.infer<typeof DictationView>;
+/** One piece of sound for it, at most (6 s of 16 kHz 16-bit mono). */
+export const DICTATION_PIECE = 192_000;
 
 export const TerminalsView = z.object({ terminals: z.array(TerminalView).max(40) });
 export type TerminalsView = z.infer<typeof TerminalsView>;
@@ -2072,7 +2155,7 @@ export interface DeviceView {
 }
 
 /**
- * How freely your Claude uses a phone (Settings › Phone, per phone): `off`; `ask` before each
+ * How freely your Claude uses a phone (Settings › Devices › Phone, per phone): `off`; `ask` before each
  * action (looking at it never asks); `use`: taps, typing, opening apps and installs without asking,
  * its shell asks; `full`: its shell too.
  */
@@ -2110,7 +2193,7 @@ export interface PhoneControlView {
   readonly note?: string;
 }
 
-/** adb on this Mac (Settings › Phone): where it is, or that it isn't, and a download under way. */
+/** adb on this Mac (Settings › Devices › Phone): where it is, or that it isn't, and a download under way. */
 export interface AdbView {
   readonly path?: string;
   readonly version?: string;
@@ -2132,6 +2215,6 @@ export interface CableView {
 }
 
 export interface CompanionSlice {
-  /** `relay`: how phones on other networks reach this Mac now (reach.ts), for Settings › Phone (BLG-126). */
+  /** `relay`: how phones on other networks reach this Mac now (reach.ts), for Settings › Devices › Phone (BLG-126). */
   readonly companion: { readonly devices: readonly DeviceView[]; readonly relay?: 'ready' | 'starting' | 'off'; readonly pairing?: { readonly link: string; readonly code: string; readonly expiresAt: number; readonly waiting?: { readonly name: string; readonly fingerprint: string } }; readonly adb?: AdbView };
 }

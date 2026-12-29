@@ -21,6 +21,7 @@ import type { MergeBook } from './merge.js';
 import { DevicePairing, type PairingInfo } from './pair.js';
 import { Uploads } from './uploads.js';
 import { type MacVoice, sharedVoice } from '../core/voice.js';
+import { type ClaudeVoice, phoneClaudeVoice } from '../agent/claude-voice.js';
 import type { VoiceModelId } from '../shared/voice-models.js';
 import type { TerminalManager } from '../terminal/pty-host.js';
 import { TermRelay, isWorkspaceTerminal, keysOf, nextShellKey, terminalView, workspaceOf } from './terminals.js';
@@ -56,8 +57,10 @@ import {
   VIEW_COALESCE_MS,
   VIEW_TURNS,
   parsePhoneFrame,
+  type VoiceMacView,
 } from './protocol.js';
-import { runFileMime } from '../core/sentinel/columns.js';
+import { documentMime, runFileMime } from '../core/sentinel/columns.js';
+import { baseName } from '../core/sentinel/whale-file-model.js';
 import type { SentinelData } from '../core/sentinel/sentinels.js';
 import { type MirrorStatus, PhoneControl, type PhoneLinkHandle, type PhoneTouch, type TunnelEnd, type TunnelSide, type VideoPiece, phoneErrorText } from './phone-control.js';
 import { type Macro, PhoneMacros } from './phone-macros.js';
@@ -70,6 +73,7 @@ import { kindHereNow } from '../machines/kind.js';
 import type { PhoneMember } from '../machines/machines.js';
 import { withPick } from '../shared/item-pick.js';
 import { answerForMember, stateForMember } from '../factory/access.js';
+import { triageAsMember } from '../core/triage/guests.js';
 import { currentAsker, runAsAsker } from '../core/client-context.js';
 
 /**
@@ -798,10 +802,10 @@ export class CompanionHost {
       if (typeof id !== 'string') throw new Error('Couldn’t start a chat in that project');
       channel = `ws:${id}`;
     } else {
-      // An older phone's Your Mac (`conv:mac:assistant`) is the chat open on the Mac once the first is deleted.
+      // Your Mac's topics (`conv:mac:assistant…`) are the plain chat they go to.
       channel = phoneChannel(this.state(), a.target.topic.slice('conv:'.length));
       if (macChatTarget(this.state(), channel, { newest: true }) === 'new') {
-        // Your chats are in Chats (`yourMacInChats`) and there is none yet: Ask your Mac starts one.
+        // Your chats are in Chats and there is none yet: Ask your Mac starts one.
         const id = await this.must(caller, 'workspaces.newChat', ['chats', chatTitleFrom(a.text, 'From my phone'), null, { titleFrom: a.text }]);
         if (typeof id !== 'string') throw new Error('Couldn’t start a chat');
         channel = `ws:${id}`;
@@ -843,6 +847,18 @@ export class CompanionHost {
     const [up] = await this.uploads.resolve(device, [a.audio]);
     if (!up || !/^audio\/(wav|x-wav|wave)$/.test(up.mime)) throw new Error('That isn’t a recording');
     return this.voice.transcribe(up.path, { model: a.model, language: a.language, prompt: a.prompt });
+  }
+
+  /** What can write down the phone's words here: the models (one asked for starts coming), and Claude. */
+  async voiceView(get?: VoiceModelId): Promise<VoiceMacView> {
+    const [view, claude] = await Promise.all([get ? this.voice.prepare(get) : this.voice.status(), phoneClaudeVoice().status()]);
+    return { ...view, claude };
+  }
+
+  /** Claude Code's dictation of what a phone of yours hears (BLG-1893). */
+  dictation(caller: string): ClaudeVoice {
+    if (!this.deviceOf(caller)) throw new Error('Only your phone can have its words written down this way');
+    return phoneClaudeVoice();
   }
 
   /** Write in a friends' chat, with files from the phone (taken in as chat files are on the Mac). */
@@ -970,7 +986,10 @@ export class CompanionHost {
     // A conversation asked from the phone: tell it when its answer is done.
     if (method === 'session.submit') {
       const channel = (args[1] as { channel?: unknown } | null | undefined)?.channel;
-      this.phoneRuns.set(typeof channel === 'string' ? channel : 'room', false);
+      const to = typeof channel === 'string' ? phoneChannel(this.state(), channel) : 'room';
+      this.phoneRuns.set(to, false);
+      // Steer and Queue in Your Mac's topic: the plain chat the phone shows there, never a new one.
+      if (typeof channel === 'string' && to !== channel) args = [args[0], { ...(args[1] as object), channel: to }, ...args.slice(2)];
     }
     const out = await this.opts.call(link.clientId, method, args);
     // What a sentinel keeps (BLG-392): each run's file and each metric's history (as CSV) as a ref the phone streams.
@@ -987,6 +1006,11 @@ export class CompanionHost {
       metrics: data.metrics.map((m) => ({ ...m, ref: this.refs.docRef({ history: m.name, sentinelId }) })),
       runs: data.runs.map((r) => ({ ...r, files: r.files.map((f) => ({ ...f, ref: this.refs.docRef({ run: r.runId, name: f.name }), mime: runFileMime(f.name) })) })),
       keepsDays: data.keepsDays,
+      // Its own scripts and notes stay on the computer, and so does a kind that isn't a document (it may be source).
+      files: (data.files ?? [])
+        .filter((f) => !f.work && documentMime(f.name) !== 'application/octet-stream')
+        .slice(0, 200)
+        .map((f) => ({ name: f.name, label: baseName(f.name).slice(0, 256), size: f.size, at: f.at, ref: this.refs.docRef({ file: f.name, sentinelId }), mime: documentMime(f.name) })),
     };
   }
 
@@ -1002,7 +1026,7 @@ export class CompanionHost {
 
   render(topic: Topic, link?: PhoneLink): unknown {
     // A factory member's phone sees what they may: never another member's private items.
-    const seen = link?.member ? stateForMember(this.state(), link.member.hidden()) : this.state();
+    const seen = link?.member ? stateForMember(triageAsMember(this.state(), link.member.asker.id), link.member.hidden()) : this.state();
     const state = topic.startsWith('conv:ws:') ? withPick(seen, topic.slice('conv:ws:'.length), link?.member?.pick(topic.slice('conv:'.length))) : seen;
     let data = viewOf(state, link?.member ? { ...this.ctx, member: link.member.asker.id } : this.ctx, topic);
     // A view must fit in a frame: a long conversation sends fewer turns (the rest: companion.older).
@@ -1032,7 +1056,7 @@ export class CompanionHost {
   }
 
   helloed(link: PhoneLink, app: string, via?: { path: LinkPath; tried: readonly DialAttempt[] }): void {
-    // How it came, in words for Settings › Phone (kept with the device until its next link).
+    // How it came, in words for Settings › Devices › Phone (kept with the device until its next link).
     const path = via?.path ?? (link.overRelay ? 'relay' : undefined);
     const note = path ? pathNote(path, via?.tried ?? [], THIS_COMPUTER) : undefined;
     this.opts.devices.update(link.deviceId, { lastSeen: Date.now(), app: app.slice(0, 40), ...(path ? { path } : {}), ...(note ? { note } : {}) });
@@ -1264,7 +1288,7 @@ export class CompanionHost {
     if (this.stopped) return;
     const linked = new Set([...this.links].filter((l) => l.isOpen).map((l) => l.deviceId));
     const pairing = this.pairing.info();
-    // Each phone carries how Claude can use it now (BLG-150); the adb line is for Settings › Phone.
+    // Each phone carries how Claude can use it now (BLG-150); the adb line is for Settings › Devices › Phone.
     const devices = this.opts.devices.views(linked).map((d) => ({ ...d, control: this.control.controlView(d.id) }));
     this.opts.store.dispatch({ type: 'companion', companion: { devices, relay: this.reach.state(), ...(pairing ? { pairing } : {}), adb: this.control.adbView() } });
   }
@@ -1276,11 +1300,11 @@ export class CompanionHost {
   pairPhoneAdb(deviceId: string): Promise<string> {
     return this.control.pairAdb(deviceId);
   }
-  /** A phone's Wireless debugging on (over its cable) or off (Settings › Phone › Over Wi‑Fi). */
+  /** A phone's Wireless debugging on (over its cable) or off (Settings › Devices › Phone › Over Wi‑Fi). */
   phoneWifiDebugging(deviceId: string, on: boolean): Promise<string> {
     return this.control.setWifiDebugging(deviceId, on);
   }
-  /** Beluga Link installed and turned on over adb (Settings › Phone › Beluga Link, BLG-391). */
+  /** Beluga Link installed and turned on over adb (Settings › Devices › Phone › Beluga Link, BLG-391). */
   setUpPhoneLink(deviceId: string): Promise<string> {
     return this.control.setUpLink(deviceId);
   }

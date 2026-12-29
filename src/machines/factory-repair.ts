@@ -70,8 +70,10 @@ fi
 `;
 }
 
-/** The whole command, for any shell (base64: nothing in it to quote, on Windows either). */
-export function repairCommand(host: string, homes: readonly [string, string]): string {
+/** One script on that host in a terminal, for any shell (base64: nothing in it to quote, on Windows either). */
+export function overSsh(host: string, script: string): string {
   if (!REPAIR_HOST.test(host)) throw new Error(`"${host}" isn’t a host to connect to.`);
-  return `ssh -t ${SSH_KEEPALIVE.join(' ')} ${host} "echo ${Buffer.from(repairScript(homes)).toString('base64')} | base64 -d | sh"`;
+  return `ssh -t ${SSH_KEEPALIVE.join(' ')} ${host} "echo ${Buffer.from(script).toString('base64')} | base64 -d | sh"`;
 }
+
+export const repairCommand = (host: string, homes: readonly [string, string]): string => overSsh(host, repairScript(homes));

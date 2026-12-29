@@ -2,18 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CODEX_MISSING, CODEX_SIGN_IN, codexStatus } from '../src/agent/runtime/codex/status.js';
+import { CODEX_MISSING, codexStatus } from '../src/agent/runtime/codex/status.js';
 import { CodexSessionsWatcher } from '../src/core/claude-code/codex-watch.js';
 import { outsideSessions, sessionApp } from '../src/core/claude-code/model.js';
 import { Store, initialState } from '../src/core/store.js';
-import { FakeCodex } from './fake-codex.js';
 
 describe('is Codex ready here', () => {
-  it('not signed in: greyed, with how to sign in', async () => {
-    const codex = new FakeCodex();
-    codex.signedIn = false;
-    expect(await codexStatus({ connect: codex.connect })).toEqual({ state: 'signed_out', fix: CODEX_SIGN_IN, models: [] });
-  });
 
   it("not installed: says how to get it (and doesn't crash when the binary won't start)", async () => {
     expect(await codexStatus({ bin: '/nowhere/codex' })).toEqual({ state: 'missing', fix: CODEX_MISSING, models: [] });

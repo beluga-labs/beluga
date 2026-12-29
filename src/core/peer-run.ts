@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from './proc.js';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -391,7 +391,7 @@ export class PeerRun {
       dir = full ? this.home : (shared?.root ?? this.deps.agentCwd);
     }
     const real = await fs.realpath(dir).catch(() => dir);
-    if (isSecretPath(dir) || isSecretPath(real)) throw new Error('that folder holds secrets, so Beluga never runs commands there');
+    if (isSecretPath(dir, real) || isSecretPath(real, real)) throw new Error('that folder holds secrets, so Beluga never runs commands there');
     const stat = await fs.stat(real).catch(() => undefined);
     if (!stat?.isDirectory()) throw new Error(`there is no folder at ${clean(body.cwd ?? dir)}`);
     return real;

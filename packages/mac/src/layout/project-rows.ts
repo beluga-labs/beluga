@@ -7,7 +7,7 @@ import { type NestSource, guestsOf, hasOwnRow, nestingOf } from './nesting.js';
 import { isOutside } from './outside-model.js';
 
 /**
- * Whether unfolding a project shows anything: its worktrees and chats, a chat of no project that works only here, worktrees made outside
+ * Whether unfolding a project shows anything: its worktrees and chats, a chat from elsewhere that works only here, worktrees made outside
  * Beluga, or sub-agents its main folder started (not what sits under a chat of another project). Without any,
  * its row has no fold arrow. Pure (tests/mac-project-rows.test.ts).
  */

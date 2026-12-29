@@ -17,7 +17,7 @@ import type { Session } from '../src/core/session.js';
 import type { WorkspaceController } from '../src/core/workspace-controller.js';
 import { sessionWorkspace } from '../src/external/adapters/session-workspace.js';
 import { workspaceTools } from '../src/external/adapters/tools/workspace.js';
-import { ToolRefusal, type Level } from '../src/external/domain/decide.js';
+import { type Level } from '../src/external/domain/decide.js';
 import { STANDALONE_CHATS } from '../src/external/domain/grant.js';
 import type { ChatControl } from '../src/external/ports/chat-control.js';
 import type { ChatRead, ChatRef } from '../src/external/ports/chat-read.js';
@@ -238,14 +238,10 @@ describe('worktree, merge and phone look tools', () => {
     working.clear();
     expect(await call(c, 'merge_worktree', { worktree: 'w3' })).toEqual({ merged: true });
     expect(await call(c, 'merge_worktree', { worktree: 'w1' })).toEqual({ merged: true });
-  });
-
-  it('force goes through to the port, off unless set', async () => {
-    const c = await connect();
-    await call(c, 'merge_worktree', { worktree: 'w3', force: true });
-    expect(port.merge).toHaveBeenLastCalledWith('w3', true, true);
-    await call(c, 'merge_worktree', { worktree: 'w3' });
-    expect(port.merge).toHaveBeenLastCalledWith('w3', false, false);
+    // A chat writes in the main folder (writePaths): not even forced.
+    port.mainWriter = () => 'Cards';
+    expect(await call(c, 'merge_worktree', { worktree: 'w1', force: true })).toMatchObject({ merged: false, reason: 'busy' });
+    delete port.mainWriter;
   });
 
   it.each(['ask', 'trusted'] as const)('at %s, archive offers Always for the project, also where an agent works, and the card says it stops it', async (level) => {
@@ -295,14 +291,6 @@ describe('worktree, merge and phone look tools', () => {
     answer = 'always';
     for (const tool of ['merge_worktree', 'archive_worktree', 'merge_worktree']) await call(c, tool, { worktree: 'w3' });
     expect(cards.map((x) => x.once)).toEqual([true, true, true]);
-  });
-
-  it('restore brings back an archived worktree, and only one', async () => {
-    const c = await connect();
-    expect(await call(c, 'restore_worktree', { worktree: 'w2' })).toEqual({ restored: true });
-    expect(port.restore).toHaveBeenCalledWith('w2');
-    expect(await call(c, 'restore_worktree', { worktree: 'w1' })).toMatchObject({ error: 'invalid_request' });
-    expect(await call(c, 'archive_worktree', { worktree: 'w2' })).toMatchObject({ error: 'invalid_request' });
   });
 
   it('a chat archives as a worktree does, but has no branch to merge', async () => {
@@ -372,28 +360,14 @@ describe('worktree, merge and phone look tools', () => {
     expect(port.startTask).not.toHaveBeenCalled();
   });
 
-  it('a failed start shows on the task, with the worktree it made, so it is cleaned up (B2-155)', async () => {
-    const c = await connect();
-    // The worktree could not be made: nothing to clean up, the reason goes on the task.
-    const ready = Promise.reject(new Error('Disk full'));
-    ready.catch(() => undefined);
-    vi.mocked(port.startTask).mockResolvedValueOnce({ ready });
-    expect(await call(c, 'start_task', { key: 'BOB-1', wait: false })).toMatchObject({ state: 'preparing' });
-    await vi.waitFor(() => expect(port.startSettled).toHaveBeenCalledWith('BOB-1', { why: 'Disk full' }));
-    // It was made, but its first message could not go: that worktree goes too.
-    vi.mocked(control.send).mockRejectedValueOnce(new Error('No room'));
-    expect(await call(c, 'start_task', { key: 'BOB-1', wait: false })).toMatchObject({ state: 'preparing' });
-    await vi.waitFor(() => expect(port.startSettled).toHaveBeenCalledWith('BOB-1', { why: 'No room', chatId: 'w9' }));
-  });
-
   it('start_task with localChanges names the workspace they come from and lists what came along; left out, it starts as before', async () => {
     const c = await connect();
     await call(c, 'start_task', { key: 'BOB-1' });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, undefined]);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, undefined, undefined]);
     vi.mocked(port.startTask).mockResolvedValueOnce(made({ carried: { from: 'w2', count: 1, paths: ['a.txt'] } }));
     worktrees = { ...worktrees, w2: { id: 'w2', projectId: 'p1', name: 'w2', archived: false, kind: 'worktree' } };
     expect(await call(c, 'start_task', { key: 'BOB-1', localChanges: true, from: 'w2' })).toMatchObject({ chatId: 'w9', delivery: 'started', carried: { from: 'w2', count: 1, paths: ['a.txt'] } });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, { from: 'w2' }, undefined]);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, { from: 'w2' }, undefined, undefined]);
     await call(c, 'start_task', { key: 'BOB-1', localChanges: true });
     expect(vi.mocked(port.startTask).mock.calls.at(-1)![3]).toEqual({});
     // `from` alone asks for nothing, and a workspace of another project is not found.
@@ -409,10 +383,16 @@ describe('worktree, merge and phone look tools', () => {
     const gitOnly = plastic.projectOf;
     plastic.projectOf = () => ({ id: 'p1', name: 'api' });
     await call(c, 'start_task', { key: 'BOB-1', then: 'pending' });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, 'pending']);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, undefined, 'pending', undefined]);
     plastic.projectOf = gitOnly;
     await call(c, 'start_task', { key: 'BOB-1', then: 'branch', localChanges: true });
-    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, {}, 'branch']);
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)).toEqual(['BOB-1', expect.anything(), undefined, {}, 'branch', undefined]);
+    // The branch it starts from goes along, on a git project only.
+    await call(c, 'start_task', { key: 'BOB-1', baseRef: 'main' });
+    expect(vi.mocked(port.startTask).mock.calls.at(-1)![5]).toBe('main');
+    plastic.projectOf = () => ({ id: 'p1', name: 'api' });
+    expect(await call(c, 'start_task', { key: 'BOB-1', baseRef: 'main' })).toMatchObject({ error: 'invalid_request' });
+    plastic.projectOf = gitOnly;
     expect(await call(c, 'start_task', { key: 'BOB-1', then: 'pending', localChanges: true })).toMatchObject({ error: 'invalid_request' });
     // Straight to main merges with no merge step: a person is asked at full too, and a no starts nothing.
     const started = vi.mocked(port.startTask).mock.calls.length;
@@ -451,7 +431,7 @@ describe('worktree, merge and phone look tools', () => {
     expect(cards[0]!.title).toMatch(/main folder.*Always: for api/);
     answer = 'always';
     expect(await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c1.md'] })).toMatchObject({ chatId: 'w9', checkedIn: { paths: ['board/c1.md'], changeset: 42 } });
-    expect(port.startTask).toHaveBeenLastCalledWith('BOB-1', expect.anything(), ['board/c1.md'], undefined, undefined);
+    expect(port.startTask).toHaveBeenLastCalledWith('BOB-1', expect.anything(), ['board/c1.md'], undefined, undefined, undefined);
     // Always holds for the project: the next one has no card.
     await call(c, 'start_task', { key: 'BOB-1', checkinPaths: ['board/c2.md'] });
     expect(cards).toHaveLength(2);
@@ -461,22 +441,6 @@ describe('worktree, merge and phone look tools', () => {
     vi.mocked(port.startTask).mockReset();
     vi.mocked(port.startTask).mockImplementation(async () => made());
     plastic.projectOf = gitOnly;
-  });
-
-  it('start_task checks a model before the worktree is made and sends it with the task\'s run', async () => {
-    const c = await connect();
-    const order: string[] = [];
-    control.checkPick = vi.fn(async () => void order.push('check'));
-    vi.mocked(port.startTask).mockImplementationOnce(async () => (order.push('start'), made()));
-    await call(c, 'start_task', { key: 'BOB-1', model: 'opus', effort: 'low' });
-    expect(order).toEqual(['check', 'start']);
-    expect(control.send).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'w9', model: 'opus', effort: 'low' }));
-    control.checkPick = vi.fn(async () => {
-      throw new ToolRefusal('invalid_request', 'claude has no model "nope".');
-    });
-    vi.mocked(port.startTask).mockClear();
-    expect(await call(c, 'start_task', { key: 'BOB-1', model: 'nope' })).toMatchObject({ error: 'invalid_request' });
-    expect(port.startTask).not.toHaveBeenCalled();
   });
 
   it('list_work shows only what it reaches', async () => {

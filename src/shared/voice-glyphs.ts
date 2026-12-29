@@ -7,7 +7,12 @@
 export interface Glyph {
   readonly id: number;
   readonly text: string;
+  /** It was said before you looked: it's simply there, without rising in. */
+  readonly still?: boolean;
 }
+
+/** These letters, the ones from `from` on simply there. */
+export const stillFrom = (letters: readonly Glyph[], from: number): Glyph[] => letters.map((g, i) => (i < from ? g : { ...g, still: true }));
 
 /** Scripts whose letters join or stack: taken a word at a time, or they'd fall apart. */
 const JOINED = /[\u0590-\u109f\u1780-\u17ff]/;
@@ -18,6 +23,18 @@ const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.
 export function piecesOf(text: string): string[] {
   if (JOINED.test(text)) return text.split(/(\s+)/).filter(Boolean);
   return segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : Array.from(text);
+}
+
+/** Letters that still move: a long text's beginning is drawn as plain text. Its start moves on in steps, so what's before it seldom changes. */
+const MOVING = 600;
+const STEP = 300;
+/** Where the moving end of a text starts (at a word). `held`: where it started before, to go on from there, so a long end that comes all at once still moves. */
+export function movingFrom(text: string, held = Infinity): number {
+  if (text.length <= MOVING + STEP) return 0;
+  const at = Math.min(held, Math.floor((text.length - MOVING) / STEP) * STEP);
+  if (at <= 0) return 0;
+  const space = text.indexOf(' ', at);
+  return space < 0 ? 0 : space;
 }
 
 /** Shorter runs than this are the same by chance ("the" in two places). */
@@ -56,9 +73,52 @@ export function regraph(before: readonly Glyph[], text: string, nextId: () => nu
 
 /**
  * How many letters show after `dt` ms: a calm pace, quicker the more there are to come, so they're
- * never far behind your voice.
+ * never far behind your voice. `quick`: you're done speaking, so the rest runs in.
  */
-export function typed(shown: number, total: number, dt: number): number {
+export function typed(shown: number, total: number, dt: number, quick = false): number {
   if (shown >= total) return total;
-  return Math.min(total, shown + (dt / 1000) * Math.max(26, (total - shown) / 0.4));
+  return Math.min(total, shown + (dt / 1000) * (quick ? Math.max(70, (total - shown) / 0.16) : Math.max(26, (total - shown) / 0.4)));
+}
+
+/** A line may break between these two, with no space there: after a hyphen or a dash, and beside a Chinese or Japanese character. */
+const DASH = /[-\u2010\u2013\u2014]$/;
+const IDEOGRAPH = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/;
+const breaks = (before: string, next: string): boolean => (DASH.test(before) && /^[\p{L}\p{N}]/u.test(next)) || IDEOGRAPH.test(next) || (IDEOGRAPH.test(before) && /^[\p{L}\p{N}]/u.test(next));
+
+/** Letters side by side in a word that still moves: `rests` when they've stopped, drawn as one piece. */
+export interface Piece extends Glyph {
+  readonly rests: boolean;
+}
+/** Plain text, or a word with letters still moving in it. */
+export type Run = string | readonly Piece[];
+
+/**
+ * The letters as they're drawn: a word is plain text once its letters rest, and all that rests side by
+ * side is one text (after `lead`), so it's laid out exactly as a text field lays out the same words.
+ */
+export function runsOf(letters: readonly Glyph[], rests: (g: Glyph) => boolean, lead = ''): Run[] {
+  const words: Glyph[][] = [];
+  letters.forEach((g, i) => {
+    if (i === 0 || /^\s/.test(g.text) || breaks(letters[i - 1]!.text, g.text)) words.push([g]);
+    else words[words.length - 1]!.push(g);
+  });
+  const runs: Run[] = lead ? [lead] : [];
+  for (const word of words) {
+    const last = runs[runs.length - 1];
+    if (word.every(rests)) {
+      const text = word.map((g) => g.text).join('');
+      if (typeof last === 'string') runs[runs.length - 1] = last + text;
+      else runs.push(text);
+      continue;
+    }
+    const pieces: Piece[] = [];
+    for (const g of word) {
+      const before = pieces[pieces.length - 1];
+      // The space before it stays a piece of its own: the line may break there.
+      if (before?.rests && rests(g) && !/^\s/.test(before.text)) pieces[pieces.length - 1] = { ...before, text: before.text + g.text };
+      else pieces.push({ ...g, rests: rests(g) });
+    }
+    runs.push(pieces);
+  }
+  return runs;
 }

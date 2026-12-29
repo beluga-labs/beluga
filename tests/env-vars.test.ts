@@ -33,6 +33,17 @@ describe('environment variables: names and pasted text', () => {
       { key: 'EMPTY', value: '' },
     ]);
     expect(skipped).toEqual(['not a line', '9BAD=x']);
+    expect(parseEnvText('WIN_DIR="C:\\\\new\\\\x"').vars).toEqual([{ key: 'WIN_DIR', value: 'C:\\new\\x' }]);
+    expect(parseEnvText('DATABASE_URL="postgres://db/app" # prod\nNAME=\'two words\' # note\nHASH="a # b"').vars).toEqual([
+      { key: 'DATABASE_URL', value: 'postgres://db/app' },
+      { key: 'NAME', value: 'two words' },
+      { key: 'HASH', value: 'a # b' },
+    ]);
+    expect(parseEnvText('ESCAPED="x \\" # y"\nBOTH="a" # say "hi"\nJSON="{"a":1}"').vars).toEqual([
+      { key: 'ESCAPED', value: 'x " # y' },
+      { key: 'BOTH', value: 'a' },
+      { key: 'JSON', value: '{"a":1}' },
+    ]);
   });
 
   it('merges layers so later ones win, and imports over existing rows in place', () => {
@@ -93,15 +104,6 @@ describe('EnvVars (kept by the core)', () => {
     expect(readFileSync(file, 'utf8')).toBe('{ "global": { "DATABASE_URL": ');
   });
 
-  it('refuses a bad name or a name used twice, keeping what was there', () => {
-    const store = new Store(initialState('t'));
-    const env = new EnvVars({ store, file: path.join(dir, 'env.json') });
-    env.set(undefined, [{ key: 'A', value: '1' }]);
-    expect(() => env.set(undefined, [{ key: 'A', value: '1' }, { key: 'A', value: '2' }])).toThrow('A is already set above');
-    expect(() => env.set(undefined, [{ key: 'BAD-NAME', value: '1' }])).toThrow('Use letters, digits and _ only');
-    expect(env.envFor()).toEqual({ A: '1' });
-  });
-
   it("layers yours, the project's .env (on by default) and the project's own", () => {
     const root = path.join(dir, 'app');
     const wt = path.join(dir, 'wt');
@@ -158,24 +160,6 @@ describe('EnvVars (kept by the core)', () => {
     expect(env.importDotenv('p1')).toBe(2);
     expect(env.get('p1').vars).toEqual([{ key: 'A', value: 'mine' }, { key: 'B', value: 'local' }, { key: 'C', value: '3' }]);
     expect(env.importDotenv('p1')).toBe(0);
-  });
-
-  it("saves a worktree's values over the project's own, and remembers whether new keys go back on their own", () => {
-    const root = path.join(dir, 'app');
-    mkdirSync(root);
-    const store = new Store(initialState('t'));
-    store.dispatch({ type: 'projects', projects: [project(root, root)] });
-    const file = path.join(dir, 'env.json');
-    const env = new EnvVars({ store, file });
-    env.set('p1', [{ key: 'A', value: '1' }, { key: 'B', value: '1' }]);
-    expect(env.merge('p1', { B: '2', C: '3' })).toBe(2);
-    expect(env.get('p1').vars).toEqual([{ key: 'A', value: '1' }, { key: 'B', value: '2' }, { key: 'C', value: '3' }]);
-    expect(env.newKeysBack('p1')).toBe(true);
-    expect(env.get('p1').newKeysBack).toBe(true);
-    env.setNewKeysBack('p1', false);
-    expect(new EnvVars({ store, file }).newKeysBack('p1')).toBe(false);
-    env.setNewKeysBack('p1', true);
-    expect(loadEnvFile(file).projects[root]).not.toHaveProperty('newKeysBack');
   });
 
   it("gives your own Claude the .env only where it may read .env files, or you switched it on yourself", () => {

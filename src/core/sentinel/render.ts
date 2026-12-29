@@ -1,9 +1,10 @@
+import { wallOf, weekday } from './clock.js';
 import { PAYLOAD_MAX, capPayload } from './model.js';
 import { ASSISTANT_TITLE } from '../../shared/assistant.js';
 
 /**
  * A step's templates (docs/sentinel.md §4): `{{trigger}}`, `{{trigger.json}}`, `{{previous}}`,
- * `{{steps.<name>}}`, `{{project}}`, `{{project.path}}`, `{{date}}`, `{{sentinel}}`, and Beluga's
+ * `{{steps.<name>}}`, `{{project}}`, `{{project.path}}`, `{{date}}`, `{{whale}}` (`{{sentinel}}` before), and Beluga's
  * own `{{tasks}}`, `{{worktrees}}`, `{{plans}}`. Unknown ones stay as written. Pure.
  */
 
@@ -70,6 +71,8 @@ function valueOf(key: string, ctx: RenderContext): string | undefined {
       return ctx.project?.path ?? '~';
     case 'date':
       return ctx.date;
+    case 'whale':
+    // Its name before; saved whales still have it.
     case 'sentinel':
       return ctx.sentinel;
     case 'tasks':
@@ -89,7 +92,7 @@ function valueOf(key: string, ctx: RenderContext): string | undefined {
 }
 
 /** "Mon 26 Oct 2026". */
-export function dateText(at: number): string {
-  const d = new Date(at);
-  return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]} ${d.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()]} ${d.getFullYear()}`;
+export function dateText(at: number, tz?: string): string {
+  const { y, m, d } = wallOf(at, tz);
+  return `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekday(y, m, d)]} ${d} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m]} ${y}`;
 }

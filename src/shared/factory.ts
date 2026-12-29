@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { Care } from './factory-care.js';
 import { FactoryAway } from './factory-away.js';
+import { LaterView } from './factory-later.js';
 
 /**
  * A factory (BLG-1521): one always-on computer that runs Beluga and that a team works on together.
@@ -164,6 +166,9 @@ export type Health = z.infer<typeof Health>;
 export const FACTORY_TOOLS = ['git', 'gh', 'node', 'python', 'docker', 'sshd', 'claude', 'codex', 'opencode', 'desktop'] as const;
 export const FactoryTool = z.enum(FACTORY_TOOLS);
 export type FactoryTool = z.infer<typeof FactoryTool>;
+/** What `factory.setup.install` takes: those, and the Chrome for each person. It says how it is by itself (factory.chrome.status): an older app refuses a checklist with a tool it doesn't know. */
+export const FactoryInstall = z.enum([...FACTORY_TOOLS, 'chrome']);
+export type FactoryInstall = z.infer<typeof FactoryInstall>;
 
 /** A factory's Set Up checklist (BLG-1557): each line's state in plain words; names of variables, never values. */
 export const SetupChecklist = z
@@ -523,6 +528,8 @@ export const FactoryView = z
     reconnecting: z.boolean().optional(),
     /** Why it can't be reached, once your Beluga knows (shared/factory-away.ts). Said here, never by the factory. */
     away: FactoryAway.optional(),
+    /** What you settled, archived or deleted there while it couldn't be reached, until it has it. Said here, never by the factory. */
+    later: z.array(LaterView).max(400).optional(),
     version: z.string().max(40),
     you: z
       .object({
@@ -531,8 +538,12 @@ export const FactoryView = z
         role: Role,
         /** Your own sign-ins there (agents you signed in to on the factory). */
         signIns: z.array(FactoryAgent),
+        /** Chats you were let in to have a record of your own there, so your app may sort them. An older factory leaves it out: a settle there would be the owner's. */
+        sortsLetIn: z.literal(true).optional(),
         /** BLG-1646: per agent, your account there and the factory's own, with their names. An older daemon leaves it out. */
         accounts: z.array(AgentAccounts).max(3).optional(),
+        /** What of yours there waits for you, and the whales that wait with it. */
+        care: z.array(Care).max(50).optional(),
         /** BLG-1746: your commit name there, whether you're signed in to GitHub there, and whether work of yours just needed that. An older factory leaves it out. */
         git: z.object({ name: z.string().max(120).optional(), email: z.string().max(200).optional(), github: z.boolean(), needed: z.boolean().optional() }).strict().optional(),
       })
@@ -548,6 +559,8 @@ export const FactoryView = z
     pickUp: z.array(PickUp).max(50).optional(),
     /** The sentinels your app keeps a copy of there: `rev` changes when any of them did, so it takes what's new. An older factory leaves it out. */
     sentinels: z.object({ rev: z.string().max(80) }).strict().optional(),
+    /** It answers `factory.chats.*`: your own agent's chat tools reach the chats you may see there. An older factory leaves it out. */
+    chats: z.literal(true).optional(),
     /** Results of the factory's sentinels you hear of (BLG-1539), newest first. */
     news: z.array(FactoryNews).max(50).optional(),
     runners: z.array(Runner),
@@ -585,6 +598,11 @@ export const FactoryView = z
       .optional(),
     /** The device lock (BLG-1581), read-only; left out: an older factory. */
     lock: FactoryLock.optional(),
+  })
+  .extend({
+    /** What waits for an admin there, and who asked for a Chrome to be installed (docs/factory.md, When something is wrong there). */
+    care: z.array(Care).max(50).optional(),
+    chromeAsks: z.array(PeerId).max(200).optional(),
   })
   .strict();
 export type FactoryView = z.infer<typeof FactoryView>;
@@ -624,6 +642,12 @@ export interface OwnedLike {
 
 /** May `peer` see an item (private: only its owner and whom they let in). */
 export const maySee = (item: OwnedLike, peer: string): boolean => item.access !== 'private' || item.owner === peer || item.letIn.includes(peer);
+
+/** Whether another member's item is in your own lists too (Inbox, Working, Later, Settled): its owner let you in, and the factory keeps a record of yours for it. */
+export function sortedForYou(f: Pick<FactoryView, 'you'>, item: OwnedLike): boolean {
+  const you = meOn(f);
+  return f.you.sortsLetIn === true && you !== undefined && item.owner !== you && item.letIn.includes(you);
+}
 
 /**
  * Whether you see an item on this factory (BLG-1639): the factory's own rule (service.ts items): an

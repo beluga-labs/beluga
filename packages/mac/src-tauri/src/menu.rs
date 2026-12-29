@@ -202,8 +202,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &item(app, "go-issues", "Issues", None)?,
             // Its GitHub Actions: runs as they go, workflows as graphs.
             &item(app, "go-actions", "Actions", None)?,
-            // Sentinel: watchers on a schedule (docs/sentinel.md).
-            &item(app, "go-sentinel", "Sentinel", None)?,
+            // The pod: watchers on a schedule (docs/sentinel.md).
+            &item(app, "go-sentinel", "Pod", None)?,
             // Its Dashboard: the numbers sentinels keep (docs/sentinel.md §10).
             &item(app, "go-dashboard", "Dashboard", None)?,
             &item(app, "go-search", "Search", Some("CmdOrCtrl+4"))?,
@@ -456,8 +456,8 @@ pub fn drop_menu_bar<R: Runtime>(window: &tauri::WebviewWindow<R>) {
     let _ = window;
 }
 
-/// Windows shows no menu bar across the main window: a button in the window opens its menus
-/// (lib.rs popup_app_menu). Hidden, not removed, so the menu's keys still work.
+/// Windows shows no menu bar across the main window: a button in the window opens the page's
+/// copy of its menus (WINDOWS_MENU in src/lib/app-menu-model.ts: keep it in step). Hidden, not removed, so the menu's keys still work.
 pub fn hide_main_bar<R: Runtime>(app: &AppHandle<R>) {
     #[cfg(windows)]
     if let Some(w) = app.get_webview_window("main") {

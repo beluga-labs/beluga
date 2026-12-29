@@ -46,8 +46,8 @@ async function refuseSecrets(root: string, tip: string): Promise<void> {
 
 export const mb = (bytes: number): string => (bytes < 100 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`);
 
-/** Pack the project at `root` into `out` (a folder of its own), less the commits in `have`. `only`: the branch it's on and the changes not committed, nothing else. */
-export async function packLocal(root: string, out: string, have: readonly string[], max = MAX_DOWNLOAD_BYTES, only?: 'branch'): Promise<PackedLocal> {
+/** Pack the project at `root` into `out` (a folder of its own), less the commits in `have`. `only`: the branch it's on and the changes not committed, nothing else. `commitsOnly`: its changes not committed stay. */
+export async function packLocal(root: string, out: string, have: readonly string[], max = MAX_DOWNLOAD_BYTES, only?: 'branch', commitsOnly = false): Promise<PackedLocal> {
   const bare = path.join(out, 'pack.git');
   await mkdir(out, { recursive: true, mode: 0o700 });
   await git(out, ['init', '--quiet', '--bare', bare]);
@@ -66,7 +66,7 @@ export async function packLocal(root: string, out: string, have: readonly string
   });
   const heads = [{ name: branch, sha: tip }, ...listed.filter((h) => h.name !== branch)].slice(0, MAX_HEADS);
   const tags = only ? [] : (await git(root, ['for-each-ref', '--format=%(objectname) %(refname)', 'refs/tags'])).split('\n').filter(Boolean);
-  const work = await snapshotWork(root, tip, { ...FIXED, GIT_OBJECT_DIRECTORY: path.join(bare, 'objects') });
+  const work: Partial<Awaited<ReturnType<typeof snapshotWork>>> & { readonly changed: number; readonly secrets: number } = commitsOnly ? { changed: 0, secrets: 0 } : await snapshotWork(root, tip, { ...FIXED, GIT_OBJECT_DIRECTORY: path.join(bare, 'objects') });
   await gitInput(bare, ['update-ref', '--stdin'], [...heads.map((h) => `create refs/heads/${h.name} ${h.sha}`), ...tags.map((t) => t.split(' ')).map(([sha, ref]) => `create ${ref} ${sha}`), ...(work.sha ? [`create ${WORK_REF} ${work.sha}`] : [])].join('\n') + '\n');
 
   // Only commits this project has can be left out.

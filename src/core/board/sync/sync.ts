@@ -55,6 +55,10 @@ export interface SyncTeam {
   teamedTask(issueId: string): boolean;
   /** Tell the team this Mac sends the task to the tracker. */
   claimTracker(issueId: string, claim: Extract<TeamTracker, { claim: string }>): void;
+  /** A claim in your name is this computer's (left out: it is). Another computer of yours claims as you too. */
+  claimedHere?(issueId: string, at: number): boolean;
+  /** Your other computers with a worktree on a task. */
+  workingOn?(issueId: string): readonly string[];
   /** A teammate's change won here. */
   onChange(fn: (c: { readonly issue: Issue; readonly won: Readonly<Record<string, unknown>> }) => void): void;
 }
@@ -483,7 +487,7 @@ export class TaskSync {
       if (twins.length < 2) continue;
       const order = [...twins].sort((a, b) => Number(a.origin === 'sync') - Number(b.origin === 'sync') || a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       for (const loser of order.slice(1)) {
-        if (loser.origin !== 'sync' || loser.worktrees.length || loser.private || !this.team.teamedTask(loser.id)) continue;
+        if (loser.origin !== 'sync' || loser.worktrees.length || this.team.workingOn?.(loser.id).length || loser.private || !this.team.teamedTask(loser.id)) continue;
         this.deps.board.remove(loser.id);
       }
     }
@@ -501,8 +505,9 @@ export class TaskSync {
     // Linked by a teammate (taken here at the start of the next sync), maybe into another team there: never sent again.
     if (isLinkWord(word)) return 'wait';
     const mine = word?.provider === e.provider && (word.team ?? e.teamId) === e.teamId;
-    if (word && mine && word.claim === team.self) return 'send';
-    if (word && word.claim !== team.self && Math.abs(this.now() - word.at) < CLAIM_MS) return 'wait';
+    const ours = word?.claim === team.self && (team.claimedHere?.(issue.id, word.at) ?? true);
+    if (word && mine && ours) return 'send';
+    if (word && !ours && Math.abs(this.now() - word.at) < CLAIM_MS) return 'wait';
     team.claimTracker(issue.id, { provider: e.provider, team: e.teamId, claim: team.self, at: this.now() });
     return 'claimed';
   }

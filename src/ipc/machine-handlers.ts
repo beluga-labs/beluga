@@ -14,7 +14,8 @@ import { kindHere } from '../machines/kind.js';
 import { computerName } from '../core/computer-name.js';
 import { belugaHome } from '../core/home.js';
 import { projectSentAs } from '../core/sent-projects.js';
-import { bringReceiverOf } from './bring-first.js';
+import { bringReceiverOf, landHere } from './bring-first.js';
+import { MINE, projectHereAs, senderOf } from '../machines/send-project.js';
 import { readyingOf } from '../machines/ready.js';
 import { currentAsker } from '../core/client-context.js';
 import { setupWatchOf } from '../machines/setup-registry.js';
@@ -55,6 +56,9 @@ function memberEnv(s: Session): MemberEnv | undefined {
   if (by?.kind !== 'member') return undefined;
   return { peer: by.id, ownerOf: (id) => memberPolicyOf(s)?.workOwner?.(id), note: (id, files) => s.workspaces?.manager.noteEnvSent(id, files) };
 }
+
+/** A viewer's address on this computer for one screen on a factory (its Chrome of yours). */
+export const factoryScreen = (s: object, machineId: string, port: number): Promise<string> => desktopBridgeOf(s).url(machineId, port);
 
 let demoKept: DemoDesktops | undefined;
 const demoDesktops = (): DemoDesktops => (demoKept ??= new DemoDesktops());
@@ -179,10 +183,11 @@ export const MACHINE_HANDLERS = {
   'machines.ready.start': (s, origin, name, plastic) => readyingOf(s, () => machinesOf(s)?.hereName() ?? os.hostname()).start(origin, name, plastic, memberAsking()),
   'machines.ready.status': (s, id) => readyingOf(s).status(id) ?? null,
   'machines.ready.install': (s, id) => readyingOf(s).install(id),
+  'machines.ready.say': (s, id, command, yes) => readyingOf(s).say(id, command, yes),
   // Whose it is comes from the link's certificate, as above.
-  'machines.bring.next': (s, id) => bringReceiverOf(s).next(memberAsking(), id),
-  'machines.bring.put': (s, id, piece) => bringReceiverOf(s).put(memberAsking(), id, piece),
-  'machines.bring.mine': async (s, sent, name) => (await projectSentAs(s.store.getState().projects, sent, name))?.id ?? null,
+  'machines.bring.next': (s, id) => bringReceiverOf(s).next(senderOf(), id),
+  'machines.bring.put': (s, id, piece) => bringReceiverOf(s).put(senderOf(), id, piece),
+  'machines.bring.mine': async (s, sent, name) => (await projectHereAs(sent, name, landHere(s, senderOf() ?? MINE))) ?? null,
   'machines.setup.start': (s, id, what) => setupWatchOf(s).start(id, what),
   'machines.setup.status': (s, id) => setupWatchOf(s).status(id),
   'machines.setup.paste': (s, id, code) => setupWatchOf(s).paste(id, code),
@@ -248,6 +253,8 @@ export const MACHINE_HANDLERS = {
   'machines.outbox': (s, id, channel) => needMachines(s).outbox.list(id, channel),
   'machines.outbox.add': (s, id, call) => leaveForMachine(needMachines(s), id, call.method, call.args),
   'machines.outbox.cancel': (s, id) => needMachines(s).outbox.cancel(id),
+  'machines.later.add': (s, id, item, change) => needMachines(s).changeLater(id, item, change),
+  'machines.later.cancel': (s, id, item) => needMachines(s).undoLater(id, item),
   'machines.copy': (s) => copyViewOf(s),
   'machines.copy.keepHere': (s) => keepHere(s, belugaHome()),
   'machines.copy.makeMine': (s) => makeItMine(s, belugaHome(), { name: computerName(), platform: platformHere(), mark: hardwareMarkHere() }),

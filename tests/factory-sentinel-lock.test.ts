@@ -4,8 +4,10 @@ import type { Sentinel, SentinelDraft, SentinelPatch } from '../src/core/sentine
 import { Sentinels, type SentinelsDeps } from '../src/core/sentinel/sentinels.js';
 import { Store, initialState } from '../src/core/store.js';
 import { answerForMember } from '../src/factory/access.js';
-import { accountOf, actorOf, askerFor } from '../src/factory/sentinel-rule.js';
+import { botChannel } from '../src/core/sentinel/bot.js';
+import { accountOf, actorOf, askerFor, memberOf, openChatBehind, sentinelRefuses } from '../src/factory/sentinel-rule.js';
 import { askedByOfChannel } from '../src/machines/attention.js';
+import { FactorySentinels } from '../src/factory/sentinels-here.js';
 import { waitFor } from './helpers.js';
 import { fakeClaude, fakePlaces, project } from './sentinel-fakes.js';
 
@@ -117,7 +119,7 @@ describe('locking and unlocking a sentinel', () => {
     // No link across, whichever names the other; and a teammate learns nothing of what is locked.
     expect(() => f.change(alice, alone.id, { trigger: { kind: 'after', sentinelId: shared.id, on: 'success' } })).toThrow(/can’t work together/);
     expect(() => f.change(alice, shared.id, { trigger: { kind: 'after', sentinelId: alone.id, on: 'success' } })).toThrow(/can’t work together/);
-    expect(() => f.change(bob, shared.id, { trigger: { kind: 'after', sentinelId: alone.id, on: 'success' } })).toThrow(/no sentinel/);
+    expect(() => f.change(bob, shared.id, { trigger: { kind: 'after', sentinelId: alone.id, on: 'success' } })).toThrow(/no whale/);
 
     f.lock(after.id);
     f.change(alice, feeds.id, { accounts: 'owner' });
@@ -200,4 +202,69 @@ describe('locking and unlocking a sentinel', () => {
     expect(seen).toContain(one.id);
     expect(seen).not.toContain(other.id);
   });
+});
+
+it('an unlocked whale’s own chat, and a thread from it, are open: anyone may have written there; a locked one’s are not', () => {
+  const at = (team: boolean): boolean[] => {
+    const items = [{ id: 'sn_1', askedBy: alice, ...(team ? { team: true } : {}) }] as unknown as Sentinel[];
+    const state = { sentinel: { items }, projects: [{ workspaces: [{ id: 'th', thread: { parent: botChannel('sn_1') } }, { id: 'mine' }] }] };
+    return [botChannel('sn_1'), 'ws:th', 'ws:mine'].map((c) => openChatBehind(state, c));
+  };
+  expect([at(true), at(false)]).toEqual([[true, true, false], [false, false, false]]);
+});
+
+it('a whale given to the factory leaves its owner’s accounts with what it works with, and only admins change it or read its new runs', async () => {
+  const f = factory();
+  const one = f.make('One', [sh('one')]);
+  const next = f.make('Next', [sh('next')], { trigger: { kind: 'after', sentinelId: one.id, on: 'success' } });
+  f.s.start(one.id, 'you');
+  await f.ended(one.id, 1);
+  const hers = f.s.runsOf(one.id)[0]!.id;
+  const here = new FactorySentinels({ sentinels: f.s, store: f.store, heard: () => [], nameOf: () => undefined, access: () => 'claimed', runsWith: () => undefined });
+  here.giveToFactory([one.id, ...here.linked(one.id)]);
+  expect([one, next].map((x) => [memberOf(f.s.need(x.id)), accountOf(f.s.need(x.id))])).toEqual([['', ''], ['', '']]);
+  f.s.start(one.id, 'you');
+  await f.ended(one.id, 2);
+  expect(f.ran.map((r) => r.account)).toEqual([alice.id, 'factory']);
+  const refused = (peer: string, admin: boolean, method: string, ref: string): boolean => {
+    const found = here.find(ref, method === 'sentinel.runGet' ? 'run' : 'sentinel')!;
+    return sentinelRefuses({ method, args: [ref], peer, admin }, { ...found, access: 'claimed' }) !== undefined;
+  };
+  const its = f.s.runsOf(one.id).find((r) => r.id !== hers)!.id;
+  expect([refused(alice.id, false, 'sentinel.update', one.id), refused(bob.id, true, 'sentinel.update', one.id)]).toEqual([true, false]);
+  expect([refused(bob.id, true, 'sentinel.runGet', its), refused(bob.id, true, 'sentinel.runGet', hers)]).toEqual([false, true]);
+});
+
+it('on a factory, a run whose cause was put right goes once more; one that waits for a person is no failure of the whale', async () => {
+  let says: { again: string } | { waits: string } | undefined = { again: 'Slack answers again' };
+  let ready: string | undefined;
+  let fails = true;
+  const seen: string[][] = [];
+  const care = { before: async (_s: unknown, runs: ReadonlyArray<{ id: string }>) => (seen.push(runs.map((r) => r.id)), ready), failed: async () => says, check: async () => '', fix: async () => '', limits: () => [] };
+  const f = factory({ care, shell: async () => ({ exitCode: fails ? 1 : 0, output: 'x', truncated: false, timedOut: false, ms: 1 }) });
+  const one = f.make('One', [sh('one')]);
+  const past = () => [...f.s.runsOf(one.id)].reverse();
+  const states = () => past().map((r) => r.state);
+  f.s.start(one.id, 'you');
+  // It fails again for the same reason: told then, never a third time.
+  await waitFor(() => states().length === 2 && f.s.runsOf(one.id).every((r) => r.endedAt), 5000);
+  expect([states(), past()[1]!.trigger.retryOf]).toEqual([['failed', 'failed'], past()[0]!.id]);
+
+  says = { waits: 'Slack needs you to sign in' };
+  f.s.start(one.id, 'you');
+  await f.ended(one.id, 3);
+  expect([states()[2], past()[2]!.headline, f.s.need(one.id).failures]).toEqual(['skipped', 'Waits: Slack needs you to sign in', 0]);
+
+  // Not even started while what it needs isn't there.
+  ready = 'Slack needs you to sign in';
+  fails = false;
+  f.s.start(one.id, 'you');
+  await f.ended(one.id, 4);
+  expect(states()[3]).toBe('skipped');
+  ready = undefined;
+  f.s.start(one.id, 'you');
+  await f.ended(one.id, 5);
+  expect(states()[4]).toBe('done');
+  // It is told of its runs oldest first, as what a whale needs is read from the last ones.
+  expect(seen.at(-1)!.slice(0, 4)).toEqual(past().slice(0, 4).map((r) => r.id));
 });

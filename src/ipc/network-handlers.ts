@@ -7,6 +7,7 @@ import { revealInFinder, systemOpen } from '../core/os-open.js';
 import type { ChatFile, MessageView } from '../net/mesh/views.js';
 import { saveSettings } from '../core/settings.js';
 import type { Session } from '../core/session.js';
+import { opensNotices } from '../core/work-store.js';
 import type { Args, Method } from './api.js';
 import { localMentions, portableMentions, sharedTasks } from '../core/team/mentions.js';
 
@@ -87,7 +88,11 @@ export const NETWORK_HANDLERS = {
   'network.friends.ask': (s, peerId) => askFriend(s, net(s), peerId),
   'network.friends.search': (s, q) => net(s).asks.find(q),
   'network.friends.askThrough': (s, peerId, via, name) => askFriendThrough(s, net(s), peerId, via, name),
-  'network.dm.send': (s, peerId, text) => net(s).sendDm(peerId, outgoing(s, `dm:${peerId}`, text)),
+  'network.dm.send': async (s, peerId, text) => {
+    const sent = net(s).sendDm(peerId, outgoing(s, `dm:${peerId}`, text));
+    await net(s).dmKept(peerId);
+    return sent;
+  },
   'network.dm.history': (s, peerId, page) => incoming(s, net(s).dmHistory(peerId, { ...(page?.before !== undefined ? { before: page.before } : {}), ...(page?.limit !== undefined ? { limit: page.limit } : {}) })),
   'network.groups.list': (s) => net(s).summary().groups,
   'network.groups.create': (s, name, members) => net(s).createGroup(name, members ?? []),
@@ -111,6 +116,7 @@ export const NETWORK_HANDLERS = {
   // Read on a screen of yours (the phone's open conversation): read, and Seen unless you turned that off (BLG-798).
   'network.read': (s, conversation) => {
     net(s).markRead(conversation);
+    if (opensNotices(s.store.getState().inbox, conversation)) s.store.dispatch({ type: 'notice_read', channel: conversation });
     if (s.store.getState().prefs.readReceipts !== false) net(s).markSeen(conversation);
   },
   'network.messages.delete': (s, conversation, id, opts) => net(s).deleteMessage(conversation, id, opts?.everyone ?? false),

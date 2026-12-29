@@ -1,6 +1,6 @@
 import type { WorktreeCheck } from '../core/worktree-move.js';
 import type { RunsWith } from '../shared/factory.js';
-import { MOVE_WAIT_MS, MoveAsk, type MoveCaller, type MovePlace, sendOver } from './move-plan.js';
+import { MOVE_WAIT_MS, MoveAsk, type MoveCaller, type MovePlace, NoAnswer, sendOver, untilAnswered } from './move-plan.js';
 
 /**
  * Continue On (BLG-808): your app moves a worktree between This Mac and your computers, with its
@@ -15,7 +15,9 @@ import { MOVE_WAIT_MS, MoveAsk, type MoveCaller, type MovePlace, sendOver } from
  * What goes with it goes the same way, first: the threads it started, and a chat's other worktrees.
  *
  * Nothing is dropped: until the new one is there the old one is untouched, and a new one whose
- * old one couldn't be archived is archived again. Browser-safe.
+ * old one couldn't be archived is archived again. A link that drops halfway is waited for, and asked
+ * again what it may have done. When it can't say if it archived the old one, the new one stays: put
+ * away too, the work would be in no list at all. Browser-safe.
  */
 
 export interface ContinueOnInput {
@@ -24,7 +26,8 @@ export interface ContinueOnInput {
   readonly workspaceId: string;
   readonly fromPlace: MovePlace;
   readonly toPlace: MovePlace;
-  readonly projectThere: (project: WorktreeCheck['project']) => Promise<string>;
+  /** Its project's id there, got there first when it isn't. `workspaceId`: the work of it that moves. */
+  readonly projectThere: (project: WorktreeCheck['project'], workspaceId: string) => Promise<string>;
   /** This computer's name as the others know it: a place with no id ("This PC") is told to the other computer by it, never as "This PC". */
   readonly hereAs?: string;
   /** Its changes not committed are committed on its branch first (else they go along uncommitted). */
@@ -80,8 +83,12 @@ export async function continueOn(input: ContinueOnInput): Promise<string> {
   say(`Archiving it on ${fromPlace.name}…`);
   try {
     await input.onLanded?.(made);
-    await from.call('workspaces.moveDone', id, told(toPlace));
+    await untilAnswered(() => from.call('workspaces.moveDone', id, told(toPlace)), sleep);
   } catch (err) {
+    if (err instanceof NoAnswer) {
+      say(`${fromPlace.name} went offline: if it still lists the old one, archive it there`);
+      return made;
+    }
     await takeBack(to, landed);
     throw err;
   }
@@ -98,7 +105,7 @@ export async function copyOver({ from, to, workspaceId, fromPlace, toPlace, proj
   const say = (words: string): void => onStep?.(words);
   say(`Copying it from ${fromPlace.name}…`);
   const packed = (await from.call('workspaces.copyPack', workspaceId)) as { token: string; chunks: number; project: WorktreeCheck['project']; chat?: true };
-  const projectId = packed.chat ? CHATS : await projectThere(packed.project);
+  const projectId = packed.chat ? CHATS : await projectThere(packed.project, workspaceId);
   await sendOver(from, to, 'workspaces', packed, say, toPlace.name);
   return (await to.call('workspaces.moveLand', packed.token, projectId, fromPlace.name, { copy: { of } })) as string;
 }
@@ -116,7 +123,7 @@ async function takeBack(to: MoveCaller, landed: readonly string[]): Promise<void
  * worktrees), so it lands with its links to them. `landed` gets every id made there. → its id there.
  */
 async function moveOne(input: ContinueOnInput, id: string, check: WorktreeCheck, say: (words: string) => void, landed: string[], ids: Record<string, string> = {}): Promise<string> {
-  const { from, to, fromPlace, toPlace } = input;
+  const { from, to, fromPlace, toPlace, sleep } = input;
   const told = toldBy(input);
   const threads: Record<string, string> = {};
   for (const child of check.with ?? []) {
@@ -126,14 +133,14 @@ async function moveOne(input: ContinueOnInput, id: string, check: WorktreeCheck,
   Object.assign(ids, threads);
   // A chat with no worktree (BLG-1616) needs no project there: it lands as a chat.
   if (!check.chat) say(`Finding ${check.project.name} on ${toPlace.name}…`);
-  const projectId = check.chat ? CHATS : await input.projectThere(check.project);
+  const projectId = check.chat ? CHATS : await input.projectThere(check.project, id);
   say(check.chat ? 'Sending its conversation…' : `Sending ${check.branch}${check.dirty.length && !input.commit ? ', its changes not committed' : ''} and its conversation…`);
   const packed = (await from.call('workspaces.movePack', id, { ...(input.commit ? { commit: true } : {}), to: told(toPlace) })) as { token: string; chunks: number };
-  await sendOver(from, to, 'workspaces', packed, say, toPlace.name);
+  await sendOver(from, to, 'workspaces', packed, say, toPlace.name, sleep);
   say(check.chat ? `Making the chat on ${toPlace.name}…` : `Making the worktree on ${toPlace.name}…`);
   const { access, runsWith } = input.arrive ?? {};
   const opts = { ...(access || runsWith ? input.arrive : {}), ...(Object.keys(threads).length ? { threads } : {}) };
-  const made = (await to.call('workspaces.moveLand', packed.token, projectId, told(fromPlace), ...(Object.keys(opts).length ? [opts] : []))) as string;
+  const made = (await untilAnswered(() => to.call('workspaces.moveLand', packed.token, projectId, told(fromPlace), ...(Object.keys(opts).length ? [opts] : [])), sleep)) as string;
   landed.push(made);
   return made;
 }

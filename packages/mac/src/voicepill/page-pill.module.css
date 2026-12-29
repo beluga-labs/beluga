@@ -1,0 +1,12 @@
+/* Over the page, never in the way of it. */
+.over {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* But its answers, when it asks. */
+.over button {
+  pointer-events: auto;
+}

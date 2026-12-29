@@ -1,3 +1,4 @@
+import { botOf } from '@beluga/core/sentinel/bot.js';
 import { agentLabel } from '@beluga/shared/agent-label.js';
 import { agentMark } from '@beluga/shared/agent-marks.js';
 import { planForHome } from '@beluga/core/plans/model.js';
@@ -20,13 +21,14 @@ import { sameDeep, sameFields } from '../lib/stable.js';
 import type { AppState, View } from '@beluga/core/store.js';
 import { type ToolAction, isPrStep, shortOf, toolbarActions } from './toolbar-actions.js';
 import { type BranchFold, BranchControl, BranchPill, pillHidden, shortLabel, withDeploy } from './BranchControl.js';
+import { SeveralControl } from './SeveralControl.js';
 import { DeployPill, deployPillWidth } from '../deploy/DeployPill.js';
 import { useDeploy } from '../deploy/use-deploy.js';
 import { deployLive } from '@beluga/core/ci/deploy.js';
 import { isPlanAction, runPlanAction } from '../lib/plan-task.js';
 import { askBeforeWork } from '../lib/work-confirm.js';
 import { getPrefs, setPrefs, usePrefs } from '../lib/prefs.js';
-import { filesWsOf, showWorktree, togglePanel, usePanelRuntime } from '../lib/panel.js';
+import { togglePanel, usePanelRuntime } from '../lib/panel.js';
 import { besideable } from './split/split-model.js';
 import { pickBeside, toggleFull } from './split/split-actions.js';
 import { useSplitShowing } from './split/split-sync.js';
@@ -46,6 +48,7 @@ import { copyLinkItems } from './worktree-link.js';
 import s from './Toolbar.module.css';
 import { shortcutKeys } from '../lib/shortcuts.js';
 import { projectsOf } from '../plans/plans-model.js';
+import { friendWaits } from '../sentinel/friend/SideFriends.js';
 import { sentinelSubtitle } from '../sentinel/sentinel-model.js';
 import { CallButton } from '../call/CallStrip.js';
 import { useProjectIcon } from '../lib/projects.js';
@@ -57,9 +60,9 @@ const TITLE_MIN = 210;
 const RIGHT_FIXED = 3 * 30 + 16;
 /** Back and forward, before the title. */
 const NAV_W = 2 * 30;
-/** The least a chat's title keeps beside its worktrees' controls, and one control (its pill, step and menu) without its name. */
-const CHAT_TITLE_MIN = 170;
-const WORKTREE_W = 150;
+/** The least a chat's title keeps beside its worktrees' button, and that button without its words (icon, padding, menu, ⋯). */
+const CHAT_TITLE_MIN = 210;
+const SEVERAL_W = 120;
 const FOLDS: BranchFold[] = ['none', 'pill', 'all'];
 
 const TITLES: Partial<Record<string, string>> = { overview: 'Overview', search: 'Search', usage: 'Usage', terminal: 'Terminal', files: 'Files', draft: 'New chat', draft_worktree: 'New worktree', claude_code: 'Activity', requests: 'Requests', tasks: 'Tasks', worktrees: 'Worktrees' };
@@ -211,6 +214,7 @@ function toolbarPick(full: AppState) {
     friends: full.network.friends,
     room: full.room,
     sentinel: full.sentinel,
+    whales: full.whales,
     board: full.board,
     team: full.team,
     members: full.members,
@@ -231,9 +235,8 @@ export function Toolbar() {
   const { client } = beluga;
   const state = useApp(toolbarPick, sameToolbar);
   // Drawn again when a preference it reads changes (the Chat · Terminal · Both switch follows Settings › Terminal).
-  const termView = usePrefs().termView;
+  const { termView, rowColors } = usePrefs();
   usePanelRuntime((r) => r.picked);
-  const shownId = useApp(filesWsOf);
   const view = state.view;
   // Continue On ▸ another computer of yours (BLG-808).
   const continueItem = useContinueOn(view.kind === 'workspace' ? state.ws : undefined);
@@ -261,13 +264,13 @@ export function Toolbar() {
       );
     }
     const { st } = state.made;
-    const { branch: plainBranch, primary, icons, more } = state.made.tools;
+    const { branch: plainBranch, primary, more } = state.made.tools;
     const deploy = plainBranch && deployed.pr && deployed.projectId ? deployed.deploy : undefined;
     const deployFailed = deploy?.phase === 'failed';
     // Its width counts Fix Deploy when it leads.
     const branch = plainBranch && withDeploy(plainBranch, deployFailed);
-    // A narrow window: the icons that don't fit move under ⋯ first, then the branch pill (beside the
-    // name) keeps only its icon and number, then its step and the everyday action only their icons (words in their tips).
+    // A narrow window: the branch pill (beside the name)
+    // keeps only its icon and number, then its step and the everyday action only their icons (words in their tips).
     const pillW = (fold: BranchFold): number => (deploy ? deployPillWidth(deploy, fold) : branch && !pillHidden(branch, fold) ? (fold === 'none' ? branch.label.length * 5.8 + 34 : 30) + (branch.pr ? 24 : 0) : 0);
     const stepW = (fold: BranchFold): number => (branch?.steps[0] ? (fold === 'all' ? shortLabel(branch.steps[0]).length * 7.4 + 42 : branch.steps[0].label.length * 7.4 + 42) + 34 : 0);
     const primaryW = (fold: BranchFold): number => (primary ? (fold === 'all' ? shortOf(primary).length * 7.4 + 48 : primary.label.length * 7.4 + 48) : 0);
@@ -275,10 +278,7 @@ export function Toolbar() {
     const switchW = termView && terminalCapable(client.store.getState(), ws.id) ? (width >= 1180 ? SWITCH_W : SWITCH_ICONS_W) : 0;
     const fixedAt = (fold: BranchFold): number => TITLE_MIN + NAV_W + RIGHT_FIXED + switchW + pillW(fold) + stepW(fold) + primaryW(fold) + 34;
     const fold = FOLDS.find((f) => fixedAt(f) <= width) ?? 'all';
-    const fit = Math.max(0, Math.min(icons.length, Math.floor((width - fixedAt(fold)) / 30)));
-    // Icons that don't fit lead ⋯ as a section of their own.
-    const overflow = [...(fit < icons.length ? [icons.slice(fit)] : []), ...more];
-    const menu = overflow.flatMap((section, k) => section.map((a, i) => ({ a, separate: k > 0 && i === 0 })));
+    const menu = more.flatMap((section, k) => section.map((a, i) => ({ a, separate: k > 0 && i === 0 })));
     // A team project's conversation is yours alone until you share it (core/team, BLG-226).
     const teamItems = shareWithTeamItems(state, client, ws.id, project?.id);
     // Copy Link, to mention it in another chat (BLG-878).
@@ -289,9 +289,9 @@ export function Toolbar() {
       if (isPlanAction(a.action)) return runPlanAction(client.store.getState(), ws.id, a.action, actions.run);
       actions.run({ type: 'ws', id: ws.id, action: a.action });
     };
-    // A chat's several worktrees, when they don't all fit: the one its Changes and Files show, instead of cutting the last ones off.
-    const allFit = CHAT_TITLE_MIN + NAV_W + RIGHT_FIXED + switchW + 34 + state.worktrees.reduce((sum, w) => sum + (w.name ?? w.project).length * 6 + WORKTREE_W, 0) <= width;
-    const worktrees = allFit || state.worktrees.length < 2 ? state.worktrees : state.worktrees.filter((w) => w.ws.id === shownId);
+    // A chat's several worktrees share one button; its words fold when the title would lose its room.
+    const several = state.worktrees.flatMap((w) => (w.name ? [{ id: w.ws.id, projectId: w.ws.projectId, project: w.project, name: w.name, branch: w.branch }] : []));
+    const severalRoom = width - (CHAT_TITLE_MIN + NAV_W + RIGHT_FIXED + switchW + 34 + SEVERAL_W);
     const pr = state.prs[ws.id];
     // Where the branch stands (Merged, Conflicts, its PR) is said once, by the branch pill beside the
     // name: the subtitle keeps to what Claude is doing, or what needs you.
@@ -346,27 +346,23 @@ export function Toolbar() {
             {/* Friends you shared it with over the network, each with how they're doing; nothing while it's only yours. */}
             <PeopleHere wsId={ws.id} />
             {plainBranch ? <BranchControl wsId={ws.id} branch={plainBranch} fold={fold} deployFailed={deployFailed} deployLive={deploy ? deployLive(deploy) : false} {...(ws.afterDeploy ? { afterDeploy: ws.afterDeploy.then } : {})} /> : null}
-            {/* A chat's worktrees: each its project's name (unless the title already says it) and its branch control (pull request, merge, archive). */}
-            {worktrees.map((w) =>
-              w.branch || w.name ? (
-                <span key={w.ws.id} className={s.worktreeOfChat} data-worktree={w.ws.id} title={`${w.project}: worktree ${w.ws.name} (${w.ws.branch ?? w.ws.base ?? ''})`}>
-                  {/* Several: its name shows its changes and files in the panel. */}
-                  {w.name ? (
-                    <button type="button" className={cx(s.worktreeProject, s.worktreePick)} aria-label={`Show the changes in ${w.name}`} onClick={() => showWorktree(client.store.getState(), w.ws.id, 'changes')}>
-                      {w.name}
-                    </button>
-                  ) : project?.root && w.ws.projectId === project.id ? null : (
-                    <span className={s.worktreeProject}>{w.project}</span>
-                  )}
-                  {/* Several: the pill folds to its icon, so the chat's title keeps its room. */}
-                  {w.branch ? (
-                    <>
-                      <BranchPill wsId={w.ws.id} branch={w.branch} fold={w.name ? 'all' : 'none'} />
-                      <BranchControl wsId={w.ws.id} branch={w.branch} fold="all" />
-                    </>
-                  ) : null}
-                </span>
-              ) : null,
+            {/* A chat's worktree: its project's icon, the name in its tip (unless the title already says it) and its branch control (pull request, merge, archive). */}
+            {several.length ? (
+              <SeveralControl chatId={ws.id} worktrees={several} room={severalRoom} />
+            ) : (
+              state.worktrees.map((w) =>
+                w.branch ? (
+                  <span key={w.ws.id} className={s.worktreeOfChat} data-worktree={w.ws.id} title={`${w.project}: worktree ${w.ws.name} (${w.ws.branch ?? w.ws.base ?? ''})`}>
+                    {project?.root && w.ws.projectId === project.id ? null : (
+                      <span className={s.worktreeProject} role="img" aria-label={w.project}>
+                        <ProjectIcon id={w.ws.projectId} name={w.project} size={16} color={projectColor(rowColors, w.ws.projectId)} />
+                      </span>
+                    )}
+                    <BranchPill wsId={w.ws.id} branch={w.branch} />
+                    <BranchControl wsId={w.ws.id} branch={w.branch} fold="all" />
+                  </span>
+                ) : null,
+              )
             )}
             {primary ? (
               <Tip label={fold === 'all' ? `${primary.label}: ${primary.hint}` : primary.hint} keys={primary.keys}>
@@ -378,10 +374,7 @@ export function Toolbar() {
               </Tip>
             ) : null}
             <span className={s.tools} role="group" aria-label="Workspace actions">
-              {icons.slice(0, fit).map((a) => (
-                <IconButton size="large" key={a.id} icon={a.icon} label={a.disabled ? `${a.label}: ${a.hint}` : (a.tip ?? `${a.label} · ${a.hint}`)} keys={a.keys} aria-disabled={a.disabled} data-tool={a.action} data-tool-ws={ws.id} className={cx(a.disabled && s.off, a.tone === 'error' && s.toolError)} onClick={() => run(a)} />
-              ))}
-              {overflow.length || teamItems.length || continueItem || linkItems.length ? (
+              {more.length || teamItems.length || continueItem || linkItems.length ? (
                 <ActionsDropdown items={[...menu.map(({ a, separate }) => ({ label: a.label, icon: a.icon, hint: a.disabled ? a.hint : undefined, keys: a.keys, disabled: a.disabled, danger: a.danger, separate, onSelect: () => requestAnimationFrame(() => run(a)) })), ...teamItems, ...(continueItem ? [continueItem] : []), ...linkItems]}>
                   <IconButton size="large" icon="more" label="More for this workspace" data-tool="more" data-tool-ws={ws.id} />
                 </ActionsDropdown>
@@ -439,7 +432,7 @@ export function Toolbar() {
   if (view.kind === 'conversation') return <ConversationBar id={view.id} headerRef={headerRef} />;
 
   if (view.kind === 'assistant') {
-    return <Shell headerRef={headerRef} title={<span className={s.name}>{ASSISTANT_TITLE}</span>} subtitle={<span className={s.meta}>Your agent for {THIS_COMPUTER} as a whole · the open chat is the one on your phone</span>} />;
+    return <Shell headerRef={headerRef} title={<span className={s.name}>{ASSISTANT_TITLE}</span>} subtitle={<span className={s.meta}>Your agent for {THIS_COMPUTER} as a whole</span>} />;
   }
 
   if (view.kind === 'room') {
@@ -465,12 +458,13 @@ export function Toolbar() {
     );
   }
 
-  // Sentinel is one page (BLG-300): its list, its board and its chat say Sentinel, with how it's doing.
-  if (view.kind === 'sentinel' || view.kind === 'dashboard' || (view.kind === 'sentinel_chat' && !view.about)) {
-    return <Shell headerRef={headerRef} title={<span className={s.name}>Sentinel</span>} subtitle={<span className={s.meta}>{sentinelSubtitle(state.sentinel)}</span>} />;
+  // The pod's tabs say Pod, with how it's doing.
+  const making = view.kind === 'sentinel' && Boolean(view.making);
+  if ((view.kind === 'sentinel' && !making) || view.kind === 'dashboard' || (view.kind === 'sentinel_chat' && !view.about)) {
+    return <Shell headerRef={headerRef} title={<span className={s.name}>Pod</span>} subtitle={<span className={s.meta}>{sentinelSubtitle(state.sentinel, friendWaits(state.whales, state.sentinel.items).length)}</span>} />;
   }
 
-  if (view.kind === 'sentinel_page' || view.kind === 'sentinel_run' || view.kind === 'sentinel_chat') {
+  if (making || view.kind === 'sentinel_page' || view.kind === 'sentinel_run' || view.kind === 'sentinel_chat') {
     const run = view.kind === 'sentinel_run' ? state.sentinel.runs.find((r) => r.id === view.runId) : undefined;
     const item = state.sentinel.items.find((x) => x.id === (view.kind === 'sentinel_page' ? view.id : view.kind === 'sentinel_chat' ? view.about : run?.sentinelId));
     return (
@@ -478,8 +472,10 @@ export function Toolbar() {
         headerRef={headerRef}
         title={
           <>
-            <span className={s.crumb}>Sentinel</span>
-            <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'Sentinel'} · Run` : (item?.name ?? 'Sentinel')}</span>
+            <button type="button" className={cx(s.crumb, s.crumbTo)} title="All Whales" onClick={() => actions.run({ type: 'view', view: { kind: 'sentinel' } })}>
+              Pod
+            </button>
+            <span className={s.name}>{view.kind === 'sentinel_run' ? `${item?.name ?? 'A whale'} · Run` : making ? 'New Whale' : item ? botOf(item).name : 'Everyone'}</span>
           </>
         }
       />

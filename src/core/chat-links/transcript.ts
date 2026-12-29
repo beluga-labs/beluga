@@ -5,7 +5,8 @@ import { redactSecrets } from '../../shared/steps.js';
 import { chatLink, chatLinkOf, formatChatRef, parseChatRef } from '../../shared/chat-ref.js';
 import { fenced } from '../gateway/result.js';
 import { rankChats, type SearchSource } from '../search.js';
-import { isSecretPath } from '../shares.js';
+import { namesSecret } from '../shares.js';
+import { isSentinelInside, isSentinelsAgent } from '../sentinel/whose.js';
 import type { DomainState, LogItem } from '../store.js';
 import { type ChatRefusal, chatAccessOf } from './access.js';
 import { addressableChats, resolveChat } from './resolve.js';
@@ -31,6 +32,15 @@ export interface ChatToolsDeps {
   readonly messages?: Pick<ChatTools, 'send' | 'wait'>;
   /** Settles the run's own chat when the run ends (core/triage); throws why it can't. */
   readonly settle?: () => void;
+  /** Leaves chats of this computer out, as if they did not exist. Unset: none. */
+  readonly only?: (channel: string) => boolean;
+}
+
+/** The tools on what this computer holds: what they find is here, so it needs no wait. */
+export interface LocalChatTools extends ChatTools {
+  list(opts: Parameters<ChatTools['list']>[0]): string;
+  read(ref: string, opts: Parameters<ChatTools['read']>[1]): string;
+  search(query: string, opts: Parameters<ChatTools['search']>[1]): string;
 }
 
 type ChatItem = {
@@ -46,11 +56,11 @@ type ChatItem = {
 };
 
 const NO_SENDS_HERE = 'requester_refused: this run cannot send to chats.';
-const DEFAULT_CHATS = 50;
-const DEFAULT_FOUND = 10;
-const MAX_FOUND = 50;
+export const DEFAULT_CHATS = 50;
+export const DEFAULT_FOUND = 10;
+export const MAX_FOUND = 50;
 const DEFAULT_ITEMS = 50;
-const MAX_ITEMS = 200;
+export const MAX_ITEMS = 200;
 const MAX_ITEM_CHARS = 4000;
 /** A page ends early past this, so that no harness cuts a tool's answer on its own. */
 const MAX_PAGE_CHARS = 40_000;
@@ -80,7 +90,7 @@ export const REFUSAL_WORDS: Readonly<Record<ChatRefusal, string>> = {
   view_only: 'your role in this shared chat is view, so you cannot send to it.',
 };
 
-export function chatToolsOf(deps: ChatToolsDeps): ChatTools {
+export function chatToolsOf(deps: ChatToolsDeps): LocalChatTools {
   return {
     chain: deps.chain,
     ...(deps.messages ? {} : { readsOnly: true }),
@@ -91,39 +101,55 @@ export function chatToolsOf(deps: ChatToolsDeps): ChatTools {
       deps.settle();
       return 'The chat settles when this turn ends with success. It is not settled yet. A new message in the chat cancels this.';
     },
-    list: (opts) => listChats(deps, opts),
-    read: (ref, opts) => readChat(deps, ref, opts),
-    search: (query, opts) => searchChats(deps, query, opts),
+    list: (opts) => dataBlock({ chats: chatRows(deps, opts) }),
+    read: (ref, opts) => dataBlock(chatPage(deps, ref, opts)),
+    search: (query, opts) => dataBlock({ query, chats: chatHits(deps, query, opts) }),
   };
 }
 
-function listChats(deps: ChatToolsDeps, opts: Parameters<ChatTools['list']>[0]): string {
+export interface ChatRow {
+  readonly ref: string;
+  readonly link: string | undefined;
+  readonly title: string | undefined;
+  readonly kind: string;
+  readonly state: string;
+  readonly lastActivity: string;
+}
+
+export interface ChatHit extends ChatRow {
+  readonly matches: number;
+  readonly excerpts: ReadonlyArray<{ readonly pos: string | undefined; readonly after?: string; readonly ts: string; readonly author: string; readonly text: string }>;
+}
+
+/** The chats this run may read, newest activity first. */
+export function chatRows(deps: ChatToolsDeps, opts: Parameters<ChatTools['list']>[0]): ChatRow[] {
   const state = deps.state();
   const words = opts.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
   const latest = latestActivity(state.log);
-  const chats = addressableChats(state)
-    .filter((c) => chatAccessOf(state, { requester: deps.requester, ref: c.ref, action: 'read' }).allow)
+  return addressableChats(state)
+    .filter((c) => mayName(deps, state.selfId, c) && mayList(deps, state, c) && chatAccessOf(state, { requester: deps.requester, ref: c.ref, action: 'read' }).allow)
     .map((c) => ({ ...c, chat: resolveChat(state, { owner: c.owner, channel: c.channel }) }))
     .filter(({ chat }) => (!opts.state || chat.state === opts.state) && words.every((w) => chat.title?.toLowerCase().includes(w)))
     .map(({ ref, owner, channel, chat, createdAt }) => ({ at: latest.get(channel) ?? createdAt ?? 0, row: { ref, link: chatLink({ owner, channel }), title: chat.title, kind: chat.kind, state: chat.state } }))
     .sort((a, b) => b.at - a.at)
     .slice(0, Math.min(opts.limit ?? DEFAULT_CHATS, MAX_ITEMS))
     .map(({ at, row }) => ({ ...row, lastActivity: new Date(at).toISOString() }));
-  return dataBlock({ chats });
 }
 
-function readChat(deps: ChatToolsDeps, text: string, opts: Parameters<ChatTools['read']>[1]): string {
+/** A page of one chat; throws the refusal when this run may not read it. */
+export function chatPage(deps: ChatToolsDeps, text: string, opts: Parameters<ChatTools['read']>[1]) {
   const ref = refOf(text);
   const access = chatAccessOf(deps.state(), { requester: deps.requester, ref, action: 'read' });
   if (!access.allow) throw new Error(`${access.code}: ${REFUSAL_WORDS[access.code]}`);
   const parsed = parseChatRef(ref)!;
+  if (!mayName(deps, deps.state().selfId, parsed)) throw new Error(`not_found: ${REFUSAL_WORDS.not_found}`);
   if (access.source === 'local') deps.load?.(parsed.channel);
   const state = deps.state();
   const items = itemsOf(state.log, parsed.channel, opts.view ?? 'messages');
   const from = opts.after === undefined ? 0 : items.findIndex((i) => i.pos === opts.after) + 1;
   if (from === 0 && opts.after !== undefined) throw new Error('bad_position: this position is not in this chat. Read again with no "after".');
   const { page, next } = pageOf(items.slice(from), Math.min(opts.limit ?? DEFAULT_ITEMS, MAX_ITEMS));
-  return dataBlock({ ref, title: resolveChat(state, parsed).title, view: opts.view ?? 'messages', source: access.source, total: items.length, items: page, ...(next ? { next } : {}) });
+  return { ref, title: resolveChat(state, parsed).title, view: opts.view ?? 'messages', source: access.source, total: items.length, items: page, ...(next ? { next } : {}) };
 }
 
 /**
@@ -131,14 +157,14 @@ function readChat(deps: ChatToolsDeps, text: string, opts: Parameters<ChatTools[
  * It searches what read_chat shows (messages and final answers, secret paths hidden), and each excerpt names
  * the position read_chat starts at to read from that message on.
  */
-function searchChats(deps: ChatToolsDeps, query: string, opts: Parameters<ChatTools['search']>[1]): string {
+export function chatHits(deps: ChatToolsDeps, query: string, opts: Parameters<ChatTools['search']>[1]): ChatHit[] {
   const state = deps.state();
   // Ask chats (BLG-63) only repeat what other chats said: a search finds where the work was done.
   const asks = new Set(state.assistant.chats.filter((c) => c.ask).map((c) => c.channel));
   const byChannel = new Map<string, LogItem[]>();
   for (const l of state.log) (byChannel.get(l.channel) ?? byChannel.set(l.channel, []).get(l.channel)!).push(l);
   const chats = addressableChats(state)
-    .filter((c) => !(c.owner === state.selfId && (c.channel === deps.here || asks.has(c.channel))) && chatAccessOf(state, { requester: deps.requester, ref: c.ref, action: 'read' }).allow)
+    .filter((c) => mayName(deps, state.selfId, c) && mayList(deps, state, c) && !(c.owner === state.selfId && (c.channel === deps.here || asks.has(c.channel))) && chatAccessOf(state, { requester: deps.requester, ref: c.ref, action: 'read' }).allow)
     .map((c) => ({ ...c, chat: resolveChat(state, { owner: c.owner, channel: c.channel }) }))
     .filter(({ chat }) => chat.state !== 'removed' && (!opts.state || chat.state === opts.state));
   /** Per chat, the positions in read order: an excerpt's "after" is the one before it. */
@@ -150,7 +176,7 @@ function searchChats(deps: ChatToolsDeps, query: string, opts: Parameters<ChatTo
     const said: LogItem[] = items.map((i) => ({ id: i.pos, type: 'chat', channel, from: '', name: i.author, text: i.text, ts: Date.parse(i.ts), byAgent: i.provenance === 'agent' }));
     return { channel: ref, place: chat.title ?? channel, items: said, ...(chat.title ? { title: chat.title } : {}), ...(chat.state === 'archived' ? { archived: true } : {}) };
   });
-  const found = rankChats(query, sources, Date.now(), Math.min(opts.limit ?? DEFAULT_FOUND, MAX_FOUND)).map((hit) => {
+  return rankChats(query, sources, Date.now(), Math.min(opts.limit ?? DEFAULT_FOUND, MAX_FOUND)).map((hit) => {
     const { owner, channel, chat } = chats.find((c) => c.ref === hit.channel)!;
     const positions = order.get(hit.channel) ?? [];
     const excerpts = hit.excerpts.map((e) => {
@@ -159,7 +185,6 @@ function searchChats(deps: ChatToolsDeps, query: string, opts: Parameters<ChatTo
     });
     return { ref: hit.channel, link: chatLink({ owner, channel }), title: chat.title, kind: chat.kind, state: chat.state, lastActivity: new Date(hit.ts).toISOString(), matches: hit.count, excerpts };
   });
-  return dataBlock({ query, chats: found });
 }
 
 /**
@@ -182,6 +207,13 @@ export function chatSnapshot(state: DomainState, text: string, now = Date.now())
   const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'chat';
   return { ref, title, name: `chat-copy-${slug}.txt`, text: head(lines.length) + lines.join(''), messages: lines.length, total: all.length };
 }
+
+/** Whether this run may name a chat: on a factory, one of this computer's that it doesn't see is not there. */
+const mayName = (deps: ChatToolsDeps, self: string, chat: { readonly owner: string; readonly channel: string }): boolean => chat.owner !== self || deps.only?.(chat.channel) !== false;
+
+/** A sentinel's own working chat is in no list or search of your agent's (a ref still reads it), but the sentinel's own agent finds them. */
+const mayList = (deps: ChatToolsDeps, state: DomainState, chat: { readonly owner: string; readonly channel: string }): boolean =>
+  chat.owner !== state.selfId || !isSentinelInside(state, chat.channel) || isSentinelsAgent(state, deps.here);
 
 /** A ref as text from a ref, a chip's token or a link. Anything else stays as it is, and the access rules refuse it. */
 export function refOf(text: string): string {
@@ -222,7 +254,7 @@ function itemOf(pos: string, ts: number, author: string, provenance: ChatItem['p
 const hideSecretPaths = (text: string): string =>
   text.replace(/[^\s`'"()<>,;:=]+/g, (word) => {
     const candidate = word.replace(/[.!?]+$/, '');
-    return /[./\\]/.test(candidate) && isSecretPath(candidate) ? SECRET_HIDDEN : word;
+    return /[./\\]/.test(candidate) && namesSecret(candidate) ? SECRET_HIDDEN : word;
   });
 
 function pageOf(items: readonly ChatItem[], limit: number): { page: ChatItem[]; next?: string } {
@@ -236,4 +268,4 @@ function pageOf(items: readonly ChatItem[], limit: number): { page: ChatItem[]; 
   return page.length < items.length ? { page, next: page.at(-1)!.pos } : { page };
 }
 
-const dataBlock = (data: unknown): string => `${DATA_NOTE}\n<chat_data>\n${fenced(JSON.stringify(data))}\n</chat_data>`;
+export const dataBlock = (data: unknown): string => `${DATA_NOTE}\n<chat_data>\n${fenced(JSON.stringify(data))}\n</chat_data>`;

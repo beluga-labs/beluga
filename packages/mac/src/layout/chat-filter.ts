@@ -11,6 +11,7 @@ import { rowHolders } from '../../../../src/core/threads/holder.js';
 import { type Signal, type UnreadEntry, conversationEntries, planSignal, workspaceSignal } from './attention-model.js';
 import { hereOf } from './here.js';
 import { onlyProjectOf } from '../../../../src/ui/workspace-models.js';
+import { listedProjectOf } from '../../../../src/workspaces/listed-in.js';
 import { type ChatFilter, FILTER_GROUPS, type FilterStatus, type FilterType, type Starter } from './filter-prefs.js';
 
 export { type ChatFilter, FILTER_GROUPS, type FilterStatus, type FilterType, NO_FILTER, type Starter, filterOf } from './filter-prefs.js';
@@ -45,7 +46,7 @@ export interface FilterOptions {
   readonly started: readonly FilterOption<Starter>[];
 }
 
-export const TYPE_LABELS: Readonly<Record<FilterType, string>> = { chat: 'Chat', question: 'Project question', worktree: 'Worktree', plan: 'Plan', shared: 'Shared with me', message: 'Message', sentinel: 'Sentinel run' };
+export const TYPE_LABELS: Readonly<Record<FilterType, string>> = { chat: 'Chat', question: 'Project question', worktree: 'Worktree', plan: 'Plan', shared: 'Shared with me', message: 'Message', sentinel: 'Whale run' };
 export const STATUS_LABELS: Readonly<Record<FilterStatus, string>> = { needs: 'Needs you', unread: 'Unread', working: 'Working', pr: 'Has a pull request', later: 'Later' };
 export const STARTER_LABELS: Readonly<Record<Starter, string>> = { me: 'Me', agent: 'An agent', friend: 'A friend' };
 
@@ -83,7 +84,7 @@ export function entryFacts(state: Source, e: UnreadEntry): RowFacts {
 
 /** A chat or worktree of yours. `signal`: when the caller has it already. */
 export function workspaceFacts(state: Source, ws: Workspace, signal: Signal = workspaceSignal(state, ws)): RowFacts {
-  const project = state.projects.find((p) => p.id === ws.projectId);
+  const project = state.projects.find((p) => p.id === listedProjectOf(state.projects, ws));
   // A task taking turns in the main folder (BLG-1068) has a branch of its own: it's work, as a worktree is.
   const type: FilterType = ws.kind === 'chat' && !ws.turn ? (project?.root ? 'question' : 'chat') : 'worktree';
   const pr = state.prs[ws.id];

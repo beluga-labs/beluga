@@ -69,10 +69,91 @@ export function realOf(p: string): string {
 }
 
 /** Beluga's home in every form it can be reached by: as named, really, and the old ~/.klaud and ~/.klaude. */
-function belugaHomes(): string[] {
-  const named = belugaHomeDir();
-  const legacy = ['.beluga', '.klaud', '.klaude'].map((name) => path.resolve(userHome(), name));
-  return [...new Set([named, realOf(named), ...legacy.flatMap((p) => [p, realOf(p)])].map(fold))];
+function belugaHomes(): readonly string[] {
+  const named = [belugaHomeDir(), ...['.beluga', '.klaud', '.klaude'].map((name) => path.resolve(userHome(), name))];
+  const key = named.join('\n');
+  const formsOf = (real: readonly string[]): string[] => [...new Set([...named, ...real].map(fold))];
+  if (homes?.key !== key) homes = { key, forms: formsOf(named.map(realOf)), at: Date.now() };
+  else if (Date.now() - homes.at > HOMES_MS) {
+    // Asked again off the thread: every path checked for a secret comes here, and a busy disk can take seconds.
+    const known = homes;
+    known.at = Date.now();
+    void Promise.all(named.map(realOfAside)).then((real) => void (known.forms = formsOf(real)));
+  }
+  return homes.forms;
+}
+const HOMES_MS = 10_000;
+let homes: { readonly key: string; forms: readonly string[]; at: number } | undefined;
+
+/** realOf, off the thread. */
+export async function realOfAside(p: string): Promise<string> {
+  const real = await fs.realpath(p).catch(() => undefined);
+  if (real !== undefined) return real;
+  const up = path.dirname(p);
+  return up === p ? p : path.join(await realOfAside(up), path.basename(p));
+}
+
+/**
+ * Ask the disk about these paths off the thread, before a check that asks on it (realOf): a busy disk, or a
+ * network folder that doesn't answer, holds this up and not everybody, and the check finds the answer ready.
+ */
+export async function lookAhead(cwd: string, paths: readonly unknown[]): Promise<void> {
+  const found = new Map<string, string>();
+  await Promise.all(
+    paths.map(async (p) => {
+      if (typeof p !== 'string' || !p) return;
+      const abs = path.resolve(cwd, p);
+      const real = await realOfAside(abs);
+      found.set(abs, real).set(real, real);
+    }),
+  );
+  // Kept together once the last is known, however many and however long it took: an answer that is gone before
+  // its check makes a normal file a secret. Only what is too old to count goes.
+  const at = performance.now();
+  for (const [old, known] of asked) {
+    if (at - known.at < ASKED_MS) break;
+    asked.delete(old);
+  }
+  for (const [p, real] of found) {
+    asked.delete(p);
+    asked.set(p, { real, at });
+  }
+}
+/** An answer counts this long: check right after lookAhead, with no wait between. A link can be changed later. */
+const ASKED_MS = 5_000;
+const asked = new Map<string, { readonly real: string; readonly at: number }>();
+
+let waits = true;
+/**
+ * From now on a check for a secret never waits for the disk on this thread (the engine's: every screen and
+ * chat waits with it). Where a path leads is asked before (lookAhead) or given; a path nobody asked about
+ * counts as a secret. Returns the undo (tests).
+ */
+export function neverWaitForDisk(): () => void {
+  belugaHomes();
+  waits = false;
+  return () => {
+    waits = true;
+    asked.clear();
+  };
+}
+
+const askedOf = (abs: string): string | undefined => {
+  const known = waits ? undefined : asked.get(abs);
+  return known && performance.now() - known.at < ASKED_MS ? known.real : undefined;
+};
+
+/** Where a path really is, as lookAhead heard it just now; else the disk is asked, here. */
+export const placeOf = (p: string): string => askedOf(p) ?? realOf(p);
+
+/** For a check: undefined when only waiting for the disk could tell. */
+function placeForCheck(abs: string): string | undefined {
+  const known = askedOf(abs);
+  if (known !== undefined || !waits) {
+    if (known === undefined) console.warn(`[files] a path was checked for secrets before it was looked up, so it counts as one${new Error().stack?.split('\n').slice(3, 8).map((l) => l.trim().replace(/\(.*[\\/]/, '(')).join(' ') ?? ''}`);
+    return known;
+  }
+  return realOf(abs);
 }
 
 /**
@@ -91,17 +172,23 @@ const OPEN_IN_HOME: ReadonlyArray<readonly string[]> = [['workspaces'], ['chats'
  * yours in ~/.claude or ~/.codex (a skill's files, say), where the link leads is what counts. What
  * that folder holds itself (its sign-in) is no link, and stays secret.
  */
-function throughSubscription(abs: string): boolean {
+function throughSubscription(abs: string, place: string): boolean {
   const homes = belugaHomes();
   const here = fold(abs);
   if (!homes.some((home) => here.startsWith(path.join(home, 'subscriptions') + path.sep))) return false;
-  const real = fold(realOf(abs));
+  const real = fold(place);
   return !homes.some((home) => real === home || real.startsWith(home + path.sep));
 }
 
-function secretInHome(abs: string): boolean {
-  if (throughSubscription(abs)) return false;
-  for (const candidate of new Set([fold(abs), fold(realOf(abs))])) {
+/** The archives a drive of its own keeps (workspaces/archive-place.ts): your ignored files, as ~/.beluga/archives has them. */
+const DRIVE_ARCHIVES = /^[a-z]:[\\/]\.beluga[\\/]archives([\\/]|$)/i;
+
+/** `real`: where `abs` really is, when the caller knows. Undefined: it can't be told without waiting (placeForCheck). */
+function secretInHome(abs: string, real = placeForCheck(abs)): boolean | undefined {
+  if (real === undefined) return undefined;
+  if (throughSubscription(abs, real)) return false;
+  for (const candidate of new Set([fold(abs), fold(real)])) {
+    if (DRIVE_ARCHIVES.test(candidate)) return true;
     for (const home of belugaHomes()) {
       if (candidate === home) return true;
       if (!candidate.startsWith(home + path.sep)) continue;
@@ -114,27 +201,34 @@ function secretInHome(abs: string): boolean {
 }
 
 /** In a credential store: ~/.ssh, a CLI's tokens, the keychains, Beluga's own files. */
-function inCredentialStore(p: string, segments: readonly string[]): boolean {
+function inCredentialStore(p: string, segments: readonly string[], real?: string): boolean {
   if (segments.some((s) => SECRET_SEGMENTS.has(s))) return true;
   if (SECRET_PATHS.some((re) => re.test(p))) return true;
   // Beluga's own files in ~/.beluga (identity key, settings, rules, trust choices, history).
-  return path.isAbsolute(p) && secretInHome(path.resolve(p));
+  return path.isAbsolute(p) && secretInHome(path.resolve(p), real) !== false;
 }
 
-export function isSecretPath(p: string): boolean {
+/** A whole path is judged by where it leads too: ask that before (lookAhead), or give it (`real`). */
+export function isSecretPath(p: string, real?: string): boolean {
   const segments = segmentsOf(p);
-  if (inCredentialStore(p, segments)) return true;
+  if (inCredentialStore(p, segments, real)) return true;
   const base = segments.at(-1) ?? '';
   if (DOTENV_TEMPLATE.test(base)) return false;
   return SECRET_FILE.some((re) => re.test(base));
 }
 
+/** isSecretPath by the name alone, for words that are only shown: a link's target isn't looked at. */
+export const namesSecret = (p: string): boolean => isSecretPath(p, path.resolve(p));
+
+/** isSecretPath for a check that can't wait: the disk is asked on this thread. Only for one path, now and then. */
+export const isSecretHere = (p: string): boolean => isSecretPath(p, path.isAbsolute(p) ? realOf(path.resolve(p)) : undefined);
+
 /**
  * A secret only for being in Beluga's own folder (~/.beluga, not one of its open folders): by its
  * name and path it's no credential (a proof screenshot, a log), so a refusal says where it is.
  */
-export function isOnlyBelugaPrivate(p: string): boolean {
-  if (!path.isAbsolute(p) || !secretInHome(path.resolve(p))) return false;
+export function isOnlyBelugaPrivate(p: string, real?: string): boolean {
+  if (!path.isAbsolute(p) || !secretInHome(path.resolve(p), real)) return false;
   const segments = segmentsOf(p);
   if (segments.some((s) => SECRET_SEGMENTS.has(s)) || SECRET_PATHS.some((re) => re.test(p))) return false;
   const base = segments.at(-1) ?? '';
@@ -149,9 +243,9 @@ const KEYCHAINS = /(^|[\\/])library[\\/]keychains([\\/]|$)/i;
  * settings, rules, trust choices, history) and the keychains. Other secrets can go to a friend
  * when you approve that one request.
  */
-export function isNeverSent(p: string): boolean {
+export function isNeverSent(p: string, real?: string): boolean {
   if (KEYCHAINS.test(p)) return true;
-  return path.isAbsolute(p) && secretInHome(path.resolve(p));
+  return path.isAbsolute(p) && secretInHome(path.resolve(p), real) !== false;
 }
 
 const CLOUD_SEGMENTS = new Set(['.aws', '.azure', '.gcloud', '.kube', '.docker']);
@@ -176,17 +270,17 @@ export function isReceivedTaskFile(p: string): boolean {
   if (!path.isAbsolute(p)) return false;
   const homes = belugaHomes();
   // Where it really is counts too: a link in there to your own ~/.ssh is still your key.
-  return [path.resolve(p), realOf(path.resolve(p))].every((at) => homes.some((home) => fold(at).startsWith(home + path.sep + fold(path.join('tasks', 'files')) + path.sep)));
+  return [path.resolve(p), placeOf(path.resolve(p))].every((at) => homes.some((home) => fold(at).startsWith(home + path.sep + fold(path.join('tasks', 'files')) + path.sep)));
 }
 
 /**
  * A secret that is a project's .env file, and nothing more: never sent to anyone, but you can open
  * it, and your own Claude can read or change it once you say so (see agent/policy.ts).
  */
-export function isDotenvPath(p: string): boolean {
+export function isDotenvPath(p: string, real?: string): boolean {
   const segments = segmentsOf(p);
   const base = segments.at(-1) ?? '';
-  return DOTENV.test(base) && !DOTENV_TEMPLATE.test(base) && !inCredentialStore(p, segments);
+  return DOTENV.test(base) && !DOTENV_TEMPLATE.test(base) && !inCredentialStore(p, segments, real);
 }
 
 /** Hidden from the room. `owner`: you, on your own computer, who also see your .env files. */
@@ -230,6 +324,13 @@ export function resolveInShare(share: ShareConfig, relPath: string, owner = fals
   }
   if (real !== root && !real.startsWith(root + path.sep)) throw new ShareError('Symlink escapes the share');
   return real;
+}
+
+/** resolveInShare, with the disk asked off the thread first. */
+async function resolveAhead(share: ShareConfig, relPath: string, owner: boolean): Promise<string> {
+  // Joined, never resolved: a friend's path stays under the root here too.
+  if (!relPath.split(/[\\/]/).includes('..')) await lookAhead(share.root, [path.join(share.root, relPath)]);
+  return resolveInShare(share, relPath, owner);
 }
 
 function realRoot(root: string): string {
@@ -305,7 +406,7 @@ export class ShareService {
   /** `owner`: you, looking at your own files (your .env files show too). */
   async list(shareName: string, relPath: string, owner = false, times = false): Promise<FsEntry[]> {
     const share = this.find(shareName);
-    const dir = resolveInShare(share, relPath, owner);
+    const dir = await resolveAhead(share, relPath, owner);
     const dirents = await fs.readdir(dir, { withFileTypes: true });
     const base = relPath.replace(/^\/+|\/+$/g, '');
     const rel = (name: string): string => (base ? `${base}/${name}` : name);
@@ -332,7 +433,7 @@ export class ShareService {
 
   async read(shareName: string, relPath: string, owner = false): Promise<{ content: string; truncated: boolean }> {
     const share = this.find(shareName);
-    const file = resolveInShare(share, relPath, owner);
+    const file = await resolveAhead(share, relPath, owner);
     const stat = await fs.stat(file);
     if (stat.isDirectory()) throw new ShareError('That is a directory');
     const handle = await fs.open(file, 'r');
@@ -352,7 +453,7 @@ export class ShareService {
    * a whole character, with where the next piece starts. The same files are refused as for read().
    */
   async readRange(shareName: string, relPath: string, offset: number, length: number, owner = false): Promise<TextRange> {
-    const file = resolveInShare(this.find(shareName), relPath, owner);
+    const file = await resolveAhead(this.find(shareName), relPath, owner);
     const stat = await fs.stat(file);
     if (stat.isDirectory()) throw new ShareError('That is a directory');
     const mtime = Math.round(stat.mtimeMs);
@@ -373,14 +474,14 @@ export class ShareService {
 
   /** A file's size and when it last changed (ms), without reading it: a picture's cache asks whether it was rewritten. */
   async stat(shareName: string, relPath: string, owner = false): Promise<{ size: number; mtime: number }> {
-    const stat = await fs.stat(resolveInShare(this.find(shareName), relPath, owner));
+    const stat = await fs.stat(await resolveAhead(this.find(shareName), relPath, owner));
     if (stat.isDirectory()) throw new ShareError('That is a folder; pick a file');
     return { size: stat.size, mtime: Math.round(stat.mtimeMs) };
   }
 
   /** Read one chunk of any file (binary-safe) for downloads. */
   async readChunk(shareName: string, relPath: string, offset: number, length: number, owner = false): Promise<{ data: Buffer; total: number }> {
-    const file = resolveInShare(this.find(shareName), relPath, owner);
+    const file = await resolveAhead(this.find(shareName), relPath, owner);
     const stat = await fs.stat(file);
     if (stat.isDirectory()) throw new ShareError('That is a folder; pick a file');
     // No size limit (BLG-1294): it goes a piece at a time, and the receiver is asked about a big one.

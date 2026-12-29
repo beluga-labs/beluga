@@ -22,7 +22,7 @@ A larger coding model (`qwen3-coder`, `gpt-oss:20b`) is the better pick if your 
 
 ## Any Anthropic-compatible address
 
-**Settings › Claude › Local models › Add Endpoint**: a name, its address, a key if it needs one,
+**Settings › Agent › Local models › Add Endpoint**: a name, its address, a key if it needs one,
 and its models (leave empty to use the ones it lists). Ollama on another machine
 (`http://box:11434`), LiteLLM (`http://localhost:4000`) and company proxies work the same way.
 
@@ -37,7 +37,7 @@ An endpoint that doesn't answer stays in the picker, greyed, saying so. Beluga l
 
 Ollama on one of your computers (a server, a factory) listens only on that computer's own
 `127.0.0.1:11434`. You don't need a VPN or an ssh tunnel to use it from this Mac:
-**Settings › Your Computers › the computer › ••• › Use Its Models Here**.
+**Settings › Devices › the computer › ••• › Use Its Models Here**.
 
 Beluga listens on a free port on this Mac's `127.0.0.1` and carries each request to that
 computer's Ollama over Beluga's own end-to-end link (`src/machines/models-here.ts`). Nothing is
@@ -70,7 +70,7 @@ model, written to read easily: `qwen3.8-flash-next` on Lucebox shows as *Lucebox
 Next*. Work on the factory can run on it, and the model selector on the factory lists it under
 **On Lucebox**.
 
-To see what the factory found, an admin opens the factory's page (**Settings › Your Computers** ›
+To see what the factory found, an admin opens the factory's page (**Settings › Devices** ›
 the factory), and clicks **Add…** beside **Add a Local Model**. **Model servers found on Lucebox**
 lists each port, what kind of server it is and how many models it has.
 
@@ -137,7 +137,7 @@ need a VPN. A server that needs a key works on your Mac too: the factory adds it
 your requests, and the key never comes to your Mac. While the factory is offline, its models stay
 in the picker, greyed.
 
-To stop, open **Settings › Your Computers** › the factory › **Its Models on This Mac**, and turn off
+To stop, open **Settings › Devices** › the factory › **Its Models on This Mac**, and turn off
 **Use Its Models Here**. It stays off until you turn it on again.
 
 ## Codex and OpenCode on a local model
@@ -187,13 +187,13 @@ sends a lot: on a factory with a llama.cpp-style server, one message sent 116 to
 prompt tokens, and the model spent about 33 seconds reading them on every message.
 
 So a run on an endpoint is **Lean** by default. Each endpoint has a **Tools** setting in
-**Settings › Claude › Local models**:
+**Settings › Agent › Local models**:
 
 | | Lean (default) | Full |
 | --- | --- | --- |
 | Claude Code's own tools | Bash, Read, Edit, Write, Agent, WebFetch, Skill and the other core tools | All of them |
 | Beluga's tools | `send_chat`, `list_peers`, `send_file`, `write_report` (and `work_in_project`, `end_dialogue` or, on a factory, `user_computer` where a run needs them; `user_computer` also searches and calls the member's own MCP tools, so none of their definitions is in the prompt); a compact task board: `task_get`, `task_list`, `task_update`, `task_note`, `task_brief_edit`, `task_attach_proof`, `task_create` | All of them |
-| Left out | Your phone and your Mac on a factory (on your Mac they stay), Claude in Chrome, your own MCP servers and connectors, sentinels and dashboards, the board's admin tools (`task_define`, `task_start`, `board_create`, `task_relate`, `task_move_to`, `task_archive`, `task_delete`) and its long task brief, threads, other chats, call notes, shared folders, previews and views; Claude Code's agent-team, scheduling and worktree tools, and WebSearch (only Anthropic's server runs it) | Nothing |
+| Left out | Your phone and your Mac on a factory (on your Mac they stay), Claude in Chrome, your own MCP servers and connectors, whales and dashboards, the board's admin tools (`task_define`, `task_start`, `board_create`, `task_relate`, `task_move_to`, `task_archive`, `task_delete`) and its long task brief, threads, other chats, call notes, shared folders, previews and views; Claude Code's agent-team, scheduling and worktree tools, and WebSearch (only Anthropic's server runs it) | Nothing |
 | Beluga's instructions | Short: who it is, its few tools, the safety rules, the worktree's rules | All of them, graphs and views too |
 
 Lean also depends on where the run is. On your Mac, a Lean run keeps your Mac's tools, and your

@@ -33,6 +33,8 @@ export interface LanyardProps {
   readonly interactive?: boolean;
   /** The canvas takes the pointer only over the card (it can then be bigger than its place). */
   readonly passThrough?: boolean;
+  /** How far past its place (px) the canvas may grow while the card is out there, so it isn't cut off. */
+  readonly spill?: { readonly top: number; readonly right: number; readonly bottom: number };
   /** A new number gives the card a small wiggle by itself (0: never). */
   readonly wiggle?: number;
   readonly intro?: boolean;

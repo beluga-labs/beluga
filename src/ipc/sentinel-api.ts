@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import { MAX_RUN_AT_ONCE } from '../core/sentinel/model.js';
 import { SentinelDraftSchema, SentinelPatchSchema } from '../core/sentinel/schema.js';
+import { MAX_ENV_VALUE } from '../shared/env-vars.js';
 import { FactoryId, RunsWith } from '../shared/factory.js';
+import { PLACES_MAX, PlaceId } from '../shared/whale-places.js';
 import { SYNC_RUNS_MAX } from '../core/sentinel/sync-model.js';
+import { COVER_RUNS_MAX, CoverSay } from '../core/sentinel/cover-model.js';
 
 /**
  * Sentinel in the API (see api.ts; docs/sentinel.md §4): the Mac app's Sentinel section, and the
@@ -44,6 +47,13 @@ export const SENTINEL_API = {
   // Gone from here with the tiles that showed only it: the copy runs on the other computer (or, there, a copy whose move didn't finish).
   // `toFactory`: it went to a factory: its tiles stay for its copy, and it goes from your other computers too.
   'sentinel.moveDrop': { args: z.tuple([id, z.boolean().optional()]) },
+  // You tapped an answer to what a sentinel asked in its own chat (docs/sentinel-bots.md): its id, the question's, the answer.
+  'sentinel.answer': { args: z.tuple([id, id, z.string().min(1).max(60)]) },
+  // It thinks now, as you asked (docs/sentinel-bots.md, It thinks): in the background; what comes of it is in its chat.
+  'sentinel.think': { args: z.tuple([id]) },
+  'sentinel.putBack': { args: z.tuple([id]) },
+  // A moment it set itself to think again, taken back: its id, the moment's.
+  'sentinel.momentDrop': { args: z.tuple([id, id]) },
   // A chat's schedules (BLG-399): the sentinels whose chat step wakes it (its channel, or its ref) → ChatSchedule[].
   'sentinel.forChat': { args: z.tuple([z.string().min(1).max(400)]) },
   // Its whole index (the last 200 runs), newest first, without outputs.
@@ -63,6 +73,14 @@ export const SENTINEL_API = {
   // A webhook sentinel's secret, new (the old URL stops at once); its URL with the secret, or why there's none now → { url?, why? }.
   'sentinel.rotateSecret': { args: z.tuple([id]) },
   'sentinel.webhookUrl': { args: z.tuple([id]) },
+  // The variables a sentinel can use (docs/sentinel-bots.md): its own, its project's and yours, by name only → SentinelEnvNames. Never a value.
+  'sentinel.envGet': { args: z.tuple([id]) },
+  // Set one of its own variables, or (null) take it off → its names. The value stays on this computer, with your other variables.
+  'sentinel.envSet': { args: z.tuple([id, z.string().trim().min(1).max(100), z.string().max(MAX_ENV_VALUE).nullish()]) },
+  // The pod's variables, which every whale of yours gets (under its own, over a project's and yours): names only → string[].
+  'sentinel.podEnvGet': { args: z.tuple([]) },
+  // Set one of them, or (null) take it off → the names. The value stays on this computer, with your other variables.
+  'sentinel.podEnvSet': { args: z.tuple([z.string().trim().min(1).max(100), z.string().max(MAX_ENV_VALUE).nullish()]) },
   // A sentinel's number over time (two years at most; since a time) → { metric, lines }, oldest first.
   'sentinel.metricRead': { args: z.tuple([id, z.string().min(1).max(80), z.number().optional()]) },
   // A typed column's document (BLG-345), by sentinel, metric, column and its cell (the file's name; only one
@@ -83,6 +101,13 @@ export const SENTINEL_API = {
   'sentinel.runFile': { args: z.tuple([id, z.string().min(1).max(220)]) },
   // The same file opened in its own app on the Mac, or (`reveal`) shown in Finder.
   'sentinel.runFileOpen': { args: z.tuple([id, z.string().min(1).max(220), z.enum(['open', 'reveal']).optional()]) },
+  // One of a whale's own files (whale-files.ts; `sentinel.dataList` lists them), by its name in its folder, as `sentinel.document`
+  // reads; text redacted. With a number: at most so many bytes, the start of a text (a card's preview).
+  'sentinel.file': { args: z.tuple([id, z.string().min(1).max(500), z.number().int().min(1).max(20 * 1024 * 1024).optional()]) },
+  // The same file opened in its own app, or (`reveal`) shown in its folder. One on a factory is saved in Downloads here first.
+  'sentinel.fileOpen': { args: z.tuple([id, z.string().min(1).max(500), z.enum(['open', 'reveal']).optional()]) },
+  // Show a whale's own folder.
+  'sentinel.filesReveal': { args: z.tuple([id]) },
   // Take it out: a metric's whole history (CSV or JSON) or a run's files, written to ~/Downloads/Beluga/<sentinel>/ and shown in Finder.
   'sentinel.dataExport': { args: z.tuple([id, z.union([z.object({ metric: z.string().min(1).max(80), format: z.enum(['csv', 'json']) }), z.object({ runId: id })])]) },
   // Show its numbers' folder, or a run's folder, in Finder.
@@ -99,6 +124,37 @@ export const SENTINEL_API = {
   'sentinel.syncMetric': { args: z.tuple([id, z.string().min(1).max(80), z.number().optional()]) },
   // Here: take what's new from a factory you're in now, not with its next word (a sentinel was just made there).
   'sentinel.syncNow': { args: z.tuple([FactoryId]) },
+  // The factory that keeps your sentinels going while this computer is off (docs/factory.md, BLG-1810), by its id; none: off.
+  // It is asked first: one that can't cover says why, and nothing changes.
+  'sentinel.setCover': { args: z.tuple([FactoryId.optional()]) },
+  // Where your whales run, in order, and what each place lacks for them → PlacesView (core/sentinel/needs.ts).
+  'sentinel.places': { args: z.tuple([]) },
+  // A new order, by the places' ids. Its first factory is the one that covers; it is asked first, as with setCover.
+  'sentinel.setPlaces': { args: z.tuple([z.array(PlaceId).min(1).max(PLACES_MAX)]) },
+  // On that factory, for a member's own computer: it is here, or goes, and the sentinels it keeps → CoverHeard (core/sentinel/cover-model.ts).
+  'sentinel.coverSay': { args: z.tuple([CoverSay]) },
+  // What they did there meanwhile, those runs by id, in one package → { token, chunks }.
+  'sentinel.coverTake': { args: z.tuple([z.array(id).max(COVER_RUNS_MAX)]) },
+  // One piece of it.
+  'sentinel.coverChunk': { args: z.tuple([z.string().uuid(), z.number().int().min(0).max(1000)]) },
+  // Shared with a friend (docs/sentinel-bots.md, Shared with a friend; core/friend-share/whales.ts). Offer one of yours to
+  // a friend, by their id: nothing is theirs before they accept.
+  // `clone`: one like it that is theirs alone, nothing linked. What is yours in its steps is taken out, but for the texts in `keep`.
+  'sentinel.shareWith': { args: z.tuple([id, z.string().regex(/^[\w-]{32}$/), z.object({ clone: z.literal(true), keep: z.array(z.string().max(400)).max(200) }).optional()]) },
+  // Your answer to a friend's offer, by the offer's id → { sentinelId? }, the whale here once you accepted.
+  // `version`: the one the card showed (WhaleOffer.version); another one isn't taken.
+  'sentinel.shareAnswer': { args: z.tuple([id, z.boolean(), z.string().max(40)]) },
+  // Stop: yours is yours alone again, a friend's runs here no more. What was found stays with both.
+  'sentinel.shareStop': { args: z.tuple([id]) },
+  // The friend changed what it runs: Use It, or Not Now (this computer goes on with the version you said yes to).
+  // With the version the card showed (WhaleShare.waits).
+  'sentinel.shareUse': { args: z.tuple([id, z.boolean(), z.string().max(40)]) },
+  // Whether a friend's whale may go on on this computer while theirs is away.
+  'sentinel.shareStepIn': { args: z.tuple([id, z.boolean()]) },
+  // Ask the friend for a variable it lacks here, by name.
+  'sentinel.shareAsk': { args: z.tuple([id, z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/)]) },
+  // Your answer to a friend who asks for one, by the question's id. The value goes over the live link, never through here.
+  'sentinel.shareSend': { args: z.tuple([id, z.boolean()]) },
   // The Sentinel chat (docs/sentinel.md §12): a new conversation beside the others, open now → { id, channel }.
   'sentinel.chatNew': { args: z.tuple([]) },
   // Open one (the phone's Chat is the open one).

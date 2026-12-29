@@ -12,6 +12,8 @@ import { fakeCm, fakeShelve } from './fake-cm.js';
 
 // git and gh are written down if anything runs them (nothing should).
 const ran = vi.hoisted(() => [] as string[]);
+// What the engine starts on Windows goes through another thread, where this mock isn't.
+vi.mock('../src/core/proc.js', () => import('node:child_process'));
 vi.mock('node:child_process', async (importReal) => {
   const real = await importReal<typeof import('node:child_process')>();
   const { promisify } = await import('node:util');
@@ -30,7 +32,7 @@ vi.mock('node:child_process', async (importReal) => {
 });
 
 // Archiving scans the computer's processes for the folder's leftovers (over a second on Windows); nothing runs here.
-vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0, containers: 0, projects: [] }) }));
+vi.mock('../src/workspaces/leftovers.js', async (importReal) => ({ ...(await importReal<object>()), closeLeftovers: async () => ({ processes: 0 }) }));
 
 // Never read the developer's real ~/.claude: a fake Claude Code home for this file.
 const CLAUDE_HOME = mkdtempSync(path.join(os.tmpdir(), 'beluga-external-plastic-claude-'));

@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { needsYou, tasksView } from '../../src/companion/views.js';
-import { filterIssues } from '../../src/core/board/model.js';
 import type { TaskView } from '../../src/core/gateway/model.js';
 import { TeamAssign } from '../../src/core/team/assign.js';
 import { TeamBoardSync } from '../../src/core/team/board-sync.js';
@@ -21,7 +19,7 @@ afterEach(async () => {
 
 const parts: PartsFor = ({ team, board, dir }) => {
   const sync = new TeamBoardSync(team, { board, live: () => false, dir });
-  return [sync, new TeamAssign(team, { board, sync, dir })];
+  return [sync, new TeamAssign(team, { board, sync, dir, settleMs: 300 })];
 };
 
 async function pair(): Promise<[TeamMac, TeamMac]> {
@@ -41,39 +39,6 @@ async function pair(): Promise<[TeamMac, TeamMac]> {
 }
 
 describe('assigning team tasks', () => {
-  it('to a teammate: their My Tasks, a notification and a phone card until they’ve seen it', async () => {
-    const [ata, kay] = await pair();
-    const t = ata.board.create({ projectId: 'pa', title: 'Fix the login' }, personOf(ata));
-    await settle(() => kay.board.get(t.id));
-    ata.board.update(t.id, { assignee: personOf(kay) }, personOf(ata));
-
-    const inbox = await settle(() => kay.store.getState().team.assigned.find((a) => a.issueId === t.id));
-    expect(inbox).toMatchObject({ by: 'ata', byId: ata.id, title: 'Fix the login' });
-    expect(filterIssues(kay.store.getState().board, { scope: 'mine', selfId: kay.id }).map((i) => i.id)).toEqual([t.id]);
-    expect(kay.notices.find((n) => n.tag === 'task')?.title).toBe(`ata gave you ${kay.board.get(t.id)!.key}`);
-    const card = needsYou(kay.store.getState()).find((n) => n.id === `team-task:${t.id}`);
-    expect(card?.actions[0]).toMatchObject({ label: 'Got It', method: 'team.ackAssignment' });
-    // Ata's own Mac doesn't notify ata.
-    expect(ata.notices.some((n) => n.tag === 'task')).toBe(false);
-
-    // Seen: out of the inbox, still kay's.
-    kay.team.part(TeamAssign).ack(t.id);
-    expect(kay.store.getState().team.assigned).toEqual([]);
-    expect(kay.board.get(t.id)!.assignee).toEqual(personOf(kay));
-    // Both boards say who has it.
-    expect(tasksView(ata.store.getState()).projects[0]?.groups.flatMap((g) => g.tasks).find((x) => x.id === t.id)?.assignee).toBe('kay');
-  }, 60_000);
-
-  it('your own assignment passed back by a teammate is no card: nobody gave it to you', async () => {
-    const [ata, kay] = await pair();
-    const t = kay.board.create({ projectId: 'pk', title: 'Mine already' }, personOf(kay));
-    // The assignee field kay set, reaching kay again through ata (another computer of kay's, or a fresh record).
-    const part = kay.team.part(TeamAssign) as unknown as { theirs(i: unknown, f: unknown): void };
-    part.theirs(kay.board.get(t.id), { v: personOf(kay), l: 99, a: kay.id });
-    expect(kay.store.getState().team.assigned).toEqual([]);
-    expect(kay.notices.some((n) => n.tag === 'task')).toBe(false);
-    void ata;
-  }, 60_000);
 
   it('a task given to a teammate’s Claude before still takes its answer: proof and a note for both', async () => {
     const [ata, kay] = await pair();

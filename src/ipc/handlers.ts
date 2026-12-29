@@ -28,7 +28,6 @@ import { FolderInUse, endPrograms, runningIn, usingFolder } from '../workspaces/
 import { busyChannels } from '../core/store.js';
 import { refuseKeeping } from '../core/threads/family.js';
 import { closePreviews } from '../preview/off.js';
-import { assistantChannel } from '../shared/assistant.js';
 import { findProjects, isMainCheckout, isPlasticProject } from '../workspaces/discovery.js';
 import { cloneProject, createProject, defaultProjectsHome, initProject } from '../workspaces/new-project.js';
 import { sameRepo } from '../shared/repo-key.js';
@@ -45,7 +44,11 @@ import { SLACK_HANDLERS } from './slack-handlers.js';
 import { FACTORY_HANDLERS } from './factory-handlers.js';
 import { keepRunsWith, keptOwnPick, memberPolicyOf } from '../factory/host.js';
 import { noteTurnBy } from '../factory/turns.js';
-import { bringFirst } from './bring-first.js';
+import { bringFirst, landHere } from './bring-first.js';
+import { MINE, landProject, packProject, senderOf } from '../machines/send-project.js';
+import { readyingOf } from '../machines/ready.js';
+import { currentAsker } from '../core/client-context.js';
+import { oncePerPackage } from '../core/move-transfer.js';
 import { withPlaces } from '../core/mentioned-places.js';
 import { REVENUECAT_HANDLERS } from './revenuecat-handlers.js';
 import { SUPPORT_HANDLERS } from './support-handlers.js';
@@ -88,11 +91,12 @@ import { VOICE_HANDLERS } from './voice-handlers.js';
 import { CALLS_HANDLERS } from './calls-handlers.js';
 import { TERMINAL_IMPORT_HANDLERS } from './terminal-import-handlers.js';
 import { AGENT_TERM_HANDLERS } from './agent-term-handlers.js';
+import { shellIn } from '../workspaces/docker-control.js';
 import { worktreePorts } from '../workspaces/ports.js';
 import { finishWorktree } from '../core/worktree-finish.js';
 import { readLocalImage } from '../core/local-image.js';
-import { waitingNeeds } from '../companion/needs-you.js';
-import { saveDismissedNeeds, withDismissed } from '../core/dismissed-needs.js';
+import { canPutAway, isOnlyNews } from '../companion/needs-you.js';
+import { putAway, putAwayAll } from './put-away.js';
 import { TeamEnv } from '../core/team/env-share.js';
 import { teamOf } from '../core/team/launch.js';
 
@@ -146,6 +150,8 @@ function chatMade(s: Session, opts: { readonly runsWith?: unknown; readonly vars
     },
   };
 }
+
+const projectLandings = oncePerPackage<string>();
 
 export const HANDLERS = {
   // Your prompts count for your stats here, where you typed them (core/stats/counter.ts).
@@ -227,9 +233,16 @@ export const HANDLERS = {
   'host.cancelQueued': (s, requestId) => s.host.cancelQueued(requestId),
   'host.reorderQueued': (s, requestId, index) => s.host.reorderQueued(requestId, index),
 
-  'inbox.read': (s, which) => s.store.dispatch({ type: 'notice_read', ...(which?.channel !== undefined ? { channel: which.channel } : {}), ...(which?.id !== undefined ? { id: which.id } : {}) }),
+  // All of it: what waits with only a Got It is read too. What asks for an answer never is.
+  'inbox.read': (s, which) => {
+    if (which?.channel === undefined && which?.id === undefined) putAwayAll(s, isOnlyNews);
+    s.store.dispatch({ type: 'notice_read', ...(which?.channel !== undefined ? { channel: which.channel } : {}), ...(which?.id !== undefined ? { id: which.id } : {}) });
+  },
   'inbox.unread': (s, id) => s.store.dispatch({ type: 'notice_unread', id }),
-  'inbox.clear': (s, which) => s.store.dispatch({ type: 'notice_clear', ...(which?.id !== undefined ? { id: which.id } : {}) }),
+  'inbox.clear': (s, which) => {
+    if (which?.id === undefined) putAwayAll(s, canPutAway);
+    s.store.dispatch({ type: 'notice_clear', ...(which?.id !== undefined ? { id: which.id } : {}) });
+  },
 
   'questions.answer': (s, qid, answer) => {
     s.host.answeredBy(qid);
@@ -240,10 +253,7 @@ export const HANDLERS = {
   'people.setTrust': (s, peerId, level) => s.people.setTrust(peerId, level),
   'people.dismissPrompt': (s, peerId) => s.people.dismissPrompt(peerId),
   'needs.dismiss': (s, needId) => {
-    const live = new Set(waitingNeeds(s.store.getState()).map((n) => n.id));
-    const ids = withDismissed(s.store.getState().dismissedNeeds, needId, live);
-    s.store.dispatch({ type: 'needs_dismissed', ids });
-    saveDismissedNeeds(ids);
+    putAway(s, [needId]);
     // A team env offer dismissed is Not Now: its keys aren't offered again (BLG-1363).
     if (needId.startsWith('team-env-offer:')) return teamOf(s)?.part(TeamEnv).dismissed(needId).then(() => undefined);
   },
@@ -348,6 +358,21 @@ export const HANDLERS = {
   'workspaces.moveCheck': (s, id) => moverIn(s).check(id),
   'workspaces.movePack': (s, id, opts) => moverIn(s).packOut(id, opts),
   'workspaces.copyPack': (s, id) => moverIn(s).copyOut(id),
+  'workspaces.moveProject': async (s, id) => {
+    const p = s.store.getState().projects.find((x) => x.root && x.workspaces.some((w) => w.id === id));
+    if (!p || p.plastic?.native) throw new Error(p ? `${p.name} is a Plastic project: it can’t be sent. Get it ready there first` : 'Its project isn’t here');
+    return moverIn(s).sendPackage(await packProject(p.root, p.name, currentAsker()?.kind === 'member'), 'This project');
+  },
+  'workspaces.moveProjectLand': (s, token, name) => projectLandings(token, async () => {
+    const by = senderOf() ?? MINE;
+    const land = landHere(s, by);
+    const had = new Set(land.projects().map((p) => p.id));
+    const id = await landProject(moverIn(s).takePackage(token), name, land);
+    const made = had.has(id) ? undefined : s.store.getState().projects.find((p) => p.id === id);
+    // Its tools and setup are seen to beside the work, as for one a message brings.
+    if (made) readyingOf(s).startHere(made, by === MINE ? undefined : by);
+    return id;
+  }),
   'workspaces.moveChunk': (s, token, n) => moverIn(s).chunk(token, n),
   'workspaces.moveReceive': (s, token, n, total, data) => moverIn(s).receive(token, n, total, data),
   'workspaces.moveLand': async (s, token, projectId, from, opts) => {
@@ -363,12 +388,18 @@ export const HANDLERS = {
     residueSoon(s);
   },
   'workspaces.moveUndo': (s, id) => moverIn(s).undo(id),
-  'workspaces.archive': (s, id, force, opts) => (refuseKeeping(opts?.children), ctl(s)?.archive(id, force, { quiet: opts?.quiet })),
-  'workspaces.restore': (s, id) => ctl(s)?.restore(id),
+  'workspaces.archive': (s, id, force, opts) => (refuseKeeping(opts?.children), ctl(s)?.archive(id, force, { quiet: opts?.quiet, offerUndo: true })),
+  'workspaces.restore': (s, id, opts) => ctl(s)?.restore(id, undefined, { stay: opts?.stay ?? false, undo: opts?.undo ?? false }),
   'workspaces.archivePlan': (s, id) => ctl(s)?.archivePlan(id),
   'workspaces.deletePlan': (s, id) => ctl(s)?.deletePlan(id),
   'workspaces.deleteLoss': (s, id) => ctl(s)?.deleteLoss(id),
   'workspaces.leavePreview': (s, id) => ctl(s)?.leavePreview(id),
+  'workspaces.chooseDocker': async (s, id, choice) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such chat');
+    await c.manager.chooseDocker(id, choice);
+    c.show();
+  },
   'workspaces.freeSpace': (s, id) => ctl(s)?.freeSpace(id),
   'workspaces.setStay': (s, id, on) => ctl(s)?.setStay(id, on),
   'workspaces.lostFolders': (s) => ctl(s)?.lostFolders() ?? [],
@@ -391,6 +422,20 @@ export const HANDLERS = {
   'workspaces.ports': (s, id) => {
     const ws = s.store.getState().projects.flatMap((p) => p.workspaces).find((w) => w.id === id);
     return ws ? worktreePorts(ws.path) : [];
+  },
+  'workspaces.dockerAct': (s, id, container, act) => ctl(s)?.dockerAct(id, container, act),
+  'workspaces.dockerUse': (s, id) => ctl(s)?.dockerUse(id) ?? {},
+  'workspaces.dockerLog': (s, id, container) => ctl(s)?.dockerLog(id, container) ?? '',
+  'workspaces.dockerShell': (s, id, container, key, size) => {
+    const c = ctl(s);
+    const ws = c?.manager.find(id);
+    if (!c || !ws) throw new Error('No such chat');
+    const row = c.dockerRow(id, container);
+    const program = shellIn(container);
+    if (!program) throw new Error('Docker isn’t installed');
+    const session = bench(s)?.openProgram(key, ws, { ...program, env: {}, title: row.service ?? row.name }, size);
+    bench(s)?.renameTerminal(key, row.service ?? row.name);
+    return started(session);
   },
   'workspaces.askClaudeToReview': (s, id) => ctl(s)?.askClaudeToReview(id),
   'workspaces.askClaudeToMerge': (s, id, keep) => ctl(s)?.askClaudeToMerge(id, undefined, undefined, keep),
@@ -417,7 +462,7 @@ export const HANDLERS = {
   'workspaces.outsideConversations': (s, projectId, dir, source) => ctl(s)?.outsideConversations(projectId, dir, source) ?? { dir: dir ?? '', conversations: [] },
   'workspaces.importOutside': (s, projectId, dir, sessionId, name, source) => ctl(s)?.importOutside(projectId, dir, sessionId, name, source),
   'workspaces.exportConversations': (s, file) => ctl(s)?.exportConversations(file) ?? Promise.reject(new Error('Workspaces aren’t ready yet')),
-  'workspaces.importAll': (s, projectId, source, where) => ctl(s)?.importAll(projectId, source, where) ?? { brought: 0, already: 0, failed: 0 },
+  'workspaces.importAll': (s, projectId, source, where, only) => ctl(s)?.importAll(projectId, source, where, only) ?? { brought: 0, already: 0, failed: 0 },
   'workspaces.importChat': (s, projectId, source, where, conversationId, name) => ctl(s)?.importChat(projectId, source, where, conversationId, name),
   'workspaces.removeOther': (s, id, force) => ctl(s)?.removeOther(id, force ?? false) ?? false,
   'workspaces.staleOthers': (s, projectId, source) => ctl(s)?.others.stale(projectId, source) ?? [],
@@ -657,6 +702,12 @@ export const HANDLERS = {
     c.manager.setWhenDone(projectId, pick ?? undefined);
     c.show();
   },
+  'projects.setDocker': async (s, projectId, rule) => {
+    const c = ctl(s);
+    if (!c) throw new Error('No such project');
+    c.manager.setDocker(projectId, rule ?? undefined);
+    c.show();
+  },
   // A Plastic project's tasks: Plastic workspaces (no git), or git worktrees with git kept in Beluga's folder.
   'projects.setTasksUse': async (s, projectId, use) => {
     const c = ctl(s);
@@ -685,17 +736,11 @@ export const HANDLERS = {
       drive: path.win32.parse(path.win32.resolve(project.root)).root,
       worktrees: project.workspaces.filter((x) => x.kind === 'worktree' && !x.archived).length,
     });
-    // Your chats are in Chats (the `yourMacInChats` proposal): a plain chat, named here so the sheet's link reaches it.
-    if (s.store.getState().prefs.yourMacInChats) {
-      const ws = await c.newChat('chats', `Dev Drive for ${project.name}`.slice(0, 40), undefined, { quiet: true });
-      if (!ws) throw new Error('Couldn’t start the chat');
-      s.askOwnClaude(brief, `ws:${ws.id}`, false, devDriveLine(project.name));
-      return assistant.alias(ws.id);
-    }
-    // A chat of its own; you see one line, Your PC gets the whole brief.
-    const chat = assistant.newChat();
-    s.askOwnClaude(brief, assistantChannel(chat), false, devDriveLine(project.name));
-    return chat;
+    // A plain chat of its own, named here so the sheet's link reaches it; you see one line, your agent gets the whole brief.
+    const ws = await c.newChat('chats', `Dev Drive for ${project.name}`.slice(0, 40), undefined, { quiet: true });
+    if (!ws) throw new Error('Couldn’t start the chat');
+    s.askOwnClaude(brief, `ws:${ws.id}`, false, devDriveLine(project.name));
+    return assistant.alias(ws.id);
   },
   'projects.devDrivePlan': async (s, projectId) => {
     const c = ctl(s);

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../../../core/proc.js';
 import { codexCommand } from '../codex/app-server.js';
 
 /**
@@ -156,11 +156,13 @@ export function fromSources(sources: unknown): ResolvedConfig | undefined {
   if (!Array.isArray(sources)) return undefined;
   const permission: Record<string, PermissionValue> = {};
   const agent: Record<string, { permission: Record<string, PermissionValue> }> = {};
-  for (const s of sources as { info?: { permissions?: unknown; agents?: Record<string, { permissions?: unknown } | null> } }[]) {
+  const servers: Record<string, unknown> = {};
+  for (const s of sources as { info?: { mcp?: { servers?: Record<string, unknown> }; permissions?: unknown; agents?: Record<string, { permissions?: unknown } | null> } }[]) {
     addRules(permission, s?.info?.permissions);
+    Object.assign(servers, s?.info?.mcp?.servers);
     for (const [name, a] of Object.entries(s?.info?.agents ?? {})) addRules((agent[name] ??= { permission: {} }).permission, a?.permissions);
   }
-  return { permission, agent };
+  return { permission, agent, ...(Object.keys(servers).length ? { mcp: { servers } } : {}) };
 }
 
 const RESOLVE_TIMEOUT_MS = 15_000;

@@ -1,4 +1,5 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { spawn } from '../../../core/proc.js';
 import { accessSync, constants, existsSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +27,7 @@ export interface ConnectOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Codex's own executable; unset: findCodex(). */
   readonly bin?: string;
-  /** Your own `codex` flags (Settings › Agents › Launch flags), on your own runs only. */
+  /** Your own `codex` flags (Settings › Advanced › Launch flags), on your own runs only. */
   readonly args?: readonly string[];
 }
 

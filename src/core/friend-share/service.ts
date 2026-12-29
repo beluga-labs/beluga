@@ -22,13 +22,15 @@ import type { Action, LogItem, Store } from '../store.js';
 import { clean, peerName } from '../store.js';
 import { trustOf } from '../trust.js';
 import { type FriendShareInput, type FriendSharing, historyFor, saidBy } from '../workspace-sharing.js';
+import { insideFolder } from '../../agent/policy.js';
 import { COPY_TTL_MS, cloneFrom, cloneFromBundle, cloneUrl, copiesHome, copyTarget, packProject } from './copy.js';
 import { ShareCourier, type ShareMesh } from './courier.js';
 import { type CarryNote, type CarryPicks, CarryPicksStore, type CarryPreview, carryPreview } from './carry.js';
 import { carriedWords, leftWords } from '../../shared/fork-carry.js';
 import { type ForkHistory, type PackInput, fetchFork, haveOf, packFork, placeFork, unpackFork } from './fork.js';
 import { SCRATCH_DIR } from '../../shared/scratch-dir.js';
-import { HISTORY_TEXT, HISTORY_TEXT_LONG, type ShareMsg, historyPageOf } from './protocol.js';
+import { type AnyShareMsg, HISTORY_TEXT, HISTORY_TEXT_LONG, type ShareMsg, type WhaleMsg, historyPageOf, isWhaleMsg } from './protocol.js';
+import { whalesOf } from './whales.js';
 import { THIS_COMPUTER } from '../../shared/assistant.js';
 import { ATTACHMENT_SHARE } from '../attachment-share.js';
 import type { SyncStore } from '../../net/mesh/account-sync.js';
@@ -284,6 +286,10 @@ export class FriendShares implements FriendSharing {
     this.knocks.start();
     this.publishGrants();
     this.publishReceived(true);
+    // Copies made before Beluga kept whose they are.
+    for (const { owner, copy } of Object.values(this.received)) {
+      if (copy?.state === 'ready' && copy.path && insideFolder(this.opts.copies ?? copiesHome(), copy.path)) session.workspaces?.manager.noteCopiedFrom(copy.path, owner);
+    }
     this.publishFolders();
     this.resync();
     this.syncFolders();
@@ -794,7 +800,12 @@ export class FriendShares implements FriendSharing {
     );
   }
 
-  private acked(_to: string, m: ShareMsg): void {
+  /** A message about a shared whale (whales.ts). What isn't `reliable` goes over the live link or not at all. */
+  sendWhale(to: string, m: WhaleMsg, opts: { readonly reliable: boolean; readonly key?: string }): boolean {
+    return this.opts.mesh.isFriend(to) && this.courier.send(to, m, opts);
+  }
+
+  private acked(_to: string, m: AnyShareMsg): void {
     if (m.k !== 'body') return;
     const b = m.b as BodyInput;
     if (b.kind === 'agent_request' && this.state.delivery[b.requestId] === 'waiting') this.dispatch({ type: 'fshare_delivery', id: b.requestId, state: 'delivered' });
@@ -809,6 +820,7 @@ export class FriendShares implements FriendSharing {
     const got = this.courier.receive(from, payload);
     if (!got) return;
     const { m } = got;
+    if (isWhaleMsg(m)) return whalesOf(this.opts.session)?.receive(from, m);
     switch (m.k) {
       case 'project':
         return this.onProject(from, m);
@@ -1030,6 +1042,7 @@ export class FriendShares implements FriendSharing {
     const ctl = this.opts.session.workspaces;
     const projectId = ctl?.manager.addProject(dest);
     await ctl?.refresh();
+    ctl?.manager.noteCopiedFrom(ctl.manager.list.find((p) => p.id === projectId)?.root ?? dest, owner);
     // A code-only copy of a Plastic project: its tasks leave the art out too.
     if (projectId && codeOnly) ctl?.manager.setCopy(projectId, 'lean');
     this.setCopy(owner, id, { state: 'ready', path: dest, ...(projectId ? { projectId } : {}) });
@@ -1056,7 +1069,8 @@ export class FriendShares implements FriendSharing {
       let ws = project.workspaces.find((w) => w.kind === 'worktree' && !w.archived && w.plasticTask?.from === from);
       if (!ws) {
         // Their changeset is their code: your .env files only come in if you fully trust them (as a handoff's).
-        ws = await ctl.manager.plasticTaskFrom(project.id, shared.name, { branch: from }, {}, trustOf(this.state, owner) === 'full');
+        const full = trustOf(this.state, owner) === 'full';
+        ws = await ctl.manager.plasticTaskFrom(project.id, shared.name, { branch: from }, full ? {} : { othersFiles: rec.ownerName }, full);
         await ctl.refresh();
       }
       ctl.open(ws.id);
@@ -1077,7 +1091,7 @@ export class FriendShares implements FriendSharing {
       }
       // Their branch is their code: your .env files and the setup only come in if you fully trust them (as a handoff's).
       const full = trustOf(this.state, owner) === 'full';
-      ws = await ctl.manager.createWorktreeOn(project.id, shared.name, branch, {}, { copyEnv: full });
+      ws = await ctl.manager.createWorktreeOn(project.id, shared.name, branch, full ? {} : { othersFiles: rec.ownerName }, { copyEnv: full });
       await ctl.refresh();
       if (full) this.opts.session.workbench?.onWorktreeCreated(ws);
     }
@@ -1263,18 +1277,19 @@ export class FriendShares implements FriendSharing {
       const session = got.meta.sessionId ? { forkFromSession: got.meta.sessionId } : {};
       // Their code: your .env files and the setup only come in if you fully trust them (as a handoff's).
       const full = trustOf(this.state, from) === 'full';
+      const extra = { ...session, ...(full ? {} : { othersFiles: rec.ownerName }) };
       let ws: Workspace;
       const at = got.meta.plastic;
       if (at) {
         // A Plastic task's fork: a task of yours on a new branch at their changeset (found by its GUID), made from the server (no commits came); their shelve is applied in it.
         if (!project.plastic?.native || repOfIdentity(await ctl.manager.remoteOf(project.id)) !== at.rep) throw new Error(`${rec.name} on ${THIS_COMPUTER} isn’t a Plastic workspace of ${at.rep}`);
         const here = (cs: number, guid?: string): Promise<number> => changesetHere(ctl.manager.cm, project.root, { cs, guid });
-        ws = await ctl.manager.plasticTaskFrom(project.id, name, { branch: got.meta.branch, base: at.base, baseCs: await here(at.baseCs, at.baseGuid), cs: await here(at.cs, at.csGuid) }, session, full);
+        ws = await ctl.manager.plasticTaskFrom(project.id, name, { branch: got.meta.branch, base: at.base, baseCs: await here(at.baseCs, at.baseGuid), cs: await here(at.cs, at.csGuid) }, extra, full);
       } else {
         const branch = await ctl.manager.freeBranchName(project.root, name);
         await fetchFork(project.root, got, branch);
         made = { root: project.root, branch };
-        ws = await ctl.manager.createWorktreeOn(project.id, name, branch, session, { copyEnv: full });
+        ws = await ctl.manager.createWorktreeOn(project.id, name, branch, extra, { copyEnv: full });
       }
       const branch = ws.branch ?? '';
       const note = await placeFork(ws.path, got, rec.ownerName, ctl.manager.cm).catch(async (err: unknown) => {

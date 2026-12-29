@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { localDirKey } from '@beluga/core/local-key.js';
 import { workspaceMentions } from '@beluga/core/mentions.js';
+import { projectsToFind } from '@beluga/core/sentinel/whose.js';
 import { caretAfter, mentionDir, peopleSuggestions, suggest, suggestAt, type Suggestion } from '@beluga/ui/suggest.js';
 import { shareNameOf } from '@beluga/shared/share-names.js';
 import { cx } from '../components/ui.js';
@@ -9,9 +10,10 @@ import { useApi, useApp, useBeluga, useMachine } from '../lib/beluga.js';
 import { offeredPlaces, usePlaceTags } from '../machines/use-place-tags.js';
 import { sameDeep } from '../lib/stable.js';
 import { handleInvite } from '../lib/invite-command.js';
-import { MAX_LISTED, SuggestionBody, sectionOf } from './Suggestions.js';
+import { MAX_LISTED, SuggestionBody, sectionOf, useHeldPick } from './Suggestions.js';
 import { caretOnDraw, useCaret } from './use-caret.js';
 import { useSkills } from './use-skills.js';
+import { useWorktreeFiles } from './use-worktree-files.js';
 import { BELUGA_COMMAND_NAMES } from './command-chip.js';
 import s from './composer.module.css';
 
@@ -43,7 +45,7 @@ export function useBoxSuggestions({
   const { client, ui } = useBeluga();
   const actions = useActions();
   // Only what the suggestions read, so a streamed step elsewhere doesn't draw the box again.
-  const state = useApp((st) => ({ selfId: st.selfId, peers: st.peers, dirCache: st.dirCache, projects: st.projects, network: { friends: st.network.friends } }), (a, b) => sameDeep(a, b, 2));
+  const state = useApp((st) => ({ selfId: st.selfId, peers: st.peers, dirCache: st.dirCache, projects: st.projects, findable: projectsToFind(st), network: { friends: st.network.friends } }), (a, b) => sameDeep(a, b, 2));
   const machine = useMachine();
   const placeTags = usePlaceTags();
   const [selected, setSelected] = useState(0);
@@ -58,6 +60,7 @@ export function useBoxSuggestions({
   useEffect(() => {
     if (share && atDir !== undefined) void api.files.loadDir({ owner: state.selfId, share, path: atDir });
   }, [share, atDir, state.selfId]);
+  const files = useWorktreeFiles(filesOf, atDir !== undefined);
   useEffect(() => {
     setHidden(false);
     setSelected(0);
@@ -73,17 +76,18 @@ export function useBoxSuggestions({
             selfId: state.selfId,
             dirCache: state.dirCache,
             listLocalDirs: (dir) => state.dirCache[localDirKey(dir)] ?? [],
-            workspaces: workspaceMentions(state.projects),
+            workspaces: workspaceMentions(state.findable),
             friends: state.network.friends,
             projects: state.projects.filter((p) => p.root),
             places: offeredPlaces(placeTags, machine),
-            ...(share ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${share}/${dir}`] } : {}),
+            ...(share ? { entries: (dir: string) => state.dirCache[`${state.selfId}:${share}/${dir}`], files } : {}),
             ...(skills.length ? { skills } : {}),
           })),
-    [text, caret, hidden, people, state.peers, state.selfId, state.dirCache, state.projects, state.network.friends, share, skills, placeTags, machine],
+    [text, caret, hidden, people, state.peers, state.selfId, state.dirCache, state.projects, state.findable, state.network.friends, share, files, skills, placeTags, machine],
   );
   const listed = Math.min(suggestions.length, MAX_LISTED);
   const pick = Math.min(selected, Math.max(0, listed - 1));
+  useHeldPick(suggestions, text, pick, setSelected);
   const ref = useRef<HTMLDivElement>(null);
   const byKeys = useRef(false);
   useLayoutEffect(() => {

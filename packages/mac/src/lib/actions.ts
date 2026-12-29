@@ -10,7 +10,7 @@ import { type NewPick, submitTyped } from '@beluga/ui/submit.js';
 import { sendsToTerminal } from './convo-mode.js';
 import { getPrefs } from './prefs.js';
 import { type UiActionContext, runUiActionWith } from '@beluga/ui/ui-actions.js';
-import type { UiAction } from '@beluga/ui/workspace-models.js';
+import { type UiAction, findWorkspace } from '@beluga/ui/workspace-models.js';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { type UiStore, useBeluga } from './beluga.js';
 import { openExternal } from './system.js';
@@ -25,8 +25,10 @@ import { openFolderThere } from './remote-open.js';
 import { folderRoute } from './folder-route.js';
 import { openFolderInFinder, openWithDefaultApp } from './files.js';
 import { isProgram } from './link-check.js';
-import { filesWsOf, pickWorktree, showPanelTab } from './panel.js';
+import { filesWsOf, pickWorktree, runTargetOf, showPanelTab } from './panel.js';
 import { leaveStarts } from '../machines/starts.js';
+import { machineOfClient } from '../machines/pane-clients.js';
+import { askLater, awayFactory } from '../factory/sidebar/change-later.js';
 
 export interface Actions {
   /** Do what a clicked row, button or card means (the shared actions, some done this window's way). */
@@ -165,10 +167,23 @@ export function makeActions(client: SocketClient, ui: UiStore): Actions {
       if (action.type === 'ws' && isPlanAction(action.action)) return runPlanAction(client.store.getState(), action.id, action.action, actions.run);
       // Solve Conflict finishes a local merge too, so it warns the same way.
       if (action.type === 'ws' && (action.action === 'merge' || action.action === 'merge_claude') && mergeNeedsWarning(client.store.getState(), action.id)) return runPlanAction(client.store.getState(), action.id, 'merge_anyway', actions.run, action.action);
+      // On a factory that's away: it waits for it, asked without what only the factory can look at.
+      if (action.type === 'ws' && (action.action === 'archive' || action.action === 'delete')) {
+        const at = machineOfClient(client);
+        const away = at && awayFactory(at.id);
+        const ws = away && findWorkspace(client.store.getState().projects, action.id);
+        if (ws) return askLater(at.home, at.id, away.name, ws, action.action);
+      }
       // Starting Claude or changing git says what it will do first, however it was asked for.
       if (action.type === 'ws' && asksBeforeWork(action.action)) return askBeforeWork(action.id, action.action);
       // New work always opens a fresh page: a start still on its way keeps going in its own row.
       if (action.type === 'new_worktree' || action.type === 'new_chat') leaveStarts();
+      // A chat's Run and Stop are the worktree's it shows, wherever they were asked for.
+      if (action.type === 'ws' && (action.action === 'run' || action.action === 'stop_run')) {
+        const state = client.store.getState();
+        const ws = findWorkspace(state.projects, action.id);
+        if (ws) return runUiActionWith(uiCtx, { ...action, id: runTargetOf(state, ws).id });
+      }
       runUiActionWith(uiCtx, action);
     },
     pick: (menu, index, confirmed = false) => {

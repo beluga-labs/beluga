@@ -32,6 +32,8 @@ export interface CodexConversation {
 const HEAD = 256 * 1024;
 /** How many of the newest rollouts are looked at for a list. */
 const LIST_MAX = 300;
+/** The same with no folder given, where Beluga's own may be most of them. */
+const ANYWHERE_LOOK_MAX = 2000;
 const ID = /^[\w-]{1,100}$/;
 
 /** Every rollout under a folder of Codex's, at any depth. */
@@ -135,21 +137,23 @@ async function headLines(file: string): Promise<string[]> {
 
 /**
  * The Codex conversations that ran in `dir` or a folder inside it, newest first. Beluga's own
- * (originator "beluga") are left out: they're its chats already.
+ * (originator "beluga") are left out: they're its chats already. No `dir`: every folder's, and
+ * those with none (their cwd is "").
  */
-export async function codexConversationsUnder(dir: string, home: string = codexDataDir()): Promise<CodexConversation[]> {
+export async function codexConversationsUnder(dir: string | undefined, home: string = codexDataDir()): Promise<CodexConversation[]> {
   const files: Array<{ file: string; mtime: number; size: number }> = [];
   for (const file of await rollouts(path.join(home, 'sessions'))) {
     const st = await stat(file).catch(() => undefined);
     if (st?.isFile() && st.size > 0) files.push({ file, mtime: st.mtimeMs, size: st.size });
   }
-  const roots = pathVariants(dir);
-  const inside = (cwd: string): boolean => pathVariants(cwd).some((c) => roots.some((r) => isUnder(r, c)));
+  const roots = dir === undefined ? [] : pathVariants(dir);
+  const inside = (cwd: string): boolean => dir === undefined || pathVariants(cwd).some((c) => roots.some((r) => isUnder(r, c)));
   const out: CodexConversation[] = [];
-  for (const f of files.sort((a, b) => b.mtime - a.mtime).slice(0, LIST_MAX)) {
+  for (const f of files.sort((a, b) => b.mtime - a.mtime).slice(0, dir === undefined ? ANYWHERE_LOOK_MAX : LIST_MAX)) {
+    if (out.length >= LIST_MAX) break;
     const head = rolloutHead(await headLines(f.file).catch(() => []));
-    if (!head.id || !ID.test(head.id) || !head.cwd || head.originator === 'beluga' || !inside(head.cwd)) continue;
-    out.push({ sessionId: head.id, title: head.title ?? 'Codex conversation', cwd: head.cwd, lastModified: f.mtime, ...(head.startedAt ? { createdAt: head.startedAt } : {}), bytes: f.size, file: f.file });
+    if (!head.id || !ID.test(head.id) || head.originator === 'beluga' || (dir !== undefined && !head.cwd) || !inside(head.cwd ?? '')) continue;
+    out.push({ sessionId: head.id, title: head.title ?? 'Codex conversation', cwd: head.cwd ?? '', lastModified: f.mtime, ...(head.startedAt ? { createdAt: head.startedAt } : {}), bytes: f.size, file: f.file });
   }
   return out;
 }

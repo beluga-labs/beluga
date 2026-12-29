@@ -10,6 +10,7 @@ import { parkPreFix } from '../machines/identity-prefix.js';
 import { Settings } from '../shared/settings-schema.js';
 import type { Timing } from '../net/mesh/links.js';
 import type { Store } from './store.js';
+import { opensNotices } from './work-store.js';
 import { belugaEnv } from './beluga-env.js';
 import { installedVersion } from './version.js';
 import { localMentions } from './team/mentions.js';
@@ -19,7 +20,7 @@ import type { Lease } from '../machines/lease.js';
 import { blackbox } from './blackbox/recorder.js';
 import { handleOf } from '../shared/own-name.js';
 import type { NetworkSummary } from '../net/mesh/views.js';
-import { stillWriter } from './pid-owner.js';
+import { askWriter, stillWriter } from './pid-owner.js';
 import { writeHolder } from './stale-daemons.js';
 
 /**
@@ -97,8 +98,18 @@ function dropStale(file: string, holder: number | undefined): void {
   }
 }
 
+const lockFile = (dir: string): string => path.join(dir, 'network.lock');
+
+function lockHolder(dir: string): number | undefined {
+  try {
+    return Number(readFileSync(lockFile(dir), 'utf8').trim()) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function lock(dir: string): () => void {
-  const file = path.join(dir, 'network.lock');
+  const file = lockFile(dir);
   if (held.has(file)) throw new Error('This Beluga is already on the network');
   let holder: number | undefined;
   let exists = false;
@@ -134,6 +145,8 @@ function lock(dir: string): () => void {
 
 /** Start the network and keep the store's `network` in step with it. */
 export async function startNetwork(opts: NetworkOptions): Promise<NetworkService> {
+  const holder = lockHolder(opts.dir);
+  if (holder && isAlive(holder)) await askWriter(holder, lockFile(opts.dir));
   const unlock = lock(opts.dir);
   let mesh: Mesh;
   let moves: PendingMove[] = [];
@@ -196,9 +209,9 @@ export async function startNetwork(opts: NetworkOptions): Promise<NetworkService
       blackbox.record('error', `network: couldn't keep the name from your other computer: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
-  // Read on another computer of yours (BLG-1483): its notices here are read too.
+  // Read on another computer of yours (BLG-1483): its notices here go too.
   mesh.on('read', (conversation) => {
-    if (store.getState().inbox.some((n) => !n.read && n.channel === conversation)) store.dispatch({ type: 'notice_read', channel: conversation });
+    if (opensNotices(store.getState().inbox, conversation)) store.dispatch({ type: 'notice_read', channel: conversation });
   });
   const offAction = store.onAction((action) => {
     if (action.type === 'attention') readShown();
@@ -259,6 +272,9 @@ export function networkOf(session: object): Mesh {
   if (!service) throw new Error(offWhy.get(session) ?? OFF);
   return service.mesh;
 }
+
+/** The network of this session, when it is on. */
+export const networkOfIfOn = (session: object): Mesh | undefined => services.get(session)?.mesh;
 
 /** This session's network as screens see it, while it runs here. */
 export const networkSummaryOf = (session: object): NetworkSummary | undefined => services.get(session)?.mesh.summary();

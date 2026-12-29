@@ -131,7 +131,7 @@ export function handoffProblem(reason: HandoffReason | undefined, error: string 
     case 'no_repo':
       return `${who} doesn't have ${project || 'this repository'} on their computer. Ask them to ${getIt(what.remote)} and add it to Beluga, then hand it off again`;
     case 'off':
-      return `${who} has turned off work from friends (Settings › Workspaces › Friends may start work here)`;
+      return `${who} has turned off work from friends (Settings › People & access › Friends may start work here)`;
     case 'bad_branch':
       return `${who}'s Beluga didn't accept this branch's name. Rename the branch, then hand it off again`;
     case 'declined':
@@ -290,7 +290,7 @@ export class RemoteWork {
   /** Copy one file into a private, one-person share (so nothing else in its folder is exposed). Any size (BLG-1294). */
   private async offerFile(abs: string, to: string, conversation?: string): Promise<{ share: string; path: string; name: string; size: number; sha256: string; transferId: string }> {
     const real = await fs.realpath(abs).catch(() => abs);
-    if (isSecretPath(abs) || isSecretPath(real)) throw new Error('That file holds secrets, so Beluga never sends it');
+    if (isSecretPath(abs, real) || isSecretPath(real, real)) throw new Error('That file holds secrets, so Beluga never sends it');
     const stat = await fs.stat(real).catch(() => undefined);
     if (!stat?.isFile()) throw new Error(`${abs} is not a file`);
     return this.files.offer(real, to, stat.size, conversation);
@@ -354,7 +354,7 @@ export class RemoteWork {
     const asked = expandPath(body.path);
     // Follow links first, so a harmless-looking name can't point at a secret.
     const abs = await fs.realpath(asked).catch(() => asked);
-    if (isSecretPath(asked) || isSecretPath(abs)) return void reply({ ok: false, error: `${unavailable}: it holds secrets, so Beluga never sends it` });
+    if (isSecretPath(asked, abs) || isSecretPath(abs, abs)) return void reply({ ok: false, error: `${unavailable}: it holds secrets, so Beluga never sends it` });
     // Whether a file exists is only revealed once you said yes (or fully trust them).
     const ok = await this.allowed(from, `${this.who(from)} wants a file from your computer`, `${tilde(asked)}${body.why ? `\n${clean(body.why)}` : ''}`);
     if (!ok) return void reply({ ok: false, error: `${this.state.self?.name ?? 'The owner'} declined` });
@@ -638,7 +638,7 @@ export class RemoteWork {
     if (this.state.peers.some((p) => p.peerId === peerId)) return undefined;
     const friend = this.state.network.friends.find((f) => f.peerId === peerId);
     if (!friend) return `${this.name(peerId)} isn't in your room or your friends`;
-    if (!this.deps.sharing.friends) return 'Handing off to a friend outside your room needs the Beluga network: turn it on in Settings › Network';
+    if (!this.deps.sharing.friends) return 'Handing off to a friend outside your room needs the Beluga network: turn it on in Settings › People & access';
     return cannotTake(friend.name, friend.beluga, 'share.handoff', friend.online);
   }
 
@@ -716,8 +716,8 @@ export class RemoteWork {
       // Changesets by GUID first: a replicated server numbers them its own way.
       const here = (cs: number, guid?: string): Promise<number> => changesetHere(ctl.manager.cm, project.root, { cs, guid });
       const ws = pending
-        ? await ctl.manager.takePendingTask(project.id, body.ws.name, { base: pending.on, cs: await here(pending.cs, pending.guid), files: pending.files, ...(pending.shelve !== undefined ? { shelve: pending.shelve } : {}), ...(pending.straight ? { straight: true } : {}) }, { handedFrom: who }, full)
-        : await ctl.manager.createWorktreeOn(project.id, body.ws.name, branch, { handedFrom: who }, { copyEnv: full, ...(body.ws.baseCs !== undefined ? { baseCs: await here(body.ws.baseCs, body.ws.baseGuid) } : {}) });
+        ? await ctl.manager.takePendingTask(project.id, body.ws.name, { base: pending.on, cs: await here(pending.cs, pending.guid), files: pending.files, ...(pending.shelve !== undefined ? { shelve: pending.shelve } : {}), ...(pending.straight ? { straight: true } : {}) }, { handedFrom: who, ...(full ? {} : { othersFiles: who }) }, full)
+        : await ctl.manager.createWorktreeOn(project.id, body.ws.name, branch, { handedFrom: who, ...(full ? {} : { othersFiles: who }) }, { copyEnv: full, ...(body.ws.baseCs !== undefined ? { baseCs: await here(body.ws.baseCs, body.ws.baseGuid) } : {}) });
       const channel = `ws:${ws.id}`;
       const now = Date.now();
       const left = pending?.left.map(clean).filter(Boolean) ?? [];

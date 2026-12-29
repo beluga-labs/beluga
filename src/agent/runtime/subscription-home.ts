@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { claudeHome, codexHome } from '../../core/claude-code/launch.js';
 import { belugaHome } from '../../core/home.js';
 import type { SubscriptionRuntime } from '../../shared/subscriptions.js';
-import { shareMcpSignIns } from './claude/mcp-sign-ins.js';
+import { shareMcpSignIns, takeBackMcpSignIns } from './claude/mcp-sign-ins.js';
 import { mcpServersOnlyIn } from './claude/owner-mcp.js';
 import { SETTINGS } from './endpoint-home.js';
 import { linkHome, writeSettings } from './linked-home.js';
@@ -49,7 +49,7 @@ const PROVIDERS: Readonly<Record<SubscriptionRuntime, ProviderHome>> = {
     from: claudeHome,
     // .claude.json says who is signed in (beside your MCP servers, which Beluga reads from yours);
     // the organization's settings and limits, and which MCP servers it still has to sign in to, are the account's.
-    account: /^(\.credentials\.json|\.claude\.json(\.backup(\.\d+)?|\.lock|\.tmp\..+)?|backups|remote-settings\.json|policy-limits\.json|mcp-needs-auth-cache\.json|cache|statsig|telemetry|\.last-cleanup)$/,
+    account: /^(\.credentials\.json|\.claude\.json(\.backup(\.\d+)?|\.lock|\.tmp\..+)?|backups|remote-settings\.json|policy-limits\.json|mcp-needs-auth-cache\.json|cache|statsig|telemetry|\.last-cleanup|\.beluga-mcp-lent)$/,
     // What you write, then what a conversation needs to go on elsewhere, then what each run makes.
     shared: ['skills', 'agents', 'commands', 'plugins', 'rules', 'output-styles', 'workflows', 'themes', 'agent-memory', 'projects', 'plans', 'tasks', 'teams', 'file-history', 'session-env', 'sessions', 'shell-snapshots'],
     env: (dir) => ({ CLAUDE_CONFIG_DIR: dir }),
@@ -130,6 +130,12 @@ export function subscriptionEnv(runtime: SubscriptionRuntime, id: string): { rea
 export async function shareSignIns(runtime: SubscriptionRuntime, id: string): Promise<void> {
   const dir = subscriptionHomeDir(runtime, id);
   if (runtime === 'claude' && existsSync(dir)) await shareMcpSignIns(dir);
+}
+
+/** The same taken back out, for one that must not have them (a member's, on a factory). */
+export async function takeBackSignIns(runtime: SubscriptionRuntime, id: string): Promise<void> {
+  const dir = subscriptionHomeDir(runtime, id);
+  if (runtime === 'claude' && existsSync(dir)) await takeBackMcpSignIns(dir);
 }
 
 /**

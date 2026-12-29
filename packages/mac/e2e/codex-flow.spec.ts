@@ -18,9 +18,11 @@ test('start a worktree on Codex, run a task, approve a command, stop mid-turn, h
   await expect(sidebar(page)).toBeVisible();
 
   // Your agent asks before commands (else a command leaving Codex's sandbox just runs).
-  await page.keyboard.press('Meta+,');
+  await page.keyboard.press('ControlOrMeta+,');
   const settings = page.getByRole('dialog');
   await settings.getByRole('button', { name: 'Agent', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Agents & Accounts', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Your Agent', exact: true }).click();
   const ask = settings.getByRole('switch', { name: 'Self approval' });
   if ((await ask.getAttribute('aria-checked')) !== 'true') await ask.click();
   await expect(ask).toHaveAttribute('aria-checked', 'true');

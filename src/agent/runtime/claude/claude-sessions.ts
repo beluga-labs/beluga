@@ -164,13 +164,23 @@ export interface FoundConversation extends ConversationSummary {
 
 /** How many of a folder's newest transcripts are read for a list (each read is a peek at its ends). */
 const UNDER_MAX = 150;
+/** The same when no folder is given: every folder's together. */
+const ANYWHERE_MAX = 500;
+
+export interface UnderOptions {
+  /** Folders whose conversations are left out, with those inside them (Beluga's own). */
+  readonly skip?: readonly string[];
+  readonly limit?: number;
+}
 
 /**
  * Every Claude Code conversation that ran in a folder or in any folder inside it (Terminal, an
  * IDE, another tool), newest first, to bring one into Beluga. Claude Code's folder names can't be
  * told apart ("a/b-c" and "a-b/c" are filed alike), so each transcript's own folder decides.
+ * No `dir`: those of every folder, each conversation once (a copy of it may be filed elsewhere too).
  */
-export async function conversationsUnder(dir: string, limit = UNDER_MAX): Promise<FoundConversation[]> {
+export async function conversationsUnder(dir: string | undefined, opts: UnderOptions = {}): Promise<FoundConversation[]> {
+  const limit = opts.limit ?? (dir === undefined ? ANYWHERE_MAX : UNDER_MAX);
   const projects = path.join(claudeConfigDir(), 'projects');
   let names: string[];
   try {
@@ -178,23 +188,30 @@ export async function conversationsUnder(dir: string, limit = UNDER_MAX): Promis
   } catch {
     return [];
   }
-  const roots = pathVariants(dir);
+  const roots = dir === undefined ? [] : pathVariants(dir);
   const prefixes = roots.map(encodeProjectDir);
   const exact = new Set(prefixes);
-  const inside = (cwd: string): boolean => pathVariants(cwd).some((c) => roots.some((r) => isUnder(r, c)));
+  const inside = (cwd: string): boolean => dir === undefined || pathVariants(cwd).some((c) => roots.some((r) => isUnder(r, c)));
+  const filedUnder = (name: string, dirs: readonly string[]): boolean => dirs.some((p) => name === p || name.startsWith(`${p}-`));
+  // By the name they're filed under, before the limit: a chat's copy of a transcript still says the folder it first ran in.
+  const skip = (opts.skip ?? []).flatMap(pathVariants).map(encodeProjectDir);
   const files: Array<{ file: string; folder: string; mtime: number; size: number }> = [];
-  for (const folder of names.filter((n) => prefixes.some((p) => n === p || n.startsWith(`${p}-`)))) {
+  for (const folder of names.filter((n) => (dir === undefined || filedUnder(n, prefixes)) && !filedUnder(n, skip))) {
     for (const file of transcriptsIn(path.join(projects, folder))) {
       const st = await stat(file).catch(() => undefined);
       if (st?.isFile()) files.push({ file, folder, mtime: st.mtimeMs, size: st.size });
     }
   }
   const out: FoundConversation[] = [];
+  const seen = new Set<string>();
   for (const f of files.sort((a, b) => b.mtime - a.mtime).slice(0, limit)) {
     const info = await summarizeFile(f.file);
+    if (info && seen.has(info.sessionId)) continue;
     // No folder in it: only where it's filed under exactly this one.
-    const cwd = info?.cwd ?? (exact.has(f.folder) ? path.resolve(dir) : undefined);
-    if (info && cwd && inside(cwd)) out.push({ ...summaryOf(info), cwd, bytes: f.size });
+    const cwd = info?.cwd ?? (dir !== undefined && exact.has(f.folder) ? path.resolve(dir) : undefined);
+    if (!info || !cwd || !inside(cwd)) continue;
+    seen.add(info.sessionId);
+    out.push({ ...summaryOf(info), cwd, bytes: f.size });
   }
   return out;
 }
@@ -284,6 +301,15 @@ export async function dropFolderSessions(dir: string, root: string = claudeConfi
   return freed;
 }
 
+/** One conversation that ran in this folder, however many newer ones there are. */
+async function conversationIn(dir: string, sessionId: string): Promise<ConversationSummary | undefined> {
+  const file = pathVariants(dir)
+    .flatMap(sessionFilesIn)
+    .find((f) => path.basename(f, '.jsonl') === sessionId);
+  const info = file ? await summarizeFile(file) : undefined;
+  return info && (!info.cwd || samePath(info.cwd, dir)) ? summaryOf(info) : undefined;
+}
+
 async function messagesOf(sessionId: string, dir: string): Promise<TranscriptMessage[]> {
   const inDir = (await getSessionMessages(sessionId, { dir }).catch(() => [])) as TranscriptMessage[];
   if (inDir.length) return inDir;
@@ -304,8 +330,9 @@ export interface FindOptions {
  */
 export async function findConversation(dir: string, self: { id: string; name: string }, opts: FindOptions = {}): Promise<Conversation | undefined> {
   const all = await listConversations(dir);
+  const asked = opts.sessionId ? (all.find((c) => c.sessionId === opts.sessionId) ?? (await conversationIn(dir, opts.sessionId))) : undefined;
   const candidates = opts.sessionId
-    ? all.filter((c) => c.sessionId === opts.sessionId)
+    ? asked ? [asked] : []
     : [...all.filter((c) => c.sessionId === opts.prefer), ...all.filter((c) => c.sessionId !== opts.prefer)].slice(0, 4);
   for (const pick of candidates) {
     const messages = await messagesOf(pick.sessionId, dir);

@@ -1,14 +1,19 @@
 // Relative, not @beluga: the root's tests and typecheck read this file too.
 import type { AppState } from '../../../../src/core/store.js';
 import { rowHolders } from '../../../../src/core/threads/holder.js';
+import { isSentinelChat, sentinelChannels } from '../../../../src/core/sentinel/model.js';
+import { isSentinelWork } from '../../../../src/core/sentinel/whose.js';
 import { filedUnder, planTitle, plansHere } from '../../../../src/core/plans/model.js';
 import { liveFrom, planView } from '../../../../src/core/plans/progress.js';
 import { planStatus } from '../plans/plans-model.js';
 import type { MachineView } from '../../../../src/machines/machines.js';
 import { sameRepo } from '../../../../src/shared/repo-key.js';
-import { ownerChatOf, stateOf } from '../../../../src/ui/workspace-models.js';
+import { type WorkspaceState, ownerChatOf, stateOf } from '../../../../src/ui/workspace-models.js';
+import { listedProjectOf } from '../../../../src/workspaces/listed-in.js';
 import type { Workspace } from '../../../../src/workspaces/types.js';
-import { type CategoryPlace, type Signal, categoryPlaceOf, workspaceSignal } from '../layout/attention-model.js';
+import { type CategoryPlace, type Signal, askedIn, categoryPlaceOf, workspaceSignal } from '../layout/attention-model.js';
+import { secondLine } from '../layout/second-line.js';
+import { t } from '../i18n/index.js';
 import { type Nesting, nestingElsewhere } from '../layout/nesting.js';
 import { type PlaceWorktrees, placeWorktrees } from '../views/worktrees/worktree-facts.js';
 import { seenAgo } from './model.js';
@@ -40,6 +45,11 @@ export interface RemoteWorkspace {
   readonly under?: string;
   /** Its category there and its place in it, for the Inbox. None: a main folder, or a snapshot from an older app. */
   readonly place?: CategoryPlace;
+  /**
+   * What was last said or done there, or what it asks, for a row of two lines (layout/second-line.ts).
+   * What people wrote: only in memory, never on disk (withoutWords). None: a main folder, or as last kept.
+   */
+  readonly line?: string;
 }
 
 export interface RemoteProject {
@@ -64,6 +74,8 @@ export interface RemoteSnapshot {
   readonly sentinels: ReadonlyArray<{ readonly id: string; readonly name: string; readonly projectId?: string; readonly paused?: boolean }>;
   readonly tasks: ReadonlyArray<{ readonly id: string; readonly key: string; readonly title: string; readonly status: string; readonly projectId: string }>;
   readonly dashboards: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  /** The chats and worktrees its sentinels had made (ids): in no list here either, but one that asks you something. None: an older app's. */
+  readonly ofSentinels?: readonly string[];
   /** Its worktrees in a line, for the Worktrees page's place menu. None: taken by an older app. */
   readonly worktrees?: PlaceWorktrees;
 }
@@ -101,6 +113,7 @@ function rowOf(state: AppState, w: Workspace, nesting: Nesting, now: number): Re
   const chat = w.kind === 'worktree' ? ownerChatOf(state.projects, w)?.id : undefined;
   // An app from before a chat's worktrees lost their rows draws this one under its chat.
   const under = nesting.under.get(w.id) ?? chat;
+  const line = w.kind === 'main' ? '' : secondLine(state, `ws:${chat ?? w.id}`, signal.need) || standing(state, w, st);
   return {
     id: w.id,
     name: w.name,
@@ -110,7 +123,15 @@ function rowOf(state: AppState, w: Workspace, nesting: Nesting, now: number): Re
     ...(chat ? { chat } : {}),
     ...(under ? { under } : {}),
     ...(w.kind === 'main' ? {} : { place: categoryPlaceOf(state, w, signal) }),
+    ...(line ? { line } : {}),
   };
+}
+
+/** How it stands, for a row with nothing said yet. Never words with a clock in them (how long it works, when it last spoke): each tick would draw the lists again. */
+function standing(state: AppState, w: Workspace, st: WorkspaceState): string {
+  if (st.tone === 'claude') return t('Working');
+  if (w.kind === 'chat' && !w.turn && state.log.some((l) => l.channel === `ws:${w.id}`)) return '';
+  return t(st.label);
 }
 
 /** How many of a computer's tasks its snapshot carries: far more than anyone keeps open. */
@@ -132,18 +153,31 @@ export function snapshotOf(state: AppState, now = Date.now()): RemoteSnapshot {
   const holders = rowHolders(state);
   const nesting = nestingElsewhere(state);
   const listed = (w: Workspace): boolean => !holders.has(w.id) || nesting.under.has(w.id);
+  // A sentinel's own work is on its page, as on that computer (core/sentinel/whose.ts).
+  const ofSentinels = new Set(state.projects.flatMap((p) => p.workspaces).filter((w) => !w.archived && isSentinelWork(state, `ws:${w.id}`) && !askedIn(state, `ws:${w.id}`)).map((w) => w.id));
   /** Part of a chat that goes along. A thread's doesn't: nothing there could hold it. */
   const withChat = (w: Workspace): boolean => {
     const chat = ownerChatOf(state.projects, w);
     return chat !== undefined && listed(chat);
   };
+  // Each in the project it is listed in there: a chat that moved isn't in the one it was started in, nor is what sits under it.
+  const placeOf = (w: Workspace): string => {
+    let top = w.id;
+    while (nesting.under.has(top)) top = nesting.under.get(top)!;
+    return (nesting.moved.has(top) ? nesting.home.get(w.id) : undefined) ?? listedProjectOf(state.projects, w);
+  };
+  const byProject = new Map<string, Workspace[]>();
+  for (const w of state.projects.flatMap((p) => p.workspaces)) {
+    const id = placeOf(w);
+    byProject.set(id, [...(byProject.get(id) ?? []), w]);
+  }
   return {
     projects: state.projects.slice(0, LIMIT).map((p) => ({
       id: p.id,
       name: p.name,
       ...(p.origin ? { origin: p.origin } : {}),
-      workspaces: p.workspaces
-        .filter((w) => !w.archived && (listed(w) || withChat(w)))
+      workspaces: (byProject.get(p.id) ?? [])
+        .filter((w) => !w.archived && !ofSentinels.has(w.id) && (listed(w) || withChat(w)))
         .slice(0, LIMIT)
         .map((w) => rowOf(state, w, nesting, now)),
     })),
@@ -153,8 +187,22 @@ export function snapshotOf(state: AppState, now = Date.now()): RemoteSnapshot {
     tasks: state.board.enabled ? tasksOf(state.board.issues) : [],
     dashboards: (state.sentinel.dashboards ?? []).slice(0, 50).map((d) => ({ id: d.id, name: d.name })),
     worktrees: placeWorktrees(state, now),
+    ...(ofSentinels.size ? { ofSentinels: [...ofSentinels] } : {}),
   };
 }
+
+/**
+ * What your sentinels had made on your other computers and factories, as far as it is known here: the
+ * runs you have a copy of, and the threads they started there. Ids in one line, for a selector.
+ */
+export const sentinelIdsElsewhere = (state: Pick<AppState, 'sentinel' | 'awayThreads'>): string =>
+  [...[...sentinelChannels(state.sentinel).keys()].flatMap((c) => (c.startsWith('ws:') ? [c.slice(3)] : [])), ...state.awayThreads.flatMap((t) => (isSentinelChat(t.parent) && t.worktree ? [t.worktree] : []))].join(' ');
+
+/** A snapshot as it is kept on disk: without what people and agents wrote. */
+export const withoutWords = (snapshot: RemoteSnapshot): RemoteSnapshot => ({
+  ...snapshot,
+  projects: snapshot.projects.map((p) => ({ ...p, workspaces: p.workspaces.map(({ line: _, ...w }) => w) })),
+});
 
 /** A row from a computer: the computer, and whether it's offline (greyed, with when it was seen). */
 export interface Tagged<T> {
@@ -232,7 +280,12 @@ export function remoteTasksIn(locals: readonly LocalProject[], sources: readonly
     return (src.snapshot?.tasks ?? []).filter((t) => ids.has(t.projectId) && !here.has(t.id)).map((t) => tag(src, { ...t, project: ids.get(t.projectId) }));
   });
 }
-export const remoteDashboards =(sources: readonly RemoteSource[]) => sources.flatMap((src) => (src.snapshot?.dashboards ?? []).map((d) => tag(src, d)));
+/**
+ * The ids of the tasks this Mac's own board shows, so no other computer's or factory's copy lists them
+ * again. Not one that moved away with its plan: here is only its record, and the task is there (BLG-1901).
+ */
+export const tasksHere = (issues: ReadonlyArray<{ readonly id: string; readonly movedTo?: string }>): ReadonlySet<string> => new Set(issues.filter((i) => !i.movedTo).map((i) => i.id));
+export const remoteDashboards = (sources: readonly RemoteSource[]) => sources.flatMap((src) => (src.snapshot?.dashboards ?? []).map((d) => tag(src, d)));
 
 /** "build-box", or "build-box · offline, seen 5 min ago". */
 export function whereLine(t: Pick<Tagged<unknown>, 'machine' | 'offline' | 'at'>, now = Date.now()): string {

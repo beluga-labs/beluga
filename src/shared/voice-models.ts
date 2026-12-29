@@ -1,4 +1,5 @@
 import { YOUR_COMPUTER } from './assistant.js';
+import { type ClaudeVoiceLanguage, claudeVoiceLanguage } from './claude-voice.js';
 /**
  * Speaking instead of typing (the phone's Ask sheet, BLG-139): which models write down speech,
  * where they run (on the phone through whisper.rn, on the Mac through whisper.node on its GPU), the
@@ -96,9 +97,11 @@ export interface VoiceChoice {
   readonly model: VoiceModelId;
   /** A language code, or 'auto'. */
   readonly language: string;
+  /** Claude Code's dictation on the computer writes it down first, told this language; the model only when it can't. */
+  readonly claude?: ClaudeVoiceLanguage;
 }
 
-export const VOICE_PRESET_IDS = ['quick', 'best-phone', 'mac', 'mac-fast'] as const;
+export const VOICE_PRESET_IDS = ['claude', 'quick', 'best-phone', 'mac', 'mac-fast'] as const;
 export type VoicePresetId = (typeof VOICE_PRESET_IDS)[number];
 
 export interface VoicePreset {
@@ -111,9 +114,10 @@ export interface VoicePreset {
 }
 
 export const VOICE_PRESETS: readonly VoicePreset[] = [
+  { id: 'claude', label: `Claude, on ${YOUR_COMPUTER}`, where: 'mac', model: 'whisper-turbo', sub: 'Live · goes to Anthropic' },
   { id: 'quick', label: 'Quick, on this phone', where: 'phone', model: 'whisper-base', sub: `Whisper Base · ${voiceSize(VOICE_MODELS['whisper-base'].files.phone!.bytes)}` },
   { id: 'best-phone', label: 'Best, on this phone', where: 'phone', model: 'whisper-turbo', sub: `Whisper Turbo · ${voiceSize(VOICE_MODELS['whisper-turbo'].files.phone!.bytes)}` },
-  { id: 'mac', label: `Best, on ${YOUR_COMPUTER}`, where: 'mac', model: 'whisper-turbo', sub: 'Whisper Turbo' },
+  { id: 'mac', label: `Best, on ${YOUR_COMPUTER}`, where: 'mac', model: 'whisper-turbo', sub: `Whisper Turbo · stays on ${YOUR_COMPUTER}` },
   { id: 'mac-fast', label: `Fastest, on ${YOUR_COMPUTER}`, where: 'mac', model: 'parakeet', sub: 'Parakeet · no Turkish' },
 ];
 
@@ -121,6 +125,10 @@ export const VOICE_PRESETS: readonly VoicePreset[] = [
 export interface VoiceSituation {
   /** The Mac can write down speech (it has SINCE.voice). */
   readonly macVoice: boolean;
+  /** Claude Code's dictation can run on the computer (it has SINCE.claudeVoice, and didn't say it can't). */
+  readonly macClaude?: boolean;
+  /** The phone's own language, a locale ('tr-TR'): what Claude is told when none is picked. */
+  readonly locale?: string;
   /** The phone's memory, in GB (unknown: undefined). */
   readonly phoneGB?: number | undefined;
   /** The language you speak ('auto': not said). */
@@ -131,12 +139,14 @@ export interface VoiceSituation {
 export const TURBO_PHONE_GB = 8;
 
 /**
- * The suggestion: the Mac when it can (its GPU does the most exact model in a moment, and the
+ * The suggestion: Claude on the computer when it can (as on the computer itself: the words come while
+ * you speak). Else the Mac when it can (its GPU does the most exact model in a moment, and the
  * phone downloads nothing), Parakeet there when you speak English (as exact, and faster); without
  * the Mac, Whisper Turbo on a phone with memory to spare, Whisper Base on others. Parakeet is never
  * suggested for a language it doesn't know, nor for 'auto' (it might be Turkish).
  */
 export function suggestVoice(s: VoiceSituation): VoicePresetId {
+  if (s.macClaude && claudeVoiceLanguage(s.language, s.locale ?? '')) return 'claude';
   if (s.macVoice) return s.language === 'en' ? 'mac-fast' : 'mac';
   return (s.phoneGB ?? 0) >= TURBO_PHONE_GB ? 'best-phone' : 'quick';
 }
@@ -150,10 +160,12 @@ export function resolveVoice(set: VoiceSetting, s: Omit<VoiceSituation, 'languag
   const language = set.language || 'auto';
   const pick = set.preset === 'custom' ? set : VOICE_PRESETS.find((p) => p.id === (set.preset === 'suggested' ? suggestVoice({ ...s, language }) : set.preset))!;
   const where = pick.where;
-  let model = pick.model;
+  const claude = 'id' in pick && pick.id === 'claude' && s.macClaude ? claudeVoiceLanguage(language, s.locale ?? '') : undefined;
+  // When Claude can't: the computer's own model that suits the language.
+  let model = 'id' in pick && pick.id === 'claude' && language === 'en' ? 'parakeet' : pick.model;
   if (!VOICE_MODELS[model].files[where]) model = 'whisper-turbo';
   if (!voiceKnows(model, language)) model = where === 'mac' ? 'whisper-turbo' : 'whisper-base';
-  return { where, model, language };
+  return { where, model, language, ...(claude ? { claude } : {}) };
 }
 
 /** Coerce what was stored (an older or broken value) to a setting. */

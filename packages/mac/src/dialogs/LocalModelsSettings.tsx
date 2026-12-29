@@ -26,7 +26,7 @@ const FORMATS: ReadonlyArray<{ value: EndpointFormat; label: string; hint: strin
 
 const TOOLS: ReadonlyArray<{ value: EndpointTools; label: string; hint: string }> = [
   { value: 'lean', label: 'Lean', hint: 'Files, commands, search, the chat and reports: a much shorter prompt, so a local model starts answering sooner' },
-  { value: 'full', label: 'Full', hint: 'Every tool a run on Claude gets: your phone, sentinels, the board, threads, your MCP servers' },
+  { value: 'full', label: 'Full', hint: 'Every tool a run on Claude gets: your phone, whales, the board, threads, your MCP servers' },
 ];
 
 const blank: Draft = { label: 'Ollama', baseUrl: OLLAMA_URL, key: '', clearKey: false, models: '', hasKey: false, format: 'anthropic', tools: 'lean' };
@@ -40,7 +40,7 @@ function statusOf(e: EndpointView): { tone: 'ok' | 'warn' | 'error' | 'muted'; w
 }
 
 /**
- * Settings › Claude › Local models (BLG-449): Anthropic-compatible endpoints your agent can run on
+ * Settings › Agent › Local models (BLG-449): Anthropic-compatible endpoints your agent can run on
  * instead of Anthropic. Ollama first: running on this Mac, it shows up by itself. Each endpoint is
  * kept on this Mac with your other secrets; its key is never shown again, only whether it has one.
  */
@@ -146,7 +146,7 @@ export function LocalModelsSettings() {
 
   return (
     <Group title="Local models">
-      <Row label="Run on your own models" detail={`Ollama on ${thisComputer()}, or any Anthropic- or OpenAI-compatible address (LiteLLM, a company proxy, a gateway). Same tools and features; how good the answers are depends on the model. Pick Local model in the agent box you type in.`}>
+      <Row label="Run on your own models" detail={`Ollama on ${thisComputer()}, or any Anthropic- or OpenAI-compatible address.`}>
         <Button variant="quiet" icon="refresh" disabled={busy} onClick={() => void run(() => api.env.checkEndpoints())}>
           Check Again
         </Button>

@@ -17,7 +17,19 @@ export const isChromeTool = (toolName: string): boolean => toolName.startsWith(C
 export interface ChromeAccess {
   /** Set: a run you didn't type, which asks you (true: allowed) before it first uses Chrome. Unset: as usual. */
   readonly ask?: (toolName: string, input: Record<string, unknown>) => Promise<boolean>;
+  /** Asks you to use a browser that is not on this computer (`browser`: which, in words). Unset: refused (BLG-1789). */
+  readonly askElsewhere?: (browser: string) => Promise<boolean>;
+  /** A step stopped as no Chrome of yours is connected on this computer. */
+  readonly onMissing?: () => void;
 }
+
+export const CHROME_MISSING = 'No Chrome of yours is connected on this computer. Open Chrome here with the Claude extension on, signed in to the Claude account that Beluga uses.';
+
+/** The card for a browser on another computer. Two people may share one Claude account, and Beluga can't tell whose it is. */
+export const elsewhereCard = (browser: string): { title: string; detail: string } => ({
+  title: 'Your agent wants to use a Chrome that is not on this computer',
+  detail: `The browser: ${browser}.\n\nIt is signed in to the same Claude account. If you share that account, it may be another person’s Chrome, signed in as them. Allow it only if it is yours. This conversation then stays on it.`,
+});
 
 /** What the gate says about one Chrome step: run it, refuse it (why), or leave it to the usual rules. */
 export type ChromeVerdict = { readonly kind: 'allow' } | { readonly kind: 'deny'; readonly reason: string } | { readonly kind: 'usual' };
@@ -25,7 +37,7 @@ export type ChromeVerdict = { readonly kind: 'allow' } | { readonly kind: 'deny'
 export const CHROME_OFF = 'Claude in Chrome isn’t available in this run. Don’t try another way to reach the browser.';
 export const CHROME_DECLINED = 'The machine owner declined letting you use their Chrome for this request. Don’t use Chrome again in this request; carry on without it and say what you couldn’t do.';
 
-/** Your `claude` flags turned it off for every run (Settings › Agents › Launch flags). */
+/** Your `claude` flags turned it off for every run (Settings › Advanced › Launch flags). */
 export const chromeOffByFlags = (claudeArgs: readonly string[] | undefined): boolean => Boolean(claudeArgs?.includes('--no-chrome'));
 
 /**

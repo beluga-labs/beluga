@@ -153,7 +153,7 @@ export function useWorktreeSwitch(ws: Workspace | undefined): SwitchControl | un
         workspaceId: ws.id,
         fromPlace: where.from,
         toPlace: t.place,
-        projectThere: (project) => where.projectOn(t, to, project, (words) => at('moving', words)),
+        projectThere: (project, id) => where.projectOn(t, to, project, (words) => at('moving', words), id),
         hereAs: await where.hereAs(),
         wait: true,
         ...(commit ? { commit: true } : {}),

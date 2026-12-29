@@ -1,8 +1,9 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { isSecretPath } from '../core/shares.js';
+import { isProofPicture } from '../core/attachments.js';
+import { isSecretPath, lookAhead } from '../core/shares.js';
 import { sizeInFile } from '../image/size.js';
 
 /**
@@ -68,7 +69,8 @@ export const shrinkerFor = (platform: NodeJS.Platform = process.platform): Shrin
  */
 export async function previewHere(file: string, px: number, have?: PreviewHave, shrink: Shrinker = shrinkerFor()): Promise<Preview> {
   if (!path.isAbsolute(file)) throw new Error('Name the picture by its whole path');
-  if (isSecretPath(file)) throw new Error('That file is private');
+  await lookAhead('', [file]);
+  if (isSecretPath(file) && !isProofPicture(file)) throw new Error('That file is private');
   const ext = path.extname(file).toLowerCase();
   if (!PICTURES.has(ext)) throw new Error('Only a picture has a preview');
   const info = await stat(file);

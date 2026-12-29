@@ -1,10 +1,10 @@
-import { execFile } from 'node:child_process';
+import { execFile } from '../core/proc.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { mkdtemp, open, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { isArtifact, outputKind } from '../core/claude-code/outputs.js';
-import { isSecretPath } from '../core/shares.js';
+import { isSecretPath, namesSecret } from '../core/shares.js';
 import { redactSecrets } from '../shared/steps.js';
 import { COMPANION_PIECE, type OutputView } from './protocol.js';
 import { THE_COMPUTER } from '../shared/assistant.js';
@@ -31,14 +31,15 @@ const MAX_REFS = 5_000;
 /**
  * What a document ref names: a typed cell of a kept table (a sentinel's metric, its column and the
  * cell's value), a run's file (BLG-392: its report, a step's output, a document), or a metric's whole
- * history as CSV, made when it's fetched.
+ * history as CSV, made when it's fetched; or a file in a whale's own folder.
  */
 export type DocKey =
-  | { readonly sentinelId: string; readonly metric: string; readonly column: string; readonly value: string; readonly run?: undefined; readonly history?: undefined }
-  | { readonly run: string; readonly name: string; readonly sentinelId?: undefined; readonly history?: undefined }
-  | { readonly history: string; readonly sentinelId: string; readonly run?: undefined };
+  | { readonly sentinelId: string; readonly metric: string; readonly column: string; readonly value: string; readonly run?: undefined; readonly history?: undefined; readonly file?: undefined }
+  | { readonly run: string; readonly name: string; readonly sentinelId?: undefined; readonly history?: undefined; readonly file?: undefined }
+  | { readonly history: string; readonly sentinelId: string; readonly run?: undefined; readonly file?: undefined }
+  | { readonly file: string; readonly sentinelId: string; readonly run?: undefined; readonly history?: undefined };
 
-const docKeyOf = (doc: DocKey): string => (doc.run !== undefined ? `run\u0000${doc.run}\u0000${doc.name}` : doc.history !== undefined ? `history\u0000${doc.sentinelId}\u0000${doc.history}` : `doc\u0000${doc.sentinelId}\u0000${doc.metric}\u0000${doc.column}\u0000${doc.value}`);
+const docKeyOf = (doc: DocKey): string => (doc.run !== undefined ? `run\u0000${doc.run}\u0000${doc.name}` : doc.file !== undefined ? `file\u0000${doc.sentinelId}\u0000${doc.file}` : doc.history !== undefined ? `history\u0000${doc.sentinelId}\u0000${doc.history}` : `doc\u0000${doc.sentinelId}\u0000${doc.metric}\u0000${doc.column}\u0000${doc.value}`);
 
 type RefEntry = { readonly path: string; readonly cwd?: string; readonly doc?: undefined } | { readonly doc: DocKey; readonly path?: undefined; readonly cwd?: undefined };
 
@@ -82,9 +83,10 @@ const realOf = (p: string): string => {
 
 /** May the phone see this file at all: an output, and no secret by its path or where it leads. */
 export function allowed(p: string, cwd?: string): boolean {
-  if (!isArtifact(p, cwd) || isSecretPath(p)) return false;
+  if (!isArtifact(p, cwd)) return false;
   const real = realOf(p);
-  return real === p || (!isSecretPath(real) && isArtifact(real, cwd ? realOf(cwd) : undefined));
+  if (isSecretPath(p, real)) return false;
+  return real === p || (!isSecretPath(real, real) && isArtifact(real, cwd ? realOf(cwd) : undefined));
 }
 
 /** Paths handed out as refs: the same path keeps its ref, so a view that didn't change hashes the same. */
@@ -96,7 +98,7 @@ export class RefTable {
 
   /** The ref for a path, or undefined when it may not go to the phone (checked only by name here; again when it's fetched). */
   refFor(p: string, cwd?: string): string | undefined {
-    if (!isArtifact(p, cwd) || isSecretPath(p)) return undefined;
+    if (!isArtifact(p, cwd) || namesSecret(p)) return undefined;
     const known = this.byPath.get(p);
     if (known) return known;
     const ref = `out:${this.random()}`;

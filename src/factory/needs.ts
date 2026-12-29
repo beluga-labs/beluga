@@ -1,19 +1,20 @@
 import type { NeedsYou } from '../companion/protocol.js';
-import { type FactoryView, meOn, pickUpNeedId } from '../shared/factory.js';
+import { type FactoryNews, type FactoryView, meOn, pickUpNeedId } from '../shared/factory.js';
 
 /**
  * What waits for you on the factories you're in, as NeedsYou items (BLG-1569), on the Mac and the
  * phone: a knock on an item of yours (Allow / Not Now), someone asking to join (admins), and a
  * question or approval in a member's item while they're away (admins). Each button calls the factory
  * method on your own Beluga, which passes it to the factory as you. Pure: the factories' views only.
- * BLG-1543: also a followed sentinel's result, a question your own unattended work parked, and for
- * admins a health notice (disk, a runner down): each with Got It. BLG-1617: your work it ran while you
- * were away, Ready to pick up (Continue Here / Not Now).
+ * BLG-1543: also a followed sentinel's result and a question your own unattended work parked, each with
+ * Got It. BLG-1617: your work it ran while you were away, Ready to pick up (Continue Here / Not Now).
+ * Its health is never one: it shows on the factory's own page, silently.
  */
 
 const clip = (s: string, n: number): string => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-export function factoryNeeds(factories: readonly FactoryView[] | undefined): NeedsYou[] {
+/** `quiet`: a result not to show (its sentinel notifies nobody), which an older factory still sends. */
+export function factoryNeeds(factories: readonly FactoryView[] | undefined, quiet: (n: FactoryNews) => boolean = () => false): NeedsYou[] {
   return (factories ?? []).flatMap((f) => {
     const nameOf = (peer: string): string => f.members.find((m) => m.peerId === peer)?.name ?? 'A member';
     const titleOf = (id: string): string => f.items.find((i) => i.item.id === id)?.title ?? 'one of your chats';
@@ -56,8 +57,25 @@ export function factoryNeeds(factories: readonly FactoryView[] | undefined): Nee
         actions: [{ label: 'Not Now', tone: 'plain', method: 'needs.dismiss', args: [id] }],
       };
     });
-    return [...knocks, ...requests, ...waiting, ...pickUp(f), ...parked(f), ...news(f), ...health(f)];
+    return [...careOfYours(f), ...chromeAsks(f, nameOf), ...knocks, ...requests, ...waiting, ...pickUp(f), ...parked(f), ...news(f, quiet)];
   });
+}
+
+/** Whales of yours there that wait for something only you can do: one card for each thing. It is done on your computer. */
+function careOfYours(f: FactoryView): NeedsYou[] {
+  return [...(f.you.care ?? []), ...(f.care ?? [])].map(({ finding, whales, at }): NeedsYou => {
+    const id = `factory-care:${f.id.slice(0, 16)}:${finding.id}`;
+    const wait = whales.length ? `${whales.slice(0, 3).join(', ')}${whales.length > 3 ? ` and ${whales.length - 3} more` : ''} ${whales.length === 1 ? 'waits' : 'wait'} for it` : 'Whales wait for it';
+    return { id, kind: 'confirm', title: clip(finding.why, 500), detail: clip(`${wait}, and ${whales.length === 1 ? 'goes' : 'go'} on once it is done. Do it in the Beluga app, on the Pod page.`, 2000), from: clip(f.name, 100), askedAt: at, actions: [{ label: 'Not Now', tone: 'plain', method: 'needs.dismiss', args: [id] }] };
+  });
+}
+
+/** Members who want a Chrome of their own there (admins). */
+function chromeAsks(f: FactoryView, nameOf: (peer: string) => string): NeedsYou[] {
+  if (!f.chromeAsks?.length) return [];
+  const id = `factory-chrome-asks:${f.id.slice(0, 16)}:${f.chromeAsks.length}`;
+  const who = f.chromeAsks.map(nameOf);
+  return [{ id, kind: 'confirm', title: clip(`${who.slice(0, 3).join(', ')} ${who.length === 1 ? 'asks' : 'ask'} for Chrome on ${f.name}`, 500), detail: clip(`Install it once for everyone, in the Beluga app: ${f.name}’s page, Shared by Everyone, Chrome.`, 2000), from: clip(f.name, 100), actions: [{ label: 'Not Now', tone: 'plain', method: 'needs.dismiss', args: [id] }] }];
 }
 
 const gotIt = (id: string): NeedsYou['actions'] => [{ label: 'Got It', tone: 'main', method: 'needs.dismiss', args: [id] }];
@@ -97,17 +115,15 @@ function parked(f: FactoryView): NeedsYou[] {
     });
 }
 
-/** Results of the factory's sentinels you follow (the five newest). */
-function news(f: FactoryView): NeedsYou[] {
-  return (f.news ?? []).slice(0, 5).map((n) => {
+/**
+ * Results of the factory's sentinels you follow (the five newest). Of a sentinel's good runs only the
+ * latest, so a frequent one doesn't pile up; every failure stays.
+ */
+function news(f: FactoryView, quiet: (n: FactoryNews) => boolean): NeedsYou[] {
+  const all = (f.news ?? []).filter((n) => !quiet(n));
+  const shown = all.filter((n, i) => !n.ok || all.findIndex((x) => x.ok && x.sentinel === n.sentinel) === i);
+  return shown.slice(0, 5).map((n) => {
     const id = `factory-news:${f.id.slice(0, 16)}:${n.id}`;
     return { id, kind: 'news', title: clip(n.title, 500), detail: clip(n.body, 2000), from: clip(f.name, 100), askedAt: n.at, actions: gotIt(id) };
   });
-}
-
-/** Admins: the factory isn't well (its disk, a runner down). */
-function health(f: FactoryView): NeedsYou[] {
-  if (f.you.role !== 'admin' || !f.health || f.health.level === 'ok') return [];
-  const id = `factory-health:${f.id.slice(0, 16)}:${f.health.at}`;
-  return [{ id, kind: 'confirm', title: clip(`${f.name}: ${f.health.line}`, 500), detail: `Fix it on ${clip(f.name, 80)}’s page, in the Factories section of Beluga.`, from: clip(f.name, 100), askedAt: f.health.at, actions: gotIt(id) }];
 }

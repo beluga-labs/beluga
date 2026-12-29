@@ -1,7 +1,9 @@
 import { KNOCK_TTL_MS } from '../friend-share-store.js';
-import { FIRST_CHAT, assistantChatOf, assistantChatTitle } from '../../shared/assistant.js';
+import { assistantChatOf, assistantChatTitle } from '../../shared/assistant.js';
 import { type ChatRef, formatChatRef, parseChatRef } from '../../shared/chat-ref.js';
 import { FIRST_SENTINEL_CHAT, sentinelChatOf, sentinelChatTitle } from '../sentinel/model.js';
+import { botOf, sentinelChatView, sentinelOfBotChannel } from '../sentinel/bot.js';
+import { isSentinelInside } from '../sentinel/whose.js';
 import { type DomainState, type View, busyChannels } from '../store.js';
 import { chatsWithThreadsWorking } from '../threads/model.js';
 
@@ -88,10 +90,10 @@ export function addressableChats(state: DomainState): Array<{ ref: string; owner
   });
 }
 
-/** What "@" offers to name in the chat `here`: your chats and the shared ones, not `here` itself and none that's gone or archived. */
+/** What "@" offers to name in the chat `here`: your chats and the shared ones, not `here` itself, none that's gone or archived, and no sentinel's own working chat. */
 export function chatsToMention(state: DomainState, here: string): Array<{ readonly title: string; readonly ref: string; readonly kind: ResolvedChat['kind']; readonly ownership: ResolvedChat['ownership'] }> {
   return addressableChats(state).flatMap((c) => {
-    if (c.owner === state.selfId && c.channel === here) return [];
+    if (c.owner === state.selfId && (c.channel === here || isSentinelInside(state, c.channel))) return [];
     const chat = resolveChat(state, { owner: c.owner, channel: c.channel });
     if (!chat.title || chat.state === 'archived' || chat.state === 'removed') return [];
     return [{ title: chat.title, ref: c.ref, kind: chat.kind, ownership: chat.ownership }];
@@ -122,15 +124,17 @@ function ownChat(state: DomainState, channel: string): Found | undefined {
   if (channel.startsWith(WS)) return ownWorkspace(state, channel.slice(WS.length));
   const assistant = assistantChatOf(channel);
   if (assistant) {
-    const { chats } = state.assistant;
-    if (!chats.some((c) => c.channel === channel) && (chats.length || assistant !== FIRST_CHAT)) return undefined;
+    // One that moved into Chats is its plain chat.
+    const { chats, moved } = state.assistant;
+    if (!chats.some((c) => c.channel === channel)) return moved?.[assistant] ? ownWorkspace(state, moved[assistant]) : undefined;
     return { title: assistantChatTitle(channel, state.log, 60), kind: 'assistant', view: { kind: 'assistant', chat: assistant } };
   }
   const sentinel = sentinelChatOf(channel);
   if (sentinel) {
     const chats = state.sentinel.chats?.chats ?? [];
     if (!chats.some((c) => c.channel === channel) && (chats.length || sentinel !== FIRST_SENTINEL_CHAT)) return undefined;
-    return { title: sentinelChatTitle(channel, state.log, 60), kind: 'sentinel', view: { kind: 'sentinel_chat', chat: sentinel } };
+    const own = sentinelOfBotChannel(state.sentinel.items, channel);
+    return { title: own ? botOf(own).name : sentinelChatTitle(channel, state.log, 60), kind: 'sentinel', view: sentinelChatView(state.sentinel.items, sentinel) };
   }
   return undefined;
 }

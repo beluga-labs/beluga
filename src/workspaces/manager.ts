@@ -3,6 +3,7 @@ import { shortBranch } from '../shared/branch-label.js';
 import { cnbRepoOf } from './cnb.js';
 import { azureRepoOf } from './azure.js';
 import { type LandResult, type TurnDecided, changedFiles, landOnto } from './land.js';
+import { type CarriedKept, endStoppedRebase, keptWords, layBack, takeOut } from './carried-git.js';
 import { type Carried, type CarriedFile, carriable, carriedLeft, checkCarrySize, fingerprint, splitCarried } from './carried.js';
 import { type MergePreview, mergePreview } from './merge-preview.js';
 import { type KeptMergeResult, mergeKeepingChanges } from './merge-keep.js';
@@ -10,8 +11,9 @@ import { catchUpForMerge } from './merge-catch-up.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { onPlastic } from '../core/branch-state.js';
 import { systemOpen } from '../core/os-open.js';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { newestOf } from '../core/place-file.js';
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -28,6 +30,12 @@ import { WorkspaceStore } from './store.js';
 import { migrateMainConversations, repairChatTitles } from './main-migration.js';
 import { within } from './bounded-run.js';
 import { type LeavePreview, NOTHING_OPEN, closeLeftovers, openIn, inUse } from './leftovers.js';
+import { type LeaveContext, NO_DOCKER, type Settled, leavingDocker, settleDocker } from './docker-leave.js';
+import type { DockerPlace } from './docker-rules.js';
+import type { DockerWatch } from './docker-watch.js';
+import { SETTLED_MS, type SeenPlace, seenByProject, unsettled } from './docker-seen.js';
+import type { DockerByProject } from '../shared/docker-seen.js';
+import type { Inspected } from './docker.js';
 import { applySnapshot, dropSnapshots, forkRef, snapshot, snapshotBase } from './snapshots.js';
 import { archivedChanges, type ArchiveManifest, type ArchivePhase, type ArchivePreview, archiveWorktree, dropArchive, freeSpace, planArchive, previewOf, readManifest, restoreWorktree, samePath, sweepArchivedLeftovers, sweepPartialArchives } from './archive.js';
 import { worktreeOrigin } from './origin.js';
@@ -41,6 +49,7 @@ import { archiveOpenCodeSessions, restoreOpenCodeSessions } from '../agent/runti
 import { dropCopilotFolder, dropCopilotSession } from '../agent/runtime/copilot/sessions.js';
 import { dropAgyFolder, dropAgySession } from '../agent/runtime/antigravity/sessions.js';
 import { addDay, dayKey } from './usage-days.js';
+import type { SentinelMark } from '../shared/sentinel-mark.js';
 import type { AgentRef } from '../protocol.js';
 import type { AskedFrom } from '../shared/chat-work.js';
 import type { AskedBy } from '../shared/asked-by.js';
@@ -82,10 +91,11 @@ export interface PendingCheckIn {
 
 /** Update from Plastic of a main folder with tasks in it (B22-81): how it went, and each task left with conflict markers or sides to pick. */
 export type MainUpdate = MainFolderUpdate & { readonly branch?: string; readonly tasks?: readonly { readonly id: string; readonly name: string; readonly conflicts?: readonly string[]; readonly sides?: readonly string[] }[] };
-import { type ProjectScripts, type ResolvedScripts, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
+import { type ProjectScripts, type ResolvedScripts, readProjectFile, resolveScripts, saveProjectCopy, saveProjectFile } from './scripts.js';
 import { RepoWeights } from './repo-weight.js';
 import { canClone, cloneEntries } from './clone-tree.js';
-import { makeDevDrive, moveOnto, readVolumes } from './dev-drive.js';
+import { type DriveArchives, driveArchives } from './archive-place.js';
+import { makeDevDrive, moveOnto, onDevDrive, readVolumes } from './dev-drive.js';
 import { type DevDriveMade, type DevDriveMoved, type DevDrivePlan, planDevDrive } from '../shared/dev-drive.js';
 import { NEEDS_GIT_WORKTREES, SPACE_MARGIN, devDriveHelps, hasDevDrives, pickCopy, plasticCopy } from '../shared/copy-choice.js';
 import { type ChatStart, dropStart, layWork, startOf } from './chat-start.js';
@@ -95,17 +105,21 @@ import { Turns } from './turns.js';
 import { type TurnOwner, cantSwitch, forgetTurn, hand } from './turns-git.js';
 import type { CopyChoice, CopyKind, CopyMode } from '../shared/worktree-copy.js';
 import type { WhenDonePick } from '../shared/when-done.js';
+import { type DockerChoice, type DockerRule, type Leaving, rememberedRule } from '../shared/docker-choice.js';
 import { formatBytes } from '../shared/format.js';
 import { PROJECT_DIR, sentFolder } from '../shared/scratch-dir.js';
 import { copyScratch, dropSent } from './scratch.js';
 import { BRANCH_PREFIX_DEFAULT } from '../shared/settings-schema.js';
 import { envRecord, parseEnvText } from '../shared/env-vars.js';
 import type { ThreadRecord } from '../shared/threads.js';
+import type { MainWrites } from '../agent/main-writes.js';
 
 /** How long the Delete and Archive dialogs wait to learn what a worktree runs (BLG-1173) before going on without it. */
 export const LEAVE_PREVIEW_MS = 8_000;
 /** How long Delete and Archive wait for what a worktree runs to stop before going on anyway. */
 export const CLOSE_LEFTOVERS_MS = 20_000;
+/** A pick in the dialog counts for the archive or delete right after it, never for one much later. */
+const DOCKER_CHOICE_MS = 5 * 60_000;
 
 /** Letters with their marks taken off ("çatal ığdır" → "catal igdir"), so a name in another language keeps its letters in a slug. */
 export const plainLetters = (s: string): string => s.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
@@ -129,12 +143,24 @@ export function pullName(pull: { readonly number: number; readonly title?: strin
 
 /** How many folders made by hand a conversation's record remembers (the newest). */
 const MADE_WORKTREES_KEPT = 20;
+/** Commands you said yes (and no) to, kept per project. */
+const KEPT_SCRIPTS = 20;
 
 /**
  * Canonical path: resolves symlinks (macOS /var → /private/var) and, via the native call,
  * the on-disk letter case, so ~/projects and ~/Projects on a case-insensitive disk are one folder.
  */
 export const real = (p: string): string => kept(physical(p));
+
+/** `real` that asks the disk once for each path: a project's 400 chats are all in its one folder, and a slow disk held the engine up for each. */
+const realOnce = (): ((p: string) => string) => {
+  const known = new Map<string, string>();
+  return (p) => {
+    const at = known.get(p) ?? real(p);
+    known.set(p, at);
+    return at;
+  };
+};
 
 /** Where a folder really is: through every link, a moved project's own too (its drive, for what must be on the same disk). */
 export const physical = (p: string): string => {
@@ -280,6 +306,12 @@ export class WorkspaceManager {
   private toldLanded = new Set<string>();
   /** What each project's origin was forked from (by root), as gh last said. */
   private forks = new Map<string, ForkOf>();
+  /** Chats that write in a main folder (core/main-writers.ts): who does now, and when none does. `forId`: the worktree that waits, told whom it waits for. */
+  mainGate?: { writer(root: string): string | undefined; free(root: string, forId?: string): Promise<void> };
+  /** Which chat made or uses what in Docker (docker-watch.ts); unset in the demo and in tests: only Docker's own words count. */
+  dockerWatch?: DockerWatch;
+  /** What was picked in the dialog for the containers of a chat that is about to go. */
+  private readonly dockerChoices = new Map<string, { readonly choice: DockerChoice; readonly at: number }>();
   /** A remote's default branch learned while fetching, for repos without origin/HEAD (by root). */
   private remoteDefaults = new Map<string, string>();
   /** Worktree branches (root and branch) already checked for a fork pull request's head to follow: git asked once each. */
@@ -384,8 +416,13 @@ export class WorkspaceManager {
     this.store.saveRecords(this.records);
     // Its folder and branch are taken for real now: the holds that kept them free for it go.
     this.claimed.delete(record.path);
-    this.unfinished.done(record.path);
+    this.finished(record.path);
     if (record.branch) this.claimed.delete(`branch\n${record.projectRoot}\n${record.branch}`);
+  }
+
+  /** Its mark goes once the record is on the disk: a stop in between must leave one of the two. */
+  private finished(dir: string): void {
+    if (this.unfinished.has(dir)) void this.store.saved().then(() => this.unfinished.done(dir), () => undefined);
   }
 
   private patchRecord(id: string, patch: Partial<WorkspaceRecord>): void {
@@ -430,6 +467,7 @@ export class WorkspaceManager {
     this.store.saveConfig(this.config);
     this.records = this.records.map((r) => (r.projectRoot === root ? { ...r, projectRoot: moved, ...(r.path === root ? { path: moved } : {}) } : r));
     this.store.saveRecords(this.records);
+    await this.store.saved();
     move.done();
     const repaired = worktrees.length ? await g.git(moved, ['worktree', 'repair', ...worktrees]).then(() => true, () => false) : true;
     await this.refresh();
@@ -440,7 +478,7 @@ export class WorkspaceManager {
   private markMoving(moving: FolderMove | undefined): void {
     const { moving: _was, ...rest } = this.config;
     this.config = moving ? { ...rest, moving } : rest;
-    this.store.saveConfig(this.config);
+    this.store.saveConfig(this.config, true);
   }
 
   /** A cross-disk move a quit cut short: finished when its new place was saved, else undone (folder-move.ts settleMove). */
@@ -885,10 +923,11 @@ export class WorkspaceManager {
         // Archives cut short by a quit (their worktree is still there): once a run, before any new archive starts.
         if (!this.archivesSwept) {
           this.archivesSwept = true;
-          void sweepSetAside([this.store.archivesDir]).then(() => sweepPartialArchives(this.store.archivesDir));
+          const places = [...new Set([this.store.archivesDir, ...this.records.flatMap((r) => (r.kind === 'worktree' ? (this.archiveDrive.of(r.path)?.dir ?? []) : []))])];
+          void sweepSetAside(places).then(() => Promise.all(places.map(sweepPartialArchives)));
           // Folders an archive or delete couldn't remove yet (held on Windows): tried again now, and until they go.
           void trackLeftovers(path.join(this.store.home, 'leftover-folders.json'))
-            .then(() => sweepArchivedLeftovers(this.store.archivesDir, (dir) => this.records.some((r) => !r.archived && samePath(r.path, dir))))
+            .then(() => Promise.all(places.map((at) => sweepArchivedLeftovers(at, (dir) => this.records.some((r) => !r.archived && samePath(r.path, dir))))))
             .catch((err: unknown) => console.warn('[workspaces] cleaning up leftover folders failed:', err));
         }
         if (!this.sessionsSwept) {
@@ -970,6 +1009,7 @@ export class WorkspaceManager {
 
   /** Stand-alone Claude chats, always listed first. */
   private chatsProject(roots: ReadonlySet<string> = new Set()): Project {
+    const real = realOnce();
     const workspaces = this.records
       .filter((r) => r.projectRoot === '')
       // A chat started in a project's main folder is questions only, like any run there.
@@ -1000,6 +1040,8 @@ export class WorkspaceManager {
     if (isPlasticProject(root)) return this.loadPlasticProject(root);
     const id = projectId(root);
     const name = path.basename(root);
+    // The folders as they are for this one read.
+    const real = realOnce();
     try {
       const base = await this.baseOf(root);
       const trees = await g.listWorktrees(root);
@@ -1021,7 +1063,7 @@ export class WorkspaceManager {
           kind: isMain ? 'main' : 'worktree',
           createdAt: 0,
         };
-        workspaces.push({ ...record, branch: tree.branch ?? record.branch, base: record.base ?? base, projectId: id, external: !rec && !isMain, ...(isMain ? { askOnly: true } : this.chatFolderOf(tree.path)) });
+        workspaces.push({ ...record, branch: tree.branch ?? record.branch, base: record.base ?? base, projectId: id, external: !rec && !isMain, ...(isMain ? { askOnly: true } : this.chatFolderOf(tree.path, real)) });
       }
       for (const rec of records) {
         // Chats in the main folder (every project chat, so far) are questions only: work happens in worktrees.
@@ -1032,9 +1074,9 @@ export class WorkspaceManager {
           workspaces.push({ ...rec, ...(rec.turn ? { branch: rec.turn.branch, base: rec.turn.base } : {}), projectId: id, external: false, ...(at !== undefined ? { turnAt: at } : {}), ...((real(rec.path) === real(root) && !holds && !this.worksInWorktrees(rec)) || rec.thread?.readOnly ? { askOnly: true } : {}) });
         }
         // Restored while this read (its folder is in git's list already): listed once.
-        else if (rec.archived && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
+        else if (rec.archived && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.driveAwayOf(rec), ...this.chatFolderOf(rec.path, real) });
         // Its folder went before a quit cut its archive short: still listed, so the archive can be finished.
-        else if (rec.archiving && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path) });
+        else if (rec.archiving && rec.kind === 'worktree' && !workspaces.some((w) => w.id === rec.id)) workspaces.push({ ...rec, projectId: id, external: false, ...this.chatFolderOf(rec.path, real) });
       }
       await this.followPullHeads(root, workspaces);
       const withStatus = await Promise.all(
@@ -1210,6 +1252,7 @@ export class WorkspaceManager {
     const { root } = this.repoProject(projectId);
     const base = await this.baseOf(root);
     const target = base.startsWith('origin/') ? base.slice('origin/'.length) : base === 'HEAD' ? undefined : base;
+    await this.mainGate?.free(root);
     const res = await g.mergeInto(root, branch, target);
     await this.refresh();
     return res;
@@ -1411,7 +1454,7 @@ export class WorkspaceManager {
   /** `opts.copy`: make this one a full or an instant copy (unset: as the project's setting says, see copyChoice). */
   /** `opts.askedBy`: another of your devices asked for it (BLG-1340). */
   /** `opts.start`: where it starts instead, with changes not committed (chat-start.ts); it's still compared with `base`. */
-  async createWorktree(projectIdOrRoot: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly askedBy?: AskedBy; readonly start?: ChatStart } = {}): Promise<Workspace> {
+  async createWorktree(projectIdOrRoot: string, name: string, base?: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly askedBy?: AskedBy; readonly sentinel?: SentinelMark; readonly start?: ChatStart } = {}): Promise<Workspace> {
     const project = this.projects.find((p) => p.id === projectIdOrRoot || p.root === projectIdOrRoot);
     if (!project) throw new WorkspaceError('Project not found');
     if (project.plastic?.native) return this.createPlasticTask(project, name, { ...opts, ...(base !== undefined ? { base } : {}) });
@@ -1439,7 +1482,7 @@ export class WorkspaceManager {
     const copy = made.kind;
     await g.excludeProjectDir(dir);
     if (copy !== 'cached') await copyEnvFiles(project.root, dir);
-    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', ...(branch ? { branch } : {}), base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}) };
+    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: project.root, name: s, path: dir, kind: 'worktree', ...(branch ? { branch } : {}), base: from, createdAt: Date.now(), envSnapshot: await envSnapshot(dir), ...copiedFields(made, copiedAt), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}), ...(opts.sentinel ? { sentinel: opts.sentinel } : {}) };
     this.saveRecord(record);
     if (opts.id) this.tried.delete(opts.id);
     const status = await g.status(dir, from).catch(() => undefined);
@@ -1521,7 +1564,7 @@ export class WorkspaceManager {
     await g.excludeProjectDir(dir);
     await copyEnvFiles(root, dir);
     const base = pull.base && (await g.isCommit(root, `refs/remotes/origin/${pull.base}`)) ? `origin/${pull.base}` : project.base;
-    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: root, name: s, path: dir, kind: 'worktree', branch, base, createdAt: Date.now(), envSnapshot: await envSnapshot(dir) };
+    const record: WorkspaceRecord = { id: opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId(), projectRoot: root, name: s, path: dir, kind: 'worktree', branch, base, createdAt: Date.now(), ...(pull.fork ? { othersFiles: `the fork behind pull request #${pull.number}` } : {}), envSnapshot: await envSnapshot(dir) };
     this.saveRecord(record);
     const status = await g.status(dir, base).catch(() => undefined);
     return this.adopt(project, { ...record, projectId: project.id, external: false, ...(status ? { status } : {}) });
@@ -1662,9 +1705,10 @@ export class WorkspaceManager {
 
   /** Each worktree's chat worked out again (the list says so at once). */
   private reownHandmade(): void {
+    const real = realOnce();
     const again = (w: Workspace): Workspace => {
       const { inChat: _was, ...rest } = w;
-      return { ...rest, ...this.chatFolderOf(w.path) };
+      return { ...rest, ...this.chatFolderOf(w.path, real) };
     };
     this.projects = this.projects.map((p) => (p.root ? { ...p, workspaces: p.workspaces.map((w) => (w.kind === 'worktree' ? again(w) : w)) } : p));
   }
@@ -1688,7 +1732,7 @@ export class WorkspaceManager {
    * The chat a worktree Beluga didn't make belongs to: the one whose agent made it (seen running
    * `git worktree add`), or the one whose own folder it is in (Agent threads on).
    */
-  private chatFolderOf(dir: string): Pick<Workspace, 'inChat'> {
+  private chatFolderOf(dir: string, real: (p: string) => string): Pick<Workspace, 'inChat'> {
     const at = real(dir);
     const maker = this.records.find((r) => r.madeWorktrees?.some((d) => d === at || real(d) === at));
     if (maker) return { inChat: maker.id };
@@ -1698,17 +1742,22 @@ export class WorkspaceManager {
     return id && this.records.some((r) => r.id === id && r.kind === 'chat') ? { inChat: id } : {};
   }
 
+  /** Beluga's own folders (its home: chats, assistant, whales; and its worktrees): what ran in there is Beluga's already. */
+  get ownFolders(): readonly string[] {
+    return [this.store.home, this.store.workspacesDir];
+  }
+
   /** A conversation with Claude in the project's main folder, no worktree needed. */
   private get chatsDir(): string {
     return path.join(this.store.workspacesDir, '..', 'chats');
   }
 
   /** `opts`: a thread's chat (core/threads): its record, and the folder it reads (a project chat's own: the main folder). */
-  async createChat(projectIdOrRoot: string, title: string, inDir?: string, opts: { readonly dir?: string; readonly thread?: ThreadRecord; readonly askedBy?: AskedBy } = {}): Promise<Workspace> {
-    if (projectIdOrRoot === CHATS_PROJECT) return this.createStandaloneChat(title, opts.dir ?? inDir, opts.thread, opts.askedBy);
+  async createChat(projectIdOrRoot: string, title: string, inDir?: string, opts: { readonly dir?: string; readonly thread?: ThreadRecord; readonly askedBy?: AskedBy; readonly sentinel?: SentinelMark } = {}): Promise<Workspace> {
+    if (projectIdOrRoot === CHATS_PROJECT) return this.createStandaloneChat(title, opts.dir ?? inDir, opts.thread, opts.askedBy, opts.sentinel);
     const project = this.projects.find((p) => p.id === projectIdOrRoot || (p.root !== '' && p.root === projectIdOrRoot));
     if (!project) throw new WorkspaceError('Project not found');
-    const record: WorkspaceRecord = { id: `chat-${randomUUID().slice(0, 8)}`, projectRoot: project.root, name: title.trim().slice(0, 40) || 'chat', path: opts.dir ?? project.root, kind: 'chat', createdAt: Date.now(), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}) };
+    const record: WorkspaceRecord = { id: `chat-${randomUUID().slice(0, 8)}`, projectRoot: project.root, name: title.trim().slice(0, 40) || 'chat', path: opts.dir ?? project.root, kind: 'chat', createdAt: Date.now(), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.askedBy ? { askedBy: opts.askedBy } : {}), ...(opts.sentinel ? { sentinel: opts.sentinel } : {}) };
     this.saveRecord(record);
     // Questions only, like every chat in a project's main folder (see loadProject).
     return this.adopt(project, { ...record, projectId: project.id, external: false, askOnly: true });
@@ -1719,13 +1768,18 @@ export class WorkspaceManager {
     return ws.kind === 'chat' && ws.projectRoot === '' && this.isChatScratch(ws.path);
   }
 
+  /** Whether a chat's folder is the one made for this very chat (ownsFolder also takes another chat's folder it was started in). */
+  madeFor(ws: Pick<Workspace, 'id' | 'kind' | 'path' | 'projectRoot'>): boolean {
+    return this.ownsFolder(ws) && real(ws.path) === path.join(real(this.chatsDir), ws.id);
+  }
+
   /** A Claude chat with no project: its own scratch folder for anything Claude makes. */
-  async createStandaloneChat(title: string, inDir?: string, thread?: ThreadRecord, askedBy?: AskedBy): Promise<Workspace> {
+  async createStandaloneChat(title: string, inDir?: string, thread?: ThreadRecord, askedBy?: AskedBy, sentinel?: SentinelMark): Promise<Workspace> {
     const id = `chat-${randomUUID().slice(0, 8)}`;
     // Runs in the folder you give it (e.g. where you started Beluga), or its own scratch folder.
     const dir = inDir || path.join(this.chatsDir, id);
     mkdirSync(dir, { recursive: true });
-    const record: WorkspaceRecord = { id, projectRoot: '', name: title.trim().slice(0, 40) || 'chat', path: real(dir), kind: 'chat', createdAt: Date.now(), ...(thread ? { thread } : {}), ...(askedBy ? { askedBy } : {}) };
+    const record: WorkspaceRecord = { id, projectRoot: '', name: title.trim().slice(0, 40) || 'chat', path: real(dir), kind: 'chat', createdAt: Date.now(), ...(thread ? { thread } : {}), ...(askedBy ? { askedBy } : {}), ...(sentinel ? { sentinel } : {}) };
     this.saveRecord(record);
     const chats = this.projects.find((p) => p.id === CHATS_PROJECT);
     if (!chats) {
@@ -1754,7 +1808,7 @@ export class WorkspaceManager {
       const made = await this.createPlasticTask(project, name, { ...(opts.id ? { id: opts.id } : {}), ...(opts.copy ? { copy: opts.copy } : {}), ...plasticBase(opts.base === project.base ? undefined : opts.base) });
       this.patchRecord(made.id, { forkedFrom: source.id, ...forkSessionOf(source, opts.session) });
       if (opts.history) this.store.saveHistory(made.id, opts.history);
-      else if (existsSync(this.store.historyFile(source.id))) copyFileSync(this.store.historyFile(source.id), this.store.historyFile(made.id));
+      else if (existsSync(this.store.historyFile(source.id))) copyFileSync(newestOf(this.store.historyFile(source.id)), this.store.historyFile(made.id));
       await this.refresh();
       return this.require(made.id);
     }
@@ -1819,6 +1873,9 @@ export class WorkspaceManager {
       ...(made.plasticTask ? { plasticTask: made.plasticTask } : {}),
       // A fork of work another device asked for is that device's too (BLG-1340).
       ...(source.askedBy ? { askedBy: source.askedBy } : {}),
+      // And one of a sentinel's work is the sentinel's.
+      ...(source.sentinel ? { sentinel: source.sentinel } : {}),
+      ...(source.othersFiles ? { othersFiles: source.othersFiles } : {}),
       // A member's own env files came along: still not the project's.
       ...(source.envSent ? { envSent: source.envSent } : {}),
       ...(made.copy ? { copy: made.copy, ...(made.copiedAt ? { copiedAt: made.copiedAt } : {}), ...(made.leftOut ? { leftOut: made.leftOut } : {}) } : {}),
@@ -1828,7 +1885,7 @@ export class WorkspaceManager {
     };
     this.saveRecord(record);
     if (opts.history) this.store.saveHistory(record.id, opts.history);
-    else if (existsSync(this.store.historyFile(source.id))) copyFileSync(this.store.historyFile(source.id), this.store.historyFile(record.id));
+    else if (existsSync(this.store.historyFile(source.id))) copyFileSync(newestOf(this.store.historyFile(source.id)), this.store.historyFile(record.id));
     await this.refresh();
     return this.require(record.id);
   }
@@ -1865,15 +1922,16 @@ export class WorkspaceManager {
    * the chat's Scratch. A thread's chat gets none: it has its own way (core/threads).
    */
   /** `opts.landOnBase`: Straight to main (see WorkspaceRecord.landOnBase), the project's When done default when it says so. */
-  async attachWorktree(chatId: string, name: string, opts: { base?: string; project?: string; landOnBase?: boolean } = {}): Promise<{ wt: Workspace; primary: boolean; start?: ChatStart }> {
+  async attachWorktree(chatId: string, name: string, opts: { base?: string; project?: string; landOnBase?: boolean; sentinel?: SentinelMark } = {}): Promise<{ wt: Workspace; primary: boolean; start?: ChatStart }> {
     const chat = this.require(chatId);
     if (chat.kind !== 'chat' || chat.thread) throw new WorkspaceError('Only a chat can work in a worktree');
+    const sentinel = opts.sentinel ?? chat.sentinel;
     const project = opts.project ? this.projects.find((p) => (p.id === opts.project || p.name === opts.project) && p.root) : chat.projectRoot ? this.projectOf(chat) : undefined;
     if (!project) throw new WorkspaceError(opts.project ? 'Project not found' : 'Say which project this chat works in');
     const primary = !this.primaryOf(chat);
     // A member's own version of it, brought for this chat: on a branch of its own, so nothing of theirs lands on main by itself.
     const start = project.plastic?.native || (opts.base && opts.base !== project.base) ? undefined : await startOf(project.root, chatId);
-    const made = await this.createWorktree(project.id, name, opts.base === project.base ? undefined : opts.base, { ...(start ? { start } : opts.landOnBase ? { landOnBase: true } : {}), ...(chat.askedBy ? { askedBy: chat.askedBy } : {}) });
+    const made = await this.createWorktree(project.id, name, opts.base === project.base ? undefined : opts.base, { ...(start ? { start } : opts.landOnBase ? { landOnBase: true } : {}), ...(chat.askedBy ? { askedBy: chat.askedBy } : {}), ...(sentinel ? { sentinel } : {}) });
     if (start) await dropStart(project.root, chatId);
     // Its Scratch comes along to its first working folder (links in its old messages open there too); the old one stays.
     if (primary) await copyScratch(chat.path, made.path).catch(() => false);
@@ -1910,14 +1968,70 @@ export class WorkspaceManager {
     const ws = this.require(id);
     if (ws.kind === 'main') throw new WorkspaceError("The main folder can't be archived");
     const resume = Boolean(ws.archiving);
+    // Its mark stays: finished at a start with the drive there.
+    this.needsDrive(ws, 'archive');
     // Saved before the slow work (B2-62): a quit meanwhile leaves the mark, and the next start finishes it.
     this.patchRecord(id, { archiving: true });
     try {
+      await this.store.saved();
       return await this.archiveMarked(ws, resume, onPhase, opts);
     } catch (err) {
       this.patchRecord(id, { archiving: undefined });
       throw err;
     }
+  }
+
+  /** What the archives ask of a worktree's drive (tests give their own). */
+  archiveDrive: { readonly of: (worktree: string) => DriveArchives | undefined; readonly isDev: (dir: string) => Promise<boolean>; readonly clones: (from: string, to: string) => Promise<boolean> } = {
+    of: (worktree) => driveArchives(worktree, this.store.archivesDir, this.platform),
+    isDev: (dir) => onDevDrive(dir, undefined, this.platform),
+    clones: async (from, to) => (await canClone(from, to, this.platform)).ok,
+  };
+
+  /** The archives folder that has `name` of this worktree: Beluga's own (every archive of before), or its drive's. Neither: Beluga's own. */
+  private archivesOf(ws: WorkspaceRecord, name: string = ws.id): string {
+    const main = this.store.archivesDir;
+    const own = this.archiveDrive.of(ws.path);
+    return own && !existsSync(path.join(main, name)) && existsSync(path.join(own.dir, name)) ? own.dir : main;
+  }
+
+  /** Where a new archive of this worktree goes: on its own drive when that's a Dev Drive (the kept files are clones there), else Beluga's own folder. */
+  private async newArchivesOf(ws: WorkspaceRecord, name: string = ws.id): Promise<string> {
+    const at = this.archivesOf(ws, name);
+    const own = this.archiveDrive.of(ws.path);
+    if (!own || existsSync(path.join(at, name)) || !(await this.archiveDrive.isDev(ws.path))) return at;
+    try {
+      mkdirSync(own.dir, { recursive: true });
+      return own.dir;
+    } catch {
+      return at;
+    }
+  }
+
+  /** What archiveWorktree is told of where: the folder, and how to clone into it when it's on the worktree's Dev Drive. */
+  private async archiveInto(ws: WorkspaceRecord): Promise<{ readonly archivesDir: string; readonly clone?: typeof cloneEntries }> {
+    const archivesDir = await this.newArchivesOf(ws);
+    const clones = archivesDir !== this.store.archivesDir && (await this.archiveDrive.clones(path.dirname(ws.path), archivesDir));
+    return { archivesDir, ...(clones ? { clone: cloneEntries } : {}) };
+  }
+
+  /** The drive ("E:") this worktree is on, when it isn't connected now. */
+  private awayDrive(ws: WorkspaceRecord): string | undefined {
+    const own = this.archiveDrive.of(ws.path);
+    return own && !existsSync(own.drive) ? own.drive.replace(/\\$/, '') : undefined;
+  }
+
+  /** Its drive isn't connected, and nothing Beluga keeps of it is in its own folder: what it holds must not go, or be taken for gone. */
+  private driveAwayOf(rec: WorkspaceRecord): { readonly driveAway?: string } {
+    if (!rec.archived || rec.kind !== 'worktree' || !(rec.archive || rec.carried?.files.length) || inMainFolder(rec)) return {};
+    const away = this.awayDrive(rec);
+    return away && ![rec.id, this.carriedName(rec.id)].some((name) => existsSync(path.join(this.store.archivesDir, name))) ? { driveAway: away } : {};
+  }
+
+  private needsDrive(ws: WorkspaceRecord, to: 'archive' | 'restore' | 'delete'): void {
+    if (ws.kind !== 'worktree' || inMainFolder(ws)) return;
+    const away = to === 'delete' ? this.driveAwayOf(ws).driveAway : this.awayDrive(ws);
+    if (away) throw new WorkspaceError(`${ws.name} is on drive ${away}, and that drive isn’t connected. Connect it, then ${to} again. Nothing was changed`);
   }
 
   /** Archives a quit cut short: marked, and never finished. */
@@ -1939,8 +2053,9 @@ export class WorkspaceManager {
     let gone: string | undefined;
     // What it has running (test runs, servers, Docker containers) goes first: nothing keeps running for a folder that's gone.
     // Capped like Delete's: a stuck ps, lsof or Docker never holds the archive.
-    const closed = ws.kind === 'worktree' ? await within(closeLeftovers(ws.path), CLOSE_LEFTOVERS_MS, () => undefined) : undefined;
-    // Its own Compose projects: their volumes (its data) stay while it's archived, and go when it's deleted.
+    if (ws.kind === 'worktree') await within<unknown>(closeLeftovers(ws.path), CLOSE_LEFTOVERS_MS, () => undefined);
+    const closed = await this.settleDocker(ws, 'archive');
+    // Its own Compose projects: what is left of them is offered when it's deleted.
     const dockerProjects = [...new Set([...(ws.dockerProjects ?? []), ...(closed?.projects ?? [])])];
     if (ws.plasticTask?.pendingMode) {
       // Its folder goes; what it put in the main folder stays there, pending. Work that isn't there yet would be lost.
@@ -1953,7 +2068,7 @@ export class WorkspaceManager {
       const at = !keeps && existsSync(ws.path) ? await taskPoint(this.cm, ws.path).catch(() => undefined) : undefined;
       // What came along and is still local goes to the archive as plain files, and comes back with Restore.
       const { left } = await this.carriedIn(ws);
-      if (left.length) layPending(left.filter((p) => existsSync(path.join(ws.path, p))).map((p) => ({ path: p, added: 0, removed: 0, state: 'modified' as const })), ws.path, this.carriedPack(id));
+      if (left.length) layPending(left.filter((p) => existsSync(path.join(ws.path, p))).map((p) => ({ path: p, added: 0, removed: 0, state: 'modified' as const })), ws.path, await this.newCarriedPack(ws));
       // What the owner changed by hand since the last turn is checked in on the task's branch first, so Archive keeps it (the dialog says so).
       // One with no branch of its own (B2-171) is on the branch it lands on: nothing goes there unasked, so pending work refuses Archive (putAwayTask).
       folderFree(ws.path);
@@ -1971,12 +2086,13 @@ export class WorkspaceManager {
       // Deleted by hand already: nothing to keep; forget it in git.
       if (!existsSync(ws.path)) {
         await g.git(ws.projectRoot, ['worktree', 'prune']).catch(() => undefined);
-        if (resume) manifest = readManifest(this.store.archivesDir, id);
-      } else manifest = await archiveWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, resume, ...(onPhase ? { onPhase } : {}), ...(ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}) });
+        if (resume) manifest = readManifest(this.archivesOf(ws), id);
+      } else manifest = await archiveWorktree({ repo: ws.projectRoot, dir: ws.path, id, ...(await this.archiveInto(ws)), resume, ...(onPhase ? { onPhase } : {}), ...(ws.copy && ws.copiedAt ? { since: ws.copiedAt } : {}) });
       if (manifest && !keeps && (await this.dropGitBranch(ws, manifest, opts).catch(() => false))) gone = manifest.head;
     }
     if (gone) opts.say?.(`Its branch ${ws.branch} had nothing on it, so it’s removed. Restore makes it again.`);
     this.patchRecord(id, { archived: true, archiving: undefined, ...(ws.sessionRuntime === 'opencode' ? { inOpenCode: 'archiving' as const } : {}), ...(gone ? { branchRemoved: { at: gone } } : {}), ...(dockerProjects.length ? { dockerProjects } : {}), ...(manifest ? { archive: { freedBytes: manifest.freedBytes, keptBytes: manifest.keptBytes, remake: manifest.remake, at: manifest.archivedAt } } : {}) });
+    await this.store.saved();
     await this.refresh();
     // In the background: OpenCode's server takes a second or more to start.
     if (ws.sessionRuntime === 'opencode') void this.archiveInOpenCode(id);
@@ -2183,7 +2299,7 @@ export class WorkspaceManager {
     const plan = await this.deletePlan(id, mergedHeads);
     const unpushed = plan?.unpushed ?? 0;
     const unchecked = plan?.unchecked ? { unchecked: true as const } : {};
-    if (ws.archived) return { files: ws.archive ? await archivedChanges(ws.projectRoot, this.store.archivesDir, id) : 0, unpushed, ...unchecked };
+    if (ws.archived) return { files: ws.archive ? await archivedChanges(ws.projectRoot, this.archivesOf(ws), id) : 0, unpushed, ...unchecked };
     // Another tool's, or a folder that is gone: git refuses to drop changes in the first, and has none in the second.
     if (ws.external || !this.inOwnFolder(ws.path) || !existsSync(ws.path)) return { files: 0, unpushed, ...unchecked };
     const files = (await g.git(ws.path, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=all'])).split('\n').filter(Boolean).length;
@@ -2215,18 +2331,99 @@ export class WorkspaceManager {
   }
 
   /** Empty a deleted chat's own folder: only ever one of Beluga's scratch folders, never a folder you started a chat in. A worktree in there that is still listed has work of somebody's: it stays, and so does its way there. */
-  clearChatFolder(dir: string): void {
+  async clearChatFolder(dir: string): Promise<void> {
     if (!existsSync(dir) || !this.isChatScratch(dir) || this.unlistedIn(dir)) return;
     const at = real(dir) + path.sep;
-    clearFolder(dir, this.projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived && existsSync(w.path)).map((w) => real(w.path)).filter((p) => p.startsWith(at)));
+    await clearFolder(dir, this.projects.flatMap((p) => p.workspaces).filter((w) => w.kind === 'worktree' && !w.archived && existsSync(w.path)).map((w) => real(w.path)).filter((p) => p.startsWith(at)));
   }
 
-  /** What deleting or archiving a worktree would close: its servers, processes and Docker containers (BLG-1173). */
+  /**
+   * What deleting or archiving a worktree would close: its servers and processes (BLG-1173), and what it
+   * has in Docker, with what happens to each. A chat with no worktree has only what its agent started in Docker.
+   */
   async leavePreview(id: string): Promise<LeavePreview | undefined> {
     const ws = this.require(id);
-    if (ws.kind !== 'worktree' || !ws.path) return undefined;
+    if (ws.kind === 'main' || !ws.path) return undefined;
+    const look = async (): Promise<LeavePreview> => {
+      const [open, docker] = await Promise.all([ws.kind === 'worktree' ? openIn(ws.path) : NOTHING_OPEN, inMainFolder(ws) ? NO_DOCKER : leavingDocker(this.dockerContext(ws))]);
+      return { ...open, ...docker };
+    };
     // A slow Mac answers "couldn't tell" rather than leave the dialog looking for good.
-    return within(openIn(ws.path), LEAVE_PREVIEW_MS, () => ({ ...NOTHING_OPEN, unknown: true }));
+    return within(look(), LEAVE_PREVIEW_MS, () => ({ ...NOTHING_OPEN, unknown: true }));
+  }
+
+  /** The chats and worktrees there now, each with the folder that is its alone. */
+  dockerPlaces(): DockerPlace[] {
+    return this.projects.flatMap((p) => p.workspaces.filter((w) => w.kind !== 'main' && !w.archived && !w.pending).map((w) => this.dockerPlace(w)));
+  }
+
+  private dockerPlace(ws: Workspace): DockerPlace {
+    const alone = ws.kind === 'worktree' ? !inMainFolder(ws) : ws.projectRoot === '' && this.isChatScratch(ws.path);
+    return { id: ws.id, name: ws.name, createdAt: ws.createdAt, ...(alone && ws.path ? { dir: ws.path } : {}) };
+  }
+
+  /** What each project (and each chat with none) has in Docker, for the Docker tab. */
+  dockerSeen(containers: readonly Inspected[], now = Date.now()): DockerByProject {
+    const chat = (w: Workspace): SeenPlace['chats'][number] => ({ ...this.dockerPlace(w), archived: Boolean(w.archived) });
+    const places = this.projects.flatMap((p): SeenPlace[] => {
+      const chats = p.workspaces.filter((w) => w.kind !== 'main' && !w.pending);
+      if (!p.root) return chats.map((w) => ({ key: w.id, chats: [chat(w)] }));
+      return [{ key: p.id, main: p.root, worktrees: path.join(this.worktreesBase(p.root), `${slug(p.name)}-${p.id.slice(0, 4)}`), chats: chats.map(chat) }];
+    });
+    // One that just came up after crashes: looked at again once it had time to settle.
+    if (containers.some((c) => unsettled(c, now))) setTimeout(() => this.dockerWatch?.lookSoon(), SETTLED_MS).unref();
+    return seenByProject(containers, places, (id) => this.dockerWatch?.linksOf('container', id) ?? [], now);
+  }
+
+  private dockerContext(ws: Workspace): LeaveContext {
+    // A chat and its own worktrees go together: neither is somebody else to the other.
+    const family = new Set([ws.chat, ws.inChat].filter(Boolean));
+    const kin = new Set(this.projects.flatMap((p) => p.workspaces).filter((w) => family.has(w.id) || w.chat === ws.id || w.inChat === ws.id).map((w) => w.id));
+    const others = this.dockerPlaces().filter((p) => p.id !== ws.id && !kin.has(p.id));
+    const mains = this.projects.filter((p) => p.root).map((p) => ({ name: `${p.name}’s main folder`, dir: p.root }));
+    const watch = this.dockerWatch;
+    const rule = this.projectOf(ws)?.scripts?.docker;
+    return {
+      place: this.dockerPlace(ws),
+      others,
+      folders: [...others.flatMap((o) => (o.dir ? [{ name: o.name, dir: o.dir }] : [])), ...mains],
+      links: (id) => watch?.linksOf('container', id) ?? [],
+      ...(rule ? { rule } : {}),
+      ...(ws.dockerProjects ? { projects: ws.dockerProjects } : {}),
+    };
+  }
+
+  /** A step of an agent: its docker commands say which chat made what. One run in a worktree's folder is the worktree's. */
+  noteDockerStep(id: string, step: Parameters<DockerWatch['noteStep']>[1], cwd?: string): void {
+    if (!this.dockerWatch || step.tool !== 'Bash') return;
+    const at = cwd ? path.resolve(cwd) + path.sep : '';
+    const [there] = this.dockerPlaces()
+      .filter((p) => p.dir && at.startsWith(p.dir + path.sep))
+      .sort((a, b) => b.dir!.length - a.dir!.length);
+    this.dockerWatch.noteStep(there?.id ?? id, step, cwd);
+  }
+
+  /**
+   * What someone picked for its containers and volumes, kept for the archive or delete that follows at
+   * once. `remember` saves it as the project's rule, for the containers that are the chat's alone.
+   */
+  async chooseDocker(id: string, choice: DockerChoice): Promise<void> {
+    const ws = this.require(id);
+    this.dockerChoices.set(id, { choice, at: Date.now() });
+    const project = this.projectOf(ws);
+    if (!choice.remember || !project?.root) return;
+    const { containers } = await leavingDocker(this.dockerContext(ws));
+    const picks = containers.flatMap((c) => (c.standing === 'own' && choice.containers[c.id] ? [{ key: c.key, fate: choice.containers[c.id]! }] : []));
+    if (picks.length) this.setDocker(project.id, rememberedRule(project.scripts?.docker, picks, choice.remember));
+  }
+
+  /** What happens to its containers, done: the pick, else the project's rule. Never holds up the archive or delete for good. */
+  private async settleDocker(ws: Workspace, leaving: Leaving): Promise<Settled | undefined> {
+    const picked = this.dockerChoices.get(ws.id);
+    this.dockerChoices.delete(ws.id);
+    const choice = picked && Date.now() - picked.at < DOCKER_CHOICE_MS ? picked.choice : undefined;
+    const work = settleDocker(this.dockerContext(ws), leaving, choice).catch((err: unknown) => void console.warn(`[docker] couldn't settle the containers of ${ws.name}:`, err));
+    return (await within<Settled | void>(work, CLOSE_LEFTOVERS_MS, () => undefined)) ?? undefined;
   }
 
   /** Throw away a worktree's dependencies, builds and caches (it stays; they're made again by its setup). */
@@ -2248,6 +2445,7 @@ export class WorkspaceManager {
       this.patchRecord(id, { archived: false, archive: undefined });
       return undefined;
     }
+    this.needsDrive(ws, 'restore');
     let manifest: ArchiveManifest | undefined;
     // Its branch went with the archive (nothing was on it): made again where it started, under its name when that's free.
     // A pending changes task (B2-55) has no branch of its own: its folder is on the branch it began from.
@@ -2280,7 +2478,7 @@ export class WorkspaceManager {
         if (instant) this.noteCopy(id, made.notInstant);
         if (instant && made.notInstant === undefined) this.patchRecord(id, { copy: 'instant', leftOut: undefined });
       }
-      this.layCarriedPack(ws);
+      await this.layCarriedPack(ws);
       const pm = ws.plasticTask.pendingMode;
       if (pm) {
         // Its folder comes back clean: what it put in the main folder comes in again as its own work. What
@@ -2290,11 +2488,11 @@ export class WorkspaceManager {
         const owners = Object.fromEntries(Object.entries(came).filter(([rel]) => !(rel in laid)));
         this.patchRecord(id, { plasticTask: { ...ws.plasticTask, pendingMode: { laid, ...(Object.keys(owners).length ? { came: owners } : {}) } } });
       }
-    } else if (ws.kind === 'worktree' && readManifest(this.store.archivesDir, id)) {
+    } else if (ws.kind === 'worktree' && readManifest(this.archivesOf(ws), id)) {
       if (gone) {
         for (let i = 2; (await g.isCommit(ws.projectRoot, `refs/heads/${branch}`)) || (await this.onRemote(ws.projectRoot, branch!)); i++) branch = `${ws.branch}-${i}`;
       }
-      manifest = await restoreWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.store.archivesDir, ...(gone && branch ? { remake: branch } : {}) });
+      manifest = await restoreWorktree({ repo: ws.projectRoot, dir: ws.path, id, archivesDir: this.archivesOf(ws), ...(gone && branch ? { remake: branch } : {}) });
       // As `git worktree add -b` from a remote branch set it when the worktree was made.
       if (gone && ws.base && (await g.isCommit(ws.projectRoot, `refs/remotes/${ws.base}`))) await g.tryGit(ws.projectRoot, ['branch', `--set-upstream-to=${ws.base}`, branch!]);
     } else if (ws.kind === 'worktree' && ws.branch) {
@@ -2308,6 +2506,7 @@ export class WorkspaceManager {
     // Active again in OpenCode too, when Beluga archived it there (below, once it's back here).
     const inOpenCode = Boolean(this.records.find((r) => r.id === id)?.inOpenCode);
     this.patchRecord(id, { archived: false, archive: undefined, putAway: undefined, branchRemoved: undefined, inOpenCode: inOpenCode ? 'restoring' : undefined, ...(branch !== ws.branch ? { branch } : {}), ...(gone?.newest && baseCs !== undefined ? { plasticTask: { ...ws.plasticTask!, baseCs } } : {}) });
+    await this.store.saved();
     // Its own folder's status, not every task's (B22-59); a full refresh in flight (or one that hangs) doesn't hold it back past a few seconds.
     await Promise.race([this.refreshWorkspace(ws.path).catch(() => false), new Promise((r) => setTimeout(r, 3000).unref())]);
     if (inOpenCode) void this.restoreInOpenCode(id);
@@ -2341,6 +2540,7 @@ export class WorkspaceManager {
   async remove(id: string): Promise<void> {
     const ws = this.require(id);
     if (ws.kind === 'main') throw new WorkspaceError("The main folder can't be deleted from Beluga");
+    if (ws.archived) this.needsDrive(ws, 'delete');
     // Only ever delete Beluga's own scratch folders, never a folder you started a chat in.
     const scratch = ws.projectRoot === '' && this.isChatScratch(ws.path);
     // Its folder goes with it, so a worktree in there that no list shows would go too.
@@ -2350,15 +2550,15 @@ export class WorkspaceManager {
     // Resolved while the folder is still there, so it's filed under the same spelling Claude Code used.
     const sessionsDir = real(ws.path);
     const ours = scratch || (ws.kind === 'worktree' && !ws.external && this.inOwnFolder(sessionsDir));
+    if (!inMainFolder(ws)) await this.settleDocker(ws, 'delete');
     // A pending changes task in the main folder itself (B22-41): only its conversation goes; the main folder and what runs there stay.
     if (ws.kind === 'worktree' && !inMainFolder(ws)) {
       // Made by another tool (Conductor, Claude Code), even if you've talked in it here: never force-remove it
       // (its uncommitted work isn't ours to discard) and keep its branch.
       const foreign = ws.external || !this.inOwnFolder(sessionsDir);
-      // What it has running goes, and for good: its Compose project's volumes, networks and images too (BLG-1173).
+      // What it has running goes (BLG-1173).
       // Capped: a stuck ps, lsof or Docker never holds the delete itself (what's still running is logged and left).
-      const leftovers = closeLeftovers(ws.path, { deleting: true, ...(ws.dockerProjects ? { projects: ws.dockerProjects } : {}) });
-      await within<unknown>(leftovers, CLOSE_LEFTOVERS_MS, () => console.warn(`[workspaces] stopping what ${ws.path} runs took over ${CLOSE_LEFTOVERS_MS / 1000} s: deleting it anyway`));
+      await within<unknown>(closeLeftovers(ws.path), CLOSE_LEFTOVERS_MS, () => console.warn(`[workspaces] stopping what ${ws.path} runs took over ${CLOSE_LEFTOVERS_MS / 1000} s: deleting it anyway`));
       // A Plastic task: its workspace and folder go, and its branch when nothing was checked in on it.
       // Pending changes mode: it has no branch; what it put in the main folder stays there.
       if (ws.plasticTask?.pendingMode || (ws.plasticTask && !ws.branch)) await closeWorkspace(this.cm, ws.path);
@@ -2368,7 +2568,7 @@ export class WorkspaceManager {
       else if (!ws.archived) {
         // Git already let the folder go (an earlier delete stopped halfway): `worktree remove` would only say
         // "is not a working tree", so take what's left away here. Another tool's folder only when it's empty.
-        if (existsSync(ws.path) && (!foreign || !readdirSync(ws.path).length)) await deleteFolderInBackground(ws.path).catch(() => rmSync(ws.path, { recursive: true, force: true }));
+        if (existsSync(ws.path) && (!foreign || !readdirSync(ws.path).length)) await deleteFolderInBackground(ws.path);
         // Folder deleted by hand: forget it in git too, or the branch stays "checked out" and the worktree comes back.
         await g.git(ws.projectRoot, ['worktree', 'prune']).catch(() => undefined);
       }
@@ -2376,10 +2576,11 @@ export class WorkspaceManager {
     }
     rmSync(this.store.historyFile(id), { force: true });
     if (ws.kind === 'worktree' && !ws.plasticTask && existsSync(ws.projectRoot)) await dropSnapshots(ws.projectRoot, id).catch(() => undefined);
-    if (ws.archived) await dropArchive(ws.projectRoot, this.store.archivesDir, id).catch(() => undefined);
-    rmSync(this.carriedPack(id), { recursive: true, force: true });
-    rmSync(this.pointsOf(id), { recursive: true, force: true });
-    if (scratch) this.clearChatFolder(ws.path);
+    if (ws.archived) await dropArchive(ws.projectRoot, this.archivesOf(ws), id).catch(() => undefined);
+    await rm(this.carriedPack(ws), { recursive: true, force: true });
+    await rm(`${this.carriedPack(ws)}-kept`, { recursive: true, force: true });
+    await rm(this.pointsOf(id), { recursive: true, force: true });
+    if (scratch) await this.clearChatFolder(ws.path);
     // A chat in a folder that stays (yours, or a worktree it was forked in): only what you sent it goes.
     else if (ws.kind === 'chat' && existsSync(ws.path)) await dropSent(ws.path, sentFolder(`ws:${ws.id}`, false)).catch(() => undefined);
     if (ours) {
@@ -2404,6 +2605,7 @@ export class WorkspaceManager {
     }
     this.records = this.records.filter((r) => r.id !== id);
     this.store.saveRecords(this.records);
+    await this.store.saved();
     await this.refresh();
   }
 
@@ -2530,10 +2732,22 @@ export class WorkspaceManager {
     this.patchRecord(id, { subscription });
   }
 
+  /** Its files are (partly) those of `who`, someone below Full trust (WorkspaceRecord.othersFiles). */
+  setOthersFiles(id: string, who: string): void {
+    this.require(id);
+    this.patchRecord(id, { othersFiles: who });
+  }
+
   /** An external agent started this chat. */
   setStartedBy(id: string, agent: { readonly id: string; readonly name: string }): void {
     this.require(id);
     this.patchRecord(id, { startedByAgent: agent });
+  }
+
+  /** What the owner approved a chat to change in its project's main folder (agent/main-writes.ts). */
+  setMainWrites(id: string, mainWrites: MainWrites): void {
+    if (!this.require(id).askOnly) throw new WorkspaceError('Only a chat in a main folder takes this');
+    this.patchRecord(id, { mainWrites });
   }
 
   /** A Slack mention started this worktree (BLG-1512), in `where`. */
@@ -2553,6 +2767,12 @@ export class WorkspaceManager {
     this.require(id);
     // A chat's worktrees go with it: they are its work.
     for (const r of this.records.filter((x) => x.id === id || (x.chat === id && x.askedBy))) this.patchRecord(r.id, { askedBy: undefined });
+  }
+
+  /** A sentinel had this work done with nobody asking: from now on it counts as the sentinel's. */
+  setSentinel(id: string, sentinel: SentinelMark): void {
+    this.require(id);
+    this.patchRecord(id, { sentinel });
   }
 
   /** The chat that started this worktree's task (task_start): its channel, kept across restarts. */
@@ -2819,6 +3039,17 @@ export class WorkspaceManager {
     this.projects = this.projects.map((p) => (p.id === project.id ? { ...p, scripts: resolveScripts(p.root, yours) } : p));
   }
 
+  /** What happens to the containers of this project's chats when they go; undefined: Archive stops them, Delete removes them. Yours only. */
+  setDocker(projectId: string, rule: DockerRule | undefined): void {
+    const project = this.projects.find((p) => p.id === projectId);
+    if (!project?.root) throw new WorkspaceError('Project not found');
+    const { docker: _old, ...rest } = this.config.scripts?.[project.root] ?? {};
+    const yours: ProjectScripts = rule && Object.keys(rule).length ? { ...rest, docker: rule } : rest;
+    this.config = { ...this.config, scripts: { ...(this.config.scripts ?? {}), [project.root]: yours } };
+    this.store.saveConfig(this.config);
+    this.projects = this.projects.map((p) => (p.id === project.id ? { ...p, scripts: resolveScripts(p.root, yours) } : p));
+  }
+
   /** What this worktree is made as: `want` when it can be, else the project's choice. */
   private async copyKind(project: Project, want?: CopyKind): Promise<CopyKind> {
     if (want === 'full') return 'full';
@@ -2962,10 +3193,54 @@ export class WorkspaceManager {
   }
 
   approveScript(projectId: string, command: string): void {
+    this.forgetRefusal(projectId, command);
+    this.keepScript('approvedScripts', projectId, command);
+  }
+
+  /** Whether you said no to this exact command: it doesn't run by itself, nor asks again. */
+  isScriptRefused(projectId: string, command: string): boolean {
     const project = this.projects.find((p) => p.id === projectId);
-    if (!project?.root) return;
-    const list = this.config.approvedScripts?.[project.root] ?? [];
-    this.config = { ...this.config, approvedScripts: { ...(this.config.approvedScripts ?? {}), [project.root]: [...new Set([...list, commandHash(command)])].slice(-20) } };
+    return Boolean(project?.root && this.config.refusedScripts?.[project.root]?.includes(commandHash(command)));
+  }
+
+  /** Whether the project's own file (beluga.json, klaud.json, conductor.json) has a setup, whichever one applies. */
+  repoSetsUp(projectId: string): boolean {
+    const root = this.projects.find((p) => p.id === projectId)?.root;
+    if (!root) return false;
+    const { file, conductor } = readProjectFile(root);
+    return Boolean(file?.scripts.setup ?? conductor?.setup);
+  }
+
+  /** Whether you said no to any command of this project. */
+  hasRefusedScripts(projectId: string): boolean {
+    const root = this.projects.find((p) => p.id === projectId)?.root;
+    return Boolean(root && this.config.refusedScripts?.[root]?.length);
+  }
+
+  refuseScript(projectId: string, command: string): void {
+    this.keepScript('refusedScripts', projectId, command);
+  }
+
+  /** You changed your mind about a command you said no to: it can ask again. */
+  forgetRefusal(projectId: string, command: string): void {
+    const root = this.projects.find((p) => p.id === projectId)?.root;
+    if (!root || !this.isScriptRefused(projectId, command)) return;
+    this.config = { ...this.config, refusedScripts: { ...this.config.refusedScripts, [root]: this.config.refusedScripts![root]!.filter((h) => h !== commandHash(command)) } };
+    this.store.saveConfig(this.config);
+  }
+
+  private keepScript(list: 'approvedScripts' | 'refusedScripts', projectId: string, command: string): void {
+    const root = this.projects.find((p) => p.id === projectId)?.root;
+    if (!root) return;
+    this.config = { ...this.config, [list]: { ...this.config[list], [root]: [...new Set([...(this.config[list]?.[root] ?? []), commandHash(command)])].slice(-KEPT_SCRIPTS) } };
+    this.store.saveConfig(this.config);
+  }
+
+  /** The project in `root` is your copy of one this friend shared (ProjectScripts.copiedFrom). */
+  noteCopiedFrom(root: string, peerId: string): void {
+    const had = this.config.scripts?.[root] ?? {};
+    if (had.copiedFrom) return;
+    this.config = { ...this.config, scripts: { ...this.config.scripts, [root]: { ...had, copiedFrom: peerId } } };
     this.store.saveConfig(this.config);
   }
 
@@ -3244,8 +3519,18 @@ export class WorkspaceManager {
   }
 
   /** Where an archived Plastic task's carried files wait for Restore. */
-  private carriedPack(id: string): string {
-    return path.join(this.store.archivesDir, `${id.replace(/[^\w.-]/g, '_')}-carried`);
+  private carriedPack(ws: WorkspaceRecord): string {
+    const name = this.carriedName(ws.id);
+    return path.join(this.archivesOf(ws, name), name);
+  }
+
+  private async newCarriedPack(ws: WorkspaceRecord): Promise<string> {
+    const name = this.carriedName(ws.id);
+    return path.join(await this.newArchivesOf(ws, name), name);
+  }
+
+  private carriedName(id: string): string {
+    return `${id.replace(/[^\w.-]/g, '_')}-carried`;
   }
 
   /**
@@ -3254,13 +3539,14 @@ export class WorkspaceManager {
    */
   async layCarriedBack(id: string, now = false): Promise<boolean> {
     const ws = this.find(id);
-    if (!ws?.carriedAside || ws.archived || !existsSync(ws.path)) return false;
-    const pack = this.carriedPack(id);
+    // A git worktree's are out only while it lands (land), which puts them back itself.
+    if (!ws?.carriedAside || !ws.plasticTask || ws.archived || !existsSync(ws.path)) return false;
+    const pack = this.carriedPack(ws);
     if (existsSync(pack)) {
       if (!now && (await pendingFiles(this.cm, ws.path)).length) return false;
       const deleted = new Set((ws.carried?.files ?? []).filter((c) => !c.hash).map((c) => c.path));
       layAsideBack(ws.path, pack, ws.carriedAside, deleted);
-      rmSync(pack, { recursive: true, force: true });
+      await rm(pack, { recursive: true, force: true });
     }
     this.patchRecord(id, { carriedAside: undefined });
     await this.readTaskStatus(this.require(id));
@@ -3269,25 +3555,26 @@ export class WorkspaceManager {
   }
 
   /** Restore: the carried files an archive kept go back over the task's folder (a carried delete is deleted again). */
-  private layCarriedPack(ws: WorkspaceRecord): void {
-    const pack = this.carriedPack(ws.id);
+  private async layCarriedPack(ws: WorkspaceRecord): Promise<void> {
+    const pack = this.carriedPack(ws);
     if (!ws.carried || !existsSync(pack)) return;
     // A folder has no hash (fingerprint): one in the pack came as a folder (a new or moved one), not as a delete.
     const isDir = (rel: string): boolean => statSync(path.join(pack, rel), { throwIfNoEntry: false })?.isDirectory() ?? false;
     const files = ws.carried.files.filter((c) => (c.hash ? existsSync(path.join(pack, c.path)) : true)).map((c) => ({ path: c.path, added: 0, removed: 0, state: c.hash || isDir(c.path) ? ('modified' as const) : ('deleted' as const) }));
     layPending(files, pack, ws.path);
-    rmSync(pack, { recursive: true, force: true });
+    await rm(pack, { recursive: true, force: true });
   }
 
   /**
    * What starting a task with a workspace's local changes would bring (start_task's `localChanges`),
    * read before anything is made. `sourceId`: a workspace of the project (unset: its main folder).
+   * `base`: the branch the task starts from (git; unset: the project's), where the changes must apply.
    * Git: any worktree or the main folder. Plastic: the main folder, on the branch tasks start from
    * and at its head, so its files are laid over the same revisions. Throws why it can't: a source it
    * can't read, too large, or changes that don't apply where the task starts.
    * → `lay`: brings them into the new task `targetId` and keeps the list on its record; `drop`: forgets what was prepared.
    */
-  async prepareCarry(projectId: string, sourceId?: string, pendingMode?: boolean): Promise<{ readonly from: string; readonly paths: readonly string[]; readonly skipped: readonly string[]; lay(targetId: string): Promise<readonly CarriedFile[]>; drop(): Promise<void> }> {
+  async prepareCarry(projectId: string, sourceId?: string, pendingMode?: boolean, base?: string): Promise<{ readonly from: string; readonly paths: readonly string[]; readonly skipped: readonly string[]; lay(targetId: string): Promise<readonly CarriedFile[]>; drop(): Promise<void> }> {
     const project = this.repoProject(projectId);
     const source = sourceId === undefined ? project.workspaces.find((w) => w.kind === 'main') : project.workspaces.find((w) => w.id === sourceId);
     if (!source || (source.kind !== 'main' && source.kind !== 'worktree')) throw new WorkspaceError('No such workspace in this project to take local changes from');
@@ -3393,12 +3680,13 @@ export class WorkspaceManager {
       // Never a secret nor Beluga's own folder: left out of the patch by name.
       await g.git(source.path, ['diff', '--binary', '--no-renames', '--no-ext-diff', '--no-textconv', `--output=${patch}`, `${snap}^`, snap, '--', '.', ...skipped.map((p) => `:(exclude,literal)${p}`)], 120_000);
       // Where the task starts: the patch must apply there (checked in an index of its own, nothing checked out).
-      const base = (await g.tryGit(project.root, ['rev-parse', '--verify', '--quiet', `${project.base}^{commit}`]))?.trim();
-      if (base) {
+      const starts = base ?? project.base;
+      const at = (await g.tryGit(project.root, ['rev-parse', '--verify', '--quiet', `${starts}^{commit}`]))?.trim();
+      if (at) {
         const env = { GIT_INDEX_FILE: index };
-        await g.git(project.root, ['read-tree', base], 60_000, env);
+        await g.git(project.root, ['read-tree', at], 60_000, env);
         await g.git(project.root, ['apply', '--cached', '--check', patch], 120_000, env).catch((err: unknown) => {
-          throw new WorkspaceError(`The local changes in ${from} don’t apply where the task starts (${project.base}): ${(err instanceof Error ? err.message : String(err)).split('\n').slice(0, 4).join('; ')}`);
+          throw new WorkspaceError(`The local changes in ${from} don’t apply where the task starts (${starts}): ${(err instanceof Error ? err.message : String(err)).split('\n').slice(0, 4).join('; ')}`);
         });
       }
     } catch (err) {
@@ -3471,6 +3759,9 @@ export class WorkspaceManager {
     if (ws.plasticTask?.pendingMode) throw new WorkspaceError(`${NO_CHANGESETS}, so there is nothing to merge: check its work in from the main folder`);
     const branch = ws.branch;
     if (ws.kind !== 'worktree' || !branch) throw new WorkspaceError('Only worktrees can be merged');
+    // Refused, not waited for: the chat that writes there may be the one that asks.
+    const writer = ws.plasticTask ? undefined : this.mainGate?.writer(ws.projectRoot);
+    if (writer) throw new WorkspaceError(`“${writer}” is changing files in the main folder now. Merge when its turn ends.`);
     // A Plastic task's numbers are cm's last answer: what's pending is asked now (hand edits since count).
     const changed = ws.carried ? (await this.carriedIn(ws)).own : ws.plasticTask ? (await pendingFiles(this.cm, ws.path)).length : (ws.status?.changed ?? 0);
     if (changed > 0 && force && !ws.plasticTask) await g.commitAll(ws.path, task ?? `Work in ${ws.name}`, { leave: (await this.carriedIn(ws)).left });
@@ -3551,10 +3842,48 @@ export class WorkspaceManager {
     if (ws.plasticTask) return this.landPlasticTask(ws, message, task);
     const holder = this.turns.of(ws.projectRoot).holder;
     if (holder) return { ok: false, reason: 'turn', files: [], holder: this.records.find((r) => r.id === holder)?.name ?? 'a task' };
-    await g.commitAll(ws.path, message, { leave: (await this.carriedIn(ws)).left });
-    const result = await landOnto(ws.projectRoot, ws.path, this.mergeTarget(ws));
-    await this.refresh();
-    return result;
+    const kept: CarriedKept[] = [];
+    try {
+      // Still out from a land Beluga was stopped in: back first.
+      if (ws.carriedAside) {
+        await endStoppedRebase(ws.path);
+        kept.push(...(await this.layGitCarriedBack(id)));
+      }
+      await g.commitAll(ws.path, message, { leave: (await this.carriedIn(ws)).left });
+      await this.mainGate?.free(ws.projectRoot, id);
+      const result = await landOnto(ws.projectRoot, ws.path, this.mergeTarget(ws), async (rebase) => {
+        const { left } = await this.carriedIn(ws);
+        if (!left.length) return rebase();
+        try {
+          await takeOut(ws.path, left, await this.newCarriedPack(ws), async (carriedAside) => {
+            this.patchRecord(id, { carriedAside });
+            await this.store.saved();
+          });
+          return await rebase();
+        } finally {
+          kept.push(...(await this.layGitCarriedBack(id)));
+        }
+      });
+      return kept.length ? { ...result, carriedKept: kept } : result;
+    } catch (err) {
+      if (!kept.length) throw err;
+      throw new WorkspaceError(`${err instanceof Error ? err.message : String(err)} ${keptWords(kept, this.mergeTarget(ws) ?? 'main')}`);
+    } finally {
+      await this.refresh();
+    }
+  }
+
+  /** A git worktree's carried files, out while it was rebased (carried-git.ts), back in its folder. → the ones that did not go back. */
+  private async layGitCarriedBack(id: string): Promise<CarriedKept[]> {
+    const ws = this.require(id);
+    if (!ws.carriedAside) return [];
+    const pack = this.carriedPack(ws);
+    // No pack, nothing to put back: an empty one would read as files that came as deletes.
+    const kept = existsSync(pack) ? await layBack(ws.path, pack, ws.carriedAside, path.join(`${pack}-kept`, String(Date.now()))) : [];
+    this.patchRecord(id, { carriedAside: undefined });
+    await this.store.saved();
+    await rm(pack, { recursive: true, force: true });
+    return kept;
   }
 
   /** The branch a worktree merges into: its base, without the remote (undefined: whatever main is on). */
@@ -3703,13 +4032,14 @@ export class WorkspaceManager {
     const round = newRound();
     await mapLimit(records.filter((r) => r.kind === 'worktree' && !r.archived && !this.taskStatuses.has(r.id)), TASKS_AT_ONCE, (r) => this.readTaskStatus(r, round));
     const main: WorkspaceRecord = records.find((r) => r.kind === 'main') ?? { id: mainId(root), projectRoot: root, name: 'main', path: root, kind: 'main', createdAt: 0 };
+    const real = realOnce();
     const workspaces: Workspace[] = [{ ...main, branch: on, base, projectId: id, external: false, askOnly: true }];
     for (const rec of records) {
       // Chats in the main folder are questions only, as in any project: work happens in tasks.
       if (rec.kind === 'chat') workspaces.push({ ...rec, projectId: id, external: false, ...((real(rec.path) === real(root) && !this.worksInWorktrees(rec)) || rec.thread?.readOnly ? { askOnly: true } : {}) });
       else if (rec.kind === 'worktree') {
         const status = rec.archived ? undefined : this.taskStatuses.get(rec.id);
-        workspaces.push({ ...rec, projectId: id, external: false, ...(status ? { status } : {}) });
+        workspaces.push({ ...rec, projectId: id, external: false, ...this.driveAwayOf(rec), ...(status ? { status } : {}) });
       }
     }
     const sync: ProjectSync = { branch: on, local: true, ahead: 0, behind: 0, onDefault: true, dirty: 0, ...this.fetchState.get(root) };
@@ -3773,7 +4103,7 @@ export class WorkspaceManager {
   }
 
   /** A Plastic project's new task: its own workspace on a child branch of the worked-on branch, or of `base` (a plan's branch, or one picked), code only when the project is heavy. */
-  private async createPlasticTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly base?: string; readonly copyEnv?: boolean }): Promise<Workspace> {
+  private async createPlasticTask(project: Project, name: string, opts: { readonly sentinel?: SentinelMark; readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly landOnBase?: boolean; readonly pendingMode?: boolean; readonly copy?: CopyKind; readonly base?: string; readonly copyEnv?: boolean }): Promise<Workspace> {
     // Pending changes mode: asked for, or the project's default for a task on its worked-on branch (never a plan's task, nor one going straight to main).
     const noBranch = opts.pendingMode ?? (opts.base === undefined && !opts.landOnBase && this.config.scripts?.[project.root]?.pendingChanges === true);
     // No folder of its own (B22-41): its agent works in the main folder itself.
@@ -3796,7 +4126,7 @@ export class WorkspaceManager {
     // Read before any agent works there, so none of its edits can be taken for them.
     const [env, initial] = await Promise.all([opts.copyEnv === false ? this.ownEnvStart(dir) : this.copyPlasticEnv(project.root, id, dir), this.initialPending(dir)]);
     return this.recordPlasticTask(project, { id, name: s, dir, workspace, codeOnly: codeOnly && !made.instant, made, ...(straight ? { straight: true } : {}) }, {
-      ...(made.instant ? { copy: 'instant' as const } : {}), ...env, ...(initial ? { carried: initial } : {}), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}) });
+      ...(made.instant ? { copy: 'instant' as const } : {}), ...env, ...(initial ? { carried: initial } : {}), ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.landOnBase ? { landOnBase: true } : {}), ...(opts.sentinel ? { sentinel: opts.sentinel } : {}) });
   }
 
   /**
@@ -3804,7 +4134,7 @@ export class WorkspaceManager {
    * main folder itself, on the owner's files as they are: no workspace, no branch, nothing copied. It
    * works on the branch the main folder is on (for a main folder on a changeset, that changeset's branch).
    */
-  private async createMainFolderTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly base?: string }): Promise<Workspace> {
+  private async createMainFolderTask(project: Project, name: string, opts: { readonly id?: string; readonly agent?: AgentRef; readonly thread?: ThreadRecord; readonly base?: string; readonly sentinel?: SentinelMark }): Promise<Workspace> {
     const head = await headOf(this.cm, project.root).catch((err: unknown) => {
       throw new WorkspaceError(err instanceof Error ? err.message : String(err));
     });
@@ -3816,7 +4146,7 @@ export class WorkspaceManager {
       // Unwritable: the scratch folder shows as a new file in Plastic, nothing worse.
     }
     const id = opts.id && !this.records.some((r) => r.id === opts.id) ? opts.id : freshId();
-    const record: WorkspaceRecord = { id, projectRoot: project.root, name: this.freeName(project.root, slug(name)), path: project.root, kind: 'worktree', base, createdAt: Date.now(), plasticTask: { rep: head.rep ?? '', baseCs: head.changeset ?? 0, workspace: '', pendingMode: { laid: {} } }, ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}) };
+    const record: WorkspaceRecord = { id, projectRoot: project.root, name: this.freeName(project.root, slug(name)), path: project.root, kind: 'worktree', base, createdAt: Date.now(), plasticTask: { rep: head.rep ?? '', baseCs: head.changeset ?? 0, workspace: '', pendingMode: { laid: {} } }, ...agentFields(opts.agent), ...(opts.thread ? { thread: opts.thread } : {}), ...(opts.sentinel ? { sentinel: opts.sentinel } : {}) };
     this.saveRecord(record);
     const status: g.Status = { branch: base, changed: 0, ahead: 0, behind: 0, pendingMode: { waiting: 0, inMain: 0 } };
     this.taskStatuses.set(id, status);
@@ -3908,7 +4238,7 @@ export class WorkspaceManager {
   private unclaim(root: string, name: string, dir: string): void {
     this.claimed.delete(`${root}\n${name}`);
     this.claimed.delete(dir);
-    this.unfinished.done(dir);
+    this.finished(dir);
   }
 
   private unfinishedList?: UnfinishedFolders;
@@ -3922,7 +4252,7 @@ export class WorkspaceManager {
     if (isPlasticWorkspace(dir)) return closeWorkspace(this.cm, dir);
     const common = existsSync(path.join(dir, '.git')) ? await g.git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']).catch(() => '') : '';
     if (common.trim()) return removeWorktreeKeepingBranch(path.dirname(common.trim()), dir, true);
-    rmSync(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
   }
 
   private recordPlasticTask(project: Project, t: { readonly id: string; readonly name: string; readonly dir: string; readonly workspace: string; readonly codeOnly: boolean; readonly made: { readonly branch: string; readonly base: string; readonly baseCs: number; readonly rep: string }; readonly from?: string; readonly noBranch?: boolean; readonly straight?: boolean }, extra: Partial<WorkspaceRecord> = {}): Workspace {
@@ -4748,7 +5078,7 @@ export class WorkspaceManager {
     const into = ws.base ?? this.projectOf(ws).base;
     // Local changes that came along step out while the merge is brought in and checked in (it checks in everything), and come back after (layCarriedBack, B2-147).
     const { left } = await this.carriedIn(ws);
-    if (left.length) this.patchRecord(id, { carriedAside: { ...ws.carriedAside, ...(await setAside(this.cm, ws.path, left, this.carriedPack(id))) } });
+    if (left.length) this.patchRecord(id, { carriedAside: { ...ws.carriedAside, ...(await setAside(this.cm, ws.path, left, await this.newCarriedPack(ws))) } });
     const out = await bringIntoTask(this.cm, { dir: ws.path, branch: ws.branch, rep: ws.plasticTask.rep, from: into }, keep).catch(async (err: unknown) => {
       // Nothing to check in: they go back now.
       await this.layCarriedBack(id, true).catch(() => undefined);
@@ -4954,12 +5284,12 @@ function withRecord(ws: Workspace, now: WorkspaceRecord | undefined, seen: Works
   };
 }
 
-/** Delete what is in a folder, and the folder, but not the folders in `keep` (their real paths) nor the way down to them. */
-function clearFolder(dir: string, keep: readonly string[]): void {
+/** Delete what is in a folder, and the folder, but not the folders in `keep` (their real paths) nor the way down to them. A link in it goes, never what it leads to. */
+export async function clearFolder(dir: string, keep: readonly string[]): Promise<void> {
   const at = real(dir);
   if (keep.includes(at)) return;
-  if (!keep.some((k) => k.startsWith(at + path.sep))) return rmSync(dir, { recursive: true, force: true });
-  for (const name of readdirSync(dir)) clearFolder(path.join(dir, name), keep);
+  if (lstatSync(dir).isSymbolicLink() || !keep.some((k) => k.startsWith(at + path.sep))) return rm(dir, { recursive: true, force: true });
+  for (const name of await readdir(dir)) await clearFolder(path.join(dir, name), keep);
 }
 
 const KIND_ORDER = { main: 0, worktree: 1, chat: 2 } as const;

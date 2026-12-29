@@ -53,6 +53,15 @@ const textOfCall = (method: string, args: readonly unknown[]): string => {
   return typeof text === 'string' ? text : '';
 };
 
+/**
+ * A message with an id of its own: when the link drops after the computer took it and before it said
+ * so, it's sent again, and the computer knows it (session.ts submit) and says it once (BLG-1728).
+ */
+const onceOnly = (method: string, args: readonly unknown[]): unknown[] => {
+  const opts = args[1] as { readonly id?: unknown } | null | undefined;
+  return method !== 'session.submit' || opts?.id ? [...args] : [args[0], { ...opts, id: randomUUID() }, ...args.slice(2)];
+};
+
 /** How one waiting call went when sent: answered (sent), refused by the computer, or the link was gone. */
 export type Sent = 'sent' | 'refused' | 'unreachable';
 
@@ -79,7 +88,7 @@ export class MachineOutbox {
     if (JSON.stringify(args).length > MAX_CALL_BYTES) throw new Error('That message is too long to wait; send it when the computer is back');
     if (this.items.filter((i) => i.machine === machine).length >= MAX_PER_COMPUTER) throw new Error(`${MAX_PER_COMPUTER} messages already wait for this computer; send more when it’s back`);
     if (this.items.length >= MAX_IN_ALL) throw new Error('Too many messages wait for your computers; send more when they’re back');
-    const item: Item = { id: randomUUID(), machine, method, args: [...args], at: (this.opts.now ?? Date.now)() };
+    const item: Item = { id: randomUUID(), machine, method, args: onceOnly(method, args), at: (this.opts.now ?? Date.now)() };
     this.save([...this.items, item]);
     return item.id;
   }

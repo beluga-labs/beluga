@@ -11,6 +11,7 @@ import type { Effort, NotifySettings, Settings, ThemeName, TrustLevel } from './
 import type { BranchPins } from './branch-state.js';
 import { ARCHIVE_SETTLED_DAYS_DEFAULT, BRANCH_PREFIX_DEFAULT, NotifySettings as NotifySchema, SETTLE_IDLE_DAYS_DEFAULT } from '../shared/settings-schema.js';
 import { FETCH_EVERY_DEFAULT } from '../shared/background-fetch.js';
+import type { JoinedTurn } from '../shared/joined-turns.js';
 import { type MergeHowMethod, mergedHowText } from '../shared/merge-how.js';
 import type { NamingRules } from '../shared/naming.js';
 import { AUTOPILOT_WAIT_DEFAULT } from '../shared/autopilot-wait.js';
@@ -21,6 +22,7 @@ import type { EnvSendAsk } from '../shared/env-send.js';
 import type { PlaceRun, PlaceRunsSlice } from '../shared/place-runs.js';
 import type { AppUpdateAsk } from '../machines/app-update.js';
 import type { RanOn } from '../shared/factory.js';
+import type { DockerByProject } from '../shared/docker-seen.js';
 import type { PortForward, PortShare } from '../shared/forwards.js';
 import type { Bitmap } from '../image/bitmap.js';
 import { type CollabAction, type CollabState, initialCollab, reduceCollab } from './collab-store.js';
@@ -36,7 +38,8 @@ import { type GatewayAction, type GatewaySlice, initialGateway, reduceGateway } 
 import { type FriendShareAction, type FriendShareSlice, initialFriendShare, reduceFriendShare } from './friend-share-store.js';
 import { type SyncAction, type SyncSlice, initialSync, reduceSync } from './sync/sync-store.js';
 import { type BoardAction, type BoardSlice, initialBoard, reduceBoard } from './board/model.js';
-import { FIRST_SENTINEL_CHAT, type SentinelAction, type SentinelSlice, initialSentinel, reduceSentinel, sentinelChatChannel } from './sentinel/model.js';
+import { botChannel } from './sentinel/bot.js';
+import { type BotMark, FIRST_SENTINEL_CHAT, type SentinelAction, type SentinelSlice, initialSentinel, reduceSentinel, sentinelChatChannel } from './sentinel/model.js';
 import { type PlansAction, type PlansSlice, initialPlans, isPlanHome, reducePlans } from './plans/model.js';
 import { type DialoguesAction, type DialoguesSlice, initialDialogues, reduceDialogues } from './dialogues/model.js';
 import { type TeamAction, type TeamSlice, initialTeam, reduceTeam } from './team/model.js';
@@ -54,6 +57,7 @@ import type { ReactionEvent } from '../shared/reactions.js';
 import type { WrittenBy } from '../shared/written-by.js';
 import { INBOX_NEW_CHATS_DEFAULT, type InboxNewChats } from '../shared/inbox-order.js';
 import { WRITING_STYLE_DEFAULT } from '../shared/writing-style.js';
+import { exactCommand, exactText } from '../shared/exact-text.js';
 import { type ChatReactAction, reactOnLog } from './chat-reactions.js';
 
 export type { CompactMark, ContextInfo } from './context-log.js';
@@ -123,6 +127,8 @@ export type LogItem =
       readonly dialogue?: DialogueMark;
       /** An MCP App in this chat sent it for you (ui/message): its tool's name. Only on this computer. */
       readonly fromApp?: string;
+      /** One of your sentinels wrote it in its own chat (docs/sentinel-bots.md): what it is about. */
+      readonly bot?: BotMark;
       /** Emoji reactions on it (BLG-702): each person's latest change per emoji (core/chat-reactions.ts draws the chips). */
       readonly reacts?: readonly ReactionEvent[];
     }
@@ -170,6 +176,8 @@ export type LogItem =
       readonly betweenAt?: number;
       /** What it said before a later step: drawn quietly among its steps, not as its answer (see agentRemarks). */
       readonly remarks?: readonly Remark[];
+      /** Drawn as one with the runs before it (shared/joined-turns.ts): made for a screen, never kept in the log. */
+      readonly joined?: JoinedTurn;
     }
   | ShellItem;
 
@@ -325,6 +333,10 @@ export interface Approval {
   readonly detail: string;
   /** In plain words, what saying yes means (a secret: what the file is, what your agent would see); shown above `detail`. */
   readonly why?: string;
+  /** Every screen shows `detail` as it is and in full: the yes covers exactly that command. */
+  readonly whole?: true;
+  /** A setup command that your own agent found, with nobody else known behind it (only Workbench.askSetup says so): Full Autopilot's stand-in may allow it, once. */
+  readonly ownSetup?: true;
   /** A secret's project, or the project your agent wants your Chrome in, by name: "Always for <project>" is offered. */
   readonly project?: string;
   /** When it was asked, and how long it waits before it's declined (screens show a countdown). */
@@ -415,7 +427,12 @@ export interface Toast {
   readonly id: number;
   readonly text: string;
   readonly level: 'info' | 'success' | 'warn' | 'error';
+  /** What Undo does for a few seconds (the Mac's Undo bar). */
+  readonly undo?: ToastUndo;
 }
+
+/** Undo of something you did: the workspace (a chat or a worktree) you archived comes back. */
+export type ToastUndo = { readonly kind: 'restore_ws'; readonly id: string };
 
 export type Overlay = 'help' | 'settings' | 'welcome' | 'clear' | 'model' | 'inbox' | 'handoff' | 'add_friend';
 
@@ -434,6 +451,14 @@ export interface Prefs {
   readonly sameEnvOnDevices: boolean;
   /** Computers without the app you let on your friends network too (Be Me While My Devices Sleep, BLG-1440/1486), by device id: synced. */
   readonly standbyComputers: readonly string[];
+  /** The factory that keeps your sentinels going while your computers are off, by its id ('' none; core/sentinel/cover.ts): synced. */
+  readonly coverFactory: string;
+  /** A factory of your own does that by itself (false: you turned it off): synced. */
+  readonly coverAuto: boolean;
+  /** Where your whales run, in order (core/sentinel/places.ts); empty: Beluga picks. */
+  readonly whalePlaces: readonly string[];
+  /** Whales you don't want to see on this computer, by id: this computer's own. */
+  readonly hiddenWhales: readonly string[];
   /** Run New Work On (BLG-780): `here`, `best`, or one of your computers by id (src/machines/placement.ts). */
   readonly runOn: Settings['runOn'];
   /** Low Power mode: when Beluga saves power (core/power-saver.ts). */
@@ -499,7 +524,6 @@ export interface Prefs {
   /** Sort chats into Inbox, Working, Later and Settled (core/triage). Off: nothing settles, and triage.json only keeps Remind Me Later. */
   readonly chatCategories: boolean;
   /** A proposal (core/assistant): every chat with no project can use this computer's tools, and Your Mac's chats move into Chats. */
-  readonly yourMacInChats: boolean;
   /** Where a chat that newly comes to the Inbox goes, with the categories on (shared/inbox-order.ts). */
   readonly inboxNewChats: InboxNewChats;
   /** A merged PR settles its chat. */
@@ -526,6 +550,8 @@ export interface Prefs {
   readonly planDefaults?: import('../shared/plan-defaults.js').PlanDefaults;
   /** Claude keeps screenshots and scratch output in the workspace's git-ignored `.beluga/scratch/` folder (watched live in the Mac app). */
   readonly scratchFolder: boolean;
+  /** Your agent suggests your next message as grey text in the empty box, after a turn you sent (BLG-1799). Each is a short request that counts toward your usage. */
+  readonly promptSuggestions: boolean;
   /** A file previewed in the Mac app's panel (Files, Scratch) wraps its long lines; off, they scroll sideways. Kept per computer. */
   readonly panelWrap: boolean;
   /** A project chat's agent can turn the conversation into a plan of the chat's own, and close it (plan_open, plan_close). Off by default. */
@@ -648,8 +674,9 @@ export type View =
   /** Every worktree in your projects (Mac app): who made it, whether it's done, the space it takes; archive or clean them. */
   | { readonly kind: 'worktrees'; readonly projectId?: string }
   /** Sentinel (Mac app, docs/sentinel.md): every sentinel (one project's, or Your Mac's: `projectId` 'mac'), one sentinel's page, and one run. */
-  | { readonly kind: 'sentinel'; readonly projectId?: string }
-  | { readonly kind: 'sentinel_page'; readonly id: string }
+  | { readonly kind: 'sentinel'; readonly projectId?: string; /** Making a new one: who you get, and a box to say what it should do. */ readonly making?: true }
+  /** A sentinel: its own chat, and with `details` its steps, runs, data and limits beside it. */
+  | { readonly kind: 'sentinel_page'; readonly id: string; readonly details?: boolean }
   | { readonly kind: 'sentinel_run'; readonly runId: string }
   /** Sentinel › Dashboard (docs/sentinel.md §10): your dashboards, one open (none: the first). */
   | { readonly kind: 'dashboard'; readonly id?: string }
@@ -714,6 +741,8 @@ export const channelOf = (view: View): string =>
         : activeAssistantChannel(NO_ASSISTANT_CHATS)
       : view.kind === 'sentinel_chat'
         ? sentinelChatChannel(view.chat ?? FIRST_SENTINEL_CHAT)
+        : view.kind === 'sentinel_page'
+          ? botChannel(view.id)
         : view.kind === 'draft' || view.kind === 'draft_worktree'
           ? 'draft'
           : 'room';
@@ -727,7 +756,7 @@ export function busyChannels(log: readonly LogItem[]): Set<string> {
 
 /** The conversation a view shows, if any (Overview, Search, Terminal… show none, so the chat's unread count stays). */
 export const shownChannel = (view: View): string | undefined =>
-  view.kind === 'conversation' ? view.id : view.kind === 'room' || view.kind === 'workspace' || view.kind === 'shared' || view.kind === 'assistant' || view.kind === 'sentinel_chat' ? channelOf(view) : undefined;
+  view.kind === 'conversation' ? view.id : view.kind === 'room' || view.kind === 'workspace' || view.kind === 'shared' || view.kind === 'assistant' || view.kind === 'sentinel_chat' || view.kind === 'sentinel_page' ? channelOf(view) : undefined;
 
 /** What the screens attached to this computer's Beluga are looking at (all of them together). */
 export interface Attention {
@@ -794,6 +823,8 @@ export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, Net
   readonly compactions: Readonly<Record<string, Compaction>>;
   /** Side questions (/btw) per conversation, while they're open. */
   readonly btw: Readonly<Record<string, Btw>>;
+  /** Your next message as your agent suggests it, per conversation: from a turn's end until the next one is asked for (BLG-1799). */
+  readonly suggestions: Readonly<Record<string, string>>;
   /** Env changes found in a worktree that's about to be archived or deleted. */
   readonly envChanges: Readonly<Record<string, readonly EnvChange[]>>;
   /** Worktrees whose env files changed and the main folder doesn't have it: copy it there, or keep it here (BLG-369). */
@@ -804,6 +835,8 @@ export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, Net
   readonly appUpdateAsk?: AppUpdateAsk;
   /** Your computers' dev servers open on this Mac at localhost (BLG-802). */
   readonly forwards: readonly PortForward[];
+  /** What each project has in Docker (BLG-1840). Unset: nothing, or an older Beluga. */
+  readonly docker?: DockerByProject;
   /** Ports of this Mac shared with worktrees on your computers, and which worktrees are on which computer (BLG-804). */
   readonly portShares: readonly PortShare[];
   readonly onComputers: Readonly<Record<string, string>>;
@@ -848,6 +881,8 @@ export interface DomainState extends PlaceRunsSlice, CollabState, WorkState, Net
   readonly assistant: AssistantChats;
   /** Each chat's category record, by channel (core/triage), for you only: it never leaves this computer. */
   readonly triage: Readonly<Record<string, ChatTriage>>;
+  /** On a factory: the records of members let in to another's chat, by member, then channel (core/triage/guests.ts). */
+  readonly guestTriage: Readonly<Record<string, Readonly<Record<string, ChatTriage>>>>;
 }
 
 /** What one screen shows: where it is, its tabs and dialogs, and its own cursors and scroll positions. */
@@ -899,7 +934,7 @@ export type Action =
   | { type: 'hosting'; hosting: Hosting }
   | { type: 'welcome'; self: PeerInfo }
   | { type: 'peers'; peers: readonly PeerInfo[] }
-  | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string; by?: WrittenBy }
+  | { type: 'chat'; id: string; from: string; text: string; ts: number; byAgent: boolean; channel?: string; request?: string; steer?: true; queued?: true; agent?: AgentRef; via?: MessageVia; dialogue?: DialogueMark; fromApp?: string; by?: WrittenBy; bot?: BotMark }
   | ChatReactAction
   /** `id`/`ts` are stamped before reducing (see stampAction). */
   | { type: 'system'; text: string; level?: 'info' | 'warn' | 'error'; channel?: string; id?: string; ts?: number; said?: SaidBy; shipped?: ShippedMark; merged?: MergedMark; deployed?: DeployedMark; plan?: PlanMark; asked?: AskedMark; dialogue?: DialogueMark; taskRun?: TaskRunMark }
@@ -921,6 +956,7 @@ export type Action =
   | { type: 'env_sends'; asks: readonly EnvSendAsk[] }
   | { type: 'place_runs'; runs: readonly PlaceRun[] }
   | { type: 'app_update_ask'; ask: AppUpdateAsk | undefined }
+  | { type: 'docker'; docker: DockerByProject }
   | { type: 'forwards'; forwards: readonly PortForward[] }
   | { type: 'port_shares'; shares: readonly PortShare[]; onComputers: Readonly<Record<string, string>> }
   | { type: 'approval_add'; approval: Approval }
@@ -951,6 +987,8 @@ export type Action =
   | { type: 'context_reset'; channel: string }
   /** A conversation's side question (/btw) changed; none: it was closed. */
   | { type: 'btw'; channel: string; btw?: Btw }
+  /** Your agent suggested your next message in a conversation; none: it no longer holds. */
+  | { type: 'suggestion'; channel: string; text?: string }
   /** What the attached screens look at changed (see core/attention.ts). */
   | { type: 'attention'; attention: Attention }
   | { type: 'my_shares'; shares: readonly MyShare[] }
@@ -964,8 +1002,8 @@ export type Action =
   | { type: 'needs_dismissed'; ids: readonly string[] }
   | { type: 'task_run_dismiss'; channel: string; id: string }
   | { type: 'main_stuck'; projectId: string; stuck?: MainStuck }
-  /** One chat's category record changed (none: removed). `read`: the conversations whose unread count clears too (you settled it). */
-  | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[] }
+  /** One chat's category record changed (none: removed). `read`: the conversations whose unread count clears too (you settled it). `member`: whose it is, on a factory, when it isn't the chat's owner's. */
+  | { type: 'triage_set'; channel: string; record?: ChatTriage; read?: readonly string[]; /** Counts an Undo brings back. */ unread?: Readonly<Record<string, number>>; member?: string }
   | CollabAction
   | WorkAction
   | NetworkAction
@@ -1009,6 +1047,10 @@ export const DEFAULT_PREFS: Prefs = {
   othersRunHere: true,
   sameEnvOnDevices: true,
   standbyComputers: [],
+  coverFactory: '',
+  coverAuto: true,
+  whalePlaces: [],
+  hiddenWhales: [],
   runOn: 'here',
   lowPower: 'off',
   selfApproval: 'never',
@@ -1036,7 +1078,6 @@ export const DEFAULT_PREFS: Prefs = {
   whenDone: WHEN_DONE_DEFAULT,
   threadLimits: THREAD_LIMITS_DEFAULT,
   chatCategories: false,
-  yourMacInChats: false,
   inboxNewChats: INBOX_NEW_CHATS_DEFAULT,
   settleOnMerge: true,
   settleIdleDays: SETTLE_IDLE_DAYS_DEFAULT,
@@ -1048,6 +1089,7 @@ export const DEFAULT_PREFS: Prefs = {
   branchPins: {},
   autopilotWait: AUTOPILOT_WAIT_DEFAULT,
   scratchFolder: true,
+  promptSuggestions: true,
   panelWrap: true,
   chatPlans: false,
   writingStyle: WRITING_STYLE_DEFAULT,
@@ -1088,6 +1130,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     context: {},
     compactions: {},
     btw: {},
+    suggestions: {},
     envChanges: {},
     envAsks: {},
     envSends: [],
@@ -1134,6 +1177,7 @@ export function initialState(room: string, policy: Policy = 'ask', prefs: Partia
     companion: { devices: [] },
     assistant: NO_ASSISTANT_CHATS,
     triage: {},
+    guestTriage: {},
   };
 }
 
@@ -1237,6 +1281,13 @@ export function orderQueued(log: readonly LogItem[], owner: string, ids: readonl
   const byId = new Map(slots.map((i) => [(log[i] as Extract<LogItem, { type: 'agent' }>).requestId, log[i]!]));
   const placed = new Map(slots.map((slot, k) => [slot, byId.get(ids[k]!)!]));
   return slots.every((slot) => placed.get(slot) === log[slot]) ? log : log.map((l, i) => placed.get(i) ?? l);
+}
+
+/** A conversation's suggested next message set, or (no text) gone. The same state when nothing changes. */
+function withSuggestion(state: DomainState, channel: string, text?: string): DomainState {
+  if (state.suggestions?.[channel] === text) return state;
+  const { [channel]: _gone, ...rest } = state.suggestions ?? {};
+  return { ...state, suggestions: text ? { ...rest, [channel]: text } : rest };
 }
 
 function reduceAgent(state: DomainState, raw: Extract<Action, { type: 'agent_event' }>): DomainState {
@@ -1427,6 +1478,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
           ...(action.queued ? { queued: true as const } : {}),
           ...(action.dialogue ? { dialogue: action.dialogue } : {}),
           ...(action.fromApp ? { fromApp: action.fromApp.slice(0, 80) } : {}),
+          ...(action.bot ? { bot: action.bot } : {}),
         }),
       }, action.channel ?? 'room', action.byAgent || !isSelf(state, action.from)); // What you wrote yourself is never news to you.
     case 'chat_react': {
@@ -1469,6 +1521,8 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const { appUpdateAsk: _gone, ...rest } = state;
       return action.ask ? { ...rest, appUpdateAsk: action.ask } : rest;
     }
+    case 'docker':
+      return JSON.stringify(state.docker ?? {}) === JSON.stringify(action.docker) ? state : { ...state, docker: action.docker };
     case 'forwards':
       return { ...state, forwards: action.forwards };
     case 'port_shares':
@@ -1500,11 +1554,12 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'agent_event':
       if (action.event === 'usage') return state;
       if (action.event === 'context' || action.event === 'compact') return reduceContext(state, action);
-      return reduceAgent(state, action);
+      // Something new was asked here: the suggested next message was for the turn before it.
+      return reduceAgent(action.event === 'started' || action.event === 'queued' ? withSuggestion(state, action.channel ?? 'room') : state, action);
     case 'approval_add':
       return {
         ...state,
-        approvals: [...state.approvals, { ...action.approval, title: clean(action.approval.title), detail: clean(action.approval.detail) }],
+        approvals: [...state.approvals, { ...action.approval, title: clean(action.approval.title), detail: (action.approval.whole ? exactCommand : action.approval.factory ? exactText : clean)(action.approval.detail) }],
       };
     case 'approval_remove':
       return { ...state, approvals: state.approvals.filter((a) => a.id !== action.id) };
@@ -1610,9 +1665,9 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       // The Shared files list updates live while you're looking at it.
       return next.browser.at ? next : { ...next, browser: { ...next.browser, rows: rootRows(next) } };
     }
+    case 'factories':
     case 'notice_add':
     case 'askers':
-    case 'factories':
     case 'away_threads':
     case 'notice_read':
     case 'notice_unread':
@@ -1679,6 +1734,8 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
       const { [action.channel]: _gone, ...rest } = state.btw ?? {};
       return { ...state, btw: action.btw ? { ...rest, [action.channel]: action.btw } : rest };
     }
+    case 'suggestion':
+      return withSuggestion(state, action.channel, action.text);
     case 'earnings':
     case 'fx_rates':
       return { ...state, ...reduceEarnings(state, action) };
@@ -1714,6 +1771,7 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'fshare_projects':
     case 'fshare_grants':
     case 'fshare_knocks':
+    case 'fshare_whales':
     case 'fshare_delivery':
     case 'fshare_fork':
       return { ...state, ...reduceFriendShare(state, action) };
@@ -1738,6 +1796,9 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
     case 'sentinel_dashboard_ask':
     case 'sentinel_output':
     case 'sentinel_chats':
+    case 'sentinel_thinking':
+    case 'sentinel_cover':
+    case 'sentinel_lacks':
     case 'sentinel_off':
       return { ...state, ...reduceSentinel(state, action) };
     case 'plans_init':
@@ -1767,11 +1828,22 @@ export function reduceDomain(state: DomainState, action: Action): DomainState {
 }
 
 function reduceTriage(state: DomainState, action: Extract<Action, { type: 'triage_set' }>): DomainState {
+  if (action.member !== undefined) return reduceGuestTriage(state, action.member, action.channel, action.record);
   const { [action.channel]: was, ...rest } = state.triage;
   if (!action.record && !was) return state;
   const read = action.read ?? [];
-  const unread = read.length ? Object.fromEntries(Object.entries(state.unread).filter(([c]) => !read.includes(c))) : state.unread;
+  const left = read.length ? Object.fromEntries(Object.entries(state.unread).filter(([c]) => !read.includes(c))) : state.unread;
+  const unread = action.unread ? { ...left, ...Object.fromEntries(Object.entries(action.unread).map(([c, n]) => [c, n + (left[c] ?? 0)])) } : left;
   return { ...state, triage: action.record ? { ...state.triage, [action.channel]: action.record } : rest, unread };
+}
+
+/** A member's record of another's chat (none: removed, and the member with the last one). */
+function reduceGuestTriage(state: DomainState, member: string, channel: string, record: ChatTriage | undefined): DomainState {
+  const { [member]: theirs = {}, ...others } = state.guestTriage;
+  const { [channel]: was, ...rest } = theirs;
+  if (!record && !was) return state;
+  const next = record ? { ...theirs, [channel]: record } : rest;
+  return { ...state, guestTriage: Object.keys(next).length ? { ...others, [member]: next } : others };
 }
 
 /**

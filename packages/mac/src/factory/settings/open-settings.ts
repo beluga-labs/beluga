@@ -1,15 +1,20 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Which factory's pane Settings › Your Computers shows (BLG-1588): none (the list), or one factory's.
+ * Which factory's pane Settings › Devices shows (BLG-1588): none (the list), or one factory's.
  * Kept in this window while Settings is open; opening it from a card or a row's menu sets it first.
  */
 
+/** The two sides of its page: what is yours there, and what everyone shares. */
+export type FactorySide = 'mine' | 'shared';
+
 let open: string | undefined;
+let side: FactorySide = 'mine';
 const listeners = new Set<() => void>();
 
-export function setFactoryPane(id: string | undefined): void {
+export function setFactoryPane(id: string | undefined, at: FactorySide = 'mine'): void {
   open = id;
+  side = at;
   for (const l of listeners) l();
 }
 
@@ -19,16 +24,22 @@ export const useFactoryPane = (): string | undefined =>
     () => open,
   );
 
-/** Open Settings › Your Computers › this factory. */
-export function openFactorySettings(ui: { patch: (p: { settings: 'computers' }) => void }, id: string): void {
-  setFactoryPane(id);
+export const useFactorySide = (): FactorySide =>
+  useSyncExternalStore(
+    (l) => (listeners.add(l), () => void listeners.delete(l)),
+    () => side,
+  );
+
+/** Open Settings › Devices › this factory, on yours or on what everyone shares. */
+export function openFactorySettings(ui: { patch: (p: { settings: 'computers' }) => void }, id: string, at: FactorySide = 'mine'): void {
+  setFactoryPane(id, at);
   ui.patch({ settings: 'computers' });
 }
 
 let shown = 0;
 
 /**
- * Settings › Your Computers is on screen: the pane stays while it is, and goes back to the list once
+ * Settings › Devices is on screen: the pane stays while it is, and goes back to the list once
  * it isn't (another pane, Settings closed). A remount in the same tick (React's strict mode) keeps it.
  */
 export function keepFactoryPane(): () => void {

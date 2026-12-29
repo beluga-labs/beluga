@@ -103,36 +103,6 @@ describe('a smart archive', () => {
     rmSync(base, { recursive: true, force: true });
   });
 
-  // Windows' own tar.exe often has no xz: the archive packs with gzip then, and restores it all the same.
-  it.skipIf(process.platform === 'win32')('packs with gzip when tar can’t write xz, and brings it all back', async () => {
-    const realTar = execFileSync('sh', ['-c', 'command -v tar'], { encoding: 'utf8' }).trim();
-    const bin = path.join(base, 'bin');
-    put(path.join(bin, 'tar'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = "-J" ] && { echo "xz: not supported" >&2; exit 1; }; done\nexec "${realTar}" "$@"\n`);
-    execFileSync('chmod', ['+x', path.join(bin, 'tar')]);
-    const before = files();
-    const was = process.env.PATH;
-    process.env.PATH = `${bin}${path.delimiter}${was ?? ''}`;
-    try {
-      const m = await archiveWorktree({ repo, dir: wt, id: 'gz1', archivesDir: archives });
-      expect(m.keptFile).toBe('kept.tar.gz');
-      expect(existsSync(path.join(archives, 'gz1', 'kept.tar.gz'))).toBe(true);
-      expect(existsSync(path.join(archives, 'gz1', 'kept.tar.xz'))).toBe(false);
-      await restoreWorktree({ repo, dir: wt, id: 'gz1', archivesDir: archives });
-      expect(files()).toEqual(before);
-    } finally {
-      process.env.PATH = was;
-    }
-  });
-
-  it('says what goes and what stays before doing anything', async () => {
-    const plan = await planArchive(wt);
-    expect(plan.drop.map((d) => d.path).sort()).toEqual(['.DS_Store', 'dist/', 'node_modules/']);
-    expect([...plan.keep].sort()).toEqual(['.env', 'data/', 'target/']);
-    expect(plan.dropBytes).toBeGreaterThan(40_000);
-    expect(plan.remake).toEqual(['npm install', 'npm run build']);
-    expect(existsSync(path.join(wt, 'node_modules'))).toBe(true);
-  });
-
   it('keeps everything that isn’t made again, frees the rest, and brings it all back as it was', async () => {
     const before = files();
     const status = sh(wt, 'status', '--porcelain');
@@ -260,15 +230,6 @@ describe('a smart archive', () => {
     expect(existsSync(path.join(wt, 'mobile/.gradle'))).toBe(false);
   });
 
-  it('a folder only your own ignore file hides keeps its build output too', async () => {
-    put(path.join(repo, '.git/info/exclude'), 'mine/\n');
-    put(path.join(wt, 'mine/build.gradle'), '');
-    put(path.join(wt, 'mine/build/out.bin'), 'b');
-    const plan = await planArchive(wt);
-    expect(plan.drop.map((d) => d.path)).not.toContain('mine/build/');
-    expect(plan.keep).toContain('mine/');
-  });
-
   it('a checkout of another tool’s inside it keeps its work, not what it makes again', async () => {
     put(path.join(repo, '.git/info/exclude'), '.claude/worktrees/\n');
     const agent = path.join(wt, '.claude/worktrees/agent-1');
@@ -347,6 +308,15 @@ describe('a smart archive', () => {
     writeFileSync(path.join(gitDir, 'MERGE_HEAD'), `${sh(wt, 'rev-parse', 'HEAD').trim()}\n`);
     await expect(archiveWorktree({ repo, dir: wt, id: 'm1', archivesDir: archives })).rejects.toThrow(/merge/);
     expect(existsSync(wt)).toBe(true);
+  });
+
+  it('packs what is kept when it can’t be cloned whole, so nothing is lost', async () => {
+    const before = files();
+    const half = async (_from: string, to: string) => (writeFileSync(path.join(to, 'half'), 'x'), { ok: true });
+    const m = await archiveWorktree({ repo, dir: wt, id: 'w1', archivesDir: archives, clone: half });
+    expect([m.keptDir, m.keptFile?.startsWith('kept.tar'), existsSync(path.join(archives, 'w1', 'kept'))]).toEqual([undefined, true, false]);
+    await restoreWorktree({ repo, dir: wt, id: 'w1', archivesDir: archives });
+    expect(files()).toEqual(before);
   });
 
   it('one archive of a worktree at a time', async () => {

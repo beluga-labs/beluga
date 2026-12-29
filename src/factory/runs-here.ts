@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import type { OpenTools } from './tools/service.js';
 import { type Socket, connect as netConnect } from 'node:net';
 import path from 'node:path';
 import { z } from 'zod';
@@ -9,7 +10,7 @@ import type { Live } from '../machines/setup.js';
 import { askedByOf } from '../shared/asked-by.js';
 import { isUnder } from '../shared/path-inside.js';
 import type { AgentRef } from '../protocol.js';
-import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryAgent as FactoryAgentName, FactoryTool, SignInTarget, type FactoryView, type ItemEnding, type ItemPick, PeerId, type QueueItem, QueueLimits, type RanOn, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
+import { type AccountSide, type AgentAccounts, type FactoryAgent, FactoryAgent as FactoryAgentName, FactoryInstall, SignInTarget, type FactoryView, type ItemEnding, type ItemPick, PeerId, type QueueItem, QueueLimits, type RanOn, type Runner, RunnerAdd, RunsWith, type TakeOverResult, UPKEEP_DEFAULTS, Upkeep } from '../shared/factory.js';
 import { MAIN_SUBSCRIPTION, type SubscriptionRuntime, SUBSCRIPTION_RUNTIMES, hasSubscriptions, stateKey, subscriptionsFor } from '../shared/subscriptions.js';
 import { attachGitAs } from '../workspaces/git-as.js';
 import { type FactoryExtension, type PickChange, factoriesOf, factoryChanged, memberPolicyOf } from './host.js';
@@ -133,6 +134,8 @@ export interface FactoryRunsDeps {
 
 /** What the queue needs of the agent host (core/agent-host.ts). */
 export interface FactoryHostSide {
+  /** Whose MCP servers a run here gets (tools/service.ts). */
+  attachTools?(open: ((channel: string, acts: () => string | undefined) => Promise<OpenTools>) | undefined): void;
   attachFactoryQueue(queue: FactoryQueue | undefined): void;
   yieldRun(channel: string, why: string): boolean;
   /** Told whose message is next in a conversation, before anything reads what it runs with. */
@@ -149,6 +152,8 @@ export interface FactoryHostSide {
 
 /** What runs-here answers for unattended work and Take Over. */
 const NIGHT_METHODS: ReadonlySet<string> = new Set(['factory.unattended.set', 'factory.takeOver', 'factory.item.ending', 'factory.upkeep.set']);
+
+const FIVE_HOURS_MS = 5 * 60 * 60_000;
 
 /** A per-member ceiling of 64 is none. */
 const NO_CEILING = 64;
@@ -299,7 +304,7 @@ export class FactoryRuns implements FactoryExtension {
     const token = !git.book.hasToken(owner) && !git.book.hasToken(FACTORY_GIT);
     if (!name && !token) return undefined;
     this.gitNoted.add(noted);
-    const where = `Settings › Your Computers › ${this.deps.name()} › Accounts`;
+    const where = `Settings › Devices › ${this.deps.name()} › My Accounts There`;
     return [
       name ? `[Beluga: the member this turn works for has no commit name on this factory yet, so git commit may say “Author identity unknown”. Their Beluga asks them for it, or they set it in ${where}; it counts from the next message. Never make up an author or take one from the git log.]` : '',
       token ? `[Beluga: the member this turn works for is not signed in to GitHub on this factory, so git push and gh do not work here. Use user_computer with push_branch (their computer pushes it), or they sign in at ${where}.]` : '',
@@ -470,6 +475,23 @@ export class FactoryRuns implements FactoryExtension {
   /** FactoryExtension: what new work picked to run with, kept from its start. */
   keepRunsWith(key: string, runsWith: RunsWith): void {
     this.setRunsWith(key, runsWith);
+  }
+
+  /** FactoryExtension: the agents this member's own work here can run on now. */
+  memberAgents(peer: string): readonly string[] {
+    const { kept, book, settings } = this.context();
+    return SUBSCRIPTION_RUNTIMES.filter((agent) => memberSubscriptions(book, settings, agent, peer).some((s) => kept[stateKey(agent, s.id)]?.signedIn !== false));
+  }
+
+  /** FactoryExtension: what is used of the five-hour window this member's own work with that agent runs in. A window that ended says nothing of the one now. */
+  memberPlan(peer: string, agent: string): number | undefined {
+    if (!hasSubscriptions(agent)) return undefined;
+    const { kept, book, settings, now } = this.context();
+    const states = memberSubscriptions(book, settings, agent, peer).map((s) => kept[stateKey(agent, s.id)]);
+    const usage = states.find((s) => s?.signedIn !== false)?.usage;
+    const five = usage?.fiveHour;
+    if (!five || now - usage.updatedAt > FIVE_HOURS_MS || (five.resetsAt !== undefined && five.resetsAt <= now)) return undefined;
+    return five.pct;
   }
 
   pickedFor(key: string): RunsWith | undefined {
@@ -707,7 +729,7 @@ export class FactoryRuns implements FactoryExtension {
       case 'factory.setup.status':
         return this.setup!.status();
       case 'factory.setup.install':
-        return this.setup!.install(FactoryTool.parse(a));
+        return this.setup!.install(FactoryInstall.parse(a));
       case 'factory.setup.addProject':
         return this.setup!.addProject(String(a));
       case 'factory.setup.importEnv':
@@ -1053,6 +1075,18 @@ export class FactoryRuns implements FactoryExtension {
     return id === MAIN_SUBSCRIPTION ? {} : this.deps.subscriptions.env(agent, id);
   }
 
+  /** How an owner's own Claude there signs in ('' the factory's own); undefined: none of theirs there. */
+  claudeEnv(owner: string): Readonly<Record<string, string>> | undefined {
+    if (owner === '') return this.envOf('claude', MAIN_SUBSCRIPTION);
+    const mine = memberSubscriptions(this.signIns.book(), this.deps.store.getState().prefs.subscriptions, 'claude', owner)[0];
+    return mine && this.envOf('claude', mine.id);
+  }
+
+  /** An owner's own agents there, and whether each is signed in, as last known. */
+  agentsOf(owner: string): Array<{ readonly agent: string; readonly signedIn?: boolean }> {
+    return this.signInReadings().filter((r) => r.owner === owner).map((r) => ({ agent: r.key.split(':')[0]!, ...(r.signedIn !== undefined ? { signedIn: r.signedIn } : {}) }));
+  }
+
   /** A sign-in there ended well: what's known of it is asked again at once. */
   private async signedIn(agent: SubscriptionRuntime, id: string): Promise<void> {
     const key = stateKey(agent, id);
@@ -1088,7 +1122,7 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
     import('./git-owner.js'),
     import('./github-sign-in.js'),
     import('../machines/ready.js'),
-    import('node:child_process'),
+    import('../core/proc.js'),
     import('./health.js'),
     import('./upkeep-run.js'),
   ]);
@@ -1255,6 +1289,48 @@ export async function startFactoryRuns(session: SessionLike, home: string, name:
   );
   upkeepParts.startDailyUpkeep(runs, { home, dir, notify, ...(session.workspaces ? { workspaces: session.workspaces } : {}), store: session.store });
   attachFactoryExtension(session, runs);
+  // Tools there (MCP servers): each member's own, and the factory's.
+  const { FactoryToolsHere } = await import('./tools/service.js');
+  const isAdmin = (peer: string): boolean => memberPolicyOf(session)?.admins().includes(peer) ?? false;
+  const tools: InstanceType<typeof FactoryToolsHere> = new FactoryToolsHere({ dir, name, isAdmin, turnOf: (channel) => runs.turnOf(channel), chrome: (owner, still) => chrome.forRun(owner, still), changed: () => void care.recheck().catch(() => undefined) });
+  attachFactoryExtension(session, tools, 'tools');
+  session.host.attachTools?.((channel, acts) => tools.openFor(channel, acts));
+  // A Chrome for each person, and what looks after the whales there (factory/chrome, factory/doctor).
+  const [{ Chromes }, { realChromePorts }, { FactoryChromeHere }, { attachCare, attachChromeHere }, { FactoryCare }, { sentinelOf }, { accountOf }] = await Promise.all([import('./chrome/chromes.js'), import('./chrome/real.js'), import('./chrome/service.js'), import('./chrome/registry.js'), import('./doctor/care.js'), import('../core/sentinel/registry.js'), import('./sentinel-rule.js')]);
+  const asks = new JsonFile(path.join(dir, 'chrome-asks.json'), z.object({ peers: z.array(z.string().max(200)).max(200) }), { peers: [] });
+  const chromes = new Chromes(tools.homes, realChromePorts({ claudeEnv: (owner) => runs.claudeEnv(owner), changed: () => (factoryChanged(session), void care.recheck().catch(() => undefined)) }));
+  const care: InstanceType<typeof FactoryCare> = new FactoryCare({
+    dir,
+    name,
+    ownerOf: accountOf,
+    facts: async (owner) => {
+      const [rows, disk] = await Promise.all([tools.rows(owner), upkeepParts.healthPorts(runs, home, () => undefined).disk().catch(() => undefined)]);
+      return { tools: rows, agents: runs.agentsOf(owner), ...(chromes.isSetUp(owner) ? { chrome: chromes.view(owner) } : {}), ...(disk ? { disk: { freeBytes: disk.freeBytes, minFreeBytes: Math.min(runs.upkeep().minFreeGb, 1) * 1024 ** 3 } } : {}) };
+    },
+    repair: async (owner, f) => {
+      if (f.part === 'chrome') return chromes.restart(owner);
+      if (f.fix?.do === 'tool') tools.tryAgain(owner, f.fix.tool);
+    },
+    goOn: (id) => {
+      const s = sentinelOf(session)?.list().find((x) => x.id === id && !x.paused);
+      if (s) sentinelOf(session)!.start(s.id, 'event', { kind: 'manual', summary: 'What it waited for is there now' });
+    },
+    changed: () => factoryChanged(session),
+  });
+  const chrome: InstanceType<typeof FactoryChromeHere> = new FactoryChromeHere(chromes, {
+    name,
+    isAdmin,
+    isMember: (peer) => memberPolicyOf(session)?.isMember(peer) ?? false,
+    asks: { get: () => asks.get().peers, set: (peers) => asks.set({ peers: [...peers] }) },
+    care: () => care,
+    whaleName: (id) => sentinelOf(session)?.list().find((x) => x.id === id)?.name,
+  });
+  attachFactoryExtension(session, chrome, 'chrome');
+  attachChromeHere(session, chrome);
+  attachCare(session, care);
+  setInterval(() => chromes.tick(), 60_000).unref();
+  process.once('exit', () => chromes.stopAll());
+  care.watch();
   // Who runs and waits changed: members' counts and places in line reach their links (BLG-1641).
   runs.queue?.onChange(() => factoryChanged(session));
   return runs;

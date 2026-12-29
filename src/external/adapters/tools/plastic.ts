@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isSecretPath } from '../../../core/shares.js';
+import { isSecretHere } from '../../../core/shares.js';
 import { NEEDS_GITHUB } from '../../../shared/copy-choice.js';
 import { MAIN_CHECKIN_MAX } from '../../../workspaces/plastic-tasks.js';
 import { ToolRefusal } from '../../domain/decide.js';
@@ -53,6 +53,8 @@ export const pendingModeRefusal = (task: string, tool: string): { readonly denia
 });
 /** Why a merge does not go while the task's agent works: half of its work would land. A result, not a refusal. */
 export const BUSY = { reason: 'busy', message: 'An agent still works in this worktree: a turn is queued or running, it waits on a card or a question, or a thread under it works. Nothing was merged. Wait with beluga_chat_wait until terminal is true and chatBusy is absent, then call again.' } as const;
+/** A chat with writePaths is at work in the main folder: a merge would set its files aside under its hands. */
+export const MAIN_BUSY = { reason: 'busy', message: 'A chat changes files in the main folder now (it was started with writePaths). Nothing was merged, and force does not change that. Call again when its turn ends.' } as const;
 /** Asked when the call comes in, and again when it runs: the agent may have gone on in between. */
 export const busyAt = (reads: ChatRead, ref: unknown): boolean => reads.chats().find((c) => c.id === ref)?.status === 'running';
 /** The most paths a check-in card lists: the line after says how many more. */
@@ -127,7 +129,7 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
       name: 'plastic_changes',
       description: 'What a Plastic task changed: the changesets on its branch and its files, checked in and pending, with their state. With file: that file’s diff against the changeset the task began at. A secret file is refused.',
       inputSchema: { task, file: z.string().min(1).max(500).optional().describe('A path from the files list, for its diff.') },
-      resolve: (args, grant) => (typeof args.file === 'string' && isSecretPath(args.file) ? { denial: 'capability_denied', message: 'That file holds secrets.' } : place(args.task, grant, 'task', 'worktree_changes')),
+      resolve: (args, grant) => (typeof args.file === 'string' && isSecretHere(args.file) ? { denial: 'capability_denied', message: 'That file holds secrets.' } : place(args.task, grant, 'task', 'worktree_changes')),
       run: async (args) => data(await plastic().changes(String(args.task), args.file as string | undefined)),
     },
     {
@@ -161,7 +163,7 @@ export function plasticTools(reads: ChatRead, port: WorkspacePort): ExternalTool
       },
       resolve: (args, grant) => {
         const named = args.paths as string[] | undefined;
-        if (named?.some((p) => isSecretPath(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
+        if (named?.some((p) => isSecretHere(p))) return { denial: 'capability_denied', message: 'That file holds secrets.' };
         // Refused before the card: a person is never asked about a path that can't go in.
         const outside = named?.find((p) => /^([a-z]:|[\\/])/i.test(p) || p.split(/[\\/]/).includes('..'));
         if (outside) return { denial: 'invalid_request', message: `${untrusted(outside, 500).text} is outside the folder. Name paths relative to it, from plastic_status.` };

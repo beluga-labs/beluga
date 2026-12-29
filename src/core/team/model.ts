@@ -66,6 +66,12 @@ export interface TeamAssignment {
   readonly at: number;
 }
 
+const GIVEN = 'team-tasks:';
+/** The one needs-you item for all the tasks a teammate gave you: it keeps its id as more come. */
+export const givenNeedId = (byId: string): string => `${GIVEN}${byId}`;
+/** Whose tasks a needs-you item is about (none: it isn't one of those). */
+export const giverOfNeed = (need: string): string | undefined => (need.startsWith(GIVEN) ? need.slice(GIVEN.length) : undefined);
+
 export type PlanReviewKind = 'comment' | 'approve' | 'suggest';
 
 /** A teammate's word on a shared plan draft: a comment, an approval, or changes they suggest. */
@@ -161,6 +167,8 @@ export interface TeamState {
   readonly teams: Readonly<Record<string, ProjectTeam>>;
   /** Task id → teammates working on it now ("Ata is working on this"); `running`: their Claude is at work there. */
   readonly working: Readonly<Record<string, ReadonlyArray<{ readonly peerId: string; readonly name: string; readonly running?: true }>>>;
+  /** Task id → your other computers (or the place one started it on) where it runs (BLG-1901); `running`: its agent is at work there. */
+  readonly own?: Readonly<Record<string, ReadonlyArray<{ readonly name: string; readonly running?: true }>>>;
   /** Task id → teammates who don't have its latest change yet (BLG-273); a task everyone has isn't here. */
   readonly waiting: Readonly<Record<string, readonly TeamWaiting[]>>;
   readonly assigned: readonly TeamAssignment[];
@@ -221,6 +229,14 @@ export const canAssign = (team: TeamState, projectId: string, self: string, peer
 
 /** Teammates working on a task now. */
 export const workingOn = (team: TeamState, issueId: string): ReadonlyArray<{ readonly peerId: string; readonly name: string; readonly running?: true }> => team.working[issueId] ?? [];
+
+/** Where your other computers have a task running: "On Mac mini", "Working on Mac mini"; undefined: nowhere else. */
+export function ownPlaceWords(team: Pick<TeamState, 'own'>, issueId: string): string | undefined {
+  const places = team.own?.[issueId];
+  if (!places?.length) return undefined;
+  const names = [...new Set(places.map((p) => p.name || `another ${COMPUTER_WORD} of yours`))];
+  return `${places.some((p) => p.running) ? 'Working on' : 'On'} ${andNames(names)}`;
+}
 
 /** Teammates who don't have a task's latest change yet. */
 export const waitingOn = (team: TeamState, issueId: string): readonly TeamWaiting[] => team.waiting?.[issueId] ?? [];

@@ -98,7 +98,9 @@ function StartNode({ item, save }: { item: Sentinel; save: Save }) {
   const plastic = useApp((st) => Boolean(st.projects.find((p) => p.id === item.projectId)?.plastic));
   const choices = triggerChoices({ plastic, current: t.kind });
   // One still being set up opens on it.
-  const [open, setOpen] = useState(item.paused && t.kind === 'manual');
+  // Open where there is something to do: nothing starts it yet, or nothing is connected to it yet.
+  const waits = useApp((st) => t.kind === 'webhook' && !st.sentinel.runs.some((r) => r.sentinelId === item.id && r.by === 'event'));
+  const [open, setOpen] = useState((item.paused && t.kind === 'manual') || waits);
   return (
     <section className={s.step} aria-label="When" data-node="start">
       <div className={s.stepRow} onClick={(e) => !(e.target as HTMLElement).closest('button') && setOpen(!open)}>
@@ -146,9 +148,9 @@ function AfterControls({ t, item, items, save }: { t: AfterTrigger; item: Sentin
       <div className={s.controlRow}>
         <span className={s.controlLabel}>After</span>
         {others.length ? (
-          <Select label="After which sentinel" size="small" value={t.sentinelId} placeholder="Pick a sentinel" options={others} onChange={(sentinelId) => save({ trigger: { ...t, sentinelId } })} />
+          <Select label="After which whale" size="small" value={t.sentinelId} placeholder="Pick a whale" options={others} onChange={(sentinelId) => save({ trigger: { ...t, sentinelId } })} />
         ) : (
-          <span className={s.hint}>There’s no other sentinel yet to follow.</span>
+          <span className={s.hint}>There’s no other whale yet to follow.</span>
         )}
       </div>
       <div className={s.controlRow}>
@@ -535,7 +537,7 @@ function ScriptFields({ step, change }: { step: ScriptStep; change: (patch: Part
             <span className={s.fieldLabel}>Script</span>
             <CodeEditor value={code.text} onChange={code.change} onBlur={code.flush} lang={language} minRows={8} aria-label="Script" />
             <span className={s.help}>
-              Runs with {SCRIPT_LANGUAGE_INFO[language].run} in the folder below. What it prints is what the next step reads (a number, JSON or CSV); a non-zero exit stops the run. It gets $VAR from Settings › Environment, $SENTINEL_PREVIOUS (the step before’s output), $SENTINEL_PREVIOUS_FILE and $SENTINEL_RUN_DIR.
+              Runs with {SCRIPT_LANGUAGE_INFO[language].run} in the folder below. What it prints is what the next step reads (a number, JSON or CSV); a non-zero exit stops the run. It gets $VAR from Settings › Environment, $WHALE_PREVIOUS (the step before’s output), $WHALE_PREVIOUS_FILE and $WHALE_RUN_DIR.
             </span>
           </div>
           <div className={s.field}>
@@ -547,7 +549,7 @@ function ScriptFields({ step, change }: { step: ScriptStep; change: (patch: Part
         <div className={s.field}>
           <span className={s.fieldLabel}>Command</span>
           <CodeEditor value={command.text} onChange={command.change} onBlur={command.flush} lang="bash" single placeholder="npm test" aria-label="Command" />
-          <span className={s.help}>One shell line or a script’s path; a non-zero exit stops the run. $VAR from Settings › Environment; $SENTINEL_PREVIOUS has the step before’s output, and $SENTINEL_PREVIOUS_FILE the file it’s in.</span>
+          <span className={s.help}>One shell line or a script’s path; a non-zero exit stops the run. $VAR from Settings › Environment; $WHALE_PREVIOUS has the step before’s output, and $WHALE_PREVIOUS_FILE the file it’s in.</span>
         </div>
       )}
       <div className={s.controlRow}>
@@ -578,7 +580,7 @@ function NotifyFields({ step, change }: { step: NotifyStep; change: (patch: Part
     <>
       <div className={s.field}>
         <span className={s.fieldLabel}>Title</span>
-        <TextInput value={title.text} onChange={title.change} onBlur={title.flush} placeholder="{{sentinel}} (the sentinel’s name)" aria-label="Title" />
+        <TextInput value={title.text} onChange={title.change} onBlur={title.flush} placeholder="{{whale}} (the whale’s name)" aria-label="Title" />
       </div>
       <div className={s.field}>
         <span className={s.fieldLabel}>Says</span>
@@ -696,7 +698,7 @@ function MergeFields({ step, change }: { step: MergeStep; change: (patch: Partia
     openSheet({
       kind: 'confirm',
       title: 'Merge without asking?',
-      message: 'This sentinel will merge its pull request by itself once every check passes and the agent’s review says ship. A hold still asks you. You can turn asking back on here any time.',
+      message: 'This whale will merge its pull request by itself once every check passes and the agent’s review says ship. A hold still asks you. You can turn asking back on here any time.',
       confirm: 'Merge Without Asking',
       destructive: true,
       run: () => change({ require: { checks: true, approval: false } }),
@@ -741,7 +743,7 @@ function MessageFields({ step, change }: { step: MessageStep; change: (patch: Pa
       </div>
       <div className={s.field}>
         <span className={s.fieldLabel}>Message</span>
-        <TextArea value={text.text} onChange={text.change} onBlur={text.flush} rows={3} placeholder="{{sentinel}}: {{previous}}" aria-label="Message" />
+        <TextArea value={text.text} onChange={text.change} onBlur={text.flush} rows={3} placeholder="{{whale}}: {{previous}}" aria-label="Message" />
         <span className={s.help}>{TEMPLATE_HELP}; @name tags someone and tells them</span>
       </div>
     </>
@@ -783,7 +785,7 @@ function TriggerFields({ step, item, change }: { step: TriggerStep; item: Sentin
     <>
       <div className={s.controlRow}>
         <span className={s.controlLabel}>Runs</span>
-        {others.length ? <Select label="Which sentinel" size="small" value={step.sentinelId} placeholder="Pick a sentinel" options={others} onChange={(sentinelId) => change({ sentinelId })} /> : <span className={s.hint}>There’s no other sentinel yet.</span>}
+        {others.length ? <Select label="Which whale" size="small" value={step.sentinelId} placeholder="Pick a whale" options={others} onChange={(sentinelId) => change({ sentinelId })} /> : <span className={s.hint}>There’s no other whale yet.</span>}
       </div>
       <p className={s.hint}>It starts that one with this run’s last output and goes on without waiting for it. A paused one doesn’t start.</p>
     </>

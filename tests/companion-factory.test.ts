@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { phoneFactories } from '../src/companion/factory-views.js';
-import { PhoneFactoryView } from '../src/companion/protocol.js';
 import { factoryNeeds } from '../src/factory/needs.js';
 import { DEMO_FACTORY_PEOPLE, demoFactory } from '../src/machines/demo.js';
 import type { FactoryView } from '../src/shared/factory.js';
@@ -8,32 +7,6 @@ import type { FactoryView } from '../src/shared/factory.js';
 const NOW = 1_800_000_000_000;
 
 describe('the factory on the phone (BLG-1543)', () => {
-  it('shows its members, items and queue by name, read-only where claimed, and fits the protocol', () => {
-    const [f] = phoneFactories([demoFactory(NOW)]);
-    expect(PhoneFactoryView.parse(f)).toBeTruthy();
-    expect(f!.members.map((m) => [m.name, m.online, m.you ?? false])).toEqual([
-      ['Ada', true, true],
-      ['Theo', true, false],
-      ['Mia', false, false],
-    ]);
-    const addAuth = f!.items.find((i) => i.title === 'add-auth')!;
-    expect(addAuth).toMatchObject({ owner: 'Theo', mine: false, access: 'claimed', readOnly: true });
-    expect(f!.items.find((i) => i.title === 'webhook-retries')).toMatchObject({ readOnly: false, owner: 'Theo' });
-    // Mia let you in to her private one: you see it.
-    expect(f!.items.some((i) => i.title === 'pricing-experiment')).toBe(true);
-    expect(f!.queue.map((q) => [q.what, q.owner, q.runsWith])).toContainEqual(['Nightly build and tests', 'You', 'qwen3-coder:30b on build-box']);
-    // The model selector's groups (BLG-1589): each agent under Mine and the factory's own, then its local models; greyed with why.
-    expect(f!.runsWith.map((r) => [r.group, r.why ? 'greyed' : ''])).toEqual([
-      ['Claude · Mine', ''],
-      ['Claude · build-box’s Claude Max', ''],
-      ['Codex · Mine', 'greyed'],
-      ['OpenCode · Mine', 'greyed'],
-      ['On build-box', ''],
-    ]);
-    // Names only: no peer id reaches the phone.
-    expect(JSON.stringify(f)).not.toContain(DEMO_FACTORY_PEOPLE.theo);
-  });
-
   it('never sends another member’s private item you weren’t let in to', () => {
     const base = demoFactory(NOW);
     const hidden: FactoryView = { ...base, items: base.items.map((i) => (i.title === 'pricing-experiment' ? { ...i, owned: { ...i.owned, letIn: [] } } : i)) };
@@ -56,7 +29,7 @@ describe('the factory on the phone (BLG-1543)', () => {
     expect(phone!.queue.map((q) => q.runsWith)).toEqual(['Your Claude · a•••@example.com', 'Its owner’s Claude', 'The factory’s Claude · k•••@example.com']);
   });
 
-  it('puts knocks, join requests, parked questions, news and health in Needs You with their buttons', () => {
+  it('puts knocks, join requests, parked questions and news in Needs You with their buttons, and never its health', () => {
     const base = demoFactory(NOW);
     const f: FactoryView = {
       ...base,
@@ -74,8 +47,6 @@ describe('the factory on the phone (BLG-1543)', () => {
     expect(needs.find((n) => n.id.startsWith('factory-join:'))!.actions.map((a) => a.label)).toEqual(['Approve', 'Decline']);
     expect(needs.find((n) => n.id.startsWith('factory-parked:'))).toMatchObject({ title: 'Waits for you: Overnight refactor' });
     expect(needs.find((n) => n.id.startsWith('factory-news:'))).toMatchObject({ kind: 'news', title: 'Nightly build passed' });
-    expect(needs.find((n) => n.id.startsWith('factory-health:'))).toMatchObject({ title: 'build-box: Disk 97% full' });
-    // A member hears no health notice.
-    expect(factoryNeeds([{ ...f, you: { ...f.you, role: 'member' } }]).some((n) => n.id.startsWith('factory-health:'))).toBe(false);
+    expect(needs.some((n) => /97% full/.test(n.title))).toBe(false);
   });
 });

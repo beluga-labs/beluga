@@ -24,6 +24,8 @@ interface HereProject {
 }
 
 export interface BringDeps {
+  /** This is the sender's own computer, not a factory: its projects are theirs. */
+  readonly yours?: boolean;
   readonly computer: () => string;
   readonly projects: () => readonly HereProject[];
   readonly ready: {
@@ -191,8 +193,9 @@ async function bringOne(p: BringProject, deps: BringDeps, channel: string, say: 
   let run: ReadyRun | undefined;
   let got: SentHere | undefined;
   let refused: string | undefined;
+  // One that can't be sent (a Plastic one) may be on your other computer all the same: there its name is enough.
   // By its address, else as the one they sent before. An older Beluga there says neither: its name is the best there is.
-  let at = p.origin ? byId((await deps.ready.here(p.origin))?.id) : p.offer || p.cannot ? undefined : deps.projects().find((x) => x.root && x.name.toLowerCase() === p.name.toLowerCase());
+  let at = p.origin ? byId((await deps.ready.here(p.origin))?.id) : p.offer || (p.cannot && !deps.yours) ? undefined : deps.projects().find((x) => x.root && x.name.toLowerCase() === p.name.toLowerCase());
   if (!at) {
     if (p.origin && !(offered && deps.sent.before(offered))) {
       run = await finished(deps.ready.start(p.origin), p.name, deps, say, signal);

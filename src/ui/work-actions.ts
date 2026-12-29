@@ -7,6 +7,7 @@ import { TUNNEL_ORDER, type SettingsSection, myAgentPicker } from './settings-me
 import { joinArgs } from '../shared/shells.js';
 import type { WorkspaceAction } from './workspace-models.js';
 import { NOTICE_FILTERS } from './notice-models.js';
+import { openedNotice } from '../core/work-store.js';
 import { nextDnd } from '../shared/quiet.js';
 import { toggledSound } from '../shared/notify-sound.js';
 
@@ -119,7 +120,7 @@ export function runWorkOption(ctx: MenuContext, menu: MenuKind, id: string, inde
   }
   if (id.startsWith('notice:')) {
     const notice = latest.inbox.find((n) => n.id === Number(id.slice('notice:'.length)));
-    void api.inbox.read(notice ? { id: notice.id } : {});
+    if (notice) void api.inbox.read(openedNotice(notice));
     const channel = notice?.channel;
     if (channel?.startsWith('ws:')) {
       const wsId = channel.slice(3);

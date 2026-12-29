@@ -1,4 +1,4 @@
-/* Settings › Your Computers (BLG-780): soft and quiet, one main action. */
+/* Settings › Devices (BLG-780): soft and quiet, one main action. */
 
 .head {
   display: flex;
@@ -771,4 +771,13 @@
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+/* A factory's page: Mine or Shared by Everyone, and what that means under it. */
+.sides {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 4px 0 22px;
+  text-align: center;
 }

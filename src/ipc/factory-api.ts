@@ -1,7 +1,9 @@
 import { UpdateStep } from '../shared/factory-update.js';
 import { z } from 'zod';
-import { Access, FactoryAgent, FactoryId, FactoryTool, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, SignInTarget, RunsWith, TaskReport, Upkeep } from '../shared/factory.js';
+import { Access, FactoryAgent, FactoryId, FactoryInstall, ItemRef, PeerId, QueueLimits, Role, RunnerAdd, SignInTarget, RunsWith, TaskReport, Upkeep } from '../shared/factory.js';
+import { FactoryChatChannel, FactoryChatRead, FactoryChatSend, FactoryChatsFind, FactoryChatsSearch, MAX_WAIT_THERE_MS } from '../shared/factory-chats.js';
 import { SlackMine } from '../core/slack/protocol.js';
+import { ToolAdd, ToolBack, ToolId, ToolRedirect, ToolTarget } from '../shared/factory-tools.js';
 import { Sorting } from '../shared/sorting.js';
 
 /**
@@ -51,7 +53,7 @@ export const FACTORY_API = {
   'factory.update': { args: z.tuple([fid, UpdateStep.optional()]) },
   // Repair a factory that stopped answering, over your own ssh. Nothing to run: → { host } to offer. With a host: runs it in a
   // terminal here (you type any password into it) → { host, key }, the terminal's key.
-  'factory.repair': { args: z.tuple([fid, z.object({ host: z.string().trim().max(255).regex(/^[A-Za-z0-9_][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$/), size: z.object({ cols: z.number().int().min(1).max(1000), rows: z.number().int().min(1).max(500) }).optional() }).strict().optional()]) },
+  'factory.repair': { args: z.tuple([fid, z.object({ host: z.string().trim().max(255).regex(/^[A-Za-z0-9_][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._-]*)?$/), size: z.object({ cols: z.number().int().min(1).max(1000), rows: z.number().int().min(1).max(500) }).optional(), /** Install the Chrome for each person instead, where that needs the administrator's password. */ what: z.literal('chrome').optional() }).strict().optional()]) },
 
   // A factory that can't be reached: turn Tailscale on here when that's why, and link again now. → { login? }, a page to open to log in.
   'factory.connect': { args: z.tuple([fid]) },
@@ -77,6 +79,38 @@ export const FACTORY_API = {
   'factory.github.signIn': { args: z.tuple([fid]) },
   'factory.github.signOut': { args: z.tuple([fid]) },
   'factory.git.identity': { args: z.tuple([fid, z.object({ name: z.string().trim().min(1).max(120), email: z.string().trim().email().max(200) }).strict()]) },
+  // Tools (MCP servers) there: yours, and the factory's own (shared/factory-tools.ts, docs/factory.md).
+  // Your tools on the factory and its own, each with how it is.
+  'factory.tools.list': { args: z.tuple([fid]) },
+  // The MCP servers of this computer that could be used there too. Asked here, never of the factory.
+  'factory.tools.offers': { args: z.tuple([fid]) },
+  // Add a tool there: yours, or (admins) the factory’s own.
+  'factory.tools.add': { args: z.tuple([fid, ToolTarget, ToolAdd]) },
+  // Remove a tool there, with its sign-in.
+  'factory.tools.remove': { args: z.tuple([fid, ToolTarget, ToolId]) },
+  // Turn a tool there on or off.
+  'factory.tools.setOn': { args: z.tuple([fid, ToolTarget, ToolId, z.boolean()]) },
+  // Let every member’s work use one of the factory’s own tools (admins).
+  'factory.tools.setForAll': { args: z.tuple([fid, ToolId, z.boolean()]) },
+  // One value a tool needs there (a key): typed in, never shown again.
+  'factory.tools.setValue': { args: z.tuple([fid, ToolTarget, ToolId, z.string().min(1).max(100), z.string().max(20_000)]) },
+  // Sign in to a tool there: its page opens in your browser.
+  'factory.tools.signIn': { args: z.tuple([fid, ToolTarget, ToolId, ToolRedirect.optional()]) },
+  // What the sign-in page answered, brought back to the factory by your computer.
+  'factory.tools.signedIn': { args: z.tuple([fid, ToolTarget, ToolId, ToolBack]) },
+  // Sign out of a tool there.
+  'factory.tools.signOut': { args: z.tuple([fid, ToolTarget, ToolId]) },
+  // A Chrome of your own there, on a screen only you open, and the factory's own (shared/factory-chrome.ts).
+  // Your Chrome on the factory and its own: how each is, and what an admin installs first.
+  'factory.chrome.status': { args: z.tuple([fid, ToolTarget.optional()]) },
+  // Open the screen of your own Chrome there (admins: the factory’s own).
+  'factory.chrome.open': { args: z.tuple([fid, ToolTarget]) },
+  // Stop it; it starts again when it is needed.
+  'factory.chrome.stop': { args: z.tuple([fid, ToolTarget]) },
+  // Remove it, with every sign-in in it.
+  'factory.chrome.remove': { args: z.tuple([fid, ToolTarget]) },
+  // Ask the admins to install Chrome there.
+  'factory.chrome.ask': { args: z.tuple([fid]) },
   // The factory's own runners (admins): a subscription, a key or a local model.
   'factory.runners.add': { args: z.tuple([fid, RunnerAdd]) },
   'factory.runners.remove': { args: z.tuple([fid, z.string().min(1).max(64)]) },
@@ -106,7 +140,7 @@ export const FACTORY_API = {
   // The Set Up checklist: tools, sign-ins, models, projects (variable names only), history. Every member reads it.
   'factory.setup.status': { args: z.tuple([fid]) },
   // Install one tool of the fixed list, by id (admins): → installed, already, needsAdmin (a command for a terminal there), noWay or failed.
-  'factory.setup.install': { args: z.tuple([fid, FactoryTool]) },
+  'factory.setup.install': { args: z.tuple([fid, FactoryInstall]) },
   // Add a project by its git URL (admins): cloned and made ready there.
   'factory.setup.addProject': { args: z.tuple([fid, z.string().trim().min(4).max(500).regex(/^[^\s-]\S*$/)]) },
   // A whole .env for a project there (admins): its variables kept 0600 on the factory, the names answered.
@@ -148,8 +182,19 @@ export const FACTORY_API = {
   // Follow a factory's sentinel (its reports reach you), or stop.
   'factory.follow': { args: z.tuple([fid, sentinelId]) },
   'factory.unfollow': { args: z.tuple([fid, sentinelId]) },
+  // Give a whale of yours to the factory: it runs on the factory's accounts and tools, and its admins look after it.
+  'factory.giveWhale': { args: z.tuple([fid, sentinelId]) },
   // How you sort your chats (Settings › Sidebar categories), for yours there only: your daemon says it by itself.
   'factory.sorting.set': { args: z.tuple([fid, Sorting]) },
+
+  // ---- its chats, for your own agent's chat tools (shared/factory-chats.ts): only those you may see there
+  'factory.chats.list': { args: z.tuple([fid, FactoryChatsFind]) },
+  'factory.chats.read': { args: z.tuple([fid, FactoryChatChannel, FactoryChatRead]) },
+  'factory.chats.search': { args: z.tuple([fid, z.string().min(1).max(200), FactoryChatsSearch]) },
+  // A message from your agent to a chat you may write in: → how it reached the chat, or { refused }.
+  'factory.chats.send': { args: z.tuple([fid, FactoryChatSend]) },
+  // What became of a message your agent sent, by its id: waits up to this many ms for its end.
+  'factory.chats.wait': { args: z.tuple([fid, z.string().uuid(), z.number().int().min(0).max(MAX_WAIT_THERE_MS)]) },
 
   // ---- Slack on the factory
   // The team's Slack app runs on the factory (admins), or stops there.

@@ -183,16 +183,17 @@ async function readRecording(file: string): Promise<Recording | undefined> {
 
 /**
  * The Gemini CLI conversations that ran in `dir` or a folder inside it, newest first. An older
- * Gemini CLI's folders (named by hash) are matched with `dir` itself only.
+ * Gemini CLI's folders (named by hash) are matched with `dir` itself only. No `dir`: every
+ * folder's, those of an unknown folder too (their cwd is "").
  */
-export async function geminiConversationsUnder(dir: string, home: string = geminiDataDir()): Promise<GeminiCliConversation[]> {
-  const roots = pathVariants(dir);
+export async function geminiConversationsUnder(dir: string | undefined, home: string = geminiDataDir()): Promise<GeminiCliConversation[]> {
+  const roots = dir === undefined ? [] : pathVariants(dir);
   const hashes = new Set(roots.map(sha256));
   const inside = (cwd: string): boolean => pathVariants(cwd).some((c) => roots.some((r) => isUnder(r, c)));
   const files: Array<{ file: string; cwd: string; mtime: number; size: number }> = [];
   for (const p of await projectFolders(home)) {
-    const cwd = p.root && inside(p.root) ? p.root : hashes.has(path.basename(p.dir)) ? path.resolve(dir) : undefined;
-    if (!cwd) continue;
+    const cwd = dir === undefined ? (p.root ?? '') : p.root && inside(p.root) ? p.root : hashes.has(path.basename(p.dir)) ? path.resolve(dir) : undefined;
+    if (cwd === undefined) continue;
     for (const file of await chatFiles(p.dir)) {
       const st = await stat(file).catch(() => undefined);
       if (st?.isFile() && st.size > 0) files.push({ file, cwd, mtime: st.mtimeMs, size: st.size });
