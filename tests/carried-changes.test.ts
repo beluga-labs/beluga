@@ -148,6 +148,43 @@ describe('a git task started with the main folder’s local changes', () => {
     expect(sh(ws.path, 'status', '--porcelain', '--untracked-files=all')).toBe(status);
   });
 
+  // core.autocrlf as Git for Windows sets it: the folder of the task has CRLF where the main folder has the LF a tool wrote.
+  it.each([['a branch of its own', false], ['no branch', true]])('a file it changed takes the place of main’s old copy, unless that was changed since (%s)', async (_, straight) => {
+    const { dir, manager, id } = await project();
+    sh(dir, 'config', 'core.autocrlf', 'true');
+    write(dir, 'a.txt', 'a.txt ONE\ntwo\nthree\n');
+    write(dir, 'b.txt', 'b.txt mine\n');
+    write(dir, 'card.json', '{\n"status": "todo"\n}\n');
+    const carry = await manager.prepareCarry(id, undefined, undefined, 'main');
+    const ws = await manager.createWorktree(id, 'the task', 'main', { landOnBase: straight });
+    await carry.lay(ws.id);
+    if (!straight) await manager.setLandOnBase(ws.id, true);
+    expect(manager.find(ws.id)?.branch === undefined).toBe(straight);
+    write(dir, 'c.txt', 'theirs\n');
+    sh(dir, 'add', 'c.txt');
+    sh(dir, 'commit', '-qm', 'main moved on', '--', 'c.txt');
+
+    write(ws.path, 'a.txt', 'a.txt ONE\ntwo\nthree\nfour\n');
+    write(ws.path, 'card.json', '{\n"status": "done"\n}\n');
+    write(ws.path, 'out', 'work\n');
+    // Git refuses the last step (a folder of yours is where the work has a file): main's copies are back.
+    write(dir, 'out/mine.txt', 'mine\n');
+    const before = sh(dir, 'status', '--porcelain');
+    await expect(manager.land(ws.id, 'Task')).rejects.toThrow(/out/);
+    expect([sh(dir, 'status', '--porcelain'), read(dir, 'card.json').replaceAll('\r', '')]).toEqual([before, '{\n"status": "todo"\n}\n']);
+
+    rmSync(path.join(dir, 'out'), { recursive: true });
+    expect(await manager.land(ws.id, 'Task')).toEqual({ ok: true, landed: 1 });
+    expect(sh(dir, 'show', '--name-only', '--format=', 'main').split('\n')).toEqual(['a.txt', 'card.json', 'out']);
+    expect(sh(dir, 'status', '--porcelain')).toBe(' M b.txt');
+    expect(sh(dir, 'stash', 'list')).toBe('');
+
+    write(dir, 'card.json', '{\n"status": "mine"\n}\n');
+    write(ws.path, 'card.json', '{\n"status": "checked"\n}\n');
+    expect(await manager.land(ws.id, 'Task')).toEqual({ ok: false, reason: 'dirty', files: ['card.json'] });
+    expect(read(dir, 'card.json')).toBe('{\n"status": "mine"\n}\n');
+  });
+
   it('refuses with the reason before anything is made: an unknown source, changes that don’t apply, too many files', async () => {
     const { dir, manager, id } = await project();
     await expect(manager.prepareCarry(id, 'wt-nope')).rejects.toThrow(/No such workspace/);

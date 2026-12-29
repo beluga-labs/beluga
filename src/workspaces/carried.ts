@@ -67,6 +67,22 @@ export function checkCarrySize(dir: string, paths: readonly string[]): void {
 export const carriedLeft = (dir: string, carried: Carried | undefined, dirty: ReadonlySet<string>): string[] => (carried?.files ?? []).filter((c) => dirty.has(c.path) && fingerprint(dir, c.path) === c.hash).map((c) => c.path);
 
 /**
+ * The carried files that the folder they came from still has among `dirty`, as they came. Line endings
+ * aside: git laid them in the task's folder with its own (core.autocrlf), so an untouched LF file there is CRLF here.
+ */
+export function carriedAtSource(dir: string, carried: Carried | undefined, dirty: ReadonlySet<string>): string[] {
+  const asCame = (c: CarriedFile): boolean => {
+    if (fingerprint(dir, c.path) === c.hash) return true;
+    const file = path.join(dir, c.path);
+    if (!c.hash || !statSync(file, { throwIfNoEntry: false })?.isFile()) return false;
+    // latin1: byte for byte, so a file that isn't text is compared right too.
+    const lf = readFileSync(file, 'latin1').replaceAll('\r\n', '\n');
+    return [lf, lf.replaceAll('\n', '\r\n')].some((text) => createHash('sha1').update(text, 'latin1').digest('hex') === c.hash);
+  };
+  return (carried?.files ?? []).filter((c) => dirty.has(c.path) && asCame(c)).map((c) => c.path);
+}
+
+/**
  * A workspace's local changes split in two (B2-145): `left`, the carried files still as they came,
  * and `own`, the rest (its own work). A Plastic move is one change with two paths: its old one counts with it.
  */
