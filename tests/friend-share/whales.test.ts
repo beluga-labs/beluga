@@ -34,7 +34,7 @@ function person(name: string, clock: { t: number }, dir: string | null, over: Pa
     shell: async (_c, _cwd, _ms, env, _s, opts) => (ran.push({ env, bare: opts?.bare === true }), { exitCode: 0, output: '{"n": 7}', truncated: false, timedOut: false, ms: 5 }),
     vars: { of: (id) => vars[id] ?? {}, names: () => ({ own: [], yours: [] }), set: (id, k, v) => { const { [k]: _k, ...rest } = vars[id] ?? {}; vars[id] = v === undefined ? rest : { ...rest, [k]: v }; }, forget: () => undefined, pod: () => pod.v },
     held: (s) => whales?.held(s) ?? s.friend !== undefined,
-    sharedIn: { told: (s) => whales?.told(s), stays: (s) => whales?.stays(s), tz: (id) => whales?.tz(id), lacked: (s, r, why) => whales?.lacked(s, r, why), tapped: (id, x) => whales?.tapped(id, x), agent: async () => 'ok' },
+    sharedIn: { told: (s) => whales?.told(s), stays: (s, pressed) => whales?.stays(s, pressed), elsewhere: (s) => whales?.press(s.id), waitedSince: (id) => whales?.waitedSince(id), tz: (id) => whales?.tz(id), lacked: (s, r, why) => whales?.lacked(s, r, why), tapped: (id, x) => whales?.tapped(id, x), agent: async () => 'ok' },
     ...over,
   });
   const ran: Array<{ env: Record<string, string>; bare: boolean }> = [];
@@ -49,6 +49,8 @@ function person(name: string, clock: { t: number }, dir: string | null, over: Pa
       boot = () => (whales?.stop(), (whales = new Whales({ dir, self: () => name, port: c.sentinels.whalePort(), projectRef: (id) => sync.projectRef(id), findProject: (r) => sync.findProject(r), online: () => true, isFriend: (p) => friend.v && p === other, nameFor: (p) => p, trust: () => trust.v, vars: { of: (id) => vars[id] ?? {}, set: (id, k, v) => { const { [k]: _k, ...rest } = vars[id] ?? {}; vars[id] = v === undefined ? rest : { ...rest, [k]: v }; }, pod: () => pod.v }, look: async () => ({ programs: programs.missing, github: true }), tz: () => 'UTC', show: (s) => (shown = s), notify: (e) => void c.notices.push(e), now: () => clock.t, tickMs: 0, ...deps })), whales.start());
       c.sentinels.onRunEnd((s, r) => whales!.ran(s, r));
       c.sentinels.onChange((x) => !x.removed && whales!.onLocal(x.ids));
+      c.sentinels.onAdopted((r) => whales!.adopted(r));
+      c.store.onAction((a) => a.type === 'sentinel_run' && queueMicrotask(() => whales!.moved(a.run.sentinelId)));
       c.store.onAction((a) => a.type === 'sentinel_remove' && whales!.removed(a.id));
       boot();
       stops.push(() => (whales!.stop(), c.sentinels.stopAll()));
@@ -62,6 +64,8 @@ async function two(start = at('02T08:00'), over: { theo?: Partial<SentinelsDeps>
   const theo = person('theo', clock, over.dir ?? null, over.theo);
   const mia = person('mia', clock, null, over.mia);
   const old = { v: false };
+  /** The link looks up on both sides, though nothing gets through. */
+  const deaf = { v: false };
   /** What waits for a link, and every frame that went or was kept. */
   let outbox: Array<{ from: string; m: WhaleMsg; key?: string }> = [];
   const wire: Array<{ from: string; m: WhaleMsg; kept: boolean }> = [];
@@ -75,12 +79,13 @@ async function two(start = at('02T08:00'), over: { theo?: Partial<SentinelsDeps>
   const sender = (from: string): WhalesDeps['send'] => (_to, m, o) => {
     wire.push({ from, m, kept: o.reliable });
     if (link.up) return give(from, m), true;
+    if (deaf.v) return true;
     if (o.reliable) outbox = [...outbox.filter((x) => !(o.key && x.key === o.key && x.from === from)), { from, m, ...(o.key ? { key: o.key } : {}) }];
     return false;
   };
   const cannot = (): string | undefined => (old.v ? 'mia’s Beluga is too old' : undefined);
-  theo.connect({ send: sender('theo'), isLinked: () => link.up, cannot }, 'mia');
-  mia.connect({ send: sender('mia'), isLinked: () => link.up, cannot }, 'theo');
+  theo.connect({ send: sender('theo'), isLinked: () => link.up || deaf.v, cannot }, 'mia');
+  mia.connect({ send: sender('mia'), isLinked: () => link.up || deaf.v, cannot }, 'theo');
   const settled = async (): Promise<void> => { for (let i = 0; i < 25; i++) await new Promise((r) => setImmediate(r)); };
   /** Time goes on for the computers that are on. */
   const on = async (until: number, who = [theo, mia]): Promise<void> => {
@@ -110,7 +115,7 @@ async function two(start = at('02T08:00'), over: { theo?: Partial<SentinelsDeps>
     return { his, hers: sentinelId! };
   };
   const runs = (p: typeof theo, id: string) => [...p.sentinels.runsOf(id)].filter((r) => r.state !== 'skipped');
-  return { theo, mia, clock, link, on, later, cut, join, settled, shared, runs, wire, old, outbox: () => outbox };
+  return { theo, mia, clock, link, deaf, on, later, cut, join, settled, shared, runs, wire, old, outbox: () => outbox };
 }
 
 describe('offer and accept', () => {
@@ -252,6 +257,140 @@ describe('stepping in', () => {
     await w.on(at('02T09:10'), [w.mia]);
     expect([w.mia.ran.length, w.mia.share()?.only]).toEqual([0, 'uses files on that computer']);
     expect(() => w.mia.sentinels.start(hers, 'you')).toThrow(/Only theo/);
+  });
+});
+
+describe('Run Now, and one run for both', () => {
+  /** A shell that goes on until it is let go. */
+  const gate = () => {
+    let open = (): void => undefined;
+    const wait = new Promise<void>((r) => (open = r));
+    return { open: () => open(), shell: (async () => (await wait, { exitCode: 0, output: '{"n": 7}', truncated: false, timedOut: false, ms: 5 })) as SentinelsDeps['shell'] };
+  };
+  const byHand = (w: Awaited<ReturnType<typeof two>>, id: string) => w.runs(w.theo, id).filter((r) => r.trigger.kind === 'manual');
+
+  it('with the home off the one who presses runs it, whatever it does and whoever else may cover; the home gets it once it is back', async () => {
+    for (const access of ['look', 'work'] as const) {
+      const w = await two();
+      const { his, hers } = await w.shared({ ...script(), access });
+      // The home went without a word, and had a factory that may cover for it.
+      const { id } = w.mia.share()!;
+      w.mia.whales.receive('theo', { k: 'whale_here', id, n: w.clock.t + 1, state: 'here', alone: false, tz: 'UTC' });
+      w.cut();
+      const run = w.mia.sentinels.start(hers, 'you');
+      expect(run.state).toBe('running');
+      await w.settled();
+      expect([w.theo.ran.length, w.mia.ran.length]).toEqual([0, 1]);
+      await w.on(w.clock.t + 5 * MIN, [w.mia]);
+      await w.join();
+      await w.on(w.clock.t + 2 * MIN);
+      expect(byHand(w, his)).toMatchObject([{ id: run.id, ranBy: { name: 'mia' } }]);
+      expect(w.theo.sentinels.metricRead(his, 'orders').lines).toHaveLength(1);
+    }
+  });
+
+  it('what is missing is said by name, and nothing runs', async () => {
+    const w = await two();
+    const { hers } = await w.shared(script('curl "$ORDERS_KEY"'), { ORDERS_KEY: 'v' });
+    w.cut();
+    expect(() => w.mia.sentinels.start(hers, 'you')).toThrow(/ORDERS_KEY is missing here/);
+    expect(w.mia.ran.length).toBe(0);
+  });
+
+  it('with both there the home runs it, once, also when both press; the other sees it go and gets it', async () => {
+    const g = gate();
+    const w = await two(undefined, { theo: { shell: g.shell } });
+    const { his, hers } = await w.shared();
+    expect(w.mia.sentinels.start(hers, 'you').headline).toMatch(/Asked theo/);
+    w.theo.sentinels.start(his, 'you');
+    await w.settled();
+    expect(w.mia.share()?.runningThere).toBe(true);
+    expect(w.mia.sentinels.start(hers, 'you').headline).toMatch(/Running on theo/);
+    // It goes on for longer than a silence would be waited for.
+    await w.on(w.clock.t + 5 * MIN);
+    g.open();
+    await w.on(w.clock.t + MIN);
+    expect([w.runs(w.theo, his).length, w.runs(w.mia, hers).length, w.mia.ran.length, w.mia.share()?.runningThere]).toEqual([1, 1, 0, undefined]);
+  });
+
+  it('the home waits for a run at the friend’s, also with what comes due, and does that after it', async () => {
+    const g = gate();
+    const w = await two(at('02T08:50'), { mia: { shell: g.shell } });
+    const { his, hers } = await w.shared({ ...script(), trigger: { kind: 'schedule', every: 'day', at: '09:00', missed: 'skip' } });
+    w.cut();
+    w.mia.sentinels.start(hers, 'you');
+    await w.join();
+    expect(w.theo.sentinels.start(his, 'you').headline).toMatch(/Running on mia/);
+    await w.on(at('02T09:20'));
+    expect(w.theo.ran.length).toBe(0);
+    g.open();
+    await w.on(at('02T09:22'));
+    expect(w.runs(w.theo, his).map((r) => [r.by, r.ranBy?.name])).toEqual([['schedule', undefined], ['you', 'mia']]);
+  });
+
+  it('a computer that goes silent in the middle: one that looks is taken over, one that changes something waits for another press', async () => {
+    for (const access of ['look', 'work'] as const) {
+      const g = gate();
+      const w = await two(undefined, { theo: { shell: g.shell } });
+      const { hers } = await w.shared({ ...script(), access });
+      w.mia.sentinels.start(hers, 'you');
+      await w.settled();
+      w.cut();
+      await w.on(w.clock.t + MIN, [w.mia]);
+      expect(w.mia.ran.length).toBe(0);
+      await w.on(w.clock.t + MIN, [w.mia]);
+      expect(w.mia.ran.length).toBe(access === 'look' ? 1 : 0);
+      if (access === 'look') continue;
+      expect(w.mia.said(hers).at(-1)).toMatch(/went silent/);
+      w.mia.sentinels.start(hers, 'you');
+      await w.settled();
+      expect(w.mia.ran.length).toBe(1);
+    }
+  });
+
+  it('a home that died a moment ago, with the link still up: its silence is enough after a few seconds', async () => {
+    const w = await two();
+    const { hers } = await w.shared();
+    w.link.up = false;
+    // The link looks alive, and what is sent goes nowhere.
+    w.deaf.v = true;
+    expect(w.mia.sentinels.start(hers, 'you').headline).toMatch(/Asked theo/);
+    await w.on(w.clock.t + 15_000, [w.mia]);
+    expect(w.mia.ran.length).toBe(1);
+  });
+
+  it('the home says why it doesn’t run it, and the friend’s side doesn’t get around that', async () => {
+    const w = await two();
+    const { his, hers } = await w.shared({ ...script(), limits: { minutes: 5, pauseAfter: 3, perDay: 1 } });
+    w.theo.sentinels.start(his, 'you');
+    await w.settled();
+    w.mia.sentinels.start(hers, 'you');
+    await w.on(w.clock.t + 5 * MIN);
+    expect([w.theo.ran.length, w.mia.ran.length]).toEqual([1, 0]);
+    expect(w.mia.said(hers).at(-1)).toMatch(/didn’t run me: it ran 1 time today/);
+  });
+
+  it('what a factory ran for the home goes to the friend too, once', async () => {
+    const w = await two();
+    const { his, hers } = await w.shared();
+    const run = { id: 'run_factory1', sentinelId: his, by: 'schedule' as const, trigger: { kind: 'schedule' as const, summary: 'x', slot: w.clock.t }, state: 'done' as const, startedAt: w.clock.t, endedAt: w.clock.t, headline: 'From there', steps: [], tasks: [] };
+    w.theo.sentinels.whalePort().adopt([run]);
+    await w.on(w.clock.t + 2 * MIN);
+    expect(w.runs(w.mia, hers)).toMatchObject([{ id: 'run_factory1', ranBy: { name: 'theo' } }]);
+    expect(w.runs(w.theo, his)).toHaveLength(1);
+  });
+
+  it('a long absence loses no run, however many come at once', async () => {
+    const w = await two();
+    const { his, hers } = await w.shared();
+    const many = Array.from({ length: 300 }, (_, i) => ({ id: `run_many${i}`, sentinelId: his, by: 'you' as const, trigger: { kind: 'manual' as const, summary: 'x' }, state: 'done' as const, startedAt: w.clock.t + i, endedAt: w.clock.t + i, headline: `${i}`, steps: [], tasks: [] }));
+    const taken = new Set<string>();
+    w.mia.sentinels.onAdopted((rs) => rs.forEach((r) => taken.add(r.id)));
+    w.theo.sentinels.whalePort().adopt(many);
+    for (let i = 0; i < 40; i++) await w.settled();
+    await w.on(w.clock.t + 62 * MIN);
+    for (let i = 0; i < 20; i++) await w.settled();
+    expect([many.filter((r) => !taken.has(r.id)), w.runs(w.mia, hers).length > 0]).toEqual([[], true]);
   });
 });
 

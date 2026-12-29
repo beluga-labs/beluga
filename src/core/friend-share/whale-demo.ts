@@ -80,7 +80,11 @@ export function demoWhaleFriend(mesh: Mesh, you: string, pace: number, offers: f
       const says = (): void => (send({ k: 'whale_here', id: m.id, n: Date.now(), state: 'here', alone: true, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }), later(30_000 / pace, says));
       says();
       later(1_500, () => report(m.id));
-    } else if (m.k === 'whale_run') later(1_500, () => report(m.id));
+    } else if (m.k === 'whale_run') {
+      const says = (going: boolean): void => send({ k: 'whale_here', id: m.id, n: Date.now(), state: 'here', alone: true, going, answers: true });
+      says(true);
+      later(6_000, () => (says(false), report(m.id)));
+    }
   };
   mesh.on('share', onShare);
   if (offers) {

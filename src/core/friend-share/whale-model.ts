@@ -26,6 +26,8 @@ export interface WhaleShare {
   readonly offered?: true;
   /** Who runs it now. `nobody`: its home is away, and the other can't or may not step in. */
   readonly runs: 'home' | 'friend' | 'nobody';
+  /** A run of it goes on their computer at this moment. */
+  readonly runningThere?: true;
   /** Why only its home can do it, after "it …". */
   readonly only?: string;
   readonly lacks?: WhaleLacks;
@@ -103,10 +105,15 @@ export function offerSees(o: WhaleOffer): string {
   return `${o.def.name}. ${scheduleSentence(o.def.trigger)}: ${steps}. ${ACCESS_THERE[o.def.access]} ${where} You both get what it finds.`;
 }
 
+export const runningWords = (s: Pick<WhaleShare, 'name'>): string => `Running on ${s.name}’s computer`;
+/** Who has it, for a tag you point at and a screen reader. */
+export const sharedWords = (s: Pick<WhaleShare, 'name' | 'home' | 'offered'>): string => (s.offered ? `Offered to ${s.name}` : s.home ? `Shared with ${s.name}` : `${s.name} shares it with you`);
+
 /** Where it runs and who steps in, in one or two sentences. */
 export function livesWords(s: WhaleShare): string {
   const theirs = `${s.name}’s computer`;
   if (s.offered) return `${s.name} hasn’t answered yet. Nothing is theirs before they accept.`;
+  if (s.runningThere) return `${runningWords(s)}. You get what I find.`;
   if (s.only) return s.home ? `Only your computer can do this one: it ${s.only}. ${s.name} gets what I find.` : `Only ${theirs} can do this one: it ${s.only}. You get what I find.`;
   if (s.home) {
     if (s.runs === 'friend') return `I am on ${theirs} right now.`;
@@ -115,5 +122,6 @@ export function livesWords(s: WhaleShare): string {
   if (s.leftToHome) return `I run on ${theirs} only. You get what I find.`;
   if (s.runs === 'friend') return `${theirs} is away, so I run on yours now.`;
   if (lacksAny(s.lacks)) return `I run on ${theirs}. I can’t step in here yet: ${lacksWords(s.lacks!)} ${s.lacks!.variables.length + s.lacks!.others.length === 1 ? 'is' : 'are'} missing.`;
+  if (s.runs === 'nobody') return `${theirs} can’t be reached. Run Now runs me here.`;
   return `I run on ${theirs}. When that one is off, I go on here.`;
 }

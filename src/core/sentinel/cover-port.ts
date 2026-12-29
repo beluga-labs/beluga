@@ -46,7 +46,7 @@ export interface CoverPort {
   readonly letGo: (runId: string) => void;
   /** A sentinel's numbers have new lines in their files. */
   readonly numbersCame: (id: string) => void;
-  readonly start: (id: string, by: RunBy, trigger: RunTrigger) => void;
+  readonly start: (id: string, by: RunBy, trigger: RunTrigger) => RunSummary;
   /** The sentinels that run after this one's run, of those `only` lets through. */
   readonly follow: (s: Sentinel, run: RunSummary, only: (id: string) => boolean) => void;
   /** What `held` answers changed. */

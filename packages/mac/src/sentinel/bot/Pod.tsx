@@ -228,6 +228,7 @@ function Asleep({ item, state, share }: { item: Sentinel; state: SentinelState; 
         <strong>{me.name}</strong>
         <span className={s.job}>{item.name}</span>
       </span>
+      <PlaceTag item={item} />
       {item.from?.edit === false ? null : <Wake item={item} />}
     </Card>
   );

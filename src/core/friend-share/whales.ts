@@ -9,14 +9,16 @@ import { botChannel } from '../sentinel/bot.js';
 import { COVER_HOLD_MS, COVER_SAY_MS, COVER_SKEW_MS, COVER_WAKE_MS, coversNow, sameWork, waitsHere } from '../sentinel/cover.js';
 import { Left, Moment, Thought } from '../sentinel/cover-model.js';
 import type { WhalePort } from '../sentinel/cover-port.js';
+import { inertLine } from '../sentinel/inert.js';
 import { MASK_MIN } from '../sentinel/mask.js';
 import { blanksIn, cloneOf } from '../sentinel/clone.js';
 import { changeWords } from '../sentinel/mend.js';
 import { CLAUDE_CHANGED, type Mind, type Run, type RunSummary, type RunTrigger, type Sentinel, capPayload, isLive, sameProject } from '../sentinel/model.js';
-import { type Stamps, StampsSchema, WHALE_DEF_MAX, WhaleDefSchema, type WhaleDef, type WhaleField, WHALE_FIELDS, type WhaleNeeds, beforeAfter, changesIn, defOf, differs, mergeWhale, onlyAtHome, readDef, same, stamped, whaleLine, whaleNeeds, wireDef, withFields } from '../sentinel/whale-def.js';
+import { type Stamps, StampsSchema, WHALE_DEF_MAX, WhaleDefSchema, type WhaleDef, type WhaleField, WHALE_FIELDS, type WhaleNeeds, beforeAfter, changesIn, defOf, differs, mergeWhale, onlyAtHome, readDef, same, stamped, variablesLacked, whaleLine, whaleNeeds, wireDef, withFields } from '../sentinel/whale-def.js';
 import type { TrustLevel } from '../trust.js';
 import { WHALE_CURSOR_MAX, WHALE_PIECES, type WhaleMsg } from './protocol.js';
-import { NO_WHALES, type WhaleLacks, type WhaleOffer, type WhaleShare, type WhaleShares, type WhaleVarAsk, lacksAny, lacksWords, offerWords, varAskWords } from './whale-model.js';
+import { NO_WHALES, type WhaleLacks, type WhaleOffer, type WhaleShare, type WhaleShares, type WhaleVarAsk, lacksAny, lacksWords, offerWords, runningWords, varAskWords } from './whale-model.js';
+import { ANSWER_MS, UNANSWERED_MS, type Want, byHand, pressWay, wantNext } from './whale-press.js';
 import { keepNumbers, keepRun, packHistory, packRun, piecesOf, readPack } from './whale-pack.js';
 
 /**
@@ -29,8 +31,10 @@ import { keepNumbers, keepRun, packHistory, packRun, piecesOf, readPack } from '
  * - Nothing is there before a person accepts it. Every message is from the one friend of that share, or dropped.
  * - What a computer executes, and with how much power, changes only by its own person's hand or yes
  *   (whale-def.ts whaleLine), unless they trust that friend fully.
- * - It steps in after a goodbye. Only one that looks also does after a silence: "off" and "out of reach"
- *   look the same from here, and two that change something must never both run.
+ * - By itself it steps in after a goodbye. Only one that looks also does after a silence: "off" and "out of
+ *   reach" look the same from here, and two that change something must never both run by a clock.
+ * - Run Now is a person's word: with the other computer there it runs on one of the two, else on this one
+ *   (whale-press.ts), whatever the whale does.
  * - A variable is asked for by name, only one the whale names. Its value goes after a yes, over the live
  *   link, straight into the whale's own variables. It is in no file of this service, no log, no chat.
  *
@@ -46,7 +50,7 @@ export const STAND_MS = 24 * 60 * 60_000;
 /** The last word of the other computer counts as "it is there" this long. */
 const THERE_MS = 3 * 60_000;
 const QUIET_AFTER_GOODBYE_MS = 45_000;
-const OWED_MAX = 200;
+const OWED_MAX = 1_000;
 const PACK_AGAIN_MS = 60_000;
 const LOOK_AGAIN_MS = 5 * 60_000;
 /** Lacking something it tried with, it isn't tried here again for so long, unless something changed. */
@@ -57,7 +61,10 @@ const APART_MS = 45_000;
 /** A run from there may come so long after. */
 const APART_FOR_MS = 14 * 24 * 60 * 60_000;
 const LEFT_AN_HOUR = 10;
-const RUNS_AN_HOUR = 60;
+/** Of a friend's runs taken in; the rest of a long absence comes in the hours after. */
+const RUNS_AN_HOUR = 240;
+/** After the other computer's run ended, the clock here has so long to see what came due meanwhile. */
+const WAITED_MS = 2 * 60_000;
 /** The events both computers can watch: the friend's leaves one it couldn't do to the home. */
 const EVENTS: ReadonlySet<string> = new Set(['github', 'uptime', 'sentry']);
 const STUCK_MS = 6 * 60 * 60_000;
@@ -77,7 +84,7 @@ const LOOK_AGAIN = 'Look Again';
 const id = z.string().min(1).max(80);
 const Offer = z.object({ id, peer: id, def: WhaleDefSchema, stamps: StampsSchema, at: z.number(), clone: z.literal(true).optional() });
 type Offer = { readonly id: string; readonly peer: string; readonly def: WhaleDef; readonly stamps: Stamps; readonly at: number; readonly clone?: true };
-const There = z.object({ n: z.number(), seen: z.number(), left: z.number().optional(), alone: z.boolean(), going: z.boolean(), can: z.boolean(), lacks: z.array(z.string()) });
+const There = z.object({ n: z.number(), seen: z.number(), left: z.number().optional(), alone: z.boolean(), going: z.boolean(), can: z.boolean(), lacks: z.array(z.string()), answers: z.boolean().optional() });
 type There = Readonly<z.infer<typeof There>>;
 const NOBODY: There = { n: 0, seen: 0, alone: false, going: false, can: false, lacks: [] };
 type LeftHere = Readonly<z.infer<typeof Left>>;
@@ -209,6 +216,15 @@ export class Whales {
   private readonly askedLately = new Map<string, readonly number[]>();
   private readonly leftLately = new Map<string, readonly number[]>();
   private readonly ranLately = new Map<string, readonly number[]>();
+  /** Runs this person pressed for that the other computer does, by share; and when one last came to nothing. */
+  private readonly wants = new Map<string, Want>();
+  private readonly unanswered = new Map<string, number>();
+  /** Whether a run goes here, as the other side last heard it. */
+  private readonly saidGoing = new Map<string, boolean>();
+  /** At its home: from when to when a run went on the friend's computer. */
+  private readonly waited = new Map<string, { readonly from: number; readonly to?: number }>();
+  /** The whale this service starts for a person whose wait is over. */
+  private taking: string | undefined;
   private started = 0;
   private until = 0;
   private quietUntil = 0;
@@ -261,6 +277,8 @@ export class Whales {
     const l = this.of(s.id);
     if (s.friend) return !l || this.whyNot(l) !== undefined;
     if (!l || l.state !== 'on') return false;
+    // It goes on the friend's computer now: one run at a time, for both.
+    if (this.runsThere(l)) return true;
     const now = this.now();
     return waitsHere({ access: s.access, heard: this.heard.has(l.id), gave: l.gaveAt !== undefined && now < l.gaveAt + STAND_MS + COVER_SKEW_MS, going: l.they.going && l.gaveAt !== undefined, lapsed: false, until: this.until, now });
   }
@@ -277,20 +295,41 @@ export class Whales {
   };
 
   /** Why a friend's whale can't run on this computer now, in words (SentinelsDeps.sharedIn.stays). */
-  stays(s: Sentinel): string | undefined {
+  stays(s: Sentinel, pressed = false): string | undefined {
     const l = this.of(s.id);
-    return l ? this.whyNot(l) : `${s.friend?.name ?? 'Your friend'} doesn’t share this whale with you any more`;
+    return l ? (pressed || this.taking === s.id ? this.whyNever(l) : this.whyNot(l)) : `${s.friend?.name ?? 'Your friend'} doesn’t share this whale with you any more`;
   }
 
-  private whyNot(l: Link): string | undefined {
+  /** Why it can't run here even when a person asks for it, in words. */
+  private whyNever(l: Link): string | undefined {
+    const barred = this.barred(l);
+    if (barred) return barred;
+    // What it surely needs. A program is a guess from its text: the run itself says when one isn't here.
+    const lacks = this.lacking(l.agreed, this.deps.vars.of(l.sid), undefined);
+    if (!lacksAny(lacks)) return undefined;
+    const one = lacks.variables.length + lacks.others.length === 1;
+    const away = this.there(l) ? '' : `${l.name}’s computer can’t be reached, and to run here I lack something: `;
+    return `${away}${lacksWords(lacks)} ${one ? 'is' : 'are'} missing here.${lacks.variables.length ? ` Ask ${l.name} for ${one ? 'it' : 'them'} in Details, under Where I live, or add your own` : ''}`;
+  }
+
+  /** What no wait and no press changes. */
+  private barred(l: Link): string | undefined {
     const theirs = `${l.name}’s computer`;
-    const { they, agreed } = l;
-    const only = onlyAtHome(agreed);
+    const only = onlyAtHome(l.agreed);
     if (only) return `Only ${theirs} can do this one: it ${only}`;
-    if (l.toHome) return `You left this one to ${theirs}`;
+    if (l.toHome) return `You left this one to ${theirs}. To run it here, turn on “Go on here when theirs is off” in Details, under Where I live`;
     if (!this.deps.online()) return `The Beluga network is off, so ${theirs} can’t say whether it is there`;
     // Said here too, not only when the next look takes the share away.
     if (!this.deps.isFriend(l.peer) || this.deps.trust(l.peer) === 'blocked') return `${l.name} isn’t your friend any more, or you blocked them`;
+    return undefined;
+  }
+
+  /** Why its clock and its triggers don't run it here now. */
+  private whyNot(l: Link): string | undefined {
+    const barred = this.barred(l);
+    if (barred) return barred;
+    const theirs = `${l.name}’s computer`;
+    const { they, agreed } = l;
     const now = this.now();
     if (!they.seen || !l.tz) return `${theirs} hasn’t said a word yet since you accepted it`;
     const gone = coversNow(agreed.access, [{ seen: they.seen, ...(they.left !== undefined ? { left: they.left } : {}) }], now, this.started);
@@ -298,7 +337,8 @@ export class Whales {
       if (they.left === undefined && now - they.seen >= THERE_MS && agreed.access !== 'look') return `${theirs} can’t be reached. This whale changes things, and from here “off” and “out of reach” look the same`;
       return `${theirs} runs this one now`;
     }
-    if (!they.alone) return `Another computer of ${l.name}’s goes on with it`;
+    // What a factory of theirs finds comes here only once their computer is back. One that looks doesn't wait for that: a slot both did counts once.
+    if (!they.alone && agreed.access !== 'look') return `Another computer of ${l.name}’s goes on with it`;
     if (agreed.access !== 'look' && now - they.left! >= STAND_MS) return `${theirs} has been away for more than a day. What changes something waits for it`;
     const lacks = this.lacks(l);
     if (lacksAny(lacks)) return `${lacksWords(lacks)} ${lacks.variables.length + lacks.others.length === 1 ? 'is' : 'are'} missing here`;
@@ -318,7 +358,7 @@ export class Whales {
   private lacking(def: WhaleDef, own: Readonly<Record<string, string>>, found: { readonly programs: readonly string[]; readonly github: boolean } | undefined): WhaleLacks {
     const needs = whaleNeeds(def);
     return {
-      variables: needs.variables.filter((n) => own[n] === undefined),
+      variables: variablesLacked(needs, (n) => own[n] !== undefined),
       others: [
         ...needs.projects.filter((p) => !this.deps.findProject(p)).map((p) => `the project ${p.name}`),
         ...(found?.programs ?? []).map((p) => `the program ${p}`),
@@ -608,6 +648,7 @@ export class Whales {
       this.wokeAt = now;
       this.heard.clear();
       this.askedAt.clear();
+      this.waited.clear();
       this.until = now + COVER_WAKE_MS + COVER_HOLD_MS;
       this.quietUntil = now + COVER_WAKE_MS;
       // A silence from while this computer slept says nothing about the other one.
@@ -622,6 +663,7 @@ export class Whales {
     if (now >= this.quietUntil) for (const l of this.links) if (l.state === 'on') this.beat(l);
     for (const l of this.links) if (!l.home) this.look(l.id, l.agreed);
     for (const o of this.offers) this.look(o.id, o.def);
+    for (const l of this.links) this.wanted(l);
     this.stand();
     this.publish();
   }
@@ -636,13 +678,13 @@ export class Whales {
     if (!this.deps.isLinked(l.peer)) return;
     const last = this.said.get(l.id) ?? Number.NEGATIVE_INFINITY;
     const waits = l.home && !this.heard.has(l.id);
-    if (soon || waits || (l.they.left !== undefined && l.home) || l.left.length || l.took.length || l.they.going || this.now() - last >= COVER_SAY_MS) this.sayHere(l, 'here');
+    if (soon || waits || (l.they.left !== undefined && l.home) || l.left.length || l.took.length || l.they.going || this.saidGoing.get(l.id) !== this.deps.port.going(l.sid) || this.now() - last >= COVER_SAY_MS) this.sayHere(l, 'here');
     this.sendDef(l);
     this.sendMind(l);
     this.handOver(l);
   }
 
-  private sayHere(l: Link, state: 'here' | 'leaves', reliable = false): boolean {
+  private sayHere(l: Link, state: 'here' | 'leaves', reliable = false, wont?: { readonly q: string; readonly why: string }): boolean {
     const now = this.now();
     const s = this.item(l.sid);
     if (!s) return false;
@@ -654,6 +696,7 @@ export class Whales {
     const slot = l.home ? s.lastScheduledAt : l.slot;
     const why = l.home ? undefined : this.lacks(l);
     if (l.home && state === 'here' && !this.askedAt.has(l.id)) this.askedAt.set(l.id, n);
+    const going = state === 'here' && this.deps.port.going(l.sid);
     const msg: WhaleMsg = {
       k: 'whale_here',
       id: l.id,
@@ -664,7 +707,10 @@ export class Whales {
       // Just awake it may sleep again without a word, and the friend's side can't know: said, so nobody steps in by silence alone too soon.
       ...(l.home ? { alone: !(this.deps.elsewhere?.(l.sid) ?? false) } : { can: !onlyAtHome(l.agreed) && !l.toHome && !lacksAny(why), lacks: [...(why?.variables ?? []), ...(why?.others ?? [])].slice(0, 20) }),
       ...(l.home ? { tz: this.deps.tz() } : { saw: l.they.n }),
-      going: this.deps.port.going(l.sid),
+      // Beluga closes, or the computer sleeps: the run doesn't go on.
+      going,
+      answers: true,
+      ...(wont ? { wont } : {}),
       ...(slot !== undefined && slot >= 0 ? { slot: Math.floor(slot) } : {}),
       ...(fits && (l.home || l.stood) ? { cursor } : {}),
       ...(l.stood ? { stood: true } : {}),
@@ -672,6 +718,7 @@ export class Whales {
       ...(l.took.length ? { took: [...l.took] } : {}),
     };
     const went = this.deps.send(l.peer, msg, { reliable, ...(reliable ? { key: `whale_here:${l.id}` } : {}) });
+    if (went) this.saidGoing.set(l.id, going);
     if (went && l.took.length) this.edit(l.id, { took: [] });
     return went;
   }
@@ -682,9 +729,11 @@ export class Whales {
     if (!l || l.state !== 'on' || m.n <= l.they.n) return;
     const now = this.now();
     // A goodbye counts from when it was said: one that waited in a mailbox is no new one.
-    const they: There = { n: m.n, seen: now, ...(m.state === 'leaves' ? { left: Math.min(now, m.n) } : {}), alone: m.alone ?? false, going: m.going ?? false, can: m.can ?? false, lacks: m.lacks ?? [] };
+    const they: There = { n: m.n, seen: now, ...(m.state === 'leaves' ? { left: Math.min(now, m.n) } : {}), alone: m.alone ?? false, going: m.going ?? false, can: m.can ?? false, lacks: m.lacks ?? [], ...(m.answers ? { answers: true } : {}) };
+    if (l.home && they.going !== l.they.going) this.waited.set(l.sid, they.going ? { from: now } : { from: this.waited.get(l.sid)?.from ?? now, to: now });
     if (l.home) this.hearFriend(l, m, they);
     else this.hearHome(l, m, they);
+    this.answered(l, m);
     this.stand();
     this.changed();
   }
@@ -752,7 +801,7 @@ export class Whales {
       if (l.state !== 'on' || this.item(l.sid)?.paused !== false) continue;
       if (!l.home) {
         // Whatever this one did, it does no more: their computer needn't wait for it.
-        if (l.stood || l.they.left !== undefined) this.sayHere(l, 'leaves', true);
+        if (l.stood || l.they.left !== undefined || this.deps.port.going(l.sid)) this.sayHere(l, 'leaves', true);
         continue;
       }
       const there = this.deps.isLinked(l.peer) && this.heard.has(l.id) && now - l.they.seen < THERE_MS && l.they.left === undefined;
@@ -779,22 +828,100 @@ export class Whales {
     this.deps.port.heldChanged();
   }
 
-  /** Run Now on a friend's whale → true: their computer was asked to. Else it runs here. */
-  press(sid: string): boolean {
+  /** The other computer is linked, and was heard a moment ago. */
+  private there = (l: Link): boolean => l.they.left === undefined && this.deps.isLinked(l.peer) && this.now() - l.they.seen < THERE_MS;
+  /** A run of it goes on the other computer now. */
+  private runsThere = (l: Link): boolean => l.they.going && this.there(l);
+
+  /** Run Now: the other computer runs it already, or was asked to → what to say. Undefined: it runs here. */
+  press(sid: string): string | undefined {
     const l = this.of(sid);
-    if (!l || l.home || this.whyNot(l) === undefined) return false;
-    if (l.they.left !== undefined || !this.deps.isLinked(l.peer) || this.now() - l.they.seen >= THERE_MS || !this.deps.send(l.peer, { k: 'whale_run', id: l.id }, { reliable: false })) return false;
-    return true;
+    if (!l || l.state !== 'on' || this.deps.port.going(sid)) return undefined;
+    const now = this.now();
+    const way = pressWay({ home: l.home, runsThere: this.runsThere(l), there: this.there(l), unanswered: now - (this.unanswered.get(l.id) ?? Number.NEGATIVE_INFINITY) < UNANSWERED_MS });
+    if (way === 'here') return undefined;
+    const q = newId();
+    if (way === 'ask' && !this.deps.send(l.peer, { k: 'whale_run', id: l.id, q }, { reliable: false })) return undefined;
+    this.wants.set(l.id, { at: now, q, going: way === 'wait', sign: now, answers: l.they.answers === true });
+    if (way === 'ask' && this.deps.tickMs !== 0) setTimeout(() => {
+      const still = this.closed ? undefined : this.byId(l.id);
+      if (still) this.wanted(still);
+    }, ANSWER_MS + 50).unref?.();
+    return way === 'wait' ? `${runningWords(l)}. You get what it finds` : `Asked ${l.name}’s computer to run it`;
+  }
+
+  /** What the other computer said about the run this person waits for. */
+  private answered(l: Link, m: Extract<WhaleMsg, { k: 'whale_here' }>): void {
+    const w = this.wants.get(l.id);
+    if (!w) return;
+    if (m.wont?.q === w.q) {
+      this.wants.delete(l.id);
+      return this.say(l, `${l.name}’s computer didn’t run me: ${inertLine(m.wont.why)}.`);
+    }
+    if (m.state === 'leaves') return void this.wants.set(l.id, { ...w, left: true });
+    if (m.going) return void this.wants.set(l.id, { ...w, going: true, sign: this.now() });
+    // It ended there: what it found is on its way.
+    if (w.going) this.wants.delete(l.id);
+  }
+
+  /** The wait for the other computer is over: this one does it, or says why it doesn't by itself. */
+  private wanted(l: Link): void {
+    const w = this.wants.get(l.id);
+    const next = w && wantNext(w, l.agreed.access, this.now());
+    if (!next || next === 'wait') return;
+    this.wants.delete(l.id);
+    // It may have been heard as running there until now: here that is over.
+    this.edit(l.id, { they: { ...l.they, going: false } });
+    this.unanswered.set(l.id, this.now());
+    const silent = `${l.name}’s computer ${w.going ? 'went silent before my run was done' : 'didn’t answer'}`;
+    if (next === 'tell') return this.say(l, `${silent}. I change things, ${w.going ? 'and it may have done some of it' : 'and it may still have heard you'}, so I don’t start by myself. Press Run Now again to run me here.`);
+    this.taking = l.sid;
+    try {
+      this.deps.port.start(l.sid, 'you', { kind: 'manual', summary: `You pressed Run. ${silent}, so this one does it` });
+      this.say(l, `${silent}, so I run here now.`);
+    } catch (err) {
+      this.say(l, `${silent}. I can’t run here: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      this.taking = undefined;
+    }
+  }
+
+  /** At its home: since when its clock waited for a run on the friend's computer (SentinelsDeps.sharedIn.waitedSince). */
+  waitedSince(sid: string): number | undefined {
+    const w = this.waited.get(sid);
+    const l = w && this.of(sid);
+    if (!w || !l) return undefined;
+    const to = w.to ?? (this.runsThere(l) ? undefined : this.now());
+    if (to !== w.to) this.waited.set(sid, { from: w.from, ...(to !== undefined ? { to } : {}) });
+    if (to === undefined || this.now() - to < WAITED_MS) return w.from;
+    this.waited.delete(sid);
+    return undefined;
+  }
+
+  /** A run of one started, went on or ended here: the other side hears at once whether one goes. */
+  moved(sid: string): void {
+    const l = this.of(sid);
+    if (!l || this.closed || l.state !== 'on' || (this.saidGoing.get(l.id) ?? false) === this.deps.port.going(sid) || !this.deps.isLinked(l.peer)) return;
+    this.sayHere(l, 'here');
   }
 
   private onRun(from: string, m: Extract<WhaleMsg, { k: 'whale_run' }>): void {
     const l = this.from(from, m.id);
-    if (!l?.home || l.state !== 'on' || this.deps.port.going(l.sid) || !this.few(this.pressed, l.id, PRESSES_AN_HOUR)) return;
+    if (!l?.home || l.state !== 'on') return;
+    // One goes already: they wait for that one.
+    const why = this.deps.port.going(l.sid) ? undefined : this.startFor(l);
+    this.sayHere(l, 'here', false, why !== undefined && m.q ? { q: m.q, why: why.slice(0, 300) } : undefined);
+  }
+
+  /** The friend pressed Run → why it doesn't start, if it doesn't. */
+  private startFor(l: Link): string | undefined {
+    if (!this.few(this.pressed, l.id, PRESSES_AN_HOUR)) return 'it was asked too often in the last hour';
     try {
       // As an event is: it doesn't run a paused one, and its runs per day count.
-      this.deps.port.start(l.sid, 'event', { kind: 'manual', summary: `${l.name} pressed Run` });
-    } catch {
-      // Paused.
+      const run = this.deps.port.start(l.sid, 'event', { kind: 'manual', summary: `${l.name} pressed Run` });
+      return run.state === 'skipped' ? run.headline.replace(/^Skipped: /, '') : undefined;
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
     }
   }
 
@@ -804,12 +931,23 @@ export class Whales {
   ran(s: Sentinel, run: Run | RunSummary): void {
     const l = this.of(s.id);
     if (!l || l.state !== 'on' || !this.goes(run)) return;
-    this.edit(l.id, { owed: [...l.owed.filter((x) => x !== run.id), run.id].slice(-OWED_MAX), stuck: undefined, ...(!l.home && run.trigger.slot !== undefined ? { slot: Math.max(l.slot ?? 0, run.trigger.slot) } : {}), ...(l.home ? {} : { stood: true }) });
+    this.edit(l.id, { owed: [...l.owed.filter((x) => x !== run.id), run.id].slice(-OWED_MAX), stuck: undefined, ...(!l.home && run.trigger.slot !== undefined ? { slot: Math.max(l.slot ?? 0, run.trigger.slot) } : {}), ...(l.home || byHand(run) ? {} : { stood: true }) });
     queueMicrotask(() => {
       const now = this.byId(l.id);
       if (now && !this.closed) this.beat(now, true);
     });
     this.changed();
+  }
+
+  /** Runs that ended on another computer of yours, or on a factory that covers for it, came into the history here: the friend gets them too. */
+  adopted(runs: readonly RunSummary[]): void {
+    for (const l of this.links) {
+      if (!l.home || l.state !== 'on') continue;
+      const more = runs.filter((r) => r.sentinelId === l.sid && this.goes(r) && r.startedAt >= (l.sharedAt ?? Infinity) && !l.owed.includes(r.id)).map((r) => r.id);
+      if (!more.length) continue;
+      this.edit(l.id, { owed: [...l.owed, ...more].slice(-OWED_MAX) });
+      this.handOver(this.byId(l.id)!);
+    }
   }
 
   private goes = (r: Pick<RunSummary, 'state' | 'ranBy'>): boolean => !r.ranBy && !isLive(r.state) && r.state !== 'skipped';
@@ -824,7 +962,7 @@ export class Whales {
     const left = run.trigger.slot === undefined && run.by === 'event' ? [Left.parse({ id: `lf_${newId()}`, by: run.by, why: why.slice(0, 400), at: Math.floor(run.startedAt), trigger: { ...trigger, ...(payload !== undefined ? { payload } : {}) } })] : [];
     this.edit(l.id, { left: [...l.left, ...left].slice(-LEFT_MAX), stuck: { why: why.slice(0, 400), at: this.now(), for: this.stamp(l) } });
     this.missing.delete(l.id);
-    this.say(l, `I couldn’t do it here: ${why}. ${l.name}’s computer does it when it is back.`);
+    this.say(l, `I couldn’t do it here: ${why}. ${byHand(run) ? 'Nothing was counted as a failure' : `${l.name}’s computer does it when it is back`}.`);
     this.changed();
   }
 
@@ -876,36 +1014,40 @@ export class Whales {
     this.coming.set(l.id, at);
     if (at.parts.some((p) => p === undefined)) return;
     this.coming.delete(l.id);
-    this.takeIn(l, at.parts.join(''));
+    // Too many at once: it isn't said to be taken, so it comes again later.
+    if (!this.takeIn(l, at.parts.join(''))) return;
     // Also one that didn't read: sent again it wouldn't either.
     if (this.deps.port.flush()) this.deps.send(l.peer, { k: 'whale_got', id: l.id, pack: m.pack }, { reliable: false });
   }
 
-  private takeIn(l: Link, text: string): void {
+  /** → whether it is done with; false: it is to come again. */
+  private takeIn(l: Link, text: string): boolean {
     const { port } = this.deps;
     const pack = readPack(text);
     const s = this.item(l.sid);
-    if (!pack || !s) return;
+    if (!pack || !s) return true;
     const now = this.now() + COVER_SKEW_MS;
     // Only the home has a history from before, and it comes once.
     if (pack.history) {
-      if (l.home || l.history) return;
+      if (l.home || l.history) return true;
       this.edit(l.id, { history: true });
-      return keepNumbers(port, l.sid, pack, now);
+      keepNumbers(port, l.sid, pack, now);
+      return true;
     }
     const run = pack.run?.run;
-    if (!run || !this.goes(run)) return;
-    // At its home, only a run the friend's computer began while the two were apart, and only so many.
-    if (l.home && !within(l.apart, run.startedAt)) return;
-    if (!this.few(this.ranLately, l.id, l.home ? RUNS_AN_HOUR : RUNS_AN_HOUR * 2)) return;
+    if (!run || !this.goes(run)) return true;
+    // At its home, one a clock or an event started there counts only from while the two were apart; one the friend pressed for, from any time since it is shared.
+    if (l.home && !(byHand(run) ? run.startedAt >= (l.sharedAt ?? 0) - COVER_SKEW_MS : within(l.apart, run.startedAt))) return true;
     // An id that is here already is this computer's own run, whatever it says; and one slot has one run.
-    if (port.hasRun(run.id) || port.folders.list(run.id).length || port.runsOf(l.sid).some((r) => !r.ranBy && r.state !== 'skipped' && sameWork(r, run))) return;
+    if (port.hasRun(run.id) || port.folders.list(run.id).length || port.runsOf(l.sid).some((r) => !r.ranBy && r.state !== 'skipped' && sameWork(r, run))) return true;
+    if (!this.few(this.ranLately, l.id, RUNS_AN_HOUR)) return false;
     const mine = keepRun(port, pack.run!, l.sid, { id: l.peer, name: l.name }, this.now());
     port.adopt([mine]);
     keepNumbers(port, l.sid, pack, now);
     // Each computer counts the failures of its own runs: one that fails there may well work here.
     port.ended(this.item(l.sid)!, mine);
     port.tidy();
+    return true;
   }
 
   /** What is on its mind at home: the moments ahead, and the thoughts that led to something. */
@@ -1067,7 +1209,7 @@ export class Whales {
     this.links = this.links.filter((x) => x.id !== l.id);
     this.asks = this.asks.filter((a) => a.share !== l.id);
     this.mine = this.mine.filter((a) => a.share !== l.id);
-    for (const map of [this.sentDef, this.minds, this.missing, this.packs, this.coming, this.said, this.askedAt, this.lastN, this.pressed, this.askedLately, this.leftLately, this.ranLately]) map.delete(l.id);
+    for (const map of [this.sentDef, this.minds, this.missing, this.packs, this.coming, this.said, this.askedAt, this.lastN, this.pressed, this.askedLately, this.leftLately, this.ranLately, this.wants, this.unanswered, this.saidGoing]) map.delete(l.id);
     this.heard.delete(l.id);
     const s = this.item(l.sid);
     if (s) {
@@ -1247,6 +1389,7 @@ export class Whales {
         home: l.home,
         ...(l.state === 'offered' ? { offered: true as const } : {}),
         runs: here || theirs || (l.home && l.gaveAt !== undefined && s !== undefined && this.held(s)) ? 'friend' : l.home || there ? 'home' : 'nobody',
+        ...(this.runsThere(l) ? { runningThere: true as const } : {}),
         ...(only ? { only } : {}),
         ...(lacks ? { lacks } : {}),
         ...(l.home && l.they.lacks.length ? { theirLacks: l.they.lacks } : {}),

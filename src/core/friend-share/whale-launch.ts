@@ -27,7 +27,9 @@ export function sharedWhaleDeps(session: Session): Required<Pick<SentinelsDeps, 
   return {
     held: (s) => whales()?.held(s) ?? s.friend !== undefined,
     sharedIn: {
-      stays: (s) => (whales() ? whales()!.stays(s) : 'Sharing starts in a moment'),
+      stays: (s, pressed) => (whales() ? whales()!.stays(s, pressed) : 'Sharing starts in a moment'),
+      elsewhere: (s) => whales()?.press(s.id),
+      waitedSince: (id) => whales()?.waitedSince(id),
       told: (s) => whales()?.told(s) ?? (s.friend ? s : undefined),
       tz: (id) => whales()?.tz(id),
       lacked: (s, run, why) => whales()?.lacked(s, run, why),
@@ -103,8 +105,11 @@ export function launchWhales({ session, store, sentinels, demo }: { readonly ses
     sentinels.onChange((c) => {
       if (!c.removed) whales.onLocal(c.ids);
     }),
-    // Deleted, or moved to another computer.
+    // A factory of yours, or another computer of yours, ran it: the friend gets that too.
+    sentinels.onAdopted((runs) => whales.adopted(runs)),
     store.onAction((a) => {
+      if (a.type === 'sentinel_run') queueMicrotask(() => whales.moved(a.run.sentinelId));
+      // Deleted, or moved to another computer.
       if (a.type === 'sentinel_remove') queueMicrotask(() => whales.removed(a.id));
     }),
     watchNetwork(session, (service) => {

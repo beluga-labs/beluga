@@ -1,8 +1,8 @@
 import { fromPhone } from '../core/client-context.js';
 import { documentMime } from '../core/sentinel/columns.js';
 import { busyChannels } from '../core/board/work.js';
-import { type RunSummary, sentinelChatChannel } from '../core/sentinel/model.js';
-import { needWhales, whalesOf } from '../core/friend-share/whales.js';
+import { sentinelChatChannel } from '../core/sentinel/model.js';
+import { needWhales } from '../core/friend-share/whales.js';
 import { needSentinel } from '../core/sentinel/registry.js';
 import { revealInFinder, systemOpen } from '../core/os-open.js';
 import { DOCUMENT_TO_PHONE } from '../companion/protocol.js';
@@ -29,9 +29,6 @@ const member = (): string => {
 };
 const memberName = (): string => currentAsker()?.name ?? 'A member';
 
-/** Their computer was asked to run it: its run comes here once it ended. */
-const askedThere = (sentinelId: string): RunSummary => ({ id: 'asked', sentinelId, by: 'you', trigger: { kind: 'manual', summary: 'You pressed Run' }, state: 'queued', startedAt: Date.now(), headline: 'Asked their computer to run it', steps: [], tasks: [] });
-
 const HERE = {
   // On a factory, what its runs run with is kept by its id (BLG-1572).
   'sentinel.create': (s, draft, runsWith) => {
@@ -44,8 +41,8 @@ const HERE = {
   'sentinel.runDelete': (s, id, what) => needSentinel(s).runDelete(id, what),
   'sentinel.duplicate': (s, id) => needSentinel(s).duplicate(id),
   // Run Now from the phone says so in the run's history ("You ran it from your phone").
-  // A friend's runs at its home while that computer is there: it is asked to, and the run comes here when it ends.
-  'sentinel.run': (s, id) => (whalesOf(s)?.press(needSentinel(s).get(id)?.id ?? id) ? askedThere(id) : needSentinel(s).start(id, fromPhone() ? 'phone' : 'you')),
+  // One shared with a friend may run on the other person's computer: the answer says so, and the run comes here when it ends.
+  'sentinel.run': (s, id) => needSentinel(s).start(id, fromPhone() ? 'phone' : 'you'),
   'sentinel.test': (s, id) => needSentinel(s).test(id, 'you'),
   'sentinel.stop': (s, runId) => needSentinel(s).stop(runId),
   'sentinel.pause': (s, id, paused) => needSentinel(s).pause(id, paused),
