@@ -40,9 +40,9 @@ import { shareableBranch } from '../../workspaces/plastic-tasks.js';
  *   the definition as this side has it, each field with who changed it when; `uses`: this side goes by all
  *   of it. `whale_here`: which computer is there and which may step in, `n` later than any before;
  *   `whale_part`: a piece of a run that ended here (its report, outputs and numbers), `whale_got`: taken.
- *   `whale_mind`: what is on its mind. `whale_run`: they pressed Run. `whale_ask`: they lack a variable, by
+ *   `whale_mind`: what is on its mind. `whale_run`: they pressed Run (`whale_here` then says `going`, or `wont` with the reason). `whale_ask`: they lack a variable, by
  *   name; `whale_var`: its value, after a yes, over the live link only and never through the outbox or a
- *   mailbox. `whale_stop`: one of the two ended it.
+ *   mailbox. `whale_gives`: the variables the owner shares with it, the same way. `whale_stop`: one of the two ended it.
  */
 
 const id = z.string().regex(/^[\w:.-]{1,80}$/);
@@ -136,7 +136,7 @@ export const WHALE_CURSOR_MAX = 64 * 1024;
 const Cursor = z.unknown().refine((c) => (JSON.stringify(c) ?? '').length <= WHALE_CURSOR_MAX, 'Too big');
 
 export const WhaleMsg = z.discriminatedUnion('k', [
-  z.object({ k: z.literal('whale_offer'), id: whaleId, def: Def, stamps: StampsSchema, at: count }),
+  z.object({ k: z.literal('whale_offer'), id: whaleId, def: Def, stamps: StampsSchema, at: count, /** The variables that go along after a yes, by name. */ gives: z.array(VarName).max(100).optional() }),
   /** One to be theirs alone: nothing is linked, and nothing is answered (`share.whale.clone`). */
   z.object({ k: z.literal('whale_clone'), id: whaleId, def: Def, at: count }),
   z.object({ k: z.literal('whale_answer'), id: whaleId, yes: z.boolean() }),
@@ -154,6 +154,8 @@ export const WhaleMsg = z.discriminatedUnion('k', [
     tz: z.string().max(80).refine(isZone, 'Not a time zone').optional(),
     saw: count.optional(),
     going: z.boolean().optional(),
+    /** This side answers each `whale_run` at once, with `going` or `wont`. */
+    answers: z.boolean().optional(),
     slot: count.optional(),
     cursor: Cursor.optional(),
     /** It ran, or watched, there while the other was away: slot and cursor are its own. */
@@ -162,13 +164,17 @@ export const WhaleMsg = z.discriminatedUnion('k', [
     lacks: z.array(z.string().max(200)).max(20).optional(),
     left: z.array(Left).max(5).optional(),
     took: z.array(z.string().max(80)).max(50).optional(),
+    /** It didn't start the run they pressed for (`q` of their `whale_run`), and why. */
+    wont: z.object({ q: z.string().regex(/^[\w-]{8,40}$/), why: z.string().max(300) }).optional(),
   }),
   z.object({ k: z.literal('whale_part'), id: whaleId, pack: z.string().regex(/^[\w-]{8,40}$/), i: z.number().int().min(0).max(WHALE_PIECES - 1), of: z.number().int().min(1).max(WHALE_PIECES), data: z.string().max(WHALE_PIECE) }),
   z.object({ k: z.literal('whale_got'), id: whaleId, pack: z.string().regex(/^[\w-]{8,40}$/) }),
   z.object({ k: z.literal('whale_mind'), id: whaleId, moments: z.array(Moment).max(20), thoughts: z.array(Thought).max(40) }),
-  z.object({ k: z.literal('whale_run'), id: whaleId }),
+  z.object({ k: z.literal('whale_run'), id: whaleId, q: z.string().regex(/^[\w-]{8,40}$/).optional() }),
   z.object({ k: z.literal('whale_ask'), id: whaleId, q: z.string().regex(/^[\w-]{8,40}$/), name: VarName }),
   z.object({ k: z.literal('whale_var'), id: whaleId, q: z.string().regex(/^[\w-]{8,40}$/), value: z.string().max(32_000).optional() }),
+  /** The variables its owner shares with the whale, only over the live link. */
+  z.object({ k: z.literal('whale_gives'), id: whaleId, vars: z.array(z.object({ name: VarName, value: z.string().max(32_000) })).max(60) }),
   z.object({ k: z.literal('whale_stop'), id: whaleId, why: z.enum(['stopped', 'gone', 'declined']) }),
 ]);
 export type WhaleMsg = z.infer<typeof WhaleMsg>;

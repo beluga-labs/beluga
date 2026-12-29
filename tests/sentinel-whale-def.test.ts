@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Step } from '../src/core/sentinel/model.js';
-import { type WhaleDef, beforeAfter, mergeWhale, onlyAtHome, readDef, stamped, whaleLine, whaleNeeds } from '../src/core/sentinel/whale-def.js';
+import { type WhaleDef, beforeAfter, mergeWhale, onlyAtHome, readDef, stamped, variablesLacked, whaleLine, whaleNeeds } from '../src/core/sentinel/whale-def.js';
 
 /** One whale for two people (src/core/sentinel/whale-def.ts): whose change counts, and what of it a computer may use before its owner says yes. */
 
@@ -106,6 +106,10 @@ describe('where it can run', () => {
   it('it needs variables by name, not the ones its script sets, and the programs it calls', () => {
     const d = step('s1', { command: 'TOTAL=3; for DAY in 1 2; do gh api x -H "$API_TOKEN" | jq .; done; echo $TOTAL $DAY $HOME $SENTINEL_RUN_DIR', code: 'import os\nos.environ["DB_PASS"]', language: 'python' });
     expect(whaleNeeds(d)).toMatchObject({ variables: ['API_TOKEN', 'DB_PASS'], programs: ['gh', 'jq', 'python3'], github: true });
+    // A comment calls no program, and one of two that stand in for each other is enough.
+    const js = whaleNeeds(step('s1', { command: "node - <<'JS'\n// First look; rows go to a file\nconst k = process.env.LIVE_KEY || process.env.TEST_KEY;\nJS" }));
+    expect(js.programs).toEqual(['node']);
+    expect([variablesLacked(js, () => false), variablesLacked(js, (v) => v === 'TEST_KEY')]).toEqual([['LIVE_KEY', 'TEST_KEY'], []]);
     // One only named in words that change without a yes isn’t one it can ask for.
     expect(whaleNeeds(step('s4', { name: 'Read $AWS_SECRET_ACCESS_KEY', body: '$AWS_SECRET_ACCESS_KEY' })).variables).toEqual([]);
   });

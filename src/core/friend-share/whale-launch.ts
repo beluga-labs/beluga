@@ -1,5 +1,7 @@
 import { ownWorkOf } from '../../machines/own-work.js';
 import { type Feature, cannotTake } from '../../net/mesh/features.js';
+import { readDotenv } from '../env-vars.js';
+import { teamEnvOf } from '../team/env-registry.js';
 import { gatewayOf } from '../gateway/registry.js';
 import { NotAllowedHere } from '../gateway/serve.js';
 import { belugaHome } from '../home.js';
@@ -27,7 +29,9 @@ export function sharedWhaleDeps(session: Session): Required<Pick<SentinelsDeps, 
   return {
     held: (s) => whales()?.held(s) ?? s.friend !== undefined,
     sharedIn: {
-      stays: (s) => (whales() ? whales()!.stays(s) : 'Sharing starts in a moment'),
+      stays: (s, pressed) => (whales() ? whales()!.stays(s, pressed) : 'Sharing starts in a moment'),
+      elsewhere: (s) => whales()?.press(s.id),
+      waitedSince: (id) => whales()?.waitedSince(id),
       told: (s) => whales()?.told(s) ?? (s.friend ? s : undefined),
       tz: (id) => whales()?.tz(id),
       lacked: (s, run, why) => whales()?.lacked(s, run, why),
@@ -77,6 +81,11 @@ export function launchWhales({ session, store, sentinels, demo }: { readonly ses
     pass: (payload) => mesh()?.sendOwn(WHALE_CHANNEL, payload) ?? 0,
     others: () => (mesh()?.ownDevices() ?? []).some((d) => !d.self),
     vars: { of: (id) => session.env.sentinelVars(id), set: (id, name, value) => session.env.setSentinelVar(id, name, value), pod: () => session.env.podVars() },
+    projectVars: (id) => {
+      const root = st().projects.find((p) => p.id === id)?.root;
+      return root ? readDotenv(root) : {};
+    },
+    teamHas: async (id, peer, vars) => (await teamEnvOf(session)?.has(id, peer, vars)) ?? [],
     elsewhere: (id) => {
       const s = sentinels.get(id);
       const { cover } = st().sentinel;
@@ -103,8 +112,11 @@ export function launchWhales({ session, store, sentinels, demo }: { readonly ses
     sentinels.onChange((c) => {
       if (!c.removed) whales.onLocal(c.ids);
     }),
-    // Deleted, or moved to another computer.
+    // A factory of yours, or another computer of yours, ran it: the friend gets that too.
+    sentinels.onAdopted((runs) => whales.adopted(runs)),
     store.onAction((a) => {
+      if (a.type === 'sentinel_run') queueMicrotask(() => whales.moved(a.run.sentinelId));
+      // Deleted, or moved to another computer.
       if (a.type === 'sentinel_remove') queueMicrotask(() => whales.removed(a.id));
     }),
     watchNetwork(session, (service) => {

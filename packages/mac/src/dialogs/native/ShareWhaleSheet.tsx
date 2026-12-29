@@ -1,4 +1,5 @@
-import { type KeyboardEvent, type ReactNode, useMemo, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
+import type { WhaleShareVar } from '@beluga/core/friend-share/whale-model.js';
 import { cloneOf, readsPrivate } from '@beluga/core/sentinel/clone.js';
 import { defOf, onlyAtHome, stepText } from '@beluga/core/sentinel/whale-def.js';
 import { STEP_INFO } from '@beluga/core/sentinel/model.js';
@@ -37,15 +38,25 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
   const [picked, setPicked] = useState<string>();
   const [how, setHow] = useState<How>('clone');
   const [keep, setKeep] = useState<readonly string[]>([]);
+  const [vars, setVars] = useState<readonly WhaleShareVar[]>();
+  const [held, setHeld] = useState<readonly string[]>([]);
   const [state, setState] = useState<'choosing' | 'sending' | 'sent'>('choosing');
   const [problem, setProblem] = useState<string>();
   const def = useMemo(() => (item?.steps.length ? defOf(item) : undefined), [item]);
   const names = useMemo(() => [self, network.self?.name].filter((x): x is string => Boolean(x)), [self, network.self?.name]);
   const clone = useMemo(() => (def ? cloneOf(def, names, keep) : undefined), [def, names, keep]);
-  if (!item || !def || !clone) return null;
-  const me = botOf(item);
   // The only friend is the one.
   const to = friends.find((x) => x.peerId === picked) ?? (friends.length === 1 ? friends[0] : undefined);
+  const toId = to?.peerId;
+  useEffect(() => {
+    if (how !== 'mirror' || !toId) return;
+    let here = true;
+    setVars(undefined);
+    api.sentinel.shareVars(sentinelId, toId).then((v) => here && setVars(v), (err: unknown) => here && setProblem(err instanceof Error ? err.message : String(err)));
+    return () => void (here = false);
+  }, [api, how, toId, sentinelId]);
+  if (!item || !def || !clone) return null;
+  const me = botOf(item);
   const friend = to?.name ?? 'Your friend';
   const only = onlyAtHome(def);
   const cloning = how === 'clone';
@@ -56,12 +67,17 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
       : cloning && !clone.def.steps.length
         ? 'All of its steps use your chats or your people, so a clone would have nothing to do.'
         : to.beluga ? cannotTake(to.name, to.beluga, cloning ? 'share.whale.clone' : 'share.whale', to.online) : `Beluga hasn’t met ${to.name}’s computer yet. Try again when ${to.name} is online.`;
+  const mine = (vars ?? []).filter((v) => v.set);
+  const unset = (vars ?? []).filter((v) => !v.set).map((v) => v.name);
+  const goes = mine.map((v) => v.name).filter((x) => !held.includes(x));
+  // Only your computer runs it: theirs needs none.
+  const asksVars = !cloning && !only && Boolean(to) && mine.length > 0;
   const send = async (): Promise<void> => {
     if (!to || why || state !== 'choosing') return;
     setState('sending');
     setProblem(undefined);
     try {
-      await (cloning ? api.sentinel.shareWith(item.id, to.peerId, { clone: true, keep: [...keep] }) : api.sentinel.shareWith(item.id, to.peerId));
+      await (cloning ? api.sentinel.shareWith(item.id, to.peerId, { clone: true, keep: [...keep] }) : api.sentinel.shareWith(item.id, to.peerId, { vars: asksVars ? goes : [] }));
       setState('sent');
     } catch (err) {
       setState('choosing');
@@ -90,9 +106,9 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
       close={close}
       footer={
         <>
-          <span className={f.stays}>Your keys, and your chat with it, never go.</span>
+          <span className={f.stays}>{asksVars && goes.length ? 'Your chat with it never goes.' : 'Your keys, and your chat with it, never go.'}</span>
           <Button onClick={close}>Cancel</Button>
-          <Button variant="primary" disabled={!to || why !== undefined || state === 'sending'} onClick={() => void send()}>
+          <Button variant="primary" disabled={!to || why !== undefined || state === 'sending' || (!cloning && vars === undefined)} onClick={() => void send()}>
             {!to ? 'Pick a Friend' : state === 'sending' ? 'Sending…' : cloning ? `Give ${to.name} a Clone` : `Mirror with ${to.name}`}
           </Button>
         </>
@@ -123,6 +139,21 @@ export function ShareWhaleSheet({ sentinelId, close }: { readonly sentinelId: st
             ? `${friend} gets a whale of their own for the same job. You don’t see each other’s reports.`
             : `One run is enough for both of you. ${friend} reads its steps and all it finds from now on.${only ? ` Only ${yourComputer()} can run it, because it ${only}.` : ` When ${yourComputer()} is off, it can run on ${friend === 'Your friend' ? 'your friend' : friend}’s.`}`}
         </p>
+        {asksVars && to ? (
+          <div className={n.vars} data-share-vars="">
+            <strong>{`${to.name} also gets ${goes.length === 1 ? 'this variable' : 'these variables'}`}</strong>
+            <span>{`It can’t run on ${to.name}’s computer without them. The values go straight there once ${to.name} accepts, for this whale only.`}</span>
+            {mine.map((v) => (
+              <Check key={v.name} checked={!held.includes(v.name)} onChange={(yes) => setHeld(yes ? held.filter((x) => x !== v.name) : [...held, v.name])} label={v.name} {...(held.includes(v.name) ? { detail: `Without it, it may not run on ${to.name}’s computer` } : v.team ? { detail: 'Your team shares it already' } : {})} />
+            ))}
+          </div>
+        ) : null}
+        {!cloning && !only && unset.length ? (
+          <p className={n.warn} role="note">
+            <Icon name="alert" size={15} />
+            <span>{`${unset.join(', ')} ${unset.length === 1 ? 'isn’t' : 'aren’t'} set on ${yourComputer()}. Add ${unset.length === 1 ? 'it' : 'them'} to the project’s variables first, or ${friend === 'Your friend' ? 'your friend' : friend} has to.`}</span>
+          </p>
+        ) : null}
         {!cloning && readsPrivate(def) ? (
           <p className={n.warn} role="note">
             <Icon name="alert" size={15} />

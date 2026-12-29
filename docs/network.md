@@ -1436,8 +1436,10 @@ are de-duplicated by id, and a message handed on is remembered by the replay gua
 `whale_offer` and `whale_answer`: nothing is there before the yes. `whale_def`: the definition as one side has it, each field
 with who changed it and when, and whether that side goes by all of it. `whale_here`: a computer is there, or goes (`n` rises with
 each, so one that comes late out of a mailbox says nothing; `saw` is the last word of the home the friend's side heard). `whale_part`
-and `whale_got`: a run's package in 128 KB pieces, 160 at most, one package at a time, over the link only. `whale_mind`, `whale_run`,
-`whale_ask` (a variable, by name), `whale_var` (its value: over the live link or not at all, never the outbox or a mailbox) and
+and `whale_got`: a run's package in 128 KB pieces, 160 at most, one package at a time, over the link only. `whale_mind`, `whale_run` (they pressed Run, with
+`q`; `whale_here` answers at once with `going`, or `wont` with that `q` and the reason, and `answers` says that it does so. An older Beluga sends none of
+these, so a press waits longer for it),
+`whale_ask` (a variable, by name), `whale_gives` (the variables the owner shares with it: `whale_offer` names them in `gives`; live link only), `whale_var` (its value: over the live link or not at all, never the outbox or a mailbox) and
 `whale_stop`. A friend's message about a share that another computer of yours keeps is passed to it (`share.whale` between your computers).
 
 **A whale given to a friend** (feature `share.whale.clone`). `whale_clone`: the definition, without what is the giver's own. Nothing is answered and

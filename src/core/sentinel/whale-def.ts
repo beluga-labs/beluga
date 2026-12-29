@@ -300,6 +300,10 @@ export function onlyAtHome(d: WhaleDef): string | undefined {
 export interface WhaleNeeds {
   /** Variables, by name. */
   readonly variables: readonly string[];
+  /** Of those, the ones that stand in for each other (`process.env.A || process.env.B`): one of each group is enough. */
+  readonly either: ReadonlyArray<readonly string[]>;
+  /** A step reads the project's own database, found by a name it doesn't say (views/database-url.ts). */
+  readonly database: boolean;
   readonly programs: readonly string[];
   /** Signed in to GitHub (gh). */
   readonly github: boolean;
@@ -311,6 +315,17 @@ const INTERPRETER: Readonly<Record<string, string>> = { python: 'python3', node:
 /** What Beluga itself gives a step. */
 const GIVEN = /^(?:SENTINEL_|WHALE_(?:RUN_DIR|TRIGGER|PREVIOUS|PREVIOUS_FILE)$)/;
 const IN_CODE = /process\.env\.([A-Z][A-Z0-9_]{2,})|process\.env\[['"]([A-Z][A-Z0-9_]{2,})['"]\]|os\.environ(?:\.get\(|\[)\s*['"]([A-Z][A-Z0-9_]{2,})['"]|os\.getenv\(\s*['"]([A-Z][A-Z0-9_]{2,})['"]|ENV\[['"]([A-Z][A-Z0-9_]{2,})['"]\]/g;
+
+const ENV_REF = String.raw`process\.env\.[A-Z][A-Z0-9_]{2,}`;
+const EITHER = new RegExp(`${ENV_REF}(?:\\s*(?:\\|\\||\\?\\?)\\s*${ENV_REF})+`, 'g');
+/** The words of a comment name no program. An address isn't one. */
+const COMMENTS = /\/\*[\s\S]*?\*\/|(?<=^|[\s;,{}()])\/\/.*$|(?<=^|\s)#.*$/gm;
+/** Programs whose name is also a word of a sentence or a query: only where a command starts. */
+const ALSO_A_WORD: ReadonlySet<string> = new Set(['go']);
+const callsIt = (p: string): RegExp => new RegExp(ALSO_A_WORD.has(p) ? `(?:^|[;&|(\`])[ \\t]*${p}(?=\\s|$)` : `(?:^|[\\s;&|(\`])${p}(?=\\s|$)`, 'm');
+
+/** The variables it lacks where `has` says what is there. */
+export const variablesLacked = (n: Pick<WhaleNeeds, 'variables' | 'either'>, has: (name: string) => boolean): string[] => n.variables.filter((v) => !has(v) && !n.either.some((g) => g.includes(v) && g.some(has)));
 
 /** Names a shell always has. */
 const ALWAYS: ReadonlySet<string> = new Set(['HOME', 'PATH', 'USER', 'SHELL', 'PWD', 'TMPDIR', 'LANG', 'TZ']);
@@ -336,10 +351,13 @@ export function whaleNeeds(d: WhaleDef): WhaleNeeds {
   const inCode = [...text.matchAll(IN_CODE)].map((m) => m.slice(1).find(Boolean)!);
   const envs = d.steps.flatMap((st) => { const env = st.kind === 'measure' ? (st.source as { readonly env?: unknown } | undefined)?.env : undefined; return typeof env === 'string' && /^[A-Z][A-Z0-9_]*$/.test(env) ? [env] : []; });
   const variables = [...new Set([...named, ...inCode, ...envs, ...(d.trigger.kind === 'sentry' ? ['SENTRY_TOKEN'] : [])])].filter((n) => !GIVEN.test(n) && !ALWAYS.has(n) && !sets.has(n)).sort().slice(0, VARIABLES_MOST);
-  const calls = PROGRAMS.filter((p) => new RegExp(`(?:^|[\\s;&|(\`])${p}(?=\\s|$)`, 'm').test(text));
+  const either = [...text.matchAll(EITHER)].map((m) => [...m[0].matchAll(IN_CODE)].map((x) => x[1]!));
+  const code = text.replace(COMMENTS, '');
+  const calls = PROGRAMS.filter((p) => callsIt(p).test(code));
   const sources = d.steps.flatMap((st) => (st.kind === 'measure' && st.source?.kind === 'postgres' ? ['psql'] : []));
   const languages = d.steps.flatMap((st) => (st.kind === 'script' && st.code?.trim() && st.language && INTERPRETER[st.language] ? [INTERPRETER[st.language]!] : []));
   const github = d.trigger.kind === 'github' || d.steps.some((st) => st.kind === 'pr' || st.kind === 'merge') || calls.includes('gh');
   const projects = [...(d.project ? [d.project] : []), ...d.steps.flatMap((st) => (st.in ? [st.in] : []))];
-  return { variables, programs: [...new Set([...calls, ...languages, ...sources, ...(github ? ['gh'] : [])])], github, projects: projects.filter((p, i) => projects.findIndex((x) => x.name === p.name) === i) };
+  const database = d.steps.some((st) => st.kind === 'measure' && st.source?.kind === 'postgres' && !st.source.env && !st.source.url);
+  return { variables, either, database, programs: [...new Set([...calls, ...languages, ...sources, ...(github ? ['gh'] : [])])], github, projects: projects.filter((p, i) => projects.findIndex((x) => x.name === p.name) === i) };
 }

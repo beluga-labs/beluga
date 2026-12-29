@@ -55,7 +55,7 @@ export function useSentinelActions() {
       openChannel: (channel: string | undefined): void => openChat(chatPlaceOf(channel)),
       runNow: (s: Pick<Sentinel, 'id' | 'name'>): Promise<RunSummary | undefined> => act(async () => {
           const run = await api.sentinel.run(s.id);
-          toast(client, run.id === 'asked' ? `Asked their computer to run ${s.name}` : `${s.name} is running`, 'success');
+          toast(client, run.id === 'asked' ? run.headline : `${s.name} is running`, 'success');
           return run;
         }),
       setPaused: (s: Pick<Sentinel, 'id' | 'name'>, paused: boolean): Promise<Sentinel | undefined> => act(() => api.sentinel.pause(s.id, paused), paused ? `${s.name} is paused` : `${s.name} is on`),
