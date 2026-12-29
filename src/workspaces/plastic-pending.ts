@@ -5,7 +5,7 @@ import { type CmRunner, cmPaths, parseStatusHeader, updateWithoutMerge, within }
 import { CLOAK, MERGE_MS, type PendingFile, type PlasticHead, catAt, checkinMainPaths, cloakArt, headOf, inside, isBinary, mapLimit, pendingFiles, writeSeen } from './plastic-tasks.js';
 import { mergeThree } from '../shared/text-merge.js';
 import { carriable, checkCarrySize } from './carried.js';
-import { isReadOnlyCommand } from '../agent/read-only.js';
+import { whyNotReadOnly } from '../agent/read-only.js';
 import type { CheckinDraft } from './types.js';
 
 /**
@@ -608,7 +608,7 @@ export function noteTurnStep(turn: TurnSteps, root: string, cwd: string, step: S
   const done = step.status !== 'running';
   const wrote = named.length ? { ...turn.wrote, ...Object.fromEntries(named.map((r) => [r, done ? sig(root, r) : ''])) } : turn.wrote;
   // A command that can only read or wait opens no window (a file changed meanwhile is someone else's).
-  const shell = command !== undefined && !isReadOnlyCommand(command) && !ONLY_WAITS.test(command);
+  const shell = command !== undefined && whyNotReadOnly(command, step.tool === 'PowerShell' ? 'PowerShell' : 'Bash') !== undefined && !ONLY_WAITS.test(command);
   if (!named.length && !shell) return undefined;
   // A background shell goes on after its step returned (B22-74): its window stays open to the turn's end.
   // shortcut: Beluga doesn't see the background shell's own end; close it there if a turn's later owner edits get counted.
