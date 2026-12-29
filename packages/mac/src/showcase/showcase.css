@@ -3,8 +3,6 @@
   position: relative;
   overflow: hidden;
   border-radius: 18px;
-  /* The wormhole and its drifters are fixed: they stay in the frame. */
-  transform: translateZ(0);
   font-size: 13px;
   color: var(--text);
   -webkit-font-smoothing: antialiased;
@@ -17,15 +15,15 @@
   max-width: none;
 }
 /* Room for the water and whoever is in it. */
-.frame:not([data-scene='hello'], [data-scene='ready']) .act {
+.frame:not([data-scene='hello']) .act {
   bottom: 164px;
 }
 /* The sea lies lower than the window's foot, so the scene has more air (the page is as much taller: readme-scenes.mjs, DROP). */
-.frame:not([data-scene='hello'], [data-scene='ready']) [class*='_voyage_'] {
+.frame:not([data-scene='hello']) [class*='_voyage_'] {
   bottom: -44px;
 }
 /* A picture has no buttons to press. */
-.frame:is([data-scene='hello'], [data-scene='ready']) [class*='heroActions'] {
+.frame[data-scene='hello'] [class*='heroActions'] {
   display: none;
 }
 /* Solid cards over the sea: no waves through the words. */

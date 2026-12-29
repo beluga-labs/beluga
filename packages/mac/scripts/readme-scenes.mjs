@@ -49,8 +49,6 @@ const SCENES = {
   pod: { w: 880, h: 580, from: 12_800, ms: 12_800, still: 0.6 },
   machines: { w: 880, h: 600, from: 10_300, ms: 10_300, still: 0.6 },
   earnings: { w: 880, h: 500, from: 5400, ms: 5400, still: 0.75 },
-  // Afloat in the wormhole. A still only (no `ms`): every pixel of it moves, and a GIF of it is past 10 MB.
-  ready: { w: 880, h: 500, from: 5000, drop: 0 },
 };
 
 /** Moves every CSS and Web animation on by `dt` (a new one starts at 0), and finishes what has run its course. */
@@ -89,7 +87,7 @@ async function frames(browser, base, name, scene, theme, dir) {
     await page.evaluate(stepAnimations, dt);
   };
   for (let t = 0; t < (scene.from ?? 0); t += dt) await step();
-  const count = scene.ms ? Math.round(((scene.ms + BLEND_MS) / 1000) * FPS) : 1;
+  const count = Math.round(((scene.ms + BLEND_MS) / 1000) * FPS);
   for (let i = 0; i < count; i++) {
     await step();
     writeFileSync(path.join(dir, `${String(i).padStart(5, '0')}.png`), await page.screenshot({ clip: { x: 0, y: 0, width: scene.w, height: scene.h } }));
@@ -158,14 +156,14 @@ async function record(browser, base, name, scene, theme) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const count = await frames(browser, base, name, scene, theme, dir);
-  if (scene.ms) await blendSeam(dir, count);
+  await blendSeam(dir, count);
   const file = path.join(out, `${name}-${theme}`);
-  if (scene.ms) await gifOf(browser, dir, `${file}.gif`, THEMES[theme]);
+  await gifOf(browser, dir, `${file}.gif`, THEMES[theme]);
   // The still, in its own 256 colours. Narrow screens get it (GitHub's phone app flickers the whole README while GIFs play).
   const kept = readdirSync(dir).filter((f) => /^\d+\.png$/.test(f)).length;
-  const frame = path.join(dir, `${String(Math.round((kept - 1) * (scene.still ?? 0))).padStart(5, '0')}.png`);
+  const frame = path.join(dir, `${String(Math.round((kept - 1) * scene.still)).padStart(5, '0')}.png`);
   await run('ffmpeg', ['-y', '-loglevel', 'error', '-i', frame, '-lavfi', 'split[a][b];[a]palettegen=max_colors=256:stats_mode=single[p];[b][p]paletteuse=dither=none', '-frames:v', '1', `${file}-still.png`]);
-  console.log(`${path.relative(repo, file)}: ${scene.ms ? `${(statSync(`${file}.gif`).size / 1e6).toFixed(1)} MB` : 'a still'}`);
+  console.log(`${path.relative(repo, file)}: ${(statSync(`${file}.gif`).size / 1e6).toFixed(1)} MB`);
 }
 
 mkdirSync(out, { recursive: true });

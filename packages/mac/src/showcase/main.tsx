@@ -5,7 +5,6 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import type { SocketClient } from '@beluga/ipc/socket-client.js';
 import { BelugaProvider } from '../lib/beluga.js';
 import { apply, setPrefs } from '../lib/prefs.js';
-import { Drifters } from '../onboarding/Drifters.js';
 import { EASE_OUT } from '../onboarding/fx.js';
 import { LookStep } from '../onboarding/LookStep.js';
 import type { Step } from '../onboarding/onboarding-model.js';
@@ -21,8 +20,7 @@ import { Together } from '../onboarding/scenes/Together.js';
 import { useBeats } from '../onboarding/scenes/use-beats.js';
 import { useGuide } from '../onboarding/guide.js';
 import { SAYS } from '../onboarding/HowStep.js';
-import { Hello, Ready } from '../onboarding/Steps.js';
-import { Wormhole } from '../onboarding/Wormhole.js';
+import { Hello } from '../onboarding/Steps.js';
 import o from '../onboarding/onboarding.module.css';
 import { type Act, Pointer } from './Pointer.js';
 import { Sea } from './Sea.js';
@@ -38,7 +36,7 @@ import './showcase.css';
  * `/showcase.html?scene=friends&theme=dark&bg=%230d1117&w=880&h=560`.
  *
  * The README tells the onboarding's story: the fall and the splash at the top, then each scene over the
- * same sea with the beluga beside it, tilted in 3D (./staging), and the wormhole at the end. The corners
+ * same sea with the beluga beside it, tilted in 3D (./staging). The corners
  * are GitHub's own page colour, so a picture sits on the page like a card. Only in development.
  */
 
@@ -87,7 +85,6 @@ const SCENES: Record<string, Scene> = {
   hello: { draw: () => <Hello falling onStart={nothing} onJoin={nothing} />, step: 'hello' },
   task: { draw: () => <Task />, step: 'how' },
   look: { draw: () => <Look />, step: 'look' },
-  ready: { draw: () => <Ready projects={1} loading={false} onOpen={nothing} onAddProject={nothing} />, step: 'ready' },
   parallel: { draw: () => <Parallel /> },
   scratch: { draw: () => <Scratch /> },
   tables: { draw: () => <TablesTour /> },
@@ -121,12 +118,6 @@ createRoot(document.getElementById('root')!).render(
     <Tooltip.Provider>
       <div className="frame" data-scene={name} style={{ width, height }}>
         <Sea step={step} aboard={VOYAGES[name]} falling={name === 'hello'}>
-          {name === 'ready' ? (
-            <>
-              <Wormhole theme={theme} since={undefined} out={false} />
-              <Drifters pulled={false} />
-            </>
-          ) : null}
           <motion.main className={`${o.page} act`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6, ease: EASE_OUT }}>
             {drawn}
           </motion.main>

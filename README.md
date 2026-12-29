@@ -439,13 +439,6 @@ src/                 the engine (core, friends network, agents, terminals) and t
 docs/                guides and design notes
 ```
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="assets/scenes/ready-light-still.png">
-    <img src="assets/scenes/ready-dark-still.png" alt="You're all set. The beluga, its petunias and the pod float weightless in the wormhole" width="880">
-  </picture>
-</p>
-
 ## Star History
 
 <a href="https://www.star-history.com/?repos=beluga-labs%2Fbeluga&type=date&legend=top-right">
