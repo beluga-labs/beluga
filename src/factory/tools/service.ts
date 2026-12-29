@@ -15,7 +15,7 @@ import { ToolsBook, type SavedTool } from './book.js';
 import { ToolSignIns } from './oauth.js';
 import { probeTool } from './probe.js';
 import { MEMBER_PEER } from '../sign-ins.js';
-import { type RunTool, runTools, toolsFor } from './run-tools.js';
+import { type RunTool, accountsBrief, runTools, toolsFor } from './run-tools.js';
 
 /**
  * Tools (MCP servers) on a factory: each member's own, and the factory's own, kept and used apart as
@@ -192,7 +192,7 @@ export class FactoryToolsHere implements FactoryExtension {
   private async ask(owner: HomeOwner, tool: SavedTool): Promise<string | undefined> {
     const probe = this.deps.probe ?? probeTool;
     if (tool.config.kind === 'program') return probe({ command: tool.config.command, args: tool.config.args, env: this.values(owner, tool), home: this.homes.of(owner) });
-    const way = await this.relay.mount([this.served({ owner, tool }, () => true)], undefined, 'address');
+    const way = await this.relay.mount([this.served({ owner, tool, as: tool.name }, () => true)], undefined, 'address');
     try {
       return await probe({ web: way.servers[tool.name]!.url });
     } finally {
@@ -207,24 +207,27 @@ export class FactoryToolsHere implements FactoryExtension {
     const said = toolsFor(this.deps.turnOf(channel), acts());
     // An id that is no member's has no home here.
     const who = said.kind === 'member' && !MEMBER_PEER.test(said.peer) ? ({ kind: 'nobody' } as const) : said;
-    const list = runTools(who, (owner) => this.book.list(owner)).filter(({ owner, tool }) => !this.book.missing(owner, tool).length);
+    const all = runTools(who, (owner) => this.book.list(owner));
+    const list = all.filter(({ owner, tool }) => !this.book.missing(owner, tool).length);
+    const brief = who.kind === 'member' ? accountsBrief(all.map((t) => ({ ...t, usable: list.includes(t) && !this.refused.has(keyOf(t.owner, t.tool.id)) })), this.deps.name()) : undefined;
     const still = (owner: HomeOwner): boolean => owner === FACTORY_HOME || acts() === owner;
     const web = list.filter(({ tool }) => tool.config.kind === 'web');
     const way = web.length ? await this.relay.mount(web.map((t) => this.served(t, () => still(t.owner))), undefined, 'address') : undefined;
     const servers = Object.fromEntries(
-      list.map(({ owner, tool }): [string, RunToolServer] => [
-        tool.name,
+      list.map(({ owner, tool, as }): [string, RunToolServer] => [
+        as,
         // A program's values are in its process, and the run starts it: what it needs, a run of its owner can read.
-        tool.config.kind === 'program' ? { type: 'stdio', command: tool.config.command, args: [...tool.config.args], env: this.values(owner, tool) } : { type: 'http', url: way!.servers[tool.name]!.url },
+        tool.config.kind === 'program' ? { type: 'stdio', command: tool.config.command, args: [...tool.config.args], env: this.values(owner, tool) } : { type: 'http', url: way!.servers[as]!.url },
       ]),
     );
-    const theirs = new Map(list.filter(({ owner }) => owner !== FACTORY_HOME).map(({ owner, tool }) => [tool.name, owner] as const));
+    const theirs = new Map(list.filter(({ owner }) => owner !== FACTORY_HOME).map(({ owner, as }) => [as, owner] as const));
     const chrome = who.kind === 'nobody' ? undefined : this.deps.chrome?.(who.kind === 'factory' ? FACTORY_HOME : who.peer, () => still(who.kind === 'factory' ? FACTORY_HOME : who.peer));
     const here: RunToolsHere = {
       servers,
       ...(way ? { check: (calls) => way.check(calls), agentStarts: () => way.agentStarts() } : {}),
       ...(chrome ? { chrome } : {}),
       member: who.kind !== 'factory',
+      ...(brief ? { brief } : {}),
       refuses: (toolName) => {
         const owner = theirs.get(/^mcp__(.+?)__/.exec(toolName)?.[1] ?? '');
         return owner === undefined || still(owner) ? undefined : 'Another person joined this turn, so their own tools are not used in it any more. Go on without them, or wait for a message of their owner.';
@@ -240,8 +243,9 @@ export class FactoryToolsHere implements FactoryExtension {
     return {
       servers: async () => {
         const [mine, factory] = await Promise.all([peer ? this.rows(peer) : [], this.rows(FACTORY_HOME)]);
-        const open = factory.map(({ why: _w, missing: _m, ...t }): ToolRow => t).filter((t) => t.forAll && !mine.some((m) => m.name.toLowerCase() === t.name.toLowerCase()));
-        const line = (t: ToolRow, whose: string): string => `${t.name} (${whose}): ${t.state === 'ready' ? 'connected' : t.state === 'sign-in' ? 'needs sign-in' : t.state === 'values' ? `needs ${(t.missing ?? []).join(', ') || 'a value'}` : t.state === 'off' ? 'off' : `failed${t.why ? `: ${t.why}` : ''}`}`;
+        const open = factory.map(({ why: _w, missing: _m, ...t }): ToolRow => t).filter((t) => t.forAll);
+        const named = new Map(runTools(peer ? { kind: 'member', peer } : { kind: 'nobody' }, (owner) => this.book.list(owner)).map((t) => [t.tool.id, t.as]));
+        const line = (t: ToolRow, whose: string): string => `${named.get(t.id) ?? t.name} (${whose}): ${t.state === 'ready' ? 'connected' : t.state === 'sign-in' ? 'needs sign-in' : t.state === 'values' ? `needs ${(t.missing ?? []).join(', ') || 'a value'}` : t.state === 'off' ? 'off' : `failed${t.why ? `: ${t.why}` : ''}`}`;
         const lines = [...mine.map((t) => line(t, 'the member’s own')), ...open.map((t) => line(t, 'the factory’s, for everyone'))];
         return `${lines.join('\n') || 'The member has no tools of their own on this factory.'}\nThey add tools and sign in at ${where}. What isn’t here may be on their own computer: user_computer finds and calls it.`;
       },
@@ -255,14 +259,14 @@ export class FactoryToolsHere implements FactoryExtension {
 
   /** A web tool as the relay has it for one run. `may`: asked at each request (a turn another member joined no longer uses this one's tools). */
   private served(t: RunTool, may: () => boolean): RelayServer {
-    const { owner, tool } = t;
+    const { owner, tool, as } = t;
     if (tool.config.kind !== 'web') throw new Error(`${tool.label} is a program.`);
-    const server: McpServer = { runtime: 'claude', name: tool.name, label: tool.label, from: 'user', except: [], reach: { kind: 'http', url: tool.config.url, headers: {} } };
+    const server: McpServer = { runtime: 'claude', name: as, label: tool.label, from: 'user', except: [], reach: { kind: 'http', url: tool.config.url, headers: {} } };
     this.servers.set(server, t);
     // One removed or turned off while a run goes on is gone for it too.
     const stands = (): boolean => this.book.list(owner).some((x) => x.id === tool.id && x.on && (owner !== FACTORY_HOME || !tool.forAll || x.forAll === true));
     return {
-      name: tool.name,
+      name: as,
       server,
       refuses: () => (!stands() ? { status: 404, words: 'No such tool for this run.' } : may() ? undefined : { status: 403, words: 'Another person joined this turn, so their tools are not used in it any more.' }),
     };
@@ -280,7 +284,7 @@ export class FactoryToolsHere implements FactoryExtension {
     const signIn = (): never => {
       this.refused.add(key);
       this.seen.delete(key);
-      throw new ServerError('needs-auth', `${tool.label} needs its owner to sign in, in Beluga.`);
+      throw new ServerError('needs-auth', `${tool.label} needs its owner to sign in, in Beluga. mcp_servers says where.`);
     };
     const patient = patientFetch();
     const send = (url: string | URL, init: RequestInit | undefined, bearer: string | undefined): Promise<Response> => {

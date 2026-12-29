@@ -85,6 +85,12 @@ export class OwnConnections {
     return this.deps.signIns.start(found.server, account);
   }
 
+  /** Waits for the sign-in started with signIn: whether you are signed in. Undefined: none waits. */
+  signedIn(id: string): Promise<boolean | undefined> {
+    const url = addressOf(this.find(id));
+    return url ? this.deps.signIns.done(url) : Promise.resolve(undefined);
+  }
+
   cancelSignIn(id: string): void {
     const url = addressOf(this.find(id));
     if (url) this.deps.signIns.cancel(url);
@@ -147,7 +153,7 @@ export class OwnConnections {
     return {
       id: c.id,
       name: c.name,
-      sources: c.sources.map(({ runtime, from, where, off }) => ({ runtime, from, ...(where ? { where } : {}), ...(off ? { off } : {}) })),
+      sources: c.sources.map(({ runtime, name, from, where, off }) => ({ runtime, name, from, ...(where ? { where } : {}), ...(off ? { off } : {}) })),
       ...(c.server.account ? { account: c.server.account } : {}),
       agents: this.deps.gateway ? agentsOf(c, this.deps.gateway) : [],
       status: state.status === 'idle' ? (state.tools ? 'ready' : 'starting') : state.status,

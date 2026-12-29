@@ -28,6 +28,8 @@ export interface CatalogServer {
 export interface KnownAccount {
   readonly id: string;
   readonly name: string;
+  /** Signed in on this computer (unset: there is only this one). */
+  readonly here?: boolean;
 }
 
 /** A server Beluga must never connect to by itself: its own, or your Chrome (Claude Code drives that). */

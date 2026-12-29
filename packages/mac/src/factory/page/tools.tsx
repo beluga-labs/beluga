@@ -43,7 +43,7 @@ export function ToolsGroup({ factory, target }: { readonly factory: FactoryView;
   const may = mine || factory.you.role === 'admin';
   const rows = tools?.[target] ?? [];
   // One of yours of the same name goes first in your work, so the shared one isn't used.
-  const shared = mine ? (tools?.factory ?? []).filter((x) => x.forAll && x.state === 'ready' && !rows.some((r) => r.name === x.name)) : [];
+  const shared = mine ? (tools?.factory ?? []).filter((x) => x.forAll && x.state === 'ready') : [];
 
   const menu = (tool: ToolRow): ActionItem[] => [
     { label: tool.state === 'off' ? 'Turn On' : 'Turn Off', icon: tool.state === 'off' ? 'play' : 'pause', onSelect: () => void change('factory.tools.setOn', [target, tool.id, tool.state === 'off']) },

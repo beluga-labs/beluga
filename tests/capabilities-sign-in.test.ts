@@ -60,7 +60,7 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
     const { signIns, connections } = open();
     await expect(connections.tools(server())).rejects.toMatchObject({ problem: 'needs-auth' });
     expect(await signIn(signIns)).toBe(true);
-    expect(signIns.accounts(f.url)).toEqual([{ id: expect.any(String), name: 'ann@example.com', expired: false }]);
+    expect(signIns.accounts(f.url)).toMatchObject([{ id: expect.any(String), name: 'ann@example.com', expired: false }]);
     expect(await whoami(connections, as(signIns, 0))).toBe('ann@example.com');
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     const later = open();
@@ -136,7 +136,7 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
     const newer = { ...whole.accounts[0], id: 'newer', added: 'yesterday' };
     writeFileSync(file, JSON.stringify({ v: 1, accounts: [...whole.accounts, newer] }));
     signIns.rename(signIns.accounts(f.url)[0]!.id, 'Work');
-    expect((JSON.parse(readFileSync(file, 'utf8')) as { accounts: object[] }).accounts).toEqual([{ ...whole.accounts[0], name: 'Work' }, newer]);
+    expect((JSON.parse(readFileSync(file, 'utf8')) as { accounts: object[] }).accounts).toEqual([{ ...whole.accounts[0], name: 'Work', renamed: expect.any(Number) }, newer]);
     for (const text of ['{"v":2,"accounts":[]}', '{"v":1,']) {
       writeFileSync(file, text);
       expect(signIns.accounts(f.url)).toEqual([]);
@@ -199,7 +199,7 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
     expect(signIns.accounts(f.url)[0]).toMatchObject({ expired: true });
     // Signed in again: the same account, not another one.
     expect(await signIn(signIns, ann.account!.id)).toBe(true);
-    expect(signIns.accounts(f.url)).toEqual([{ ...ann.account, expired: false }]);
+    expect(signIns.accounts(f.url)).toMatchObject([{ ...ann.account, expired: false }]);
     expect(await whoami(connections, ann)).toBe('ann@example.com');
   });
 

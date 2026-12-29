@@ -8,7 +8,7 @@ export interface ConnectionRow {
   /** Its name, with its account when there is more than one. */
   readonly name: string;
   /** Which of your agents have it, and where they have it from. */
-  readonly sources: ReadonlyArray<{ readonly runtime: 'claude' | 'codex'; readonly from: 'user' | 'project' | 'plugin'; readonly where?: string; readonly off?: true }>;
+  readonly sources: ReadonlyArray<{ readonly runtime: 'claude' | 'codex'; /** Its name in that agent's settings. */ readonly name: string; readonly from: 'user' | 'project' | 'plugin' | 'computer'; readonly where?: string; readonly off?: true }>;
   /** Beluga's sign-in it uses. */
   readonly account?: { readonly id: string; readonly name: string };
   /** 'ready': nothing open now, and it answered last time. 'off': turned off in every agent that has it, or denied in one. */

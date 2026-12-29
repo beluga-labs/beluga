@@ -204,6 +204,7 @@ describe('your variables', () => {
 /** Two peers of one set (as in machines-peer-settings.test.ts), each with its own EnvSync and project. */
 function install(name: string, prefs: Record<string, unknown>) {
   const dir = tmp();
+  const took: unknown[] = [];
   const keys = deviceKeys(newSeed());
   const root = path.join(tmp(), 'shop');
   mkdirSync(root);
@@ -223,9 +224,10 @@ function install(name: string, prefs: Record<string, unknown>) {
     removePhone: () => undefined,
     settings,
     envSync,
+    signIns: () => ({ frame: (id: string) => ({ to: id }), merge: (peer: { name: string }, raw: unknown) => void took.push([peer.name, raw]), forget: () => undefined }) as never,
   });
   envSync.start(() => ({ id: hex(keys.device.publicKey).slice(0, 16), name }));
-  return { name, keys, machines, root, prefs };
+  return { name, keys, machines, root, prefs, took };
 }
 
 function twoPeers(prefs: Record<string, unknown> = {}) {
@@ -265,5 +267,18 @@ describe('over the device-set sync', () => {
 
     studio.prefs.sameEnvOnDevices = false;
     expect(studio.machines.sameEnvWith(cert)).toBe(false);
+  });
+
+  it('MCP sign-ins go both ways between your computers with the app, and never to one without it that you didn’t say yes for', async () => {
+    const { studio, pc, cert } = twoPeers();
+    (studio.machines as unknown as { openLink: Machines['openLink'] }).openLink = async () => link(studio, pc);
+    const record = studio.machines.book.get(deviceId(cert))!;
+    expect(await studio.machines.syncWith(record)).toBe(true);
+    expect([pc.took, studio.took]).toEqual([[['Studio', { to: deviceId(cert) }]], [['PC', { to: deviceId(studio.machines.set.self()!) }]]]);
+
+    const k = deviceKeys(newSeed());
+    const server = studio.machines.set.issue({ device: hex(k.device.publicKey), link: hex(k.link.publicKey), box: hex(k.box.publicKey), name: 'Server', platform: 'linux', role: 'computer' });
+    studio.machines.set.add(server);
+    expect((studio.machines as unknown as { signInsFor(c: typeof server): object }).signInsFor(server)).toEqual({});
   });
 });

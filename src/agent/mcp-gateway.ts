@@ -26,7 +26,7 @@ export interface GatewayRun {
 }
 
 export interface MountedGateway {
-  /** By the server's name in its agent's settings. The others stay with the agent. */
+  /** By the server's name in its agent's settings, or a new name: a server that only another computer of yours has. The others stay with the agent. */
   readonly servers: Readonly<Record<string, ServedServer>>;
   /** An agent's process starts now, and its model runs nothing yet: the next session with each server is its own (see Relay). */
   agentStarts(): void;

@@ -163,14 +163,17 @@ export function toolsHereConfig(here: AgentRunInput['toolsHere'], factorys: read
  * there stays (its time limits, its tools' approvals), so each stays the kind it was: an address, or a program.
  */
 export function gatewayConfig(gateway: Pick<MountedGateway, 'servers'> | undefined, entries: readonly { readonly name: string; readonly config: Readonly<Record<string, unknown>> }[]): Record<string, unknown> {
-  return Object.fromEntries(
-    entries.flatMap(({ name, config }) => {
+  // Those of your other computers, which Codex here doesn't have.
+  const more = Object.entries(gateway?.servers ?? {}).filter(([name]) => !entries.some((e) => e.name === name));
+  return Object.fromEntries([
+    ...more.map(([name, served]) => [`mcp_servers.${name}`, { url: served.url, http_headers: { ...served.headers } }]),
+    ...entries.flatMap(({ name, config }) => {
       const served = gateway?.servers[name];
       if (!served) return [];
       const { program } = served;
       return [[`mcp_servers.${name}`, typeof config.command === 'string' && program ? { command: program.command, args: [...program.args], env: { ...program.env } } : { url: served.url, http_headers: { ...served.headers } }]];
     }),
-  );
+  ]);
 }
 
 /**
@@ -385,10 +388,11 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
           }
           // On another subscription, its commands see what they would on your first one.
           if (!served && input.mcpGateway && confined.row.yourTools) {
-            const entries = await serverEntries(rpc, cwd).catch(() => []);
+            // Unknown isn't none: a server of another computer could take the place of one here.
+            const entries = await serverEntries(rpc, cwd).catch(() => undefined);
             const vars = { ...process.env, ...input.env };
-            gateway = entries.length ? await input.mcpGateway({ runtime: 'codex', cwd, vars, env: vars, entries }, passed).catch(() => undefined) : undefined;
-            served = gatewayConfig(gateway, entries);
+            gateway = entries ? await input.mcpGateway({ runtime: 'codex', cwd, vars, env: vars, entries }, passed).catch(() => undefined) : undefined;
+            served = gatewayConfig(gateway, entries ?? []);
             if (closed || input.signal.aborted) gateway?.close();
           }
           const commands = link.moved ? commandEnv(link.moved.from, link.moved.to, { ...(await configOf(rpc)).shell_environment_policy, ...(confined.row.yourTools ? {} : { inherit: 'core' }) }) : {};

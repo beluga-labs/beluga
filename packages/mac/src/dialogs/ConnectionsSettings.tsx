@@ -89,7 +89,7 @@ export function ConnectionsSettings({ on }: { on: boolean }) {
       {removing ? (
         <Alert
           title="Remove all of Beluga’s sign-ins?"
-          message="Beluga forgets each account and its tokens. To use one again, sign in again. Your agents’ own sign-ins stay."
+          message="Beluga signs out of each account, also on your other computers that share them. To use one again, sign in again. Your agents’ own sign-ins stay."
           tone="danger"
           confirm={{ label: 'Remove All', destructive: true, onClick: () => (setRemoving(false), act(client.api.capabilities.removeSignIns())) }}
           onCancel={() => setRemoving(false)}
@@ -185,6 +185,6 @@ function standingWords(a: ConnectionRow['agents'][number]): string {
 /** "Claude and Codex · Yours, in every project": who has it, and where it's set. */
 function sourceWords(row: ConnectionRow): string {
   const agents = [...new Set(row.sources.map((from) => AGENT[from.runtime]))].join(' and ');
-  const places = [...new Set(row.sources.map((from) => MCP_FROM[from.from](from.where)))].join(', ');
+  const places = [...new Set(row.sources.map((from) => from.from === 'computer' ? `Set up on ${from.where ?? 'another computer of yours'}` : MCP_FROM[from.from](from.where)))].join(', ');
   return `${agents} · ${places}`;
 }

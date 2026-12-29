@@ -449,6 +449,8 @@ export interface Prefs {
   readonly othersRunHere: boolean;
   /** Your Devices Keep the Same .env Files and Variables (BLG-1418): synced, on by default. */
   readonly sameEnvOnDevices: boolean;
+  /** Your computers share Beluga's own MCP sign-ins: synced, on by default. */
+  readonly sameSignInsOnDevices: boolean;
   /** Computers without the app you let on your friends network too (Be Me While My Devices Sleep, BLG-1440/1486), by device id: synced. */
   readonly standbyComputers: readonly string[];
   /** The factory that keeps your sentinels going while your computers are off, by its id ('' none; core/sentinel/cover.ts): synced. */
@@ -1046,6 +1048,7 @@ export const DEFAULT_PREFS: Prefs = {
   awakeWhileWorking: true,
   othersRunHere: true,
   sameEnvOnDevices: true,
+  sameSignInsOnDevices: true,
   standbyComputers: [],
   coverFactory: '',
   coverAuto: true,

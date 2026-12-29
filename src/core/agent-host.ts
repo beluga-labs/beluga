@@ -178,6 +178,8 @@ export interface AgentHostDeps {
   readonly steps?: StepBook;
   /** Beluga as the way to your MCP servers (src/capabilities/gateway.ts). Unset, or off: each agent keeps its own. */
   readonly mcpGateway?: () => import('../agent/mcp-gateway.js').OpenGateway | undefined;
+  /** mcp_servers and mcp_sign_in, which sign in for Beluga where it connects to your servers (capabilities/mend.ts). */
+  readonly mendsMcp?: (tools: import('../agent/types.js').McpTools, openPage: (url: string) => Promise<void>) => import('../agent/types.js').McpTools;
   /** How long slow commands took per project, so a rerun shows a filling bar (BLG-1378). */
   readonly commandTimes?: CommandTimes;
   /** Guests invited into one project only (not the whole room). */
@@ -2259,7 +2261,7 @@ export class AgentHost {
       toolsHere = yours ? await this.toolsThere?.(body.channel, () => acts.member) : undefined;
       // Your MCP servers: runs you asked for sign in to one from the chat (never a friend's, a guest's or an external agent's); its page opens on your screen.
       const openPage = this.deps.openPage;
-      const mcpTools = (external ? undefined : toolsHere?.here.about) ?? (from === this.selfId && !external && openPage && agent.mcpSignIn && !this.deps.nobodyAt?.(body.channel) ? mcpSignInTools(agent.forCall?.({ channel: body.channel }) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage }) : undefined);
+      const mcpTools = (external ? undefined : toolsHere?.here.about) ?? (from === this.selfId && !external && openPage && agent.mcpSignIn && !this.deps.nobodyAt?.(body.channel) ? ((tools) => this.deps.mendsMcp?.(tools, openPage) ?? tools)(mcpSignInTools(agent.forCall?.({ channel: body.channel }) ?? agent, { roots: () => this.store.getState().projects.map((p) => p.root), openPage })) : undefined);
       // Live previews (Settings › Advanced › Experimental): your own runs in a project's folder learn to show what they build.
       // In a project's conversations (a worktree, its main folder, its chats), a chat of your own
       // (which works in worktrees through its threads) and Your Mac: the chat draws previews there, a

@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { withLock } from '../../capabilities/adapters/file-lock.js';
 import { carefulFetch } from '../../capabilities/adapters/careful-fetch.js';
-import { type Asked, FOR_SECRETS, SignInFlow, issuerOf, renewTokens, whatItAsks } from '../../capabilities/oauth.js';
+import { type Asked, FOR_SECRETS, SignInFlow, issuerOf, renewTokens, revokeTokens, whatItAsks } from '../../capabilities/oauth.js';
 import { notSafe } from '../../capabilities/domain/server.js';
 import type { ToolSignIn } from '../../shared/factory-tools.js';
 import type { HomeOwner } from '../member-home.js';
@@ -103,7 +103,7 @@ export class ToolSignIns {
     const kept = this.book.secret(owner, tool.id).signIn;
     if (!kept) return;
     this.book.setSignIn(owner, tool.id, undefined);
-    await revoke(kept).catch(() => undefined);
+    if (kept.discovery) await revokeTokens({ client: kept.client, token: refreshOf(kept) ?? kept.tokens.access_token, issuer: issuerOf(kept.discovery as Parameters<typeof issuerOf>[0]) }, toService).catch(() => undefined);
   }
 
   private ends(kept: ToolSignInKept): number {
@@ -138,11 +138,3 @@ export class ToolSignIns {
 
 const refreshOf = (kept: ToolSignInKept): string | undefined => (typeof kept.tokens.refresh_token === 'string' ? kept.tokens.refresh_token : undefined);
 const keyOf = (owner: HomeOwner, id: string): string => `${owner} ${id}`;
-
-/** RFC 7009, where the server names an address for it. */
-async function revoke(kept: ToolSignInKept): Promise<void> {
-  const about = (kept.discovery as { authorizationServerMetadata?: { revocation_endpoint?: string } } | undefined)?.authorizationServerMetadata;
-  if (!about?.revocation_endpoint || !isSignInPage(new URL(about.revocation_endpoint))) return;
-  const { client_id, client_secret } = kept.client as { client_id?: string; client_secret?: string };
-  await toService(about.revocation_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: refreshOf(kept) ?? kept.tokens.access_token, ...(client_id ? { client_id } : {}), ...(client_secret ? { client_secret } : {}) }) });
-}

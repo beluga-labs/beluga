@@ -49,6 +49,8 @@ export interface RelayDeps {
   };
   /** The server refused or failed while an agent used it. */
   readonly failed?: (server: McpServer, problem: ServerError) => void;
+  /** How the agent can mend it by itself, said after the error. */
+  readonly mends?: (to: RelayServer, problem: ServerError) => string | undefined;
 }
 
 interface Mounted {
@@ -252,7 +254,7 @@ class Pipe {
     } catch (err) {
       const problem = this.way?.words(err, this.way.transport);
       if (problem) this.deps.failed?.(this.to.server, problem);
-      if (isJSONRPCRequest(msg)) this.fail(msg.id, problem?.message ?? 'Beluga could not reach the server.');
+      if (isJSONRPCRequest(msg)) this.fail(msg.id, [problem?.message ?? 'Beluga could not reach the server.', problem && this.deps.mends?.(this.to, problem)].filter(Boolean).join(' '));
     }
   }
 

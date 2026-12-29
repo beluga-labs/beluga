@@ -50,7 +50,7 @@ export const EXPERIMENT_INFO: Readonly<Record<Experiment, ExperimentInfo>> = {
     changes: [
       // agent-wording: claude (the two agents this is for, by name)
       'In your own Claude and Codex chats, Beluga makes the calls to a server. The tools keep their names, and you are asked about them as before.',
-      'You sign in to a server here, once for both agents. Claude’s and Codex’s own sign-ins stay, and Beluga never changes them.',
+      'You sign in to a server once: it works for both agents, and on all your computers that have this on. Claude’s and Codex’s own sign-ins stay, and Beluga never changes them.',
       'A server stays with its agent when Beluga can’t reach it, isn’t signed in, or gets other tools than the agent’s own copy. The list below says which, and why.',
       'When a server that is a program stops and starts again during a chat, you are asked twice about each call to it. Codex’s sub-agents ask twice too.',
       'The first chat after you turn this on, or after a server changes its tools, still uses the agent’s own copy while Beluga compares the two.',

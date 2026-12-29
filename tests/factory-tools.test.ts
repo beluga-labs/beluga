@@ -119,12 +119,34 @@ describe('tools on a factory', () => {
       close();
       return Object.keys(here.servers).sort();
     };
-    expect(await names('ws:a', A)).toEqual(['docs', 'slack']);
+    // The factory's Slack has another name beside A's own: neither passes for the other.
+    expect(await names('ws:a', A)).toEqual(['docs', 'factory-Slack', 'slack']);
     expect(await names('ws:b', B)).toEqual(['Slack', 'docs', 'figma']);
     expect(await names('ws:own', undefined)).toEqual(['Slack', 'docs', 'supabase']);
     // A's turn that another person wrote into, or that acts for nobody.
     expect(await names('ws:a', B)).toEqual(['Slack', 'docs']);
     expect(await names('ws:a', undefined)).toEqual(['Slack', 'docs']);
+  });
+
+  it('says how to choose only where a member could act as either, and never offers an account that isn’t open to them', async () => {
+    const f = factory();
+    const brief = async (): Promise<string | undefined> => {
+      const { here, close } = await f.tools.openFor('ws:a', () => A);
+      close();
+      return here.brief;
+    };
+    const mine = await f.add(A, 'mine', 'slack', 'https://mcp.slack.example/ada', ['X-Key']);
+    await f.as(A, 'setValue', 'mine', mine, 'X-Key', 'k-123456');
+    const own = await f.add(B, 'factory', 'team-chat', 'https://mcp.slack.example/own');
+    expect(await brief()).toBeUndefined();
+    await f.as(B, 'setForAll', own, true);
+    expect(await brief()).toMatch(/`slack` acts as the user[^]*`team-chat` acts as build-box[^]*ask the user/);
+    // Only one of the two works: no question.
+    await f.as(A, 'setValue', 'mine', mine, 'X-Key', '');
+    expect(await brief()).toMatch(/only `team-chat` works now/);
+    expect(await brief()).not.toMatch(/ask the user/);
+    await f.as(A, 'remove', 'mine', mine);
+    expect(await brief()).toBeUndefined();
   });
 
   it('only an admin changes the factory’s own, and a member never sees what it lacks', async () => {

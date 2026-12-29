@@ -159,6 +159,14 @@ export async function renewTokens({ client, refreshToken, issuer }: Renewable, f
   }
 }
 
+/** Tells the server that a sign-in is over (RFC 7009), where it names an address for that. */
+export async function revokeTokens({ client, token, issuer }: { readonly client: Readonly<Record<string, unknown>>; readonly token: string; readonly issuer: Renewable['issuer'] }, fetchFn: FetchLike): Promise<void> {
+  const to = issuer.metadata?.revocation_endpoint;
+  if (typeof to !== 'string' || notSafe(to)) return;
+  const own = Object.fromEntries(['client_id', 'client_secret'].flatMap((k) => (typeof client[k] === 'string' ? [[k, client[k] as string]] : [])));
+  await fetchFn(to, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token, ...own }) });
+}
+
 /** Where a sign-in's tokens come from, to keep with them. */
 export const issuerOf = (d: OAuthDiscoveryState): Renewable['issuer'] => ({ url: d.authorizationServerUrl, ...(d.authorizationServerMetadata ? { metadata: { ...d.authorizationServerMetadata } } : {}), ...(d.resourceMetadata ? { resource: d.resourceMetadata.resource } : {}) });
 

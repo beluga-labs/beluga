@@ -131,8 +131,11 @@ export class McpGateway {
   private asBeluga(copy: McpServer): { readonly server: McpServer; readonly accounts: number } {
     const { reach } = copy;
     const accounts = reach.kind === 'http' || reach.kind === 'sse' ? this.deps.accounts(reach.url) : [];
-    const [one] = accounts;
-    return { server: one && !hasOwnKey(copy.reach) ? { ...copy, account: { id: one.id, name: one.name } } : copy, accounts: hasOwnKey(copy.reach) ? 0 : accounts.length };
+    // You signed in on two computers of yours, each on its own: each goes on with the one made on it.
+    const mine = accounts.filter((a) => a.here !== false);
+    const usable = accounts.length > 1 && mine.length === 1 ? mine : accounts;
+    const [one] = usable;
+    return { server: one && !hasOwnKey(copy.reach) ? { ...copy, account: { id: one.id, name: one.name } } : copy, accounts: hasOwnKey(copy.reach) ? 0 : usable.length };
   }
 
   private verdictKey(copy: McpServer, server: McpServer): string | undefined {
@@ -141,6 +144,8 @@ export class McpGateway {
   }
 
   private verdictOn(copy: McpServer, server: McpServer): Verdict | undefined {
+    // This computer's agent has no copy to compare with.
+    if (copy.from === 'computer') return { how: 'same' };
     const key = this.verdictKey(copy, server);
     return key === undefined ? undefined : this.verdicts.get(key)?.verdict;
   }
@@ -151,6 +156,7 @@ export class McpGateway {
     if (this.comparing.has(runtime)) return void this.next.set(JSON.stringify([runtime, folder]), () => this.compareSoon(runtime, folder, looked));
     const now = this.now();
     const due = looked.flatMap(({ copy, server, standing }) => {
+      if (copy.from === 'computer') return [];
       if (!standing.served && standing.why !== 'checking') return [];
       const key = this.verdictKey(copy, server);
       const had = key === undefined ? undefined : this.verdicts.get(key);

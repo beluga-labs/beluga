@@ -974,6 +974,8 @@ export interface RunToolsHere {
   readonly servers: Readonly<Record<string, RunToolServer>>;
   /** It works for a member: nothing the factory's own agents are set up with (servers, plugins', connectors, Chrome) comes along. */
   readonly member: boolean;
+  /** Where a service is there twice, as the member and as the factory: how to choose (factory/tools/run-tools.ts). */
+  readonly brief?: string;
   /** Why a call of one can't run now (another member joined the turn). */
   readonly refuses: (toolName: string) => string | undefined;
   /** For an agent that tells Beluga each call it means to make (Claude, Codex): from now on its web tools run only the calls that passed. The others' calls are not checked at the relay. */

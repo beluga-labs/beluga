@@ -12,7 +12,7 @@ import { switchAgent } from './agent-switch.js';
 import { runtimeChoices } from '../shared/agent-runtimes.js';
 import type { SessionOptions, Session } from './session.js';
 import { appContextsOf } from '../mcp-apps/contexts.js';
-import { mcpGatewayOf } from '../capabilities/launch.js';
+import { mcpGatewayOf, mendsMcp } from '../capabilities/launch.js';
 import { threadsOf } from './threads/launch.js';
 import { selfControlFor } from './chat-links/self-control.js';
 import { factoryChatsThere } from '../factory/chats-there.js';
@@ -330,6 +330,7 @@ export function createSessionParts(session: Session, opts: SessionOptions): Sess
       nameTask: (prompt, rule, project) => session.nameTask(prompt, rule, project),
       steps: new StepBook(opts.stepsDir),
       mcpGateway: () => mcpGatewayOf(session),
+      mendsMcp: (tools, openPage) => mendsMcp(session, tools, openPage),
       commandTimes: new CommandTimes(opts.commandTimesFile ? { file: opts.commandTimesFile } : {}),
       isGuest: (peerId) => invites.isRestricted(peerId),
       board: (channel, from, o) => boardOf(session)?.forRun(channel, from, o),

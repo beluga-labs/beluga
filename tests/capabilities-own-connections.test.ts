@@ -73,7 +73,7 @@ describe('Beluga’s own connections', () => {
       ['web', 'needs-auth', undefined, true],
     ]);
     expect(view.rows[0]!.error).toMatch(/fetch failed|ECONNREFUSED/);
-    expect(view.rows[3]!.sources).toEqual([{ runtime: 'claude', from: 'user' }, { runtime: 'codex', from: 'user' }]);
+    expect(view.rows[3]!.sources).toMatchObject([{ runtime: 'claude', from: 'user' }, { runtime: 'codex', from: 'user' }]);
   });
 
   it('signs in, adds an account, renames and removes, and shows no token or address', async () => {

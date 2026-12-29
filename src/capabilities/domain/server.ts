@@ -38,8 +38,9 @@ export interface McpServer {
   readonly name: string;
   /** The name to show: a plugin's server without its plugin. */
   readonly label: string;
-  readonly from: 'user' | 'project' | 'plugin';
-  /** Its plugin's or its project's name. */
+  /** 'computer': only the agent on another computer of yours has it (elsewhere.ts). */
+  readonly from: 'user' | 'project' | 'plugin' | 'computer';
+  /** Its plugin's, its project's or that computer's name. */
   readonly where?: string;
   /** from 'project': the folder it is set for. */
   readonly project?: string;

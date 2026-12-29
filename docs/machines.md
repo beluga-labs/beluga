@@ -292,6 +292,24 @@ its top, after you say yes once. Every other line of it stays as it was.
 To open a computer's folder in an editor, see [Open in Editor](#files) above. A factory is
 reached the same way. See [Factories](factory.md#ssh).
 
+## MCP sign-ins
+
+Sign in to an MCP server once, and it works on all of your computers. It needs **Beluga connects to your MCP
+servers** (Settings › Advanced › Experimental), which your computers turn on together.
+
+- **Your Macs and PCs with the app** share the sign-ins with no ask. A computer without the app gets them only
+  when you say **Keep My Secrets in Sync With …** for it. A factory, a phone and a friend never do.
+- **A server that only one computer has** is there for the same agent on the others too, when it is a web server
+  with no key in its settings. A program stays where it is, and so does a project's server. What a computer has
+  or refuses in its own settings comes first there.
+- **Sign out on one,** and you are signed out on all of them, also on one that was off.
+- **Before a computer renews a sign-in,** it asks the others that are on, as many services take a refresh token
+  only once. If a computer renews one and goes to sleep before another hears of it, the others may need you to
+  sign in. They work again by themselves when that computer is back.
+- **Settings › Devices › Share MCP Sign-Ins** turns it off on all of them. Each then keeps the ones made on it.
+
+When a server needs a sign-in, your agent can start it from the chat: the page opens in your browser.
+
 ## .env files
 
 ### Your devices with the app

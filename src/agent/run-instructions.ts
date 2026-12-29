@@ -60,6 +60,7 @@ export function runInstructions(input: AgentRunInput, ownerName: string, agent?:
     (input.orchestrateBrief ?? '') +
     (input.sharedBrief ?? '') +
     (input.phoneBrief ?? '') +
+    (lean ? '' : (input.toolsHere?.brief ?? '')) +
     (input.terminal ? '' : (input.previewBrief ?? '')) +
     (input.sentinelBrief ?? '') +
     (input.shareTools ? buildSharesAppend() : '') +

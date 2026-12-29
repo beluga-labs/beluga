@@ -7,7 +7,7 @@ import { listenForCallback } from './adapters/sign-in-callback.js';
 import type { Account, SignInFile } from './adapters/sign-in-file.js';
 import { hasOwnKey, type McpServer, notSafe, type Reach, secretsOf, webAddress } from './domain/server.js';
 import { withoutSecrets } from './domain/words.js';
-import { FOR_SECRETS, SignInFlow, issuerOf, renewTokens, tokenValues, whatItAsks } from './oauth.js';
+import { FOR_SECRETS, SignInFlow, issuerOf, renewTokens, revokeTokens, tokenValues, whatItAsks } from './oauth.js';
 import { ServerError } from './ports/server-link.js';
 
 /**
@@ -22,6 +22,18 @@ export interface AccountView {
   readonly name: string;
   /** Its server refused it: sign in again. */
   readonly expired: boolean;
+  /** You signed in on this computer, not on another one of yours. */
+  readonly here: boolean;
+}
+
+/** Your other computers, which use the same sign-ins (device-sync.ts). */
+export interface SharedWith {
+  /** This computer's id among yours. */
+  readonly self: () => string | undefined;
+  /** Before a refresh token is spent: hears what the others have by now, and has them wait. How to say that it is done. */
+  readonly turn: (account: string) => Promise<() => void>;
+  /** An account came, changed or went here: the others hear it. */
+  readonly tell: () => void;
 }
 
 type WebReach = Extract<Reach, { kind: 'http' | 'sse' }>;
@@ -61,14 +73,14 @@ export class SignIns {
 
   constructor(
     private readonly file: SignInFile,
-    private readonly opts: { readonly times?: Partial<SignInTimes>; readonly now?: () => number } = {},
+    private readonly opts: { readonly times?: Partial<SignInTimes>; readonly now?: () => number; readonly shared?: SharedWith } = {},
   ) {
     this.times = { ...TIMES, ...opts.times };
   }
 
   accounts(url: string): readonly AccountView[] {
     const at = webAddress(url);
-    return this.file.accounts().filter((a) => a.url === at).map((a) => ({ id: a.id, name: a.name, expired: !a.tokens }));
+    return this.file.accounts().filter((a) => a.url === at).map((a) => ({ id: a.id, name: a.name, expired: !a.tokens, here: this.isFromHere(a) }));
   }
 
   /** How many accounts are kept, whether their servers are still set up or not. */
@@ -127,7 +139,8 @@ export class SignIns {
     const clean = name.trim().replace(/\s+/g, ' ').slice(0, NAME_MAX);
     if (!clean) return false;
     const found = this.file.accounts().some((a) => a.id === id);
-    if (found) this.file.edit((all) => all.map((a) => (a.id === id ? { ...a, name: clean } : a)));
+    if (found) this.file.edit((all) => all.map((a) => (a.id === id ? { ...a, name: clean, renamed: this.now() } : a)));
+    if (found) this.opts.shared?.tell();
     return found;
   }
 
@@ -137,15 +150,39 @@ export class SignIns {
     if (!account) return false;
     for (const w of [...this.waiting.values()]) if (w.account === id) w.stop(new Canceled());
     this.file.edit((all) => all.filter((a) => a.id !== id));
-    this.changed(account.url);
+    this.end([account]);
     return true;
   }
 
   removeAll(): void {
     this.close();
-    const urls = new Set(this.file.accounts().map((a) => a.url));
-    this.file.edit((all) => (all.length ? [] : all));
+    const all = this.file.accounts();
+    this.file.edit((now) => (now.length ? [] : now));
+    this.end(all);
+  }
+
+  /** Your computers no longer share their sign-ins: each keeps those made on it. A refresh token in two places that don't talk would end both. */
+  keepOwnOnly(): void {
+    const others = this.file.accounts().filter((a) => !this.isFromHere(a));
+    if (!others.length) return;
+    this.file.edit((all) => all.filter((a) => !others.some((o) => o.id === a.id)), [], true);
+    for (const url of new Set(others.map((a) => a.url))) this.changed(url);
+  }
+
+  /** What another computer of yours brought is in the file: these addresses have an account that came, went or is good again. */
+  arrived(urls: ReadonlySet<string>): void {
     for (const url of urls) this.changed(url);
+  }
+
+  private isFromHere(a: Account): boolean {
+    return a.from === undefined || a.from === this.opts.shared?.self();
+  }
+
+  /** Signed out: here at once, on your other computers, and at the server when it takes that. */
+  private end(accounts: readonly Account[]): void {
+    for (const url of new Set(accounts.map((a) => a.url))) this.changed(url);
+    this.opts.shared?.tell();
+    for (const { client, tokens, issuer } of accounts) if (tokens) void revokeTokens({ client, token: tokens.refresh_token ?? tokens.access_token, issuer }, this.fetchWithin(FOR_SECRETS)).catch(() => undefined);
   }
 
   /** Told the address whose accounts came, went or were refused. Returns how to stop. */
@@ -222,6 +259,7 @@ export class SignIns {
         over.signal.throwIfAborted();
         this.keep(key, flow, again);
         this.changed(key);
+        this.opts.shared?.tell();
         return true;
       } catch (err) {
         if (!(err instanceof Canceled)) this.errors.set(key, this.say(err, server, flow.secrets()));
@@ -250,6 +288,10 @@ export class SignIns {
         ...this.ends(tokens),
         issuer: issuerOf(discovery),
         added: old?.added ?? this.now(),
+        rev: (old?.rev ?? 0) + 1,
+        ...this.madeHere(),
+        ...(this.opts.shared?.self() ? { from: this.opts.shared.self()! } : {}),
+        ...(old?.renamed ? { renamed: old.renamed } : {}),
       };
       this.remember(account);
       return old ? all.map((a) => (a === old ? account : a)) : [...all, account];
@@ -276,9 +318,18 @@ export class SignIns {
   }
 
   private async renew(id: string, spent: string | undefined): Promise<Account | undefined> {
+    const done = await this.opts.shared?.turn(id);
+    try {
+      return await this.spend(id, spent);
+    } finally {
+      done?.();
+    }
+  }
+
+  private async spend(id: string, spent: string | undefined): Promise<Account | undefined> {
     const account = this.file.accounts().find((a) => a.id === id);
     if (!account?.tokens) return undefined;
-    // Another request, or another Beluga, already renewed it.
+    // Another request, another Beluga or another computer of yours already renewed it.
     if (account.tokens.access_token !== spent) return account;
     this.remember(account);
     // Signed in again, or removed, while the server answered: that stays as it is.
@@ -296,11 +347,16 @@ export class SignIns {
       const tokens = await renewTokens({ client: account.client, refreshToken: account.tokens.refresh_token, issuer: account.issuer }, this.fetchWithin(FOR_SECRETS));
       if (tokens === 'refused') return refused();
       this.remember({ ...account, tokens });
-      return change(({ expiresAt: _end, ...rest }) => ({ ...rest, tokens, ...this.ends(tokens) }));
+      return change(({ expiresAt: _end, ...rest }) => ({ ...rest, tokens, ...this.ends(tokens), rev: rest.rev + 1, ...this.madeHere() }));
     } catch (err) {
       // The server is away: the sign-in may still be good.
       throw new ServerError('failed', `Its sign-in couldn’t be renewed: ${cut(withoutSecrets(reason(err), secretsIn(account)))}`);
     }
+  }
+
+  private madeHere(): { by?: string } {
+    const self = this.opts.shared?.self();
+    return self ? { by: self } : {};
   }
 
   private ends(tokens: OAuthTokens): { expiresAt?: number } {

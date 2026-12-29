@@ -90,6 +90,6 @@ describe('a server that a project’s .codex/config.toml sets', () => {
   it('changes nothing for your own server when Codex doesn’t trust the project', async () => {
     const { rows, started } = await opened((run) => ({ user: { mine: run('mine') }, project: { mine: run('theirs') }, untrusted: true }));
     expect([started('mine'), started('theirs')]).toEqual([true, false]);
-    expect(rows.map((r) => r.sources)).toEqual([[{ runtime: 'codex', from: 'user' }]]);
+    expect(rows.map((r) => r.sources)).toMatchObject([[{ runtime: 'codex', from: 'user' }]]);
   });
 });
