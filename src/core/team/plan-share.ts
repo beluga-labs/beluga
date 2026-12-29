@@ -45,10 +45,12 @@ export const PLANS_STORE = 'team-plans';
 interface Received extends SharedPlan {
   /** Missing: from before BLG-1910, only this computer's until its owner sends it again. */
   readonly repo?: string;
+  /** When you last reviewed it. Not its owner's word (`updatedAt`): it never beats one that it's no longer shared. */
+  readonly reviewedAt?: number;
 }
 
 const Item = z.discriminatedUnion('k', [
-  z.object({ k: z.literal('p'), owner: z.string().min(1).max(200), ownerName: z.string().max(80), repo: z.string().min(1).max(400), at: z.number().int().min(0), plan: SharedPlanSchema }),
+  z.object({ k: z.literal('p'), owner: z.string().min(1).max(200), ownerName: z.string().max(80), repo: z.string().min(1).max(400), at: z.number().int().min(0), rv: z.number().int().min(0).optional(), plan: SharedPlanSchema }),
   z.object({ k: z.literal('x'), owner: z.string().min(1).max(200), id: z.string().min(1).max(60), at: z.number().int().min(0) }),
 ]);
 const digestOf = (v: unknown): string => createHash('sha256').update(canon(v)).digest('base64url').slice(0, 16);
@@ -75,6 +77,11 @@ export class TeamPlans implements TeamPart {
     this.off?.();
   }
 
+  /** A teammate's plan that's known to be no longer shared. */
+  isGone(owner: string, id: string): boolean {
+    return this.gone[keyOf(owner, id)] !== undefined;
+  }
+
   /** The project here a teammate's plan is about (none: its repository isn't on this computer). */
   private projectOf(p: Received): string | undefined {
     return p.repo ? this.team.projectFor(p.repo) : p.projectId;
@@ -95,7 +102,7 @@ export class TeamPlans implements TeamPart {
   private itemOf(p: Received): z.input<typeof Item> | undefined {
     if (!p.repo) return undefined;
     const plan = { id: p.id, title: p.title, body: p.body, rev: p.rev, status: p.status, reviews: p.reviews.map((r) => ({ ...r })) };
-    return { k: 'p', owner: p.owner, ownerName: p.ownerName, repo: p.repo, at: p.updatedAt, plan: plan as unknown as z.input<typeof SharedPlanSchema> };
+    return { k: 'p', owner: p.owner, ownerName: p.ownerName, repo: p.repo, at: p.updatedAt, ...(p.reviewedAt ? { rv: p.reviewedAt } : {}), plan: plan as unknown as z.input<typeof SharedPlanSchema> };
   }
 
   private items(keys: readonly string[]): unknown[] {
@@ -134,8 +141,9 @@ export class TeamPlans implements TeamPart {
         this.gone[key] = i.at;
       } else {
         if (i.at <= (goneAt ?? -1) || i.at < (had?.updatedAt ?? 0)) continue;
-        const next: Received = { ...(i.plan as unknown as Pick<SharedPlan, 'id' | 'title' | 'body' | 'rev' | 'status' | 'reviews'>), owner: i.owner, ownerName: i.ownerName, repo: i.repo, projectId: '', updatedAt: i.at };
-        if (had && i.at === had.updatedAt && digestOf(this.itemOf(next)) <= digestOf(this.itemOf(had) ?? '')) continue;
+        const next: Received = { ...(i.plan as unknown as Pick<SharedPlan, 'id' | 'title' | 'body' | 'rev' | 'status' | 'reviews'>), owner: i.owner, ownerName: i.ownerName, repo: i.repo, projectId: '', updatedAt: i.at, ...(i.rv ? { reviewedAt: i.rv } : {}) };
+        const later = (i.rv ?? 0) - (had?.reviewedAt ?? 0);
+        if (had && i.at === had.updatedAt && (later < 0 || (later === 0 && digestOf(this.itemOf(next)) <= digestOf(this.itemOf(had) ?? '')))) continue;
         delete this.gone[key];
         this.received[key] = next;
       }
@@ -255,7 +263,7 @@ export class TeamPlans implements TeamPart {
     this.team.send(owner, { k: 'review', link: link.id, plan: planId, review: { id: review.id, kind: review.kind, ...(text ? { text } : {}), ...(ops ? { ops: [...ops] } : {}), rev: review.rev, at: review.at } });
     // Shown at once here; the owner's next copy has it for everyone.
     const key = keyOf(owner, planId);
-    this.received[key] = { ...plan, reviews: [...plan.reviews, review].slice(-MAX_REVIEWS), updatedAt: this.after(key) };
+    this.received[key] = { ...plan, reviews: [...plan.reviews, review].slice(-MAX_REVIEWS), reviewedAt: Math.max(this.team.now(), (plan.reviewedAt ?? 0) + 1) };
     this.changed(key);
     this.team.publish();
     return review;
@@ -309,7 +317,7 @@ export class TeamPlans implements TeamPart {
 
   private forget(owner: string, id: string): void {
     const key = keyOf(owner, id);
-    if (!this.received[key]) return;
+    // Noted even when it isn't here: another computer of yours may still have it to pass on.
     this.drop(key);
     this.changed(key);
     this.team.publish();
@@ -354,6 +362,27 @@ export class TeamPlans implements TeamPart {
     this.save();
   }
 
+  movePeer(from: string, to: string): void {
+    const by = (r: PlanReview): PlanReview => (r.by === from ? { ...r, by: to } : r);
+    let changed = false;
+    for (const [id, s] of Object.entries(this.shares)) {
+      if (!s.peers.includes(from) && !s.reviews.some((r) => r.by === from)) continue;
+      this.shares[id] = { ...s, peers: [...new Set(s.peers.map((p) => (p === from ? to : p)))], reviews: s.reviews.map(by) };
+      changed = true;
+    }
+    const moved: string[] = [];
+    for (const [key, p] of Object.entries(this.received)) {
+      if (p.owner !== from) continue;
+      const next = keyOf(to, p.id);
+      if ((this.received[next]?.updatedAt ?? -1) < p.updatedAt && this.gone[next] === undefined) this.received[next] = { ...p, owner: to, reviews: p.reviews.map(by) };
+      this.drop(key);
+      moved.push(key, next);
+    }
+    if (!changed && !moved.length) return;
+    this.save();
+    if (moved.length) this.team.deps.mesh.account?.changed(PLANS_STORE, moved);
+  }
+
   left(link: TeamLink): void {
     for (const [id, share] of Object.entries(this.shares)) if (share.peers.includes(link.peerId)) this.shares[id] = { ...share, peers: share.peers.filter((p) => p !== link.peerId) };
     // Still a team, only not on this computer any more (its project went): your other computers keep the plan.
@@ -376,7 +405,7 @@ export class TeamPlans implements TeamPart {
   }
 
   view(): Partial<TeamState> {
-    const plans = Object.values(this.received).flatMap(({ repo, ...p }): SharedPlan[] => {
+    const plans = Object.values(this.received).flatMap(({ repo, reviewedAt: _rv, ...p }): SharedPlan[] => {
       const projectId = this.projectOf({ ...p, ...(repo ? { repo } : {}) });
       return projectId ? [{ ...p, projectId }] : [];
     });

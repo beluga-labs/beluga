@@ -204,6 +204,14 @@ export class LinkManager {
   }
 
   /**
+   * Put the account's old address on the DHT again, if this computer keeps it (BLG-1911): one of your
+   * computers that closes it takes the address off for this one too, for some 5 minutes otherwise.
+   */
+  announceDoor(): void {
+    this.doorServer?.refresh();
+  }
+
+  /**
    * Open or close the account's old address on this computer (the door, BLG-1482): only one of your
    * computers keeps it (duties.ts), for friends whose Beluga doesn't know your computers yet.
    */

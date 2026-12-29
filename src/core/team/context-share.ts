@@ -78,14 +78,14 @@ export class TeamContext implements TeamPart {
     for (const raw of items) {
       const c = Item.safeParse(raw);
       if (!c.success) continue;
-      // The computer it came from tells your teammates.
+      // The computer it came from tells your teammates. Your own words, as they are there: changed here, the two would never agree.
       const print = `${c.data.at}:${c.data.text}`;
       const links = this.team.linksOf(projectId);
       const before = links.map((l) => [l.id, this.sent.get(l.id)] as const);
       for (const l of links) this.sent.set(l.id, print);
       let set = false;
       try {
-        set = this.board.setContext(projectId, clean(c.data.text), clean(c.data.by), { at: c.data.at });
+        set = this.board.setContext(projectId, c.data.text, c.data.by, { at: c.data.at });
       } catch {
         // The project went meanwhile.
       }

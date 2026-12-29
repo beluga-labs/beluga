@@ -4,7 +4,7 @@ import type { SyncStore } from '../net/mesh/account-sync.js';
 import { readJson, writeJson } from '../net/mesh/files.js';
 import { TRUST_LEVELS } from '../shared/settings-schema.js';
 import { watchNetwork } from './network.js';
-import type { People } from './people.js';
+import { type People, type TrustChange, stricter } from './people.js';
 import type { Settings, TrustLevel } from './settings.js';
 
 /**
@@ -78,25 +78,45 @@ export class TrustSync implements SyncStore {
       if (p === self || (had && had.trust === level.trust)) continue;
       this.items_.set(p, { p, name: level.name, trust: level.trust, at: had ? this.after(had) : 0 });
     }
-    for (const i of this.items_.values()) if (i.trust && !people[i.p]) this.host.set(i.p, { name: i.name, trust: i.trust });
+    this.restore();
     this.save();
   }
 
-  /** You chose (or took away) levels on this computer. */
-  noteChoices(): void {
-    if (!this.self) return;
+  /** Levels the settings lost (a file that couldn't be read): only a choice about that very person takes one away. */
+  private restore(): void {
     const people = this.host.people();
-    const keys: string[] = [];
-    for (const p of new Set([...Object.keys(people), ...this.items_.keys()])) {
-      const level = people[p];
-      const had = this.items_.get(p);
-      if (p === this.self || level?.trust === had?.trust) continue;
+    for (const i of this.items_.values()) if (i.trust && !people[i.p]) this.host.set(i.p, { name: i.name, trust: i.trust });
+  }
+
+  /** Something changed on this computer (people.ts). */
+  note(c: TrustChange): void {
+    if (!this.self) return;
+    if ('from' in c) return this.movePeer(c.from, c.to);
+    const p = c.chose;
+    const level = this.host.people()[p];
+    const had = this.items_.get(p);
+    if (p !== this.self && level?.trust !== had?.trust) {
       this.items_.set(p, { p, name: level?.name ?? had?.name ?? '', ...(level ? { trust: level.trust } : {}), at: this.after(had) });
-      keys.push(p);
+      this.save();
+      this.host.changed([p]);
     }
-    if (!keys.length) return;
+    this.restore();
+  }
+
+  /**
+   * A friend's identity moved: their level goes to the new id with the time it was chosen. It isn't a new
+   * choice: a computer of yours that was off and hears of the move late never undoes what you chose since.
+   */
+  private movePeer(from: string, to: string): void {
+    const old = this.items_.get(from);
+    if (!old?.trust || to === this.self) return;
+    const there = this.items_.get(to);
+    const next: Item = there?.trust ? { ...there, trust: stricter(there.trust, old.trust), at: Math.max(there.at, old.at) } : there && there.at >= old.at ? there : { ...old, p: to };
+    this.items_.set(to, next);
+    this.items_.set(from, { p: from, name: old.name, at: old.at + 1 });
+    if (this.host.people()[to]?.trust !== next.trust) this.host.set(to, next.trust && { name: next.name, trust: next.trust });
     this.save();
-    this.host.changed(keys);
+    this.host.changed([from, to]);
   }
 
   private after(had: Item | undefined): number {
@@ -150,7 +170,7 @@ export function launchTrustSync(host: { readonly session: object; readonly peopl
     set: (peerId, level) => people.adopt(peerId, level),
     changed: (peerIds) => tell?.(peerIds),
   });
-  const offPeople = people.onChange(() => sync.noteChoices());
+  const offPeople = people.onChange((c) => sync.note(c));
   const offNetwork = watchNetwork(host.session, (service) => {
     detach?.();
     detach = undefined;

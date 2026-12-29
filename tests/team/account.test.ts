@@ -251,6 +251,62 @@ describe('team-ups on every computer of yours (BLG-1484)', () => {
     home.link(a, b);
     await waitFor(() => !mb.shown().length && mb.board.state().projects.pb?.context?.text === 'An API, v2');
     expect(ma.shown()).toEqual([]);
+
+    // Heard by the other one first: a plan only B has yet is taken back through A.
+    home.unlink(a, b);
+    a.friend = undefined;
+    b.friend = ata;
+    ata.lands = b;
+    say({ k: 'plan', link: LINK, plan: { ...plan, id: 'plan-2' } });
+    await waitFor(() => mb.shown().length);
+    a.friend = ata;
+    ata.lands = a;
+    say({ k: 'plan_gone', link: LINK, id: 'plan-2' });
+    // It can comment meanwhile: that doesn't share it again.
+    await waitFor(() => ma.plans.isGone(FRIEND, 'plan-2'));
+    mb.plans.review(FRIEND, 'plan-2', { kind: 'comment', text: 'Nice' });
+    home.link(a, b);
+    await waitFor(() => !mb.shown().length);
+    expect(ma.shown()).toEqual([]);
     for (const m of [ma, mb]) m.team.stop();
+  });
+
+  it('a teammate’s identity moved: their tasks, shared plans and waiting messages follow, and an old word about them doesn’t bring them back (BLG-1911)', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'team-move-'));
+    writeFileSync(path.join(dir, 'teams.json'), JSON.stringify({ v: 2, links: [{ id: 'tl_api111111', peerId: FRIEND, repo: API, label: 'acme/api', theirProject: 'api', since: 1, rev: 1 }, { id: 'tl_lea222222', peerId: 'h'.repeat(32), repo: API, label: 'acme/api', theirProject: 'api', since: 1, rev: 1 }], gone: [], offers: [], devices: {}, pins: {} }));
+    writeFileSync(path.join(dir, 'team-board.json'), JSON.stringify({ seq: 0, clocks: {}, tasks: { pa: [] } }));
+    writeFileSync(path.join(dir, 'team-plans.json'), JSON.stringify({ shares: [{ planId: 'mine', peers: [FRIEND], reviews: [] }], received: [{ owner: FRIEND, ownerName: 'Ata', id: 'p1', projectId: 'pa', title: 'Launch', body: { title: 'Launch', goal: '', milestones: [] }, rev: 1, status: 'draft', reviews: [], updatedAt: 1 }] }));
+    const c = new Computer('a'.repeat(64), new Home());
+    c.isFriend = () => true;
+    const store = storeWith([{ id: 'pa', name: 'api' }]);
+    const board = new Board({ store, dir: null, projectName: () => 'api' });
+    const team = new TeamBoards({ store, mesh: c, dir, repoOf: repoOf(store) });
+    team.use(new TeamBoardSync(team, { board, live: () => false, dir }));
+    team.use(new TeamPlans(team, { edit: () => undefined, dir }));
+    await team.start();
+    const task = board.create({ projectId: 'pa', title: 'Rate limits' }, me);
+    board.update(task.id, { assignee: { kind: 'person', id: FRIEND, name: 'Ata' } }, me);
+    const lines = board.get(task.id)!.activity.length;
+    const waits = (p: string): number => team.courier.waitingFor(() => true).filter((w) => w.to === p).length;
+    const before = waits(FRIEND);
+    expect(before).toBeGreaterThan(0);
+
+    team.movePeer(FRIEND, FRIEND2);
+    expect(waits(FRIEND)).toBe(0);
+    expect(waits(FRIEND2)).toBeGreaterThanOrEqual(before);
+    expect(board.get(task.id)!.assignee).toEqual({ kind: 'person', id: FRIEND2, name: 'Ata' });
+    // Nobody changed the task: its history says nothing.
+    expect(board.get(task.id)!.activity).toHaveLength(lines);
+    expect(store.getState().team.plans.map((p) => p.owner)).toEqual([FRIEND2]);
+    expect(store.getState().team.planShares.mine?.peers).toEqual([FRIEND2]);
+
+    // Lea didn't hear of the move, and still names the old id.
+    c.emit('team', 'h'.repeat(32), { f: 'frame-roster-01', m: { k: 'roster', link: 'tl_lea222222', members: [{ peerId: FRIEND, name: 'Ata', since: 1, on: true, at: Date.now() }] } });
+    expect(store.getState().team.teams.pa?.mates.map((m) => m.peerId).sort()).toEqual([FRIEND2, 'h'.repeat(32)].sort());
+    // Told again at the next start: nothing more happens.
+    const task2 = board.get(task.id);
+    team.movePeer(FRIEND, FRIEND2);
+    expect(board.get(task.id)).toEqual(task2);
+    team.stop();
   });
 });

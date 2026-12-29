@@ -250,6 +250,20 @@ export class Whales {
     this.deps.show(NO_WHALES);
   }
 
+  /** A friend's identity moved (BLG-1911): the whales you two share go on under the new id. */
+  movePeer(from: string, to: string): void {
+    const links = this.links.filter((l) => l.peer === from);
+    if (!links.length && !this.offers.some((o) => o.peer === from)) return;
+    this.links = this.links.map((l) => (l.peer === from ? { ...l, peer: to } : l));
+    this.offers = this.offers.map((o) => (o.peer === from ? { ...o, peer: to } : o));
+    for (const l of links) {
+      const s = this.item(l.sid);
+      if (s?.friend?.id === from) this.put({ ...s, friend: { ...s.friend, id: to } });
+    }
+    this.file?.changed();
+    this.publish();
+  }
+
   private now(): number {
     return this.deps.now?.() ?? Date.now();
   }

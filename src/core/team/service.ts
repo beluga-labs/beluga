@@ -75,6 +75,8 @@ export class TeamBoards {
   private reposTimer: NodeJS.Timeout | undefined;
   /** Friend requests already passed on (each goes through a Mac once). */
   private readonly befriended = new Set<string>();
+  /** Teammates' former ids → the one they have now (BLG-1911): a teammate who didn't hear may still say the old one. */
+  private readonly movedTo = new Map<string, string>();
   /** The links the parts work on now (this computer's projects), as last told, by each of their ids. */
   private here = new Map<string, TeamLink>();
   private partsTold = false;
@@ -202,13 +204,25 @@ export class TeamBoards {
 
   /**
    * A teammate's identity moved (BLG-1477, their old key signed it): their team links, offers and
-   * roster lines go to the new id, so the team carries on with them as it was.
+   * roster lines go to the new id, so the team carries on with them as it was. So does what waits for
+   * them, and what each part keeps under their id (BLG-1911).
    */
   movePeer(from: string, to: string): void {
     if (from === to || this.isMine(to)) return;
-    if (!this.account.movePeer(from, to)) return;
+    this.movedTo.set(from, to);
+    this.account.movePeer(from, to);
+    this.courier.movePeer(from, to, (m) => this.forNewId(from, to, m));
     this.syncParts();
+    for (const p of this.parts) p.movePeer?.(from, to);
     this.publish();
+  }
+
+  /** A message that names a repository by its fingerprint for the old id, for the new one. */
+  private forNewId(from: string, to: string, m: TeamMsg): TeamMsg | undefined {
+    if (m.k === 'repos') return undefined;
+    if (!('print' in m)) return m;
+    const repo = this.repoForPrint(from, m.print);
+    return repo ? { ...m, print: fingerprint(pairKey(this.self, to), repo) } : undefined;
   }
 
   // ------------------------------------------------------------------ reading
@@ -662,7 +676,7 @@ export class TeamBoards {
   private takeRoster(link: AcctLink, members: readonly Member[]): void {
     const key = rosterKey(link);
     const mineSince = this.rosters.of(key)[this.self]?.since ?? 0;
-    const won = this.account.mergeMembers(key, members, this.mine);
+    const won = this.account.mergeMembers(key, members.map((m) => ({ ...m, peerId: this.movedTo.get(m.peerId) ?? m.peerId })), this.mine);
     if (!won.length) return;
     // A friend of mine turned out to be on the team: link up with them (findOffers).
     if (won.some((m) => m.on && this.deps.mesh.isFriend(m.peerId))) queueMicrotask(() => this.findOffers());

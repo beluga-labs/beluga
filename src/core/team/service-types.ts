@@ -121,6 +121,8 @@ export interface TeamPart {
   left?(link: TeamLink): void;
   /** The projects whose board your own computers keep in step now, teamed or not: project id → repository (BLG-1901). */
   ownBoards?(projects: ReadonlyMap<string, string>): void;
+  /** A teammate's identity moved (BLG-1911): what's kept under `from` is `to`'s. Told again at each start: it does nothing the second time. */
+  movePeer?(from: string, to: string): void;
   /** A teammate's Mac came online. */
   linkUp?(peerId: string): void;
   /** A message this part handles; true when it took it. */

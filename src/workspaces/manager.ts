@@ -3236,6 +3236,14 @@ export class WorkspaceManager {
     this.store.saveConfig(this.config);
   }
 
+  /** A friend's identity moved (BLG-1911): copies of their projects are the new id's (their trust decides if setup asks). */
+  moveCopiedFrom(from: string, to: string): void {
+    const scripts = Object.entries(this.config.scripts ?? {});
+    if (!scripts.some(([, s]) => s.copiedFrom === from)) return;
+    this.config = { ...this.config, scripts: Object.fromEntries(scripts.map(([root, s]) => [root, s.copiedFrom === from ? { ...s, copiedFrom: to } : s])) };
+    this.store.saveConfig(this.config);
+  }
+
   /** The project in `root` is your copy of one this friend shared (ProjectScripts.copiedFrom). */
   noteCopiedFrom(root: string, peerId: string): void {
     const had = this.config.scripts?.[root] ?? {};

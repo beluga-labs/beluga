@@ -198,6 +198,19 @@ export class Courier<M> {
   /** Something waiting went to their mailbox. */
   onMailed: ((to: string, msg: M) => void) | undefined;
 
+  /** They moved to another id (BLG-1911): what waits for them goes there. `edit`: a message made for the old id, made again (undefined: let go). */
+  movePeer(from: string, to: string, edit: (m: M) => M | undefined = (m) => m): void {
+    if (!this.waiting.some((w) => w.to === from)) return;
+    this.waiting = this.waiting.flatMap((w): Waiting<M>[] => {
+      if (w.to !== from) return [w];
+      const m = edit(w.frame.m);
+      // Not sent to the new id yet, by link or mail.
+      return m === undefined ? [] : [{ to, frame: { f: w.frame.f, m }, at: w.at, ...(w.key ? { key: w.key } : {}) }];
+    });
+    this.save();
+    this.flush(to, true);
+  }
+
   /** Forget what waits for someone (they're no longer a friend). */
   drop(to: string): void {
     const before = this.waiting.length;

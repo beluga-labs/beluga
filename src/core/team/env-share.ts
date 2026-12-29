@@ -246,6 +246,15 @@ export class TeamEnv implements TeamPart {
     for (const s of this.kept.shares) if (s.accepted && ![...this.asked.values()].some((a) => a.shareId === s.id)) void this.fetchShare(s).catch(fail(this.deps.log));
   }
 
+  movePeer(from: string, to: string): void {
+    const moved = <T extends { readonly peerId: string }>(x: T): T => (x.peerId === from ? { ...x, peerId: to } : x);
+    this.asks = this.asks.map(moved);
+    for (const map of [this.approved, this.asked, this.offers] as Array<Map<string, { readonly peerId: string }>>) for (const [id, x] of map) if (x.peerId === from) map.set(id, moved(x));
+    if (!this.kept.shares.some((s) => s.peerId === from)) return;
+    this.kept = { ...this.kept, shares: this.kept.shares.map(moved) };
+    this.save();
+  }
+
   relinked(from: string, link: TeamLink): void {
     this.told.delete(from);
     this.told.delete(link.id);

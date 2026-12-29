@@ -134,7 +134,7 @@ describe('trust on all your computers (BLG-1909)', () => {
   const computer = (saved: Settings['people'] = {}) => {
     const { people, store } = setup(saved);
     const sync = new TrustSync(undefined, { people: () => people.remembered, set: (p, l) => people.adopt(p, l), changed: () => undefined });
-    people.onChange(() => sync.noteChoices());
+    people.onChange((c) => sync.note(c));
     sync.start(SELF);
     return { people, store, sync };
   };
@@ -166,5 +166,27 @@ describe('trust on all your computers (BLG-1909)', () => {
     meet(mac, mini);
     mac.sync.take(old);
     for (const c of [mac, mini]) expect(c.people.remembered).not.toHaveProperty(ANN);
+  });
+
+  it('a friend’s move heard late never undoes a block made since, and losing the settings loses no block', () => {
+    const NEW = 'bob-new-id';
+    const mac = computer({ [BOB]: { name: 'bob', trust: 'full' }, [ANN]: { name: 'ann', trust: 'blocked' } });
+    const mini = computer({ [BOB]: { name: 'bob', trust: 'full' } });
+    meet(mac, mini);
+    mac.people.movePeer(BOB, NEW);
+    mac.people.setTrust(NEW, 'blocked');
+    // The mini was off: it moves him from what it has, then the two compare.
+    mini.people.movePeer(BOB, NEW);
+    meet(mac, mini);
+    for (const c of [mac, mini]) {
+      expect(trustOf(c.store.getState(), NEW)).toBe('blocked');
+      expect(c.people.remembered).not.toHaveProperty(BOB);
+    }
+
+    // The settings came back empty (a file that couldn't be read), and then you choose about someone else.
+    for (const p of [NEW, ANN]) mac.people.adopt(p, undefined);
+    mac.people.setTrust('someone', 'ask');
+    meet(mac, mini);
+    for (const c of [mac, mini]) expect([trustOf(c.store.getState(), NEW), trustOf(c.store.getState(), ANN)]).toEqual(['blocked', 'blocked']);
   });
 });

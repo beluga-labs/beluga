@@ -893,6 +893,17 @@ export class Gateway {
     return this.freelyList;
   }
 
+  /** A friend's identity moved (BLG-1911): your rules about them, Always, and tasks between you go on under the new id. */
+  movePeer(from: string, to: string): void {
+    this.rules.movePeer(from, to);
+    this.book.movePeer(from, to);
+    if (this.freely().includes(from)) {
+      this.setAskFreely(from, false);
+      this.setAskFreely(to, true);
+    }
+    this.deps.store.dispatch({ type: 'gw_init', state: this.view() });
+  }
+
   /** Let your Claude ask this friend without the card (Always), or take that back. */
   setAskFreely(peerId: string, on: boolean): void {
     const now = this.freely().filter((p) => p !== peerId);

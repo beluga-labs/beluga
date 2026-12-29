@@ -78,6 +78,13 @@ export class TeamAssign implements TeamPart {
     this.seen((a) => a.byId === byId);
   }
 
+  movePeer(from: string, to: string): void {
+    if (!this.inbox.some((a) => a.byId === from) && !this.asked.some((a) => a.peerId === from)) return;
+    this.inbox = this.inbox.map((a) => (a.byId === from ? { ...a, byId: to } : a));
+    this.asked = this.asked.map((a) => (a.peerId === from ? { ...a, peerId: to } : a));
+    this.save();
+  }
+
   stop(): void {
     for (const { timer } of this.untold.values()) clearTimeout(timer);
     this.untold.clear();

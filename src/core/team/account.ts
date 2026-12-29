@@ -241,9 +241,9 @@ export class TeamAccount {
 
   // ---- changes made here
 
-  putLink(l: Omit<AcctLink, 'rev'>): AcctLink {
+  putLink(l: Omit<AcctLink, 'rev'>, rev?: number): AcctLink {
     const had = this.links.get(l.id);
-    const next: AcctLink = { ...l, rev: this.tick(had?.rev) };
+    const next: AcctLink = { ...l, rev: rev ?? this.tick(had?.rev) };
     this.links.set(l.id, next);
     const folded = this.foldLinks();
     this.save();
@@ -321,9 +321,9 @@ export class TeamAccount {
   }
 
   /** Set an offer (`undefined` fields drop out). */
-  putOffer(o: Omit<AcctOffer, 'rev'>): AcctOffer {
+  putOffer(o: Omit<AcctOffer, 'rev'>, rev?: number): AcctOffer {
     const key = offerKey(o);
-    const next = Object.fromEntries(Object.entries({ ...o, rev: this.tick(this.offers.get(key)?.rev) }).filter(([, v]) => v !== undefined)) as unknown as AcctOffer;
+    const next = Object.fromEntries(Object.entries({ ...o, rev: rev ?? this.tick(this.offers.get(key)?.rev) }).filter(([, v]) => v !== undefined)) as unknown as AcctOffer;
     this.offers.set(key, next);
     this.save();
     this.host.changed([`o:${key}`]);
@@ -369,18 +369,23 @@ export class TeamAccount {
     return true;
   }
 
-  /** A teammate's identity moved (BLG-1477): their links and offers follow them. → whether anything changed. */
+  /**
+   * A teammate's identity moved (BLG-1477): their links and offers follow them. Each counts as changed right
+   * after what's here (`rev`), so a computer of yours that hears of it late never undoes a change since
+   * (BLG-1911). → whether anything changed.
+   */
   movePeer(from: string, to: string): boolean {
     let changed = false;
     for (const l of [...this.links.values()]) {
       if (l.peerId !== from || !this.links.has(l.id)) continue;
-      this.putLink({ ...l, peerId: to });
+      this.putLink({ ...l, peerId: to }, l.rev + 1);
       changed = true;
     }
     for (const o of [...this.offers.values()]) {
       if (o.peerId !== from || o.moved) continue;
-      this.putOffer({ ...o, moved: true });
-      this.putOffer({ ...o, peerId: to });
+      this.putOffer({ ...o, moved: true }, o.rev + 1);
+      const next: AcctOffer = { ...o, peerId: to, rev: o.rev + 1 };
+      if (wins(next, this.offers.get(offerKey(next)))) this.putOffer(next, next.rev);
       changed = true;
     }
     if (this.rosters.movePeer(from, to)) changed = true;
