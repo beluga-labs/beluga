@@ -125,6 +125,7 @@ export const PrefsPatch = z
     othersRunHere: bool,
     sameEnvOnDevices: bool,
     sameSignInsOnDevices: bool,
+    mcpThroughBeluga: bool,
     coverAuto: bool,
     hiddenWhales: z.array(z.string().max(80)).max(500),
     runOn: z.string().regex(RUN_ON),

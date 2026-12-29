@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon.js';
 import { Dot, cx } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { myRuntime } from './ModelPicker.js';
-import { MCP_FROM, checkMcp, mcpRuntimeOf, mcpStatus, mcpSummary, signInMcp, useMcp } from '../lib/mcp.js';
+import { MCP_FROM, checkMcp, mcpRuntimeOf, mcpStatus, mcpSummary, mcpThrough, signInMcp, useMcp } from '../lib/mcp.js';
 import { openExternal } from '../lib/system.js';
 import s from './mcp.module.css';
 
@@ -76,7 +76,7 @@ export function McpChip() {
                     claude.ai
                   </button>
                 ) : (
-                  <span className={s.state} title={row.error}>
+                  <span className={s.state} title={row.error ?? mcpThrough(row)}>
                     {mcpStatus(row).words}
                   </span>
                 )}

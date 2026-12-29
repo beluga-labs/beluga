@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import nodeHttp from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -10,13 +10,12 @@ import { codexServers } from '../src/capabilities/adapters/codex-servers.js';
 import { patientFetch } from '../src/capabilities/adapters/careful-fetch.js';
 import { mcpLinks } from '../src/capabilities/adapters/mcp-link.js';
 import { type ConnectionTimes, ServerConnections } from '../src/capabilities/connections.js';
-import type { McpServer, Reach } from '../src/capabilities/domain/server.js';
+import type { McpServer } from '../src/capabilities/domain/server.js';
 import type { ToolAnswer } from '../src/capabilities/ports/server-link.js';
 import { FakeCodex } from './fake-codex.js';
 import { waitFor } from './helpers.js';
 import { type HttpFixture, httpFixture } from './mcp-http-fixture.js';
 
-const FIXTURE = path.resolve('tests/fixtures/mcp-server.mjs');
 const tmp = (): string => realpathSync(mkdtempSync(path.join(os.tmpdir(), 'mcp-client-')));
 const said = (a: ToolAnswer): string => String(a.content[0]?.text);
 
@@ -25,8 +24,8 @@ afterEach(async () => {
   for (const close of closing.splice(0)) await close();
 });
 
-function connections(times: Partial<ConnectionTimes> = {}, vars: Record<string, string> = {}): ServerConnections {
-  const c = new ServerConnections(mcpLinks({ vars: () => ({ ...process.env, ...vars }), home: os.tmpdir() }), { times });
+function connections(times: Partial<ConnectionTimes> = {}): ServerConnections {
+  const c = new ServerConnections(mcpLinks({}), { times });
   closing.push(() => c.closeAll());
   return c;
 }
@@ -35,39 +34,9 @@ async function web(): Promise<HttpFixture> {
   closing.push(f.close);
   return f;
 }
-const stdio = (args: string[] = [], extra: Partial<McpServer> = {}, reach: Partial<Extract<Reach, { kind: 'stdio' }>> = {}): McpServer => ({
-  runtime: 'claude', name: 'local', label: 'local', from: 'user', except: [],
-  reach: { kind: 'stdio', command: process.execPath, args: [FIXTURE, ...args], env: {}, inherits: 'all', ...reach },
-  ...extra,
-});
 const http = (url: string, extra: Partial<McpServer> = {}): McpServer => ({ runtime: 'claude', name: 'web', label: 'web', from: 'user', except: [], reach: { kind: 'http', url, headers: {} }, ...extra });
 
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 describe('connections to your MCP servers', () => {
-  it('lists and calls tools over stdio, in the folder and with the variables it is set up with', async () => {
-    const cwd = tmp();
-    const c = connections({}, { OTHER: 'mine' });
-    const all = stdio([], {}, { cwd, env: { API_KEY: 'set-here' } });
-    expect((await c.tools(all)).map((t) => t.name)).toEqual(['echo', 'where', 'fail', 'stall', 'die', 'grow']);
-    expect(c.state(all)).toMatchObject({ status: 'connected', instructions: 'Say echo first.' });
-    expect(said(await c.call(all, 'echo', { say: 'hi' }))).toBe('hi');
-    expect(JSON.parse(said(await c.call(all, 'where', {})))).toEqual({ cwd, key: 'set-here', other: 'mine' });
-    // A tool's own failure and a refused argument are answers: the connection is fine.
-    expect(await c.call(all, 'fail', {})).toMatchObject({ isError: true });
-    expect(await c.call(all, 'echo', { say: 3 })).toMatchObject({ isError: true });
-    expect(c.state(all).status).toBe('connected');
-    // Codex gives a server only what its configuration names.
-    expect(JSON.parse(said(await c.call(stdio([], {}, { cwd, inherits: 'few' }), 'where', {})))).toMatchObject({ other: null });
-  });
-
   it('lists and calls tools over Streamable HTTP, and goes on after the server restarted', async () => {
     const f = await web();
     const c = connections();
@@ -79,37 +48,24 @@ describe('connections to your MCP servers', () => {
     expect(said(await c.call(server, 'whoami', {}))).toBe('Bearer abc');
   });
 
-  it('a server that hangs, crashes or is missing fails within its time, alone', async () => {
-    const c = connections({ startMs: 20_000 });
-    const good = stdio();
-    const hung = stdio(['--hang'], { startMs: 300 });
-    const crashed = stdio(['--crash'], {}, { env: { API_KEY: 'very-private-value' } });
-    const missing = stdio([], {}, { command: path.join(tmp(), 'nothing-here') });
-    const results = await Promise.allSettled([c.tools(hung), c.tools(crashed), c.tools(missing), c.tools(good)]);
-    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected', 'rejected', 'fulfilled']);
-    const why = results.map((r) => (r.status === 'rejected' ? String(r.reason.message) : ''));
-    expect(why[0]).toContain('didn’t start within');
-    // What it said as it ended, without the key it said.
-    expect(why[1]).toContain('Cannot start: bad key');
-    expect(why[1]).not.toContain('very-private-value');
-    expect(c.state(missing).status).toBe('failed');
+  it('a server that hangs or is gone fails within its time, alone, and is tried again', async () => {
+    let answers = false;
+    const slow = await httpFixture(() => (answers ? false : new Promise(() => undefined)));
+    closing.push(slow.close);
+    const f = await web();
+    const c = connections({ retryMs: 0 });
+    const hung = http(slow.url, { startMs: 200 });
+    const [bad, gone, good] = await Promise.allSettled([c.tools(hung), c.tools(http('http://127.0.0.1:1/mcp')), c.tools(http(f.url))]);
+    expect([bad, gone]).toMatchObject([{ reason: { problem: 'timeout' } }, { reason: { problem: 'failed' } }]);
+    expect(good.status).toBe('fulfilled');
+    answers = true;
+    expect(await c.tools(hung)).toHaveLength(2);
   });
 
-  it('a call that gets no answer, or ends the server, fails, and the next one reconnects', async () => {
-    const c = connections();
-    const server = stdio([], { callMs: 300 });
-    await c.tools(server);
-    await expect(c.call(server, 'stall', {})).rejects.toMatchObject({ problem: 'timeout' });
-    const patient = stdio();
-    expect(said(await c.call(patient, 'echo', { say: 'back' }))).toBe('back');
-    await expect(c.call(patient, 'die', {})).rejects.toMatchObject({ problem: 'failed' });
-    expect(said(await c.call(patient, 'echo', { say: 'again' }))).toBe('again');
-  });
-
-  it('a change of the server’s tools reaches the list, over both transports', async () => {
+  it('a change of the server’s tools reaches the list', async () => {
     const f = await web();
     const c = connections();
-    for (const server of [stdio(), http(f.url)]) {
+    for (const server of [http(f.url)]) {
       let changes = 0;
       const off = c.onChange(() => changes++);
       await c.tools(server);
@@ -132,38 +88,11 @@ describe('connections to your MCP servers', () => {
     expect(f.sessions()).toBe(0);
   });
 
-  it('leaves no process behind: the server’s, its child’s, or one still starting', async () => {
-    const dir = tmp();
-    const c = connections();
-    const up = path.join(dir, 'up.json');
-    const starting = path.join(dir, 'starting.json');
-    await c.tools(stdio(['--child', up]));
-    const late = c.tools(stdio(['--hang', '--child', starting])).catch((err: unknown) => err);
-    const pids = await waitFor(() => [up, starting].every((f) => existsSync(f) && readFileSync(f, 'utf8').endsWith(']')) && [up, starting].flatMap((f) => JSON.parse(readFileSync(f, 'utf8')) as number[]), 20_000);
-    expect(pids.every(alive)).toBe(true);
-    c.closeAll();
-    await waitFor(() => !pids.some(alive), 20_000);
-    expect(await late).toMatchObject({ problem: 'off' });
-    await expect(c.call(stdio(), 'echo', { say: 'x' })).rejects.toMatchObject({ problem: 'off' });
-  });
-
-  it.skipIf(process.platform === 'win32')('a server closed or stopped takes along what it started apart from itself, as a browser', async () => {
-    for (const stop of ['reset', 'closeAll'] as const) {
-      const c = connections();
-      const file = path.join(tmp(), 'pids.json');
-      const server = stdio(['--apart', '--child', file]);
-      await c.tools(server);
-      const pids = JSON.parse(readFileSync(file, 'utf8')) as number[];
-      c[stop](server);
-      await waitFor(() => !pids.some(alive), 20_000);
-    }
-  });
-
   it('a server still saying its tools ends when Beluga does, with no time left for anything else', async () => {
     let killed = 0;
     const c = new ServerConnections(async () => ({ tools: () => new Promise(() => undefined), call: () => Promise.reject(new Error()), close: async () => undefined, kill: () => void killed++ }));
-    void c.tools(stdio()).catch(() => undefined);
-    await waitFor(() => c.state(stdio()).status === 'starting');
+    void c.tools(http('http://x')).catch(() => undefined);
+    await waitFor(() => c.state(http('http://x')).status === 'starting');
     await new Promise((r) => setImmediate(r));
     process.emit('exit', 0);
     // At once: nothing that waits its turn runs after this.
@@ -181,16 +110,15 @@ describe('connections to your MCP servers', () => {
     expect(there.seen.flatMap((h) => [h.authorization, h['x-api-key']]).filter(Boolean)).toEqual([]);
   });
 
-  it('says that a key in its settings was refused, and shows no password or argument in an error', async () => {
+  it('says that a key in its settings was refused, and shows no password in an error', async () => {
     const f = await httpFixture((_req, res) => (res.writeHead(401).end(), true));
     closing.push(f.close);
     const c = connections();
     const keyed = http(f.url, { reach: { kind: 'http', url: f.url, headers: { authorization: 'Bearer abc' } } });
     await expect(c.tools(keyed)).rejects.toMatchObject({ problem: 'failed', message: expect.stringContaining('refused the key') });
-    const said = stdio(['--crash', '--token', 'tok-value-1', '--key=key-value-2', 'postgres://me:pass%40word@host/db']);
-    const why = await c.tools(said).then(() => '', (err: Error) => err.message);
-    expect(why).toContain('Cannot start');
-    for (const secret of ['tok-value-1', 'key-value-2', 'pass%40word', 'pass@word']) expect(why).not.toContain(secret);
+    const why = await c.tools(http('http://me:pass%40word@127.0.0.1:1/mcp')).then(() => '', (err: Error) => err.message);
+    expect(why).not.toBe('');
+    for (const secret of ['pass%40word', 'pass@word']) expect(why).not.toContain(secret);
   });
 
   it('never lists or calls a server that is off, or a tool you excluded', async () => {

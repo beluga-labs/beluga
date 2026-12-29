@@ -29,8 +29,6 @@ export const SignInFrame = z.object({
   gone: z.array(Id).max(500),
   /** Whole, those the receiver lacks or has older. */
   give: z.array(z.unknown()).max(500),
-  /** Names given since: they don't wait for new tokens. */
-  names: z.array(z.object({ id: Id, name: z.string().min(1).max(60), renamed: z.number() })).max(500),
   /** Refresh tokens the sender means to spend, or spends now (`held`). */
   turns: z.array(z.object({ id: Id, held: z.boolean() })).max(100),
   /** The web servers its agents have, for yours that lack them. Unset: not known yet, which says nothing of what is gone. */
@@ -85,7 +83,6 @@ export class DeviceSync {
       have: accounts.map((a) => ({ ...versionOf(a), ...(a.tokens ? {} : { dead: true }) })),
       gone: [...this.deps.file.gone()],
       give: told ? accounts.filter((a) => lacks(told.have, a)) : [],
-      names: accounts.flatMap((a) => (a.renamed ? [{ id: a.id, name: a.name, renamed: a.renamed }] : [])),
       turns: [...this.turns].map(([id, held]) => ({ id, held })),
       ...(servers ? { servers: [...servers] } : {}),
     };
@@ -154,16 +151,14 @@ export class DeviceSync {
     const out = new Set([...this.deps.file.gone(), ...said.gone]);
     const given = said.give.flatMap((raw) => ((r) => (r.success && !notSafe(r.data.url) && !out.has(r.data.id) ? [r.data] : []))(Account.safeParse(raw)));
     const taken = given.filter((a) => ((had) => (!had || newer(versionOf(a), versionOf(had))) && a.tokens !== undefined)(here.get(a.id)));
-    const names = new Map(said.names.map((n) => [n.id, n]));
     const signedOut = said.gone.filter((id) => here.has(id));
-    const renamed = [...here.values()].filter((a) => (names.get(a.id)?.renamed ?? 0) > (a.renamed ?? 0));
     const news = said.gone.some((id) => !this.deps.file.gone().includes(id));
-    if (!taken.length && !signedOut.length && !renamed.length && !news) return;
+    if (!taken.length && !signedOut.length && !news) return;
     this.deps.file.edit((all) => {
       const next = new Map(all.filter((a) => !out.has(a.id)).map((a) => [a.id, a]));
       // Newer than what is here now, not than what was read above: a request may have renewed it since.
       for (const a of taken) if (!next.has(a.id) || newer(versionOf(a), versionOf(next.get(a.id)!))) next.set(a.id, a);
-      return [...next.values()].map((a) => ((n) => (n && n.renamed > (a.renamed ?? 0) ? { ...a, name: n.name, renamed: n.renamed } : a))(names.get(a.id)));
+      return [...next.values()];
     }, said.gone);
     const urls = new Set([...signedOut.map((id) => here.get(id)!.url), ...taken.filter((a) => !here.get(a.id)?.tokens).map((a) => a.url)]);
     if (taken.length || signedOut.length) this.deps.log?.(`mcp-sign-ins: ${taken.length} newer and ${signedOut.length} signed out, from ${from}`);

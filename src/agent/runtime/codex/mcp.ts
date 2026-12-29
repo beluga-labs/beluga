@@ -1,6 +1,5 @@
 import path from 'node:path';
 import type { CodexServerEntry } from '../../../capabilities/adapters/codex-servers.js';
-import type { CopiedTool } from '../../mcp-gateway.js';
 import type { McpServerRow, McpSignIn, McpTurned } from '../../../shared/mcp.js';
 import type { CodexConnection } from './app-server.js';
 
@@ -93,26 +92,6 @@ export class CodexMcp {
     const conn = await this.connect(cwd);
     try {
       return await serverEntries(conn.rpc, cwd);
-    } finally {
-      await conn.proc.kill();
-    }
-  }
-
-  /** The tools Codex itself gets from these servers. One that failed or wants a sign-in gives none; one that still starts isn't there. */
-  async copiedTools(cwd: string, names: readonly string[]): Promise<Record<string, CopiedTool[]>> {
-    const conn = await this.connect(cwd);
-    try {
-      const out: Record<string, CopiedTool[]> = {};
-      let cursor: string | null | undefined;
-      do {
-        const page = await conn.rpc.request<{ data: CodexMcpStatus[]; nextCursor?: string | null }>('mcpServerStatus/list', { detail: 'toolsAndAuthOnly', ...(cursor ? { cursor } : {}) }, this.opts.listMs ?? LIST_MS);
-        for (const st of page.data) {
-          if (!names.includes(st.name) || st.runtimeStatus === 'starting' || st.runtimeStatus === 'notStarted') continue;
-          out[st.name] = Object.entries(st.tools ?? {}).map(([name, tool]) => ({ name, inputSchema: (tool as { inputSchema?: unknown } | null)?.inputSchema }));
-        }
-        cursor = page.nextCursor;
-      } while (cursor);
-      return out;
     } finally {
       await conn.proc.kill();
     }

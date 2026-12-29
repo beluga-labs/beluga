@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -6,27 +6,26 @@ import { EXTERNAL_ACCESS } from '../src/external/coverage.js';
 import { mcpLinks } from '../src/capabilities/adapters/mcp-link.js';
 import { SIGN_IN_FILE, SignInFile } from '../src/capabilities/adapters/sign-in-file.js';
 import type { McpServer } from '../src/capabilities/domain/server.js';
-import { OwnConnections } from '../src/capabilities/own-connections.js';
+import { McpGateway } from '../src/capabilities/gateway.js';
+import { type McpBackend, OwnConnections } from '../src/capabilities/own-connections.js';
 import { SignIns } from '../src/capabilities/sign-ins.js';
-import { type Experiment, experimentOn } from '../src/shared/experiments.js';
+import type { McpServerRow } from '../src/shared/mcp.js';
 import { type HttpFixture, httpFixture } from './mcp-http-fixture.js';
 import { type OAuthFixture, oauthFixture } from './mcp-oauth-fixture.js';
 
-/** Beluga's own connections as Settings drives them (BLG-10): the switch, the rows, the accounts. */
+/** An agent's list of MCP servers with Beluga's part in it, and one sign-in for all agents. */
 
 let web: OAuthFixture;
 let open: HttpFixture;
 let file: string;
 let on: boolean;
 let toggled: () => void;
-let asked: number;
 const made: OwnConnections[] = [];
 
 beforeEach(async () => {
   [web, open] = await Promise.all([oauthFixture(), httpFixture()]);
   file = path.join(mkdtempSync(path.join(os.tmpdir(), 'own-')), SIGN_IN_FILE);
   on = true;
-  asked = 0;
 });
 afterEach(async () => {
   for (const m of made.splice(0)) m.close();
@@ -34,117 +33,96 @@ afterEach(async () => {
 });
 
 const at = (name: string, url: string, extra: Partial<McpServer> = {}): McpServer => ({ runtime: 'claude', name, label: name, from: 'user', except: [], reach: { kind: 'http', url, headers: {} }, ...extra });
-function own(more: readonly McpServer[] = []): OwnConnections {
+const row = (name: string, status: McpServerRow['status'], extra: Partial<McpServerRow> = {}): McpServerRow => ({ name, label: name, from: 'user', status, canSignIn: status === 'needs-auth', ...extra });
+
+/** Claude and Codex, each with its own words for how a server is, and the sign-ins that were left to them. */
+function agents(servers: readonly McpServer[], says: Readonly<Record<'claude' | 'codex', readonly McpServerRow[]>>) {
   const signIns = new SignIns(new SignInFile(file));
-  const servers = [at('web', web.url), at('web', web.url, { runtime: 'codex' }), at('open', open.url, { except: ['grow'] }), at('gone', 'http://127.0.0.1:1/mcp'), at('quiet', `${open.url}/off`, { off: true }), ...more];
-  const made1 = new OwnConnections({
-    on: () => on,
-    watch: (listener) => ((toggled = listener), () => undefined),
-    folders: () => [],
-    signIns,
-    sources: { servers: async () => (asked++, servers), accounts: (url) => signIns.accounts(url) },
-    open: mcpLinks({ vars: () => process.env, home: os.tmpdir(), fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) }),
-  });
-  made.push(made1);
-  return made1;
-}
-async function settled(o: OwnConnections): ReturnType<OwnConnections['view']> {
-  for (;;) {
-    const view = await o.view();
-    if (!view.busy) return view;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
-const rowOf = async (o: OwnConnections, name: string) => (await settled(o)).rows.find((r) => r.name === name)!;
-async function signIn(o: OwnConnections, id: string, account?: string): Promise<void> {
-  const started = await o.signIn(id, account);
-  if (!('url' in started)) throw new Error(JSON.stringify(started));
-  await fetch(started.url);
-  await settled(o);
+  const links = mcpLinks({ fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) });
+  const gateway: McpGateway = new McpGateway({ on: () => on, connections: () => own.connections, account: (url) => signIns.account(url), copiesFor: async () => servers, relay: { mount: () => Promise.reject(new Error('no run here')) } });
+  const own: OwnConnections = new OwnConnections({ on: () => on, watch: (listener) => ((toggled = listener), () => undefined), folders: () => [], signIns, servers: async () => servers, open: links, gateway: () => gateway });
+  made.push(own);
+  const left: string[] = [];
+  const agent: McpBackend = {
+    mcpServers: async (_projects, runtime) => says[runtime as 'claude' | 'codex'],
+    mcpSignIn: async (_projects, name) => (left.push(name), { url: `https://agent.example/${name}` }),
+    mcpSignedIn: async () => true,
+    mcpSigningIn: () => false,
+  };
+  const mcp = own.over(agent);
+  return { own, mcp, left, list: (runtime: 'claude' | 'codex' = 'claude') => mcp.mcpServers!([], runtime) };
 }
 
-describe('Beluga’s own connections', () => {
-  it('lists each server once, with who has it, how it is, its tools and why it doesn’t connect', async () => {
-    const view = await settled(own());
-    expect(view.rows.map((r) => [r.name, r.status, r.tools, r.canSignIn])).toEqual([
-      ['gone', 'failed', undefined, false],
-      ['open', 'connected', 1, false],
-      ['quiet', 'off', undefined, false],
-      ['web', 'needs-auth', undefined, true],
-    ]);
-    expect(view.rows[0]!.error).toMatch(/fetch failed|ECONNREFUSED/);
-    expect(view.rows[3]!.sources).toMatchObject([{ runtime: 'claude', from: 'user' }, { runtime: 'codex', from: 'user' }]);
+describe('your MCP servers with Beluga’s part in them', () => {
+  it('signed in once in one agent, it works in the other too; signed out, it is out of both', async () => {
+    const servers = [at('notes', web.url), at('remarks', web.url, { runtime: 'codex' })];
+    const a = agents(servers, { claude: [row('notes', 'needs-auth')], codex: [row('remarks', 'needs-auth')] });
+    expect(await a.list('codex')).toEqual([row('remarks', 'needs-auth')]);
+    const started = await a.mcp.mcpSignIn!([], 'notes', 'claude');
+    const waits = a.mcp.mcpSignedIn!('notes', 'claude');
+    expect(a.mcp.mcpSigningIn!('notes', 'claude')).toBe(true);
+    await fetch((started as { url: string }).url);
+    expect(await waits).toBe(true);
+    // Whoever asks once it is over still hears how it went.
+    expect(await a.mcp.mcpSignedIn!('notes', 'claude')).toBe(true);
+    const [claude, codex] = [await a.list('claude'), await a.list('codex')];
+    for (const rows of [claude, codex]) expect(rows).toMatchObject([{ status: 'connected', canSignIn: false, tools: 2, beluga: { account: { name: 'ann@example.com' } } }]);
+    expect([...web.given, web.url].filter((secret) => JSON.stringify([claude, codex, started]).replace(JSON.stringify(started), '').includes(secret))).toEqual([]);
+    expect(a.left).toEqual([]);
+    expect(a.own.signOut(claude[0]!.beluga!.account!.id)).toBe(true);
+    expect([await a.list('claude'), await a.list('codex')]).toEqual([[row('notes', 'needs-auth')], [row('remarks', 'needs-auth')]]);
   });
 
-  it('signs in, adds an account, renames and removes, and shows no token or address', async () => {
-    const o = own();
-    await signIn(o, (await rowOf(o, 'web')).id);
-    const ann = await rowOf(o, 'web');
-    expect(ann).toMatchObject({ status: 'connected', tools: 2, account: { name: 'ann@example.com' } });
-    web.user = 'bob@example.com';
-    await signIn(o, ann.id);
-    const both = (await settled(o)).rows.filter((r) => r.account);
-    expect(both.map((r) => r.name)).toEqual(['web (ann@example.com)', 'web (bob@example.com)']);
-    o.rename(both[1]!.account!.id, 'Work');
-    expect((await settled(o)).rows.map((r) => r.name)).toContain('web (Work)');
-    const answer = JSON.stringify(await settled(o));
-    expect([...web.given, web.url].filter((secret) => answer.includes(secret))).toEqual([]);
-    o.remove(both[0]!.account!.id);
-    expect(await rowOf(o, 'web')).toMatchObject({ account: { name: 'Work' }, status: 'connected' });
+  it('leaves what works by itself alone, and offers Beluga’s sign-in only where it could be used', async () => {
+    const servers = [at('works', open.url), at('keyed', open.url, { reach: { kind: 'http', url: open.url, headers: { Authorization: 'Bearer x' } } }), at('project', open.url, { from: 'project' }), at('program', '', { reach: { kind: 'stdio', command: 'x', args: [], env: {}, inherits: 'all' } })];
+    const own = servers.map((s) => row(s.name, 'connected'));
+    const a = agents(servers, { claude: own, codex: [] });
+    expect(await a.list()).toEqual([{ ...own[0], canShare: true }, ...own.slice(1)]);
+    expect(open.seen).toEqual([]);
+    // It asks for no sign-in, so there is nothing to share: said, and the agent's own way is tried.
+    expect(await a.mcp.mcpSignIn!([], 'project', 'claude')).toEqual({ url: 'https://agent.example/project' });
   });
 
-  it('turned off while a sign-in registers: no page opens, and no token is on disk', async () => {
-    const o = own();
-    const { id } = await rowOf(o, 'web');
+  it('where a service doesn’t let Beluga in, the agent signs in by itself', async () => {
+    web.registers = false;
+    const a = agents([at('notes', web.url)], { claude: [row('notes', 'needs-auth')], codex: [] });
+    expect(await a.mcp.mcpSignIn!([], 'notes', 'claude')).toEqual({ url: 'https://agent.example/notes' });
+    expect(await a.mcp.mcpSignedIn!('notes', 'claude')).toBe(true);
+    expect(a.left).toEqual(['notes']);
+  });
+
+  it('while Beluga can’t reach it, the row says that the agent goes on with its own copy', async () => {
+    const a = agents([at('notes', web.url)], { claude: [row('notes', 'connected', { tools: 5 })], codex: [] });
+    await fetch(((await a.mcp.mcpSignIn!([], 'notes', 'claude')) as { url: string }).url);
+    expect(await a.mcp.mcpSignedIn!('notes', 'claude')).toBe(true);
+    expect((await a.list())[0]).toMatchObject({ tools: 2 });
+    web.hold = { path: '/mcp', until: Promise.reject(new Error('down')) };
+    web.hold.until.catch(() => undefined);
+    a.own.connections!.reset({ ...at('notes', web.url), account: (await a.list())[0]!.beluga!.account! });
+    expect((await a.list())[0]).toMatchObject({ status: 'connected', tools: 5, beluga: { resting: true } });
+  });
+
+  it('brings a server of another computer of yours, for the agent that has it there', async () => {
+    const a = agents([at('sentry', open.url, { from: 'computer', where: 'PC' })], { claude: [], codex: [] });
+    expect(await a.list('claude')).toMatchObject([{ name: 'sentry', from: 'computer', where: 'PC', status: 'connected', tools: 2 }]);
+    expect(await a.list('codex')).toEqual([]);
+  });
+
+  it('turned off, also while a sign-in registers: no page opens, nothing is kept, and each agent is as it was', async () => {
+    const a = agents([at('notes', web.url)], { claude: [row('notes', 'needs-auth')], codex: [] });
     let go!: () => void;
     web.hold = { path: '/register', until: new Promise<void>((resolve) => (go = resolve)) };
-    const started = o.signIn(id);
-    expect((await o.view()).rows.find((r) => r.name === 'web')).toMatchObject({ signingIn: true });
+    const started = a.mcp.mcpSignIn!([], 'notes', 'claude');
+    await new Promise((r) => setImmediate(r));
     on = false;
     toggled();
     go();
-    expect(await started).toHaveProperty('error');
-    expect([web.exchanges(), existsSync(file)]).toEqual([0, false]);
+    expect(await started).toEqual({ url: 'https://agent.example/notes' });
+    expect([web.exchanges(), existsSync(file), a.own.connections]).toEqual([0, false, undefined]);
+    expect(await a.list()).toEqual([row('notes', 'needs-auth')]);
   });
 
-  it('offers no sign-in where the settings have their own key, and says that the key was refused', async () => {
-    const o = own([at('keyed', web.url, { reach: { kind: 'http', url: web.url, headers: { Authorization: 'Bearer old' } } })]);
-    const row = await rowOf(o, 'keyed');
-    expect(row).toMatchObject({ status: 'failed', canSignIn: false, error: expect.stringContaining('refused the key') });
-    expect(await o.signIn(row.id)).toHaveProperty('error');
-  });
-
-  it('turned off: every connection closes and the sign-ins stay, until you remove them', async () => {
-    const o = own();
-    await signIn(o, (await rowOf(o, 'web')).id);
-    expect(open.sessions() + web.sessions()).toBe(2);
-    const waiting = await o.signIn((await rowOf(o, 'web')).id);
-    on = false;
-    toggled();
-    expect(await o.view()).toEqual({ on: false, rows: [], signIns: 1, busy: false });
-    expect(o.connections).toBeUndefined();
-    // The page it was waiting for has nowhere to come back to.
-    await expect(fetch((waiting as { url: string }).url).then((r) => r.text())).rejects.toThrow();
-    on = true;
-    expect(await rowOf(o, 'web')).toMatchObject({ status: 'connected', account: { name: 'ann@example.com' } });
-    on = false;
-    toggled();
-    o.removeAll();
-    expect((await o.view()).signIns).toBe(0);
-    expect(readFileSync(file, 'utf8')).not.toContain('access-');
-  });
-
-  it('off, it asks no agent and reaches no server', async () => {
-    on = false;
-    const o = own();
-    await o.view(true);
-    expect(await o.signIn('x')).toHaveProperty('error');
-    expect([asked, open.seen.length, web.seen.length, o.connections]).toEqual([0, 0, 0, undefined]);
-  });
-
-  it('is off on a new install, and no agent turns it on or signs in by itself', () => {
-    expect(experimentOn(undefined, 'mcpGateway' satisfies Experiment)).toBe(false);
-    expect(EXTERNAL_ACCESS['session.setPrefs']).toBe('gated');
-    expect(EXTERNAL_ACCESS['capabilities.signIn']).toHaveProperty('refused');
+  it('no agent outside Beluga signs you out', () => {
+    expect(EXTERNAL_ACCESS['capabilities.signOut']).toHaveProperty('refused');
   });
 });

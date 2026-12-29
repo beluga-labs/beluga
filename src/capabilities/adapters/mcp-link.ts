@@ -9,23 +9,16 @@ import { type LinkEvents, type OpenLink, ServerError, type ServerLink, type Serv
 import { withoutKnown, withoutSecrets } from '../domain/words.js';
 import { type LostAnswers, watchRequests, watchSession } from './answer-streams.js';
 import { carefulFetch } from './careful-fetch.js';
-import { StdioTransport } from './stdio-transport.js';
 
-/** Connects to a server with the MCP SDK: its process, Streamable HTTP or SSE. */
+/** Connects to a web server with the MCP SDK: Streamable HTTP or SSE. */
 
 export interface McpLinkOptions {
-  /** The variables a server's process gets: Beluga's own environment with the owner's saved ones over it. */
-  readonly vars: (folder: string) => Readonly<Record<string, string | undefined>>;
-  /** Where a server with no folder of its own runs. */
-  readonly home: string;
   /** Beluga's sign-in for a web server, when it has one. */
   readonly fetchFor?: (server: McpServer) => FetchLike | undefined;
   /** The tokens of that sign-in: nothing the server sends may carry them further, to a screen, an agent or a trace. */
   readonly secretsFor?: (server: McpServer) => readonly string[];
 }
 
-/** What Codex gives a server besides its own settings: what any program needs, never your keys. */
-const FEW = ['HOME', 'LOGNAME', 'PATH', 'SHELL', 'USER', 'LANG', 'LC_ALL', 'TERM', 'TMPDIR', 'TZ', 'APPDATA', 'COMSPEC', 'HOMEDRIVE', 'HOMEPATH', 'LOCALAPPDATA', 'PATHEXT', 'PROCESSOR_ARCHITECTURE', 'PROGRAMDATA', 'PROGRAMFILES', 'SYSTEMDRIVE', 'SYSTEMROOT', 'TEMP', 'TMP', 'USERNAME', 'USERPROFILE', 'WINDIR'];
 const PAGES_MAX = 100;
 const WORDS_MAX = 300;
 /** A web server gets this long to hear that the session is over. */
@@ -56,7 +49,7 @@ export function mcpLinks(opts: McpLinkOptions): OpenLink {
 
 /** A way to a server that isn't open yet, with what every use of it needs. */
 export interface Way {
-  readonly transport: StdioTransport | WebTransport;
+  readonly transport: WebTransport;
   readonly words: (err: unknown, transport?: Transport) => ServerError;
   readonly clean: Clean;
   /** Ends it and all it started, now. */
@@ -65,7 +58,7 @@ export interface Way {
   readonly close: () => Promise<void>;
 }
 
-/** `lost` hears of a web server's answers that can't come any more. A program's end is its transport's onclose. */
+/** `lost` hears of a web server's answers that can't come any more. */
 export function wayTo(server: McpServer, opts: McpLinkOptions, lost?: LostAnswers): Way {
   const transport = transportFor(server, opts, lost);
   return {
@@ -73,10 +66,7 @@ export function wayTo(server: McpServer, opts: McpLinkOptions, lost?: LostAnswer
     words: (err, at) => plainError(err, at, hasOwnKey(server.reach), [...secretsOf(server.reach), ...(opts.secretsFor?.(server) ?? [])]),
     // A careless server repeats the token it was sent. Asked for each answer, as a call can bring a new one.
     clean: (value) => withoutKnown(value, opts.secretsFor?.(server) ?? []),
-    kill: () => {
-      if (transport instanceof StdioTransport) transport.kill();
-      else void transport.close().catch(() => undefined);
-    },
+    kill: () => void transport.close().catch(() => undefined),
     close: async () => {
       if (transport instanceof StreamableHTTPClientTransport) await within(GOODBYE_MS, transport.terminateSession());
       await transport.close().catch(() => undefined);
@@ -124,23 +114,15 @@ function linkOf(client: Client, transport: Transport, events: LinkEvents, kill: 
   };
 }
 
-function transportFor(server: McpServer, opts: McpLinkOptions, lost?: LostAnswers): StdioTransport | WebTransport {
+function transportFor(server: McpServer, opts: McpLinkOptions, lost?: LostAnswers): WebTransport {
   const { reach } = server;
-  if (reach.kind === 'stdio') {
-    const cwd = reach.cwd ?? opts.home;
-    return new StdioTransport({ command: reach.command, args: reach.args, cwd, env: processEnv(reach, reach.given ?? opts.vars(cwd)) });
-  }
+  if (reach.kind === 'stdio') throw new ServerError('failed', 'It is a program: only its agent runs it.');
   if (reach.kind === 'unsupported') throw new ServerError('failed', reach.why);
   if (!URL.canParse(reach.url)) throw new ServerError('failed', 'Its address isn’t a web address. Check it in your agent’s settings.');
   const requestInit = { headers: { ...reach.headers } };
   const fetch = opts.fetchFor?.(server) ?? carefulFetch({ own: Object.keys(reach.headers) });
   if (reach.kind === 'sse') return new SSEClientTransport(new URL(reach.url), { requestInit, fetch: lost ? watchSession(fetch, lost) : fetch });
   return new StreamableHTTPClientTransport(new URL(reach.url), { requestInit, fetch: lost ? watchRequests(fetch, lost) : fetch });
-}
-
-function processEnv(reach: Extract<Reach, { kind: 'stdio' }>, vars: Readonly<Record<string, string | undefined>>): Record<string, string> {
-  const base = Object.entries(vars).filter((e): e is [string, string] => e[1] !== undefined && (reach.inherits === 'all' || FEW.includes(e[0].toUpperCase())));
-  return { ...Object.fromEntries(base), ...reach.env };
 }
 
 /** The error in words the owner can read: what the server said, with no key in it. */
@@ -150,9 +132,7 @@ function plainError(err: unknown, transport: Transport | undefined, ownKey: bool
   if (err instanceof UnauthorizedError || code === 401) return ownKey ? new ServerError('failed', KEY_REFUSED) : new ServerError('needs-auth', 'It needs you to sign in.');
   const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : undefined;
   const raw = err instanceof Error ? err.message : String(err);
-  const said = transport instanceof StdioTransport ? transport.lastWords : undefined;
-  const missing = (err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT' ? 'Its program wasn’t found on this computer.' : undefined;
-  const text = missing ?? [raw, cause ?? said].filter(Boolean).join(': ');
+  const text = [raw, cause].filter(Boolean).join(': ');
   return new ServerError('failed', cut(withoutSecrets(text, secrets)));
 }
 

@@ -1,41 +1,40 @@
-import type { ConnectionRow, ConnectionsView } from '../shared/capabilities.js';
-import type { McpSignIn } from '../shared/mcp.js';
-import { ServerCatalog, type CatalogSources, type Connection } from './catalog.js';
+import type { AgentBackend } from '../agent/types.js';
+import type { McpServerRow, McpSignIn } from '../shared/mcp.js';
 import { type ConnectionTimes, ServerConnections } from './connections.js';
-import { type McpServer, webAddress } from './domain/server.js';
-import type { McpGateway } from './gateway.js';
+import { hasOwnKey, type McpServer, webAddress } from './domain/server.js';
+import type { Health, McpGateway } from './gateway.js';
 import type { OpenLink } from './ports/server-link.js';
 import type { SignIns } from './sign-ins.js';
 
 /**
- * Beluga's own connections, as the experiment switches them: nothing exists until it's on, and
- * turning it off ends all of it at once. Sign-ins stay until the owner removes them.
+ * Your MCP servers as the screens and your agents see them, with Beluga's part in it: the agent's own
+ * list, in which a server that goes through Beluga says so, and one sign-in for all your agents and
+ * computers. Where Beluga can't sign in to a server, its agent still does.
  */
+
+type Runtime = McpServer['runtime'];
+/** How an agent lists its servers and signs in to them (Settings, the chip, mcp_sign_in). */
+export type McpBackend = Pick<AgentBackend, 'mcpServers' | 'mcpSignIn' | 'mcpSignedIn' | 'mcpSigningIn'>;
+
 export interface OwnConnectionsDeps {
-  /** The experiment is on now. */
   readonly on: () => boolean;
   /** Told when `on` may have changed. Returns how to stop. */
   readonly watch: (listener: () => void) => () => void;
   /** Your projects' folders. */
   readonly folders: () => readonly string[];
   readonly signIns: SignIns;
-  readonly sources: CatalogSources;
+  /** Every copy your agents have for this project's folder, and those of your other computers; unset: only what is yours everywhere. */
+  readonly servers: (folder: string | undefined) => Promise<readonly McpServer[]>;
   readonly open: OpenLink;
   readonly times?: Partial<ConnectionTimes>;
-  /** How your agents reach your servers through these connections. */
-  readonly gateway?: Pick<McpGateway, 'standing' | 'compare' | 'busy'>;
-}
-
-interface Running {
-  readonly connections: ServerConnections;
-  readonly catalog: ServerCatalog;
-  /** The servers as last listed: what a row's id stands for. */
-  list: readonly Connection[];
+  readonly gateway: () => Pick<McpGateway, 'throughBeluga' | 'health'>;
 }
 
 export class OwnConnections {
-  private running?: Running;
+  private running?: ServerConnections;
   private readonly stops: ReadonlyArray<() => void>;
+  /** Sign-ins started here, by address: whoever asks after one ended still hears how. */
+  private readonly started = new Map<string, Promise<boolean | undefined>>();
 
   constructor(private readonly deps: OwnConnectionsDeps) {
     this.stops = [
@@ -43,69 +42,45 @@ export class OwnConnections {
         if (this.running && !deps.on()) this.end();
         else if (!this.running && deps.on()) void this.prepare();
       }),
-      deps.signIns.onChange((url) => this.again(url)),
+      deps.signIns.onChange((url) => void this.again(url)),
     ];
   }
 
-  /** What your agents' servers are reached through; undefined while the experiment is off. */
+  /** What your agents' servers are reached through; undefined while it's off. */
   get connections(): ServerConnections | undefined {
-    return this.start()?.connections;
+    if (!this.deps.on()) return undefined;
+    return (this.running ??= new ServerConnections(this.deps.open, this.deps.times ? { times: this.deps.times } : {}));
   }
 
-  async view(fresh?: boolean): Promise<ConnectionsView> {
-    const { signIns } = this.deps;
-    const now = this.start();
-    const off: ConnectionsView = { on: false, rows: [], signIns: signIns.count, busy: false };
-    if (!now) return off;
-    const list = await now.catalog.servers(this.deps.folders(), fresh);
-    // Turned off meanwhile.
-    if (this.running !== now) return { ...off, signIns: signIns.count };
-    now.list = list;
-    if (fresh) for (const c of list) if (c.state.error) now.connections.reset(c.server);
-    void now.catalog.warm(list.filter((c) => !c.server.off));
-    this.compare(list);
-    const rows = list.map((c) => this.row({ ...c, state: now.connections.state(c.server) }));
-    return { on: true, rows, signIns: signIns.count, busy: rows.some((r) => r.status === 'starting' || r.signingIn) || Boolean(this.deps.gateway?.busy) };
-  }
-
-  /** Know your servers and compare them before a chat needs them. */
+  /** Connect to the servers that go through Beluga before a chat needs them. */
   async prepare(): Promise<void> {
-    const now = this.start();
-    if (!now || !this.deps.gateway) return;
-    const list = await now.catalog.servers(this.deps.folders()).catch(() => []);
-    if (this.running !== now) return;
-    now.list = list;
-    await now.catalog.warm(list.filter((c) => !c.server.off));
-    if (this.running === now) this.compare(list);
+    if (!this.connections) return;
+    await Promise.all((await this.all()).flatMap((s) => this.deps.gateway().throughBeluga(s) ?? []).map((s) => this.deps.gateway().health(s)));
   }
 
-  async signIn(id: string, account?: string): Promise<McpSignIn> {
-    const found = this.find(id);
-    if (!found) return { error: 'That server isn’t in the list any more. Check again.' };
-    return this.deps.signIns.start(found.server, account);
+  /** The agent's own way to its servers, with Beluga's in it. `runtime`: whose, when the caller knows. */
+  over(agent: McpBackend, runtime?: Runtime): McpBackend {
+    const waiting = async (name: string): Promise<Promise<boolean | undefined> | undefined> => {
+      const url = addressOf(await this.find(name, runtime));
+      return url === undefined ? undefined : this.started.get(url);
+    };
+    return {
+      mcpServers: async (projects, asked) => this.rows((await agent.mcpServers?.(projects, asked)) ?? [], runtimeIn(asked) ?? runtime),
+      mcpSignIn: async (projects, name, asked) => {
+        const own = await this.signIn(name, runtimeIn(asked) ?? runtime);
+        if (own && !('error' in own)) return own;
+        // Some services only let apps in that they know, and the agent is one: its own sign-in still works.
+        const theirs = await agent.mcpSignIn?.(projects, name, asked);
+        return theirs && !('error' in theirs) ? theirs : (own ?? theirs ?? { error: 'Your agent isn’t running here.' });
+      },
+      mcpSignedIn: async (name, asked) => (await waiting(name)) ?? agent.mcpSignedIn?.(name, asked),
+      mcpSigningIn: (name, asked) => this.isWaiting(name, runtimeIn(asked) ?? runtime) || Boolean(agent.mcpSigningIn?.(name, asked)),
+    };
   }
 
-  /** Waits for the sign-in started with signIn: whether you are signed in. Undefined: none waits. */
-  signedIn(id: string): Promise<boolean | undefined> {
-    const url = addressOf(this.find(id));
-    return url ? this.deps.signIns.done(url) : Promise.resolve(undefined);
-  }
-
-  cancelSignIn(id: string): void {
-    const url = addressOf(this.find(id));
-    if (url) this.deps.signIns.cancel(url);
-  }
-
-  rename(account: string, name: string): boolean {
-    return this.deps.signIns.rename(account, name);
-  }
-
-  remove(account: string): boolean {
-    return this.deps.signIns.remove(account);
-  }
-
-  removeAll(): void {
-    this.deps.signIns.removeAll();
+  /** Signed out of this account's server: here, on your other computers and in every agent's run. */
+  signOut(account: string): boolean {
+    return this.deps.signIns.signOut(account);
   }
 
   /** Beluga is going away. */
@@ -114,66 +89,87 @@ export class OwnConnections {
     this.end();
   }
 
-  private start(): Running | undefined {
-    if (!this.deps.on()) return undefined;
-    if (!this.running) {
-      const connections = new ServerConnections(this.deps.open, this.deps.times ? { times: this.deps.times } : {});
-      this.running = { connections, catalog: new ServerCatalog(this.deps.sources, connections), list: [] };
-    }
-    return this.running;
-  }
-
   private end(): void {
     this.deps.signIns.close();
-    this.running?.connections.closeAll();
+    this.running?.closeAll();
     this.running = undefined;
   }
 
-  /** A sign-in there came, went or was refused: what was open with the old one closes. */
-  private again(url: string): void {
-    for (const c of this.running?.list ?? []) if (addressOf(c) && webAddress(addressOf(c)!) === url) this.running!.connections.reset(c.server);
+  /** Undefined: this one isn't Beluga's to sign in to. */
+  private async signIn(name: string, runtime: Runtime | undefined): Promise<McpSignIn | undefined> {
+    const server = this.connections && (await this.find(name, runtime));
+    const url = addressOf(server);
+    if (!server || url === undefined || !mayShare(server)) return undefined;
+    this.started.delete(url);
+    const res = await this.deps.signIns.start(server, this.deps.signIns.account(url)?.id);
+    if ('url' in res) this.started.set(url, this.deps.signIns.done(url));
+    return res;
   }
 
-  /** Each agent's own copies are asked where that agent would start them: a project's in its folder. */
-  private compare(list: readonly Connection[]): void {
-    const byFolder = new Map<string | undefined, McpServer[]>();
-    for (const copy of list.flatMap((c) => c.copies)) byFolder.set(copy.project, [...(byFolder.get(copy.project) ?? []), copy]);
-    for (const [folder, copies] of byFolder) this.deps.gateway?.compare(folder, copies);
+  private isWaiting(name: string, runtime: Runtime | undefined): boolean {
+    const url = addressOf(this.last.find((s) => isCalled(s, name, runtime)));
+    return url !== undefined && this.deps.signIns.isWaiting(url);
   }
 
-  private find(id: string): Connection | undefined {
-    return this.running?.list.find((c) => c.id === id);
+  private async rows(rows: readonly McpServerRow[], runtime: Runtime | undefined): Promise<McpServerRow[]> {
+    if (!this.connections) return [...rows];
+    const all = await this.all();
+    const own = rows.map(async (row): Promise<McpServerRow> => {
+      const server = row.from === 'claude.ai' || row.status === 'disabled' ? undefined : all.find((s) => s.from !== 'computer' && isCalled(s, row.name, runtime));
+      const ours = server && this.deps.gateway().throughBeluga(server);
+      if (ours) return withHealth(row, ours, await this.deps.gateway().health(ours));
+      return server && mayShare(server) && row.status === 'connected' && !row.canSignIn ? { ...row, canShare: true } : row;
+    });
+    const seen = new Set<string>();
+    const elsewhere = all
+      .filter((s) => s.from === 'computer' && !s.off && (runtime === undefined || s.runtime === runtime) && !seen.has(s.name) && Boolean(seen.add(s.name)))
+      .map(async (s): Promise<McpServerRow> => {
+        const ours = this.deps.gateway().throughBeluga(s) ?? s;
+        const health = await this.deps.gateway().health(ours);
+        const row: McpServerRow = { name: s.name, label: s.label, from: 'computer', ...(s.where ? { where: s.where } : {}), status: 'pending', canSignIn: false };
+        if (health.is === 'failed') return { ...row, status: 'failed', error: health.words };
+        return health.is === 'no-tools' ? { ...row, status: 'failed', error: 'It has no tools.' } : { ...withHealth(row, ours, health), beluga: { ...accountOf(ours) } };
+      });
+    return Promise.all([...own, ...elsewhere]);
   }
 
-  private row(c: Connection): ConnectionRow {
-    const { state } = c;
-    const url = addressOf(c);
-    const signingIn = url !== undefined && this.deps.signIns.isWaiting(url);
-    const signInError = url === undefined ? undefined : this.deps.signIns.lastError(url);
-    return {
-      id: c.id,
-      name: c.name,
-      sources: c.sources.map(({ runtime, name, from, where, off }) => ({ runtime, name, from, ...(where ? { where } : {}), ...(off ? { off } : {}) })),
-      ...(c.server.account ? { account: c.server.account } : {}),
-      agents: this.deps.gateway ? agentsOf(c, this.deps.gateway) : [],
-      status: state.status === 'idle' ? (state.tools ? 'ready' : 'starting') : state.status,
-      ...(c.server.denied ? { denied: true as const } : {}),
-      ...(state.status === 'failed' && state.error ? { error: state.error } : {}),
-      ...(state.tools && state.status !== 'needs-auth' ? { tools: state.tools.length } : {}),
-      canSignIn: url !== undefined && !c.server.off && (state.status === 'needs-auth' || Boolean(c.server.account)),
-      ...(signingIn ? { signingIn: true as const } : {}),
-      ...(signInError ? { signInError } : {}),
-    };
+  private last: readonly McpServer[] = [];
+  private async all(): Promise<readonly McpServer[]> {
+    const lists = await Promise.all([undefined, ...this.deps.folders()].map((f) => this.deps.servers(f).catch(() => [])));
+    return (this.last = lists.flat());
+  }
+
+  private async find(name: string, runtime: Runtime | undefined): Promise<McpServer | undefined> {
+    const called = (s: McpServer): boolean => isCalled(s, name, runtime);
+    return this.last.find(called) ?? (await this.all()).find(called);
+  }
+
+  /** A sign-in there came, went or was refused: what was open with the old one closes, and the new one is ready for the next message. */
+  private async again(url: string): Promise<void> {
+    if (!this.connections) return;
+    for (const s of await this.all()) {
+      const ours = addressOf(s) !== undefined && webAddress(addressOf(s)!) === url ? this.deps.gateway().throughBeluga(s) : undefined;
+      if (ours) this.connections?.reset(ours);
+    }
+    await this.prepare();
   }
 }
 
-/** Once for each name an agent has it under: yours everywhere comes again with each project. */
-function agentsOf(c: Connection, gateway: Pick<McpGateway, 'standing'>): ConnectionRow['agents'] {
-  const on = c.copies.filter((copy, n) => !copy.off && c.copies.findIndex((o) => o.runtime === copy.runtime && o.name === copy.name && o.project === copy.project) === n);
-  return on.map((copy) => ({ runtime: copy.runtime, ...(c.server.denied ? { served: false, why: 'off' as const } : gateway.standing(copy)) }));
+/** The row with Beluga's connection in the place of the agent's own copy, as a run has it. */
+function withHealth(row: McpServerRow, server: McpServer, health: Health): McpServerRow {
+  const { error: _their, tools: _theirs, ...rest } = row;
+  if (health.is === 'ok') return { ...rest, status: 'connected', canSignIn: false, tools: health.tools, beluga: accountOf(server) };
+  if (health.is === 'needs-auth') return { ...rest, status: 'needs-auth', canSignIn: true, beluga: accountOf(server) };
+  return { ...row, beluga: { ...accountOf(server), resting: true } };
 }
 
-function addressOf(c: Connection | undefined): string | undefined {
-  const reach = c?.server.reach;
+const accountOf = ({ account }: McpServer): NonNullable<McpServerRow['beluga']> => (account ? { account } : {});
+const runtimeIn = (asked: string | undefined): Runtime | undefined => (asked === 'claude' || asked === 'codex' ? asked : undefined);
+const isCalled = (s: McpServer, name: string, runtime: Runtime | undefined): boolean => s.name === name && (runtime === undefined || s.runtime === runtime);
+/** A web server whose sign-in Beluga can keep. A project's own stays with its agent: others may write to its files. */
+const mayShare = (s: McpServer): boolean => !s.off && s.from !== 'project' && (s.reach.kind === 'http' || s.reach.kind === 'sse') && !hasOwnKey(s.reach);
+
+function addressOf(server: McpServer | undefined): string | undefined {
+  const reach = server?.reach;
   return reach?.kind === 'http' || reach?.kind === 'sse' ? reach.url : undefined;
 }

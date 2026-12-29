@@ -45,7 +45,6 @@ import { sdkServers } from './sdk-mount.js';
 import { ownerMcpServers } from './owner-mcp.js';
 import { accountToolsOff, factoryOwnDenied } from './member-run.js';
 import { ClaudeOwnTools, claudeToolsSession } from './own-tools.js';
-import { copiedTools } from './copied-tools.js';
 import { throughGateway } from './served-servers.js';
 import { PassedCalls } from '../../mcp-gateway.js';
 import { MCP_APPS_HOST_ENV, McpConnect, claudeMcpSession } from './mcp-connect.js';
@@ -457,7 +456,7 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
       input.toolsHere?.check?.(passed);
       const ownVars = { ...process.env, ...input.env };
       const mounts = own && !input.lean;
-      const gateway = mounts ? await input.mcpGateway?.({ runtime: 'claude', cwd, vars: ownVars, env: launchEnv ?? process.env }, passed).catch(() => undefined) : undefined;
+      const gateway = mounts ? await input.mcpGateway?.({ runtime: 'claude', cwd, vars: ownVars }, passed).catch(() => undefined) : undefined;
       const closeGateway = (): void => gateway?.close();
       abortController.signal.addEventListener('abort', closeGateway, { once: true });
       const options: Options = {
@@ -1066,11 +1065,6 @@ export function createClaudeBackend(opts: ClaudeBackendOptions): AgentBackend {
     btw: (req) => askBtw(req, { ...(opts.claudePath ? { claudePath: opts.claudePath } : {}), ...(opts.signInEnv ? { env: onSubscription(undefined, opts.signInEnv()) } : {}) }),
 
     // Your MCP servers (BLG-251): the room's folder first, where Claude Code starts, then your projects'.
-    mcpCopiedTools: (folder, names) => {
-      const env = { ...process.env, ...opts.ownEnv?.(folder) };
-      const servers = Object.fromEntries(Object.entries(ownerMcpServers(folder, env)).filter(([name]) => names.includes(name)));
-      return copiedTools(claudeToolsSession(opts.claudePath, opts.signInEnv), folder, servers, env);
-    },
     mcpServers: (projects) => mcp.list([opts.cwd, ...projects]),
     mcpSignIn: (projects, name) => mcp.signIn([opts.cwd, ...projects], name),
     mcpSignedIn: (name) => mcp.signedIn(name),

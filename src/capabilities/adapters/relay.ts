@@ -1,14 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
-import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { ErrorCode, isInitializeRequest, isJSONRPCErrorResponse, isJSONRPCNotification, isJSONRPCRequest, isJSONRPCResultResponse, type JSONRPCMessage, type JSONRPCRequest, type RequestId } from '@modelcontextprotocol/sdk/types.js';
 import type { MountedGateway, PassedCalls, ServedServer } from '../../agent/mcp-gateway.js';
-import type { ServeCommand } from '../../agent/tool-host.js';
-import { ENDED } from '../../mcp-serve.js';
 import { allowsTool, type McpServer } from '../domain/server.js';
 import type { ServerError } from '../ports/server-link.js';
 import type { LostAnswers } from './answer-streams.js';
@@ -21,7 +17,7 @@ import type { Way } from './mcp-link.js';
  * run's approvals didn't let through.
  *
  * It listens on 127.0.0.1. Each run has a key of its own, good until the run ends. Another program can
- * find that key (an agent has it on its command line, or in a file). So the key counts for one session
+ * find that key (an agent has it on its command line). So the key counts for one session
  * with each server: the first one, which the agent opens as it starts, before its model can run anything.
  * What a later session calls is asked about, each time.
  *
@@ -40,13 +36,6 @@ export type KeyIn = 'header' | 'address';
 
 export interface RelayDeps {
   readonly wayTo: (server: McpServer, lost: LostAnswers) => Way;
-  /** For servers that are programs. Unset: this relay serves web servers alone. */
-  readonly programs?: {
-    /** Starts this Beluga's own `mcp-serve`, for an agent that keeps a server as a program. */
-    readonly serve: ServeCommand;
-    /** Where a run's key is kept for `mcp-serve`: agents may not read there, and a program's variables show in the list of processes. */
-    readonly keys: string;
-  };
   /** The server refused or failed while an agent used it. */
   readonly failed?: (server: McpServer, problem: ServerError) => void;
   /** How the agent can mend it by itself, said after the error. */
@@ -72,9 +61,6 @@ const KEY = 'x-beluga-run';
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])$/;
 /** What an agent asks without anyone's yes: what there is, and how. Any other request could be a way around the approvals. */
 const FREE = /^(initialize|ping|(tools|resources|resources\/templates|prompts)\/list|resources\/(un)?subscribe|prompts\/get|completion\/complete|logging\/setLevel|tasks\/(get|list|result|cancel))$/;
-const ENDED_MS = 200;
-/** A Beluga that was stopped at once leaves its runs' keys. They open nothing by then. */
-const LEFT_MS = 7 * 86_400_000;
 /** A server that forgot the session gets this long to give a new one. */
 const HELLO_MS = 30_000;
 /** One message at most (an image comes as base64). */
@@ -82,7 +68,6 @@ const BODY_MAX = 64 * 1024 * 1024;
 
 export class Relay {
   private readonly runs = new Map<string, Mounted>();
-  private readonly files = new Set<string>();
   private listening?: Promise<string>;
   private server?: http.Server;
   private readonly onExit = (): void => this.kill();
@@ -97,18 +82,8 @@ export class Relay {
     const key = randomBytes(32).toString('hex');
     const run: Mounted = { list, ...(calls ? { calls } : {}), pipes: new Map(), begun: new Set() };
     this.runs.set(key, run);
-    const { programs } = this.deps;
-    const file = programs && list.some((s) => s.server.reach.kind === 'stdio') ? path.join(programs.keys, randomUUID()) : undefined;
-    if (file) {
-      const dir = path.dirname(file);
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      dropLeft(dir);
-      writeFileSync(file, key, { mode: 0o600, flag: 'wx' });
-      this.files.add(file);
-    }
     const served = (n: number): ServedServer => ({
       ...(keyIn === 'header' ? { url: `${base}/mcp/${n}`, headers: { [KEY]: key } } : { url: `${base}/t/${key}/${n}`, headers: {} }),
-      ...(file && programs ? { program: { command: programs.serve.command, args: [...programs.serve.args, 'mcp-serve', String(n)], env: { BELUGA_TOOLS_URL: base, BELUGA_TOOLS_TOKEN_FILE: file } } } : {}),
     });
     return {
       servers: Object.fromEntries(list.map((s, n) => [s.name, served(n)])),
@@ -119,27 +94,21 @@ export class Relay {
       },
       close: () => {
         this.runs.delete(key);
-        if (file) this.forget(file);
         for (const pipe of run.pipes.values()) void pipe.close();
         run.pipes.clear();
       },
     };
   }
 
-  /** End everything now, with every process it started. */
+  /** End everything now. */
   kill(): void {
     process.off('exit', this.onExit);
     for (const run of this.runs.values()) for (const pipe of run.pipes.values()) pipe.kill();
     this.runs.clear();
-    for (const file of this.files) this.forget(file);
     this.server?.closeAllConnections();
     this.server?.close();
     this.server = undefined;
     this.listening = undefined;
-  }
-
-  private forget(file: string): void {
-    if (this.files.delete(file)) rmSync(file, { force: true });
   }
 
   private listen(): Promise<string> {
@@ -294,13 +263,9 @@ class Pipe {
     way.transport.onerror = () => undefined;
     way.transport.onclose = () => {
       if (this.way !== way || this.over) return;
-      // A program that ended: what waits for it hears so, and the agent's next message starts a new session.
-      const over = (): void => {
-        for (const id of [...this.asked.keys()]) this.fail(id, way.words(new Error('The server ended.'), way.transport).message);
-        void this.close();
-      };
-      // Our mcp-serve, which stands for the program, ends first and without a word, as the program did: the agent then starts it again as it would its own copy.
-      void this.agent.send({ jsonrpc: '2.0', method: ENDED }).catch(() => undefined).finally(() => setTimeout(over, ENDED_MS));
+      // What waits for it hears so, and the agent's next message starts a new session.
+      for (const id of [...this.asked.keys()]) this.fail(id, way.words(new Error('The server ended.'), way.transport).message);
+      void this.close();
     };
     await way.transport.start();
   }
@@ -392,17 +357,6 @@ class Pipe {
   }
 }
 
-function dropLeft(dir: string): void {
-  for (const name of readdirSync(dir)) {
-    const file = path.join(dir, name);
-    try {
-      if (Date.now() - statSync(file).mtimeMs > LEFT_MS) rmSync(file, { force: true });
-    } catch {
-      // Gone already.
-    }
-  }
-}
-
 /** From a program on this computer: a web page's request has an Origin, or a Host that only its name server leads here. */
 function fromHere(req: http.IncomingMessage): boolean {
   if (!LOOPBACK.test((req.headers.host ?? '').replace(/:\d+$/, ''))) return false;
@@ -412,8 +366,7 @@ function fromHere(req: http.IncomingMessage): boolean {
 
 function keyOf(req: http.IncomingMessage): string | undefined {
   const own = req.headers[KEY];
-  // Our own mcp-serve brings it this way. An agent may still send the server's old header there.
-  return typeof own === 'string' ? own : /^Bearer ([0-9a-f]{64})$/.exec(req.headers.authorization ?? '')?.[1];
+  return typeof own === 'string' ? own : undefined;
 }
 
 function refuse(res: http.ServerResponse, status: number, body: unknown, message: string): void {

@@ -126,6 +126,8 @@ describe('one sign-in on all your computers', () => {
     const at = (id: string) => c.at(id).signIns.accounts(service.url);
     expect([at('a').map((x) => x.here).sort(), at('b').map((x) => x.here).sort()]).toEqual([[false, true], [false, true]]);
     const mine = at('a').find((x) => x.here)!;
+    // With one made on each, each goes on with its own.
+    expect(['a', 'b'].map((id) => c.at(id).signIns.account(service.url)?.here)).toEqual([true, true]);
     c.asleep.add('b');
     c.at('a').signIns.remove(mine.id);
     c.asleep.clear();

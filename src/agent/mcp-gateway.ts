@@ -6,12 +6,10 @@ import { toolName } from './tool-kit.js';
  * for a run of yours, and how it tells Beluga which calls were let through.
  */
 
-/** One server of yours as this run reaches it, under the name you gave it: over HTTP on this computer, or as a program that relays to it. */
+/** One server of yours as this run reaches it under the name you gave it: over HTTP on this computer. */
 export interface ServedServer {
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
-  /** For a server that is a program. */
-  readonly program?: { readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>> };
 }
 
 export interface GatewayRun {
@@ -19,8 +17,6 @@ export interface GatewayRun {
   readonly cwd: string;
   /** What `${VAR}` stands for in your servers' settings. */
   readonly vars: NodeJS.ProcessEnv;
-  /** What a server that is a program gets, as from its agent. */
-  readonly env: NodeJS.ProcessEnv;
   /** Codex: your servers as its own config says them. */
   readonly entries?: readonly import('../capabilities/adapters/codex-servers.js').CodexServerEntry[];
 }
@@ -34,12 +30,6 @@ export interface MountedGateway {
 }
 
 export type OpenGateway = (run: GatewayRun, calls: PassedCalls) => Promise<MountedGateway | undefined>;
-
-/** A tool as an agent's own copy of a server has it. */
-export interface CopiedTool {
-  readonly name: string;
-  readonly inputSchema?: unknown;
-}
 
 interface Passed {
   readonly name: string;

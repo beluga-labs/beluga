@@ -1,6 +1,5 @@
 import { EXPERIMENTS, EXPERIMENT_INFO, type Experiment, experimentOn, withExperiment } from '@beluga/shared/experiments.js';
 import { useApi, useApp } from '../lib/beluga.js';
-import { ConnectionsSettings } from './ConnectionsSettings.js';
 import { Group, More, Row, Switch } from './settings-controls.js';
 import x from './experimental.module.css';
 
@@ -36,7 +35,6 @@ export function ExperimentalSettings() {
                 <p className={x.cost}>{info.cost}</p>
               </div>
             </More>
-            {id === 'mcpGateway' ? <ConnectionsSettings on={on} /> : null}
           </Group>
         );
       })}

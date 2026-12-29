@@ -82,6 +82,7 @@ export const SYNCED_SETTINGS = [
   'sameEnvOnDevices',
   // The same for Beluga's own MCP sign-ins.
   'sameSignInsOnDevices',
+  'mcpThroughBeluga',
   // Computers without the app you let on your friends network too (BLG-1440/1486).
   'standbyComputers',
   // The factory can only cover while none of your computers is on, so each of them tells it (BLG-1810).
@@ -205,6 +206,7 @@ export const SETTING_LABELS: Readonly<Record<SyncedSetting, string>> = {
   earningsCurrency: 'Earnings currency',
   sameEnvOnDevices: 'Your devices keep the same .env files and variables',
   sameSignInsOnDevices: 'Your computers share their MCP sign-ins',
+  mcpThroughBeluga: 'MCP sign-ins through Beluga',
   standbyComputers: 'Computers on your friends network while your devices sleep',
   coverFactory: 'The factory that keeps your whales going',
   coverAuto: 'Your own factory keeps your whales going',

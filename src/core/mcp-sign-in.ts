@@ -4,7 +4,8 @@ import { CLAUDE_AI_CONNECTORS_URL, type McpServerRow } from '../shared/mcp.js';
 /**
  * Signing in to your MCP servers from a run (tools `mcp__beluga_mcp__*`): the same sign-in as the MCP
  * chip and Settings › Agent (BLG-251), started by the agent. The page opens on your screen, and the
- * tool waits a while for you; the tokens stay in your agent's own store. A connected server reaches
+ * tool waits a while for you. Beluga keeps the sign-in, for all your agents and computers, and where a
+ * service doesn't let Beluga in, your agent keeps its own (capabilities/own-connections.ts). A connected server reaches
  * the turns running now (agent/runtime/claude/runner.ts reconnects it).
  */
 
@@ -74,7 +75,7 @@ async function wait(agent: McpBackend, row: McpServerRow, deps: McpSignInDeps): 
 }
 
 function signedIn(row: McpServerRow): Answer {
-  return { ok: true, text: `Signed in to ${row.label}. Its tools load in this turn (or the next, if this Claude Code can’t reload a server).` };
+  return { ok: true, text: `Signed in to ${row.label}. If its tools aren’t here yet, they load with the user’s next message: say so.` };
 }
 
 /** Opens a page on the user's screen; when that fails, the link for the user to open. */

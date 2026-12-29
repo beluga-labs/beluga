@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { CLAUDE_AI_CONNECTORS_URL, type McpServerRow } from '@beluga/shared/mcp.js';
 import { runtimeMark } from '@beluga/shared/agent-marks.js';
-import { Button, Dot, Segmented } from '../components/ui.js';
+import { type ActionItem, ActionsDropdown } from '../components/SpecMenu.js';
+import { Button, Dot, IconButton, Segmented } from '../components/ui.js';
 import { useApp, useBeluga } from '../lib/beluga.js';
 import { myRuntime } from '../chat/ModelPicker.js';
-import { MCP_FROM, checkMcp, mcpRuntimeOf, mcpStatus, setMcpEnabled, signInMcp, useMcp } from '../lib/mcp.js';
+import { MCP_FROM, checkMcp, mcpRuntimeOf, mcpStatus, mcpThrough, setMcpEnabled, signInMcp, signOutMcp, useMcp } from '../lib/mcp.js';
 import { openExternal } from '../lib/system.js';
 import { Group, Row, Switch } from './settings-controls.js';
 import s from './settings.module.css';
@@ -21,7 +22,8 @@ const WORDS: Record<McpRuntime, { readonly name: string; readonly app: string; r
  * Settings › Agent › MCP servers (BLG-251, BLG-518): the servers your own agent gets, how each is,
  * Sign In for one that needs it, and (Codex) a switch to turn one off. Claude's come from Claude
  * Code (agent/owner-mcp.ts), Codex's from its config.toml (runtime/codex/mcp.ts); with both set up,
- * a tab for each, yours first. Each keeps its own logins, so a sign-in here counts there too.
+ * a tab for each, yours first. A web server's sign-in is Beluga's, once for both agents and all your
+ * computers (src/capabilities); where a service doesn't let Beluga in, it is the agent's own.
  */
 export function McpSettings() {
   const { client } = useBeluga();
@@ -59,8 +61,13 @@ export function McpSettings() {
           const status = mcpStatus(row);
           const why = row.status === 'failed' && row.error ? `: ${row.error}` : '';
           const tools = row.tools !== undefined ? ` · ${row.tools} ${row.tools === 1 ? 'tool' : 'tools'}` : '';
+          const through = mcpThrough(row);
+          const menu: ActionItem[] = [
+            ...(row.canShare ? [{ label: 'Sign In Through Beluga…', icon: 'plug' as const, hint: 'Once for all your agents and computers', disabled: signingIn !== undefined, onSelect: () => void signInMcp(client, row, runtime) }] : []),
+            ...(row.beluga?.account ? [{ label: 'Sign Out', icon: 'power' as const, hint: 'In all your agents and on all your computers', onSelect: () => void signOutMcp(client, row, runtime) }] : []),
+          ];
           return (
-            <Row key={row.name} label={row.label} detail={`${MCP_FROM[row.from](row.where)} · ${status.words}${tools}${why}`}>
+            <Row key={row.name} label={row.label} detail={`${MCP_FROM[row.from](row.where)} · ${status.words}${tools}${through ? ` · ${through}` : ''}${why}`}>
               {row.canSignIn ? (
                 <Button disabled={signingIn !== undefined} onClick={() => void signInMcp(client, row, runtime)}>
                   {signingIn === row.name ? 'Waiting for Browser…' : 'Sign In…'}
@@ -72,6 +79,11 @@ export function McpSettings() {
               ) : row.canTurnOff ? null : (
                 <Dot tone={status.tone} />
               )}
+              {menu.length ? (
+                <ActionsDropdown items={menu}>
+                  <IconButton icon="more" label={`More for ${row.label}`} />
+                </ActionsDropdown>
+              ) : null}
               {row.canTurnOff ? <Switch label={`${row.label} on`} on={row.status !== 'disabled'} onChange={(on) => turning === undefined && void setMcpEnabled(client, row, on, runtime)} /> : null}
             </Row>
           );

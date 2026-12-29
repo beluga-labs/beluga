@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { type ParsedCommand, UsageError, countFlag, helpText, parseCommand, usageText, wrap, HELP_WIDTH } from './args.js';
 import { type Exit, type Io, stdio } from './io.js';
 import type { SocketClient } from '../ipc/socket-client.js';
@@ -153,13 +152,10 @@ export async function run(cmd: ParsedCommand, io: Io): Promise<Exit> {
     case 'mcp-serve': {
       // Started by an agent's runtime with its run's token, never by hand (agent/tool-host.ts).
       const url = belugaEnv('TOOLS_URL');
-      const file = belugaEnv('TOOLS_TOKEN_FILE');
-      const token = file ? readFileSync(file, 'utf8') : belugaEnv('TOOLS_TOKEN');
+      const token = belugaEnv('TOOLS_TOKEN');
       if (!cmd.positionals[0] || !url || !token) throw new Error('mcp-serve needs a suite, BELUGA_TOOLS_URL and BELUGA_TOOLS_TOKEN');
       const { serveStdio } = await import('../mcp-serve.js');
-      await serveStdio(cmd.positionals[0], url, token, file !== undefined);
-      // One of your own servers ended: its input may still be open, and the agent waits for this to end too.
-      if (file) process.exit(0);
+      await serveStdio(cmd.positionals[0], url, token);
       return 0;
     }
   }

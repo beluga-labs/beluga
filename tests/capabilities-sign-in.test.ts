@@ -40,7 +40,7 @@ const as = (signIns: SignIns, n: number): McpServer => {
 };
 function open(times: Partial<SignInTimes> = {}, now?: () => number): { signIns: SignIns; connections: ServerConnections } {
   const signIns = new SignIns(new SignInFile(file), { times, ...(now ? { now } : {}) });
-  const connections = new ServerConnections(mcpLinks({ vars: () => process.env, home: os.tmpdir(), fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) }), { times: { retryMs: 0 } });
+  const connections = new ServerConnections(mcpLinks({ fetchFor: (s) => signIns.fetchFor(s), secretsFor: (s) => signIns.secretsFor(s) }), { times: { retryMs: 0 } });
   closing.push(() => signIns.close(), () => connections.closeAll());
   return { signIns, connections };
 }
@@ -74,8 +74,6 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
     await signIn(signIns);
     const [ann, bob] = [as(signIns, 0), as(signIns, 1)];
     expect(await Promise.all([whoami(connections, ann), whoami(connections, bob)])).toEqual(['ann@example.com', 'bob@example.com']);
-    expect(signIns.rename(bob.account!.id, '  Work  ')).toBe(true);
-    expect(signIns.accounts(f.url).map((a) => a.name)).toEqual(['ann@example.com', 'Work']);
     signIns.remove(bob.account!.id);
     connections.reset(bob);
     await expect(whoami(connections, bob)).rejects.toMatchObject({ problem: 'needs-auth' });
@@ -118,15 +116,14 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
     expect(f.refreshes()).toBe(4);
   });
 
-  it('what one Beluga signs in to, names or removes, the other has at once, and neither writes over the other', async () => {
+  it('what one Beluga signs in to or removes, the other has at once, and neither writes over the other', async () => {
     const [one, two] = [open(), open()];
     await signIn(one.signIns);
     f.user = 'bob@example.com';
     await signIn(two.signIns);
     expect(one.signIns.accounts(f.url).map((x) => x.name)).toEqual(['ann@example.com', 'bob@example.com']);
-    one.signIns.rename(one.signIns.accounts(f.url)[1]!.id, 'Work');
     two.signIns.remove(two.signIns.accounts(f.url)[0]!.id);
-    expect([one, two].map((x) => x.signIns.accounts(f.url).map((y) => y.name))).toEqual([['Work'], ['Work']]);
+    expect([one, two].map((x) => x.signIns.accounts(f.url).map((y) => y.name))).toEqual([['bob@example.com'], ['bob@example.com']]);
   });
 
   it('never writes over a sign-in it cannot read', async () => {
@@ -135,8 +132,8 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
     const whole = JSON.parse(readFileSync(file, 'utf8')) as { accounts: object[] };
     const newer = { ...whole.accounts[0], id: 'newer', added: 'yesterday' };
     writeFileSync(file, JSON.stringify({ v: 1, accounts: [...whole.accounts, newer] }));
-    signIns.rename(signIns.accounts(f.url)[0]!.id, 'Work');
-    expect((JSON.parse(readFileSync(file, 'utf8')) as { accounts: object[] }).accounts).toEqual([{ ...whole.accounts[0], name: 'Work', renamed: expect.any(Number) }, newer]);
+    signIns.remove(signIns.accounts(f.url)[0]!.id);
+    expect((JSON.parse(readFileSync(file, 'utf8')) as { accounts: object[] }).accounts).toEqual([newer]);
     for (const text of ['{"v":2,"accounts":[]}', '{"v":1,']) {
       writeFileSync(file, text);
       expect(signIns.accounts(f.url)).toEqual([]);
@@ -228,7 +225,7 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
       const { url } = (await started) as { url: string };
       const done = signIns.done(f.url);
       await fetch(url);
-      signIns.removeAll();
+      signIns.close();
       go();
       expect(await done).toBe(false);
     } else {
@@ -237,7 +234,7 @@ describe('Beluga’s own sign-ins to MCP servers', () => {
       go();
       expect(await started).toEqual({ error: expect.stringContaining('stopped') });
     }
-    expect([signIns.isWaiting(f.url), signIns.count, signIns.lastError(f.url), existsSync(file) && readFileSync(file, 'utf8').includes('access')]).toEqual([false, 0, undefined, false]);
+    expect([signIns.isWaiting(f.url), signIns.accounts(f.url).length, signIns.lastError(f.url), existsSync(file) && readFileSync(file, 'utf8').includes('access')]).toEqual([false, 0, undefined, false]);
   });
 
   it('a second sign-in takes the fixed port of the first, also for another server', async () => {

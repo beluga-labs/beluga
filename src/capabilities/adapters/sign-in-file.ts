@@ -31,8 +31,6 @@ export const Account = z.object({
   by: z.string().max(64).optional(),
   /** The computer of yours you signed in on. */
   from: z.string().max(64).optional(),
-  /** When you gave it its name. */
-  renamed: z.number().optional(),
 });
 export type Account = z.infer<typeof Account>;
 const File = z.object({ v: z.literal(1), accounts: z.array(z.unknown()), gone: z.array(z.string().max(64)).default([]) });

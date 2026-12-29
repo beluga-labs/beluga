@@ -18,8 +18,6 @@ export function throughGateway(own: Readonly<Record<string, McpServerConfig>>, g
       const served = gateway?.servers[name];
       if (!served) return [name, config];
       const rest = Object.fromEntries(Object.entries(config).filter(([key]) => !REACH.has(key)));
-      // Each stays the kind it was: Claude Code gives a program and an address other times.
-      if ('command' in config && served.program) return [name, { ...rest, type: 'stdio', command: served.program.command, args: [...served.program.args], env: { ...served.program.env } } as McpServerConfig];
       return [name, { ...rest, type: 'http', url: served.url, headers: { ...served.headers } } as McpServerConfig];
     }),
   ]);

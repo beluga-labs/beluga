@@ -8,8 +8,9 @@ export interface McpServerRow {
   readonly name: string;
   /** The name to show (`figma`). */
   readonly label: string;
-  readonly from: 'user' | 'project' | 'plugin' | 'claude.ai';
-  /** from 'plugin': its plugin; from 'project': the project's folder name. */
+  /** 'computer': only another computer of yours has it set up, and Beluga brings it here. */
+  readonly from: 'user' | 'project' | 'plugin' | 'claude.ai' | 'computer';
+  /** from 'plugin': its plugin; from 'project': the project's folder name; from 'computer': that computer. */
   readonly where?: string;
   readonly status: 'connected' | 'needs-auth' | 'failed' | 'pending' | 'disabled';
   /** Why it failed, in Claude Code's words. */
@@ -18,6 +19,10 @@ export interface McpServerRow {
   readonly canSignIn: boolean;
   /** How many tools it offers, when its agent says (Codex does). */
   readonly tools?: number;
+  /** It goes through Beluga in your own runs. `account`: Beluga's sign-in. `resting`: Beluga can't reach it now, so the agent uses its own copy. */
+  readonly beluga?: { readonly account?: { readonly id: string; readonly name: string }; readonly resting?: boolean };
+  /** The agent is connected by itself, and you could sign in through Beluga in its place: once for all your agents and computers. */
+  readonly canShare?: boolean;
   /** Can be turned on and off from here (Codex: written to its config.toml, BLG-518). */
   readonly canTurnOff?: boolean;
 }

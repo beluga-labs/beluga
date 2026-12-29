@@ -160,18 +160,17 @@ export function toolsHereConfig(here: AgentRunInput['toolsHere'], factorys: read
 
 /**
  * Your Codex servers that Beluga reaches for this thread, over your own entry of each. What else you set
- * there stays (its time limits, its tools' approvals), so each stays the kind it was: an address, or a program.
+ * there stays (its time limits, its tools' approvals).
  */
 export function gatewayConfig(gateway: Pick<MountedGateway, 'servers'> | undefined, entries: readonly { readonly name: string; readonly config: Readonly<Record<string, unknown>> }[]): Record<string, unknown> {
   // Those of your other computers, which Codex here doesn't have.
   const more = Object.entries(gateway?.servers ?? {}).filter(([name]) => !entries.some((e) => e.name === name));
   return Object.fromEntries([
     ...more.map(([name, served]) => [`mcp_servers.${name}`, { url: served.url, http_headers: { ...served.headers } }]),
-    ...entries.flatMap(({ name, config }) => {
+    ...entries.flatMap(({ name }) => {
       const served = gateway?.servers[name];
       if (!served) return [];
-      const { program } = served;
-      return [[`mcp_servers.${name}`, typeof config.command === 'string' && program ? { command: program.command, args: [...program.args], env: { ...program.env } } : { url: served.url, http_headers: { ...served.headers } }]];
+      return [[`mcp_servers.${name}`, { url: served.url, http_headers: { ...served.headers } }]];
     }),
   ]);
 }
@@ -391,7 +390,7 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
             // Unknown isn't none: a server of another computer could take the place of one here.
             const entries = await serverEntries(rpc, cwd).catch(() => undefined);
             const vars = { ...process.env, ...input.env };
-            gateway = entries ? await input.mcpGateway({ runtime: 'codex', cwd, vars, env: vars, entries }, passed).catch(() => undefined) : undefined;
+            gateway = entries ? await input.mcpGateway({ runtime: 'codex', cwd, vars, entries }, passed).catch(() => undefined) : undefined;
             served = gatewayConfig(gateway, entries ?? []);
             if (closed || input.signal.aborted) gateway?.close();
           }
@@ -757,7 +756,6 @@ export function createCodexBackend(opts: CodexBackendOptions): AgentBackend {
     // Your Codex MCP servers (codex/mcp.ts): what your own Codex runs get from ~/.codex/config.toml.
     mcpServers: (projects) => mcp.list(mcpCwd(projects)),
     mcpEntries: (folder) => mcp.entries(folder),
-    mcpCopiedTools: (folder, names) => mcp.copiedTools(folder, names),
     mcpSignIn: (projects, name) => mcp.signIn(mcpCwd(projects), name),
     mcpSignedIn: (name) => mcp.signedIn(name),
     mcpSigningIn: (name) => mcp.signingIn(name),

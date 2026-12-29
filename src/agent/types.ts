@@ -862,8 +862,6 @@ export interface AgentBackend {
    */
   /** Codex: each server of its configuration for this folder, whole, for Beluga's own connections (src/capabilities). Stays in the daemon. */
   mcpEntries?(folder: string, runtime?: string): Promise<readonly import('../capabilities/adapters/codex-servers.js').CodexServerEntry[]>;
-  /** The tools this agent's own copies of these servers give it in that folder, for Beluga's gateway to compare. One that couldn't be asked isn't there. */
-  mcpCopiedTools?(folder: string, names: readonly string[], runtime?: string): Promise<Readonly<Record<string, readonly import('./mcp-gateway.js').CopiedTool[]>>>;
   mcpServers?(projects: readonly string[], runtime?: string): Promise<readonly import('../shared/mcp.js').McpServerRow[]>;
   /** Start signing in to one of them: the page to open in your browser. */
   mcpSignIn?(projects: readonly string[], name: string, runtime?: string): Promise<import('../shared/mcp.js').McpSignIn>;

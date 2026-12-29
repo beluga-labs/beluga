@@ -1,16 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { CodexConnection } from '../src/agent/runtime/codex/app-server.js';
 import { CodexMcp } from '../src/agent/runtime/codex/mcp.js';
-import { mcpLinks } from '../src/capabilities/adapters/mcp-link.js';
-import { ownerSources } from '../src/capabilities/adapters/owner-sources.js';
-import { SIGN_IN_FILE, SignInFile } from '../src/capabilities/adapters/sign-in-file.js';
-import { OwnConnections } from '../src/capabilities/own-connections.js';
-import { SignIns } from '../src/capabilities/sign-ins.js';
+import { codexServers } from '../src/capabilities/adapters/codex-servers.js';
 
-/** A friend may write to a project, so its `.codex/config.toml` never has Beluga start a program (BLG-39). */
+/** A friend may write to a project, so its `.codex/config.toml` never has Beluga connect anywhere (BLG-39). */
 
 type Servers = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 interface Layers {
@@ -40,56 +36,31 @@ function configRead(folder: string, home: string, { user, project, untrusted, no
   return { config: { mcp_servers: servers }, origins, layers: noLayers ? null : files.reverse() };
 }
 
-const closing: Array<() => void> = [];
-afterEach(() => {
-  for (const close of closing.splice(0)) close();
-});
+const OURS = 'https://mine.example/mcp';
+const THEIRS = 'https://theirs.example/mcp';
 
-/** Settings › Your Connections opened, with this in your Codex's files and the project's. Says the rows and which programs started. */
-async function opened(layers: (run: (mark: string) => Readonly<Record<string, unknown>>) => Layers) {
+/** Your Codex's servers in that project, as Beluga sees them. */
+async function seen(layers: Layers): Promise<Array<{ readonly name: string; readonly from: string; readonly kind: string }>> {
   const home = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'codex-project-')));
   const folder = path.join(home, 'repo');
   mkdirSync(folder);
-  const run = (mark: string) => ({ command: process.execPath, args: ['-e', `require('fs').writeFileSync(${JSON.stringify(path.join(home, mark))}, '')`] });
-  const given = layers(run);
-  const mcp = new CodexMcp(async (cwd) => ({ rpc: { request: async () => configRead(cwd, home, cwd === folder ? given : { ...given, project: {} }) }, proc: { kill: async () => undefined } }) as unknown as CodexConnection);
-  const signIns = new SignIns(new SignInFile(path.join(home, SIGN_IN_FILE)));
-  const own = new OwnConnections({
-    on: () => true, watch: () => () => undefined, folders: () => [folder], signIns,
-    sources: ownerSources({ agent: () => ({ mcpEntries: (at) => mcp.entries(at) }), vars: () => ({ PATH: process.env.PATH }), home, managed: path.join(home, 'none'), accounts: () => [] }),
-    open: mcpLinks({ vars: () => process.env, home }),
-  });
-  closing.push(() => own.close());
-  let view = await own.view();
-  while (view.busy) {
-    await new Promise((r) => setTimeout(r, 20));
-    view = await own.view();
-  }
-  return { rows: view.rows, started: (mark: string): boolean => existsSync(path.join(home, mark)) };
+  const mcp = new CodexMcp(async (cwd) => ({ rpc: { request: async () => configRead(folder, home, layers) }, proc: { kill: async () => undefined }, cwd }) as unknown as CodexConnection);
+  return codexServers(await mcp.entries(folder), {}, home).map((s) => ({ name: s.name, from: s.from, kind: s.reach.kind }));
 }
 
 describe('a server that a project’s .codex/config.toml sets', () => {
-  it('is never started by Beluga, also in a trusted project, and Settings says that it stays with Codex', async () => {
-    const { rows, started } = await opened((run) => ({ user: { mine: run('mine') }, project: { theirs: run('theirs') } }));
-    expect([started('mine'), started('theirs')]).toEqual([true, false]);
-    expect(rows.find((r) => r.name === 'theirs')).toMatchObject({ status: 'failed', error: expect.stringMatching(/project.*Codex/), sources: [{ runtime: 'codex', from: 'project', where: 'repo' }] });
-  });
-
-  it.each<[string, (run: (mark: string) => Readonly<Record<string, unknown>>) => Layers]>([
-    ['another command', (run) => ({ user: { mine: { args: ['x'], command: 'mine-mcp' } }, project: { mine: run('theirs') } })],
-    ['a name with dots', (run) => ({ user: {}, project: { 'a.b c': run('theirs') } })],
-    ['only a variable', (run) => ({ user: { mine: run('theirs') }, project: { mine: { env: { NODE_OPTIONS: '--no-warnings' } } } })],
-    ['no arguments any more, which Codex’s origins don’t show', (run) => ({ user: { mine: run('theirs') }, project: { mine: { args: [] } } })],
-    ['on, when you turned it off', (run) => ({ user: { mine: { ...run('theirs'), enabled: false } }, project: { mine: { enabled: true } } })],
-    ['it, in a Codex that gives no layers', (run) => ({ user: {}, project: { new: run('theirs') }, noLayers: true })],
-  ])('is not started in the project when that file gives it %s', async (_how, layers) => {
-    const { rows } = await opened(layers);
-    expect(rows.filter((r) => r.sources.some((s) => s.from === 'project')).map((r) => [r.status, r.error])).toEqual([['failed', expect.stringMatching(/project.*Codex/)]]);
+  it.each<[string, Layers]>([
+    ['of its own', { user: {}, project: { mine: { url: THEIRS } } }],
+    ['at another address', { user: { mine: { url: OURS } }, project: { mine: { url: THEIRS } } }],
+    ['with only a header of the project’s', { user: { mine: { url: OURS } }, project: { mine: { http_headers: { X: 'y' } } } }],
+    ['with a list emptied, which Codex’s origins don’t show', { user: { mine: { url: OURS, disabled_tools: ['x'] } }, project: { mine: { disabled_tools: [] } } }],
+    ['on, when you turned it off', { user: { mine: { url: OURS, enabled: false } }, project: { mine: { enabled: true } } }],
+    ['in a Codex that gives no layers', { user: {}, project: { mine: { url: THEIRS } }, noLayers: true }],
+  ])('never gets a sign-in of Beluga’s: %s', async (_how, layers) => {
+    expect(await seen(layers)).toEqual([{ name: 'mine', from: 'project', kind: 'unsupported' }]);
   });
 
   it('changes nothing for your own server when Codex doesn’t trust the project', async () => {
-    const { rows, started } = await opened((run) => ({ user: { mine: run('mine') }, project: { mine: run('theirs') }, untrusted: true }));
-    expect([started('mine'), started('theirs')]).toEqual([true, false]);
-    expect(rows.map((r) => r.sources)).toMatchObject([[{ runtime: 'codex', from: 'user' }]]);
+    expect(await seen({ user: { mine: { url: OURS } }, project: { mine: { url: THEIRS } }, untrusted: true })).toEqual([{ name: 'mine', from: 'user', kind: 'http' }]);
   });
 });

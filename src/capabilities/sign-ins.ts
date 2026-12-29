@@ -83,9 +83,11 @@ export class SignIns {
     return this.file.accounts().filter((a) => a.url === at).map((a) => ({ id: a.id, name: a.name, expired: !a.tokens, here: this.isFromHere(a) }));
   }
 
-  /** How many accounts are kept, whether their servers are still set up or not. */
-  get count(): number {
-    return this.file.accounts().length;
+  /** The one your agents use there: signed in to on this computer, else the newest of your other computers. */
+  account(url: string): AccountView | undefined {
+    const at = webAddress(url);
+    const all = this.file.accounts().filter((a) => a.url === at).sort((a, b) => Number(this.isFromHere(b)) - Number(this.isFromHere(a)) || b.added - a.added || (a.id < b.id ? -1 : 1));
+    return this.accounts(url).find((a) => a.id === all[0]?.id);
   }
 
   /** Start signing in: the page for your browser. `account`: sign in to that one again; else it's a new one. */
@@ -135,15 +137,6 @@ export class SignIns {
     this.waiting.get(webAddress(url))?.stop(new Canceled());
   }
 
-  rename(id: string, name: string): boolean {
-    const clean = name.trim().replace(/\s+/g, ' ').slice(0, NAME_MAX);
-    if (!clean) return false;
-    const found = this.file.accounts().some((a) => a.id === id);
-    if (found) this.file.edit((all) => all.map((a) => (a.id === id ? { ...a, name: clean, renamed: this.now() } : a)));
-    if (found) this.opts.shared?.tell();
-    return found;
-  }
-
   /** Forget an account and its tokens. The others stay. */
   remove(id: string): boolean {
     const account = this.file.accounts().find((a) => a.id === id);
@@ -154,11 +147,12 @@ export class SignIns {
     return true;
   }
 
-  removeAll(): void {
-    this.close();
-    const all = this.file.accounts();
-    this.file.edit((now) => (now.length ? [] : now));
-    this.end(all);
+  /** Sign out of this account's server: with every account there, or one of your other computers' would take its place. */
+  signOut(id: string): boolean {
+    const url = this.file.accounts().find((a) => a.id === id)?.url;
+    const all = this.file.accounts().filter((a) => a.url === url);
+    for (const a of all) this.remove(a.id);
+    return all.length > 0;
   }
 
   /** Your computers no longer share their sign-ins: each keeps those made on it. A refresh token in two places that don't talk would end both. */
@@ -239,7 +233,8 @@ export class SignIns {
     if (over.signal.aborted) callback.close();
     over.signal.throwIfAborted();
     over.signal.addEventListener('abort', callback.close, { once: true });
-    const asked = (await whatItAsks(reach, this.fetchWithin({ own: Object.keys(reach.headers) }, over.signal))) ?? {};
+    const asked = await whatItAsks(reach, this.fetchWithin({ own: Object.keys(reach.headers) }, over.signal));
+    if (!asked) throw new Error(`${server.label} works without a sign-in, so there is nothing to sign in to.`);
     const scope = own.scopes?.join(' ') ?? asked.scope;
     const flow = new SignInFlow(callback.redirectUrl, state, { ...(own.clientId ? { clientId: own.clientId } : {}), ...(scope ? { scope } : {}) });
     const fetchFn = this.fetchWithin(FOR_SECRETS, over.signal);
@@ -291,7 +286,6 @@ export class SignIns {
         rev: (old?.rev ?? 0) + 1,
         ...this.madeHere(),
         ...(this.opts.shared?.self() ? { from: this.opts.shared.self()! } : {}),
-        ...(old?.renamed ? { renamed: old.renamed } : {}),
       };
       this.remember(account);
       return old ? all.map((a) => (a === old ? account : a)) : [...all, account];
