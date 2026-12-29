@@ -7,6 +7,8 @@ import { stillLoading } from '../lib/projects-state-model.js';
 import { levelOnLeave } from '@beluga/core/telemetry-store.js';
 import { usePrefs } from '../lib/prefs.js';
 import { AgentsStep } from './AgentsStep.js';
+import { hasPermissions } from '../dialogs/MacPermissions.js';
+import { AccessStep } from './AccessStep.js';
 import { AsksStep } from './AsksStep.js';
 import { agentRows } from './agent-setup.js';
 import { type Prepared, prepareWormhole } from './finale-sound.js';
@@ -15,6 +17,8 @@ import { EASE_OUT, SPRING } from './fx.js';
 import { useSignInWithFile } from '../dialogs/AccountSettings.js';
 import { JoinYourDevices } from '../machines/JoinYourDevices.js';
 import { HowStep } from './HowStep.js';
+import { LookStep } from './LookStep.js';
+import { ReachStep } from './ReachStep.js';
 import { SHOW_WELCOME, type Step, afterAccountFile, clearPlace, resumeAt, saveMark, savePlace, shouldShow, stepBy, stepIndex, stepsFor, wasDone } from './onboarding-model.js';
 import { type Cue, GuideContext } from './guide.js';
 import { Drifters } from './Drifters.js';
@@ -102,8 +106,8 @@ function Progress({ step, steps, go }: { readonly step: Step; readonly steps: re
 }
 
 /**
- * The first time Beluga opens: a welcome, how it works, your agent, how much it asks, usage
- * statistics, your first project. One idea and one main button a step; everything else has a good
+ * The first time Beluga opens: a welcome, how it works, your agent, how it looks, how much it asks,
+ * how it reaches you, the macOS permissions, usage statistics, your first project. One idea and one main button a step; everything else has a good
  * default and waits in Settings. The beluga goes with you, from the sky to the wormhole
  * (Voyage.tsx, Drifters.tsx). A full window of its own over the app (which is already there
  * underneath, so finishing simply lifts this away).
@@ -115,8 +119,9 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
   const projects = useApp((st) => st.projects.filter((p) => p.root).length);
   const loadingProjects = stillLoading(useProjectsState());
   const agentReady = useApp((st) => agentRows(st.runtimes, true).some((r) => r.state === 'ready'));
-  // Usage statistics' step only in a build that can send them (BLG-922).
-  const steps = stepsFor(useApp((st) => st.telemetry.available));
+  // Usage statistics only in a build that can send them (BLG-922), the permissions only on a Mac.
+  const share = useApp((st) => st.telemetry.available);
+  const steps = stepsFor({ share, access: hasPermissions() });
   const still = (useReducedMotion() ?? false) || prefs.reduceMotion;
   const [step, setStep] = useState<Step>(start);
   // Kept as it goes: quitting halfway the first time brings you back to this step.
@@ -272,7 +277,10 @@ export function Onboarding({ start = 'hello', fade = false, onClose, onArrive, o
               {step === 'hello' ? <Hello falling={falling} onStart={next} onJoin={() => setJoining(true)} /> : null}
               {step === 'how' ? <HowStep /> : null}
               {step === 'yourAgents' ? <AgentsStep /> : null}
+              {step === 'look' ? <LookStep /> : null}
               {step === 'asks' ? <AsksStep /> : null}
+              {step === 'reach' ? <ReachStep /> : null}
+              {step === 'access' ? <AccessStep /> : null}
               {step === 'share' ? <ShareStep onPick={onPick} /> : null}
               {step === 'ready' ? <Ready projects={projects} loading={loadingProjects} onOpen={() => finish('finished')} onAddProject={addProject} /> : null}
             </motion.section>

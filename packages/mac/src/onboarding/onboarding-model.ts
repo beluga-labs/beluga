@@ -1,17 +1,20 @@
 /**
  * The first time Beluga opens, in a few short steps: a welcome, how it works shown on one task, your
- * agent found (BLG-507), how much it asks, usage statistics (only a build that can send them), and
- * your first project. Everything else has a good default and its place in Settings. It shows
+ * agent found (BLG-507), how it looks, how much it asks, how it reaches you, the macOS permissions,
+ * usage statistics (only a build that can send them), and your first project. Everything has a good
+ * default and its place in Settings. It shows
  * once per computer. Updating the app never brings it back (the mark is kept with this window's own
  * storage, which an update leaves alone), and someone who used Beluga before it existed never
  * sees it either. File › Onboard Again (or Help › Welcome to Beluga, or the palette) shows it again.
- * Quit halfway the first time and it opens where it was left.
+ * Quit halfway the first time (or macOS's "Quit & Reopen" after a permission) and it opens where it was left.
  */
 
 /** Where the mark that you've been through it is kept. */
 export const DONE_KEY = 'beluga.onboarding.v1';
 /** The step it was on, so quitting halfway the first time comes back to it. */
 export const PLACE_KEY = 'beluga.onboarding.place.v1';
+/** How long after leaving the permissions in a replay reopening still comes back to them. */
+export const RESUME_MS = 15 * 60 * 1000;
 /** Beluga's own window preferences (lib/prefs.ts): there only once someone has used the app. */
 export const PREFS_KEY = 'beluga.prefs.v1';
 /** `?welcome` in the address shows it whatever the mark says (screenshots, development). */
@@ -19,14 +22,14 @@ export const FORCE_PARAM = 'welcome';
 /** The document event File › Onboard Again, Help › Welcome to Beluga and the palette send to show it again. */
 export const SHOW_WELCOME = 'beluga:welcome';
 
-export const STEPS = ['hello', 'how', 'yourAgents', 'asks', 'share', 'ready'] as const;
+export const STEPS = ['hello', 'how', 'yourAgents', 'look', 'asks', 'reach', 'access', 'share', 'ready'] as const;
 export type Step = (typeof STEPS)[number];
 
 /**
- * The steps this build shows: usage statistics (`share`, BLG-922) only in a build that can send
- * them (Beluga's own releases).
+ * The steps shown here: usage statistics (`share`, BLG-922) only in a build that can send them
+ * (Beluga's own releases), the macOS permissions (`access`) only in the app on a Mac.
  */
-export const stepsFor = (share: boolean): readonly Step[] => (share ? STEPS : STEPS.filter((st) => st !== 'share'));
+export const stepsFor = (has: { readonly share: boolean; readonly access: boolean }): readonly Step[] => STEPS.filter((st) => (st !== 'share' || has.share) && (st !== 'access' || has.access));
 
 export interface DoneMark {
   /** The app's version when you finished (or skipped). */
@@ -58,8 +61,9 @@ function readMark(raw: string | null): DoneMark | undefined {
  * used Beluga before the onboarding existed, and isn't shown it. (Picking a theme in it writes
  * preferences too, so it marks itself `started` first: quit halfway and it's back next time.)
  */
-export function shouldShow(store: Store, search = ''): boolean {
+export function shouldShow(store: Store, search = '', now = Date.now()): boolean {
   if (new URLSearchParams(search).has(FORCE_PARAM)) return true;
+  if (resumeAt(store, now)) return true;
   try {
     const raw = store.getItem(DONE_KEY);
     const mark = readMark(raw);
@@ -112,16 +116,19 @@ export function clearPlace(store: Store): void {
 }
 
 /**
- * Where to pick up on launch: the first time through, wherever it was left. A replay (the mark says
- * finished or skipped) that was closed stays closed. A step an older Beluga had starts from the welcome.
+ * Where to pick up on launch: the first time through, wherever it was left. In a replay (the mark says
+ * finished or skipped) only the permissions, left a few minutes ago: that's macOS's "Quit & Reopen".
+ * A step an older Beluga had starts from the welcome.
  */
-export function resumeAt(store: Store): Step | undefined {
+export function resumeAt(store: Store, now = Date.now()): Step | undefined {
   try {
     const raw = store.getItem(PLACE_KEY);
-    if (raw === null || wasDone(store)) return undefined;
-    const place = JSON.parse(raw) as { step?: unknown };
+    if (raw === null) return undefined;
+    const place = JSON.parse(raw) as { step?: unknown; at?: unknown };
     const step = STEPS.find((st) => st === place.step);
-    return step === 'hello' ? undefined : step;
+    if (!step || step === 'hello') return undefined;
+    if (!wasDone(store)) return step;
+    return step === 'access' && typeof place.at === 'number' && now - place.at >= 0 && now - place.at < RESUME_MS ? step : undefined;
   } catch {
     return undefined;
   }

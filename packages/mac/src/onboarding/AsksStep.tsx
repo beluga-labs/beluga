@@ -4,9 +4,22 @@ import { cx } from '../components/ui.js';
 import { useApi, useApp } from '../lib/beluga.js';
 import { Rise, SPRING, Words } from './fx.js';
 import { useGuide } from './guide.js';
+import { Choice, Line, type Option } from './parts.js';
 import s from './onboarding.module.css';
 
 type Asks = 'never' | 'ask';
+type Friends = 'ask' | 'auto' | 'deny';
+
+const FRIENDS: ReadonlyArray<Option<Friends>> = [
+  { value: 'ask', label: 'Ask Me' },
+  { value: 'auto', label: 'Allow' },
+  { value: 'deny', label: 'Private' },
+];
+const FRIENDS_DETAIL: Readonly<Record<Friends, string>> = {
+  ask: 'You approve every request.',
+  auto: 'Their requests run without asking.',
+  deny: 'Only you can use your agent.',
+};
 
 const CHOICES: ReadonlyArray<{ readonly value: Asks; readonly title: string; readonly body: string }> = [
   { value: 'never', title: 'Work on its own', body: 'It edits files and runs commands without stopping. It still comes to you with questions.' },
@@ -50,11 +63,12 @@ function Example({ asks }: { readonly asks: Asks }) {
   );
 }
 
-/** How much your agent asks (Settings › Agent › Ask before running commands): one calm choice, shown as it will look. */
+/** Who your agent asks: you, before it acts (Settings › Agent), shown as it will look; and you, when a friend wants something from it (Settings › People & access). */
 export function AsksStep() {
   const api = useApi();
   const asks = useApp((st) => st.prefs.selfApproval);
-  useGuide({ says: asks === 'ask' ? 'I’ll knock first.' : 'Full steam ahead!', cheer: asks });
+  const friends = useApp((st) => st.policy);
+  useGuide({ says: asks === 'ask' ? 'I’ll knock first.' : 'Full steam ahead!', cheer: `${asks}-${friends}` });
   return (
     <div className={s.narrow}>
       <h2 className={s.title}>
@@ -79,9 +93,12 @@ export function AsksStep() {
           })}
         </div>
         <Example asks={asks} />
+        <Line label="When a friend asks it" detail={FRIENDS_DETAIL[friends]}>
+          <Choice label="When a friend asks your agent" value={friends} options={FRIENDS} onChange={(v) => void api.session.setClaudeSharing(v)} />
+        </Line>
       </Rise>
       <Rise delay={0.4} className={s.foot}>
-        Change it any time in Settings › Agent.
+        Change it any time in Settings.
       </Rise>
     </div>
   );

@@ -143,3 +143,17 @@ export const anyEffect = (look: FireLook): boolean => look.show !== 'off' || loo
 export const effectsOn = (look: FireLook, effort: string | undefined): boolean => anyEffect(look) && (look.where === 'everywhere' || effort === 'max');
 
 const tuningOf = (id: string): Tuning => PRESETS.find((p) => p.id === id)!.look;
+
+/**
+ * The welcome's three (onboarding › Make it yours): the two kinds of fire side by side, pixel and flame, and
+ * none at all. Both fires burn from the start (never only while typing), so the step shows them
+ * before anyone types. Flame is the app's default look. None keeps the look for later.
+ */
+export const STARTERS: ReadonlyArray<{ readonly id: string; readonly name: string; readonly blurb: string; readonly set: Partial<FireLook> }> = [
+  { id: 'pixel', name: 'Pixel', blurb: 'Blocky red fire, like an old arcade game. Pixels fly as you type.', set: { ...tuningOf('arcade'), preset: 'arcade', show: 'always', typing: 'pixels', popDelete: true, border: true } },
+  { id: 'flame', name: 'Flame', blurb: 'Smooth blue flames that flare when you type fast. Confetti flies as you type.', set: { ...tuningOf('hades'), preset: 'hades', show: 'always', typing: 'confetti', popDelete: true, border: true } },
+  { id: 'none', name: 'None', blurb: 'A plain box with no fire.', set: { show: 'off', typing: 'off', popDelete: false } },
+];
+
+/** Which of the welcome's three these settings are, if any. */
+export const starterOf = (look: FireLook): string | undefined => STARTERS.find((x) => (Object.keys(x.set) as Array<keyof FireLook>).every((k) => look[k] === x.set[k]))?.id;

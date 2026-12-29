@@ -240,6 +240,17 @@
   inset: 0;
 }
 
+/* Its beanie, in your accent: the wool's own colours (shared/creature/wears.ts) taken over. */
+.hat path[fill='#dba853'] {
+  fill: var(--accent);
+}
+.hat path[fill='#ecca89'] {
+  fill: color-mix(in srgb, var(--accent) 55%, #fff);
+}
+.hat path[stroke='#a67a30'] {
+  stroke: color-mix(in srgb, var(--accent) 62%, #10202c);
+}
+
 /* What it says: over the water, beside the step, never on it. */
 .says {
   position: absolute;

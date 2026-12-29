@@ -5,8 +5,10 @@ import type { Step } from './onboarding-model.js';
 
 export type Who = Pick<Bot, 'species' | 'tint' | 'wears'>;
 
-/** Your guide, on every step. */
+/** Your guide, on every step. From the step where you pick an accent on, it wears a hat in it (voyage.module.css). */
 export const GUIDE: Who = { species: 'beluga', tint: 'mist' };
+const GUIDE_IN_HAT: Who = { ...GUIDE, wears: 'beanie' };
+export const guideOn = (step: Step): Who => (step === 'hello' || step === 'how' || step === 'yourAgents' ? GUIDE : GUIDE_IN_HAT);
 
 /** The entrance, in seconds: we fall, the sea comes up, and the splash. */
 export const FALL_S = 2.7;
@@ -37,7 +39,7 @@ export const TASK_MATES: readonly Mate[] = [
 ];
 
 /** Where the guide floats on each step: it swims along as you go on. */
-const PLACE: Readonly<Record<Step, number>> = { hello: 0.5, how: 0.2, yourAgents: 0.15, asks: 0.85, share: 0.88, ready: 0.5 };
+const PLACE: Readonly<Record<Step, number>> = { hello: 0.5, how: 0.2, yourAgents: 0.15, look: 0.5, asks: 0.82, reach: 0.15, access: 0.84, share: 0.89, ready: 0.5 };
 
 const between = (least: number, x: number, most: number): number => Math.min(most, Math.max(least, x));
 

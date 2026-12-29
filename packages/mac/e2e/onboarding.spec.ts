@@ -23,12 +23,36 @@ test('a fresh install walks through the welcome once, and what it picks applies'
   await expect(welcome.getByRole('radio', { name: 'Claude' })).toBeChecked();
   await on();
 
+  // Make it yours: a pick shows at once, and is the setting itself.
+  await welcome.getByRole('radiogroup', { name: 'Look' }).getByRole('radio', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await welcome.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'OLED Black' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-palette', 'oled');
+  await welcome.getByRole('radio', { name: 'Pixel' }).click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('beluga.prefs.v1') ?? '{}').maxFire?.preset)).toBe('arcade');
+  await on();
+
   // How it works for you: on its own, until you say otherwise.
   await expect(welcome.getByRole('radio', { name: 'Work on its own' })).toBeChecked();
   await welcome.getByRole('radio', { name: 'Ask me first' }).click();
   await expect(welcome.getByRole('radio', { name: 'Ask me first' })).toBeChecked();
   await welcome.getByRole('radio', { name: 'Work on its own' }).click();
+  await expect(welcome.getByRole('radiogroup', { name: 'When a friend asks your agent' }).getByRole('radio', { name: 'Ask Me' })).toBeChecked();
   await on();
+
+  // How it reaches you: the card, notifications and the phone, each with its own button.
+  await expect(welcome.getByRole('switch', { name: 'Show a card on my screen when something needs me' })).toBeChecked();
+  await welcome.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(welcome.getByRole('button', { name: 'Asked' })).toBeDisabled();
+  await expect(welcome.getByRole('button', { name: 'Pair…' })).toBeVisible();
+  await on();
+
+  // The macOS permissions (BLG-101), on a Mac only: one card, each optional.
+  if (await page.evaluate(() => /Mac/.test(navigator.platform))) {
+    await welcome.getByRole('button', { name: 'Allow Screen Recording' }).click();
+    await expect.poll(() => page.evaluate(() => window.__BELUGA_PRIVACY_CALLS__ ?? [])).toEqual(['screen']);
+    await on();
+  }
 
   // Usage statistics (BLG-922), with a privacy notice. It shows the level chosen before, and none
   // for an install that never chose (going on with none is Off). The demo has chosen Essential unless BELUGA_DEMO_ASKS=telemetry.

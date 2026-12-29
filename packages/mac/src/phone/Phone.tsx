@@ -205,7 +205,7 @@ function DeviceList({ now, control = false }: { now: number; control?: boolean }
   );
 }
 
-/** Pair a Phone…: the QR and the code while a pairing is open, and "Pair this phone?" once one is waiting . */
+/** Pair a Phone…: the QR and the code while a pairing is open, and "Pair this phone?" once one is waiting (the welcome's too). */
 export function Pairing({ now }: { now: number }) {
   const { client } = useBeluga();
   const pairing = usePairing();

@@ -8,7 +8,7 @@ import { useDark } from '../lib/use-dark.js';
 import type { Cue } from './guide.js';
 import { SPRING } from './fx.js';
 import type { Step } from './onboarding-model.js';
-import { FALL_S, GUIDE, GUIDE_SIZE, HIT_S, type Mate, POD, SEA_AT_S, SUNK, TASK_MATES, levelOf, scaleOf, spotOf } from './voyage-model.js';
+import { FALL_S, GUIDE, GUIDE_SIZE, HIT_S, guideOn, type Mate, POD, SEA_AT_S, SUNK, TASK_MATES, levelOf, scaleOf, spotOf } from './voyage-model.js';
 import s from './voyage.module.css';
 
 /**
@@ -250,7 +250,7 @@ function Guide({ step, falling, k, cue, w, h }: { readonly step: Step; readonly 
           <motion.div className={s.sized} initial={{ scale: spot.scale }} animate={{ scale: spot.scale }} transition={{ duration: leaps ? 0.95 : 0.2, ease: [0.3, 0.1, 0.4, 1] }}>
           <div className={s.floats} style={coatStyle(GUIDE.tint, dark)}>
             <Hop n={hops} onClick={() => setHops((n) => n + 1)}>
-              <Creature bot={GUIDE} mood={down ? 'happy' : 'working'} size={GUIDE_SIZE} />
+              <Creature bot={guideOn(step)} className={s.hat} mood={down ? 'happy' : 'working'} size={GUIDE_SIZE} />
             </Hop>
           </div>
           </motion.div>

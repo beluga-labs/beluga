@@ -10,8 +10,11 @@ import { Group, Row } from './settings-controls.js';
  * Settings › Agent › On this Mac: the macOS permissions your agent may need, each optional, with
  * whether Beluga has it and a button to its System Settings pane. Only in the app on a Mac.
  */
+/** Only the app on a Mac has them to ask for. */
+export const hasPermissions = (): boolean => keyPlatform() === 'mac' && !webServed();
+
 export function MacPermissions() {
-  return keyPlatform() === 'mac' && !webServed() ? <Permissions /> : null;
+  return hasPermissions() ? <Permissions /> : null;
 }
 
 function Permissions() {

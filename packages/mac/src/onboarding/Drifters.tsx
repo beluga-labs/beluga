@@ -2,7 +2,7 @@ import { motion } from 'motion/react';
 import { Creature } from '../sentinel/bot/Creature.js';
 import { Petunias } from '../sentinel/bot/Petunias.js';
 import { useWindowSize } from './Voyage.js';
-import { GUIDE, POD, scaleOf } from './voyage-model.js';
+import { POD, guideOn, scaleOf } from './voyage-model.js';
 import s from './voyage.module.css';
 
 /**
@@ -41,7 +41,7 @@ export function Drifters({ pulled }: { readonly pulled: boolean }) {
             transition={pulled ? { duration: 1.15, delay: 0.12 + p.turn * 0.17, ease: [0.55, 0, 0.75, 0.4], times: [0, 0.72, 1] } : { type: 'spring', stiffness: 46, damping: 13, delay: 0.1 + i * 0.09 }}
           >
             <span className={s.weightless} style={{ animationDelay: `${-i * 1.7}s`, animationDuration: `${6 + (i % 3)}s` }}>
-              {p.id === 'petunias' ? <Petunias size={size} does="falls" /> : <Creature bot={mate?.who ?? GUIDE} mood="working" size={size} />}
+              {p.id === 'petunias' ? <Petunias size={size} does="falls" /> : <Creature bot={mate?.who ?? guideOn('ready')} className={mate ? undefined : s.hat} mood="working" size={size} />}
             </span>
           </motion.div>
         );

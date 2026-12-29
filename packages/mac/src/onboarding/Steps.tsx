@@ -4,7 +4,7 @@ import { Icon } from '../components/Icon.js';
 import { Rise, Words } from './fx.js';
 import { JOIN_DEVICES } from './onboarding-model.js';
 import { Creature } from '../sentinel/bot/Creature.js';
-import { GUIDE, HIT_S } from './voyage-model.js';
+import { HIT_S, guideOn } from './voyage-model.js';
 import s from './onboarding.module.css';
 
 /** How each letter lies as the splash throws it up. */
@@ -76,7 +76,7 @@ export function Ready({ projects, loading, onAddProject, onOpen }: { readonly pr
   const still = useReducedMotion() ?? false;
   return (
     <div className={s.ready} data-still={still || undefined}>
-      {still ? <Creature bot={GUIDE} mood="happy" size={210} still /> : null}
+      {still ? <Creature bot={guideOn('ready')} mood="happy" size={210} still /> : null}
       <h1 className={s.heroTitle}>{add ? <Words text="Now add a project." delay={0.4} /> : <Words text="You’re all set." delay={0.4} />}</h1>
       <Rise delay={0.65} className={s.heroBody}>
         {add
