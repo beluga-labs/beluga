@@ -147,6 +147,21 @@ function sharedTouches(body: PlanBody): string[] {
 /** Milestones with no tasks. */
 const emptyMilestones = (body: PlanBody): string[] => body.milestones.filter((m) => !m.tasks.length).map((m) => `Milestone ${mName(m)} has no tasks: add its tasks, or remove it.`);
 
+/**
+ * The plan's end: a separate agent checks it once, at the last milestone. With no pass criteria there
+ * nothing is checked, and a milestone it doesn't wait on may finish after that look.
+ */
+function uncheckedEnd(body: PlanBody): string[] {
+  const last = body.milestones.at(-1);
+  if (!last) return [];
+  const waits = before(body).get(last.id);
+  const beside = body.milestones.filter((m) => m !== last && !waits?.has(m.id));
+  return [
+    ...(last.criteria.length ? [] : [`The last milestone ${mName(last)} has no pass criteria, so no separate agent checks the finished plan: give it two to five.`]),
+    ...(beside.length ? [`The last milestone ${mName(last)} does not wait on ${beside.map(mName).join(', ')}, so the plan's final check can miss that work: add it to depends_on, or end with a milestone that waits on all of them.`] : []),
+  ];
+}
+
 /** What the plan's text says, part by part (for finding words in it). */
 function texts(body: PlanBody): Array<{ readonly who: string; readonly id: string; readonly text: string }> {
   return [
@@ -217,7 +232,7 @@ const clip = (text: string, n = 90): string => {
 
 /** Every warning for a plan as it is now (`previous`: as it was before this change). */
 export function coherenceWarnings(body: PlanBody, previous?: PlanBody): string[] {
-  return [...withoutProject(body), ...staleDecisions(body, previous), ...danglingRefs(body, previous), ...duplicates(body), ...sharedTouches(body), ...emptyMilestones(body)];
+  return [...withoutProject(body), ...staleDecisions(body, previous), ...danglingRefs(body, previous), ...duplicates(body), ...sharedTouches(body), ...emptyMilestones(body), ...uncheckedEnd(body)];
 }
 
 /** Tasks with no project to run in yet: the plan can't be approved until each has one. */

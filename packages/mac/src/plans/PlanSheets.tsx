@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AUTONOMIES, AUTONOMY_INFO, type Autonomy, DEFAULT_AUTONOMY, FULL_AUTOPILOT_INFO, TESTS_AT, TESTS_AT_INFO, type TestsAt } from '@beluga/core/plans/model.js';
+import { AUTONOMIES, AUTONOMY_INFO, type Autonomy, DEFAULT_AUTONOMY, FULL_AUTOPILOT_INFO, TESTS_AT, TESTS_AT_INFO, type TestsAt, shownBody } from '@beluga/core/plans/model.js';
 import { Field, FormSheet, Popup, TextArea } from '../components/FormSheet.js';
 import { Checkbox } from '../components/Alert.js';
 import { StandInNoteInline } from '../components/StandInNote.js';
@@ -305,3 +305,35 @@ export function SendBackSheet({ planId, milestone, close }: { planId: string; mi
     </FormSheet>
   );
 }
+
+/** Pass criteria of a milestone or one task, one per line. Optional: by default only the plan's last milestone has any. */
+export function PlanCriteriaSheet({ planId, milestone, task, close }: { planId: string; milestone: string; task?: string; close: () => void }) {
+  const plan = usePlans().plans.find((x) => x.id === planId);
+  const m = plan ? shownBody(plan)?.milestones.find((x) => x.id === milestone) : undefined;
+  const t = task ? m?.tasks.find((x) => x.id === task) : undefined;
+  const { api, act } = usePlanActions();
+  const was = ((task ? t?.acceptance : m?.criteria) ?? []).join('\n');
+  const [text, setText] = useState(was);
+  const list = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  return (
+    <FormSheet
+      title={`Pass Criteria: ${(task ? t?.title : m?.title) ?? (task ? 'this task' : 'this milestone')}`}
+      icon="flag"
+      intro={task ? 'The task goes to review only when each one is ticked or explained.' : 'A separate agent checks these when the milestone’s tasks are done. That takes extra time.'}
+      submitLabel="Save"
+      canSubmit={list.join('\n') !== was && list.length <= MAX_CRITERIA}
+      onCancel={close}
+      onSubmit={async () => {
+        close();
+        await act(() => api.edit(planId, [task ? { op: 'update_task', id: task, patch: { acceptance: list } } : { op: 'update_milestone', id: milestone, criteria: list }]));
+      }}
+    >
+      <Field label="One per line" htmlFor="plan-criteria">
+        <TextArea id="plan-criteria" value={text} onChange={setText} rows={5} placeholder="A partial refund shows on the order’s page." data-autofocus />
+      </Field>
+    </FormSheet>
+  );
+}
+
+/** As many as the API takes (plans-api.ts `lines`). */
+const MAX_CRITERIA = 20;

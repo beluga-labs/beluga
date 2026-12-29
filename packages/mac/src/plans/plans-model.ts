@@ -162,9 +162,9 @@ export function nextWords(next: NextStep, plan?: Pick<Plan, 'along'>): { readonl
       return { title: claude === 1 ? `Start “${next.tasks.find((t) => !t.forYou)!.task.title}”` : `Start ${claude} Tasks`, detail: claude === 1 ? 'Ready to go' : 'Ready to go, side by side' };
     }
     case 'pass':
-      return { title: `Pass “${next.milestone.milestone.title}”`, detail: next.milestone.run.check ? (next.milestone.run.check.verdict === 'pass' ? 'The agent checked it: every criterion holds' : 'The agent’s check found problems') : 'Every task is finished' };
+      return { title: `Pass “${next.milestone.milestone.title}”`, detail: next.milestone.run.check ? (next.milestone.run.check.verdict === 'pass' ? 'The agent checked it: it passes' : 'The agent’s check found problems') : 'Every task is finished' };
     case 'checking':
-      return { title: 'Agent is checking', detail: `The pass criteria of “${next.milestone.milestone.title}”` };
+      return { title: 'Agent is checking', detail: `${next.milestone.milestone.criteria.length ? 'The pass criteria of' : 'The tasks of'} “${next.milestone.milestone.title}”` };
     case 'failed':
       return { title: 'Needs a fix', detail: `“${next.milestone.milestone.title}” didn’t pass the agent’s check` };
     case 'answer':
@@ -332,7 +332,7 @@ export function headline(view: PlanView, doneIn?: (project: string) => PlanDone,
       const failed = m.run.mergeFailed;
       if (failed) return { who: 'you', text: `${quoted(m)} couldn’t merge into ${plan.branch ?? 'the plan’s branch'}: ${failed.reason} — fix that, then pass it again` };
       const n = m.milestone.criteria.length;
-      const why = m.run.check?.verdict === 'pass' ? `The agent checked ${n === 1 ? 'its criterion' : n === 2 ? 'both criteria' : `all ${n} criteria`}` : 'every task is finished';
+      const why = m.run.check?.verdict === 'pass' ? `The agent checked ${n === 0 ? 'its tasks' : n === 1 ? 'its criterion' : n === 2 ? 'both criteria' : `all ${n} criteria`}` : 'every task is finished';
       return { who: 'you', text: `Pass ${quoted(m)} — ${why}` };
     }
     case 'start':
