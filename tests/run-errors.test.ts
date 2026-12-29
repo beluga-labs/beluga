@@ -40,6 +40,12 @@ describe('how a run ended, in words', () => {
     expect(f.kind).toBe('signed_out');
     expect(failureTitle(f)).toBe('Claude Code isn’t signed in on this Mac');
     expect(classifyRun({ error: 'Claude Code process exited with code 1', stderr: ['OAuth token has expired'] }).kind).toBe('signed_out');
+    const spent = { result: 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again.', apiError: 'authentication_failed' };
+    expect(classifyRun(spent).kind).toBe('signed_out');
+    expect(failureTitle(classifyRun(spent))).toBe('Claude Code’s sign-in on this Mac expired');
+    // A card saved as an API failure before these words were known.
+    expect(decodeFailure(encodeFailure({ kind: 'api', detail: spent.result }))?.kind).toBe('signed_out');
+    expect(classifyRun({ result: 'API Error: 529 Overloaded', apiError: 'overloaded' }).kind).toBe('api');
     // A bad API key is yours to fix in your variables: signing in wouldn't help.
     expect(classifyRun({ result: 'Invalid API key · Fix external API key', apiError: 'authentication_failed' }).kind).toBe('api');
   });
